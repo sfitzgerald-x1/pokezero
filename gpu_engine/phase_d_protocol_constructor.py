@@ -349,20 +349,22 @@ def vocabulary_from_document(document,contract):
     return vocab
 
 
-def vocabulary_from_lineage_document(document,tables):
-    """A declared home's category vocabulary: the --vocabulary document must declare the home and be exactly the lineage's
-    runtime document (set_source.vocabulary_document of the verified tables, built independently of the file); the
-    vocabulary served is the verified tables' own."""
+def _lineage_vocabulary(document,home,tables,expected):
+    """A declared home's category vocabulary. Private: load_home_inputs feeds it only what it has just loaded itself
+    (search_world_source.bind_home of `home`: `tables` from one set_source.load, and `expected`, the lineage's runtime
+    vocabulary document recomputed from the vocabulary just loaded). The --vocabulary document must declare the home and
+    equal `expected`; the vocabulary served is the loaded one, its tokens digest and size recomputed and held to the lineage
+    record."""
     from pokezero import set_source as declared_source
     from pokezero.live_protocol_actor import _vocab_sha
     if type(document) is not dict:raise ValueError('a category vocabulary document object required')
-    declared_source.require_equal(declared_source.read_declaration(document,context='category vocabulary document')[0],tables.name,
+    declared_source.require_equal(declared_source.read_declaration(document,context='category vocabulary document')[0],home,
         context='category vocabulary document')
-    if document!=declared_source.vocabulary_document(tables):
-        raise ValueError(f"category vocabulary document: not set source '{tables.name}''s lineage vocabulary")
-    vocab=tables.category_vocabulary;record=declared_source.lineage(tables.name)
+    if document!=expected:
+        raise ValueError(f"category vocabulary document: not set source '{home}''s lineage vocabulary")
+    vocab=tables.category_vocabulary;record=declared_source.lineage(home)
     if _vocab_sha(vocab)!=record.category_vocabulary_sha256 or vocab.size!=record.category_vocab_size:
-        raise ValueError(f"category vocabulary: not set source '{tables.name}''s lineage vocabulary")
+        raise ValueError(f"category vocabulary: not set source '{home}''s lineage vocabulary")
     return vocab
 
 
@@ -412,9 +414,10 @@ def load_home_inputs(args,home):
     """load_inputs for a declared home set source `home`: every table from set_source.load(home) on the set-source checkout
     (args.set_source_root), never the shared cached loader; dex, engine metadata and battle mechanics from the mechanics
     checkout (args.showdown_root, still the champion's clean revision). The two checkouts are separate arguments and
-    neither is inferred from the other. The category vocabulary is the lineage's (vocabulary_from_lineage_document), the
-    bound source is the home's (search_world_source.bind_home) and the owning config's belief source is the verified
-    source itself (local_showdown.DeclaredSourceConfig)."""
+    neither is inferred from the other. One call, search_world_source.bind_home(home, roots), loads the tables (one
+    set_source.load), recomputes the lineage's vocabulary document from the vocabulary just loaded, and binds the home's
+    source; the --vocabulary document must equal that document (_lineage_vocabulary), and the owning config's belief source
+    is the verified source itself (local_showdown.DeclaredSourceConfig)."""
     import subprocess
     from pokezero import set_source as declared_source
     from pokezero.live_protocol_actor import ActorContract
@@ -430,10 +433,11 @@ def load_home_inputs(args,home):
     contract=ActorContract.for_set_source(home);revision=subprocess.check_output(['git','-C',args.showdown_root,'rev-parse','HEAD'],text=True).strip()
     dirty=subprocess.check_output(['git','-C',args.showdown_root,'status','--porcelain','--untracked-files=no'],text=True)
     if revision!=contract.showdown_revision or dirty:raise ValueError('original clean pinned Showdown required')
-    tables=declared_source.load(home,set_source_root=root,mechanics_root=args.showdown_root)
-    vocab=vocabulary_from_lineage_document(read_bound(args.vocabulary,args.expected_vocabulary_sha256),tables)
+    document=read_bound(args.vocabulary,args.expected_vocabulary_sha256)
     metadata=read_bound(args.metadata,args.expected_metadata_sha256)
-    source=device_set_posterior.register_source(tables.source)   # the law fold's bound source (never the shared cache)
+    tables,expected,bound=search_world_source.bind_home(home,set_source_root=root,mechanics_root=args.showdown_root,metadata=metadata)
+    vocab=_lineage_vocabulary(document,home,tables,expected)
+    source=device_set_posterior.register_source(tables.world.source)   # the law fold's bound source (never the shared cache)
     encoder_masks=contract.encoder_masks();law=getattr(args,'set_posterior_law',None)
     if law is not None:
         from pokezero import posterior_law_flag
@@ -441,7 +445,6 @@ def load_home_inputs(args,home):
     if getattr(args,'self_moves',False)is True:encoder_masks['self_moves']=True
     catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),load_showdown_dex_cached(args.showdown_root),
         vocab,checkpoint_sha256=contract.checkpoint_sha256,feature_masks=encoder_masks)
-    bound=search_world_source.bind_home(tables,metadata)
     masks=contract.encoder_masks();masks['opponent_tendency_stats_block']=masks.pop('stats_block')
     config=DeclaredSourceConfig(showdown_root=args.showdown_root,node_binary=args.node_binary,observation_spec=v5_contract.V4_SPEC,
         category_vocab=vocab,feature_masks=ObservationFeatureMasks(**masks),set_belief_source=True,

@@ -349,16 +349,38 @@ class LocalShowdownConfig:
 class DeclaredSourceConfig(LocalShowdownConfig):
     """A LocalShowdownConfig whose belief set source is a declared set source's (pokezero.set_source): the verified source
     object itself (set_source.load's), never loaded from showdown_root, which stays the mechanics checkout. Only this
-    subclass carries it, so every other config's fields, identity and loading are those of LocalShowdownConfig."""
+    subclass carries it, so every other config's fields, identity and loading are those of LocalShowdownConfig.
+
+    The source's embedded hash is a claim, not the check: its CONTENT is hashed (set_source.source_payload_sha256, once per
+    object, the object held) and must be the lineage's payload digest, here and again at its use (_belief_source_of)."""
     declared_set_source: str | None = None
     declared_belief_source: Any = field(default=None, repr=False, hash=False)
 
     def __post_init__(self) -> None:
         from .set_source import lineage
         record = lineage(self.declared_set_source)
-        if (self.set_belief_source is not True or self.declared_belief_source is None
-                or getattr(getattr(self.declared_belief_source, "metadata", None), "source_hash", None) != record.source_hash):
+        source = self.declared_belief_source
+        if (self.set_belief_source is not True or source is None
+                or getattr(getattr(source, "metadata", None), "source_hash", None) != record.source_hash
+                or _declared_payload_digest(source) != record.source_payload_sha256):
             raise ValueError(f"declared set source '{record.pin}': the config needs its own verified belief source")
+
+
+_DECLARED_PAYLOADS: dict[int, tuple[Any, Optional[str]]] = {}   # id(source) -> (source, its recomputed payload digest)
+
+
+def _declared_payload_digest(source: Any) -> Optional[str]:
+    """The payload digest of a declared belief source, recomputed from its content once per object (the object is held);
+    None when its content cannot be read."""
+    held = _DECLARED_PAYLOADS.get(id(source))
+    if held is None or held[0] is not source:
+        from .set_source import source_payload_sha256
+        try:
+            digest = source_payload_sha256(source)
+        except Exception:   # noqa: BLE001 - content that cannot be read is refused by the caller (no digest)
+            digest = None
+        held = _DECLARED_PAYLOADS[id(source)] = (source, digest)
+    return held[1]
 
 
 def _belief_source_of(config: LocalShowdownConfig):

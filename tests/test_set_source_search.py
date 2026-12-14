@@ -7,10 +7,17 @@ whose archive declares nothing (home `pinned`) keeps every refusal, constant, re
 Every refusal added here is exercised and its message asserted inside assertRaises, so a removed guard fails the test by
 assertion. Stand-ins replace every checkout; the tests that need built checkouts (POKEZERO_SHOWDOWN_ROOT and
 POKEZERO_SEARCH_TABLES_ROOT_24C80EEF) skip without them. Expected values are read from the lineage registry
-(set_source.LINEAGES) and the search-table registry, never from the object under test.
+(set_source.LINEAGES) and the search-table registry, never from the object under test. The home record fixtures carry
+non-empty contents (a K1 prior of two species, a frozen source of two species, engine namespaces) whose digests are
+computed for real; HomeAdversaryTests classifies every public callable of gpu_engine.search_world_source (WORKER-RULES
+validator rules 6 to 9).
 """
+from collections import UserString
 from contextlib import ExitStack, redirect_stderr
-from dataclasses import fields, replace
+from dataclasses import dataclass, fields, replace
+from fractions import Fraction
+import hashlib
+import inspect
 import io
 import json
 import os
@@ -54,27 +61,93 @@ def _past(what):
     return AssertionError(f'{what}: the code went past the guard under test')
 
 
+@dataclass(frozen=True)
+class _Meta:
+    source_hash: str
+    format_id: str = 'gen3randombattle'
+
+
+@dataclass(frozen=True)
+class _Variant:
+    variant_id: str
+    species: str
+    moves: tuple
+    ability: str
+    item: str
+
+
+@dataclass(frozen=True)
+class _Universe:
+    species: str
+    level: int
+    variants: tuple
+
+
+@dataclass(frozen=True)
+class _Original:
+    """A frozen source with the four parts set_source.source_payload reads, with contents."""
+    metadata: _Meta
+    universes: object
+    move_metadata: object
+    species_metadata: object
+
+
+_ALAKAZAM = _Universe('Alakazam', 82, (_Variant('alakazam-0', 'Alakazam', ('psychic', 'recover'), 'Synchronize', 'Leftovers'),
+                                       _Variant('alakazam-1', 'Alakazam', ('psychic', 'thunderbolt'), 'Synchronize', '')))
+_RAICHU = _Universe('Raichu', 84, (_Variant('raichu-0', 'Raichu', ('thunderbolt',), 'Static', 'Leftovers'),))
+GOOD_ORIGINAL = _Original(_Meta(RECORD.source_hash), MappingProxyType({'alakazam': _ALAKAZAM, 'raichu': _RAICHU}),
+                          MappingProxyType({'psychic': MappingProxyType({'type': 'Psychic'})}),
+                          MappingProxyType({'alakazam': MappingProxyType({'types': ('Psychic',)})}))
+ALTERED_ORIGINAL = replace(GOOD_ORIGINAL, universes=MappingProxyType({'alakazam': _ALAKAZAM}))   # same embedded hash
+GOOD_PRIOR = MappingProxyType({'alakazam': (Fraction(3, 4), Fraction(1, 4)), 'raichu': (Fraction(1),)})
+NAMESPACES = MappingProxyType({'species': ('Alakazam', 'Raichu'), 'moves': ('psychic', 'recover', 'thunderbolt'),
+                               'abilities': ('Synchronize', 'Static'), 'items': ('Leftovers',), 'types': ('Psychic', 'Electric')})
+# The binding compile_source records for a declared home's own source, spelled out here independently of the module.
+BINDING = hashlib.sha256(json.dumps(['pokezero.device-public-source-world-plans.v1', RECORD.source_hash,
+                                     RECORD.source_rows_sha256, {k: list(v) for k, v in NAMESPACES.items()},
+                                     ['set_source', DEC, RECORD.sha256]],
+                                    sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
 def _home(**changes):
-    """A sealed-looking home record of the December lineage (every descriptor field from the registries), with `changes`."""
-    original = NS(metadata=NS(source_hash=RECORD.source_hash))
-    home = W.HomePin(DEC, PIN.sha256, RECORD.sha256, RECORD.source_hash, RECORD.source_rows_sha256, MappingProxyType({}),
-                     PIN.k1_prior_sha256, W._team_model_path(DEC), ST.PACK[DEC]['team_model'][1], 'b' * 64, original,
+    """A sealed home record of the December lineage (every descriptor field from the registries, a non-empty prior and frozen
+    source, the binding spelled out above), with `changes`."""
+    home = W.HomePin(DEC, PIN.sha256, RECORD.sha256, RECORD.source_hash, RECORD.source_rows_sha256, GOOD_PRIOR,
+                     PIN.k1_prior_sha256, W._team_model_path(DEC), ST.PACK[DEC]['team_model'][1], BINDING, GOOD_ORIGINAL,
                      W._HOME_SEAL)
     return home._replace(**changes)
 
 
+def _claim(**changes):
+    """An unsealed home claim of the December lineage (no binding, original or seal), with `changes`."""
+    return _home(binding_sha256=None, original=None, seal=None)._replace(**changes)
+
+
 def _home_source(home=None, **changes):
-    """A bound-source stand-in carrying `home` (default: _home()), its own facts matching the record."""
+    """A bound-source stand-in carrying `home` (default: _home()), its own facts and contents matching the record."""
     home = _home() if home is None else home
-    values = dict(source_hash=RECORD.source_hash, source_rows_sha256=RECORD.source_rows_sha256, binding_sha256='b' * 64,
-                  original=home.original, pin=None, home=home)
+    values = dict(source_hash=RECORD.source_hash, source_rows_sha256=RECORD.source_rows_sha256, binding_sha256=BINDING,
+                  vocabulary=NAMESPACES, original=GOOD_ORIGINAL, pin=None, home=home)
     values.update(changes)
     return NS(**values)
 
 
-def _prior_ok():
-    """The sealed prior's digest taken as the lineage's (the stand-in prior is empty); the prior check has its own test."""
-    return mock.patch.object(W, '_prior_digest', return_value=RECORD.k1_prior_sha256)
+def _content_ok():
+    """The lineage's content digests for the fixtures' content. The fixtures' K1 prior and frozen source are hashed for real
+    (set_posterior_law.prior_sha256, set_source.source_payload_sha256); exactly those two real digests are read as the
+    lineage's K1 prior and payload digests, and any other content (an altered row, a removed species, another source under
+    the same embedded hash) hashes as itself and is refused. The module memos are emptied on entry and restored on exit."""
+    from pokezero import local_showdown, set_posterior_law as LAW
+    real_prior, real_payload = LAW.prior_sha256, set_source.source_payload_sha256
+    good_prior, good_payload = real_prior(GOOD_PRIOR), real_payload(GOOD_ORIGINAL)
+    stack = ExitStack()
+    stack.enter_context(mock.patch.object(LAW, 'prior_sha256', side_effect=lambda prior: (
+        RECORD.k1_prior_sha256 if real_prior(prior) == good_prior else real_prior(prior))))
+    stack.enter_context(mock.patch.object(set_source, 'source_payload_sha256', side_effect=lambda source: (
+        RECORD.source_payload_sha256 if real_payload(source) == good_payload else real_payload(source))))
+    for memo in (W._HOME_PRIORS, W._HOME_ORIGINALS, W._HOME_BINDINGS, local_showdown._DECLARED_PAYLOADS):
+        stack.enter_context(mock.patch.dict(memo, clear=True))
+    return stack
 
 
 def _default_source():
@@ -111,8 +184,10 @@ class HomeRecordTests(unittest.TestCase):
 
     def test_a_verified_home_source_is_a_default_source(self):
         source = _home_source()
-        with _prior_ok():
+        with _content_ok():
             self.assertIs(W.home_of(source), source.home)
+            self.assertEqual(W.HomePin.identity(source.home), IDENTITY)
+            self.assertEqual(W.HomePin.identity(_claim()), IDENTITY)
             self.assertEqual(W.home_name(source), DEC)
             self.assertIsNone(W.pin_of(source))
             W.refuse_device(source)
@@ -133,7 +208,11 @@ class HomeRecordTests(unittest.TestCase):
             'prior digest on the record': _home_source(_home(k1_prior_sha256=DEFAULT.k1_prior_sha256)),
             'team model path': _home_source(_home(team_model_path='/elsewhere.json')),
             'team model digest': _home_source(_home(team_model_sha256='0' * 64)),
-            'mutable prior': _home_source(_home(k1_prior={})),
+            'mutable prior': _home_source(_home(k1_prior=dict(GOOD_PRIOR))),
+            'a prior row altered under its digest': _home_source(_home(k1_prior=MappingProxyType(dict(GOOD_PRIOR, raichu=(Fraction(1, 2),))))),
+            'another source under the same hash': _home_source(_home(original=ALTERED_ORIGINAL), original=ALTERED_ORIGINAL),
+            'namespaces altered under the binding': _home_source(vocabulary=MappingProxyType(dict(NAMESPACES, items=('Choice Band',)))),
+            'a str-like binding on the source': _home_source(binding_sha256=UserString(BINDING)),
             'not a home record': _home_source(NS(**_home()._asdict())),
             'beside a world pin': _home_source(pin=object()),
             'source hash of the source': _home_source(source_hash=DEFAULT.source_hash),
@@ -149,16 +228,26 @@ class HomeRecordTests(unittest.TestCase):
         for label, source in cases.items():
             # beside a world pin, pin_of's own guards refuse first (test_a_world_pin_never_rides_beside_a_home)
             for use, call in (uses[:1] if label == 'beside a world pin' else uses):
-                with self.subTest(case=label, use=use), _prior_ok():
+                with self.subTest(case=label, use=use), _content_ok():
                     with self.assertRaises(ValueError) as caught:
                         call(source)
                         raise _past(label)
                     self.assertIn('UNVERIFIED_HOME_SET_SOURCE', str(caught.exception))
 
     def test_a_sealed_prior_must_hash_to_the_lineage_prior(self):
-        with self.assertRaises(ValueError) as caught:
-            W.home_of(_home_source())   # the stand-in prior is empty: its digest is not the lineage's
-            raise _past('prior digest')
+        with mock.patch.dict(W._HOME_PRIORS, clear=True), mock.patch.object(W, '_original_digest',
+                                                                            return_value=RECORD.source_payload_sha256):
+            with self.assertRaises(ValueError) as caught:
+                W.home_of(_home_source())   # the fixture prior hashes (really) to a digest of its own, not the lineage's
+                raise _past('prior digest')
+        self.assertIn('UNVERIFIED_HOME_SET_SOURCE', str(caught.exception))
+
+    def test_a_sealed_source_must_hash_to_the_lineage_payload(self):
+        with mock.patch.dict(W._HOME_ORIGINALS, clear=True), mock.patch.object(W, '_prior_digest',
+                                                                               return_value=RECORD.k1_prior_sha256):
+            with self.assertRaises(ValueError) as caught:
+                W.home_of(_home_source())   # the fixture source hashes (really) to a payload digest of its own
+                raise _past('payload digest')
         self.assertIn('UNVERIFIED_HOME_SET_SOURCE', str(caught.exception))
 
     def test_a_world_pin_never_rides_beside_a_home(self):
@@ -180,8 +269,10 @@ class CompileGateTests(unittest.TestCase):
 
     def test_a_home_claim_binds_only_its_own_source(self):
         raw = NS(metadata=NS(source_hash=RECORD.source_hash))
-        claim = _home(seal=None, binding_sha256=None, original=None)
-        W.check_compile(raw, RECORD.source_hash, None, claim)
+        claim = _claim()
+        stack = _content_ok()
+        self.addCleanup(stack.close)
+        self.assertIsNone(W.check_compile(raw, RECORD.source_hash, None, claim))
         world = W.WorldPin(DEC, PIN.sha256, PIN.source_hash, 'r', MappingProxyType({}), PIN.k1_prior_sha256,
                            W._team_model_path(DEC), ST.PACK[DEC]['team_model'][1])
         default_raw = NS(metadata=NS(source_hash=DEFAULT.source_hash))
@@ -190,7 +281,9 @@ class CompileGateTests(unittest.TestCase):
                             ('another source', (default_raw, DEFAULT.source_hash, None, claim)),
                             ('another expected hash', (raw, DEFAULT.source_hash, None, claim)),
                             ('altered descriptor', (raw, RECORD.source_hash, None, claim._replace(lineage_sha256='0' * 64))),
-                            ('not a home record', (raw, RECORD.source_hash, None, NS(**claim._asdict())))):
+                            ('not a home record', (raw, RECORD.source_hash, None, NS(**claim._asdict()))),
+                            ('a prior altered under its digest', (raw, RECORD.source_hash, None,
+                             claim._replace(k1_prior=MappingProxyType({'alakazam': GOOD_PRIOR['alakazam']}))))):
             with self.subTest(case=label):
                 with self.assertRaises(ValueError) as caught:
                     W.check_compile(*args)
@@ -204,13 +297,41 @@ class CompileGateTests(unittest.TestCase):
         self.assertIn('must be bound by search_world_source.bind', str(caught.exception))
         W.check_compile(NS(metadata=NS(source_hash=DEFAULT.source_hash)), DEFAULT.source_hash, None)
 
-    def test_bind_home_serves_only_verified_tables(self):
-        for tables in (_Sealed(), _Sealed(name=DEC)):
-            with self.subTest(tables=vars(tables)):
-                with self.assertRaises(ValueError) as caught:
-                    W.bind_home(tables, {})
-                    raise _past('bind_home')
-                self.assertIn('bind_home serves the verified tables of a declared set source', str(caught.exception))
+    def test_bind_home_takes_a_name_and_roots_and_loads_once_itself(self):
+        self.assertEqual(list(inspect.signature(W.bind_home).parameters),
+                         ['name', 'set_source_root', 'mechanics_root', 'metadata'])
+        roots = dict(set_source_root='/dec', mechanics_root='/mechanics')
+        with mock.patch.object(set_source, 'load_with_vocabulary_document', side_effect=_past('the load')):
+            for bad in ('pinned', UserString(DEC), None, 'sets-00000000', [DEC]):
+                with self.subTest(name=bad):
+                    with self.assertRaises(set_source.SetSourceError):
+                        W.bind_home(bad, metadata={}, **roots)
+        source = NS(metadata=NS(source_hash=RECORD.source_hash))
+        tables = NS(world=NS(source=source, k1_prior={'alakazam': (Fraction(3, 4), Fraction(1, 4)), 'raichu': (1,)},
+                             team_model_path=W._team_model_path(DEC)))
+        document = set_source.write_declaration(dict(tokens=['species:Alakazam'], oov_buckets=16, aliases={}), DEC)
+        seen = {}
+        from gpu_engine import device_public_worlds as plans
+        from pokezero import v5_contract
+        with mock.patch.object(set_source, 'load_with_vocabulary_document',
+                               side_effect=lambda *a, **kw: seen.update(load=(a, kw)) or (tables, document)), \
+                mock.patch.object(v5_contract, 'source_variant_census',
+                                  return_value={'source_rows_sha256': RECORD.source_rows_sha256}), \
+                mock.patch('pokezero.determinization.generator_team_rules',
+                           return_value=NS(sha256=ST.PACK[DEC]['team_model'][1])), \
+                mock.patch.object(plans, 'compile_source', side_effect=lambda *a, **kw: seen.update(compile=(a, kw)) or 'bound'):
+            self.assertEqual(W.bind_home(DEC, metadata={'m': 1}, **roots), (tables, document, 'bound'))
+        self.assertEqual(seen['load'], ((DEC,), roots))
+        args, kwargs = seen['compile']
+        self.assertEqual(args, (source, {'m': 1}))
+        claim = kwargs.pop('home')
+        self.assertEqual(kwargs, dict(expected_source_hash=RECORD.source_hash, expected_source_rows_sha256=RECORD.source_rows_sha256))
+        self.assertIs(type(claim), W.HomePin)
+        self.assertEqual(tuple(claim), (DEC, PIN.sha256, RECORD.sha256, RECORD.source_hash, RECORD.source_rows_sha256, GOOD_PRIOR,
+                                        RECORD.k1_prior_sha256, W._team_model_path(DEC), ST.PACK[DEC]['team_model'][1],
+                                        None, None, None))
+        self.assertIs(type(claim.k1_prior), MappingProxyType)
+        self.assertIs(type(claim.k1_prior['raichu'][0]), Fraction)
 
     def test_the_bound_source_has_an_optional_home_field(self):
         from gpu_engine import device_public_worlds as plans
@@ -241,20 +362,20 @@ class AdmissionTests(unittest.TestCase):
         encoder = _home_source()
         self._held(encoder, None)   # the catalog stand-in has no compiled device binding either: equal
         catalog = NS(source=NS(source_hash=RECORD.source_hash), masks=NS(set_posterior_law=3))
-        with _prior_ok():
+        with _content_ok():
             self.assertEqual(W.admit_encoder(catalog, encoder), [])
 
     def test_a_home_encoder_refuses_another_catalog_or_an_unverified_record(self):
         encoder = _home_source()
         self._held(encoder, 'home-binding')
         catalog = NS(source=NS(source_hash=RECORD.source_hash), masks=NS(set_posterior_law=3))
-        with _prior_ok():
+        with _content_ok():
             problems = W.admit_encoder(catalog, encoder)
         self.assertEqual(problems, [f'the catalog must be compiled from the genuine encoder source of its home set source {DEC}'])
         problems = W.admit_encoder(catalog, _home_source(_home(seal=None)))
         self.assertEqual(len(problems), 1)
         self.assertIn('UNVERIFIED_HOME_SET_SOURCE', problems[0])
-        with _prior_ok():   # a verified home whose source's census is not the lineage's (relabelled rows)
+        with _content_ok():   # a verified home whose source's census is not the lineage's (relabelled rows)
             wrong = _home_source(_home(source_rows_sha256='0' * 64), source_rows_sha256='0' * 64)
             self.assertIn('UNVERIFIED_HOME_SET_SOURCE', W.admit_encoder(catalog, wrong)[0])
 
@@ -279,7 +400,7 @@ class AdmissionTests(unittest.TestCase):
                  ('no encoder: the catalog names the home', dict(catalog=dec_catalog),
                   f'the world pin must not be the home set source {DEC}'))
         for label, kwargs, message in cases:
-            with self.subTest(case=label), _prior_ok():
+            with self.subTest(case=label), _content_ok():
                 with self.assertRaises(ValueError) as caught:
                     W.admit(world, world_prior='law3', **kwargs)
                     raise _past(label)
@@ -314,7 +435,7 @@ class RequestTests(unittest.TestCase):
         self.assertIsNone(W.home_problem({W.HOME_KEY: IDENTITY}, None))   # the default never asks (the key stays unexpected)
 
     def test_a_home_source_refuses_the_default_pin_identity(self):
-        with _prior_ok():
+        with _content_ok():
             problem = W.request_problem({W.REQUEST_KEY: W.compact_identity('pinned')}, _home_source())
         self.assertEqual(problem, f'SEARCH_TABLES_NOT_SERVED: this server serves the search tables of its home set source {DEC}')
         self.assertIsNone(W.request_problem({W.REQUEST_KEY: W.compact_identity('pinned')}, _default_source()))
@@ -327,15 +448,15 @@ class ProtocolWorldTests(unittest.TestCase):
 
     def test_the_k1_prior_team_model_and_weights_of_a_home_source_are_its_own(self):
         from gpu_engine import phase_d_protocol_world as protocol
-        prior = MappingProxyType({'alakazam': (1,)})
-        source = _home_source(_home(k1_prior=prior))
-        with _prior_ok(), \
+        prior = GOOD_PRIOR
+        source = _home_source()
+        with _content_ok(), \
                 mock.patch('pokezero.determinization.generator_team_rules', side_effect=lambda path=None: path), \
                 mock.patch.dict(protocol._GENERATOR_WEIGHTS, clear=True):
             self.assertIs(protocol._k1_prior(source), prior)
             self.assertEqual(protocol._team_rules(source), W._team_model_path(DEC))
             self.assertIs(protocol.table_source(source), source)
-            self.assertEqual(protocol._generator_weights(source), {'alakazam': (1.0,)})
+            self.assertEqual(protocol._generator_weights(source), {'alakazam': (0.75, 0.25), 'raichu': (1.0,)})
             self.assertEqual(list(protocol._GENERATOR_WEIGHTS), [('home', DEC, RECORD.k1_prior_sha256)])
         default = _default_source()
         self.assertIs(protocol.table_source(default), default.original)   # the default: its original, as before
@@ -352,7 +473,7 @@ class ProtocolWorldTests(unittest.TestCase):
                     call(raw)
                     raise _past(call.__name__)
                 self.assertIn('UNVERIFIED_SEARCH_TABLE_SOURCE', str(caught.exception))
-        with _prior_ok(), self.assertRaises(ValueError) as caught:
+        with _content_ok(), self.assertRaises(ValueError) as caught:
             protocol._team_rules(_home_source(_home(seal=None)))
             raise _past('team rules')
         self.assertIn('UNVERIFIED_HOME_SET_SOURCE', str(caught.exception))
@@ -373,7 +494,7 @@ class ConstructorTests(unittest.TestCase):
 
     def test_a_declared_home_constructor_serves_the_home_contract(self):
         from pokezero.live_protocol_actor import ActorContract
-        with _prior_ok():
+        with _content_ok():
             made = self._make(_home_source(), set_source=DEC)
         self.assertEqual(made.set_source, DEC)
         self.assertEqual(made.actor_contract, ActorContract.for_set_source(DEC))
@@ -386,14 +507,14 @@ class ConstructorTests(unittest.TestCase):
                   f"but this consumer is built on '{DEC}'"),
                  ('the default is never declared', _default_source(), dict(set_source='pinned'), "is never declared"))
         for label, source, extra, message in cases:
-            with self.subTest(case=label), _prior_ok():
+            with self.subTest(case=label), _content_ok():
                 with self.assertRaises(ValueError) as caught:
                     self._make(source, **extra)
                     raise _past(label)
                 self.assertIn(message, str(caught.exception))
 
     def test_a_home_source_is_its_own_world_source_only(self):
-        with _prior_ok(), self.assertRaises(ValueError) as caught:
+        with _content_ok(), self.assertRaises(ValueError) as caught:
             self._make(_home_source(), encoder_source=_home_source(), set_source=DEC)
             raise _past('separate home world')
         self.assertIn(f"set source '{DEC}': a home source serves as its own world source only", str(caught.exception))
@@ -401,14 +522,14 @@ class ConstructorTests(unittest.TestCase):
     def test_a_declared_home_refuses_the_modes_not_verified_for_it(self):
         for extra, named in ((dict(joint_generator=True), 'joint generation'), (dict(allow_oracle=True), 'oracle requests'),
                              (dict(experimental_public_level_worlds=True), 'public-level worlds')):
-            with self.subTest(mode=named), _prior_ok():
+            with self.subTest(mode=named), _content_ok():
                 with self.assertRaises(ValueError) as caught:
                     self._make(_home_source(), set_source=DEC, **extra)
                     raise _past(named)
                 self.assertIn(f"set source '{DEC}': a declared home does not serve {named}", str(caught.exception))
         from gpu_engine.phase_d_protocol_constructor import ProtocolConstructor
         catalog = _catalog()
-        with _prior_ok(), self.assertRaises(ValueError) as caught:
+        with _content_ok(), self.assertRaises(ValueError) as caught:
             ProtocolConstructor(catalog=catalog, source=_home_source(), metadata={}, owning_config=None, count=8,
                                 functions=NS(catalog=catalog), world_prior='joint', set_source=DEC)
             raise _past('joint prior')
@@ -427,7 +548,7 @@ class ConstructorTests(unittest.TestCase):
 
     def test_prepare_root_requires_the_declared_home_and_keeps_the_default_contract(self):
         from gpu_engine import phase_d_live_worlds as worlds
-        with _prior_ok():
+        with _content_ok():
             home_server = self._bare(_home_source(), DEC)
             with self.assertRaises(worlds.Refusal) as caught:
                 home_server.prepare_root(self._request())
@@ -457,17 +578,37 @@ class LoadInputsTests(unittest.TestCase):
                     raise _past(label)
                 self.assertIn(message, str(caught.exception))
 
+    def _home_args(self):
+        return NS(set_source=DEC, set_source_root='/dec', showdown_root='/mechanics', vocabulary='/v.json',
+                  expected_vocabulary_sha256='b' * 64, metadata='/m.json', expected_metadata_sha256='a' * 64)
+
+    def _git(self, calls):
+        return mock.patch('subprocess.check_output', side_effect=lambda cmd, text: calls.append(cmd) or
+                          ('f76228a1354b5d0f307ca2d16101294ad3a2308b\n' if 'rev-parse' in cmd else ''))
+
     def test_a_declared_home_reads_its_tables_from_its_own_checkout_and_the_mechanics_separately(self):
         from gpu_engine import phase_d_protocol_constructor as C
-        args = NS(set_source=DEC, set_source_root='/dec', showdown_root='/mechanics')
-        calls = []
-        with mock.patch('subprocess.check_output', side_effect=lambda cmd, text: calls.append(cmd) or
-                        ('f76228a1354b5d0f307ca2d16101294ad3a2308b\n' if 'rev-parse' in cmd else '')), \
-                mock.patch.object(set_source, 'load', side_effect=lambda *a, **kw: calls.append((a, kw)) or (_ for _ in ()).throw(_Stop())):
+        git, loads = [], []
+        with self._git(git), mock.patch.object(C, 'read_bound', return_value={}), \
+                mock.patch.object(set_source, 'load', side_effect=lambda *a, **kw: loads.append((a, kw)) or (_ for _ in ()).throw(_Stop())):
             with self.assertRaises(_Stop):
-                C.load_inputs(args)
-        self.assertEqual(calls[-1], ((DEC,), dict(set_source_root='/dec', mechanics_root='/mechanics')))
-        self.assertTrue(all('/mechanics' in cmd for cmd in calls[:-1]))   # the clean-revision check is the mechanics checkout's
+                C.load_inputs(self._home_args())
+        self.assertEqual(loads, [((DEC,), dict(set_source_root='/dec', mechanics_root='/mechanics'))])
+        self.assertTrue(git and all('/mechanics' in cmd for cmd in git))   # the clean-revision check is the mechanics checkout's
+
+    def test_load_home_inputs_binds_once_and_holds_the_file_to_the_recomputed_document(self):
+        from gpu_engine import phase_d_protocol_constructor as C
+        expected = set_source.write_declaration(dict(tokens=['species:Alakazam'], oov_buckets=16, aliases={}), DEC)
+        files = {'/v.json': dict(expected, tokens=['species:Raichu']), '/m.json': {'vocabulary': {}}}
+        seen = []
+        tables = NS(category_vocabulary=_Sealed(), world=_Sealed())
+        with self._git([]), mock.patch.object(C, 'read_bound', side_effect=lambda path, digest: files[path]), \
+                mock.patch.object(W, 'bind_home', side_effect=lambda *a, **kw: seen.append((a, kw)) or (tables, expected, 'bound')):
+            with self.assertRaises(ValueError) as caught:
+                C.load_inputs(self._home_args())
+                raise _past('the vocabulary document')
+        self.assertIn(f"category vocabulary document: not set source '{DEC}''s lineage vocabulary", str(caught.exception))
+        self.assertEqual(seen, [((DEC,), dict(set_source_root='/dec', mechanics_root='/mechanics', metadata={'vocabulary': {}}))])
 
     def test_naming_the_home_as_search_tables_is_refused(self):
         from gpu_engine import phase_d_protocol_constructor as C
@@ -482,12 +623,12 @@ class LoadInputsTests(unittest.TestCase):
 
     def test_the_vocabulary_document_must_be_the_lineage_document(self):
         from gpu_engine import phase_d_protocol_constructor as C
+        self.assertFalse(hasattr(C, 'vocabulary_from_lineage_document'))   # private: fed only what load_home_inputs loaded
         vocabulary = NS(size=RECORD.category_vocab_size)
-        tables = NS(name=DEC, category_vocabulary=vocabulary)
+        tables = NS(category_vocabulary=vocabulary)
         expected = set_source.write_declaration(dict(tokens=['a'], oov_buckets=16, aliases={}), DEC)
-        with mock.patch.object(set_source, 'vocabulary_document', return_value=dict(expected)), \
-                mock.patch('pokezero.live_protocol_actor._vocab_sha', return_value=RECORD.category_vocabulary_sha256):
-            self.assertIs(C.vocabulary_from_lineage_document(dict(expected), tables), vocabulary)
+        with mock.patch('pokezero.live_protocol_actor._vocab_sha', return_value=RECORD.category_vocabulary_sha256):
+            self.assertIs(C._lineage_vocabulary(dict(expected), DEC, tables, dict(expected)), vocabulary)
             cases = (('not an object', ['a'], 'a category vocabulary document object required'),
                      ('undeclared', {k: v for k, v in expected.items() if not k.startswith('set_source')},
                       f"built on set source 'pinned', but this consumer is built on '{DEC}'"),
@@ -496,13 +637,12 @@ class LoadInputsTests(unittest.TestCase):
             for label, document, message in cases:
                 with self.subTest(case=label):
                     with self.assertRaises(ValueError) as caught:
-                        C.vocabulary_from_lineage_document(document, tables)
+                        C._lineage_vocabulary(document, DEC, tables, dict(expected))
                         raise _past(label)
                     self.assertIn(message, str(caught.exception))
-        with mock.patch.object(set_source, 'vocabulary_document', return_value=dict(expected)), \
-                mock.patch('pokezero.live_protocol_actor._vocab_sha', return_value='0' * 64), \
+        with mock.patch('pokezero.live_protocol_actor._vocab_sha', return_value='0' * 64), \
                 self.assertRaises(ValueError) as caught:
-            C.vocabulary_from_lineage_document(dict(expected), tables)
+            C._lineage_vocabulary(dict(expected), DEC, tables, dict(expected))
             raise _past('vocabulary digest')
         self.assertIn(f"category vocabulary: not set source '{DEC}''s lineage vocabulary", str(caught.exception))
 
@@ -522,12 +662,16 @@ class DeclaredConfigTests(unittest.TestCase):
 
     def test_a_declared_config_needs_its_own_verified_source(self):
         from pokezero import local_showdown as L
-        source = NS(metadata=NS(source_hash=RECORD.source_hash))
+        stack = _content_ok()
+        self.addCleanup(stack.close)
+        source = GOOD_ORIGINAL
         config = L.DeclaredSourceConfig(showdown_root='/sd', set_belief_source=True, declared_set_source=DEC,
                                         declared_belief_source=source)
         with mock.patch.object(L, 'load_gen3_randbat_source_cached', side_effect=_past('the cached default loader')):
             self.assertIs(L._belief_source_of(config), source)
         cases = (('another source', dict(declared_belief_source=NS(metadata=NS(source_hash=DEFAULT.source_hash)))),
+                 ('other content under the same hash', dict(declared_belief_source=ALTERED_ORIGINAL)),
+                 ('unreadable content under the same hash', dict(declared_belief_source=NS(metadata=NS(source_hash=RECORD.source_hash)))),
                  ('no source', dict(declared_belief_source=None)), ('belief source off', dict(set_belief_source=False)))
         for label, change in cases:
             values = dict(showdown_root='/sd', set_belief_source=True, declared_set_source=DEC, declared_belief_source=source)
@@ -541,7 +685,7 @@ class DeclaredConfigTests(unittest.TestCase):
             L.DeclaredSourceConfig(showdown_root='/sd', set_belief_source=True, declared_set_source='pinned',
                                    declared_belief_source=source)
         self.assertIn('is never declared', str(caught.exception))
-        object.__setattr__(config, 'declared_belief_source', NS(metadata=NS(source_hash=DEFAULT.source_hash)))
+        object.__setattr__(config, 'declared_belief_source', ALTERED_ORIGINAL)   # same embedded hash, other content
         # changed after construction: refused at its use
         with mock.patch.object(L, 'load_gen3_randbat_source_cached', side_effect=_past('the cached default loader')), \
                 self.assertRaises(ValueError) as caught:
@@ -858,6 +1002,265 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(order, ['home', 'requests', 'warm', 'pool', 'build'])
 
 
+class HomeAdversaryTests(unittest.TestCase):
+    """WORKER-RULES validator rules 6 to 9 for gpu_engine.search_world_source, by construction. PUBLIC classifies EVERY public
+    callable of the module explicitly, with its exact parameter names (no name or annotation heuristic): a callable missing
+    from it, an extra one, or a changed signature fails the test. Every taker of a home record (an unsealed claim, or a sealed
+    record carried by a bound source) and HomePin's own identity() are fed every malformed generator and must raise exactly
+    PinRefusal: never another exception type, never a returned value. Every taker of a home name must raise exactly
+    SetSourceError (the lineage registry's refusal) for every malformed name, before any checkout is read. Exemptions are
+    listed with their reasons. The positive fixtures are complete (non-empty prior, frozen source and namespaces), and the
+    content cases alter CONTENT under a kept digest."""
+
+    HOME_FIELDS = ('name', 'sha256', 'lineage_sha256', 'source_hash', 'source_rows_sha256', 'k1_prior', 'k1_prior_sha256',
+                   'team_model_path', 'team_model_sha256', 'binding_sha256', 'original', 'seal')
+    # name -> (kind, parameter names, note). Kinds: 'refusal' the module's refusal type; 'home record' the record type (its
+    # own methods are fed every malformed record); 'home source' takes a bound source that may carry a home record; 'home
+    # claim' takes an unsealed home claim; 'home name' takes a declared home's name (where the parameter is `home`, None is
+    # the default home and is served); 'unchanged' existed before the home set source and takes no home record (reason).
+    PUBLIC = {
+        'PinRefusal': ('refusal', None, 'the refusal type'),
+        'WorldPin': ('unchanged', ('name', 'sha256', 'source_hash', 'source_rows_sha256', 'k1_prior', 'k1_prior_sha256',
+                                   'team_model_path', 'team_model_sha256', 'binding_sha256', 'original'),
+                     "unchanged: another search-table pin's world record; not a taker of a home record"),
+        'compact_identity': ('unchanged', ('name',), "unchanged: a search-table pin's identity from the search-table "
+                                                    'registry; not a taker of a home record'),
+        'seal': ('unchanged', ('claim', 'original', 'census', 'binding_sha256'),
+                 'unchanged: seals a world pin claim; not a taker of a home record'),
+        'bind': ('unchanged', ('name', 'showdown_root', 'metadata', 'cache_dir'),
+                 "unchanged: binds another search-table pin's world source by name; not a taker of a home record"),
+        'HomePin': ('home record', HOME_FIELDS, 'its own identity() is fed every malformed record below'),
+        'home_identity': ('home name', ('name',), ''),
+        'home_source_identity': ('home name', ('home',), ''),
+        'known_non_default': ('home name', ('home',), ''),
+        'home_field': ('home name', ('home',), ''),
+        'home_problem': ('home name', ('request', 'home'), ''),
+        'bind_home': ('home name', ('name', 'set_source_root', 'mechanics_root', 'metadata'), 'loads the home itself'),
+        'home_of': ('home source', ('source',), ''),
+        'home_name': ('home source', ('source',), ''),
+        'pin_of': ('home source', ('source',), ''),
+        'refuse_device': ('home source', ('source',), ''),
+        'request_field': ('home source', ('source',), ''),
+        'request_problem': ('home source', ('request', 'source'), ''),
+        'admit': ('home source', ('source', 'catalog', 'world_prior', 'encoder_source', 'joint_plan', 'law_state', 'truth',
+                                  'condition', 'experimental_public_level_worlds', 'joint_generator', 'allow_oracle'), ''),
+        'admit_encoder': ('home source', ('catalog', 'encoder_source'),
+                          'EXEMPT from raising: it reports problems by contract (admit and from_b2 raise them); every '
+                          'generator must make it report the UNVERIFIED_HOME_SET_SOURCE problem'),
+        'check_compile': ('home claim', ('source', 'expected_source_hash', 'world_pin', 'home'), ''),
+        'seal_home': ('home claim', ('claim', 'original', 'census', 'binding_sha256'), ''),
+    }
+    # HomePin's own public attributes besides its fields; tuple's count and index read no identity.
+    RECORD_METHODS = {'identity': 'validates self first (_verified_home)', 'count': "tuple's own; reads no identity",
+                      'index': "tuple's own; reads no identity"}
+    HEX = (('sha256', 64), ('lineage_sha256', 64), ('source_hash', 16), ('source_rows_sha256', 64), ('k1_prior_sha256', 64),
+           ('team_model_sha256', 64))
+
+    def setUp(self):
+        stack = _content_ok()
+        self.addCleanup(stack.close)
+        memo = mock.patch.dict(W._ENCODER_BINDINGS, clear=True)
+        memo.start()
+        self.addCleanup(memo.stop)
+        # The genuine encoder's compiled binding, held (the catalog stand-ins have none either): admit_encoder never
+        # compiles the fixture source; every malformed case is refused before this memo is read.
+        W._ENCODER_BINDINGS[id(GOOD_ORIGINAL)] = (GOOD_ORIGINAL, None)
+
+    def assert_refused(self, label, call, expected=W.PinRefusal, marker=None):
+        with self.subTest(case=label):
+            try:
+                value = call()
+            except Exception as error:   # noqa: BLE001 - the point of the test
+                if type(error) is not expected:
+                    self.fail(f'{label}: raised {type(error).__name__}, not {expected.__name__}: {error}')
+                if marker is not None:
+                    self.assertIn(marker, str(error), label)
+                return
+            self.fail(f'{label}: returned {value!r} instead of refusing')
+
+    def test_every_public_callable_is_classified_with_its_exact_parameters(self):
+        found = {name: value for name, value in vars(W).items()
+                 if not name.startswith('_') and callable(value) and getattr(value, '__module__', None) == W.__name__}
+        self.assertEqual(sorted(found), sorted(self.PUBLIC))
+        for name, value in found.items():
+            if inspect.isclass(value) and issubclass(value, Exception):
+                continue
+            with self.subTest(callable=name):
+                self.assertEqual(tuple(inspect.signature(value).parameters), self.PUBLIC[name][1])
+        self.assertEqual(W.HomePin._fields, self.HOME_FIELDS)
+        self.assertEqual({n for n in dir(W.HomePin) if not n.startswith('_')} - set(self.HOME_FIELDS), set(self.RECORD_METHODS))
+
+    def records(self, good):
+        """Every malformed home record made from `good` (a sealed record or an unsealed claim)."""
+        class Sub(W.HomePin):
+            pass
+
+        def over_long_mutated():
+            record = tuple.__new__(W.HomePin, (*good, ['extra']))
+            record[-1].append('mutated')
+            return record
+
+        def prior(**rows):
+            return MappingProxyType({**dict(GOOD_PRIOR), **rows})
+
+        out = {'over-long': lambda: tuple.__new__(W.HomePin, (*good, ['extra'])),
+               'over-long, extra mutated': over_long_mutated,
+               'shortened': lambda: tuple.__new__(W.HomePin, tuple(good)[:-1]),
+               'subclass': lambda: tuple.__new__(Sub, tuple(good)),
+               'a plain tuple': lambda: tuple(good),
+               'a stand-in with the fields': lambda: NS(**good._asdict()),
+               'an empty name': lambda: good._replace(name=''),
+               'a name with a space': lambda: good._replace(name='sets 24c80eef'),
+               'an empty team model path': lambda: good._replace(team_model_path=''),
+               'another seal': lambda: good._replace(seal=object()),
+               'a bool seal': lambda: good._replace(seal=True),
+               'substituted: the default pin digest': lambda: good._replace(sha256=DEFAULT.sha256),
+               'substituted: another lineage digest': lambda: good._replace(lineage_sha256='0' * 64),
+               'substituted: the default source hash': lambda: good._replace(source_hash=DEFAULT.source_hash),
+               'substituted: other rows': lambda: good._replace(source_rows_sha256='0' * 64),
+               'substituted: the default prior digest': lambda: good._replace(k1_prior_sha256=DEFAULT.k1_prior_sha256),
+               'substituted: another team model path': lambda: good._replace(team_model_path='/elsewhere.json'),
+               'substituted: another team model digest': lambda: good._replace(team_model_sha256='0' * 64),
+               'substituted: the default name': lambda: good._replace(name='pinned'),
+               'substituted: an unregistered name': lambda: good._replace(name='sets-00000000'),
+               'prior: a dict': lambda: good._replace(k1_prior=dict(GOOD_PRIOR)),
+               'prior: empty': lambda: good._replace(k1_prior=MappingProxyType({})),
+               'prior: an int key': lambda: good._replace(k1_prior=MappingProxyType({**dict(GOOD_PRIOR), 7: (Fraction(1),)})),
+               'prior: a str-like key': lambda: good._replace(k1_prior=MappingProxyType(
+                   {UserString('alakazam'): GOOD_PRIOR['alakazam'], 'raichu': GOOD_PRIOR['raichu']})),
+               'prior: an empty row': lambda: good._replace(k1_prior=prior(raichu=())),
+               'prior: a list row': lambda: good._replace(k1_prior=prior(raichu=[Fraction(1)])),
+               'prior: an int in a row': lambda: good._replace(k1_prior=prior(raichu=(1,))),
+               'prior: a float in a row': lambda: good._replace(k1_prior=prior(raichu=(1.0,))),
+               'content under its digest: a prior species removed': lambda: good._replace(
+                   k1_prior=MappingProxyType({'alakazam': GOOD_PRIOR['alakazam']})),
+               'content under its digest: a prior row changed': lambda: good._replace(
+                   k1_prior=prior(alakazam=(Fraction(1, 2), Fraction(1, 2))))}
+        for field in self.HOME_FIELDS:
+            value = getattr(good, field)
+            if type(value) is str:
+                out[f'a str-like {field}'] = lambda f=field, v=value: good._replace(**{f: UserString(v)})
+                out[f'a bool {field}'] = lambda f=field: good._replace(**{f: True})
+        for field, length in self.HEX + ((('binding_sha256', 64),) if good.seal is not None else ()):
+            value = getattr(good, field)
+            out[f'an empty {field}'] = lambda f=field: good._replace(**{f: ''})
+            out[f'an upper-case {field}'] = lambda f=field, v=value: good._replace(**{f: v.upper()})
+            out[f'{field} one character longer'] = lambda f=field, v=value: good._replace(**{f: v + '0'})
+            out[f'{field} not hex'] = lambda f=field, v=value: good._replace(**{f: 'g' + v[1:]})
+        if good.seal is None:
+            out.update({'a seal without a binding or original': lambda: good._replace(seal=W._HOME_SEAL),
+                        'a binding on a claim': lambda: good._replace(binding_sha256=BINDING),
+                        'an original on a claim': lambda: good._replace(original=GOOD_ORIGINAL)})
+        else:
+            out.update({'sealed without a binding': lambda: good._replace(binding_sha256=None),
+                        'sealed without an original': lambda: good._replace(original=None),
+                        'unsealed with a binding and an original': lambda: good._replace(seal=None),
+                        'content under its digest: another source under the same hash': lambda: good._replace(original=ALTERED_ORIGINAL),
+                        'content under its digest: an unreadable source': lambda: good._replace(
+                            original=NS(metadata=NS(source_hash=RECORD.source_hash)))})
+        return out
+
+    def sources(self):
+        """Every malformed bound source: one carrying each malformed sealed record (its own facts otherwise matching), and a
+        genuine record carried by a source whose own facts or content differ."""
+        out = {f'record: {label}': (lambda make=make: _home_source(make(), original=GOOD_ORIGINAL))
+               for label, make in self.records(_home()).items()}
+        out.update({
+            'source: beside a world pin': lambda: _home_source(pin=object()),
+            'source: another source hash': lambda: _home_source(source_hash=DEFAULT.source_hash),
+            'source: a str-like source hash': lambda: _home_source(source_hash=UserString(RECORD.source_hash)),
+            'source: other rows': lambda: _home_source(source_rows_sha256='0' * 64),
+            'source: a str-like binding': lambda: _home_source(binding_sha256=UserString(BINDING)),
+            'source: another binding': lambda: _home_source(binding_sha256='c' * 64),
+            'source: namespaces altered under the binding': lambda: _home_source(
+                vocabulary=MappingProxyType(dict(NAMESPACES, moves=('psychic', 'recover')))),
+            'source: no namespaces': lambda: _home_source(vocabulary=None),
+            'source: another original object, equal content': lambda: _home_source(original=replace(GOOD_ORIGINAL)),
+            'source: an original of another hash': lambda: _home_source(original=replace(GOOD_ORIGINAL, metadata=_Meta(DEFAULT.source_hash))),
+        })
+        return out
+
+    def test_the_positive_fixtures_are_admitted(self):
+        home, claim = _home(), _claim()
+        self.assertEqual(W.HomePin.identity(home), IDENTITY)
+        self.assertEqual(W.HomePin.identity(claim), IDENTITY)
+        source = _home_source(home)
+        self.assertIs(W.home_of(source), home)
+        self.assertEqual(W.home_name(source), DEC)
+        self.assertIsNone(W.pin_of(source))
+        self.assertIsNone(W.refuse_device(source))
+        self.assertEqual(W.request_field(source), {})
+        self.assertIsNone(W.request_problem({}, source))
+        catalog = NS(source=NS(source_hash=RECORD.source_hash), masks=NS(set_posterior_law=3))
+        self.assertIsNone(W.admit(source, catalog=catalog, world_prior='law3'))
+        self.assertIsNone(W.admit(_default_source(), catalog=catalog, world_prior='law3', encoder_source=source))
+        with self.assertRaises(W.PinRefusal) as caught:   # a genuine home encoder beside its own pin: refused, but not as unverified
+            W.admit(_world_pin_source(), catalog=catalog, world_prior='law3', encoder_source=source)
+        self.assertNotIn('UNVERIFIED_HOME_SET_SOURCE', str(caught.exception))
+        self.assertIsNone(W.check_compile(NS(metadata=NS(source_hash=RECORD.source_hash)), RECORD.source_hash, None, claim))
+        self.assertEqual((W.home_identity(DEC), W.home_field(DEC), W.home_problem({W.HOME_KEY: IDENTITY}, DEC)),
+                         (IDENTITY, {W.HOME_KEY: IDENTITY}, None))
+        self.assertEqual(W.home_source_identity(DEC), (RECORD.source_hash, RECORD.source_rows_sha256))
+        self.assertEqual(W.known_non_default(DEC), frozenset({DEFAULT.source_hash}))
+
+    def test_the_records_own_method_refuses_every_malformed_record(self):
+        for good in (_home(), _claim()):
+            for label, make in self.records(good).items():
+                self.assert_refused(f'identity <- {"sealed" if good.seal else "claim"}: {label}',
+                                    lambda: W.HomePin.identity(make()))
+        record = tuple.__new__(W.HomePin, (*_home(), ['extra']))
+        self.assert_refused('identity before mutating the extra element', lambda: record.identity())
+        record[-1].append('mutated')
+        self.assert_refused('identity after mutating the extra element', lambda: record.identity())
+
+    def test_every_home_source_taker_refuses_every_malformed_source(self):
+        catalog = NS(source=NS(source_hash=RECORD.source_hash), masks=NS(set_posterior_law=3))
+        takers = {'home_of': W.home_of, 'home_name': W.home_name, 'pin_of': W.pin_of, 'refuse_device': W.refuse_device,
+                  'request_field': W.request_field, 'request_problem': lambda s: W.request_problem({}, s),
+                  'admit (source)': lambda s: W.admit(s, catalog=catalog, world_prior='law3'),
+                  'admit (encoder_source beside a default world)': lambda s: W.admit(
+                      _default_source(), catalog=catalog, world_prior='law3', encoder_source=s)}
+        marked = {'admit (encoder_source beside a world pin)': lambda s: W.admit(
+            _world_pin_source(), catalog=catalog, world_prior='law3', encoder_source=s)}
+        self.assertEqual({k.split(' ')[0] for k in (*takers, *marked)} | {'admit_encoder'},
+                         {n for n, (kind, _, _) in self.PUBLIC.items() if kind == 'home source'})
+        for label, make in self.sources().items():
+            for taker, call in takers.items():
+                self.assert_refused(f'{taker} <- {label}', lambda: call(make()))
+            for taker, call in marked.items():   # refused in any case: the problem must be the unverified home
+                self.assert_refused(f'{taker} <- {label}', lambda: call(make()), marker='UNVERIFIED_HOME_SET_SOURCE')
+            with self.subTest(case=f'admit_encoder <- {label}'):   # exempt from raising (PUBLIC): it reports
+                problems = W.admit_encoder(catalog, make())
+                self.assertTrue(any('UNVERIFIED_HOME_SET_SOURCE' in p for p in problems), problems)
+
+    def test_every_home_claim_taker_refuses_every_malformed_claim(self):
+        raw = NS(metadata=NS(source_hash=RECORD.source_hash))
+        takers = {'check_compile': lambda c: W.check_compile(raw, RECORD.source_hash, None, c),
+                  'seal_home': lambda c: W.seal_home(c, original=_Sealed(), census=_Sealed(), binding_sha256=BINDING)}
+        self.assertEqual(set(takers), {n for n, (kind, _, _) in self.PUBLIC.items() if kind == 'home claim'})
+        cases = dict(self.records(_claim()), **{'a sealed record': _home})
+        for label, make in cases.items():
+            for taker, call in takers.items():
+                self.assert_refused(f'{taker} <- {label}', lambda: call(make()))
+
+    def test_every_home_name_taker_refuses_every_malformed_name_before_any_checkout(self):
+        names = {'a str-like name': UserString(DEC), 'bytes': DEC.encode(), 'the default': 'pinned',
+                 'an unregistered name': 'sets-00000000', 'an int': 3, 'a bool': True, 'a list': [DEC], 'empty': '',
+                 'upper-case': DEC.upper()}
+        takers = {'home_identity': W.home_identity, 'home_source_identity': W.home_source_identity,
+                  'known_non_default': W.known_non_default, 'home_field': W.home_field,
+                  'home_problem': lambda n: W.home_problem({W.HOME_KEY: IDENTITY}, n),
+                  'bind_home': lambda n: W.bind_home(n, set_source_root='/nonexistent/dec', mechanics_root='/nonexistent/pin',
+                                                     metadata={})}
+        self.assertEqual(set(takers), {n for n, (kind, _, _) in self.PUBLIC.items() if kind == 'home name'})
+        with mock.patch.object(set_source, 'load_with_vocabulary_document', side_effect=_past('the load')):
+            for label, name in names.items():
+                for taker, call in takers.items():
+                    self.assert_refused(f'{taker} <- {label}', lambda: call(name), expected=set_source.SetSourceError)
+            for taker in ('home_identity', 'bind_home'):   # their parameter is a name: None is not the default home there
+                self.assert_refused(f'{taker} <- None', lambda: takers[taker](None), expected=set_source.SetSourceError)
+
+
 @unittest.skipUnless(ROOT and NEW_ROOT, 'needs built checkouts of both pins (and POKEZERO_SEARCH_TABLES_ROOT_24C80EEF)')
 class RealHomeTests(unittest.TestCase):
     """A real declared home: set_source.load's tables bound by bind_home, sealed, and served on its own tables."""
@@ -869,8 +1272,8 @@ class RealHomeTests(unittest.TestCase):
         out = subprocess.run(['node', str(generator), ROOT, '1', '0', DEFAULT.showdown_commit], capture_output=True, text=True,
                              timeout=300, check=True).stdout
         cls.metadata = dict(vocabulary=json.loads(out.splitlines()[0])['vocabulary'])
-        cls.tables = set_source.load(DEC, set_source_root=NEW_ROOT, mechanics_root=ROOT)
-        cls.home = W.bind_home(cls.tables, cls.metadata)
+        cls.tables, cls.document, cls.home = W.bind_home(DEC, set_source_root=NEW_ROOT, mechanics_root=ROOT,
+                                                         metadata=cls.metadata)
         cls.world = W.bind(DEC, NEW_ROOT, cls.metadata)
         raw = ST.load_source('pinned', ROOT)
         cls.default = plans.compile_source(raw, cls.metadata, expected_source_hash=DEFAULT.source_hash,
@@ -886,6 +1289,9 @@ class RealHomeTests(unittest.TestCase):
         self.assertEqual((home.name, home.lineage_sha256, home.source_hash), (DEC, RECORD.sha256, RECORD.source_hash))
         self.assertEqual(LAW.prior_sha256(home.k1_prior), RECORD.k1_prior_sha256)
         self.assertEqual(generator_team_rules(home.team_model_path).sha256, ST.PACK[DEC]['team_model'][1])
+        self.assertEqual(set_source.source_payload_sha256(home.original), RECORD.source_payload_sha256)
+        self.assertEqual(W.HomePin.identity(home), IDENTITY)
+        self.assertEqual(set_source.read_declaration(self.document), (DEC, RECORD.sha256))
         self.assertIsNone(W.pin_of(self.home))
         self.assertNotIn(self.home.binding_sha256, (self.world.binding_sha256, self.default.binding_sha256))
         W.refuse_device(self.home)

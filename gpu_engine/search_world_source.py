@@ -22,9 +22,12 @@ pool mixing pins is an operator error that fails loudly with pin-mismatch refusa
 
 The home set source (pokezero.set_source; docs/set_source.md). A server's root encoder is built on one set source, its
 HOME: the default pin (``pinned``: no home record, everything above exactly as before), or a declared pin read from the
-served archive. A declared home's source is bound by bind_home from set_source.load's verified tables and carries a sealed
-HomePin (an immutable named tuple; the seal is checked by home_of at every use against values built independently from
-the lineage registry and the search-table registry). For such a source "default" means "home": pin_of treats it as a
+served archive. A declared home's source is bound by bind_home(name, roots), which takes the home's name and checkout roots
+and loads its tables itself (one set_source.load; never tables from its caller), and carries a sealed HomePin: an immutable
+named tuple that every reader, its own identity() included, re-validates in full before it reads a field (_home_ok: the
+exact class and length, the exact type of every field, digest syntax, the descriptor against values built independently
+from the lineage and search-table registries, and the K1 prior's and the frozen source's content recomputed against the
+lineage's digests; home_of also recomputes the source's binding from its content). For such a source "default" means "home": pin_of treats it as a
 default source, the known non-default hashes are every registered pin's but the home's (known_non_default), the genuine
 encoder is the home's (its source hash and variant-row digest taken from the lineage record), and the home's K1 prior and
 team model (search_tables.world_tables of the home pin) replace the module defaults (phase_d_protocol_world). A request
@@ -37,6 +40,7 @@ relabelling hashes before compilation, private attribute writes, long-lived shar
 hand-edited law snapshot rows.
 """
 import hashlib
+import json
 from dataclasses import dataclass, field
 from fractions import Fraction
 from types import MappingProxyType
@@ -109,8 +113,9 @@ def _descriptor_ok(pin):
 
 class HomePin(NamedTuple):
     """A declared home set source's facts, carried by its bound source (bind_home). An immutable named tuple; verified only
-    when seal_home sealed it (``seal`` is the module's private mark) and home_of re-checks every descriptor field against the
-    lineage and search-table registries at each use."""
+    when seal_home sealed it (``seal`` is the module's private mark). Every reader, its own identity() included, re-validates
+    it in full before it reads a field (_home_ok: the checklist of _home_intact, the descriptor against the lineage and
+    search-table registries, and the K1 prior's and the frozen source's content against the lineage's digests)."""
     name: str
     sha256: str                 # the search-table pin's digest
     lineage_sha256: str         # the lineage record's digest (set_source_sha256)
@@ -125,8 +130,49 @@ class HomePin(NamedTuple):
     seal: object = None
 
     def identity(self):
-        """The compact identity a declared home's requests, responses and READY carry: {name, sha256 (lineage digest)}."""
-        return home_identity(self.name)
+        """The compact identity a declared home's requests, responses and READY carry: {name, sha256 (lineage digest)}, read
+        from the lineage registry after the record itself is re-validated in full (_verified_home; PinRefusal otherwise)."""
+        return home_identity(_verified_home(self).name)
+
+
+# A home record's digest fields and the exact length of each (lowercase hexadecimal); its other str fields are the name
+# and the team model path. binding_sha256 is None on a claim and a 64-character digest once sealed.
+_HOME_HEX = MappingProxyType({'sha256': 64, 'lineage_sha256': 64, 'source_hash': 16, 'source_rows_sha256': 64,
+                              'k1_prior_sha256': 64, 'team_model_sha256': 64})
+_HOME_RECORD_REFUSAL = 'UNVERIFIED_HOME_SET_SOURCE: not an intact home record of its declared set source'
+
+
+def _hex(value, length):
+    return type(value) is str and len(value) == length and all(c in '0123456789abcdef' for c in value)
+
+
+def _prior_intact(prior):
+    """A home's K1 prior in content: exactly a read-only mapping view, non-empty, every key a non-empty str and every row a
+    non-empty tuple of exact Fractions (by type identity)."""
+    if type(prior) is not MappingProxyType or len(prior) == 0:
+        return False
+    return all(type(key) is str and key and type(row) is tuple and row and all(type(p) is Fraction for p in row)
+               for key, row in prior.items())
+
+
+def _home_intact(home):
+    """The validator checklist for an immutable record (WORKER-RULES.md), in order: the exact class (no subclass), the exact
+    length BEFORE any field is read (tuple.__new__ can make an exact instance with an extra or a missing element), the exact
+    type of every field, then values: the name non-empty printable ASCII, every digest lowercase hex of its exact length, the
+    team model path non-empty, the K1 prior in content (_prior_intact), and the seal state: an unsealed claim has no binding,
+    original or seal; a sealed record has a 64-character binding digest, its original and exactly this module's seal."""
+    if type(home) is not HomePin or tuple.__len__(home) != len(HomePin._fields):
+        return False
+    values = {field: tuple.__getitem__(home, index) for index, field in enumerate(HomePin._fields)}
+    if any(type(values[field]) is not str for field in ('name', 'team_model_path', *_HOME_HEX)):
+        return False
+    name = values['name']
+    if not (0 < len(name) <= 128 and name.isascii() and name.isprintable() and ' ' not in name and values['team_model_path']
+            and all(_hex(values[field], length) for field, length in _HOME_HEX.items()) and _prior_intact(values['k1_prior'])):
+        return False
+    if values['seal'] is None:
+        return values['binding_sha256'] is None and values['original'] is None
+    return values['seal'] is _HOME_SEAL and _hex(values['binding_sha256'], 64) and values['original'] is not None
 
 
 def home_identity(name):
@@ -157,9 +203,10 @@ def known_non_default(home):
 
 
 def _home_descriptor_ok(home):
-    """A home record's descriptor against values built independently: the lineage record and the search-table registry."""
+    """A home record, intact (_home_intact, first), whose descriptor is the values built independently: the lineage record
+    and the search-table registry."""
     from pokezero import set_source as declared
-    if type(home) is not HomePin:
+    if not _home_intact(home):
         return False
     try:
         record = declared.lineage(home.name)
@@ -184,18 +231,79 @@ def _prior_digest(prior):
     return held[1]
 
 
+_HOME_ORIGINALS = {}   # id(original) -> (original, its recomputed payload digest or None): once per object, the object held
+
+
+def _original_digest(original):
+    """The payload digest (set_source.source_payload_sha256) of a sealed home's frozen source, recomputed from its content
+    once per object (the object is held; compile_source's copy is deeply frozen); None when its content cannot be read."""
+    held = _HOME_ORIGINALS.get(id(original))
+    if held is None or held[0] is not original:
+        from pokezero import set_source as declared
+        try:
+            digest = declared.source_payload_sha256(original)
+        except Exception:   # noqa: BLE001 - content that cannot be read is refused by the caller (no digest)
+            digest = None
+        held = _HOME_ORIGINALS[id(original)] = (original, digest)
+    return held[1]
+
+
+def _home_ok(home):
+    """Whether `home` is a home record every reader may read: intact and its descriptor the registries' (_home_descriptor_ok),
+    its K1 prior's content hashing to the recorded (and lineage) prior digest, and, once sealed, its frozen source's content
+    hashing to the lineage's payload digest. An embedded digest is a claim: each is recomputed from the content it names."""
+    from pokezero import set_source as declared
+    if not _home_descriptor_ok(home):
+        return False
+    if _prior_digest(home.k1_prior) != home.k1_prior_sha256:
+        return False
+    return home.seal is None or _original_digest(home.original) == declared.lineage(home.name).source_payload_sha256
+
+
+def _verified_home(home):
+    """`home` after _home_ok; PinRefusal otherwise."""
+    if not _home_ok(home):
+        raise PinRefusal(_HOME_RECORD_REFUSAL)
+    return home
+
+
+_HOME_BINDINGS = {}   # (id(source), pin, lineage digest) -> (source, its recomputed binding or None), the source held
+
+
+def _binding_digest(source, home):
+    """The binding compile_source records for a declared home's own source, recomputed from the source's content (its
+    engine namespaces, source hash and variant-row digest) and the home's verified name and lineage digest, once per source
+    object (held); None when the source's content cannot be read."""
+    key = (id(source), home.name, home.lineage_sha256)
+    held = _HOME_BINDINGS.get(key)
+    if held is None or held[0] is not source:
+        from .device_public_worlds import SCHEMA
+        try:
+            namespaces = {name: list(values) for name, values in source.vocabulary.items()}
+            document = (SCHEMA, source.source_hash, source.source_rows_sha256, namespaces,
+                        ('set_source', home.name, home.lineage_sha256))
+            digest = hashlib.sha256(json.dumps(document, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+        except Exception:   # noqa: BLE001 - content that cannot be read is refused by the caller (no digest)
+            digest = None
+        held = _HOME_BINDINGS[key] = (source, digest)
+    return held[1]
+
+
 def home_of(source):
-    """The verified home record a bound source carries, None for a source without one (the default home). A home that is
-    unsealed, altered, carried beside a world pin, or not this very source's own is refused."""
+    """The verified home record a bound source carries, None for a source without one (the default home). The record is
+    re-validated in full first (_home_ok); a home that is unsealed, malformed, altered in content under a kept digest,
+    carried beside a world pin, or not this very source's own (its hashes, rows, binding recomputed from the source's
+    content, and the very original the seal holds) is refused."""
     home = getattr(source, 'home', None)
     if home is None:
         return None
-    if (type(home) is not HomePin or home.seal is not _HOME_SEAL or not _home_descriptor_ok(home)
+    if (not _home_ok(home) or home.seal is not _HOME_SEAL
+            or any(type(getattr(source, name, None)) is not str for name in ('source_hash', 'source_rows_sha256', 'binding_sha256'))
             or getattr(source, 'pin', None) is not None or _hashes(source) != {home.source_hash}
             or getattr(source, 'source_rows_sha256', None) != home.source_rows_sha256
-            or getattr(source, 'binding_sha256', None) != home.binding_sha256 or home.binding_sha256 is None
-            or getattr(source, 'original', None) is not home.original or home.original is None
-            or _prior_digest(home.k1_prior) != home.k1_prior_sha256):
+            or getattr(source, 'binding_sha256', None) != home.binding_sha256
+            or getattr(source, 'original', None) is not home.original
+            or _binding_digest(source, home) != home.binding_sha256):
         raise PinRefusal('UNVERIFIED_HOME_SET_SOURCE: the source does not carry its own verified home set source')
     return home
 
@@ -229,8 +337,7 @@ def check_compile(source, expected_source_hash, world_pin, home=None):
     hash, never beside a world pin (seal_home then verifies everything else)."""
     hashes = _hashes(source) | {expected_source_hash}
     if home is not None:
-        if (world_pin is not None or type(home) is not HomePin or home.seal is not None or not _home_descriptor_ok(home)
-                or hashes != {home.source_hash}):
+        if world_pin is not None or not _home_ok(home) or home.seal is not None or hashes != {home.source_hash}:
             raise PinRefusal('UNVERIFIED_HOME_SET_SOURCE: a home claim binds only its own declared set source, without a world pin')
         return
     if world_pin is None:
@@ -276,15 +383,17 @@ def seal_home(claim, *, original, census, binding_sha256):
     """The sealed home record of `claim` for the frozen `original` compile_source built (with its census and final binding),
     after checking every fact against values built independently: the lineage and search-table registries, the prior's
     digest and coverage, the team model's digest, and the ordered variant census and species coverage against the pin's
-    authenticated generator manifest (as seal() does for a world pin)."""
-    from pokezero import set_posterior_law as LAW
+    authenticated generator manifest (as seal() does for a world pin). The claim is re-validated in full first (_home_ok);
+    the sealed record is built fresh from the registries' values (never the claim's) and re-validated in full, its frozen
+    source's content against the lineage's payload digest."""
+    from pokezero import set_posterior_law as LAW, set_source as declared
     from pokezero.determinization import generator_team_rules
     from pokezero.generator_weights import generator_weights_from_payload
-    if type(claim) is not HomePin or claim.seal is not None or not _home_descriptor_ok(claim):
+    if not _home_ok(claim) or claim.seal is not None:
         raise PinRefusal('UNVERIFIED_HOME_SET_SOURCE: a home claim binds only its own declared set source, without a world pin')
-    expected_hash, expected_rows = home_source_identity(claim.name)
-    trusted = ST.search_table_pin(claim.name)
-    if original.metadata.source_hash != expected_hash or census['source_rows_sha256'] != expected_rows:
+    record = declared.lineage(claim.name)
+    trusted = ST.search_table_pin(record.pin)
+    if original.metadata.source_hash != record.source_hash or census['source_rows_sha256'] != record.source_rows_sha256:
         raise PinRefusal(f'home set source {claim.name}: source differs from its lineage')
     manifest = generator_weights_from_payload(original, ST.pack_payload(trusted.name, 'generator_weights'),
                                               ST.PACK[trusted.name]['generator_weights'][1], showdown_commit=trusted.showdown_commit,
@@ -295,17 +404,14 @@ def seal_home(claim, *, original, census, binding_sha256):
         if tuple(v.variant_id for v in universe.variants) != tuple(manifest.species[key].variant_ids):
             raise PinRefusal(f'home set source {claim.name}: variant order differs from its manifest ({key})')
     prior = MappingProxyType({key: tuple(Fraction(p) for p in row) for key, row in claim.k1_prior.items()})
-    if set(prior) != set(original.universes) or LAW.prior_sha256(prior) != home_source_identity_prior(claim.name):
+    if set(prior) != set(original.universes) or LAW.prior_sha256(prior) != record.k1_prior_sha256:
         raise PinRefusal(f'home set source {claim.name}: K1 prior differs')
-    if generator_team_rules(claim.team_model_path).sha256 != ST.PACK[trusted.name]['team_model'][1]:
+    if generator_team_rules(_team_model_path(trusted.name)).sha256 != ST.PACK[trusted.name]['team_model'][1]:
         raise PinRefusal(f'home set source {claim.name}: team model differs')
-    return claim._replace(k1_prior=prior, binding_sha256=binding_sha256, original=original, seal=_HOME_SEAL)
-
-
-def home_source_identity_prior(home):
-    """The K1 prior digest a declared home's lineage records."""
-    from pokezero import set_source as declared
-    return declared.lineage(home).k1_prior_sha256
+    sealed = HomePin(record.pin, trusted.sha256, record.sha256, record.source_hash, record.source_rows_sha256, prior,
+                     record.k1_prior_sha256, _team_model_path(trusted.name), ST.PACK[trusted.name]['team_model'][1],
+                     binding_sha256, original, _HOME_SEAL)
+    return _verified_home(sealed)
 
 
 def refuse_device(source):
@@ -332,22 +438,28 @@ def bind(name, showdown_root, metadata, *, cache_dir=None):
                                                expected_source_rows_sha256=census['source_rows_sha256'], world_pin=claim)
 
 
-def bind_home(tables, metadata):
-    """The bound source of a declared home set source: `tables` are set_source.load's (every table rebuilt from the pin's
-    checkout and compared with its lineage record), compiled with a home claim that compile_source seals (seal_home)."""
+def bind_home(name, *, set_source_root, mechanics_root, metadata):
+    """(tables, vocabulary document, bound source) of declared home set source `name`. It takes the name and the two checkout
+    roots, never tables: ONE set_source.load of the pin's checkout against the mechanics checkout, called here
+    (set_source.load_with_vocabulary_document: every table rebuilt and compared with the lineage record, and the lineage's
+    runtime vocabulary document recomputed from the vocabulary just loaded), and the source just loaded compiled with a home
+    claim that compile_source seals (seal_home). A malformed name refuses (SetSourceError) before any checkout is read."""
     from pokezero import set_source as declared, v5_contract
     from pokezero.determinization import generator_team_rules
     from . import device_public_worlds
-    if type(tables) is not declared.SetSourceTables:
-        raise PinRefusal('bind_home serves the verified tables of a declared set source (set_source.load) only')
-    record = declared.lineage(tables.name)
+    record = declared.lineage(name)
+    tables, document = declared.load_with_vocabulary_document(record.pin, set_source_root=set_source_root,
+                                                              mechanics_root=mechanics_root)
+    source = tables.world.source
     trusted = ST.search_table_pin(record.pin)
-    census = v5_contract.source_variant_census(tables.source)
+    census = v5_contract.source_variant_census(source)
     claim = HomePin(record.pin, trusted.sha256, record.sha256, record.source_hash, census['source_rows_sha256'],
-                    MappingProxyType({k: tuple(v) for k, v in tables.world.k1_prior.items()}), trusted.k1_prior_sha256,
-                    tables.world.team_model_path, generator_team_rules(tables.world.team_model_path).sha256)
-    return device_public_worlds.compile_source(tables.source, metadata, expected_source_hash=record.source_hash,
-                                               expected_source_rows_sha256=record.source_rows_sha256, home=claim)
+                    MappingProxyType({k: tuple(Fraction(p) for p in v) for k, v in tables.world.k1_prior.items()}),
+                    trusted.k1_prior_sha256, tables.world.team_model_path,
+                    generator_team_rules(tables.world.team_model_path).sha256)
+    bound = device_public_worlds.compile_source(source, metadata, expected_source_hash=record.source_hash,
+                                                expected_source_rows_sha256=record.source_rows_sha256, home=claim)
+    return tables, document, bound
 
 
 _ENCODER_BINDINGS = {}
@@ -415,13 +527,16 @@ def _catalog_home(catalog):
 def admit(source, *, catalog, world_prior, encoder_source=_ABSENT, joint_plan=None, law_state=None, truth=None,
           condition=None, experimental_public_level_worlds=False, joint_generator=False, allow_oracle=False):
     """The verified pin of `source` when its worlds may be drawn in this configuration, None for a default source (and
-    nothing else is checked; a declared home's own source is a default source). Another pin requires a catalog compiled
+    nothing else is checked but the encoder source's home record, when it carries one; a declared home's own source is a
+    default source). Another pin requires a catalog compiled
     from the server's home source (where the encoder source is given, its home and its compiled binding against that genuine
     source's; else the home the catalog's source names), a world pin other than the home, declared law 3, world prior
     model, law3 or law3-uncapped, and no joint plan or generator, law snapshot, oracle roster or condition, or public-level
     mode."""
     pin = pin_of(source)
     if pin is None:
+        if encoder_source is not _ABSENT:
+            home_name(encoder_source)   # a malformed or unverified home record on the encoder source refuses; nothing else runs
         return None
     problems = []
     home = _encoder_home(encoder_source)[0] if encoder_source is not _ABSENT else _catalog_home(catalog)

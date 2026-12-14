@@ -120,11 +120,16 @@ including `pinned` encoder + another pin's worlds). For a declared archive:
 
 - `--set-source-root` is required (the pin's built checkout, a separate argument from `--showdown-root`, the mechanics
   checkout; neither is inferred from the other). `--set-source`, when given, must equal the declaration.
-- Every encoder table comes from `set_source.load` (never the shared cached loader): the source, the lineage's category
-  vocabulary (the `--vocabulary` document must be exactly `set_source.vocabulary_document`), the K1 prior. Dex, engine
+- Every encoder table comes from one `set_source.load` (never the shared cached loader), made by
+  `search_world_source.bind_home(NAME, set_source_root=..., mechanics_root=..., metadata=...)`, which takes the name and
+  roots, never tables: the source, the lineage's category vocabulary (the `--vocabulary` document must equal the
+  document recomputed from the vocabulary just loaded, `set_source.load_with_vocabulary_document`), the K1 prior. Dex, engine
   metadata and mechanics stay the mechanics checkout's. The actor contract is `ActorContract.for_set_source(NAME)`, and
   the owning config's belief source is the verified source object (`local_showdown.DeclaredSourceConfig`).
-- "Default" becomes "home": the home's bound source (`search_world_source.bind_home`) carries a sealed `HomePin`; the
+- "Default" becomes "home": the home's bound source (`search_world_source.bind_home`) carries a sealed `HomePin`, an
+  immutable named tuple that every reader (its own `identity()` included) re-validates in full before reading a field:
+  exact class and length, exact field types, digest syntax, the descriptor against the lineage and search-table
+  registries, and the K1 prior's and the frozen source's content recomputed against the lineage's digests; the
   known non-default hashes are every registered pin's but the home's (the default pin's included); the genuine encoder
   source is the home's (source hash and variant-row digest from the lineage record); with world = encoder = home the
   historical default path runs on the home's K1 prior, team model and generator weights (`search_tables.world_tables` of
