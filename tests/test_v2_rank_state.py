@@ -296,17 +296,20 @@ class MainWiringTests(unittest.TestCase):
                 self.assertEqual(calls.count(name), 1)
                 self.assertEqual(guarded.get(name), 1)
         source = inspect.getsource(v2_fused.main)
-        self.assertIn("context['declared'] = dict(context['declared'], rank_state_digests=v2_rank_state.SCHEMA)", source)
+
+        def at(text):
+            self.assertIn(text, source)          # a missing call site fails by assertion, not by index()'s error
+            return source.index(text)
+        at("context['declared'] = dict(context['declared'], rank_state_digests=v2_rank_state.SCHEMA)")
         # The restore check runs right after the native load, before the trainer is built (so before any update).
-        self.assertLess(source.index('check_restored_rank_state(runtime, reports, own_checkpoint, distribution)'),
-                        source.index("log('RESUMED'"))
-        self.assertLess(source.index('check_restored_rank_state('), source.index('trainer = v2t.Trainer(runtime)'))
-        self.assertLess(source.index('_load_committed_checkpoint(checkpoint'), source.index('check_restored_rank_state('))
+        restore = at('check_restored_rank_state(runtime, reports, own_checkpoint, distribution)')
+        self.assertLess(at('_load_committed_checkpoint(checkpoint'), restore)
+        self.assertLess(restore, at("log('RESUMED'"))
+        self.assertLess(restore, at('trainer = v2t.Trainer(runtime)'))
         # The commit record is added after the round report is reduced and before the round is appended.
-        self.assertLess(source.index('report = distribution.reduce_report(report)'),
-                        source.index("report['rank_state'] = committed_rank_state(runtime, distribution)"))
-        self.assertLess(source.index("report['rank_state'] = committed_rank_state(runtime, distribution)"),
-                        source.index('reports.append('))
+        record = at("report['rank_state'] = committed_rank_state(runtime, distribution)")
+        self.assertLess(at('report = distribution.reduce_report(report)'), record)
+        self.assertLess(record, at('reports.append('))
 
     def test_a_resume_that_drops_or_adds_the_flag_refuses(self):
         def contract(on):
