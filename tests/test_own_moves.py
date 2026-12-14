@@ -131,9 +131,10 @@ class OwnMoveStateTests(unittest.TestCase):
         for revision, sleep_talk in ((APRIL, 15), (DECEMBER, 14)):
             with self.subTest(revision=revision):
                 got = states(lines, r3, revision)
+                self.assertEqual(got['snorlax'].reason, '')
+                self.assertIsNotNone(got['snorlax'].pp)
                 self.assertEqual(dict(zip(got['snorlax'].moves, got['snorlax'].pp)),
                                  {'bodyslam': 21, 'rest': 15, 'sleeptalk': sleep_talk, 'curse': 15})
-                self.assertEqual(got['snorlax'].reason, '')
                 self.assert_matches_carry(lines, r3, simulator_revision=revision)
 
     def test_typed_hidden_power_charges_the_generic_key(self):
@@ -253,8 +254,9 @@ class SleepTalkPressureRevisionTests(unittest.TestCase):
         for revision, sleep_talk in expected_sleep_talk:
             with self.subTest(revision=revision):
                 got = states(lines, current, revision)
-                self.assertEqual(dict(zip(got['snorlax'].moves, got['snorlax'].pp))['sleeptalk'], sleep_talk)
                 self.assertEqual(got['snorlax'].reason, '')
+                self.assertIsNotNone(got['snorlax'].pp)
+                self.assertEqual(dict(zip(got['snorlax'].moves, got['snorlax'].pp))['sleeptalk'], sleep_talk)
                 OwnMoveStateTests.assert_matches_carry(self, lines, current, simulator_revision=revision)
 
     def test_dragged_out_by_roar_after_a_called_foe_move(self):

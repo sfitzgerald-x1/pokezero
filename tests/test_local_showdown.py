@@ -3713,6 +3713,26 @@ class LocalShowdownSimulatorRevisionTest(unittest.TestCase):
                 self._feed(env._belief_engine, SLEEP_TALK_INTO_PRESSURE)
                 self.assertEqual(_sleep_talk_uses(env._belief_engine), uses)
 
+    def test_self_move_states_replay_the_checkout_revision(self) -> None:
+        # Own PP: Sleep Talk's called Body Slam into the Pressure foe, then dragged out (tests/test_own_moves.py).
+        from test_own_moves import APRIL, DECEMBER, MAX, _sleep_talk_then, line, request
+
+        lines = _sleep_talk_then('|move|p1a: Snorlax|Body Slam|p2a: Absol|[from]Sleep Talk',
+                                 '|move|p2a: Absol|Roar|p1a: Snorlax', '|drag|p1a: Gengar|Gengar, L80|300/300', '|turn|3')
+        current = request('Gengar', rqid=3)
+        dex = SimpleNamespace(move_info=lambda key: SimpleNamespace(max_pp=MAX[key]))
+        for revision, sleep_talk in ((APRIL, 15), (DECEMBER, 14)):
+            with self.subTest(revision=revision):
+                env = self._env(revision)
+                self.assertEqual(env._simulator_revision, revision)
+                env._lines = [*lines, line(current)]
+                env._latest_requests = {"p1": current}
+                with mock.patch.object(local_showdown_module, "load_showdown_dex_cached", return_value=dex):
+                    rows = {row.ident: row for row in env.self_move_states("p1")}
+                self.assertEqual(rows["snorlax"].reason, "")
+                self.assertIsNotNone(rows["snorlax"].pp)
+                self.assertEqual(dict(zip(rows["snorlax"].moves, rows["snorlax"].pp))["sleeptalk"], sleep_talk)
+
     def test_unregistered_checkout_revision_refuses(self) -> None:
         from pokezero.belief import SimulatorRevisionError
 
