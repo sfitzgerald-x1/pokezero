@@ -121,7 +121,10 @@ def run_scenario(path, sim, wire, python, admitted, report):
                 if views['present'] is None and views['removed'] is None:
                     report['both_refused'][reader] += 1
                     key = '%s: %s' % (reader, str(refusals['present'])[:160])
-                    report['both_refused_reasons'][key] = report['both_refused_reasons'].get(key, 0) + 1
+                    entry = report['both_refused_reasons'].setdefault(key, dict(views=0, cases=[]))
+                    entry['views'] += 1
+                    if lane['name'] not in entry['cases']:
+                        entry['cases'].append(lane['name'])
                     continue
                 report['compared'] += 1
                 if _same(views['present'], views['removed']):
