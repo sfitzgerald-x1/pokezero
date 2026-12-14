@@ -75,7 +75,7 @@ REGISTERED_REGISTRATION_SHA256 = None
 _COMMON = ('registration.bound', 'lineage.record',
            'binding.class', 'binding.rows', 'binding.aliases', 'binding.index', 'binding.encode', 'binding.shared',
            'dex.root', 'dex.head', 'dex.compiled_tree', 'dex.object', 'dex.content',
-           'node.path', 'node.sha256', 'node.version', 'node.build',
+           'node.path', 'node.sha256', 'node.version', 'node.build', 'node.process',
            'actor.contract', 'actor.pairing', 'actor.padding')
 EXPECTED_ITEMS = MappingProxyType({
     # The real declared source (bridge pairs, the real-wire slice): the full lineage.
@@ -234,6 +234,52 @@ class Registration:
         return json.loads(self.blob)
 
 
+_EXE_SHA = {}   # (pid, start time) -> sha256 of /proc/<pid>/exe
+
+
+def _proc_start(pid):
+    return Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[19]
+
+
+def node_children(root_pid=None):
+    """Every live descendant of ``root_pid`` (this process) executing Node, as the KERNEL reports it: the executable
+    actually running (readlink /proc/<pid>/exe, and the sha256 of that image, read through /proc/<pid>/exe), its
+    root variables from /proc/<pid>/environ, its cmdline and cwd. None where /proc is unavailable."""
+    if not Path('/proc/self/exe').exists():
+        return None
+    root_pid = os.getpid() if root_pid is None else root_pid
+    parent = {}
+    for entry in Path('/proc').iterdir():
+        if entry.name.isdigit():
+            try:
+                parent[int(entry.name)] = int((entry / 'stat').read_text().rsplit(')', 1)[1].split()[1])
+            except (OSError, ValueError, IndexError):
+                continue
+    descendants, frontier = set(), {root_pid}
+    while frontier:
+        frontier = {pid for pid, ppid in parent.items() if ppid in frontier} - descendants
+        descendants |= frontier
+    found = []
+    for pid in sorted(descendants):
+        try:
+            exe = os.readlink(f'/proc/{pid}/exe')
+            if not Path(exe.replace(' (deleted)', '')).name.startswith('node'):
+                continue
+            key = (pid, _proc_start(pid))
+            if key not in _EXE_SHA:
+                with open(f'/proc/{pid}/exe', 'rb') as handle:
+                    _EXE_SHA[key] = hashlib.file_digest(handle, 'sha256').hexdigest()
+            environ = dict(item.split('=', 1) for item in
+                           Path(f'/proc/{pid}/environ').read_bytes().decode(errors='replace').split('\0') if '=' in item)
+            found.append(dict(pid=pid, exe=exe, sha256=_EXE_SHA[key],
+                              roots={name: environ.get(name) for name in ROOT_VARIABLES},
+                              cmdline=Path(f'/proc/{pid}/cmdline').read_bytes().decode(errors='replace')
+                              .split('\0')[:8], cwd=os.readlink(f'/proc/{pid}/cwd')))
+        except (OSError, ValueError):
+            continue            # exited while being read
+    return found
+
+
 def load_registration(path, sha256=None):
     """The runtime registration (dex root/head/compiled tree/content, Node path/sha/version/build, actor pairing), as
     its file's bytes. ``sha256``, when given, must be the file's."""
@@ -312,6 +358,7 @@ class Seal:
         self._owners = []               # this unit's (P owner, its record): rechecked against the dex it recorded
         self.unit_watch = {}            # this unit's P-owner seals
         self.p_sealed_rechecked = 0
+        self.node_processes = {}         # (pid, exe sha256) -> record of every Node child verified
         self.refusal = None
 
     # -- bookkeeping
@@ -349,9 +396,46 @@ class Seal:
                 self.refusal = self.refusal or dict(code='REFUSE_CONSUMED_MUTATED', item=name, detail=detail)
                 raise ConsumedRefusal('REFUSE_CONSUMED_MUTATED', name, detail)
         self._recheck_dex_consumption(unit)
+        self.verify_node_processes(unit)
         self.p_sealed_rechecked += len(self.unit_watch)
         self.unit_watch, self._owners = {}, []      # the unit's P owners are released here
         self.rechecks += 1
+
+    def verify_node_processes(self, unit=None):
+        """Every live Node child runs the registered executable (path and sha256 of the running image) with the
+        registered root in its environment. Returns how many were verified now."""
+        if self.node_path is None:
+            return 0
+        import platform
+        arch = ARCH_NAMES.get(platform.machine(), platform.machine())
+        sha = (self.registration['node']['arch'].get(arch) or {}).get('sha256')
+        root = self.registration['dex']['roots'].get(self.cluster)
+        children = node_children()
+        if children is None:
+            return 0
+        for child in children:
+            problems = []
+            if child['exe'] != self.node_path:
+                problems.append(f'runs {child["exe"]}, registered {self.node_path}')
+            if child['sha256'] != sha:
+                problems.append(f'its running image is sha256 {child["sha256"]}, registered {sha}')
+            wrong = {k: v for k, v in child['roots'].items() if v is not None and str(Path(v).resolve()) != root}
+            if wrong:
+                problems.append(f'its environment names root {wrong}, registered {root}')
+            if problems:
+                detail = f'Node child {child["pid"]}' + (f' (unit {unit})' if unit is not None else '') + ': ' + \
+                         '; '.join(problems)
+                self.items['node.process'] = dict(ok=False, detail=detail[:2000])
+                self.refusal = self.refusal or dict(code='REFUSE_CONSUMED_NODE', item='node.process', detail=detail)
+                raise ConsumedRefusal('REFUSE_CONSUMED_NODE', 'node.process', detail)
+            self.node_processes.setdefault(f'{child["pid"]}:{child["sha256"][:12]}',
+                                           dict(exe=child['exe'], sha256=child['sha256'], cmdline=child['cmdline'],
+                                                cwd=child['cwd'], first_unit=unit))
+        if self.node_processes and not self.items.get('node.process', {}).get('ok'):
+            self._pass('node.process', verified=len(self.node_processes))
+        elif self.node_processes:
+            self.items['node.process']['verified'] = len(self.node_processes)
+        return len(children)
 
     def _recheck_dex_consumption(self, unit):
         """Where the Python reader records every dex it was handed (a2_python_constructed.dex_consumption: site, key,
@@ -397,7 +481,7 @@ class Seal:
                     p_items=list(P_ITEMS), p_owners_expected=p_owners_expected, p_owners_checked=len(p_ok),
                     p_owners=[dict(case=o['case'], owner=o['owner'], ok=o in p_ok) for o in self.p_owners],
                     sealed={name: dict(digest=w[3]) for name, w in sorted(self.watch.items())},
-                    rechecks=self.rechecks, p_sealed_rechecked=self.p_sealed_rechecked, refusal=self.refusal, reasons=sorted(set(reasons)),
+                    node_processes=self.node_processes, rechecks=self.rechecks, p_sealed_rechecked=self.p_sealed_rechecked, refusal=self.refusal, reasons=sorted(set(reasons)),
                     complete=not reasons)
 
     # -- P owners
@@ -627,6 +711,9 @@ def _check(seal, consumed, registration, registration_sha256):
     seal._require('node.build', ident['build_sha256'] == per_arch.get('build_sha256'),
                   f'Node build {ident["build_sha256"]} on {arch}', sha256=ident['build_sha256'])
     seal._seal('node.binary', lambda: node_path, lambda p: _file_sha(p))
+    if node_children() is None:
+        seal._fail('node.process', 'no /proc: the executables of the child processes cannot be verified here')
+    seal.verify_node_processes('check')    # passes once a Node child has been verified (rechecked every unit)
 
     # prior
     if c.mode == 'declared':

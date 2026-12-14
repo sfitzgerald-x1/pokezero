@@ -50,6 +50,13 @@ def registration_of(document, monkeypatch):
     return reg
 
 
+def spawn_node(binary, **environ):
+    """A live Node child of this process (as the P bridge and the simulators are), with the root variables of this
+    process's environment unless overridden."""
+    import subprocess
+    return subprocess.Popen([str(binary), '-e', 'setInterval(() => {}, 1e6)'], env=dict(os.environ, **environ))
+
+
 @pytest.fixture
 def env(monkeypatch, real, tmp_path):
     """Root variables at the checkout, the source registered by hash (as prepare_readers does), and the measured
@@ -61,7 +68,10 @@ def env(monkeypatch, real, tmp_path):
     path = tmp_path / 'registration.json'
     path.write_bytes(registration_of(real.registration, monkeypatch).blob)
     reg = CC.load_registration(path, hashlib.sha256(path.read_bytes()).hexdigest())
-    return SimpleNamespace(reg=reg, document=reg.document)
+    child = spawn_node(NODE)
+    yield SimpleNamespace(reg=reg, document=reg.document, child=child)
+    child.kill()
+    child.wait()
 
 
 def consumed(real, *, vocabulary=None, law=None, belief_tables=None, **overrides):
@@ -408,13 +418,17 @@ def test_witness_refuses_the_declared_source_registered_after_the_check(real, en
 # ----------------------------------------------------------------------------------------------------- every slot
 
 @pytest.fixture
-def sealed(real, env, monkeypatch, tmp_path):
+def sealed(real, env, monkeypatch, tmp_path, request):
     """A full declared seal with the law on and two P owners, over private copies where a slot is mutated in place."""
     from pokezero import dex as D, recorded_encoder_runner as RER, set_posterior_tables as T
     from pokezero.local_showdown import DeclaredSourceConfig
     from gpu_engine import device_set_posterior as DSP
     node = tmp_path / 'node'
     shutil.copy2(NODE, node)
+    env.child.kill()
+    env.child.wait()
+    child = spawn_node(node)
+    request.addfinalizer(lambda: (child.kill(), child.wait()))
     document = copy.deepcopy(env.document)
     document['node']['paths'] = {'test': str(node.resolve())}
     reg = registration_of(document, monkeypatch)
@@ -431,7 +445,7 @@ def sealed(real, env, monkeypatch, tmp_path):
     owner = _p_owner(real, config)
     owner.contract = c.contract
     seal.consumed.vocabulary = v
-    return SimpleNamespace(seal=seal, c=c, v=v, dex=dex, node=node, tables=tables, owner=owner,
+    return SimpleNamespace(seal=seal, c=c, v=v, dex=dex, node=node, child=child, tables=tables, owner=owner,
                            key=(real.source.metadata.source_hash, T.k1_prior), DSP=DSP, D=D, RER=RER)
 
 
@@ -480,6 +494,8 @@ def test_mutated_after_seal_dex_cache_slot(sealed, real, monkeypatch):
 
 
 def test_mutated_after_seal_node_binary(sealed):
+    sealed.child.kill()
+    sealed.child.wait()                     # a running image cannot be written
     with open(sealed.node, 'ab') as handle:
         handle.write(b'\0')
     refuses('REFUSE_CONSUMED_MUTATED', 'node.binary', lambda: sealed.seal.recheck('u'))
@@ -551,3 +567,44 @@ def test_consumed_from_readers_reaches_the_readers_objects(real, env):
     readers = readers._replace(factory=SimpleNamespace(catalog=SimpleNamespace(vocabulary=fresh_vocabulary(real))))
     c = CC.consumed_from_readers(readers, node_paths=dict(runner=NODE))
     refuses('REFUSE_CONSUMED_BINDING', 'binding.shared', lambda: CC.check_consumed(c, env.reg))
+
+
+# ----------------------------------------------------------------------------------------------------- child processes
+
+def test_node_process_reads_the_running_image(real, env):
+    seal = CC.check_consumed(consumed(real), env.reg)
+    record = seal.items['node.process']
+    assert record['ok'] and record['verified'] >= 1
+    assert any(v['sha256'] == env.document['node']['arch'][next(iter(env.document['node']['arch']))]['sha256']
+               for v in seal.node_processes.values())
+
+
+def test_refuses_a_child_running_another_node_image(real, env, tmp_path):
+    seal = CC.check_consumed(consumed(real), env.reg)
+    other = tmp_path / 'node-other'
+    shutil.copy2(NODE, other)
+    with open(other, 'ab') as handle:
+        handle.write(b'\0')
+    child = spawn_node(other)
+    try:
+        refuses('REFUSE_CONSUMED_NODE', 'node.process', lambda: seal.recheck('unit-1'))
+    finally:
+        child.kill()
+        child.wait()
+
+
+def test_refuses_a_child_launched_against_another_root(real, env):
+    seal = CC.check_consumed(consumed(real), env.reg)
+    child = spawn_node(NODE, **{name: WRONG_ROOT for name in CC.ROOT_VARIABLES})
+    try:
+        refuses('REFUSE_CONSUMED_NODE', 'node.process', lambda: seal.recheck('unit-1'))
+    finally:
+        child.kill()
+        child.wait()
+
+
+def test_no_node_child_leaves_node_process_unchecked(real, env):
+    env.child.kill()
+    env.child.wait()
+    record = CC.check_consumed(consumed(real), env.reg).final(p_owners_expected=0)
+    assert not record['complete'] and 'node.process' in record['missing']
