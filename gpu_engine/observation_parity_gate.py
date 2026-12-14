@@ -1274,8 +1274,9 @@ def _timing(record):
     out.flush()
 
 
-class StepLimit(Exception):
-    """--max-steps reached (development runs only)."""
+class StepLimit(BaseException):
+    """--max-steps reached (development runs only). A BaseException, so the gate driver's own `except Exception`
+    (which turns any advance failure into HARNESS_ERROR) does not swallow it."""
 
 
 class _Advance(NamedTuple):
@@ -1529,6 +1530,13 @@ class BridgeWorker:
         identity_ok = (bound is not None and not mismatched and not obs.channel_mismatch and not obs.display_violations
                        and not adapted_outside)
         first_ineligible, reason = eligible_steps(bound if bound is not None else record)
+        game_identity = 'ok' if identity_ok else 'refused'
+        if record['status'] == 'STEP_LIMIT':
+            # DEVELOPMENT ONLY: a step-limited prefix has no complete comparison digest to bind; its views, Stage 1
+            # and parity are computed over the prefix and the pair is marked unverified (never qualifying).
+            identity_ok = bound is not None and not obs.channel_mismatch and not obs.display_violations and not adapted_outside
+            game_identity = 'prefix_unverified' if identity_ok else 'refused'
+            first_ineligible, reason = record['request_steps'] or 0, None
         rows = decision_rows(obs, identity_ok=identity_ok, first_ineligible=first_ineligible, fault=self.fault,
                              source_tree=self.source_tree, parity=parity)
         diverged = first_ineligible <= (record['request_steps'] or 0) and reason is not None
@@ -1543,7 +1551,7 @@ class BridgeWorker:
         pair_row = dict(schema=R.SCHEMA_PAIR, pair=pair, comparison_digest=record.get('comparison_digest'),
             bridge_comparison_digest=None if bound is None else bound.get('comparison_digest'),
             request_steps=record['request_steps'], status=record['status'],
-            game_identity='ok' if identity_ok else 'refused', identity_mismatched_keys=mismatched,
+            game_identity=game_identity, identity_mismatched_keys=mismatched,
             channel_mismatch=obs.channel_mismatch, display_violations=obs.display_violations,
             removed_line_kinds=dict(obs.removed_kinds), removed_outside_bridge_set=adapted_outside,
             request_law_refused_boundaries=self.lane.request_law_refused_boundaries(), pre_tick=obs.pre_tick_log,
@@ -1811,7 +1819,7 @@ def _bridge_pairs(text):
 def _source_tree():
     import subprocess
     head = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
-    return head or os.environ.get('A2_SOURCE_COMMIT') or None
+    return head or os.environ.get('A2_SOURCE_COMMIT') or os.environ.get('A2_COMMIT') or None
 
 
 def main(argv=None):
