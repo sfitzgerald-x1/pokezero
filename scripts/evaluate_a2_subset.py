@@ -78,7 +78,9 @@ KINDS = ('clean', 'fault', 'overlay', 'nseat', 'companion')
 FAMILIES = ('pp', 'item', 'sleep', 'seat')
 ANCHOR_FAMILY = {'S-PP': 'pp', 'S-ITEM': 'item', 'S-SLEEP': 'sleep'}
 CLASSIFIED = ('UNANCHORED_SIMULATOR', 'NOT_REPRESENTED')
-ANCHOR_STATUS = ('ok', 'fail', 'excluded') + CLASSIFIED
+# 'omitted' (reason 'terminal' only): own S-PP.effective and S-SLEEP.normalized cells at the terminal boundary; counted
+# by boundary kind, never as passed, and enumerated like the classified cells.
+ANCHOR_STATUS = ('ok', 'fail', 'excluded', 'omitted') + CLASSIFIED
 # The one (anchor, key) each classification may apply to.
 
 # Registered exclusion reasons (extension 1 item 5): copied PP slots, and undetermined item possession from the
@@ -156,7 +158,8 @@ BELIEF_READERS = ('D', 'W')
 # The archived frozen plan copies (registration/ACCEPTANCE-PLAN.<sha8>.md) that register the tolerance.
 REGISTERED_PLAN_SHA256 = ('9ea43d66d78053e400db8580f8d0bd4dee7deae71c763dbad8b2de8a7a2d51e3',
                           '3a69a71f4ceb9ec7bca4ce98bb649e5bb1a07f12e1b1a6a82dd86fbda6e6945c',
-                          '070d3483ab4bf44f8d75e4a3ecbcf2f90834c03078b30342e0043af775e5ba14')
+                          '070d3483ab4bf44f8d75e4a3ecbcf2f90834c03078b30342e0043af775e5ba14',
+                          '509b2da192494113d2533990d4b6599ceaed8355d43b5293dcb939245d047b78')
 # The frozen removal list per run kind (extension 5(c)): witness runs may remove the whole |debug| kind plus exactly two
 # whole lines, counted under '-nothing' ('|-nothing') and 'bigerror_ev_limit' (the 510-EV-limit warning); slice and
 # bridge pairs only |debug|; the real-wire leg nothing at all.
@@ -164,7 +167,9 @@ REMOVABLE = {'witness': ('debug', '-nothing', 'bigerror_ev_limit'), 'slice': ('d
 # Every registered section this evaluator relies on, by header prefix; --plan refuses unless its copy has all of them.
 REQUIRED_PLAN_SECTIONS = ('Addendum A2 (', 'Addendum A2, extension 1 (', 'Addendum A2, extension 2 (', 'A2 extension 3 (',
                           'A2 extension 4 (', 'A2 extension 5 (', 'A2 extension 5, preregistration note (',
-                          'A2 extension 5, note on |debug| lines (', 'A2 extension 5(c), note on the frozen removal list (')
+                          'A2 extension 5, note on |debug| lines (', 'A2 extension 5(c), note on the frozen removal list (',
+                          'A2 extension 5(d–e), registration note (', 'A2 note: the reviewer\'s ruling on own PP and P activation (',
+                          'A2 registration note (2026-12-14 17:03Z')
 # A1 source facts. 'attract' (bool) against each reader's PublicFacts.active[side].volatiles containing 'attract' (the
 # holder must be that side's active) and the A1 rows' sim bit; 'attract_source' (stable physical index, -1 none)
 # against the A1 hook's rows (a1_source.jsonl: engine_source and sim_source), joined on (case, step, side, physical).
@@ -441,6 +446,10 @@ def check_anchors(run, v):
         if a['status'] == 'excluded':
             allowed = EXCLUSION_REASONS[a['anchor'].split('.')[0]]
             if a['reason'] not in allowed:v.fail(run.name, 'anchors', f'{where}: exclusion reason {a["reason"]!r}')
+        if a['status'] == 'omitted':
+            if a['reason'] != 'terminal' or a['anchor'] not in ('S-PP.effective', 'S-SLEEP.normalized') or a['observer'] != a['side']:
+                v.fail(run.name, 'classified', f'{where}: omitted only for own terminal S-PP.effective / S-SLEEP.normalized')
+            v.count(f'omitted.terminal.{a["anchor"]}')
         if a['status'] in CLASSIFIED:
             prefix, reason = CLASSIFIED_RULE[a['status']]
             if not a['anchor'].startswith(prefix) or a['reason'] != reason:
@@ -797,6 +806,20 @@ def activation_ledger(runs, roster, manifest_mod, manifest_path, v, out_path=Non
     return first
 
 
+def check_pp_validity(run, manifest, v):
+    """A missing PP validity fails wherever the manifest writes OPP_MOVE_PP_VALID_OFFSET for that role and reader."""
+    for (source, case, step), readers in sorted(run.fact_at.items()):
+        for reader in READERS:
+            for obs in readers[reader]:
+                for role, group in (('own', obs.get('own')), ('opponent', obs.get('opponent'))):
+                    if not manifest.writes(role, 'numeric', 'OPP_MOVE_PP_VALID_OFFSET', reader):continue
+                    for mon in group or []:
+                        if not isinstance(mon, dict):continue
+                        valid = mon.get('pp_valid_cols') or []
+                        if len(valid) < len(mon.get('moves') or []) or any(x is None for x in valid):
+                            v.fail(run.name, 'pp_validity', f'{case} step {step}: {reader} {role} physical {mon.get("physical")} lacks PP validity')
+
+
 def check_no_conflicts(run, v):
     """A clean run shows no pin conflict in any reader on any witness: the disjoint-pin injection runs only in its own
     control run."""
@@ -827,16 +850,17 @@ def load_applicability(path, entry='enumerate_cells'):
     return module, hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-# The registered applicability predicates (gpu_engine/a2_applicability.py, as of a5ae1ae0c): any other file refuses.
-REGISTERED_APPLICABILITY_SHA256_PREFIX = '182e75a7a9c4003388dc9edb4ee7ab0ddabb89be77394590b9005d8e3667f91e'
+# The registered applicability predicates (gpu_engine/a2_applicability.py at 01df289e, registered 17:03Z): any other
+# file refuses. Called as enumerate_cells(boundary, capabilities, own_pp_readers_from(manifest)).
+REGISTERED_APPLICABILITY_SHA256_PREFIX = 'c96def45399d8d3c5e8fde57ac6660079886de96f205cdd166767a31a6748e91'
 CELL_KEY = ('source', 'case', 'step', 'observer', 'side', 'physical', 'anchor', 'key', 'reader', 'status', 'reason')
-SET_EQUAL = ('excluded',) + CLASSIFIED
+SET_EQUAL = ('excluded', 'omitted') + CLASSIFIED
 
 
-def check_unanchored(run, module, capabilities, v):
+def check_unanchored(run, module, capabilities, v, own_pp_readers=()):
     enumerated, denominators = set(), {}
     for b in iter_jsonl(run.boundaries_path, BOUNDARY_SCHEMA, ('source', 'case', 'step')):
-        for cell in module.enumerate_cells(b, capabilities):
+        for cell in module.enumerate_cells(b, capabilities, own_pp_readers):
             missing = [f for f in CELL_KEY if f not in cell and f not in ('source', 'case', 'step')]
             if missing:raise Refuse(f'enumerate_cells returned a cell without {missing}')
             if cell['status'] not in SET_EQUAL:raise Refuse(f'enumerate_cells: status {cell["status"]!r}')
@@ -991,13 +1015,17 @@ def evaluate(args):
         doc = read_json(args.belief_universe)
         if not isinstance(doc, dict) or not isinstance(doc.get('scenarios'), list):raise Refuse('--belief-universe: no scenarios list')
         universe = set(doc['scenarios'])
-    module = capabilities = None;inputs = {}
+    module = capabilities = manifest_obj = None;own_pp_readers = ();inputs = {}
+    if args.manifest and args.manifest_module:
+        manifest_obj = load_applicability(args.manifest_module, 'load')[0].load(args.manifest)
     if with_boundaries:
         module, inputs['applicability_sha256'] = load_applicability(args.applicability)
         if not inputs['applicability_sha256'].startswith(REGISTERED_APPLICABILITY_SHA256_PREFIX):
             raise Refuse(f'--applicability sha256 {inputs["applicability_sha256"][:8]} is not the registered '
                          f'{REGISTERED_APPLICABILITY_SHA256_PREFIX}')
         capabilities = read_json(args.capabilities)
+        if manifest_obj is None:raise Refuse('--applicability needs --manifest and --manifest-module (own_pp_readers)')
+        own_pp_readers = module.own_pp_readers_from(manifest_obj)
         inputs['capabilities_sha256'] = hashlib.sha256(Path(args.capabilities).read_bytes()).hexdigest()
     v = Verdict()
     for run in runs:
@@ -1018,7 +1046,8 @@ def evaluate(args):
                                              collector, capabilities, probe, universe, plan_sha256)
             if not any(f['check'] == 'authored' for f in probe.failures):
                 v.fail(run.name, 'controls', 'the authored posterior-tail expectation does not catch the prior corruption')
-        if module is not None:check_unanchored(run, module, capabilities, v)
+        if module is not None:check_unanchored(run, module, capabilities, v, own_pp_readers)
+        if manifest_obj is not None:check_pp_validity(run, manifest_obj, v)
     check_controls(runs, v, nseat)
     if manifest_doc is not None:check_witness_coverage(runs, manifest_doc, v)
     if args.roster:

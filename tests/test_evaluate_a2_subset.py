@@ -26,11 +26,14 @@ import json
 class M:
     def __init__(s, cells):s.cells = set(cells)
     def writes_token(s, token, kind, column, reader):return f"{reader}|{token}:{kind}:{column}" in s.cells
+    def writes(s, role, kind, name, reader):return f"{reader}|{role}:{kind}:{name}" in s.cells
 def load(path):return M(json.load(open(path)).get('written', []))
 def p_setsource_cells(manifest, recipe=None):return []
 '''
 APPLICABILITY = '''
-def enumerate_cells(boundary, capabilities):
+def own_pp_readers_from(manifest):
+    return tuple(r for r in ('D', 'W', 'P') if manifest.writes('own', 'numeric', 'OPP_MOVE_PP_OFFSET', r))
+def enumerate_cells(boundary, capabilities, own_pp_readers):
     out = []
     for cell in boundary.get('classified_hint', []):
         if cell['status'] != 'NOT_REPRESENTED' or not capabilities['readers'][cell['reader']]['knocked_mark']:
@@ -107,6 +110,7 @@ class Fixture:
                                        field='sleep_clause_victims', value=[False] * 6, citation='data/rulesets.ts')])
         # P keeps no knocked-off mark: its item.knocked cell is NOT_REPRESENTED.
         self.universe = None
+        self.manifest_written = ['D|7:numeric:3']
         self.nseat_rows = [dict(step=1, seat=0, diffs=['dev_kind', 'dev_row'])]
         self.plan_sections = ev.REQUIRED_PLAN_SECTIONS
         self.capabilities = {'readers': {'D': {'knocked_mark': True}, 'W': {'knocked_mark': True},
@@ -175,7 +179,7 @@ class Fixture:
         (self.root / 'roster.json').write_text(json.dumps({'schema': 'pokezero.a2.run_roster.v1',
             'runs': [{'name': n, 'kind': 'witness'} for n in self.runs]}))
         (self.root / 'mm.py').write_text(MANIFEST_STUB)
-        (self.root / 'mm.json').write_text(json.dumps({'written': ['D|7:numeric:3']}))
+        (self.root / 'mm.json').write_text(json.dumps({'written': self.manifest_written}))
         (self.root / 'nseat.json').write_text(json.dumps({'schema': 'pokezero.a2.nseat_expected.v1',
                                                           'rows': self.nseat_rows}))
         (self.root / 'plan.md').write_text(''.join(f'## {h}x)\n\ntext\n' for h in self.plan_sections))
@@ -723,6 +727,16 @@ class EvaluatorTests(unittest.TestCase):
             self.assert_fails('frozen_inputs', lambda fx: None)
         finally:
             ev.check_frozen = patched
+
+    def test_missing_pp_validity_fails_where_the_manifest_writes_it(self):
+        def m(fx):
+            fx.manifest_written = ['D|7:numeric:3', 'W|opponent:numeric:OPP_MOVE_PP_VALID_OFFSET']
+            fx.runs['clean']['facts'][1]['facts']['W'][1]['opponent'][0]['pp_valid_cols'] = [None]
+        self.assert_fails('pp_validity', m)
+
+    def test_omitted_only_for_own_terminal_cells(self):
+        self.assert_fails('classified', lambda fx: fx.runs['clean']['anchors'].append(
+            anchor(WIT, 1, name='S-PP.raw', status='omitted', reason='terminal')))
 
     def test_refuses_without_clean_run(self):
         self.assert_refuses(lambda fx: (fx.runs.pop('clean'), fx.runs['companion']['meta'].update(kind='companion')), 'no clean run')
