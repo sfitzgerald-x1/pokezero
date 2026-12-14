@@ -35,6 +35,12 @@ class TeacherCollectionTests(unittest.TestCase):
         from pokezero.v5_phasec import category_binding
         session,old,ledger,calls,indices,history=self.f.setup(stack)
         config=replace(old.config,arm='D')
+        runtime=s.base.driver._checked(session.prepared);catalog=runtime['catalog'];masks=dict(catalog.masks.__dict__)
+        raw_hash=catalog.source.source_hash
+        hex16=raw_hash if (type(raw_hash) is str and len(raw_hash)==16 and all(ch in '0123456789abcdef' for ch in raw_hash)) else hashlib.sha256(str(raw_hash).encode()).hexdigest()[:16]
+        if hex16!=raw_hash:
+            catalog=replace(catalog,source=replace(catalog.source,source_hash=hex16))
+            runtime['catalog']=catalog
         learner_meta={'weights_archive_sha256':'a'*64}
         set_source.write_declaration(learner_meta,'sets-24c80eef')
         mechanics_revision.write_declaration(learner_meta,ENGINE_MECHANICS_REVISION)
@@ -43,12 +49,6 @@ class TeacherCollectionTests(unittest.TestCase):
                 expected_checkpoint_sha256='b'*64,expected_category_vocabulary_sha256=config.category_vocabulary_sha256,
                 expected_label_vocabulary_sha256=config.label_vocabulary.sha256,enable_v5=True,
                 expected_set_source='sets-24c80eef')
-        runtime=s.base.driver._checked(session.prepared);catalog=runtime['catalog'];masks=dict(catalog.masks.__dict__)
-        raw_hash=catalog.source.source_hash
-        hex16=raw_hash if (type(raw_hash) is str and len(raw_hash)==16 and all(ch in '0123456789abcdef' for ch in raw_hash)) else hashlib.sha256(str(raw_hash).encode()).hexdigest()[:16]
-        if hex16!=raw_hash:
-            catalog=replace(catalog,source=replace(catalog.source,source_hash=hex16))
-            runtime['catalog']=catalog
         masks['opponent_tendency_stats_block']=masks.pop('stats_block')
         public_config=LocalShowdownConfig(showdown_root='/literal-source-only',set_belief_source=True,
             category_vocab=catalog.vocabulary,observation_spec=V4_REPLAY_OBSERVATION_SPEC,
