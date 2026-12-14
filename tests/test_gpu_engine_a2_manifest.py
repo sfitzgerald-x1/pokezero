@@ -14,6 +14,8 @@ _spec.loader.exec_module(m)
 
 ITEM_HELD = 70     # a numeric opponent column, written only under the law in this fixture
 SHARED = 5
+BOUND = 90         # an opponent numeric cell whose zero rests on the bound set source
+SOURCE = 'c77b19b6990ed2e5'
 
 
 def _document():
@@ -24,6 +26,8 @@ def _document():
                 for column in range(width):
                     on = column == SHARED or (role == 'opponent' and kind == 'numeric' and column == ITEM_HELD and law)
                     writers[f'{role}|{kind}|{column}'] = dict(D=on, W=on, P=None if role == 'tail' else on)
+                    if role == 'opponent' and kind == 'numeric' and column == BOUND:
+                        writers[f'{role}|{kind}|{column}']['source_hash'] = SOURCE
         cells.append(dict(role='opponent', kind='numeric', column=ITEM_HELD, names=['ITEM_HELD', 'OPP_ITEMS_REMOVED_CREDIT']))
         cells.append(dict(role='move_lanes', kind='numeric', column=SHARED, names=['LEGAL']))
         cells.append(dict(role='switch_lanes', kind='numeric', column=SHARED, names=['LEGAL']))
@@ -82,12 +86,25 @@ class ManifestTests(unittest.TestCase):
         categorical = [[0] * 41 for _ in range(29)]
         numeric[8][ITEM_HELD] = 1.0; numeric[0][SHARED] = 0.5; numeric[3][ITEM_HELD] = 1.0
         categorical[25][7] = 4
-        self.assertEqual(self.manifest.violations('D', numeric, categorical),
+        self.assertEqual(self.manifest.violations('D', numeric, categorical, run_source_hash=SOURCE),
                          [(3, 'numeric', ITEM_HELD), (25, 'categorical', 7)])
-        self.assertEqual(self.manifest.violations('D', numeric, categorical, recipe='off')[:2],
+        self.assertEqual(self.manifest.violations('D', numeric, categorical, recipe='off', run_source_hash=SOURCE)[:2],
                          [(3, 'numeric', ITEM_HELD), (8, 'numeric', ITEM_HELD)])
         with self.assertRaises(m.ManifestError):
-            self.manifest.violations('P', numeric, categorical)
+            self.manifest.violations('P', numeric, categorical, run_source_hash=SOURCE)
+        with self.assertRaises(m.ManifestError):
+            self.manifest.violations('D', numeric, categorical, run_source_hash='')
+
+    def test_source_bound_zeros_bind_only_on_their_source(self):
+        numeric = [[0.0] * 132 for _ in range(29)]
+        categorical = [[0] * 41 for _ in range(29)]
+        numeric[9][BOUND] = 0.25; numeric[9][9] = 1.0
+        self.assertEqual(self.manifest.source_bound('opponent', 'numeric', BOUND), SOURCE)
+        self.assertIsNone(self.manifest.source_bound('opponent', 'numeric', 9))
+        self.assertEqual(self.manifest.violations('W', numeric, categorical, run_source_hash=SOURCE),
+                         [(9, 'numeric', 9), (9, 'numeric', BOUND)])
+        self.assertEqual(self.manifest.violations('W', numeric, categorical, run_source_hash='0123456789abcdef'),
+                         [(9, 'numeric', 9)])
 
     def test_validation_refuses_incomplete_or_malformed_documents(self):
         broken = copy.deepcopy(self.document); broken['schema'] = 'other'
@@ -98,6 +115,8 @@ class ManifestTests(unittest.TestCase):
         broken = copy.deepcopy(self.document); broken['december_recipe'] = 'missing'; cases.append(broken)
         broken = copy.deepcopy(self.document); broken['inventory'][0]['columns'] = [5]; cases.append(broken)
         broken = copy.deepcopy(self.document); broken['inventory'][0]['set_source_reads'] = ['no citation']; cases.append(broken)
+        broken = copy.deepcopy(self.document); broken['recipes']['law']['registered_writers']['own|numeric|0']['source_hash'] = 'xyz'; cases.append(broken)
+        broken = copy.deepcopy(self.document); broken['recipes']['law']['registered_writers']['own|numeric|0']['extra'] = 1; cases.append(broken)
         for document in cases:
             with self.assertRaises(m.ManifestError):
                 m.Manifest(document)
@@ -121,6 +140,58 @@ class ManifestTests(unittest.TestCase):
         for wrong in (uncited, tail, dict(frozen, schema='other')):
             with self.assertRaises(m.ManifestError):
                 m.check_setsource_cells(wrong, self.document)
+
+    def _covered(self):
+        document = copy.deepcopy(self.document)
+        rows = [dict(recipe='law', role=role, kind=kind, columns=[SHARED, SHARED], reader=reader,
+                     evidence=dict(kind='zero', ref='structural: always written by both readers'))
+                for role in m.TOKENS for kind in m.KINDS for reader in m.READERS if not (role == 'tail' and reader == 'P')]
+        rows.append(dict(recipe='law', role='opponent', kind='numeric', columns=[ITEM_HELD, ITEM_HELD], reader='D',
+                         default=0, evidence=dict(kind='witness', witness=[dict(case='w/base', step=4, reader='D', token=8,
+                                                                                     column=ITEM_HELD)])))
+        for reader in ('W', 'P'):
+            rows.append(dict(recipe='law', role='opponent', kind='numeric', columns=[ITEM_HELD, ITEM_HELD], reader=reader,
+                             evidence=dict(kind='unreachable', ref='named unobservable: none (fixture)')))
+        document['inventory'] = rows
+        return document
+
+    def test_witness_evidence_shape_is_validated(self):
+        document = self._covered()
+        good = document['inventory'][-3]
+        for change in (dict(reader='W'), dict(token=1), dict(column=ITEM_HELD + 1), dict(step='4'), dict(case='')):
+            broken = copy.deepcopy(document); broken['inventory'][-3]['evidence']['witness'][0].update(change)
+            with self.assertRaises(m.ManifestError):
+                m.Manifest(broken)
+        for evidence in (dict(kind='witness', witness=[]), dict(kind='census'), dict(kind='zero')):
+            broken = copy.deepcopy(document); broken['inventory'][-3]['evidence'] = evidence
+            with self.assertRaises(m.ManifestError):
+                m.Manifest(broken)
+        broken = copy.deepcopy(document); broken['inventory'][-3]['default'] = 'zero'
+        with self.assertRaises(m.ManifestError):
+            m.Manifest(broken)
+        self.assertEqual(good['evidence']['witness'][0]['token'], 8)
+
+    def test_citation_index_and_stored_copy(self):
+        document = self._covered()
+        index = m.citation_index(document)
+        self.assertEqual(index, {'w/base|4': [dict(reader='D', token=8, kind='numeric', column=ITEM_HELD, default=0)]})
+        stored = copy.deepcopy(document); stored['citations'] = index
+        m.Manifest(stored)
+        stored['citations']['w/base|4'][0]['token'] = 9
+        with self.assertRaises(m.ManifestError):
+            m.Manifest(stored)
+
+    def test_final_coverage_needs_every_registered_pair_and_observed_witnesses(self):
+        document = self._covered()
+        observed = [('w/base', 4, 'D', 8, 'numeric', ITEM_HELD)]
+        self.assertTrue(m.check_final_coverage(document, observed))
+        with self.assertRaises(m.ManifestError):
+            m.check_final_coverage(document, [])
+        partial = copy.deepcopy(document); partial['inventory'] = partial['inventory'][:-1]
+        with self.assertRaises(m.ManifestError):
+            m.check_final_coverage(partial, observed)
+        with self.assertRaises(m.ManifestError):
+            m.check_final_coverage(self.document, observed)
 
     def test_helper_imports_only_the_standard_library(self):
         source = (ROOT / 'gpu_engine' / 'a2_manifest.py').read_text()

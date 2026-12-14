@@ -64,8 +64,12 @@ def _validate(document):
             missing, extra = sorted(expected - set(writers))[:3], sorted(set(writers) - expected)[:3]
             raise ManifestError(f'recipe {name!r} must register every cell exactly once (missing {missing}, extra {extra})')
         for key, entry in writers.items():
-            if type(entry) is not dict or set(entry) != set(READERS):
-                raise ManifestError(f'recipe {name!r} cell {key} must name D, W and P')
+            if type(entry) is not dict or not set(READERS) <= set(entry) or set(entry) - set(READERS) - {'source_hash'}:
+                raise ManifestError(f'recipe {name!r} cell {key} must name D, W and P (and optionally source_hash)')
+            bound = entry.get('source_hash')
+            if bound is not None and (type(bound) is not str or len(bound) != 16
+                                      or any(ch not in '0123456789abcdef' for ch in bound)):
+                raise ManifestError(f'recipe {name!r} cell {key}: source_hash must be a 16-hex set-source hash')
             role = key.split('|')[0]
             for reader in ('D', 'W'):
                 if type(entry[reader]) is not bool:
@@ -77,7 +81,13 @@ def _validate(document):
                 raise ManifestError(f'recipe {name!r} cell {key}: P must be true, false or unmeasured (null)')
     for row in document.get('inventory', ()):
         _rows(row)
+    stored = document.get('citations')
+    if stored is not None and stored != citation_index(dict(document, citations=None)):
+        raise ManifestError("the stored citations differ from the December recipe's inventory witness evidence")
     return document
+
+
+FINAL_COVERAGE = ('witness', 'unreachable', 'zero')
 
 
 def _rows(row):
@@ -98,6 +108,24 @@ def _rows(row):
         raise ManifestError('an inventory row needs an explicit [start, end] column range')
     for column in columns:
         _check_cell(roles[0], kind, column)
+    evidence = row.get('evidence')
+    if evidence is not None:
+        if type(evidence) is not dict or evidence.get('kind') not in FINAL_COVERAGE:
+            raise ManifestError('inventory evidence must be one of witness, unreachable or zero')
+        if evidence['kind'] == 'witness':
+            start, stop = TOKENS[roles[0]][0], TOKENS[roles[-1]][1]
+            witness = evidence.get('witness')
+            if (type(witness) is not list or not witness or any(
+                    type(w) is not dict or type(w.get('case')) is not str or not w['case'] or type(w.get('step')) is not int
+                    or w.get('reader') != reader or type(w.get('token')) is not int or not start <= w['token'] < stop
+                    or type(w.get('column')) is not int or not columns[0] <= w['column'] <= columns[1] for w in witness)):
+                raise ManifestError('witness evidence must cite observed writes {case, step, reader, token, column} '
+                                    "inside the row's reader, tokens and columns")
+        elif type(evidence.get('ref')) is not str or not evidence['ref']:
+            raise ManifestError('an unreachable or zero argument must state its boundary kind or named unobservable')
+    default = row.get('default', 0)
+    if type(default) not in (int, float) or type(default) is bool:
+        raise ManifestError('a row default must be a number')
     reads = row.get('set_source_reads', [])
     if type(reads) is not list or any(type(r) is not str or ':' not in r for r in reads):
         raise ManifestError('set_source_reads must be a list of path:line citations')
@@ -145,16 +173,28 @@ class Manifest:
         roles = ACTIONS if role == 'actions' else (role,)
         return any(bool(self._entry(r, kind, column, recipe)[reader]) for r in roles)
 
-    def writes_token(self, token, kind, column, reader, *, recipe=None):
-        """``writes`` addressed by token index (0-28)."""
+    @staticmethod
+    def _role(token):
         for role, (start, stop) in TOKENS.items():
-            if start <= token < stop:
-                return self.writes(role, kind, column, reader, recipe=recipe)
+            if type(token) is int and start <= token < stop:
+                return role
         raise ManifestError(f'token out of range: {token!r}')
 
-    def violations(self, reader, numeric, categorical, *, recipe=None):
+    def writes_token(self, token, kind, column, reader, *, recipe=None):
+        """``writes`` addressed by token index (0-28)."""
+        return self.writes(self._role(token), kind, column, reader, recipe=recipe)
+
+    def source_bound(self, role, kind, column, *, recipe=None):
+        """The set-source hash a cell's zero argument rests on, or None for a structural zero (binding everywhere)."""
+        return self._entry(role, kind, column, recipe).get('source_hash')
+
+    def violations(self, reader, numeric, categorical, *, run_source_hash, recipe=None):
         """Non-zero cells of one view that ``reader`` is not registered to write, as (token, kind, column) triples.
-        ``numeric`` and ``categorical`` are nested sequences shaped [tokens][132] and [tokens][41]."""
+        ``numeric`` and ``categorical`` are nested sequences shaped [tokens][132] and [tokens][41]. A cell whose zero
+        rests on a bound set source (``source_hash``) binds only when ``run_source_hash`` is that source; on any other
+        source (a literal-universe witness, say) it is not checked. Structural zeros bind on every source."""
+        if type(run_source_hash) is not str or not run_source_hash:
+            raise ManifestError("the run's set-source hash is required")
         found = []
         for kind, rows in (('numeric', numeric), ('categorical', categorical)):
             rows = list(rows)
@@ -165,10 +205,63 @@ class Manifest:
                 values = list(values)
                 if len(values) != KINDS[kind]:
                     raise ManifestError(f'{kind} rows must have {KINDS[kind]} columns')
+                role = self._role(token)
                 for column, value in enumerate(values):
-                    if value != 0 and not self.writes_token(token, kind, column, reader, recipe=recipe):
-                        found.append((token, kind, column))
+                    if value != 0 and not self.writes(role, kind, column, reader, recipe=recipe):
+                        bound = self.source_bound(role, kind, column, recipe=recipe)
+                        if bound is None or bound == run_source_hash:
+                            found.append((token, kind, column))
         return found
+
+
+def _document(manifest):
+    return manifest.document if isinstance(manifest, Manifest) else _validate(manifest)
+
+
+def witness_claims(manifest, recipe=None):
+    """(case, step, reader, token, kind, column, default) for every observed write an inventory row cites as witness
+    evidence. A witness row with no cited observed write is refused: a derived argument is not witness evidence."""
+    document = _document(manifest)
+    recipe = document['december_recipe'] if recipe is None else recipe
+    claims = []
+    for row in document.get('inventory', ()):
+        evidence = row.get('evidence') or {}
+        if row.get('recipe') != recipe or evidence.get('kind') != 'witness':
+            continue
+        claims += [(w['case'], w['step'], w['reader'], w['token'], row['kind'], w['column'], row.get('default', 0))
+                   for w in evidence['witness']]
+    return sorted(set(claims), key=lambda c: (c[0], c[1], c[2], c[3], c[4], c[5]))
+
+
+def citation_index(manifest, recipe=None):
+    """``{'<case>|<step>': [{reader, token, kind, column, default}, ...]}``: the cells each witness boundary must show
+    non-default, for the runner's per-row cited cells. A frozen manifest stores the December recipe's index as
+    ``citations``; validation refuses a stored copy that differs from this recomputation."""
+    index = {}
+    for case, step, reader, token, kind, column, default in witness_claims(manifest, recipe):
+        index.setdefault(f'{case}|{step}', []).append(dict(reader=reader, token=token, kind=kind, column=column, default=default))
+    return index
+
+
+def check_final_coverage(manifest, observed, recipe=None):
+    """Refuse unless every cell a reader is registered to write is covered, for that reader, by an inventory row whose
+    evidence is final (witness, unreachable or zero; census coverage is discovery only), and every witness claim is among
+    ``observed``: (case, step, reader, token, kind, column) tuples of cells non-default in that run's row."""
+    document = _document(manifest)
+    recipe = document['december_recipe'] if recipe is None else recipe
+    covered = set()
+    for row in document.get('inventory', ()):
+        if (row.get('evidence') or {}).get('kind') in FINAL_COVERAGE:
+            covered |= {(r, k, c, reader) for rec, r, k, c, reader in _rows(row) if rec == recipe}
+    lacking = sorted((key, reader) for key, writers in document['recipes'][recipe]['registered_writers'].items()
+                     for reader in READERS if writers[reader] and tuple(key.split('|')[:2]) + (int(key.split('|')[2]), reader) not in covered)
+    if lacking:
+        raise ManifestError(f'{len(lacking)} registered (cell, reader) pairs lack final coverage, e.g. {lacking[:5]}')
+    seen = {tuple(o) for o in observed}
+    missing = [c for c in witness_claims(document, recipe) if c[:6] not in seen]
+    if missing:
+        raise ManifestError(f'{len(missing)} witness claims have no observed write, e.g. {missing[:3]}')
+    return True
 
 
 def load(path):
