@@ -275,6 +275,23 @@ class TriggerDetectionTests(unittest.TestCase):
         res = gate.detect_step_triggers(b, b, log, {'p1': 0, 'p2': 0}, [], gs)
         self.assertEqual(res['triggers']['grudge_recoil_ko'], 1)
 
+    def test_cause10_trace_copies_truant_switch_in_and_next_turn_attribution(self):
+        gs = gate.new_game_tracker_state()
+        b = _battle([_mon('Gardevoir', ability='truant')], [_mon('Slaking', ability='truant')])
+        log_trace = [
+            '|switch|p1a: Gardevoir|Gardevoir, L79, F|237/237',
+            '|-ability|p1a: Gardevoir|Truant|Trace|[from] ability: Trace|[of] p2a: Slaking',
+        ]
+        res = gate.detect_step_triggers(b, b, log_trace, {'p1': 4}, [], gs)
+        self.assertEqual(res['triggers']['trace_copies_truant_switch_in'], 1)
+        self.assertTrue(gs['traced_truant'][0])
+
+        # Next turn: Gardevoir acts in December vs loafs in April (pair 3805 pattern).
+        res_next = gate.detect_step_triggers(b, b, ['|move|p1a: Gardevoir|Psychic|p2a: Torkoal'], {'p1': 0, 'p2': 4}, [], gs)
+        self.assertTrue(gs['traced_truant_followup'][0])
+        row = dict(status='STATE_MISMATCH', first_divergence=[dict(field='0:1:pp', showdown=[15], gpu=[16])])
+        self.assertEqual(gate.attribute_mismatch(row, res_next['triggers'], gs), 'trace_copies_truant_switch_in')
+
 
 class AttributionAndReceiptTests(unittest.TestCase):
     def test_attribution_covers_causes_and_preserves_unattributed(self):
@@ -537,15 +554,17 @@ class AttributionAndReceiptTests(unittest.TestCase):
 
 
 class DirectedScenarioSuiteTests(unittest.TestCase):
-    def test_directed_scenarios_cover_all_8_implemented_causes_with_at_least_20_cases(self):
+    def test_directed_scenarios_cover_all_9_implemented_causes_with_at_least_20_cases(self):
         scenarios = gate.discover_directed_scenarios(gate.DEFAULT_SCENARIO_DIR)
-        self.assertGreaterEqual(len(scenarios), 15)
+        self.assertGreaterEqual(len(scenarios), 27)
+        self.assertEqual(len(pgr.CAUSE_IDS), 10)
         counts = gate.empty_trigger_counts()
         for path, sc in scenarios:
             cases = probe.enumerate_cases(sc)
             self.assertGreater(len(cases), 0, path)
             self.assertLessEqual(len(cases), 16, path)
-            counts[sc['pin_cause']] += len(cases)
+            if sc.get('pin_cause') is not None:
+                counts[sc['pin_cause']] += len(cases)
         for cid in gate.CAUSE_IDS:
             if cid in gate.EXEMPT_BY_CENSUS:
                 continue

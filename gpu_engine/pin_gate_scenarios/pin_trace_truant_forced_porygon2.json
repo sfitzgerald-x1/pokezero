@@ -1,0 +1,186 @@
+{
+  "schema": "pokezero.effect_probe.scenario.v1",
+  "move": "pin_trace_truant_forced_porygon2",
+  "pin_cause": "trace_copies_truant_switch_in",
+  "note": "Cause 10: Low-level Pikachu faints to Slaking Return; Porygon2 (Trace) replaces and Traces Truant; next turn Porygon2 acts with Ice Beam in Dec 24c80eef vs loafs in April engine.",
+  "teams": [
+    [
+      {
+        "species": "Pikachu",
+        "level": 15,
+        "ability": "Lightning Rod",
+        "item": "",
+        "moves": [
+          "splash",
+          "protect",
+          "tackle",
+          "tailwhip"
+        ]
+      },
+      {
+        "species": "Porygon2",
+        "level": 80,
+        "ability": "Trace",
+        "item": "Leftovers",
+        "moves": [
+          "icebeam",
+          "thunderbolt",
+          "recover",
+          "toxic"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Blissey",
+        "level": 75,
+        "ability": "Serene Grace",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "softboiled",
+          "protect",
+          "seismictoss"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "peck"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ]
+      }
+    ],
+    [
+      {
+        "species": "Slaking",
+        "level": 78,
+        "ability": "Truant",
+        "item": "Leftovers",
+        "moves": [
+          "return",
+          "earthquake",
+          "shadowball",
+          "splash"
+        ]
+      },
+      {
+        "species": "Torkoal",
+        "level": 90,
+        "ability": "White Smoke",
+        "item": "Leftovers",
+        "moves": [
+          "flamethrower",
+          "splash",
+          "protect",
+          "amnesia"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Blissey",
+        "level": 75,
+        "ability": "Serene Grace",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "softboiled",
+          "protect",
+          "seismictoss"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "peck"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ]
+      }
+    ]
+  ],
+  "script": [
+    [
+      "move 1",
+      "move 1"
+    ],
+    [
+      "switch 2",
+      ""
+    ],
+    [
+      "move 1",
+      "switch 2"
+    ]
+  ],
+  "axes": [
+    {
+      "name": "dmg",
+      "field": "draws.0.5",
+      "values": [
+        0,
+        2,
+        4,
+        6,
+        8,
+        10,
+        12,
+        15
+      ]
+    }
+  ]
+}

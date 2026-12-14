@@ -54,7 +54,9 @@ DeclaredMismatches = _immutable_record(
     'DeclaredMismatches', ('schema', 'random_mismatches', 'directed_mismatches')
 )
 
-# Fixed, enumerated list of the nine April -> December (24c80eef) root causes.
+# Fixed, enumerated list of the ten April -> December (24c80eef) root causes.
+# Cause 10 (trace_copies_truant_switch_in) was discovered by N5's 4,000-pair validation (pair 3805)
+# and promoted to the fixed list by Captain ruling (2026-12-14 01:38Z).
 CAUSES = (
     CauseSpec('pressure_sleep_talk', 'Pressure with Sleep Talk calling a move into Pressure'),
     CauseSpec('white_herb_intimidate', 'White Herb + Intimidate at switch-in'),
@@ -65,6 +67,7 @@ CAUSES = (
     CauseSpec('knock_off_then_trick', 'Knock Off then Trick (and switch-in item strip)'),
     CauseSpec('equal_speed_switch_in', 'Equal-Speed switch-ins'),
     CauseSpec('grudge_recoil_ko', 'Grudge on a recoil KO'),
+    CauseSpec('trace_copies_truant_switch_in', 'Trace copying Truant loaf clock on switch-in'),
 )
 CAUSE_IDS = tuple(spec.id for spec in CAUSES)
 CAUSE_LABELS = MappingProxyType({spec.id: spec.label for spec in CAUSES})
@@ -74,9 +77,10 @@ RECEIPT_KEYS = frozenset((
     'schema', 'source_commit', 'source_sha256', 'showdown_commit', 'pool_sha256',
     'format_id', 'protocol_completed', 'truncated', 'roster', 'pairs_expected',
     'pairs_completed', 'matched', 'mismatches', 'status_counts', 'causes',
-    'equal_speed_order_counts', 'unreachable_causes', 'first_divergences',
-    'directed_first_divergences', 'verdict',
+    'equal_speed_order_counts', 'unreachable_causes', 'additional_directed_checks',
+    'first_divergences', 'directed_first_divergences', 'verdict',
 ))
+ADDITIONAL_CHECK_KEYS = frozenset(('scenarios', 'cases', 'triggers', 'mismatches'))
 ROSTER_KEYS = frozenset(('first_game', 'games', 'constructor_range'))
 CAUSE_KEYS = frozenset(('random_triggers', 'directed_triggers', 'mismatches', 'checked'))
 ORDER_COUNT_KEYS = frozenset(('p1_first', 'p2_first'))
@@ -104,6 +108,7 @@ KEY_SET_REGISTRY = MappingProxyType({
     'unreachable_entry': UNREACHABLE_ENTRY_KEYS,
     'first_divergence': FIRST_DIVERGENCE_KEYS,
     'directed_divergence': DIRECTED_DIVERGENCE_KEYS,
+    'additional_check': ADDITIONAL_CHECK_KEYS,
     'verdict': VERDICT_KEYS,
     'declared_file': DECLARED_FILE_KEYS,
     'declared_random': DECLARED_RANDOM_KEYS,
@@ -442,6 +447,18 @@ def validate_receipt(
 
     _validate_unreachable_entries(data['unreachable_causes'], f'{source}: unreachable_causes', repo_root=repo_root)
 
+    add_checks = data['additional_directed_checks']
+    if not isinstance(add_checks, dict):
+        raise Refused(f'{source}: additional_directed_checks must be a JSON object')
+    for gname, gval in add_checks.items():
+        if not nonempty_str(gname, stripped=True):
+            raise Refused(f'{source}: additional_directed_checks has invalid group key {gname!r}')
+        gloc = f'{source}: additional_directed_checks.{gname}'
+        check_exact_keys(gval, ADDITIONAL_CHECK_KEYS, gloc)
+        for k in ADDITIONAL_CHECK_KEYS:
+            if not exact_nonneg_int(gval[k]):
+                raise Refused(f'{gloc}.{k}: must be a non-negative integer')
+
     entries = data['first_divergences']
     if not isinstance(entries, list):
         raise Refused(f'{source}: first_divergences must be a list')
@@ -605,6 +622,7 @@ def make_receipt(
     first_divergences,
     directed_first_divergences=(),
     unreachable_causes=(),
+    additional_directed_checks=None,
     declared_mismatches=None,
     registered_range=None,
     repo_root: Path | None = None,
@@ -645,6 +663,9 @@ def make_receipt(
         causes=norm_causes,
         equal_speed_order_counts=dict(equal_speed_order_counts),
         unreachable_causes=unreach_list,
+        additional_directed_checks={
+            str(k): dict(v) for k, v in (additional_directed_checks or {}).items()
+        },
         first_divergences=[dict(item) for item in first_divergences],
         directed_first_divergences=[dict(item) for item in directed_first_divergences],
         verdict=dict(passed=True, failures=[]),
