@@ -43,6 +43,16 @@ class ChannelRuleTests(unittest.TestCase):
                 W.owner_channels(bad)
 
 
+class DisplayPolicyTests(unittest.TestCase):
+    def test_opponent_hp_must_be_a_percentage(self):
+        lines = ['|switch|p1a: Snorlax|Snorlax, L80|400/400', '|-damage|p2a: Starmie|62/100',
+                 '|-damage|p2a: Starmie|30/48', '|-heal|p2a: Starmie|187/301', '|faint|p2a: Starmie',
+                 '|-damage|p2a: Starmie|0 fnt']
+        self.assertEqual(W.hp_display_violations(lines, 0), ['|-damage|p2a: Starmie|30/48',
+                                                             '|-heal|p2a: Starmie|187/301'])
+        self.assertEqual(W.hp_display_violations(lines, 1), ['|switch|p1a: Snorlax|Snorlax, L80|400/400'])
+
+
 class SimSeatTests(unittest.TestCase):
     def test_kinds(self):
         self.assertEqual(R.sim_seat(None), (False, False, False, 'none'))

@@ -597,6 +597,7 @@ class PairObserver:
         self.log_offsets = [len(x) for x in getattr(env, 'owner_transcripts', ([], []))]
         self.delta = [[], []]                     # owner lines not yet fed, per seat
         self.channel_mismatch = []
+        self.display_violations = []
         self.streams = [self.readers.factory.game(owner_side=s, stream_id=self._stream_id(), battle_id=f'{case}/p{s+1}')
                         for s in (0, 1)]
         self.p_owners = [None, None] if self.python_owner is None else [self.python_owner(self.readers, s, case)
@@ -616,6 +617,11 @@ class PairObserver:
     def on_initial(self, game, snapshot, initial_events, original, vocab):
         self.gate.on_initial(game, snapshot, initial_events, original, vocab)
         self.original, self.vocab = original, vocab
+        battle = snapshot.bridge_snapshot['battle']
+        if battle.get('reportPercentages') is not True:
+            # The display policy needs HP Percentage Mod's percentages; without them Gen 3 shares pixels.
+            self.display_violations.append(dict(boundary=0, reason='reportPercentages is not true',
+                                                value=battle.get('reportPercentages')))
         self.physical_species = tuple(tuple(wire.toid(x) for x in side) for side in original)
         self._absorb(snapshot.bridge_snapshot['battle'].get('log', []), snapshot)
         self.last_snapshot = snapshot
@@ -669,6 +675,10 @@ class PairObserver:
         """Each seat's own channel lines since the previous boundary (the simulator's channel rule)."""
         for seat in (0, 1):
             self.delta[seat].extend(channels[seat])
+            for line in wire.hp_display_violations(channels[seat], seat)[:2]:
+                if len(self.display_violations) < 8:
+                    self.display_violations.append(dict(boundary=self.boundaries, seat=seat, reason='opponent HP not '
+                                                        'a percentage', line_sha256=_sha(line)))
 
     # ---- the D advance closure handed to the gate driver ------------------------------------------------------------
     def advance(self, state, actions, chance=None):
@@ -1000,7 +1010,7 @@ class BridgeWorker:
         compared = {k: (record.get(k), None if bound is None else bound.get(k))
                     for k in BRIDGE_COMPARED_KEYS if k in record}
         mismatched = sorted(k for k, (a, b) in compared.items() if bound is None or a != b)
-        identity_ok = bound is not None and not mismatched and not obs.channel_mismatch
+        identity_ok = bound is not None and not mismatched and not obs.channel_mismatch and not obs.display_violations
         first_ineligible, reason = eligible_steps(bound if bound is not None else record)
         rows = decision_rows(obs, identity_ok=identity_ok, first_ineligible=first_ineligible, fault=self.fault,
                              source_tree=self.source_tree, parity=parity)
@@ -1012,7 +1022,7 @@ class BridgeWorker:
             bridge_comparison_digest=None if bound is None else bound.get('comparison_digest'),
             request_steps=record['request_steps'], status=record['status'],
             game_identity='ok' if identity_ok else 'refused', identity_mismatched_keys=mismatched,
-            channel_mismatch=obs.channel_mismatch, first_divergence_step=first_ineligible if diverged else None,
+            channel_mismatch=obs.channel_mismatch, display_violations=obs.display_violations, first_divergence_step=first_ineligible if diverged else None,
             eligibility_reason=reason,
             counts=dict(counts), fault=self.fault, source_tree=self.source_tree,
             seconds=round(time.monotonic() - obs.started, 3))
@@ -1101,6 +1111,9 @@ class WitnessWorker:
         obs.physical_species = tuple(tuple(wire.toid(m['species']) for m in team) for team in prepared['sets'])
         requests = started['requests'][0]
         battle = started['battles'][0]
+        if battle.get('reportPercentages') is not True:
+            obs.display_violations.append(dict(boundary=0, reason='reportPercentages is not true',
+                                               value=battle.get('reportPercentages')))
         snapshot = started['snapshots'][0]
         initial_random = [e for e in started['audit'] if e['kind'] in ('INITIAL_RANDOM', 'UNRESOLVED')]
         state = self.lane.carry.state
@@ -1155,11 +1168,14 @@ class WitnessWorker:
                 first_divergence = step + 1
         obs.last_snapshot = _Snapshot({'boundaryRequests': {'p1': requests[0], 'p2': requests[1]}})
         first_ineligible = steps if first_divergence is None else min(first_divergence, steps)
-        rows = decision_rows(obs, identity_ok=True, first_ineligible=first_ineligible, fault=self.fault,
+        display_ok = not obs.display_violations
+        rows = decision_rows(obs, identity_ok=display_ok, first_ineligible=first_ineligible, fault=self.fault,
                              source_tree=self.source_tree, parity=parity)
-        rows += terminal_rows(obs, identity_ok=True, request_steps=steps, fault=self.fault, source_tree=self.source_tree)
+        rows += terminal_rows(obs, identity_ok=display_ok, request_steps=steps, fault=self.fault,
+                              source_tree=self.source_tree)
         case_row = dict(schema=R.SCHEMA_PAIR, case=case_name, request_steps=steps, status=status,
-                        game_identity='ok', first_divergence_step=first_divergence,
+                        game_identity='ok' if not obs.display_violations else 'refused',
+                        display_violations=obs.display_violations, first_divergence_step=first_divergence,
                         counts=dict(Counter(r['class'] for r in rows)), fault=self.fault, source_tree=self.source_tree,
                         seconds=round(time.monotonic() - obs.started, 3))
         return case_row, rows
@@ -1315,6 +1331,9 @@ def main(argv=None):
         if a.pairs:
             bound = load_bridge_rows(a.bridge_rows)
             readers = prepare_readers(a.showdown_root, a.node, metadata, recipe)
+            if readers.law_prior is not None or readers.law_prior_sha256 is not None:
+                raise SystemExit('refused: a bridge or slice run uses the real public source and its hash-pinned K1 '
+                                 'law prior; the uniform literal prior is for witnesses only')
             with tempfile.TemporaryDirectory(prefix='a2-bridge-') as folder:
                 from . import source_provenance
                 constructor = (source_provenance.load_constructor_pool(a.pool), readers.source, readers.catalog.source)
