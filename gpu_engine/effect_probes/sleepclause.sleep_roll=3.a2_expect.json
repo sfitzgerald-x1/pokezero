@@ -1,0 +1,699 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "sleepclause",
+ "case_id": "sleep_roll=3",
+ "simulator": "24c80eef",
+ "facts": [
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep: time = random(2,6), skippedTime = 0); data/mods/gen3/conditions.ts:25-34 (each move attempt: time -= 1, twice with Early Bird; wake at time <= 0, else cant slp); data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime to 0)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep: time = random(2,6), skippedTime = 0); data/mods/gen3/conditions.ts:25-34 (each move attempt: time -= 1, twice with Early Bird; wake at time <= 0, else cant slp); data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime to 0)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": false,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep: time = random(2,6), skippedTime = 0)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: random duration, never wake-known)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep: time = random(2,6), skippedTime = 0); data/mods/gen3/conditions.ts:25-34 (each move attempt: time -= 1, twice with Early Bird; wake at time <= 0, else cant slp); data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime to 0)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep: time = random(2,6), skippedTime = 0); data/mods/gen3/conditions.ts:25-34 (each move attempt: time -= 1, twice with Early Bird; wake at time <= 0, else cant slp); data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime to 0)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": false,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep: time = random(2,6), skippedTime = 0)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: random duration, never wake-known)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 4,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep: time = random(2,6), skippedTime = 0); data/mods/gen3/conditions.ts:25-34 (each move attempt: time -= 1, twice with Early Bird; wake at time <= 0, else cant slp); data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime to 0)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.attempts",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep: time = random(2,6), skippedTime = 0); data/mods/gen3/conditions.ts:25-34 (each move attempt: time -= 1, twice with Early Bird; wake at time <= 0, else cant slp); data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime to 0)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.units",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep: time = random(2,6), skippedTime = 0); data/mods/gen3/conditions.ts:25-34 (each move attempt: time -= 1, twice with Early Bird; wake at time <= 0, else cant slp); data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime to 0)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime to 0); data/mods/gen3/conditions.ts:20-23 (refund at departure: time += skippedTime on switch-out), sim/battle-actions.ts:100 (SwitchOut runs when the Pokemon leaves, so the bench value changes at the switch-out boundary) (skippedTime is 0, no refund)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime to 0); data/mods/gen3/conditions.ts:20-23 (refund at departure: time += skippedTime on switch-out), sim/battle-actions.ts:100 (SwitchOut runs when the Pokemon leaves, so the bench value changes at the switch-out boundary) (skippedTime is 0, no refund)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": false,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep: time = random(2,6), skippedTime = 0)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: random duration, never wake-known)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime to 0); data/mods/gen3/conditions.ts:20-23 (refund at departure: time += skippedTime on switch-out), sim/battle-actions.ts:100 (SwitchOut runs when the Pokemon leaves, so the bench value changes at the switch-out boundary) (skippedTime is 0, no refund)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime to 0); data/mods/gen3/conditions.ts:20-23 (refund at departure: time += skippedTime on switch-out), sim/battle-actions.ts:100 (SwitchOut runs when the Pokemon leaves, so the bench value changes at the switch-out boundary) (skippedTime is 0, no refund)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": false,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep: time = random(2,6), skippedTime = 0)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: random duration, never wake-known)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 4,
+   "citation": "data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime to 0); data/mods/gen3/conditions.ts:20-23 (refund at departure: time += skippedTime on switch-out), sim/battle-actions.ts:100 (SwitchOut runs when the Pokemon leaves, so the bench value changes at the switch-out boundary) (skippedTime is 0, no refund)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.attempts",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime to 0); data/mods/gen3/conditions.ts:20-23 (refund at departure: time += skippedTime on switch-out), sim/battle-actions.ts:100 (SwitchOut runs when the Pokemon leaves, so the bench value changes at the switch-out boundary) (skippedTime is 0, no refund)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.units",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime to 0); data/mods/gen3/conditions.ts:20-23 (refund at departure: time += skippedTime on switch-out), sim/battle-actions.ts:100 (SwitchOut runs when the Pokemon leaves, so the bench value changes at the switch-out boundary) (skippedTime is 0, no refund)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "status",
+   "value": "",
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod: a foe-inflicted sleep refuses while another living Pokemon on that side sleeps from a foe)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:30-32 (awake: not asleep, the column is not defined)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "status",
+   "value": "",
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod: a foe-inflicted sleep refuses while another living Pokemon on that side sleeps from a foe)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:30-32 (awake: not asleep, the column is not defined)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "",
+   "citation": "data/mods/gen4/moves.ts:26-34 (Aromatherapy clears the status of every Pokemon on the side, benched included)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 0,
+   "citation": "data/mods/gen4/moves.ts:26-34 (Aromatherapy clears the status of every Pokemon on the side, benched included)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:30-32 (awake: not asleep, the column is not defined)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "",
+   "citation": "data/mods/gen4/moves.ts:26-34 (Aromatherapy clears the status of every Pokemon on the side, benched included)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 0,
+   "citation": "data/mods/gen4/moves.ts:26-34 (Aromatherapy clears the status of every Pokemon on the side, benched included)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:30-32 (awake: not asleep, the column is not defined)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep: time = random(2,6), skippedTime = 0); data/mods/gen3/conditions.ts:25-34 (each move attempt: time -= 1, twice with Early Bird; wake at time <= 0, else cant slp); data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime to 0)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep: time = random(2,6), skippedTime = 0); data/mods/gen3/conditions.ts:25-34 (each move attempt: time -= 1, twice with Early Bird; wake at time <= 0, else cant slp); data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime to 0)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": false,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep: time = random(2,6), skippedTime = 0)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: random duration, never wake-known)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep: time = random(2,6), skippedTime = 0); data/mods/gen3/conditions.ts:25-34 (each move attempt: time -= 1, twice with Early Bird; wake at time <= 0, else cant slp); data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime to 0)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep: time = random(2,6), skippedTime = 0); data/mods/gen3/conditions.ts:25-34 (each move attempt: time -= 1, twice with Early Bird; wake at time <= 0, else cant slp); data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime to 0)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": false,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep: time = random(2,6), skippedTime = 0)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: random duration, never wake-known)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 4,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep: time = random(2,6), skippedTime = 0); data/mods/gen3/conditions.ts:25-34 (each move attempt: time -= 1, twice with Early Bird; wake at time <= 0, else cant slp); data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime to 0)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep.attempts",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep: time = random(2,6), skippedTime = 0); data/mods/gen3/conditions.ts:25-34 (each move attempt: time -= 1, twice with Early Bird; wake at time <= 0, else cant slp); data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime to 0)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep.units",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep: time = random(2,6), skippedTime = 0); data/mods/gen3/conditions.ts:25-34 (each move attempt: time -= 1, twice with Early Bird; wake at time <= 0, else cant slp); data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime to 0)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:20-23 (refund at departure: time += skippedTime on switch-out), sim/battle-actions.ts:100 (SwitchOut runs when the Pokemon leaves, so the bench value changes at the switch-out boundary) (skippedTime is 0, no refund)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:20-23 (refund at departure: time += skippedTime on switch-out), sim/battle-actions.ts:100 (SwitchOut runs when the Pokemon leaves, so the bench value changes at the switch-out boundary) (skippedTime is 0, no refund)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": false,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep: time = random(2,6), skippedTime = 0)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: random duration, never wake-known)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:20-23 (refund at departure: time += skippedTime on switch-out), sim/battle-actions.ts:100 (SwitchOut runs when the Pokemon leaves, so the bench value changes at the switch-out boundary) (skippedTime is 0, no refund)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:20-23 (refund at departure: time += skippedTime on switch-out), sim/battle-actions.ts:100 (SwitchOut runs when the Pokemon leaves, so the bench value changes at the switch-out boundary) (skippedTime is 0, no refund)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": false,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep: time = random(2,6), skippedTime = 0)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: random duration, never wake-known)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 4,
+   "citation": "data/mods/gen3/conditions.ts:20-23 (refund at departure: time += skippedTime on switch-out), sim/battle-actions.ts:100 (SwitchOut runs when the Pokemon leaves, so the bench value changes at the switch-out boundary) (skippedTime is 0, no refund)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep.attempts",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:20-23 (refund at departure: time += skippedTime on switch-out), sim/battle-actions.ts:100 (SwitchOut runs when the Pokemon leaves, so the bench value changes at the switch-out boundary) (skippedTime is 0, no refund)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep.units",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:20-23 (refund at departure: time += skippedTime on switch-out), sim/battle-actions.ts:100 (SwitchOut runs when the Pokemon leaves, so the bench value changes at the switch-out boundary) (skippedTime is 0, no refund)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "",
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod: a foe-inflicted sleep refuses while another living Pokemon on that side sleeps from a foe)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:30-32 (awake: not asleep, the column is not defined)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "",
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod: a foe-inflicted sleep refuses while another living Pokemon on that side sleeps from a foe)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:30-32 (awake: not asleep, the column is not defined)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:20-40 (no handler runs while benched: the bench timer is unchanged)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:20-40 (no handler runs while benched: the bench timer is unchanged)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": false,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep: time = random(2,6), skippedTime = 0)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: random duration, never wake-known)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:20-40 (no handler runs while benched: the bench timer is unchanged)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:20-40 (no handler runs while benched: the bench timer is unchanged)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": false,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep: time = random(2,6), skippedTime = 0)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: random duration, never wake-known)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 4,
+   "citation": "data/mods/gen3/conditions.ts:20-40 (no handler runs while benched: the bench timer is unchanged)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep.attempts",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:20-40 (no handler runs while benched: the bench timer is unchanged)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep.units",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:20-40 (no handler runs while benched: the bench timer is unchanged)"
+  }
+ ],
+ "authored_by": "hand-authored from simulator source"
+}
