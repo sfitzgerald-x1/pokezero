@@ -1217,7 +1217,7 @@ def manifest_defaults(manifest):
     return out
 
 
-def note_activation(reader, view, case, step):
+def note_activation(reader, view, case, step, seat=None):
     """Record the first (case, step) at which each cell of this reader's view differs from its default (the manifest
     row's, else 0), in view order over the whole run."""
     defaults = _DEFAULTS.get(reader)
@@ -1227,23 +1227,29 @@ def note_activation(reader, view, case, step):
         for token, column in zip(*np.nonzero(values != base)):
             key = f'{reader}|{int(token)}:{kind}:{int(column)}'
             if key not in _ACTIVATION:
-                _ACTIVATION[key] = [case, int(step)]
+                _ACTIVATION[key] = [case, int(step)] + ([] if seat is None else [int(seat)])
 
 
 def _citations(manifest, case, step):
-    """The manifest's cited cells at (case, step): its citation index '<case>|<step>' as a list of
-    (reader, token, kind, column). Entries may be dicts {reader, token, kind, column} or strings
-    '<reader>:<token>:<kind>:<column>'. A manifest without a citation index cites nothing."""
+    """The manifest's cited cells at (case, step) from its citation index ('<case>|<step>'; a planned witness's case
+    may be authored without the runner's directory prefix, so '<scenario>/<case_id>' also matches), as
+    (reader, token, kind, column, seat) for every token of each entry's role range [token_start, token_stop).
+    A manifest without a citation index cites nothing."""
     index = (getattr(manifest, 'document', None) or {}).get('citations') or {}
+    keys = [f'{case}|{step}']
+    if case.count('/') >= 2:
+        keys.append(f"{case.split('/', 1)[1]}|{step}")
     out = []
-    for entry in index.get(f'{case}|{step}', ()):
-        seat = None
-        if isinstance(entry, str):
-            reader, token, kind, column = entry.split(':')
-        else:
-            reader, token, kind, column = entry['reader'], entry['token'], entry['kind'], entry['column']
-            seat = entry.get('seat', entry.get('observer'))
-        out.append((reader, int(token), kind, int(column), None if seat is None else int(seat)))
+    for key in keys:
+        for entry in index.get(key, ()):
+            seat = entry.get('seat')
+            if 'token_start' in entry:
+                tokens = range(int(entry['token_start']), int(entry['token_stop']))
+            else:
+                tokens = (int(entry['token']),)
+            for token in tokens:
+                out.append((entry['reader'], token, entry['kind'], int(entry['column']),
+                            None if seat is None else int(seat)))
     return out
 
 
@@ -1342,7 +1348,7 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
                               else item['pending']['observations'][seat]),
                              ('W', None if (w is None or w[0] is None) else w[0])):
             if view is not None:
-                note_activation(reader, view, observer.case, index)
+                note_activation(reader, view, observer.case, index, seat)
         if _MANIFEST['m'] is not None:
             # The bridge's REJECT check: non-zero cells a reader is not registered to write (frozen manifest).
             found = {}
@@ -2061,6 +2067,11 @@ def main(argv=None):
                 showdown.close()
     finally:
         rows_out.close();pairs_out.close();cases_out.close();anchors_out.close();facts_out.close();boundaries_out.close()
+        (out / 'coverage.json').write_text(json.dumps(dict(schema='pokezero.a2.coverage.v1', activations=[
+            dict(case=v[0], step=v[1], reader=k.split('|')[0], token=int(k.split('|')[1].split(':')[0]),
+                 kind=k.split('|')[1].split(':')[1], column=int(k.split('|')[1].split(':')[2]),
+                 **({} if len(v) < 3 else {'seat': v[2]}))
+            for k, v in sorted(_ACTIVATION.items())]), indent=1, sort_keys=True) + '\n')
         (out / 'run.json').write_text(json.dumps(dict(schema='pokezero.a2.run.v1', name=a.run_name or out.name,
             kind=a.run_kind, fault=a.fault, family=a.family, witnesses=witnesses_run, source_tree=source_tree,
             corrupt=a.anchor_corrupt, set_source=recipe['set_source'], set_source_root=recipe['set_source_root'],
@@ -2071,6 +2082,7 @@ def main(argv=None):
             source_binding=run_binding, qualifying=QUALIFYING, constructors=run_constructors,
             pw_skipped_cells=[],   # P/W skips apply only to custom-set witnesses once P is integrated
             first_activation=dict(sorted(_ACTIVATION.items())), defaults_manifest_sha256=manifest_sha256,
+            coverage_file='coverage.json',
             roster_name=a.run_name, applicability_sha256=applicability_sha,
             applicability_registered=REGISTERED_APPLICABILITY_PREFIX, plan_registered=REGISTERED_PLAN_PREFIX,
             applicability_matches=(applicability_sha or '').startswith(REGISTERED_APPLICABILITY_PREFIX)),
