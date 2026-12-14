@@ -381,7 +381,24 @@
   "effect"
  ],
  "a2_status": {
-  "legality": "held receipt 20261214T202702Z (tree 23a858145e32), checker f8076ba1",
   "simulator_exact": "held receipt 20261214T185146Z (tree 677321df130c), EXACT 1/1, node v22.22.2 81925c09, root 24c80eef verified"
- }
+ },
+ "a2_guard_keys": [
+  {
+   "branch": "ACQUIRED_PRESSURE_GAIN_TRANSFORM",
+   "context": "-",
+   "firing_step": 5,
+   "side": 0,
+   "physical": 1,
+   "move": "doubleedge"
+  },
+  {
+   "branch": "INTERRUPT_RESIDUAL_WEATHER",
+   "context": "pressure",
+   "firing_step": 5,
+   "side": 0,
+   "physical": 1,
+   "move": "doubleedge"
+  }
+ ]
 }
