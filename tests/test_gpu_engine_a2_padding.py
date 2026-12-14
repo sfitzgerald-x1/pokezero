@@ -93,14 +93,18 @@ class PaddingProofTests(unittest.TestCase):
             result = build(blocks, labels, config, lanes=8, chunk=3, rows_per_game=1, min_lanes=2).run(params)
         self.assertEqual(len(trace.segments), result.stats['row_segments'])
         for got, (rows, count) in zip(trace.segments, result.segments):
+            np.testing.assert_array_equal(got.heavy_rows, np.arange(count))   # keep=None: every row in full
             for name in v2.Rows._fields:
-                np.testing.assert_array_equal(np.asarray(getattr(got, name)), np.asarray(getattr(rows, name))[:count])
+                value = got.light[name] if name in P.LIGHT_ROWS else got.heavy[name]
+                np.testing.assert_array_equal(np.asarray(value), np.asarray(getattr(rows, name))[:count])
         self.assertEqual(len(trace.chunks), len(result.frames))
         for chunk, (frames, level) in zip(trace.chunks, result.frames):
             self.assertEqual(chunk.level, level)
+            np.testing.assert_array_equal(chunk.heavy_lanes, np.arange(chunk.lanes))
             for name, value in frames._asdict().items():
                 if value is not None:
-                    np.testing.assert_array_equal(np.asarray(getattr(chunk.frames, name)), np.asarray(value))
+                    mine = chunk.frames[name] if name in P.LIGHT_FRAMES else chunk.heavy[name]
+                    np.testing.assert_array_equal(np.asarray(mine), np.asarray(value))
         np.testing.assert_array_equal(np.asarray(trace.book.status), np.asarray(result.book.status))
 
     def test_proof_passes_and_covers_every_required_class(self):
@@ -121,6 +125,29 @@ class PaddingProofTests(unittest.TestCase):
         self.assertGreater(result['counts']['carries_retired'], 0)
         self.assertTrue(result['perturbation']['edits'])
         self.assertTrue(result['mutation']['inertness_violations'])
+
+    def test_kept_subset_compares_the_same_and_keeps_light_fields_for_every_lane(self):
+        blocks, labels, config, _ = roster_fixture()
+        streams = [int(s) for _, bank, _ in blocks for s in bank.streams]
+        kept = set(streams[::3])
+        with seams():
+            make = lambda: build(blocks, labels, config, lanes=8, chunk=3, rows_per_game=1, min_lanes=2)
+            collector = make()
+            params = params_for(collector.roster.actor_archives)
+            full = P.drive(make(), params)
+            part = P.drive(make(), params, keep=lambda s: s in kept)
+            result = P.padding_proof(collector, reference_maker(labels, config), params, fixed_streams=[streams[0]],
+                                     make_batched=make, keep=lambda s: s in kept)
+        sf, wf, _, lf = P.lane_steps(full)
+        sp, wp, _, lp = P.lane_steps(part)
+        self.assertEqual(set(wf), set(wp))
+        self.assertEqual({k[0] for k in sp}, kept & {k[0] for k in sf})
+        for key, value in sp.items():
+            for name, x in value.items():
+                np.testing.assert_array_equal(x, sf[key][name])
+        self.assertEqual(P.rows_by_key(full)[3], P.rows_by_key(part)[3])
+        self.assertTrue(set(result['compared_streams']) <= kept)
+        self.assertEqual(P.inertness(part), [])
 
     def test_groups_and_start_empty_lanes(self):
         # Self-play and historical pairings (several groups) on more lanes than games: start-empty lanes.
@@ -217,10 +244,46 @@ class PaddingProofTests(unittest.TestCase):
         result = json.loads(json.dumps(result, default=lambda x: np.asarray(x).tolist()))
         ok, summary = P.verdict(result, P.load_classes())
         self.assertTrue(ok, json.dumps(dict(summary, diffs=result['diffs']), indent=1)[:6000])
-        steps, _, _ = P.lane_steps(trace)
+        steps, *_ = P.lane_steps(trace)
         self.assertGreater(len(steps), 20)
         for key, value in steps.items():   # every policy action is the scripted one (the fixture's mask is all legal)
             np.testing.assert_array_equal(value['actions'], entries[key][0], err_msg=str(key))
+
+    def test_lane_recorder_passes_through_and_keys_inputs_by_replay_stream(self):
+        calls = []
+
+        class FakeLane:
+            def __init__(self):
+                self.frames = 0
+
+            @property
+            def carry(self):
+                return NS(frames=np.asarray([self.frames], np.int32))
+
+            def start(self, initialized, truth, *, stream_id, sampling_seed=1):
+                calls.append(('start', stream_id, sampling_seed))
+                self.frames = 0
+                return 'carry'
+
+            def step(self, policy_actions, chance=None):
+                calls.append(('step', tuple(np.asarray(policy_actions).reshape(-1)), chance))
+                self.frames += 1
+                return 'lane-step'
+
+        recorder = P.LaneRecorder()
+        lane = recorder.attach(FakeLane())
+        for case in range(2):
+            recorder.case_name = f'w/{case}'
+            self.assertEqual(lane.start('init', 'truth', stream_id=1, sampling_seed=7), 'carry')
+            for k in range(3):
+                self.assertEqual(lane.step(np.asarray([[k, case]]), chance=f'tape{case}{k}'), 'lane-step')
+        self.assertEqual(calls[0], ('start', 1, 7))          # the runner's own call is unchanged
+        self.assertEqual([c[1] for c in recorder.cases], [1000, 1001])
+        self.assertEqual([c[0] for c in recorder.cases], ['w/0', 'w/1'])
+        self.assertEqual(sorted(recorder.inputs), [(s, f) for s in (1000, 1001) for f in range(3)])
+        actions, chance = recorder.inputs[(1001, 2)]
+        np.testing.assert_array_equal(actions, [2, 1])
+        self.assertEqual(chance, 'tape12')
 
     def test_verdict_counts_against_the_registered_list(self):
         result, _ = self.proof(perturb=False, mutation=False)
