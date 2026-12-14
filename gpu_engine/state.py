@@ -10,6 +10,8 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 
+from . import request_law
+
 FLINCH = 1  # volatile bit 0; cleared at the end of each ordinary turn
 LEECH_SEED = 4  # volatile bit 2; opposite singles slot receives the drain
 ROOTED = 8  # represented Ingrain condition; the move itself remains pending
@@ -226,11 +228,9 @@ def partially_trapped(state: BattleState) -> jax.Array:
 
 
 def forced_seats(state: BattleState) -> jax.Array:
-    """[B,2] seats currently requested for a forced switch (excludes suspended queued instaswitches)."""
+    """[B,2] seats currently requested for a forced switch (gpu_engine.request_law: suspended seats excluded)."""
     active_hp = jnp.take_along_axis(state.hp, state.active[..., None], axis=2)[..., 0]
-    queued = getattr(state, 'queued_switch_target', None)
-    suspended = jnp.zeros(state.active.shape, jnp.bool_) if queued is None else (queued >= 0)
-    return (state.forced_switch | (active_hp <= 0)) & ~suspended
+    return request_law.seat_requests(state, hp=active_hp).forced
 
 
 def legal_actions(state: BattleState) -> jax.Array:

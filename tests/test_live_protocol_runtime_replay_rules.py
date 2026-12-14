@@ -116,11 +116,21 @@ class RealServingConstructorsTests(unittest.TestCase):
         cls.live = live
 
     def contract(self, revision, catalog):
+        """The fixture catalog's contract for `revision`. A declarable mechanics revision is declared the way serving
+        declares it (ActorContract.for_set_source(None, revision), where the tree has that declaration); the champion's
+        revision is the champion contract's own. The fixture's checkpoint, vocabulary, source and model then replace
+        the champion's bindings, as callers do."""
+        from dataclasses import replace
         from pokezero import v5_contract
         live = self.live
-        return live.ActorContract(catalog.checkpoint_sha256, live._vocab_sha(catalog.vocabulary), catalog.source.source_hash,
-                                  v5_contract._sha(self.config.metadata()), tuple((k, self.masks[k]) for k in live.MASK_NAMES),
-                                  revision, categorical_vocab_size=catalog.vocabulary.size)
+        if revision != live.ActorContract.champion().showdown_revision and hasattr(live.ActorContract, 'for_set_source'):
+            base = live.ActorContract.for_set_source(None, revision)
+        else:
+            base = replace(live.ActorContract.champion(), showdown_revision=revision)
+        return replace(base, checkpoint_sha256=catalog.checkpoint_sha256, category_vocab_sha256=live._vocab_sha(catalog.vocabulary),
+                       belief_set_source_hash=catalog.source.source_hash, model_config_sha256=v5_contract._sha(self.config.metadata()),
+                       feature_masks=tuple((k, self.masks[k]) for k in live.MASK_NAMES),
+                       categorical_vocab_size=catalog.vocabulary.size)
 
     def factory(self, contract, catalog):
         import jax
@@ -160,8 +170,8 @@ class RegistryDigestPinTests(unittest.TestCase):
     deliberate update of these literals, never a silent drift."""
 
     PINNED = {
-        APRIL: '4d1ae7aefaf45ed945ea678ded7d17bd8556c72a69eb5ea1d0a2845fb2b5b31b',
-        DECEMBER: '2445fe179f10725279e70948081d9b8c198f61ef6d0c2f1ca1cb27d130db8063',
+        APRIL: '98d28562f7a49a8e7bd35550f85d9b585c16a9b320747240d9f9cad86838ae23',
+        DECEMBER: 'bace50d1a3e920cc20ac92ac28448eaaed6804068cac4ab81c3cdfee5b90fceb',
     }
 
     def test_each_revisions_rules_hash_to_the_pinned_digest(self):

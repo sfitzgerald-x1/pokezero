@@ -280,13 +280,66 @@ NODE_CHILDREN = dict(checked=False, record=None)
 # The hazard field cells the reviewer requires on every counted decision (token 0 numeric 117 / 118), with activation.
 HAZARD_CELLS = {'SELF_HAZARD_EXPECTED': 117, 'OPP_HAZARD_EXPECTED': 118}
 HAZARD = dict(compared=0, readers={r: {name: 0 for name in HAZARD_CELLS} for r in ('D', 'W', 'P')},
-              p_compared=0, first_difference=None)
+              p_compared=0, first_difference=None, discriminating={}, disc_decisions=0, disc_dw=0)
+
+
+def discriminating_levitate(battle, seat, history):
+    """For the observer `seat`, per hazard cell (117: own side, 118: opponent side): the side's bench members that make
+    the decision DISCRIMINATING — the side has Spikes layers > 0 and a seen, live, non-Flying bench member whose TRUE
+    ability (the simulator's serialized battle) is Levitate, not yet publicly revealed in this seat's lines. None when
+    the cell is not discriminating at this boundary."""
+    import re
+    out = {}
+    if not battle or not battle.get('sides'):
+        return out
+    for column, side in ((117, seat), (118, 1 - seat)):
+        sd = battle['sides'][side]
+        layers = int((((sd.get('sideConditions') or {}).get('spikes') or {}).get('layers')) or 0)
+        found = []
+        if layers > 0:
+            tag = f'p{side + 1}'
+            for m in sd.get('pokemon') or ():
+                if not isinstance(m, dict) or m.get('isActive') or m.get('fainted') or (m.get('hp') or 0) <= 0:
+                    continue
+                if 'Flying' in (m.get('types') or ()) or m.get('ability') != 'levitate':
+                    continue
+                species = wire.toid(re.sub(r'^\[Species:|\]$', '', str(m.get('species') or '')))
+                name = (m.get('set') or {}).get('name') or species
+                seen = side == seat or any(
+                    line.split('|')[1:2] and line.split('|')[1] in ('switch', 'drag', 'replace')
+                    and line.split('|')[2].startswith(tag)
+                    and wire.toid(line.split('|')[3].split(',')[0]) == species for line in history if line.count('|') >= 3)
+                revealed = any('Levitate' in line and tag in line and (name in line or species in wire.toid(line))
+                               for line in history)
+                if seen and not revealed:
+                    found.append(dict(species=species, layers=layers))
+        out[column] = found or None
+    return out
 
 
 def note_hazard(row, views, diffs_dw):
     """hazard_activation: per compared D/W decision, count non-zero 117/118 per reader and keep the first D/W
     difference on either cell (first_diffs compares both exactly on every compared row)."""
     HAZARD['compared'] += 1
+    disc = row.get('discriminating') or {}
+    disc_cols = [c for c in HAZARD_CELLS.values() if disc.get(c) or disc.get(str(c))]
+    if disc_cols:
+        HAZARD['disc_decisions'] += 1
+        HAZARD['disc_dw'] += int(any(d.get('field') == 'numeric_features' and d.get('token') == 0
+                                     and d.get('column') in disc_cols for d in diffs_dw))
+    for name, column in HAZARD_CELLS.items():
+        if not disc.get(column) and not disc.get(str(column)):
+            continue
+        entry = HAZARD['discriminating'].setdefault(name, dict(decisions=0, dw_differences=0, first=[]))
+        entry['decisions'] += 1
+        differs = any(d.get('field') == 'numeric_features' and d.get('token') == 0 and d.get('column') == column
+                      for d in diffs_dw)
+        entry['dw_differences'] += int(differs)
+        if len(entry['first']) < 5:
+            entry['first'].append(dict(case=row.get('case'), step=row.get('step'), seat=row.get('seat'),
+                                       members=disc.get(column) or disc.get(str(column)),
+                                       values={r: (None if v is None else float(np.asarray(v['numeric_features'])[0, column]))
+                                               for r, v in views.items()}))
     for reader, view in views.items():
         if view is None:
             continue
@@ -362,6 +415,8 @@ def note_unit(units, key, unit_row, rows):
         units['step_limited'].append(key)
     if unit_row.get('channel_mismatch'):
         units.setdefault('transcript_failures', []).append(key)
+    if unit_row.get('status') == 'HARNESS_ERROR' or unit_row.get('harness_error'):
+        units.setdefault('harness_errors', []).append(dict(unit=key, error=str(unit_row.get('harness_error'))[:500]))
 
 
 def completeness_verdict(units, budget_stop=None, refusal=None):
@@ -378,6 +433,8 @@ def completeness_verdict(units, budget_stop=None, refusal=None):
         reasons.append('STEP_LIMITED')
     if units.get('transcript_failures'):
         reasons.append('TRANSCRIPT_CHECK_FAILED')
+    if units.get('harness_errors'):
+        reasons.append('HARNESS_ERROR')
     if budget_stop:
         reasons.append('BUDGET_STOP')
     if refusal:
@@ -802,7 +859,9 @@ class CollectorLane:
 
     def request_law_refused_boundaries(self):
         """The collector Book's request-law refusal counter (part 2's request law), or None on trees without it."""
-        value = getattr(self.book, 'request_law_refused_boundaries', None)
+        value = getattr(self.book, 'refused_boundaries', None)      # the Book field (v2_collector.py:280)
+        if value is None:
+            value = getattr(self.book, 'request_law_refused_boundaries', None)
         return None if value is None else int(np.asarray(value))
     def __init__(self, readers, *, max_requests=1001):
         from . import v2_collector
@@ -862,8 +921,40 @@ class CollectorLane:
             out.append(tree)
         return tuple(out)
 
+    def lower_only(self, policy_actions, chance=None):
+        """Development diagnosis (A2_LOWER_ONLY=1, with --execution eager so nothing else compiles): trace and LOWER
+        the collector program exactly as RefillCollector.compile does (bind_calc, the start, every level's kernel
+        under the trace memo), with NO .compile() and no execution, so a tracing or shape error surfaces with its
+        traceback within host limits. Prints LOWER_OK with the lowering seconds and exits."""
+        import jax
+        from . import trace_memo
+        params = self.params(policy_actions, chance)
+        c = self.collector
+        timings = {}
+        with jax.disable_jit(False), forced_actor():
+            c.bind_calc(params)
+            device = self.roster.device
+            began = time.monotonic()
+            lanes, book = jax.eval_shape(c.start(), device)
+            rows = jax.eval_shape(lambda: self.v2.allocate_rows(c.row_capacity()))
+            c.start().lower(device)
+            timings['start_lower'] = round(time.monotonic() - began, 1)
+            memo = trace_memo.Session()
+            for level in range(len(c.levels)):
+                began = time.monotonic()
+                with memo:
+                    text = c.kernel(level).lower(lanes, book, rows, device, params).as_text()
+                timings[f'kernel_lower_{c.levels[level].lanes}'] = round(time.monotonic() - began, 1)
+                timings[f'kernel_text_sha256_{c.levels[level].lanes}'] = hashlib.sha256(text.encode()).hexdigest()
+                del text
+            memo.close()
+        print(json.dumps(dict(LOWER_OK=True, timings=timings)), flush=True)
+        sys.exit(0)
+
     def step(self, policy_actions, chance=None):
         import jax
+        if os.environ.get('A2_LOWER_ONLY'):
+            self.lower_only(policy_actions, chance)
         before = int(self.count)
         if not _ENGINE.get('eager') and not self.compiled:
             # Compiled execution goes through the trainer's own entry (v2_collector.RefillCollector.compile, as the
@@ -1240,6 +1331,7 @@ class PairObserver:
         self.channel_mismatch = []
         self.display_violations = []
         self.log_seen = 0
+        self.public_history = ([], [])            # each seat's channel lines so far (seen / revealed, for Levitate)
         self.physical_species = None
         self.stream_chunks = []                   # captured player-stream chunks per boundary (bridge)
         self.game_inputs = []                     # per step: the actions (and witness chance tapes) the driver used
@@ -1358,6 +1450,15 @@ class PairObserver:
     pre_tick = None        # fn(role 'D'|'W0'|'W1', case, step, value) -> value (None or the same object: unchanged)
 
     def advance(self, state, actions, chance=None):
+        try:
+            return self._advance(state, actions, chance)
+        except Exception:
+            import traceback
+            traceback.print_exc(file=sys.stderr)
+            sys.stderr.flush()
+            raise
+
+    def _advance(self, state, actions, chance=None):
         """fidelity.run_one_game's advance: build the D view at this boundary, route the gate's engine actions
         through it, and run one collector tick with those actions forced."""
         if self.step_limit is not None and self.boundaries >= self.step_limit:
@@ -1493,12 +1594,18 @@ class PairObserver:
         """Build boundary `index` (the request decided there) from the stashed D advance and the simulator's requests
         at that boundary ({'p1': request|None, 'p2': request|None})."""
         from .engine_device_observation import ERROR_KINDS
+        if not NODE_CHILDREN['checked'] and NODE_CHILDREN.get('identity') is not None:
+            # Mid-unit, while the simulator, gate bridge and P owners are live: verify the actual Node children.
+            verify_node_children(NODE_CHILDREN['identity'], NODE_CHILDREN['roots'])
         pending, self.pending = self.pending, None
         request = (requests.get('p1'), requests.get('p2'))
         frames = pending['lane'].frames if pending is not None else None
         sim = [wire.sim_seat_facts(request[s]) for s in (0, 1)]
         w_views = [None, None]
         lines = (list(self.delta[0]), list(self.delta[1]))
+        for seat in (0, 1):
+            self.public_history[seat].extend(lines[seat])
+        discr = [discriminating_levitate(battle, seat, self.public_history[seat]) for seat in (0, 1)]
         p_views = [None, None]
         for seat in (0, 1):
             public = project_channel(self.delta[seat], self.removed_kinds)
@@ -1544,7 +1651,7 @@ class PairObserver:
                     tensor_sha256=_tensor_digest(pending['observations'][seat]),
                     rows_sha256=_tensor_digest({str(k): r for k, r in enumerate(lane_rows)}))
             stream_line = getattr(self.streams[seat], 'request_line', None) if getattr(self, 'streams', None) else None
-            self.rows.append(dict(index=index, seat=seat, sim=sim[seat], dev=dev, request=request[seat],
+            self.rows.append(dict(index=index, seat=seat, sim=sim[seat], dev=dev, request=request[seat], discr=discr[seat],
                                   stream_request_sha256=None if stream_line is None else _sha(stream_line),
                                   lines=lines[seat], w=w_views[seat], p=p_views[seat], pending=pending))
         if pending is not None:
@@ -1995,6 +2102,7 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
             routed = routed_switch_diff(d_view_, w[0], item['request'], item['pending']['state'], seat, observer.vocab)
             if routed is not None:
                 diffs_dw.append(routed);n += 1
+            row['discriminating'] = {str(k): v for k, v in (item.get('discr') or {}).items() if v} or None
             row['parity'] = parity_summary(diffs_dw)
             row['parity_detail'] = dict(dw=dict(n_diffs=n, first_diffs=diffs_dw))
             note_hazard(row, dict(D=d_view_, W=w[0], P=p_view),
@@ -2187,6 +2295,7 @@ class BridgeWorker:
         pair_row = dict(schema=R.SCHEMA_PAIR, pair=pair, address=roster_address(pair), comparison_digest=record.get('comparison_digest'),
             bridge_comparison_digest=None if bound is None else bound.get('comparison_digest'),
             request_steps=record['request_steps'], status=record['status'],
+            harness_error=record.get('error') or record.get('close_error'),
             game_identity=game_identity, identity_mismatched_keys=mismatched,
             channel_mismatch=obs.channel_mismatch, display_violations=obs.display_violations,
             removed_line_kinds=dict(obs.removed_kinds), removed_outside_bridge_set=adapted_outside,
@@ -2223,12 +2332,12 @@ class _Snapshot(NamedTuple):
 def witness_sets_outside(scenarios, source):
     """(scenario, species) pairs whose authored species the declared source does not carry (a randbat-legal witness
     has none)."""
-    species = {_norm(name) for name in getattr(source, 'universes', {}) or ()}
+    species = {wire.toid(name) for name in getattr(source, 'universes', {}) or ()}
     out = []
     for scenario in scenarios:
         for team in scenario.get('teams') or ():
             for mon in team:
-                name = _norm(mon.get('species', '')) if isinstance(mon, dict) else None
+                name = wire.toid(mon.get('species', '')) if isinstance(mon, dict) else None
                 if name and species and name not in species:
                     out.append((scenario.get('move') or scenario.get('name'), name))
     return out
@@ -2680,6 +2789,7 @@ def main(argv=None):
     if a.registered_root and str(Path(a.registered_root).resolve()) != root:
         raise SystemExit(f'REFUSE_DEX_ROOT: the run reads {root}, not the registered checkout {a.registered_root}')
     recipe = load_recipe(a.recipe)
+    NODE_CHILDREN.update(identity=node_identity, roots=(a.showdown_root, recipe.get('set_source_root')))
     applicability_sha = _file_sha(a.applicability)
     if QUALIFYING and not (applicability_sha or '').startswith(REGISTERED_APPLICABILITY_PREFIX):
         raise SystemExit(f'refused: a qualifying run needs the registered applicability {REGISTERED_APPLICABILITY_PREFIX}…')
@@ -3022,7 +3132,9 @@ def main(argv=None):
             run_addresses_sha256=roster_addresses_sha256(_bridge_pairs(a.pairs)) if a.pairs else None,
             hazard_activation=dict(cells=HAZARD_CELLS, compared_decisions=HAZARD['compared'],
                                    p_compared_decisions=HAZARD['p_compared'], nonzero=HAZARD['readers'],
-                                   first_difference=HAZARD['first_difference']), p_constructed=_P_CONSTRUCTED['record'],
+                                   first_difference=HAZARD['first_difference'],
+                                   discriminating=dict(decisions=HAZARD['disc_decisions'], dw_differences=HAZARD['disc_dw'],
+                                                       cells=HAZARD['discriminating'])), p_constructed=_P_CONSTRUCTED['record'],
             dex_root=(_P_CONSTRUCTED['record'] or {}).get('dex_root'), node_children=NODE_CHILDREN['record'], precision=production_precision(), witness_source=a.witness_source,
             process_isolation=dict(isolated=_PROCESS['kind'] is not None,
                                    shared=sorted(k for k, v in ((_PROCESS['identity'] or {}).get('registries_at_start')

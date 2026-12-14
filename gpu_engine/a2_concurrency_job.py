@@ -88,6 +88,12 @@ def development_only_consumed(args):
 def main():
     root, node, hard_end, pairs, concurrency = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), \
         int(sys.argv[5])
+    # The shared input builders (a2_rate_job.build_inputs, recipe) write into THIS attempt's folder too: a resubmitted
+    # job reuses V2_OUT, and the team pool refuses to overwrite an earlier attempt's pool.
+    base.out_dir = out_dir
+    # Every process this job spawns (team pool, gate driver, runners) reads the December root, never a host default.
+    for name in ('POKEZERO_ENGINE_SHOWDOWN_ROOT', 'POKEZERO_SHOWDOWN_ROOT', 'SHOWDOWN_ROOT'):
+        os.environ[name] = str(Path(root).resolve())
     import hashlib
     import shutil
     node = str(Path(shutil.which(node) or node).resolve())   # the runner requires Node by absolute path

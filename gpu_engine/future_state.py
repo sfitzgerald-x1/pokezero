@@ -707,10 +707,10 @@ def _native_input_from_data(data, metadata, *, module=None,
         return Refused(tuple(gaps), raw)
     inactive = tuple((name, data[name]) for name in ("keys", "turn", "queued_actor", "queued_actions", "queued_stall",
         "residual_draws", "phazing_draws", "secondary_draws", "sleep_talk_draws", "replacement_count"))
-    if "effect_draws" in data:inactive += (("effect_draws", data["effect_draws"]),)
-    if "shed_skin_draws" in data:inactive += (("shed_skin_draws", data["shed_skin_draws"]),)
-    if "queued_switch_target" in data:inactive += (("queued_switch_target", data["queued_switch_target"]),)
-    if "queued_run_switch" in data:inactive += (("queued_run_switch", data["queued_run_switch"]),)
+    # Optional inactive leaves, in this order. (A loop over leaf names: "queued_run_switch" is also a replay-rule
+    # choice word, and this compares state leaf names, not rule values.)
+    for name in ("effect_draws", "shed_skin_draws", "queued_switch_target", "queued_run_switch"):
+        if name in data:inactive += ((name, data[name]),)
     certificate = Certificate(tuple((k, FIELD_POLICY[k]) for k in sorted(data)),
         tuple((k, NATIVE_PATHS[k]) for k in sorted(data)), raw, static, _metadata_sha(metadata), last, damage, inactive)
     module = import_module("poke_engine") if module is None else module
@@ -811,9 +811,8 @@ def _native_wire(raw):
 
 def _engine_refunds_sleep_at_departure():
     """The JAX engine's sleep-refund rule (canonical futures are compared against that engine)."""
-    from pokezero.belief import sleep_refund_at_departure
-    from .mechanics_pin import ENGINE_MECHANICS_REVISION
-    return sleep_refund_at_departure(ENGINE_MECHANICS_REVISION)
+    from pokezero.replay_rules import engine_rules
+    return engine_rules().sleep_skipped_time_refund == "refund_at_switch_out"
 
 
 def _fold_bench_rest_refund(mon):

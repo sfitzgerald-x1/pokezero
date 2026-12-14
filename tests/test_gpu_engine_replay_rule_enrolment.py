@@ -63,6 +63,19 @@ def _hand():
     return replay_rule_enrolment.HAND, replay_rule_enrolment.REQUIRED_PRESENT
 
 
+def _test_oracles():
+    """Test modules declared as oracles: each states every revision's expectation by name, so it may branch on one."""
+    from tests import replay_rule_enrolment
+    oracles = tuple(getattr(replay_rule_enrolment, 'TEST_ORACLES', ()))
+    assert all(type(o) is str and o.startswith('tests/') for o in oracles), 'TEST_ORACLES lists test modules only'
+    return oracles
+
+
+def _declared_landed():
+    from tests import replay_rule_enrolment
+    return tuple(getattr(replay_rule_enrolment, 'LANDED_PARTS', ()))
+
+
 def hand_problems(row):
     if row is None:
         return ['unclassified']
@@ -156,6 +169,7 @@ class EnrolmentTests(unittest.TestCase):
 
     def test_required_present_sites_are_found_and_labelled(self):
         hand, required = _hand()
+        landed = landed_parts()
         problems = {}
         for pair, need in required.items():
             entry = result().pairs.get(pair)
@@ -163,6 +177,11 @@ class EnrolmentTests(unittest.TestCase):
                 problems[pair] = 'not enrolled'
                 continue
             row = hand.get(pair)
+            if need.get('part') in landed:
+                # The part that owned the site has landed: the site must now read the registry, named with its test.
+                if row is None or row[0] != READS:
+                    problems[pair] = f'{need["part"]} has landed; the site must read the registry or the law'
+                continue
             if row is None or row[0] != need['kind'] or (need.get('part') and row[1] != need['part']):
                 problems[pair] = f'needs a hand row {need}'
             for first, last in need.get('lines', ()):
@@ -170,19 +189,29 @@ class EnrolmentTests(unittest.TestCase):
                     problems[pair] = f'the search no longer hits lines {first}-{last}'
         self.assertEqual(problems, {})
 
-    def test_the_engine_request_copies_are_pending_on_part_two(self):
+    def test_the_engine_request_copies_follow_the_landed_parts(self):
+        # Before part 2 lands each engine request copy is pending on it. Once it lands each reads the request law and
+        # names its behavioural test.
         hand, _ = _hand()
+        landed = 'part 2' in _declared_landed()
         for path in PART2_REQUEST_COPIES:
-            self.assertEqual(hand.get((rs.REQUEST_KEY, path), (None,))[:2], (PENDING, 'part 2'), path)
+            row = hand.get((rs.REQUEST_KEY, path))
+            with self.subTest(path=path):
+                if landed:
+                    self.assertTrue(row is not None and row[0] == READS and len(row) == 3, row)
+                    self.assertTrue(_test_exists(row[2]), row)
+                else:
+                    self.assertEqual((row or (None,))[:2], (PENDING, 'part 2'))
 
     def test_a_landed_part_leaves_no_pending_migration(self):
         hand, _ = _hand()
         landed = landed_parts()
         self.assertEqual(sorted(p for p, row in hand.items() if row and row[0] == PENDING and row[1] in landed), [])
 
-    def test_no_part_has_landed_on_this_tree(self):
-        # The signals read the tree; this tree carries none of the parts.
-        self.assertEqual(landed_parts(), [])
+    def test_the_landed_parts_are_the_declared_ones(self):
+        # The signals read the tree. A part that lands declares itself in LANDED_PARTS, so a landing can be neither
+        # silent nor claimed without its tree signal.
+        self.assertEqual(tuple(landed_parts()), _declared_landed())
 
     def test_the_structural_guard_holds_for_every_enrolled_module(self):
         hand, _ = _hand()
@@ -191,7 +220,7 @@ class EnrolmentTests(unittest.TestCase):
             row = hand.get(pair)
             if row is not None and row[0] == PENDING:
                 continue                        # the pending part removes it; its witness names the case
-            if row is not None and row[0] == AUDIT and pair[1].startswith('tests/'):
+            if pair[1].startswith('tests/') and ((row is not None and row[0] == AUDIT) or pair[1] in _test_oracles()):
                 continue                        # a test oracle that states each revision's expectation by name
             findings[pair] = v
         self.assertEqual(findings, {})
@@ -221,7 +250,23 @@ class GuardTests(unittest.TestCase):
         self.assertTrue(rs.guard('y = 1 if contract.showdown_revision == CHAMPION_REVISION else 0\n'))
 
     def test_a_membership_test_on_a_data_key_is_not_a_rule_comparison(self):
-        self.assertEqual(rs.guard("def f(data):\n    return 'queued_run_switch' in data\n"), [])
+        self.assertEqual(rs.guard("def f(data):\n    return 'phazed_via_queued_run_switch' in data\n"), [])
+
+    def test_a_stale_value_compared_with_its_field_is_found(self):
+        stale = "def f(rules):\n    return rules.pressure_extra_pp == 'pp_bearing_caller'\n"
+        self.assertTrue(rs.guard(stale))
+        self.assertTrue(rs.guard("def f(rules):\n    return rules.pressure_extra_pp in ('pp_bearing_caller',)\n"))
+        current = "def f(rules):\n    return rules.pressure_extra_pp == 'charged_to_pp_bearing_caller'\n"
+        self.assertEqual(rs.guard(current), [])
+
+    def test_a_presence_test_on_a_revision_is_not_a_branch_on_one(self):
+        text = "def f(r, a, b):\n    return a if simulator_revision is None else b\n"
+        self.assertEqual(rs.guard(text), [])
+        self.assertTrue(rs.guard("def f(a, b):\n    return a if simulator_revision is None or simulator_revision == CHAMPION_REVISION else b\n"))
+
+    def test_only_listed_test_modules_are_oracles(self):
+        from tests import replay_rule_enrolment as table
+        self.assertTrue(all(o.startswith('tests/') for o in getattr(table, 'TEST_ORACLES', ())))
 
     def test_a_bare_rule_value_comparison_is_found(self):
         self.assertTrue(rs.guard("def f(v):\n    return v == 'charged_to_pp_bearing_caller'\n"))
