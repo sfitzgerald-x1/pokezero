@@ -4491,14 +4491,25 @@ def _law_reference_held() -> bool:
     return capability is _LAW_REFERENCE_ISSUED[0] and type(holder) is PythonReferenceBackend
 
 
-def require_python_law_threaded(law: Any, *, context: str) -> None:
-    """Refuse (PythonLawNotThreaded) a Python observation under a declared set-posterior law, unless the encode runs
-    inside the reference-only backend's own encode (a comparison's reference view, whose product never reaches an
-    actor)."""
+def _law_refusal(law: Any, context: str) -> PythonLawNotThreaded:
+    return PythonLawNotThreaded(
+        f"{PYTHON_LAW_NOT_THREADED}: {context}: set-posterior law {law!r} is declared, but the Python reader does not "
+        f"thread the law (its observation would not be the one the checkpoint reads)")
+
+
+def require_serving_law_threaded(law: Any, *, context: str) -> None:
+    """SERVING SELECTION: refuse (PythonLawNotThreaded) a Python reader selected to serve under a declared
+    set-posterior law. No capability is honoured here: the reference holder's exemption covers its own observation
+    encode only, never the choice of a reader to serve."""
+    if law is not None:
+        raise _law_refusal(law, context)
+
+
+def _require_encode_law_threaded(law: Any, *, context: str) -> None:
+    """The ENCODE: refuse a Python observation under a declared law, except inside the reference-only backend's own
+    encode (the one place the issued capability is honoured)."""
     if law is not None and not _law_reference_held():
-        raise PythonLawNotThreaded(
-            f"{PYTHON_LAW_NOT_THREADED}: {context}: set-posterior law {law!r} is declared, but the Python reader does "
-            f"not thread the law (its observation would not be the one the checkpoint reads)")
+        raise _law_refusal(law, context)
 
 
 def observation_from_player_state(
@@ -4530,7 +4541,7 @@ def observation_from_player_state(
     refuses loudly here rather than encoding an undeclared hybrid.
     """
     # Every Python observation passes here, so the law refusal sits here (see PythonLawNotThreaded).
-    require_python_law_threaded(getattr(feature_masks, "set_posterior_law", None), context="Python observation encode")
+    _require_encode_law_threaded(getattr(feature_masks, "set_posterior_law", None), context="Python observation encode")
     if spec.schema_version not in REPLAY_OBSERVATION_SPECS_BY_SCHEMA:
         supported = ", ".join(repr(version) for version in REPLAY_OBSERVATION_SPECS_BY_SCHEMA)
         raise ValueError(

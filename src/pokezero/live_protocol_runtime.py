@@ -219,8 +219,8 @@ def champion_actor_factory(config):
             # Selected to serve an actor: refused by name under a declared set-posterior law, keyed on the contract
             # (showdown.PythonLawNotThreaded; lifted only by threading the law into the Python reader and passing the
             # observation-parity leg with the Python view fully gated).
-            from .showdown import require_python_law_threaded
-            require_python_law_threaded(c.set_posterior_law, context='live_protocol_runtime.backend python-owning')
+            from .showdown import require_serving_law_threaded
+            require_serving_law_threaded(c.set_posterior_law, context='live_protocol_runtime.backend python-owning')
             return PythonBackend(c, config=bound['own_env'], **identity)
         if 'functions' not in bound:
             from .dex import load_showdown_dex_cached
