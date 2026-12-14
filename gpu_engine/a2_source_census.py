@@ -180,8 +180,9 @@ def signature(effects: Mapping, key: str) -> dict:
     own_text = '\n'.join(c for _, c in entry['handlers'])
     data = entry['data']
     facts = {k: data[k] for k in MOVE_FACTS if k in data and data[k] not in (None, False, '', 0, {})} if entry['kind'] == 'move' else {}
+    direct = {dep: (None if effects.get(dep) is None else [n for n, _ in effects[dep]['handlers']]) for dep in entry['deps']}
     out = {'kind': entry['kind'], 'id': entry['id'], 'own_sha256': own_sha(entry), 'facts': facts,
-           'handlers': [n for n, _ in entry['handlers']], 'calls': calls(own_text),
+           'handlers': [n for n, _ in entry['handlers']], 'calls': calls(own_text), 'direct_dependencies': direct,
            'dependency_calls': calls('\n'.join(text)), 'dependencies': dict(sorted(closure.items())),
            'unresolved': sorted(unresolved), 'dynamic_calls': dynamic}
     out['sha256'] = _sha(out)
@@ -195,7 +196,7 @@ FOE_PRESSURE_TARGETS = ('normal', 'any', 'adjacentFoe', 'allAdjacentFoes', 'allA
 
 def move_classes(signature: Mapping) -> list[str]:
     """Readable labels for a signature (the audit decides on the signature itself, never on these labels)."""
-    facts, found = signature['facts'], set(signature['calls']) | set(signature['dependency_calls'])
+    facts, found = signature['facts'], set(signature['calls'])
     flags = facts.get('flags') or {}
     out = []
     target = facts.get('target')
@@ -214,7 +215,8 @@ def move_classes(signature: Mapping) -> list[str]:
     self_vol = (facts.get('self') or {}).get('volatileStatus') if isinstance(facts.get('self'), dict) else None
     if self_vol == 'mustrecharge':
         out.append('request:recharge')
-    lockers = 'condition.onLockMove' in signature['handlers'] or 'lock_move' in set(signature['dependency_calls'])
+    lockers = 'condition.onLockMove' in signature['handlers'] or any(
+        'onLockMove' in (names or ()) for dep, names in signature['direct_dependencies'].items() if dep.startswith('condition:'))
     if lockers and not flags.get('charge') and self_vol != 'mustrecharge':
         out.append('request:locked')
     if facts.get('forceSwitch'):
@@ -257,7 +259,9 @@ def build(source, mechanics_root: Path, set_root: Path, *, weights=None, lineage
                 if species_weights.variant_ids[index] != v.variant_id:
                     raise CensusInputError(f'weight order differs from the source at {key}#{index}')
                 positive = sum(1 for context in species_weights.contexts if context[index] > 0)
+            meta = (getattr(source, 'species_metadata', None) or {}).get(_id(v.species)) or {}
             rows.append({'species': key, 'display': v.species, 'index': index, 'variant_id': v.variant_id,
+                         'types': list(meta.get('types') or []),
                          'level': int(v.level), 'moves': [_id(m) for m in v.moves if m], 'ability': _id(v.ability),
                          'item': _id(v.item), 'positive_contexts': positive})
     wanted = {'moves': sorted({m for r in rows for m in r['moves']} | {'struggle'}),

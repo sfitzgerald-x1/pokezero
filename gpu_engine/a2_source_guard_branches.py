@@ -189,6 +189,17 @@ SLOT_RULE = {
 }
 
 
+# Where each branch's PP consequence lands, for the device-side anchor check: the own role whose slot changes, and the
+# move when the branch fixes it (None: the template's recorded move, or the substituted slot's move for slot-wise roles).
+CONSEQUENCE = {
+    'SOLARBEAM_CHARGE': 'solarbeam', 'SOLARBEAM_CHARGE_INTERRUPTED': 'solarbeam', 'SOLARBEAM_SUN': 'solarbeam',
+    'HYPERBEAM_RECHARGE': 'hyperbeam', 'SELF_EXIT_BATONPASS': 'batonpass', 'PURSUIT_SWITCH': 'pursuit',
+    'CALLER_SLEEPTALK_FOE_CALL': 'sleeptalk', 'CALLER_SLEEPTALK_NONFOE_CALL': 'sleeptalk',
+    'CALLER_SLEEPTALK_ZERO_PP': 'sleeptalk', 'CURSE_GHOST': 'curse', 'CURSE_NONGHOST': 'curse',
+    'OWN_TRANSFORM_RECOPY': 'transform', 'STRUGGLE': None,
+}
+
+
 def row_id(row) -> str:
     return f"{row['species']}#{row['index']}"
 
@@ -262,4 +273,5 @@ def table_document() -> dict:
     """The table as data (for the D cross-check and the reviewer)."""
     return {'schema': SCHEMA, 'branches': [
         {'name': b.name, 'templates': [template_name(b, c) for c in b.contexts], 'contexts': list(b.contexts),
-         'varying': [r._asdict() for r in b.varying], 'summary': b.summary, 'anchors': b.anchors} for b in BRANCHES]}
+         'varying': [r._asdict() for r in b.varying], 'summary': b.summary, 'anchors': b.anchors,
+         'consequence': {'role': 'OURS', 'move': CONSEQUENCE.get(b.name)}} for b in BRANCHES]}
