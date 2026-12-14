@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 from .belief import PublicBattleBeliefEngine, RevealedPokemonBelief
 from .bridge_error_sites import safe_bridge_error_origin, safe_bridge_error_reason, safe_bridge_error_sites
 from .actions import ACTION_COUNT, MOVE_ACTION_COUNT
-from .dex import ShowdownDex, load_showdown_dex_cached, normalize_id
+from .dex import load_showdown_dex_cached, normalize_id
 from .tier2 import canonical_move_id
 from .env import BattleFormat, BattleStartOverride, PlayerId, StepResult, TerminalState
 from .observation import (
@@ -2322,10 +2322,9 @@ class LocalShowdownEnv:
         if request is None:
             raise LocalShowdownError(f"self_moves: no request for {player}.")
         dex = self._mechanics_dex(self.config.resolved_showdown_root())
-        declared = self._reads_declared_source()
 
         def maximum(key: str) -> int:
-            info = ShowdownDex.move_info(dex, key) if declared else dex.move_info(key)
+            info = dex.move_info(key)
             return info.max_pp if info is not None else 0
 
         return own_move_states(tuple(self._lines), request, maximum_pp=maximum)

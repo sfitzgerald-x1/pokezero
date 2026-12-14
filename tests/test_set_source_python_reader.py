@@ -1014,16 +1014,6 @@ class DeclaredMechanicsTests(unittest.TestCase):
         finally:
             object.__setattr__(variant, 'item', held)
 
-    def test_self_move_states_calls_showdown_dex_move_info_through_the_class_on_declared_reader(self):
-        backend = _backend(self.april, self.config(self.pin))
-        backend.ingest(_lines())
-        expected = backend.env.self_move_states('p1')
-        object.__setattr__(backend.env._declared_dex, 'move_info', lambda key: None)
-        try:
-            self.assertEqual(backend.env.self_move_states('p1'), expected)
-        finally:
-            del backend.env._declared_dex.__dict__['move_info']
-
 
 if __name__ == '__main__':
     unittest.main()
