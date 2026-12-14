@@ -41,6 +41,7 @@ before the tables are built (a negative control); a patched run never writes rec
 from __future__ import annotations
 
 import argparse
+import ast
 import copy
 import math
 import importlib
@@ -52,6 +53,8 @@ import sys
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
+from types import MappingProxyType
+from typing import NamedTuple
 
 import numpy as np
 
@@ -80,14 +83,14 @@ FILLER_EXCLUDED = frozenset({'roar', 'whirlwind', 'sleeptalk', 'transform', 'bat
 MIN_FILLER = 4
 
 # A side-1 Substitute raised early and re-raised after a break (Showdown fails a second one while the first stands).
-SUB_SCRIPT = {k: ['', 'move:substitute'] for k in (0, 1, 3, 5)}
+SUB_SCRIPT = MappingProxyType({k: ('', 'move:substitute') for k in (0, 1, 3, 5)})
 # Weather a handler needs (handler source names it) -> the ability that sets it from the attacker's lead.
-WEATHER_SETTERS = {'sandstorm': 'sandstream', 'raindance': 'drizzle', 'sunnyday': 'drought', 'hail': None}
+WEATHER_SETTERS = MappingProxyType({'sandstorm': 'sandstream', 'raindance': 'drizzle', 'sunnyday': 'drought', 'hail': None})
 
 # Forced coordinates (side 0, the user of the move under proof): accuracy hit, secondary applied, no critical hit.
-HIT = {'draws.0.6': 0}
-APPLY = {'secondary.0': 0}
-NO_CRIT = {'draws.0.4': 15}
+HIT = MappingProxyType({'draws.0.6': 0})
+APPLY = MappingProxyType({'secondary.0': 0})
+NO_CRIT = MappingProxyType({'draws.0.4': 15})
 
 
 # ---------------------------------------------------------------------------------------------------- facts (node)
@@ -466,7 +469,7 @@ def contract_cases(b, contract, facts):
     cases = []
     def case(label, entries, teams, force=None, script=None):
         cases.append(dict(label=label, entries=list(entries), teams=teams, force=dict(base_force if force is None else force),
-                          script=script or {}))
+                          script=dict(script) if script else {}))
     reveal_controls = []
     for e in contract:
         if not e.get('placeable', True):continue
@@ -800,7 +803,7 @@ def _stall(v, s, k):
 
 
 # Showdown volatile name -> the engine's view of it on mon (side, slot); move_proof_contract.MAPPED_VOLATILES.
-VOLATILE_MAP = {
+VOLATILE_MAP = MappingProxyType({
     'substitute': lambda v, s, k: int(v['substitute_hp'][s, k]) > 0,
     'confusion': lambda v, s, k: int(v['confusion_counter'][s, k]) > 0,
     'flinch': _bit(1), 'flashfire': _bit(2), 'leechseed': _bit(4), 'ingrain': _bit(8), 'destinybond': _bit(64),
@@ -815,7 +818,7 @@ VOLATILE_MAP = {
     # Mean Look / Spider Web / Block (linked_traps): the target's trap_source names its trapper's slot.
     'trapped': lambda v, s, k: int(v['trap_source'][s, k]) >= 0,
     'trapper': lambda v, s, k: int(v['active'][s]) == k and int(v['trap_source'][1 - s, int(v['active'][1 - s])]) == k,
-}
+})
 WEATHER = ('', 'raindance', 'sunnyday', 'sandstorm', 'hail')   # Showdown field.weather ids; weather.NONE..HAIL
 assert set(VOLATILE_MAP) == mc.MAPPED_VOLATILES
 
@@ -901,11 +904,34 @@ def _slot_of(sets_side, ident):
     return None
 
 
+def _before_state_changes(use):
+    """(ability_changed, type_changed) for the use's target in earlier lines of the same step (pure)."""
+    T = use.get('target') or ''
+    same = lambda ident: not T or (mc._ident_side(ident) == mc._ident_side(T) and mc._ident_name(ident) == mc._ident_name(T))
+    ability_changed = False
+    type_changed = False
+    for line in use.get('before', ()):
+        p = line.split('|')
+        if len(p) < 2:continue
+        kind = p[1]
+        if len(p) > 2 and same(p[2]):
+            if kind in ('-ability', '-endability', '-transform', '-formechange', 'detailschange'):
+                ability_changed = True;type_changed = True
+            elif kind == '-start' and len(p) > 3:
+                tag = p[3].lower()
+                if 'transform' in tag:ability_changed = True;type_changed = True
+                elif 'typechange' in tag:type_changed = True
+        if not T and kind in ('switch', 'drag', 'replace', 'faint'):
+            ability_changed = True;type_changed = True
+    return ability_changed, type_changed
+
+
 def encounters(contract, use, outcome, pre_target, pre_user, control=False, move=None, rolls=None, sec_draw=None):
     """(met, unmet): the contract entries one use meets with their precondition holding, and those whose holder was
     in its role while the precondition did not hold (pure). Preconditions: move_proof_contract.PRECONDITIONS, read
     from the simulator's state before the use (pre_target, pre_user), the use's lines and its audited rolls (rolls:
-    {kind: (raw, threshold)} of the user's seat)."""
+    {kind: (raw, threshold)} of the user's seat). For Color Change in the defender role, any unresolvable target,
+    unknown types, mid-step type/ability change, or dynamic-type move fails closed as UNKNOWN_ENCOUNTER."""
     out, unmet = [], []
     rolls = rolls or {}
     t_ability = (pre_target or {}).get('transform', {}).get('ability', '')
@@ -913,6 +939,7 @@ def encounters(contract, use, outcome, pre_target, pre_user, control=False, move
     t_types = [x.capitalize() for x in (pre_target or {}).get('transform', {}).get('types', [])]
     damaged = any(p.split('|')[1:2] == ['-damage'] and '[from]' not in p for p in use['lines'])
     crit = rolls.get('critical')
+    ability_changed, type_changed = _before_state_changes(use)
     def ctx(holder):
         types = [x.capitalize() for x in (holder or {}).get('transform', {}).get('types', [])]
         return dict(holder=holder, hit=outcome['hit'], damaged=damaged, fainted=outcome['fainted'],
@@ -920,11 +947,13 @@ def encounters(contract, use, outcome, pre_target, pre_user, control=False, move
                     crit_rolled=crit is not None and crit[1] is not None and crit[0] < crit[1],
                     secondary_would_apply=bool((move or {}).get('secondaries')) and sec_draw is not None
                     and sec_draw < min(x['chance'] for x in move['secondaries']))
-    def credit(eid, ref, holder):
+    def credit(eid, ref, holder, *, live_unknown=False):
         c = ctx(holder)
         held, _ = mc.precondition_held(ref, c)
+        if live_unknown:held = False
         (out if held else unmet).append(eid)
-        if not held and mc.same_current_type(ref, c):out.append(eid + mc.SAME_TYPE)
+        if live_unknown:out.append(eid + mc.UNKNOWN_ENCOUNTER)
+        elif not held and mc.same_current_type(ref, c):out.append(eid + mc.SAME_TYPE)
         return held
     for e in contract:
         eid = e['id']
@@ -933,6 +962,18 @@ def encounters(contract, use, outcome, pre_target, pre_user, control=False, move
             continue
         if e['kind'] == 'ability':
             holder = pre_target if e['side'] == 'defender' else pre_user
+            if e['side'] == 'defender' and e['ref'] == 'colorchange':
+                if pre_target is None or not t_ability or (t_ability != 'colorchange' and ability_changed):
+                    unmet.append(eid);out.append(eid + mc.UNKNOWN_ENCOUNTER)
+                    continue
+                if t_ability == 'colorchange':
+                    live_unknown = (not t_types or move is None or mc.dynamic_type_move(move) or type_changed)
+                    credit(eid, e['ref'], holder, live_unknown=live_unknown)
+                    if outcome['protected']:out.append(f'{eid}+protect')
+                    if outcome['substitute'] or ((pre_target or {}).get('volatiles') or {}).get('substitute'):
+                        out.append(f'{eid}+substitute')
+                    if outcome['missed']:out.append(f'{eid}+miss')
+                continue
             if (t_ability if e['side'] == 'defender' else u_ability) == e['ref']:
                 credit(eid, e['ref'], holder)
                 if e['side'] == 'defender':
@@ -1304,13 +1345,13 @@ def mutation_targets(table, metadata, move_id, contract, policy=None, move=None)
     entry) pair or excludes that row with a reason. An entry with no differing leaf is not table-driven: listed with
     leaves []."""
     import jax
-    policy = policy or load_policy()
+    policy = load_policy() if policy is None else check_policy(policy)
     vocab = metadata['vocabulary']
     sizes = {k: len(vocab[k]) for k in ('moves', 'abilities', 'items', 'types', 'species') if k in vocab}
     unique = {k: n for k, n in sizes.items() if list(sizes.values()).count(n) == 1}
     flat, _ = jax.tree_util.tree_flatten_with_path(table)
     leaves = [(jax.tree_util.keystr(p), np.asarray(x)) for p, x in flat if hasattr(x, 'shape')]
-    exempt = {(x['entry'], x.get('leaf', '*')): x['reason'] for x in policy['exemptions'] if x['move'] == move_id}
+    exempt = {(x.entry, x.leaf): x.reason for x in policy.exemptions if x.move == move_id}
     out = []
     def axis0(kind):return [(p, x) for p, x in leaves if kind in unique and x.ndim >= 1 and x.shape[0] == unique[kind]]
     def emit(eid, ls, note=None):
@@ -1381,81 +1422,485 @@ def _neutral(chart):
 
 
 POLICY_PATH = Path(__file__).with_name('move_proof_policy.json')
+POLICY_SCHEMA = 'pokezero.move_proof.policy.v1'
+POLICY_KEYS = frozenset({'schema', 'note', 'exemptions', 'row_exclusions', 'handled', 'leaf_exclusions',
+                         'conditional_exemptions'})
+EXEMPTION_KEYS = frozenset({'move', 'entry', 'leaf', 'reason', 'scope'})
+ROW_EXCLUSION_KEYS = frozenset({'row', 'when', 'reason'})
+HANDLED_KEYS = frozenset({'move', 'scope', 'handler', 'requires', 'reason'})
+LEAF_EXCLUSION_KEYS = frozenset({'entry_prefix', 'leaf', 'requires_blocking_leaf', 'covered_by', 'reason'})
+CONDITIONAL_EXEMPTION_KEYS = frozenset({'entry_prefix', 'rule', 'reason'})
+CONDITIONAL_RULES = frozenset({'same_current_type'})
+
+# Gen 3 Status moves that invoke another move: never ordinary non-damaging Status moves under status_no_damage.
+CALLER_MOVES = frozenset({'sleeptalk', 'metronome', 'naturepower', 'assist', 'mirrormove'})
+ROW_CONDITION_KEYS = frozenset({'always', 'not_foe_targeting', 'always_hits', 'fixed_damage',
+                                'no_wonder_guard_entry', 'status_no_damage'})
 
 
-def load_policy(path=POLICY_PATH):
-    policy = json.loads(Path(path).read_text())
-    if policy.get('schema') != 'pokezero.move_proof.policy.v1':raise ValueError('unknown move-proof policy schema')
-    for x in policy.get('leaf_exclusions', []):
-        # the separate coverage an exclusion relies on must exist, and the leaf it keeps blocking must not be excluded
-        if not (ROOT / x['covered_by'].split('::')[0]).is_file():
-            raise ValueError(f'leaf exclusion {x["leaf"]}: its covering test {x["covered_by"]} does not exist')
-        if any(y['leaf'] == x['requires_blocking_leaf'] for y in policy['leaf_exclusions']):
-            raise ValueError(f'leaf exclusion {x["leaf"]}: the leaf it requires blocking is itself excluded')
-    for x in policy['row_exclusions']:
-        if x['when'] not in ROW_CONDITIONS:raise ValueError(f'unknown row-exclusion condition {x["when"]}')
+class ExemptionEntry(NamedTuple):
+    move: str
+    entry: str
+    leaf: str
+    reason: str
+    scope: str
+
+
+class RowExclusionEntry(NamedTuple):
+    row: str
+    when: str
+    reason: str
+
+
+class HandledEntry(NamedTuple):
+    move: str
+    scope: str
+    handler: str
+    requires: tuple
+    reason: str
+
+
+class LeafExclusionEntry(NamedTuple):
+    entry_prefix: str
+    leaf: str
+    requires_blocking_leaf: str
+    covered_by: str
+    reason: str
+
+
+class ConditionalExemptionEntry(NamedTuple):
+    entry_prefix: str
+    rule: str
+    reason: str
+
+
+class MoveProofPolicy(NamedTuple):
+    schema: str
+    note: str
+    exemptions: tuple
+    row_exclusions: tuple
+    handled: tuple
+    leaf_exclusions: tuple
+    conditional_exemptions: tuple
+
+
+_POLICY_NAMEDTUPLE_TYPES = (MoveProofPolicy, ExemptionEntry, RowExclusionEntry, HandledEntry,
+                            LeafExclusionEntry, ConditionalExemptionEntry)
+
+
+def check_row_conditions(entries):
+    if type(entries) is not MappingProxyType:
+        raise ValueError(f'ROW_CONDITIONS: expected MappingProxyType, got {type(entries).__name__}')
+    if (len(entries) != len(ROW_CONDITION_KEYS) or any(type(k) is not str for k in entries)
+            or set(entries.keys()) != ROW_CONDITION_KEYS):
+        raise ValueError(f'ROW_CONDITIONS requires exact str keys {sorted(ROW_CONDITION_KEYS)}')
+    for k in sorted(ROW_CONDITION_KEYS):
+        if not callable(entries[k]):raise ValueError(f'ROW_CONDITIONS[{k!r}] must be callable')
+    return entries
+
+
+def build_row_conditions(entries):
+    if (type(entries) not in (dict, MappingProxyType) or len(entries) != len(ROW_CONDITION_KEYS)
+            or any(type(k) is not str for k in entries) or set(entries.keys()) != ROW_CONDITION_KEYS):
+        raise ValueError(f'ROW_CONDITIONS requires exact str keys {sorted(ROW_CONDITION_KEYS)}')
+    out = {}
+    for k in sorted(ROW_CONDITION_KEYS):
+        fn = entries[k]
+        if not callable(fn):raise ValueError(f'ROW_CONDITIONS[{k!r}] must be callable')
+        out[k] = fn
+    return check_row_conditions(MappingProxyType(out))
+
+
+ROW_CONDITIONS = build_row_conditions({
+    'always': lambda move, contract: True,
+    'not_foe_targeting': lambda move, contract: not mc.foe_targeting(move),
+    'always_hits': lambda move, contract: move['accuracy'] is True,
+    'fixed_damage': lambda move, contract: move['damage'] is not None or bool(move['ohko']),
+    'no_wonder_guard_entry': lambda move, contract: all(e['id'] != 'ability:wonderguard:defender' for e in contract),
+    # an ordinary non-damaging Status move: Status category, no base power, no fixed or OHKO damage, not a caller move,
+    # and no simulator handler that computes damage or power (a handler-driven or calling Status move is never covered)
+    'status_no_damage': lambda move, contract: (move['category'] == 'Status' and not move.get('basePower')
+                                                and move.get('damage') is None and not move.get('ohko')
+                                                and move.get('id') not in CALLER_MOVES
+                                                and not any(n in ('damageCallback', 'basePowerCallback', 'onModifyMove')
+                                                            for ns in (move.get('fns') or {}).values() for n in ns)),
+})
+
+
+def _no_duplicate_keys(pairs):
+    out = {}
+    for k, v in pairs:
+        if k in out:raise ValueError(f'duplicate JSON key {k!r}')
+        out[k] = v
+    return out
+
+
+def _check_exact_keys(obj, expected, label):
+    if (type(obj) not in (dict, MappingProxyType) or len(obj) != len(expected)
+            or any(type(k) is not str for k in obj) or set(obj.keys()) != expected):
+        got = sorted(repr(k) for k in obj.keys()) if isinstance(obj, (dict, MappingProxyType)) else type(obj).__name__
+        raise ValueError(f'{label}: expected exact str keys {sorted(expected)}, got {got}')
+
+
+def _req_str(obj, key, label):
+    if key not in obj:raise ValueError(f'{label}.{key} is required')
+    v = obj[key]
+    if type(v) is not str or not v.strip():raise ValueError(f'{label}.{key} must be a non-empty string')
+    return v
+
+
+def _strip_yaml_comments(text):
+    return '\n'.join(line.split('#', 1)[0] for line in text.splitlines())
+
+
+def _workflow_selectors(text):
+    return set(re.findall(r'\btests(?:\.[A-Za-z_][A-Za-z0-9_]*)+\b', _strip_yaml_comments(text)))
+
+
+def _has_skip_decorator(node):
+    for dec in node.decorator_list:
+        target = dec.func if isinstance(dec, ast.Call) else dec
+        name = target.attr if isinstance(target, ast.Attribute) else target.id if isinstance(target, ast.Name) else ''
+        if name in ('skip', 'skipIf', 'skipUnless'):return True
+    return False
+
+
+def _in_running_test_tier(selector, *, root=ROOT):
+    """Whether `selector` (tests.<module>.<Class>.<test>) is executed by premerge.yml or ci-nightly.yml (pure)."""
+    root = Path(root)
+    parts = selector.split('.')
+    mod = '.'.join(parts[:-2])
+    cls = '.'.join(parts[:-1])
+    short_mod = parts[-3] if len(parts) == 4 else None
+    premerge = root / '.github/workflows/premerge.yml'
+    if premerge.is_file():
+        sels = _workflow_selectors(premerge.read_text())
+        if mod in sels or cls in sels or selector in sels:return True
+    nightly = root / '.github/workflows/ci-nightly.yml'
+    if not nightly.is_file():return False
+    nightly_text = nightly.read_text()
+    nightly_clean = _strip_yaml_comments(nightly_text)
+    sels = _workflow_selectors(nightly_text)
+    if mod in sels or cls in sels or selector in sels:return True
+    called = re.findall(r'uses:\s*\./\.github/workflows/([A-Za-z0-9_.-]+\.yml)\b', nightly_clean)
+    def _load_manifest_modules(path):
+        data = json.loads(path.read_text())
+        return {entry['module'] for entry in data.get('modules', []) if isinstance(entry, dict) and 'module' in entry}
+    for wf_name in called:
+        wf_path = root / '.github/workflows' / wf_name
+        if not wf_path.is_file():continue
+        wf_text = wf_path.read_text()
+        wf_clean = _strip_yaml_comments(wf_text)
+        wf_sels = _workflow_selectors(wf_text)
+        if mod in wf_sels or cls in wf_sels or selector in wf_sels:return True
+        if short_mod is None:continue
+        if 'run_gpu_component_shard.py' in wf_clean and '--tier light' in wf_clean and short_mod.startswith('test_gpu_engine'):
+            heavy_p = root / 'tests/gpu_component_heavy.json'
+            ext_p = root / 'tests/gpu_component_extended.json'
+            if not (heavy_p.is_file() and ext_p.is_file()):continue
+            heavy = _load_manifest_modules(heavy_p)
+            extended = _load_manifest_modules(ext_p)
+            excluded = set()
+            m_ex = re.search(r'--exclude-modules\s+([^\s\\]+)', wf_clean)
+            if m_ex:
+                ex_p = root / m_ex.group(1)
+                if not ex_p.is_file():continue
+                ex_doc = json.loads(ex_p.read_text())
+                for bucket in ex_doc.values():
+                    if isinstance(bucket, list):excluded.update(bucket)
+            if short_mod not in heavy and short_mod not in extended and short_mod not in excluded:
+                return True
+        if 'run_gpu_component_shard.py' in wf_clean and '--tier extended' in wf_clean and short_mod.startswith('test_gpu_engine'):
+            ext_p = root / 'tests/gpu_component_extended.json'
+            if ext_p.is_file() and short_mod in _load_manifest_modules(ext_p):
+                return True
+        if 'tests/test_depthn_*.py' in wf_clean and short_mod.startswith('test_depthn_'):
+            if not re.search(rf'==\s*tests/{re.escape(short_mod)}\.py\b', wf_clean):
+                return True
+    return False
+
+
+def validate_covering_test(selector, *, root=ROOT):
+    """Validate a leaf exclusion's named covering test: exact tests.<module>.<Class>.<test> selector (never a filename
+    or :: selector), present in the AST of its test file without a skip decorator, and selected by ci-nightly.yml or
+    premerge.yml."""
+    if type(selector) is not str or not selector or '::' in selector or '/' in selector or '.py' in selector:
+        raise ValueError(f'covering test must be a dotted module.Class.test selector, not {selector!r}')
+    parts = selector.split('.')
+    if len(parts) < 3 or parts[0] != 'tests' or not all(p.isidentifier() for p in parts) or not parts[-1].startswith('test_'):
+        raise ValueError(f'covering test must be tests.<module>.<Class>.test_*, not {selector!r}')
+    mod_path = Path(root) / Path(*parts[:-2]).with_suffix('.py')
+    if not mod_path.is_file():
+        raise ValueError(f'covering test module file does not exist for {selector}: {mod_path}')
+    try:
+        tree = ast.parse(mod_path.read_text(), filename=str(mod_path))
+    except SyntaxError as error:
+        raise ValueError(f'covering test module {mod_path} failed to parse: {error}') from error
+    cls_node = next((n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == parts[-2]), None)
+    if cls_node is None:
+        raise ValueError(f'covering test class {parts[-2]!r} not found in {mod_path}')
+    if _has_skip_decorator(cls_node):
+        raise ValueError(f'covering test class {parts[-2]!r} is marked skipped')
+    fn_node = next((n for n in cls_node.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == parts[-1]), None)
+    if fn_node is None:
+        raise ValueError(f'covering test method {parts[-1]!r} not found on {parts[-2]!r} in {mod_path}')
+    if _has_skip_decorator(fn_node):
+        raise ValueError(f'covering test method {parts[-1]!r} is marked skipped')
+    if not _in_running_test_tier(selector, root=root):
+        raise ValueError(f'covering test {selector} is not selected by any running test tier (ci-nightly.yml or premerge.yml)')
+
+
+def _check_nt_shape(v, cls, field_types, label):
+    """Validator checklist steps 1-3: exact type (no subclass), exact length before any field access, exact primitive
+    type of every field."""
+    if type(v) is not cls:
+        raise ValueError(f'{label}: expected exact {cls.__name__}, got {type(v).__name__}')
+    if tuple.__len__(v) != len(cls._fields):
+        raise ValueError(f'{label}: expected {len(cls._fields)} fields, got {tuple.__len__(v)}')
+    for i, (fname, ftype) in enumerate(zip(cls._fields, field_types)):
+        val = tuple.__getitem__(v, i)
+        if type(val) is not ftype:
+            raise ValueError(f'{label}.{fname}: expected exact {ftype.__name__}, got {type(val).__name__}')
+    return v
+
+
+def check_exemption(v, label='ExemptionEntry'):
+    _check_nt_shape(v, ExemptionEntry, (str, str, str, str, str), label)
+    for fname in ExemptionEntry._fields:
+        if not getattr(v, fname).strip():raise ValueError(f'{label}.{fname} must be non-empty')
+    return v
+
+
+def check_row_exclusion(v, label='RowExclusionEntry'):
+    _check_nt_shape(v, RowExclusionEntry, (str, str, str), label)
+    for fname in RowExclusionEntry._fields:
+        if not getattr(v, fname).strip():raise ValueError(f'{label}.{fname} must be non-empty')
+    if v.when not in check_row_conditions(ROW_CONDITIONS):
+        raise ValueError(f'{label}: unknown row-exclusion condition {v.when!r}')
+    return v
+
+
+def check_handled(v, label='HandledEntry'):
+    _check_nt_shape(v, HandledEntry, (str, str, str, tuple, str), label)
+    for fname in ('move', 'scope', 'handler', 'reason'):
+        if not getattr(v, fname).strip():raise ValueError(f'{label}.{fname} must be non-empty')
+    for i in range(tuple.__len__(v.requires)):
+        tok = tuple.__getitem__(v.requires, i)
+        if type(tok) is not str or not tok.strip():
+            raise ValueError(f'{label}.requires[{i}] must be a non-empty str')
+    return v
+
+
+def check_leaf_exclusion(v, label='LeafExclusionEntry', *, root=ROOT):
+    _check_nt_shape(v, LeafExclusionEntry, (str, str, str, str, str), label)
+    for fname in LeafExclusionEntry._fields:
+        if not getattr(v, fname).strip():raise ValueError(f'{label}.{fname} must be non-empty')
+    validate_covering_test(v.covered_by, root=root)
+    return v
+
+
+def check_conditional_exemption(v, label='ConditionalExemptionEntry'):
+    _check_nt_shape(v, ConditionalExemptionEntry, (str, str, str), label)
+    for fname in ConditionalExemptionEntry._fields:
+        if not getattr(v, fname).strip():raise ValueError(f'{label}.{fname} must be non-empty')
+    if v.rule not in CONDITIONAL_RULES:
+        raise ValueError(f'{label}: unknown conditional-exemption rule {v.rule!r}')
+    return v
+
+
+def check_policy(policy, *, root=ROOT):
+    """Full validator checklist on a MoveProofPolicy and every nested record before any field is used or emitted."""
+    _check_nt_shape(policy, MoveProofPolicy, (str, str, tuple, tuple, tuple, tuple, tuple), 'policy')
+    if policy.schema != POLICY_SCHEMA:
+        raise ValueError(f'unknown move-proof policy schema {policy.schema!r}')
+    if not policy.note.strip():
+        raise ValueError('policy.note must be non-empty')
+    for i in range(tuple.__len__(policy.exemptions)):
+        check_exemption(tuple.__getitem__(policy.exemptions, i), f'policy.exemptions[{i}]')
+    for i in range(tuple.__len__(policy.row_exclusions)):
+        check_row_exclusion(tuple.__getitem__(policy.row_exclusions, i), f'policy.row_exclusions[{i}]')
+    for i in range(tuple.__len__(policy.handled)):
+        check_handled(tuple.__getitem__(policy.handled, i), f'policy.handled[{i}]')
+    for i in range(tuple.__len__(policy.leaf_exclusions)):
+        check_leaf_exclusion(tuple.__getitem__(policy.leaf_exclusions, i), f'policy.leaf_exclusions[{i}]', root=root)
+    excluded_leaves = {x.leaf for x in policy.leaf_exclusions}
+    for x in policy.leaf_exclusions:
+        if x.requires_blocking_leaf in excluded_leaves:
+            raise ValueError(f'leaf exclusion {x.leaf}: the leaf it requires blocking is itself excluded')
+    for i in range(tuple.__len__(policy.conditional_exemptions)):
+        check_conditional_exemption(tuple.__getitem__(policy.conditional_exemptions, i), f'policy.conditional_exemptions[{i}]')
+    # Authorising a caller move's handler while a .damage_moves.hits row exclusion still matches it is refused.
+    rc = check_row_conditions(ROW_CONDITIONS)
+    for h in policy.handled:
+        if h.move in CALLER_MOVES:
+            probe = dict(id=h.move, category='Status', basePower=0, damage=None, ohko=False,
+                         accuracy=True, target='self', fns=dict(move=[h.handler]))
+            for x in policy.row_exclusions:
+                if x.row == '.damage_moves.hits' and rc[x.when](probe, ()):
+                    raise ValueError(f'caller move {h.move!r} cannot be authorised while row exclusion {x.when!r} '
+                                     'still excludes .damage_moves.hits for it')
     return policy
+
+
+def plain_policy(obj):
+    """Convert an immutable policy value (MoveProofPolicy / entry NamedTuple / MappingProxyType / tuple) into plain
+    JSON-serialisable dict / list. Refuses over-long or shortened NamedTuple instances."""
+    if type(obj) in _POLICY_NAMEDTUPLE_TYPES:
+        cls = type(obj)
+        if tuple.__len__(obj) != len(cls._fields):
+            raise ValueError(f'{cls.__name__}: expected {len(cls._fields)} fields, got {tuple.__len__(obj)}')
+        return {k: plain_policy(tuple.__getitem__(obj, i)) for i, k in enumerate(cls._fields)}
+    if isinstance(obj, (dict, MappingProxyType)):return {k: plain_policy(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):return [plain_policy(x) for x in obj]
+    return obj
+
+
+def build_policy(raw, *, root=ROOT):
+    """Validating constructor for move_proof_policy.json: exact key sets everywhere, returns an immutable
+    MoveProofPolicy NamedTuple over tuple-valued entry NamedTuples with no escaping mutable references."""
+    _check_exact_keys(raw, POLICY_KEYS, 'policy')
+    schema = _req_str(raw, 'schema', 'policy')
+    note = _req_str(raw, 'note', 'policy')
+    def _seq(key):
+        v = raw.get(key, ())
+        if type(v) not in (list, tuple):raise ValueError(f'policy.{key} must be a list or tuple')
+        return v
+    exemptions = []
+    for i, x in enumerate(_seq('exemptions')):
+        _check_exact_keys(x, EXEMPTION_KEYS, f'policy.exemptions[{i}]')
+        exemptions.append(ExemptionEntry(move=_req_str(x, 'move', f'policy.exemptions[{i}]'),
+                                         entry=_req_str(x, 'entry', f'policy.exemptions[{i}]'),
+                                         leaf=_req_str(x, 'leaf', f'policy.exemptions[{i}]'),
+                                         reason=_req_str(x, 'reason', f'policy.exemptions[{i}]'),
+                                         scope=_req_str(x, 'scope', f'policy.exemptions[{i}]')))
+    row_excs = []
+    for i, x in enumerate(_seq('row_exclusions')):
+        _check_exact_keys(x, ROW_EXCLUSION_KEYS, f'policy.row_exclusions[{i}]')
+        row_excs.append(RowExclusionEntry(row=_req_str(x, 'row', f'policy.row_exclusions[{i}]'),
+                                          when=_req_str(x, 'when', f'policy.row_exclusions[{i}]'),
+                                          reason=_req_str(x, 'reason', f'policy.row_exclusions[{i}]')))
+    handled = []
+    for i, x in enumerate(_seq('handled')):
+        _check_exact_keys(x, HANDLED_KEYS, f'policy.handled[{i}]')
+        reqs = x['requires']
+        if type(reqs) not in (list, tuple) or any(type(t) is not str or not t.strip() for t in reqs):
+            raise ValueError(f'policy.handled[{i}].requires must be a list of non-empty strings')
+        handled.append(HandledEntry(move=_req_str(x, 'move', f'policy.handled[{i}]'),
+                                    scope=_req_str(x, 'scope', f'policy.handled[{i}]'),
+                                    handler=_req_str(x, 'handler', f'policy.handled[{i}]'),
+                                    requires=tuple(reqs),
+                                    reason=_req_str(x, 'reason', f'policy.handled[{i}]')))
+    leaf_excs = []
+    for i, x in enumerate(_seq('leaf_exclusions')):
+        _check_exact_keys(x, LEAF_EXCLUSION_KEYS, f'policy.leaf_exclusions[{i}]')
+        leaf_excs.append(LeafExclusionEntry(entry_prefix=_req_str(x, 'entry_prefix', f'policy.leaf_exclusions[{i}]'),
+                                            leaf=_req_str(x, 'leaf', f'policy.leaf_exclusions[{i}]'),
+                                            requires_blocking_leaf=_req_str(x, 'requires_blocking_leaf', f'policy.leaf_exclusions[{i}]'),
+                                            covered_by=_req_str(x, 'covered_by', f'policy.leaf_exclusions[{i}]'),
+                                            reason=_req_str(x, 'reason', f'policy.leaf_exclusions[{i}]')))
+    cond_excs = []
+    for i, x in enumerate(_seq('conditional_exemptions')):
+        _check_exact_keys(x, CONDITIONAL_EXEMPTION_KEYS, f'policy.conditional_exemptions[{i}]')
+        cond_excs.append(ConditionalExemptionEntry(entry_prefix=_req_str(x, 'entry_prefix', f'policy.conditional_exemptions[{i}]'),
+                                                   rule=_req_str(x, 'rule', f'policy.conditional_exemptions[{i}]'),
+                                                   reason=_req_str(x, 'reason', f'policy.conditional_exemptions[{i}]')))
+    return check_policy(MoveProofPolicy(
+        schema=schema,
+        note=note,
+        exemptions=tuple(exemptions),
+        row_exclusions=tuple(row_excs),
+        handled=tuple(handled),
+        leaf_exclusions=tuple(leaf_excs),
+        conditional_exemptions=tuple(cond_excs),
+    ), root=root)
+
+
+def load_policy(path=POLICY_PATH, *, root=ROOT):
+    raw = json.loads(Path(path).read_text(), object_pairs_hook=_no_duplicate_keys)
+    return build_policy(raw, root=root)
 
 
 def leaf_exclusion_of(policy, eid, path):
     """The committed leaf exclusion for this entry's table leaf, or None (pure)."""
-    for x in (policy or {}).get('leaf_exclusions', []):
-        if eid.startswith(x['entry_prefix']) and path == x['leaf']:return x
+    check_policy(policy)
+    for x in policy.leaf_exclusions:
+        if eid.startswith(x.entry_prefix) and path == x.leaf:return x
     return None
 
 
 def void_unbacked_leaf_exclusions(targets, policy):
     """A leaf exclusion holds only while its entry keeps a BLOCKING mutation on the leaf the exclusion names (Pressure's
     PP-cost table); otherwise the excluded leaf blocks again (fail closed). In place; returns targets."""
+    check_policy(policy)
     for t in targets:
         x = t.get('exempt') and t.get('leaf') and leaf_exclusion_of(policy, t['entry'], t['leaf'].split('[')[0])
-        if x and not any(u['entry'] == t['entry'] and u.get('blocking') and (u.get('leaf') or '').startswith(x['requires_blocking_leaf'] + '[')
+        if x and not any(u['entry'] == t['entry'] and u.get('blocking') and (u.get('leaf') or '').startswith(x.requires_blocking_leaf + '[')
                          for u in targets):
-            t.update(blocking=True, exempt=None, note=f'leaf exclusion void: no blocking {x["requires_blocking_leaf"]} mutation')
+            t.update(blocking=True, exempt=None, note=f'leaf exclusion void: no blocking {x.requires_blocking_leaf} mutation')
     return targets
 
 
 def leaf_excluded(policy, eid, path):
     x = leaf_exclusion_of(policy, eid, path)
-    return None if x is None else f'leaf exclusion: {x["reason"]} (covered by {x["covered_by"]}; ' \
-                                  f'{x["requires_blocking_leaf"]} stays blocking)'
-
-
-ROW_CONDITIONS = {
-    'always': lambda move, contract: True,
-    'not_foe_targeting': lambda move, contract: not mc.foe_targeting(move),
-    'always_hits': lambda move, contract: move['accuracy'] is True,
-    'fixed_damage': lambda move, contract: move['damage'] is not None or bool(move['ohko']),
-    'no_wonder_guard_entry': lambda move, contract: all(e['id'] != 'ability:wonderguard:defender' for e in contract),
-    # an ordinary non-damaging Status move: Status category, no base power, no fixed or OHKO damage, and no simulator
-    # handler that computes damage or power (a handler-driven damaging Status move is never covered)
-    'status_no_damage': lambda move, contract: (move['category'] == 'Status' and not move.get('basePower')
-                                                and move.get('damage') is None and not move.get('ohko')
-                                                and not any(n in ('damageCallback', 'basePowerCallback', 'onModifyMove')
-                                                            for ns in (move.get('fns') or {}).values() for n in ns)),
-}
+    return None if x is None else f'leaf exclusion: {x.reason} (covered by {x.covered_by}; ' \
+                                  f'{x.requires_blocking_leaf} stays blocking)'
 
 
 def row_exclusions(policy, move, contract):
     """{row path: reason} the committed policy excludes from blocking for this move (pure)."""
+    check_policy(policy)
+    rc = check_row_conditions(ROW_CONDITIONS)
     out = {}
-    for x in policy['row_exclusions']:
-        if ROW_CONDITIONS[x['when']](move, contract):out.setdefault(x['row'], f'{x["when"]}: {x["reason"]}')
+    for x in policy.row_exclusions:
+        if rc[x.when](move, contract):out.setdefault(x.row, f'{x.when}: {x.reason}')
     return out
+
+
+def effective_policy(move, contract, policy):
+    """The effective acceptance policy as applied to this move (pure, JSON-serialisable dict). Its SHA-256 is stored
+    on each record as ``policy_digest`` without altering ``contract_digest``."""
+    check_policy(policy)
+    rc = check_row_conditions(ROW_CONDITIONS)
+    mins = mc.check_minimums(mc.MINIMUMS)
+    precs = mc.check_preconditions(mc.PRECONDITIONS)
+    wits = mc.check_witnesses(mc.WITNESSES)
+    mid = move['id']
+    return dict(
+        schema=policy.schema,
+        exemptions=[plain_policy(x) for x in policy.exemptions if x.move == mid],
+        row_exclusions={x.row: dict(when=x.when, reason=x.reason)
+                        for x in policy.row_exclusions if rc[x.when](move, contract)},
+        handled=[plain_policy(x) for x in policy.handled if x.move == mid],
+        leaf_exclusions=[plain_policy(x) for x in policy.leaf_exclusions
+                         if any(e['id'].startswith(x.entry_prefix) for e in contract)],
+        conditional_exemptions=[plain_policy(x) for x in policy.conditional_exemptions
+                                if any(e['id'].startswith(x.entry_prefix) for e in contract)],
+        minimums={k: dict(value=v.value, basis=v.basis) for k, v in mins.items()},
+        preconditions={k: v.description for k, v in precs.items()
+                       if any(e.get('ref') == k for e in contract)},
+        witnesses={k: wits[k] for k in sorted({mc.witness_kind(e) for e in contract} - {None})},
+        discriminating_rule=({'ability:compoundeyes:attacker': 'accuracy>=100'}
+                             if any(e['id'] == 'ability:compoundeyes:attacker' for e in contract) else {}),
+    )
+
+
+def policy_digest(move, contract, policy):
+    """SHA-256 of the effective acceptance policy applied to this move (pure)."""
+    return digest(effective_policy(move, contract, policy))
 
 
 # Documented difference classes: a lane whose only differences are of one class is attributed to it, neither proving
 # nor failing, and contributes no coverage (move_proof_contract.new_coverage). Simulator fidelity for CC-FAINT would
 # have to change three places together (the engine's faint path, the public fold's type overlay and the device's shown
 # types): a note for the next input version.
-DEFERRED_CLASSES = {'CC-FAINT': "the engine defers a fainted Pokemon's type reset to the replacement's arrival, as the "
-                                "play-time tracker does; the simulator resets at the faint with no protocol line; nothing "
-                                "reads the value in between except the observation, which is identical in training and "
-                                "play (measured on 4,000 recorded games: 93 such faints, 0 of 49 raw actions change)",
-                    'TRACE-FAINT': "a fainted Trace holder keeps its copied ability in the engine state; the simulator "
-                                   "restores Trace at the faint (clearVolatile), with no protocol line. Nothing in the "
-                                   "transition reads a fainted mon's ability (read from code, unmeasured); what the "
-                                   "observations show for it is the Trace tracking work's measurement"}
+DEFERRED_CLASSES = MappingProxyType({'CC-FAINT': "the engine defers a fainted Pokemon's type reset to the replacement's arrival, as the "
+                                                 "play-time tracker does; the simulator resets at the faint with no protocol line; nothing "
+                                                 "reads the value in between except the observation, which is identical in training and "
+                                                 "play (measured on 4,000 recorded games: 93 such faints, 0 of 49 raw actions change)",
+                                     'TRACE-FAINT': "a fainted Trace holder keeps its copied ability in the engine state; the simulator "
+                                                    "restores Trace at the faint (clearVolatile), with no protocol line. Nothing in the "
+                                                    "transition reads a fainted mon's ability (read from code, unmeasured); what the "
+                                                    "observations show for it is the Trace tracking work's measurement"})
 
 
 # Every record's public part. Public certification (a device confirmation) is not performed by this harness; it returns as
@@ -1479,10 +1924,60 @@ def mutate(table, leaves):
 
 # ---------------------------------------------------------------------------------------------------- record
 
-def record(move, facts, contract, scenarios, cov, reqs, state, state_reasons, public, mutations, provenance, cases):
+def lane_details(results):
+    """{status: concise first-divergence or first-error detail} across scenario results (pure)."""
+    out = {}
+    for sc in results:
+        for x in sc.get('not_exact') or ():
+            st = x.get('status')
+            if not st or st in out or st == 'EXACT' or st.startswith('DEFERRED:'):continue
+            where = sc['name'] + (f' ({x["case"]})' if x.get('case') else '')
+            if st in ('MISMATCH', 'INITIAL_MISMATCH'):
+                fd = x.get('first_divergence') or {}
+                fields = [d['field'] for d in fd.get('diffs') or () if isinstance(d, dict) and 'field' in d][:4]
+                step = fd.get('step')
+                at = f' step {step}' if step is not None else ''
+                out[st] = f'first divergence in {where}{at}: fields {", ".join(fields)}' if fields else f'first divergence in {where}{at}'
+            elif st == 'UNRESOLVED':
+                det = x.get('detail') or {}
+                at = f' step {det["step"]}' if 'step' in det else ''
+                unres = det.get('unresolved') or ()
+                first = unres[0] if unres else None
+                if isinstance(first, dict):
+                    desc = first.get('reason') or first.get('role') or first.get('caller') or json.dumps(first, sort_keys=True)[:120]
+                else:
+                    desc = str(first)[:120] if first is not None else ''
+                out[st] = f'first in {where}{at}: {desc}' if desc else f'first in {where}{at}'
+            elif st == 'SHOWDOWN_ERROR':
+                det = x.get('detail') or {}
+                at = f' step {det["step"]}' if 'step' in det else ''
+                err = (det.get('error') or '').splitlines()[0][:120]
+                out[st] = f'first in {where}{at}: {err}' if err else f'first in {where}{at}'
+            elif st == 'UNRESOLVED_INITIAL_CHANCE':
+                det = x.get('detail') or ()
+                first = det[0] if isinstance(det, (list, tuple)) and det else det
+                out[st] = f'first in {where}: {str(first)[:120]}' if first else f'first in {where}'
+            elif st == 'ENGINE_INVALID_ACTION':
+                det = x.get('detail') or {}
+                at = f' step {det["step"]}' if 'step' in det else ''
+                out[st] = f'first in {where}{at}: choices {det.get("choices")}'
+    return out
+
+
+def record(move, facts, contract, scenarios, cov, reqs, state, state_reasons, public, mutations, provenance, cases, *,
+           policy=None):
     m = facts['moves'][move]
+    pol = load_policy() if policy is None else check_policy(policy)
     unmapped = sum((Counter(s['unmapped_volatiles']) for s in scenarios), Counter())
     device_counts = sum((Counter(s.get('device') or {}) for s in scenarios), Counter())
+    details = lane_details(scenarios)
+    enriched_reasons = []
+    for reason in state_reasons:
+        bare = re.fullmatch(r'([A-Z_]+): (\d+) lanes', reason)
+        if bare and bare.group(1) in details:
+            enriched_reasons.append(f'{reason} ({details[bare.group(1)]})')
+        else:
+            enriched_reasons.append(reason)
     entries = []
     for e in contract:
         got = cov['entries'].get(e['id'], Counter())
@@ -1494,7 +1989,8 @@ def record(move, facts, contract, scenarios, cov, reqs, state, state_reasons, pu
     return dict(schema=RECORD_SCHEMA, harness_version=HARNESS_VERSION, move=move, name=m['name'],
         verdict=dict(state=state, public=PUBLIC_VERDICT),
         registry_eligible=False,
-        reasons=dict(state=state_reasons, public='not certified by this harness; a --device run is diagnostic only'),
+        policy_digest=policy_digest(m, contract, pol),
+        reasons=dict(state=enriched_reasons, public='not certified by this harness; a --device run is diagnostic only'),
         backend=dict(state=provenance['backend'] + ' (transition.step_with_chance)',
                      public='not run' if provenance['device_leg'] == 'not run' else 'diagnostic only: ' + provenance['device_leg']),
         move_data=dict(type=m['type'], category=m['category'], base_power=m['basePower'], accuracy=m['accuracy'],
@@ -1523,7 +2019,7 @@ def record(move, facts, contract, scenarios, cov, reqs, state, state_reasons, pu
                       requests_compared=sum(s['requests_compared'] for s in scenarios)),
         comparison=dict(compared=list(mc.COMPARED), not_compared=list(mc.NOT_COMPARED),
                         defining_state=[dict(state=s, compared=ok) for s, ok in mc.defining_state(m)],
-                        turn_local_volatiles=mc.TURN_LOCAL,
+                        turn_local_volatiles=dict(mc.TURN_LOCAL),
                         harness_limits=['one forme per base species per side (Custom Game names a forme by its base '
                                         'species on the protocol)', 'teams are authored; levels are the random-battle '
                                         'levels; filler moves come from the Gen 3 random-battle pools']),
@@ -1800,8 +2296,8 @@ def prove(move_id, facts, metadata, ep, engine, showdown, args, device, provenan
                                        items=set(vocab['items']) & set(facts['formatItems']), holders=holders)
     for e in contract:
         if e['kind'] == 'type':e['move_type'] = move['type']
-    exemptions = [x for x in policy['exemptions'] if x['move'] == move_id]
-    gaps, requires = mc.handler_gaps(move, policy['handled'])
+    exemptions = [plain_policy(x) for x in policy.exemptions if x.move == move_id]
+    gaps, requires = mc.handler_gaps(move, [plain_policy(x) for x in policy.handled])
     blockers = mc.blockers_from_contract(contract, facts)
     scenarios = build_scenarios(move_id, facts, contract, lanes=args.lanes, steps=args.steps)
     if args.scenarios:
@@ -1882,18 +2378,21 @@ def prove(move_id, facts, metadata, ep, engine, showdown, args, device, provenan
     controls = sorted({e for s in scenarios for c in s.get('lane_cases', []) for e in c['entries'] if '+' in e})
     reqs = mc.requirements(move, contract, cov, scenario_uses(results), cases=cases,
                            mutations=mutations, controls=controls, exemptions=exemptions, requires=requires,
-                           conditional=policy.get('conditional_exemptions', []),
+                           conditional=[plain_policy(x) for x in policy.conditional_exemptions],
                            boundaries=boundary_requirements(move, contract, scenarios, cov))
-    state, reasons = mc.state_verdict(lane_counts, reqs, unmapped, defining, handler_gaps=gaps)
+    state, reasons = mc.state_verdict(lane_counts, reqs, unmapped, defining, handler_gaps=gaps,
+                                      lane_details=lane_details(results))
     if state == 'PROVEN' and args.no_self_test:state, reasons = 'THIN', ['self-test not run']
     public = PUBLIC_VERDICT      # a device run's comparisons stay in the run's output (diagnostic only)
-    rec = record(move_id, facts, contract, results, cov, reqs, state, reasons, public, mutations, provenance, cases)
+    rec = record(move_id, facts, contract, results, cov, reqs, state, reasons, public, mutations, provenance, cases,
+                 policy=policy)
     rec['seconds'] = dict(proof=round(t_proof, 1), self_test=round(t_self, 1))
     rec['comparison']['out_of_format'] = mc.out_of_format(move, facts,
         abilities=set(vocab['abilities']) & set(facts['formatAbilities']), items=set(vocab['items']) & set(facts['formatItems']))
     rec['contract_digest'] = digest(contract)
     rec['scenario_inventory'] = scenario_inventory(scenarios)
-    rec['policy'] = dict(exemptions=exemptions, handler_gaps=gaps, handled=[f'{h} ({t})' for h, t in requires])
+    rec['policy'] = dict(exemptions=[plain_policy(x) for x in exemptions], handler_gaps=gaps,
+                         handled=[f'{h} ({t})' for h, t in requires])
     for r in results:r['coverage'] = dict(r['coverage'], cases={k: dict(v) for k, v in r['coverage']['cases'].items()})
     (out / f'{move_id}.json').write_text(json.dumps(dict(record=rec, scenarios=results, run=run or {}), indent=1,
                                                      default=str) + '\n')

@@ -5,9 +5,10 @@ Light by design: no simulator, no engine step. The two-engine runs (exact lanes,
 protocol, the self-mutation leg) are measured on the cluster and quoted in the records under gpu_engine/move_proofs;
 the last test reads those records and checks that every verdict is the one its own requirements earn.
 """
-from collections import Counter
+from collections import Counter, UserString
 import json
 from pathlib import Path
+from types import MappingProxyType
 import unittest
 
 from gpu_engine import move_proof as mp
@@ -382,8 +383,8 @@ class FailClosedTests(unittest.TestCase):
                                 cases=[], mutations=[], exemptions=ex))['contract ability:wonderguard:defender']
         self.assertTrue(met(tackle))
         self.assertFalse(met(surf))         # another move: the pair does not apply
-        for x in mp.load_policy()['exemptions']:
-            self.assertTrue(x['move'] and x['entry'] and len(x['reason']) > 80, x)
+        for x in mp.load_policy().exemptions:
+            self.assertTrue(x.move and x.entry and len(x.reason) > 80, x)
 
     def test_preconditions_are_read_from_the_simulator_state(self):
         c = [dict(id='ability:marvelscale:defender', kind='ability', name='Marvel Scale', ref='marvelscale', side='defender'),
@@ -443,6 +444,12 @@ class FailClosedTests(unittest.TestCase):
         self.assertEqual([t['leaves'][0][1] for t in ghost], [(1, 2)])     # the one chart cell, Normal attacking Ghost
         power = [t for t in out if t['entry'] == "row ['power']"]
         self.assertTrue(power and power[0]['blocking'])
+        # Rule 5: mutation_targets refuses a caller-supplied tampered policy
+        pol = mp.load_policy()
+        with self.assertRaises(ValueError):
+            mp.mutation_targets(table, dict(vocabulary=vocab), 'tackle', c, mp.plain_policy(pol), tackle)
+        with self.assertRaises(ValueError):
+            mp.mutation_targets(table, dict(vocabulary=vocab), 'tackle', c, tuple.__new__(mp.MoveProofPolicy, (*pol, 'extra')), tackle)
 
     def test_move_rows_block_unless_a_committed_rule_excludes_them(self):
         f = facts();policy = mp.load_policy()
@@ -453,8 +460,8 @@ class FailClosedTests(unittest.TestCase):
         self.assertIn('.type', mp.row_exclusions(policy, protect, []))           # a self move: its type is never read
         self.assertIn('.combat.status_move', ex)
         self.assertNotIn('.combat.status_move', mp.row_exclusions(policy, tackle, [dict(id='ability:wonderguard:defender')]))
-        for x in policy['row_exclusions']:
-            self.assertIn(x['when'], mp.ROW_CONDITIONS);self.assertGreater(len(x['reason']), 60)
+        for x in policy.row_exclusions:
+            self.assertIn(x.when, mp.ROW_CONDITIONS);self.assertGreater(len(x.reason), 60)
 
     def test_modified_thresholds_need_the_simulator_boundary_pair(self):
         flash = facts()['moves']['flash']
@@ -536,6 +543,10 @@ class FailClosedTests(unittest.TestCase):
         pol = mp.load_policy()
         x = mp.leaf_exclusion_of(pol, 'ability:pressure:defender', '.entry.pressure')
         self.assertIsNotNone(x)
+        self.assertEqual(x.covered_by,
+                         'tests.test_gpu_engine_pressure_entry_owning.PressureEntryOwningTests.'
+                         'test_actual_entry_component_pretrace_noop_dead_inactive_and_numeric_identity')
+        self.assertIn('gpu_engine/engine_trace_callbacks.py:32-38', x.reason)
         self.assertIsNone(mp.leaf_exclusion_of(pol, 'ability:pressure:defender', '.pressure.pressure'))
         self.assertIsNone(mp.leaf_exclusion_of(pol, 'ability:clearbody:defender', '.entry.pressure'))
         why = mp.leaf_excluded(pol, 'ability:pressure:defender', '.entry.pressure')
@@ -546,38 +557,422 @@ class FailClosedTests(unittest.TestCase):
         self.assertTrue(void[0]['blocking'])                    # no blocking PP-table mutation: the exclusion is void
         void = mp.void_unbacked_leaf_exclusions([t('.entry.pressure[47]', False, why), t('.pressure.pressure[47]', False, 'x')], pol)
         self.assertTrue(void[0]['blocking'])
-        import json, tempfile
-        bad = dict(pol, leaf_exclusions=[dict(pol['leaf_exclusions'][0], covered_by='tests/no_such_test.py')])
-        with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as fh:json.dump(bad, fh)
-        with self.assertRaises(ValueError):mp.load_policy(fh.name)
+
+    def test_pressures_entry_leaf_exclusion_needs_named_test_in_running_tier(self):
+        import tempfile
+        pol_plain = mp.plain_policy(mp.load_policy())
+        def with_cov(sel, *, root=ROOT):
+            bad = dict(pol_plain, leaf_exclusions=[dict(pol_plain['leaf_exclusions'][0], covered_by=sel)])
+            with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as fh:
+                json.dump(bad, fh);path = Path(fh.name)
+            try:return mp.load_policy(path, root=root)
+            finally:path.unlink(missing_ok=True)
+        # filenames and :: selectors are refused
+        for bad_sel in (
+            'tests/test_gpu_engine_pressure_entry_owning.py',
+            'tests/test_gpu_engine_pressure_entry_owning.py::PressureEntryOwningTests::'
+            'test_actual_entry_component_pretrace_noop_dead_inactive_and_numeric_identity',
+            'tests.test_gpu_engine_pressure_entry_owning',
+            'tests.test_gpu_engine_pressure_entry_owning.PressureEntryOwningTests',
+            'tests.no_such_module.NoSuchClass.test_missing',
+            # file present, named test absent
+            'tests.test_gpu_engine_pressure_entry_owning.PressureEntryOwningTests.test_no_such_method',
+            'tests.test_gpu_engine_pressure_entry_owning.NoSuchClass.test_actual_entry_component_pretrace_noop_dead_inactive_and_numeric_identity',
+            # file present and test present, but excluded from nightly light tier (gpu_component_nightly_exclusions.json)
+            'tests.test_gpu_engine_report.ReportTests.test_report',
+        ):
+            with self.subTest(covered_by=bad_sel), self.assertRaises(ValueError):
+                with_cov(bad_sel)
+        # emptied file present, test absent -> refused; present test outside any running tier -> refused
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            (tmp / 'tests').mkdir()
+            (tmp / '.github/workflows').mkdir(parents=True)
+            (tmp / '.github/workflows/ci-nightly.yml').write_text((ROOT / '.github/workflows/ci-nightly.yml').read_text())
+            (tmp / '.github/workflows/premerge.yml').write_text((ROOT / '.github/workflows/premerge.yml').read_text())
+            # 1. emptied file in tests/
+            (tmp / 'tests/test_empty_cov.py').write_text('')
+            with self.assertRaises(ValueError):
+                with_cov('tests.test_empty_cov.EmptyTests.test_one', root=tmp)
+            # 2. real class and test method present, but module is NOT in premerge.yml or ci-nightly.yml
+            (tmp / 'tests/test_unlisted_cov.py').write_text(
+                'import unittest\nclass UnlistedTests(unittest.TestCase):\n    def test_one(self): pass\n')
+            with self.assertRaises(ValueError):
+                with_cov('tests.test_unlisted_cov.UnlistedTests.test_one', root=tmp)
+            # 3. real class and test method present and listed in premerge.yml, but decorated @unittest.skip
+            (tmp / 'tests/test_skipped_cov.py').write_text(
+                'import unittest\nclass SkippedTests(unittest.TestCase):\n    @unittest.skip("no")\n    def test_one(self): pass\n')
+            (tmp / '.github/workflows/premerge.yml').write_text('selectors: |\n  tests.test_skipped_cov\n')
+            with self.assertRaises(ValueError):
+                with_cov('tests.test_skipped_cov.SkippedTests.test_one', root=tmp)
+            # 4. unskipped and listed in premerge.yml -> admitted
+            (tmp / 'tests/test_listed_cov.py').write_text(
+                'import unittest\nclass ListedTests(unittest.TestCase):\n    def test_one(self): pass\n')
+            (tmp / '.github/workflows/premerge.yml').write_text('selectors: |\n  tests.test_listed_cov\n')
+            loaded = with_cov('tests.test_listed_cov.ListedTests.test_one', root=tmp)
+            self.assertEqual(loaded.leaf_exclusions[0].covered_by, 'tests.test_listed_cov.ListedTests.test_one')
 
     def test_color_change_is_exempt_only_when_every_hit_was_of_its_current_type(self):
         f = facts();tackle = f['moves']['tackle']
         c = [dict(id='ability:colorchange:defender', kind='ability', name='Color Change', ref='colorchange', side='defender',
                   placeable=True)]
         out = dict(protected=False, substitute=False, missed=False, hit=True, fainted=False, failed=False, immune=False)
-        use = dict(lines=['|-damage|p2a: B|50/100'], after=[])
+        use = dict(target='p2a: B', lines=['|-damage|p2a: B|50/100'], after=[], before=[])
         met, unmet = mp.encounters(c, use, out, mon(ability='colorchange', types=('normal',)), mon(), move=tackle)
         self.assertEqual((met, unmet), (['ability:colorchange:defender' + mc.SAME_TYPE], ['ability:colorchange:defender']))
         met, unmet = mp.encounters(c, use, out, mon(ability='colorchange', types=('water',)), mon(), move=tackle)
         self.assertEqual(met, ['ability:colorchange:defender'])       # a retyped Kecleon: Color Change can act
-        cond = mp.load_policy()['conditional_exemptions']
+        # misses, KOs, Protect and Substitute are encounters that do NOT earn SAME_TYPE
+        for label, bad_out in (
+            ('miss', dict(out, hit=False, missed=True)),
+            ('ko', dict(out, fainted=True)),
+            ('protect', dict(out, hit=False, protected=True)),
+            ('substitute', dict(out, hit=False, substitute=True)),
+        ):
+            m_, u_ = mp.encounters(c, use, bad_out, mon(ability='colorchange', types=('normal',)), mon(), move=tackle)
+            self.assertNotIn('ability:colorchange:defender' + mc.SAME_TYPE, m_, label)
+            self.assertIn('ability:colorchange:defender', u_, label)
+        # unknown / unresolvable encounters fail closed (missing snapshot, empty types, mid-step typechange/ability)
+        for label, bad_use, bad_target in (
+            ('unresolvable target', use, None),
+            ('empty holder types', use, mon(ability='colorchange', types=())),
+            ('mid-step typechange', dict(use, before=['|-start|p2a: B|typechange|Water']), mon(ability='colorchange', types=('normal',))),
+            ('mid-step ability gain', dict(use, before=['|-ability|p2a: B|Color Change']), mon(ability='trace', types=('normal',))),
+        ):
+            m_, u_ = mp.encounters(c, bad_use, out, bad_target, mon(), move=tackle)
+            self.assertIn('ability:colorchange:defender' + mc.UNKNOWN_ENCOUNTER, m_, label)
+            self.assertNotIn('ability:colorchange:defender' + mc.SAME_TYPE, m_, label)
+            self.assertIn('ability:colorchange:defender', u_, label)
+        cond = [mp.plain_policy(x) for x in mp.load_policy().conditional_exemptions]
         eid = 'ability:colorchange:defender'
-        cov = self.coverage();cov['entries'][eid + mc.SAME_TYPE] = Counter(encountered=20)
         survived = [dict(entry=eid, leaf='.x[1]', detected=False, attributed=False, blocking=True)]
-        reqs = lambda: {n: ok for n, ok, _ in mc.requirements(tackle, c, cov, {'matchups': 10}, cases=[], mutations=survived,
-                                                              conditional=cond)}
-        r = reqs()
+        def eval_reqs(move_, cov_, muts=survived):
+            return {n: ok for n, ok, _ in mc.requirements(move_, c, cov_, {'matchups': 10}, cases=[], mutations=muts,
+                                                          conditional=cond)}
+        # pure history: ALL 20 of 20 exact-lane encounters were surviving same-type damaging hits -> exempt
+        cov = self.coverage()
+        cov['entries'][eid + mc.SAME_TYPE] = Counter(encountered=20)
+        cov['unmet_precondition'][eid] = 20
+        r = eval_reqs(tackle, cov)
         self.assertTrue(r[f'contract {eid}'])
         self.assertNotIn(f'self-test {eid} .x[1]', r)                # its survival is the rule, not a gap
-        cov['entries'][eid] = Counter(encountered=1)                 # one hit of another type: evidence needed again
-        r = reqs()
+        # mixed-history negative test (Egg Bomb pattern: 28 qualifying hits, 18 misses/KOs/other ignored -> 46 total)
+        mixed = self.coverage()
+        mixed['entries'][eid + mc.SAME_TYPE] = Counter(encountered=28)
+        mixed['unmet_precondition'][eid] = 46
+        r = eval_reqs(tackle, mixed)
+        self.assertFalse(r[f'contract {eid}'])
+        self.assertIs(r.get(f'self-test {eid} .x[1]'), False)
+        # missing total count (same=20, unmet=0) fails closed
+        no_total = self.coverage()
+        no_total['entries'][eid + mc.SAME_TYPE] = Counter(encountered=20)
+        r = eval_reqs(tackle, no_total)
+        self.assertFalse(r[f'contract {eid}'])
+        self.assertIs(r.get(f'self-test {eid} .x[1]'), False)
+        # unknown/unresolvable encounter fails closed even if same == total
+        unk = self.coverage()
+        unk['entries'][eid + mc.SAME_TYPE] = Counter(encountered=20)
+        unk['entries'][eid + mc.UNKNOWN_ENCOUNTER] = Counter(encountered=1)
+        unk['unmet_precondition'][eid] = 20
+        r = eval_reqs(tackle, unk)
+        self.assertFalse(r[f'contract {eid}'])
+        self.assertIs(r.get(f'self-test {eid} .x[1]'), False)
+        # one hit of another type: evidence needed again
+        cov['entries'][eid] = Counter(encountered=1)
+        r = eval_reqs(tackle, cov)
         self.assertFalse(r[f'contract {eid}'])
         self.assertIs(r.get(f'self-test {eid} .x[1]'), False)        # and its surviving mutation blocks again
+        # dynamic-type and type-changing moves are refused outright even when every encounter matches static type
+        pure = self.coverage()
+        pure['entries'][eid + mc.SAME_TYPE] = Counter(encountered=20)
+        pure['unmet_precondition'][eid] = 20
+        for bad_move in (
+            dict(tackle, id='hiddenpower'),
+            dict(tackle, id='hiddenpowerfire', type='Fire'),
+            dict(tackle, id='weatherball'),
+            dict(tackle, id='customtype', fns=dict(move=['onModifyType'], condition=[], self=[])),
+            dict(tackle, id='custommod', fns=dict(move=['onModifyMove'], condition=[], self=[])),
+            dict(tackle, id='typeless', type='???'),
+        ):
+            self.assertTrue(mc.dynamic_type_move(bad_move), bad_move['id'])
+            r = eval_reqs(bad_move, pure)
+            self.assertFalse(r[f'contract {eid}'], bad_move['id'])
+            self.assertIs(r.get(f'self-test {eid} .x[1]'), False, bad_move['id'])
+        # errored is never evidence
         errored = [dict(survived[0], detected='errored')]
-        cov['entries'][eid] = Counter()
-        r = {n: ok for n, ok, _ in mc.requirements(tackle, c, cov, {'matchups': 10}, cases=[], mutations=errored, conditional=cond)}
-        self.assertFalse(r[f'self-test {eid} .x[1]'])                 # errored is never evidence
+        r = eval_reqs(tackle, pure, muts=errored)
+        self.assertFalse(r[f'self-test {eid} .x[1]'])
+
+    def test_policy_and_rule_registries_are_immutable(self):
+        # Independent expected key sets (never compared against the registered object under another name)
+        self.assertEqual(set(mp.ROW_CONDITIONS.keys()),
+                         {'always', 'not_foe_targeting', 'always_hits', 'fixed_damage', 'no_wonder_guard_entry', 'status_no_damage'})
+        self.assertEqual(set(mc.MINIMUMS.keys()),
+                         {'uses', 'hits', 'applied', 'eligible_not_applied', 'threshold_side', 'entry'})
+        self.assertEqual(set(mc.PRECONDITIONS.keys()),
+                         {'marvelscale', 'battlearmor', 'shellarmor', 'shielddust', 'colorchange', 'rockhead'})
+        self.assertEqual(set(mc.WITNESSES.keys()),
+                         {'ability', 'item', 'type:immune', 'volatile:substitute', 'volatile:protect',
+                          'state:has-status', 'state:has-volatile', 'state:stage-limit', 'state:gender'})
+        # 1. Exact types and four mutation attempts on every registry before loading policy
+        mappings = [
+            ('ROW_CONDITIONS', mp.ROW_CONDITIONS, 'always'),
+            ('MINIMUMS', mc.MINIMUMS, 'uses'),
+            ('PRECONDITIONS', mc.PRECONDITIONS, 'colorchange'),
+            ('WITNESSES', mc.WITNESSES, 'ability'),
+        ]
+        for label, reg, key in mappings:
+            self.assertIs(type(reg), MappingProxyType, label)
+            snap = dict(reg)
+            with self.assertRaises(TypeError):vars(reg).update(extra=1)
+            with self.assertRaises(AttributeError):object.__setattr__(reg, 'extra', 1)
+            with self.assertRaises(AttributeError):reg.extra = 1
+            with self.assertRaises(TypeError):reg[key] = 'tampered'
+            try:reg.__init__({'tampered': 1})
+            except TypeError:pass
+            self.assertEqual(dict(reg), snap)
+        pol = mp.load_policy()
+        records = [
+            ('MoveProofPolicy', pol, 'schema', mp.check_policy),
+            ('ExemptionEntry', pol.exemptions[0], 'move', mp.check_exemption),
+            ('RowExclusionEntry', pol.row_exclusions[0], 'row', mp.check_row_exclusion),
+            ('HandledEntry', pol.handled[0], 'move', mp.check_handled),
+            ('LeafExclusionEntry', pol.leaf_exclusions[0], 'leaf', mp.check_leaf_exclusion),
+            ('ConditionalExemptionEntry', pol.conditional_exemptions[0], 'rule', mp.check_conditional_exemption),
+            ('MinimumRule', mc.MINIMUMS['uses'], 'value', mc.check_minimum_rule),
+            ('PreconditionRule', mc.PRECONDITIONS['colorchange'], 'description', mc.check_precondition_rule),
+        ]
+        for label, rec, attr, validator in records:
+            with self.subTest(record=label):
+                cls = type(rec)
+                snap = tuple(rec)
+                # Four mutation attempts + item assignment
+                with self.assertRaises(TypeError):vars(rec).update({attr: 'tampered'})
+                with self.assertRaises(AttributeError):object.__setattr__(rec, attr, 'tampered')
+                with self.assertRaises(AttributeError):setattr(rec, attr, 'tampered')
+                with self.assertRaises(TypeError):rec[0] = 'tampered'
+                try:rec.__init__(*(['tampered'] * len(snap)))
+                except TypeError:pass
+                self.assertEqual(tuple(rec), snap)
+                # Full validator checklist: subclass, plain tuple, over-long, shortened, UserString, _replace invalid
+                class Sub(cls):pass
+                with self.assertRaises(ValueError):validator(Sub(*snap))
+                with self.assertRaises(ValueError):validator(tuple(snap))
+                with self.assertRaises(ValueError):validator(tuple.__new__(cls, (*snap, 'extra')))
+                try:
+                    with self.assertRaises(ValueError):validator(tuple.__new__(cls, snap[:-1]))
+                except IndexError as err:
+                    self.fail(f'shortened {label} raised IndexError instead of ValueError: {err}')
+                if type(getattr(rec, attr)) is str:
+                    with self.assertRaises(ValueError):validator(rec._replace(**{attr: UserString(getattr(rec, attr))}))
+                    with self.assertRaises(ValueError):validator(rec._replace(**{attr: ''}))
+                else:
+                    # MinimumRule.value: bool is not an int, 0 is not positive
+                    with self.assertRaises(ValueError):validator(rec._replace(**{attr: True}))
+                    with self.assertRaises(ValueError):validator(rec._replace(**{attr: 0}))
+                    with self.assertRaises(ValueError):validator(rec._replace(basis=UserString(rec.basis)))
+        # Tuple sections inside loaded policy are also immutable tuples
+        for field in ('exemptions', 'row_exclusions', 'handled', 'leaf_exclusions', 'conditional_exemptions'):
+            seq = getattr(pol, field)
+            self.assertIs(type(seq), tuple, field)
+            with self.assertRaises(TypeError):seq[0] = None
+        self.assertIs(type(pol.handled[0].requires), tuple)
+        with self.assertRaises(TypeError):pol.handled[0].requires[0] = 'bad'
+        # Registry validators refuse plain dict, UserString key, and tampered entries
+        with self.assertRaises(ValueError):mc.check_minimums(dict(mc.MINIMUMS))
+        with self.assertRaises(ValueError):mc.check_preconditions(dict(mc.PRECONDITIONS))
+        with self.assertRaises(ValueError):mc.check_witnesses(dict(mc.WITNESSES))
+        with self.assertRaises(ValueError):mp.check_row_conditions(dict(mp.ROW_CONDITIONS))
+        with self.assertRaises(ValueError):
+            mc.build_witnesses({UserString(k) if k == 'ability' else k: v for k, v in mc.WITNESSES.items()})
+        with self.assertRaises(ValueError):
+            mc.build_witnesses({k: UserString(v) if k == 'ability' else v for k, v in mc.WITNESSES.items()})
+        # Mutating raw dict passed to build_policy after construction has zero effect
+        raw = mp.plain_policy(pol)
+        built = mp.build_policy(raw)
+        raw['exemptions'].clear();raw['row_exclusions'][0]['row'] = 'tampered'
+        self.assertEqual(built, pol)
+        # Rule 5: every public entry point taking a caller-supplied policy re-validates it before use/emission
+        f = facts();leer = f['moves']['leer']
+        prov = dict(backend='cpu', device_leg='not run', engine_source='x', simulator={})
+        sc = [dict(name='a', lanes=4, steps=1, requests_compared=4, uses=4, status_counts={'EXACT': 4},
+                   cases=[], unmapped_volatiles={}, not_exact=[])]
+        tampered_policies = [
+            ('plain dict', mp.plain_policy(pol)),
+            ('plain tuple', tuple(pol)),
+            ('over-long', tuple.__new__(mp.MoveProofPolicy, (*pol, 'extra'))),
+            ('shortened', tuple.__new__(mp.MoveProofPolicy, pol[:-1])),
+            ('UserString schema', pol._replace(schema=UserString(pol.schema))),
+            ('bad leaf covered_by via _replace', pol._replace(leaf_exclusions=(
+                pol.leaf_exclusions[0]._replace(covered_by='tests/test_gpu_engine_pressure_entry_owning.py'),))),
+            ('bad row when via _replace', pol._replace(row_exclusions=(
+                pol.row_exclusions[0]._replace(when='no_such_condition'),))),
+        ]
+        for label, bad_pol in tampered_policies:
+            with self.subTest(entry_point_tamper=label):
+                for call in (
+                    lambda p=bad_pol: mp.leaf_exclusion_of(p, 'ability:pressure:defender', '.entry.pressure'),
+                    lambda p=bad_pol: mp.leaf_excluded(p, 'ability:pressure:defender', '.entry.pressure'),
+                    lambda p=bad_pol: mp.void_unbacked_leaf_exclusions([], p),
+                    lambda p=bad_pol: mp.row_exclusions(p, leer, []),
+                    lambda p=bad_pol: mp.effective_policy(leer, [], p),
+                    lambda p=bad_pol: mp.policy_digest(leer, [], p),
+                    lambda p=bad_pol: mp.record('leer', f, [], sc, self.coverage(), [], 'PROVEN', [],
+                                                mp.PUBLIC_VERDICT, [], prov, [], policy=p),
+                ):
+                    try:
+                        with self.assertRaises(ValueError):call()
+                    except IndexError as err:
+                        self.fail(f'{label}: raised IndexError instead of ValueError: {err}')
+
+    def test_policy_requires_exact_keys_and_refuses_omissions(self):
+        import tempfile
+        pol_plain = mp.plain_policy(mp.load_policy())
+        # Omitting leaf_exclusions, conditional_exemptions, or any top-level key must refuse
+        for key in ('schema', 'note', 'exemptions', 'row_exclusions', 'handled', 'leaf_exclusions', 'conditional_exemptions'):
+            omitted = {k: v for k, v in pol_plain.items() if k != key}
+            with self.subTest(omitted_top_level=key), self.assertRaises(ValueError):
+                mp.build_policy(omitted)
+        # File missing leaf_exclusions or conditional_exemptions refuses through load_policy
+        for key in ('leaf_exclusions', 'conditional_exemptions'):
+            omitted = {k: v for k, v in pol_plain.items() if k != key}
+            with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as fh:
+                json.dump(omitted, fh);path = Path(fh.name)
+            try:
+                with self.subTest(file_omitted=key), self.assertRaises(ValueError):
+                    mp.load_policy(path)
+            finally:path.unlink(missing_ok=True)
+        # Extra top-level key refused
+        with self.assertRaises(ValueError):
+            mp.build_policy(dict(pol_plain, unexpected=[]))
+        # Omitted or extra entry keys refused for every section
+        for section in ('exemptions', 'row_exclusions', 'handled', 'leaf_exclusions', 'conditional_exemptions'):
+            entry = dict(pol_plain[section][0])
+            first_key = next(iter(entry))
+            bad_omit = dict(pol_plain, **{section: [{k: v for k, v in entry.items() if k != first_key}]})
+            bad_extra = dict(pol_plain, **{section: [dict(entry, extra='x')]})
+            with self.subTest(section=section, kind='omit'), self.assertRaises(ValueError):mp.build_policy(bad_omit)
+            with self.subTest(section=section, kind='extra'), self.assertRaises(ValueError):mp.build_policy(bad_extra)
+        # Duplicate JSON key refused
+        with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as fh:
+            fh.write('{"schema": "pokezero.move_proof.policy.v1", "schema": "pokezero.move_proof.policy.v1"}')
+            path = Path(fh.name)
+        try:
+            with self.assertRaises(ValueError):mp.load_policy(path)
+        finally:path.unlink(missing_ok=True)
+        # Validating constructors for MINIMUMS, PRECONDITIONS, WITNESSES, ROW_CONDITIONS refuse omitted/extra keys
+        for name, fn, base in (
+            ('MINIMUMS', mc.build_minimums, dict(mc.MINIMUMS)),
+            ('PRECONDITIONS', mc.build_preconditions, dict(mc.PRECONDITIONS)),
+            ('WITNESSES', mc.build_witnesses, dict(mc.WITNESSES)),
+            ('ROW_CONDITIONS', mp.build_row_conditions, dict(mp.ROW_CONDITIONS)),
+        ):
+            k0 = next(iter(base))
+            with self.subTest(builder=name, kind='omit'), self.assertRaises(ValueError):
+                fn({k: v for k, v in base.items() if k != k0})
+            with self.subTest(builder=name, kind='extra'), self.assertRaises(ValueError):
+                fn(dict(base, extra_key=base[k0]))
+
+    def test_record_policy_digest_binds_effective_policy_without_changing_contract_digest(self):
+        f = facts();leer = f['moves']['leer'];tackle = f['moves']['tackle']
+        pol = mp.load_policy()
+        c_tackle = [dict(id='ability:pressure:defender', kind='ability', name='Pressure', ref='pressure', side='defender',
+                         why=['onDeductPP'], placeable=True),
+                    dict(id='ability:colorchange:defender', kind='ability', name='Color Change', ref='colorchange', side='defender',
+                         why=['onDamagingHit'], placeable=True)]
+        prov = dict(backend='cpu', device_leg='not run', engine_source='x', simulator={})
+        sc = [dict(name='a', lanes=4, steps=1, requests_compared=4, uses=4, status_counts={'EXACT': 4},
+                   cases=[], unmapped_volatiles={}, not_exact=[])]
+        rec = mp.record('tackle', f, c_tackle, sc, self.coverage(), [], 'PROVEN', [], mp.PUBLIC_VERDICT, [], prov, [], policy=pol)
+        self.assertEqual(len(rec['policy_digest']), 64)
+        self.assertEqual(rec['policy_digest'], mp.policy_digest(tackle, c_tackle, pol))
+        contract_before = mp.digest(c_tackle)
+        # Changing an exemption for tackle changes tackle's policy_digest, leaving contract_digest unchanged
+        raw = mp.plain_policy(pol)
+        raw['exemptions'] = [dict(x, reason=x['reason'] + ' (revised)') if x['move'] == 'tackle' else x for x in raw['exemptions']]
+        pol_alt = mp.build_policy(raw)
+        rec_alt = mp.record('tackle', f, c_tackle, sc, self.coverage(), [], 'PROVEN', [], mp.PUBLIC_VERDICT, [], prov, [], policy=pol_alt)
+        self.assertNotEqual(rec_alt['policy_digest'], rec['policy_digest'])
+        self.assertEqual(mp.digest(c_tackle), contract_before)
+        # Changing an exemption for tackle does NOT change leer's policy_digest
+        self.assertEqual(mp.policy_digest(leer, [], pol), mp.policy_digest(leer, [], pol_alt))
+        # Changing the .hits row exclusion reason changes leer's policy_digest
+        raw2 = mp.plain_policy(pol)
+        raw2['row_exclusions'] = [dict(x, reason=x['reason'] + ' (revised)') if x['row'] == '.damage_moves.hits' else x
+                                  for x in raw2['row_exclusions']]
+        pol_hits = mp.build_policy(raw2)
+        self.assertNotEqual(mp.policy_digest(leer, [], pol), mp.policy_digest(leer, [], pol_hits))
+
+    def test_mismatch_and_unresolved_reasons_name_first_divergence_details(self):
+        f = facts()
+        prov = dict(backend='cpu', device_leg='not run', engine_source='x', simulator={})
+        sc_mis = [dict(name='contract_1', lanes=4, steps=2, requests_compared=4, uses=4,
+                       status_counts={'MISMATCH': 4}, cases=[], unmapped_volatiles={},
+                       not_exact=[dict(lane=0, case='ability:soundproof:defender', status='MISMATCH',
+                                       first_divergence=dict(step=0, diffs=[dict(field='1:0:status'), dict(field='1:0:sleep_turns')]))])]
+        details = mp.lane_details(sc_mis)
+        self.assertIn('1:0:status', details['MISMATCH'])
+        self.assertIn('ability:soundproof:defender', details['MISMATCH'])
+        st, reasons = mc.state_verdict({'MISMATCH': 4}, [('uses', True, '')], Counter(), [], lane_details=details)
+        self.assertEqual(st, 'FAILED')
+        self.assertEqual(len(reasons), 1)
+        self.assertIn('1:0:status', reasons[0])
+        self.assertIn('1:0:sleep_turns', reasons[0])
+        # Even if a bare 'MISMATCH: 4 lanes' is passed to record(), it enriches it with the first divergence fields
+        rec = mp.record('leer', f, [], sc_mis, self.coverage(), [], 'FAILED', ['MISMATCH: 4 lanes'], mp.PUBLIC_VERDICT, [], prov, [])
+        self.assertIn('1:0:status', rec['reasons']['state'][0])
+        # UNRESOLVED lanes also carry their first unresolved detail
+        sc_unres = [dict(name='contract_1', lanes=4, steps=2, requests_compared=4, uses=4,
+                         status_counts={'UNRESOLVED': 4}, cases=[], unmapped_volatiles={},
+                         not_exact=[dict(lane=0, case='item:stick:attacker@crit0', status='UNRESOLVED',
+                                         detail=dict(step=1, unresolved=[dict(role='critical', reason='uncoupled crit draw')]))])]
+        st, reasons = mc.state_verdict({'UNRESOLVED': 4}, [('uses', True, '')], Counter(), [], lane_details=mp.lane_details(sc_unres))
+        self.assertEqual(st, 'HARNESS_GAP')
+        self.assertIn('uncoupled crit draw', reasons[0])
+
+    def test_caller_moves_are_not_authorised_by_hits_exclusion(self):
+        pol = mp.load_policy()
+        # Focus Punch's guard in the .hits exclusion reason names the damaging-move classification, not dealt > 0
+        hits_rule = next(x for x in pol.row_exclusions if x.row == '.damage_moves.hits')
+        self.assertIn('focus_punch.py', hits_rule.reason)
+        self.assertIn('damaging-move classification', hits_rule.reason)
+        self.assertNotIn('(Color Change, Focus Punch) require dealt > 0', hits_rule.reason)
+        leer = facts()['moves']['leer']
+        callers = [
+            dict(leer, id='sleeptalk', name='Sleep Talk', target='self', boosts=None,
+                 fns=dict(move=['onHit', 'onTry', 'onTryHit'], condition=[], self=[])),
+            dict(leer, id='metronome', name='Metronome', target='self', boosts=None,
+                 fns=dict(move=['onHit'], condition=[], self=[])),
+            dict(leer, id='naturepower', name='Nature Power', target='normal', boosts=None,
+                 fns=dict(move=['onHit'], condition=[], self=[])),
+            dict(leer, id='assist', name='Assist', target='self', boosts=None,
+                 fns=dict(move=['onHit'], condition=[], self=[])),
+            dict(leer, id='mirrormove', name='Mirror Move', type='Flying', target='normal', boosts=None,
+                 fns=dict(move=['onHit'], condition=[], self=[])),
+        ]
+        handled_plain = [mp.plain_policy(x) for x in pol.handled]
+        for m in callers:
+            with self.subTest(caller=m['id']):
+                # 1. Explicit caller rule: status_no_damage refuses all five caller moves
+                self.assertFalse(mp.ROW_CONDITIONS['status_no_damage'](m, []))
+                self.assertNotIn('.damage_moves.hits', mp.row_exclusions(pol, m, []))
+                # 2. While their handlers are unhandled, handler_gaps forces HARNESS_GAP (never PROVEN)
+                gaps, _ = mc.handler_gaps(m, handled_plain)
+                self.assertTrue(gaps)
+                st, _ = mc.state_verdict({'EXACT': 64}, [('uses', True, '')], Counter(), [], handler_gaps=gaps)
+                self.assertEqual(st, 'HARNESS_GAP')
+                # 3. Authorising a caller handler while a .hits row exclusion still matches it is refused by build_policy
+                raw = mp.plain_policy(pol)
+                raw['handled'] = list(raw['handled']) + [dict(move=m['id'], scope='move', handler='onHit',
+                                                              requires=['outcome:hit'], reason='hypothetical caller handler')]
+                # With status_no_damage (which excludes CALLER_MOVES), .hits is still NOT excluded for the caller
+                pol_with_caller = mp.build_policy(raw)
+                self.assertNotIn('.damage_moves.hits', mp.row_exclusions(pol_with_caller, m, []))
+                # If a .hits row exclusion DOES match the caller (e.g. 'always'), build_policy refuses
+                raw_bad = dict(raw, row_exclusions=[dict(x, when='always') if x['row'] == '.damage_moves.hits' else x
+                                                    for x in raw['row_exclusions']])
+                with self.assertRaises(ValueError):
+                    mp.build_policy(raw_bad)
 
     def test_unhandled_simulator_handlers_make_a_harness_gap(self):
         m = dict(facts()['moves']['tackle'], fns=dict(move=['basePowerCallback'], condition=[], self=[]))
@@ -776,7 +1171,9 @@ class RecordTests(unittest.TestCase):
                 self.assertFalse([x for x in rec['self_test'] if x['result'] == 'ERRORED'], path.name)
                 self.assertTrue(any(x['result'] == 'DETECTED' for x in rec['self_test']) or not rec['contract'], path.name)
             self.assertEqual(rec['policy']['exemptions'],
-                             [x for x in mp.load_policy()['exemptions'] if x['move'] == rec['move']], path.name)
+                             [mp.plain_policy(x) for x in mp.load_policy().exemptions if x.move == rec['move']], path.name)
+            if 'policy_digest' in rec:
+                self.assertEqual(len(rec['policy_digest']), 64, path.name)
             self.assertTrue(rec['comparison']['compared'] and rec['comparison']['not_compared'], path.name)
 
 

@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from types import MappingProxyType
+from typing import Callable, NamedTuple
 
 GEN3_TYPES = ('Normal', 'Fire', 'Water', 'Electric', 'Grass', 'Ice', 'Fighting', 'Poison', 'Ground', 'Flying',
               'Psychic', 'Bug', 'Rock', 'Ghost', 'Dragon', 'Dark', 'Steel')
@@ -30,8 +32,8 @@ PHYSICAL_TYPES = frozenset({'Normal', 'Fighting', 'Flying', 'Poison', 'Ground', 
 FOE_TARGETS = frozenset({'normal', 'any', 'randomNormal', 'adjacentFoe', 'allAdjacentFoes', 'allAdjacent'})
 STATUSES = ('par', 'slp', 'psn', 'tox', 'brn', 'frz')
 STATS = ('atk', 'def', 'spa', 'spd', 'spe', 'accuracy', 'evasion')
-STAT_NAMES = {'atk': 'Attack', 'def': 'Defense', 'spa': 'Special Attack', 'spd': 'Special Defense', 'spe': 'Speed',
-              'accuracy': 'accuracy', 'evasion': 'evasion'}
+STAT_NAMES = MappingProxyType({'atk': 'Attack', 'def': 'Defense', 'spa': 'Special Attack', 'spd': 'Special Defense',
+                               'spe': 'Speed', 'accuracy': 'accuracy', 'evasion': 'evasion'})
 
 # ---------------------------------------------------------------------------------------------------- move facts
 
@@ -409,8 +411,54 @@ def merge_coverage(covs):
     return out
 
 
-# Numeric minimums (one table; the PR carries it with its basis).
-MINIMUMS = dict(
+# Numeric minimums (one table; immutable value registry built by a validating constructor with exact keys).
+class MinimumRule(NamedTuple):
+    value: int
+    basis: str
+
+
+MINIMUM_KEYS = frozenset({'uses', 'hits', 'applied', 'eligible_not_applied', 'threshold_side', 'entry'})
+
+
+def check_minimum_rule(v, label='MinimumRule'):
+    """Validator checklist (exact type, exact length before field access, exact primitive types, then values)."""
+    if type(v) is not MinimumRule:
+        raise ValueError(f'{label}: expected exact MinimumRule, got {type(v).__name__}')
+    if tuple.__len__(v) != len(MinimumRule._fields):
+        raise ValueError(f'{label}: expected {len(MinimumRule._fields)} fields, got {tuple.__len__(v)}')
+    val, basis = tuple.__getitem__(v, 0), tuple.__getitem__(v, 1)
+    if type(val) is not int or type(basis) is not str:
+        raise ValueError(f'{label}: requires exact (int, str) fields')
+    if val < 1 or not basis.strip():
+        raise ValueError(f'{label}: requires positive int value and non-empty str basis')
+    return v
+
+
+def check_minimums(entries):
+    if type(entries) is not MappingProxyType:
+        raise ValueError(f'MINIMUMS: expected MappingProxyType, got {type(entries).__name__}')
+    if len(entries) != len(MINIMUM_KEYS) or any(type(k) is not str for k in entries) or set(entries.keys()) != MINIMUM_KEYS:
+        raise ValueError(f'MINIMUMS requires exact str keys {sorted(MINIMUM_KEYS)}')
+    for k in sorted(MINIMUM_KEYS):
+        check_minimum_rule(entries[k], f'MINIMUMS[{k!r}]')
+    return entries
+
+
+def build_minimums(entries):
+    if (type(entries) not in (dict, MappingProxyType) or len(entries) != len(MINIMUM_KEYS)
+            or any(type(k) is not str for k in entries) or set(entries.keys()) != MINIMUM_KEYS):
+        raise ValueError(f'MINIMUMS requires exact str keys {sorted(MINIMUM_KEYS)}')
+    out = {}
+    for k in sorted(MINIMUM_KEYS):
+        raw = entries[k]
+        if type(raw) not in (tuple, MinimumRule) or tuple.__len__(raw) != 2:
+            raise ValueError(f'MINIMUMS[{k!r}] must be a 2-tuple (value, basis)')
+        v, b = tuple.__getitem__(raw, 0), tuple.__getitem__(raw, 1)
+        out[k] = check_minimum_rule(MinimumRule(v, b), f'MINIMUMS[{k!r}]')
+    return check_minimums(MappingProxyType(out))
+
+
+MINIMUMS = build_minimums(dict(
     uses=(64, 'one use per default lane: below this the move barely ran'),
     hits=(32, 'half the default lanes: enough successful hits that damage, type and stage changes are compared '
               'against varied rolls'),
@@ -419,7 +467,7 @@ MINIMUMS = dict(
                              'compared as often as its presence is required'),
     threshold_side=(1, 'each side of each threshold consumed at least once against an eligible target'),
     entry=(1, 'each contract entry encountered at least once (the holder targeted by, or using, the move)'),
-)
+))
 
 
 def threshold_cases(move, crit):
@@ -447,7 +495,54 @@ def threshold_cases(move, crit):
 # (the simulator's audited critical draw for the user was below its threshold), secondary_would_apply (the move has a
 # secondary and the use's forced secondary draw is below its chance: Shield Dust removes the secondaries before the
 # simulator draws, so the draw is the tape's).
-PRECONDITIONS = {
+class PreconditionRule(NamedTuple):
+    description: str
+    predicate: Callable
+
+
+PRECONDITION_KEYS = frozenset({'marvelscale', 'battlearmor', 'shellarmor', 'shielddust', 'colorchange', 'rockhead'})
+
+
+def check_precondition_rule(v, label='PreconditionRule'):
+    """Validator checklist (exact type, exact length before field access, exact primitive types, then values)."""
+    if type(v) is not PreconditionRule:
+        raise ValueError(f'{label}: expected exact PreconditionRule, got {type(v).__name__}')
+    if tuple.__len__(v) != len(PreconditionRule._fields):
+        raise ValueError(f'{label}: expected {len(PreconditionRule._fields)} fields, got {tuple.__len__(v)}')
+    desc, pred = tuple.__getitem__(v, 0), tuple.__getitem__(v, 1)
+    if type(desc) is not str or not callable(pred):
+        raise ValueError(f'{label}: requires exact str description and callable predicate')
+    if not desc.strip():
+        raise ValueError(f'{label}: description must be non-empty')
+    return v
+
+
+def check_preconditions(entries):
+    if type(entries) is not MappingProxyType:
+        raise ValueError(f'PRECONDITIONS: expected MappingProxyType, got {type(entries).__name__}')
+    if (len(entries) != len(PRECONDITION_KEYS) or any(type(k) is not str for k in entries)
+            or set(entries.keys()) != PRECONDITION_KEYS):
+        raise ValueError(f'PRECONDITIONS requires exact str keys {sorted(PRECONDITION_KEYS)}')
+    for k in sorted(PRECONDITION_KEYS):
+        check_precondition_rule(entries[k], f'PRECONDITIONS[{k!r}]')
+    return entries
+
+
+def build_preconditions(entries):
+    if (type(entries) not in (dict, MappingProxyType) or len(entries) != len(PRECONDITION_KEYS)
+            or any(type(k) is not str for k in entries) or set(entries.keys()) != PRECONDITION_KEYS):
+        raise ValueError(f'PRECONDITIONS requires exact str keys {sorted(PRECONDITION_KEYS)}')
+    out = {}
+    for k in sorted(PRECONDITION_KEYS):
+        raw = entries[k]
+        if type(raw) not in (tuple, PreconditionRule) or tuple.__len__(raw) != 2:
+            raise ValueError(f'PRECONDITIONS[{k!r}] must be a 2-tuple (description, predicate)')
+        desc, pred = tuple.__getitem__(raw, 0), tuple.__getitem__(raw, 1)
+        out[k] = check_precondition_rule(PreconditionRule(desc, pred), f'PRECONDITIONS[{k!r}]')
+    return check_preconditions(MappingProxyType(out))
+
+
+PRECONDITIONS = build_preconditions({
     'marvelscale': ('the holder has a major status (data/abilities.ts marvelscale.onModifyDef: if (pokemon.status))',
                     lambda c: bool((c['holder'] or {}).get('status'))),
     'battlearmor': ('the simulator rolled a critical hit for the user (audited draw below its threshold)',
@@ -461,22 +556,46 @@ PRECONDITIONS = {
                     lambda c: c['hit'] and c['damaged'] and c['move_type'] not in c['holder_types'] and not c['fainted']),
     'rockhead': ('the holder used a recoil move that hit (data/abilities.ts rockhead.onDamage, effect recoil)',
                  lambda c: c['hit'] and c['damaged']),
-}
+})
 
 
 # Color Change cannot act when the holder already has the move's type (data/abilities.ts colorchange: !target.hasType
 # (type)); such a hit is recorded under the entry id + SAME_TYPE, the input of the committed conditional exemption.
+# Any unknown/unresolvable Color Change encounter (missing target snapshot, empty types, or mid-step type/ability
+# change) is recorded under entry id + UNKNOWN_ENCOUNTER and fails closed.
 SAME_TYPE = '#same-current-type'
+UNKNOWN_ENCOUNTER = '#unknown-encounter'
+DYNAMIC_TYPE_MOVES = frozenset({'hiddenpower', 'weatherball', 'conversion', 'conversion2', 'camouflage', 'struggle',
+                                'curse', 'beatup'})
+TYPE_SETTING_HANDLERS = frozenset({'onModifyType', 'onModifyMove'})
+
+
+def dynamic_type_move(move):
+    """Whether the move's type at damage time cannot be trusted to equal its static extracted type (pure).
+    Hidden Power, Weather Ball, any type-changing move, any non-Gen-3-typed move, or any move with a type-setting
+    handler (onModifyType, onModifyMove, or any handler whose name references type) is refused outright."""
+    mid = (move.get('id') or '').lower()
+    if mid in DYNAMIC_TYPE_MOVES or mid.startswith('hiddenpower'):
+        return True
+    if move.get('type') not in GEN3_TYPES:
+        return True
+    for ns in (move.get('fns') or {}).values():
+        for n in ns:
+            if n in TYPE_SETTING_HANDLERS or 'type' in n.lower():
+                return True
+    return False
 
 
 def same_current_type(ref, c):
     """A Color Change encounter whose damaging hit, the holder surviving, was of a type the holder already had (pure)."""
-    return ref == 'colorchange' and c['hit'] and c['damaged'] and not c['fainted'] and c['move_type'] in c['holder_types']
+    return (ref == 'colorchange' and c['hit'] and c['damaged'] and not c['fainted']
+            and c.get('move_type') in GEN3_TYPES and bool(c.get('holder_types'))
+            and c['move_type'] in c['holder_types'])
 
 
 def precondition_held(ref, ctx):
     """(held, rule) for an ability or item ref (pure); refs without a committed precondition hold on presence."""
-    rule = PRECONDITIONS.get(ref)
+    rule = check_preconditions(PRECONDITIONS).get(ref)
     return (True, None) if rule is None else (bool(rule[1](ctx)), rule[0])
 
 
@@ -487,7 +606,36 @@ MUTATION_CLASSES = ('DETECTED', 'UNATTRIBUTED', 'SURVIVED', 'ERRORED', 'NOT_TABL
 # a witness. The three state-refusal witnesses never apply to a secondary effect (even at 100%: Shield Dust,
 # Substitute and Safeguard stop a secondary silently), nor to a use on which the target fainted: a failed secondary roll
 # was never an attempt, so those entries need a detection. A kind with no definition here is met by a mutation detection only. Read by move_proof.witnessed.
-WITNESSES = {
+WITNESS_KEYS = frozenset({'ability', 'item', 'type:immune', 'volatile:substitute', 'volatile:protect',
+                          'state:has-status', 'state:has-volatile', 'state:stage-limit', 'state:gender'})
+
+
+def check_witnesses(entries):
+    if type(entries) is not MappingProxyType:
+        raise ValueError(f'WITNESSES: expected MappingProxyType, got {type(entries).__name__}')
+    if len(entries) != len(WITNESS_KEYS) or any(type(k) is not str for k in entries) or set(entries.keys()) != WITNESS_KEYS:
+        raise ValueError(f'WITNESSES requires exact str keys {sorted(WITNESS_KEYS)}')
+    for k in sorted(WITNESS_KEYS):
+        v = entries[k]
+        if type(v) is not str or not v.strip():
+            raise ValueError(f'WITNESSES[{k!r}] requires exact non-empty str description')
+    return entries
+
+
+def build_witnesses(entries):
+    if (type(entries) not in (dict, MappingProxyType) or len(entries) != len(WITNESS_KEYS)
+            or any(type(k) is not str for k in entries) or set(entries.keys()) != WITNESS_KEYS):
+        raise ValueError(f'WITNESSES requires exact str keys {sorted(WITNESS_KEYS)}')
+    out = {}
+    for k in sorted(WITNESS_KEYS):
+        v = entries[k]
+        if type(v) is not str or not v.strip():
+            raise ValueError(f'WITNESSES[{k!r}] requires non-empty str description')
+        out[k] = v
+    return check_witnesses(MappingProxyType(out))
+
+
+WITNESSES = build_witnesses({
     'ability': 'the simulator printed the ability acting for its holder in its role on that use '
                '([from] ability: <name> or -ability on the holder)',
     'item': 'the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or '
@@ -506,7 +654,7 @@ WITNESSES = {
                          '(no stage line on it first in the step), the move reached it, and no nonzero change of that '
                          'stage was printed',
     'state:gender': 'the move reached a target with the gender condition and was refused (-fail or -immune)',
-}
+})
 
 
 def witness_kind(e):
@@ -551,6 +699,8 @@ def requirements(move, contract, cov, scenario_uses, *, cases, mutations, contro
     detected, attributed, blocking, exempt); a None detected = not table-driven, so no self-test applies. exemptions:
     the committed (move, entry) pairs; requires: (handler, token) from handler_gaps; boundaries: (name, met, detail)
     for modified-threshold pairs (move_proof.boundary_requirements)."""
+    check_minimums(MINIMUMS)
+    check_witnesses(WITNESSES)
     out = []
     def need(name, met, detail):out.append((name, met is True, detail))
     exempt = {x['entry']: x['reason'] for x in exemptions if x['move'] == move['id'] and x.get('leaf', '*') == '*'}
@@ -580,11 +730,19 @@ def requirements(move, contract, cov, scenario_uses, *, cases, mutations, contro
         if x is not None and x['rule'] == 'same_current_type':
             got = cov['entries'].get(e['id'], Counter())
             same = cov['entries'].get(e['id'] + SAME_TYPE, Counter())['encountered']
-            if got['encountered'] == 0 and same >= MINIMUMS['entry'][0]:
-                # every encounter was a hit of a type the holder already had: the ability cannot act (committed rule);
-                # any hit of another type would have made the entry need its own evidence
-                need(f'contract {e["id"]}', True, f'committed conditional exemption ({x["rule"]}): {same} hits of a type the '
-                     f'holder already had, none of another type: {x["reason"]}')
+            unmet_n = cov.get('unmet_precondition', Counter())[e['id']]
+            unknown = cov['entries'].get(e['id'] + UNKNOWN_ENCOUNTER, Counter())['encountered']
+            total = got['encountered'] + unmet_n
+            if (not dynamic_type_move(move)
+                    and got['encountered'] == 0
+                    and unknown == 0
+                    and same >= MINIMUMS['entry'][0]
+                    and total == same):
+                # EVERY exact-lane encounter with a Color Change defender was a surviving damaging hit of a type the
+                # holder already had: the ability cannot act (committed rule); any miss, KO, other-type hit, unknown
+                # encounter or dynamic-type move fails closed and makes the entry need its own evidence
+                need(f'contract {e["id"]}', True, f'committed conditional exemption ({x["rule"]}): all {same} of {total} '
+                     f'exact-lane encounters were surviving damaging hits of a type the holder already had: {x["reason"]}')
                 ruled.add(e['id']);continue
         if not e.get('placeable', True):
             need(f'contract {e["id"]}', False, e.get('unplaced', 'no usable holder to place'));continue
@@ -653,7 +811,7 @@ NOT_COMPARED = (
 MAPPED_VOLATILES = frozenset({'substitute', 'confusion', 'leechseed', 'ingrain', 'destinybond', 'attract', 'flinch',
                               'choicelock', 'encore', 'perishsong', 'yawn', 'partiallytrapped', 'mustrecharge', 'stall',
                               'trapped', 'trapper', 'flashfire'})
-TURN_LOCAL = {
+TURN_LOCAL = MappingProxyType({
     'protect': 'lives until the end of the turn it was used in; a request inside that turn (a replacement after a '
                'faint) has no move left to block (data/moves.ts protect condition duration 1)',
     'endure': 'as Protect: duration 1, nothing left to endure at a request inside the turn',
@@ -661,9 +819,9 @@ TURN_LOCAL = {
     'stall-expiring': "Protect's stall counter at a request inside a turn, before the residual that expires it (duration "
                       "1), on a mon with no move still queued that turn: nothing reads it before it expires; compared as absent",
     'substitutebroken': 'a marker with no handlers in Gen 3 (data/mods/gen4/conditions.ts; read only by U-turn)',
-}
-COMPARED_SIDE = {'spikes': 'spikes'}
-COMPARED_SLOT = {'wish': 'wish'}
+})
+COMPARED_SIDE = MappingProxyType({'spikes': 'spikes'})
+COMPARED_SLOT = MappingProxyType({'wish': 'wish'})
 
 
 def defining_state(move):
@@ -686,13 +844,16 @@ def filler_allowed(move):
     return all(ok for _, ok in defining_state(move))
 
 
-def state_verdict(lane_counts, reqs, unmapped, defining, handler_gaps=()):
+def state_verdict(lane_counts, reqs, unmapped, defining, handler_gaps=(), *, lane_details=None):
     """(verdict, reasons) for the state part (pure). Fail-closed: PROVEN only when every lane is exact, every
     requirement is met by a literal True, and no simulator handler of the move is outside the committed list."""
     bad = {k: v for k, v in lane_counts.items() if k != 'EXACT' and not k.startswith('DEFERRED:')}
+    def _fmt(k, v):
+        detail = (lane_details or {}).get(k)
+        return f'{k}: {v} lanes ({detail})' if detail else f'{k}: {v} lanes'
     if any(k in bad for k in ('MISMATCH', 'INITIAL_MISMATCH', 'ENGINE_INVALID_ACTION')):
-        return 'FAILED', [f'{k}: {v} lanes' for k, v in sorted(bad.items())]
-    gap = [f'{k}: {v} lanes' for k, v in sorted(bad.items())]
+        return 'FAILED', [_fmt(k, v) for k, v in sorted(bad.items())]
+    gap = [_fmt(k, v) for k, v in sorted(bad.items())]
     gap += [f'unmapped simulator volatile {n} ({c} requests)' for n, c in sorted(unmapped.items())]
     gap += [f'defining state not compared: {s}' for s, ok in defining if not ok]
     gap += list(handler_gaps)
