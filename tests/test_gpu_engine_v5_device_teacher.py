@@ -190,8 +190,13 @@ class DeviceTeacherTests(unittest.TestCase):
                 spool.finalize_game(0,games[0],bindings=bank.bindings,loss_config=loss,discount=1.)
 
     def test_configured_provider_compiles_actual_source_once_without_constructor(self):
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision, set_source
         from tests.test_gpu_engine_device_public_worlds import source_fixture
         source,metadata=source_fixture();metadata['moves']=[None,*[{'pp':10}for _ in range(4)]]
+        metadata['source_commit_label']=ENGINE_MECHANICS_REVISION
+        set_source.write_declaration(metadata,'sets-24c80eef')
+        mechanics_revision.write_declaration(metadata,ENGINE_MECHANICS_REVISION)
         plan,prepared,_=backend_fixture.inputs()
         vocabulary=c.LabelVocabulary(c.source_variant_census(source)['source_rows_sha256'],('tackle','surf','rest','protect'),
             tuple((name.lower(),2)for name in metadata['vocabulary']['species'][1:]))
@@ -220,7 +225,7 @@ class DeviceTeacherTests(unittest.TestCase):
                 snapshots.append(dict(archive=artifact['path'],archive_sha256=artifact['sha256'],checkpoint_sha256=str(index+2)*64,model_sha256=runs._sha(plan.model.metadata())))
             assignments=({'stream_id':101,'learner_side':0,'opponent':snapshots[1]},{'stream_id':202,'learner_side':1,'opponent':snapshots[2]})
             with patch('pokezero.v5_contract.source_variant_census',return_value={'source_rows_sha256':'0'*64}),patch.object(backend.v5_model,'load',
-                    side_effect=lambda path,**kw:({'inert':np.array(0)},plan.model,{'checkpoint_sha256':kw['expected_checkpoint_sha256']})),patch.object(d,'make_collector',return_value=lambda c,p:raw)as collector:
+                    side_effect=lambda path,**kw:({'inert':np.array(0)},plan.model,backend_fixture._december_meta(checkpoint_sha256=kw['expected_checkpoint_sha256']))),patch.object(d,'make_collector',return_value=lambda c,p:raw)as collector:
                 batch=worker.prepare_batch(plan,plan.iterations[0][0],snapshots[0],assignments,store)
             self.assertTrue(collector.call_args.kwargs['retain_teacher_roots'])
             seen=[]
