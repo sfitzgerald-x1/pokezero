@@ -782,7 +782,7 @@ def validate_enumeration(payload: Any) -> None:
     _require(type(species) is dict and species, 'enumeration: species')
     for name, row in species.items():
         what = f'enumeration: {name}'
-        _require(_ID.fullmatch(name) is not None, f'{what}: species key')
+        _require(type(name) is str and _ID.fullmatch(name) is not None, f'{what}: species key')
         _require(type(row) is dict and tuple(row) == ('sets', 'denominator', 'rows', 'contexts'), f'{what}: fields')
         sets, rows, contexts = row['sets'], row['rows'], row['contexts']
         _require(type(sets) is list and 0 < len(sets) <= MAX_SETS, f'{what}: 1..{MAX_SETS} sets')

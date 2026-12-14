@@ -1560,6 +1560,52 @@ class EnumerationRefusalTests(unittest.TestCase):
             with self.subTest(message=message):
                 self.refused(message, self.edited(edit))
 
+    def test_json_values_of_another_exact_type_refuse(self):
+        """Exact primitive types at the JSON boundary, at every depth, before any equality: true does not stand for 1,
+        1.0 does not stand for 1, and a number does not stand for a decimal string (each file edit keeps its self-hash
+        recomputed, so only the type check can refuse it). Two negative cases per place."""
+        name = self.species_with(lambda row: len(row['sets']) > 1)
+        def at(edit):
+            return lambda p: edit(p['species'][name])
+        def first_weight(value):
+            def edit(row):
+                row['rows'][0][0] = value
+            return edit
+        file_cases = (
+            (at(lambda row: row['sets'][0].__setitem__(0, True)), f'{name}: level'),
+            (at(lambda row: row['sets'][0].__setitem__(0, float(row['sets'][0][0]))), f'{name}: level'),
+            (at(lambda row: row['contexts'].__setitem__(row['contexts'].index(1) if 1 in row['contexts'] else 0,
+                                                         True if 1 in row['contexts'] else False)), f'{name}: context rows'),
+            (at(lambda row: row['contexts'].__setitem__(0, float(row['contexts'][0]))), f'{name}: context rows'),
+            (at(lambda row: row.__setitem__('denominator', int(row['denominator']))), f'{name}: denominator'),
+            (at(lambda row: row.__setitem__('denominator', float(row['denominator']))), f'{name}: denominator'),
+            (at(first_weight(1)), f'{name}: weight row'),
+            (at(first_weight(True)), f'{name}: weight row'),
+            (lambda p: p.__setitem__('complete', 1), 'enumeration: schema'),
+            (lambda p: p.__setitem__('complete', 1.0), 'enumeration: schema'),
+            (lambda p: p['species'].__setitem__(1, p['species'].pop(name)), 'enumeration: 1: species key'),
+            (lambda p: p['species'].__setitem__(True, p['species'].pop(name)), 'enumeration: True: species key'),
+        )
+        for edit, message in file_cases:
+            with self.subTest(message=message):
+                self.refused(message, self.edited(edit))
+        counted = next(iter(self.contexts['counts']))
+        def counts(edit):
+            changed = copy.deepcopy(self.contexts)
+            edit(changed)
+            return changed
+        context_cases = (
+            (counts(lambda c: c['counts'][counted].__setitem__(0, bool(c['counts'][counted][0]))), f'team-context counts: {counted} counts'),
+            (counts(lambda c: c['counts'][counted].__setitem__(0, float(c['counts'][counted][0]))), f'team-context counts: {counted} counts'),
+            (counts(lambda c: c.__setitem__('contexts', 16.0)), 'team-context counts: schema'),
+            (counts(lambda c: c.__setitem__('contexts', True)), 'team-context counts: schema'),
+            (counts(lambda c: c.__setitem__('teams', float(c['teams']))), 'team-context counts: totals'),
+            (counts(lambda c: c.__setitem__('sets', float(c['sets']))), 'team-context counts: totals'),
+        )
+        for contexts, message in context_cases:
+            with self.subTest(message=message):
+                self.refused(message, contexts=contexts)
+
     def test_a_strictly_unparseable_file_refuses(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'enumeration.json'
