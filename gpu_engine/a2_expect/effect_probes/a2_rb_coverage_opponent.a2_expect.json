@@ -1,0 +1,78 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "dir": "effect_probes",
+ "scenario": "a2_rb_coverage_opponent",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "randbat_variants": [
+  [
+   "snorlax-2-variant-4",
+   "metagross-2-variant-4",
+   "swampert-1-variant-2",
+   "machamp-1-variant-2",
+   "claydol-1-variant-5",
+   "skarmory-1-variant-1"
+  ],
+  [
+   "wobbuffet-1-variant-1",
+   "swalot-1-variant-2",
+   "girafarig-2-variant-19",
+   "charizard-1-variant-2",
+   "metagross-2-variant-4",
+   "swampert-1-variant-2"
+  ]
+ ],
+ "facts": [
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "seat",
+   "field": "legal",
+   "value": [
+    "move:bodyslam",
+    "move:curse",
+    "move:rest",
+    "move:sleeptalk"
+   ],
+   "citation": "data/mods/gen3/abilities.ts:216-220 (Gen 3 Shadow Tag traps the foes of the active holder), sim/battle.ts:1474-1482 (move request), sim/pokemon.ts:1036-1060 (moves with PP stay legal)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "seat",
+   "field": "legal",
+   "value": [
+    "move:bodyslam",
+    "move:curse",
+    "move:rest",
+    "move:sleeptalk",
+    "switch:claydol",
+    "switch:machamp",
+    "switch:metagross",
+    "switch:skarmory",
+    "switch:swampert"
+   ],
+   "citation": "sim/battle.ts:1474-1482 (move request; the Shadow Tag holder is benched, so the observer may switch), sim/pokemon.ts:1036-1060"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "seat",
+   "field": "legal",
+   "value": [
+    "move:bodyslam",
+    "move:curse",
+    "move:rest",
+    "move:sleeptalk"
+   ],
+   "citation": "data/mods/gen3/abilities.ts:216-220 (Gen 3 Shadow Tag traps the foes of the active holder), sim/battle.ts:1474-1482 (move request), sim/pokemon.ts:1036-1060 (moves with PP stay legal)"
+  }
+ ],
+ "authored_by": "hand-authored from simulator source"
+}
