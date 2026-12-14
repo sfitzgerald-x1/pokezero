@@ -120,7 +120,7 @@ def compile_status_residual(metadata, *, engine_catalog, source_rules=None):
             raise ValueError('same original status residual source rules required')
         script=r"""const path=require('path'),c=require('crypto'),r=process.argv[1],{Battle}=require(path.join(r,'dist/sim/battle.js')),{Pokemon}=require(path.join(r,'dist/sim/pokemon.js')),d=require(path.join(r,'dist/sim/dex.js')).Dex.mod('gen3'),h=f=>c.createHash('sha256').update(f.toString()).digest('hex'),g=xs=>xs.filter(x=>typeof x.onResidual==='function'&&x.onResidualOrder===10&&!(x.onResidualPriority||0)&&x.onResidualSubOrder===6).map(x=>x.id).sort();console.log(JSON.stringify({functions:Object.fromEntries(Object.entries({comparePriority:Battle.prototype.comparePriority,speedSort:Battle.prototype.speedSort,fieldEvent:Battle.prototype.fieldEvent,resolvePriority:Battle.prototype.resolvePriority,runAction:Battle.prototype.runAction,updateSpeed:Battle.prototype.updateSpeed,pokemonUpdateSpeed:Pokemon.prototype.updateSpeed,spreadDamage:Battle.prototype.spreadDamage,resolveFaints:Battle.prototype.resolveFaints}).map(([n,f])=>[n,h(f)])),conditions:Object.fromEntries(['brn','psn','tox'].map(n=>{const x=d.conditions.get(n);return [n,[x.onResidualOrder,x.onResidualPriority||0,x.onResidualSubOrder,h(x.onResidual)]]})),tie_group:{abilities:g(d.abilities.all().filter(x=>x.gen<=3)),items:g(d.items.all().filter(x=>x.gen<=3)),conditions:g([...new Set([...Object.keys(d.data.Conditions),...Object.keys(d.data.Moves)])].map(n=>d.conditions.get(n)))}}));"""
         source_descriptor=json.loads(subprocess.run([origin.node,'-e',script,origin.root],capture_output=True,text=True,check=True,timeout=30).stdout)
-        if source_descriptor!=SINGLETON_SOURCE:raise ValueError('original residual queue/source changed')
+        if not _exact_decoded(source_descriptor,SINGLETON_SOURCE):raise ValueError('original residual queue/source changed')
     payload=_json(dict(schema=SCHEMA,singleton_source=source_descriptor,metadata=metadata,producer=engine_catalog.binding,
         engine=engine_catalog.engine_binding,source=engine_catalog.source_binding,
         moves=engine_catalog.move_binding,status_names=('none','par','brn','psn','tox','slp','frz'),
@@ -255,6 +255,13 @@ def record_status_residual(tape,side,physical,old_hp,new_hp,maximum,old_status,
     return record_status_residual_device(tape,side,physical,old_hp,new_hp,maximum,old_status,
         old_counter,new_counter,check_compiled(compiled),eligible=eligible)
 
+
+def _exact_decoded(value,expected):
+    """Decoded JSON equal to expected with exact keys, lengths and primitive types (bool is not int, 1.0 is not 1)."""
+    if type(value)is not type(expected):return False
+    if type(expected)is dict:return value.keys()==expected.keys() and all(_exact_decoded(value[k],expected[k])for k in expected)
+    if type(expected)is list:return len(value)==len(expected) and all(_exact_decoded(a,b)for a,b in zip(value,expected))
+    return value==expected
 
 # Positive source capability only for the absence of a status-handler tie.
 # The original physical scheduler and all of its chance coordinates are unchanged.
