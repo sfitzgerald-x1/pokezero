@@ -1,0 +1,1038 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "dir": "pin_gate_scenarios",
+ "scenario": "twin_pin_n16_inert_yawn_sleepclause_prior",
+ "case_id": "move_tie=1",
+ "simulator": "24c80eef",
+ "facts": [
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:11-14 (Spore: time = random(2,6) = 2 with the neutral draw), data/mods/gen3/conditions.ts:25-34 (the slower lead attempts in the same turn: time 1, cant), data/mods/gen3/conditions.ts:39-40 (Splash resets skippedTime)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:11-14 (Spore: time = random(2,6) = 2 with the neutral draw), data/mods/gen3/conditions.ts:25-34 (the slower lead attempts in the same turn: time 1, cant), data/mods/gen3/conditions.ts:39-40 (Splash resets skippedTime)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (Spore: time = random(2,6) = 2 with the neutral draw), data/mods/gen3/conditions.ts:25-34 (the slower lead attempts in the same turn: time 1, cant), data/mods/gen3/conditions.ts:39-40 (Splash resets skippedTime)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (Spore: time = random(2,6) = 2 with the neutral draw), data/mods/gen3/conditions.ts:25-34 (the slower lead attempts in the same turn: time 1, cant), data/mods/gen3/conditions.ts:39-40 (Splash resets skippedTime)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": false,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep, not Rest)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": false,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep, not Rest)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: never wake-known)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: never wake-known)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (Spore: time = random(2,6) = 2 with the neutral draw), data/mods/gen3/conditions.ts:25-34 (the slower lead attempts in the same turn: time 1, cant), data/mods/gen3/conditions.ts:39-40 (Splash resets skippedTime)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 0,
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 0,
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    true,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    true,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:20-23 (no refund: skippedTime is 0), data/mods/gen3/conditions.ts:20-40 (nothing runs on the bench)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:20-23 (no refund: skippedTime is 0), data/mods/gen3/conditions.ts:20-40 (nothing runs on the bench)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:20-23 (no refund: skippedTime is 0), data/mods/gen3/conditions.ts:20-40 (nothing runs on the bench)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:20-23 (no refund: skippedTime is 0), data/mods/gen3/conditions.ts:20-40 (nothing runs on the bench)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": false,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep, not Rest)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": false,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep, not Rest)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: never wake-known)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: never wake-known)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:20-23 (no refund: skippedTime is 0), data/mods/gen3/conditions.ts:20-40 (nothing runs on the bench)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 0,
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 0,
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    true,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    true,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:20-23 (no refund: skippedTime is 0), data/mods/gen3/conditions.ts:20-40 (nothing runs on the bench)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:20-23 (no refund: skippedTime is 0), data/mods/gen3/conditions.ts:20-40 (nothing runs on the bench)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:20-23 (no refund: skippedTime is 0), data/mods/gen3/conditions.ts:20-40 (nothing runs on the bench)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:20-23 (no refund: skippedTime is 0), data/mods/gen3/conditions.ts:20-40 (nothing runs on the bench)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": false,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep, not Rest)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": false,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep, not Rest)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: never wake-known)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: never wake-known)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:20-23 (no refund: skippedTime is 0), data/mods/gen3/conditions.ts:20-40 (nothing runs on the bench)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 0,
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 0,
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    true,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    true,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:20-23 (no refund: skippedTime is 0), data/mods/gen3/conditions.ts:20-40 (nothing runs on the bench)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:20-23 (no refund: skippedTime is 0), data/mods/gen3/conditions.ts:20-40 (nothing runs on the bench)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:20-23 (no refund: skippedTime is 0), data/mods/gen3/conditions.ts:20-40 (nothing runs on the bench)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:20-23 (no refund: skippedTime is 0), data/mods/gen3/conditions.ts:20-40 (nothing runs on the bench)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": false,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep, not Rest)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": false,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep, not Rest)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: never wake-known)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: never wake-known)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:20-23 (no refund: skippedTime is 0), data/mods/gen3/conditions.ts:20-40 (nothing runs on the bench)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 0,
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 0,
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    true,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    true,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:20-23 (no refund: skippedTime is 0), data/mods/gen3/conditions.ts:20-40 (nothing runs on the bench)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:20-23 (no refund: skippedTime is 0), data/mods/gen3/conditions.ts:20-40 (nothing runs on the bench)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:20-23 (no refund: skippedTime is 0), data/mods/gen3/conditions.ts:20-40 (nothing runs on the bench)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:20-23 (no refund: skippedTime is 0), data/mods/gen3/conditions.ts:20-40 (nothing runs on the bench)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": false,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep, not Rest)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": false,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep, not Rest)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: never wake-known)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: never wake-known)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:20-23 (no refund: skippedTime is 0), data/mods/gen3/conditions.ts:20-40 (nothing runs on the bench)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 0,
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 0,
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    true,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    true,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "sleep",
+   "field": "status",
+   "value": "",
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod: the Yawn sleep on the first side is refused, because its benched lead sleeps from a foe)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 1,
+   "family": "sleep",
+   "field": "status",
+   "value": "",
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod: the Yawn sleep on the first side is refused, because its benched lead sleeps from a foe)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/moves.ts:21161-21168 (Yawn: a 2-turn volatile whose end calls trySetStatus slp with the Yawn user as source), data/mods/gen3/conditions.ts:11-14 (time 2 with the neutral draw), data/rulesets.ts:1368-1381 (the second side has no sleeper, so it is allowed)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/moves.ts:21161-21168 (Yawn: a 2-turn volatile whose end calls trySetStatus slp with the Yawn user as source), data/mods/gen3/conditions.ts:11-14 (time 2 with the neutral draw), data/rulesets.ts:1368-1381 (the second side has no sleeper, so it is allowed)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 0,
+   "citation": "data/moves.ts:21161-21168 (Yawn: a 2-turn volatile whose end calls trySetStatus slp with the Yawn user as source), data/mods/gen3/conditions.ts:11-14 (time 2 with the neutral draw), data/rulesets.ts:1368-1381 (the second side has no sleeper, so it is allowed)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 0,
+   "citation": "data/moves.ts:21161-21168 (Yawn: a 2-turn volatile whose end calls trySetStatus slp with the Yawn user as source), data/mods/gen3/conditions.ts:11-14 (time 2 with the neutral draw), data/rulesets.ts:1368-1381 (the second side has no sleeper, so it is allowed)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": false,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep, not Rest)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": false,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep, not Rest)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: never wake-known)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: never wake-known)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 2,
+   "citation": "data/moves.ts:21161-21168 (Yawn: a 2-turn volatile whose end calls trySetStatus slp with the Yawn user as source), data/mods/gen3/conditions.ts:11-14 (time 2 with the neutral draw), data/rulesets.ts:1368-1381 (the second side has no sleeper, so it is allowed)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 1,
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 1,
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    true,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    true,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:25-34 (one blocked attempt: time 1, cant)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:25-34 (one blocked attempt: time 1, cant)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:25-34 (one blocked attempt: time 1, cant)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:25-34 (one blocked attempt: time 1, cant)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": false,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep, not Rest)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": false,
+   "citation": "data/mods/gen3/conditions.ts:11-14 (induced sleep, not Rest)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: never wake-known)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: never wake-known)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:25-34 (one blocked attempt: time 1, cant)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 1,
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 1,
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    true,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    true,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "data/rulesets.ts:1368-1381 (holder: the living Pokemon on that side asleep from a foe; victims: six flags by stable index)"
+  }
+ ],
+ "authored_by": "hand-authored from simulator source"
+}
