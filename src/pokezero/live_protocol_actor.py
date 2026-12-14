@@ -402,8 +402,11 @@ class PythonBackend(OwnedProvider):
             and self.env._belief_set_source.metadata.source_hash == contract.belief_set_source_hash,
             'fresh process-free bound Python source required')
         self.env._battle_id = battle_id
+        # The parser replays the rules of the world this contract admits (pokezero.replay_rules.world_rules).
+        from .replay_rules import world_rules
         self.env._parser = _ReplayParser(battle_id, complete_prefix=True,
-            hp_visibility={owner:'exact', 'p2' if owner=='p1' else 'p1':'percentage'})
+            hp_visibility={owner:'exact', 'p2' if owner=='p1' else 'p1':'percentage'},
+            simulator_revision=world_rules(contract).revision)
 
     def ingest(self, lines):
         self._check_namespace()

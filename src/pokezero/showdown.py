@@ -1549,6 +1549,10 @@ class ShowdownReplayState:
     # residual, so its next turn-boundary flip must be skipped.
     post_upkeep_window: bool = False
     truant_skip_next_flip: tuple[str, ...] = ()
+    # The revision of the simulator that wrote the stream (None: not given), and the slots whose
+    # traced Truant has not yet passed a residual (see _ReplayParser._truant_unsynced).
+    simulator_revision: Optional[str] = None
+    truant_unsynced: tuple[str, ...] = ()
     # Public sleep-clause tracker (spec v3, docs/observation_v3_spec.md change 2): per INDUCING
     # side, the set of enemy victims it has publicly put to sleep (victim keys
     # ``<slot>:<normalized ident name>``). Attribution rule: a ``-status … slp`` line WITHOUT
@@ -1968,8 +1972,13 @@ class _ReplayParser:
         *,
         complete_prefix: bool = False,
         hp_visibility: Mapping[str, str] | None = None,
+        simulator_revision: str | None = None,
     ) -> None:
         self.battle_id = battle_id
+        # The world's Truant rule, read once from the replay-rule registry. None (no revision given)
+        # keeps the parser exactly as it was before the rule was read.
+        self.simulator_revision = simulator_revision
+        self._replay_rules = _world_replay_rules(simulator_revision)
         self.players: dict[str, str] = {}
         self.requests: dict[str, Mapping[str, Any]] = {}
         self.public_active: dict[str, ShowdownPokemon] = {}
@@ -2049,6 +2058,12 @@ class _ReplayParser:
         self._post_upkeep_window: bool = False
         # Slots whose next |turn| flip must be skipped (see _TRUANT replacement guard).
         self._truant_skip_next_flip: set[str] = set()
+        # Slots whose Truant was copied by Trace after this turn's residual and has not passed a
+        # residual since. Where the world keeps Truant's volatile beside its clock, that volatile is
+        # absent until the next residual, so the holder acts whatever its clock says, and a public
+        # move or Truant `cant` line says nothing about the clock the residual will flip. Anchors
+        # are not taken from such a slot (see _anchor_truant_phase).
+        self._truant_unsynced: set[str] = set()
         # Public sleep-clause tracker (spec v3): per INDUCING side, the set of enemy victims
         # it has publicly put to sleep. See ShowdownReplayState.induced_sleep_victims.
         self.induced_sleep_victims: dict[str, set[str]] = {"p1": set(), "p2": set()}
@@ -2093,6 +2108,7 @@ class _ReplayParser:
         parser = cls(
             snapshot.battle_id,
             hp_visibility=getattr(snapshot, "hp_visibility", {}),
+            simulator_revision=getattr(snapshot, "simulator_revision", None),
         )
         parser.players = dict(snapshot.players)
         parser.requests = dict(snapshot.requests)
@@ -2324,6 +2340,9 @@ class _ReplayParser:
         )
         parser._truant_skip_next_flip = {
             slot for slot in snapshot.truant_skip_next_flip if slot in {"p1", "p2"}
+        }
+        parser._truant_unsynced = {
+            slot for slot in getattr(snapshot, "truant_unsynced", ()) if slot in {"p1", "p2"}
         }
         parser.induced_sleep_victims = {
             slot: set(snapshot.induced_sleep_victims.get(slot, ())) for slot in ("p1", "p2")
@@ -2604,6 +2623,7 @@ class _ReplayParser:
                 # different: retained current-source cases prove that identical public line
                 # placement can produce opposite first phases, so the `-ability` handler leaves
                 # traced Truant UNKNOWN until a public move or Truant `cant` anchors it.
+                self._truant_unsynced.discard(pokemon.showdown_slot)
                 if _normalize_identifier(pokemon.species or "") in _TRUANT_SPECIES:
                     self.truant_phase[pokemon.showdown_slot] = self.turn_number != 0
                     if self._post_upkeep_window is True:
@@ -2835,6 +2855,8 @@ class _ReplayParser:
             # Residuals for this turn are done; anything switching in from here until the
             # next |turn| is a post-residual faint replacement.
             self._post_upkeep_window = True
+            # Every live holder's residual has synced Truant's volatile with its clock.
+            self._truant_unsynced.clear()
             self._settle_pending_rest_sleep_attempts()
         if event_type == "turn" and len(parts) >= 3:
             # Same as `upkeep` above: the action-phase Toxic proof is spent at the top
@@ -3487,6 +3509,8 @@ class _ReplayParser:
             return
         if not self._slot_holds_truant(slot):
             return
+        if slot in self._truant_unsynced:
+            return
         if event_type == "cant":
             if "Truant" in line:
                 self.truant_phase[slot] = True
@@ -3535,6 +3559,11 @@ class _ReplayParser:
                 # created 2200291/41, while leaving it unknown created no new identity.
                 self.truant_phase[slot] = None
                 self._truant_skip_next_flip.discard(slot)
+                # Copied after the residual: where the world keeps Truant's volatile beside its
+                # clock, the holder's first move turn does not show its clock (see _truant_unsynced).
+                if (self._post_upkeep_window is True and self._replay_rules is not None
+                        and self._replay_rules.truant_state == "clock_and_volatile"):
+                    self._truant_unsynced.add(slot)
             elif self.truant_phase.get(slot) is not None:
                 # Traced something else: the mon is no longer a Truant holder.
                 self.truant_phase[slot] = None
@@ -4055,6 +4084,8 @@ class _ReplayParser:
             truant_phase=dict(self.truant_phase),
             post_upkeep_window=self._post_upkeep_window,
             truant_skip_next_flip=tuple(sorted(self._truant_skip_next_flip)),
+            simulator_revision=self.simulator_revision,
+            truant_unsynced=tuple(sorted(self._truant_unsynced)),
             induced_sleep_victims={
                 slot: tuple(sorted(victims))
                 for slot, victims in self.induced_sleep_victims.items()
@@ -4088,17 +4119,21 @@ def parse_showdown_replay(
     battle_id: str = "replay",
     complete_prefix: bool = False,
     hp_visibility: Mapping[str, str] | None = None,
+    simulator_revision: str | None = None,
 ) -> ShowdownReplayState:
     """Parse compact Showdown protocol lines into transport-level state.
 
     ``complete_prefix`` must be asserted only when the caller owns a stream that starts at battle
     reset. Attach-midstream callers should keep the fail-closed default. ``hp_visibility`` records
     whether each side's HP condition is exact or Showdown's rounded player-view percentage.
+    ``simulator_revision`` names the simulator that wrote ``lines``; without it the parser keeps its
+    reading from before the replay-rule registry (the April simulator's).
     """
     parser = _ReplayParser(
         battle_id=battle_id,
         complete_prefix=complete_prefix,
         hp_visibility=hp_visibility,
+        simulator_revision=simulator_revision,
     )
     parser.feed(lines)
     return parser.snapshot()
@@ -4989,6 +5024,21 @@ def _update_side_conditions(parts: Sequence[str], side_conditions: dict[str, dic
 # The only gen3 Truant lines, and both are MONO-ability, so species alone identifies a
 # holder with no reveal required. (Durant is the only other Truant carrier and is gen5.)
 _TRUANT_SPECIES = frozenset({"slakoth", "slaking"})
+
+
+def _world_replay_rules(simulator_revision: Any) -> Any:
+    """The replay-rule record of the world that wrote the stream, or None when no revision was given.
+
+    Its ``truant_state``: ``clock_only``, Truant's before-move check reads its clock, which a public
+    move or Truant ``cant`` line shows; ``clock_and_volatile``, it reads a volatile that mirrors the
+    clock only once the holder has passed a Truant switch-in or residual. An unregistered revision
+    refuses.
+    """
+    if simulator_revision is None:
+        return None
+    from .replay_rules import described_rules
+
+    return described_rules(simulator_revision)
 
 TRACKED_VOLATILES = frozenset({
     "confusion", "leechseed", "substitute", "taunt", "encore", "disable", "torment", "attract",
