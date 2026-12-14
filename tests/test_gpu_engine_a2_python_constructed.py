@@ -6,7 +6,7 @@ import unittest
 def owner(source=None):
     from pokezero.category_vocab import CategoryVocabulary
     from pokezero.observation import ObservationFeatureMasks
-    vocab = CategoryVocabulary(('species:snorlax', 'move:rest'), 4, ())
+    vocab = CategoryVocabulary(('species:snorlax', 'move:rest'), 4, {})
     env = SimpleNamespace(_belief_set_source=source,
                           config=SimpleNamespace(category_vocab=vocab, feature_masks=ObservationFeatureMasks(),
                                                  node_binary='node'))
