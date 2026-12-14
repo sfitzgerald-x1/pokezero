@@ -22,7 +22,7 @@ from gpu_engine import a2_applicability as app
 from gpu_engine.a2_records import Boundary
 
 ROOT = Path(__file__).resolve().parents[1]
-PROBES = ROOT / 'gpu_engine' / 'effect_probes'
+PROBE_DIRS = (ROOT / 'gpu_engine' / 'effect_probes', ROOT / 'gpu_engine' / 'pin_gate_scenarios')
 FAMILIES = {
     'pp': ('pin_pressure_sleeptalk_', 'pin_n3_pressure_sleeptalk_', 'transform_pressure', 'transform_sleeptalk',
            'a2_pp_'),
@@ -35,7 +35,7 @@ NO_MARK = {'readers': {r: {'knocked_mark': False} for r in ('D', 'W', 'P')}}
 
 def scenarios():
     out = {}
-    for path in sorted(PROBES.glob('*.json')):
+    for path in sorted(p for d in PROBE_DIRS for p in d.glob('*.json')):
         if path.name.endswith('.a2_expect.json'):
             continue        # authored expectations: never read by the anchors
         for family, prefixes in FAMILIES.items():

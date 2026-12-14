@@ -691,8 +691,8 @@ class CorruptedControlTests(unittest.TestCase):
 
 class ApplicabilityTests(unittest.TestCase):
     def test_an_item_lost_earlier_and_tricked_back_later_is_determined(self):
-        """-enditem X in one action and -item X [from] move: Trick in a later action is an ordinary history, not the
-        wire-order pattern, in an incremental and in a whole-log reading alike."""
+        """-enditem X in one action and -item X [from] move: Trick in a later action is an ordinary history: possession is
+        determined, in an incremental and in a whole-log reading alike."""
         bt = Battle([dict(species='tyranitar', moves=[('knockoff', 32, 32, 'normal')], item='leftovers')],
                     [dict(species='hypno', moves=[('trick', 16, 16, 'normal')], item='leftovers')])
         bt.switch(0, 0)
@@ -717,9 +717,10 @@ class ApplicabilityTests(unittest.TestCase):
                  for c in app.enumerate_cells(bs[-1], NO_MARK)}
         self.assertEqual(incremental, alone)
 
-    def test_white_herb_received_through_trick_is_wire_order_undetermined(self):
-        """The received White Herb is used inside Trick's onHit: its -enditem precedes the delivering -item, so the
-        log says Kecleon holds it while the simulator holds nothing (possession excluded, removed still compared)."""
+    def test_white_herb_received_through_trick_is_anchored_on_simulator_truth(self):
+        """The received White Herb is used inside Trick's onHit, so its -enditem precedes the delivering -item; Trick
+        settles synchronously, no boundary sees a prefix, and possession is anchored against the simulator's truth
+        (nothing held): a reader that believes the Herb is still held fails."""
         bt = Battle([dict(species='kecleon', moves=[('trick', 16, 16, 'normal')], item='leftovers')],
                     [dict(species='deoxys', moves=[('psychic', 16, 16, 'normal')], item='whiteherb')])
         bt.switch(0, 0)
@@ -735,20 +736,15 @@ class ApplicabilityTests(unittest.TestCase):
             history.update(b)
         cells = {(c['observer'], c['anchor']): c['classification'] for c in app.cells(history, bs[-1], NO_MARK)
                  if c['side'] == 0 and c['physical'] == 0}
-        self.assertEqual(cells[(1, 'S-ITEM.possession')], 'undetermined_wire_order')
-        self.assertEqual(cells[(1, 'S-ITEM.removed')], app.ANCHORED)
-        self.assertEqual(history.item_named[(0, 0)], 'whiteherb')
-        # Deoxys received Leftovers by an ordinary Trick line: determined
-        self.assertIsNone(history.possession_reason(history.mons[1][0]))
-        # removed is compared against the PUBLIC fact (not lost), revealed against the last named item
+        self.assertEqual(cells[(1, 'S-ITEM.possession')], app.ANCHORED)
         tracker = anchors.AnchorTracker('t', None, capabilities=NO_MARK)
         rows = []
         for b in bs:
             rows += tracker.observe(b)
         kec = {r['anchor']: r for r in rows if r['step'] == 1 and r['observer'] == 1 and r['side'] == 0}
-        self.assertEqual(kec['S-ITEM.removed']['expected'], False)
+        self.assertEqual(kec['S-ITEM.possession']['expected']['held'], False)
+        self.assertEqual(kec['S-ITEM.removed']['expected'], True)
         self.assertEqual(kec['S-ITEM.revealed']['expected'], 'whiteherb')
-        self.assertEqual(kec['S-ITEM.possession']['status'], 'excluded')
 
     def test_reported_classifications_equal_the_predicate_enumeration(self):
         bt, bs, dc = item_case('drag')
@@ -781,7 +777,6 @@ class ApplicabilityTests(unittest.TestCase):
 
     def test_classifications_are_only_the_registered_ones(self):
         self.assertEqual(app.CLASSIFICATIONS, {'copied_slot': 'excluded', 'undetermined_possession': 'excluded',
-                                               'undetermined_wire_order': 'excluded',
                                                'wake_known_candidate_set': 'UNANCHORED_SIMULATOR',
                                                'reader_keeps_no_mark': 'NOT_REPRESENTED'})
 
