@@ -160,6 +160,11 @@ REMOVABLE_LINE_KINDS = ('debug',)
 REQUIRED_PLAN_SECTIONS = ('Addendum A2 (', 'Addendum A2, extension 1 (', 'Addendum A2, extension 2 (', 'A2 extension 3 (',
                           'A2 extension 4 (', 'A2 extension 5 (', 'A2 extension 5, preregistration note (',
                           'A2 extension 5, note on |debug| lines (')
+# A1 source facts. 'attract' (bool) against each reader's PublicFacts.active[side].volatiles containing 'attract' (the
+# holder must be that side's active) and the A1 rows' sim bit; 'attract_source' (stable physical index, -1 none)
+# against the A1 hook's rows (a1_source.jsonl: engine_source and sim_source), joined on (case, step, side, physical).
+A1_SCHEMA = 'pokezero.a2.a1_source.v1'
+A1_FIELD = ('attract', 'attract_source')
 # ... or Stage 1's row, or the collector output, or a simulator-side quantity checked against the anchor's expected.
 SEAT_FIELD = {'requested': 'sim_requested', 'wait': 'sim_wait', 'force_switch': 'sim_force_switch', 'kind': 'sim_kind',
               'legal': 'sim_legal'}
@@ -294,6 +299,13 @@ class Run:
         self.anchors = read_jsonl(jsonl_path(d, 'anchors'), ANCHOR_SCHEMA, ANCHOR_FIELDS)
         self.facts = read_jsonl(jsonl_path(d, 'facts'), FACTS_SCHEMA, ('source', 'case', 'step', 'facts'))
         self.boundaries_path = jsonl_path(d, 'boundaries')
+        a1 = jsonl_path(d, 'a1_source');self.a1 = None
+        if a1.is_file():
+            self.a1 = {}
+            for r in read_jsonl(a1, A1_SCHEMA, ('case', 'step', 'side', 'physical', 'engine_source', 'sim_source', 'bit')):
+                k = (r['case'], r['step'], r['side'], r['physical'])
+                if k in self.a1:raise Refuse(f'{self.name if hasattr(self, "name") else d}: duplicate A1 row {k}')
+                self.a1[k] = r
         if with_boundaries and not self.boundaries_path.is_file():raise Refuse(f'missing {self.boundaries_path}')
         if self.meta['prior'] != 'k1' and any(r['source'] == 'bridge' for r in self.rows):
             raise Refuse(f'{self.name}: a run with slice or bridge pairs must use the K1 prior, not {self.meta["prior"]!r}')
@@ -540,6 +552,21 @@ def check_authored(run, expects, collector, capabilities, v, universe=None, plan
                         ok = same_posterior(got, fact['value'])
                     else:ok = got == fact['value']
                     if not ok:v.fail(run.name, 'authored', f'{where}: {reader}={canonical(got)[:200]}, expected {canonical(fact["value"])[:200]}')
+            elif field in A1_FIELD:
+                if run.a1 is None:raise Refuse(f'{where}: A1 source facts need a1_source.jsonl in the run')
+                row = run.a1.get((case, step, fact['side'], fact['physical']))
+                if row is None:v.fail(run.name, 'authored', f'{where}: no A1 row at this boundary');continue
+                if field == 'attract_source':
+                    for name in ('engine_source', 'sim_source'):
+                        if row[name] != fact['value']:v.fail(run.name, 'authored', f'{where}: {name}={row[name]!r}, expected {fact["value"]!r}')
+                else:
+                    if row['bit'] != fact['value']:v.fail(run.name, 'authored', f'{where}: A1 bit={row["bit"]!r}, expected {fact["value"]!r}')
+                    readers = run.fact_at.get(('witness', case, step))
+                    if readers is None:v.fail(run.name, 'authored', f'{where}: no reader facts at this boundary');continue
+                    for reader in READERS:
+                        active = (readers[reader][obs_seat].get('active') or [None, None])[fact['side']]
+                        got = None if not isinstance(active, dict) else 'attract' in (active.get('volatiles') or [])
+                        if got != fact['value']:v.fail(run.name, 'authored', f'{where}: {reader} attract={got!r}, expected {fact["value"]!r}')
             elif field in SIDE_FIELD:
                 readers = run.fact_at.get(('witness', case, step))
                 if readers is None:v.fail(run.name, 'authored', f'{where}: no reader facts at this boundary');continue

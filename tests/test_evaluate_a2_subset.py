@@ -452,6 +452,40 @@ class EvaluatorTests(unittest.TestCase):
         rc, v = self.run_extra(m, self.expected([]))
         self.assertIn('refusals', self.checks(v))
 
+    def a1(self, fx, field, value, engine=1, sim=1, bit=True, volatile=True):
+        fx.expect['facts'].append(dict(step=1, seat_observer=1, side=0, physical=0, family='attract', field=field,
+                                       value=value, citation='data/conditions.ts attract'))
+        for run in ('clean', 'companion'):
+            fx.runs[run]['a1'] = [dict(schema=ev.A1_SCHEMA, case=WIT, step=1, side=0, physical=0, engine_source=engine,
+                                       sim_source=sim, bit=bit)]
+            for r in ev.READERS:
+                fx.runs[run]['facts'][1]['facts'][r][1]['active'] = [
+                    dict(species_forme='snorlax', types=['normal', ''], volatiles=['attract'] if volatile else [],
+                         encore_elapsed=None, legal=[]), None]
+
+    def write_a1(self, fx):
+        for name, r in fx.runs.items():
+            if 'a1' in r:(fx.root / name / 'a1_source.jsonl').write_text(''.join(json.dumps(x) + '\n' for x in r['a1']))
+
+    def run_a1(self, mutate):
+        with tempfile.TemporaryDirectory() as d:
+            fx = Fixture(d);mutate(fx);args = fx.write();self.write_a1(fx);out = Path(d) / 'v.json'
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                rc = ev.main(args + ['--out', str(out)])
+            return rc, json.loads(out.read_text()) if out.exists() else None
+
+    def test_a1_source_facts(self):
+        rc, v = self.run_a1(lambda fx: (self.a1(fx, 'attract_source', 1), self.a1(fx, 'attract', True)))
+        self.assertEqual(rc, 0, v and v['failures'])
+        rc, v = self.run_a1(lambda fx: self.a1(fx, 'attract_source', 1, engine=2))
+        self.assertEqual(rc, 1)
+        rc, v = self.run_a1(lambda fx: self.a1(fx, 'attract', True, volatile=False))
+        self.assertEqual(rc, 1)
+
+    def test_a1_facts_without_a1_rows_refuse(self):
+        self.assert_refuses(lambda fx: fx.expect['facts'].append(dict(step=1, seat_observer=1, side=0, physical=0,
+            family='attract', field='attract_source', value=-1, citation='x')), 'a1_source')
+
     def test_a_conflict_in_a_clean_run_fails(self):
         def m(fx):fx.runs['clean']['facts'][2]['facts']['W'][0]['own'][0]['belief_conflicts'] = 1
         self.assert_fails('conflicts', m)
