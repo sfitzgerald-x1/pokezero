@@ -1325,6 +1325,47 @@ class SmokeReceiptTests(unittest.TestCase):
                     runner._smoke_receipt(match, self.identity, cells=self.cells, first_cluster=10, cap=CAP)
 
 
+class DeclaredDecodeTests(unittest.TestCase):
+    """The declared gameplay path packs each row's teams in their physical order (p1, then p2) whatever the shared
+    module constants say, and refuses a seed outside the unsigned 32-bit range."""
+
+    def test_the_declared_path_decodes_in_physical_order_with_the_seat_constants_rebound(self):
+        from gpu_engine import v2_engine_evaluation
+        rows = [dict(offset=0, seed=7, teams=dict(p1='first', p2='second')),
+                dict(offset=1, seed=8, teams=dict(p1='third', p2='fourth'))]
+        match = NS(anchor=None, cells=runner._declared_schedule(rows), first=10, bank=rows, cap=CAP, block=BLOCK,
+                   config={}, declaration={}, sides=({}, dict(kind='max_damage')))
+        world = NS(identity={}, metadata={'vocabulary': 'v'},
+                   show={'node': {}, 'root': '/unit/show', 'compiled_tree_sha256': TREE})
+        packed = []
+
+        def check_output(args, input, text):
+            packed.extend(json.loads(input))
+            return json.dumps(dict(vocabulary='v', teams=[[]] * len(packed), genderPolicy={}))
+
+        class Stop(Exception):
+            pass
+
+        with mock.patch.object(runner, 'SEATS', ('p2', 'p1')), \
+                mock.patch.object(v2_engine_evaluation, 'SEATS', ('p2', 'p1')), \
+                mock.patch('jax.devices', return_value=[NS(platform='gpu')]), \
+                mock.patch.object(runner, '_declared_prepare', return_value=world), \
+                mock.patch.object(runner, '_declared_actor', return_value=NS(params='c', snapshot={})), \
+                mock.patch.object(runner, '_max_damage_side', return_value=NS(params=None, snapshot=None)), \
+                mock.patch.object(runner, '_declared_batch', return_value='execute'), \
+                mock.patch.object(runner, '_artifact', return_value=NS(verify=lambda: '/unit/node')), \
+                mock.patch.object(runner.subprocess, 'check_output', side_effect=check_output), \
+                mock.patch.object(runner, '_play', side_effect=Stop):
+            with self.assertRaises(Stop):
+                runner._play_declared(match, NS(declared_games=3000), {}, {}, None, 4, None, 0.0)
+        self.assertEqual(packed, ['first', 'second', 'third', 'fourth'])
+
+    def test_a_seed_outside_the_unsigned_32_bit_range_is_refused(self):
+        for seed in (2 ** 32, -1):
+            with self.subTest(seed=seed), self.assertRaisesRegex(runner.DeclaredEvaluationError, 'unsigned 32-bit'):
+                runner._declared_schedule([dict(offset=0, seed=seed, teams=dict(p1='a', p2='b'))])
+
+
 class PartialBatchTests(unittest.TestCase):
     def test_padding_of_a_partial_batch_never_reaches_a_terminal(self):
         cells = runner.schedule(_rows(100))   # 200 games: one full batch of 128 and one partial of 72

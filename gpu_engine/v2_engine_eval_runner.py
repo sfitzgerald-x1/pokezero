@@ -778,10 +778,34 @@ def _bank_slice(blob, *, bank_sha256, plan_bank, set_source, ruleset_tree, panel
 
 
 def _declared_schedule(rows):
-    """The two mirrored cells of each row of a checked panel slice: seat 0 then seat 1, the teams packed p1 then p2."""
+    """The two mirrored cells of each row of a checked panel slice: seat 0 then seat 1, the teams packed p1 then p2.
+    Every seed is an unsigned 32-bit int (the device converts seeds to uint32)."""
     from .v2_engine_evaluation import Cell
+    for row in rows:
+        if type(row['seed']) is not int or not 0 <= row['seed'] < 2 ** 32:
+            raise DeclaredEvaluationError(f'declared bank: the seed of offset {row["offset"]} is not an unsigned '
+                                          f'32-bit int')
     return [Cell(row['offset'], row['seed'], seat, (row['teams']['p1'], row['teams']['p2']))
             for row in rows for seat in (0, 1)]
+
+
+def _declared_decode(rows, *, metadata, show):
+    """The declared path's decoder: the original decoder's steps, with the physical team order of each checked row
+    written as literals (p1, then p2), never read from a module constant."""
+    import numpy as np
+    from .team_pool import FIELDS
+
+    node = _artifact(show['node']).verify()
+    packed = [team for row in rows for team in (row['teams']['p1'], row['teams']['p2'])]
+    script = Path(__file__).with_name('v2_engine_eval_starts.cjs')
+    decoded = json.loads(subprocess.check_output(
+        [node, script, show['root'], show['compiled_tree_sha256']], input=json.dumps(packed), text=True))
+    if decoded['vocabulary'] != metadata['vocabulary'] or len(decoded['teams']) != len(packed):
+        raise ValueError('decoded teams differ from the engine vocabulary or registered count')
+    fields = (*FIELDS, 'happiness', 'gender')
+    arrays = {name: np.asarray([[mon[name] for mon in team] for team in decoded['teams']], np.int32)
+              for name in fields}
+    return arrays, decoded['genderPolicy']
 
 
 def _max_damage_side(world):
@@ -1381,7 +1405,7 @@ def _play_declared(match, request, expected, identity, attempt, batch_size, prog
     candidate = _declared_actor(request, world, cache, role='candidate')
     rival = _max_damage_side(world) if anchor is None else _declared_actor(anchor, world, cache, role='anchor')
     execute = _declared_batch(world, candidate, rival, max_requests=match.cap)
-    arrays, gender_policy = _decode(match.bank, metadata=world.metadata, show=world.show)
+    arrays, gender_policy = _declared_decode(match.bank, metadata=world.metadata, show=world.show)
     outcomes = _play(cells, arrays, gender_policy, execute, candidate.params, rival.params, batch_size,
                      progress=progress)
     games = [dict(cluster=first + c.offset, seat=c.seat, status='CAPPED' if t.capped else 'COMPLETE',
@@ -1635,7 +1659,7 @@ def evaluate_smoke(registration_bytes, config_ref, *, registration_sha256, schem
         rival = (_max_damage_side(world) if reg['opponent']['kind'] == 'max_damage'
                  else _declared_actor(side(reg['opponent']), world, cache, role='anchor'))
         execute = _declared_batch(world, candidate, rival, max_requests=cap)
-        arrays, gender_policy = _decode(rows, metadata=world.metadata, show=world.show)
+        arrays, gender_policy = _declared_decode(rows, metadata=world.metadata, show=world.show)
         outcomes = _play(cells, arrays, gender_policy, execute, candidate.params, rival.params, batch,
                          progress=progress)
         games = [dict(cluster=first + c.offset, seat=c.seat, status='CAPPED' if t.capped else 'COMPLETE',
