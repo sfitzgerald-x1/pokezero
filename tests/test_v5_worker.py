@@ -469,16 +469,17 @@ class WorkerTests(unittest.TestCase):
             with patch.object(requests,'load_source_rules',side_effect=AssertionError('load_source_rules reached')):
                 with self.assertRaisesRegex(ValueError,'device route only'):
                     w.prepare_runtime(dec_inputs)
-            metadata=dict(compiled_tree=dict(sha256=dec_raw['showdown']['compiled_tree_sha256']),
-                source_commit_label=ENGINE_MECHANICS_REVISION,
-                set_generator=dict(pin='sets-24c80eef',pin_sha256=record_lin.pin_sha256))
-            pool=NS(metadata=lambda:metadata);v=dec_inputs.vocabulary
-            source=NS(metadata=NS(source_hash=record_lin.source_hash))
-            catalog=NS(moves=object(),vocabulary=CategoryVocabulary(tuple(v['tokens']),v['oov_buckets'],v['aliases']),
-                masks=NS(**dict(dec_contract.feature_masks)))
-            prepared_sentinel=object()
             with ExitStack() as stack:
                 stack.enter_context(patch.object(set_source,'LINEAGES',MappingProxyType({'sets-24c80eef':record_lin})))
+                gen=set_source.set_generator('sets-24c80eef')
+                metadata=dict(compiled_tree=dict(sha256=dec_raw['showdown']['compiled_tree_sha256']),
+                    source_commit_label=ENGINE_MECHANICS_REVISION,
+                    set_generator=gen,set_generator_sha256=set_source.set_generator_sha256(gen))
+                pool=NS(metadata=lambda:metadata);v=dec_inputs.vocabulary
+                source=NS(metadata=NS(source_hash=record_lin.source_hash))
+                catalog=NS(moves=object(),vocabulary=CategoryVocabulary(tuple(v['tokens']),v['oov_buckets'],v['aliases']),
+                    masks=NS(**dict(dec_contract.feature_masks)))
+                prepared_sentinel=object()
                 stack.enter_context(patch.object(w,'declared_tables',return_value=NS(world=NS(source=source))))
                 stack.enter_context(patch.object(dex,'load_showdown_dex_cached',return_value=object()))
                 stack.enter_context(patch.object(public_belief,'compile_source',return_value=object()))

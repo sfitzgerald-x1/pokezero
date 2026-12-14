@@ -226,8 +226,8 @@ class SelfMovesTests(unittest.TestCase):
   set_source.write_declaration(decl,'sets-24c80eef')
   mechanics_revision.write_declaration(decl,ENGINE_MECHANICS_REVISION)
   runtime=dict(source_commit=decl['source_commit'],memory_policy={},
-               showdown=dict(root='original',commit=ENGINE_MECHANICS_REVISION),
-               set_source=dict(name='sets-24c80eef',root='original'),
+               showdown=dict(root='/original',commit=ENGINE_MECHANICS_REVISION),
+               set_source=dict(name='sets-24c80eef',root='/original'),
                mechanics_revision=ENGINE_MECHANICS_REVISION,
                constructor_pool=dict(path='original-pool'))
   vocabulary=dict(tokens=(),oov_buckets=0,aliases={})
