@@ -705,6 +705,77 @@ class TerminalEvidenceTests(unittest.TestCase):
                 runner._score(good, self.cells, 10, cap, BLOCK)
 
 
+def _snapshot(iteration, digit):
+    from pokezero.v5_run import Snapshot
+    return Snapshot(iteration=iteration, checkpoint=f'c{iteration}', checkpoint_sha256=digit * 64,
+                    archive=f'a{iteration}.npz', archive_sha256=digit * 63 + '0', model_sha256='7' * 64)
+
+
+class FinalRecheckTests(unittest.TestCase):
+    """Both snapshots are re-read from the committed state and both milestones rechecked live, right before a result
+    is published or returned."""
+
+    def setUp(self):
+        from dataclasses import asdict
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.run = Path(temp.name).resolve()
+        self.snaps = [_snapshot(-1, '1'), _snapshot(0, '2'), _snapshot(1, '3')]
+        self.write([asdict(x) for x in self.snaps])
+        self.request = NS(run_directory=self.run, snapshot=self.snaps[2], declared_games=2000)
+        self.anchor = NS(run_directory=self.run, snapshot=self.snaps[1], declared_games=1000)
+
+    def write(self, payloads):
+        (self.run / 'state.json').write_text(json.dumps(dict(snapshots=payloads)))
+
+    def test_the_committed_snapshot_is_the_requests(self):
+        from dataclasses import asdict
+        self.assertEqual(runner._committed_snapshot(self.request), asdict(self.snaps[2]))
+
+    def test_a_snapshot_that_is_not_exactly_one_committed_one_is_refused(self):
+        from dataclasses import asdict
+        good = [asdict(x) for x in self.snaps]
+        for label, payloads in (('absent', good[:2]), ('twice', good + good[2:]),
+                                ('another archive', good[:2] + [dict(good[2], archive_sha256='9' * 64)]),
+                                ('a bool iteration', good[:2] + [dict(good[2], iteration=True)]),
+                                ('an extra field', good[:2] + [dict(good[2], note=1)])):
+            self.write(payloads)
+            with self.subTest(label=label), self.assertRaises(runner.DeclaredEvaluationError):
+                runner._committed_snapshot(self.request)
+        self.write(good)
+        with self.assertRaises(runner.DeclaredEvaluationError):
+            runner._committed_snapshot(NS(run_directory=self.run, snapshot=asdict(self.snaps[2]), declared_games=1))
+
+    def test_both_sides_are_rechecked_live(self):
+        from dataclasses import asdict
+        from pokezero import v5_deferred_evaluation as deferred
+        with mock.patch.object(deferred, 'require_live_milestone') as live:
+            candidate, opponent = runner._recheck_sides(self.request, self.anchor)
+        self.assertEqual([c.args[0] for c in live.call_args_list], [self.request, self.anchor])
+        self.assertEqual((candidate, opponent['snapshot'], opponent['declared_games']),
+                         (asdict(self.snaps[2]), asdict(self.snaps[1]), 1000))
+        with mock.patch.object(deferred, 'require_live_milestone', side_effect=ValueError('void')):
+            with self.assertRaisesRegex(ValueError, 'void'):
+                runner._recheck_sides(self.request, None)
+
+    def test_a_readmission_failure_is_recorded_without_an_attempt(self):
+        match = self.run / 'match'
+        match.mkdir()
+        runner._record_readmission_failure(match, runner.DeclaredEvaluationError('not a receipt of this match'))
+        (record,) = (match / 'readmissions').iterdir()
+        body = json.loads(record.read_bytes())
+        self.assertEqual((body['kind'], body['error']), ('readmission-failed', 'DeclaredEvaluationError'))
+        self.assertEqual(sorted(p.name for p in match.iterdir()), ['readmissions'])
+
+    def test_the_engine_source_is_an_exact_commit(self):
+        for bad in (None, 'c' * 39, b'c' * 40, 'C' * 40):
+            with self.subTest(source=bad), _registered(REV), \
+                    self.assertRaisesRegex(runner.DeclaredEvaluationError, '40-hex commit'):
+                runner.evaluate_declared(NS(sha256='a' * 64), NS(sha256='a' * 64), self.run / 'm',
+                                         expectations=_expectations(), **PLAN_ARGS, source_sha=bad, batch_size=1,
+                                         owner='unit')
+
+
 class AttemptTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -831,12 +902,15 @@ class AttemptTests(unittest.TestCase):
                 ('another attempt owner', dict(receipt, attempt=dict(number=1, owner='job-9')), {}),
                 ('an extra field', dict(receipt, note=1), {}),
                 ('a longer expected schedule', receipt, dict(cells=runner.schedule(_rows(3)))),
-                ('another seed schedule', receipt, dict(cells=runner.schedule(_rows(seed=200))))):
+                ('another seed schedule', receipt, dict(cells=runner.schedule(_rows(seed=200)))),
+                ('another candidate snapshot', receipt, dict(sides=(dict(path='other'), dict(kind='max_damage')))),
+                ('another opponent', receipt, dict(sides=(dict(path='unit'), dict(kind='run_milestone'))))):
             self.rewrite(attempt, changed)
             with self.subTest(label=label), self.assertRaises(ValueError):
                 self.scored(**expected)
         self.rewrite(attempt, receipt)
         self.assertEqual(self.scored()['result'], receipt['result'])
+        self.assertEqual(self.scored(sides=(dict(path='unit'), dict(kind='max_damage')))['result'], receipt['result'])
 
     def test_attempts_are_numbered_consecutively(self):
         self.match.mkdir()

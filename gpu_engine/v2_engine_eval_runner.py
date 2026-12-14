@@ -935,12 +935,12 @@ _RECEIPT_KEYS = ('attempt', 'candidate', 'clusters', 'declared_games', 'games', 
                  'opponent', 'result', 'schema', 'scorer', 'wall_seconds', 'world')
 
 
-def scored_attempt(match_dir, identity, *, cells, first_cluster, cap, block, world=None):
+def scored_attempt(match_dir, identity, *, cells, first_cluster, cap, block, world=None, sides=None):
     """The match's completed receipt, re-admitted as evidence against the EXPECTED match the caller reconstructed (its
     schedule, cap and scorer), never against the receipt's own: the attempt chain is only interrupted attempts before
     one complete last attempt (a failed attempt ends the match), the receipt carries every field with its identity,
-    cap, scorer, clusters and (when given) world equal to the expected ones, and its result re-scores from its
-    terminals checked cell by cell. None when no attempt is complete."""
+    cap, scorer, clusters and (when given) world and sides (candidate snapshot, opponent record) equal to the expected
+    ones, and its result re-scores from its terminals checked cell by cell. None when no attempt is complete."""
     match_dir = Path(match_dir)
     if not match_dir.is_dir():
         return None
@@ -963,11 +963,54 @@ def scored_attempt(match_dir, identity, *, cells, first_cluster, cap, block, wor
             or start.get('identity') != identity or receipt['attempt'] != dict(number=number, owner=start.get('owner'))
             or receipt['max_requests'] != cap or type(receipt['max_requests']) is not int
             or receipt['scorer'] != block or receipt['clusters'] != clusters
-            or (world is not None and receipt['world'] != world)):
+            or (world is not None and receipt['world'] != world)
+            or (sides is not None and (receipt['candidate'], receipt['opponent']) != sides)):
         raise DeclaredEvaluationError(f'{path.name}: is not a receipt of this expected match')
     if _score(receipt['games'], cells, first_cluster, cap, block) != receipt['result']:
         raise DeclaredEvaluationError(f'{path.name}: its result does not re-score from its terminal evidence')
     return receipt
+
+
+def _committed_snapshot(request):
+    """The request's snapshot, re-read from the run's COMMITTED state (v2_fused_state.read_state): exactly one committed
+    snapshot carries its checkpoint digest, and it equals the request's snapshot identity field by field."""
+    from pokezero import v2_fused_state
+    from pokezero.v5_run import Snapshot
+    if type(request.snapshot) is not Snapshot:
+        raise DeclaredEvaluationError('declared evaluation: a milestone request carries an exact snapshot identity')
+    expected = asdict(request.snapshot)
+    state = v2_fused_state.read_state(request.run_directory, include_full_reports=False)
+    payloads = state.get('snapshots') if type(state) is dict else None
+    if type(payloads) is not list or not all(type(p) is dict and set(p) == set(expected) for p in payloads):
+        raise DeclaredEvaluationError('declared evaluation: the committed state carries no exact snapshot list')
+    matches = [p for p in payloads if type(p['checkpoint_sha256']) is str
+               and p['checkpoint_sha256'] == expected['checkpoint_sha256']]
+    if len(matches) != 1 or any(type(matches[0][k]) is not type(v) or matches[0][k] != v for k, v in expected.items()):
+        raise DeclaredEvaluationError(f'declared evaluation: milestone {request.declared_games} is not exactly one '
+                                      f'committed snapshot of its run')
+    return expected
+
+
+def _recheck_sides(request, anchor):
+    """Immediately before a result is published or returned: both milestones still live (no VOID), and both snapshots
+    still the committed ones. Returns the expected (candidate snapshot, opponent record) of the receipt."""
+    from pokezero import v5_deferred_evaluation as deferred
+    for side in (request,) if anchor is None else (request, anchor):
+        deferred.require_live_milestone(side)
+    candidate = _committed_snapshot(request)
+    opponent = dict(kind='max_damage') if anchor is None else dict(
+        kind='run_milestone', declared_games=anchor.declared_games, snapshot=_committed_snapshot(anchor))
+    return candidate, opponent
+
+
+def _record_readmission_failure(match_dir, error):
+    """A cached receipt that fails re-admission: recorded once under readmissions/, never as a gameplay attempt."""
+    folder = Path(match_dir) / 'readmissions'
+    folder.mkdir(exist_ok=True)
+    stamp = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
+    _write_once(folder / f'{stamp}-{os.urandom(4).hex()}.json',
+                dict(schema=ATTEMPT_SCHEMA, kind='readmission-failed', error=type(error).__name__,
+                     message=str(error)[:4000]))
 
 
 def _plan_match(plan_document, panel_id, declared_games, opponent_games):
@@ -1030,6 +1073,8 @@ def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, plan_doc
         raise DeclaredEvaluationError('declared evaluation: bindings map names to sha256 hex strs')
     if type(batch_size) is not int or not 0 < batch_size <= 1 << 16:
         raise DeclaredEvaluationError('declared evaluation: the batch size is a positive bounded int')
+    if type(source_sha) is not str or not re.fullmatch(r'[0-9a-f]{40}', source_sha):
+        raise DeclaredEvaluationError('declared evaluation: the engine source is a 40-hex commit str')
     request = deferred.read_owned_milestone(dispatch)
     match_dir = Path(match_dir).resolve()
     if match_dir.is_relative_to(request.run_directory):
@@ -1058,10 +1103,17 @@ def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, plan_doc
                     opponent.sha256, config_sha256=config_ref.sha256, bank_sha256=bank_sha256, panel=panel_id,
                     engine_source_sha=source_sha, precision='float32', batch_size=batch_size,
                     expectations=dict(expected), bindings=bindings)
-    if receipt := scored_attempt(match_dir, identity, cells=cells, first_cluster=first, cap=cap, block=block):
-        deferred.require_live_milestone(request)
-        if anchor is not None:
-            deferred.require_live_milestone(anchor)
+    sides = _recheck_sides(request, anchor)
+    try:
+        receipt = scored_attempt(match_dir, identity, cells=cells, first_cluster=first, cap=cap, block=block,
+                                 sides=sides)
+    except ValueError as error:
+        if match_dir.is_dir():
+            _record_readmission_failure(match_dir, error)
+        raise
+    if receipt is not None:
+        if _recheck_sides(request, anchor) != sides:
+            raise DeclaredEvaluationError('declared evaluation: a milestone changed while its receipt was re-admitted')
         return receipt
     if len(jax.devices()) != 1 or jax.devices()[0].platform != 'gpu':
         raise ValueError('the panel runner requires one GPU')
@@ -1078,16 +1130,15 @@ def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, plan_doc
         games = [dict(cluster=first + c.offset, seat=c.seat, status='CAPPED' if t.capped else 'COMPLETE',
                       winner=t.winner, seed=t.seed, requests=t.requests) for c, t in zip(cells, outcomes)]
         result = _score(games, cells, first, cap, block)
-        deferred.require_live_milestone(request)
-        if anchor is not None:
-            deferred.require_live_milestone(anchor)
+        if _recheck_sides(request, anchor) != sides or candidate.snapshot != sides[0] or (
+                anchor is not None and rival.snapshot != sides[1]['snapshot']):
+            raise DeclaredEvaluationError('declared evaluation: a milestone changed during the match')
         elapsed = time.perf_counter() - start
         receipt = dict(schema=DECLARED_RECEIPT_SCHEMA, identity=identity,
                        attempt=dict(number=attempt.number, owner=owner), declared_games=request.declared_games,
-                       candidate=candidate.snapshot, opponent=dict(kind='max_damage') if anchor is None else dict(
-                           kind='run_milestone', declared_games=anchor.declared_games, snapshot=rival.snapshot),
-                       world=world.identity, max_requests=cap, clusters=[first, first + len(bank)], scorer=block,
-                       games=games, result=result, wall_seconds=elapsed, gpu_seconds=elapsed)
+                       candidate=sides[0], opponent=sides[1], world=world.identity, max_requests=cap,
+                       clusters=[first, first + len(bank)], scorer=block, games=games, result=result,
+                       wall_seconds=elapsed, gpu_seconds=elapsed)
     except Exception as error:
         fail_attempt(attempt, error)
         raise
