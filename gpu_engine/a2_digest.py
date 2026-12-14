@@ -37,8 +37,9 @@ Two families live here; every lane hashes through this one module so the same co
    {'__type__': class name, its instance attributes}; a callable only {'__callable__': its qualified name}. Use it as
    digest(name, lower(obj)) for objects a reader builds; digest() itself never guesses.
 
-   The schema lists every named leaf by path ('name/key/0/...'); a sequence's positions collapse to '[]' with a count
-   so a long vocabulary stays one schema line. Null leaves appear with kind 'null'.
+   The schema lists every named leaf by path ('name/key/...'); a sequence's positions collapse to '[]' (set members to
+   '{}'), and an entry '<path>/[]#' of kind 'sequence' gives the longest length seen there, so a long vocabulary stays
+   two schema lines. Null leaves appear with kind 'null'.
 
 2. The runner's per-row digests (kept byte-identical to what earlier runs recorded):
    `leaves_digest(mapping)`: sha256 over the mapping's leaves in sorted key order; nested mappings recurse with
@@ -195,7 +196,7 @@ def _leaf(leaves, path, kind, dtype=None, shape=None):
 def _count(leaves, path, n):
     if leaves is None:
         return
-    marker = leaves.setdefault(path + '#', dict(path=path, kind='sequence', dtype=None, shape=None, count=0))
+    marker = leaves.setdefault(path + '#', dict(path=path + '#', kind='sequence', dtype=None, shape=None, count=0))
     marker['count'] = max(marker['count'], n)
 
 
