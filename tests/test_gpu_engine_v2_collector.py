@@ -4,6 +4,7 @@ Inert row-local encoder/actor/transition seams (as in the device rollout
 tests); real sampling keys, refusal rules, Frames, training_batch and the
 original Torch GAE. No real models, engine turns or games.
 """
+from dataclasses import dataclass
 from types import SimpleNamespace as NS
 import math
 import unittest
@@ -19,6 +20,31 @@ from gpu_engine.state import empty_state
 from pokezero.v5_model import TOKEN_ROLES
 from pokezero.v5_loss import V5LossConfig
 from tests.test_gpu_engine_v5_device_rollout import fixture
+
+@dataclass(frozen=True, eq=False)
+class StandInEngineTables:
+    struggle: object
+
+
+@dataclass(frozen=True, eq=False)
+class StandInObservationTables:
+    belief: object = None
+
+
+def admitted_tables():
+    """The inert stand-in tables, admitted through the production builder (mechanics_guard.compile_admitted_tables) over
+    December metadata and the sets-24c80eef lineage's belief source, its two compilers returning the stand-ins: the
+    collectors admit only an ordinarily admitted (engine_tables, observation_tables) pair."""
+    from gpu_engine import mechanics_guard
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    from pokezero import set_source
+    engine, observation = StandInEngineTables(j.array(2, j.int32)), StandInObservationTables()
+    metadata = {'source_commit_label': ENGINE_MECHANICS_REVISION, 'mechanics_revision': ENGINE_MECHANICS_REVISION}
+    catalog = NS(source=NS(source_hash=set_source.lineage('sets-24c80eef').source_hash))
+    with patch.object(transition, 'tables_from_metadata', return_value=engine), \
+            patch.object(e, 'compile_tables', return_value=observation):
+        return mechanics_guard.compile_admitted_tables(metadata, catalog, context='v2 collector fixture')
+
 
 MAX_REQUESTS = 6
 CHUNK = 4
@@ -125,7 +151,7 @@ def run_original(blocks, labels, config, bindings):
     from pokezero.v5_loss import v5_batch_to_torch
     torch_rows = [];frames = []
     for carry, actor_bank, seed in blocks:
-        collect = d.make_collector(NS(struggle=j.array(2, j.int32)), NS(belief=None), config, labels, bindings,
+        collect = d.make_collector(*admitted_tables(), config, labels, bindings,
             sampling_seed=seed, chunk_steps=CHUNK, max_requests=MAX_REQUESTS, actor_bank=actor_bank)
         params = params_for(actor_bank.actor_archives);rolls = []
         for _ in range(math.ceil(MAX_REQUESTS / CHUNK)):
@@ -144,7 +170,7 @@ def run_original(blocks, labels, config, bindings):
 
 def run_v2(blocks, labels, config, *, lanes, rows_per_game=8, **options):
     roster = v2.roster_from_blocks(blocks)
-    collector = v2.RefillCollector(NS(struggle=j.array(2, j.int32)), NS(belief=None), config, labels, roster,
+    collector = v2.RefillCollector(*admitted_tables(), config, labels, roster,
         lanes=lanes, max_requests=MAX_REQUESTS, chunk_steps=CHUNK, rows_per_game=rows_per_game, **options)
     result = collector.run(params_for(roster.actor_archives))
     store = v2.finalize(result, loss_config=V5LossConfig())
@@ -258,7 +284,7 @@ class RefillCollectorTests(unittest.TestCase):
             original, _ = run_original(second, labels, config, bindings)
             build = lambda blocks: v2.roster_from_blocks(blocks, archives=archives, groups=groups)
             roster_a, roster_b = build(first), build(second)
-            collector = v2.RefillCollector(NS(struggle=j.array(2, j.int32)), NS(belief=None), config, labels, roster_a,
+            collector = v2.RefillCollector(*admitted_tables(), config, labels, roster_a,
                 lanes=5, max_requests=MAX_REQUESTS, chunk_steps=CHUNK, rows_per_game=8, layout_counts=counts,
                 shrink_factor=2, min_lanes=1)
             layout = collector.levels[0].layout
@@ -268,7 +294,7 @@ class RefillCollectorTests(unittest.TestCase):
             collector.rebind(roster_b)
             store = v2.finalize(collector.run(params_for(archives)), loss_config=V5LossConfig())
         self.assertEqual(collector._exe, executables)
-        fresh = v2.RefillCollector(NS(struggle=j.array(2, j.int32)), NS(belief=None), config, labels, roster_b,
+        fresh = v2.RefillCollector(*admitted_tables(), config, labels, roster_b,
             lanes=5, max_requests=MAX_REQUESTS, chunk_steps=CHUNK, rows_per_game=8, layout_counts=counts)
         self.assertEqual(fresh.levels[0].layout, layout)
         self.compare_rows(original, store)
@@ -287,7 +313,7 @@ class RefillCollectorTests(unittest.TestCase):
             original, _ = run_original(blocks, labels, config, bindings)
             roster = v2.roster_from_blocks(blocks, archives=archives, groups=groups)
             self.assertEqual(roster.counts[3:].tolist(), [0, 0])
-            collector = v2.RefillCollector(NS(struggle=j.array(2, j.int32)), NS(belief=None), config, labels, roster,
+            collector = v2.RefillCollector(*admitted_tables(), config, labels, roster,
                 lanes=6, max_requests=MAX_REQUESTS, chunk_steps=CHUNK, rows_per_game=8,
                 layout_counts=v2.expected_counts(groups, 9, 0.5), shrink_factor=2, min_lanes=1)
             store = v2.finalize(collector.run(params), loss_config=V5LossConfig())
@@ -552,7 +578,7 @@ class CalcSharingTests(unittest.TestCase):
         from contextlib import nullcontext
         with seams(), patch.object(v5_model, 'calc_features', calc), patch.object(v5_model, 'forward', forward_own), \
                 (patch.object(v2, 'shared_calc', lambda p, a: force_shared) if force_shared is not None else nullcontext()):
-            collector = v2.RefillCollector(NS(struggle=j.array(2, j.int32)), NS(belief=None), config, labels, roster, lanes=10,
+            collector = v2.RefillCollector(*admitted_tables(), config, labels, roster, lanes=10,
                 max_requests=MAX_REQUESTS, chunk_steps=CHUNK, rows_per_game=8, shrink_factor=2, min_lanes=1, **options)
             result = collector.run(params)
         return collector, result, v2.finalize(result, loss_config=V5LossConfig())
@@ -612,7 +638,7 @@ class CalcSharingTests(unittest.TestCase):
         blocks, labels, config, bindings = declaration((0, 1, 2, 0, 1, 1, 0, 2, 0))
         roster = v2.roster_from_blocks(blocks)
         with seams(), patch.object(v5_model, 'calc_features', calc_by_table), patch.object(v5_model, 'forward', forward_own):
-            collector = v2.RefillCollector(NS(struggle=j.array(2, j.int32)), NS(belief=None), config, labels, roster, lanes=10,
+            collector = v2.RefillCollector(*admitted_tables(), config, labels, roster, lanes=10,
                 max_requests=MAX_REQUESTS, chunk_steps=CHUNK, rows_per_game=8)
             with self.assertRaisesRegex(ValueError, 'bind_calc'):collector.kernel(0)   # several actors: never built undecided
             collector.run(table_params(roster.actor_archives, (1.0, 1.0, 1.0)))
