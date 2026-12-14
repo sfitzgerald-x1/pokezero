@@ -86,6 +86,18 @@ def main():
     print((out / 'earlier_records.txt').read_text()[-30000:], flush=True)
     pre, passed = base.preflight(root, node)
     record('preflight.json', pre)
+    print(json.dumps(pre, indent=1, default=str)[-6000:], flush=True)
+    # The Potomac half of the consumed-check registration (read-only), merged into the jokla candidate.
+    base_reg = SRC / 'registration.candidate.json'
+    if base_reg.exists() and (SRC / 'gpu_engine' / 'a2_consumed_check.py').exists():
+        p = subprocess.run([sys.executable, '-B', '-m', 'gpu_engine.a2_consumed_check', '--root', str(root), '--node', node,
+                            '--cluster', 'potomac', '--base', str(base_reg), '--out', str(out / 'registration.merged.json')],
+                           capture_output=True, text=True, timeout=900, cwd=SRC)
+        record('consumed_registration.json', dict(code=p.returncode, out=p.stdout[-3000:], err=p.stderr[-3000:]))
+        print('CONSUMED_REGISTRATION', p.returncode, p.stdout[-1500:], p.stderr[-1500:], flush=True)
+        if (out / 'registration.merged.json').exists():
+            print('MERGED_REGISTRATION_BEGIN', (out / 'registration.merged.json').read_text(), 'MERGED_REGISTRATION_END',
+                  flush=True)
     if not passed:
         FAILURES.append(dict(stage='preflight'))
         return finish(stop)

@@ -91,8 +91,18 @@ def preflight(root, node):
             from pokezero import set_source as SS
             vocabulary = SS.category_vocabulary(root, root)
             doc = dict(tokens=list(vocabulary.tokens), oov_buckets=vocabulary.oov_buckets, aliases=dict(vocabulary.aliases))
-            tables = declared({'set_source': {'name': 'sets-24c80eef', 'root': str(root)},
-                               'showdown': {'root': str(root)}}, doc)
+            import inspect
+            runtime = {'set_source': {'name': 'sets-24c80eef', 'root': str(root)}, 'showdown': {'root': str(root)}}
+            extra = {}
+            if 'checkout' in inspect.signature(declared).parameters:
+                # The production route: the verified mechanics checkout, built as the runner and evaluators build it.
+                from pokezero import declared_binding
+                from pokezero.live_protocol_actor import ActorContract
+                from gpu_engine.observation_parity_gate import mechanics_runtime
+                contract = ActorContract.for_set_source('sets-24c80eef', PIN_COMMIT)
+                runtime['showdown'] = mechanics_runtime(str(root), node, PIN_COMMIT)
+                extra['checkout'] = declared_binding.verify_mechanics_checkout(runtime, contract)
+            tables = declared(runtime, doc, **extra)
             checks['5_declared_path'] = dict(source_hash=tables.world.source.metadata.source_hash,
                                              passed=tables.world.source.metadata.source_hash == PIN_SOURCE_HASH)
         except Exception as error:
