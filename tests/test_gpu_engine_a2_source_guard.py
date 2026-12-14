@@ -39,6 +39,10 @@ MOVES = {
     'hyperbeam': _move('Hyper Beam', 5, category='Special', recharge=True),
     'mimic': _move('Mimic', 10, category='Status', text='onHit: function() { this.moveSlots[i] = {pp: move.pp}; }'),
     'doubleedge': _move('Double-Edge', 15, recoil=True),
+    'sleeptalk': _move('Sleep Talk', 10, target='self', category='Status',
+                       text='onHit: function(pokemon) { const pp = moveSlot.pp; this.actions.useMove(m, pokemon); }'),
+    'pursuit': _move('Pursuit', 20, category='Physical', text='onFoeBeforeSwitchOut: function() { source.deductPP(move.id); }'),
+    'encore': _move('Encore', 5, category='Status', text='onStart: function() { if (moveSlot.pp <= 0) return false; }'),
 }
 ABILITIES = {'pressure': dict(name='Pressure', text='onDeductPP: function(target, source) { return 1; }'),
              'trace': dict(name='Trace', text='onStart: function(pokemon) { pokemon.setAbility(ability, target); }'),
@@ -169,6 +173,24 @@ class SourceGuardTests(unittest.TestCase):
     def test_baton_pass_against_pressure_is_supported(self):
         code, document = guard(source(*PLAIN, ZAPDOS, ('Passer', ('batonpass', 'surf', 'calmmind', 'rest'), 'keeneye', 'leftovers')))
         self.assertEqual(statuses(document)['SELF_EXIT_PP'], G.SUPPORTED, document['refusals'])
+
+    def test_sleep_talk_into_pressure_is_supported(self):
+        talker = ('Talker', ('sleeptalk', 'surf', 'rest', 'calmmind'), 'keeneye', 'leftovers')
+        code, document = guard(source(*PLAIN, ZAPDOS, talker))
+        self.assertEqual(statuses(document)['CALLER_PP'], G.SUPPORTED, document['refusals'])
+        check = next(c for c in document['combinations'] if c['name'] == 'CALLER_PP')['check']
+        self.assertEqual(check['instances'], 2)   # into a Pressure holder and into a foe without it
+
+    def test_pursuit_on_a_switching_foe_is_judged_behaviourally(self):
+        pursuer = ('Pursuer', ('pursuit', 'bodyslam', 'rest', 'calmmind'), 'keeneye', 'leftovers')
+        code, document = guard(source(*PLAIN, pursuer))
+        # The current readers state no PP after a move line tagged [from] Pursuit, and the simulator's is exact.
+        self.assertEqual(statuses(document)['PURSUIT_SWITCH_PP'], G.REFUSED)
+        self.assertIn('REFUSE_PURSUIT_SWITCH_PP', document['refusals'])
+
+    def test_encore_is_enrolled_as_reading_pp_only(self):
+        code, document = guard(source(*PLAIN, ('Encorer', ('encore', 'surf', 'rest', 'calmmind'), 'keeneye', 'leftovers')))
+        self.assertEqual(code, G.PASS, document['refusals'])
 
     def test_closed_world_refuses_an_untabled_effect(self):
         code, document = guard(source(*PLAIN, ('Copier', ('mimic', 'surf', 'icebeam', 'rest'), 'keeneye', 'leftovers')))

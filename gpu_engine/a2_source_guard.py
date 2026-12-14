@@ -84,6 +84,13 @@ CITES = {
     'leppa': ('data/items.ts', 3391, 'moveSlot.pp = Math.min(moveSlot.pp + addedPP, moveSlot.maxpp);'),
     'leppa_line': ('data/items.ts', 3392, "this.add('-activate', pokemon, 'item: Leppa Berry', moveSlot.move, '[consumed]');"),
     'locked_request_no_pp': ('sim/pokemon.ts', 996, 'return [{'),
+    'caller_line_gen3': ('data/mods/gen3/scripts.ts', 186,
+                         "attrs += `|[from] ${sourceEffect.id === 'pursuit' ? 'Pursuit' : sourceEffect.fullname}`;"),
+    'caller_pays_pressure_gen3': ('data/mods/gen3/scripts.ts', 198,
+                                  'const callerMoveForPressure = sourceEffect && (sourceEffect as ActiveMove).pp ? sourceEffect as ActiveMove : null;'),
+    'sleep_talk_gen3': ('data/mods/gen3/moves.ts', 577, 'this.actions.useMove(randomMove.move, pokemon);'),
+    'pursuit_switch_deduct_gen3': ('data/mods/gen3/moves.ts', 514, 'source.deductPP(move.id);'),
+    'pursuit_activate_gen3': ('data/mods/gen3/moves.ts', 499, "this.add('-activate', pokemon, 'move: Pursuit');"),
     'recharge_request_no_pp': ('sim/pokemon.ts', 988, "if (lockedMove === 'recharge') {"),
 }
 
@@ -245,6 +252,15 @@ COMBINATIONS = (
     Combination('SELF_EXIT_PP', 'REFUSE_SELF_EXIT_PP', 'interruption',
                 'our Pokemon leaves the field with a self-switching move (Baton Pass) against a Pressure foe',
                 ('pp_deduct', 'pressure_on_deduct')),
+    Combination('CALLER_PP', 'REFUSE_CALLER_PP', 'availability',
+                'our sleeping Pokemon uses Sleep Talk; the caller pays one PP and, for a foe-targeted call into '
+                'Pressure, the Pressure PP; the called move pays none; it faints before the next request',
+                ('sleep_talk_gen3', 'caller_line_gen3', 'caller_pays_pressure_gen3', 'pressure_extra_charge', 'pp_deduct')),
+    Combination('PURSUIT_SWITCH_PP', 'REFUSE_PURSUIT_SWITCH_PP', 'availability',
+                'our Pursuit hits a switching foe (one PP by an explicit deduction, plus Pressure through the caller '
+                'rule; the line carries [from] Pursuit), and our Pokemon faints before the next request',
+                ('pursuit_activate_gen3', 'pursuit_switch_deduct_gen3', 'caller_line_gen3', 'caller_pays_pressure_gen3',
+                 'pressure_extra_charge')),
     Combination('UNTABLED_EFFECT', 'REFUSE_UNTABLED_EFFECT', 'closed world',
                 'the source generates an ability, move or item with a PP, ability-transfer, exit or lock effect that '
                 'this table does not enrol', ()),
@@ -265,9 +281,15 @@ ENROLLED = {
     ('move', 'grudge'): 'NONMOVE_PP_EVENT',
     ('item', 'leppaberry'): 'NONMOVE_PP_EVENT',
     ('move', 'batonpass'): 'SELF_EXIT_PP',
+    ('move', 'sleeptalk'): 'CALLER_PP',
+    ('move', 'pursuit'): 'PURSUIT_SWITCH_PP',
 }
 LOCK_FAMILY = 'LOCKED_REQUEST_PP'   # every move with a lock marker is covered there, by its lock kind
-INERT = {}                           # (kind, id) -> reason; filled from the census of the bound source (see docs)
+INERT = {
+    # Reads PP only: Encore ends when the encored move has none (data/mods/gen4/moves.ts encore, data/moves.ts encore);
+    # it changes no PP, and the request under Encore still lists every move with its PP.
+    ('move', 'encore'): 'reads PP to end the encore; changes none',
+}
 
 # Interruption is always reachable (a foe KO); these families are recorded as evidence only.
 INTERRUPTION_EVIDENCE = ('explosion', 'selfdestruct', 'destinybond', 'perishsong', 'memento', 'roar', 'whirlwind')
@@ -683,6 +705,40 @@ def build_instances(variants: Sequence[Variant], effects: Effects) -> tuple[dict
         s.lines.append('|turn|2')
         instances['SELF_EXIT_PP'].append(s.finish(0, f'{ours.species} {move} against {foe.species}', 'SELF_EXIT_PP',
                                                   BY_NAME['SELF_EXIT_PP'].rules))
+
+    # Sleep Talk: the caller pays (one, plus Pressure for a foe-targeted call at this revision); the call pays none.
+    talkers = [v for v in route_users(move='sleeptalk') if effects.plain_attack(v)]
+    if talkers:
+        note('CALLER_PP', talkers)
+        foes = ([holders[0]] if holders else []) + [DEFAULT_FOE]
+        for ours in {v.species: v for v in talkers}.values():
+            called = effects.plain_attack(ours)
+            for foe in foes:
+                s = Suffix(effects, ours, foe)
+                s.lines.append(f'|-status|{s.ident(0)}|slp')
+                s.request()
+                s.use(0, 'sleeptalk', charge=1 + _pressure(foe.ability), target=s.ident(0))
+                s.use(0, called, charge=0, tail='|[from] move: Sleep Talk')
+                s.lines.append(f'|-damage|{s.foe_ident()}|60/100')
+                s.faint(0)
+                instances['CALLER_PP'].append(s.finish(0, f'{ours.species} Sleep Talk calls {called} into {foe.species}',
+                                                       'CALLER_PP', BY_NAME['CALLER_PP'].rules))
+
+    # Pursuit on a switching foe.
+    pursuers = route_users(move='pursuit')
+    if pursuers:
+        note('PURSUIT_SWITCH_PP', pursuers)
+        foes = ([holders[0]] if holders else []) + [DEFAULT_FOE]
+        for ours in {v.species: v for v in pursuers}.values():
+            for foe in foes:
+                s = Suffix(effects, ours, foe)
+                s.request()
+                s.lines.append(f'|-activate|{s.foe_ident()}|move: Pursuit')
+                s.use(0, 'pursuit', charge=1 + _pressure(foe.ability), tail='|[from] Pursuit')
+                s.lines += [f'|-damage|{s.foe_ident()}|40/100', '|switch|p2a: Probe Replacement|Probe Replacement, L80|100/100']
+                s.faint(0)
+                instances['PURSUIT_SWITCH_PP'].append(s.finish(0, f'{ours.species} Pursuit on a switching {foe.species}',
+                                                               'PURSUIT_SWITCH_PP', BY_NAME['PURSUIT_SWITCH_PP'].rules))
 
     present = set(tokens(variants)['moves'])
     evidence['interruption'] = sorted(m for m in INTERRUPTION_EVIDENCE if m in present) + sorted(
