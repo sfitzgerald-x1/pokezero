@@ -1,0 +1,329 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "wh_trick_receive_negative",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "facts": [
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "whiteherb",
+   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "whiteherb",
+   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": true,
+   "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "choiceband",
+   "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": true,
+   "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "choiceband",
+   "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "whiteherb",
+   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "whiteherb",
+   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": true,
+   "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "choiceband",
+   "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": true,
+   "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "choiceband",
+   "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
+  }
+ ],
+ "authored_by": "hand-authored from simulator source"
+}

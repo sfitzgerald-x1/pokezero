@@ -1,0 +1,989 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "pin_n4_knockoff_trick_forced_repl_and_control",
+ "case_id": "knock_roll=15",
+ "simulator": "24c80eef",
+ "facts": [
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": true,
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": true,
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": true,
+   "citation": "data/moves.ts:19883-19913 (Trick: the item moves with -item [from] move: Trick); sim/pokemon.ts:1874-1877 (only Gen 4 refuses a knocked-off holder, so in Gen 3 a knocked-off Pokemon receives the item and keeps its mark: the mark is cleared only at sim/pokemon.ts:451 when the Pokemon is set up)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the item moves with -item [from] move: Trick); sim/pokemon.ts:1874-1877 (only Gen 4 refuses a knocked-off holder, so in Gen 3 a knocked-off Pokemon receives the item and keeps its mark: the mark is cleared only at sim/pokemon.ts:451 when the Pokemon is set up)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": true,
+   "citation": "data/moves.ts:19883-19913 (Trick: the item moves with -item [from] move: Trick); sim/pokemon.ts:1874-1877 (only Gen 4 refuses a knocked-off holder, so in Gen 3 a knocked-off Pokemon receives the item and keeps its mark: the mark is cleared only at sim/pokemon.ts:451 when the Pokemon is set up)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "data/moves.ts:19883-19913 (Trick: the item moves with -item [from] move: Trick); sim/pokemon.ts:1874-1877 (only Gen 4 refuses a knocked-off holder, so in Gen 3 a knocked-off Pokemon receives the item and keeps its mark: the mark is cleared only at sim/pokemon.ts:451 when the Pokemon is set up)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": true,
+   "citation": "data/moves.ts:19883-19913 (Trick: the item moves with -item [from] move: Trick); sim/pokemon.ts:1874-1877 (only Gen 4 refuses a knocked-off holder, so in Gen 3 a knocked-off Pokemon receives the item and keeps its mark: the mark is cleared only at sim/pokemon.ts:451 when the Pokemon is set up)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the item moves with -item [from] move: Trick); sim/pokemon.ts:1874-1877 (only Gen 4 refuses a knocked-off holder, so in Gen 3 a knocked-off Pokemon receives the item and keeps its mark: the mark is cleared only at sim/pokemon.ts:451 when the Pokemon is set up)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": true,
+   "citation": "data/moves.ts:19883-19913 (Trick: the item moves with -item [from] move: Trick); sim/pokemon.ts:1874-1877 (only Gen 4 refuses a knocked-off holder, so in Gen 3 a knocked-off Pokemon receives the item and keeps its mark: the mark is cleared only at sim/pokemon.ts:451 when the Pokemon is set up)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "data/moves.ts:19883-19913 (Trick: the item moves with -item [from] move: Trick); sim/pokemon.ts:1874-1877 (only Gen 4 refuses a knocked-off holder, so in Gen 3 a knocked-off Pokemon receives the item and keeps its mark: the mark is cleared only at sim/pokemon.ts:451 when the Pokemon is set up)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the user's item goes to the target; with nothing in return the user gets -enditem [silent] [from] move: Trick)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "data/moves.ts:19883-19913 (Trick: the user's item goes to the target; with nothing in return the user gets -enditem [silent] [from] move: Trick)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the user's item goes to the target; with nothing in return the user gets -enditem [silent] [from] move: Trick)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "data/moves.ts:19883-19913 (Trick: the user's item goes to the target; with nothing in return the user gets -enditem [silent] [from] move: Trick)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 1,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the user's item goes to the target; with nothing in return the user gets -enditem [silent] [from] move: Trick)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 1,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "data/moves.ts:19883-19913 (Trick: the user's item goes to the target; with nothing in return the user gets -enditem [silent] [from] move: Trick)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 1,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the user's item goes to the target; with nothing in return the user gets -enditem [silent] [from] move: Trick)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 1,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "data/moves.ts:19883-19913 (Trick: the user's item goes to the target; with nothing in return the user gets -enditem [silent] [from] move: Trick)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": true,
+   "citation": "sim/battle-actions.ts:162-165 (the strip runs only at switch-in; on the bench the received item is kept)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": false,
+   "citation": "sim/battle-actions.ts:162-165 (the strip runs only at switch-in; on the bench the received item is kept)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": true,
+   "citation": "sim/battle-actions.ts:162-165 (the strip runs only at switch-in; on the bench the received item is kept)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "sim/battle-actions.ts:162-165 (the strip runs only at switch-in; on the bench the received item is kept)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": true,
+   "citation": "sim/battle-actions.ts:162-165 (the strip runs only at switch-in; on the bench the received item is kept)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": false,
+   "citation": "sim/battle-actions.ts:162-165 (the strip runs only at switch-in; on the bench the received item is kept)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": true,
+   "citation": "sim/battle-actions.ts:162-165 (the strip runs only at switch-in; on the bench the received item is kept)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "sim/battle-actions.ts:162-165 (the strip runs only at switch-in; on the bench the received item is kept)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "sim/battle-actions.ts:162-165 (a forced replacement also enters through switchIn)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "sim/battle-actions.ts:162-165 (a forced replacement also enters through switchIn)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": true,
+   "citation": "sim/battle-actions.ts:162-165 (a forced replacement also enters through switchIn)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "sim/battle-actions.ts:162-165 (a forced replacement also enters through switchIn)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "sim/battle-actions.ts:162-165 (a forced replacement also enters through switchIn)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "sim/battle-actions.ts:162-165 (a forced replacement also enters through switchIn)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": true,
+   "citation": "sim/battle-actions.ts:162-165 (a forced replacement also enters through switchIn)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "sim/battle-actions.ts:162-165 (a forced replacement also enters through switchIn)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": true,
+   "citation": "data/moves.ts:19883-19913 (Trick: the item moves with -item [from] move: Trick); sim/pokemon.ts:1874-1877 (only Gen 4 refuses a knocked-off holder, so in Gen 3 a knocked-off Pokemon receives the item and keeps its mark: the mark is cleared only at sim/pokemon.ts:451 when the Pokemon is set up)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the item moves with -item [from] move: Trick); sim/pokemon.ts:1874-1877 (only Gen 4 refuses a knocked-off holder, so in Gen 3 a knocked-off Pokemon receives the item and keeps its mark: the mark is cleared only at sim/pokemon.ts:451 when the Pokemon is set up)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": true,
+   "citation": "data/moves.ts:19883-19913 (Trick: the item moves with -item [from] move: Trick); sim/pokemon.ts:1874-1877 (only Gen 4 refuses a knocked-off holder, so in Gen 3 a knocked-off Pokemon receives the item and keeps its mark: the mark is cleared only at sim/pokemon.ts:451 when the Pokemon is set up)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "data/moves.ts:19883-19913 (Trick: the item moves with -item [from] move: Trick); sim/pokemon.ts:1874-1877 (only Gen 4 refuses a knocked-off holder, so in Gen 3 a knocked-off Pokemon receives the item and keeps its mark: the mark is cleared only at sim/pokemon.ts:451 when the Pokemon is set up)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": true,
+   "citation": "data/moves.ts:19883-19913 (Trick: the item moves with -item [from] move: Trick); sim/pokemon.ts:1874-1877 (only Gen 4 refuses a knocked-off holder, so in Gen 3 a knocked-off Pokemon receives the item and keeps its mark: the mark is cleared only at sim/pokemon.ts:451 when the Pokemon is set up)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the item moves with -item [from] move: Trick); sim/pokemon.ts:1874-1877 (only Gen 4 refuses a knocked-off holder, so in Gen 3 a knocked-off Pokemon receives the item and keeps its mark: the mark is cleared only at sim/pokemon.ts:451 when the Pokemon is set up)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": true,
+   "citation": "data/moves.ts:19883-19913 (Trick: the item moves with -item [from] move: Trick); sim/pokemon.ts:1874-1877 (only Gen 4 refuses a knocked-off holder, so in Gen 3 a knocked-off Pokemon receives the item and keeps its mark: the mark is cleared only at sim/pokemon.ts:451 when the Pokemon is set up)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "data/moves.ts:19883-19913 (Trick: the item moves with -item [from] move: Trick); sim/pokemon.ts:1874-1877 (only Gen 4 refuses a knocked-off holder, so in Gen 3 a knocked-off Pokemon receives the item and keeps its mark: the mark is cleared only at sim/pokemon.ts:451 when the Pokemon is set up)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the user's item goes to the target; with nothing in return the user gets -enditem [silent] [from] move: Trick)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "data/moves.ts:19883-19913 (Trick: the user's item goes to the target; with nothing in return the user gets -enditem [silent] [from] move: Trick)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the user's item goes to the target; with nothing in return the user gets -enditem [silent] [from] move: Trick)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "data/moves.ts:19883-19913 (Trick: the user's item goes to the target; with nothing in return the user gets -enditem [silent] [from] move: Trick)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 2,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the user's item goes to the target; with nothing in return the user gets -enditem [silent] [from] move: Trick)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 2,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "data/moves.ts:19883-19913 (Trick: the user's item goes to the target; with nothing in return the user gets -enditem [silent] [from] move: Trick)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 2,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the user's item goes to the target; with nothing in return the user gets -enditem [silent] [from] move: Trick)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 2,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "data/moves.ts:19883-19913 (Trick: the user's item goes to the target; with nothing in return the user gets -enditem [silent] [from] move: Trick)"
+  },
+  {
+   "step": 10,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item) (a second Knock Off on the Tricked item)"
+  },
+  {
+   "step": 10,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item) (a second Knock Off on the Tricked item)"
+  },
+  {
+   "step": 10,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": true,
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item) (a second Knock Off on the Tricked item)"
+  },
+  {
+   "step": 10,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item) (a second Knock Off on the Tricked item)"
+  },
+  {
+   "step": 10,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item) (a second Knock Off on the Tricked item)"
+  },
+  {
+   "step": 10,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item) (a second Knock Off on the Tricked item)"
+  },
+  {
+   "step": 10,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": true,
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item) (a second Knock Off on the Tricked item)"
+  },
+  {
+   "step": 10,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item) (a second Knock Off on the Tricked item)"
+  },
+  {
+   "step": 12,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "data/moves.ts:19884-19889 (Trick fails when neither Pokemon holds an item: nothing changes)"
+  },
+  {
+   "step": 12,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "data/moves.ts:19884-19889 (Trick fails when neither Pokemon holds an item: nothing changes)"
+  },
+  {
+   "step": 12,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": true,
+   "citation": "data/moves.ts:19884-19889 (Trick fails when neither Pokemon holds an item: nothing changes)"
+  },
+  {
+   "step": 12,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "data/moves.ts:19884-19889 (Trick fails when neither Pokemon holds an item: nothing changes)"
+  },
+  {
+   "step": 12,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "data/moves.ts:19884-19889 (Trick fails when neither Pokemon holds an item: nothing changes)"
+  },
+  {
+   "step": 12,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "data/moves.ts:19884-19889 (Trick fails when neither Pokemon holds an item: nothing changes)"
+  },
+  {
+   "step": 12,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": true,
+   "citation": "data/moves.ts:19884-19889 (Trick fails when neither Pokemon holds an item: nothing changes)"
+  },
+  {
+   "step": 12,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "data/moves.ts:19884-19889 (Trick fails when neither Pokemon holds an item: nothing changes)"
+  },
+  {
+   "step": 12,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "data/moves.ts:19884-19889 (Trick fails when neither Pokemon holds an item: nothing changes)"
+  },
+  {
+   "step": 12,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "data/moves.ts:19884-19889 (Trick fails when neither Pokemon holds an item: nothing changes)"
+  },
+  {
+   "step": 12,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "data/moves.ts:19884-19889 (Trick fails when neither Pokemon holds an item: nothing changes)"
+  },
+  {
+   "step": 12,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "data/moves.ts:19884-19889 (Trick fails when neither Pokemon holds an item: nothing changes)"
+  },
+  {
+   "step": 12,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 1,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "data/moves.ts:19884-19889 (Trick fails when neither Pokemon holds an item: nothing changes)"
+  },
+  {
+   "step": 12,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 1,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "data/moves.ts:19884-19889 (Trick fails when neither Pokemon holds an item: nothing changes)"
+  },
+  {
+   "step": 12,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 1,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "data/moves.ts:19884-19889 (Trick fails when neither Pokemon holds an item: nothing changes)"
+  },
+  {
+   "step": 12,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 1,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "data/moves.ts:19884-19889 (Trick fails when neither Pokemon holds an item: nothing changes)"
+  },
+  {
+   "step": 14,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 2,
+   "family": "item",
+   "field": "item_held",
+   "value": true,
+   "citation": "data/abilities.ts:4632-4640 (Sticky Hold refuses Knock Off's TakeItem: no item change, no mark); data/mods/gen4/moves.ts:722-725"
+  },
+  {
+   "step": 14,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 2,
+   "family": "item",
+   "field": "item_removed",
+   "value": false,
+   "citation": "data/abilities.ts:4632-4640 (Sticky Hold refuses Knock Off's TakeItem: no item change, no mark); data/mods/gen4/moves.ts:722-725"
+  },
+  {
+   "step": 14,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 2,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "data/abilities.ts:4632-4640 (Sticky Hold refuses Knock Off's TakeItem: no item change, no mark); data/mods/gen4/moves.ts:722-725"
+  },
+  {
+   "step": 14,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 2,
+   "family": "item",
+   "field": "item_held",
+   "value": true,
+   "citation": "data/abilities.ts:4632-4640 (Sticky Hold refuses Knock Off's TakeItem: no item change, no mark); data/mods/gen4/moves.ts:722-725"
+  },
+  {
+   "step": 14,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 2,
+   "family": "item",
+   "field": "item_removed",
+   "value": false,
+   "citation": "data/abilities.ts:4632-4640 (Sticky Hold refuses Knock Off's TakeItem: no item change, no mark); data/mods/gen4/moves.ts:722-725"
+  },
+  {
+   "step": 14,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 2,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "data/abilities.ts:4632-4640 (Sticky Hold refuses Knock Off's TakeItem: no item change, no mark); data/mods/gen4/moves.ts:722-725"
+  },
+  {
+   "step": 15,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 2,
+   "family": "item",
+   "field": "item_held",
+   "value": true,
+   "citation": "data/abilities.ts:4632-4640 (Sticky Hold refuses Knock Off's TakeItem: no item change, no mark); data/mods/gen4/moves.ts:722-725; sim/battle-actions.ts:162-165 (the strip runs only at switch-in; on the bench the received item is kept)"
+  },
+  {
+   "step": 15,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 2,
+   "family": "item",
+   "field": "item_removed",
+   "value": false,
+   "citation": "data/abilities.ts:4632-4640 (Sticky Hold refuses Knock Off's TakeItem: no item change, no mark); data/mods/gen4/moves.ts:722-725; sim/battle-actions.ts:162-165 (the strip runs only at switch-in; on the bench the received item is kept)"
+  },
+  {
+   "step": 15,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 2,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "data/abilities.ts:4632-4640 (Sticky Hold refuses Knock Off's TakeItem: no item change, no mark); data/mods/gen4/moves.ts:722-725; sim/battle-actions.ts:162-165 (the strip runs only at switch-in; on the bench the received item is kept)"
+  },
+  {
+   "step": 15,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 2,
+   "family": "item",
+   "field": "item_held",
+   "value": true,
+   "citation": "data/abilities.ts:4632-4640 (Sticky Hold refuses Knock Off's TakeItem: no item change, no mark); data/mods/gen4/moves.ts:722-725; sim/battle-actions.ts:162-165 (the strip runs only at switch-in; on the bench the received item is kept)"
+  },
+  {
+   "step": 15,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 2,
+   "family": "item",
+   "field": "item_removed",
+   "value": false,
+   "citation": "data/abilities.ts:4632-4640 (Sticky Hold refuses Knock Off's TakeItem: no item change, no mark); data/mods/gen4/moves.ts:722-725; sim/battle-actions.ts:162-165 (the strip runs only at switch-in; on the bench the received item is kept)"
+  },
+  {
+   "step": 15,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 2,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "data/abilities.ts:4632-4640 (Sticky Hold refuses Knock Off's TakeItem: no item change, no mark); data/mods/gen4/moves.ts:722-725; sim/battle-actions.ts:162-165 (the strip runs only at switch-in; on the bench the received item is kept)"
+  },
+  {
+   "step": 16,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 2,
+   "family": "item",
+   "field": "item_held",
+   "value": true,
+   "citation": "sim/battle-actions.ts:162-165 (no strip: itemKnockedOff is false, Sticky Hold refused the knock)"
+  },
+  {
+   "step": 16,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 2,
+   "family": "item",
+   "field": "item_removed",
+   "value": false,
+   "citation": "sim/battle-actions.ts:162-165 (no strip: itemKnockedOff is false, Sticky Hold refused the knock)"
+  },
+  {
+   "step": 16,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 2,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "sim/battle-actions.ts:162-165 (no strip: itemKnockedOff is false, Sticky Hold refused the knock)"
+  },
+  {
+   "step": 16,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 2,
+   "family": "item",
+   "field": "item_held",
+   "value": true,
+   "citation": "sim/battle-actions.ts:162-165 (no strip: itemKnockedOff is false, Sticky Hold refused the knock)"
+  },
+  {
+   "step": 16,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 2,
+   "family": "item",
+   "field": "item_removed",
+   "value": false,
+   "citation": "sim/battle-actions.ts:162-165 (no strip: itemKnockedOff is false, Sticky Hold refused the knock)"
+  },
+  {
+   "step": 16,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 2,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "sim/battle-actions.ts:162-165 (no strip: itemKnockedOff is false, Sticky Hold refused the knock)"
+  }
+ ],
+ "authored_by": "hand-authored from simulator source"
+}

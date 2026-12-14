@@ -1,0 +1,169 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "wh_knockoff",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "facts": [
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": true,
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "whiteherb",
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": true,
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "whiteherb",
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item); no switch, no change"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item); no switch, no change"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": true,
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item); no switch, no change"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "whiteherb",
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item); no switch, no change"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item); no switch, no change"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item); no switch, no change"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": true,
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item); no switch, no change"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "whiteherb",
+   "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item); no switch, no change"
+  }
+ ],
+ "authored_by": "hand-authored from simulator source"
+}

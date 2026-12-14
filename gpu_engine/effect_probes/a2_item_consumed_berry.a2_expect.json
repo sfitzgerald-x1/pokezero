@@ -1,0 +1,409 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "a2_item_consumed_berry",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "facts": [
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "data/items.ts:3557-3577 (Lum Berry is eaten when a status is set), sim/pokemon.ts:1791-1830 (eatItem: -enditem [eat], item = ''; no knocked-off mark)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "data/items.ts:3557-3577 (Lum Berry is eaten when a status is set), sim/pokemon.ts:1791-1830 (eatItem: -enditem [eat], item = ''; no knocked-off mark)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "data/items.ts:3557-3577 (Lum Berry is eaten when a status is set), sim/pokemon.ts:1791-1830 (eatItem: -enditem [eat], item = ''; no knocked-off mark)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "lumberry",
+   "citation": "data/items.ts:3557-3577 (Lum Berry is eaten when a status is set), sim/pokemon.ts:1791-1830 (eatItem: -enditem [eat], item = ''; no knocked-off mark)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "data/items.ts:3557-3577 (Lum Berry is eaten when a status is set), sim/pokemon.ts:1791-1830 (eatItem: -enditem [eat], item = ''; no knocked-off mark)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "data/items.ts:3557-3577 (Lum Berry is eaten when a status is set), sim/pokemon.ts:1791-1830 (eatItem: -enditem [eat], item = ''; no knocked-off mark)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "data/items.ts:3557-3577 (Lum Berry is eaten when a status is set), sim/pokemon.ts:1791-1830 (eatItem: -enditem [eat], item = ''; no knocked-off mark)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "lumberry",
+   "citation": "data/items.ts:3557-3577 (Lum Berry is eaten when a status is set), sim/pokemon.ts:1791-1830 (eatItem: -enditem [eat], item = ''; no knocked-off mark)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": true,
+   "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": true,
+   "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the user's item goes to the target; with nothing in return the user gets -enditem [silent] [from] move: Trick)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "data/moves.ts:19883-19913 (Trick: the user's item goes to the target; with nothing in return the user gets -enditem [silent] [from] move: Trick)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the user's item goes to the target; with nothing in return the user gets -enditem [silent] [from] move: Trick)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "data/moves.ts:19883-19913 (Trick: the user's item goes to the target; with nothing in return the user gets -enditem [silent] [from] move: Trick)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the user's item goes to the target; with nothing in return the user gets -enditem [silent] [from] move: Trick)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": true,
+   "citation": "data/moves.ts:19883-19913 (Trick: the user's item goes to the target; with nothing in return the user gets -enditem [silent] [from] move: Trick)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "data/moves.ts:19883-19913 (Trick: the user's item goes to the target; with nothing in return the user gets -enditem [silent] [from] move: Trick)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "data/moves.ts:19883-19913 (Trick: the user's item goes to the target; with nothing in return the user gets -enditem [silent] [from] move: Trick)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": true,
+   "citation": "sim/battle-actions.ts:162-165 (the strip runs only at switch-in; on the bench the received item is kept)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": false,
+   "citation": "sim/battle-actions.ts:162-165 (the strip runs only at switch-in; on the bench the received item is kept)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "sim/battle-actions.ts:162-165 (the strip runs only at switch-in; on the bench the received item is kept)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "sim/battle-actions.ts:162-165 (the strip runs only at switch-in; on the bench the received item is kept)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": true,
+   "citation": "sim/battle-actions.ts:162-165 (the strip runs only at switch-in; on the bench the received item is kept)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": false,
+   "citation": "sim/battle-actions.ts:162-165 (the strip runs only at switch-in; on the bench the received item is kept)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "sim/battle-actions.ts:162-165 (the strip runs only at switch-in; on the bench the received item is kept)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "sim/battle-actions.ts:162-165 (the strip runs only at switch-in; on the bench the received item is kept)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": true,
+   "citation": "sim/battle-actions.ts:162-165 (no strip: itemKnockedOff is false, consumption does not set it)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": false,
+   "citation": "sim/battle-actions.ts:162-165 (no strip: itemKnockedOff is false, consumption does not set it)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "sim/battle-actions.ts:162-165 (no strip: itemKnockedOff is false, consumption does not set it)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "sim/battle-actions.ts:162-165 (no strip: itemKnockedOff is false, consumption does not set it)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_held",
+   "value": true,
+   "citation": "sim/battle-actions.ts:162-165 (no strip: itemKnockedOff is false, consumption does not set it)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item_removed",
+   "value": false,
+   "citation": "sim/battle-actions.ts:162-165 (no strip: itemKnockedOff is false, consumption does not set it)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "knocked_mark",
+   "value": false,
+   "citation": "sim/battle-actions.ts:162-165 (no strip: itemKnockedOff is false, consumption does not set it)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "shown_item",
+   "value": "leftovers",
+   "citation": "sim/battle-actions.ts:162-165 (no strip: itemKnockedOff is false, consumption does not set it)"
+  }
+ ],
+ "authored_by": "hand-authored from simulator source"
+}
