@@ -575,12 +575,14 @@ class AttributionAndReceiptTests(unittest.TestCase):
                 # 6. _replace() with an invalid value fails
                 with self.assertRaises(pgr.Refused):
                     record._replace(**{bad_field: bad_val})
-                # 7. subclass instance fails (exact type, not isinstance)
-                class _Sub(cls):
-                    __slots__ = ()
-                sub_inst = tuple.__new__(_Sub, tuple(record))
+                # 7. subclassing is refused, and a same-shaped foreign type fails (exact type, not isinstance)
+                import collections
+                with self.assertRaises(TypeError):
+                    class _Sub(cls):
+                        __slots__ = ()
+                lookalike = collections.namedtuple(cls.__name__, cls._fields)
                 with self.assertRaises(pgr.Refused):
-                    validator(sub_inst)
+                    validator(lookalike(*record))
                 # 8. plain tuple of right length fails
                 with self.assertRaises(pgr.Refused):
                     validator(tuple(record))
