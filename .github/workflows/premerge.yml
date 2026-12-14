@@ -26,6 +26,7 @@ jobs:
         include:
           - lane: turn
             showdown: true
+            engine_showdown: true
             selectors: |
               tests.test_gpu_engine_state
               tests.test_gpu_engine_transition
