@@ -73,6 +73,10 @@ SELF_TARGETS = frozenset(('self', 'allies', 'allySide', 'allyTeam', 'adjacentAll
 SPREAD_TARGETS = frozenset(('all', 'allAdjacent', 'allAdjacentFoes'))
 
 
+def fainted(m):
+    return bool(m.raw.get('fainted')) or m.status == 'fnt'
+
+
 def f32(value):
     """The float32 value of a number (bitwise column comparison); None stays None."""
     if value is None:
@@ -99,6 +103,7 @@ class AnchorTracker:
         self.history = app.History()
         self._prev = None
         self._sleep = {}             # (side, physical) -> sleep episode
+        self._last_status = {}       # (side, physical) -> its status at the last boundary it was alive
         self._raw = {}               # (side, physical, move) -> cumulative raw charge, None once undetermined
         self._leak = {}
         self.identity_failures = 0
@@ -113,6 +118,10 @@ class AnchorTracker:
         for cell in app.cells(self.history, b, self.capabilities, self.own_pp_readers, records.READERS):
             rows += self._cell_rows(b, mons, cell)
         rows += self._reader_extra_rows(b, mons)
+        for side_mons in mons:
+            for m in side_mons:
+                if not fainted(m):
+                    self._last_status[(m.side, m.physical)] = m.status or ''
         self._prev = mons
         return rows
 
@@ -159,8 +168,10 @@ class AnchorTracker:
                         ep['attempts'] += 1
                         step['attempts'] += 1
                         pending = True
-                    elif ev[0] in ('cure_slp', 'faint'):
+                    elif ev[0] == 'cure_slp':
                         ep = None
+                    elif ev[0] == 'faint' and ep is not None:
+                        ep['fainted'] = True       # held at its pre-faint value from here on (fainted-member rule)
                 if pending and ep is not None:
                     ep['skipped'] = 0      # blocked with no sleep-usable move after it (conditions.ts:39)
                 if was_active and not m.active and m.status == 'slp' and ep is not None:
@@ -170,7 +181,10 @@ class AnchorTracker:
                         self._count('sleep_departure_refunds')
                     ep['refunded'] += ep['skipped']
                     ep['skipped'] = 0
-                if m.status != 'slp':
+                if ep is not None and ep.get('frozen'):
+                    self._sleep[key] = ep          # frozen at the faint: statusState is stale after it, no further checks
+                    continue
+                if m.status != 'slp' and not (ep is not None and ep.get('fainted')):
                     self._sleep.pop(key, None)
                     continue
                 state = m.get('statusState') or {}
@@ -185,7 +199,8 @@ class AnchorTracker:
                         self._count('sleep_attempts_in_application_step')
                     initial = time + u * step['attempts'] - step['refund'] if isinstance(time, int) else None
                     ep['initial'] = initial
-                    if ep['rest'] != m.rest_sleep:
+                    rest_now = state.get('startTime') == 3      # read from statusState: valid on the faint turn too
+                    if ep['rest'] != rest_now:
                         problems.append(f'Rest origin on the log {ep["rest"]} but startTime {state.get("startTime")!r}')
                     if ep['rest'] and initial != 3:
                         problems.append(f'Rest initial timer {initial!r} != 3')
@@ -201,6 +216,8 @@ class AnchorTracker:
                 if skipped != ep['skipped']:
                     problems.append(f'skippedTime {skipped!r} != counted {ep["skipped"]}')
                 ep['time'] = time
+                if ep.get('fainted'):
+                    ep['frozen'] = True            # the faint-turn delta (same-turn attempts, application) checked above
                 self._sleep[key] = ep
                 for p in problems:
                     self.identity_failures += 1
@@ -210,13 +227,13 @@ class AnchorTracker:
 
     def _sleep_expected(self, m):
         ep = self._sleep.get((m.side, m.physical))
-        if ep is None or m.status != 'slp':
+        if ep is None or (m.status != 'slp' and not ep.get('fainted')):
             return None
         count = ep['attempts'] - ep['refunded']
         if self.corrupt == 'timer_off_by_one' and ep['attempts']:
             count += 1
-        return dict(count=count, skipped=ep['skipped'], rest=bool(ep['rest']),
-                    remaining=(m.get('statusState') or {}).get('time'))
+        remaining = ep['time'] if ep.get('fainted') else (m.get('statusState') or {}).get('time')
+        return dict(count=count, skipped=ep['skipped'], rest=bool(ep['rest']), remaining=remaining)
 
     # ------------------------------------------------------------------ S-PP state
     def _pressure_extra(self, user, move, target, parts, mons, active_now, slot_targets):
@@ -383,6 +400,8 @@ class AnchorTracker:
             row = self._sleep_raw_row(b, cell, src, facts)
         elif anchor == 'S-SLEEP.normalized':
             row = self._sleep_column_row(b, cell, src, facts)
+        elif anchor == 'S-STATUS.token':
+            row = self._status_row(b, cell, src, facts)
         else:
             row = self._item_row(b, cell, src, facts)
         if wrong_mon:
@@ -391,6 +410,18 @@ class AnchorTracker:
         if refused:
             row['refused'] = sorted(refused)
         return [row]
+
+    def _status_row(self, b, cell, m, facts):
+        """The categorical status each reader shows. Alive: the simulator's status ('' for none). Fainted: the
+        OPPONENT role holds the member's last pre-faint status (the registered fainted-member rule); the OWN role is
+        cleared to none (the encoders gate an own member's status and sleep on alive)."""
+        values = {r: (None if f is None else (f.status or '')) for r, f in facts.items()}
+        if fainted(m):
+            held = 'slp' if self.history.frozen_rest(m) is not None else self._last_status.get((m.side, m.physical), '')
+            expected = '' if cell['role'] == 'own' else held
+        else:
+            expected = m.status or ''
+        return self._compare(b, cell, expected, values, facts)
 
     def _sleep_raw_row(self, b, cell, m, facts):
         """(count, skipped, rest) against each reader's carry. The expected dict also carries the simulator's hidden
@@ -422,6 +453,9 @@ class AnchorTracker:
         exp = self._sleep_expected(m)
         if cell['classification'] != app.ANCHORED:
             return self._classified(b, cell, values)
+        if exp is not None and fainted(m) and cell['role'] == 'own':
+            exp = None      # an own fainted member's encoded sleep columns are cleared (gated on alive); its raw carry
+            #                 is held and checked separately (S-SLEEP.raw)
         if exp is None:
             expected = 0.0
         elif column == 'SLEEP_TURNS':
