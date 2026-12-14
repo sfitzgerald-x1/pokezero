@@ -148,18 +148,22 @@ class DeviceRuntimeTests(unittest.TestCase):
     """prepare_device_runtime passes the plan's law to the encoder as the contract's masks (compile_encoder captured)."""
 
     def masks_for(self, plan):
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         from pokezero import v5_worker as w
         from pokezero.live_protocol_actor import ActorContract
-        champion = ActorContract.champion()
+        declared = ActorContract.for_set_source('sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION)
         captured = {}
 
         def compile_encoder(source, dex, vocabulary, *, simulator_revision, checkpoint_sha256, feature_masks):
             captured.update(feature_masks)
             raise _Stop()
-        source = SimpleNamespace(metadata=SimpleNamespace(source_hash=champion.belief_set_source_hash))
-        inputs = SimpleNamespace(runtime=dict(showdown=dict(root='/unit/showdown')), plan=plan,
+        source = SimpleNamespace(metadata=SimpleNamespace(source_hash=declared.belief_set_source_hash))
+        runtime = dict(showdown=dict(root='/unit/showdown', commit=ENGINE_MECHANICS_REVISION),
+                       set_source=dict(name='sets-24c80eef', root='/unit/december'),
+                       mechanics_revision=ENGINE_MECHANICS_REVISION)
+        inputs = SimpleNamespace(runtime=runtime, plan=plan,
                                  vocabulary=dict(tokens=['a'], oov_buckets=1, aliases={}))
-        with (mock.patch('pokezero.randbat.load_gen3_randbat_source_cached', return_value=source),
+        with (mock.patch.object(w, 'declared_tables', return_value=SimpleNamespace(world=SimpleNamespace(source=source))),
               mock.patch('pokezero.dex.load_showdown_dex_cached', return_value=object()),
               mock.patch('gpu_engine.public_belief.compile_source', return_value=object()),
               mock.patch('gpu_engine.v4_encoder.compile_encoder', side_effect=compile_encoder)):
@@ -168,12 +172,13 @@ class DeviceRuntimeTests(unittest.TestCase):
         return captured
 
     def test_plan_law_reaches_the_encoder_masks(self):
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         from pokezero.live_protocol_actor import ActorContract
-        off = ActorContract.champion().encoder_masks()
-        self.assertEqual(self.masks_for(SimpleNamespace(pool_sha256='p' * 64)), off)
-        self.assertEqual(self.masks_for(SimpleNamespace(pool_sha256='p' * 64, self_moves=False, set_posterior_law=None)),
-                         off)
-        self.assertEqual(self.masks_for(SimpleNamespace(pool_sha256='p' * 64, self_moves=False, set_posterior_law=3)),
+        off = ActorContract.for_set_source('sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION).encoder_masks()
+        base = dict(pool_sha256='p' * 64, set_source='sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION)
+        self.assertEqual(self.masks_for(SimpleNamespace(**base)), off)
+        self.assertEqual(self.masks_for(SimpleNamespace(**base, self_moves=False, set_posterior_law=None)), off)
+        self.assertEqual(self.masks_for(SimpleNamespace(**base, self_moves=False, set_posterior_law=3)),
                          dict(off, set_posterior_law=3))
 
 
@@ -240,16 +245,22 @@ class TrainerTests(unittest.TestCase):
 class ActorLoadTests(unittest.TestCase):
     def test_fused_actor_load_follows_the_plan(self):
         from gpu_engine import v2_fused
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision, set_source
         from pokezero.posterior_law_flag import run_declaration
         model = object()
-        declared = lambda law: {'set_posterior_law': law, 'set_posterior_law_sha256': run_declaration(law)[1]}
-        cases = (({}, None, True), (declared(3), 3, True), ({}, 3, True),      # pre-law history admitted
-                 (declared(3), None, False), (declared(2), 3, False), ({'set_posterior_law': 3}, 3, False),
+        dec = {}
+        set_source.write_declaration(dec, 'sets-24c80eef')
+        mechanics_revision.write_declaration(dec, ENGINE_MECHANICS_REVISION)
+        declared = lambda law: dict(dec, set_posterior_law=law, set_posterior_law_sha256=run_declaration(law, 'sets-24c80eef')[1])
+        cases = ((dict(dec), None, True), (declared(3), 3, True), (dict(dec), 3, True),      # pre-law history admitted
+                 (declared(3), None, False), (declared(2), 3, False), (dict(dec, set_posterior_law=3), 3, False),
                  (dict(declared(3), set_posterior_law_sha256='a' * 64), 3, False))   # another law hash
         for meta, law, ok in cases:
             snapshot = SimpleNamespace(archive='a.npz', archive_sha256='a' * 64, checkpoint_sha256='b' * 64, iteration=2)
             plan = SimpleNamespace(model=SimpleNamespace(category_vocabulary_sha256='c' * 64,
-                label_vocabulary=SimpleNamespace(sha256='d' * 64)), self_moves=False, set_posterior_law=law)
+                label_vocabulary=SimpleNamespace(sha256='d' * 64)), self_moves=False, set_posterior_law=law,
+                set_source='sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION)
             with (mock.patch('gpu_engine.v5_model.load', return_value=(model, plan.model, meta)),
                   mock.patch('gpu_engine.private_self_moves.checked_actor_initializer', return_value=None),
                   mock.patch('gpu_engine.private_self_moves.check_run_actor', return_value=None)):

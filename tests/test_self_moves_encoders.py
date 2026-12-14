@@ -368,10 +368,13 @@ class B2SelfMovesTests(unittest.TestCase):
         import numpy as np
         from types import SimpleNamespace as NS
         from gpu_engine import phase_d_protocol_constructor as module
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero.live_protocol_actor import ActorContract
         from pokezero.recorded_encoder_runner import JaxRecordedAdapter, literal_history
         catalog = self.catalogs[True]
+        dec_contract = ActorContract.for_set_source('sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION)
         constructor = module.ProtocolConstructor(catalog=catalog, source=NS(binding_sha256='binding'),
-            metadata={}, owning_config=object(), count=16, saved_root_admission=False)
+            metadata={}, owning_config=object(), count=16, saved_root_admission=False, actor_contract=dec_contract)
         adapter = JaxRecordedAdapter(catalog, owner_side=0, compiled_functions=constructor.functions)
         reference = JaxRecordedAdapter(catalog, owner_side=0, compiled_functions=constructor.functions)
         reference.reset(stream_id=1, battle_id='self-moves-fixture')  # pre-merge #1972 reset ordering
