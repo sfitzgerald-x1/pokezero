@@ -74,6 +74,17 @@ def play(revision, scenario, count):
     return _PLAYED[key]
 
 
+_SOURCES = {}
+
+
+def bound_source(revision):
+    """The set source bound to this checkout: the April source (f5a5265143d423af) and the December search table pin."""
+    if revision not in _SOURCES:
+        from pokezero.search_tables import load_source
+        _SOURCES[revision] = load_source('pinned' if revision == APRIL else 'sets-24c80eef', ROOTS[revision])
+    return _SOURCES[revision]
+
+
 def world_revision(revision):
     """The revision production binds a reader to for this checkout's protocol."""
     from gpu_engine.public_moves import checkout_simulator_revision
@@ -117,7 +128,7 @@ class SleepTalkPressureWitness(unittest.TestCase):
                 self.assertEqual(pp, body_slam if move == 'Body Slam' else 15, (revision[:8], move))
 
     def test_own_pp_history_and_carry_match_the_later_request(self):
-        from pokezero.own_moves import move_key, own_move_states
+        from pokezero.own_moves import move_key, own_move_states, pressure_species
         from gpu_engine.phase_d_constructor_rules import own_pp_carry
         for revision in (APRIL, DECEMBER):
             bound = world_revision(revision)
@@ -125,12 +136,13 @@ class SleepTalkPressureWitness(unittest.TestCase):
                 with self.subTest(revision=revision[:8], move=move):
                     lines = history(battle, 'p1', 2)        # through the request after the drag (Chansey active)
                     current = json.loads(lines[-1][len('|request|'):])
+                    species = pressure_species(bound_source(revision))
                     rows = {s.ident: s for s in own_move_states(lines, current, maximum_pp=MAX_PP.get,
-                                                                 simulator_revision=bound)}
+                                                                 pressure_species=species, simulator_revision=bound)}
                     snorlax = rows['snorlax']
                     self.assertEqual(snorlax.reason, '')
                     self.assertEqual(dict(zip(map(move_key, snorlax.moves), snorlax.pp))['sleeptalk'], truth)
-                    carried = own_pp_carry(lines, current, MAX_PP, simulator_revision=bound)
+                    carried = own_pp_carry(lines, current, MAX_PP, simulator_revision=bound, pressure_species=species)
                     party = [r['ident'].split(': ')[1] for r in current['side']['pokemon']]
                     self.assertEqual(carried[party.index('Snorlax')][0], truth)
 
@@ -284,6 +296,25 @@ class DevicePressureWitness(unittest.TestCase):
                 observer = jax.jit(write)(state)
             got = [MAX_PP['sleeptalk'] - int(n) for n in observer.move_pp_used[:, 0, 1].tolist()]
             self.assertEqual(got, [truth for _, _, truth in cases], revision[:8])
+
+
+
+@unittest.skipUnless(ENABLED and all(ROOTS.values()), 'needs both simulator checkouts (held runner)')
+class PressureSpeciesWitness(unittest.TestCase):
+    """own_moves.pressure_species follows the bound set source; reports whether April's and December's sets differ."""
+
+    def test_each_checkouts_always_pressure_species(self):
+        from pokezero.own_moves import pressure_species
+        from test_own_moves import APRIL_PRESSURE_SPECIES
+        april, december = (pressure_species(bound_source(r)) for r in (APRIL, DECEMBER))
+        self.assertEqual(april, APRIL_PRESSURE_SPECIES)
+        report = dict(april=sorted(april), december=sorted(december), only_april=sorted(april - december),
+                      only_december=sorted(december - april))
+        out = os.environ.get('HELD_OUT')
+        if out:
+            Path(out, 'pressure_species.json').write_text(json.dumps(report, indent=1))
+        print('PRESSURE_SPECIES', json.dumps(report))
+        self.assertIn('dusclops', december)
 
 
 if __name__ == '__main__':

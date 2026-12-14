@@ -241,7 +241,9 @@ def retained_copy(state,public,request,lines,metadata,catalog,owner,*,simulator_
         if len(matches)!=1:raise ValueError('OWN_TRANSFORM_REQUEST_IDENTITY_UNAVAILABLE')
         request_slot=matches[0];row=request['side']['pokemon'][request_slot]
         maximum={_source_move(n):int(m['pp'])*8//5 for n,m in zip(v['moves'],metadata['moves']) if m and m.get('pp')}
-        _,saved=own_pp_carry(lines,request,maximum,transform_base=True,simulator_revision=simulator_revision);ledger=saved[request_slot]
+        from pokezero.own_moves import pressure_species
+        _,saved=own_pp_carry(lines,request,maximum,transform_base=True,simulator_revision=simulator_revision,
+            pressure_species=pressure_species(catalog.source));ledger=saved[request_slot]
         if ledger is None:raise ValueError('OWN_TRANSFORM_EVIDENCE_DISAGREES')
         typ,power=arrays['transform_hidden_power'][0,owner]
         resolved='hiddenpower'+normalize_id(v['types'][int(typ)])+str(int(power)) if typ else None

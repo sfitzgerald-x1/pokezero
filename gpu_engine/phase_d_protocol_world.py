@@ -1232,8 +1232,9 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
         physical=_write_held_counts(physical,yawns,_range_fact(inputs,root,_perish_counts,inputs.lines))
         encored=_mapped_encores(physical)   # read before the own update, which writes our own (zero) clock
         maximum_pp={live._source_move(metadata['vocabulary']['moves'][int(mid)]):int(metadata['moves'][int(mid)]['pp'])*8//5 for row in detached.own['moves'] for mid in row if mid}
+        from pokezero.own_moves import pressure_species
         own=dict(detached.own);own['pp']=np.asarray(_once(inputs,root,'own_pp',lambda:own_pp_carry(inputs.lines,state.self_request,maximum_pp,transform_base=True,
-            simulator_revision=state.belief_engine.simulator_revision)[0]),np.int32)
+            simulator_revision=state.belief_engine.simulator_revision,pressure_species=pressure_species(inputs.source.original))[0]),np.int32)
         if bool(own['transformed']):
             from .phase_d_transform import donor_slot,check_donor
             at=int(own['active']);d=donor_slot(physical.species[0,foe],own['transform_species'])
@@ -1365,11 +1366,12 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
         return ProtocolWorld(None,None,(str(error),),mapper_diagnostics=tuple(diagnostics))
 
 
-def _carried_root(public,detached,lines,metadata):
+def _carried_root(public,detached,lines,metadata,*,pressure_species):
+    # pressure_species: the bound world source's always-Pressure species (own_moves.pressure_species(source.original)).
     maximum={live._source_move(metadata['vocabulary']['moves'][int(mid)]):int(metadata['moves'][int(mid)]['pp'])*8//5 for row in detached.own['moves'] for mid in row if mid}
     materialized=public.context.public_materialization_state
     carried,saved=own_pp_carry(lines,materialized.self_request,maximum,transform_base=True,
-        simulator_revision=materialized.belief_engine.simulator_revision)
+        simulator_revision=materialized.belief_engine.simulator_revision,pressure_species=pressure_species)
     own={**detached.own,'pp':np.asarray(carried,np.int32)}
     if bool(own['transformed']):
         ledger=saved[int(own['active'])]
@@ -1400,7 +1402,7 @@ def _transform_history(physical,detached,metadata):
     return physical._replace(**updates)
 
 
-def diagnostic_inputs(public,detached,*,lines,metadata):
+def diagnostic_inputs(public,detached,*,lines,metadata,pressure_species):
     """No sample/spec fabricated: current-source independent input checks.
 
     World-dependent statuses remain UNKNOWN until production supplies them.
@@ -1409,7 +1411,7 @@ def diagnostic_inputs(public,detached,*,lines,metadata):
     blocking refusal or infer CLEAR from an absent diagnostic row.
     """
     checks=list(tail.inspect_facts(public.context.public_materialization_state.self_request,public.materialization_payload,lines)[0])
-    try:_carried_root(public,detached,lines,metadata)
+    try:_carried_root(public,detached,lines,metadata,pressure_species=pressure_species)
     except (ValueError,KeyError,IndexError,TypeError) as error:checks.append(dict(kind=str(error),status='TRIGGERED',fatal=True))
     else:checks.append(dict(kind='OWN_PP_EXACT_CARRY',status='CLEAR',fatal=False))
     try:removed=_removed_items(public.materialization_payload,detached,metadata,lines)
@@ -1448,7 +1450,8 @@ def sample(root,detached,*,lines,catalog,source,metadata,config,battle_id,seed,c
     if count not in (2,8,16,32,64):raise ValueError('declared2/8/16/32/64 world budget required')
     if detached.source_binding_sha256!=source.binding_sha256:
         raise live.Refusal('SAME_PUBLIC_ROOT_SOURCE_BINDING_REQUIRED')
-    detached=_carried_root(root,detached,lines,metadata)
+    from pokezero.own_moves import pressure_species
+    detached=_carried_root(root,detached,lines,metadata,pressure_species=pressure_species(source.original))
     return assemble((world_range(root,detached,start=0,stop=count,lines=lines,catalog=catalog,source=source,metadata=metadata,
         config=config,battle_id=battle_id,seed=seed,count=count,
         **(dict(experimental_public_level_worlds=True) if experimental_public_level_worlds else {})),),count=count)

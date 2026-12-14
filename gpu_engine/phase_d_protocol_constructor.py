@@ -178,7 +178,8 @@ class ProtocolConstructor:
                     defer_sleep=True,protocol_facts=facts,lines=lines,bind_joint_root=joint_plan is not None)
                 if detached.source_binding_sha256!=self.source.binding_sha256:
                     raise worlds.Refusal('SAME_PUBLIC_ROOT_SOURCE_BINDING_REQUIRED')
-                detached=protocol._carried_root(public,detached,lines,self.metadata)
+                from pokezero.own_moves import pressure_species
+                detached=protocol._carried_root(public,detached,lines,self.metadata,pressure_species=pressure_species(self.source.original))
                 if narrowing:
                     from .set_posterior_features import compile_inputs,attach_root
                     feature_inputs=compile_inputs(joint_plan.feature_payload,self.catalog,adapter.state,

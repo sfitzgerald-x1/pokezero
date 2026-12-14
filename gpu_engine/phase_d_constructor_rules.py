@@ -49,7 +49,7 @@ def _end_transform(ledger,base,identity):
     else:ledger[identity]=value
 
 
-def own_pp_carry(lines,request,maximum_pp,*,transform_base=False,simulator_revision=None):
+def own_pp_carry(lines,request,maximum_pp,*,pressure_species,transform_base=False,simulator_revision=None):
     """Latest owning active PP, plus only public costs after that snapshot.
 
     Costs before a later owning request are overwritten by that exact packet.
@@ -59,7 +59,8 @@ def own_pp_carry(lines,request,maximum_pp,*,transform_base=False,simulator_revis
     from the -transform line and restored when the member leaves the field
     (switch, drag or faint), as Showdown restores its base move slots.
     No peer request, sampled ability, or hidden PP is used. A foe's Pressure is public when announced or when its
-    species' every Gen 3 set has it (own_moves.PRESSURE_SPECIES: Gen 3 never announces Pressure on switch-in).
+    species' every set in the bound set source has it (`pressure_species`, own_moves.pressure_species(source), required:
+    Gen 3 never announces Pressure on switch-in).
 
     `transform_base` (Transform's constructor, gpu_engine/transform.py) also returns the base ledger of a CURRENTLY
     transformed own active: (result, base), base a list in request party order, None for every other member and for
@@ -111,7 +112,7 @@ def own_pp_carry(lines,request,maximum_pp,*,transform_base=False,simulator_revis
             side=p[2][:2];identity=_identity(p[2])
             if side==owner and active.get(side) in base and active[side]!=identity:_end_transform(ledger,base,active[side])
             # Pressure is public through the species for a foe whose every set has it (own_moves.switch_in_ability).
-            active[side]=identity;ability[side]=switch_in_ability(p[3])
+            active[side]=identity;ability[side]=switch_in_ability(p[3],pressure_species=pressure_species)
             if side==owner:
                 if identity not in identities:raise ValueError('OWN_PP_PUBLIC_IDENTITY_UNAVAILABLE')
                 seen.add(identity)

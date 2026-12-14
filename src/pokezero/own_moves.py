@@ -32,21 +32,48 @@ from .belief import (
 from .dex import normalize_id
 from .tier2 import canonical_move_id
 
-__all__ = ("OwnMoveHistory", "OwnMoveState", "own_move_states", "move_label", "move_key", "PRESSURE_SPECIES", "switch_in_ability")
+__all__ = ("OwnMoveHistory", "OwnMoveState", "own_move_states", "move_label", "move_key", "pressure_species", "switch_in_ability")
 
 
-# The Gen 3 Random Battle species whose every set has Pressure (the pinned gen3 source, f5a5265143d423af;
-# tests/test_own_moves.py checks it against the source). Gen 3 never announces Pressure on switch-in, but against one of
-# these foes the extra PP charge is public through its species. Aerodactyl (Pressure or Rock Head) stays unknown until
-# announced.
-PRESSURE_SPECIES = frozenset(("absol", "articuno", "deoxys", "deoxysattack", "deoxysdefense", "deoxysspeed", "dusclops",
-                              "entei", "hooh", "lugia", "mewtwo", "moltres", "raikou", "suicune", "zapdos"))
+_PRESSURE_SPECIES_CACHE: dict = {}
 
 
-def switch_in_ability(details: str) -> str:
+def pressure_species(source) -> frozenset:
+    """The species whose every set in the BOUND set source has Pressure: Gen 3 never announces Pressure on switch-in, but
+    against one of these foes the extra PP charge is public through its species (a species with some other ability among
+    its sets, such as Aerodactyl's Rock Head, stays unknown until announced).
+
+    `source` is the set source the caller is bound to: a Gen3RandbatSource (its universes) or the encoder catalog's
+    compiled public source (public_belief.SourceTables: species names and variants), whose sets are that source's.
+    Cached per source object."""
+    held = _PRESSURE_SPECIES_CACHE.get(id(source))
+    if held is not None and held[0] is source:
+        return held[1]
+    universes = getattr(source, "universes", None)
+    if universes is not None:
+        rows = ((key, universe.variants) for key, universe in universes.items())
+    elif hasattr(source, "species_names") and hasattr(source, "variants"):
+        rows = zip(source.species_names[1:], source.variants[1:])
+    else:
+        raise TypeError(f"pressure_species needs a bound set source, got {type(source).__name__}")
+    species = frozenset(normalize_id(name) for name, variants in rows
+                        if variants and all(normalize_id(v.ability or "") == "pressure" for v in variants))
+    if len(_PRESSURE_SPECIES_CACHE) >= 16:
+        _PRESSURE_SPECIES_CACHE.pop(next(iter(_PRESSURE_SPECIES_CACHE)))
+    _PRESSURE_SPECIES_CACHE[id(source)] = (source, species)
+    return species
+
+
+def _species_set(value) -> frozenset:
+    if type(value) is not frozenset or not all(type(name) is str for name in value):
+        raise TypeError("pressure_species must be the bound source's frozenset of species ids (own_moves.pressure_species)")
+    return value
+
+
+def switch_in_ability(details: str, *, pressure_species: frozenset) -> str:
     """The ability a switch / drag / replace line makes public before any announcement: Pressure for a species whose
-    every set has it (PRESSURE_SPECIES), else none."""
-    return "pressure" if normalize_id(str(details).split(",", 1)[0]) in PRESSURE_SPECIES else ""
+    every set in the bound source has it (`pressure_species`, own_moves.pressure_species(source)), else none."""
+    return "pressure" if normalize_id(str(details).split(",", 1)[0]) in _species_set(pressure_species) else ""
 
 
 class OwnMoveState(NamedTuple):
@@ -90,20 +117,24 @@ def _end_transform(ledger: dict, base: dict, identity: str) -> None:
 
 
 def own_move_states(lines: Sequence[str], request: Mapping, *, maximum_pp: Callable[[str], int],
-                    simulator_revision: str | None = None) -> tuple[OwnMoveState, ...]:
+                    pressure_species: frozenset, simulator_revision: str | None = None) -> tuple[OwnMoveState, ...]:
     """Per row of ``request['side']['pokemon']`` (request order): the real moves and exact PP (module docstring).
 
     ``lines`` is the owner's protocol history up to and including ``request`` (``|request|`` lines included, another
     seat's requests ignored); ``maximum_pp(key)`` is the catalog max PP of a move key (a Pokemon never active and never
-    moved has full PP). ``simulator_revision`` is the revision of the simulator that wrote ``lines`` (OwnMoveHistory).
+    moved has full PP). ``pressure_species`` is the bound set source's always-Pressure species (pressure_species(source)).
+    ``simulator_revision`` is the revision of the simulator that wrote ``lines`` (OwnMoveHistory).
     """
-    return OwnMoveHistory(simulator_revision=simulator_revision).states(lines, request, maximum_pp=maximum_pp)
+    return OwnMoveHistory(simulator_revision=simulator_revision, pressure_species=pressure_species).states(
+        lines, request, maximum_pp=maximum_pp)
 
 
 class OwnMoveHistory:
     """One encoder's real movesets and PP ledger, continued only from an identical literal prefix."""
 
-    def __init__(self, *, simulator_revision: str | None = None):
+    def __init__(self, *, pressure_species: frozenset, simulator_revision: str | None = None):
+        # The bound set source's always-Pressure species (pressure_species(source)); required, never a default list.
+        self.pressure_species = _species_set(pressure_species)
         # The revision of the simulator that wrote the history; it selects the revision-dependent charges (the replay-rule
         # registry's record for it, read through belief.replay_rules_of). Without one, a charge that depends on it refuses the team's PP
         # (OWN_PP_SIMULATOR_REVISION_REQUIRED), as own_pp_carry refuses; it is never guessed.
@@ -183,7 +214,7 @@ class OwnMoveHistory:
                 if side == owner and active.get(side) in base and active[side] != identity:
                     _end_transform(ledger, base, active[side])
                 active[side] = identity
-                ability[side] = switch_in_ability(p[3])
+                ability[side] = switch_in_ability(p[3], pressure_species=self.pressure_species)
                 if side == owner and identity not in self.roster:
                     self.pp_reason = "OWN_PP_PUBLIC_IDENTITY_UNAVAILABLE"
                     return

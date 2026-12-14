@@ -1,4 +1,5 @@
 """Owning/public fact transport controls, no game or native oracle execution."""
+from test_own_moves import APRIL_PRESSURE_SPECIES
 import copy
 from dataclasses import replace
 import json
@@ -36,11 +37,11 @@ class OwnPPCarry(unittest.TestCase):
         first=packet();last=packet(active=1,pp=12,order=tuple('bacdef'))
         lines=('|start','|switch|p1a: a|a, L100|100/100','|switch|p2a: x|x, L100|100/100','|-ability|p2a: x|Pressure',request(first),
             '|move|p1a: a|Tackle|p2a: x','|drag|p1a: b|b, L100|100/100',request(last))
-        actual=own_pp_carry(lines,last,{'tackle':16})
+        actual=own_pp_carry(lines,last,{'tackle':16},pressure_species=APRIL_PRESSURE_SPECIES)
         self.assertEqual([v[0] for v in actual],[12,3,16,16,16,16])
         # Later active packet replaces ALL earlier cost arithmetic, never max PP.
         newer=packet(pp=2)
-        self.assertEqual(own_pp_carry(lines+(request(newer),),newer,{'tackle':16})[0][0],2)
+        self.assertEqual(own_pp_carry(lines+(request(newer),),newer,{'tackle':16},pressure_species=APRIL_PRESSURE_SPECIES)[0][0],2)
 
     def test_called_move_and_locked_charge_release_do_not_spend_twice(self):
         first=packet(move='solarbeam');locked=packet(move='solarbeam');locked['active'][0]['moves']=[dict(id='solarbeam',disabled=False)]
@@ -48,24 +49,24 @@ class OwnPPCarry(unittest.TestCase):
         lines=('|start','|switch|p1a: a|a, L100|100/100',request(first),'|move|p1a: a|Solar Beam||[still]',
             '|-prepare|p1a: a|Solar Beam',request(locked),'|move|p1a: a|Solar Beam|p2a: x|[from] lockedmove',
             '|drag|p1a: b|b, L100|100/100',request(last))
-        self.assertEqual(own_pp_carry(lines,last,{'solarbeam':16})[0][0],4)
+        self.assertEqual(own_pp_carry(lines,last,{'solarbeam':16},pressure_species=APRIL_PRESSURE_SPECIES)[0][0],4)
         forced=copy.deepcopy(first);forced.pop('active');forced['forceSwitch']=[True]
-        self.assertEqual(own_pp_carry(lines[:6]+(request(forced),)+lines[6:],last,{'solarbeam':16})[0][0],4)
+        self.assertEqual(own_pp_carry(lines[:6]+(request(forced),)+lines[6:],last,{'solarbeam':16},pressure_species=APRIL_PRESSURE_SPECIES)[0][0],4)
         first=packet(move='sleeptalk');last=packet(active=1,move='sleeptalk')
         lines=('|start','|switch|p1a: a|a, L100|100/100',request(first),'|move|p1a: a|Sleep Talk|p1a: a',
             '|move|p1a: a|Tackle|p2a: x|[from] move: Sleep Talk','|switch|p1a: b|b, L100|100/100',request(last))
-        self.assertEqual(own_pp_carry(lines,last,{'sleeptalk':16})[0][0],4)
+        self.assertEqual(own_pp_carry(lines,last,{'sleeptalk':16},pressure_species=APRIL_PRESSURE_SPECIES)[0][0],4)
 
     def test_missing_history_or_pp_mutation_refuses_until_exact_refresh(self):
         first=packet();last=packet(active=1)
         lines=('|start','|switch|p1a: a|a, L100|100/100',request(first),'|move|p2a: x|Spite|p1a: a',
             '|switch|p1a: b|b, L100|100/100',request(last))
-        with self.assertRaisesRegex(ValueError,'OWN_PP_NONMOVE_CHANGE_UNAVAILABLE'):own_pp_carry(lines,last,{'tackle':16})
+        with self.assertRaisesRegex(ValueError,'OWN_PP_NONMOVE_CHANGE_UNAVAILABLE'):own_pp_carry(lines,last,{'tackle':16},pressure_species=APRIL_PRESSURE_SPECIES)
         refreshed=packet(pp=1)
-        self.assertEqual(own_pp_carry(lines+(request(refreshed),),refreshed,{'tackle':16})[0][0],1)
-        with self.assertRaisesRegex(ValueError,'COMPLETE_UNIQUE_START'):own_pp_carry(lines[1:],last,{'tackle':16})
+        self.assertEqual(own_pp_carry(lines+(request(refreshed),),refreshed,{'tackle':16},pressure_species=APRIL_PRESSURE_SPECIES)[0][0],1)
+        with self.assertRaisesRegex(ValueError,'COMPLETE_UNIQUE_START'):own_pp_carry(lines[1:],last,{'tackle':16},pressure_species=APRIL_PRESSURE_SPECIES)
         foreign=copy.deepcopy(last);foreign['side']['id']='p2'
-        with self.assertRaises(ValueError):own_pp_carry(lines+(request(foreign),),last,{'tackle':16})
+        with self.assertRaises(ValueError):own_pp_carry(lines+(request(foreign),),last,{'tackle':16},pressure_species=APRIL_PRESSURE_SPECIES)
 
 class SleepFacts(unittest.TestCase):
     def test_declared_support_and_one_unit_early_bird_refunds(self):

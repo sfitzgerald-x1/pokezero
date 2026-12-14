@@ -4,13 +4,18 @@ Pure Python. Owner p1 with an authored team; each case is an owning-wire history
 gpu_engine.phase_d_constructor_rules.own_pp_carry (the constructor's world PP) succeeds, own_move_states' PP must equal
 it for every non-transformed member (the per-mon port's contract).
 
-The foe Absol's every Gen 3 Random Battle set has Pressure (own_moves.PRESSURE_SPECIES), so its unannounced Pressure is
+The foe Absol's every Gen 3 Random Battle set has Pressure (APRIL_PRESSURE_SPECIES, the April source's), so its unannounced Pressure is
 public through the species from its switch-in: a foe-targeted move costs 2 there."""
 import json
 import os
 import unittest
 
-from pokezero.own_moves import PRESSURE_SPECIES, OwnMoveHistory, move_key, move_label, own_move_states
+from pokezero.own_moves import OwnMoveHistory, move_key, move_label, own_move_states, pressure_species
+
+# The always-Pressure species of the April Gen 3 Random Battle source (f5a5265143d423af), the source these authored
+# histories are bound to; PressureSpeciesSourceTests derives it from that source.
+APRIL_PRESSURE_SPECIES = frozenset(("absol", "articuno", "deoxys", "deoxysattack", "deoxysdefense", "deoxysspeed",
+                                    "dusclops", "entei", "hooh", "lugia", "mewtwo", "moltres", "raikou", "suicune", "zapdos"))
 
 MAX = {'bodyslam': 24, 'rest': 16, 'sleeptalk': 16, 'curse': 16, 'thunderbolt': 24, 'hiddenpower': 24, 'explosion': 8,
        'hypnosis': 32, 'return': 32, 'toxic': 16, 'transform': 16, 'surf': 24, 'icebeam': 16, 'protect': 16,
@@ -58,12 +63,13 @@ DECEMBER = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
 
 def states(lines, current, simulator_revision=None):
     return {s.ident: s for s in own_move_states(tuple(lines) + (line(current),), current, maximum_pp=maximum,
-                                                simulator_revision=simulator_revision)}
+                                                pressure_species=APRIL_PRESSURE_SPECIES, simulator_revision=simulator_revision)}
 
 
 def carry(lines, current, simulator_revision=None):
     from gpu_engine.phase_d_constructor_rules import own_pp_carry
-    return own_pp_carry(tuple(lines) + (line(current),), current, MAX, simulator_revision=simulator_revision)
+    return own_pp_carry(tuple(lines) + (line(current),), current, MAX, simulator_revision=simulator_revision,
+                        pressure_species=APRIL_PRESSURE_SPECIES)
 
 
 class MoveIdTests(unittest.TestCase):
@@ -85,7 +91,7 @@ class OwnMoveStateTests(unittest.TestCase):
             self.assertEqual([by_key[move_key(m)] for m in row['moves']] + [0] * (4 - len(row['moves'])), pp, name)
 
     def test_incremental_prefixes_rewinds_and_invalid_suffix(self):
-        history = OwnMoveHistory()
+        history = OwnMoveHistory(pressure_species=APRIL_PRESSURE_SPECIES)
         opening = request('Snorlax')
         switch = request('Gengar', rqid=2)
         prefix = START + (line(opening),)
@@ -95,11 +101,11 @@ class OwnMoveStateTests(unittest.TestCase):
         no_charge = prefix + charges[-1:] + (line(switch),)
         for lines, pkt in ((prefix, opening), (branch, switch), (branch, switch), (no_charge, switch), (prefix, opening)):
             self.assertEqual(history.states(lines, pkt, maximum_pp=MAX.get),
-                             own_move_states(lines, pkt, maximum_pp=MAX.get))
+                             own_move_states(lines, pkt, maximum_pp=MAX.get, pressure_species=APRIL_PRESSURE_SPECIES))
         with self.assertRaises(ValueError):
             history.states(prefix + charges + ('|request|{',), switch, maximum_pp=MAX.get)
         self.assertEqual(history.states(branch, switch, maximum_pp=MAX.get),
-                         own_move_states(branch, switch, maximum_pp=MAX.get))
+                         own_move_states(branch, switch, maximum_pp=MAX.get, pressure_species=APRIL_PRESSURE_SPECIES))
         known = {row.ident: row for row in history.states(branch, switch, maximum_pp=MAX.get)}
         self.assertEqual(known['snorlax'].pp[0], 22)
 
@@ -183,7 +189,7 @@ class OwnMoveStateTests(unittest.TestCase):
         copied = ('swordsdance', 'shadowball', 'bodyslam', 'protect')
         r = request('Ditto', {m: 5 for m in copied}, rqid=9, active_moves=copied)
         lines = ('|start', '|switch|p1a: Ditto|Ditto, L80|300/300', '|-transform|p1a: Ditto|p2a: Absol', line(r))
-        got = {s.ident: s for s in own_move_states(lines, r, maximum_pp=maximum)}
+        got = {s.ident: s for s in own_move_states(lines, r, maximum_pp=maximum, pressure_species=APRIL_PRESSURE_SPECIES)}
         # The only request postdates Ditto's -transform, so it lists the copies: the real set is unknown (never the
         # copies), and the PP with it; the other members' sets are read from that request.
         self.assertEqual((got['ditto'].moves, got['ditto'].pp, got['ditto'].reason), ((), None, 'OWN_REAL_MOVESET_UNAVAILABLE'))
@@ -232,7 +238,7 @@ class OwnMoveStateTests(unittest.TestCase):
 
     def test_incomplete_history_refuses_every_member(self):
         r = request('Snorlax', rqid=1)
-        got = own_move_states((line(r),), r, maximum_pp=maximum)
+        got = own_move_states((line(r),), r, maximum_pp=maximum, pressure_species=APRIL_PRESSURE_SPECIES)
         self.assertTrue(all(s.pp is None and s.reason == 'OWN_PP_COMPLETE_UNIQUE_START_HISTORY_REQUIRED' for s in got))
         self.assertEqual(got[0].moves, ('bodyslam', 'rest', 'sleeptalk', 'curse'))
 
@@ -307,21 +313,44 @@ class SleepTalkPressureRevisionTests(unittest.TestCase):
         for revision in ('0' * 40, DECEMBER[:8], DECEMBER.encode()):
             with self.subTest(revision=revision):
                 with self.assertRaises(SimulatorRevisionError):
-                    OwnMoveHistory(simulator_revision=revision)
+                    OwnMoveHistory(simulator_revision=revision, pressure_species=APRIL_PRESSURE_SPECIES)
                 with self.assertRaises(SimulatorRevisionError):
                     carry(START, request('Snorlax', rqid=1), revision)
 
 
 class PressureSpeciesSourceTests(unittest.TestCase):
-    @unittest.skipUnless(os.environ.get('SHOWDOWN_ROOT'), 'needs the pinned Showdown source')
-    def test_pressure_species_are_the_sources_always_pressure_species(self):
-        from pokezero.dex import normalize_id
+    @unittest.skipUnless(os.environ.get('SHOWDOWN_ROOT') or os.environ.get('POKEZERO_SHOWDOWN_ROOT'), 'needs the April source')
+    def test_the_april_sources_always_pressure_species(self):
         from pokezero.randbat import load_gen3_randbat_source_cached
-        source = load_gen3_randbat_source_cached(os.environ['SHOWDOWN_ROOT'])
-        always = {key for key, universe in source.universes.items()
-                  if universe.variants and all(normalize_id(v.ability or '') == 'pressure' for v in universe.variants)}
+        source = load_gen3_randbat_source_cached(os.environ.get('SHOWDOWN_ROOT') or os.environ['POKEZERO_SHOWDOWN_ROOT'])
         self.assertEqual(source.metadata.source_hash, 'f5a5265143d423af')
-        self.assertEqual(always, set(PRESSURE_SPECIES))
+        self.assertEqual(pressure_species(source), APRIL_PRESSURE_SPECIES)
+        self.assertIs(pressure_species(source), pressure_species(source))   # cached per source
+
+    def test_the_set_follows_the_source_it_is_given(self):
+        from types import SimpleNamespace as NS
+        pressure, rock_head = NS(ability='Pressure'), NS(ability='Rock Head')
+        source = NS(universes={'absol': NS(variants=(pressure, pressure)), 'aerodactyl': NS(variants=(pressure, rock_head)),
+                               'snorlax': NS(variants=())})
+        self.assertEqual(pressure_species(source), frozenset({'absol'}))
+        tables = NS(species_names=('', 'Deoxys-Attack', 'Aerodactyl'), variants=((), (pressure,), (pressure, rock_head)))
+        self.assertEqual(pressure_species(tables), frozenset({'deoxysattack'}))
+        with self.assertRaises(TypeError):
+            pressure_species(object())
+
+    def test_no_reader_has_a_default_species_list(self):
+        import inspect
+        from gpu_engine.phase_d_constructor_rules import own_pp_carry
+        from pokezero.own_moves import switch_in_ability
+        for function, name in ((own_move_states, 'pressure_species'), (own_pp_carry, 'pressure_species'),
+                               (switch_in_ability, 'pressure_species'), (OwnMoveHistory.__init__, 'pressure_species')):
+            parameter = inspect.signature(function).parameters[name]
+            self.assertIs(parameter.default, inspect.Parameter.empty, function.__qualname__)
+            self.assertIs(parameter.kind, inspect.Parameter.KEYWORD_ONLY, function.__qualname__)
+        with self.assertRaises(TypeError):
+            OwnMoveHistory(pressure_species={'absol'})   # a mutable set is not a bound source's frozenset
+        from pokezero import own_moves
+        self.assertFalse(hasattr(own_moves, 'PRESSURE_SPECIES'))   # no module-level list to fall back to
 
 
 if __name__ == '__main__':
