@@ -2673,10 +2673,13 @@ class MutationDriverTests(unittest.TestCase):
     def run_probes(self, mutated=()):
         from gpu_engine import table_gate_mutations as M
 
-        def deep(n):
+        def deep(n):        # two alternating functions: no repeated frame for the formatter to compress
             if n == 0:
                 raise KeyError('the innermost frame')
-            return deep(n - 1)
+            return deeper(n - 1)
+
+        def deeper(n):
+            return deep(n)
 
         class Probes(unittest.TestCase):
             def test_long(self):
@@ -2709,7 +2712,7 @@ class MutationDriverTests(unittest.TestCase):
         self.assertGreater(len(long['traceback']), 4000, 'the whole traceback (60 frames deep), not a tail')
         self.assertEqual([c['type'] for c in long['exceptions']], ['builtins.AssertionError', 'builtins.KeyError'])
         self.assertEqual(long['exceptions'][1]['link'], 'cause')
-        self.assertGreaterEqual(len(long['exceptions'][1]['frames']), 60)
+        self.assertGreaterEqual(len(long['exceptions'][1]['frames']), 2 * 60, 'every frame of the recursion, structured')
         self.assertTrue(all(set(f) == {'file', 'line', 'function'} for f in long['exceptions'][1]['frames']))
         subtests = [r for r in driven['details'] if r['test'].endswith('test_subtests')]
         self.assertEqual(len(subtests), 2, 'every failing subtest kept, not one per test id')
