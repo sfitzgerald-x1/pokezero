@@ -128,8 +128,8 @@ _BA, _BT, _MV = 'sim/battle-actions.ts', 'sim/battle.ts', 'data/moves.ts'
 
 FIELDS: tuple[FieldSpec, ...] = (
     FieldSpec(
-        'pressure_extra_pp', REPLAYED, ('called_move', 'pp_bearing_caller'),
-        {A: 'called_move', S: 'pp_bearing_caller'},
+        'pressure_extra_pp', REPLAYED, ('charged_to_called_move', 'charged_to_pp_bearing_caller'),
+        {A: 'charged_to_called_move', S: 'charged_to_pp_bearing_caller'},
         {A: (_src(_G3S, 'pokemon.deductPP(move, extraPP);'),
              _src(_G3S, 'callerMoveForPressure', False)),
          S: (_src(_G3S, 'pokemon.deductPP(callerMoveForPressure || move, extraPP);'),)},
@@ -174,8 +174,8 @@ FIELDS: tuple[FieldSpec, ...] = (
         'An entry-hazard knock-out during a simultaneous replacement no longer skips the other '
         "entrant's entry; replacements can be requested while other switches are queued."),
     FieldSpec(
-        'entry_ability_after_hazard_ko', REPLAYED, ('doomed_entrant', 'replacement'),
-        {A: 'doomed_entrant', S: 'replacement'},
+        'entry_ability_after_hazard_ko', REPLAYED, ('targets_doomed_entrant', 'targets_replacement'),
+        {A: 'targets_doomed_entrant', S: 'targets_replacement'},
         {A: (_src(_BA, 'return !!pokemon.hp;', False),),
          S: (_src(_BA, 'return !!pokemon.hp;'),)},
         Markers(names=('intimidate', 'ability: trace'), events=('ability: Intimidate', 'ability: Trace'), patterns=(r"""['\"]trace['\"]""",)),
@@ -206,8 +206,8 @@ FIELDS: tuple[FieldSpec, ...] = (
         "A drag runs its switch-in at once and can sort a previously active tied entrant on its "
         'retained Speed.'),
     FieldSpec(
-        'sleep_skipped_time_refund', REPLAYED, ('switch_in', 'switch_out'),
-        {A: 'switch_in', S: 'switch_out'},
+        'sleep_skipped_time_refund', REPLAYED, ('refund_at_switch_in', 'refund_at_switch_out'),
+        {A: 'refund_at_switch_in', S: 'refund_at_switch_out'},
         {A: (_src(_G3C, 'onSwitchIn(target) { this.effectState.time += this.effectState.skippedTime;'),),
          S: (_src(_G3C, 'onSwitchOut(target) { this.effectState.time += this.effectState.skippedTime;'),)},
         Markers(names=('skipped time', 'sleep refund', 'sleep skipped'), leaves=('sleep_skipped',)),

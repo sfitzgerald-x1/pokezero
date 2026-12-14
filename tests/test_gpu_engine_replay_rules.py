@@ -18,21 +18,21 @@ SUCCESSOR = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
 # The expected records, written out independently of the registry's own table.
 EXPECTED = {
     CHAMPION: dict(
-        pressure_extra_pp='called_move', white_herb_entry_drop='after_entry',
+        pressure_extra_pp='charged_to_called_move', white_herb_entry_drop='after_entry',
         encore_without_queued_move='extra_turn', simultaneous_weather='sorted_switch_in',
         forecast_with_suppressor='on_switch_in', spikes_ko_replacement='skips_other_entry',
-        entry_ability_after_hazard_ko='doomed_entrant', knocked_off_item='never_received',
+        entry_ability_after_hazard_ko='targets_doomed_entrant', knocked_off_item='never_received',
         tied_switch_in_sorts='per_switcher_update', phazing_switch_in='queued_run_switch',
-        sleep_skipped_time_refund='switch_in', pursuit_faint_order='win_check_first',
+        sleep_skipped_time_refund='refund_at_switch_in', pursuit_faint_order='win_check_first',
         truant_state='clock_only', grudge_source='unless_source_fainted',
         hazard_ko_source_cleanup='post_switch_update'),
     SUCCESSOR: dict(
-        pressure_extra_pp='pp_bearing_caller', white_herb_entry_drop='during_entry',
+        pressure_extra_pp='charged_to_pp_bearing_caller', white_herb_entry_drop='during_entry',
         encore_without_queued_move='no_extra_turn', simultaneous_weather='last_surviving_setter',
         forecast_with_suppressor='after_entry_hazard', spikes_ko_replacement='queued_replacement',
-        entry_ability_after_hazard_ko='replacement', knocked_off_item='stripped_on_switch_in',
+        entry_ability_after_hazard_ko='targets_replacement', knocked_off_item='stripped_on_switch_in',
         tied_switch_in_sorts='grouped_run_switch', phazing_switch_in='immediate_retained_speed',
-        sleep_skipped_time_refund='switch_out', pursuit_faint_order='bench_entry_first',
+        sleep_skipped_time_refund='refund_at_switch_out', pursuit_faint_order='bench_entry_first',
         truant_state='clock_and_volatile', grudge_source='unless_source_hp_zero',
         hazard_ko_source_cleanup='next_update'),
 }
@@ -164,7 +164,7 @@ class SpecificationMutationTests(unittest.TestCase):
     def test_read_only_containers_refuse_direct_writes_and_deletes(self):
         spec = rr.SPECS['pressure_extra_pp']
         with self.assertRaises(TypeError):
-            spec.values[CHAMPION] = 'pp_bearing_caller'
+            spec.values[CHAMPION] = 'charged_to_pp_bearing_caller'
         with self.assertRaises(TypeError):
             del spec.values[CHAMPION]
         with self.assertRaises(TypeError):
@@ -193,7 +193,7 @@ class SpecificationMutationTests(unittest.TestCase):
 
     def test_a_nested_value_changed_behind_the_read_only_view_is_refused_at_use(self):
         spec = rr.SPECS['pressure_extra_pp']
-        undo = self._swap(spec, 'values', {CHAMPION: 'pp_bearing_caller', SUCCESSOR: 'pp_bearing_caller'})
+        undo = self._swap(spec, 'values', {CHAMPION: 'charged_to_pp_bearing_caller', SUCCESSOR: 'charged_to_pp_bearing_caller'})
         try:
             self._refused_at_use()
         finally:
