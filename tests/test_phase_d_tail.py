@@ -325,7 +325,7 @@ class SpikesKoReplacementQueue(unittest.TestCase):
             with self.subTest(bad=bad),self.assertRaisesRegex(ValueError,'PUBLIC_REPLACEMENT_QUEUE_UNAVAILABLE'):
                 tail.restore(mapped.state,spec,cursors,dict(facts,replacement=dict(phase,queued_run_switch=bad)),metadata=meta,checks=[])
         with self.assertRaises(KeyError):
-            stale={k:v for k,v in phase.items() if k!='queued_run_switch'}
+            stale=dict(phase);del stale['queued_run_switch']
             tail.restore(mapped.state,spec,cursors,dict(facts,replacement=stale),metadata=meta,checks=[])
 
     def test_restore_reads_the_request_law_and_refuses_a_boundary_it_does_not_reproduce(self):
