@@ -368,7 +368,7 @@ class World:
         fixture was written under are pinned in tests/test_table_gate.py by a digest of their integer and boolean leaves
         only, and their float leaves are compared in-process)."""
         mine = cls.identity()
-        stored = {k: v for k, v in header.items() if k != 'provenance'}
+        stored = {k: v for k, v in header.items() if k not in ('provenance', 'snapshot_schema')}
         return sorted(k for k in set(mine) | set(stored) if k != 'metadata_sha256' and mine.get(k) != stored.get(k))
 
     @classmethod
