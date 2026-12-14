@@ -158,7 +158,7 @@ class ManifestTests(unittest.TestCase):
     def test_witness_evidence_shape_is_validated(self):
         document = self._covered()
         good = document['inventory'][-3]
-        for change in (dict(reader='W'), dict(token=1), dict(column=ITEM_HELD + 1), dict(step='4'), dict(case='')):
+        for change in (dict(reader='W'), dict(token=1), dict(column=ITEM_HELD + 1), dict(step='4'), dict(case=''), dict(seat=2)):
             broken = copy.deepcopy(document); broken['inventory'][-3]['evidence']['witness'][0].update(change)
             with self.assertRaises(m.ManifestError):
                 m.Manifest(broken)
@@ -192,6 +192,12 @@ class ManifestTests(unittest.TestCase):
             m.check_final_coverage(partial, observed)
         with self.assertRaises(m.ManifestError):
             m.check_final_coverage(self.document, observed)
+        seated = copy.deepcopy(document); seated['inventory'][-3]['evidence']['witness'][0]['seat'] = 1
+        self.assertEqual(m.citation_index(seated)['w/base|4'][0]['seat'], 1)
+        self.assertTrue(m.check_final_coverage(seated, [('w/base', 4, 'D', 8, 'numeric', ITEM_HELD, 1)]))
+        for wrong in ([('w/base', 4, 'D', 8, 'numeric', ITEM_HELD, 0)], observed):
+            with self.assertRaises(m.ManifestError):
+                m.check_final_coverage(seated, wrong)
 
     def test_helper_imports_only_the_standard_library(self):
         source = (ROOT / 'gpu_engine' / 'a2_manifest.py').read_text()

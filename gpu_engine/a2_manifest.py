@@ -118,9 +118,10 @@ def _rows(row):
             if (type(witness) is not list or not witness or any(
                     type(w) is not dict or type(w.get('case')) is not str or not w['case'] or type(w.get('step')) is not int
                     or w.get('reader') != reader or type(w.get('token')) is not int or not start <= w['token'] < stop
-                    or type(w.get('column')) is not int or not columns[0] <= w['column'] <= columns[1] for w in witness)):
-                raise ManifestError('witness evidence must cite observed writes {case, step, reader, token, column} '
-                                    "inside the row's reader, tokens and columns")
+                    or type(w.get('column')) is not int or not columns[0] <= w['column'] <= columns[1]
+                    or w.get('seat', 0) not in (0, 1) or type(w.get('seat', 0)) is not int for w in witness)):
+                raise ManifestError('witness evidence must cite observed writes {case, step, reader, token, column[, seat]} '
+                                    "inside the row's reader, tokens and columns (seat: the observer, 0 or 1)")
         elif type(evidence.get('ref')) is not str or not evidence['ref']:
             raise ManifestError('an unreachable or zero argument must state its boundary kind or named unobservable')
     default = row.get('default', 0)
@@ -219,8 +220,8 @@ def _document(manifest):
 
 
 def witness_claims(manifest, recipe=None):
-    """(case, step, reader, token, kind, column, default) for every observed write an inventory row cites as witness
-    evidence. A witness row with no cited observed write is refused: a derived argument is not witness evidence."""
+    """(case, step, reader, token, kind, column, default, seat) for every observed write an inventory row cites as
+    witness evidence; seat is the observer (0 or 1), or None when the evidence names none. A witness row with no cited observed write is refused: a derived argument is not witness evidence."""
     document = _document(manifest)
     recipe = document['december_recipe'] if recipe is None else recipe
     claims = []
@@ -228,9 +229,9 @@ def witness_claims(manifest, recipe=None):
         evidence = row.get('evidence') or {}
         if row.get('recipe') != recipe or evidence.get('kind') != 'witness':
             continue
-        claims += [(w['case'], w['step'], w['reader'], w['token'], row['kind'], w['column'], row.get('default', 0))
-                   for w in evidence['witness']]
-    return sorted(set(claims), key=lambda c: (c[0], c[1], c[2], c[3], c[4], c[5]))
+        claims += [(w['case'], w['step'], w['reader'], w['token'], row['kind'], w['column'], row.get('default', 0),
+                    w.get('seat')) for w in evidence['witness']]
+    return sorted(set(claims), key=lambda c: (c[0], c[1], c[2], -1 if c[7] is None else c[7], c[3], c[4], c[5]))
 
 
 def citation_index(manifest, recipe=None):
@@ -238,15 +239,19 @@ def citation_index(manifest, recipe=None):
     non-default, for the runner's per-row cited cells. A frozen manifest stores the December recipe's index as
     ``citations``; validation refuses a stored copy that differs from this recomputation."""
     index = {}
-    for case, step, reader, token, kind, column, default in witness_claims(manifest, recipe):
-        index.setdefault(f'{case}|{step}', []).append(dict(reader=reader, token=token, kind=kind, column=column, default=default))
+    for case, step, reader, token, kind, column, default, seat in witness_claims(manifest, recipe):
+        entry = dict(reader=reader, token=token, kind=kind, column=column, default=default)
+        if seat is not None:
+            entry['seat'] = seat
+        index.setdefault(f'{case}|{step}', []).append(entry)
     return index
 
 
 def check_final_coverage(manifest, observed, recipe=None):
     """Refuse unless every cell a reader is registered to write is covered, for that reader, by an inventory row whose
     evidence is final (witness, unreachable or zero; census coverage is discovery only), and every witness claim is among
-    ``observed``: (case, step, reader, token, kind, column) tuples of cells non-default in that run's row."""
+    ``observed``: (case, step, reader, token, kind, column) tuples of cells non-default in that run's row, or
+    (case, step, reader, token, kind, column, seat) tuples; a seated claim needs a seated observation of that seat."""
     document = _document(manifest)
     recipe = document['december_recipe'] if recipe is None else recipe
     covered = set()
@@ -258,7 +263,11 @@ def check_final_coverage(manifest, observed, recipe=None):
     if lacking:
         raise ManifestError(f'{len(lacking)} registered (cell, reader) pairs lack final coverage, e.g. {lacking[:5]}')
     seen = {tuple(o) for o in observed}
-    missing = [c for c in witness_claims(document, recipe) if c[:6] not in seen]
+    def observed_write(claim):
+        if claim[7] is not None:
+            return claim[:6] + (claim[7],) in seen
+        return claim[:6] in seen or any(claim[:6] + (seat,) in seen for seat in (0, 1))
+    missing = [c for c in witness_claims(document, recipe) if not observed_write(c)]
     if missing:
         raise ManifestError(f'{len(missing)} witness claims have no observed write, e.g. {missing[:3]}')
     return True
