@@ -190,8 +190,10 @@ class Game:
                 facts_w.append(a2_facts.facts_W(state, w_arrays, s, physical, rd.catalog,
                                                 item_held_written=self.law_on, legal=legal))
             elif terminal and row['w_refusal'] is None:
-                state = jax.device_get(self.w[s].adapter.state)
-                facts_w.append(a2_facts.facts_W(state, None, s, physical, rd.catalog, item_held_written=self.law_on))
+                # a2_facts.facts_W (a2-runner 0a4f6248) reads the view's species tokens even for carry facts, so a
+                # terminal boundary (no request, no view) cannot give W carry facts: W is absent there, by reason.
+                facts_w.append(a2_facts.facts_W(None, None, s, physical, rd.catalog, item_held_written=self.law_on,
+                                                refusal=dict(reason='TERMINAL_NO_VIEW', first_step=step)))
             else:
                 facts_w.append(a2_facts.facts_W(None, None, s, physical, rd.catalog, item_held_written=self.law_on,
                                                 refusal=row['w_refusal'] or dict(reason='NO_VIEW', first_step=step)))
