@@ -802,7 +802,9 @@ class CollectorLane:
 
     def request_law_refused_boundaries(self):
         """The collector Book's request-law refusal counter (part 2's request law), or None on trees without it."""
-        value = getattr(self.book, 'request_law_refused_boundaries', None)
+        value = getattr(self.book, 'refused_boundaries', None)      # the Book field (v2_collector.py:280)
+        if value is None:
+            value = getattr(self.book, 'request_law_refused_boundaries', None)
         return None if value is None else int(np.asarray(value))
     def __init__(self, readers, *, max_requests=1001):
         from . import v2_collector
