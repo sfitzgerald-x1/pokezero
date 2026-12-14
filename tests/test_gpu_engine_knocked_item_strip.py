@@ -2,8 +2,8 @@
 
 Showdown 24c80eef (sim/battle-actions.ts switchIn, gens 3-4): a Pokemon whose item Knock Off removed can receive an item
 again (Trick, Thief, Covet); each switch-in, drag-in included, then clears it, printing only a -hint. At f76228a1 Trick,
-Thief and Covet fail on a knocked-off Pokemon, so the state never arises. The rule is pokezero.belief's
-_SimulatorRules.knocked_off_item_lost_on_switch_in, read by each reader through one lookup:
+Thief and Covet fail on a knocked-off Pokemon, so the state never arises. The rule is the replay-rule registry's
+knocked_off_item ('never_received' at f76228a1, 'stripped_on_switch_in' at 24c80eef), read by each reader through one lookup:
 - the compiled wire fold (v4_encoder over public_wire / public_inputs / public_context / public_items) by the WORLD's
   revision, its move catalog's PP ledger rule: public_items.knocked_item_lost_on_switch_in;
 - the device public hooks by the ENGINE's revision: engine_device_public_hooks.knocked_item_lost_on_switch_in;
@@ -27,12 +27,12 @@ HAS_JAX = bool(importlib.util.find_spec('jax'))
 
 
 class RuleLookupTests(unittest.TestCase):
-    """Each reader's lookup is the Python ledger's rule row for the revision it is given, never a value of its own."""
+    """Each reader's lookup is the replay-rule registry's record for the world or engine it reads, never a value of its own."""
 
-    def test_the_rule_rows_say_december_strips_and_april_does_not(self):
-        from pokezero.belief import _simulator_rules
-        self.assertIs(_simulator_rules(APRIL, needed_for='t').knocked_off_item_lost_on_switch_in, False)
-        self.assertIs(_simulator_rules(DECEMBER, needed_for='t').knocked_off_item_lost_on_switch_in, True)
+    def test_the_registry_records_say_december_strips_and_april_never_receives(self):
+        from pokezero import replay_rules
+        self.assertEqual(replay_rules.described_rules(APRIL).knocked_off_item, 'never_received')
+        self.assertEqual(replay_rules.described_rules(DECEMBER).knocked_off_item, 'stripped_on_switch_in')
 
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
     def test_the_wire_lookup_reads_the_worlds_ledger_rule(self):
@@ -45,10 +45,14 @@ class RuleLookupTests(unittest.TestCase):
                 public_items.knocked_item_lost_on_switch_in(bad)
 
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
-    def test_the_device_lookup_reads_the_engines_revision(self):
+    def test_the_device_lookup_reads_the_engines_registry_record(self):
+        from pokezero import replay_rules
         from gpu_engine import engine_device_public_hooks as hooks
+        self.assertEqual(replay_rules.ENGINE_REVISION, DECEMBER)
+        self.assertEqual(replay_rules.engine_rules().knocked_off_item, 'stripped_on_switch_in')
         self.assertIs(hooks.knocked_item_lost_on_switch_in(), True)
-        with patch.object(hooks, 'ENGINE_MECHANICS_REVISION', APRIL):
+        with patch.object(replay_rules, 'ENGINE_REVISION', APRIL):   # the champion's record: the state never arises
+            self.assertEqual(replay_rules.engine_rules().knocked_off_item, 'never_received')
             self.assertIs(hooks.knocked_item_lost_on_switch_in(), False)
 
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -100,6 +104,60 @@ class CompiledWireStripTests(unittest.TestCase):
             checkpoint_sha256='a' * 64, feature_masks=cls.masks, simulator_revision=APRIL)}
         cls.folds = {rev: jax.jit(lambda s, c, catalog=catalog: v4_encoder.fold_chunk(s, c, catalog))
                      for rev, catalog in cls.catalogs.items()}
+        cls.encoders = {}
+
+    def fold_state(self, lines, revision):
+        """The compiled wire fold's state after `lines` under `revision`'s catalog."""
+        from gpu_engine import public_inputs, public_wire, v4_encoder
+        catalog = self.catalogs[revision]
+        projections = public_wire.project_lines(public_wire.WireState(), lines, **v4_encoder.wire_kwargs(catalog))[1]
+        p = projections[0]
+        bindings = {name: np.asarray(getattr(p, name), np.uint32) for name in (
+            'species_binding', 'ability_binding', 'move_binding', 'item_binding', 'context_binding', 'field_binding',
+            'active_binding', 'damage_binding', 'type_binding', 'sleep_binding', 'toxic_binding', 'tendency_binding')}
+        state = v4_encoder.initialize(catalog, stream_ids=self.j.array([1], self.j.int32))
+        for chunk in public_inputs.pack_chunks(np.array([1], np.int32), [[e for x in projections for e in x.events]],
+                                               source_binding=catalog.source.device.binding, **bindings):
+            state, error = self.folds[revision](state, chunk);self.assertEqual(error.tolist(), [0])
+        return state
+
+    def encoded_opponent(self, lines, revision):
+        """(JAX encode, Python encoder) numeric rows of p2's opponent six (p1's Snorlax first) after `lines`: the removed-item
+        readers (public_belief_features' known-item column, v4_encoder's assembly) against pokezero.showdown's, each under
+        the same revision (the Python encoder reads the bound ledger's item_removed)."""
+        import json
+        from dataclasses import replace as dc_replace
+        from pokezero import showdown as source
+        from gpu_engine import v4_encoder
+        import test_gpu_engine_v4_encoder as fixtures
+        catalog = self.catalogs[revision];owner = 1
+        raw = fixtures.V4EncoderTests.request(self, owner)
+        encode = self.encoders.setdefault(revision, self.jax.jit(lambda s, o, p, catalog=catalog: v4_encoder.encode(s, o, catalog, observer_sides=p)))
+        own = v4_encoder.parse_own_requests(catalog, [raw], owner_sides=[owner])
+        actual = encode(self.fold_state(lines, revision), own, self.j.array([owner], self.j.int32)).observation
+        self.assertEqual(actual.admitted.tolist(), [True])
+        replay = source.parse_showdown_replay([*lines, '|request|' + json.dumps(raw)], battle_id='knocked-item-strip')
+        normalized = source.normalize_for_player(replay, player_id='p2', configured_showdown_slot='p2', format_id='gen3randombattle',
+            set_source=self.public.source, simulator_revision=revision)
+        masks = dc_replace(source.DEFAULT_OBSERVATION_FEATURE_MASKS, exact_state=True, opponent_tendency_stats_block=True,
+            feature_pack_last_move=True, transition_token_budget=0)
+        expected = source.observation_from_player_state(normalized, category_vocab=self.vocab, spec=source.V4_REPLAY_OBSERVATION_SPEC,
+            dex=catalog.dex, feature_masks=masks)
+        return np.asarray(actual.numeric_features[0])[7:13], np.asarray(expected.numeric_features)[7:13]
+
+    def test_the_removed_item_readers_encode_possession_by_revision(self):
+        from pokezero import showdown as source
+        column = source.v4_numeric_index(source.NUMERIC_REVEALED_ITEM)
+        base = PREFIX + KNOCK_P1 + TARGET_P1 + OUT_P1
+        for revision in (DECEMBER, APRIL):
+            for name, lines, held in (('holding on the bench', base, 1.0), ('switched back in', base + SWITCH_P1, None),
+                                      ('dragged back in', base + DRAG_P1, None)):
+                with self.subTest(revision=revision[:8], at=name):
+                    jax_rows, python_rows = self.encoded_opponent(lines, revision)
+                    self.assertTrue(np.allclose(jax_rows, python_rows, atol=1e-6, rtol=0),
+                                    str(np.argwhere(abs(jax_rows - python_rows) > 1e-6).tolist()))
+                    want = held if held is not None else (0.0 if revision == DECEMBER else 1.0)
+                    self.assertEqual(float(jax_rows[0, column]), want)   # Snorlax: the known item is held, or gone
 
     def fold(self, lines, revision):
         """The wire fold's item ledger after `lines`: {side: {species: (removed, current, revealed, knocked, mutated)}}."""
@@ -143,10 +201,15 @@ class CompiledWireStripTests(unittest.TestCase):
     def check(self, lines, revision, side, species, expected):
         """The fold's facts of one mon equal `expected` (removed, current, revealed, knocked, mutated) and the Python ledger's."""
         got = self.fold(lines, revision)[side][species]
-        # Possession first (removed, current, revealed), then the separate mark and the mutation.
-        self.assertEqual(got[:3], expected[:3], ('possession', revision, lines[-1]))
-        self.assertEqual(got[:3], self.reference(lines, revision)[side][species], ('python ledger', revision, lines[-1]))
-        self.assertEqual(got[3:], expected[3:], ('knocked mark, mutated', revision, lines[-1]))
+        if revision == APRIL:   # an April ledger does not track the mark at all (bound to the world's rule at trace time)
+            expected = expected[:3] + (None,) + expected[4:]
+        # Possession (removed, current, revealed) and the separate mark and mutation, each its own subtest so a failure
+        # of one never hides the other.
+        with self.subTest(fact='possession', at=lines[-1]):
+            self.assertEqual(got[:3], expected[:3], ('possession', revision, lines[-1]))
+            self.assertEqual(got[:3], self.reference(lines, revision)[side][species], ('python ledger', revision, lines[-1]))
+        with self.subTest(fact='knocked mark, mutated', at=lines[-1]):
+            self.assertEqual(got[3:], expected[3:], ('knocked mark, mutated', revision, lines[-1]))
 
     def test_knocked_target_strips_at_switch_in_and_drag_in_by_revision(self):
         held = (False, 'choiceband', 'choiceband', True, True)       # the marked-but-holding interval
@@ -181,12 +244,33 @@ class CompiledWireStripTests(unittest.TestCase):
     def test_the_knock_off_operation_is_its_own_lexical_fact(self):
         from gpu_engine import public_items
         items = self.catalogs[DECEMBER].items
-        knock = public_items.project_line(KNOCK_P1[1], items=items).facts
-        trick = public_items.project_line(TARGET_P1[2], items=items).facts
-        eaten = public_items.project_line(CONSUMED_P1[0], items=items).facts
-        self.assertEqual([op for _, op, _ in knock], [public_items.KNOCK_OFF])
-        self.assertEqual([op for _, op, _ in trick], [public_items.REMOVE])
-        self.assertEqual([op for _, op, _ in eaten], [public_items.CONSUME])
+        for tracked, knock_op in ((True, public_items.KNOCK_OFF), (False, public_items.REMOVE)):
+            with self.subTest(tracked=tracked):
+                knock = public_items.project_line(KNOCK_P1[1], items=items, knock_off=tracked).facts
+                trick = public_items.project_line(TARGET_P1[2], items=items, knock_off=tracked).facts
+                eaten = public_items.project_line(CONSUMED_P1[0], items=items, knock_off=tracked).facts
+                self.assertEqual([op for _, op, _ in knock], [knock_op])   # untracked: exactly the operation before the mark
+                self.assertEqual([op for _, op, _ in trick], [public_items.REMOVE])
+                self.assertEqual([op for _, op, _ in eaten], [public_items.CONSUME])
+
+    def test_a_december_world_tracks_the_mark_and_an_april_world_does_not(self):
+        """The tracking is bound to the world's rule when the fold is traced: the December world's item ledger carries the
+        knocked-off leaf and its wire lexes Knock Off as KNOCK_OFF; the April world's ledger has no leaf (None, so its
+        program carries none of it) and its wire lexes Knock Off as REMOVE, the stream it always produced."""
+        from gpu_engine import public_items, public_wire, v4_encoder
+        for revision, tracked in ((DECEMBER, True), (APRIL, False)):
+            with self.subTest(revision=revision[:8]):
+                catalog = self.catalogs[revision]
+                state = v4_encoder.initialize(catalog, stream_ids=self.j.array([1], self.j.int32))
+                self.assertIs(public_items.tracks_knocked(state.context.items), tracked)
+                self.assertIs(state.context.items.knocked is None, not tracked)
+                self.assertEqual(public_items.last_operation(state.context.items),
+                                 public_items.KNOCK_OFF if tracked else public_items.OTHER_END)
+                projections = public_wire.project_lines(public_wire.WireState(), PREFIX + KNOCK_P1, **v4_encoder.wire_kwargs(catalog))[1]
+                kinds = [e for x in projections for e in x.events if e.kind.name == 'ITEM']
+                self.assertTrue(kinds)
+                self.assertEqual({int(e.payload[2]) for e in kinds},
+                                 {public_items.KNOCK_OFF if tracked else public_items.REMOVE})
 
 
 # The device public hooks driven by the engine ----------------------------------------------------------------------------
@@ -297,10 +381,10 @@ class DevicePossessionStripTests(unittest.TestCase):
                 with self.subTest(lane=name, step=k):self.assertEqual(self.facts(*played[k], lane, side), want)
 
     def test_under_an_april_engine_revision_the_carry_keeps_the_item(self):
-        """The control: the hooks read the ENGINE's revision. Under April's rule row they would keep the received item,
+        """The control: the hooks read the ENGINE's registry record. Under the champion's record they keep the received item,
         exactly as before the fix (the engine's own physical strip is unconditional, so physics still clears it)."""
-        from gpu_engine import engine_device_public_hooks as hooks
-        with patch.object(hooks, 'ENGINE_MECHANICS_REVISION', APRIL):played = self.play()
+        from pokezero import replay_rules
+        with patch.object(replay_rules, 'ENGINE_REVISION', APRIL):played = self.play()
         for lane, (name, victim, _, _) in enumerate(LANES):
             side, steps = self.expected(name, victim, stripping=False)
             for k, want in enumerate(steps):
@@ -382,6 +466,95 @@ class ConstructorKnockedHolderTests(unittest.TestCase):
         from gpu_engine import constructor_worlds as cw, public_moves
         catalog = NS(moves=NS(device=NS(rules=public_moves.ledger_rules(APRIL))))
         with self.assertRaises(public_moves.SimulatorRevisionMismatch):cw.carry_tables({'vocabulary': {}}, catalog)
+
+
+
+# The native carry ------------------------------------------------------------------------------------------------------
+class NativeCarryKnockedTests(unittest.TestCase):
+    """future_state's native correspondence (native_input_from_jax, the production entry) for a knocked-off member under each
+    engine record. The native engine has no itemKnockedOff: under the successor's record a knocked-off holder of a received
+    item (or an in-tree item giver beside a knocked member) refuses as unrepresented; under the champion's record the state is
+    invalid and Trick beside a knocked member refuses as before."""
+
+    def codes(self, *, holding, giver, revision):
+        from pokezero import replay_rules
+        from gpu_engine import future_state as f
+        from test_gpu_engine_future_state import FAKE, fixture
+        data, meta = fixture()
+        meta['vocabulary']['moves'] = list(meta['vocabulary']['moves']) + ['trick']
+        data['item_knocked'][1][1] = True                                   # side 2's benched member, knocked off
+        if holding:data['item'][1][1] = 1                                   # ... and holding a received item
+        if giver:data['moves'][0][0] = [len(meta['vocabulary']['moves']) - 1, 1, 1, 1]
+        with patch.object(replay_rules, 'ENGINE_REVISION', revision):
+            out = f.native_input_from_jax(data, None, meta, module=FAKE)
+        return {g.code for g in out.gaps if g.field.endswith('item_knocked')} if isinstance(out, f.Refused) else set()
+
+    def test_the_successor_record_refuses_a_knocked_holder_as_unrepresented(self):
+        self.assertEqual(self.codes(holding=True, giver=False, revision=DECEMBER), {'KNOCKED_ITEM_STRIP_UNREPRESENTED'})
+        self.assertEqual(self.codes(holding=False, giver=True, revision=DECEMBER), {'KNOCKED_ITEM_STRIP_UNREPRESENTED'})
+        self.assertEqual(self.codes(holding=False, giver=False, revision=DECEMBER), set())
+
+    def test_the_champion_record_keeps_its_refusals(self):
+        self.assertEqual(self.codes(holding=True, giver=False, revision=APRIL), {'INVALID_KNOCKED_ITEM'})
+        self.assertEqual(self.codes(holding=False, giver=True, revision=APRIL), {'KNOCKED_ITEM_TRICK_UNREPRESENTED'})
+        self.assertEqual(self.codes(holding=False, giver=False, revision=APRIL), set())
+
+
+
+# The direct-world materialization payload ------------------------------------------------------------------------------
+LEDGER_LINES = ['|switch|p1a: Dusclops|Dusclops, L84|210/210', '|switch|p2a: Snorlax|Snorlax, L74|400/400', '|turn|1',
+    '|move|p1a: Dusclops|Knock Off|p2a: Snorlax', '|-damage|p2a: Snorlax|372/400',
+    '|-enditem|p2a: Snorlax|Leftovers|[from] move: Knock Off|[of] p1a: Dusclops', '|turn|2',
+    '|move|p2a: Snorlax|Trick|p1a: Dusclops', '|-activate|p2a: Snorlax|move: Trick|[of] p1a: Dusclops',
+    '|-enditem|p1a: Dusclops|Choice Band|[silent]|[from] move: Trick', '|-item|p2a: Snorlax|Choice Band|[from] move: Trick',
+    '|turn|3', '|switch|p2a: Swellow|Swellow, L82|240/240']
+LEDGER_BACK = ['|turn|4', '|switch|p2a: Snorlax|Snorlax, L74|372/400']
+
+
+class MaterializationKnockedMarkTests(unittest.TestCase):
+    """local_showdown's direct-world payload (_apply_public_item_materialization_state over the ledger's own snapshot) carries
+    the knocked-off mark with a received item, so the bridge no longer clears itemKnockedOff and the simulator decides the
+    item's fate at re-entry. The giver of that item is always item_removed, so production materialization of this state
+    stays blocked; the payload is still exact."""
+
+    def payload(self, lines, revision):
+        from pokezero import showdown
+        from pokezero.belief import PublicBattleBeliefEngine
+        from pokezero.local_showdown import _apply_public_item_materialization_state
+        engine = PublicBattleBeliefEngine.from_events([showdown._public_event_from_line(x) for x in lines], simulator_revision=revision)
+        out = {}
+        for side, names in (('p1', ('Dusclops',)), ('p2', ('Snorlax', 'Swellow'))):
+            rows = [{'species': name} for name in names];blockers = set()
+            _apply_public_item_materialization_state(rows, engine.snapshot().side(side), blockers, knocked_off=engine.knocked_off_keys())
+            out[side] = (rows, blockers)
+        return out
+
+    def test_the_marked_holder_keeps_its_mark_in_the_payload(self):
+        for revision in (DECEMBER, APRIL):
+            with self.subTest(revision=revision[:8]):
+                out = self.payload(LEDGER_LINES, revision)
+                self.assertEqual(out['p2'][0][0], {'species': 'Snorlax', 'currentItem': 'Choice Band', 'itemKnockedOff': True})
+                self.assertEqual(out['p2'][0][1], {'species': 'Swellow'})
+                self.assertEqual(out['p1'][1], {'item-state-removed:Dusclops'})        # the giver: production stays blocked
+                back = self.payload(LEDGER_LINES + LEDGER_BACK, revision)['p2']
+                if revision == DECEMBER:                                               # the ledger's strip: removed, blocked
+                    self.assertEqual((back[0][0], back[1]), ({'species': 'Snorlax'}, {'item-state-removed:Snorlax'}))
+                else:
+                    self.assertEqual(back[0][0], {'species': 'Snorlax', 'currentItem': 'Choice Band', 'itemKnockedOff': True})
+
+    def test_a_never_knocked_receiver_carries_no_mark(self):
+        lines = [x for x in LEDGER_LINES if 'Knock Off' not in x and '-damage' not in x]
+        out = self.payload(lines, DECEMBER)
+        self.assertEqual(out['p2'][0][0], {'species': 'Snorlax', 'currentItem': 'Choice Band'})
+
+    def test_the_bridge_carries_the_mark_and_refuses_a_malformed_one(self):
+        from pathlib import Path
+        text = (Path(__file__).resolve().parents[1] / 'scripts' / 'battle_bridge.mjs').read_text()
+        body = text[text.index('function applyKnownCurrentItem('):text.index('function applySelfActiveRequestState(')]
+        self.assertIn('pokemon.itemKnockedOff = knockedOff === true;', body)
+        self.assertIn('typeof knockedOff !== "boolean"', body)
+        self.assertNotIn('pokemon.itemKnockedOff = false;', body)
+        self.assertIn('row.currentItem, sideId, row.species, row.itemKnockedOff)', text)
 
 
 if __name__ == '__main__':

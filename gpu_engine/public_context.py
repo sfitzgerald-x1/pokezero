@@ -244,7 +244,8 @@ def initialize(beliefs, tables, *, species_binding=None, toxic_complete_prefix=F
     batch = beliefs.species.shape[0]
     return ContextState(ability.initialize(batch, tables.abilities,species_binding=species_binding), move.initialize(batch, tables.moves),
         beliefs.hard, beliefs.has_evidence,
-        item.initialize(batch,tables.items,species_binding=species_binding) if tables.items is not None else None,
+        item.initialize(batch,tables.items,species_binding=species_binding,
+            track_knocked=item.knocked_item_lost_on_switch_in(tables.moves.rules)) if tables.items is not None else None,
         jnp.broadcast_to(tables.binding,(batch,8)) if tables.binding is not None else None,
         field_api.initialize(batch,tables.field) if tables.field is not None else None,
         active_api.initialize(batch,tables.active,species_binding=species_binding) if tables.active is not None else None,

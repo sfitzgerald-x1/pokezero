@@ -24,7 +24,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from pokezero import showdown as reference
-from pokezero.belief import _TRICK_EFFECT, _simulator_rules
+from pokezero.belief import _TRICK_EFFECT
 from pokezero.dex import normalize_id
 from . import public_mon_state as mon
 from .public_abilities import _bool
@@ -41,12 +41,10 @@ def knocked_item_lost_on_switch_in(rule) -> bool:
     """Whether the replayed world strips a knocked-off mon's held item at each switch-in and drag-in.
 
     `rule` is the world's replay rules as the public PP ledger carries them (MoveTables.rules: the registry's
-    compiled record, validated exactly). The answer is read through belief's transitional knocked-off view of
-    the registry, never a value of its own.
+    compiled record, validated exactly). The answer is that record's knocked_off_item, never a value of its own.
     """
     from .public_moves import require_ledger_rules
-    return _simulator_rules(require_ledger_rules(rule).revision,
-                            needed_for="A knocked-off Pokemon's item at switch-in").knocked_off_item_lost_on_switch_in
+    return require_ledger_rules(rule).knocked_off_item == 'stripped_on_switch_in'
 
 
 class ItemTables(NamedTuple):
@@ -96,16 +94,30 @@ class ItemState(NamedTuple):
     pending_slot: jax.Array
     pending_encounter: jax.Array
     pending_original_known: jax.Array
-    knocked: jax.Array               # [B,2,6], Knock Off removed this mon's item (never cleared)
+    # [B,2,6], Knock Off removed this mon's item (never cleared). None in a world whose rule never strips (the
+    # tracking is bound to the world's rule when the fold is traced: such a world's program carries none of it).
+    knocked: jax.Array | None
 
 
-def initialize(batch,tables,*,species_binding=None):
+def tracks_knocked(state):
+    """Whether this item ledger carries the knocked-off mark (its world's rule strips a knocked-off arrival's item)."""
+    return state.knocked is not None
+
+
+def last_operation(state):
+    """The highest operation code the ledger admits: KNOCK_OFF where it tracks the mark, else OTHER_END."""
+    return LAST_OPERATION if state is not None and tracks_knocked(state) else OTHER_END
+
+
+def initialize(batch,tables,*,species_binding=None,track_knocked=False):
+    """track_knocked: knocked_item_lost_on_switch_in(the world's rules), decided when the fold is traced."""
     if type(batch) is not int or batch<=0:raise ValueError('positive item-state batch required')
+    if type(track_knocked) is not bool:raise ValueError('track_knocked must be an exact bool')
     shape=(batch,2,6);z=lambda:jnp.zeros(shape,jnp.int32)
     return ItemState(jnp.broadcast_to(tables.binding,(batch,8)),mon.namespace_binding(batch,species_binding),
         z(),z(),jnp.zeros(shape,bool),jnp.zeros(shape,bool),z(),jnp.zeros(batch,bool),
         jnp.full((batch,2),-1,jnp.int32),jnp.full((batch,2),-1,jnp.int32),
-        jnp.zeros((batch,2),jnp.int32),jnp.zeros((batch,2),bool),jnp.zeros(shape,bool))
+        jnp.zeros((batch,2),jnp.int32),jnp.zeros((batch,2),bool),jnp.zeros(shape,bool) if track_knocked else None)
 
 
 def _address(state,mons,tables,side,slot,encounter):
@@ -149,21 +161,29 @@ def record(state,mons,tables,*,side,slot,encounter,item_id,item_binding,operatio
         raise ValueError('item producer requires eight uint32 namespace words')
     ok &= jnp.all(item_binding==tables.binding)
     item_id,operation=(mon._int32(x) for x in (item_id,operation));valid=_bool(valid)
-    ok &= (item_id>0)&(item_id<tables.predicate.shape[0])&(operation>=DIRECT)&(operation<=LAST_OPERATION)
+    # The knocked-off operations exist only in a ledger that tracks the mark (tracks_knocked: bound to the world's
+    # rule at trace time); elsewhere these are exactly the untracked expressions, in the same order.
+    track=tracks_knocked(state)
+    ok &= (item_id>0)&(item_id<tables.predicate.shape[0])&(operation>=DIRECT)&(operation<=last_operation(state))
     apply=ok&valid
-    knock=operation==KNOCK_OFF
-    mutation=(operation==TRICK_RECEIVE)|(operation==OTHER_RECEIVE)|(operation==REMOVE)|(operation==OTHER_END)|knock
-    remove=(operation==REMOVE)|(operation==CONSUME)|knock
+    if track:knock=operation==KNOCK_OFF
+    mutation=(operation==TRICK_RECEIVE)|(operation==OTHER_RECEIVE)|(operation==REMOVE)|(operation==OTHER_END)
+    if track:mutation=mutation|knock
+    remove=(operation==REMOVE)|(operation==CONSUME)
+    if track:remove=remove|knock
     reset=(operation==TRICK_RECEIVE)|(operation==OTHER_RECEIVE)|(operation==OTHER_END)
     current_change=remove|reset
     old_original=state.original[address]
-    own_removal=((operation==REMOVE)|knock)&~state.mutated[address]&(old_original==0)
-    result=state._replace(revealed=mon._write(state.revealed,address,item_id,apply),
+    removal=operation==REMOVE
+    if track:removal=removal|knock
+    own_removal=removal&~state.mutated[address]&(old_original==0)
+    written=dict(revealed=mon._write(state.revealed,address,item_id,apply),
         original=mon._write(state.original,address,item_id,apply&own_removal),
         mutated=mon._write(state.mutated,address,True,apply&mutation),
         removed=mon._write(state.removed,address,remove,apply&(remove|reset)),
-        current=mon._write(state.current,address,jnp.where(operation==TRICK_RECEIVE,item_id,0),apply&current_change),
-        knocked=mon._write(state.knocked,address,True,apply&knock))
+        current=mon._write(state.current,address,jnp.where(operation==TRICK_RECEIVE,item_id,0),apply&current_change))
+    if track:written['knocked']=mon._write(state.knocked,address,True,apply&knock)
+    result=state._replace(**written)
     row,seat,index=address
     subject=(state.pending_side==seat[:,None])&(state.pending_slot==index[:,None])&(state.pending_encounter==mon._int32(encounter)[...,None])
     partner_index=jnp.where(subject[:,0],1,0)
@@ -178,11 +198,12 @@ def record(state,mons,tables,*,side,slot,encounter,item_id,item_binding,operatio
 def strip_knocked_on_arrival(state,mons,tables,*,side,slot,encounter,valid=True):
     """One public switch-in or drag-in (every arrival kind) in a world whose rule strips a knocked-off mon's item.
 
-    Call only where knocked_item_lost_on_switch_in(world rule) is True. A knocked-off arrival that holds an item
+    Call only where knocked_item_lost_on_switch_in(world rule) is True (the ledger then tracks the mark). A knocked-off arrival that holds an item
     (removed False: it received one since) loses it: removed, no confirmed current item. The revealed name, the
     original assignment, the mutation and the knocked-off mark stay as they are (the Python ledger's switch-in strip,
     pokezero.belief, writes item_removed and current_public_item only). The wire shows only a -hint line here.
     """
+    if not tracks_knocked(state):raise ValueError('the arrival strip needs a ledger that tracks the knocked-off mark')
     address,ok=_address(state,mons,tables,side,slot,encounter);valid=_bool(valid)
     strip=ok&valid&state.knocked[address]&~state.removed[address]
     return state._replace(removed=mon._write(state.removed,address,True,strip),
@@ -205,8 +226,12 @@ class ItemProjection:
     full_line_consumers_complete: bool = False
 
 
-def project_line(line,*,items):
-    """Decode source lexical item facts; [of] never owns inline item procs."""
+def project_line(line,*,items,knock_off=False):
+    """Decode source lexical item facts; [of] never owns inline item procs.
+
+    knock_off: the world's ledger tracks the knocked-off mark (knocked_item_lost_on_switch_in of its rules). Only then is
+    a Knock Off -enditem its own operation (KNOCK_OFF); otherwise it is REMOVE, exactly as before the mark existed."""
+    if type(knock_off) is not bool:raise ValueError('knock_off must be an exact bool')
     if not isinstance(line,str) or not line.startswith('|'):raise ValueError('public protocol line required')
     parts=line.split('|');kind=parts[1] if len(parts)>1 else ''
     if kind=='request':raise ValueError('private requests cannot enter public item inputs')
@@ -222,7 +247,8 @@ def project_line(line,*,items):
     if raw_item and holder:
         operation=INLINE
         if kind=='-enditem':
-            operation=KNOCK_OFF if '[from] move: Knock Off' in line else REMOVE if '[from] move: Trick' in line else OTHER_END if '[from] move:' in line else CONSUME
+            knocked_off='[from] move: Knock Off' in line
+            operation=(KNOCK_OFF if knock_off else REMOVE) if knocked_off else REMOVE if '[from] move: Trick' in line else OTHER_END if '[from] move:' in line else CONSUME
         facts.append((holder,operation,items.item_id(raw_item)))
     if kind=='-item' and event.primary and event.target_slot:
         operation=TRICK_RECEIVE if '[from] move: Trick' in line else OTHER_RECEIVE if '[from] move:' in line else DIRECT

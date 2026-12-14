@@ -1215,14 +1215,12 @@ def _knocked_member(names,want,where):
 
 
 def knocked_holder_admitted(tables):
-    """Whether a world completed with `tables` may hold an item at a knocked-off member: its admitted revision
-    (CarryTables.simulator_revision) looked up in the Python ledger's rule table
-    (pokezero.belief._SimulatorRules.knocked_off_item_lost_on_switch_in: a revision where the mon can receive an item again,
-    losing it at its next switch-in). Tables without an admitted revision admit none."""
+    """Whether a world completed with `tables` may hold an item at a knocked-off member: the registry's record of the
+    tables' admitted revision (CarryTables.simulator_revision) says a knocked-off mon can receive an item again and loses
+    it at its next switch-in (knocked_off_item 'stripped_on_switch_in'). Tables without an admitted revision admit none."""
     if tables.simulator_revision is None:return False
-    from pokezero.belief import _simulator_rules
-    return _simulator_rules(tables.simulator_revision,
-                            needed_for="A knocked-off Pokemon holding an item").knocked_off_item_lost_on_switch_in
+    from pokezero.belief import replay_rules_of
+    return replay_rules_of(tables.simulator_revision,needed_for="A knocked-off Pokemon holding an item").knocked_off_item=='stripped_on_switch_in'
 
 
 def fix_knocked_items(state,owner,facts,tables):
