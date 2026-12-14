@@ -33,7 +33,10 @@ def out_dir():
 
 
 def record(name, value):
-    (out_dir() / name).write_text(json.dumps(value, indent=1, sort_keys=True, default=str) + '\n')
+    text = json.dumps(value, indent=1, sort_keys=True, default=str)
+    (out_dir() / name).write_text(text + '\n')
+    # Also to the job log (the shared volume is readable only from GPU nodes): one line per record, capped.
+    print('RECORD', name, json.dumps(value, sort_keys=True, default=str)[:6000], flush=True)
 
 
 def gpu_sampler(path, stop):
