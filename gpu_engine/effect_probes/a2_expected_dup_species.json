@@ -1,0 +1,3161 @@
+{
+ "authored_from": [
+  [
+   "effect_probes/a2_item_consumed_berry.json",
+   "0bcb051f7a0ac4565cce31af4f4228663324733e0e86ccdfa37a95bffe3f44b6"
+  ],
+  [
+   "effect_probes/a2_pp_pressure_clamp.json",
+   "3cc28cfab481dc0fd084139a9b422f092e5a3810de7005d71f4655febdb667e8"
+  ],
+  [
+   "effect_probes/a2_pp_pseudo_moves.json",
+   "2e335abdc83d2f9040bfbb3dd36ed5c66bbfba553ede4dff77a4921521a06d98"
+  ],
+  [
+   "effect_probes/a2_seat_spikes_ko_control.json",
+   "37ab02a38d4a1c0fc75d5b365d30ff9f54f51841ad31684df0bed3150fc66314"
+  ],
+  [
+   "effect_probes/a2_seat_spikes_ko_suspended_p2.json",
+   "5142260ad917feee0d1a69cc3ab3b84353212b53f133213476edb5976066c456"
+  ],
+  [
+   "effect_probes/a2_slp_early_bird.json",
+   "720e74c454601a11fa6193f1790f664db1276d8dfc3e04afdf821e12148503d1"
+  ],
+  [
+   "effect_probes/a2_slp_induced_refund.json",
+   "7d34f4b2602f73ce09864786b18936509f197e18fda59b3d45c56c347552c635"
+  ],
+  [
+   "effect_probes/a2_slp_rest_drag.json",
+   "f90905ae1e73e011ee80b46918a2476bdf924c913072540f937ea62d21f7cf82"
+  ],
+  [
+   "effect_probes/a2_slp_skipped_reset_control.json",
+   "40d6de3c114148ae28d84d79a9c50f22742816f717397ca03ede203cca43f943"
+  ],
+  [
+   "effect_probes/a2_slp_wake_known_candidates.json",
+   "71db3b62165710a311e4ea12b09b7a6d84c57a645e85fcea388fded419ea7e6f"
+  ],
+  [
+   "effect_probes/absorb_leftovers_jolteon.json",
+   "cba771d50e28360cb6b51ba193c7e48897eebee1f6846416ad3733b5bbc10c96"
+  ],
+  [
+   "effect_probes/absorb_leftovers_lanturn.json",
+   "75466fb805e28197769ce57b767bb6f3bd9246bf26d465fd5a568bcf0ca58ea5"
+  ],
+  [
+   "effect_probes/absorb_leftovers_lapras.json",
+   "353a38175cea51d8de7072bbbf0cd4d3387f36866758dff66785bb4111187a0a"
+  ],
+  [
+   "effect_probes/absorb_leftovers_mantine.json",
+   "609321c153ae6758d3dd2bc5f4ac4906b687388a7fb563395a042d978a3cae03"
+  ],
+  [
+   "effect_probes/absorb_leftovers_politoed.json",
+   "d1dd8cd421c37c848b4993e6b9968cc7790834dd45452add6bcf62e436f25bf9"
+  ],
+  [
+   "effect_probes/absorb_leftovers_poliwrath.json",
+   "1a0584fe508ebc334e4d58215d1d6d790580afd6b0a8438caceb880ed91ca745"
+  ],
+  [
+   "effect_probes/absorb_leftovers_quagsire.json",
+   "51985cb842c60c9f5b31ae16a953d2c232b91c9b9cda80591184115e3dad6e06"
+  ],
+  [
+   "effect_probes/absorb_leftovers_vaporeon.json",
+   "f2acbccc68f1a7ba67d740a6734a56bf314c38cb7a596a71e0efa6c728ebead7"
+  ],
+  [
+   "effect_probes/absorb_pinch_poliwrath.json",
+   "446006539006ba499a1c276686774635de0ead97ee5ed8bddc40e91852a318fc"
+  ],
+  [
+   "effect_probes/aromatherapy.json",
+   "aedbf0070812f0abcdfcf5535400d1754bf735ab47defaa84540b5e69d8d1727"
+  ],
+  [
+   "effect_probes/attract_beforemove.json",
+   "729fa0d9157fc2c4745f5b71e583329bb9cdf6c097550fa468ff7fb2d759cff6"
+  ],
+  [
+   "effect_probes/attract_failures_phaze.json",
+   "2ee545ab3de49fff19eca8a5b63167236882c42652e8d981f4f5f7eb033d382e"
+  ],
+  [
+   "effect_probes/attract_move.json",
+   "35933a15ac4f1ae21d9c03bbe2b7da6014e561f09c03bd0e55b4b43f0ea9bdcb"
+  ],
+  [
+   "effect_probes/attract_recipient_baton.json",
+   "5441762868a7e68e975a1354040b9b2d3bb2807572a29796c35bd673ea46f6c8"
+  ],
+  [
+   "effect_probes/attract_sleep_talk.json",
+   "007d85ec8cb0e9b53afb952ed61c3bcde8014ff80cc6a8de55f9ef94a9da0b43"
+  ],
+  [
+   "effect_probes/attract_source_baton.json",
+   "2b19b9b512a8e2f573271dd5b415501902bc163f0bab6d62cf856ef097a3fa58"
+  ],
+  [
+   "effect_probes/bonemerang.json",
+   "2d1c03d4983fbfc212d0399fcd4549409f08a32f15d7def66c4d4c63a62e3ae8"
+  ],
+  [
+   "effect_probes/bonemerang_armor.json",
+   "09415ea2d7c9ab8613223155fe973589551d38cc45de260ad40270d7feb819fb"
+  ],
+  [
+   "effect_probes/bonemerang_batonpass.json",
+   "6e9bb506d9bb509532d1fde4d06b616c07bd439e3476a8d93994b20918e08b99"
+  ],
+  [
+   "effect_probes/bonemerang_colorchange.json",
+   "2486b20f9732fc1239b520d20565315d02cd1237eb122e075ec2aa57126b5edc"
+  ],
+  [
+   "effect_probes/bonemerang_colorchange_control.json",
+   "05d2534f1a1b3d5753f814940dfcbb2b12a850c96055d34b3822c0d198fd3025"
+  ],
+  [
+   "effect_probes/bonemerang_colorchange_retype.json",
+   "5a7aa00a01e28e97a584cc4872336c11d5b382ac2346624b444abd967e2ab87e"
+  ],
+  [
+   "effect_probes/bonemerang_counter.json",
+   "cc1d49b285ea1895ffe317c02a4b3e88dc854a5f4872a907046adcb1bf834291"
+  ],
+  [
+   "effect_probes/bonemerang_counter_sub.json",
+   "8e3428a379501f8f38331ceb0aae95ae95e98e05d104a02263d0855585399501"
+  ],
+  [
+   "effect_probes/bonemerang_destinybond.json",
+   "5cdfb2eafe90d29d5776d39e2d65ce390b85bfad1af0baaa25b9958bb2ec3e69"
+  ],
+  [
+   "effect_probes/bonemerang_endure.json",
+   "494b2d14def6b2d34fcc9d759bc1eda38f0360f4c924c75eb297c0657b6f2745"
+  ],
+  [
+   "effect_probes/bonemerang_ko.json",
+   "5f2ee79a3b361ad6944623e25a26ecd118dcf55c345157558f2c870731c08f76"
+  ],
+  [
+   "effect_probes/bonemerang_miss.json",
+   "158a1b3221f0432252472341ac49820495eac3dc65c80e35cdb37f9dd1b3b284"
+  ],
+  [
+   "effect_probes/bonemerang_salac_ko.json",
+   "206ed3ab6d46a8c9485630edd1f4d7d6d75976f6ef59629a90e21ac65ce811c9"
+  ],
+  [
+   "effect_probes/bonemerang_sub.json",
+   "bc4827ee28915881f2cc478189e722401adc2480f2d1f06dba9cb982496f7d03"
+  ],
+  [
+   "effect_probes/charm.json",
+   "205803fe243afbf01724e7949f697ddaabc0ffa20589e735b16ab230a1e4441a"
+  ],
+  [
+   "effect_probes/confusion_baton.json",
+   "8101c460fec159dda08f58ab05290c01c0c0b4ab2722cbf0855914c4e7a8832d"
+  ],
+  [
+   "effect_probes/confusion_baton_lum.json",
+   "6dc380ecd59357b73a33b6eea5128ba018744209b7d4d54f08afa3f9be317fa4"
+  ],
+  [
+   "effect_probes/confusion_baton_owntempo.json",
+   "4c25aa8d336c1a09949320789c179df563a934f976c2b4905abf67d322c2efd8"
+  ],
+  [
+   "effect_probes/confusion_lum.json",
+   "8e20a68dbfa5c581d1fc8637677c8af5b9b851c94028ba7352654d8961382575"
+  ],
+  [
+   "effect_probes/confusion_selfhit.json",
+   "76959d5015ea6b5a77951cd7f4060379e1e47a5be3de913c9f05cd98447f3682"
+  ],
+  [
+   "effect_probes/confusion_selfhit_ko.json",
+   "c95e9f778e2f2ee6d701731a14fb25ddc966663da572cf5c684758b32c1d4e48"
+  ],
+  [
+   "effect_probes/confusion_status.json",
+   "a8bc1fadd37aab1ba206467c2153aadedb4f3b8db5468433a4243897893cf20b"
+  ],
+  [
+   "effect_probes/confusion_sub.json",
+   "2f4a3d469777dfb0d02323c1ad7696e339149db88eb6434f0120d546a1bf7cd1"
+  ],
+  [
+   "effect_probes/contact_attacker_substitute.json",
+   "775208f25ad455106c34387babf4df25b7a7355f9a9b2045caa84cae90fb7714"
+  ],
+  [
+   "effect_probes/contact_effectspore.json",
+   "3d483de95ba5bf2c655d855df6b819895171c5d19de45f9c428fd57a94e43a1b"
+  ],
+  [
+   "effect_probes/contact_effectspore_clause.json",
+   "93ec46d6f4a131fbae15d5221aabc278652fd3dd441044bb34f32af1c6e0c1be"
+  ],
+  [
+   "effect_probes/contact_effectspore_synchronize.json",
+   "ff08662c95577421cd6b8d4ed851effa379fdbcfcc2a3d824edd955cc855a582"
+  ],
+  [
+   "effect_probes/contact_flamebody.json",
+   "5a4bd8ca31753a464998a45690fc65f73e7959d0b4743e83ab2b8f65611da603"
+  ],
+  [
+   "effect_probes/contact_poisonpoint.json",
+   "62a208a9d6acde173d3ca64ffc1e7a2b7df6cb46d50c8b4166ee0a073f945215"
+  ],
+  [
+   "effect_probes/contact_pursuit.json",
+   "069a16889069aed773525393b96d89e12a3ba0248dd76f6af6f06b27de1ba842"
+  ],
+  [
+   "effect_probes/contact_pursuit_synchronize.json",
+   "10be9e0f2a831ff863ee15953d1595bce28cb5a5331241673bcb6a7bf11e5131"
+  ],
+  [
+   "effect_probes/contact_static.json",
+   "ce8793d70ed8b5a8cc8cbaaf0bc166711f922e2fec6772a1aae607ac71658251"
+  ],
+  [
+   "effect_probes/contact_substitute.json",
+   "baebdb03692b4ae6ea4b16161e36477dc72f88dee75ef1559737f79ac179ed67"
+  ],
+  [
+   "effect_probes/counter.json",
+   "b2c26add36d5fbc75bd4e562a99c5d097cff45765ce32b94f0e5b0292b6da3f6"
+  ],
+  [
+   "effect_probes/counter_sleeptalk.json",
+   "8acdcbe7a262a3d6760a867af99a3fcb4b26ab8c22331aab46a74fb5927e0fd1"
+  ],
+  [
+   "effect_probes/counter_sub.json",
+   "beb8d8aeadd7a33045b1532501f1ceea9a6020dd882c5bf25e0e44b401a12431"
+  ],
+  [
+   "effect_probes/curse.json",
+   "10b7696607faeed7ca10feba6006ed97b74aeb1bbf0dee79620030841b25bd92"
+  ],
+  [
+   "effect_probes/cutecharm_contact.json",
+   "2951402d6e62fe20bd9bd60737e8acb0c14b8372eba8cf5d9ef7b6c3866c2782"
+  ],
+  [
+   "effect_probes/cutecharm_immunities.json",
+   "5fa05e8c15d4733a643168fc63640c017c095f98988d8ac5deb926d34a4f3ea4"
+  ],
+  [
+   "effect_probes/cutecharm_ko_herb.json",
+   "b27196d93516385aeff17c1921ba16a2534abb94cd1dd7e20dcb470348da714a"
+  ],
+  [
+   "effect_probes/cutecharm_recoil_ko_herb.json",
+   "8a5a0a7b367daa96512018116329a901f92e29e3c999cde2b3c24337c5cf1576"
+  ],
+  [
+   "effect_probes/cutecharm_source_ko.json",
+   "38d8482f9bc70d414514681e2b793409d1fbc3dc83d855e2cdb34ef50ebc7688"
+  ],
+  [
+   "effect_probes/cutecharm_substitute.json",
+   "01468076215e9a3824a5bc72c1ab5d7c290c07ba1a2461e0740bef5b8ac327fd"
+  ],
+  [
+   "effect_probes/cutecharm_trace.json",
+   "eb17a3a7a874821ee6222ee697db52d8a4d7f9f0e6a4d880e0f6b645ae961051"
+  ],
+  [
+   "effect_probes/destinybond.json",
+   "602ca08888c2fe3ec8f39e18bfc08ea711413584b789918cc703112727e26b73"
+  ],
+  [
+   "effect_probes/destinybond_cancelled.json",
+   "f42794fe207367271982142e0d4ab644e3c938582761c5a1bb8dc2999190ee20"
+  ],
+  [
+   "effect_probes/destinybond_cancelled_ko.json",
+   "d79997346850be4ab2d7ebe1fac34836e40c46548e42c1d076ffbfa7320420db"
+  ],
+  [
+   "effect_probes/destinybond_expire.json",
+   "cc684a0d3720cc51e0faa406b3757b72b6019e74879c84273ce856be5125de67"
+  ],
+  [
+   "effect_probes/destinybond_expire_distinct.json",
+   "5586e788a38906ab0e1383d8a310c0727e540cd621464bf2fba60277bd597e87"
+  ],
+  [
+   "effect_probes/destinybond_ko.json",
+   "b8df0d6e74950b495f2f87d7fc1cc557862c3b4565a6ab325f820d6ea8744252"
+  ],
+  [
+   "effect_probes/destinybond_ko_distinct.json",
+   "7ba5d729d97825a41c46900b4ce1bf66fea0b128f816cc61c93bab3dd5300441"
+  ],
+  [
+   "effect_probes/destinybond_m1_banette_machamp.json",
+   "5c95390ba33298856abb1c8a4a81b80f0a87c822abde960d2c843509b734a2a2"
+  ],
+  [
+   "effect_probes/destinybond_m1_banette_machamp_distinct.json",
+   "98e0616eb4a0e90a287e76abce6ff9aac3c07b8fec08f5dd015aba837e4926b6"
+  ],
+  [
+   "effect_probes/destinybond_m2_banette_azumarill.json",
+   "ffb64f4eddb66e4f57acbbbd031237c38c061f03cb9f82c12f4be597ac073689"
+  ],
+  [
+   "effect_probes/destinybond_m3_qwilfish_dusclops.json",
+   "d7cabdce412f83332a9822f603ca6a8c83f396eaddd6f38b0b284cd2d00b544d"
+  ],
+  [
+   "effect_probes/destinybond_m3_qwilfish_dusclops_distinct.json",
+   "838d7777df683060a85f11f07e2271c3b608fadb048cc1db2938649026b3aca7"
+  ],
+  [
+   "effect_probes/destinybond_m4_gengar_vigoroth.json",
+   "9bdb36ec3cf613fe997c916dba84b174ff05b2ce36916420abbdfcaf763b706a"
+  ],
+  [
+   "effect_probes/destinybond_m4_gengar_vigoroth_distinct.json",
+   "cb264466dc7cbb1c98ad578bd93989e84979a1c6901ffa6b1dd443085e3cb346"
+  ],
+  [
+   "effect_probes/destinybond_m5_gengar_entei.json",
+   "2ec809a6cc527f0f04c3e69035bdc2d874bcd2b3438e47f330477e0076a9d2d7"
+  ],
+  [
+   "effect_probes/destinybond_m6_gengar_electrode.json",
+   "75bf6dfd83491ee5244be2a8aef035a13489513b8eaf99a59b2369d54d449002"
+  ],
+  [
+   "effect_probes/destinybond_m6_gengar_electrode_distinct.json",
+   "6ddb08cdee235e5976a3e79cb407269c7603307baa125b63cd216640cc88a969"
+  ],
+  [
+   "effect_probes/destinybond_m7_gengar_volbeat.json",
+   "34b5df809704c8818b51c3a1c6fa721802c1f3b36d964c93d44449916b6c8b7d"
+  ],
+  [
+   "effect_probes/destinybond_m7_gengar_volbeat_distinct.json",
+   "f7e7d8e0364c9fbd6273ea32a201293f28175f830fda75d88fc891373f26d4b5"
+  ],
+  [
+   "effect_probes/destinybond_m8_qwilfish_corsola.json",
+   "615c976dd91cc52eca74ddeeda77c25e47fa1d4990c7a2c855e8855b356a97c3"
+  ],
+  [
+   "effect_probes/destinybond_m9_wobbuffet_dusclops.json",
+   "cf178fb3f64b958099827c5d7aa7c9d33ef855bdafe54e277641c8a5520dd0b8"
+  ],
+  [
+   "effect_probes/destinybond_m9_wobbuffet_dusclops_distinct.json",
+   "4cd76af3883df60ff2015c948a049ff4184ce303d29933be209400eb8e0484e0"
+  ],
+  [
+   "effect_probes/destinybond_pursuer.json",
+   "9b780027169479e793fa1d9faf23833ada474798276b038a3106ea2519a68552"
+  ],
+  [
+   "effect_probes/destinybond_pursuit.json",
+   "81b8389b8af0de7372731374a2e079e414f92ca9c36dd55e5bbb348dccacbff4"
+  ],
+  [
+   "effect_probes/e1_earlybird_rest.json",
+   "dad2975cb401e83f5969bda1fb6dbfc8d26c68d14e6b50ecc0113f76ef7590e3"
+  ],
+  [
+   "effect_probes/e1_shedskin_rest_wake.json",
+   "43e8e92f89d7d44c61443da68ea388fbe654eebc1ecea72d67ba57c0407efe09"
+  ],
+  [
+   "effect_probes/e1_stall_cant_par.json",
+   "80889e77defb21c307eb47c6f127b4df54cc91204ae746a1a40fa32effc449c8"
+  ],
+  [
+   "effect_probes/effectspore_ko.json",
+   "055d91083b93a83eec281e15e810bafa1eae0aabaabb0b2b611b4c9af7b15b18"
+  ],
+  [
+   "effect_probes/effectspore_yawn.json",
+   "f64f02bb6aafd3c227d9a325b399fa0107f08896da6e4334c1eb50a778cc00ab"
+  ],
+  [
+   "effect_probes/encore.json",
+   "36998024ebcb22562a7042c9f81977bd7b1c258468f344c9075c71c276062c2b"
+  ],
+  [
+   "effect_probes/encore_faster.json",
+   "77592b84136d1703bd5908801e5eee44c4f7ada0d099cded50458d8972c1222b"
+  ],
+  [
+   "effect_probes/encore_survivor_replacement_turn.json",
+   "327b5c86e89e03be29c2a7928afb33b819a6b48161532ff008fe8ea533d6d1cf"
+  ],
+  [
+   "effect_probes/encore_tie.json",
+   "da694165d209cbc955265451978358d58b0f0e6e22bb0bd1e32a0f8e58952d65"
+  ],
+  [
+   "effect_probes/facade_burn_noguts.json",
+   "8a89d0401b7f4055b27b7441c82ebdbf46b6e3ae4fed92bac7521c9996b28173"
+  ],
+  [
+   "effect_probes/facade_frz.json",
+   "8efabd497bcd19e956e7e24bab47e4664419f887d2ba88dfa6ea0610d328e2df"
+  ],
+  [
+   "effect_probes/facade_ghost.json",
+   "79f343d6fef0c9383c2adac382851cfc23ae60a62af92fdb9d65149b93421d6d"
+  ],
+  [
+   "effect_probes/facade_sleep.json",
+   "0ed5d62bf28f829eef2e294fb9bd4f646e44b436e17a397f1ca07d8945a22f9d"
+  ],
+  [
+   "effect_probes/facade_status.json",
+   "cced12d273d311056c5756b63f162f3eaf4306656dac1588f0f9e46f3dac533d"
+  ],
+  [
+   "effect_probes/facade_status_distinct.json",
+   "42096bb06a54c012405e8eb74230fe4a5c1fde55bb0e9e268de82f4c89ba565a"
+  ],
+  [
+   "effect_probes/facade_sub.json",
+   "3e9b9e1a769e62e180a3384db6744944cbdf9bde269a925c376c6cd1c311d100"
+  ],
+  [
+   "effect_probes/focuspunch_faints_first.json",
+   "c70f38739c4931644b77894030c9dc6a1375a2be1da11b6a448be6d865dc8ce5"
+  ],
+  [
+   "effect_probes/focuspunch_hits.json",
+   "08087ab1b4e7a18f6cd95334fd23588aadf40d1c933b0cb893ea2f5f7e68696d"
+  ],
+  [
+   "effect_probes/focuspunch_lost_focus_stall.json",
+   "29506306fd1683b18d0e1424331766a427e4a05c2784dae919490e2fe1dabd51"
+  ],
+  [
+   "effect_probes/forecast_cloudnine_enter.json",
+   "f6093cb98e5f80cd90321e39432d9beb14d5ea189790386e538a7a63633ca240"
+  ],
+  [
+   "effect_probes/forecast_cloudnine_faint_attack.json",
+   "2fbd5f4de2c887086892fa43cf36d1cd3a5dcc4713e8de8fce0334f697ad1d92"
+  ],
+  [
+   "effect_probes/forecast_cloudnine_faint_residual.json",
+   "69b120f5a3bcf7c5791e16136f49bcfa23f13c1b43d07f6c68ab37235750c3dd"
+  ],
+  [
+   "effect_probes/forecast_cloudnine_leave.json",
+   "25d0e32f4031672bd00d662b4e4a26a3372c1db0dfd56c5dd5957d8796684196"
+  ],
+  [
+   "effect_probes/forecast_double_residual_faint.json",
+   "0dd643ae54106acaadf2670225641c38b1d5548bb5c3d2324ed5564a2cfa16a1"
+  ],
+  [
+   "effect_probes/forecast_drizzle_lead.json",
+   "bbccb2a0e8e051c701f0ac7de90be5d74bd6b9a55da19ac62d4594c8c69964b4"
+  ],
+  [
+   "effect_probes/forecast_drought_switch.json",
+   "af048d458a746351b0cae8ee806883a911e65c308f9d0fe193a9384ba4cd26e1"
+  ],
+  [
+   "effect_probes/forecast_rain_ends.json",
+   "a44faf13eddf8a5b2a92994f4fd2358a54fdf8e476341555acd4c4bc6951bbfe"
+  ],
+  [
+   "effect_probes/forecast_raindance.json",
+   "b62b97c0425d0321acfc2cfa7ba0528839042556fcc6e056846543ffdfc7c836"
+  ],
+  [
+   "effect_probes/forecast_roar_drag.json",
+   "0972ac21f7befde0ae2a559adf81328fb30020969dd99fbde6a9486aa7667f14"
+  ],
+  [
+   "effect_probes/forecast_sandstream_revert.json",
+   "1479c2e050696d0507627463700973c79dece6b72fa94c95238c5eed2ede1fc8"
+  ],
+  [
+   "effect_probes/forecast_shadowball.json",
+   "9324d2f8d7e0206c7209dcd5212ccc13f2c09757ffd22d8d326fe01b39248c55"
+  ],
+  [
+   "effect_probes/forecast_sunnyday_foe.json",
+   "a7671331990caadbdada4bccd28d8db01c016d4071714ed3c9d63b86c20f1d18"
+  ],
+  [
+   "effect_probes/forecast_suppressor_handoff.json",
+   "9de4824a082cadcf2cfc2e947e454ea8051a21ff8b16a51e4f1445fe7d676150"
+  ],
+  [
+   "effect_probes/forecast_switch_back.json",
+   "d7396472e7b2a85873b63673f0eb2dec04446f3d7d597e90c5e842bc7147056c"
+  ],
+  [
+   "effect_probes/forecast_switch_into_rain.json",
+   "2c37035b0dd3d1de0274e7aa0a8ae444b86e83ef364002a1945cb27538853172"
+  ],
+  [
+   "effect_probes/frozen_fire_ko.json",
+   "706d65050cf1d054dda8a9cfce9faff2d3f714e90a97394b001cdffe5978c057"
+  ],
+  [
+   "effect_probes/gigadrain.json",
+   "70cdd3f92d4691f55e38169b73bfbb8199d471a656226de7b67d2ed8c3601843"
+  ],
+  [
+   "effect_probes/gigadrain_ooze_ko.json",
+   "2f264af2508645810e39e51fa1e3b67b77c6684c9bb8f9abdeaba6680ca4f0b0"
+  ],
+  [
+   "effect_probes/headbutt.json",
+   "7cbc7557a9abacc89f39028790384e5d92bb6529982f69d4fd45486fb14857e5"
+  ],
+  [
+   "effect_probes/hyperbeam.json",
+   "e81e417bcf576bced4d7c8b219fdec71e2048f74110872d229e6a78726cd6c9e"
+  ],
+  [
+   "effect_probes/hyperbeam_cancelled.json",
+   "10d4680d1c1d116b9d81a30633bf7183989cc059683d8dd4cf268b285656ea33"
+  ],
+  [
+   "effect_probes/hyperbeam_confused.json",
+   "4e36d380c48bd2128efec44b87d98e3acbb744995781d1f5bb521596544e4043"
+  ],
+  [
+   "effect_probes/hyperbeam_immune.json",
+   "61bcf0ede9fd2f4977500e31f02e4460f35df8663a92ded80af50c1951000316"
+  ],
+  [
+   "effect_probes/hyperbeam_ko.json",
+   "cdec0a292e08eed641e99a786935354c882fb1aff7b6f1b74f0c6cb9b489916b"
+  ],
+  [
+   "effect_probes/hyperbeam_miss.json",
+   "7f7771f7a161e7b86aa3748d7420f59c01f1ab5c58f781387a45d7bdbfd63645"
+  ],
+  [
+   "effect_probes/hyperbeam_order_fast.json",
+   "6d5388e19badb13e57ccbcbbbe6c53b84bba20230cd1ce971d9d43499163b6f9"
+  ],
+  [
+   "effect_probes/hyperbeam_order_slow.json",
+   "960a4ca9a8b262901044445cd8b67134c13eec28d4502740676d3d67ad75cfdb"
+  ],
+  [
+   "effect_probes/hyperbeam_roar.json",
+   "bac7375db8926e907da64d8a007f913df70aaf0a5fc4ba4328fa8afcab97b1be"
+  ],
+  [
+   "effect_probes/hyperbeam_roar_distinct.json",
+   "e87d366bf3158e7edac8e8a71988427acd9ceb35ecc5287b82fc64db40cdc305"
+  ],
+  [
+   "effect_probes/hyperbeam_sleep.json",
+   "e925c45778f6b1485ef509110b6028856a566a8d4d2fbef4116c3f20cf14852a"
+  ],
+  [
+   "effect_probes/hyperbeam_sub.json",
+   "7b4a3379c7390cb5be3579d9fd2b6b4c020325cf045288e5d2ffa81d9b388616"
+  ],
+  [
+   "effect_probes/hyperbeam_sub_hold.json",
+   "79f72062f9a72d08944f8544f57c768d9ca228a072a046f313e35a666e1ed7fa"
+  ],
+  [
+   "effect_probes/insomnia.json",
+   "72c20fb2c3469fc099f5371227b0b9d172cd7b2c3374f5685b966a0785643714"
+  ],
+  [
+   "effect_probes/insomnia_rest.json",
+   "6842d753578c7d1804b91265f1a30cab6136d1a48e2a0488bd0201752f5dc502"
+  ],
+  [
+   "effect_probes/intimidate.json",
+   "e10bcc8d8233d650687de622d8d19413107a86bd276e4bfc98594da9c6ab6250"
+  ],
+  [
+   "effect_probes/irontail.json",
+   "c5cfbfd711af2e907d4b634387bc94a88f6946897808b43de9b8334c3020239d"
+  ],
+  [
+   "effect_probes/irontail_cap.json",
+   "8c34e1437e11b1c2b8ac98511fb6ef4043f072db8be010d75c8dde5157e52c1f"
+  ],
+  [
+   "effect_probes/irontail_ko.json",
+   "a7d2080881e2431952138850f74519d83f8299a465944c902d3ccc8e4626cefc"
+  ],
+  [
+   "effect_probes/knockoff.json",
+   "7ad3258115a4625473dfcb8dc75e255174444e4fac9a43141dc33591e8ad38c8"
+  ],
+  [
+   "effect_probes/knockoff_band.json",
+   "fa49dd3d386670ef43dd3808db4d85198b7de1138e47a3a87c5e70ea766845f2"
+  ],
+  [
+   "effect_probes/knockoff_midturn_lock.json",
+   "c27dc6fb33f1cd1165d1fdf0069253d6acae1d94c4016dee8b821f95227929f1"
+  ],
+  [
+   "effect_probes/leechseed.json",
+   "bb628e5108f5976447576e9a7e61f88bc49f47472c6a1a829c6be4a426f2bc1e"
+  ],
+  [
+   "effect_probes/leechseed_faster.json",
+   "151da5d3991430becfe72e195ce3bad906dc4c6ce3b6722ac13159c87bab37a8"
+  ],
+  [
+   "effect_probes/leechseed_tie.json",
+   "245e0adabfaffe506d976ab38e737cfec86854b775d51747e41dc8bee920aeb2"
+  ],
+  [
+   "effect_probes/leftovers_tie.json",
+   "f9a2e20e61616f176d9a8cdadcef85d98a11019c6f8b22e2adbfe4e166d22e3f"
+  ],
+  [
+   "effect_probes/liquidooze_leechseed.json",
+   "329b06540618e393b2ae6b080c53a93dbb7a22e248570e539c593beacb613c0c"
+  ],
+  [
+   "effect_probes/lovelykiss.json",
+   "7b9cc15446b0481cd7d8d04757c72358d73e923d613ebc59c644843e4417be31"
+  ],
+  [
+   "effect_probes/lovelykiss_block.json",
+   "13fca10272e27ec3947b24a00a238b4e85d8a527d58af20d75ff5b73d2ff2f29"
+  ],
+  [
+   "effect_probes/marvelscale_brn.json",
+   "c71de42883ad75e85508f9e84a6c30e2804e017e106cafd97db60be25e1d82bb"
+  ],
+  [
+   "effect_probes/marvelscale_confusion.json",
+   "8cc1f176f240059d604e7fb302944d304fc12cc52df52a7ffb7def3d943d0e72"
+  ],
+  [
+   "effect_probes/marvelscale_frz.json",
+   "b6417d028dcb4371b7a6fd432bbad428ca1a2fef0a05464f2a69d81426425794"
+  ],
+  [
+   "effect_probes/marvelscale_none.json",
+   "9f138029cd826de544224d55c3bffc2b8cf11d0b0ec02b7fce31418796f56f8a"
+  ],
+  [
+   "effect_probes/marvelscale_par.json",
+   "a7bc09d387f14296dc01dd3b4178734b7f67fbe7e2aa520fc8b3fc05dd9e8e3f"
+  ],
+  [
+   "effect_probes/marvelscale_psn.json",
+   "109a5542194324713f5861d2cf8905dc3bc26aecfb389e9e6b79841bcfd82c4e"
+  ],
+  [
+   "effect_probes/marvelscale_slp.json",
+   "cb3755709d606d52d1246ecf2347bb717b10e69924c53ecdc80e244df990ad92"
+  ],
+  [
+   "effect_probes/marvelscale_tox.json",
+   "87106678e30bc39cad6970ed4803f751f489cd793fbd649ec761ce48c5f8b458"
+  ],
+  [
+   "effect_probes/meteormash.json",
+   "081929f7a81363c7e15d853fcc57906170f77e66e1869e727e708336338e31f8"
+  ],
+  [
+   "effect_probes/meteormash_serenegrace.json",
+   "2ad633c840ddc4044304cfc1e36413b39cb7168ece51cc3056172dea3873884b"
+  ],
+  [
+   "effect_probes/narrowing_choice_band.json",
+   "4e4cc7ca2acab5ec38725e59e55d739125546dad7f05689c3dd051fbb3bccb29"
+  ],
+  [
+   "effect_probes/narrowing_hidden_power.json",
+   "40c6dde467229a2503cb9881a0ff2ccd1cc6e48737a6f96d1244da6dcf66706f"
+  ],
+  [
+   "effect_probes/narrowing_refusals.json",
+   "ca08263d351ce3a5b1552131a078dda23dd48fb56301cdc89ec141c82e09ab52"
+  ],
+  [
+   "effect_probes/natcure_drag.json",
+   "14bcc8e5e8371c5a610884ed30b2846851deea22fca380ae7a7d0093b2787bbb"
+  ],
+  [
+   "effect_probes/natcure_switch.json",
+   "bf29f5731a4954bdf1c116adee447c10e8da77cbf7f3e734e41a9524c7fb0e42"
+  ],
+  [
+   "effect_probes/needlearm.json",
+   "efceac8fc3b57e4f400a966c5ad82b7c57e45fe68dcc55eca5f5edb8097a2755"
+  ],
+  [
+   "effect_probes/perishsong.json",
+   "c428bcccd79b4c09e1cdd7832e5d0eb79fa27dd1e312cdb7b630bf194a4a2ca3"
+  ],
+  [
+   "effect_probes/perishsong_baton.json",
+   "75af29f202f6a500aa509d08fc3abe3990157ac6bb6eeabfc597e8d37be52376"
+  ],
+  [
+   "effect_probes/perishsong_damaged_upkeep_sweep.json",
+   "2765851fa66d693dc56724e9073037cf9b01b02af4488d4a1cd02bccc1084249"
+  ],
+  [
+   "effect_probes/perishsong_end_protect_distinct.json",
+   "3ae68f218ad8b6622f9d879fe5d3d2301a2ace0a7ebacb27899d0becf95cdd94"
+  ],
+  [
+   "effect_probes/perishsong_end_tick_distinct.json",
+   "c1bbf498d395f14695eef6df9a39a8d11d8b49dbd44954457b13b4524eea99c1"
+  ],
+  [
+   "effect_probes/perishsong_end_whiteherb_distinct.json",
+   "add59c92e3b3ac95c76e6b298180de365381d103b42e21e429e336f6c32471b0"
+  ],
+  [
+   "effect_probes/perishsong_last_faster.json",
+   "7abda016dd7ab75bc292e9769f65a3ce266e3a89b4f426810265bf504db3ecf9"
+  ],
+  [
+   "effect_probes/perishsong_last_faster_distinct.json",
+   "eb0cf526ce50d777429216350f1014015730ec81c32f7ca7b31f34336d67796f"
+  ],
+  [
+   "effect_probes/perishsong_meanlook.json",
+   "2ab3f6b815a6ef5b75e7037c8f43e562679654ea4f584e31b53b3cc7b084f286"
+  ],
+  [
+   "effect_probes/perishsong_protect_sub.json",
+   "a123a6121b991c4f0e2d1f0ee2799e88720046bf8cd47bee8f0ce0a7f82097fd"
+  ],
+  [
+   "effect_probes/perishsong_reuse.json",
+   "91a37b3e363f5ae6b2d3e04d36b098e7f64128f2110bbebea7da050016a399ed"
+  ],
+  [
+   "effect_probes/perishsong_soundproof.json",
+   "677a9fea955ebf5b0838e9acd1698373b1ce0266dfa9b7a41abeb1642356bd70"
+  ],
+  [
+   "effect_probes/perishsong_soundproof_user.json",
+   "321550f254be25515186d8bd5d9f14b3e5feb02d5fbb083b988dc0e9e811aef6"
+  ],
+  [
+   "effect_probes/perishsong_switch.json",
+   "771fb5ef5b2b2b76cc7759a872eed7e90fa4d358fd40f29ad7081d866a631ff9"
+  ],
+  [
+   "effect_probes/perishsong_tie.json",
+   "aa0c5f115c436189a0061d9684b4e09963fecad4e0f39aa0f4d3220b8e270eae"
+  ],
+  [
+   "effect_probes/perishsong_tie_distinct.json",
+   "abc70ac78f0ceaa796efa28c97256aefbd1a4bfe9e2a7c526132581b7e9bbdbb"
+  ],
+  [
+   "effect_probes/pin_attract_drag_control_entrant_survives.json",
+   "e4ccc866a9d5049fc1eb74da40a83d2d15512c25feead6bedc6cdac2674834df"
+  ],
+  [
+   "effect_probes/pin_attract_drag_spikes_ko_source_returns.json",
+   "b7325c6d6905d56168f1b1769e99d11a6bdc98e22644e445c17a74ea634c9db1"
+  ],
+  [
+   "effect_probes/pin_attract_drag_spikes_ko_source_returns_first_seat.json",
+   "6cff3ba12d5d334ea6097a6299d8968ebfa91187f535fc16a3372252152335f7"
+  ],
+  [
+   "effect_probes/pin_attract_ordinary_source_switches_out.json",
+   "a235e400a7ff6ccb9f0fd0e33a146dda78aa3d072ba3ff533ad8022630b5467f"
+  ],
+  [
+   "effect_probes/pin_attract_perish_source_end_turn_replacement.json",
+   "622a7cca9b9553940e436abbeecce8973ad1e832d8779765a1f60c80743b6263"
+  ],
+  [
+   "effect_probes/pin_attract_pursuit_spikes_ko_last.json",
+   "2a4ad2157819687c1b1b879e440537c66fce278345c997a9a07413e88fa20791"
+  ],
+  [
+   "effect_probes/pin_attract_spikes_control_last_survives.json",
+   "77ab35f1af2281042ac49eeb3ea82c681c5987a8872aea6e7b8ad716b1c3dad8"
+  ],
+  [
+   "effect_probes/pin_attract_spikes_ko_last_replacement.json",
+   "58d88986c7c678c7ac86c7f4606e790b6ef1b278689d7654e4d3f1e9015e71eb"
+  ],
+  [
+   "effect_probes/pin_attract_spikes_ko_last_replacement_first_seat.json",
+   "3e826d1cad28d1f9122e421705d211bce4e3c40512f806571e8d6f4c6c65c053"
+  ],
+  [
+   "effect_probes/pin_attract_switch_spikes_ko_chain_source_returns.json",
+   "a1fdd4a5462289b04747d66752df077a94bdf0e0b07f1680835e4950ea811dd4"
+  ],
+  [
+   "effect_probes/pin_attract_switch_spikes_ko_source_returns.json",
+   "f941b06a9b0d83922636df7eaad2394063345118f67470d4c458078f741b5440"
+  ],
+  [
+   "effect_probes/pin_attract_switch_spikes_ko_source_returns_first_seat.json",
+   "79c7f516ba150bb1f81ef344215d6624d90d4bf72a7e317af393daba7b80d342"
+  ],
+  [
+   "effect_probes/pin_attract_switch_spikes_ko_third_replaces.json",
+   "a40790048570280a1e988fc6fd8e462d345e2156310d5fcdb46b768c301f69fc"
+  ],
+  [
+   "effect_probes/pin_attract_switch_spikes_ko_third_replaces_first_seat.json",
+   "c2aac9d6d1c753960e9e7b4a39aad880a229d9f4f85d36558e847ca140091d4a"
+  ],
+  [
+   "effect_probes/pin_n11_truant_first_trace.json",
+   "55f6b871937e6cc51a0a2aae5431ad6189248108a83d14b7ad8301d3cc443dec"
+  ],
+  [
+   "effect_probes/pin_n11_truant_pursuit_after_repeat.json",
+   "11aadf6a4c462792d4f5716b66e77afce546b7d1b0f45bb88260a4c8de1ea5c9"
+  ],
+  [
+   "effect_probes/pin_n11_truant_repeat_residual_faint.json",
+   "f91fc25c44699defd2f2b5a373b930cd9c5e9b131c5a1bbea1507e9984e8ccff"
+  ],
+  [
+   "effect_probes/pin_n11_truant_repeat_trace.json",
+   "ff032d33d319d7b682856749b7c889c36a7797ee92217cac5873de65cccb52c4"
+  ],
+  [
+   "effect_probes/pin_n11_truant_repeat_voluntary.json",
+   "d6618da72229177792ca24a9bb060d58f0537fc410fc54aed4b580bcaaa80c06"
+  ],
+  [
+   "effect_probes/pin_n11_truant_slaking_switch.json",
+   "54c2241c0c86963057d97a0c36f0c856eab32a30e7bdeb4492d5b111af89f319"
+  ],
+  [
+   "effect_probes/pin_n11_truant_transform.json",
+   "39d15f2adb94c517fea3af82468a172ffc3a2dd4a7079e2858fbecbbdea6311f"
+  ],
+  [
+   "effect_probes/pin_n12_dbond_without_pursuit.json",
+   "fe1c75c8c188e2afcc5a555230435010936905b42d20a0d1ace41e789010cf9b"
+  ],
+  [
+   "effect_probes/pin_n12_pursuit_dbond_both_have_bench_spikes.json",
+   "ced796e569d561e73e0a04bdc41b3987fbcb85b1a291973cc728b2e50a697468"
+  ],
+  [
+   "effect_probes/pin_n12_pursuit_dbond_lastmon_entry_ability.json",
+   "e4592d5e8bc729bc58787726acb22afa7fec5c8b1d59b690ceaaffee299ca53a"
+  ],
+  [
+   "effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.json",
+   "05c7f65abd944d6a45e146fae55a7ee123f4b5ddcfe6ed989f5568cbfc797dce"
+  ],
+  [
+   "effect_probes/pin_n12_pursuit_dbond_lastmon_spikes_chip.json",
+   "f3b0d57f5b0b3e1b58badf61124f91813dedcf37871de83fc5f04ba1c86e5629"
+  ],
+  [
+   "effect_probes/pin_n12_pursuit_dbond_lastmon_spikes_extra_bench.json",
+   "febeec99e55d96e5ca71f4e301438ea5b8fc1c2c7e9789e802055f17e8965a25"
+  ],
+  [
+   "effect_probes/pin_n12_pursuit_dbond_lastmon_spikes_snorlax_tie.json",
+   "ba52501a37fc92ca00959e9b1f40d11d6c97ddebeb82f44933dddc2e3ea3a56e"
+  ],
+  [
+   "effect_probes/pin_n12_pursuit_dbond_lastmon_spikes_tie.json",
+   "a38c115629e3ed11c1f891d4e5f98ee7c28b9448b636c9a4afb4847de8bcf404"
+  ],
+  [
+   "effect_probes/pin_n12_pursuit_dbond_no_bench.json",
+   "a11cb11c791fab5d4f44d6f2adb791e2c7a625faec3d0aabe7a06f7cb555eace"
+  ],
+  [
+   "effect_probes/pin_n12_pursuit_without_dbond_no_spikes.json",
+   "762f96bab7f253e878ec5121f8bdef61cf9cd178858c7929611ffbcf8d8edca0"
+  ],
+  [
+   "effect_probes/pin_n12_pursuit_without_dbond_spikes_ko.json",
+   "eb484b5ac9cd2b77704cd156826a3deb870dfe13ba5deb2b5c14e032cc86a55c"
+  ],
+  [
+   "effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.json",
+   "40095f36871dcce8fe84af862ef21199bf59dfe01f7c64a1ddc4a15706200240"
+  ],
+  [
+   "effect_probes/pin_n14_df_faster_trace_vs_slower_spikes_ko.json",
+   "094e4858a3659f3fe63b080922e75450399419b4efe6b794f014afa29d17d11b"
+  ],
+  [
+   "effect_probes/pin_n14_dragin_equal_speed_cleared_speed_stage.json",
+   "3e25b92e65ca412231c74c347a203a6dd7f24b8d0201edadde06b43b16a13f5b"
+  ],
+  [
+   "effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.json",
+   "994f5a993ea90f7a6c7ae1e3bb646dd3b9294da2ac88b3eddd76f9793ac8d0e6"
+  ],
+  [
+   "effect_probes/pin_n14_dragin_equal_speed_paralysed_returning.json",
+   "51c3feca2f7a897a5a3c73e3e6c5474040ddaa084ef88f8e3a68c6e071e017c1"
+  ],
+  [
+   "effect_probes/pin_n14_dragin_equal_speed_previously_active.json",
+   "4bf8f8f233db31830815e3909c126768fa74b7c1911d44d87c4a584dd7315af4"
+  ],
+  [
+   "effect_probes/pin_n14_dragin_equal_speed_resumed_baton.json",
+   "66e521c14c4d01b2a10df00930fb588aa446f7118f0c41b93b1d8b3f04763d16"
+  ],
+  [
+   "effect_probes/pin_n14_dragin_equal_speed_same_turn_voluntary_switch.json",
+   "ef86abac05b96a463c6ad53ae3666ca44088eb5a0586bf8d0ddeea0c07cf2560"
+  ],
+  [
+   "effect_probes/pin_n14_dragin_equal_speed_whirlwind.json",
+   "983d3de0b0c764b09beb0d48152cfe7ac4674333c0de8e9d753f5f1033e76ecd"
+  ],
+  [
+   "effect_probes/pin_n1_forecast_df_airlock_rain.json",
+   "e320f4efc4019a45d095aabcd5e8155e5ebe34ae967e062a544de567714b814c"
+  ],
+  [
+   "effect_probes/pin_n1_forecast_df_cloudnine_sun.json",
+   "12559bd6298160c187933d7284575600630593ddf0d981d215989fcd8abbdddb"
+  ],
+  [
+   "effect_probes/pin_n1_slp_sleeptalk_switchout.json",
+   "0eb62a956e43cf6f7a116e685693cf92fdb444719a56f60b15647934d96e54d5"
+  ],
+  [
+   "effect_probes/pin_n1_speed_tie_double_voluntary_switch.json",
+   "7f0898cc57843eb22341166d4516bd1dc56accdfa9da88310f504c84a69634f1"
+  ],
+  [
+   "effect_probes/pin_n1_speed_tie_ordinary_switch.json",
+   "e7643700bde4dc2a0e7256e8343e53fc9fb47953963451c589e9d6935fc86e4a"
+  ],
+  [
+   "effect_probes/pin_n1_speed_tie_runswitch_df.json",
+   "18b2917b391a86cfb2736a2b4dd6ccd82bd81f3a81cb6aba98f251bdb7ef9e2d"
+  ],
+  [
+   "effect_probes/pin_n1_spikes_df_chain_double_ko.json",
+   "2948711647e5321d35e7e8b13abc9918b84f284058d8d584f1b1c6129432a158"
+  ],
+  [
+   "effect_probes/pin_n1_spikes_df_first_ko_weather.json",
+   "0787cae1ad2a0a26589766ade536f1aecf57083c8e86eebf0c6529315d3feed6"
+  ],
+  [
+   "effect_probes/pin_n1_spikes_df_second_ko_queued_runswitch.json",
+   "025a580e7afabf2d6f479f47c4d93df8754556f5f7a82b5ab2aaa48f7d5bff35"
+  ],
+  [
+   "effect_probes/pin_n1_weather_df_sand_vs_rain.json",
+   "b75f16dac24de1f5349795b26b3753b1dc6af2da18f3295e698cd6720bfbb47e"
+  ],
+  [
+   "effect_probes/pin_n1_weather_df_second_wins.json",
+   "8066b050b223e72f3d1870f9dbb94a395ca3d7ac5affb15241d3797687f79d14"
+  ],
+  [
+   "effect_probes/pin_n1_weather_lead_tie.json",
+   "d62369be0d993449935f77c01b43954245995ca4c2efe33ffb05064cc14e3e0a"
+  ],
+  [
+   "effect_probes/pin_n1_wh_baton_intimidate.json",
+   "ca62f676edc80b868fb97c6bb647d9e4367c1c29a2e2fd33cf7fdb633e603a57"
+  ],
+  [
+   "effect_probes/pin_n1_wh_drag_intimidate.json",
+   "15ce6d2dff0f6c5b162f706cf8b70770a97ee2bb985fb7ac1a7eca7cfe974f3e"
+  ],
+  [
+   "effect_probes/pin_n1_wh_intimidate_switch.json",
+   "3c787fd8ab1b11f5ef2904fe29e1eff63774d54d9e9b1023993cd2f29ab68434"
+  ],
+  [
+   "effect_probes/pin_n1_wh_lead_trace_intimidate.json",
+   "0bceabe86e8964462cfae7ace3d8e6c7fba864b0c42648ac5e02b43449eee3a1"
+  ],
+  [
+   "effect_probes/pin_n25_hidden_power_blocked.json",
+   "56c3c3f8756e18aad6714a33d5905318888a8fc9bd0f80974c76eaa7102e95a0"
+  ],
+  [
+   "effect_probes/pin_n28_spikes_ko_suspended_request.json",
+   "970f1618e187c1443dfe5a6cf6a648ba2c380af3626693292d8a893ff0782b45"
+  ],
+  [
+   "effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.json",
+   "8c852116263876ab1fff4e8dd67fe72406441cb88892b017ec0211794d67da06"
+  ],
+  [
+   "effect_probes/pin_n28_weatherchange_eqspeed_two_forecast.json",
+   "3db363f767ee565d4feea3f6aa7492d6fb9a270ecff853fea26759e62dd8846b"
+  ],
+  [
+   "effect_probes/pin_n2_encore_faster_locked_choice.json",
+   "d31b3e048c61b2d7a3c88ee8bba32b85e4278abf2b786791510709d2fbe86721"
+  ],
+  [
+   "effect_probes/pin_n2_encore_faster_locked_solarbeam.json",
+   "0f8522a737d1128a3ea984b76e1c34cd08a5d3c8d6af7b4549f18df218915bfa"
+  ],
+  [
+   "effect_probes/pin_n2_encore_faster_queued.json",
+   "80e98babf4a21ba68d04344c665da590f1feeda2a4625063e780b7197c041ca8"
+  ],
+  [
+   "effect_probes/pin_n2_encore_slower_immobilized.json",
+   "8dc1ced14064c71aadf5722d8d84927a8b0378ea79f606553294042df5bfc978"
+  ],
+  [
+   "effect_probes/pin_n2_encore_slower_locked_choice.json",
+   "aaa549025b37ea631f27dd82e5d978e89115f61cb620e0d6e300941a559d1843"
+  ],
+  [
+   "effect_probes/pin_n2_encore_slower_locked_recharge.json",
+   "265b3c9074a9c41c082ac8e83d34b6f96ac620e2ef60d3448139df1765b2e9f2"
+  ],
+  [
+   "effect_probes/pin_n2_encore_slower_locked_solarbeam.json",
+   "9f3c8572914710f518a131b6a9dfc5108e05fed2bcc8ada3ead7fad28b481dfe"
+  ],
+  [
+   "effect_probes/pin_n2_encore_slower_moved.json",
+   "5150aa1ba147944bda41b997f5ddb06cb0024e91e626e20f2143629416a44a0a"
+  ],
+  [
+   "effect_probes/pin_n2_encore_slower_pursuit.json",
+   "6f1c2d0a9f28fc917855eff093005c6406e5fd8ac347c47bf85a41c74f8d8d52"
+  ],
+  [
+   "effect_probes/pin_n32_natural_cure_departure.json",
+   "b092876fd65a5bac62d12210038088bc602e31c059938938309338871d1eb3ef"
+  ],
+  [
+   "effect_probes/pin_n3_pressure_sleeptalk_pp1.json",
+   "c453b3aa2be1a6c895f23577df900715c232598bfde4d8e3e660e5d5f344b807"
+  ],
+  [
+   "effect_probes/pin_n3_pressure_sleeptalk_self_and_nonpressure.json",
+   "c8a4b94f2fe9fd9b31574f3b429d19b512fc4c8249c488bf90eb1f66dd0772ca"
+  ],
+  [
+   "effect_probes/pin_n3_pressure_sleeptalk_special_targets.json",
+   "43502a8d71a836c46a346f3feae325b357406bd45c3a58202a8cce238569185a"
+  ],
+  [
+   "effect_probes/pin_n3_pressure_sleeptalk_spikes_field.json",
+   "49716faa3b1a51b7f3efb2e5a259e2579a596505f83fe8098d3f0b6a5c09a17b"
+  ],
+  [
+   "effect_probes/pin_n3_pressure_sleeptalk_targets.json",
+   "81d3288c0097e50a427b2617c2f9ab1cf95cdfa5b082cfa31cfccbe5bffd5868"
+  ],
+  [
+   "effect_probes/pin_n3_pressure_sleeptalk_transform.json",
+   "8691c07f077503d395eb0e5e9b19ad3c7890bd3a0d290359d607a686f7942208"
+  ],
+  [
+   "effect_probes/pin_n4_knockoff_trick_by_knocked_user.json",
+   "e55fba6666ec12314bbe0553f2620b9061db96b825b9bb381b08b5cfad370eb5"
+  ],
+  [
+   "effect_probes/pin_n4_knockoff_trick_drag_and_baton.json",
+   "ba994cb9fc5c15e2bc51fb3fae9807a703cb037c2e96e448b59beda2361f499c"
+  ],
+  [
+   "effect_probes/pin_n4_knockoff_trick_forced_repl_and_control.json",
+   "f651e240ae0c116beb8a659ede8e64b50c9234ab51cb6bcefc13c4fdd7fe9dec"
+  ],
+  [
+   "effect_probes/pin_n4_knockoff_trick_p1_to_p2.json",
+   "543ffd7e04c751b2a62f0b9177ccf4c979db770d52ffa19b2e1da1db8500e460"
+  ],
+  [
+   "effect_probes/pin_n4_knockoff_trick_p2_to_p1.json",
+   "e6257add9cbd2bebbcaab53dc2530dadea04bde0fce9a2a40ccb02e39698f544"
+  ],
+  [
+   "effect_probes/pin_srcclean_leechseed_drag_control_entrant_survives.json",
+   "0ff872f33a8449328158535b8f36a11cafa81a856e0bf211059f3019b907a00b"
+  ],
+  [
+   "effect_probes/pin_srcclean_leechseed_drag_spikes_ko_source_returns.json",
+   "942c75d7401b1745d5927eaa1e3e0ee268e0be198a5764ad59dea612d65dbcc3"
+  ],
+  [
+   "effect_probes/pin_srcclean_leechseed_switch_spikes_ko_source_returns.json",
+   "7922215fab8858393c7040e27d4594892f8c209802ea199a57e93c526a3e28d4"
+  ],
+  [
+   "effect_probes/pin_srcclean_meanlook_drag_control_entrant_survives.json",
+   "6f88221ebf971d2cf07583b4e5d9400e3752aea007746b8dc31461ac4c0e8239"
+  ],
+  [
+   "effect_probes/pin_srcclean_meanlook_drag_spikes_ko_source_returns.json",
+   "76c52b7c7fd470ecf00a8f011be1cfdbcf1eb0aff31cb097f8c41351971e0b90"
+  ],
+  [
+   "effect_probes/pin_srcclean_meanlook_switch_spikes_ko_source_returns.json",
+   "bf205b3e4ee2f2e01484d23ba8fdcdedd56f5278b1c1b2a2168dbc4815a880db"
+  ],
+  [
+   "effect_probes/pin_srcclean_wrap_drag_control_entrant_survives.json",
+   "a07d96f6d06261349839a7ce0b542c5c653d8f2f9b5823520a78d13dcdd749e0"
+  ],
+  [
+   "effect_probes/pin_srcclean_wrap_drag_spikes_ko_source_returns.json",
+   "9e8cfa50b542b53d39f9db1db03535a70e4ff647500725a044abba108e7d58ca"
+  ],
+  [
+   "effect_probes/pin_srcclean_wrap_switch_spikes_ko_source_returns.json",
+   "78a3b6d6381ed66fdfa697cfd110c8161ee4114d103bba180346b177d3a975cb"
+  ],
+  [
+   "effect_probes/pinch_blaze.json",
+   "cd125085509e2abf99f76fefebec768e0ea123aff6b5655094fd13f5c051dde5"
+  ],
+  [
+   "effect_probes/pinch_blaze_thickfat.json",
+   "9a896e515d6ba56122999c23eeb01e35d34d1508ff4b044f5143473dd0c0f8be"
+  ],
+  [
+   "effect_probes/pinch_overgrow.json",
+   "9a0690dbce738a198e19cb40bc628cb59fe31718eff475d196e9cb6dace7ad5c"
+  ],
+  [
+   "effect_probes/pinch_swarm.json",
+   "75eae7fdadd599b74878c0c1519bc6c58ddf6a3d18088a53db4b3592296e8c0f"
+  ],
+  [
+   "effect_probes/pinch_torrent.json",
+   "6e01da1f3e87831715bdd2052dd701ecaea22bb59fcac09e1816eb3a4d3c2b21"
+  ],
+  [
+   "effect_probes/plusminus_pair.json",
+   "b1a8d0ffa337d138080f2f5bf1459284cc27750fcacaf63359d8e2eaa4a5f77b"
+  ],
+  [
+   "effect_probes/plusminus_switchin.json",
+   "92b3a2462b7365603c0c47b8ad3239e5d414a4ddd6fcc6a05e78147460ee5d84"
+  ],
+  [
+   "effect_probes/plusminus_trace.json",
+   "15b6828b224db5eab15f5c96e764c738badada8914444fe1436fd0f7f2bf341d"
+  ],
+  [
+   "effect_probes/protect.json",
+   "ea3e43eaafec991e975081d31c5c9b0880be3d024118667ce1b8adb0ea234649"
+  ],
+  [
+   "effect_probes/protect_explosion_replacement.json",
+   "c8bf256bd3d6c86a15e8261da88990a73c8286d9496c4a584e9f4a13833b0a37"
+  ],
+  [
+   "effect_probes/psybeam.json",
+   "f8d2b7f36944a17c31f7c18c86a92422f48d7ad841aaf9ae7f4e12348325c3bd"
+  ],
+  [
+   "effect_probes/psybeam_blocks.json",
+   "5d4ef86b1bf36a1d468ac9dbf1add1ebd7c271b3c8e62d8c2dbf6e4a87c137b2"
+  ],
+  [
+   "effect_probes/psybeam_chance.json",
+   "1816034c9668acea09529cfcfd69f09fd4f87c41583e1e45eba1a702b3beebd6"
+  ],
+  [
+   "effect_probes/psybeam_ko.json",
+   "fe3c1a7fb529df4bc213e35e8fc68a3a20854d1d93f87434262b72251eab49cc"
+  ],
+  [
+   "effect_probes/psybeam_slow.json",
+   "4727a340dcf132a372b50ac2e93010524c8eaa94193b6d1d404046a125c4379a"
+  ],
+  [
+   "effect_probes/pursuit_intercept_after_protect.json",
+   "74630dde250e39b0325aef35e7d95c659cc8ba0b11fcec4ceb40d9fce0216aa2"
+  ],
+  [
+   "effect_probes/pursuit_intercept_substitute.json",
+   "988a5db56c35d98ac140694bbf6f105beb0186b18e6f16001ed59cbbabbc0883"
+  ],
+  [
+   "effect_probes/refresh.json",
+   "2d4c9638ffe92b11713d82fc9d8570f4b41d9c3cfedc8892c75b82cc3b6dfb0f"
+  ],
+  [
+   "effect_probes/rest.json",
+   "807a693ce9e5a2328011001c8d73948e46f74d1e86d97df383786d66edf63991"
+  ],
+  [
+   "effect_probes/rev_sacredfire_confused.json",
+   "35dc156d9d94dd371e6b1be7ddc467f73bc1c7b75bad3039959efed81ef0c511"
+  ],
+  [
+   "effect_probes/sacredfire_fail.json",
+   "d9463b86d01ef1ad88051441d503a24cc24fad386315cf3e0256c8b3aeee9458"
+  ],
+  [
+   "effect_probes/sacredfire_hooh.json",
+   "846a7388f4e4ebdca530900c65d406664d2ad67264c625169e4a3139f4ba7d06"
+  ],
+  [
+   "effect_probes/sacredfire_statused.json",
+   "5bbf268e2d34e4d18ee28c1117eb98047b6c13356fb558ecd7baeb66858f5620"
+  ],
+  [
+   "effect_probes/sacredfire_thaw.json",
+   "0cc300348823123b8f34d8630494dd656948b60dc1e775e623fb2e952008f0cf"
+  ],
+  [
+   "effect_probes/shedskin_cure.json",
+   "f164a8aaca0fef131ad493e04c7526897fbbc2932ea089ffeb6df66dbb99f915"
+  ],
+  [
+   "effect_probes/shedskin_no_cure.json",
+   "2780ab71d5f997f6fbd194143f801b8d99c1362b4ffd50b6faa1e757e177c6ce"
+  ],
+  [
+   "effect_probes/shedskin_sleep.json",
+   "4cd40408b3f2c46fd5c262aefb85885a7d8d90144bcfc6d033d0fd0dc410cbaf"
+  ],
+  [
+   "effect_probes/shedskin_toxic.json",
+   "957e2654dd6f61a4902a43c1c7cf3d3910e846962887790e6dac14223e8baaef"
+  ],
+  [
+   "effect_probes/signalbeam.json",
+   "d07ad68f607a6eae93388e2c008eac5fed8e04aa188f8d8a22ec49ccdebeaf9c"
+  ],
+  [
+   "effect_probes/signalbeam_blocks.json",
+   "641759b7e9f34db2ca1a10cbe04ce5e1da0e00a0c56eaeae5ebcaf7d82ea2cad"
+  ],
+  [
+   "effect_probes/signalbeam_ko.json",
+   "f28085b85f386d39ecceed7385a032e1f77b8334c83c80b5aaf8d7888a966b3d"
+  ],
+  [
+   "effect_probes/signalbeam_slow.json",
+   "b4fd7acd5b70a86b1f98cca2fdcac35810547b2d651466dd832c2cc16f6df095"
+  ],
+  [
+   "effect_probes/silkscarf_guts.json",
+   "eb2fc222e4ae90588e363b9e8a0a35f88254f3fdc9ebe0510b20d770a1a8a3ff"
+  ],
+  [
+   "effect_probes/silkscarf_hugepower.json",
+   "c08b18e9622e75ff03a14e9a228b6e82ecc5589274b68a99b3398e125eeb8ff6"
+  ],
+  [
+   "effect_probes/silkscarf_normal.json",
+   "afe32b854558992aa28fd370eee8b69ac95d14147c64e8706e8e52d1ae03fbff"
+  ],
+  [
+   "effect_probes/sleepclause.json",
+   "051f85595f31008733d3a2e3bea9d972eb767495aa84b0f0c4e4ea396e3d9994"
+  ],
+  [
+   "effect_probes/sleepclause_faint.json",
+   "85a50e32cdbb2071d3c0d792629cb1b4dcafd4c6e2a12c64dbf050e9f8457fb9"
+  ],
+  [
+   "effect_probes/sleepclause_rest.json",
+   "690dc0a51a0417c4794deaae2057fec2f83ff7890fcede0ba69e17d48d606bd8"
+  ],
+  [
+   "effect_probes/sludgebomb.json",
+   "cc2aff5faa0c10ec4697efff4c5434535c6104127da5ecc91defb50b3726a1fd"
+  ],
+  [
+   "effect_probes/solarbeam_par_cancel.json",
+   "9abdd9af6c61c8e1bc4b41b649a1c2eaaed02b1718e650aae6c4dc8cd43ca0a5"
+  ],
+  [
+   "effect_probes/speedboost_slower.json",
+   "a1a2660dc517c6e6c854d2f909cbdd8c2b7ebcb26b3f1c22a52f7fa378177166"
+  ],
+  [
+   "effect_probes/speedboost_tie.json",
+   "0a4d0e62be541f91b491b6ffd899d8fdad55695a0bb47b8cf913693db8e213b6"
+  ],
+  [
+   "effect_probes/spikes_drag_back_faint.json",
+   "e7ae0f20cc278066a9619ab694997814e8239afa24a52bd7120c2f0c81af33a1"
+  ],
+  [
+   "effect_probes/spikes_drag_nonproc.json",
+   "5a3e4f88ab5b28a73173b9b8daba913ff88e9a8c6810511880a29367c588f580"
+  ],
+  [
+   "effect_probes/spikes_switch_nonproc.json",
+   "b43488767217882366ce221055a9b87675db2cfd3b7ea145e4d43377797dbbdf"
+  ],
+  [
+   "effect_probes/spore.json",
+   "7979ab2fc98fcc849eec8fa56ea562fdb800e7dfa01309b73893d4d174d87b0b"
+  ],
+  [
+   "effect_probes/steelwing.json",
+   "8078b606dfd8eaec1be2e02f4e4ad0e5f4fbb2bf67e4751d6be6cc0b1990cb2d"
+  ],
+  [
+   "effect_probes/steelwing_ko.json",
+   "797b8c8062bf97edee8eed06cf1b160b67266f34d0dd8bf6eca792e0679fd20d"
+  ],
+  [
+   "effect_probes/stick_farfetchd.json",
+   "036857540b8818ca7185c22429b8552bcc2f127b0159f3a84c714bafef70c939"
+  ],
+  [
+   "effect_probes/stick_none.json",
+   "76143c88c7358f5d9b8f393a7e95852af86a550b7bbc008b59fb22a437674fb8"
+  ],
+  [
+   "effect_probes/stick_nonfarfetchd.json",
+   "47f588c01abf2aea440af3df79479f9158032955c9897f109886a658327e49bb"
+  ],
+  [
+   "effect_probes/subfaint.json",
+   "6bce7a357b70b9619a652a116ce728b30c3d13433a412b78d1c3cd01c93b2a20"
+  ],
+  [
+   "effect_probes/superpower.json",
+   "b956aeddfdafbe0dd6e0d9ce2e745a00411f478d0fd5b2925833c95d8c89fcd4"
+  ],
+  [
+   "effect_probes/superpower_ko.json",
+   "d4da44d66b42d708295672911aceaddfbd6dbd49a7e2376a3b17632ef6ecd0ff"
+  ],
+  [
+   "effect_probes/thunderbolt.json",
+   "7aa463acbef54c968c0bdd207f25d98f6f930ead3a6613243a9ccb1037f050ad"
+  ],
+  [
+   "effect_probes/toxic.json",
+   "79cf48d8849d827da9f21b15719a74ad19ee84b8fef0d7f0cdb2fe85624f2df9"
+  ],
+  [
+   "effect_probes/toxic_faster.json",
+   "3ec7a871a73e732c46b105a152f1f961c4c84626ebb99f54f97ddfb91cba2e16"
+  ],
+  [
+   "effect_probes/toxic_reentry.json",
+   "a02fe093f6e2503ac6e043ee928bc34e3a9409c280c6a06534b9d437be1f8c7c"
+  ],
+  [
+   "effect_probes/toxic_tie.json",
+   "0c2e93d36b5e2685360c3aa977e3c9fa99656165782ea6fd3b598201ae7e1921"
+  ],
+  [
+   "effect_probes/transform_basic.json",
+   "4689a895d9fe0b174bbf7d62e7f53f47ae761973951aa3505b4c7ae786b72a07"
+  ],
+  [
+   "effect_probes/transform_baton.json",
+   "fae1057dba0851d1ee2335b0803efc711a6deea4d7ff6e2775fe077232081264"
+  ],
+  [
+   "effect_probes/transform_boosts.json",
+   "1a3fba57657e3b3645c00ec3b00a9ff63f7d9255087850879c320bc5e4fa00e9"
+  ],
+  [
+   "effect_probes/transform_choiceband.json",
+   "04e20bcdcf49fdc249c9929e90e2760d654f34f571a091225cd90501985883f0"
+  ],
+  [
+   "effect_probes/transform_choiceband_mew.json",
+   "a5043f21f572857873d65b2f7f46e2cdc098e4011e56a44870db499643db4621"
+  ],
+  [
+   "effect_probes/transform_colorchange.json",
+   "089f72279b99589537c1e2c8c4d2d81521afa3dbcc5f579c2bc9e08d1baf60f8"
+  ],
+  [
+   "effect_probes/transform_ditto_mirror.json",
+   "b7401eb28475f8bb22f71db9b75a63575a8de7e7c7891ae9c2ac124d36bced0e"
+  ],
+  [
+   "effect_probes/transform_encore_next_turn.json",
+   "43bf2acc4def8a246a13af5219b3f125ed571cc565c33e7f5c34477b5be76e7a"
+  ],
+  [
+   "effect_probes/transform_encore_same_turn.json",
+   "8a97523c0996230e6b6b6167960fc7e516652ce49fca56040b084c79f3a3593b"
+  ],
+  [
+   "effect_probes/transform_explosion_double_ko.json",
+   "8e9e7accf2e700d2dfe5c6b2375b3c9972c63ebe5bb515d85a84dd6ee4350afa"
+  ],
+  [
+   "effect_probes/transform_faint.json",
+   "2c5fa4566363d92f9c943af0b582b83fbce6dfc087806e8adb1733ff264e5435"
+  ],
+  [
+   "effect_probes/transform_hiddenpower.json",
+   "40f01e198a4f7103e13b16ba618f6220a2a423a0684d3de416f9ba0bd2aa8ee9"
+  ],
+  [
+   "effect_probes/transform_immunity_cure.json",
+   "2e650c7918c297b223eaeb6487660b20638acce31ec4db9b99eaf2d7633916a2"
+  ],
+  [
+   "effect_probes/transform_intimidate_weather.json",
+   "1b88d1ea881a54b00b42087fd0390d3125de9bddc62ab5aaf42e472aae9f8981"
+  ],
+  [
+   "effect_probes/transform_levitate_ghost.json",
+   "c973e8416d0d6c546e5f2e35d8fc3b8a5d600cb297037bb6ab26aa47a52bd7ef"
+  ],
+  [
+   "effect_probes/transform_naturalcure_switch.json",
+   "b4e9310c3c405dfbf4e4d3e1bafa6d17252e85361172c33ad863d93caddc86aa"
+  ],
+  [
+   "effect_probes/transform_owntempo.json",
+   "556ee1b56a8b1dc266b79abbb54b82393f2aa106c56f21ad0181b35d2d2a1cb6"
+  ],
+  [
+   "effect_probes/transform_pressure.json",
+   "a018174dfce26763ffd0f5fbc46c65e1b7b682425cd7c96a985c9afa475c7bc0"
+  ],
+  [
+   "effect_probes/transform_protect.json",
+   "2eba8457c350eab9ed5dfa6a1e2d24e67d8f3a716224ef82bee38051a2e69d8e"
+  ],
+  [
+   "effect_probes/transform_pursuit.json",
+   "7dd4e882d085ddf290a2ae946a78c45e1d6713d1a4b558d7577dfb1de370e9e0"
+  ],
+  [
+   "effect_probes/transform_roar.json",
+   "dd070ad3ba40dcc284453ac7b8c4433832bd1b7d07771f6bc523c352cbb67f9f"
+  ],
+  [
+   "effect_probes/transform_sleeptalk.json",
+   "f10951fd3bdfc2dfdefd5ecb690d668fd2f0e3a1bcfd80b22775edc60421fa4b"
+  ],
+  [
+   "effect_probes/transform_slower.json",
+   "e15519cf629da9886b512321c5ca643ce90b11a7633c98fb143c868d7d9e3acc"
+  ],
+  [
+   "effect_probes/transform_speedboost_tie.json",
+   "85fe689fe985d5664c6d12ac3664d7e38c41dfc7981464543d6bb91260dcebbe"
+  ],
+  [
+   "effect_probes/transform_struggle.json",
+   "7e83f422dd5a1336892f7f065c321af7074e917c0a7e95c9b13b45994dca58a9"
+  ],
+  [
+   "effect_probes/transform_sub.json",
+   "890d5c0e3ecc31b07e681d6da32ceef3a8d616e3a1f27ca52aed03f934808eae"
+  ],
+  [
+   "effect_probes/transform_switch.json",
+   "45d15977d443291430d79183c1fe5da33f72fcfb3e6b301a7dbe2b961fd8fe62"
+  ],
+  [
+   "effect_probes/transform_transformed_target.json",
+   "b4b2407dea9b90ca0bd211d04f8a6426a3f0a62322a21dd1b31ab0c238667cb5"
+  ],
+  [
+   "effect_probes/transform_truant.json",
+   "3b319762a89e7dfdcc3dbf7ce1abf5326f31437da6c3364defbdd3ccc852468a"
+  ],
+  [
+   "effect_probes/transform_twice.json",
+   "3e4cde3e12dce5c8a1010fafa58ba898b5d5c34885bba3c33d8c4dc2ef490bdc"
+  ],
+  [
+   "effect_probes/trick.json",
+   "9d5dc6d92d33fe5d65de24b4b2777bf9f906079afaead218e9509ecf3cc35b61"
+  ],
+  [
+   "effect_probes/trick_bandband.json",
+   "7ae60646d2824119cb5fe55654e4350dcff9534569397faa61da50f7d9ef1e30"
+  ],
+  [
+   "effect_probes/trick_empty.json",
+   "82a2449328bdaca4d7ee836cce2fdccc92ebec01d4613401d0df3efaa649b6cd"
+  ],
+  [
+   "effect_probes/trick_encore.json",
+   "c6b152efbe2ad0811882f62792cac6aa13e817d1d3f00f81d60d0da225bd1bc6"
+  ],
+  [
+   "effect_probes/trick_faster.json",
+   "2356da78bdb0d03b1e16fcab34aee9f4f129fc9295c65916cdf1090def50ff90"
+  ],
+  [
+   "effect_probes/trick_knocked_target.json",
+   "a875c2680c21763c4dcffe19849394d748b309abd505a58f23abbab34b6e02ef"
+  ],
+  [
+   "effect_probes/trick_knocked_user.json",
+   "a5ba16f9d8a74583a7f87ca797f01ad3ddddfb1c6e82643648fe750537c9d17a"
+  ],
+  [
+   "effect_probes/trick_lum.json",
+   "48158682271dfdee0b7043e131fc21e3c797154f675a9370c445d9422cc9daee"
+  ],
+  [
+   "effect_probes/trick_protect.json",
+   "7b14940947b65c349f02ac6eb685252ea65feb62bd3e2970d8c6ea834f83e578"
+  ],
+  [
+   "effect_probes/trick_stickyhold.json",
+   "cc32c165fd6cb379ddce78c9cf6b6719b09b72f836a1b5c7b1f8e665035acc24"
+  ],
+  [
+   "effect_probes/trick_sub.json",
+   "6f201993cd5690058de1e63dac314a3a3b3b5f0c64d5c5582f319cdd17436797"
+  ],
+  [
+   "effect_probes/trick_takeband.json",
+   "4843e36d16e5b6daf04999ea0efe704bfb71782c023a52c17a99cacc6adeb7f3"
+  ],
+  [
+   "effect_probes/trick_then_strike_law.json",
+   "f0ab16ab11c09a1a0dae78afe711e4fc1fdc66ea646ad057ef93e4c77b3c927a"
+  ],
+  [
+   "effect_probes/twistedspoon_hiddenpower.json",
+   "1434e28cb6148da4e40b2418ddc760f036aeff97c7a2638927165c066573e27f"
+  ],
+  [
+   "effect_probes/twistedspoon_psychic.json",
+   "524ef01baf34fd8b2bcac2897ac2df70c64c997633c81262262a188647dd65c3"
+  ],
+  [
+   "effect_probes/wh_baton.json",
+   "804f9db10f7d6605dae26a8ed65fdca82a1ed4f0e930649cf27d8a9900c2baaa"
+  ],
+  [
+   "effect_probes/wh_charm.json",
+   "426e8532df1446e7ee8c1d956c091832d34d59798637d8bfc3919994873cb4c3"
+  ],
+  [
+   "effect_probes/wh_destinybond.json",
+   "1d1d78bc7b8f8d3403bd9f66db1983457970fb63508bba169d760cd6797d49ba"
+  ],
+  [
+   "effect_probes/wh_intimidate.json",
+   "443afe543daf7f124e889cdc89868db277584ce21ba3714efa87e57791848b0f"
+  ],
+  [
+   "effect_probes/wh_intimidate_explosion.json",
+   "313b4981372246d8d9d769d7491c5dfcc535ed88581e75afa943a16a7fb0bd4d"
+  ],
+  [
+   "effect_probes/wh_knockoff.json",
+   "7c20054931c341f3ad731b5585ce7e75e839eded6924c54ff149f7d1d33aa4bb"
+  ],
+  [
+   "effect_probes/wh_lead_fast.json",
+   "487f5740bb6851b3049b711e8e077fb9e41bf73b2f138df85fcb5121ca8933de"
+  ],
+  [
+   "effect_probes/wh_lead_slow.json",
+   "84669f0115037c6646c628ed82bec2a8f90667c462275751877b10315f995dec"
+  ],
+  [
+   "effect_probes/wh_psychoboost.json",
+   "42c549dacdbc23a6f579b1702854bb5eaf017fbb0a7fb740afbf17b9291e0f82"
+  ],
+  [
+   "effect_probes/wh_pursuit.json",
+   "56361c72bceb17587c15a85b65a0f7432778a19874ccffb4a8bb27f1093340eb"
+  ],
+  [
+   "effect_probes/wh_residual.json",
+   "d1f541415aaed3ebde20d94b7609b073ef083abf3cf221d5266dbd8b953bbd43"
+  ],
+  [
+   "effect_probes/wh_sd_superpower.json",
+   "43c27c287e4f02dac0761d84c0c140df680e798aae9f2644a16a8a4d98e00c35"
+  ],
+  [
+   "effect_probes/wh_superpower.json",
+   "b7480a40739e5f8221bcde13f806c81069a1b803489111baafb150c5ed50d069"
+  ],
+  [
+   "effect_probes/wh_tie.json",
+   "51a1ec9573cb7a8c64d744da563273ca0fc6004727f9e41a7758193891032272"
+  ],
+  [
+   "effect_probes/wh_trick.json",
+   "eb4f51597c79c434ebd5dc82eec31f6e8a754a0f81c92f8ffdd7c486941277f5"
+  ],
+  [
+   "effect_probes/wh_trick_receive_negative.json",
+   "4d4dc93d7ae1036a3936bf2bee6c95729f6955a5f2f8c9bae8c6b7a3e29ec443"
+  ],
+  [
+   "effect_probes/willowisp.json",
+   "d1dd648577053555d359ce58a22d7e8ff351719c0641943c4b926562a409fcfb"
+  ],
+  [
+   "effect_probes/willowisp_meteormash.json",
+   "45dea93bd3959b2aa218ac4559b2702748d831be9fcaed5502adc392261dc015"
+  ],
+  [
+   "effect_probes/wonderguard.json",
+   "9597a2b25842bfcbb51a9e05011dc7dea98c0161090d7848db5a645187151b56"
+  ],
+  [
+   "effect_probes/wonderguard_fixed.json",
+   "98e3e109d4727aa959b04665602e0d56fddd7f57f757a154358a02543fa8f414"
+  ],
+  [
+   "effect_probes/wonderguard_hiddenpower.json",
+   "7241ffe4cd17977f2f630be6c6b2614d1b574efeda05f8276e3c19378878d967"
+  ],
+  [
+   "effect_probes/wonderguard_immune_miss.json",
+   "aba9aff7128807f86f15919ca284570291a6c9da667866b969470b9852dfa56a"
+  ],
+  [
+   "effect_probes/wonderguard_protect.json",
+   "64af6aea72de3e58a9b3572ab054ad67f8941a5e98d480f00f7695197437673c"
+  ],
+  [
+   "effect_probes/wonderguard_struggle.json",
+   "44aa00062ceddf88cf5a636582a1ae6bea0dc3b28477b7418fa3f1576fac0bb0"
+  ],
+  [
+   "effect_probes/wonderguard_trace.json",
+   "56d492cad9da82e0abe82e61740b78846e5a313f6de13362a49e9265c5f4b140"
+  ],
+  [
+   "effect_probes/wrap.json",
+   "a90686198787d838beffca3be9a8c91fd1ad6037e1efba465655bec49136ef16"
+  ],
+  [
+   "effect_probes/wrap_baton.json",
+   "16ec08378846af8386fa8959f390ac93a840a0495c0e6fc9b324b369a278375d"
+  ],
+  [
+   "effect_probes/wrap_ghost.json",
+   "41cf141156049a99ba96d5ad9630780830cbe92f5704d7b5537a395c750ef700"
+  ],
+  [
+   "effect_probes/wrap_leechseed.json",
+   "6021572fc3cf7c2962287556c9ba9ef82840f6c9ef34faf84d23f92ac38071f8"
+  ],
+  [
+   "effect_probes/wrap_rapidspin.json",
+   "41aee6a60d8a272897b6eda7d968ab58e97256a5e4a98d2d9afa8d6bd6ce7c3b"
+  ],
+  [
+   "effect_probes/wrap_rapidspin_sub.json",
+   "461752eebbb1574d83a35f062a69641f8dfa0927f77e166415af344f10b8b4a8"
+  ],
+  [
+   "effect_probes/wrap_rewrap.json",
+   "00c6755c83f7824f6ea45a9f8fbde7c5c1fdc25b8f6022d71d7c7ff0cbc43faf"
+  ],
+  [
+   "effect_probes/wrap_sand_move_ko_distinct.json",
+   "a181bbf45f2def90df5b30d9b96ff9cd2c82f6ff2f258ff5ba5077f5c146cc3d"
+  ],
+  [
+   "effect_probes/wrap_slow_holder.json",
+   "c20520088d540fb5bd76d3afd8c0428cfcc9e4dece560c3e36fe497a830a4184"
+  ],
+  [
+   "effect_probes/wrap_substitute.json",
+   "148569980e996a80bfac52e5d27fda9845641e72ab14ad91cc733df8a9a9886d"
+  ],
+  [
+   "effect_probes/wrap_subtarget.json",
+   "ba1fa13a0b355cd549c7810581c9124efce8950a4996eb49e792321f7a796ca0"
+  ],
+  [
+   "effect_probes/wrap_survivor_replacement_turn.json",
+   "716a6fe0c4122e49d220cac991f72003ffbb3b18f74c2d2b55280b5da7937b12"
+  ],
+  [
+   "effect_probes/wrap_tie.json",
+   "a5b08ac6eded1d73d20df606066e2b3dc91d91e493319973d67552752df8b363"
+  ],
+  [
+   "effect_probes/wrap_tie_distinct.json",
+   "4caad026dcf82188b5b986c66c39afcddcc1b719915e4326a1d8ca9c3b0b120d"
+  ],
+  [
+   "effect_probes/wrap_tie_switch.json",
+   "f23537c91aab7adfebb3cf19410e8b65e6d6c253d36822608ace90527b99eef7"
+  ],
+  [
+   "effect_probes/wrap_trapper_dragged_back.json",
+   "89b316ed508f4279d1fcd5e497bc13d925925dd176978468a482fb5dd3205e72"
+  ],
+  [
+   "effect_probes/wrap_trapper_dragged_back_distinct.json",
+   "5f4da8b2555cab85cb4bf2c53b1efef3ef595633cc7cabb8bae6b5b69814f2fb"
+  ],
+  [
+   "effect_probes/wrap_trapper_faint.json",
+   "b6a8e5360ed81f0ac996df43192c1cb14ae13d65e39a462b8cd16b5e3e9b2874"
+  ],
+  [
+   "effect_probes/wrap_trapper_switch.json",
+   "1a289b75a25c4c8464b84d34f099f257f9be7c45847994747e7f36fe41c0d130"
+  ],
+  [
+   "effect_probes/yawn.json",
+   "f165017ea0efbc21de7919636d5b39b4ae8e88143b2de4dce5bb331400958cdf"
+  ],
+  [
+   "effect_probes/yawn_again.json",
+   "46b3a154c3c39917c5f7881c22d88526650ca2508e7527cef3c684aca1440068"
+  ],
+  [
+   "effect_probes/yawn_faster.json",
+   "886ae962a383fb06696fed4fe278d117dfa5e229279986d07d7924b918c19fed"
+  ],
+  [
+   "effect_probes/yawn_insomnia.json",
+   "589ff3a492b8e548886c77b33b18d968801a0222bd99d1d7bbbd9e435f4c835a"
+  ],
+  [
+   "effect_probes/yawn_lum.json",
+   "752f86e941715c986187555324138cbd17d8548743eddaa4c3476dc4f01613df"
+  ],
+  [
+   "effect_probes/yawn_sleepclause.json",
+   "12df0a441cf113bf7c3fc8559c99eac9fb6314a8f9564c1e0dd8c70e660540a2"
+  ],
+  [
+   "effect_probes/yawn_statused.json",
+   "e4aea3a0b1ca5043f9b9743ac23ef19f18773fb6f77c955d7b713b9bafb75d27"
+  ],
+  [
+   "effect_probes/yawn_sub.json",
+   "f89e776a79c2105602ebe6c851a01bf7cd86866b1fd3131d429d614b120cb062"
+  ],
+  [
+   "effect_probes/yawn_switch.json",
+   "2f7377a2a962c9bba90a81985d17bf8f0562decabd326d3a8fcda03ef48b10de"
+  ],
+  [
+   "effect_probes/yawn_tie.json",
+   "dcb96801cf8eca5449696f158c206772774429d2b1210f919f9c16675c678ca7"
+  ],
+  [
+   "effect_probes/yawn_vitalspirit.json",
+   "b1d8bd780d27d9c9850163ea57a7c4dd023b06f7ecb527c6ef1ea874edbeb5b3"
+  ],
+  [
+   "pin_gate_scenarios/pin_encore_slower_shuckle.json",
+   "3fd15be036fdb23a6c07b83e9a25e6c2e01a97dc5177fd9b50675856c878c9b7"
+  ],
+  [
+   "pin_gate_scenarios/pin_encore_slower_smeargle.json",
+   "74b311ac3b5a10f32cc55464d4e6e7a7c033d7456255000debb92d394d3619cc"
+  ],
+  [
+   "pin_gate_scenarios/pin_encore_slower_walrein.json",
+   "16005655d98c42116a535e820909247dd37b45b25349e27555fe6ae6a85d6150"
+  ],
+  [
+   "pin_gate_scenarios/pin_eqspeed_df_weather.json",
+   "626e27fdf412a679e4332de0aefe5fd2f85de985b92c818ac975e22fd7cffd0b"
+  ],
+  [
+   "pin_gate_scenarios/pin_eqspeed_lead_weather.json",
+   "5d0f08293e916c0ef48e3777350d1db190e4ce6e9314969b39f753773c7dd017"
+  ],
+  [
+   "pin_gate_scenarios/pin_eqspeed_single_switch.json",
+   "08fd91697e6c5260f631cb9e0820fba578b4fa1d062bfe75bb2c07f12d9b471f"
+  ],
+  [
+   "pin_gate_scenarios/pin_forecast_df_airlock_rain.json",
+   "e0e30baece7422997486982f03b61d379598028ef7f8a0173cca116d7ffcb10a"
+  ],
+  [
+   "pin_gate_scenarios/pin_forecast_df_cloudnine_rain.json",
+   "090b159bba80d8ace14e514308b20a3933714cd57b8ffc2a32996eda660019ae"
+  ],
+  [
+   "pin_gate_scenarios/pin_forecast_df_cloudnine_sun.json",
+   "eacd81c3634ce2947726663f51f5923ffc19db2439beddafca54596f3ab85cfd"
+  ],
+  [
+   "pin_gate_scenarios/pin_gate_attract_drag_spikes_ko_source_returns.json",
+   "62e18a66b205164e187ac3fd5e47744e8580a58d08b0ac8e3aa85999ef40e29c"
+  ],
+  [
+   "pin_gate_scenarios/pin_gate_attract_drag_spikes_ko_source_returns_first_seat.json",
+   "7eb3f313b8232dc2e7c428c578ba99a990361121d15ef48a26b7c3042b63cfd3"
+  ],
+  [
+   "pin_gate_scenarios/pin_gate_attract_pursuit_spikes_ko_last.json",
+   "e180bc6f6b925174f85df06088dfca317e0f38a389edf5faf8935041b42f84fd"
+  ],
+  [
+   "pin_gate_scenarios/pin_gate_attract_spikes_ko_last_replacement.json",
+   "3153fef9486567b48da29bec569cac5a361fd7c367ed1d8e5100e7e8cd58291b"
+  ],
+  [
+   "pin_gate_scenarios/pin_gate_attract_spikes_ko_last_replacement_first_seat.json",
+   "4a11ba9e953733e61b9e8eeb5caf2fb1108380408e3a4ce5d362ce937e159bd8"
+  ],
+  [
+   "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns.json",
+   "45740967e3477251544431dd5064645bf9259d03fdebb0fe12eddb18cc978e9a"
+  ],
+  [
+   "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_source_returns.json",
+   "635697fb1a1fe8104b25d73f7b8535b3e334ace5697a58afb2918951b3f0f4ae"
+  ],
+  [
+   "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_source_returns_first_seat.json",
+   "3cd604f5a705de4cc2d7e9114606916a0e392b9475adf47218f60f4b171088cc"
+  ],
+  [
+   "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_third_replaces.json",
+   "8511b9e8f04f6446650b8ef72c7f0e9c0f529afdb271527be8a38a300e7b25a6"
+  ],
+  [
+   "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_third_replaces_first_seat.json",
+   "be83f45c8cde2a4951703dde5210f6d3c7c2297925d1c7f882f02f7d81b8a00a"
+  ],
+  [
+   "pin_gate_scenarios/pin_knockoff_trick_hypno.json",
+   "175010df14d25c30375246fba30fc6e4440779ff224dfcf47a47b2e38c269e3a"
+  ],
+  [
+   "pin_gate_scenarios/pin_knockoff_trick_target.json",
+   "affabcc34e4f55bbf67095e49aea5d108d7177fac0355cd0b07e4f960f4f7bc3"
+  ],
+  [
+   "pin_gate_scenarios/pin_knockoff_trick_user.json",
+   "9fe867003be6cf1024d380ad2b3bae8b41ce304ed2b2e1bc5b35ac80e5108f9c"
+  ],
+  [
+   "pin_gate_scenarios/pin_n11_truant_pursuit_after_repeat.json",
+   "faa1cf5fff53a910b1c4168cb45f68f99ba79ac483b3753c56bd610a4f193610"
+  ],
+  [
+   "pin_gate_scenarios/pin_n11_truant_repeat_residual_faint.json",
+   "379cbdd94291b22c3993dc36ca0b34f27256c62774efa54bd2d8d1b47d7dd39a"
+  ],
+  [
+   "pin_gate_scenarios/pin_n11_truant_repeat_trace.json",
+   "05cf03239f085c9d87be877d461a9bc9e5d34c98d066ea96b4f82e36e2f82356"
+  ],
+  [
+   "pin_gate_scenarios/pin_n11_truant_repeat_voluntary.json",
+   "22b66f92fccb294132dde59a08357cee7af76bcfc3c89fdd51e5673ec72f04cf"
+  ],
+  [
+   "pin_gate_scenarios/pin_n12_pursuit_dbond_lastmon_entry_ability.json",
+   "e4592d5e8bc729bc58787726acb22afa7fec5c8b1d59b690ceaaffee299ca53a"
+  ],
+  [
+   "pin_gate_scenarios/pin_n12_pursuit_dbond_lastmon_no_spikes.json",
+   "05c7f65abd944d6a45e146fae55a7ee123f4b5ddcfe6ed989f5568cbfc797dce"
+  ],
+  [
+   "pin_gate_scenarios/pin_n12_pursuit_dbond_lastmon_spikes_chip.json",
+   "f3b0d57f5b0b3e1b58badf61124f91813dedcf37871de83fc5f04ba1c86e5629"
+  ],
+  [
+   "pin_gate_scenarios/pin_n12_pursuit_dbond_lastmon_spikes_extra_bench.json",
+   "febeec99e55d96e5ca71f4e301438ea5b8fc1c2c7e9789e802055f17e8965a25"
+  ],
+  [
+   "pin_gate_scenarios/pin_n12_pursuit_dbond_lastmon_spikes_snorlax_tie.json",
+   "ba52501a37fc92ca00959e9b1f40d11d6c97ddebeb82f44933dddc2e3ea3a56e"
+  ],
+  [
+   "pin_gate_scenarios/pin_n12_pursuit_dbond_lastmon_spikes_tie.json",
+   "a38c115629e3ed11c1f891d4e5f98ee7c28b9448b636c9a4afb4847de8bcf404"
+  ],
+  [
+   "pin_gate_scenarios/pin_n14_df_faster_intimidate_spikes_ko.json",
+   "fd94fad1b689aa0a9f261dbe6ed89dfc0ae48477dde861078eedb31ee64bebb5"
+  ],
+  [
+   "pin_gate_scenarios/pin_n14_df_faster_trace_spikes_ko.json",
+   "1b87546dc16f49667efb74858f2470d876f531a48cdd962932dfcf124a37e8d3"
+  ],
+  [
+   "pin_gate_scenarios/pin_n14_dragin_eqspeed_cleared_speed_stage.json",
+   "7de862a431a94814f0ebe75326aef3eedc933bdd1a7cfa3c252a22695e83c26b"
+  ],
+  [
+   "pin_gate_scenarios/pin_n14_dragin_eqspeed_fresh_swiftswim.json",
+   "c563428403c4bed0285b711f96b65448698b271bf3f4250fb83c2ca330a17f70"
+  ],
+  [
+   "pin_gate_scenarios/pin_n14_dragin_eqspeed_paralysed_returning.json",
+   "7365aa3afbd6daf02e906722a421314cc8fa27b92f1267d3a9aaa9a65053f95a"
+  ],
+  [
+   "pin_gate_scenarios/pin_n14_dragin_eqspeed_roar.json",
+   "272e2e0756b00737b36e9507ee470f8713fbd0be67ac754ac74b294b7cd4c471"
+  ],
+  [
+   "pin_gate_scenarios/pin_n14_dragin_eqspeed_whirlwind.json",
+   "b4fda0faa40b1110386e66222ee52cf671c5fc6d1b6dd8dd32aef7c15256618e"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_df_drizzle_vs_drought_0.json",
+   "b04df688dfdecb04849b1483cc11597052776965a1741b6a416dcbeba4b8869e"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_df_intimidate_vs_trace_0.json",
+   "ac792669288af00f8eda8b79a1465079e6ddff5d30b115b1ed7ba56dcd9a39a3"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_df_par_raw_0.json",
+   "e7aff9a36f8e4367322d6f42b2dc785ac9993c0d9fdae855151ec267401720ab"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_df_spikes_both_ko_0.json",
+   "13e09c0b845adfce84f97ec99f3949daa756fbba66b73171e5b840a817ca8a6f"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_df_swiftswim_eff_before_drizzle.json",
+   "2aae1709d0dab32ddd7240a30d94059267fb7b45726c9d275e56c677961b7f22"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_df_swiftswim_raw_before_drizzle.json",
+   "16eec0ad2a6b60e685d604d29fe3bf4571afee7082539ce0da49b43e38264d30"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_drag_chlorophyll_eff_0.json",
+   "c210da65a4d4336f8b2624a32aa47659363088bd34852f1571c38e5c2ba79067"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_drag_chlorophyll_raw_0.json",
+   "10a7a73bbd18337abd4d62d38f63eecf2b3ef71a4e82544a5889c99e46579fc1"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_drag_drought_vs_swiftswim_res.json",
+   "44cdf55d7381deb60ab3c06f62661c4ec9e4337b5b096f4f7a7daa238343ef69"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_drag_fresh_0.json",
+   "21da7846fae6ae2ceefc7916f435b00d68772de63a40af16c1fdda1ae3ac2473"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_drag_fresh_m1.json",
+   "13f3ffef51a12d1307ce3be52152bc2616bd61a83f80d7d7d05fa8d41058809c"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_drag_fresh_p1.json",
+   "be27b9b4d31d3947a253e56b1adbc2f0a416c7bb75037ccb8e6059caf498588a"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_drag_intimidate_wh_0.json",
+   "8ade71c018f62554948fd842d593af4377816c45a5c266e572e9492b4001833a"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_drag_par_eff_0.json",
+   "817f99569e258cd6ad20a983d4a51ab3a8540c022832c0c4ffc0b765c41538f7"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_drag_par_raw_0.json",
+   "9c00a11c791f201e110229fbd3571ecad81dafc89daa5d5a437b018785f03b72"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_drag_par_raw_m1.json",
+   "f2c22230e6f49d0e4ea87f74c450c9e162edd9389bd960c354ed507580bcd214"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_drag_par_raw_p1.json",
+   "6dccde5de9710d7b61173c0d36d6f8f84b6514b01bb56a9229c0530446c246da"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_drag_return_0.json",
+   "73921e67673c9c133cb55b76a56f729a4b5ca6db6c487f156c2025be4a84b1c0"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_drag_return_m1.json",
+   "d2ba076d646a176a3f7d3010d2625799f30dd5f00f83393961761eaba8840e21"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_drag_return_p1.json",
+   "0d2431ca5ae61d8eba9c89ad2940fe997bf1a88fd8002b6c8596211edb30ab74"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_drag_sitrus_update_tie.json",
+   "9ace69a6a37e23355f23a857d931d0dee99e53f06edb8501850d42bb94a91490"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_drag_spikes_ko_0.json",
+   "e5dacba5cda8abd3583f514d4afda4ca127bab5c037e45983d55eb309522258f"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_drag_spikes_survive_0.json",
+   "64fed4bf4f65008b42351db17a41f5e6f8a6fa21fba859b741c6b714828bc903"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_drag_swiftswim_eff_0.json",
+   "6664a469fe5ced3c4e5179d53ed2b9ebbd164a921e7f0ad00c739e3bc7a37472"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_drag_swiftswim_raw_0.json",
+   "17acd92173195f53fdd0d1b6ec517dd169a2b6e96afd92d82bbf3096e605dbc6"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_drag_trace_par_0.json",
+   "ea77a138e7e8f0ed4f03fade2f9ba0addf6d57eafe4eac3b1838990c17671bdb"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_drag_weather_setter_0.json",
+   "f7f208804ad3f4438a05223cea6d2325427151c857b7f40676610ecb7d8f69c4"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_forced1_ordinary_0.json",
+   "b525806bc28a43f6b4dcafe6df1ce33d37e0f1b8c19e00c4859e0966476b9160"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_forced1_par_raw_0.json",
+   "fdcbe71c91c0c477916b5c155e38e775210907b10b8d20e9cabc3d7595f50598"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_inert_disable_item_selfdrops.json",
+   "befc93f9aec0fd7a3efe0ddc6918f84ae730aa0a2ede8d40f54eb093380295ea"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_inert_magnet_pull_tie.json",
+   "740c1051762ab5844ee8d72ba85e79ab80932167cea4d486205ec634393c1f4b"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_inert_truant_volatile.json",
+   "c3012474d2d9334ac6dd3a9281714e8f61539fa90a905e9fe50b2c7311dcb2da"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_inert_update_cure_limber.json",
+   "6bfae73f67b751c7415b4f44d300c055d2abd8dba6f8247734e6d4cc5c2e5471"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_inert_update_cure_lum.json",
+   "147856bca66ad16fa204f89be1b05047b7f46f7bb38d573c5846a6b1d9a11087"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_inert_weather_double_ko.json",
+   "7f26907c3d111e98d405b7c1f64364cfc5d81dd504ae9ca8fd414b384d25196f"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_inert_wish_and_expiry_tie.json",
+   "6ceb4f22ec487f414639acfb4069102127823b729c920c856c9099427817e2bc"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_inert_yawn_sleepclause.json",
+   "b5ce172119f327adc412bb4e3f4b982ce74cce551795e4d10a8d765a438a1ed9"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_inert_yawn_sleepclause_prior.json",
+   "bfacc0d3369bcfc0e5ecef5784e557c5b3a216b227db637c3a1b05f4d96a78ff"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_vol_chlorophyll_eff_0.json",
+   "598dc19aa493175edad5fa9b16ef8d6529c15973f0de10e99541713f1d32ef82"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_vol_double_intimidate_trace_0.json",
+   "f79843f5e77ebde187c6a04af56a7b5a7f5ead7b6da3cd4636a7a59d032faf99"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_vol_par_eff_0.json",
+   "05b18447ee3b00359c706fa8036c6fd1846bc7d22f07611b0ce8049b7f4cb751"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_vol_par_raw_0.json",
+   "c65346022ac1fc4c7ecc319400f2cde11a97a8f2b5c10686ef803f45e6ad6116"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_vol_spikes_ko_0.json",
+   "9eb483a99bb31f537c36cce85afc104ada4bd043b2237f9e8baa9edde05571f9"
+  ],
+  [
+   "pin_gate_scenarios/pin_n16_vol_swiftswim_eff_0.json",
+   "9a1203a9fd2e36d7e7dd9879aa89a12aa8292b830a6e91bd04c1b48a96c2af18"
+  ],
+  [
+   "pin_gate_scenarios/pin_n8_soundproof_healbell.json",
+   "7c2ab1a654a85d4f0f698abc20387cc20f9e20df83a771093200dc8410f8a3b2"
+  ],
+  [
+   "pin_gate_scenarios/pin_n8_soundproof_healbell_sleeptalk.json",
+   "2774527465f87f73b1840f2bc306ba633677aef88709e1e6133896820c688cbb"
+  ],
+  [
+   "pin_gate_scenarios/pin_n8_soundproof_healbell_user.json",
+   "69801e476c5cca084cdba82773fb4585b1bb941c9d1432c09efa83259143051d"
+  ],
+  [
+   "pin_gate_scenarios/pin_n8_soundproof_perishsong.json",
+   "145563ae250a52b887726a6d287464fa42c683617d0063af62e88fa02bfc0071"
+  ],
+  [
+   "pin_gate_scenarios/pin_n8_soundproof_perishsong_user.json",
+   "dde821e99e0510335b569afb66447bdd93d1bb66319904753893d16dffa52574"
+  ],
+  [
+   "pin_gate_scenarios/pin_n8_soundproof_roar.json",
+   "5daa5798f516bffe25874922697a7c179e9678b19d50dfa085a54243c176a524"
+  ],
+  [
+   "pin_gate_scenarios/pin_n8_soundproof_roar_trace.json",
+   "e7c53bb7634dd7e97247644d826f6567395163016621c3e55dad3c5bb5eeecd9"
+  ],
+  [
+   "pin_gate_scenarios/pin_pressure_sleeptalk_milotic.json",
+   "9c0cf5621b240336d7fda9fd0c28cdfbd1ce3595dd6dfffc79d3d13cbb5a7fd8"
+  ],
+  [
+   "pin_gate_scenarios/pin_pressure_sleeptalk_snorlax.json",
+   "a47a125ea725f96a25a263d834069d54ca193653948e4a3a1891b4a60e6f15bd"
+  ],
+  [
+   "pin_gate_scenarios/pin_pressure_sleeptalk_suicune.json",
+   "2455f2ce119c002640f1134cdd29078b1b8a4178d07d6e57462d6a6cf7801fe5"
+  ],
+  [
+   "pin_gate_scenarios/pin_slp_skipped_time_snorlax_rest.json",
+   "910036c79aecd8dddddee5d3fb6516d282f5e8b656b228ef4fc52958425b48f5"
+  ],
+  [
+   "pin_gate_scenarios/pin_slp_skipped_time_spore_bench.json",
+   "31e74cd06472b6331c79dea19dc4d39e728e2c1730629e2a22aef392b7e61495"
+  ],
+  [
+   "pin_gate_scenarios/pin_slp_skipped_time_suicune_rest.json",
+   "505993233ec436e86deae67abca503e8449238237be3f7ed69032171b8c8fd3e"
+  ],
+  [
+   "pin_gate_scenarios/pin_spikes_ko_df_drizzle.json",
+   "41a333b996dbf5976723d4b58f7a1be96bf378d3c804b6cf364ff13c8f7a3f89"
+  ],
+  [
+   "pin_gate_scenarios/pin_spikes_ko_df_drought.json",
+   "5f076011897cefa61170e34dd163791d410cc0d383a02f2062b5f4ba10c75bce"
+  ],
+  [
+   "pin_gate_scenarios/pin_spikes_ko_df_sandstream.json",
+   "829d5e9d42dda9a037f3e36949f25aa193ed14046a6040ecfa6da249a7278b96"
+  ],
+  [
+   "pin_gate_scenarios/pin_trace_truant_forced_gardevoir.json",
+   "e44d7a0d344a625694e94a92ebbfd49c3cbf51a3177de7bcb4cae834ddc09bdc"
+  ],
+  [
+   "pin_gate_scenarios/pin_trace_truant_forced_porygon2.json",
+   "4b66300d2ea83aa17a058d881627c2446cb96a57db04b3e75eef535c95c65d46"
+  ],
+  [
+   "pin_gate_scenarios/pin_trace_truant_forced_stay.json",
+   "fdce76e184e224d94452fab0e43a6eb77dfd8595466f29af23c01579e75eeacf"
+  ],
+  [
+   "pin_gate_scenarios/pin_weather_df_drizzle_vs_drought.json",
+   "63e280d5d252889af4a6f7b1ece05f5c99d4330eee4731ae3e91e0f9d43e92af"
+  ],
+  [
+   "pin_gate_scenarios/pin_weather_df_sandstream_vs_drizzle.json",
+   "a3d00bd9766a42c5b8fabf3c10037d091b678236360036fd37e13c0d808f2b6e"
+  ],
+  [
+   "pin_gate_scenarios/pin_weather_df_sandstream_vs_drought.json",
+   "caada9e8d055fdf4eaaf4112a6785060569a6ee3f4d6d8179f36de02fd7079d5"
+  ],
+  [
+   "pin_gate_scenarios/pin_whiteherb_intimidate_batonpass.json",
+   "9659697d9e28eb95c3ff74d3112c169768b6f82005b88fc8d1e60272af54ce1d"
+  ],
+  [
+   "pin_gate_scenarios/pin_whiteherb_intimidate_lead.json",
+   "1a241fba275c383e28cb31468b52e2c8a5f1299a5b779fd15d8b317fc3feba1f"
+  ],
+  [
+   "pin_gate_scenarios/pin_whiteherb_intimidate_switch.json",
+   "98791d92d2d27604c1ea4f26e02ce11ed7f73f1d08dfe85d0d1b45fa2a0883dc"
+  ]
+ ],
+ "authored_from_sha256": "08359658deac64739c29c7afd6ab11349d8332291247d4e766b904fff5a2b01b",
+ "event_count": 71,
+ "events": [
+  {
+   "admitted_positive": null,
+   "case": "a2_slp_rest_drag/base",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/a2_slp_rest_drag.json",
+   "species": [
+    "skarmory"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "counter/foe_crit=15,foe_roll=0",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/counter.json",
+   "species": [
+    "blissey"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "counter/foe_crit=15,foe_roll=15",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/counter.json",
+   "species": [
+    "blissey"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "counter/foe_crit=0,foe_roll=0",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/counter.json",
+   "species": [
+    "blissey"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "counter/foe_crit=0,foe_roll=15",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/counter.json",
+   "species": [
+    "blissey"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "cutecharm_trace/base",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/cutecharm_trace.json",
+   "species": [
+    "jynx"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "destinybond/base",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/destinybond.json",
+   "species": [
+    "gengar"
+   ]
+  },
+  {
+   "admitted_positive": "destinybond_expire_distinct/base",
+   "case": "destinybond_expire/base",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/destinybond_expire.json",
+   "species": [
+    "gengar"
+   ]
+  },
+  {
+   "admitted_positive": "destinybond_ko_distinct/base",
+   "case": "destinybond_ko/base",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/destinybond_ko.json",
+   "species": [
+    "gengar"
+   ]
+  },
+  {
+   "admitted_positive": "destinybond_ko_distinct/base",
+   "case": "destinybond_ko/base",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/destinybond_ko.json",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "admitted_positive": "destinybond_m1_banette_machamp_distinct/crit=15,roll=0",
+   "case": "destinybond_m1_banette_machamp/crit=15,roll=0",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/destinybond_m1_banette_machamp.json",
+   "species": [
+    "banette"
+   ]
+  },
+  {
+   "admitted_positive": "destinybond_m1_banette_machamp_distinct/crit=15,roll=15",
+   "case": "destinybond_m1_banette_machamp/crit=15,roll=15",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/destinybond_m1_banette_machamp.json",
+   "species": [
+    "banette"
+   ]
+  },
+  {
+   "admitted_positive": "destinybond_m1_banette_machamp_distinct/crit=0,roll=0",
+   "case": "destinybond_m1_banette_machamp/crit=0,roll=0",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/destinybond_m1_banette_machamp.json",
+   "species": [
+    "banette"
+   ]
+  },
+  {
+   "admitted_positive": "destinybond_m1_banette_machamp_distinct/crit=0,roll=15",
+   "case": "destinybond_m1_banette_machamp/crit=0,roll=15",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/destinybond_m1_banette_machamp.json",
+   "species": [
+    "banette"
+   ]
+  },
+  {
+   "admitted_positive": "destinybond_m3_qwilfish_dusclops_distinct/roll=0",
+   "case": "destinybond_m3_qwilfish_dusclops/roll=0",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/destinybond_m3_qwilfish_dusclops.json",
+   "species": [
+    "dusclops"
+   ]
+  },
+  {
+   "admitted_positive": "destinybond_m3_qwilfish_dusclops_distinct/roll=15",
+   "case": "destinybond_m3_qwilfish_dusclops/roll=15",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/destinybond_m3_qwilfish_dusclops.json",
+   "species": [
+    "dusclops"
+   ]
+  },
+  {
+   "admitted_positive": "destinybond_m3_qwilfish_dusclops_distinct/roll=0",
+   "case": "destinybond_m3_qwilfish_dusclops/roll=0",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/destinybond_m3_qwilfish_dusclops.json",
+   "species": [
+    "qwilfish"
+   ]
+  },
+  {
+   "admitted_positive": "destinybond_m3_qwilfish_dusclops_distinct/roll=15",
+   "case": "destinybond_m3_qwilfish_dusclops/roll=15",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/destinybond_m3_qwilfish_dusclops.json",
+   "species": [
+    "qwilfish"
+   ]
+  },
+  {
+   "admitted_positive": "destinybond_m4_gengar_vigoroth_distinct/base",
+   "case": "destinybond_m4_gengar_vigoroth/base",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/destinybond_m4_gengar_vigoroth.json",
+   "species": [
+    "gengar"
+   ]
+  },
+  {
+   "admitted_positive": "destinybond_m6_gengar_electrode_distinct/base",
+   "case": "destinybond_m6_gengar_electrode/base",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/destinybond_m6_gengar_electrode.json",
+   "species": [
+    "electrode"
+   ]
+  },
+  {
+   "admitted_positive": "destinybond_m7_gengar_volbeat_distinct/base",
+   "case": "destinybond_m7_gengar_volbeat/base",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/destinybond_m7_gengar_volbeat.json",
+   "species": [
+    "starmie"
+   ]
+  },
+  {
+   "admitted_positive": "destinybond_m7_gengar_volbeat_distinct/base",
+   "case": "destinybond_m7_gengar_volbeat/base",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/destinybond_m7_gengar_volbeat.json",
+   "species": [
+    "gengar"
+   ]
+  },
+  {
+   "admitted_positive": "destinybond_m9_wobbuffet_dusclops_distinct/base",
+   "case": "destinybond_m9_wobbuffet_dusclops/base",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/destinybond_m9_wobbuffet_dusclops.json",
+   "species": [
+    "wobbuffet"
+   ]
+  },
+  {
+   "admitted_positive": "facade_status_distinct/base",
+   "case": "facade_status/base",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/facade_status.json",
+   "species": [
+    "ursaring"
+   ]
+  },
+  {
+   "admitted_positive": "hyperbeam_roar_distinct/base",
+   "case": "hyperbeam_roar/base",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/hyperbeam_roar.json",
+   "species": [
+    "magikarp"
+   ]
+  },
+  {
+   "admitted_positive": "perishsong_last_faster_distinct/base",
+   "case": "perishsong_last_faster/base",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/perishsong_last_faster.json",
+   "species": [
+    "electrode"
+   ]
+  },
+  {
+   "admitted_positive": "perishsong_tie_distinct/tie=0",
+   "case": "perishsong_tie/tie=0",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/perishsong_tie.json",
+   "species": [
+    "electrode"
+   ]
+  },
+  {
+   "admitted_positive": "perishsong_tie_distinct/tie=1",
+   "case": "perishsong_tie/tie=1",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/perishsong_tie.json",
+   "species": [
+    "electrode"
+   ]
+  },
+  {
+   "admitted_positive": "perishsong_tie_distinct/tie=0",
+   "case": "perishsong_tie/tie=0",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/perishsong_tie.json",
+   "species": [
+    "voltorb"
+   ]
+  },
+  {
+   "admitted_positive": "perishsong_tie_distinct/tie=1",
+   "case": "perishsong_tie/tie=1",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/perishsong_tie.json",
+   "species": [
+    "voltorb"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_attract_perish_source_end_turn_replacement/cant=0",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/pin_attract_perish_source_end_turn_replacement.json",
+   "species": [
+    "metagross"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_attract_perish_source_end_turn_replacement/cant=1",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/pin_attract_perish_source_end_turn_replacement.json",
+   "species": [
+    "metagross"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_attract_perish_source_end_turn_replacement/cant=0",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/pin_attract_perish_source_end_turn_replacement.json",
+   "species": [
+    "metagross"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_attract_perish_source_end_turn_replacement/cant=1",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/pin_attract_perish_source_end_turn_replacement.json",
+   "species": [
+    "metagross"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_attract_switch_spikes_ko_chain_source_returns/cant=0",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/pin_attract_switch_spikes_ko_chain_source_returns.json",
+   "species": [
+    "shedinja"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_attract_switch_spikes_ko_chain_source_returns/cant=1",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/pin_attract_switch_spikes_ko_chain_source_returns.json",
+   "species": [
+    "shedinja"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=0,roll=0",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns.json",
+   "species": [
+    "shedinja"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=0,roll=15",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns.json",
+   "species": [
+    "shedinja"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=1,roll=0",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns.json",
+   "species": [
+    "shedinja"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=1,roll=15",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns.json",
+   "species": [
+    "shedinja"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n16_drag_chlorophyll_eff_0/move_tie=0",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_chlorophyll_eff_0.json",
+   "species": [
+    "sunflora"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n16_drag_chlorophyll_eff_0/move_tie=1",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_chlorophyll_eff_0.json",
+   "species": [
+    "sunflora"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n16_drag_chlorophyll_raw_0/drag_tie=0",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_chlorophyll_raw_0.json",
+   "species": [
+    "sunflora"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n16_drag_chlorophyll_raw_0/drag_tie=1",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_chlorophyll_raw_0.json",
+   "species": [
+    "sunflora"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n16_drag_drought_vs_swiftswim_res/drag_tie=0",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_drought_vs_swiftswim_res.json",
+   "species": [
+    "groudon"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n16_drag_drought_vs_swiftswim_res/drag_tie=1",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_drought_vs_swiftswim_res.json",
+   "species": [
+    "groudon"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n16_drag_fresh_0/drag_tie=0",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_fresh_0.json",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n16_drag_fresh_0/drag_tie=1",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_fresh_0.json",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n16_drag_fresh_m1/base",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_fresh_m1.json",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n16_drag_fresh_p1/base",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_fresh_p1.json",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n16_drag_sitrus_update_tie/drag_tie=0",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_sitrus_update_tie.json",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n16_drag_sitrus_update_tie/drag_tie=1",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_sitrus_update_tie.json",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n16_drag_spikes_survive_0/drag_tie=0",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_spikes_survive_0.json",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n16_drag_spikes_survive_0/drag_tie=1",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_spikes_survive_0.json",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n16_drag_swiftswim_eff_0/move_tie=0",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_swiftswim_eff_0.json",
+   "species": [
+    "lotad"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n16_drag_swiftswim_eff_0/move_tie=1",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_swiftswim_eff_0.json",
+   "species": [
+    "lotad"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n16_drag_swiftswim_raw_0/drag_tie=0",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_swiftswim_raw_0.json",
+   "species": [
+    "lotad"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n16_drag_swiftswim_raw_0/drag_tie=1",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_swiftswim_raw_0.json",
+   "species": [
+    "lotad"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n16_drag_weather_setter_0/drag_tie=0",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_weather_setter_0.json",
+   "species": [
+    "kyogre"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n16_drag_weather_setter_0/drag_tie=1",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_weather_setter_0.json",
+   "species": [
+    "kyogre"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n16_inert_yawn_sleepclause_prior/move_tie=0",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_n16_inert_yawn_sleepclause_prior.json",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n16_inert_yawn_sleepclause_prior/move_tie=1",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "pin_gate_scenarios/pin_n16_inert_yawn_sleepclause_prior.json",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n2_encore_slower_locked_recharge/encore_roll=0",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/pin_n2_encore_slower_locked_recharge.json",
+   "species": [
+    "skarmory"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n2_encore_slower_locked_recharge/encore_roll=1",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/pin_n2_encore_slower_locked_recharge.json",
+   "species": [
+    "skarmory"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n2_encore_slower_locked_recharge/encore_roll=2",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/pin_n2_encore_slower_locked_recharge.json",
+   "species": [
+    "skarmory"
+   ]
+  },
+  {
+   "admitted_positive": null,
+   "case": "pin_n2_encore_slower_locked_recharge/encore_roll=3",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/pin_n2_encore_slower_locked_recharge.json",
+   "species": [
+    "skarmory"
+   ]
+  },
+  {
+   "admitted_positive": "wrap_tie_distinct/tie=0",
+   "case": "wrap_tie/tie=0",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/wrap_tie.json",
+   "species": [
+    "electrode"
+   ]
+  },
+  {
+   "admitted_positive": "wrap_tie_distinct/tie=1",
+   "case": "wrap_tie/tie=1",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/wrap_tie.json",
+   "species": [
+    "electrode"
+   ]
+  },
+  {
+   "admitted_positive": "wrap_tie_distinct/tie=0",
+   "case": "wrap_tie/tie=0",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/wrap_tie.json",
+   "species": [
+    "voltorb"
+   ]
+  },
+  {
+   "admitted_positive": "wrap_tie_distinct/tie=1",
+   "case": "wrap_tie/tie=1",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/wrap_tie.json",
+   "species": [
+    "voltorb"
+   ]
+  },
+  {
+   "admitted_positive": "wrap_trapper_dragged_back_distinct/base",
+   "case": "wrap_trapper_dragged_back/base",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "ambiguous own species",
+   "scenario": "effect_probes/wrap_trapper_dragged_back.json",
+   "species": [
+    "magikarp"
+   ]
+  }
+ ],
+ "missing_positive": [
+  {
+   "owner": 1,
+   "scenario": "a2_slp_rest_drag",
+   "species": [
+    "skarmory"
+   ]
+  },
+  {
+   "owner": 1,
+   "scenario": "counter",
+   "species": [
+    "blissey"
+   ]
+  },
+  {
+   "owner": 0,
+   "scenario": "cutecharm_trace",
+   "species": [
+    "jynx"
+   ]
+  },
+  {
+   "owner": 0,
+   "scenario": "destinybond",
+   "species": [
+    "gengar"
+   ]
+  },
+  {
+   "owner": 0,
+   "scenario": "pin_attract_perish_source_end_turn_replacement",
+   "species": [
+    "metagross"
+   ]
+  },
+  {
+   "owner": 1,
+   "scenario": "pin_attract_perish_source_end_turn_replacement",
+   "species": [
+    "metagross"
+   ]
+  },
+  {
+   "owner": 0,
+   "scenario": "pin_attract_switch_spikes_ko_chain_source_returns",
+   "species": [
+    "shedinja"
+   ]
+  },
+  {
+   "owner": 0,
+   "scenario": "pin_gate_attract_switch_spikes_ko_chain_source_returns",
+   "species": [
+    "shedinja"
+   ]
+  },
+  {
+   "owner": 1,
+   "scenario": "pin_n16_drag_chlorophyll_eff_0",
+   "species": [
+    "sunflora"
+   ]
+  },
+  {
+   "owner": 1,
+   "scenario": "pin_n16_drag_chlorophyll_raw_0",
+   "species": [
+    "sunflora"
+   ]
+  },
+  {
+   "owner": 1,
+   "scenario": "pin_n16_drag_drought_vs_swiftswim_res",
+   "species": [
+    "groudon"
+   ]
+  },
+  {
+   "owner": 1,
+   "scenario": "pin_n16_drag_fresh_0",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "owner": 1,
+   "scenario": "pin_n16_drag_fresh_m1",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "owner": 1,
+   "scenario": "pin_n16_drag_fresh_p1",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "owner": 1,
+   "scenario": "pin_n16_drag_sitrus_update_tie",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "owner": 1,
+   "scenario": "pin_n16_drag_spikes_survive_0",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "owner": 1,
+   "scenario": "pin_n16_drag_swiftswim_eff_0",
+   "species": [
+    "lotad"
+   ]
+  },
+  {
+   "owner": 1,
+   "scenario": "pin_n16_drag_swiftswim_raw_0",
+   "species": [
+    "lotad"
+   ]
+  },
+  {
+   "owner": 1,
+   "scenario": "pin_n16_drag_weather_setter_0",
+   "species": [
+    "kyogre"
+   ]
+  },
+  {
+   "owner": 0,
+   "scenario": "pin_n16_inert_yawn_sleepclause_prior",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "owner": 0,
+   "scenario": "pin_n2_encore_slower_locked_recharge",
+   "species": [
+    "skarmory"
+   ]
+  }
+ ],
+ "name_collisions": [
+  "pin_n11_truant_pursuit_after_repeat",
+  "pin_n11_truant_repeat_residual_faint",
+  "pin_n11_truant_repeat_trace",
+  "pin_n11_truant_repeat_voluntary",
+  "pin_n12_pursuit_dbond_lastmon_entry_ability",
+  "pin_n12_pursuit_dbond_lastmon_no_spikes",
+  "pin_n12_pursuit_dbond_lastmon_spikes_chip",
+  "pin_n12_pursuit_dbond_lastmon_spikes_extra_bench",
+  "pin_n12_pursuit_dbond_lastmon_spikes_snorlax_tie",
+  "pin_n12_pursuit_dbond_lastmon_spikes_tie"
+ ],
+ "reason": "ambiguous own species",
+ "rule": "- a case's owner side `s` is an exception when its authored team repeats a species (identity: the species name\n    normalised to lowercase alphanumerics, as the simulator's request `details` spells it);\n  - the owning wire parses the whole own team from every own request (`side.pokemon`, all six members whether or not\n    they have arrived), and refuses when two request rows share a species\n    (gpu_engine/public_sleep.py parse_own_status: 'own species must identify one request row without ambiguity');\n  - in Gen 3 singles both seats receive a request at the battle's start (Custom Game has no team preview), so the\n    first refusal boundary is the initial boundary, step 0 (step convention: initial = 0); the refusal is sticky, so\n    every later step of that owner is refused for the same first reason;\n  - every case of a scenario (its axes' Cartesian product, case id 'base' without axes) and both owners are\n    enumerated separately, so an earlier refusal of another kind cannot hide an expected one.\nThe equivalent positive (`admitted_positive`, '<scenario>/<case_id>') is the case of the scenario `<name>_distinct`\n(the same script with the repeated member replaced by a distinct species) with the same case id (else its first case),\nwhen that scenario exists and itself repeats no species; otherwise it is null and the scenario is listed in\n`missing_positive`. A positive's admission (compared at every step, no refusal) is checked by the run.",
+ "schema": "pokezero.a2.expected_dup_species.v1"
+}
