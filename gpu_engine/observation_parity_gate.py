@@ -351,6 +351,23 @@ class CollectorLane:
         return LaneStep(record, rows, carry.state, status, refused)
 
 
+BRIDGE_ADAPTED_KINDS = frozenset({'tier', 'raw', 'debug', 'win', 'tie'})
+
+
+def adapt_wire(lines, removed):
+    """effect_probe_device.wire_lines (the registered format adaptation, applied identically to every reader's owner
+    channel on every run), counting each removed or replaced line by its kind into `removed` (a Counter)."""
+    from .effect_probe_device import wire_lines
+    out = wire_lines(list(lines))
+    kept = Counter(out)
+    for line in lines:
+        if kept[line]:
+            kept[line] -= 1
+        else:
+            removed[line.split('|')[1] if line.startswith('|') and '|' in line[1:] else line[:16]] += 1
+    return out
+
+
 def all_routes(observation, state, seat):
     """[9] engine actions: engine_device_observation.map_actions of every policy action 0..8 for one observer seat
     (the observation and the active index repeated over the nine actions; map_actions reads nothing else)."""
@@ -598,6 +615,7 @@ class PairObserver:
         self.delta = [[], []]                     # owner lines not yet fed, per seat
         self.channel_mismatch = []
         self.display_violations = []
+        self.removed_kinds = Counter()
         self.streams = [self.readers.factory.game(owner_side=s, stream_id=self._stream_id(), battle_id=f'{case}/p{s+1}')
                         for s in (0, 1)]
         self.p_owners = [None, None] if self.python_owner is None else [self.python_owner(self.readers, s, case)
@@ -732,9 +750,8 @@ class PairObserver:
             # The owner readers admit the Gen 3 Random Battle wire; the Custom Game lines it never carries are dropped
             # exactly as the effect-probe device mode drops them (effect_probe_device.wire_lines: |debug|, the |raw|
             # rule box, Splash's |-nothing|, the EV-limit warning, |win|/|tie|, and the |tier| header replaced).
-            from .effect_probe_device import wire_lines
-            fed = wire_lines(list(self.delta[seat])) + ([] if request[seat] is None
-                                                       else ['|request|' + json.dumps(request[seat])])
+            fed = adapt_wire(self.delta[seat], self.removed_kinds) + ([] if request[seat] is None
+                                                                     else ['|request|' + json.dumps(request[seat])])
             refusal = self.streams[seat].feed(fed)
             self.delta[seat] = []
             if sim[seat]['requested'] and refusal is None:
@@ -809,7 +826,6 @@ class PairObserver:
         import jax
         import jax.numpy as j
         from . import a2_facts
-        from .effect_probe_device import wire_lines
         rd = self.readers
         law_on = rd.recipe['set_posterior_law'] is not None
         carry = self.lane.carry
@@ -821,7 +837,7 @@ class PairObserver:
         for o in (0, 1):
             facts_d.append(a2_facts.facts_D(trackers, view_arrays(observations[o]), o, self.physical_species,
                                             self.vocab, rd.catalog, item_held_written=law_on))
-            refusal = self.streams[o].feed(wire_lines(lines[o]))
+            refusal = self.streams[o].feed(adapt_wire(lines[o], self.removed_kinds))
             state = None if refusal is not None else jax.device_get(self.streams[o].adapter.state)
             facts_w.append(a2_facts.facts_W(state, None, o, self.physical_species, rd.catalog,
                                             item_held_written=law_on, refusal=refusal))
@@ -1047,7 +1063,9 @@ class BridgeWorker:
         compared = {k: (record.get(k), None if bound is None else bound.get(k))
                     for k in BRIDGE_COMPARED_KEYS if k in record}
         mismatched = sorted(k for k, (a, b) in compared.items() if bound is None or a != b)
-        identity_ok = bound is not None and not mismatched and not obs.channel_mismatch and not obs.display_violations
+        adapted_outside = sorted(set(obs.removed_kinds) - BRIDGE_ADAPTED_KINDS)
+        identity_ok = (bound is not None and not mismatched and not obs.channel_mismatch and not obs.display_violations
+                       and not adapted_outside)
         first_ineligible, reason = eligible_steps(bound if bound is not None else record)
         rows = decision_rows(obs, identity_ok=identity_ok, first_ineligible=first_ineligible, fault=self.fault,
                              source_tree=self.source_tree, parity=parity)
@@ -1064,7 +1082,8 @@ class BridgeWorker:
             bridge_comparison_digest=None if bound is None else bound.get('comparison_digest'),
             request_steps=record['request_steps'], status=record['status'],
             game_identity='ok' if identity_ok else 'refused', identity_mismatched_keys=mismatched,
-            channel_mismatch=obs.channel_mismatch, display_violations=obs.display_violations, first_divergence_step=first_ineligible if diverged else None,
+            channel_mismatch=obs.channel_mismatch, display_violations=obs.display_violations,
+            wire_adaptation_removed=dict(obs.removed_kinds), wire_adaptation_outside_bridge_set=adapted_outside, first_divergence_step=first_ineligible if diverged else None,
             eligibility_reason=reason,
             counts=dict(counts), fault=self.fault, source_tree=self.source_tree,
             seconds=round(time.monotonic() - obs.started, 3))
@@ -1220,7 +1239,7 @@ class WitnessWorker:
                               source_tree=self.source_tree)
         case_row = dict(schema=R.SCHEMA_PAIR, case=case_name, request_steps=steps, status=status,
                         game_identity='ok' if not obs.display_violations else 'refused',
-                        display_violations=obs.display_violations, first_divergence_step=first_divergence,
+                        display_violations=obs.display_violations, wire_adaptation_removed=dict(obs.removed_kinds), first_divergence_step=first_divergence,
                         counts=dict(Counter(r['class'] for r in rows)), fault=self.fault, source_tree=self.source_tree,
                         seconds=round(time.monotonic() - obs.started, 3))
         return case_row, rows
