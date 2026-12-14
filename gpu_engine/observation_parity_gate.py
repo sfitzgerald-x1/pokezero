@@ -50,6 +50,27 @@ FORCED_ARCHIVES = ('a2' * 32, 'a3' * 32)
 
 
 # --------------------------------------------------------------------------------------------------------------------
+# Execution: on CPU the engine step, the collector tick and the device encoder run op by op (they embed the engine
+# tables and do not compile within memory); the owner readers' small fold, encode and append stay compiled.
+
+_ENGINE = {'eager': True}
+
+
+def engine_scope():
+    """jax.disable_jit() around every engine-side call (initialise, observe, route, collector tick) when eager."""
+    import jax
+    from contextlib import nullcontext
+    return jax.disable_jit() if _ENGINE['eager'] else nullcontext()
+
+
+def scoped(fn):
+    def call(*args, **kwargs):
+        with engine_scope():
+            return fn(*args, **kwargs)
+    return call
+
+
+# --------------------------------------------------------------------------------------------------------------------
 # Recipe: the observation switches the training collector runs, compiled identically for D, W and P.
 
 def load_recipe(path):
@@ -193,7 +214,7 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     python_config = LocalShowdownConfig(showdown_root=showdown_root, node_binary=node,
         observation_spec=V4_REPLAY_OBSERVATION_SPEC, feature_masks=ObservationFeatureMasks(**masks),
         category_vocab=catalog.vocabulary, set_belief_source=True)
-    observe = jax.jit(lambda state, public, live: d_view(state, public, live, engine, tables))
+    observe = scoped(jax.jit(lambda state, public, live: d_view(state, public, live, engine, tables)))
     return Readers(catalog, contract, source, metadata, engine, tables, adapter, model_config, labels, bindings,
                    factory, python_config, observe, recipe, law_prior, law_sha)
 
@@ -307,7 +328,7 @@ class CollectorLane:
             self.collector.rebind(roster)
         self.roster = roster
         self.level = self.collector.levels[0]
-        with forced_actor():
+        with forced_actor(), engine_scope():
             self.lanes, self.book = self.collector.start()(roster.device)
         self.rows = self.v2.allocate_rows(self.collector.row_capacity())
         self.count = 0
@@ -335,7 +356,7 @@ class CollectorLane:
     def step(self, policy_actions, chance=None):
         import jax
         before = int(self.count)
-        with forced_actor():
+        with forced_actor(), engine_scope():
             self.lanes, self.book, self.rows, out, frames = self.collector.kernel(0)(
                 self.lanes, self.book, self.rows, self.roster.device, self.params(policy_actions, chance))
         live, cursor, count = jax.device_get(out)
@@ -741,7 +762,7 @@ class PairObserver:
         import jax.numpy as j
         carry = self.lane.carry
         if self.routes_fn is None:
-            self.routes_fn = jax.jit(all_routes, static_argnums=2)
+            self.routes_fn = scoped(jax.jit(all_routes, static_argnums=2))
         live = np.asarray(carry.status) == 0
         requested, masks, observations, physical = self.readers.observe(carry.state, carry.public, j.asarray(live))
         legal = [np.asarray(observations[s].legal_action_mask)[0] for s in (0, 1)]
@@ -1059,7 +1080,8 @@ class BridgeWorker:
         self.warm = open_env(self.folder, showdown, node)
         self.lane = CollectorLane(readers, max_requests=GATE_SETTINGS['request_cap'] + 1)
         self.observer = PairObserver(readers, self.lane, python_owner=python_owner, hooks=hooks)
-        self.init = jax.jit(lambda s: transition.initialize_with_public(s, readers.engine, belief_tables=readers.tables.belief))
+        self.init = scoped(jax.jit(lambda s: transition.initialize_with_public(s, readers.engine,
+                                                                            belief_tables=readers.tables.belief)))
         self.constructor_source = constructor_source
 
     def construct(self, pair):
@@ -1178,8 +1200,8 @@ class WitnessWorker:
         self.fault, self.source_tree = fault, source_tree
         self.lane = CollectorLane(readers, max_requests=GATE_SETTINGS['request_cap'] + 1)
         self.observer = PairObserver(readers, self.lane, source='witness', python_owner=python_owner, hooks=hooks)
-        self.init = jax.jit(lambda s, tie: transition.initialize_with_public(
-            s, readers.engine, belief_tables=readers.tables.belief, tie_coin=tie))
+        self.init = scoped(jax.jit(lambda s, tie: transition.initialize_with_public(
+            s, readers.engine, belief_tables=readers.tables.belief, tie_coin=tie)))
 
     def run_case(self, scenario, case, parity=None):
         import jax
@@ -1215,7 +1237,8 @@ class WitnessWorker:
         snapshot = started['snapshots'][0]
         initial_random = [e for e in started['audit'] if e['kind'] in ('INITIAL_RANDOM', 'UNRESOLVED')]
         state = self.lane.carry.state
-        arrays, mask = engine.views(state)
+        with engine_scope():
+            arrays, mask = engine.views(state)
         first_divergence = None
         diffs = EP.compare_lane(EP.lane_view(arrays, 0), snapshot, vocab, mask=mask[0], destiny_bond=engine.destiny_bond)
         if initial_random or diffs:
@@ -1259,7 +1282,8 @@ class WitnessWorker:
                 status = 'SHOWDOWN_ERROR' if reply['error'] else 'UNRESOLVED'
                 first_divergence = step if first_divergence is None else first_divergence
                 break
-            arrays, mask = engine.views(state)
+            with engine_scope():
+                arrays, mask = engine.views(state)
             diffs = EP.compare_lane(EP.lane_view(arrays, 0), snapshot, vocab, mask=mask[0],
                                     destiny_bond=engine.destiny_bond)
             if diffs and first_divergence is None:
@@ -1319,6 +1343,20 @@ def start_memory_guard(out, fraction, period=5.0):
     threading.Thread(target=loop, daemon=True).start()
 
 
+def probe_wire_lines(readers, lines):
+    """Each line through the owner wire's own line projector (public_wire.project_line) on a fresh wire state with
+    the run's catalog: [{'line', 'admitted', 'error'}]. A diagnostic of which literal lines the owner wire admits."""
+    from . import public_wire, v4_encoder
+    out = []
+    for line in lines:
+        try:
+            public_wire.project_line(public_wire.WireState(), line, **v4_encoder.wire_kwargs(readers.catalog))
+            out.append(dict(line=line, admitted=True, error=None))
+        except ValueError as error:
+            out.append(dict(line=line, admitted=False, error=str(error)[:300]))
+    return out
+
+
 def _bridge_pairs(text):
     lo, hi = (int(x) for x in text.split(':'))
     return [p for p in range(lo, hi + 1) if p % BRIDGE_MODULUS == BRIDGE_RESIDUE]
@@ -1354,6 +1392,8 @@ def main(argv=None):
     p.add_argument('--memory-stop', type=float, default=0.85, help='stop at this fraction of the container limit')
     p.add_argument('--expect-w-refusals', type=int, default=None,
                    help='the W refusal count on the witnesses stated before the run; the run fails unless it is met exactly')
+    p.add_argument('--probe-lines', default=None, help='diagnostic: a JSON list of literal lines to pass through the '
+                   'owner wire with the witness catalog; the result goes to probe_lines.json')
     p.add_argument('--budget-seconds', type=float, default=None,
                    help='start no new pair or case after this many seconds; the stop is recorded in the receipt')
     p.add_argument('--run-name', default=None)
@@ -1364,11 +1404,10 @@ def main(argv=None):
     # The live encoder pin (live_protocol_runtime refuses anything else): float32 and highest matmul precision.
     jax.config.update('jax_enable_x64', False)
     jax.config.update('jax_default_matmul_precision', 'highest')
-    if a.execution == 'eager':
-        # CPU runs never compile the engine step or the collector tick (one CPU compile of step_with_public does not
-        # fit in 80 GiB): every jitted function runs op by op, the same program, as the effect-probe light tier does.
-        import jax
-        jax.config.update('jax_disable_jit', True)
+    # CPU runs never compile the engine step, the collector tick or the device encoder (one CPU compile of
+    # step_with_public does not fit in 80 GiB): they run op by op, the same program, as the effect-probe light tier
+    # does (engine_scope). The owner readers' fold, encode and append stay compiled.
+    _ENGINE['eager'] = a.execution == 'eager'
     fault_record = None
     if a.fault:
         from . import a2_faults            # test-only; installed before anything compiles
@@ -1481,6 +1520,9 @@ def main(argv=None):
             try:
                 source = witness_catalog_source(scenarios, showdown, a.showdown_root)
                 readers = prepare_readers(a.showdown_root, a.node, metadata, recipe, source=source)
+                if a.probe_lines:
+                    (out / 'probe_lines.json').write_text(json.dumps(probe_wire_lines(
+                        readers, json.loads(Path(a.probe_lines).read_text())), indent=1) + '\n')
                 if readers.law_prior is not None:
                     header['witness_law_prior_sha256'] = readers.law_prior_sha256
                     header['harness_disclosures'].append('witness tail under a uniform literal prior; the true K1 '
