@@ -9,8 +9,11 @@ from unittest.mock import patch
 
 from gpu_engine import v2_fused
 from gpu_engine.v2_distributed import Distribution
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 from pokezero import checkpoint_self_moves, v2_trainer, v5_run
 from test_v2_trainer import configurations
+
+DECLARED_SET_SOURCE = 'sets-24c80eef'
 
 try:
     import torch
@@ -21,8 +24,11 @@ except ImportError:
 def exercise_resume(root, distribution=None):
     model, loss, train = configurations()
     declaration = {'fixture': 'fused-resume', 'self_moves': False}
+    # Declared as every run on the December engine is: its set source and the engine's mechanics revision (an
+    # undeclared contract means the champion's April mechanics, which Distribution.bind refuses).
     plan = SimpleNamespace(model=model, loss=loss, train=train, self_moves=False, evaluation=None, iterations=(), games=(),
-                           manifest=lambda: declaration)
+                           manifest=lambda: declaration, set_source=DECLARED_SET_SOURCE,
+                           mechanics_revision=ENGINE_MECHANICS_REVISION)
     context = dict(plan=plan, declared={}, preparation_seconds=0)
     checkpoint = root / 'on.pt'
     snapshot = v5_run.Snapshot(-1, checkpoint.name, v2_fused.sha(checkpoint), 'initial.npz',
