@@ -970,16 +970,23 @@ _SIGNAL_EXITS = (None, 137, 143)                                    # killed (SI
 _EVIDENCE_FILE = 'interruption-evidence.json'
 
 
+_EVALUATOR_CONTAINER = 'worker'   # the launcher's one container per evaluation pod
+
+
 def _pod_evidence(pod):
     """The evidence summary DERIVED from a raw pod record (Kubernetes ``get pod -o json``: metadata.uid, status.phase,
-    the DisruptionTarget condition or the pod's own reason, the first container's terminated state). None when the
-    record does not have that shape."""
+    the DisruptionTarget condition or the pod's own reason, and the terminated state of the evaluator container). The
+    pod must report exactly one container, the evaluator's by its registered name; any other shape (a second
+    container in either order, another name, no container) gives None: no container is ever chosen by position."""
     try:
         status, uid = pod['status'], pod['metadata']['uid']
         disruptions = [c for c in status.get('conditions') or [] if type(c) is dict
                        and c.get('type') == 'DisruptionTarget' and c.get('status') == 'True']
         reason = disruptions[0].get('reason') if len(disruptions) == 1 else status.get('reason')
-        containers = status.get('containerStatuses') or [{}]
+        containers = status.get('containerStatuses')
+        if (type(containers) is not list or len(containers) != 1 or type(containers[0]) is not dict
+                or containers[0].get('name') != _EVALUATOR_CONTAINER):
+            return None
         terminated = (containers[0].get('state') or {}).get('terminated') or {}
         return dict(pod_uid=uid, pod_phase=status.get('phase'), disruption_reason=reason,
                     container_exit_code=terminated.get('exitCode'), container_reason=terminated.get('reason'))
@@ -1152,23 +1159,27 @@ def fail_attempt(attempt, error):
 
 
 def supervise(command, match_dir, *, owner, pod_uid, env=None):
-    """Run one declared match in a child process and, after it ends, record its RAW exit in the attempt it opened (the
-    one whose start record names this owner and pod UID), create-once, in v2_gate_refusal's exit-record shape (world
-    size 1, the child's code as both the rank and coordinator exit), checked by read_exit_record. A child that opened no
-    attempt leaves nothing to record. Returns the child's code. The terminal decision stays the child's or the
-    classifier's; this record is the raw fact beside it."""
+    """Run one declared match in a child process and, after it ends, record its RAW exit in the attempt THIS child
+    opened, create-once, in v2_gate_refusal's exit-record shape (world size 1, the child's code as both the rank and
+    coordinator exit), checked by read_exit_record. The child's attempt is the one attempt that did not exist when the
+    child started and whose start record names this owner and pod UID. A child that opened no attempt (a cache hit, or
+    a refusal before opening one) supplies no exit and touches no earlier attempt. Returns the child's code. The
+    terminal decision stays the child's or the classifier's; this record is the raw fact beside it."""
     from pokezero import v2_gate_refusal
+    match_dir = Path(match_dir)
+    before = {path.name for _, path in _attempts(match_dir)} if match_dir.is_dir() else set()
     started = time.monotonic()
     code = subprocess.run(command, env=env, check=False).returncode
     elapsed = round(time.monotonic() - started, 3)
-    match_dir = Path(match_dir)
     if not match_dir.is_dir():
         return code
-    mine = [path for _, path in _attempts(match_dir)
+    opened = [path for _, path in _attempts(match_dir) if path.name not in before]
+    mine = [path for path in opened
             if (path / 'start.json').is_file() and (lambda start: type(start) is dict and start.get('owner') == owner
                                                     and start.get('pod_uid') == pod_uid)(_read(path / 'start.json'))]
-    if len(mine) > 1:
-        raise DeclaredEvaluationError(f'match {match_dir.name}: more than one attempt names this owner and pod')
+    if len(opened) > 1 or len(mine) != len(opened):
+        raise DeclaredEvaluationError(f'match {match_dir.name}: the attempts opened while this child ran are not '
+                                      f'exactly its one attempt; it stops for investigation')
     if mine:
         _write_once(mine[0] / v2_gate_refusal.EXIT_RECORD,
                     dict(attempt=owner, world_size=1, codes={'0': code}, coordinator_exit=code, wall_seconds=elapsed))

@@ -1100,13 +1100,18 @@ class FinalRecheckTests(unittest.TestCase):
                                          owner='unit')
 
 
-def _pod(uid=UID, phase='Failed', disruption='PreemptionByScheduler', exit_code=137, reason='Error'):
-    """A raw pod record as ``kubectl get pod -o json`` returns it (the parts the classifier reads)."""
+def _container(name='worker', exit_code=137, reason='Error'):
     terminated = {} if exit_code is None and reason is None else dict(exitCode=exit_code, reason=reason)
+    return dict(name=name, state=dict(terminated=terminated) if terminated else {})
+
+
+def _pod(uid=UID, phase='Failed', disruption='PreemptionByScheduler', exit_code=137, reason='Error', containers=None):
+    """A raw pod record as ``kubectl get pod -o json`` returns it (the parts the classifier reads); one container,
+    the evaluator's ('worker', the launcher's container name), unless ``containers`` says otherwise."""
     conditions = [] if disruption is None else [dict(type='DisruptionTarget', status='True', reason=disruption)]
+    statuses = [_container(exit_code=exit_code, reason=reason)] if containers is None else containers
     return dict(metadata=dict(uid=uid, name='unit-pod'),
-                status=dict(phase=phase, conditions=conditions,
-                            containerStatuses=[dict(state=dict(terminated=terminated) if terminated else {})]))
+                status=dict(phase=phase, conditions=conditions, containerStatuses=statuses))
 
 
 def _exit(attempt_path, owner, code):
@@ -1245,6 +1250,13 @@ class AttemptTests(unittest.TestCase):
                            'no disruption': _pod(disruption=None),
                            'a bool exit code': _pod(exit_code=True),
                            'not a pod record': dict(status={}),
+                           'two containers, the evaluator second and out of memory': _pod(containers=[
+                               _container('sidecar'), _container(reason='OOMKilled')]),
+                           'two containers, the evaluator first and out of memory': _pod(containers=[
+                               _container(reason='OOMKilled'), _container('sidecar')]),
+                           'two containers, both eligible': _pod(containers=[_container(), _container('sidecar')]),
+                           'one container of another name': _pod(containers=[_container('sidecar')]),
+                           'no container': _pod(containers=[]),
                            'no record': None}.items():
             with self.subTest(label=label), self.assertRaisesRegex(runner.DeclaredEvaluationError, 'not eligible'):
                 runner.classify_interruption(self.match, 1, pod)
@@ -1274,13 +1286,19 @@ class AttemptTests(unittest.TestCase):
             self.open('job-2')
 
     def test_retained_evidence_must_be_the_decisions(self):
-        attempt = self.open()
-        runner.classify_interruption(self.match, 1, _pod())
-        retained = attempt.path / runner._EVIDENCE_FILE
-        retained.chmod(0o644)
-        retained.write_text(json.dumps(_pod(uid='00000000-0000-0000-0000-000000000000')))
-        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'no retained evidence of that digest'):
-            self.open('job-2')
+        for label, replacement in (('another pod', _pod(uid='00000000-0000-0000-0000-000000000000')),
+                                   ('the same pod, still eligible, another record', _pod(exit_code=143))):
+            with self.subTest(label=label):
+                match = self.match.parent / ('e-' + label.replace(' ', '-').replace(',', ''))
+                attempt = runner.open_attempt(match, self.identity, owner='job-1', pod_uid=UID)
+                runner.classify_interruption(match, 1, _pod())
+                retained = attempt.path / runner._EVIDENCE_FILE
+                retained.chmod(0o644)
+                retained.write_text(json.dumps(replacement))
+                self.assertEqual(runner._interruption_findings(attempt.path, json.loads(
+                    (attempt.path / 'start.json').read_bytes()), replacement) == [], label.startswith('the same'))
+                with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'no retained evidence of that digest'):
+                    runner.open_attempt(match, self.identity, owner='job-2', pod_uid=UID)
 
     def test_a_decision_and_an_exit_that_disagree_stop_for_investigation(self):
         for label, finish, code in (('complete with a failed exit', True, 3), ('failed with a clean exit', False, 0)):
@@ -1423,6 +1441,24 @@ class AttemptTests(unittest.TestCase):
                                           pod_uid=UID), 5)
         self.assertFalse(nothing.exists())
 
+    def test_the_supervisor_records_an_exit_only_in_the_attempt_its_child_opened(self):
+        import sys
+        from pokezero import v2_gate_refusal
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join([os.getcwd(), os.path.join(os.getcwd(), 'src')]))
+        nothing = [sys.executable, '-c', 'raise SystemExit(0)']   # a cache-only or refused invocation
+        # an earlier complete attempt without its exit record: a later child that opens nothing supplies none
+        earlier = self.open()
+        runner.record_admission(earlier, 'f' * 64)
+        runner.finish_attempt(earlier, self.receipt(earlier))
+        self.assertEqual(runner.supervise(nothing, self.match, owner='job-1', pod_uid=UID, env=env), 0)
+        self.assertFalse((earlier.path / v2_gate_refusal.EXIT_RECORD).exists())
+        # its exit recorded: a later cache-only invocation under the same owner and pod replaces nothing
+        _exit(earlier.path, 'job-1', 0)
+        before = (earlier.path / v2_gate_refusal.EXIT_RECORD).read_bytes()
+        self.assertEqual(runner.supervise(nothing, self.match, owner='job-1', pod_uid=UID, env=env), 0)
+        self.assertEqual((earlier.path / v2_gate_refusal.EXIT_RECORD).read_bytes(), before)
+        self.assertEqual(v2_gate_refusal.uncleared_entries(self.match), [])
+
     def test_attempts_are_numbered_consecutively(self):
         self.match.mkdir()
         (self.match / 'attempt-0002').mkdir()
@@ -1513,9 +1549,12 @@ def _request(run, games, snapshot, declaration_sha256, protocol='9' * 64):
 
 
 class _Smoke(unittest.TestCase):
-    """evaluate_smoke END TO END on a test-only registration: the registered plan, declaration, smoke bank and (part B)
-    the run's committed state and milestone dispatches are real files; the device, the actors and the engine are
-    stood in (jax.devices, _declared_prepare, _declared_actor, _declared_batch, _declared_decode, _play)."""
+    """ENTRY-ORCHESTRATION tests of evaluate_smoke on a test-only registration: the registered plan, the declaration,
+    the smoke bank and (part B) the run's committed state are real files. Substituted: the milestone dispatch reader
+    (read_owned_milestone returns this test's requests), model parsing (V5ModelConfig.from_metadata), the device
+    (jax.devices), preparation, the actors, the decoder, the batch and gameplay. These are not end-to-end dispatch or
+    engine tests: a real deferred-dispatch and compact-ledger fixture, and the real engine, remain integration
+    requirements."""
 
     def setUp(self):
         from dataclasses import asdict
