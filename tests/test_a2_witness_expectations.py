@@ -76,7 +76,9 @@ class A2WitnessExpectationTest(unittest.TestCase):
         for path in expectation_files():
             with self.subTest(path=path.name):
                 doc = json.loads(path.read_text())
-                self.assertEqual(set(doc), {'schema', 'scenario', 'case_id', 'simulator', 'facts', 'authored_by'})
+                self.assertEqual(set(doc), {'schema', 'dir', 'scenario', 'case_id', 'simulator', 'facts', 'authored_by'})
+                # the case key is '<dir>/<scenario>/<case_id>': scenario names repeat across directories
+                self.assertEqual(doc['dir'], path.parent.name)
                 self.assertEqual(doc['schema'], SCHEMA)
                 self.assertEqual(doc['simulator'], SIMULATOR)
                 self.assertEqual(doc['authored_by'], AUTHORED_BY)

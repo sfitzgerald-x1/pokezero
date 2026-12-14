@@ -1,5 +1,6 @@
 {
  "schema": "pokezero.a2.expect.v1",
+ "dir": "effect_probes",
  "scenario": "a2_pp_pressure_clamp",
  "case_id": "base",
  "simulator": "24c80eef",

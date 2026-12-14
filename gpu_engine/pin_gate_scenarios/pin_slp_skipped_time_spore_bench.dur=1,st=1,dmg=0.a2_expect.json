@@ -1,5 +1,6 @@
 {
  "schema": "pokezero.a2.expect.v1",
+ "dir": "pin_gate_scenarios",
  "scenario": "pin_slp_skipped_time_spore_bench",
  "case_id": "dur=1,st=1,dmg=0",
  "simulator": "24c80eef",

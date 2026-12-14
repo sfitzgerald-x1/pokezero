@@ -1,5 +1,6 @@
 {
  "schema": "pokezero.a2.expect.v1",
+ "dir": "effect_probes",
  "scenario": "pin_n4_knockoff_trick_p1_to_p2",
  "case_id": "band_roll=15",
  "simulator": "24c80eef",

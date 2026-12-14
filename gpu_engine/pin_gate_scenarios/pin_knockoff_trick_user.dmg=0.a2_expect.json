@@ -1,5 +1,6 @@
 {
  "schema": "pokezero.a2.expect.v1",
+ "dir": "pin_gate_scenarios",
  "scenario": "pin_knockoff_trick_user",
  "case_id": "dmg=0",
  "simulator": "24c80eef",

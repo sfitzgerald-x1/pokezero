@@ -1,5 +1,6 @@
 {
  "schema": "pokezero.a2.expect.v1",
+ "dir": "effect_probes",
  "scenario": "wh_knockoff",
  "case_id": "base",
  "simulator": "24c80eef",

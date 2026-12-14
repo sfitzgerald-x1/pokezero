@@ -96,14 +96,14 @@
     "item": "Leftovers"
    },
    {
-    "species": "Skarmory",
+    "species": "Blissey",
     "moves": [
+     "seismictoss",
      "splash",
      "protect",
-     "spikes",
-     "drillpeck"
+     "softboiled"
     ],
-    "ability": "Keen Eye",
+    "ability": "Serene Grace",
     "item": "Leftovers"
    },
    {

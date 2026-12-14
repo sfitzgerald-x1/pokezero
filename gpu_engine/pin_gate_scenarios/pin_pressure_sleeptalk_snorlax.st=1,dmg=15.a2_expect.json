@@ -1,5 +1,6 @@
 {
  "schema": "pokezero.a2.expect.v1",
+ "dir": "pin_gate_scenarios",
  "scenario": "pin_pressure_sleeptalk_snorlax",
  "case_id": "st=1,dmg=15",
  "simulator": "24c80eef",

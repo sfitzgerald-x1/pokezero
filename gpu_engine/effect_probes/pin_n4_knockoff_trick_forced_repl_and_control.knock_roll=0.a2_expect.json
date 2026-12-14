@@ -1,5 +1,6 @@
 {
  "schema": "pokezero.a2.expect.v1",
+ "dir": "effect_probes",
  "scenario": "pin_n4_knockoff_trick_forced_repl_and_control",
  "case_id": "knock_roll=0",
  "simulator": "24c80eef",

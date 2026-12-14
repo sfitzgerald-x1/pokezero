@@ -1,5 +1,6 @@
 {
  "schema": "pokezero.a2.expect.v1",
+ "dir": "effect_probes",
  "scenario": "pin_n3_pressure_sleeptalk_special_targets",
  "case_id": "talk=2",
  "simulator": "24c80eef",

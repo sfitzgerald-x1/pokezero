@@ -1,5 +1,6 @@
 {
  "schema": "pokezero.a2.expect.v1",
+ "dir": "effect_probes",
  "scenario": "a2_slp_early_bird",
  "case_id": "dur=3",
  "simulator": "24c80eef",
