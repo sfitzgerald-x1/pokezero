@@ -51,6 +51,17 @@ def _classes(census, move):
     return set(_sig(census, move).get('classes') or ())
 
 
+def _own_use_shaped(census, move):
+    """Our ordinary use of the move is one |move| line from us plus effect lines the readers do not act on for the
+    user's own PP before the next request (a foe drag or a -start line; the template ends in our faint): a direct
+    charge. Excluded: callers (Sleep Talk), Transform, charge/recharge/locked requests, dynamic targeting (Curse), and
+    Hidden Power (its own branch, for its line name)."""
+    c = _classes(census, move)
+    return (move not in ('sleeptalk', 'transform') and not move.startswith('hiddenpower')
+            and not (c & {'request:charge', 'request:recharge', 'request:locked', 'target:dynamic', 'ability:transfer',
+                          'unresolved'}))
+
+
 def _plain_move(census, move):
     c = _classes(census, move)
     return not (c & {'caller:useMove', 'exit:force', 'exit:self', 'exit:handler', 'ability:transfer', 'slots:copy',
@@ -65,6 +76,7 @@ PRECONDITIONS: Mapping[str, Callable] = {
     'transform_user_nonholder': lambda row, census: 'transform' in row['moves'] and row['ability'] != 'pressure',
     'transform_user_holder': lambda row, census: 'transform' in row['moves'] and row['ability'] == 'pressure',
     'transform_user': lambda row, census: 'transform' in row['moves'],
+    'any_foe': lambda row, census: True,
     'tracer': lambda row, census: row['ability'] == 'trace',
     'holder_with_plain_pressure_move': lambda row, census: row['ability'] == 'pressure' and any(
         _plain_move(census, m) and 'pressure:target' in _classes(census, m) for m in row['moves']),
@@ -84,19 +96,28 @@ PRECONDITIONS: Mapping[str, Callable] = {
     'sun_setter': lambda row, census: row['ability'] == 'drought' or 'sunnyday' in row['moves'],
 }
 
+def _talkable(census, m):
+    flags = _sig(census, m).get('facts', {}).get('flags', {})
+    return m != 'sleeptalk' and not flags.get('nosleeptalk') and not flags.get('charge')
+
+
+def _foe_paid(row, census, m):
+    """Whether the call's pressure targets include the foe: by the target class, except Curse, whose target depends
+    on the user's typing (a Ghost's Curse targets the foe, any other user's retargets to itself)."""
+    if 'target:dynamic' in _classes(census, m):
+        return m == 'curse' and 'Ghost' in (row.get('types') or ())
+    return 'pressure:target' in _classes(census, m) or 'pressure:mustpressure' in _classes(census, m)
+
+
 # Slot-wise preconditions: (row, census, move) -> the slot's move may fill the branch.
 SLOT_PRECONDITIONS: Mapping[str, Callable] = {
-    'cost_target': lambda row, census, m: _plain_move(census, m) and 'pressure:target' in _classes(census, m),
+    'cost_target': lambda row, census, m: _own_use_shaped(census, m) and 'pressure:target' in _classes(census, m),
     'cost_self': lambda row, census, m: _plain_move(census, m) and 'pressure:none(self)' in _classes(census, m),
     'cost_allyteam': lambda row, census, m: _plain_move(census, m) and 'pressure:none(allyTeam)' in _classes(census, m),
     'cost_mustpressure': lambda row, census, m: _plain_move(census, m) and 'pressure:mustpressure' in _classes(census, m),
     'cost_foeside': lambda row, census, m: _plain_move(census, m) and 'pressure:none(foeSide)' in _classes(census, m),
-    'talk_foe_call': lambda row, census, m: m != 'sleeptalk' and 'pressure:target' in _classes(census, m)
-                                                and not _sig(census, m).get('facts', {}).get('flags', {}).get('nosleeptalk')
-                                                and not _sig(census, m).get('facts', {}).get('flags', {}).get('charge'),
-    'talk_nonfoe_call': lambda row, census, m: m != 'sleeptalk' and 'pressure:target' not in _classes(census, m)
-                                                   and not _sig(census, m).get('facts', {}).get('flags', {}).get('nosleeptalk')
-                                                   and not _sig(census, m).get('facts', {}).get('flags', {}).get('charge'),
+    'talk_foe_call': lambda row, census, m: _talkable(census, m) and _foe_paid(row, census, m),
+    'talk_nonfoe_call': lambda row, census, m: _talkable(census, m) and not _foe_paid(row, census, m),
 }
 
 P = ('pressure', 'plain')   # against a Pressure foe and against one without it
@@ -134,6 +155,13 @@ BRANCHES = (
     Branch('OWN_TRANSFORM_RECOPY', 'OWN_TRANSFORM_RECOPY', (Role('OURS', 'transform_user'), Role('FOE', 'transform_user')), ('-',),
            'our transformed Pokemon uses its copied Transform again (on a foe Transform user), then faints',
            'S-PP.effective own, repeated Transform and reversion'),
+    Branch('OWN_TRANSFORM_ONCE', 'OWN_TRANSFORM_ONCE', (Role('OURS', 'transform_user'),), P,
+           'our Transform user Transforms once into the foe (paying Pressure into a holder), then faints',
+           'S-PP.effective own, Transform once'),
+    Branch('OWN_TRACE_THEN_FOE_TRANSFORM', 'OWN_TRACE_THEN_FOE_TRANSFORM',
+           (Role('OURS', 'tracer'), Role('FOE2', 'transform_user_nonholder')), ('-',),
+           'our tracer copies a foe Pressure (announced); a foe Transform user then copies it from us silently; '
+           'our next attack pays two, and we faint', 'S-PP.effective own, Trace then Transform'),
     Branch('TRACE_PRESSURE', 'TRACE_PRESSURE', (Role('FOE', 'tracer'), Role('OURS', 'holder_with_plain_pressure_move')), ('-',),
            'a foe Trace holder copies our Pressure (announced before turn 1)', 'S-PP.effective own after Trace'),
     Branch('ACQUISITION_RESET', 'ACQUISITION_RESET', (Role('FOE', 'transform_user_nonholder'),), ('-',),
@@ -196,7 +224,7 @@ CONSEQUENCE = {
     'HYPERBEAM_RECHARGE': 'hyperbeam', 'SELF_EXIT_BATONPASS': 'batonpass', 'PURSUIT_SWITCH': 'pursuit',
     'CALLER_SLEEPTALK_FOE_CALL': 'sleeptalk', 'CALLER_SLEEPTALK_NONFOE_CALL': 'sleeptalk',
     'CALLER_SLEEPTALK_ZERO_PP': 'sleeptalk', 'CURSE_GHOST': 'curse', 'CURSE_NONGHOST': 'curse',
-    'OWN_TRANSFORM_RECOPY': 'transform', 'STRUGGLE': None,
+    'OWN_TRANSFORM_RECOPY': 'transform', 'OWN_TRANSFORM_ONCE': 'transform', 'STRUGGLE': None,
 }
 
 
