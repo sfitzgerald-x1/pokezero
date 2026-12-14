@@ -17,9 +17,9 @@ Rule, from the authored scenario files alone:
   - every case of a scenario (its axes' Cartesian product, case id 'base' without axes) and both owners are
     enumerated separately, so an earlier refusal of another kind cannot hide an expected one;
   - a case key is '<dir>/<scenario>/<case_id>', dir being the witness directory's basename.
-The equivalent positive (`admitted_positive`, '<scenario>/<case_id>') is the case of the scenario `<name>_distinct`
-in the same directory (the same script with the repeated member replaced by a distinct species), with the same case id
-(else its first case), when that scenario exists and itself repeats no species; otherwise it is null and the scenario is listed in
+The equivalent positive (`admitted_positive`, a case key) is the case of the scenario `<name>_distinct` or
+`twin_<name>` in the same directory (the same script with the repeated member replaced by a distinct species), with the
+same case id (else its first case), when exactly one such scenario exists and it repeats no species; otherwise it is null and the scenario is listed in
 `missing_positive`. A positive's admission (compared at every step, no refusal) is checked by the run.
 
 usage: a2_expected_dup_species.py --scenario-dir gpu_engine/effect_probes --scenario-dir gpu_engine/pin_gate_scenarios
@@ -75,7 +75,8 @@ def enumerate_expected(scenarios):
             species = repeated(team)
             if not species:
                 continue
-            twins = [t for t in scenarios.get(name + '_distinct') or [] if t[0].parent.name == path.parent.name]
+            twins = [t for twin_name in (name + '_distinct', 'twin_' + name) for t in scenarios.get(twin_name) or []
+                     if t[0].parent.name == path.parent.name]
             twin = twins[0] if len(twins) == 1 else None
             twin_ok = twin is not None and not any(repeated(t) for t in twin[1]['teams'])
             twin_cases = case_ids(twin[1]) if twin_ok else []
@@ -84,7 +85,7 @@ def enumerate_expected(scenarios):
             for case_id in case_ids(data):
                 positive = None
                 if twin_ok:
-                    positive = (f'{twin[0].parent.name}/{name}_distinct/'
+                    positive = (f'{twin[0].parent.name}/{twin[1]["move"]}/'
                                 f'{case_id if case_id in twin_cases else twin_cases[0]}')
                 events.append(dict(case=f'{path.parent.name}/{name}/{case_id}', owner=owner, first_step=0, reason=REASON,
                                    admitted_positive=positive, species=species,
