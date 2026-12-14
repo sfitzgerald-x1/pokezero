@@ -1,0 +1,1108 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "dir": "effect_probes",
+ "scenario": "a2_rb_pp_truant_control",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "randbat_variants": [
+  [
+   "claydol-1-variant-5",
+   "slaking-1-variant-2",
+   "swampert-1-variant-2",
+   "skarmory-1-variant-1",
+   "machamp-1-variant-2",
+   "snorlax-2-variant-4"
+  ],
+  [
+   "metagross-2-variant-4",
+   "swampert-1-variant-2",
+   "skarmory-1-variant-1",
+   "machamp-1-variant-2",
+   "lapras-1-variant-2",
+   "snorlax-2-variant-4"
+  ]
+ ],
+ "authored_by": "hand-authored from simulator source",
+ "facts": [
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "hyperbeam": 8,
+    "return": 32,
+    "shadowball": 24
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "hyperbeam": 8,
+    "return": 32,
+    "shadowball": 24
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bodyslam": 24,
+    "curse": 16,
+    "rest": 16,
+    "sleeptalk": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bodyslam": 24,
+    "curse": 16,
+    "rest": 16,
+    "sleeptalk": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "explosion": 7,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "hyperbeam": 8,
+    "return": 32,
+    "shadowball": 24
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "hyperbeam": 8,
+    "return": 32,
+    "shadowball": 24
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bodyslam": 24,
+    "curse": 16,
+    "rest": 16,
+    "sleeptalk": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bodyslam": 24,
+    "curse": 16,
+    "rest": 16,
+    "sleeptalk": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "explosion": 7,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "hyperbeam": 8,
+    "return": 32,
+    "shadowball": 24
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "hyperbeam": 8,
+    "return": 32,
+    "shadowball": 24
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bodyslam": 24,
+    "curse": 16,
+    "rest": 16,
+    "sleeptalk": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bodyslam": 24,
+    "curse": 16,
+    "rest": 16,
+    "sleeptalk": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "explosion": 7,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "hyperbeam": 8,
+    "return": 31,
+    "shadowball": 24
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "hyperbeam": 8,
+    "return": 32,
+    "shadowball": 24
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bodyslam": 24,
+    "curse": 16,
+    "rest": 16,
+    "sleeptalk": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bodyslam": 24,
+    "curse": 16,
+    "rest": 16,
+    "sleeptalk": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "explosion": 7,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "hyperbeam": 8,
+    "return": 31,
+    "shadowball": 24
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "hyperbeam": 8,
+    "return": 32,
+    "shadowball": 24
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bodyslam": 24,
+    "curse": 16,
+    "rest": 16,
+    "sleeptalk": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bodyslam": 24,
+    "curse": 16,
+    "rest": 16,
+    "sleeptalk": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "explosion": 7,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "hyperbeam": 8,
+    "return": 30,
+    "shadowball": 24
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "hyperbeam": 8,
+    "return": 32,
+    "shadowball": 24
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bodyslam": 24,
+    "curse": 16,
+    "rest": 16,
+    "sleeptalk": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bodyslam": 24,
+    "curse": 16,
+    "rest": 16,
+    "sleeptalk": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  }
+ ]
+}
