@@ -72,7 +72,16 @@ CLASSES = ('COMPARED', 'OWNERSHIP_DIFF', 'W_REFUSED', 'P_REFUSED', 'D_ERROR',
            'POST_DIVERGENCE', 'GAME_IDENTITY_REFUSED', 'NOT_REQUESTED_BOTH', 'TERMINAL_BOUNDARY')
 REFUSAL_CLASSES = ('W_REFUSED', 'P_REFUSED', 'D_ERROR', 'GAME_IDENTITY_REFUSED')
 # The frozen duplicate-species expectation (gpu_engine/a2_registration/a2_expected_dup_species.json); any other refuses.
-REGISTERED_DUP_SPECIES_SHA256 = '3b99f23d011f90144f57b885780a3aff5e586ae9d0d29f528d359649d9bc8670'
+REGISTERED_DUP_SPECIES_SHA256 = '45da60d76d955aeb0532e446e1cff1a0630ea8a0bca062d04be27dc6c9dc6ba6'   # v2, plan 128860cc (20:36Z)
+DUP_SPECIES_SCHEMA = 'pokezero.a2.expected_dup_species.v2'
+# Row refusal reasons carry the fold's prefix ('feed: ValueError: <reason>'); events name the bare reason.
+REFUSAL_REASON_PREFIXES = ('feed: ValueError: ',)
+
+
+def bare_reason(reason):
+    for p in REFUSAL_REASON_PREFIXES:
+        if isinstance(reason, str) and reason.startswith(p):return reason[len(p):]
+    return reason
 CELL_ROLES = ('field', 'own', 'opponent', 'actions', 'stats')
 CELL_KINDS = ('numeric', 'categorical')
 KINDS = ('clean', 'fault', 'overlay', 'nseat', 'companion', 'before_fix', 'after_fix', 'counterpart', 'guard_d_only')
@@ -179,7 +188,9 @@ REGISTERED_PLAN_SHA256 = ('9ea43d66d78053e400db8580f8d0bd4dee7deae71c763dbad8b2d
                           '8a3e0dd242ba1093fa26f8ba692aef4bd77a3a74410789eeb917a4bb226b7ea5',
                           '9d48990504b4d10abc53915e99b4ecbfe2e5efc511fc54ae4f2e8774ae0b481c',
                           '070a9b27fb1ff8d7d5ec01871290e05d0f3cb940e85a52cf5b11283377fe611a',
-                          '04f04bc763d3b33a4a529a6fc4f1e9e058f5806d2cb86391e62f48cfc550024b')
+                          '04f04bc763d3b33a4a529a6fc4f1e9e058f5806d2cb86391e62f48cfc550024b',
+                          '1a3197e83fad93f26638f13cb20169e4d37626e15ae266809b4c20d99b9c4cb8',
+                          '128860cc730fb535785a91794e1e52c033c651e31102ecd8813579fab322d411')
 # The frozen removal list per run kind (extension 5(c)): witness runs may remove the whole |debug| kind plus exactly two
 # whole lines, counted under '-nothing' ('|-nothing') and 'bigerror_ev_limit' (the 510-EV-limit warning); slice and
 # bridge pairs only |debug|; the real-wire leg nothing at all.
@@ -192,7 +203,8 @@ REQUIRED_PLAN_SECTIONS = ('Addendum A2 (', 'Addendum A2, extension 1 (', 'Addend
                           'A2 registration note (2026-12-14 17:03Z',
                           'A2 registration note (2026-12-14 17:57Z', 'A2 registration note (2026-12-14 18:48Z',
                           'A2 registration note (2026-12-14 19:14Z', 'A2 registration note (2026-12-14 19:30Z',
-                          'A2 registration note (2026-12-14 19:41Z', 'Runtime registration (2026-12-14 19:48Z')
+                          'A2 registration note (2026-12-14 19:41Z', 'Runtime registration (2026-12-14 19:48Z',
+                          'A2 registration note (2026-12-14 20:33Z', 'A2 registration note (2026-12-14 20:36Z')
 # Historical controls (the reviewer's compiled-reader ruling, item 4): a hash-only binding refuses. Each control run's
 # run.json carries control = {tree, patch_sha256 (allowlisted for its kind in --control-allowlist), inputs_sha256,
 # config_sha256, clean_counterpart (a run name), fires_at [{case, step}]} and, like every run, d_execution and an
@@ -769,7 +781,7 @@ def check_w_refusals(run, expected, v):
     """Witness refusal events against the frozen expected duplicate-species events, exactly."""
     events = refusal_events(run)
     cases = {c for (s, c, _, _) in run.by_key if s == 'witness'}
-    observed = {(c, seat, step, reason) for (c, seat), (step, reason, _) in events.items()}
+    observed = {(c, seat, step, bare_reason(reason)) for (c, seat), (step, reason, _) in events.items()}
     want = {(e['case'], e['owner'], e['first_step'], e['reason']) for e in expected['events'] if e['case'] in cases}
     for e in sorted(observed - want, key=str):v.fail(run.name, 'w_refusals', f'unexpected refusal event {e}')
     for e in sorted(want - observed, key=str):v.fail(run.name, 'w_refusals', f'expected refusal event missing {e}')
@@ -1570,6 +1582,74 @@ def check_law3_prior(runs, v):
             v.count('law3.prior_tree_ok')
 
 
+# Hazard exposure (the reviewer's 20:31Z verdict, item 2): numeric 117-118 are compared exactly D against W on every
+# counted decision (the parity check), and their ACTIVATION is reported: run.json hazard_activation = {reader:
+# {compared, nonzero_117, nonzero_118}} for D, W and P, where compared equals the run's COMPARED rows for D and W.
+HAZARD_READERS = ('D', 'W', 'P')
+
+
+def check_revealed_move_pp(run, v):
+    """The semantic anchor kept for the P law-dependent positions (opponent PP 63-71, PP_VALID 79-87, move buckets),
+    for every reader: on each opponent Pokemon, the moves at buckets with PP_VALID = 1 are unique identities equal
+    EXACTLY to the simulator's revealed moves for that Pokemon (the S-PP.effective anchor keys at that boundary and
+    observer; each anchor separately checks the fraction). A duplicate, a revealed move with no valid bucket, or a
+    valid bucket for an unrevealed move fails the decision."""
+    revealed = {}
+    for a in run.anchors:
+        if a['anchor'] == 'S-PP.effective' and a['observer'] != a['side'] and str(a['key']).startswith('move:'):
+            revealed.setdefault((a['source'], a['case'], a['step'], a['observer'], a['side'], a['physical']), set()).add(a['key'][5:])
+    readers = ('D',) if run.meta['kind'] in D_ONLY_KINDS else READERS
+    for (src, case, step), facts in sorted(run.fact_at.items()):
+        for reader in readers:
+            for o, obs in enumerate(facts[reader]):
+                for mon in (obs.get('opponent') or []) if isinstance(obs, dict) else []:
+                    if not isinstance(mon, dict) or mon.get('moves') is None:continue
+                    moves, valid = list(mon['moves']), list(mon.get('pp_valid_cols') or [])
+                    ids = [(m[0] if isinstance(m, (list, tuple)) else m) for i, m in enumerate(moves) if i < len(valid) and valid[i]]
+                    where = f'{case} step {step} obs {o} {reader} physical {mon.get("physical")}'
+                    if len(ids) != len(set(ids)):v.fail(run.name, 'revealed_pp', f'{where}: duplicate valid move identities {ids}');continue
+                    want = revealed.get((src, case, step, o, 1 - o, mon.get('physical')), set())
+                    if set(ids) != want:
+                        v.fail(run.name, 'revealed_pp', f'{where}: valid buckets {sorted(ids)} are not the simulator\'s revealed moves {sorted(want)}')
+                    else:v.count('revealed_pp.mons')
+
+
+def check_hazard_activation(runs, v):
+    for run in runs:
+        compared = sum(1 for r in run.rows if r['class'] == 'COMPARED')
+        if not compared or run.meta['kind'] in HISTORICAL_KINDS:continue
+        h = run.meta.get('hazard_activation')
+        if not isinstance(h, dict):v.fail(run.name, 'hazard_activation', 'no hazard_activation record');continue
+        for reader in HAZARD_READERS:
+            x = h.get(reader)
+            if not isinstance(x, dict) or not all(type(x.get(k)) is int and x[k] >= 0 for k in ('compared', 'nonzero_117', 'nonzero_118')):
+                v.fail(run.name, 'hazard_activation', f'{reader}: needs compared, nonzero_117, nonzero_118');continue
+            if reader in ('D', 'W') and x['compared'] != compared:
+                v.fail(run.name, 'hazard_activation', f'{reader}: compared {x["compared"]} of {compared} counted decisions')
+            if x['nonzero_117'] > x['compared'] or x['nonzero_118'] > x['compared']:
+                v.fail(run.name, 'hazard_activation', f'{reader}: more non-zero than compared')
+            for k in ('compared', 'nonzero_117', 'nonzero_118'):v.counts[f'hazard.{run.name}.{reader}.{k}'] = x[k]
+
+
+# The witnessed verdict binds to an EXTERNALLY registered roster (first_game 0, 40,000 games, the exact band and unique
+# addresses), --witnessed-roster, bound by its sha256; a qualifying run without it refuses.
+REGISTERED_WITNESSED_ROSTER_SHA256 = None
+
+
+def check_witnessed_roster(runs, path, v, inputs):
+    qualifying = [r.name for r in runs if r.meta.get('qualifying') is True]
+    if path is None:
+        if qualifying:raise Refuse(f'the qualifying runs {qualifying[:3]} need the externally registered --witnessed-roster')
+        return
+    got = hashlib.sha256(Path(path).read_bytes()).hexdigest();inputs['witnessed_roster_sha256'] = got
+    doc = read_json(path)
+    addresses = doc.get('addresses')
+    if doc.get('first_game') != 0 or doc.get('games') != 40000 or (isinstance(addresses, list) and len(set(addresses)) != len(addresses)):
+        raise Refuse('--witnessed-roster: first_game 0, games 40000 and unique addresses required')
+    if REGISTERED_WITNESSED_ROSTER_SHA256 is None:v.fail('-', 'frozen_inputs', 'the witnessed roster sha256 is not registered yet')
+    elif got != REGISTERED_WITNESSED_ROSTER_SHA256:raise Refuse('--witnessed-roster is not the registered roster')
+
+
 def check_execution(runs, v):
     """d_execution and lowering_id on every run; eager CPU only on the named cross-check, against a compiled GPU run on
     identical inputs."""
@@ -1726,7 +1806,7 @@ def evaluate(args):
         got = hashlib.sha256(Path(args.expected_dup_species).read_bytes()).hexdigest()
         if REGISTERED_DUP_SPECIES_SHA256 and got != REGISTERED_DUP_SPECIES_SHA256:
             raise Refuse(f'--expected-dup-species sha256 {got[:8]} is not the frozen {REGISTERED_DUP_SPECIES_SHA256[:8]}')
-        expected_w = read_json(args.expected_dup_species)
+        expected_w = read_json(args.expected_dup_species, DUP_SPECIES_SCHEMA)
         events = expected_w.get('events') if isinstance(expected_w, dict) else None
         if not isinstance(events, list):raise Refuse('expected duplicate-species refusals: an events list required')
         for e in events:
@@ -1799,6 +1879,7 @@ def evaluate(args):
                                              collector, capabilities, probe, universe, plan_sha256)
             if not any(f['check'] == 'authored' for f in probe.failures):
                 v.fail(run.name, 'controls', 'the authored posterior-tail expectation does not catch the prior corruption')
+        if run.meta['kind'] in CLEAN_KINDS + D_ONLY_KINDS:check_revealed_move_pp(run, v)
         if run.meta['kind'] in D_ONLY_KINDS:
             check_state_edits(run, v)
             if manifest_obj is not None:check_pp_validity(run, manifest_obj, v, readers=('D',))
@@ -1814,6 +1895,7 @@ def evaluate(args):
         allowlist = {k: tuple(x) for k, x in doc['patches'].items()}
     check_control_bindings(runs, v, allowlist, expects, collector, capabilities, universe, plan_sha256)
     check_execution(runs, v)
+    check_hazard_activation(runs, v)
     check_law3_prior(runs, v)
     w_equivalence_ok = False
     if args.w_equivalence_receipt:
@@ -1869,6 +1951,7 @@ def evaluate(args):
         if not args.legal_scenarios:raise Refuse('--guard needs --legal-scenarios (the R1-reduced coverage, plan 3f1a12be)')
         check_guard_coverage(runs, read_json(args.guard), read_json(args.guard_branches), args.guard_scenarios, v,
                              legal_root=args.legal_scenarios, legality=legality)
+    check_witnessed_roster(runs, args.witnessed_roster, v, inputs)
     if args.roster:
         roster_bytes = Path(args.roster).read_bytes();roster = read_json(args.roster, 'pokezero.a2.run_roster.v1')
         if not isinstance(roster.get('runs'), list):raise Refuse('--roster: a runs list required')
@@ -1911,6 +1994,7 @@ def main(argv=None):
     ap.add_argument('--legality-receipts', help='the legality receipts (one registered checker) the legal scenarios point to')
     ap.add_argument('--legal-scenarios', help='gpu_engine: the legal owner-stream scenarios carrying a2_guard_keys')
     ap.add_argument('--guard-scenarios', help='gpu_engine/a2_witnesses/guard: the directed witnesses with their a2_guard')
+    ap.add_argument('--witnessed-roster', help='the externally registered 40,000-game roster the qualifying verdict binds to')
     ap.add_argument('--branch-legal-coverage', help='the registered per-branch legal coverage (absent | legal cases)')
     ap.add_argument('--w-equivalence-receipt', help='the registered two-construction W equivalence receipt')
     ap.add_argument('--replay-receipt', help='the registered online-vs-offline replay-equality receipt')

@@ -81,6 +81,9 @@ REGISTRATION = {'schema': 'pokezero.a2.consumed_registration.v1', 'lineage': 'ra
                 'actor': {'archives': [], 'forced': True}}
 
 
+WITNESSED = {'first_game': 0, 'games': 40000, 'addresses': [1, 2, 3]}
+
+
 def consumed(**kw):
     seg = lambda n: dict(expected_items=[f'i{k}' for k in range(n)], expected_count=n, checked_count=n, missing=[],
                          p_owners_expected=2, p_owners_checked=2, sealed={}, rechecks=1, refusal=None)
@@ -223,6 +226,14 @@ class Fixture:
         dirs = []
         for name, r in self.runs.items():
             d = self.root / name;d.mkdir(parents=True, exist_ok=True)
+            # Every counted decision reports hazard activation; every boundary's revealed opponent move has its anchor.
+            n = sum(1 for x in r['rows'] if x['class'] == 'COMPARED')
+            if n and 'hazard_activation' not in r['meta'] and getattr(self, 'hazard_default', True):
+                r['meta']['hazard_activation'] = {x: dict(compared=n, nonzero_117=0, nonzero_118=0) for x in ('D', 'W', 'P')}
+            have = {(a['case'], a['step']) for a in r['anchors'] if a['anchor'] == 'S-PP.effective' and a['observer'] == 1 and a['side'] == 0}
+            for f in r['facts']:
+                if (f['case'], f['step']) not in have and getattr(self, 'revealed_default', True):
+                    r['anchors'].append(anchor(f['case'], f['step'], name='S-PP.effective', key='move:rest', expected=4, d=4, w=4, p=4))
             (d / 'run.json').write_text(json.dumps(r['meta']))
             for x in r['rows']:x.setdefault('engine_state_sha256', hashlib.sha256(f"{x['case']}|{x['step']}".encode()).hexdigest())
             for f in ('rows', 'pairs', 'anchors', 'facts', 'boundaries'):
@@ -241,12 +252,13 @@ class Fixture:
                                                           'rows': self.nseat_rows}))
         (self.root / 'plan.md').write_text(''.join(f'## {h}x)\n\ntext\n' for h in self.plan_sections))
         (self.root / 'reg.json').write_text(json.dumps(self.registration))
+        (self.root / 'witnessed.json').write_text(json.dumps(WITNESSED))
         (self.root / 'allow.json').write_text(json.dumps({'schema': ev.CONTROL_ALLOWLIST_SCHEMA, 'patches': self.allowlist}))
         return ['--bridge-rows', str(self.root / 'bridge.jsonl'), '--slice-pairs', ','.join(map(str, SLICE)),
                 '--expect-dir', str(e), '--applicability', str(self.root / 'app.py'),
                 '--capabilities', str(self.root / 'caps.json'), '--plan', str(self.root / 'plan.md'),
                 '--nseat-expected', str(self.root / 'nseat.json'), '--control-allowlist', str(self.root / 'allow.json'),
-                '--consumed-registration', str(self.root / 'reg.json'),
+                '--consumed-registration', str(self.root / 'reg.json'), '--witnessed-roster', str(self.root / 'witnessed.json'),
                 '--roster', str(self.root / 'roster.json'), '--manifest-module', str(self.root / 'mm.py'),
                 '--manifest', str(self.root / 'mm.json')] + [x for d in dirs for x in ('--run', d)]
 
@@ -267,13 +279,15 @@ class EvaluatorTests(unittest.TestCase):
         cls._dex = (ev.REGISTERED_REGISTRATION_SHA256, ev.REGISTERED_VOCABULARY_SHA256, ev.REGISTERED_VOCABULARY_ALIASES_SHA256)
         ev.REGISTERED_REGISTRATION_SHA256 = hashlib.sha256(json.dumps(REGISTRATION).encode()).hexdigest()
         ev.REGISTERED_VOCABULARY_SHA256, ev.REGISTERED_VOCABULARY_ALIASES_SHA256 = 'a1' * 32, 'b2' * 32
+        cls._witnessed = ev.REGISTERED_WITNESSED_ROSTER_SHA256
+        ev.REGISTERED_WITNESSED_ROSTER_SHA256 = hashlib.sha256(json.dumps(WITNESSED).encode()).hexdigest()
         cls._binding = ev.REGISTERED_VOCABULARY_BINDING_SHA256;ev.REGISTERED_VOCABULARY_BINDING_SHA256 = 'd4' * 32
 
 
     @classmethod
     def tearDownClass(cls):
         ev.REGISTERED_APPLICABILITY_SHA256_PREFIX = cls._prefix;ev.REGISTERED_DUP_SPECIES_SHA256 = cls._dup
-        ev.check_frozen = ORIGINAL_CHECK_FROZEN;ev.REGISTERED_VOCABULARY_BINDING_SHA256 = cls._binding;ev.REGISTERED_LEGALITY_CHECKER_SHA256 = cls._checker
+        ev.check_frozen = ORIGINAL_CHECK_FROZEN;ev.REGISTERED_VOCABULARY_BINDING_SHA256 = cls._binding;ev.REGISTERED_WITNESSED_ROSTER_SHA256 = cls._witnessed;ev.REGISTERED_LEGALITY_CHECKER_SHA256 = cls._checker
         (ev.REGISTERED_REGISTRATION_SHA256, ev.REGISTERED_VOCABULARY_SHA256,
          ev.REGISTERED_VOCABULARY_ALIASES_SHA256) = cls._dex
 
@@ -648,7 +662,7 @@ class EvaluatorTests(unittest.TestCase):
         self.assertIn('skipped_cells', {f['check'] for f in v['failures']})
 
     def expected(self, events):
-        return {'--expected-dup-species': ('dup.json', json.dumps({'schema': 'pokezero.a2.expected_dup_species.v1',
+        return {'--expected-dup-species': ('dup.json', json.dumps({'schema': 'pokezero.a2.expected_dup_species.v2',
                                                                    'events': events}))}
 
     EVENT = {'case': WIT, 'owner': 0, 'first_step': 1, 'reason': 'ambiguous_own_species', 'admitted_positive': PPW}
@@ -1080,7 +1094,7 @@ class EvaluatorTests(unittest.TestCase):
     def test_guard_d_only_runs(self):
         rc, v, err = self.run_eval(lambda fx: self.guard_run(fx))
         self.assertEqual(rc, 0, (err, v and v['failures']))
-        self.assertEqual(v['counts'].get('anchor_d_only.S-PP.effective.ok'), 1)
+        self.assertEqual(v['counts'].get('anchor_d_only.S-PP.effective.ok'), 4)   # the guard anchor (side 0, own view) plus one revealed-move anchor per boundary
         base = self.run_eval(lambda fx: None)[1]['counts']
         for k in ('anchor.S-PP.effective.fail', 'anchor.S-PP.effective.ok'):   # W's wrong value is neither compared nor counted
             self.assertEqual(v['counts'].get(k), base.get(k), k)
@@ -1245,6 +1259,34 @@ class EvaluatorTests(unittest.TestCase):
         with mock.patch.object(ev, 'REGISTERED_LAW_PRIOR_SHA256', None):
             self.assert_fails('trial_deviation', lambda fx: fx.runs['clean']['meta'].update(
                 set_posterior_law=3, contains_aea3a15f3=True, law_prior_consumed_sha256=good))      # unregistered: TRIAL deviation
+
+    def test_revealed_move_pp_semantic_anchor(self):
+        def dup(fx):
+            for f in fx.runs['clean']['facts']:
+                m = f['facts']['W'][1]['opponent'][0];m['moves'] = list(m['moves']) * 2;m['pp_valid_cols'] = [True, True]
+        self.assert_fails('revealed_pp', dup)                                    # a duplicate identity
+        def extra(fx):
+            for f in fx.runs['clean']['facts']:
+                m = f['facts']['P'][1]['opponent'][0];m['moves'] = list(m['moves']) + [['tackle', 0]];m['pp_valid_cols'] = [True, True]
+        self.assert_fails('revealed_pp', extra)                                  # a valid bucket for an unrevealed move
+        def missing(fx):
+            for f in fx.runs['clean']['facts']:fx_m = f['facts']['D'][1]['opponent'][0];fx_m['pp_valid_cols'] = [False]
+        self.assert_fails('revealed_pp', missing)                                # a revealed move with no valid bucket
+
+    def test_hazard_activation_reported(self):
+        rc, v, err = self.run_eval(lambda fx: None)
+        self.assertEqual(rc, 0, err);self.assertIn('hazard.clean.W.nonzero_117', v['counts'])
+        self.assert_fails('hazard_activation', lambda fx: fx.runs['clean']['meta'].update(hazard_activation={'D': {}}))
+        def short(fx):fx.runs['clean']['meta']['hazard_activation'] = {x: dict(compared=1, nonzero_117=0, nonzero_118=0) for x in 'DWP'}
+        self.assert_fails('hazard_activation', short)
+
+    def test_witnessed_roster_required_for_qualifying(self):
+        with tempfile.TemporaryDirectory() as d:
+            fx = Fixture(d);fx.runs['clean']['meta']['qualifying'] = True;args = fx.write()
+            i = args.index('--witnessed-roster');del args[i:i + 2]
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(ev.main(args), 2)
+        self.assertEqual(ev.bare_reason('feed: ValueError: JAX public fold refused boundary'), 'JAX public fold refused boundary')
 
     def test_device_execution_mode(self):
         self.assert_fails('execution', lambda fx: fx.runs['clean']['meta'].update(d_execution='eager_cpu'))
