@@ -7,6 +7,7 @@ status, sleep clock, PP, choice, draw or damage is assigned by this observer.
 from typing import NamedTuple
 import jax.numpy as j
 from . import engine_public_events as public,engine_lifecycle_callbacks as life
+from pokezero.replay_rules import engine_rules
 
 SLEEP_TALK=57
 CLOCK,CALL=0,1
@@ -136,7 +137,10 @@ def finish(tape,p,state,before,called,usable,roll,*,acts,caller_acts,pressure=No
     good &= (roll==p.roll)&(roll>=0)&(roll<60)&(count>0)&j.all(moves==p.moves,axis=1)&(called==p.moves[rows,slot])&(pp[rows,slot]>0)&(slot!=p.slot)
     good &= _child_supported(tape,called)
     caller_cost=j.ones(b,j.int32)
-    if pressure is not None:
+    # Pressure's extra PP for the called move falls on Sleep Talk only where the engine's own rules charge the PP-bearing
+    # caller (replay_rules.engine_rules().pressure_extra_pp); otherwise Sleep Talk pays its own 1. The one registry read here.
+    caller_pays=engine_rules().pressure_extra_pp=='charged_to_pp_bearing_caller'
+    if pressure is not None and caller_pays:
         if type(pressure)is not pp_cost.PressureTable:raise ValueError('original installed Pressure table required')
         foe_at=(rows,1-seat,p.target)
         caller_cost=pp_cost.cost(pressure,called,state.types[at],state.ability[foe_at],state.hp[foe_at])
