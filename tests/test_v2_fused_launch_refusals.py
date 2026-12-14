@@ -1,4 +1,4 @@
-"""The December launch qualification's refusals, through ``v2_fused.main`` on four gloo CPU ranks.
+"""Launch refusals, through ``v2_fused.main`` on four gloo CPU ranks.
 
 Each case refuses BEFORE THE LEARNER TOUCHES A GPU: ``v2_trainer.create`` (which places a new learner on its device),
 ``v2_trainer.load_checkpoint`` (which restores one onto its device) and ``torch.cuda._lazy_init`` (through which every
@@ -299,6 +299,16 @@ def _rank(rank, root):
         refuses(checks, lambda: three.main(fresh, flagged, events), 'uncleared gate refusals')
         person_clears(fresh, rank, distribution)
         reaches_learner(checks, lambda: three.main(fresh, flagged, events))
+
+        # 7. Rank-state digests cannot be dropped from, or added to, a run on resume: the declared contract records
+        #    them, so either change refuses before the learner touches a GPU.
+        refuses(checks, lambda: three.main(out, [arg for arg in flagged if arg != '--rank-state-digests'], events),
+                'resume requires identical source/runtime/rank/game/batch contract')                  # dropped
+        reaches_restore(checks, lambda: three.main(out, flagged, events))
+        unflagged = root / 'dropout'                                                               # case 2's run
+        refuses(checks, lambda: three.main(unflagged, [*original, '--rank-state-digests'], events),
+                'resume requires identical source/runtime/rank/game/batch contract')                  # added
+        reaches_restore(checks, lambda: three.main(unflagged, original, events))
         del os.environ['V2_RUN_NAME']
 
         # Fixed-reduction cases: a compact four-rank run started fixed from the scratch initializer `anchor`.
@@ -342,7 +352,8 @@ def _rank(rank, root):
 @unittest.skipIf(torch is None, 'torch required')
 class LaunchRefusalTests(unittest.TestCase):
     """The refusals, each before the learner touches a GPU, on four gloo CPU ranks (see the module docstring): five
-    launch refusals and the gate-refusal admission latch over eight kinds of recorded evidence."""
+    launch refusals, the gate-refusal admission latch over eight kinds of recorded evidence, and the rank-state digest
+    flag dropped or added on resume."""
     def test_six_refusals_before_the_learner_touches_a_gpu(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
