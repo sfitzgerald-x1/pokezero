@@ -330,8 +330,11 @@ class SpikesKoReplacementQueue(unittest.TestCase):
         request,payload,lines=spikes_ko('p1',peer_installed=True)
         def public(revision):
             return NS(materialization_payload=payload,context=NS(public_materialization_state=NS(belief_engine=NS(simulator_revision=revision))))
-        self.assertEqual(tail.facts(public(DECEMBER),request,lines)['replacement']['queued_run_switch'],(False,True))
-        self.assertEqual(tail.facts(public(APRIL),request,lines)['replacement']['queued_run_switch'],(False,False))
+        def queued(revision):
+            try:return tail.facts(public(revision),request,lines)['replacement']['queued_run_switch']
+            except ValueError as error:self.fail(f'the root carrying {revision[:8]} was refused: {error}')
+        self.assertEqual(queued(DECEMBER),(False,True))
+        self.assertEqual(queued(APRIL),(False,False))
         with self.assertRaisesRegex(ValueError,'PUBLIC_REPLACEMENT_SIMULATOR_REVISION_REQUIRED'):
             tail.facts(NS(materialization_payload=payload),request,lines)
         request,payload,lines=spikes_ko('p1')
