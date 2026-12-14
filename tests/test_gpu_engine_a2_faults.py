@@ -38,10 +38,11 @@ class StaticTests(unittest.TestCase):
 
     def test_declared_faults_and_targets(self):
         from gpu_engine import a2_faults as f
-        self.assertEqual(f.FAULTS, ('pp_shared', 'item_shared', 'sleep_shared', 'prior_shared'))
+        self.assertEqual(f.FAULTS, ('pp_shared', 'item_shared', 'sleep_shared', 'prior_shared', 'pin_disjoint'))
         self.assertEqual(set(f.TARGETS), set(f.FAULTS))
         for name in f.FAULTS[:3]:self.assertEqual(set(f.TARGETS[name]), {'D', 'W', 'P'}, name)
         self.assertEqual(set(f.TARGETS['prior_shared']), {'law_source_tables', 'law_tables'})
+        self.assertEqual(set(f.TARGETS['pin_disjoint']), {'narrow_pin'})
 
     def test_literal_prior_corruption_keeps_support_and_moves_weights(self):
         from fractions import Fraction as F
@@ -125,6 +126,36 @@ except f.FaultRefused as e:
     print('REFUSED', e)
 ''')
         self.assertEqual(rc, 0, err);self.assertTrue(out.startswith('REFUSED'), out);self.assertIn('_LAW_LOGP', out)
+
+    def test_disjoint_pin_injection_preserves_the_pin_and_counts_one_conflict(self):
+        rc, out, err = self.run_py('''
+import json
+import jax.numpy as jnp
+from gpu_engine import a2_faults as f, public_belief as b
+class St:
+    def __init__(s, **k):s.__dict__.update(k)
+    def _replace(s, **k):return St(**{**s.__dict__, **k})
+pin = jnp.array([[0b0011, 0]], jnp.uint32);pool = jnp.array([[0b1111, 0]], jnp.uint32)
+state = St(pin=pin, pin_active=jnp.array([True]), conflicts=jnp.array([0], jnp.int32))
+try:
+    f.inject_disjoint_pin(state, pool);armed = 'no refusal'
+except f.FaultRefused as e:
+    armed = 'refused'
+rec = f.install('pin_disjoint')
+after = f.inject_disjoint_pin(state, pool)
+inactive = state._replace(pin_active=jnp.array([False]))
+try:
+    f.inject_disjoint_pin(inactive, pool);bad = 'no refusal'
+except f.FaultRefused:
+    bad = 'refused'
+print(json.dumps(dict(armed=armed, rec=rec, pin=after.pin.tolist(), active=after.pin_active.tolist(),
+                      conflicts=after.conflicts.tolist(), incoming=f.disjoint_incoming(pin, pool).tolist(), bad=bad)))
+''')
+        self.assertEqual(rc, 0, err)
+        r = json.loads(out.strip().splitlines()[-1])
+        self.assertEqual(r['armed'], 'refused');self.assertEqual(r['rec']['patched'], [])
+        self.assertEqual(r['incoming'], [[0b1100, 0]]);self.assertEqual(r['pin'], [[0b0011, 0]])
+        self.assertEqual(r['active'], [True]);self.assertEqual(r['conflicts'], [1]);self.assertEqual(r['bad'], 'refused')
 
     def test_faults_without_their_fixed_code_refuse_by_target(self):
         for name in ('item_shared', 'sleep_shared'):

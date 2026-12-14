@@ -33,6 +33,13 @@ Faults:
   untouched, so a slice or bridge run is never corrupted. Seams: engine_device_belief.law_source_tables (the device
   belief tables, and the wire posterior features through set_posterior_features) and v5_observation.law_tables (the
   encoder's P1 lanes).
+- pin_disjoint: an isolated injection, never a reader change. The simulator cannot produce a disjoint incoming pin,
+  because the true variant always fits. At ONE named boundary of ONE named belief witness, the runner calls
+  inject_disjoint_pin on the device carry and on the wire state alike. That applies, through the readers' own
+  public_belief.narrow_pin, a second incoming pin that is non-empty and disjoint from the standing pin: every pool bit
+  outside it. Expected: the standing pin is preserved, the conflict count rises by 1, nothing else changes. install()
+  patches nothing for this fault and only arms the hook; the hook refuses unless pin_disjoint is installed in the
+  process.
 item_shared and sleep_shared are declared by their target names on all three readers. install() refuses, naming every
 missing target, until the fixed reader code exists in this tree: the knocked-off item strip at switch-in (wire and
 device; the belief ledger has it), and the skipped-sleep refund at departure (all three).
@@ -44,7 +51,7 @@ import hashlib
 import importlib
 from pathlib import Path
 
-FAULTS = ('pp_shared', 'item_shared', 'sleep_shared', 'prior_shared')
+FAULTS = ('pp_shared', 'item_shared', 'sleep_shared', 'prior_shared', 'pin_disjoint')
 
 # fault -> {reader: (module, attribute path)}: the targets each fault replaces. A target that does not exist refuses.
 TARGETS = {
@@ -83,6 +90,8 @@ REQUIRED = {
 # Extra seams patched with a fault, beside its per-reader target: the belief ledger's module-level rule lookup, which
 # its per-instance wrapper reads.
 ALSO_PATCHED = {'sleep_shared': (('pokezero.belief', 'sleep_refund_at_departure'),)}
+
+TARGETS['pin_disjoint'] = {'narrow_pin': ('gpu_engine.public_belief', 'narrow_pin')}
 
 # prior_shared's seams, by function rather than reader: both readers reach the law tables through them.
 TARGETS['prior_shared'] = {'law_source_tables': ('gpu_engine.engine_device_belief', 'law_source_tables'),
@@ -215,6 +224,28 @@ def _prior_shared(found):
     return [(owner_s, attr_s, source_tables), (owner_l, attr_l, lane_tables)]
 
 
+def _pin_disjoint(found):
+    return []   # the injection is the explicit hook below; no reader is patched
+
+
+def disjoint_incoming(pin, pool):
+    """The incoming pin of the control: every source-pool bit outside the standing pin ([...,2] uint32 each)."""
+    import jax.numpy as jnp
+    return jnp.asarray(pool, jnp.uint32) & ~jnp.asarray(pin, jnp.uint32)
+
+
+def inject_disjoint_pin(state, pool):
+    """Apply the control's disjoint incoming pin to one public_belief.BeliefState through narrow_pin (the readers' own
+    rule). Refuses unless pin_disjoint is installed, the standing pin is active, and the incoming pin is non-empty."""
+    import jax.numpy as jnp
+    if 'pin_disjoint' not in _INSTALLED:raise FaultRefused('inject_disjoint_pin: pin_disjoint is not installed')
+    incoming = disjoint_incoming(state.pin, pool)
+    if not bool(jnp.all(state.pin_active)) or not bool(jnp.all(jnp.any(incoming != 0, axis=-1))):
+        raise FaultRefused('inject_disjoint_pin: needs an active standing pin and a non-empty disjoint incoming pin')
+    updated, _ = importlib.import_module('gpu_engine.public_belief').narrow_pin(state, incoming)
+    return updated
+
+
 def _false(original):
     @functools.wraps(original)
     def april(*args, **kwargs):
@@ -233,7 +264,8 @@ def _sleep_shared(found):
 READERS_ORDER = ('D', 'W', 'P')
 
 
-_BUILD = {'pp_shared': _pp_shared, 'item_shared': _item_shared, 'sleep_shared': _sleep_shared, 'prior_shared': _prior_shared}
+_BUILD = {'pp_shared': _pp_shared, 'item_shared': _item_shared, 'sleep_shared': _sleep_shared, 'prior_shared': _prior_shared,
+          'pin_disjoint': _pin_disjoint}
 
 
 def install(name):
@@ -245,7 +277,8 @@ def install(name):
     found = _require(name)
     patches = _BUILD[name](found)
     for owner, attr, value in patches:setattr(owner, attr, value)
-    record = _record(name, sorted([found[r][3] for r in found] + [f'{m}.{p}' for m, p in ALSO_PATCHED.get(name, ())]))
+    names = [] if not patches else [found[r][3] for r in found] + [f'{m}.{p}' for m, p in ALSO_PATCHED.get(name, ())]
+    record = _record(name, sorted(names))
     _INSTALLED[name] = record
     return dict(record)
 
