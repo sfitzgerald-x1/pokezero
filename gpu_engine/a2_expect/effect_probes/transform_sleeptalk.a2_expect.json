@@ -191,6 +191,216 @@
     "splash"
    ],
    "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/moves.ts:14990-14992 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 0,
+   "citation": "data/moves.ts:14990-14992 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": true,
+   "citation": "data/moves.ts:14990-14992 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/moves.ts:14990-14992 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 0,
+   "citation": "data/moves.ts:14990-14992 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": true,
+   "citation": "data/moves.ts:14990-14992 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 3,
+   "citation": "data/moves.ts:14990-14992 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:25-34 (each move attempt: time -= 1; wake at time <= 0, else cant slp); data/mods/gen3/conditions.ts:35-37 (Sleep Talk after cant: skippedTime += 1); sim/pokemon.ts:1291-1345 (transformInto copies species, stats, ability and moves, not status: the sleep and its timer stay with the Pokemon)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:25-34 (each move attempt: time -= 1; wake at time <= 0, else cant slp); data/mods/gen3/conditions.ts:35-37 (Sleep Talk after cant: skippedTime += 1); sim/pokemon.ts:1291-1345 (transformInto copies species, stats, ability and moves, not status: the sleep and its timer stay with the Pokemon)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": true,
+   "citation": "data/moves.ts:14990-14992 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:25-34 (each move attempt: time -= 1; wake at time <= 0, else cant slp); data/mods/gen3/conditions.ts:35-37 (Sleep Talk after cant: skippedTime += 1); sim/pokemon.ts:1291-1345 (transformInto copies species, stats, ability and moves, not status: the sleep and its timer stay with the Pokemon)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:25-34 (each move attempt: time -= 1; wake at time <= 0, else cant slp); data/mods/gen3/conditions.ts:35-37 (Sleep Talk after cant: skippedTime += 1); sim/pokemon.ts:1291-1345 (transformInto copies species, stats, ability and moves, not status: the sleep and its timer stay with the Pokemon)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": true,
+   "citation": "data/moves.ts:14990-14992 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 2,
+   "citation": "data/mods/gen3/conditions.ts:25-34 (each move attempt: time -= 1; wake at time <= 0, else cant slp); data/mods/gen3/conditions.ts:35-37 (Sleep Talk after cant: skippedTime += 1); sim/pokemon.ts:1291-1345 (transformInto copies species, stats, ability and moves, not status: the sleep and its timer stay with the Pokemon)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:25-34 (each move attempt: time -= 1; wake at time <= 0, else cant slp); data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime); sim/pokemon.ts:1291-1345 (transformInto copies species, stats, ability and moves, not status: the sleep and its timer stay with the Pokemon)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 2,
+   "citation": "data/mods/gen3/conditions.ts:25-34 (each move attempt: time -= 1; wake at time <= 0, else cant slp); data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime); sim/pokemon.ts:1291-1345 (transformInto copies species, stats, ability and moves, not status: the sleep and its timer stay with the Pokemon)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": true,
+   "citation": "data/moves.ts:14990-14992 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "data/mods/gen3/conditions.ts:25-34 (each move attempt: time -= 1; wake at time <= 0, else cant slp); data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime); sim/pokemon.ts:1291-1345 (transformInto copies species, stats, ability and moves, not status: the sleep and its timer stay with the Pokemon)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 2,
+   "citation": "data/mods/gen3/conditions.ts:25-34 (each move attempt: time -= 1; wake at time <= 0, else cant slp); data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime); sim/pokemon.ts:1291-1345 (transformInto copies species, stats, ability and moves, not status: the sleep and its timer stay with the Pokemon)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": true,
+   "citation": "data/moves.ts:14990-14992 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 1,
+   "citation": "data/mods/gen3/conditions.ts:25-34 (each move attempt: time -= 1; wake at time <= 0, else cant slp); data/mods/gen3/conditions.ts:39-40 (a move that is not sleep-usable resets skippedTime); sim/pokemon.ts:1291-1345 (transformInto copies species, stats, ability and moves, not status: the sleep and its timer stay with the Pokemon)"
   }
  ],
  "authored_by": "hand-authored from simulator source"
