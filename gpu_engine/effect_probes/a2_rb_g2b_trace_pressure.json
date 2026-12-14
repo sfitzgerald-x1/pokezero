@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "a2_rb_g2b_trace_pressure",
- "note": "The opponent's Gardevoir leads and Traces our Zapdos's Pressure. Zapdos's Thunderbolt into it pays 2. We switch to Snorlax while Gardevoir Calm Minds, and Snorlax's Selfdestruct into the traced Pressure pays 2 and knocks Snorlax out before its next request (data/mods/gen3/abilities.ts Trace; data/mods/gen4/abilities.ts:374-380 Pressure). Every member is one concrete variant of the December gen-3 random battle source (randbat_variants), with EVs and IVs as data/random-battles/gen3/teams.ts:534-535,560-570,592-595 set them, and distinct species on each side.",
+ "note": "The opponent's Gardevoir leads and Traces our Zapdos's Pressure. Zapdos's Thunderbolt into it pays 2. We switch to Snorlax while Gardevoir Calm Minds, and Snorlax's Selfdestruct into the traced Pressure pays 2 and knocks Snorlax out before its next request (data/mods/gen3/abilities.ts Trace; data/mods/gen4/abilities.ts:374-380 Pressure). Every member is one concrete variant of the December gen-3 random battle source (randbat_variants), with EVs and IVs as data/random-battles/gen3/teams.ts:534-535,560-570,592-595 set them, and distinct species on each side. Kept as a finding: under the Transform field set the engine's ability leaf after the Trace differs from the simulator's current ability (Pressure); the expectation stays exact so the difference stays visible.",
  "teams": [
   [
    {
@@ -369,7 +369,8 @@
  "require_fields": [
   "item_knocked",
   "destiny_bond",
-  "effect"
+  "effect",
+  "transform"
  ],
  "randbat_variants": [
   [
