@@ -188,12 +188,13 @@ class SleepTalkOwningTests(unittest.TestCase):
   called,usable=talking.choose(table,after_ok.moves[rows,side,phys],after_ok.pp[rows,side,phys],roll)
   t_ok,c_ok=cb.finish(t,p,after_ok,before,called,usable,roll,acts=yes,caller_acts=yes,pressure=self.table.pressure)
   self.assertTrue(bool(cb.captured_matches(t_ok,c_ok).all()))
-  self.assertEqual(t_ok.refusal.tolist(),[0]*b)
+  self.assertEqual((t_ok.refusal&256).tolist(),[0]*b)
+  self.assertEqual(t_ok.execution.ledger.refusal.tolist(),[0]*b)
   self.assertEqual(t_ok.words[:,1,9].tolist(),[6,6,0,0,7,7,7,7])
   # Undercharging by 1 PP against Pressure (rows 0..1) must refuse.
   after_bad=after._replace(pp=after.pp.at[rows,side,phys,0].set(j.maximum(0,pp[:,0]-1)))
   t_bad,c_bad=cb.finish(t,p,after_bad,before,called,usable,roll,acts=yes,caller_acts=yes,pressure=self.table.pressure)
   self.assertEqual(cb.captured_matches(t_bad,c_bad).tolist(),[False,False,True,True,True,True,True,True])
-  self.assertEqual((t_bad.refusal!=0).tolist(),[True,True,False,False,False,False,False,False])
+  self.assertEqual(((t_bad.refusal&256)!=0).tolist(),[True,True,False,False,False,False,False,False])
 
 if __name__=='__main__':unittest.main()
