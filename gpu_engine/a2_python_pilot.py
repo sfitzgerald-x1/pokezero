@@ -81,6 +81,42 @@ def readers(encoder_root, set_posterior_law, self_moves):
                            functions=CompiledEncoderFunctions(catalog), binding=binding)
 
 
+def _valid_terms(state, own, catalog, sides, law_inputs):
+    """Diagnostic only: the encoder's validity terms (gpu_engine/v4_encoder.encode, in its order), each evaluated with
+    the same functions on the same state, so a refused observation names the term that failed."""
+    import numpy as np
+    import jax.numpy as jnp
+    from gpu_engine import public_belief_snapshot, public_context, public_switch_evidence
+    b = lambda x: bool(np.asarray(x).all())
+    context, tables, mons = state.context, catalog.context, state.mons
+    t = dict(binding=b(jnp.all(state.binding == catalog.binding, axis=-1)) and b(jnp.all(own.binding == catalog.binding, axis=-1)),
+             needs_more=not b(~state.cursor.needs_more), tendency_raw_pending=not b(~context.tendency_raw_pending),
+             toxic_raw_pending=not b(~context.toxic_raw_pending), refresh_family=np.asarray(context.refresh.family).tolist())
+    valid = jnp.ones(state.mons.encounter.shape[0], bool)
+    summary, cache_ok = public_belief_snapshot.read(context.refresh.controller.visible, state.beliefs, catalog.source.device)
+    t['cache_ok'] = b(cache_ok)
+    t['nonproc'] = None if context.nonproc is None or tables.nonproc is None else b(public_context.validate_nonproc(context, mons, tables))
+    t['mudshot'] = None if context.mudshot is None or tables.mudshot is None else b(
+        public_context.validate_mudshot(context, mons, catalog.source.device, tables, summary.effective))
+    t['switches'] = None if context.switches is None or tables.switches is None else b(public_switch_evidence.validate(
+        context.switches, tables.switches, mons, context.abilities, catalog.source.device, summary.effective, context.sleep.live))
+    context2, beliefs2, boundary_ok = public_context.observation_boundary_copy(context, state.beliefs, mons,
+        catalog.source.device, tables, valid=valid)
+    t['boundary_ok'] = b(boundary_ok)
+    summary2, cache_ok2 = public_belief_snapshot.read(context2.refresh.controller.visible, beliefs2, catalog.source.device)
+    t['cache_ok_after_boundary'] = b(cache_ok2)
+    if law_inputs is not None:
+        from gpu_engine.set_posterior_features import apply_law
+        _, posterior_ok = apply_law(summary2, law_inputs, beliefs2, catalog.source.device)
+        t['law_posterior_ok'] = b(posterior_ok)
+        try:
+            t['law_inputs'] = {k: np.asarray(getattr(law_inputs, k)).tolist() for k in law_inputs._fields
+                               if np.asarray(getattr(law_inputs, k)).size <= 64}
+        except Exception:
+            pass
+    return t
+
+
 class WireOwner:
     """The production wire owner backend over one seat's channel; sticky refusal."""
     def __init__(self, r, owner_side, case):
@@ -114,7 +150,13 @@ class WireOwner:
         else:
             out = adapter.encode_step(adapter.state, own, sides)
         o = out.observation
-        d = dict(admitted=bool(np.asarray(o.admitted).all()),
+        terms = None
+        try:
+            terms = _valid_terms(adapter.state, own, adapter.catalog, sides,
+                                 adapter.last_law_inputs if getattr(adapter.catalog.masks, 'set_posterior_law', None) is not None else None)
+        except Exception as failure:
+            terms = dict(error='%s: %s' % (type(failure).__name__, str(failure)[:300]))
+        d = dict(admitted=bool(np.asarray(o.admitted).all()), valid_terms=terms,
                  pending_numeric_columns=np.asarray(out.pending_numeric_columns).tolist(),
                  full_encoder_admitted=np.asarray(out.full_encoder_admitted).tolist())
         for name, cover in (('numeric_features', 'numeric_written'), ('categorical_ids', 'categorical_written')):
