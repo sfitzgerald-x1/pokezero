@@ -135,13 +135,22 @@ def sha(path):
     return h.hexdigest()
 
 
+def _run_expectations(plan):
+    """The admitted run's declarations, as the expectations an export compares a checkpoint with (empty when the run
+    declares nothing: an undeclared export is exactly as before)."""
+    names = ('set_source', 'mechanics_revision', 'v5_calc_sha256')
+    return {f'expected_{name}': getattr(plan, name, None) for name in names if getattr(plan, name, None) is not None}
+
+
 def load_actor(plan, snapshot, root, damage_calc=None, v5_calc=None):
     from gpu_engine import v5_model
     params, config, meta = v5_model.load(Path(root, snapshot.archive), expected_archive_sha256=snapshot.archive_sha256,
         expected_checkpoint_sha256=snapshot.checkpoint_sha256, expected_category_vocabulary_sha256=plan.model.category_vocabulary_sha256,
         expected_label_vocabulary_sha256=plan.model.label_vocabulary.sha256, enable_v5=True,
         expected_set_source=getattr(plan, 'set_source', None),
-        expected_mechanics_revision=getattr(plan, 'mechanics_revision', None))
+        expected_mechanics_revision=getattr(plan, 'mechanics_revision', None),
+        **({} if getattr(plan, 'v5_calc_sha256', None) is None else
+           dict(expected_v5_calc_sha256=plan.v5_calc_sha256, calculator_absent_ok=True)))
     if config != plan.model:raise ValueError('loaded actor configuration differs from plan')
     from gpu_engine.private_self_moves import check_run_actor,checked_actor_initializer
     initializer=checked_actor_initializer(meta,plan_self_moves=plan.self_moves,snapshot=snapshot,root=root)
@@ -1655,7 +1664,7 @@ def main(argv=None, *, distribution=None):
             encoding_receipt = receipt['encoding_receipt']
             encoding_receipts[checkpoint_sha] = encoding_receipt
             metadata = v5_model.export(checkpoint, archive, expected_checkpoint_sha256=checkpoint_sha, enable_v5=True,
-                self_moves=plan.self_moves,
+                self_moves=plan.self_moves, **_run_expectations(plan),
                 off_provenance=encoding.off_from_receipt(encoding_receipt) if not plan.self_moves else None)
             if compact or deferred:
                 sync_actor(archive)

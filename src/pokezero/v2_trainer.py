@@ -1736,8 +1736,13 @@ def load_campaign_cooldown(path, *, parent_checkpoint_sha256, start_game, end_ga
     return runtime
 
 
-def export_actor(checkpoint, out, *, expected_self_moves=None, off_provenance=None):
-    """JAX actor archive from a V2 checkpoint, through ``gpu_engine.v5_model.export``."""
+def export_actor(checkpoint, out, *, expected_self_moves=None, off_provenance=None, expected_set_source=None,
+                 expected_mechanics_revision=None, expected_v5_calc_sha256=None):
+    """JAX actor archive from a V2 checkpoint, through ``gpu_engine.v5_model.export``. A declared checkpoint needs the
+    admitted run's declarations as its expectations (``expected_*``); its own are only compared with them."""
     from gpu_engine import v5_model as actor
+    expect = {k: v for k, v in dict(expected_set_source=expected_set_source,
+                                    expected_mechanics_revision=expected_mechanics_revision,
+                                    expected_v5_calc_sha256=expected_v5_calc_sha256).items() if v is not None}
     return actor.export(checkpoint, out, expected_checkpoint_sha256=v5_data._file_sha(checkpoint), enable_v5=True,
-        self_moves=expected_self_moves, off_provenance=off_provenance)
+        self_moves=expected_self_moves, off_provenance=off_provenance, **expect)

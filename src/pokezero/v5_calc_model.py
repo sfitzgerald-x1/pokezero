@@ -51,7 +51,7 @@ CALC_PREFIX, CLASS_PREFIX = 'c.', 'k.'     # the calculator's vocabulary-row tab
 RUNG_DEFAULT = dict(M=10, R=2, E=None, ko3_scope='all', setup='ko12', approximations=())
 
 
-def build(runtime_document, model_config, k1, *, rung=None, set_posterior_law=None, set_source=None):
+def build(runtime_document, model_config, k1, *, rung=None, set_posterior_law=None, set_source=None, dex=None):
     """(tables, calculator declaration, meta) from a V2 runtime document's category vocabulary and Showdown dex and
     workstream P's K1 class-table payload (the source is one build argument: a refresh rebuilds all three).
 
@@ -67,7 +67,11 @@ def build(runtime_document, model_config, k1, *, rung=None, set_posterior_law=No
         from .set_source import check_k1_tables
         k1 = check_k1_tables(set_source, k1, context='v5 calculator')
     vocabulary = worker._record(runtime_document['category_vocabulary'])
-    dex = load_showdown_dex_cached(runtime_document['showdown']['root'])
+    if dex is None:
+        if set_source is not None:   # a declared calculator compiles with the verified checkout's dex only
+            raise ValueError("v5 calculator: a declared set source's calculator needs the verified mechanics checkout's dex "
+                             '(pokezero.declared_binding.admit_calculator)')
+        dex = load_showdown_dex_cached(runtime_document['showdown']['root'])
     tables, meta = dc.build_tables(vocabulary['tokens'], dex, rows=model_config.category_vocab_size)
     if meta['V'] != model_config.category_vocab_size:
         raise ValueError('v5 calculator tables must cover exactly the model category vocabulary')

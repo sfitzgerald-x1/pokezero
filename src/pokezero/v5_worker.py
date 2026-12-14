@@ -204,7 +204,7 @@ def _declared_plan(document,profile,arm,category_vocabulary):
     key only when on). The rest of the document is the reviewed Phase C recipe _plan checks; the declared plan's manifest
     must reproduce the whole document, so a present false or non-bool value is refused (no default or discarded field)."""
     from . import v5_run as run
-    optional=('self_moves','set_posterior_law','set_source','mechanics_revision')   # set_posterior_law: workstream P's law (2 or 3), recorded only when on
+    optional=('self_moves','set_posterior_law','set_source','mechanics_revision','v5_calc_sha256')   # set_posterior_law: workstream P's law (2 or 3), recorded only when on
     derived=('set_posterior_law_sha256','set_source_sha256')    # derived by the manifest, so a stale one is refused below
     if not any(k in document for k in optional+derived):return _plan(document,profile,arm,category_vocabulary)
     rest={k:v for k,v in document.items() if k not in optional+derived}
@@ -305,35 +305,10 @@ def _source(runtime):
 
 
 def verify_mechanics_checkout(runtime,contract,*,context='runtime'):
-    """The mechanics checkout ITSELF, against independent authorities, for every DECLARED route (and the engine-side
-    guard's lanes). The revision it must be at is the contract's (ActorContract.for_set_source: the registry by name),
-    never a value the runtime document supplies:
-    - git on runtime['showdown']['root']: HEAD equals the contract's showdown_revision, and no tracked file is modified
-      (as live_protocol_runtime._require_source); the runtime's recorded commit must equal it too;
-    - the declared Node (bound by its digest in the runtime document) computes the compiled tree of the checkout's dist
-      (gpu_engine/gender_policy.cjs compiledTree), whose digest must equal the runtime's recorded compiled_tree_sha256.
-    Returns the computed compiled tree. Undeclared routes keep their original checks unchanged."""
-    from .live_protocol_actor import ActorContract
-    ActorContract.require_set_source_fields(contract)   # exactly an ActorContract, its declared fields re-validated
-    show=runtime['showdown'];_keys(show,('root','commit','compiled_tree_sha256','node'))
-    _absolute(show['root']);_digest(show['compiled_tree_sha256']);_record(show['node'],json_value=False)
-    git=lambda *args:subprocess.run(['git','-C',show['root'],*args],capture_output=True,text=True,timeout=300)
-    head=git('rev-parse','HEAD');dirty=git('status','--porcelain','--untracked-files=no')
-    if head.returncode!=0 or dirty.returncode!=0:
-        raise ValueError(f"{context}: the mechanics checkout {show['root']!r} is not a readable git checkout")
-    head=head.stdout.strip()
-    if head!=contract.showdown_revision or show['commit']!=contract.showdown_revision:
-        raise ValueError(f"{context}: the mechanics checkout is at {head!r} (the runtime records {show['commit']!r}), but "
-                         f"the run is built on Showdown revision {contract.showdown_revision}")
-    if dirty.stdout.strip():
-        raise ValueError(f"{context}: the mechanics checkout at {head} has modified tracked files")
-    script=Path(__file__).resolve().parents[2]/'gpu_engine'/'gender_policy.cjs'
-    code="const p=require(process.argv[1]); console.log(JSON.stringify(p.compiledTree(process.argv[2])));"
-    compiled=json.loads(subprocess.check_output([show['node']['path'],'-e',code,str(script),str(Path(show['root'])/'dist')],
-        text=True,timeout=600))
-    if type(compiled) is not dict or compiled.get('sha256')!=show['compiled_tree_sha256']:
-        raise ValueError(f"{context}: the mechanics checkout's compiled tree is not the runtime's recorded one")
-    return compiled
+    """pokezero.declared_binding.verify_mechanics_checkout: the mechanics checkout itself (git, Node, a fresh dex) for
+    every DECLARED route; returns the VerifiedCheckout every declared consumer takes its dex from."""
+    from .declared_binding import verify_mechanics_checkout as verify
+    return verify(runtime,contract,context=context)
 
 
 def prepare_runtime(inputs):
@@ -356,7 +331,7 @@ SET_SOURCE_DEVICE_ONLY='a plan declaring a set source collects on the device rou
 MECHANICS_DEVICE_ONLY='a plan declaring a mechanics revision collects on the device route only (prepare_device_runtime)'
 
 
-def declared_tables(runtime,vocabulary):
+def declared_tables(runtime,vocabulary,*,checkout=None):
     """The declared set source's tables for a runtime document (pokezero.set_source.load: every table rebuilt from the
     pin's checkout and the mechanics checkout and compared with the lineage), after checking that the runtime's category
     vocabulary is exactly the rebuilt one; None for an undeclared runtime. The source is registered for the device
@@ -366,7 +341,11 @@ def declared_tables(runtime,vocabulary):
     name,root=declared_source.runtime_declaration(runtime)
     if name is None:return None
     # load builds every table here and compares it with the lineage record; this function uses what it has just built.
-    tables=declared_source.load(name,set_source_root=root,mechanics_root=runtime['showdown']['root'])
+    from .declared_binding import check_checkout
+    checkout=check_checkout(checkout,context='declared tables')   # the verified mechanics checkout, its dex re-hashed
+    if checkout.root!=str(Path(runtime['showdown']['root']).resolve()):
+        raise ValueError(f"set source '{name}': the verified checkout is not the runtime's mechanics checkout")
+    tables=declared_source.load(name,set_source_root=root,mechanics_root=checkout.root,dex=checkout.dex)
     built=tables.category_vocabulary
     if (tuple(vocabulary['tokens']),vocabulary['oov_buckets'],dict(vocabulary['aliases']))!=(tuple(built.tokens),built.oov_buckets,dict(built.aliases)):
         raise ValueError(f"set source '{name}': the runtime's category vocabulary is not the one its lineage builds")
@@ -391,14 +370,16 @@ def prepare_device_runtime(inputs, *, material_pool=None):
     declared_mechanics.require_equal(declared_mechanics.read_declaration(runtime,context='runtime'),mechanics,context='runtime')
     contract=replace(ActorContract.for_set_source(set_source,mechanics),self_moves=bool(getattr(inputs.plan,'self_moves',False)),
         set_posterior_law=getattr(inputs.plan,'set_posterior_law',None))
+    checkout=None
     if set_source is not None or mechanics is not None:
-        # A declared run's mechanics checkout is verified itself (git and Node) before anything is read from it.
-        verify_mechanics_checkout(runtime,ActorContract.for_set_source(set_source,mechanics),context='device runtime')
+        # A declared run's mechanics checkout is verified itself (git, Node, a fresh dex) before anything is read from it,
+        # and every declared consumer below takes its dex from that one verified object (never the path-keyed cache).
+        checkout=verify_mechanics_checkout(runtime,ActorContract.for_set_source(set_source,mechanics),context='device runtime')
     vocabulary=CategoryVocabulary(tuple(v['tokens']),v['oov_buckets'],v['aliases'])
-    tables=declared_tables(runtime,v)
+    tables=declared_tables(runtime,v,checkout=checkout)
     # Dex data and mechanics are always the runtime's own (mechanics) checkout; the set source is the declared pin's.
     source=load_gen3_randbat_source_cached(show['root']) if tables is None else tables.world.source
-    dex=load_showdown_dex_cached(show['root'])
+    dex=load_showdown_dex_cached(show['root']) if checkout is None else checkout.dex
     if source.metadata.source_hash!=contract.belief_set_source_hash:
         raise ValueError('original public belief source differs' if set_source is None else
                          f"set source '{set_source}': the loaded belief source is not its lineage's")

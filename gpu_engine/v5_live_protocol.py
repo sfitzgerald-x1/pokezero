@@ -165,7 +165,7 @@ def take_declaration(metadata,*,contract,catalog):
 def load_factory(archive,*,catalog,contract,expected_archive_sha256,expected_checkpoint_sha256,
         expected_category_vocabulary_sha256,expected_label_vocabulary_sha256,compute_dtype='float32',
         learner_seconds=60.,deterministic=True,enable_v5=False,allow_maybe_trapped_switches=False,expected_set_source=None,
-        expected_mechanics_revision=None):
+        expected_mechanics_revision=None,expected_v5_calc_sha256=None):
     """Load only the externally digest-bound explicit v5 archive, never legacy. ``expected_set_source``: the declared set
     source the catalog and contract are built on (None = the default); the archive must declare exactly it.
     ``expected_mechanics_revision`` likewise (None = the champion's)."""
@@ -180,7 +180,8 @@ def load_factory(archive,*,catalog,contract,expected_archive_sha256,expected_che
         expected_archive_sha256=expected_archive_sha256,expected_checkpoint_sha256=expected_checkpoint_sha256,
         expected_category_vocabulary_sha256=expected_category_vocabulary_sha256,
         expected_label_vocabulary_sha256=expected_label_vocabulary_sha256,expected_set_source=expected_set_source,
-        expected_mechanics_revision=expected_mechanics_revision)
+        expected_mechanics_revision=expected_mechanics_revision,
+        **({} if expected_v5_calc_sha256 is None else dict(expected_v5_calc_sha256=expected_v5_calc_sha256)))
     # Duck-typed contracts of existing callers and tests carry no set_source: they are undeclared, exactly as before.
     declared=getattr(contract,'set_source',None)
     if declared!=expected_set_source:
