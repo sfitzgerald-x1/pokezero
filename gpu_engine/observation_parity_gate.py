@@ -161,6 +161,10 @@ def _add_optional(total, value):
     return total if value is None else (value if total is None else total + value)
 
 
+class MechanicsCheckoutRefused(Exception):
+    """REFUSE_MECHANICS_CHECKOUT: the declared route's verified mechanics checkout could not be built."""
+
+
 def mechanics_runtime(showdown_root, node, revision):
     """runtime['showdown'] for the verified mechanics checkout: its root, the contract's revision, the compiled tree's
     digest (gender_policy.cjs compiledTree, as the evaluators compute it) and the Node binary bound by its digest."""
@@ -241,8 +245,13 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
                 # The production declared route: the verified mechanics checkout (git HEAD = the contract's revision,
                 # a clean tracked tree, the compiled tree re-hashed, the dex loaded fresh), as the evaluators build it.
                 from pokezero import declared_binding
-                runtime['showdown'] = mechanics_runtime(showdown_root, node, base.showdown_revision)
-                checkout = declared_binding.verify_mechanics_checkout(runtime, base)
+                try:
+                    runtime['showdown'] = mechanics_runtime(showdown_root, node, base.showdown_revision)
+                    checkout = declared_binding.verify_mechanics_checkout(runtime, base)
+                except Exception as error:
+                    # The named preflight refusal (gate-mechanics-checkout): no git, HEAD not the revision, a dirty
+                    # tracked tree, or a root other than showdown.root.
+                    raise MechanicsCheckoutRefused(f'{type(error).__name__}: {error}') from None
                 extra_declared['checkout'] = checkout
                 constructors.update(checkout=dict(root=checkout.root, head=checkout.revision,
                                                   compiled_tree_sha256=getattr(checkout, 'compiled_tree_sha256', None),
@@ -2145,7 +2154,15 @@ def main(argv=None):
     try:
         if a.pairs:
             bound = load_bridge_rows(a.bridge_rows)
-            readers = prepare_readers(a.showdown_root, a.node, metadata, recipe)
+            try:
+                readers = prepare_readers(a.showdown_root, a.node, metadata, recipe)
+            except MechanicsCheckoutRefused as refused:
+                header['refusal'] = dict(code='REFUSE_MECHANICS_CHECKOUT', gate='gate-mechanics-checkout',
+                                         reason=str(refused)[:2000])
+                (out / 'run.json').write_text(json.dumps(dict(schema='pokezero.a2.run.v1', name=a.run_name or out.name,
+                    refusal=header['refusal'], source_tree=source_tree, trial=bool(a.trial)), indent=1) + '\n')
+                print('REFUSE_MECHANICS_CHECKOUT: ' + str(refused)[:500], file=sys.stderr)
+                raise SystemExit(4)
             source_hashes['real'] = readers.source.metadata.source_hash
             run_binding, run_constructors['bridge'] = readers.source_binding, readers.constructors
             if readers.law_prior is not None or readers.law_prior_sha256 is not None:
@@ -2259,6 +2276,7 @@ def main(argv=None):
             corrupt=a.anchor_corrupt, set_source=recipe['set_source'], set_source_root=recipe['set_source_root'],
             mechanics_root=str(a.showdown_root), tree=a.tree,
             real_wire=False, max_steps=a.max_steps, manifest_sha256=manifest_sha256, trial=bool(a.trial),
+            refusal=header.get('refusal'),
             universe=a.universe, universe_sha256=_UNIVERSE['sha256'],
             collector_shape=dict(lanes=1, chunk_steps=1, entry='v2_collector start()/kernel(0) under forced_actor'),   # this runner drives the Custom Game witnesses and bridge pairs; real-wire runs are N85's
             mechanics_revision=recipe['mechanics_revision'], source_hashes=source_hashes,
