@@ -503,6 +503,9 @@ class ReferenceViews:
         from pokezero.randbat import load_gen3_randbat_source_cached
         root = config.resolved_showdown_root()
         self.source, self.dex = load_gen3_randbat_source_cached(root), load_showdown_dex_cached(root)
+        from pokezero.local_showdown import checkout_simulator_revision
+        # The lines are this checkout's wire: replay them under its revision.
+        self.simulator_revision = checkout_simulator_revision(root)
         self.spec, self.masks, self.vocab = config.observation_spec, config.feature_masks, config.category_vocab
         if self.vocab is None:raise ValueError('the owning config carries no category vocabulary (the champion\'s is required)')
 
@@ -510,7 +513,7 @@ class ReferenceViews:
         from pokezero.policy_opponent_view import build_policy_opponent_view
         view = build_policy_opponent_view(public_lines=list(lines), hp_visibility={fp: 'exact', ours: 'percentage'}, sampled_self_request=request,
             opponent_slot=fp, battle_id='fp-wire-b', battle_seed=int(seed), format_id=format_id, set_source=self.source, spec=self.spec,
-            feature_masks=self.masks)
+            feature_masks=self.masks, simulator_revision=self.simulator_revision)
         observation = view.observation(category_vocab=self.vocab, dex=self.dex)
         credit = fp_view_opp_hazard_credit(lines, ours);raw = observation_arrays(observation)
         return dict(raw, numeric_features=peer_view_v2(raw['numeric_features'], credit)), credit

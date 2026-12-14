@@ -1842,55 +1842,97 @@ _REVISIONLESS_LEDGER_CALLS = {
         "public server replays, whose simulator revision is not recorded",
     ("src/pokezero/policy_opponent_view.py", "build_policy_opponent_view_from_native_bundle", "build_policy_opponent_view"):
         "forwards its caller's keyword arguments, simulator_revision included",
+    ("src/pokezero/online_client.py", "build_agent", "OnlineBattleAgent"):
+        "a remote server, which does not report its simulator revision; the operator sets it on the agent",
+    ("src/pokezero/online_client.py", "build_agent_remote", "OnlineBattleAgent"):
+        "a remote server, which does not report its simulator revision; the operator sets it on the agent",
 }
-# Callees that build a ledger, and the keyword that hands one in already built (normalize_for_player
-# builds one only when it is not given a belief_engine).
-_LEDGER_CALLEES = {
-    "PublicBattleBeliefEngine": None, "from_events": None, "build_policy_opponent_view": None,
-    "build_policy_opponent_view_from_native_bundle": None, "HostFold": None, "Reference": None,
-    "normalize_for_player": "belief_engine",
-    # The own PP ledgers (the self_moves columns and the protocol constructor's world PP) replay the same rule.
-    "OwnMoveHistory": None, "own_move_states": None, "own_pp_carry": None,
-}
+# Wrappers are found, not listed: every function, method or class in the scanned folders that takes
+# a ``simulator_revision`` with a default (a parameter, or a dataclass field) can build a ledger
+# without one, so every call to it must pass one. Fixed entries cover the constructors themselves.
+# The value is a keyword that hands a ledger in already built (normalize_for_player builds one only
+# when it is not given a belief_engine).
+_LEDGER_CALLEES_FIXED = {"PublicBattleBeliefEngine": None, "from_events": None}
+_HANDED_IN = {"normalize_for_player": "belief_engine"}
+_SCANNED_FOLDERS = ("src/pokezero", "gpu_engine", "scripts")
+
+
+def _has_defaulted_revision(function) -> bool:
+    arguments = function.args
+    positional = arguments.posonlyargs + arguments.args
+    first_default = len(positional) - len(arguments.defaults)
+    if any(arg.arg == "simulator_revision" and index >= first_default for index, arg in enumerate(positional)):
+        return True
+    return any(arg.arg == "simulator_revision" and default is not None
+               for arg, default in zip(arguments.kwonlyargs, arguments.kw_defaults))
+
+
+def _parsed(repo_root: Path):
+    import ast
+
+    for folder in _SCANNED_FOLDERS:
+        for path in sorted((repo_root / folder).rglob("*.py")):
+            relative = path.relative_to(repo_root).as_posix()
+            yield relative, ast.parse(path.read_text(encoding="utf-8"), filename=relative)
+
+
+def _ledger_wrappers(repo_root: Path) -> dict:
+    """{name: (defining files)} for every callable that takes a defaulted simulator_revision."""
+    import ast
+
+    found: dict = {}
+    for relative, tree in _parsed(repo_root):
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef):
+                for item in node.body:
+                    if (isinstance(item, ast.FunctionDef) and item.name == "__init__" and _has_defaulted_revision(item)) or (
+                        isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name)
+                        and item.target.id == "simulator_revision" and item.value is not None
+                    ):
+                        found.setdefault(node.name, set()).add(relative)
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name != "__init__":
+                if _has_defaulted_revision(node):
+                    found.setdefault(node.name, set()).add(relative)
+    for name in _LEDGER_CALLEES_FIXED:
+        found.setdefault(name, set()).add("src/pokezero/belief.py")
+    return found
 
 
 def _ledger_calls(repo_root: Path):
     import ast
 
-    for folder in ("src/pokezero", "gpu_engine"):
-        for path in sorted((repo_root / folder).rglob("*.py")):
-            relative = path.relative_to(repo_root).as_posix()
-            tree = ast.parse(path.read_text(encoding="utf-8"), filename=relative)
-            parents = {}
-            for node in ast.walk(tree):
-                for child in ast.iter_child_nodes(node):
-                    parents[child] = node
-            for node in ast.walk(tree):
-                if not isinstance(node, ast.Call):
-                    continue
-                func = node.func
-                name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
-                if name not in _LEDGER_CALLEES:
-                    continue
-                if name == "from_events" and not (
-                    isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)
-                    and func.value.id in {"PublicBattleBeliefEngine", "cls"}
-                ):
-                    continue
-                if name == "Reference" and not (
-                    # pokezero.set_posterior_reference.Reference (imported as R); other classes of
-                    # that name build no belief ledger.
-                    (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == "R")
-                    or relative == "src/pokezero/set_posterior_reference.py"
-                ):
-                    continue
-                enclosing, cursor = "<module>", node
-                while cursor in parents:
-                    cursor = parents[cursor]
-                    if isinstance(cursor, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                        enclosing = cursor.name
-                        break
-                yield relative, enclosing, name, node
+    wrappers = _ledger_wrappers(repo_root)
+    for relative, tree in _parsed(repo_root):
+        parents = {}
+        for node in ast.walk(tree):
+            for child in ast.iter_child_nodes(node):
+                parents[child] = node
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
+            if name not in wrappers:
+                continue
+            if name == "from_events" and not (
+                isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)
+                and func.value.id in {"PublicBattleBeliefEngine", "cls"}
+            ):
+                continue
+            if name == "Reference" and not (
+                # pokezero.set_posterior_reference.Reference (imported as R); other classes of
+                # that name build no belief ledger.
+                (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == "R")
+                or relative == "src/pokezero/set_posterior_reference.py"
+            ):
+                continue
+            enclosing, cursor = "<module>", node
+            while cursor in parents:
+                cursor = parents[cursor]
+                if isinstance(cursor, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    enclosing = cursor.name
+                    break
+            yield relative, enclosing, name, node
 
 
 # Dusclops knocks off Snorlax's Leftovers, Snorlax Tricks its way to Dusclops's Choice Band (a
@@ -2065,7 +2107,12 @@ class SimulatorRevisionCallSiteTest(unittest.TestCase):
         for relative, enclosing, name, node in _ledger_calls(repo_root):
             key = (relative, enclosing, name)
             keywords = {keyword.arg: keyword.value for keyword in node.keywords}
-            if _LEDGER_CALLEES[name] is not None and _LEDGER_CALLEES[name] in keywords:
+            if _HANDED_IN.get(name) in keywords:
+                continue
+            if None in keywords:   # **kwargs forwarding: only on the allow-list
+                seen.append(key)
+                if key not in _REVISIONLESS_LEDGER_CALLS:
+                    missing.append(f"{relative}:{node.lineno} {enclosing} -> {name} (**kwargs)")
                 continue
             value = keywords.get("simulator_revision")
             named = value is not None and not (isinstance(value, ast.Constant) and value.value is None)
@@ -2097,8 +2144,17 @@ class SimulatorRevisionCallSiteTest(unittest.TestCase):
             ("gpu_engine/fp_reply_data.py", "build_policy_opponent_view"),
             ("src/pokezero/local_showdown.py", "own_move_states"),
             ("gpu_engine/phase_d_protocol_world.py", "own_pp_carry"),
+            ("src/pokezero/foulplay_bridge.py", "normalize_for_player"),
+            *((("scripts/encode_foulplay_capture.py", "normalize_for_player"), ("scripts/tier2_gate.py", "infer_tier2"))
+              if (repo_root / "scripts").is_dir() else ()),
         ):
             self.assertIn(expected, found)
+        # The wrappers are discovered from their signatures, including those that build a ledger
+        # only through another wrapper.
+        wrappers = _ledger_wrappers(repo_root)
+        for name in ("normalize_for_player", "infer_tier2", "infer_investment", "make_policy_opponent_callback",
+                     "own_move_states", "own_pp_carry", "HostFold", "OnlineBattleAgent", "_ControlledBattleState"):
+            self.assertIn(name, wrappers)
 
 
 if __name__ == "__main__":  # pragma: no cover

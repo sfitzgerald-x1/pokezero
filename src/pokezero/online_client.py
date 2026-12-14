@@ -201,6 +201,8 @@ def build_agent(
         our_name=our_name,
         spec=spec,
         rng=random.Random(seed),
+        # The server does not report its simulator revision; an operator sets it on the agent.
+        simulator_revision=None,
     )
 
 
@@ -257,6 +259,8 @@ def build_agent_remote(
         our_name=our_name,
         spec=spec,
         rng=random.Random(seed),
+        # The server does not report its simulator revision; an operator sets it on the agent.
+        simulator_revision=None,
     )
 
 
