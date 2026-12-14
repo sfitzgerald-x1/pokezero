@@ -298,14 +298,13 @@ class DeclaredInitializerTests(unittest.TestCase):
         self.assertFalse(out.exists())
 
     def test_a_runtime_whose_set_source_differs_from_the_plans_is_refused_by_the_builder(self):
-        """The sets-only runtime with its set-source declaration removed, under the sets-only plan: the source
-        equality refuses on its own (the mechanics on both sides are absent and equal)."""
-        runtime = json.loads(Path(self.runtimes['sets_only']['path']).read_bytes())
-        runtime.pop('set_source')
-        record = worker_tests.record(self.root / 'runtime-no-source.json', runtime)
+        """An undeclared plan on the sets-only runtime (set source declared, no revision): the source equality refuses
+        on its own (the mechanics on both sides are absent and equal). The other direction, a declared plan on a
+        runtime without a set source, is refused earlier by the runtime's own vocabulary check, before the builder's."""
+        plan = self.plan_record('undeclared-on-sets-runtime')
         out = self.root / 'runtime-source-mismatch'
-        arguments = dict(self.arguments(out, 'sets_only', 'sets_only'), runtime=record['path'],
-                         runtime_sha256=record['sha256'])
+        arguments = dict(self.arguments(out, 'sets_only', 'sets_only'), declaration=plan['path'],
+                         declaration_sha256=plan['sha256'])
         with self.patched(), self.assertRaises(ValueError) as caught:
             self.tool.build(**arguments)
         self.assertIn('scratch initializer runtime: built on set source', str(caught.exception))
