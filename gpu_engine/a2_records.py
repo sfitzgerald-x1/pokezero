@@ -3,6 +3,9 @@
 Every reader view, simulator anchor, ownership row and evaluator uses these types. This module imports no fold, hook,
 encoder or simulator module, so anchors and evaluators can import it without importing a reader.
 
+Schema version 1.2 (1.1: ActiveFacts, PublicFacts.active; step = the request decided at the boundary;
+1.2: PublicFacts.sleep_clause).
+
 Readers:
 - D: the device training path, the same callables the training collectors call;
 - W: the wire owning fold, i.e. each seat's own channel folded by the owner encoder;
@@ -46,6 +49,17 @@ class MonFacts(NamedTuple):       # ONE reader's public view of ONE Pokemon, by 
     status: str                   # '', 'slp', 'par', ...
 
 
+class ActiveFacts(NamedTuple):    # ONE reader's view of ONE side's ACTIVE Pokemon, by the OBSERVER seat
+    species_forme: str            # the PRIMARY category on that active's token, decoded to its species toid ('' if unwritten)
+    types: tuple                  # (TYPE_1, TYPE_2) categories decoded to type toids; '' where unwritten ('fire', '')
+    volatiles: tuple              # sorted public volatile names on the reader's carry
+    encore_elapsed: object        # the carry's Encore turns so far; None if the reader keeps none
+    legal: tuple                  # OBSERVER'S OWN SIDE ONLY: sorted 'move:<id>' / 'switch:<species>' from the emitted
+                                  # legal_action_mask; () on the opponent side
+    encore_col: object = None     # the ENCORE_TURNS numeric on that token (float), None if not written
+    carry_types: object = None    # the carry's live types as a toid pair, None if not kept
+
+
 class PublicFacts(NamedTuple):    # one reader, one observer seat, at one boundary
     reader: str                   # 'D' | 'W' | 'P'
     observer: int                 # 0 | 1
@@ -53,12 +67,18 @@ class PublicFacts(NamedTuple):    # one reader, one observer seat, at one bounda
     own: tuple                    # 6 entries for the observer's own side (same type); own PP/sleep as the reader shows them
     own_move_pp_fraction: tuple   # MOVE_PP_FRACTION on action lanes 13..16 (float or None if lane empty)
     refusal: object               # None, or {'reason': str, 'first_step': int} (sticky)
-
+    active: object = None         # (ActiveFacts for side 0, ActiveFacts for side 1); None for a side with no active
+    sleep_clause: object = None   # pair indexed by the VICTIM side s of (holder, victims), as the reader stores them:
+                                  # holder = the reader's holder for inducing side 1-s, mapped to side s's STABLE
+                                  # physical index, or -1; victims = six bools indexed by side s's stable physical
+                                  # index, True where the reader's victim flag is set (a2_facts.sleep_clause: rules)
 
 class Boundary(NamedTuple):       # one request boundary of one game (bridge pair or witness case)
     source: str                   # 'bridge' | 'witness'
     case: str                     # 'pair:<p>' or '<scenario>/<case_id>'
-    step: int                     # request step index; -1 = initial boundary before the first request
+    step: int                     # index of the request DECIDED here (the gate driver's request index): the initial
+                                  # boundary is 0, the boundary after request k is applied is k+1, and the terminal
+                                  # boundary is request_steps
     battle: dict                  # simulator serialized battle at this boundary (bridge_snapshot['battle'])
     requests: tuple               # (p1_request|None, p2_request|None), the JSON the simulator sent at this boundary
     owner_lines: tuple            # (p1_new_lines, p2_new_lines): owner-channel lines since the previous boundary
