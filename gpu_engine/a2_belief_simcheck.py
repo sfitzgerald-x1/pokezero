@@ -1,4 +1,4 @@
-"""Check the authored December belief expectations (A2 extension 4) against the December simulator (stdlib only).
+"""Check the authored December belief expectations (A2 extensions 4 and 5) against the December simulator (stdlib only).
 
 The belief facts hold for one declared catalog universe (gpu_engine/a2_registration/a2_belief_universe.json): the
 literal source of the authored sets of exactly the listed witness scenarios, each species' variants being its distinct
@@ -12,10 +12,10 @@ from the simulator alone:
   observer's own active; the case is re-run with the attacker's set replaced by each variant (the used move kept in
   its slot) under the recorded tape, and under each of the 16 damage rolls, and the defender's exact HP drop is read
   from its owner's channel;
-- the pin (first non-empty incoming set activates it, later sets intersect, a disjoint set keeps it and counts a
+- the pin (the first non-empty incoming set activates it, later sets intersect, a disjoint set keeps it and counts a
   conflict), the effective set, and the law-3 tail under the uniform literal prior: support = hard ∩ evidence,
-  integer scores = sum of LOG_Q[count], weights exp(max(score - top, -FLOOR) / Q) normalised (constants as registered in
-  src/pokezero/set_posterior_law.py, restated here, not imported).
+  integer scores = sum of LOG_Q[count], weights exp(max(score - top, -FLOOR) / Q) normalised, prior lanes the float32
+  rounding of 1/n (constants as registered in src/pokezero/set_posterior_law.py, restated here, not imported).
 
 It imports no fold, hook, encoder, law or engine module.
 
@@ -30,12 +30,14 @@ import math
 import os
 from pathlib import Path
 import re
+import struct
 import sys
 
 from gpu_engine import a2_expect_simrun as base
 
 ROOT = Path(__file__).resolve().parents[1]
 UNIVERSE = ROOT / 'gpu_engine/a2_registration/a2_belief_universe.json'
+WITNESS_DIR = ROOT / 'gpu_engine/a2_witnesses'
 BELIEF_FIELDS = ('belief_hard', 'visible_hard', 'belief_pin', 'visible_pin', 'belief_conflicts', 'belief_effective',
                  'law_posterior')
 # Registered law constants (src/pokezero/set_posterior_law.py), restated.
@@ -50,35 +52,278 @@ def toid(text):
     return re.sub(r'[^a-z0-9]', '', (text or '').lower())
 
 
+def f32(x):
+    return struct.unpack('<f', struct.pack('<f', x))[0]
+
+
 def catalog(sd, universe):
     rows = {}
     for name in universe['scenarios']:
-        scenario = json.loads((ROOT / 'gpu_engine/a2_witnesses' / f'{name}.json').read_text())
-        path = ROOT / 'gpu_engine/a2_witnesses' / f'{name}.a2_expect.json'
+        scenario = json.loads((WITNESS_DIR / f'{name}.json').read_text())
+        sets = sd.ask(cmd='prepare', teams=scenario['teams'])['sets']
+        for team in sets:
+            for s in team:
+                rows.setdefault(toid(s['species']), set()).add(
+                    (tuple(s['moves']), s['ability'] or '', s['item'] or '', int(s['level'])))
+    return {k: sorted(v) for k, v in rows.items()}
+
+
+def prober(names):
+    probe = base.Public.__new__(base.Public)
+    probe.names = names
+    return probe
+
+
+def strikes_of(lines, names, side, phys):
+    """[(move id, defender (side, phys), exact drop)]: the attacker's damaging moves followed by an untagged -damage on
+    the other side, read from one channel (the defender owner's channel carries exact HP)."""
+    probe = prober(names)
+    out, last, hp = [], None, {}
+    for line in lines:
+        parts = line.split('|')
+        if len(parts) < 3:
+            continue
+        kind = parts[1]
+        who = probe.ident(parts[2]) if parts[2].startswith('p') else None
+        if kind in ('switch', 'drag') and who and len(parts) > 4:
+            hp[who] = parts[4]
+        if kind == 'move' and who:
+            last = (who, base.toid(parts[3]))
+        elif kind in ('turn', 'upkeep'):
+            last = None
+        elif kind == '-damage' and who and len(parts) > 3:
+            untagged = not any(t.startswith('[from]') for t in parts[4:])
+            before = hp.get(who)
+            hp[who] = parts[3]
+            if last and last[0] == (side, phys) and who[0] != side and untagged and before:
+                a = int(before.split()[0].split('/')[0])
+                b = 0 if parts[3].startswith('0') else int(parts[3].split()[0].split('/')[0])
+                out.append((last[1], who, a - b))
+        elif kind in ('-heal', '-sethp') and who and len(parts) > 3:
+            hp[who] = parts[3]
+    return out
+
+
+def reveals(lines, names, side, phys):
+    """(moves, abilities, items, levels, intimidate_absent) revealed about one Pokemon on one channel."""
+    probe = prober(names)
+    moves, abilities, items, levels = set(), set(), set(), set()
+    entered, intimidated = False, False
+    for line in lines:
+        parts = line.split('|')
+        if len(parts) < 3:
+            continue
+        kind = parts[1]
+        who = probe.ident(parts[2]) if parts[2].startswith('p') else None
+        if kind in ('switch', 'drag') and who == (side, phys):
+            m = re.search(r', L(\d+)', parts[3])
+            levels.add(int(m.group(1)) if m else 100)
+            entered, intimidated = True, False
+        if kind == 'move' and who == (side, phys):
+            moves.add(base.toid(parts[3]))
+        if kind == '-ability' and who == (side, phys):
+            abilities.add(base.toid(parts[3]))
+            if base.toid(parts[3]) == 'intimidate':
+                intimidated = True
+        for t in parts[3:]:
+            if t.startswith('[from] item: ') and who == (side, phys):
+                items.add(base.toid(t[len('[from] item: '):]))
+            if t.startswith('[from] ability: ') and kind != '-ability':
+                of = [x for x in parts if x.startswith('[of] ')]
+                tgt = probe.ident(of[0][5:]) if of else who
+                if tgt == (side, phys):
+                    abilities.add(base.toid(t[len('[from] ability: '):]))
+        if kind in ('-item', '-enditem') and who == (side, phys):
+            items.add(base.toid(parts[3]))
+    return moves, abilities, items, levels, entered and not intimidated
+
+
+def hard_mask(variants, rv):
+    moves, abilities, items, levels, no_intimidate = rv
+    keep = []
+    for i, (vm, va, vi, vl) in enumerate(variants):
+        if not moves <= set(vm):
+            continue
+        if abilities and toid(va) not in abilities:
+            continue
+        if items and toid(vi) not in items:
+            continue
+        if levels and vl not in levels:
+            continue
+        if no_intimidate and toid(va) == 'intimidate':
+            continue
+        keep.append(i)
+    return keep
+
+
+def variant_scenario(scenario, side, phys, variant, slot, move):
+    """The scenario with the attacker's set replaced by `variant`, the used move kept in its slot."""
+    sc = copy.deepcopy(scenario)
+    vm, va, vi, vl = variant
+    moves = [m for m in vm if m != move]
+    moves.insert(slot, move)
+    sc['teams'][side][phys] = dict(species=sc['teams'][side][phys]['species'], level=vl, ability=va, item=vi,
+                                   moves=moves[:4])
+    return sc
+
+
+def drop_at(sd, scenario, assignment, step, side, phys, defender, roll=None):
+    """The defender's exact HP drop from the attacker's strike at request step `step` (its owner's channel)."""
+    sc = copy.deepcopy(scenario)
+    if roll is not None:
+        sc.setdefault('tape_steps', {}).setdefault(str(step), {})[f'draws.{side}.5'] = roll
+    sc['script'] = sc['script'][:step + 1]
+    case = base.run_case(sd, sc, 'x', assignment)
+    names = [[s['species'] for s in t] for t in case['sets']]
+    before = strikes_of(case['boundaries'][step]['channels'][defender[0]], names, side, phys)
+    after = strikes_of(case['boundaries'][step + 1]['channels'][defender[0]], names, side, phys)
+    new = after[len(before):]
+    return new[0][2] if new else None
+
+
+def law_weights(support, scores):
+    top = max(scores[v] for v in support)
+    w = {v: math.exp(max(scores[v] - top, -FLOOR) / Q) for v in support}
+    z = sum(w.values())
+    return {v: w[v] / z for v in support}
+
+
+def public_slot(lines, names, side, phys):
+    """The opponent public slot (0..5): the order of first appearance on the observer's channel."""
+    probe = prober(names)
+    order = []
+    for line in lines:
+        parts = line.split('|')
+        if len(parts) > 2 and parts[1] in ('switch', 'drag'):
+            who = probe.ident(parts[2])
+            if who and who[0] == side and who[1] not in order:
+                order.append(who[1])
+    return order.index(phys) if phys in order else -1
+
+
+def evaluate(sd, cat, keys, scenario, assignment):
+    case = base.run_case(sd, scenario, 'base', assignment)
+    names = [[s['species'] for s in t] for t in case['sets']]
+    strike_cache = {}
+    out = {}
+    for step, obs, side, phys in keys:
+        sp = toid(scenario['teams'][side][phys]['species'])
+        variants = cat[sp]
+        lines = case['boundaries'][step]['channels'][obs]
+        slot = public_slot(lines, names, side, phys)
+        if slot < 0:
+            continue
+        hard = hard_mask(variants, reveals(lines, names, side, phys))
+        reason = 0
+        if not hard:
+            hard, reason = list(range(len(variants))), 2
+        pin, conflicts, evidence = None, 0, []
+        for s in range(step):
+            prev = strikes_of(case['boundaries'][s]['channels'][obs], names, side, phys)
+            cur = strikes_of(case['boundaries'][s + 1]['channels'][obs], names, side, phys)
+            for move, defender, observed in cur[len(prev):]:
+                if defender[0] != obs:
+                    continue
+                key = (s, move)
+                if key not in strike_cache:
+                    mslot = case['sets'][side][phys]['moves'].index(move)
+                    recorded, counts = [], []
+                    for v in variants:
+                        sc = variant_scenario(scenario, side, phys, v, mslot, move)
+                        recorded.append(drop_at(sd, sc, assignment, s, side, phys, defender))
+                        counts.append(sum(1 for r in range(16)
+                                          if drop_at(sd, sc, assignment, s, side, phys, defender, roll=r) == observed))
+                    strike_cache[key] = dict(observed=observed, recorded=recorded, counts=counts)
+                rec = strike_cache[key]
+                incoming = [i for i, d in enumerate(rec['recorded']) if d == rec['observed']]
+                if incoming:
+                    if pin is None:
+                        pin = incoming
+                    else:
+                        inter = [i for i in pin if i in incoming]
+                        if inter:
+                            pin = inter
+                        else:
+                            conflicts += 1
+                support_now = [i for i in hard if all(c[i] > 0 for c in evidence)]
+                if len(support_now) > 1:                  # a single-variant support refuses the strike
+                    evidence.append(rec['counts'])
+        effective = hard
+        if pin is not None:
+            inter = [i for i in hard if i in pin]
+            if inter:
+                effective = inter
+            else:
+                conflicts += 1
+        support = [i for i in hard if all(c[i] > 0 for c in evidence)]
+        if not support:
+            support, reason = list(range(len(variants))), 2
+        scores = {i: sum(LOG_Q[c[i]] for c in evidence) for i in support}
+        weights = law_weights(support, scores) if reason == 0 else {i: 1 / len(support) for i in support}
+        prior = f32(1 / len(variants))
+        out[(step, obs, side, phys)] = dict(
+            belief_hard=hard, visible_hard=hard,
+            belief_pin={'active': pin is not None, 'lanes': pin}, visible_pin={'active': pin is not None, 'lanes': pin},
+            belief_conflicts=conflicts, belief_effective=effective,
+            law_posterior=dict(token=TAIL_TOKEN0 + slot, support=support, weights={str(i): weights[i] for i in support},
+                               prior={str(64 + i): prior for i in range(len(variants))},
+                               prior_valid_count=len(variants), support_count=len(support), reason=reason,
+                               conflict=conflicts),
+            scores={str(i): scores[i] for i in support},
+            strikes={f'{k[0]}:{k[1]}': v for k, v in strike_cache.items()})
+    return out
+
+
+def same(a, b):
+    if isinstance(a, float) or isinstance(b, float):
+        return isinstance(a, (int, float)) and isinstance(b, (int, float)) and abs(a - b) <= 1e-6 * max(1, abs(b))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return set(a) == set(b) and all(same(a[k], b[k]) for k in a)
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        return len(a) == len(b) and all(same(x, y) for x, y in zip(a, b))
+    return a == b
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    ap.add_argument('--out', type=Path, default=Path(os.environ.get('HELD_OUT', '.')))
+    ap.add_argument('--showdown-root', default=os.environ.get('POKEZERO_ENGINE_SHOWDOWN_ROOT'))
+    ap.add_argument('--node', default=os.environ.get('A_NODE', 'node'))
+    ap.add_argument('--dump', action='store_true', help='also compute every multi-variant opponent at every boundary')
+    args = ap.parse_args(argv)
+    args.out.mkdir(parents=True, exist_ok=True)
+    universe = json.loads(UNIVERSE.read_text())
+    sd = base.Showdown(args.node, args.showdown_root)
+    cat = catalog(sd, universe)
+    results, counts = [], dict(MATCH=0, DIFF=0)
+    for name in universe['scenarios']:
+        scenario = json.loads((WITNESS_DIR / f'{name}.json').read_text())
+        path = WITNESS_DIR / f'{name}.a2_expect.json'
         doc = json.loads(path.read_text()) if path.exists() else dict(case_id='base', facts=[])
         authored = [f for f in doc['facts'] if f['field'] in BELIEF_FIELDS]
-        probe_facts = list(authored)
+        keys = {(f['step'], f['seat_observer'], f['side'], f['physical']) for f in authored}
         if args.dump:
-            probe_facts += [dict(step=k, seat_observer=o, side=1 - o, physical=p, field='belief_hard', value=None)
-                            for k in range(len(scenario['script']) + 1) for o in (0, 1) for p in range(6)]
-        assignment = dict(base.enumerate_cases(scenario))[doc['case_id']]
-        computed = evaluate(sd, cat, dict(doc, facts=probe_facts), scenario, assignment)
+            for k in range(len(scenario['script']) + 1):
+                for o in (0, 1):
+                    for p in range(6):
+                        if len(cat[toid(scenario['teams'][1 - o][p]['species'])]) > 1:
+                            keys.add((k, o, 1 - o, p))
+        assignment = dict(base.enumerate_cases(scenario))['base']
+        computed = evaluate(sd, cat, sorted(keys), scenario, assignment)
         rows = []
         for f in authored:
-            sim = computed[(f['step'], f['seat_observer'], f['side'], f['physical'])][f['field']]
+            sim = computed.get((f['step'], f['seat_observer'], f['side'], f['physical']), {}).get(f['field'])
             ok = same(sim, f['value'])
             counts['MATCH' if ok else 'DIFF'] += 1
             rows.append(dict(step=f['step'], seat_observer=f['seat_observer'], side=f['side'], physical=f['physical'],
                              field=f['field'], expected=f['value'], sim=sim, verdict='MATCH' if ok else 'DIFF'))
-        dump = {f'{k[0]}:{k[1]}:{k[2]}:{k[3]}': v for k, v in computed.items()
-                if v['law_posterior']['token'] >= TAIL_TOKEN0} if args.dump else {}
+        dump = {f'{k[0]}:{k[1]}:{k[2]}:{k[3]}': v for k, v in computed.items()} if args.dump else {}
         results.append(dict(scenario=name, facts=rows, computed=dump))
     sd.close()
     summary = dict(schema='pokezero.a2.belief_simcheck.v1', simulator='24c80eef', counts=counts,
-                   catalog={k: [list(v[0]) + list(v[1:]) for v in vs] for k, vs in cat.items()
+                   catalog={k: [[list(v[0]), v[1], v[2], v[3]] for v in vs] for k, vs in cat.items()
                             if k in universe.get('species', {})})
-    (args.out / 'a2_belief_simcheck.json').write_text(json.dumps(dict(summary=summary, results=results), indent=1,
-                                                                 default=str))
+    (args.out / 'a2_belief_simcheck.json').write_text(json.dumps(dict(summary=summary, results=results), indent=1))
     print(json.dumps(dict(counts=counts)))
     return 0 if counts['DIFF'] == 0 else 1
 
