@@ -16,8 +16,9 @@ the learner applies at start-up (the original initializer proof and the fused st
 `result.json` beside it. `result.json` names the checkpoint SHA-256 that the learner binds: the initial snapshot's
 `checkpoint_sha256`, which is also the anchor `--learner-token-backward <mode> <sha256>` takes.
 
-Two builds from the same inputs produce the same checkpoint bytes and the same actor archive bytes. Only the actor
-archive's file name (a fresh UUID) and the journal's wall-clock times differ between builds.
+In the same controlled software environment (the same source, interpreter and installed packages), two builds from the
+same inputs produce the same checkpoint bytes and the same actor archive bytes. Only the actor archive's file name (a
+fresh UUID) and the journal's wall-clock times differ between builds.
 
 The declaration must name the runtime's constructor pool. A training declaration whose pool_sha256 is a material
 plan's digest (the fused worker's segmented route) is refused: such a run registers a separate initializer
@@ -132,17 +133,21 @@ def _archived_sources(blob):
     return archived
 
 
+def _refuse_unreadable(error):
+    raise ValueError(f'imported package tree could not be enumerated: {error}')
+
+
 def _executing_sources(roots, builder):
-    """{archive name: sha256} of every .py file in the imported trees and the builder, refusing symlinks."""
+    """{archive name: sha256} of every .py file in the imported trees and the builder. Every directory is traversed,
+    cache directories included; an enumeration failure and any symlink are refused."""
     executing = {}
     for prefix, root in roots.items():
         if root.is_symlink() or not root.is_dir():
             raise ValueError(f'imported package root is not a plain directory: {prefix}')
-        for directory, subdirectories, files in os.walk(root, followlinks=False):
+        for directory, subdirectories, files in os.walk(root, onerror=_refuse_unreadable, followlinks=False):
             for entry in (*subdirectories, *files):
                 if (Path(directory) / entry).is_symlink():
                     raise ValueError(f'imported package tree holds a symlink: {prefix}')
-            subdirectories[:] = [d for d in subdirectories if d != '__pycache__']
             for entry in files:
                 path = Path(directory) / entry
                 if entry.endswith('.py'):
@@ -257,7 +262,8 @@ def main(argv=None):
     parser.add_argument('--arm', required=True, help='declared plan arm, for example B0')
     parser.add_argument('--seed', type=int, required=True, help='explicit uint32 weight seed')
     parser.add_argument('--source-commit', required=True, help='the producer source commit, recorded as a declared label')
-    parser.add_argument('--source-archive', required=True, help='the producer source archive (src, gpu_engine)')
+    parser.add_argument('--source-archive', required=True,
+                        help='the producer source archive (src/pokezero, gpu_engine and scripts/build_v2_scratch_initializer.py)')
     parser.add_argument('--source-archive-sha256', required=True)
     parser.add_argument('--out', required=True, help='fresh run root to write')
     args = parser.parse_args(argv)

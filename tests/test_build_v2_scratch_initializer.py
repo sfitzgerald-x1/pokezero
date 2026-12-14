@@ -47,12 +47,12 @@ def tree_root():
 
 
 def source_files(root):
-    """The files the producer source check compares: every .py under src/pokezero and gpu_engine, and the builder."""
+    """The files the producer source check compares: every .py under src/pokezero and gpu_engine (cache directories
+    included, as the check traverses them), and the builder."""
     files = {}
     for package in ('src/pokezero', 'gpu_engine'):
         for path in sorted((root / package).rglob('*.py')):
-            if '__pycache__' not in path.parts:
-                files[path.relative_to(root).as_posix()] = path.read_bytes()
+            files[path.relative_to(root).as_posix()] = path.read_bytes()
     files['scripts/build_v2_scratch_initializer.py'] = (root / 'scripts/build_v2_scratch_initializer.py').read_bytes()
     return files
 
@@ -540,15 +540,52 @@ class ProducerSourceTests(unittest.TestCase):
                 refuses(self, pattern, self.verify)
 
     def test_the_archive_is_read_once_and_parsed_from_that_snapshot(self):
-        real = tarfile.open
-        seen = []
+        archive = self.source['source_archive']
+        real_read, real_open = Path.read_bytes, tarfile.open
+        reads, opens = [], []
+
+        def read_bytes(path):
+            if str(path) == archive:
+                reads.append(str(path))
+            return real_read(path)
 
         def spy(*args, **kwargs):
-            seen.append((args, sorted(kwargs)))
-            return real(*args, **kwargs)
-        with patch.object(self.tool.tarfile, 'open', side_effect=spy):
+            opens.append((args, sorted(kwargs)))
+            return real_open(*args, **kwargs)
+        with patch.object(Path, 'read_bytes', autospec=True, side_effect=read_bytes), \
+                patch.object(self.tool.tarfile, 'open', side_effect=spy):
             accepts(self, self.verify)
-        self.assertEqual(seen, [((), ['fileobj', 'mode'])])
+        self.assertEqual(reads, [archive], 'the supplied archive must be read exactly once')
+        self.assertEqual(opens, [((), ['fileobj', 'mode'])])
+
+    def test_cache_directories_are_traversed(self):
+        tree, imported = self.fixture_tree('cache-directory-extra')
+        (tree / 'gpu_engine/__pycache__').mkdir(exist_ok=True)
+        (tree / 'gpu_engine/__pycache__/extra.py').write_bytes(b'x = 1\n')
+        with imported:
+            refuses(self, 'differs from the producer source archive', self.verify)
+        tree, imported = self.fixture_tree('cache-directory-symlink')
+        (tree / 'src/pokezero/__pycache__').mkdir(exist_ok=True)
+        (tree / 'src/pokezero/__pycache__/link').symlink_to(tree / 'gpu_engine')
+        with imported:
+            refuses(self, 'symlink', self.verify)
+        tree, imported = self.fixture_tree('cache-directory-bytecode')
+        (tree / 'gpu_engine/__pycache__').mkdir(exist_ok=True)
+        (tree / 'gpu_engine/__pycache__/v2_fused.cpython-313.pyc').write_bytes(b'not hashed')
+        with imported:
+            self.assertEqual(accepts(self, self.verify), len(self.files))
+
+    def test_an_enumeration_failure_refuses(self):
+        tree, imported = self.fixture_tree('unreadable-subtree')
+        failing = str(tree / 'gpu_engine')
+        real = self.tool.os.scandir
+
+        def scandir(path='.'):
+            if str(path) == failing:
+                raise PermissionError(13, 'injected enumeration failure', failing)
+            return real(path)
+        with imported, patch.object(self.tool.os, 'scandir', side_effect=scandir):
+            refuses(self, 'could not be enumerated', self.verify)
 
 if __name__ == '__main__':
     unittest.main()
