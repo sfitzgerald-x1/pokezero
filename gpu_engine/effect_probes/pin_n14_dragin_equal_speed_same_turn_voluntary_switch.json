@@ -1,0 +1,201 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "pin_n14_dragin_equal_speed_same_turn_voluntary_switch",
+ "note": "Non-resuming coordination of entry_tie and drag_entry_tie (sim/battle-actions.ts:208,235 at 24c80eef): P2 voluntarily switches to equal-Speed Machamp (entry_tie:0 = draws.1.10), then P1 Blissey uses Roar dragging equal-Speed previously-active P2 Blissey back in (drag_entry_tie:0 = entry_ties.1).",
+ "teams": [
+  [
+   {
+    "species": "Blissey",
+    "level": 75,
+    "nature": "Hardy",
+    "ability": "Natural Cure",
+    "item": "",
+    "moves": [
+     "splash",
+     "roar",
+     "bodyslam",
+     "protect"
+    ]
+   },
+   {
+    "species": "Starmie",
+    "level": 75,
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   },
+   {
+    "species": "Swampert",
+    "level": 75,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Metagross",
+    "level": 75,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Snorlax",
+    "level": 75,
+    "ability": "Immunity",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "bodyslam",
+     "protect",
+     "rest"
+    ]
+   }
+  ],
+  [
+   {
+    "species": "Blissey",
+    "level": 75,
+    "nature": "Hardy",
+    "ability": "Natural Cure",
+    "item": "",
+    "moves": [
+     "splash",
+     "bodyslam",
+     "protect",
+     "softboiled"
+    ]
+   },
+   {
+    "species": "Machamp",
+    "level": 75,
+    "nature": "Hardy",
+    "ability": "Guts",
+    "item": "",
+    "moves": [
+     "splash",
+     "crosschop",
+     "protect",
+     "bodyslam"
+    ]
+   },
+   {
+    "species": "Starmie",
+    "level": 75,
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   },
+   {
+    "species": "Swampert",
+    "level": 75,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Metagross",
+    "level": 75,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ]
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "switch 2"
+  ],
+  [
+   "move 3",
+   "move 2"
+  ]
+ ],
+ "tape": {
+  "phazing.0": 0
+ },
+ "axes": [
+  {
+   "name": "vol_entry_tie",
+   "field": "draws.1.10",
+   "values": [
+    0,
+    1
+   ]
+  },
+  {
+   "name": "drag_tie",
+   "field": "entry_ties.1",
+   "values": [
+    0,
+    1
+   ]
+  }
+ ],
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond",
+  "effect"
+ ]
+}
