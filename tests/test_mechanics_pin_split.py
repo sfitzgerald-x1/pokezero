@@ -318,5 +318,85 @@ class LoadSourceRulesHeadFailsClosedTests(unittest.TestCase):
         self.assertEqual(len(self.calls), 1, self.calls)
 
 
+class RequireEngineOriginTests(unittest.TestCase):
+    """Readers that run code from a verified origin's checkout refuse a non-engine origin by name, first."""
+
+    def setUp(self):
+        from gpu_engine import engine_request_source as req
+        self.req = req
+        self.calls = []
+
+    def origin(self, revision=ENGINE_MECHANICS_REVISION):
+        import json
+        return self.req.VerifiedRulesOrigin('/nonexistent-showdown-root', 'node',
+            json.dumps(dict(revision=revision, sha256='0' * 64), sort_keys=True), '{}', '0' * 64)
+
+    def head(self, value, code=0):
+        def run(cmd, *args, **kwargs):
+            self.calls.append(list(cmd))
+            if list(cmd[:1]) == ['git'] and 'rev-parse' in cmd:
+                return subprocess.CompletedProcess(cmd, code, value, '')
+            raise AssertionError(f'unexpected process: {cmd!r}')
+        return patch.object(self.req.subprocess, 'run', side_effect=run)
+
+    def test_engine_origin_with_engine_head_is_returned(self):
+        origin = self.origin()
+        with self.head(ENGINE_MECHANICS_REVISION + '\n'):
+            self.assertIs(self.req.require_engine_origin(origin), origin)
+
+    def test_a_recorded_non_engine_revision_is_refused_by_name_before_any_process(self):
+        with self.head(ENGINE_MECHANICS_REVISION + '\n'), self.assertRaises(Exception) as ctx:
+            self.req.require_engine_origin(self.origin(EXPECTED_CHAMPION_REVISION))
+        self.assertIs(type(ctx.exception), self.req.EngineShowdownRevisionError)
+        self.assertIn(EXPECTED_CHAMPION_REVISION, str(ctx.exception))
+        self.assertEqual(self.calls, [])
+
+    def test_a_non_engine_checkout_head_is_refused_by_name(self):
+        with self.head(EXPECTED_CHAMPION_REVISION + '\n'), self.assertRaises(Exception) as ctx:
+            self.req.require_engine_origin(self.origin())
+        self.assertIs(type(ctx.exception), self.req.EngineShowdownRevisionError)
+        self.assertIn('mismatch', str(ctx.exception))
+        self.assertIn(EXPECTED_CHAMPION_REVISION, str(ctx.exception))
+
+    def test_an_unreadable_checkout_head_is_refused_by_name(self):
+        with self.head('', code=128), self.assertRaises(Exception) as ctx:
+            self.req.require_engine_origin(self.origin())
+        self.assertIs(type(ctx.exception), self.req.EngineShowdownRevisionError)
+        self.assertIn('unverifiable', str(ctx.exception))
+
+    def test_only_a_verified_origin_is_accepted(self):
+        from types import SimpleNamespace as NS
+        fake = NS(root='/x', node='node', source_tree_json='{"revision": "%s"}' % ENGINE_MECHANICS_REVISION,
+                  compiled_tree_json='{}', generator_sha256='0' * 64)
+        with self.head(ENGINE_MECHANICS_REVISION + '\n'), self.assertRaisesRegex(ValueError, 'verified pinned-source loader'):
+            self.req.require_engine_origin(fake)
+        for broken in ('not json', '[]', '{"revision": 1}', '{}'):
+            origin = self.req.VerifiedRulesOrigin('/x', 'node', broken, '{}', '0' * 64)
+            with self.subTest(source_tree_json=broken), self.head(ENGINE_MECHANICS_REVISION + '\n'), \
+                    self.assertRaises(self.req.EngineShowdownRevisionError):
+                self.req.require_engine_origin(origin)
+
+    def test_recoil_and_status_residual_check_the_origin_before_their_first_process(self):
+        import ast
+        for path, function in (('gpu_engine/engine_recoil_callbacks.py', 'compile_recoil'),
+                               ('gpu_engine/engine_status_residual_callbacks.py', 'compile_status_residual')):
+            with self.subTest(function=function):
+                tree = ast.parse((REPO_ROOT / path).read_text())
+                fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == function)
+                assigns = [n for n in ast.walk(fn) if isinstance(n, ast.Assign)
+                           and any(isinstance(t, ast.Name) and t.id == 'origin' for t in n.targets)]
+                self.assertEqual(len(assigns), 1)
+                call = assigns[0].value
+                self.assertTrue(isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                                and call.func.attr == 'require_engine_origin', ast.unparse(call))
+                inner = call.args[0]
+                self.assertTrue(isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute)
+                                and inner.func.attr == '_rules_origin', ast.unparse(inner))
+                runs = [n.lineno for n in ast.walk(fn) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                        and n.func.attr == 'run' and isinstance(n.func.value, ast.Name) and n.func.value.id == 'subprocess']
+                self.assertTrue(runs)
+                self.assertLess(assigns[0].lineno, min(runs))
+
+
 if __name__ == '__main__':
     unittest.main()

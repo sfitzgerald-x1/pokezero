@@ -1,5 +1,7 @@
 """SAME queue operands + original writers only; no engine step/game/model."""
-from _showdown_root import engine_showdown_root_str
+from _showdown_root import engine_showdown_root_str,showdown_root_str
+import dataclasses
+from unittest.mock import patch
 from _decoded_edit import decoded_edit,setting
 import ast,json,subprocess,unittest
 from pathlib import Path
@@ -61,6 +63,27 @@ class SingletonStatusQueueTests(unittest.TestCase):
     ('toxic suborder 6.0',setting(('conditions','tox',2),6.0)),('burn priority 0.0',setting(('conditions','brn',1),0.0))]:
    with self.subTest(label):
     with decoded_edit(status,edit),self.assertRaisesRegex(ValueError,'original residual queue/source changed'):status.compile_status_residual(self.f.metadata,engine_catalog=self.f.producer,source_rules=self.rules)
+ def test_status_residual_reader_refuses_a_non_engine_origin_by_name_before_running_it(self):
+  # The verified origin re-pointed at the April checkout: the reader must refuse with the named revision error
+  # before it runs any code from that checkout (no node process starts).
+  origin=source._rules_origin(self.rules);april=dataclasses.replace(origin,root=showdown_root_str())
+  ran=[]
+  real=subprocess.run
+  def run(*args,**kwargs):
+   # subprocess.run is one shared module attribute: the revision check's own git call passes through.
+   if list(args[0][:1])==['git']:return real(*args,**kwargs)
+   ran.append(args[0]);raise AssertionError('reader ran a process from a non-engine origin')
+  with patch.object(source,'_rules_origin',return_value=april),patch.object(status.subprocess,'run',side_effect=run):
+   with self.assertRaises(Exception) as ctx:
+    status.compile_status_residual(self.f.metadata,engine_catalog=self.f.producer,source_rules=self.rules)
+  self.assertIs(type(ctx.exception),source.EngineShowdownRevisionError)
+  self.assertIn('f76228a1354b5d0f307ca2d16101294ad3a2308b',str(ctx.exception));self.assertEqual(ran,[])
+  stale=dataclasses.replace(origin,source_tree_json=json.dumps(dict(json.loads(origin.source_tree_json),revision='f76228a1354b5d0f307ca2d16101294ad3a2308b'),sort_keys=True))
+  with patch.object(source,'_rules_origin',return_value=stale),patch.object(status.subprocess,'run',side_effect=run):
+   with self.assertRaises(Exception) as ctx:
+    status.compile_status_residual(self.f.metadata,engine_catalog=self.f.producer,source_rules=self.rules)
+  self.assertIs(type(ctx.exception),source.EngineShowdownRevisionError);self.assertEqual(ran,[])
+  self.assertIsNotNone(status.compile_status_residual(self.f.metadata,engine_catalog=self.f.producer,source_rules=self.rules))
 
  def test_same_queue_singleton_guards_global_lifetime_and_legacy_closed(self):
   t,q,side,physical,ticket=self.queue();self.assertTrue(bool(self.matches(t,q,side,physical).all()));self.assertFalse(bool(self.matches(t,q,side,physical,data=self.legacy.device).any()))
