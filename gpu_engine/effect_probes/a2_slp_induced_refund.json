@@ -1,0 +1,219 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_slp_induced_refund",
+ "note": "Induced sleep with the December refund at departure. Faster Breloom Spores slower Snorlax, which attempts in the same turn (data/mods/gen3/conditions.ts:25-34); Snorlax uses Sleep Talk twice (skippedTime 2, :35-37; the called move is Splash), switches out to Blissey (time += 2 at the switch-out, :20-23), spends a turn on the bench, returns and sleeps until it wakes. The duration axis is Spore's draw (time = 2 + d, :12).",
+ "teams": [
+  [
+   {
+    "species": "Snorlax",
+    "level": 75,
+    "ability": "Thick Fat",
+    "item": "Leftovers",
+    "moves": [
+     "sleeptalk",
+     "splash",
+     "bodyslam",
+     "protect"
+    ]
+   },
+   {
+    "species": "Blissey",
+    "level": 75,
+    "ability": "Serene Grace",
+    "item": "Leftovers",
+    "moves": [
+     "softboiled",
+     "seismictoss",
+     "protect",
+     "splash"
+    ]
+   },
+   {
+    "species": "Starmie",
+    "level": 75,
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   },
+   {
+    "species": "Swampert",
+    "level": 75,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Metagross",
+    "level": 75,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ]
+   }
+  ],
+  [
+   {
+    "species": "Breloom",
+    "level": 75,
+    "ability": "Effect Spore",
+    "item": "Leftovers",
+    "moves": [
+     "spore",
+     "splash",
+     "protect",
+     "recover"
+    ]
+   },
+   {
+    "species": "Blissey",
+    "level": 75,
+    "ability": "Serene Grace",
+    "item": "Leftovers",
+    "moves": [
+     "softboiled",
+     "seismictoss",
+     "protect",
+     "splash"
+    ]
+   },
+   {
+    "species": "Starmie",
+    "level": 75,
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   },
+   {
+    "species": "Swampert",
+    "level": 75,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Metagross",
+    "level": 75,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ]
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 2"
+  ],
+  [
+   "move 1",
+   "move 2"
+  ],
+  [
+   "switch 2",
+   "move 2"
+  ],
+  [
+   "move 4",
+   "move 2"
+  ],
+  [
+   "switch 1",
+   "move 2"
+  ],
+  [
+   "move 2",
+   "move 2"
+  ],
+  [
+   "move 2",
+   "move 2"
+  ],
+  [
+   "move 2",
+   "move 2"
+  ],
+  [
+   "move 2",
+   "move 2"
+  ]
+ ],
+ "axes": [
+  {
+   "name": "dur",
+   "field": "draws.1.7",
+   "values": [
+    2,
+    3
+   ]
+  }
+ ],
+ "tape": {
+  "phazing.0": 59,
+  "sleep_talk.0": 0
+ },
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond",
+  "effect"
+ ]
+}

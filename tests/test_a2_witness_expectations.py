@@ -5,6 +5,17 @@ sparse expected public facts at the scenario's consequential request boundaries.
 the December simulator source and the scenario's actions; every fact cites the simulator source lines it rests on.
 This test checks the structure and the citations only (stdlib, no simulator run). When POKEZERO_ENGINE_SHOWDOWN_ROOT
 names a checkout of the cited simulator, every cited line must exist in the cited file.
+
+Field meanings (step = the index of the request decided at the boundary: 0 initial, k+1 after script row k):
+- seat: requested, wait, force_switch, kind (none | wait | force_switch | active), legal (sorted 'move:<id>' and
+  'switch:<species>'), trainable and aux_targets (stated only where the request alone settles them);
+- sleep: status; sleep_raw.sleep_turns, the public count of blocked sleep attempts minus the Sleep Talk/Snore
+  attempts refunded at a departure; sleep_raw.rest, Rest origin; wake_known, whether the observer can know the wake
+  attempt from public lines; and expectation-only simulator facts: sleep.timer (the remaining timer),
+  sleep.attempts (blocked attempts, refunds not subtracted) and sleep.units (timer units consumed net of refunds);
+- pp: per revealed slot {move_id: value}: moves.charged (raw charge, unclamped), pp.remaining (clamped at 0), pp.max;
+  copied (move ids in copied slots);
+- item: item_held (current possession), item_removed (publicly lost), knocked_mark, shown_item (revealed history).
 """
 import itertools
 import json
@@ -20,7 +31,7 @@ SIMULATOR = '24c80eef'
 AUTHORED_BY = 'hand-authored from simulator source'
 FIELDS = {
     'seat': {'requested', 'wait', 'force_switch', 'kind', 'trainable', 'aux_targets', 'legal'},
-    'sleep': {'status', 'sleep_raw.sleep_turns', 'sleep_raw.rest', 'sleep.timer', 'sleep.attempts', 'sleep.units'},
+    'sleep': {'status', 'sleep_raw.sleep_turns', 'sleep_raw.rest', 'wake_known', 'sleep.timer', 'sleep.attempts', 'sleep.units'},
     'pp': {'moves.charged', 'pp.remaining', 'pp.max', 'copied'},
     'item': {'item_held', 'item_removed', 'knocked_mark', 'shown_item'},
 }

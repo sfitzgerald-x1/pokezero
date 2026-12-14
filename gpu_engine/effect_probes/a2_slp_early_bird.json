@@ -1,0 +1,218 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_slp_early_bird",
+ "note": "Early Bird: two timer units per attempt (data/mods/gen3/conditions.ts:26-29). Faster Kangaskhan (Early Bird) is Spored after it moves (time = 2 + d), uses Sleep Talk once (2 units, skippedTime 1), switches out (the refund adds skippedTime = 1 unit, :20-23), returns and wakes on its second blocked-or-waking attempt. Breloom switches to Swampert, whose Surf damages Kangaskhan; Kangaskhan Rests (time 3, data/moves.ts:14990-14992) and, with Early Bird, wakes on its second attempt after one cant. The holder's Early Bird is never shown by an ability line.",
+ "teams": [
+  [
+   {
+    "species": "Kangaskhan",
+    "ability": "Early Bird",
+    "item": "Leftovers",
+    "moves": [
+     "sleeptalk",
+     "splash",
+     "rest",
+     "seismictoss"
+    ]
+   },
+   {
+    "species": "Blissey",
+    "level": 75,
+    "ability": "Serene Grace",
+    "item": "Leftovers",
+    "moves": [
+     "softboiled",
+     "seismictoss",
+     "protect",
+     "splash"
+    ]
+   },
+   {
+    "species": "Starmie",
+    "level": 75,
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   },
+   {
+    "species": "Swampert",
+    "level": 75,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Metagross",
+    "level": 75,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ]
+   }
+  ],
+  [
+   {
+    "species": "Breloom",
+    "level": 75,
+    "ability": "Effect Spore",
+    "item": "Leftovers",
+    "moves": [
+     "spore",
+     "splash",
+     "protect",
+     "recover"
+    ]
+   },
+   {
+    "species": "Blissey",
+    "level": 75,
+    "ability": "Serene Grace",
+    "item": "Leftovers",
+    "moves": [
+     "softboiled",
+     "seismictoss",
+     "protect",
+     "splash"
+    ]
+   },
+   {
+    "species": "Starmie",
+    "level": 75,
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   },
+   {
+    "species": "Swampert",
+    "level": 75,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Metagross",
+    "level": 75,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ]
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 2"
+  ],
+  [
+   "switch 2",
+   "move 2"
+  ],
+  [
+   "switch 1",
+   "move 2"
+  ],
+  [
+   "move 2",
+   "move 2"
+  ],
+  [
+   "move 2",
+   "switch 5"
+  ],
+  [
+   "move 2",
+   "move 3"
+  ],
+  [
+   "move 3",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ]
+ ],
+ "axes": [
+  {
+   "name": "dur",
+   "field": "draws.1.7",
+   "values": [
+    2,
+    3
+   ]
+  }
+ ],
+ "tape": {
+  "phazing.0": 59,
+  "sleep_talk.0": 0
+ },
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond",
+  "effect"
+ ]
+}

@@ -1,0 +1,207 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_slp_wake_known_candidates",
+ "note": "Opponent Rest wake-knowledge by candidate abilities. Xatu (candidate abilities Early Bird and Synchronize in the gen-3 random battle sets; the holder is Synchronize) Rests after Surf damage with its ability unrevealed, and wakes on the third attempt. Smeargle's Thunder Wave then paralyses Xatu, and Synchronize passes paralysis back with an ability line (data/mods/gen4/abilities.ts:510-519), revealing it; Xatu Rests again. Xatu is benched asleep and Chansey (no gen-3 random battle entry, so no candidate abilities) takes a Surf and Rests.",
+ "teams": [
+  [
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Smeargle",
+    "moves": [
+     "toxic",
+     "thunderwave",
+     "willowisp",
+     "splash"
+    ],
+    "ability": "Own Tempo",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Metagross",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ],
+    "ability": "Clear Body",
+    "item": "Leftovers"
+   }
+  ],
+  [
+   {
+    "species": "Xatu",
+    "moves": [
+     "splash",
+     "protect",
+     "rest",
+     "psychic"
+    ],
+    "ability": "Synchronize",
+    "item": ""
+   },
+   {
+    "species": "Chansey",
+    "moves": [
+     "seismictoss",
+     "splash",
+     "protect",
+     "rest"
+    ],
+    "ability": "Natural Cure",
+    "item": "",
+    "level": 87
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Metagross",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ],
+    "ability": "Clear Body",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Celebi",
+    "moves": [
+     "splash",
+     "protect",
+     "psychic",
+     "recover"
+    ],
+    "ability": "Natural Cure",
+    "item": "Leftovers"
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 3",
+   "move 1"
+  ],
+  [
+   "move 3",
+   "move 3"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "switch 2",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 4",
+   "move 3"
+  ],
+  [
+   "move 4",
+   "move 1"
+  ],
+  [
+   "switch 1",
+   "switch 2"
+  ],
+  [
+   "move 3",
+   "move 2"
+  ],
+  [
+   "move 1",
+   "move 4"
+  ],
+  [
+   "move 1",
+   "move 2"
+  ]
+ ],
+ "axes": [],
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond",
+  "effect"
+ ]
+}

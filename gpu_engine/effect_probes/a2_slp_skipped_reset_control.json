@@ -1,0 +1,215 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_slp_skipped_reset_control",
+ "note": "No-refund control for the departure refund. As a2_slp_induced_refund, but the Sleep Talk attempt is followed by a plain blocked attempt (Splash), which resets skippedTime to 0 (data/mods/gen3/conditions.ts:39), so the switch-out adds nothing (:20-23) and the bench count equals the attempts.",
+ "teams": [
+  [
+   {
+    "species": "Snorlax",
+    "level": 75,
+    "ability": "Thick Fat",
+    "item": "Leftovers",
+    "moves": [
+     "sleeptalk",
+     "splash",
+     "bodyslam",
+     "protect"
+    ]
+   },
+   {
+    "species": "Blissey",
+    "level": 75,
+    "ability": "Serene Grace",
+    "item": "Leftovers",
+    "moves": [
+     "softboiled",
+     "seismictoss",
+     "protect",
+     "splash"
+    ]
+   },
+   {
+    "species": "Starmie",
+    "level": 75,
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   },
+   {
+    "species": "Swampert",
+    "level": 75,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Metagross",
+    "level": 75,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ]
+   }
+  ],
+  [
+   {
+    "species": "Breloom",
+    "level": 75,
+    "ability": "Effect Spore",
+    "item": "Leftovers",
+    "moves": [
+     "spore",
+     "splash",
+     "protect",
+     "recover"
+    ]
+   },
+   {
+    "species": "Blissey",
+    "level": 75,
+    "ability": "Serene Grace",
+    "item": "Leftovers",
+    "moves": [
+     "softboiled",
+     "seismictoss",
+     "protect",
+     "splash"
+    ]
+   },
+   {
+    "species": "Starmie",
+    "level": 75,
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   },
+   {
+    "species": "Swampert",
+    "level": 75,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Metagross",
+    "level": 75,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ]
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 2"
+  ],
+  [
+   "move 2",
+   "move 2"
+  ],
+  [
+   "switch 2",
+   "move 2"
+  ],
+  [
+   "move 4",
+   "move 2"
+  ],
+  [
+   "switch 1",
+   "move 2"
+  ],
+  [
+   "move 2",
+   "move 2"
+  ],
+  [
+   "move 2",
+   "move 2"
+  ],
+  [
+   "move 2",
+   "move 2"
+  ]
+ ],
+ "axes": [
+  {
+   "name": "dur",
+   "field": "draws.1.7",
+   "values": [
+    2,
+    3
+   ]
+  }
+ ],
+ "tape": {
+  "phazing.0": 59,
+  "sleep_talk.0": 0
+ },
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond",
+  "effect"
+ ]
+}
