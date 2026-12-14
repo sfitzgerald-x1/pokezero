@@ -27,14 +27,92 @@ class _ImmutableRecordMeta(type):
         return cls.__new__(cls, *args, **kwargs)
 
 
+class Refused(ValueError):
+    """Receipt, unreachable declaration, or declared-mismatches file is malformed or unadmitted."""
+
+
+def exact_int(value):
+    return type(value) is int
+
+
+def exact_nonneg_int(value):
+    return type(value) is int and value >= 0
+
+
+def exact_pos_int(value):
+    return type(value) is int and value > 0
+
+
+def exact_bool(value):
+    return type(value) is bool
+
+
+def exact_str(value):
+    return type(value) is str
+
+
+def exact_hex(value, lengths=(64,)):
+    return type(value) is str and len(value) in lengths and bool(_HEX_RE.fullmatch(value))
+
+
+def nonempty_str(value, *, stripped=False, no_wildcards=False):
+    if type(value) is not str or not value.strip():
+        return False
+    if stripped and value != value.strip():
+        return False
+    if no_wildcards and any(ch in value for ch in _WILDCARDS):
+        return False
+    return True
+
+
+def _checked_record(value, cls, field_types, loc):
+    """Enforce the 4-step immutable record validator checklist before any field access:
+    1. exact type (subclasses refused);
+    2. exact tuple length BEFORE indexing/attribute access;
+    3. exact primitive type of every field (UserString / str subclass / bool-as-int refused);
+    4. caller then performs value checks.
+    """
+    if type(value) is not cls:
+        raise Refused(f'{loc}: expected exact {cls.__name__}, got {type(value).__name__}')
+    if len(value) != len(cls._fields):
+        raise Refused(f'{loc}: expected {len(cls._fields)} fields, got {len(value)}')
+    for name, expected_type, item in zip(cls._fields, field_types, value):
+        if type(item) is not expected_type:
+            raise Refused(f'{loc}.{name}: expected exact {expected_type.__name__}, got {type(item).__name__}')
+    return value
+
+
+def record_digest(record) -> str:
+    """Deterministic 64-hex SHA-256 covering every element of an immutable record (or tuple of records)."""
+    def _encode(v):
+        if isinstance(v, tuple):
+            return [_encode(x) for x in v]
+        if type(v) in (str, int, bool):
+            return v
+        raise Refused(f'record_digest: unsupported element type {type(v).__name__}')
+    payload = json.dumps(_encode(record), separators=(',', ':'), ensure_ascii=True).encode('utf-8')
+    return hashlib.sha256(payload).hexdigest()
+
+
 def _immutable_record(name: str, fields: tuple[str, ...]):
     base = namedtuple(name, fields)
 
     class Record(base, metaclass=_ImmutableRecordMeta):
         __slots__ = ()
+        _validator = None
 
         def __init__(self, *args, **kwargs):
             raise TypeError(f'{name} is immutable and cannot be re-initialised')
+
+        def _replace(self, **kw):
+            unknown = set(kw) - set(self._fields)
+            if unknown:
+                raise Refused(f'{name}._replace: unknown fields {sorted(unknown)}')
+            rebuilt = super()._replace(**kw)
+            validator = type(self)._validator
+            if validator is not None:
+                return validator(rebuilt)
+            return rebuilt
 
     Record.__name__ = name
     Record.__qualname__ = name
@@ -123,42 +201,116 @@ _HEX_RE = re.compile(r'^[0-9a-f]+$')
 _WILDCARDS = ('*', '?')
 
 
-class Refused(ValueError):
-    """Receipt, unreachable declaration, or declared-mismatches file is malformed or unadmitted."""
+def validate_cause_spec(value, loc='CauseSpec'):
+    _checked_record(value, CauseSpec, (str, str), loc)
+    if not nonempty_str(value.id, stripped=True, no_wildcards=True):
+        raise Refused(f'{loc}.id: must be a non-empty stripped string')
+    if not nonempty_str(value.label, stripped=True):
+        raise Refused(f'{loc}.label: must be a non-empty stripped string')
+    return value
 
 
-def exact_int(value):
-    return type(value) is int
+def validate_unreachable_cause(value, loc='UnreachableCause', *, repo_root: Path | None = None):
+    _checked_record(value, UnreachableCause, (str, str, str, str), loc)
+    if value.cause not in CAUSE_ID_SET:
+        raise Refused(f'{loc}.cause: unknown cause {value.cause!r}')
+    if not nonempty_str(value.reason, stripped=True):
+        raise Refused(f'{loc}.reason: must be a non-empty stripped string')
+    if not nonempty_str(value.census_path, stripped=True):
+        raise Refused(f'{loc}.census_path: must be a non-empty stripped string')
+    if not exact_hex(value.census_sha256, (64,)):
+        raise Refused(f'{loc}.census_sha256: must be 64-char lowercase hex')
+    if repo_root is not None:
+        cpath = Path(value.census_path)
+        if not cpath.is_absolute():
+            cpath = Path(repo_root) / cpath
+        if not cpath.is_file():
+            raise Refused(f'{loc}: census file not found at {cpath}')
+        actual_sha = file_sha256(cpath)
+        if actual_sha != value.census_sha256:
+            raise Refused(f'{loc}: census sha256 {actual_sha} != declared {value.census_sha256}')
+        census_doc = json.loads(cpath.read_text(encoding='utf-8'))
+        if census_doc.get('conclusion') != 'NO_SET_CARRIES_GRUDGE' or census_doc.get('grudge_sets') != 0:
+            raise Refused(f'{loc}: census {cpath} does not prove zero sets for {value.cause!r}')
+    return value
 
 
-def exact_nonneg_int(value):
-    return type(value) is int and value >= 0
+def validate_declared_random_mismatch(value, loc='DeclaredRandomMismatch'):
+    _checked_record(value, DeclaredRandomMismatch, (int, int, str, str, bool, str), loc)
+    if value.pair < 0 or value.step < 0:
+        raise Refused(f'{loc}: pair and step must be non-negative integers')
+    if not nonempty_str(value.field, stripped=True, no_wildcards=True):
+        raise Refused(f'{loc}.field: must be an exact non-empty string with no wildcards')
+    if not nonempty_str(value.reason, stripped=True):
+        raise Refused(f'{loc}.reason: must be a non-empty stripped string')
+    if value.optional:
+        if not nonempty_str(value.optional_reason, stripped=True):
+            raise Refused(f'{loc}.optional_reason: optional=true requires non-empty optional_reason')
+    elif value.optional_reason != '':
+        raise Refused(f'{loc}.optional_reason: optional=false requires empty optional_reason')
+    return value
 
 
-def exact_pos_int(value):
-    return type(value) is int and value > 0
+def validate_declared_directed_mismatch(value, loc='DeclaredDirectedMismatch'):
+    _checked_record(value, DeclaredDirectedMismatch, (str, int, str, str, bool, str), loc)
+    if not nonempty_str(value.scenario, stripped=True, no_wildcards=True):
+        raise Refused(f'{loc}.scenario: must be an exact non-empty string with no wildcards')
+    if value.step < 0:
+        raise Refused(f'{loc}.step: must be a non-negative integer')
+    if not nonempty_str(value.field, stripped=True, no_wildcards=True):
+        raise Refused(f'{loc}.field: must be an exact non-empty string with no wildcards')
+    if not nonempty_str(value.reason, stripped=True):
+        raise Refused(f'{loc}.reason: must be a non-empty stripped string')
+    if value.optional:
+        if not nonempty_str(value.optional_reason, stripped=True):
+            raise Refused(f'{loc}.optional_reason: optional=true requires non-empty optional_reason')
+    elif value.optional_reason != '':
+        raise Refused(f'{loc}.optional_reason: optional=false requires empty optional_reason')
+    return value
 
 
-def exact_bool(value):
-    return type(value) is bool
+def validate_declared_mismatches(value, loc='DeclaredMismatches'):
+    _checked_record(value, DeclaredMismatches, (str, tuple, tuple), loc)
+    if value.schema != DECLARED_MISMATCHES_SCHEMA:
+        raise Refused(f'{loc}.schema: must be {DECLARED_MISMATCHES_SCHEMA!r}')
+    seen_rand = set()
+    for idx, item in enumerate(value.random_mismatches):
+        validate_declared_random_mismatch(item, f'{loc}.random_mismatches[{idx}]')
+        key = (item.pair, item.step, item.field)
+        if key in seen_rand:
+            raise Refused(f'{loc}.random_mismatches[{idx}]: duplicate entry {key!r}')
+        seen_rand.add(key)
+    seen_dir = set()
+    for idx, item in enumerate(value.directed_mismatches):
+        validate_declared_directed_mismatch(item, f'{loc}.directed_mismatches[{idx}]')
+        key = (item.scenario, item.step, item.field)
+        if key in seen_dir:
+            raise Refused(f'{loc}.directed_mismatches[{idx}]: duplicate entry {key!r}')
+        seen_dir.add(key)
+    return value
 
 
-def exact_hex(value, lengths=(64,)):
-    return isinstance(value, str) and len(value) in lengths and bool(_HEX_RE.fullmatch(value))
+def validate_cause_registry(causes, loc='CAUSES'):
+    if type(causes) is not tuple:
+        raise Refused(f'{loc}: must be exact tuple, got {type(causes).__name__}')
+    seen = set()
+    for idx, item in enumerate(causes):
+        validate_cause_spec(item, f'{loc}[{idx}]')
+        if item.id in seen:
+            raise Refused(f'{loc}[{idx}]: duplicate cause id {item.id!r}')
+        seen.add(item.id)
+    return causes
 
 
-def nonempty_str(value, *, stripped=False, no_wildcards=False):
-    if not isinstance(value, str) or not value.strip():
-        return False
-    if stripped and value != value.strip():
-        return False
-    if no_wildcards and any(ch in value for ch in _WILDCARDS):
-        return False
-    return True
+CauseSpec._validator = staticmethod(validate_cause_spec)
+UnreachableCause._validator = staticmethod(validate_unreachable_cause)
+DeclaredRandomMismatch._validator = staticmethod(validate_declared_random_mismatch)
+DeclaredDirectedMismatch._validator = staticmethod(validate_declared_directed_mismatch)
+DeclaredMismatches._validator = staticmethod(validate_declared_mismatches)
 
 
 def check_exact_keys(mapping, expected, loc):
-    if not isinstance(mapping, dict):
+    if type(mapping) is not dict:
         raise Refused(f'{loc}: must be a JSON object')
     actual = set(mapping)
     if actual != expected:
@@ -219,44 +371,32 @@ def validate_registered_range(registered_range, loc='registered_range'):
 
 
 def _validate_unreachable_entries(entries, loc, *, repo_root: Path | None = None) -> tuple:
-    if not isinstance(entries, (list, tuple)):
+    if type(entries) not in (list, tuple):
         raise Refused(f'{loc}: must be a list or tuple')
     seen = set()
     validated = []
     for idx, raw_item in enumerate(entries):
         iloc = f'{loc}[{idx}]'
-        item = raw_item._asdict() if isinstance(raw_item, UnreachableCause) else raw_item
-        check_exact_keys(item, UNREACHABLE_ENTRY_KEYS, iloc)
-        cause = item['cause']
-        if cause not in CAUSE_ID_SET:
-            raise Refused(f'{iloc}: unknown cause {cause!r}')
-        if cause in seen:
-            raise Refused(f'{iloc}: duplicate unreachable cause {cause!r}')
-        seen.add(cause)
-        if not nonempty_str(item['reason'], stripped=True):
-            raise Refused(f'{iloc}: reason must be a non-empty stripped string')
-        if not nonempty_str(item['census_path'], stripped=True):
-            raise Refused(f'{iloc}: census_path must be a non-empty stripped string')
-        if not exact_hex(item['census_sha256'], (64,)):
-            raise Refused(f'{iloc}: census_sha256 must be 64-char lowercase hex')
-        if repo_root is not None:
-            cpath = Path(item['census_path'])
-            if not cpath.is_absolute():
-                cpath = Path(repo_root) / cpath
-            if not cpath.is_file():
-                raise Refused(f'{iloc}: census file not found at {cpath}')
-            actual_sha = file_sha256(cpath)
-            if actual_sha != item['census_sha256']:
-                raise Refused(f'{iloc}: census sha256 {actual_sha} != declared {item["census_sha256"]}')
-            census_doc = json.loads(cpath.read_text(encoding='utf-8'))
-            if census_doc.get('conclusion') != 'NO_SET_CARRIES_GRUDGE' or census_doc.get('grudge_sets') != 0:
-                raise Refused(f'{iloc}: census {cpath} does not prove zero sets for {cause!r}')
-        validated.append(UnreachableCause(
-            cause=cause,
-            reason=item['reason'],
-            census_path=item['census_path'],
-            census_sha256=item['census_sha256'],
-        ))
+        if type(raw_item) is UnreachableCause:
+            rec = validate_unreachable_cause(raw_item, iloc, repo_root=repo_root)
+        elif type(raw_item) is dict:
+            check_exact_keys(raw_item, UNREACHABLE_ENTRY_KEYS, iloc)
+            rec = validate_unreachable_cause(
+                UnreachableCause(
+                    cause=raw_item['cause'],
+                    reason=raw_item['reason'],
+                    census_path=raw_item['census_path'],
+                    census_sha256=raw_item['census_sha256'],
+                ),
+                iloc,
+                repo_root=repo_root,
+            )
+        else:
+            raise Refused(f'{iloc}: expected UnreachableCause or dict, got {type(raw_item).__name__}')
+        if rec.cause in seen:
+            raise Refused(f'{iloc}: duplicate unreachable cause {rec.cause!r}')
+        seen.add(rec.cause)
+        validated.append(rec)
     return tuple(validated)
 
 
@@ -538,10 +678,10 @@ def evaluate_verdict(
     )
     failures: list[str] = []
 
-    unreachable_by_cause = {
-        (u.cause if isinstance(u, UnreachableCause) else u['cause']): u
-        for u in unreachable_declarations
-    }
+    validated_unreach = _validate_unreachable_entries(
+        unreachable_declarations, 'unreachable_declarations', repo_root=repo_root
+    )
+    unreachable_by_cause = {u.cause: u for u in validated_unreach}
     receipt_unreach = {u['cause']: u for u in receipt['unreachable_causes']}
     if set(unreachable_by_cause) != set(receipt_unreach):
         failures.append(
@@ -564,22 +704,32 @@ def evaluate_verdict(
                     f'cause {cid!r} has only {total_tr} total triggers (minimum {MIN_TRIGGERS} required)'
                 )
 
-    if isinstance(declared_mismatches, DeclaredMismatches):
-        rand_items = declared_mismatches.random_mismatches
-        dir_items = declared_mismatches.directed_mismatches
+    if declared_mismatches is None:
+        dm_rec = DeclaredMismatches(DECLARED_MISMATCHES_SCHEMA, (), ())
+    elif type(declared_mismatches) is DeclaredMismatches:
+        dm_rec = validate_declared_mismatches(declared_mismatches, 'declared_mismatches')
+    elif type(declared_mismatches) is dict:
+        check_exact_keys(declared_mismatches, DECLARED_FILE_KEYS, 'declared_mismatches')
+        dm_rec = validate_declared_mismatches(DeclaredMismatches(
+            schema=declared_mismatches['schema'],
+            random_mismatches=tuple(
+                e if type(e) is DeclaredRandomMismatch else DeclaredRandomMismatch(
+                    e['pair'], e['step'], e['field'], e['reason'], e['optional'], e['optional_reason']
+                )
+                for e in declared_mismatches['random_mismatches']
+            ),
+            directed_mismatches=tuple(
+                e if type(e) is DeclaredDirectedMismatch else DeclaredDirectedMismatch(
+                    e['scenario'], e['step'], e['field'], e['reason'], e['optional'], e['optional_reason']
+                )
+                for e in declared_mismatches['directed_mismatches']
+            ),
+        ), 'declared_mismatches')
     else:
-        dm = declared_mismatches or {}
-        rand_items = dm.get('random_mismatches', ())
-        dir_items = dm.get('directed_mismatches', ())
+        raise Refused(f'declared_mismatches: expected DeclaredMismatches or dict, got {type(declared_mismatches).__name__}')
 
-    rand_declared = {
-        ((e.pair, e.step, e.field) if isinstance(e, DeclaredRandomMismatch) else (e['pair'], e['step'], e['field'])): e
-        for e in rand_items
-    }
-    dir_declared = {
-        ((e.scenario, e.step, e.field) if isinstance(e, DeclaredDirectedMismatch) else (e['scenario'], e['step'], e['field'])): e
-        for e in dir_items
-    }
+    rand_declared = {(e.pair, e.step, e.field): e for e in dm_rec.random_mismatches}
+    dir_declared = {(e.scenario, e.step, e.field): e for e in dm_rec.directed_mismatches}
 
     rand_obs_set = set(random_obs)
     dir_obs_set = set(directed_obs)
@@ -587,15 +737,13 @@ def evaluate_verdict(
     for key in sorted(rand_obs_set - set(rand_declared)):
         failures.append(f'unnamed random-play mismatch: pair={key[0]} step={key[1]} field={key[2]}')
     for key, entry in sorted(rand_declared.items()):
-        is_opt = entry.optional if isinstance(entry, DeclaredRandomMismatch) else entry.get('optional', False)
-        if key not in rand_obs_set and not is_opt:
+        if key not in rand_obs_set and not entry.optional:
             failures.append(f'unobserved named random-play mismatch: pair={key[0]} step={key[1]} field={key[2]}')
 
     for key in sorted(dir_obs_set - set(dir_declared)):
         failures.append(f'unnamed directed mismatch: scenario={key[0]} step={key[1]} field={key[2]}')
     for key, entry in sorted(dir_declared.items()):
-        is_opt = entry.optional if isinstance(entry, DeclaredDirectedMismatch) else entry.get('optional', False)
-        if key not in dir_obs_set and not is_opt:
+        if key not in dir_obs_set and not entry.optional:
             failures.append(f'unobserved named directed mismatch: scenario={key[0]} step={key[1]} field={key[2]}')
 
     # Guard: a cause mismatch count without corresponding observed divergences is refused.
