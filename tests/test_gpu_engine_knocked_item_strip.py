@@ -474,5 +474,62 @@ class NativeCarryKnockedTests(unittest.TestCase):
         self.assertEqual(self.codes(holding=False, giver=False, revision=APRIL), set())
 
 
+
+# The direct-world materialization payload ------------------------------------------------------------------------------
+LEDGER_LINES = ['|switch|p1a: Dusclops|Dusclops, L84|210/210', '|switch|p2a: Snorlax|Snorlax, L74|400/400', '|turn|1',
+    '|move|p1a: Dusclops|Knock Off|p2a: Snorlax', '|-damage|p2a: Snorlax|372/400',
+    '|-enditem|p2a: Snorlax|Leftovers|[from] move: Knock Off|[of] p1a: Dusclops', '|turn|2',
+    '|move|p2a: Snorlax|Trick|p1a: Dusclops', '|-activate|p2a: Snorlax|move: Trick|[of] p1a: Dusclops',
+    '|-enditem|p1a: Dusclops|Choice Band|[silent]|[from] move: Trick', '|-item|p2a: Snorlax|Choice Band|[from] move: Trick',
+    '|turn|3', '|switch|p2a: Swellow|Swellow, L82|240/240']
+LEDGER_BACK = ['|turn|4', '|switch|p2a: Snorlax|Snorlax, L74|372/400']
+
+
+class MaterializationKnockedMarkTests(unittest.TestCase):
+    """local_showdown's direct-world payload (_apply_public_item_materialization_state over the ledger's own snapshot) carries
+    the knocked-off mark with a received item, so the bridge no longer clears itemKnockedOff and the simulator decides the
+    item's fate at re-entry. The giver of that item is always item_removed, so production materialization of this state
+    stays blocked; the payload is still exact."""
+
+    def payload(self, lines, revision):
+        from pokezero import showdown
+        from pokezero.belief import PublicBattleBeliefEngine
+        from pokezero.local_showdown import _apply_public_item_materialization_state
+        engine = PublicBattleBeliefEngine.from_events([showdown._public_event_from_line(x) for x in lines], simulator_revision=revision)
+        out = {}
+        for side, names in (('p1', ('Dusclops',)), ('p2', ('Snorlax', 'Swellow'))):
+            rows = [{'species': name} for name in names];blockers = set()
+            _apply_public_item_materialization_state(rows, engine.snapshot().side(side), blockers, knocked_off=engine.knocked_off_keys())
+            out[side] = (rows, blockers)
+        return out
+
+    def test_the_marked_holder_keeps_its_mark_in_the_payload(self):
+        for revision in (DECEMBER, APRIL):
+            with self.subTest(revision=revision[:8]):
+                out = self.payload(LEDGER_LINES, revision)
+                self.assertEqual(out['p2'][0][0], {'species': 'Snorlax', 'currentItem': 'Choice Band', 'itemKnockedOff': True})
+                self.assertEqual(out['p2'][0][1], {'species': 'Swellow'})
+                self.assertEqual(out['p1'][1], {'item-state-removed:Dusclops'})        # the giver: production stays blocked
+                back = self.payload(LEDGER_LINES + LEDGER_BACK, revision)['p2']
+                if revision == DECEMBER:                                               # the ledger's strip: removed, blocked
+                    self.assertEqual((back[0][0], back[1]), ({'species': 'Snorlax'}, {'item-state-removed:Snorlax'}))
+                else:
+                    self.assertEqual(back[0][0], {'species': 'Snorlax', 'currentItem': 'Choice Band', 'itemKnockedOff': True})
+
+    def test_a_never_knocked_receiver_carries_no_mark(self):
+        lines = [x for x in LEDGER_LINES if 'Knock Off' not in x and '-damage' not in x]
+        out = self.payload(lines, DECEMBER)
+        self.assertEqual(out['p2'][0][0], {'species': 'Snorlax', 'currentItem': 'Choice Band'})
+
+    def test_the_bridge_carries_the_mark_and_refuses_a_malformed_one(self):
+        from pathlib import Path
+        text = (Path(__file__).resolve().parents[1] / 'scripts' / 'battle_bridge.mjs').read_text()
+        body = text[text.index('function applyKnownCurrentItem('):text.index('function applySelfActiveRequestState(')]
+        self.assertIn('pokemon.itemKnockedOff = knockedOff === true;', body)
+        self.assertIn('typeof knockedOff !== "boolean"', body)
+        self.assertNotIn('pokemon.itemKnockedOff = false;', body)
+        self.assertIn('row.currentItem, sideId, row.species, row.itemKnockedOff)', text)
+
+
 if __name__ == '__main__':
     unittest.main()
