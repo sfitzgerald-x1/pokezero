@@ -268,11 +268,11 @@ class DragEntryTieHookTests(unittest.TestCase):
             text=True,
         ))
 
-    def _assert_two_tied_sorts(self, r, bit):
+    def _assert_drag_tie(self, r, bit, *, expected_updates):
         drag = [e for e in r['events'] if e['kind'] == 'COUPLED' and e['role'] == 'drag_entry_tie']
         upd = [e for e in r['events'] if e['kind'] == 'INERT_EACH_EVENT_TIE' and e.get('event') == 'Update']
         self.assertEqual([(e['side'], e['raw']) for e in drag], [(0, bit)])
-        self.assertEqual(len(upd), 1, r['events'])
+        self.assertEqual(len(upd), expected_updates, r['events'])
         self.assertEqual(r['speedOrder'], [bit, 1 - bit])
 
     def test_roar_and_whirlwind_equal_speed_drag_couples_drag_entry_tie_both_orders(self):
@@ -280,7 +280,8 @@ class DragEntryTieHookTests(unittest.TestCase):
         for r in self.out['direct']:
             with self.subTest(move=r['move'], bit=r['bit']):
                 self.assertIsNone(r['error'], r)
-                self._assert_two_tied_sorts(r, r['bit'])
+                # Equal-Speed leads tie on Turn-2's pre-switch Update plus post-drag & residual Updates.
+                self._assert_drag_tie(r, r['bit'], expected_updates=3)
 
     def test_non_resuming_voluntary_equal_speed_switch_plus_drag_no_collision(self):
         self.assertEqual(len(self.out['vol_plus_drag']), 4)
@@ -313,7 +314,8 @@ class DragEntryTieHookTests(unittest.TestCase):
             with self.subTest(bit=r['bit']):
                 self.assertIsNone(r['error'], r)
                 self.assertEqual((r['p1Speed'], r['p2RawSpeed'], r['p2Speed']), (96, 96, 96))
-                self._assert_two_tied_sorts(r, r['bit'])
+                # Equal effective Speed (96 == 96) ties on move Update and residual Update.
+                self._assert_drag_tie(r, r['bit'], expected_updates=2)
         un = self.out['unequal_raw']
         self.assertIsNone(un['error'], un)
         self.assertEqual((un['p1Speed'], un['p2RawSpeed'], un['p2Speed']), (96, 97, 97))
@@ -324,7 +326,8 @@ class DragEntryTieHookTests(unittest.TestCase):
             with self.subTest(bit=r['bit']):
                 self.assertIsNone(r['error'], r)
                 self.assertEqual((r['p1Speed'], r['p2RawSpeed'], r['p2Speed']), (96, 96, 24))
-                self._assert_two_tied_sorts(r, r['bit'])
+                # Exactly 2 tied sorts: drag_entry_tie in runSwitch + 1 Update before updateSpeed() sets 24.
+                self._assert_drag_tie(r, r['bit'], expected_updates=1)
 
     def test_captain_audit_case2_quick_claw_forced_true_ties_then_refuses_endturn(self):
         rows = self.out['quick_claw_forced']
@@ -333,17 +336,23 @@ class DragEntryTieHookTests(unittest.TestCase):
         self.assertEqual(sum(r['bit'] == 1 for r in rows), 12)
         for r in rows:
             self.assertEqual((r['p1Speed'], r['p2RawSpeed'], r['p2Speed']), (96, 96, 65535))
-            self._assert_two_tied_sorts(r, r['bit'])
+            # Exactly 2 tied sorts before updateSpeed() sets 65535, then QUICK_CLAW refusal at endTurn.
+            self._assert_drag_tie(r, r['bit'], expected_updates=1)
             self.assertIn('SPIKE_UNRESOLVED:QUICK_CLAW', r['error'])
             self.assertTrue(any(e['kind'] == 'UNRESOLVED' and e['role'] == 'QUICK_CLAW' for e in r['events']))
 
     def test_captain_audit_case3_unequal_effective_speed_ties_on_raw_speed(self):
-        for name, expected_eff in (('fresh_swiftswim', 192), ('fresh_machobrace', 48), ('cleared_stage', 96)):
+        specs = (
+            ('fresh_swiftswim', 192, 1),
+            ('fresh_machobrace', 48, 1),
+            ('cleared_stage', 96, 2),
+        )
+        for name, expected_eff, expected_upd in specs:
             for r in self.out[name]:
                 with self.subTest(case=name, bit=r['bit']):
                     self.assertIsNone(r['error'], r)
                     self.assertEqual((r['p1Speed'], r['p2RawSpeed'], r['p2Speed']), (96, 96, expected_eff))
-                    self._assert_two_tied_sorts(r, r['bit'])
+                    self._assert_drag_tie(r, r['bit'], expected_updates=expected_upd)
 
     def test_unmatched_shuffle_and_legacy_v3_tape_stop_unresolved(self):
         un = self.out['unmatched_shuffle']
