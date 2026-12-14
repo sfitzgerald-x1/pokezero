@@ -563,6 +563,7 @@ class CollectorLane:
         self.compiled = False
         self.compile_seconds = None
         self.lowering_id = None
+        self.successor_host = None
 
     def start(self, initialized, truth, *, stream_id, sampling_seed=1):
         import jax
@@ -643,6 +644,8 @@ class CollectorLane:
         status = int(np.asarray(carry.status)[0])
         from .v5_device_rollout import REFUSED
         refused = np.asarray([status == REFUSED])
+        if _PERSIST['dir'] is not None:
+            self.successor_host = jax.device_get(carry)      # the successor carry, kept for the persisted D shard
         return LaneStep(record, rows, carry.state, status, refused)
 
 
@@ -1113,6 +1116,7 @@ class PairObserver:
             for name in ('numeric_features', 'categorical_ids', 'token_type_ids', 'attention_mask', 'legal_action_mask'):
                 views[seat][name] = np.asarray(out.frames[name][seat])
         self.pending = dict(state=_host_state(carry.state), engine_state_sha256=_tree_digest(carry.state),
+            successor=self.lane.successor_host,
             observations=views, view_consistent=consistent,
             trackers=jax.device_get(carry.public),
             errors=[int(np.asarray(o.error)[0]) for o in observations], requested=np.asarray(requested)[0].tolist(),
@@ -1364,28 +1368,57 @@ def refusal_reason(text):
 
 
 def _tree_digest(tree):
-    """sha256 over a pytree's leaves (host copies), in flattening order."""
-    import jax
-    leaves = jax.tree_util.tree_leaves(jax.device_get(tree))
-    return _tensor_digest({f'{i:05d}': leaf for i, leaf in enumerate(leaves)})
+    from .a2_digest import tree_digest
+    return tree_digest(tree)
 
 
 def _tensor_digest(arrays):
-    """sha256 over a mapping of arrays (or mappings of arrays), in key order: name, dtype, shape and raw bytes."""
-    h = hashlib.sha256()
-    def feed(prefix, value):
-        if isinstance(value, dict):
-            for key in sorted(value):
-                feed(f'{prefix}/{key}', value[key])
-            return
-        a = np.ascontiguousarray(np.asarray(value))
-        h.update(f'{prefix}|{a.dtype.str}|{a.shape}|'.encode())
-        h.update(a.tobytes())
-    feed('', arrays)
-    return h.hexdigest()
+    from .a2_digest import leaves_digest
+    return leaves_digest(arrays)
 
 
 _TIMING = {'out': None}
+_PERSIST = {'dir': None, 'bytes': 0, 'units': 0}
+MASK_FIELDS = ('requested', 'policy_valid', 'trainable', 'semantic_mask', 'hidden_mask')
+D_FIELDS = ('numeric_features', 'categorical_ids', 'token_type_ids', 'attention_mask', 'legal_action_mask')
+
+
+def persist_unit(unit, observer_rows):
+    """One compressed npz shard per unit (pair or witness case) of the D side as the collector produced it, keyed by
+    (step, seat): the D tensors, the five masks, the compacted learner rows, and per step the successor carry's
+    leaves; plus a replay index tying each (step, seat) to its boundary record (owner lines and requests) in
+    boundaries.jsonl(.gz), so W and P can be re-run on CPU against stored D."""
+    import jax
+    if _PERSIST['dir'] is None:
+        return None
+    arrays, index, carried = {}, [], set()
+    for item in observer_rows:
+        pending = item['pending']
+        if pending is None:
+            continue
+        step, seat = int(item['index']), int(item['seat'])
+        view = pending['observations'][seat]
+        frames = pending['lane'].frames
+        for name in D_FIELDS:
+            arrays[f'{step}/{seat}/d/{name}'] = np.asarray(view[name])
+        for name in MASK_FIELDS:
+            if name in frames:
+                arrays[f'{step}/{seat}/mask/{name}'] = np.asarray(frames[name][seat])
+        for k, row in enumerate(r for r in pending['lane'].rows if int(r['owners']) == seat):
+            for field, value in row.items():
+                arrays[f'{step}/{seat}/row{k}/{field}'] = np.asarray(value)
+        if step not in carried and pending.get('successor') is not None:
+            for i, leaf in enumerate(jax.tree_util.tree_leaves(pending['successor'])):
+                arrays[f'{step}/carry/{i:05d}'] = np.asarray(leaf)
+            carried.add(step)
+        index.append(dict(step=step, seat=seat, boundary=dict(case=unit, step=step)))
+    name = unit.replace('/', '__').replace(':', '_') + '.npz'
+    path = _PERSIST['dir'] / name
+    np.savez_compressed(path, **arrays)
+    size = path.stat().st_size
+    _PERSIST['bytes'] += size
+    _PERSIST['units'] += 1
+    return dict(shard=name, bytes=size, sha256=hashlib.sha256(path.read_bytes()).hexdigest(), keys=index)
 _MANIFEST = {'m': None}
 
 
@@ -2140,6 +2173,7 @@ def main(argv=None):
                    'called with (its weights never reach an observation)')
     p.add_argument('--actor-archive-sha256', default=None)
     p.add_argument('--no-p', action='store_true', help='run without the Python owner view (P)')
+    p.add_argument('--no-persist-d', action='store_true', help='do not persist the D shards (development only)')
     p.add_argument('--trial', action='store_true', help='a TRIAL run (non-qualifying): recorded in run.json')
     p.add_argument('--universe', default=None, help='a declared belief universe file: the witness literal source is '
                    'compiled from exactly it; the run\'s witnesses must equal its bound scenarios')
@@ -2217,6 +2251,10 @@ def main(argv=None):
     facts_out = (out / 'facts.jsonl').open('x')
     a1_out = (out / 'a1_source.jsonl').open('x')
     _TIMING['out'] = (out / 'timing.jsonl').open('x')
+    if not a.no_persist_d:
+        _PERSIST['dir'] = out / 'd_shards'
+        _PERSIST['dir'].mkdir()
+    replay_out = (out / 'replay.jsonl').open('x')
     import gzip
     boundaries_out = gzip.open(out / 'boundaries.jsonl.gz', 'xt') if a.pairs else (out / 'boundaries.jsonl').open('x')
     witnesses_run = []
@@ -2311,6 +2349,10 @@ def main(argv=None):
                         pairs_out.write(R.canonical_line(R.to_jsonable(pair_row)))
                         rows_out.flush();pairs_out.flush()
                         note_unit(units, f'pair:{pair}', pair_row, rows)
+                        shard = persist_unit(f'pair:{pair}', worker.observer.rows)
+                        if shard is not None:
+                            replay_out.write(json.dumps(dict(unit=f'pair:{pair}', **shard), sort_keys=True) + '\n')
+                            replay_out.flush()
                         summary.update(pair_row['counts'])
                         run_removed.update(pair_row['removed_line_kinds'])
                         run_law_refused = _add_optional(run_law_refused, pair_row['request_law_refused_boundaries'])
@@ -2379,6 +2421,10 @@ def main(argv=None):
                         cases_out.write(R.canonical_line(R.to_jsonable(dict(case_row, scenario_path=str(path)))))
                         rows_out.flush();cases_out.flush()
                         note_unit(units, case_row['case'], case_row, rows)
+                        shard = persist_unit(case_row['case'], worker.observer.rows)
+                        if shard is not None:
+                            replay_out.write(json.dumps(dict(unit=case_row['case'], **shard), sort_keys=True) + '\n')
+                            replay_out.flush()
                         summary.update(case_row['counts'])
                         run_removed.update(case_row['removed_line_kinds'])
                         run_law_refused = _add_optional(run_law_refused, case_row['request_law_refused_boundaries'])
@@ -2400,6 +2446,8 @@ def main(argv=None):
             corrupt=a.anchor_corrupt, set_source=recipe['set_source'], set_source_root=recipe['set_source_root'],
             mechanics_root=str(a.showdown_root), tree=a.tree,
             real_wire=False, max_steps=a.max_steps, manifest_sha256=manifest_sha256, trial=bool(a.trial),
+            d_shards=dict(dir='d_shards', units=_PERSIST['units'], bytes=_PERSIST['bytes'], index='replay.jsonl')
+                     if _PERSIST['dir'] is not None else None,
             node_path=node_identity['path'], node_sha256=node_identity['sha256'], node_version=node_identity['version'],
             arch=node_identity['arch'],
             d_execution=('eager_cpu' if a.execution == 'eager' else 'compiled_gpu' if _backend() == 'gpu' else 'compiled_cpu'),
