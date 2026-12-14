@@ -20,7 +20,9 @@ Faults:
 - pp_shared: no Sleep Talk caller Pressure charge (the pre-24c80eef form). D drops caller_move from the device move
   hook, so its caller block never runs. W masks opposing Pressure off for a Sleep-Talk-called record_move, whose own
   charge is already zero, so only the caller's extra disappears. P makes the called-move caller charge a no-op.
-- item_shared: a knocked-off Pokemon keeps a received item at its next switch-in (no December strip).
+- item_shared: a knocked-off Pokemon keeps a received item at its next switch-in or drag-in (no December strip). The
+  device and wire strip gates return False. The belief ledger's rule rows are replaced by copies whose knocked-off
+  field is False.
 - sleep_shared: the skipped-sleep refund at re-entry instead of at departure (the April timing).
 item_shared and sleep_shared are declared by their target names on all three readers. install() refuses, naming every
 missing target, until the fixed reader code exists in this tree: the knocked-off item strip at switch-in (wire and
@@ -42,11 +44,12 @@ TARGETS = {
         'W': ('gpu_engine.public_moves', 'record_move'),
         'P': ('pokezero.belief', 'PublicBattleBeliefEngine._charge_called_pressure_pp'),
     },
-    # The December knocked-off strip: the device and wire names the fixes are to add (checked, not assumed), and the
-    # belief ledger's revision rule.
+    # The December knocked-off strip at every arrival. D and W: the gate each reader's strip is called under (patched to
+    # False, the April form). P: the strip is inline in the switch-in handler, so the seam is the knocked-off field of
+    # the registered rule rows, replaced on copied rows only (the Sleep Talk rule in the same rows is untouched).
     'item_shared': {
-        'D': ('gpu_engine.engine_device_public_hooks', 'knocked_item_strip'),
-        'W': ('gpu_engine.public_items', 'knocked_item_strip'),
+        'D': ('gpu_engine.engine_device_public_hooks', 'knocked_item_lost_on_switch_in'),
+        'W': ('gpu_engine.public_items', 'knocked_item_lost_on_switch_in'),
         'P': ('pokezero.belief', '_SIMULATOR_RULES'),
     },
     # The December refund at departure, in all three readers.
@@ -55,6 +58,12 @@ TARGETS = {
         'W': ('gpu_engine.public_sleep', 'sleep_refund_at_departure'),
         'P': ('pokezero.belief', 'PublicBattleBeliefEngine._sleep_refund_at_departure'),
     },
+}
+
+# Further names that must exist for a fault to have something to revert: the strip itself, gated by the targets above.
+REQUIRED = {
+    'item_shared': (('gpu_engine.engine_device_public_hooks', 'strip_knocked_on_arrival'),
+                    ('gpu_engine.public_items', 'strip_knocked_on_arrival')),
 }
 
 _INSTALLED: dict = {}
@@ -87,6 +96,8 @@ def _require(name):
         owner, obj = _resolve(module, path)
         if obj is None:missing.append(f'{reader}: {module}.{path}')
         else:found[reader] = (owner, path.split('.')[-1], obj, f'{module}.{path}')
+    for module, path in REQUIRED.get(name, ()):
+        if _resolve(module, path)[1] is None:missing.append(f'required: {module}.{path}')
     if missing:
         raise FaultRefused(f'{name}: the fixed reader code is not in this tree, so there is nothing to revert: '
                            + '; '.join(missing))
@@ -122,13 +133,34 @@ def _pp_shared(found):
     return [(owner, attr, device_move), (owner_w, attr_w, wire_record_move), (owner_p, attr_p, python_charge)]
 
 
+def _item_shared(found):
+    owner_d, attr_d, gate_d, _ = found['D']
+
+    @functools.wraps(gate_d)
+    def device_gate(*args, **kwargs):
+        return False
+
+    owner_w, attr_w, gate_w, _ = found['W']
+
+    @functools.wraps(gate_w)
+    def wire_gate(*args, **kwargs):
+        return False
+
+    owner_p, attr_p, rows, _ = found['P']
+    field = 'knocked_off_item_lost_on_switch_in'
+    if not rows or any(field not in getattr(r, '_fields', ()) for r in rows):
+        raise FaultRefused(f'item_shared: pokezero.belief._SIMULATOR_RULES has no {field} field')
+    april = type(rows)(r._replace(**{field: False}) for r in rows)
+    return [(owner_d, attr_d, device_gate), (owner_w, attr_w, wire_gate), (owner_p, attr_p, april)]
+
+
 def _not_yet(name):
     def build(found):
         raise FaultRefused(f'{name}: targets exist but this fault has not been written against them yet')
     return build
 
 
-_BUILD = {'pp_shared': _pp_shared, 'item_shared': _not_yet('item_shared'), 'sleep_shared': _not_yet('sleep_shared')}
+_BUILD = {'pp_shared': _pp_shared, 'item_shared': _item_shared, 'sleep_shared': _not_yet('sleep_shared')}
 
 
 def install(name):
