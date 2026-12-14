@@ -138,6 +138,12 @@ class WireOwner:
             self.requests += sum(1 for x in lines if x.startswith('|request|'))
         except Exception as error:
             self.refusal = 'feed: %s: %s' % (type(error).__name__, str(error)[:500])
+            import hashlib, re
+            cause = error.__cause__ or error.__context__
+            match = re.search(r'sha256=([0-9a-f]{64})', str(error))
+            line = next((x for x in lines if match and hashlib.sha256(x.encode()).hexdigest() == match.group(1)), None)
+            self.diagnosis = dict(cause=None if cause is None else '%s: %s' % (type(cause).__name__, str(cause)[:500]),
+                                  line=line)
 
     def view(self, request_line):
         import numpy as np
