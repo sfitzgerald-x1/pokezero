@@ -357,7 +357,7 @@ def load_inputs(args):
         encoder_masks['set_posterior_law']=posterior_law_flag.check(law,context='protocol constructor')
     if getattr(args,'self_moves',False)is True:encoder_masks['self_moves']=True   # the served archive's self_moves: B2 encodes own moves/PP
     catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),load_showdown_dex_cached(args.showdown_root),
-        vocab,checkpoint_sha256=contract.checkpoint_sha256,feature_masks=encoder_masks)
+        vocab,simulator_revision=revision,checkpoint_sha256=contract.checkpoint_sha256,feature_masks=encoder_masks)
     bound=device_public_worlds.compile_source(source,metadata,expected_source_hash=contract.belief_set_source_hash,
         expected_source_rows_sha256=v5_contract.source_variant_census(source)['source_rows_sha256'])
     masks=contract.encoder_masks();masks['opponent_tendency_stats_block']=masks.pop('stats_block')

@@ -130,6 +130,8 @@ class DirectSpanDiagnosticTests(unittest.TestCase):
   physical='action_history absorption encore focus_punch linked_traps phazing pressure self_destruct sleep_talk solar_beam weather'.split()
   for name in physical+['engine_retained_encoder_driver','engine_kernel_frame_risk','engine_full_v4_event_device','engine_lifecycle_event_device','benchmark_capture_gap_census']:
    ref=TIER_D_SOURCE if name in ('combat','pursuit') else 'b8092a85'
+   if name == 'encore':
+    ref = '50d75bef1fa8ded776b20739dde457d691be88b7'  # Reviewed target 24c80eef Encore duration change (drop !willMove +1).
    if name == 'phazing':
     ref = CURRENT_TRANSITION  # The Toxic SwitchIn fix changes the table-free drag path.
    path='gpu_engine/'+name+'.py'

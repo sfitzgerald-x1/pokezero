@@ -1,0 +1,235 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "pin_n4_knockoff_trick_forced_repl_and_control",
+ "note": "N4 target 24c80eef (#12374): forced-replacement switch-in strip, second Knock Off on a Tricked item, itemless Trick fail, and Sticky Hold control. Banette knocks off Snorlax; Kecleon Tricks Leftovers onto Snorlax (heals); Snorlax switches out to L5 Starmie (keeps Leftovers on bench), Banette KOs Starmie, Snorlax enters as forced replacement and loses Leftovers; p1 Starmie Tricks Leftovers onto Snorlax again (heals), Banette knocks it off a second time; itemless Kecleon's Trick fails; Sticky Hold Muk blocks Knock Off and keeps Leftovers across switch-out/switch-in.",
+ "teams": [
+  [
+   {
+    "species": "Banette",
+    "moves": [
+     "knockoff",
+     "shadowball",
+     "splash",
+     "protect"
+    ],
+    "ability": "Insomnia",
+    "item": "Leftovers",
+    "level": 85
+   },
+   {
+    "species": "Kecleon",
+    "moves": [
+     "trick",
+     "return",
+     "shadowball",
+     "splash"
+    ],
+    "ability": "Color Change",
+    "item": "Leftovers",
+    "level": 85
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "trick",
+     "surf",
+     "recover",
+     "splash"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "level": 85
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "peck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   }
+  ],
+  [
+   {
+    "species": "Snorlax",
+    "moves": [
+     "splash",
+     "bodyslam",
+     "protect",
+     "rest"
+    ],
+    "ability": "Thick Fat",
+    "item": "Leftovers",
+    "level": 70
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "level": 5
+   },
+   {
+    "species": "Muk",
+    "moves": [
+     "splash",
+     "sludgebomb",
+     "protect",
+     "rest"
+    ],
+    "ability": "Sticky Hold",
+    "item": "Leftovers",
+    "level": 70
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "peck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "switch 2",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "switch 1",
+   "switch 2"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   null,
+   "switch 1"
+  ],
+  [
+   "switch 3",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "switch 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "switch 2",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "switch 1",
+   "switch 3"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 3",
+   "switch 1"
+  ],
+  [
+   "move 3",
+   "switch 3"
+  ]
+ ],
+ "axes": [
+  {
+   "name": "knock_roll",
+   "steps": [
+    0
+   ],
+   "field": "draws.0.5",
+   "values": [
+    0,
+    15
+   ]
+  }
+ ],
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond"
+ ]
+}

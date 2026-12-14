@@ -48,4 +48,4 @@ for(const switching of [true,false]){
  b.actions.useMove('pursuit',p,q);pursuit.push({switching,threshold});b.destroy();
 }
 process.stdout.write(JSON.stringify({native_choice_ids:nativeIds,always_hit_native_ids:always,counts,fnv64:checksum.toString(),pursuit,
- combinations,metadata,pinned_source:'f76228a1354b5d0f307ca2d16101294ad3a2308b'}));
+ combinations,metadata,pinned_source:'24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'}));

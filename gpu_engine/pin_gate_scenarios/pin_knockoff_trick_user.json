@@ -1,0 +1,197 @@
+{
+  "schema": "pokezero.effect_probe.scenario.v1",
+  "move": "pin_knockoff_trick_user",
+  "pin_cause": "knock_off_then_trick",
+  "note": "Cause 7: Houndoom knocks off Blissey, then knocked-off Blissey Tricks Choice Band (succeeds in Dec, fails in Apr) and loses it on next switch-in.",
+  "teams": [
+    [
+      {
+        "species": "Houndoom",
+        "level": 75,
+        "ability": "Flash Fire",
+        "item": "Leftovers",
+        "moves": [
+          "knockoff",
+          "protect",
+          "splash",
+          "crunch"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Blissey",
+        "level": 75,
+        "ability": "Serene Grace",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "softboiled",
+          "protect",
+          "seismictoss"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "peck"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ]
+      },
+      {
+        "species": "Metagross",
+        "level": 75,
+        "ability": "Clear Body",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "meteormash",
+          "earthquake"
+        ]
+      }
+    ],
+    [
+      {
+        "species": "Blissey",
+        "level": 75,
+        "ability": "Serene Grace",
+        "item": "Leftovers",
+        "moves": [
+          "trick",
+          "softboiled",
+          "protect",
+          "splash"
+        ]
+      },
+      {
+        "species": "Snorlax",
+        "level": 75,
+        "ability": "Thick Fat",
+        "item": "Leftovers",
+        "moves": [
+          "bodyslam",
+          "protect",
+          "rest",
+          "splash"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "peck"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ]
+      },
+      {
+        "species": "Metagross",
+        "level": 75,
+        "ability": "Clear Body",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "meteormash",
+          "earthquake"
+        ]
+      }
+    ]
+  ],
+  "script": [
+    [
+      "move 1",
+      "move 2"
+    ],
+    [
+      "move 3",
+      "move 1"
+    ],
+    [
+      "move 3",
+      "switch 2"
+    ],
+    [
+      "move 3",
+      "switch 1"
+    ],
+    [
+      "move 3",
+      "move 2"
+    ]
+  ],
+  "axes": [
+    {
+      "name": "dmg",
+      "field": "draws.0.5",
+      "values": [
+        0,
+        2,
+        4,
+        6,
+        8,
+        10,
+        12,
+        15
+      ]
+    }
+  ],
+  "require_fields": [
+    "item_knocked"
+  ]
+}

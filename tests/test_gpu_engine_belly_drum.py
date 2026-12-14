@@ -8,7 +8,7 @@ import subprocess
 import unittest
 
 NODE=os.environ.get('NODE') or shutil.which('node')
-SHOWDOWN=os.environ.get('POKEZERO_SHOWDOWN_ROOT')
+from _showdown_root import engine_showdown_root_str
 CASES=[
     dict(hp=261,maxhp=261,atk=0,after_hp=131,after_atk=6),
     dict(hp=261,maxhp=261,atk=-6,after_hp=131,after_atk=6),
@@ -103,10 +103,10 @@ class BellyDrumTests(unittest.TestCase):
         self.assertEqual(int(out.boosts[0,0,0,0]),0)
         self.assertEqual(int(out.pp[0,0,0,0]),8)
 
-    @unittest.skipUnless(NODE and SHOWDOWN,'requires pinned Gen3 Showdown')
+    @unittest.skipUnless(NODE,'requires pinned Gen3 Showdown')
     def test_independent_pinned_gen3_battles(self):
         specs=[dict(c,side=side) for c in CASES for side in (0,1)]
-        run=subprocess.run([NODE,str(Path(__file__).with_name('gpu_belly_drum_oracle.cjs')),SHOWDOWN],
+        run=subprocess.run([NODE,str(Path(__file__).with_name('gpu_belly_drum_oracle.cjs')),engine_showdown_root_str()],
             input=json.dumps(specs),text=True,capture_output=True,check=True)
         rows=json.loads(run.stdout);self.assertEqual(len(rows),len(specs))
         for spec,row in zip(specs,rows,strict=True):

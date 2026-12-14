@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 
 from pokezero.determinization import _sample_gender
-from tests._showdown_root import showdown_root
+from tests._showdown_root import engine_showdown_root
 
 
 class WorldGenderTests(unittest.TestCase):
@@ -21,9 +21,9 @@ class WorldGenderTests(unittest.TestCase):
             self.assertEqual(rng.getstate(), before)
 
     def test_chi_square_against_actual_generator_and_constructor(self):
-        root = showdown_root()
+        root = engine_showdown_root()
         commit = subprocess.check_output(['git', '-C', root, 'rev-parse', 'HEAD'], text=True).strip()
-        self.assertTrue(commit.startswith('f76228a1'), commit)
+        self.assertTrue(commit.startswith('24c80eef'), commit)
         rows = json.loads(subprocess.check_output([os.environ.get('NODE', 'node'),
             str(Path(__file__).with_name('world_gender_reference.cjs')), root], text=True, timeout=180))
         source = SimpleNamespace(species_metadata={name: row['metadata'] for name, row in rows.items()})

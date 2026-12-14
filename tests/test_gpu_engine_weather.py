@@ -7,8 +7,8 @@ import shutil
 import subprocess
 import unittest
 
+from _showdown_root import engine_showdown_root_str
 NODE = os.environ.get("NODE") or shutil.which("node")
-SHOWDOWN = os.environ.get("POKEZERO_SHOWDOWN_ROOT")
 
 
 @unittest.skipUnless(importlib.util.find_spec("jax"),"requires isolated spike JAX")
@@ -164,10 +164,10 @@ class WeatherTests(unittest.TestCase):
             self.assertTrue(bool(self.j.array_equal(a,b)))
             self.assertTrue(bool(self.j.array_equal(a[:1],c)))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,"requires pinned weather source")
+    @unittest.skipUnless(NODE,"requires Node")
     def test_weather_rules_match_pinned_source_handlers(self):
         helper = Path(__file__).with_name("gpu_weather_oracle.cjs")
-        actual = json.loads(subprocess.run([NODE,str(helper),SHOWDOWN],text=True,capture_output=True,check=True).stdout)
+        actual = json.loads(subprocess.run([NODE,str(helper),engine_showdown_root_str()],text=True,capture_output=True,check=True).stdout)
         self.assertEqual(actual["orders"],[8,8,8,8])
         self.assertEqual(actual["durations"],[5,5,5,5])
         self.assertEqual(actual["ability_durations"],[0,0,0,0])

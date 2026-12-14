@@ -1,0 +1,190 @@
+{
+  "schema": "pokezero.effect_probe.scenario.v1",
+  "move": "pin_forecast_df_cloudnine_sun",
+  "pin_cause": "forecast_vs_air_lock_double_faint",
+  "note": "Cause 5: Double faint into Sun where p1 Castform (Forecast) enters before p2 Golduck (Cloud Nine); Dec transforms Castform to Fire, losing Normal STAB on Weather Ball.",
+  "teams": [
+    [
+      {
+        "species": "Forretress",
+        "level": 75,
+        "ability": "Sturdy",
+        "item": "",
+        "moves": [
+          "sunnyday",
+          "explosion",
+          "protect",
+          "splash"
+        ]
+      },
+      {
+        "species": "Castform",
+        "level": 85,
+        "ability": "Forecast",
+        "item": "",
+        "moves": [
+          "weatherball",
+          "protect",
+          "splash",
+          "tackle"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Blissey",
+        "level": 75,
+        "ability": "Serene Grace",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "softboiled",
+          "protect",
+          "seismictoss"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "peck"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ]
+      }
+    ],
+    [
+      {
+        "species": "Pineco",
+        "level": 15,
+        "ability": "Sturdy",
+        "item": "",
+        "moves": [
+          "spikes",
+          "protect",
+          "splash",
+          "tackle"
+        ]
+      },
+      {
+        "species": "Golduck",
+        "level": 65,
+        "ability": "Cloud Nine",
+        "item": "",
+        "moves": [
+          "surf",
+          "protect",
+          "splash",
+          "calmmind"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Blissey",
+        "level": 75,
+        "ability": "Serene Grace",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "softboiled",
+          "protect",
+          "seismictoss"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "peck"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ]
+      }
+    ]
+  ],
+  "script": [
+    [
+      "move 1",
+      "move 1"
+    ],
+    [
+      "move 2",
+      "move 3"
+    ],
+    [
+      "switch 2",
+      "switch 2"
+    ],
+    [
+      "move 1",
+      "move 3"
+    ]
+  ],
+  "axes": [
+    {
+      "name": "dmg",
+      "field": "draws.0.5",
+      "values": [
+        0,
+        2,
+        4,
+        6,
+        8,
+        10,
+        12,
+        15
+      ]
+    }
+  ]
+}

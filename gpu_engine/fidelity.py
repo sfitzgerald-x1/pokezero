@@ -51,6 +51,13 @@ toid=lambda name:''.join(x for x in name.lower() if x.isalnum())
 # A request move outside the moveset is a lock the engine plays from slot 0
 # (Struggle; fidelity M1: Hyper Beam's Recharge turn, state.usable_moves).
 LOCK_MOVES=('struggle','recharge')
+PACKED_CHUNK=400
+WEATHER_FROM_SHOWDOWN={'':'_none','raindance':'rain','sunnyday':'sun','sandstorm':'sand','hail':'hail'}
+WEATHER_NAMES=('_none','rain','sun','sand','hail')
+
+
+def is_matched_status(status):
+    return status=='MATCHED_TERMINAL' or (isinstance(status,str) and status.startswith('MATCHED_THROUGH_TURN'))
 
 
 def request_slot(name,own):
@@ -60,7 +67,7 @@ def request_slot(name,own):
 def reconstruct(pool,metadata,showdown,node,*,first_game=FIRST_GAME,games=200):
     """Verify all stored fields against the original generator before play."""
     start=2*first_game;count=2*games
-    if games!=200 or start<0 or start+count>len(pool['seeds']):raise ValueError('fixed 200-pair roster required')
+    if games<=0 or start<0 or start+count>len(pool['seeds']):raise ValueError('invalid roster range for pool')
     seeds=pool['seeds'][start:start+count].tolist()
     if seeds!=list(range(seeds[0],seeds[0]+count)):raise ValueError('contiguous original seeds required')
     command=[node,str(ROOT/'gpu_engine/generate_teams.cjs'),str(showdown),str(count),str(seeds[0]),metadata['source_commit_label']]
@@ -75,7 +82,11 @@ def reconstruct(pool,metadata,showdown,node,*,first_game=FIRST_GAME,games=200):
         for field in fields:
             if [mon[field] for mon in row['members']]!=pool[field][start+index].tolist():
                 raise ValueError(f'accepted tensor differs: team {start+index}/{field}')
-    packed=json.loads(subprocess.check_output([node,str(ROOT/'gpu_engine/regenerate_packed.cjs'),str(showdown)],input=json.dumps(seeds),text=True))
+    packed=[]
+    for lo in range(0,len(seeds),PACKED_CHUNK):
+        chunk=seeds[lo:lo+PACKED_CHUNK]
+        packed.extend(json.loads(subprocess.check_output(
+            [node,str(ROOT/'gpu_engine/regenerate_packed.cjs'),str(showdown)],input=json.dumps(chunk),text=True)))
     if [r['seed'] for r in packed]!=seeds or any(not r['packed'] for r in packed):raise ValueError('packed roster differs')
     return packed,dict(first_game=first_game,games=games,team_indices=[start,start+count],original_seed_range=[seeds[0],seeds[-1]],
         regeneration_sha256=hashlib.sha256(raw.encode()).hexdigest(),all_stored_fields_reconciled=list(fields),
@@ -167,16 +178,16 @@ def native_view(snapshot,original,vocab):
     return battle,parties,active
 
 
-def compare(state,snapshot,original,vocab,*,initial=False):
+def compare(state,snapshot,original,vocab,*,initial=False,full_state=False):
     battle,parties,active=native_view(snapshot,original,vocab)
     differences=[]
     def check(field,native,gpu):
         if native!=gpu:differences.append(dict(field=field,showdown=native,gpu=gpu))
     check('active_party_indices',active,np.asarray(state.active)[0].tolist())
-    if initial:
-        weather={'':'_none','raindance':'rain','sunnyday':'sun','sandstorm':'sand','hail':'hail'}
-        expected=['_none','rain','sun','sand','hail'][int(state.weather[0])]
-        check('initial_weather',weather.get(battle['field']['weather'],battle['field']['weather']),expected)
+    if initial or full_state:
+        expected=WEATHER_NAMES[int(state.weather[0])]
+        raw_weather=(battle.get('field') or {}).get('weather','')
+        check('initial_weather' if initial else 'weather',WEATHER_FROM_SHOWDOWN.get(raw_weather,raw_weather),expected)
     for side in range(2):
         for slot,mon in enumerate(parties[side]):
             prefix=f'{side}:{slot}:'
@@ -200,6 +211,36 @@ def compare(state,snapshot,original,vocab,*,initial=False):
                 expected=[canonical(vocab['moves'][int(x)]) for x in state.moves[0,side,slot] if int(x)]
                 check(prefix+'moves',[x['id'] for x in mon['moveSlots']],expected)
                 check(prefix+'pp',[x['pp'] for x in mon['moveSlots']],state.pp[0,side,slot,:len(expected)].tolist())
+            elif full_state:
+                if (mon['hp']>0 or int(state.hp[0,side,slot])>0) and mon['status']=='slp':
+                    check(prefix+'status_counter',(mon.get('statusState') or {}).get('time'),int(state.status_counter[0,side,slot]))
+                check(prefix+'item',mon.get('item',''),vocab['items'][int(state.item[0,side,slot])] if int(state.item[0,side,slot]) else '')
+                if hasattr(state,'item_knocked'):
+                    check(prefix+'item_knocked',bool(mon.get('itemKnockedOff',False)),bool(state.item_knocked[0,side,slot]))
+                n_moves=len(mon['moveSlots'])
+                check(prefix+'pp',[x['pp'] for x in mon['moveSlots']],[int(x) for x in state.pp[0,side,slot,:n_moves]])
+        if full_state and not initial:
+            slot=active[side]
+            if slot==int(state.active[0,side]):
+                mon=parties[side][slot]
+                if mon['hp']>0 and int(state.hp[0,side,slot])>0:
+                    prefix=f'{side}:{slot}:'
+                    check(prefix+'boosts',[mon['boosts'][s] for s in ('atk','def','spa','spd','spe','accuracy','evasion')],
+                        state.boosts[0,side,slot].tolist())
+                    check(prefix+'ability',mon['ability'],vocab['abilities'][int(state.ability[0,side,slot])])
+                    if mon.get('types') is not None:
+                        check(prefix+'types',[t.lower() for t in mon['types']],
+                            [vocab['types'][int(x)] for x in state.types[0,side,slot] if int(x)])
+                    vols=mon.get('volatiles',{})
+                    enc=vols.get('encore') or {}
+                    check(prefix+'encore_counter',enc.get('duration') or 0,int(state.encore_counter[0,side,slot]))
+                    enc_move=int(state.encore_move[0,side,slot])
+                    check(prefix+'encore_move',canonical(enc.get('move') or ''),canonical(vocab['moves'][enc_move]) if enc_move else '')
+                    cl=vols.get('choicelock') or {}
+                    cm=int(state.choice_move[0,side,slot])
+                    check(prefix+'choice_move',canonical(cl.get('move') or ''),canonical(vocab['moves'][cm]) if cm else '')
+                    sub=vols.get('substitute') or {}
+                    check(prefix+'substitute_hp',sub.get('hp') or 0,int(state.substitute_hp[0,side,slot]))
     return differences
 
 
@@ -210,8 +251,8 @@ def requested_seats(state):
     return ((~forced.any(axis=1)[:,None] | forced) & ~np.asarray(state.done)[:,None])[0]
 
 
-def completion(state,terminal):
-    """Never pass a one-sided terminal or an unfinished twentieth turn."""
+def completion(state,terminal,*,turn_cap=20):
+    """Never pass a one-sided terminal or an unfinished capped turn."""
     native_done=terminal is not None;gpu_done=bool(state.done[0])
     if native_done!=gpu_done:
         return 'TERMINAL_MISMATCH',[dict(field='terminal',showdown=native_done,gpu=gpu_done)]
@@ -220,9 +261,11 @@ def completion(state,terminal):
         if terminal.capped or native_winner!=int(state.winner[0]):
             return 'TERMINAL_MISMATCH',[dict(field='winner_or_cap',showdown=[native_winner,terminal.capped],gpu=[int(state.winner[0]),False])]
         return 'MATCHED_TERMINAL',None
-    hp=np.take_along_axis(np.asarray(state.hp),np.asarray(state.active)[...,None],axis=2)[...,0]
-    boundary=not bool(state.pending_residual[0]) and not np.any(np.asarray(state.forced_switch)[0] | (hp[0]<=0))
-    if int(state.turn[0])>=20 and boundary:return 'MATCHED_THROUGH_TURN20',None
+    if turn_cap is not None and turn_cap>0:
+        hp=np.take_along_axis(np.asarray(state.hp),np.asarray(state.active)[...,None],axis=2)[...,0]
+        boundary=not bool(state.pending_residual[0]) and not np.any(np.asarray(state.forced_switch)[0] | (hp[0]<=0))
+        if int(state.turn[0])>=turn_cap and boundary:
+            return ('MATCHED_THROUGH_TURN20' if turn_cap==20 else f'MATCHED_THROUGH_TURN{turn_cap}'),None
     return None,None
 
 
@@ -276,14 +319,153 @@ def reference_actions(env,state,snapshot,original,vocab,rng,*,choose=True):
     return native,j.array([[gpu.get(0,0),gpu.get(1,0)]],j.int32),differences,maps
 
 
-def protocol_completed(rows):
-    return len(rows)==200 and all(row['status']!='HARNESS_ERROR' for row in rows)
+def protocol_completed(rows,*,expected=200):
+    return len(rows)==expected and all(row['status']!='HARNESS_ERROR' for row in rows)
 
 
-def run(pool_path,expected_sha,showdown,node,out,format_id=SLEEP_CLAUSE_FORMAT):
+def run_one_game(state,packed_p1,packed_p2,metadata,showdown,node,format_id,advance,*,
+                 game,seed_offset,turn_cap=20,request_cap=200,full_state=False,compact=False,
+                 step_observer=None,warm=None):
+    """Run one coupled game between Showdown and the GPU engine; never repairs state."""
+    original=[[metadata['vocabulary']['species'][int(x)] for x in state.species[0,s]] for s in range(2)]
+    row=dict(game_id=game,team_ids=[2*game,2*game+1],steps=[],status='REQUEST_CAP',first_divergence=None)
+    rng=random.Random(f'gpu-fidelity-actions-v1:{game}')
+    own_temp=warm is None
+    temp_ctx=tempfile.TemporaryDirectory(prefix='pokezero-fidelity-') if own_temp else None
+    needs_reset=False
+    try:
+        if own_temp:
+            folder=Path(temp_ctx.__enter__());bridge=folder/'bridge.mjs'
+            # LocalShowdownConfig resolves symlinks, so use a tiny owned
+            # launcher whose argv path still identifies this temp directory.
+            bridge.write_text('await import('+json.dumps((ROOT/'gpu_engine/fidelity_bridge.mjs').as_uri())+');\n')
+            control=folder/'chance.json';audit=folder/'chance-audit.jsonl';initializing=folder/'initializing.json'
+            env=LocalShowdownEnv(LocalShowdownConfig(showdown_root=showdown,node_binary=node,bridge_path=bridge,
+                feature_masks=ObservationFeatureMasks(transition_token_budget=0)))
+        else:
+            folder,control,audit,initializing,env=warm
+            control.unlink(missing_ok=True);audit.unlink(missing_ok=True);initializing.unlink(missing_ok=True)
+        # Retain the addressed constructor genders and the unsplit initial entry coin.
+        initial=initial_chance(state,allow_inert_gender=False)
+        initial.update(gender_initialization(state))
+        initializing.write_text(json.dumps(initial))
+        try:
+            # Only the battle format carries the clause; the parsed observation
+            # (unused here beyond legal sets) keeps the plain Custom Game format.
+            env.reset_with_start_override(seed=670000000+seed_offset,start_override=BattleStartOverride(
+                player_teams={'p1':packed_p1,'p2':packed_p2},
+                format_id=format_id,observation_format_id='gen3customgame'))
+            initializing.unlink(missing_ok=True)
+            initial_events=[json.loads(line) for line in audit.read_text().splitlines()] if audit.exists() else []
+            if not compact:row['initial_chance_audit']=initial_events
+            if audit.exists():audit.unlink()
+            snapshot=env.snapshot()
+            if step_observer is not None:
+                step_observer.on_initial(game,snapshot,initial_events,original,metadata['vocabulary'])
+            diff=compare(state,snapshot,original,metadata['vocabulary'],initial=True,full_state=full_state)
+            if any(e['kind']=='INITIAL_RANDOM' for e in initial_events):
+                row.update(status='UNRESOLVED_INITIAL_CHANCE',first_divergence=diff or None)
+                if compact:row['initial_chance_audit']=initial_events
+                needs_reset=True
+            elif diff:
+                row.update(status='INITIAL_CONTRACT_MISMATCH',first_divergence=diff)
+                if compact:
+                    row['initial_chance_audit']=initial_events
+                    row['native_log_tail']=snapshot.bridge_snapshot['battle'].get('log',[])[-80:]
+            else:
+                saved_effect=None
+                prev_log_len=len(snapshot.bridge_snapshot['battle'].get('log',[]))
+                for index in range(request_cap):
+                    native,actions,diff,maps=reference_actions(env,state,snapshot,original,metadata['vocabulary'],rng)
+                    if diff:
+                        row.update(status='LEGAL_ACTION_MISMATCH',first_divergence=diff)
+                        if compact:
+                            row['mismatch_step']=index
+                            row['native_log_tail']=snapshot.bridge_snapshot['battle'].get('log',[])[-80:]
+                        break
+                    if not native:row['status']='NO_REFERENCE_REQUEST';break
+                    pre_snapshot=snapshot
+                    if not compact:
+                        row.pop('post_boundary',None);row.pop('native_log_tail',None)
+                        row['pre_boundary']=boundary_projection(state,snapshot,original,metadata['vocabulary'])
+                    tape=chance_tape(state,game,index,saved_effect);control.write_text(json.dumps(tape))
+                    if not bool(np.asarray(state.pending_residual)[0]):saved_effect=tape['effect']
+                    step=dict(index=index,showdown_actions=native,gpu_actions=actions.tolist(),identity_maps=maps,chance=tape)
+                    failure=None
+                    try:env.step(native)
+                    except Exception as error:failure=str(error)
+                    finally:control.unlink(missing_ok=True)
+                    events=[json.loads(line) for line in audit.read_text().splitlines()] if audit.exists() else []
+                    step['chance_audit']=events;step['reference_error']=failure
+                    # Audit is retained per request, never reparsed into a repaired state.
+                    if audit.exists():audit.unlink()
+                    if not compact:row['steps'].append(step)
+                    if any(e['kind']=='UNRESOLVED' for e in events):
+                        if step_observer is not None:
+                            step_observer.on_step_error(game,index,pre_snapshot,native,events,failure,original,metadata['vocabulary'])
+                        row['status']='UNRESOLVED_CHANCE_ROLE'
+                        if compact:
+                            row['mismatch_step']=index;row['last_step']=step
+                            row['native_log_tail']=pre_snapshot.bridge_snapshot['battle'].get('log',[])[-80:]
+                        needs_reset=True;break
+                    if failure:
+                        if step_observer is not None:
+                            step_observer.on_step_error(game,index,pre_snapshot,native,events,failure,original,metadata['vocabulary'])
+                        row['status']='HARNESS_ERROR';row['error']=failure
+                        if compact:row['mismatch_step']=index;row['last_step']=step
+                        needs_reset=True;break
+                    result=jax.block_until_ready(advance(state,actions));state=result.state
+                    if bool(np.asarray(result.invalid_actions)[0]):
+                        row['status']='GPU_INVALID_ACTION'
+                        if compact:row['mismatch_step']=index;row['last_step']=step
+                        break
+                    snapshot=env.snapshot()
+                    full_log=snapshot.bridge_snapshot['battle'].get('log',[])
+                    step_log=full_log[prev_log_len:]
+                    prev_log_len=len(full_log)
+                    if step_observer is not None:
+                        step_observer.on_step(game,index,pre_snapshot,snapshot,step_log,native,events,original,metadata['vocabulary'])
+                    diff=compare(state,snapshot,original,metadata['vocabulary'],full_state=full_state)
+                    if not compact:
+                        row['post_boundary']=boundary_projection(state,snapshot,original,metadata['vocabulary'])
+                        row['native_log_tail']=full_log[-80:]
+                    if diff:
+                        row.update(status='STATE_MISMATCH',first_divergence=diff)
+                        if compact:
+                            row['mismatch_step']=index;row['last_step']=step
+                            row['native_log_tail']=full_log[-80:]
+                        break
+                    status,diff=completion(state,env.terminal(),turn_cap=turn_cap)
+                    if status is not None and status.startswith('MATCHED_THROUGH_TURN'):
+                        _,_,boundary_diff,_=reference_actions(env,state,snapshot,original,metadata['vocabulary'],rng,choose=False)
+                        if boundary_diff:status,diff='LEGAL_ACTION_MISMATCH',boundary_diff
+                    if status:
+                        row.update(status=status,first_divergence=diff)
+                        if compact and not is_matched_status(status):
+                            row['mismatch_step']=index;row['last_step']=step
+                            row['native_log_tail']=full_log[-80:]
+                        break
+                row['request_steps']=index+1 if 'index' in locals() else 0
+        except Exception as error:
+            row.update(status='HARNESS_ERROR',error=str(error));needs_reset=True
+        finally:
+            initializing.unlink(missing_ok=True);control.unlink(missing_ok=True)
+            if own_temp:
+                try:env.close()
+                except Exception as error:row.update(status='HARNESS_ERROR',close_error=str(error))
+    finally:
+        if temp_ctx is not None:temp_ctx.__exit__(None,None,None)
+    row['gpu_ordinary_turns']=int(state.turn[0])
+    if own_temp:return row
+    return row,needs_reset
+
+
+def run(pool_path,expected_sha,showdown,node,out,format_id=SLEEP_CLAUSE_FORMAT,*,
+        games=200,first_game=FIRST_GAME,turn_cap=20,request_cap=200,full_state=False,
+        compact=False,stop_on_harness_error=True,step_observer=None):
     if format_id not in FORMATS:raise ValueError(f'unsupported comparator format: {format_id}')
     blob=Path(pool_path).read_bytes();pool_sha=hashlib.sha256(blob).hexdigest()
-    if pool_sha!=expected_sha:raise ValueError('accepted pool digest differs')
+    if expected_sha is not None and pool_sha!=expected_sha:raise ValueError('accepted pool digest differs')
     with np.load(io.BytesIO(blob),allow_pickle=False) as archive:
         metadata=json.loads(archive['metadata_utf8'].tobytes());pool={k:archive[k] for k in archive.files if k!='metadata_utf8'}
     git=lambda *args:subprocess.check_output(['git','-C',str(ROOT),*args],text=True).strip()
@@ -291,14 +473,14 @@ def run(pool_path,expected_sha,showdown,node,out,format_id=SLEEP_CLAUSE_FORMAT):
     if git('status','--porcelain','--',*bound):raise RuntimeError('dirty diagnostic source')
     source=git('rev-parse','HEAD');paths=sorted((ROOT/'gpu_engine').glob('*'))+sorted((ROOT/'scripts').glob('battle_bridge*.mjs'))+sorted((ROOT/'src').rglob('*.py'))
     hashes=lambda:{str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths if p.is_file()}
-    before=hashes();packed,roster=reconstruct(pool,metadata,showdown,node)
+    before=hashes();packed,roster=reconstruct(pool,metadata,showdown,node,first_game=first_game,games=games)
     table=transition.tables_from_metadata(metadata);reference_actions.table=table
-    base=transition.state_from_pool(pool,np.arange(2*FIRST_GAME,2*(FIRST_GAME+200)).reshape(200,2),seed=719)
-    base=base._replace(keys=jax.vmap(lambda n:jax.random.fold_in(jax.random.PRNGKey(719),n))(j.arange(FIRST_GAME,FIRST_GAME+200)))
-    base=initialize_comparison_genders(base,metadata,showdown,node,np.arange(FIRST_GAME,FIRST_GAME+200))
+    base=transition.state_from_pool(pool,np.arange(2*first_game,2*(first_game+games)).reshape(games,2),seed=719)
+    base=base._replace(keys=jax.vmap(lambda n:jax.random.fold_in(jax.random.PRNGKey(719),n))(j.arange(first_game,first_game+games)))
+    base=initialize_comparison_genders(base,metadata,showdown,node,np.arange(first_game,first_game+games))
     base=jax.block_until_ready(transition.initialize(base,table));advance=jax.jit(lambda s,a:transition.step(s,a,table))
     header=dict(schema='pokezero.gpu_fidelity_trace.v1',source_commit=source,source_sha256=before,pool_sha256=pool_sha,
-        roster=roster,format=FORMATS[format_id],format_id=format_id,chance_tape_schema=TAPE_SCHEMA,ordinary_turn_cap=20,request_cap=200,
+        roster=roster,format=FORMATS[format_id],format_id=format_id,chance_tape_schema=TAPE_SCHEMA,ordinary_turn_cap=turn_cap,request_cap=request_cap,
         action_law='Uniform over complete reference legal actions, per-game string-seeded RNG; no mask intersection or state repair',
         chance='Known semantic raw inputs coupled; unknown/repeated/raw native roles stop unresolved; initialization RNG separately audited and unresolved except documented inert gender/QuickClaw setup; no native PRNG-stream parity',
         scope='Unfiltered original real teams; HP/status/faints/active identities at each normalized request; full original tensor regeneration and initial represented-state contract',
@@ -306,96 +488,42 @@ def run(pool_path,expected_sha,showdown,node,out,format_id=SLEEP_CLAUSE_FORMAT):
     rows=[];journal=out.with_suffix('.jsonl')
     with journal.open('x') as stream:
         stream.write(json.dumps(dict(kind='ENTRY',**header))+'\n');stream.flush()
-        for offset in range(200):
-            game=FIRST_GAME+offset;state=jax.tree.map(lambda x:x[offset:offset+1],base)
-            original=[[metadata['vocabulary']['species'][int(x)] for x in state.species[0,s]] for s in range(2)]
-            row=dict(game_id=game,team_ids=[2*game,2*game+1],steps=[],status='REQUEST_CAP',first_divergence=None)
-            rng=random.Random(f'gpu-fidelity-actions-v1:{game}')
-            with tempfile.TemporaryDirectory(prefix='pokezero-fidelity-') as folder:
-                folder=Path(folder);bridge=folder/'bridge.mjs'
-                # LocalShowdownConfig resolves symlinks, so use a tiny owned
-                # launcher whose argv path still identifies this temp directory.
-                bridge.write_text('await import('+json.dumps((ROOT/'gpu_engine/fidelity_bridge.mjs').as_uri())+');\n')
-                control=folder/'chance.json';audit=folder/'chance-audit.jsonl';initializing=folder/'initializing.json'
-                # Retain the addressed constructor genders and the unsplit initial entry coin.
-                initial=initial_chance(state,allow_inert_gender=False)
-                initial.update(gender_initialization(state))
-                initializing.write_text(json.dumps(initial))
-                env=LocalShowdownEnv(LocalShowdownConfig(showdown_root=showdown,node_binary=node,bridge_path=bridge,
-                    feature_masks=ObservationFeatureMasks(transition_token_budget=0)))
-                try:
-                    # Only the battle format carries the clause; the parsed observation
-                    # (unused here beyond legal sets) keeps the plain Custom Game format.
-                    env.reset_with_start_override(seed=670000000+offset,start_override=BattleStartOverride(
-                        player_teams={'p1':packed[2*offset]['packed'],'p2':packed[2*offset+1]['packed']},
-                        format_id=format_id,observation_format_id='gen3customgame'))
-                    initializing.unlink()
-                    initial_events=[json.loads(line) for line in audit.read_text().splitlines()] if audit.exists() else []
-                    row['initial_chance_audit']=initial_events
-                    if audit.exists():audit.unlink()
-                    snapshot=env.snapshot();diff=compare(state,snapshot,original,metadata['vocabulary'],initial=True)
-                    if any(e['kind']=='INITIAL_RANDOM' for e in initial_events):
-                        row.update(status='UNRESOLVED_INITIAL_CHANCE',first_divergence=diff or None)
-                    elif diff:row.update(status='INITIAL_CONTRACT_MISMATCH',first_divergence=diff)
-                    else:
-                        saved_effect=None
-                        for index in range(200):
-                            native,actions,diff,maps=reference_actions(env,state,snapshot,original,metadata['vocabulary'],rng)
-                            if diff:row.update(status='LEGAL_ACTION_MISMATCH',first_divergence=diff);break
-                            if not native:row['status']='NO_REFERENCE_REQUEST';break
-                            row.pop('post_boundary',None);row.pop('native_log_tail',None)
-                            row['pre_boundary']=boundary_projection(state,snapshot,original,metadata['vocabulary'])
-                            tape=chance_tape(state,game,index,saved_effect);control.write_text(json.dumps(tape))
-                            if not bool(np.asarray(state.pending_residual)[0]):saved_effect=tape['effect']
-                            step=dict(index=index,showdown_actions=native,gpu_actions=actions.tolist(),identity_maps=maps,chance=tape)
-                            failure=None
-                            try:env.step(native)
-                            except Exception as error:failure=str(error)
-                            finally:control.unlink(missing_ok=True)
-                            events=[json.loads(line) for line in audit.read_text().splitlines()] if audit.exists() else []
-                            step['chance_audit']=events;step['reference_error']=failure
-                            # Audit is retained per request, never reparsed into a repaired state.
-                            if audit.exists():audit.unlink()
-                            row['steps'].append(step)
-                            if any(e['kind']=='UNRESOLVED' for e in events):row['status']='UNRESOLVED_CHANCE_ROLE';break
-                            if failure:row['status']='HARNESS_ERROR';break
-                            result=jax.block_until_ready(advance(state,actions));state=result.state
-                            if bool(np.asarray(result.invalid_actions)[0]):row['status']='GPU_INVALID_ACTION';break
-                            snapshot=env.snapshot();diff=compare(state,snapshot,original,metadata['vocabulary'])
-                            row['post_boundary']=boundary_projection(state,snapshot,original,metadata['vocabulary'])
-                            row['native_log_tail']=snapshot.bridge_snapshot['battle'].get('log',[])[-80:]
-                            if diff:row.update(status='STATE_MISMATCH',first_divergence=diff);break
-                            status,diff=completion(state,env.terminal())
-                            if status=='MATCHED_THROUGH_TURN20':
-                                _,_,boundary_diff,_=reference_actions(env,state,snapshot,original,metadata['vocabulary'],rng,choose=False)
-                                if boundary_diff:status,diff='LEGAL_ACTION_MISMATCH',boundary_diff
-                            if status:row.update(status=status,first_divergence=diff);break
-                except Exception as error:row.update(status='HARNESS_ERROR',error=str(error))
-                finally:
-                    try:env.close()
-                    except Exception as error:row.update(status='HARNESS_ERROR',close_error=str(error))
-            row['gpu_ordinary_turns']=int(state.turn[0]);rows.append(row)
+        for offset in range(games):
+            game=first_game+offset;state=jax.tree.map(lambda x:x[offset:offset+1],base)
+            row=run_one_game(state,packed[2*offset]['packed'],packed[2*offset+1]['packed'],metadata,showdown,node,
+                format_id,advance,game=game,seed_offset=offset,turn_cap=turn_cap,request_cap=request_cap,
+                full_state=full_state,compact=compact,step_observer=step_observer)
+            if not compact:row.pop('request_steps',None)
+            rows.append(row)
             stream.write(json.dumps(dict(kind='GAME',**row))+'\n');stream.flush()
             print(json.dumps(dict(game_id=game,status=row['status'],ordinary_turns=row['gpu_ordinary_turns'])),flush=True)
-            if row['status']=='HARNESS_ERROR':break
+            if stop_on_harness_error and row['status']=='HARNESS_ERROR':break
     if git('rev-parse','HEAD')!=source or git('status','--porcelain','--',*bound) or hashes()!=before:
         raise RuntimeError('bound source changed during trace')
     counts=Counter(r['status'] for r in rows)
-    matched=sum(counts[s] for s in ('MATCHED_TERMINAL','MATCHED_THROUGH_TURN20'))
-    result=dict(**header,protocol_completed=protocol_completed(rows),status_counts=dict(counts),rows=rows,
-        matched=matched,remaining_or_nonmatched=200-matched,
-        upper_nonmatch_fraction=(200-matched)/200,gate='NOT_QUALIFIED_PENDING_MECHANIC_CLASSIFICATION')
+    matched=sum(counts[s] for s in counts if is_matched_status(s))
+    result=dict(**header,protocol_completed=protocol_completed(rows,expected=games),status_counts=dict(counts),rows=rows,
+        matched=matched,remaining_or_nonmatched=games-matched,
+        upper_nonmatch_fraction=(games-matched)/games,gate='NOT_QUALIFIED_PENDING_MECHANIC_CLASSIFICATION')
     with out.open('x') as target:json.dump(result,target,sort_keys=True,indent=2);target.write('\n')
     return result
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--team-pool',required=True)
-    p.add_argument('--expected-pool-sha',required=True);p.add_argument('--showdown-root',required=True)
-    p.add_argument('--node',required=True);p.add_argument('--out',required=True)
+    p.add_argument('--expected-pool-sha',default=None);p.add_argument('--showdown-root',required=True)
+    p.add_argument('--node',default='node');p.add_argument('--out',required=True)
     p.add_argument('--format',default=SLEEP_CLAUSE_FORMAT,choices=sorted(FORMATS),
         help='comparator battle format (default: Sleep Clause Mod)')
+    p.add_argument('--games',type=int,default=200,help='number of team pairs to compare (default: 200)')
+    p.add_argument('--first-game',type=int,default=FIRST_GAME,help='first game index in the pool (default: 50200)')
+    p.add_argument('--turn-cap',type=int,default=20,help='ordinary turn cap; 0 runs to battle end (default: 20)')
+    p.add_argument('--request-cap',type=int,default=200,help='maximum request steps per game (default: 200)')
+    p.add_argument('--full-state',action='store_true',help='also compare weather, PP, items, boosts, types, ability and Encore every step')
+    p.add_argument('--compact',action='store_true',help='omit per-step traces on matched games to bound memory/JSON size')
     a=p.parse_args();out=Path(a.out)
     if out.exists() or out.with_suffix('.jsonl').exists():raise FileExistsError('exclusive result/journal required')
-    result=run(a.team_pool,a.expected_pool_sha,Path(a.showdown_root),a.node,out,format_id=a.format)
+    result=run(a.team_pool,a.expected_pool_sha,Path(a.showdown_root),a.node,out,format_id=a.format,
+        games=a.games,first_game=a.first_game,turn_cap=(None if a.turn_cap<=0 else a.turn_cap),
+        request_cap=a.request_cap,full_state=a.full_state,compact=a.compact)
     raise SystemExit(0 if result['protocol_completed'] else 1)

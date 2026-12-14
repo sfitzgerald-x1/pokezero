@@ -19,6 +19,9 @@ import os
 import unittest
 from unittest import mock
 
+# The authored history is April wire: Sleep Talk's called Body Slam into Pressure costs Sleep Talk nothing extra.
+from pokezero.live_protocol_actor import CHAMPION_SHOWDOWN_REVISION as APRIL
+
 from _showdown_root import requires_showdown, showdown_root_str
 
 SHOWDOWN = requires_showdown('the self-moves fixture compiles its dex and source from a pokemon-showdown checkout')
@@ -142,9 +145,10 @@ def python_state(*, spite=False, self_moves=True, stop=None):
     f = fixture()
     lines, final = history(spite=spite, stop=stop)
     state = s.normalize_for_player(s.parse_showdown_replay(list(lines), battle_id='self-moves-fixture'), player_id='p1',
-        configured_showdown_slot='p1', format_id='gen3randombattle', set_source=f['source'])
+        configured_showdown_slot='p1', format_id='gen3randombattle', set_source=f['source'], simulator_revision=APRIL)
     if self_moves:
-        state = replace(state, self_move_states=own_move_states(lines, final, maximum_pp=lambda k: f['dex'].move_info(k).max_pp))
+        state = replace(state, self_move_states=own_move_states(lines, final, maximum_pp=lambda k: f['dex'].move_info(k).max_pp,
+                                                                simulator_revision=APRIL))
     return state
 
 
@@ -295,12 +299,12 @@ class B2SelfMovesTests(unittest.TestCase):
         compiled = public_belief.compile_source(f['source'])
         with mock.patch.dict(os.environ, {'OBS_SELF_MOVES': ''}):
             cls.catalogs = {on: v4_encoder.compile_encoder(compiled, f['dex'], f['vocab'], checkpoint_sha256='a' * 64,
-                feature_masks=dict(masks, self_moves=True) if on else masks) for on in (False, True)}
+                feature_masks=dict(masks, self_moves=True) if on else masks, simulator_revision=APRIL) for on in (False, True)}
 
     def adapter(self, on, *, spite=False):
         from pokezero.recorded_encoder_runner import JaxRecordedAdapter
         lines, final = history(spite=spite)
-        adapter = JaxRecordedAdapter(self.catalogs[on])
+        adapter = JaxRecordedAdapter(self.catalogs[on])   # replays the catalog's (April) world
         adapter.reset(stream_id=1, battle_id='self-moves-fixture')
         adapter.feed(tuple(x for x in lines if not x.startswith('|request|')))
         return adapter, lines, final

@@ -7,14 +7,14 @@ import subprocess
 import unittest
 
 NODE = os.environ.get("NODE") or shutil.which("node")
-SHOWDOWN = os.environ.get("POKEZERO_SHOWDOWN_ROOT")
+from _showdown_root import engine_showdown_root_str
 
 
-@unittest.skipUnless(NODE and SHOWDOWN, "requires pinned Gen3 Showdown and Node")
+@unittest.skipUnless(NODE, "requires pinned Gen3 Showdown and Node")
 class FreezeQueueOracleTests(unittest.TestCase):
     def test_new_freeze_still_gets_before_move_thaw_and_lum_cure(self):
         run = subprocess.run([NODE, str(Path(__file__).with_name("gpu_freeze_queue_oracle.cjs")),
-                              SHOWDOWN], capture_output=True, text=True, check=True)
+                              engine_showdown_root_str()], capture_output=True, text=True, check=True)
         rows = json.loads(run.stdout)
         for name in ("fresh", "fresh_other_seat", "preexisting_thaw", "fresh_lum"):
             with self.subTest(name=name):

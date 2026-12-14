@@ -1,5 +1,6 @@
 import importlib.util
 import unittest
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
@@ -17,7 +18,7 @@ class NonprocRefreshTests(unittest.TestCase):
             for i,name in enumerate(names)))
         raw=replace(raw,universes=universes);source=public_belief.compile_source(raw)
         vocab=CategoryVocabulary(tuple(sorted(set(f.vocab.tokens)|{'belief:possible_item:'+n for n in names})))
-        f.catalog=f.e.compile_encoder(source,f.catalog.dex,vocab,checkpoint_sha256='a'*64,feature_masks=f.masks)
+        f.catalog=f.e.compile_encoder(source,f.catalog.dex,vocab,checkpoint_sha256='a'*64,feature_masks=f.masks, simulator_revision=ENGINE_MECHANICS_REVISION)
         f.source,f.vocab=source,vocab;f.public=SimpleNamespace(source=raw,prefix=('|switch|p1a: Snorlax|Snorlax, L80|100/100',
             '|switch|p2a: Absol|Absol, L80|100/100'))
         cls.f,cls.n,cls.x,cls.b=f,public_item_nonproc,public_nonproc_refresh,public_belief

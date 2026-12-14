@@ -28,10 +28,11 @@ from . import engine_request_order as order_api
 from . import private_actions
 from . import source_provenance as provenance
 from . import transition
+from .mechanics_pin import ENGINE_MECHANICS_REVISION
 from .state import BattleState, ROOTED
 
 SCHEMA = 'pokezero.engine_request_source.v1'
-SHOWDOWN = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
+SHOWDOWN = ENGINE_MECHANICS_REVISION
 UNBOUND, PHASE, ARRIVAL, GENDER, CHANGED, LOCK, DISABLE, NAMESPACE = (1 << n for n in range(8))
 TRAP_ORIGIN = 256
 ADAPTER = 512
@@ -111,12 +112,22 @@ def _compile_rules(metadata, payload):
     return rules
 
 
+class EngineShowdownRevisionError(ValueError):
+    """Showdown checkout or metadata revision does not match ENGINE_MECHANICS_REVISION."""
+
+
 def load_source_rules(showdown_root, metadata, *, node='node'):
     """Read only the pinned static Dex; never construct a team or a Battle."""
     if isinstance(jnp.zeros((),jnp.int32),jax.core.Tracer):
         raise ValueError('verified source rule loader must remain outside outer JIT')
+    root = Path(showdown_root).resolve()
+    _require_engine_head(root)
+    if isinstance(metadata, dict) and metadata.get('source_commit_label') != ENGINE_MECHANICS_REVISION:
+        raise EngineShowdownRevisionError(
+            f'engine mechanics Showdown revision mismatch: metadata source_commit_label '
+            f'{metadata.get("source_commit_label")!r} != ENGINE_MECHANICS_REVISION {ENGINE_MECHANICS_REVISION}')
     script = Path(__file__).with_name('request_source_rules.cjs')
-    result = subprocess.run([node,str(script),str(Path(showdown_root).resolve())],
+    result = subprocess.run([node,str(script),str(root)],
         input=json.dumps(metadata,allow_nan=False),text=True,capture_output=True,check=True)
     payload = json.loads(result.stdout)
     if payload.get('generator_sha256') != hashlib.sha256(script.read_bytes()).hexdigest():
@@ -162,6 +173,54 @@ def _rules_origin(rules):
             or origin[0].generator_sha256!=hashlib.sha256(Path(__file__).with_name('request_source_rules.cjs').read_bytes()).hexdigest()):
         raise ValueError('original rules from verified pinned-source loader required')
     return origin[0]
+
+
+GIT_HEAD_TIMEOUT_SECONDS = 30
+
+
+def _require_engine_head(root):
+    """Refuse, by name, a Showdown checkout whose HEAD is not ENGINE_MECHANICS_REVISION.
+
+    Fails closed: a HEAD that cannot be read (no .git, git missing, a timeout or a
+    non-zero exit) is refused here, not left to a later stage."""
+    try:
+        head = subprocess.run(['git', '-C', str(root), 'rev-parse', 'HEAD'],
+            text=True, capture_output=True, timeout=GIT_HEAD_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired as exc:
+        raise EngineShowdownRevisionError(
+            f'engine mechanics Showdown revision unverifiable: git rev-parse HEAD timed out after '
+            f'{exc.timeout}s; ENGINE_MECHANICS_REVISION {ENGINE_MECHANICS_REVISION} required') from exc
+    except OSError as exc:
+        raise EngineShowdownRevisionError(
+            f'engine mechanics Showdown revision unverifiable: git could not run ({exc}); '
+            f'ENGINE_MECHANICS_REVISION {ENGINE_MECHANICS_REVISION} required') from exc
+    if head.returncode != 0:
+        raise EngineShowdownRevisionError(
+            f'engine mechanics Showdown revision unverifiable: git rev-parse HEAD exited {head.returncode} '
+            f'(not a git checkout?); ENGINE_MECHANICS_REVISION {ENGINE_MECHANICS_REVISION} required')
+    if head.stdout.strip() != ENGINE_MECHANICS_REVISION:
+        raise EngineShowdownRevisionError(
+            f'engine mechanics Showdown revision mismatch: checkout HEAD {head.stdout.strip()} '
+            f'!= ENGINE_MECHANICS_REVISION {ENGINE_MECHANICS_REVISION}')
+
+
+def require_engine_origin(origin):
+    """For a reader about to run code from a verified origin's checkout: refuse, by name and before
+    running anything, an origin whose recorded source revision or whose checkout HEAD is not
+    ENGINE_MECHANICS_REVISION."""
+    if type(origin) is not VerifiedRulesOrigin:
+        raise ValueError('original rules from verified pinned-source loader required')
+    try:
+        tree = json.loads(origin.source_tree_json)
+    except ValueError:
+        tree = None
+    revision = tree.get('revision') if type(tree) is dict else None
+    if type(revision) is not str or revision != ENGINE_MECHANICS_REVISION:
+        raise EngineShowdownRevisionError(
+            f'engine mechanics Showdown revision mismatch: source rules origin revision {revision!r} '
+            f'!= ENGINE_MECHANICS_REVISION {ENGINE_MECHANICS_REVISION}')
+    _require_engine_head(origin.root)
+    return origin
 
 
 @dataclass(frozen=True, eq=False)

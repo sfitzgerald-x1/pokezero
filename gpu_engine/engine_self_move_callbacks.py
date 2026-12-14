@@ -17,7 +17,7 @@ SECONDARY=4
 # Two named parts in one existing Site36 span; bit2 remains literal dispatch.
 REST_STATUS,REST_HEAL=8,16
 REST_ASLEEP_FAIL=32 # original Rest.onTry false; RAW8/9 carry unchanged sleep clock
-REST_HOOKS={'sleepStart':'2017d525d9167ebc4341bd2e63202528fd7ea10c59b66070c1cd5206f3bed3c8','heal':'75d2b2e30f95f52a9adc9847fae763fe92145535416f69ebb0ec0782d9d65ddb','setStatus':'1078d45febffb2ca663eca5c04d18d154304aaa467b57bf22535d90715172ef0'}
+REST_HOOKS={'sleepStart':'24ab17411189c935662edd67432767857dfff0f0ebbf6a39c15f5e5db5acadf3','heal':'75d2b2e30f95f52a9adc9847fae763fe92145535416f69ebb0ec0782d9d65ddb','setStatus':'ac0830dec4d96064ff1a822cd7632f7d4447098baa89610852f7ceb0fbf8978c'}
 SOURCE={'rest':{'onTry':'d4b2d4552ebc64b4d569c934b81c348d0f9aac342f7368047cef17d730577be5','onHit':'05f8e437d8566c60900b0a4999dac0341fcfc18137a2abb9c8716964c0d7a179'},'sleeptalk':{'onTry':'aef2554ca54ab070bcb041558d16e30eeaa63310c528d71d0c7ab6b40d79542d','onHit':'203359a676bb58c1492dfdb7293174560abf06abb26b02cd993ac797df6f9483'},'wish':{'onEnd':'8f43feb1254f761b08f8e40b8d82d5de7874a9ddc7577292284ca23cc1b930df'}}
 class Data(NamedTuple):
     binding:object
@@ -95,7 +95,7 @@ process.stdout.write(JSON.stringify({out,talkFrom:d.conditions.get('sleeptalk').
     talking=table.sleep_talk if ids[1]>0 else None
     if talking is not None:
         if descriptor['talkFrom']!='sleeptalk':raise ValueError('original literal Sleep Talk source annotation changed')
-        if descriptor['talk_hooks']!={'before': '69a6ba02bb56466f43b8fd6422165dff5caca176790b2495be2a7a0e5793e672', 'use': '8c35e507bccb4bc25d13e24d582895097cd14ea6b24630b163e6ffafc7b4a160'}:raise ValueError('original Sleep Talk callback chronology changed')
+        if descriptor['talk_hooks']!={'before': '69a6ba02bb56466f43b8fd6422165dff5caca176790b2495be2a7a0e5793e672', 'use': 'de8dcfc5cfd7b7a8bdb82ea5f8a794b5044db7c1573cde380494b910418018a4'}:raise ValueError('original Sleep Talk callback chronology changed')
         if not np.array_equal(talking.callable,np.asarray(descriptor['talk_callable'],bool)&np.array([n!='struggle'for n in names])) or not np.array_equal(talking.early_bird,np.array([n=='earlybird'for n in metadata['vocabulary']['abilities']])):raise ValueError('original installed Sleep Talk selection required')
     rest_abilities=np.zeros(len(metadata['vocabulary']['abilities']),bool);rest_items=np.zeros(len(metadata['vocabulary']['items']),bool)
     if table.secondary is not None:rest_abilities=np.asarray(rules.device.ability_supported)&~np.asarray(descriptor['rest_immune'],bool)

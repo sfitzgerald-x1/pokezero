@@ -11,6 +11,7 @@ from gpu_engine import engine_public_event_device as base, engine_full_v4_event_
 from gpu_engine import engine_item_callbacks as item, public_wire, public_inputs as inputs, mechanics as m
 import gpu_engine_status_callbacks_fixture as fixture
 import gpu_engine_shared_public_jits as shared
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 class LumPublicTests(unittest.TestCase):
@@ -36,7 +37,7 @@ class LumPublicTests(unittest.TestCase):
             RandbatSourceMetadata('gen3randombattle',3,None,None,None,'lum-public-fixture'),variants))
         vocab=CategoryVocabulary(tuple(sorted(set(f.catalog.vocabulary.tokens)|{'item:lumberry','belief:possible_item:lumberry'})))
         cls.catalog=v4.compile_encoder(host,f.catalog.dex,vocab,checkpoint_sha256='a'*64,
-            feature_masks=f.catalog.masks.__dict__)
+            feature_masks=f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.producer=events.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.catalog.dex,
             exposure=events.HealthExposure(events.SHOWDOWN,'gen3randombattle',True,False))
         lower=base.compile_projector(cls.producer,expected_binding=cls.producer.binding,

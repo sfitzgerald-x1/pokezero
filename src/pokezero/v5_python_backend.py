@@ -177,8 +177,9 @@ def _factory(prepared,snapshot,store):
     from gpu_engine.v5_live_protocol import load_factory
     contract=replace(prepared.contract,checkpoint_sha256=snapshot['checkpoint_sha256'],
         model_config_sha256=snapshot['model_sha256'])
+    from gpu_engine.public_moves import checkout_simulator_revision
     catalog=v4_encoder.compile_encoder(prepared.compiled_source,prepared.dex,prepared.vocabulary,
-        checkpoint_sha256=contract.checkpoint_sha256,feature_masks=contract.encoder_masks())
+        simulator_revision=checkout_simulator_revision(prepared.public_config.showdown_root),checkpoint_sha256=contract.checkpoint_sha256,feature_masks=contract.encoder_masks())
     return load_factory(store.resolve(snapshot['archive'],snapshot['archive_sha256']),
         catalog=catalog,contract=contract,expected_archive_sha256=snapshot['archive_sha256'],
         expected_checkpoint_sha256=snapshot['checkpoint_sha256'],

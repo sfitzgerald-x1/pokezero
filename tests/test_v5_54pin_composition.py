@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
+from gpu_engine_pin_move_deltas import anchored  # declared pin-move deltas over the historical anchor
 
 ASSEMBLY='40228424'  # original 59-pin composition, retained as a historical control
 BASE='6caf071b'  # reviewed ordinary source inherited by this branch
@@ -45,7 +46,7 @@ class CompositionTests(unittest.TestCase):
             original=subprocess.check_output(['git','show','2b0ec76a:gpu_engine/'+file],text=True)
             original_table=next(n for n in ast.parse(original).body if isinstance(n,ast.ClassDef) and n.name=='Tables')
             self.assertEqual(sum(isinstance(n,ast.AnnAssign) for n in original_table.body),historical_count)
-            self.assertEqual(Path('gpu_engine',file).read_bytes(),subprocess.check_output(['git','show',BASE+':gpu_engine/'+file]))
+            self.assertEqual(Path('gpu_engine',file).read_bytes(),anchored(BASE,'gpu_engine/'+file))
             tree=ast.parse(Path('gpu_engine',file).read_text());table=next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=='Tables')
             self.assertEqual(sum(isinstance(n,ast.AnnAssign) for n in table.body),expected)
             for call in ast.walk(tree):

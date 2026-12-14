@@ -22,7 +22,13 @@ from __future__ import annotations
 import json
 from typing import Callable, Mapping, NamedTuple, Sequence
 
-from .belief import _CALLER_MOVES, _NEVER_PRESSURED_POOL_MOVES, _called_move_source
+from .belief import (
+    _CALLER_MOVES,
+    _NEVER_PRESSURED_POOL_MOVES,
+    _called_move_source,
+    _registered_simulator_revision,
+    _simulator_rules,
+)
 from .dex import normalize_id
 from .tier2 import canonical_move_id
 
@@ -83,20 +89,25 @@ def _end_transform(ledger: dict, base: dict, identity: str) -> None:
         ledger[identity] = value
 
 
-def own_move_states(lines: Sequence[str], request: Mapping, *, maximum_pp: Callable[[str], int]) -> tuple[OwnMoveState, ...]:
+def own_move_states(lines: Sequence[str], request: Mapping, *, maximum_pp: Callable[[str], int],
+                    simulator_revision: str | None = None) -> tuple[OwnMoveState, ...]:
     """Per row of ``request['side']['pokemon']`` (request order): the real moves and exact PP (module docstring).
 
     ``lines`` is the owner's protocol history up to and including ``request`` (``|request|`` lines included, another
     seat's requests ignored); ``maximum_pp(key)`` is the catalog max PP of a move key (a Pokemon never active and never
-    moved has full PP).
+    moved has full PP). ``simulator_revision`` is the revision of the simulator that wrote ``lines`` (OwnMoveHistory).
     """
-    return OwnMoveHistory().states(lines, request, maximum_pp=maximum_pp)
+    return OwnMoveHistory(simulator_revision=simulator_revision).states(lines, request, maximum_pp=maximum_pp)
 
 
 class OwnMoveHistory:
     """One encoder's real movesets and PP ledger, continued only from an identical literal prefix."""
 
-    def __init__(self):
+    def __init__(self, *, simulator_revision: str | None = None):
+        # The revision of the simulator that wrote the history; it selects the revision-dependent charges (the belief
+        # ledger's _SimulatorRules). Without one, a charge that depends on it refuses the team's PP
+        # (OWN_PP_SIMULATOR_REVISION_REQUIRED), as own_pp_carry refuses; it is never guessed.
+        self.simulator_revision = _registered_simulator_revision(simulator_revision)
         self.lines = None
 
     def _reset(self, owner, members):
@@ -194,6 +205,20 @@ class OwnMoveHistory:
                     continue
                 move = move_key(p[3])
                 caller = _called_move_source(line)
+                if (caller == "sleeptalk" and move != "struggle" and move not in _NEVER_PRESSURED_POOL_MOVES
+                        and ability.get("p2" if owner == "p1" else "p1") == "pressure"):
+                    # A foe-targeted move called by Sleep Talk into public Pressure: whether Sleep Talk pays Pressure's
+                    # extra PP depends on the simulator revision (charged at 24c80eef, not at f76228a1).
+                    if self.simulator_revision is None:
+                        self.pp_reason = "OWN_PP_SIMULATOR_REVISION_REQUIRED"
+                        return
+                    if _simulator_rules(self.simulator_revision, needed_for="Pressure's PP charge on Sleep Talk"
+                                        ).sleep_talk_pressure_charges_caller:
+                        if active.get(owner) != identity or "sleeptalk" not in value:
+                            ledger[identity] = "OWN_PP_MOVE_SLOT_UNAVAILABLE"
+                            continue
+                        value["sleeptalk"] = max(0, value["sleeptalk"] - 1)
+                    continue
                 if move == "struggle" or caller in _CALLER_MOVES | {"sleeptalk", "lockedmove"}:
                     continue
                 if caller is not None:

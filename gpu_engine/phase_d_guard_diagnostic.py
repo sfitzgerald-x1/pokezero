@@ -97,7 +97,8 @@ def _scan(adapter,request,public,source,metadata,*,lines,checks=None):
     if np.any(w._host(state.context.abilities.transformed)[0,owner]):
         from .phase_d_constructor_rules import own_pp_carry
         maximum_pp={w._source_move(n):int(m['pp'])*8//5 for n,m in zip(source.vocabulary['moves'],metadata['moves']) if m and m.get('pp')}
-        try:_,transform_base=own_pp_carry(lines,request,maximum_pp,transform_base=True)
+        try:_,transform_base=own_pp_carry(lines,request,maximum_pp,transform_base=True,
+                simulator_revision=getattr(adapter,'simulator_revision',None))
         except (ValueError,KeyError,TypeError,IndexError) as error:
             transform_unavailable=True;c.add(str(error),True)
     for slot,mon in enumerate(party):

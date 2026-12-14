@@ -183,7 +183,9 @@ def owning_wire_belief_engine(observer, seat):
         def __init__(self):
             super().__init__(format_id=observer._observation_format_id,
                 set_source=observer._belief_set_source,
-                item_belief_narrowing=observer.item_belief_narrowing_active())
+                item_belief_narrowing=observer.item_belief_narrowing_active(),
+                # The observer's checkout wrote these lines; the clone replays its revision's rules.
+                simulator_revision=observer._simulator_revision)
             self.copied_pp = {}
 
         def ingest_event(self, event):

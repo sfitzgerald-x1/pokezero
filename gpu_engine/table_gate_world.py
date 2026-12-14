@@ -302,8 +302,9 @@ class World:
         champion contract's masks, self_moves and set-posterior law 3."""
         from gpu_engine import public_belief, v4_encoder
         contract = cls.contract
+        from .mechanics_pin import ENGINE_MECHANICS_REVISION
         return v4_encoder.compile_encoder(public_belief.compile_source(cls.source), cls.dex, cls.vocabulary,
-                                          checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
+                                          simulator_revision=ENGINE_MECHANICS_REVISION,checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
 
     @classmethod
     def independent_bundle(cls):

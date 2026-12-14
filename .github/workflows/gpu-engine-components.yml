@@ -37,6 +37,7 @@ jobs:
       # processes only; every original JIT, input and assertion is retained.
       XLA_FLAGS: '--xla_cpu_parallel_codegen_split_count=1 --xla_backend_optimization_level=3'
       POKEZERO_SHOWDOWN_ROOT: ${{ github.workspace }}/.ci/pokemon-showdown
+      POKEZERO_ENGINE_SHOWDOWN_ROOT: ${{ github.workspace }}/.ci/pokemon-showdown-engine
       POKEZERO_GPU_TEAM_POOL: ${{ github.workspace }}/.ci/gpu-component-teams.npz
     steps:
       - uses: actions/checkout@v5
@@ -56,17 +57,26 @@ jobs:
           ref: f76228a1354b5d0f307ca2d16101294ad3a2308b
           path: .ci/pokemon-showdown
           persist-credentials: false
-      - name: Install CPU test environment and build pinned source oracle
+      - uses: actions/checkout@v5
+        with:
+          repository: smogon/pokemon-showdown
+          ref: 24c80eefdadc02bbcac1d3a3e69c9f89dad244f7
+          path: .ci/pokemon-showdown-engine
+          persist-credentials: false
+      - name: Install CPU test environment and build pinned source oracles
         run: |
           python -m pip install 'jax==0.12.0' 'numpy==2.5.4'
           python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.13.0+cpu'
           python -c 'import jax, numpy, torch; print("CPU dependencies:", jax.__version__, numpy.__version__, torch.__version__); assert torch.version.cuda is None'
-          npm ci --prefix "$POKEZERO_SHOWDOWN_ROOT"
-          npm run build --prefix "$POKEZERO_SHOWDOWN_ROOT"
+          for root in "$POKEZERO_SHOWDOWN_ROOT" "$POKEZERO_ENGINE_SHOWDOWN_ROOT"; do
+            npm ci --prefix "$root"
+            npm run build --prefix "$root"
+            test -f "$root/dist/sim/dex.js"
+          done
       - name: Prepare small fresh real-team test fixture
         run: |
-          python -m gpu_engine.team_pool --showdown-root "$POKEZERO_SHOWDOWN_ROOT" \
-            --source-commit-label f76228a1354b5d0f307ca2d16101294ad3a2308b \
+          python -m gpu_engine.team_pool --showdown-root "$POKEZERO_ENGINE_SHOWDOWN_ROOT" \
+            --source-commit-label 24c80eefdadc02bbcac1d3a3e69c9f89dad244f7 \
             --teams 1024 --seed-start 650200000 --out "$POKEZERO_GPU_TEAM_POOL"
       - name: Add swap headroom for complete CPU JIT compilation
         run: |
