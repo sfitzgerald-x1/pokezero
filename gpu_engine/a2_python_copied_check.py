@@ -21,12 +21,16 @@ def _toid(name):
     return ''.join(ch for ch in str(name or '').lower() if ch.isalnum())
 
 
-def sim_copies(snapshot, side):
-    """{physical: set(copied move ids)} from the simulator's serialized side."""
+def sim_copies(snapshot, side, ever):
+    """{physical: set(move ids that are or were simulator copies)}, as the anchors decide them
+    (a2_applicability.Mon.slots and History.copied): every current slot of a transformed Pokemon, every other
+    current slot that is not a base slot (a virtual copy), plus every copy seen earlier in the game (`ever`, updated)."""
     out = {}
     for physical, mon in enumerate(snapshot['sides'][side]['mons']):
-        base = set(mon['transform']['base_moves'])
-        out[physical] = {m for m in mon['moves'] if m not in base}
+        current = set(mon['moves'])
+        now = current if mon['transform']['transformed'] else current - set(mon['transform']['base_moves'])
+        ever.setdefault((side, physical), set()).update(now)
+        out[physical] = set(ever[(side, physical)])
     return out
 
 
@@ -42,7 +46,7 @@ def run_case(path, sim, r, rows):
                       sets=prepared['sets'], initial_ties=ties, device=True)
     lanes = [dict(name='%s/%s' % (scenario['move'], c['case_id']), live=True, last=None,
                   P=[pv.PythonOwner(r, s, '%s/%s' % (scenario['move'], c['case_id'])) for s in (0, 1)],
-                  base=[{}, {}]) for c in cases]
+                  base=[{}, {}], ever={}) for c in cases]
 
     def boundary(lane, step, channels, requests, snapshot):
         latest = [None, None]
@@ -67,7 +71,7 @@ def run_case(path, sim, r, rows):
             facts = pv.facts_P(owner, view, physical, r.catalog, item_held_written=False, request=request,
                                base_moves=lane['base'][side])
             for mon_side, mons in ((1 - side, facts.opponent), (side, facts.own)):
-                truth = sim_copies(snapshot, mon_side)
+                truth = sim_copies(snapshot, mon_side, lane['ever'])
                 for mon in mons:
                     if mon is None or not 0 <= mon.physical < 6:
                         continue
