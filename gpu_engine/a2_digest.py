@@ -26,10 +26,16 @@ Two families live here; every lane hashes through this one module so the same co
                                  dtypes are refused.
      list / tuple              'L' + count + items in order (list and tuple are the same sequence)
      set / frozenset           'Z' + count + items sorted by their encoding (order-free)
-     dict / mapping            'M' + count + (key, value) pairs sorted by the key's encoding; keys are str or int
+     dict / mapping            'M' + count + (key, value) pairs sorted by the key's encoding; keys are str, int, or
+                                 tuples of them
      NamedTuple / dataclass    'O' + type name + its fields as a mapping (field names enter the hash)
    Lengths, counts, ndim and dims are 8-byte big-endian unsigned. Anything else raises TypeError naming its path:
    nothing is ever hashed through repr().
+
+   lower(obj) turns a constructor's output (records, jax arrays, enums, sealed registry objects, callables, shared or
+   cyclic references) into values digest() takes, explicitly: an object that is not a record contributes
+   {'__type__': class name, its instance attributes}; a callable only {'__callable__': its qualified name}. Use it as
+   digest(name, lower(obj)) for objects a reader builds; digest() itself never guesses.
 
    The schema lists every named leaf by path ('name/key/0/...'); a sequence's positions collapse to '[]' with a count
    so a long vocabulary stays one schema line. Null leaves appear with kind 'null'.
@@ -84,8 +90,12 @@ def _fields(value):
 
 
 def _check_key(key, path):
+    if isinstance(key, tuple) and not _is_namedtuple(key):
+        for part in key:
+            _check_key(part, path)
+        return
     if type(key) is bool or not isinstance(key, (str, int)):
-        raise TypeError(f'{path}: mapping keys must be str or int, not {type(key).__name__}')
+        raise TypeError(f'{path}: mapping keys must be str, int or tuples of them, not {type(key).__name__}')
 
 
 def _encode(value, path, out, leaves):
@@ -235,6 +245,90 @@ def record(named):
         schemas[name] = schema(name, named[name])['leaves']
     blob = json.dumps(schemas, sort_keys=True, separators=(',', ':')).encode()
     return dict(format=FORMAT, digests=digests, schema=schemas, schema_sha256=hashlib.sha256(blob).hexdigest())
+
+
+def lower(obj):
+    """A digestible copy of a constructed object: records (NamedTuple, dataclass) become {'__type__': name, fields};
+    jax and other __array__ values become host numpy arrays; enums {'__type__', 'name', 'value'}; callables (functions,
+    methods, classes) {'__callable__': module.qualname}; any other object {'__type__': class name, its instance
+    attributes (__dict__ and __slots__, dunder names skipped)}; sets whose members are not all hashable plain values
+    {'__set__': members}. A reference back into an object being lowered becomes {'__cycle__': its depth}. Plain values,
+    numpy values and Fractions are kept. Deterministic: the same content lowers to the same value."""
+    return _lower(obj, {}, [])
+
+
+_PLAIN = (type(None), bool, int, float, str, bytes, Fraction, np.ndarray, np.generic)
+
+
+def _lower(obj, memo, active):
+    import enum
+    import types
+    if isinstance(obj, _PLAIN):
+        return obj
+    key = id(obj)
+    if key in memo:
+        return memo[key][1]
+    for depth, held in enumerate(active):
+        if held is obj:
+            return {'__cycle__': depth}
+    active.append(obj)
+    try:
+        out = _lower_new(obj, memo, active, enum, types)
+    finally:
+        active.pop()
+    memo[key] = (obj, out)        # keep obj alive so its id is not reused while lowering
+    return out
+
+
+def _lower_new(obj, memo, active, enum, types):
+    if isinstance(obj, enum.Enum):
+        return {'__type__': type(obj).__name__, 'name': obj.name, 'value': _lower(obj.value, memo, active)}
+    if _is_namedtuple(obj) or (dataclasses.is_dataclass(obj) and not isinstance(obj, type)):
+        out = {'__type__': type(obj).__name__}
+        out.update((name, _lower(value, memo, active)) for name, value in _fields(obj).items())
+        return out
+    if isinstance(obj, Mapping):
+        return {_lower_key(k): _lower(v, memo, active) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_lower(v, memo, active) for v in obj]
+    if isinstance(obj, (set, frozenset)):
+        members = [_lower(v, memo, active) for v in obj]
+        if all(isinstance(m, (type(None), bool, int, float, str, bytes, Fraction)) for m in members):
+            return frozenset(members)
+        return {'__set__': sorted(members, key=lambda m: canonical_bytes('m', m))}
+    if hasattr(obj, '__array__') and not isinstance(obj, type):
+        return np.asarray(obj)
+    if isinstance(obj, (types.FunctionType, types.BuiltinFunctionType, types.MethodType, type,
+                        types.MethodWrapperType, types.WrapperDescriptorType)) or callable(obj) and not _attrs(obj):
+        return {'__callable__': f'{getattr(obj, "__module__", None)}.{getattr(obj, "__qualname__", type(obj).__name__)}'}
+    out = {'__type__': type(obj).__name__}
+    out.update((name, _lower(value, memo, active)) for name, value in _attrs(obj))
+    return out
+
+
+def _attrs(obj):
+    names = set()
+    for cls in type(obj).__mro__:
+        slots = cls.__dict__.get('__slots__', ())
+        names.update((slots,) if isinstance(slots, str) else slots)
+    names.update(getattr(obj, '__dict__', {}) or {})
+    out = []
+    for name in sorted(names):
+        if name.startswith('__') or name == '__weakref__':
+            continue
+        try:
+            out.append((name, object.__getattribute__(obj, name)))
+        except AttributeError:
+            continue
+    return out
+
+
+def _lower_key(key):
+    if isinstance(key, tuple) and not _is_namedtuple(key):
+        return tuple(_lower_key(k) for k in key)
+    if isinstance(key, (str, int)) and type(key) is not bool:
+        return key
+    raise TypeError(f'cannot lower mapping key of type {type(key).__name__}')
 
 
 def json_digest(obj):
