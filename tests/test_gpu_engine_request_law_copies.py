@@ -161,12 +161,20 @@ class RequestCopyTests(_Engine):
                 self.assertEqual([bool(x) for x in requests.forced[0]], want, (module.__name__, name))
 
     def test_public_hooks_turn_end_sees_no_end_at_a_suspended_boundary(self):
-        # The hooks' turn-end check reads the step's output leaf: no pending forced switch. At every stepped
-        # boundary that leaf's any() is exactly the step's own replacement, suspended boundary included.
+        # The hooks' turn-end check reads the step's output forced-switch leaf, a raw input of the law and not a request
+        # derivation (a knock-out is carried by the fainted active's hp, not by this leaf). At every stepped boundary the
+        # leaf holds no suspended seat and is set only where the step itself pauses for a replacement.
+        from gpu_engine import request_law
         for name, (s, owned, replacement) in self.boundaries.items():
             if owned is None:
                 continue
-            self.assertEqual(bool(np.asarray(s.forced_switch)[0].any()), replacement, name)
+            leaf = np.asarray(s.forced_switch)[0]
+            requests = request_law.seat_requests(s, hp=np.take_along_axis(np.asarray(s.hp), np.asarray(s.active)[..., None], axis=2)[..., 0], xp=np)
+            suspended = np.zeros(2, bool) if requests.suspended is None else np.asarray(requests.suspended)[0]
+            self.assertEqual(bool(suspended.any()), name == 'suspended', name)
+            self.assertFalse((leaf & suspended).any(), name)
+            if leaf.any():
+                self.assertTrue(replacement, name)
 
     def test_species_diagnostic_requested(self):
         import jax.numpy as j
