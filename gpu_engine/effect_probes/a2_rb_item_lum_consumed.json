@@ -501,5 +501,9 @@
    "physical": 0,
    "move": "earthquake"
   }
- ]
+ ],
+ "a2_status": {
+  "legality": "held receipt 20261214T204140Z (tree 7c37ad851faa), checker f8076ba1",
+  "simulator_exact": "held receipt 20261214T204140Z (tree 7c37ad851faa)"
+ }
 }
