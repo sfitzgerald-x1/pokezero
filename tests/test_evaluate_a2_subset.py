@@ -361,6 +361,16 @@ class EvaluatorTests(unittest.TestCase):
         rc, v = self.run_belief(lambda fx: self.belief(fx, 'law_posterior', want))
         self.assertEqual(rc, 2)
 
+    def test_posterior_ulps_reports_the_largest_difference_per_lane(self):
+        want = {'token': 23, 'support': [0, 1], 'weights': {'0': 0.75, '1': 0.25}, 'prior': {'64': 0.5, '65': 0.5},
+                'prior_valid_count': 2, 'support_count': 2, 'conflict': 0}
+        got = json.loads(json.dumps(want));got['weights']['0'] = 0.75 + 3 * 2 ** -24
+        u = ev.posterior_ulps(got, want)
+        self.assertEqual(u[0], 3.0);self.assertEqual(u[1], 0.0);self.assertEqual(u[64], 0.0)
+        wrong = json.loads(json.dumps(want));wrong['weights']['0'] = 0.75 + 2 ** 10 * 2 ** -24
+        self.assertGreaterEqual(ev.posterior_ulps(wrong, want)[0], 2 ** 10)
+        self.assertFalse(ev.same_posterior(wrong, want))
+
     def test_a_conflict_in_a_clean_run_fails(self):
         def m(fx):fx.runs['clean']['facts'][2]['facts']['W'][0]['own'][0]['belief_conflicts'] = 1
         self.assert_fails('conflicts', m)

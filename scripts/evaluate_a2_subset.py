@@ -145,11 +145,27 @@ CLASSIFIED_RULE = {'UNANCHORED_SIMULATOR': ('S-SLEEP.', 'wake_known_candidate_se
 AUX_FIELD = ('pp.max',)
 
 
-def _f32_close(got, want):
+def f32_ulps(got, want):
+    """|got - want| in float32 ulps of want (the spacing at want's binade; the smallest subnormal at 0)."""
     import math
-    if not isinstance(got, (int, float)) or not isinstance(want, (int, float)):return False
+    if not isinstance(got, (int, float)) or not isinstance(want, (int, float)):return math.inf
     ulp = math.ldexp(1.0, math.frexp(want)[1] - 24) if want else math.ldexp(1.0, -149)
-    return abs(got - want) <= AUTHORED_LAW_ULPS * ulp
+    return abs(got - want) / ulp
+
+
+def posterior_ulps(got, want):
+    """{lane: ulps} over weights (lanes 0..63) and prior (64..127), or None when a structural field differs."""
+    if not isinstance(got, dict) or not isinstance(want, dict):return None
+    for k in ('token', 'support', 'prior_valid_count', 'support_count', 'conflict'):
+        if got.get(k) != want.get(k):return None
+    out = {}
+    for k, offset in (('weights', 0), ('prior', 64)):
+        g, w = _lanes(got.get(k), offset), _lanes(want.get(k), offset)
+        if g is None or w is None:return None
+        for lane in set(g) | set(w):
+            gv, wv = g.get(lane, 0.0), w.get(lane, 0.0)
+            out[int(lane)] = (0.0 if gv == 0.0 else float('inf')) if wv == 0.0 else f32_ulps(gv, wv)
+    return out
 
 
 def _lanes(value, offset):
@@ -162,17 +178,8 @@ def _lanes(value, offset):
 def same_posterior(got, want):
     """law_posterior against an authored value: token, support, counts and conflict exact; weights (lanes 0..63, unlisted
     lanes exactly 0) and prior lanes within AUTHORED_LAW_ULPS float32 ulps."""
-    if not isinstance(got, dict) or not isinstance(want, dict):return False
-    for k in ('token', 'support', 'prior_valid_count', 'support_count', 'conflict'):
-        if got.get(k) != want.get(k):return False
-    for k, offset in (('weights', 0), ('prior', 64)):
-        g, w = _lanes(got.get(k), offset), _lanes(want.get(k), offset)
-        if not isinstance(g, dict) or not isinstance(w, dict):return False
-        for lane in set(g) | set(w):
-            gv, wv = g.get(lane, 0.0), w.get(lane, 0.0)
-            if wv == 0.0 and gv != 0.0:return False
-            if wv != 0.0 and not _f32_close(gv, wv):return False
-    return True
+    ulps = posterior_ulps(got, want)
+    return ulps is not None and all(u <= AUTHORED_LAW_ULPS for u in ulps.values())
 
 
 def victim_indices(value):
@@ -480,13 +487,28 @@ def check_authored(run, expects, collector, capabilities, v, universe=None, plan
                     d, w = (_mon(readers[r][obs_seat], fact['side'], fact['physical']) for r in ('D', 'W'))
                     if d is None or w is None or d.get(field) != w.get(field):
                         v.fail(run.name, 'authored', f'{where}: D and W law_posterior differ (they must agree exactly)')
+                control = fact.get('control')
+                if control not in (None, 'wrong_weight') or (control and field != 'law_posterior'):
+                    raise Refuse(f'{where}: control {control!r} is not registered for {field}')
                 for reader in BELIEF_READERS:
                     mon = _mon(readers[reader][obs_seat], fact['side'], fact['physical'])
                     if mon is None or mon.get(field) is None:
                         v.fail(run.name, 'authored', f'{where}: {reader} records no {field}');continue
                     got = mon[field]
                     if isinstance(got, tuple):got = list(got)
-                    ok = same_posterior(got, fact['value']) if field == 'law_posterior' else got == fact['value']
+                    if field == 'law_posterior':
+                        ulps = posterior_ulps(got, fact['value'])
+                        worst = max(ulps.values()) if ulps else float('inf')
+                        if control == 'wrong_weight':
+                            # A deliberately wrong authored value: the comparison must reject it; report the margin.
+                            v.counts[f'law_wrong_weight.{case}.{step}.{reader}.margin_ulps'] = worst if worst != float('inf') else 'structural'
+                            if worst <= AUTHORED_LAW_ULPS:v.fail(run.name, 'controls', f'{where}: the wrong-weight control passed {reader}')
+                            continue
+                        for lane, u in (ulps or {}).items():
+                            key = f'law_ulps.{reader}.{lane}'
+                            if u != float('inf'):v.counts[key] = max(v.counts.get(key, 0.0), u)
+                        ok = worst <= AUTHORED_LAW_ULPS
+                    else:ok = got == fact['value']
                     if not ok:v.fail(run.name, 'authored', f'{where}: {reader}={canonical(got)[:200]}, expected {canonical(fact["value"])[:200]}')
             elif field in SIDE_FIELD:
                 readers = run.fact_at.get(('witness', case, step))
