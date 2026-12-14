@@ -22,9 +22,10 @@ _EXACT_DECODED = b"""def _exact_decoded(value,expected):
 
 """
 
-# path -> (historical reference whose bytes main still carries, or None; ((before, after, count), ...))
+# path -> ((before, after, count), ...). The older composition test's historical reference for this file carries the same
+# bytes as BASE, so BASE is the reference here (a commit every clone of main has).
 DECLARED = {
-    'gpu_engine/engine_status_residual_callbacks.py': ('6caf071b', (
+    'gpu_engine/engine_status_residual_callbacks.py': (
         # Upstream rename Battle.faintMessages -> resolveFaints, and the residual queue's source hashes at the target.
         (b'faintMessages:Battle.prototype.faintMessages', b'resolveFaints:Battle.prototype.resolveFaints', 1),
         (b"fieldEvent='5ada727300458c9350861313d56328944a13360b80efba54eca9bcdee979a879'",
@@ -39,7 +40,7 @@ DECLARED = {
         (b'if source_descriptor!=SINGLETON_SOURCE:', b'if not _exact_decoded(source_descriptor,SINGLETON_SOURCE):', 1),
         (b'# Positive source capability only for the absence of a status-handler tie.\n',
          _EXACT_DECODED + b'# Positive source capability only for the absence of a status-handler tie.\n', 1),
-    )),
+    ),
 }
 
 
@@ -48,7 +49,7 @@ def show(rev, path):
 
 
 def expected_bytes(path):
-    _, replacements = DECLARED[path]
+    replacements = DECLARED[path]
     expected = show(BASE, path)
     for before, after, count in replacements:
         found = expected.count(before)
@@ -60,10 +61,6 @@ def expected_bytes(path):
 
 class DeclaredDeltaTests(unittest.TestCase):
     def check(self, path):
-        reference, _ = DECLARED[path]
-        if reference is not None:
-            # The historical reference an older composition test binds is main's bytes for this file.
-            self.assertEqual(show(BASE, path), show(reference, path), path)
         self.assertEqual((ROOT / path).read_bytes(), expected_bytes(path), path)
 
     def test_status_residual_callbacks_are_base_plus_declared_replacements(self):
