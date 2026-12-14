@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "a2_belief_salac",
- "note": "A2 belief witness, item non-proc exclusion: an item-less Electrode is Seismic Tossed by an L82 Blissey on turns 1 and 2 (214 -> 132 -> 50 HP, shown 24%); no Salac Berry activates at the pinch, so the Salac variants are excluded. The Salac and Leftovers variants sit on benches here and in a2_belief_inconsistent.",
+ "note": "A2 belief witness, item non-proc exclusion: an item-less Electrode is Seismic Tossed by an L82 Blissey on turns 1 and 2 (214 -> 132 -> 50 HP, shown 24%); no Salac Berry activates at the pinch, so the Salac variants are excluded. The Salac variant sits on p1's bench here; the Leftovers variant on p2's bench in a2_belief_h5 (one Electrode per team: Species Clause).",
  "teams": [
   [
    {
@@ -139,15 +139,15 @@
     ]
    },
    {
-    "species": "Electrode",
+    "species": "Snorlax",
     "level": 75,
-    "ability": "Soundproof",
+    "ability": "Thick Fat",
     "item": "Leftovers",
     "moves": [
-     "thunderbolt",
-     "screech",
+     "splash",
+     "bodyslam",
      "protect",
-     "explosion"
+     "rest"
     ]
    }
   ]

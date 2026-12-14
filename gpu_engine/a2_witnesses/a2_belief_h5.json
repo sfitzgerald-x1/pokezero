@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "a2_belief_h5",
- "note": "A2 belief witness (universe gpu_engine/a2_registration/a2_belief_universe.json), law-3 H5: Leftovers Jolteon uses Agility (turn 1) then Reflect (turn 2) in one stay: two freely selected moves drop every Choice Band variant. No strike. The Choice Band variant sits on p1's bench, the Toxic variant in a2_belief_inconsistent.",
+ "note": "A2 belief witness (universe gpu_engine/a2_registration/a2_belief_universe.json), law-3 H5: Leftovers Jolteon uses Agility (turn 1) then Reflect (turn 2) in one stay: two freely selected moves drop every Choice Band variant. No strike. The Choice Band variant sits on p1's bench, the Toxic variant in a2_belief_inconsistent. p2's bench carries the Leftovers Electrode variant for the universe (a2_belief_salac keeps one Electrode per team).",
  "teams": [
   [
    {
@@ -139,15 +139,15 @@
     ]
    },
    {
-    "species": "Snorlax",
+    "species": "Electrode",
     "level": 75,
-    "ability": "Thick Fat",
+    "ability": "Soundproof",
     "item": "Leftovers",
     "moves": [
-     "splash",
-     "bodyslam",
+     "thunderbolt",
+     "screech",
      "protect",
-     "rest"
+     "explosion"
     ]
    }
   ]
