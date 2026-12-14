@@ -735,8 +735,13 @@ class AuthoritySeparationAndPreGuardTests(unittest.TestCase):
             (head_t / rel).write_bytes(bytes(raw))
             with self.assertRaises(F.RegressionFixtureError):
                 F.require_identical_committed_fixtures(base_t, head_t)
-            # Identical non-canonical bytes also refuse
-            (base_t / rel).write_bytes(bytes(raw))
+            # Identical non-canonical NPZ array bytes also refuse (valid NPZ, wrong digest)
+            import numpy as np
+            with np.load(FIXTURE) as loaded:
+                altered = {k: np.array(loaded[k], copy=True) for k in loaded.files}
+            altered['steps'][0] ^= 1
+            np.savez(base_t / rel, **altered)
+            shutil.copy2(base_t / rel, head_t / rel)
             with self.assertRaises(F.RegressionFixtureError):
                 F.require_identical_committed_fixtures(base_t, head_t)
             # Symlink refuses
@@ -1124,7 +1129,7 @@ class RealAprilFixtureAndNegativeEvidenceTests(unittest.TestCase):
         )
 
         def _make_harness(*, replay_enc, snap_for_recording, tamper_fresh_replay=False, tamper_hist_b=False):
-            class _Harness(CorpusWorld, full_mod.TableGateFullTests):
+            class _Harness(full_mod.TableGateFullTests):
                 _cache = {}
 
             h = _Harness('test_stored_fixture_is_these_states')
@@ -1148,7 +1153,7 @@ class RealAprilFixtureAndNegativeEvidenceTests(unittest.TestCase):
                     return bundle_b
                 obs_bad = bundle_b.observation
                 sp = np.array(obs_bad.species, copy=True)
-                sp[1] = sp[2] if sp[1] != sp[2] else sp[3]
+                sp = np.where(sp > 0, sp ^ 1, sp)
                 return G.Bundle(obs_bad._replace(species=jax.numpy.asarray(sp)))
 
             h.bundle_b = _bundle_b
@@ -1157,9 +1162,8 @@ class RealAprilFixtureAndNegativeEvidenceTests(unittest.TestCase):
                 if not tamper_fresh_replay:
                     return replay_enc
                 obs_copy = {k: np.array(v, copy=True) for k, v in replay_enc.observation.items()}
-                obs_copy['categorical_ids'][0, 0, 0] ^= 1
-                return G.Encoded(replay_enc.game, replay_enc.step, replay_enc.seat, obs_copy,
-                                 header=dict(replay_enc.header))
+                obs_copy['categorical_ids'].reshape(-1)[0] ^= 1
+                return replace(replay_enc, observation=obs_copy)
 
             h.encoded = _encoded
 
