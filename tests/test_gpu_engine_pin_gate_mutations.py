@@ -25,9 +25,11 @@ import _mutation_evidence as evidence  # noqa: E402
 
 TEST_FILE = REPO / 'tests' / 'test_gpu_engine_pin_gate.py'
 WITNESS_TEST_FILE = REPO / 'tests' / 'test_gpu_engine_pin_gate_witness.py'
-TEST_FILES = (TEST_FILE, WITNESS_TEST_FILE)
+NONQUALIFYING_TEST_FILE = REPO / 'tests' / 'test_gpu_engine_pin_gate_nonqualifying.py'
+TEST_FILES = (TEST_FILE, WITNESS_TEST_FILE, NONQUALIFYING_TEST_FILE)
 T = 'tests.test_gpu_engine_pin_gate.'
 TW = 'tests.test_gpu_engine_pin_gate_witness.WitnessedVerdictTests.'
+NQ = 'tests.test_gpu_engine_pin_gate_nonqualifying.NonQualifyingGateTests.'
 R = 'gpu_engine/pin_gate_receipt.py'
 G = 'gpu_engine/pin_gate.py'
 W = 'gpu_engine/pin_gate_witness.py'
@@ -35,10 +37,10 @@ TIMEOUT_SECONDS = 600
 
 # (row id, file, exact original text, rewrite, named test)
 ROWS = (
-    ('stored verdict not compared with the derived verdict', R,
+    ('stored form check not compared with the derived form check', R,
      '    if stored != derived:\n',
      '    if False:\n',
-     T + 'GateReceiptFailClosedTests.test_validate_receipt_refuses_an_edited_verdict'),
+     T + 'GateReceiptFailClosedTests.test_form_check_refuses_an_edited_form_check'),
     ('unreachable lookup borrows the Grudge row for any cause name', R,
      '    pinned = PINNED_UNREACHABLE.get(value.cause)\n',
      "    pinned = PINNED_UNREACHABLE['grudge_recoil_ko']._replace(cause=value.cause)\n",
@@ -120,7 +122,44 @@ ROWS = (
      "        q = dirx['triggers'][c] + (rand['observed_firings'][c] if rule == 'observed' else 0)\n",
      "        q = dirx['triggers'][c] + rand['triggers'][c]\n",
      TW + 'test_a_directed_only_cause_needs_twenty_observed_directed_cases'),
+    ('form check returns a passed field', R,
+     '    return record\n',
+     '    return dict(_form_check_json(record), passed=not record.findings)\n',
+     NQ + 'test_reviewer_reproduction_yields_no_pass_from_any_reader'),
+    ('aggregate evaluator re-exported as evaluate_verdict', R,
+     'def validate_receipt(*args, **kwargs):\n',
+     'evaluate_verdict = _form_check_from_evidence\n\n\ndef validate_receipt(*args, **kwargs):\n',
+     NQ + 'test_public_surface_is_enumerated_and_none_returns_a_pass'),
+    ('previous-schema receipt with a stored verdict read as plain malformed', R,
+     "    if type(data) is dict and (data.get('schema') == _AGGREGATE_VERDICT_SCHEMA or 'verdict' in data):\n",
+     '    if False:\n',
+     NQ + 'test_reviewer_reproduction_yields_no_pass_from_any_reader'),
+    ('writer emits passed in the closed receipt', G,
+     "            (args.out / 'pin_gate_receipt.json').write_text(json.dumps(closed, indent=2",
+     "            (args.out / 'pin_gate_receipt.json').write_text(json.dumps(dict(closed, passed=not closed['form_check']['findings']), indent=2",
+     NQ + 'test_cli_json_markdown_and_exit_status_agree'),
+    ('detail summary carries a gate pass again', G,
+     '            qualifying=False,\n',
+     '            qualifying=False, gate_pass=(harness_errors == 0 and skips == 0),\n',
+     NQ + 'test_markdown_reproduction_with_loosely_typed_census_has_no_pass'),
+    ('Markdown reports a gate pass line again', G,
+     'f"- Result: **non-qualifying form check** (',
+     'f"- Gate pass: **True** (',
+     NQ + 'test_markdown_reproduction_with_loosely_typed_census_has_no_pass'),
+    ('closed receipt admits a run short of the full protocol', G,
+     '    _require_full_protocol(random_play)\n',
+     '    random_play = dict(random_play)\n',
+     NQ + 'test_one_turn_summary_is_refused_by_the_writer'),
+    ('explicit simulator revision taken from the argument alone', G,
+     '        if actual is None or explicit != actual:\n            raise ShowdownRevisionMismatch(explicit, actual)\n',
+     '        return explicit\n',
+     NQ + 'test_explicit_revision_must_equal_the_checkout'),
 )
+
+
+def _test_file(test):
+    """The test file that defines a named test (tests.<module>.<Class>.<method>)."""
+    return REPO / 'tests' / (test.split('.')[1] + '.py')
 
 _MUTATION_TEXT = r'''
 import importlib.abc, importlib.machinery, importlib.util, json, sys
@@ -186,6 +225,8 @@ def run_row(row):
         if not Path(out).exists():
             return dict(row=name, path=path, test=test, cls='BROKEN', findings=[dict(reason='no report')], output=output)
         report = json.loads(Path(out).read_text(encoding='utf-8'))
+        test_file = _test_file(test)
+        test_text = test_file.read_text(encoding='utf-8')
         mutant = evidence.Mutant(
             root=REPO, test_files=list(TEST_FILES), helpers=(),
             sources={str(REPO / path): mutated, bootstrap: _BOOTSTRAP},

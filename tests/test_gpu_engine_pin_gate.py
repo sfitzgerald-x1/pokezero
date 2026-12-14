@@ -548,8 +548,11 @@ class AttributionAndReceiptTests(unittest.TestCase):
             team_pool='pool.npz', team_pool_sha256='deadbeef', format_id=gate.SLEEP_CLAUSE_FORMAT,
             random_play=rand, directed_scenarios=directed, grudge_census=census,
         )
+        # The detail report issues no verdict: its summary is a non-qualifying form check.
+        self.assertIs(receipt['summary']['qualifying'], False)
+        self.assertEqual(receipt['summary']['reason'], pgr.NONQUALIFYING_REASON)
         self.assertNotIn('gate_pass', receipt['summary'])
-        self.assertEqual(receipt['causes']['pressure_sleep_talk']['status'], 'NO MISMATCH')
+        self.assertEqual(receipt['causes']['pressure_sleep_talk']['status'], 'NO_MISMATCH_COUNTED')
         self.assertEqual(receipt['causes']['grudge_recoil_ko']['status'], 'NOT CHECKED')
         self.assertEqual(
             receipt['causes']['equal_speed_switch_in']['order_counts_total'],
@@ -557,8 +560,9 @@ class AttributionAndReceiptTests(unittest.TestCase):
         )
         md = gate.render_receipt_markdown(receipt)
         self.assertIn('p1_first=24, p2_first=22, phazing_drag_ties=6', md)
+        self.assertIn('non-qualifying form check', md)
 
-        # Dropping a non-exempt cause below 20 triggers marks it NOT CHECKED (the report carries no verdict).
+        # Dropping a non-exempt cause below 20 triggers marks it NOT CHECKED.
         directed_low = dict(directed, triggers=dict(directed['triggers'], knock_off_then_trick=19))
         receipt_low = gate.build_receipt(
             source_commit='abc', showdown_root='showdown-target', showdown_commit='24c80eef',
@@ -566,6 +570,8 @@ class AttributionAndReceiptTests(unittest.TestCase):
             random_play=rand, directed_scenarios=directed_low, grudge_census=census,
         )
         self.assertEqual(receipt_low['causes']['knock_off_then_trick']['status'], 'NOT CHECKED')
+        self.assertIn('knock_off_then_trick', receipt_low['summary']['causes_not_checked'])
+        self.assertIs(receipt_low['summary']['qualifying'], False)
         self.assertNotIn('gate_pass', receipt_low['summary'])
 
     def test_closed_receipt_and_verdict_counterexamples(self):
@@ -604,7 +610,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
             if dir_mm:
                 d_mm.update(dir_mm)
             rand = dict(
-                first_game=0, games=200, constructor_range=list(ctor_range),
+                first_game=0, games=200, constructor_range=list(ctor_range), full_state=True, turn_cap=200,
                 status_counts=rand_status or {'MATCHED_TERMINAL': 200},
                 triggers=r_tr,
                 mismatches_by_cause=r_mm,
@@ -630,21 +636,21 @@ class AttributionAndReceiptTests(unittest.TestCase):
                 registered_range=list(reg_range),
             )
 
-        # 1. Clean passing receipt.
+        # 1. Clean receipt: the form check finds nothing (and is still not qualifying).
         clean = make()
         self.assertEqual(set(clean.keys()), pgr.RECEIPT_KEYS)
-        self.assertTrue(clean['verdict']['passed'], clean['verdict'])
+        self.assertEqual(clean['form_check']['findings'], [], clean['form_check'])
 
         # 2. Counterexample: 19 triggers on a non-unreachable cause FAILS.
         r19 = make(dir_triggers={'knock_off_then_trick': 19})
         self.assertFalse(r19['causes']['knock_off_then_trick']['checked'])
-        self.assertFalse(r19['verdict']['passed'])
-        self.assertTrue(any('19 total triggers' in f for f in r19['verdict']['failures']))
+        self.assertTrue(r19['form_check']['findings'])
+        self.assertTrue(any('19 total triggers' in f for f in r19['form_check']['findings']))
 
         # 3. Counterexample: single random trigger of an unreachable cause REFUTES declaration & FAILS.
         r_refuted = make(rand_triggers={'grudge_recoil_ko': 1})
-        self.assertFalse(r_refuted['verdict']['passed'])
-        self.assertTrue(any('refuted' in f for f in r_refuted['verdict']['failures']))
+        self.assertTrue(r_refuted['form_check']['findings'])
+        self.assertTrue(any('refuted' in f for f in r_refuted['form_check']['findings']))
 
         # 4. Counterexample: tampered census sha256 raises Refused.
         bad_unreach = (pgr.UnreachableCause(
@@ -662,16 +668,16 @@ class AttributionAndReceiptTests(unittest.TestCase):
             rand_mm={'pressure_sleep_talk': 1},
             rand_divs=[dict(pair=12, step=5, field='0:0:pp', cause='pressure_sleep_talk')],
         )
-        self.assertFalse(r_unnamed_rand['verdict']['passed'])
-        self.assertTrue(any('unnamed random-play mismatch' in f for f in r_unnamed_rand['verdict']['failures']))
+        self.assertTrue(r_unnamed_rand['form_check']['findings'])
+        self.assertTrue(any('unnamed random-play mismatch' in f for f in r_unnamed_rand['form_check']['findings']))
 
         # 6. Counterexample: unnamed directed mismatch FAILS.
         r_unnamed_dir = make(
             dir_mm={'white_herb_intimidate': 1},
             dir_divs=[_DIR_DIV],
         )
-        self.assertFalse(r_unnamed_dir['verdict']['passed'])
-        self.assertTrue(any('unnamed directed mismatch' in f for f in r_unnamed_dir['verdict']['failures']))
+        self.assertTrue(r_unnamed_dir['form_check']['findings'])
+        self.assertTrue(any('unnamed directed mismatch' in f for f in r_unnamed_dir['form_check']['findings']))
 
         # 7. Individually naming both random and directed mismatches PASSES.
         named_both = dict(
@@ -687,13 +693,13 @@ class AttributionAndReceiptTests(unittest.TestCase):
             dir_divs=[_DIR_DIV],
             declared=named_both,
         )
-        self.assertTrue(r_named['verdict']['passed'], r_named['verdict'])
+        self.assertEqual(r_named['form_check']['findings'], [], r_named['form_check'])
 
         # 8. Counterexample: unobserved non-optional named entry (random OR directed) FAILS.
         r_unobs = make(declared=named_both)
-        self.assertFalse(r_unobs['verdict']['passed'])
-        self.assertTrue(any('unobserved named random-play mismatch' in f for f in r_unobs['verdict']['failures']))
-        self.assertTrue(any('unobserved named directed mismatch' in f for f in r_unobs['verdict']['failures']))
+        self.assertTrue(r_unobs['form_check']['findings'])
+        self.assertTrue(any('unobserved named random-play mismatch' in f for f in r_unobs['form_check']['findings']))
+        self.assertTrue(any('unobserved named directed mismatch' in f for f in r_unobs['form_check']['findings']))
 
         # 9. Unobserved optional named entry with optional_reason PASSES.
         opt_both = dict(
@@ -701,7 +707,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
             random_mismatches=[dict(pair=12, step=5, field='0:0:pp', reason='x', optional=True, optional_reason='only fires under seed variant')],
             directed_mismatches=[dict(_DIR_KEY, reason='x', optional=True, optional_reason='optional')],
         )
-        self.assertTrue(make(declared=opt_both)['verdict']['passed'])
+        self.assertEqual(make(declared=opt_both)['form_check']['findings'], [])
 
         # 10. Counterexample: wrong registered seed range raises Refused.
         with self.assertRaises(pgr.Refused):
@@ -710,7 +716,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
         # 11. Counterexample: extra key in closed receipt raises Refused.
         tampered = dict(clean, extra_key=1)
         with self.assertRaises(pgr.Refused):
-            pgr.validate_receipt(tampered, expected_pairs=200, registered_range=(3508000000, 3508020000))
+            pgr.nonqualifying_form_check(tampered, expected_pairs=200, registered_range=(3508000000, 3508020000))
 
         # 12. Counterexample: wildcard in field raises Refused.
         with self.assertRaises(pgr.Refused):
@@ -762,6 +768,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
         rand_entry = pgr.DeclaredRandomMismatch(1, 2, '0:0:pp', 'reason', False, '')
         dir_entry = pgr.DeclaredDirectedMismatch('pin_x', 'base', (1, 2, 3, 4), 0, '0:0:hp', 'reason', False, '')
         dm_rec = pgr.DeclaredMismatches(pgr.DECLARED_MISMATCHES_SCHEMA, (rand_entry,), (dir_entry,))
+        form_rec = pgr.FormCheck(False, pgr.NONQUALIFYING_REASON, ('a finding',), 0, 1, 2, 3)
 
         class _StrSub(str):
             pass
@@ -773,6 +780,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
             (rand_entry, pgr.DeclaredRandomMismatch, pgr.validate_declared_random_mismatch, 'field', '0:0:*', ('field', UserString('0:0:pp')), ('pair', True)),
             (dir_entry, pgr.DeclaredDirectedMismatch, pgr.validate_declared_directed_mismatch, 'field', '0:0:?', ('scenario', UserString('pin_x')), ('step', False)),
             (dm_rec, pgr.DeclaredMismatches, pgr.validate_declared_mismatches, 'schema', 'wrong.schema', ('schema', UserString(pgr.DECLARED_MISMATCHES_SCHEMA)), ('random_mismatches', [])),
+            (form_rec, pgr.FormCheck, pgr.validate_form_check, 'qualifying', True, ('reason', UserString(pgr.NONQUALIFYING_REASON)), ('random_waiver_keys', True)),
         )
         for record, cls, validator, bad_field, bad_val, (us_field, us_val), (sub_field, sub_val) in specs:
             with self.subTest(record=cls.__name__):
@@ -874,7 +882,8 @@ class AttributionAndReceiptTests(unittest.TestCase):
             'validate_cause_registry': ('causes',),
             'check_unreachable_declaration': ('value',),
             'validate_pinned_unreachable': ('value',),
-            'evaluate_verdict': ('unreachable_declarations', 'declared_mismatches'),
+            'nonqualifying_form_check': ('unreachable_declarations', 'declared_mismatches'),
+            'validate_form_check': ('value',),
             'make_receipt': ('unreachable_causes', 'declared_mismatches'),
         }
         NON_RECORD_CALLABLES = {
@@ -885,6 +894,8 @@ class AttributionAndReceiptTests(unittest.TestCase):
             'DeclaredDirectedMismatch': 'record constructor (tested via record methods)',
             'DeclaredMismatches': 'record constructor (tested via record methods)',
             'PinnedUnreachable': 'record constructor of the pinned unreachable table',
+            'FormCheck': 'record constructor of the non-qualifying form check result',
+            'VerdictUnavailable': 'exception class (no reader issues a verdict)',
             'exact_seed': 'primitive predicate',
             'directed_key': 'directed observation key builder',
             'census_proves_unreachable': 'census JSON document check',
@@ -1017,7 +1028,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
             with self.assertRaises(pgr.Refused):
                 pgr.validate_cause_registry((bad,))
 
-        # evaluate_verdict & make_receipt refuse malformed UnreachableCause & DeclaredMismatches.
+        # nonqualifying_form_check & make_receipt refuse malformed UnreachableCause & DeclaredMismatches.
         clean_causes = {cid: dict(random_triggers=0, directed_triggers=(0 if cid == 'grudge_recoil_ko' else 24), mismatches=0, checked=(cid != 'grudge_recoil_ko')) for cid in pgr.CAUSE_IDS}
         clean_oc = {'p1_first': 12, 'p2_first': 12, 'phazing_drag_ties': 4}
         clean_receipt = pgr.make_receipt(
@@ -1041,7 +1052,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
         for tag, bad_u in malformed_variants(unreach_ok, pgr.UnreachableCause, (str, str, str, str)):
             with self.subTest(fn='unreachable_arg', variant=tag):
                 with self.assertRaises(pgr.Refused):
-                    pgr.evaluate_verdict(
+                    pgr.nonqualifying_form_check(
                         clean_receipt, expected_pairs=200, unreachable_declarations=(bad_u,)
                     )
                 with self.assertRaises(pgr.Refused):
@@ -1056,7 +1067,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
         for tag, bad_dm in malformed_variants(dm_ok, pgr.DeclaredMismatches, (str, tuple, tuple)):
             with self.subTest(fn='declared_mismatches_arg', variant=tag):
                 with self.assertRaises(pgr.Refused):
-                    pgr.evaluate_verdict(
+                    pgr.nonqualifying_form_check(
                         clean_receipt, expected_pairs=200, unreachable_declarations=(unreach_ok,),
                         declared_mismatches=bad_dm, 
                     )
@@ -1140,14 +1151,16 @@ class GateReceiptFailClosedTests(unittest.TestCase):
                     unreachable_declarations=pgr.load_unreachable_declarations(gate.DEFAULT_UNREACHABLE_FILE),
                     declared_mismatches=declared)
 
-    def test_honest_clean_receipt_passes_every_reader(self):
+    def test_honest_clean_receipt_form_checks_with_no_findings(self):
         receipt = pgr.make_receipt(**_receipt_inputs())
-        self.assertIs(receipt['verdict']['passed'], True, receipt['verdict'])
-        self.assertEqual(receipt['verdict'], dict(passed=True, failures=[], waived_random_observations=0,
-                                                  random_waiver_keys=0, waived_directed_observations=0,
-                                                  directed_waiver_keys=0))
-        self.assertEqual(pgr.validate_receipt(receipt, **self.reader(receipt)), receipt['verdict'])
-        self.assertEqual(pgr.evaluate_verdict(receipt, **self.reader(receipt)), receipt['verdict'])
+        self.assertEqual(receipt['form_check'], dict(qualifying=False, reason=pgr.NONQUALIFYING_REASON, findings=[],
+                                                     waived_random_observations=0, random_waiver_keys=0,
+                                                     waived_directed_observations=0, directed_waiver_keys=0))
+        record = pgr.nonqualifying_form_check(receipt, **self.reader(receipt))
+        self.assertIs(type(record), pgr.FormCheck)
+        self.assertEqual(tuple(record), (False, pgr.NONQUALIFYING_REASON, (), 0, 0, 0, 0))
+        with self.assertRaises(pgr.VerdictUnavailable):
+            pgr.validate_receipt(receipt, **self.reader(receipt))
         # The committed declarations equal the pinned table's row, field for field.
         pinned = pgr.PINNED_UNREACHABLE['grudge_recoil_ko']
         (declared,) = pgr.load_unreachable_declarations(gate.DEFAULT_UNREACHABLE_FILE)
@@ -1155,23 +1168,25 @@ class GateReceiptFailClosedTests(unittest.TestCase):
         self.assertEqual(pinned.showdown_commit, '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7')
         self.assertEqual(pinned.census_sha256, 'b4aad96345e47d86a232db36445b3b16c20cfa10d5e75a6c60c28e72010ae78c')
 
-    def test_validate_receipt_refuses_an_edited_verdict(self):
+    def test_form_check_refuses_an_edited_form_check(self):
         failing = pgr.make_receipt(**_receipt_inputs(games=1000, bad_pairs=range(589)))
-        self.assertIs(failing['verdict']['passed'], False)
-        self.assertEqual(sum('unnamed random-play mismatch' in f for f in failing['verdict']['failures']), 589)
-        self.assertEqual(pgr.validate_receipt(failing, **self.reader(failing, games=1000)), failing['verdict'])
-        edited = dict(failing, verdict=dict(failing['verdict'], passed=True, failures=[]))
+        self.assertEqual(sum('unnamed random-play mismatch' in f for f in failing['form_check']['findings']), 589)
+        record = pgr.nonqualifying_form_check(failing, **self.reader(failing, games=1000))
+        self.assertEqual(list(record.findings), failing['form_check']['findings'])
+        # Erasing the findings is refused: they are re-derived from the evidence, never read from the receipt.
+        edited = dict(failing, form_check=dict(failing['form_check'], findings=[]))
         with self.assertRaises(pgr.Refused):
-            pgr.validate_receipt(edited, **self.reader(edited, games=1000))
-        # The evaluator agrees the evidence fails, whatever the stored verdict says.
-        self.assertIs(pgr.evaluate_verdict(edited, **self.reader(edited, games=1000))['passed'], False)
+            pgr.nonqualifying_form_check(edited, **self.reader(edited, games=1000))
+        promoted = dict(failing, form_check=dict(failing['form_check'], qualifying=True))
+        with self.assertRaises(pgr.Refused):
+            pgr.nonqualifying_form_check(promoted, **self.reader(promoted, games=1000))
 
     def test_a_borrowed_unreachable_declaration_refuses(self):
         causes = _clean_causes()
         causes['knock_off_then_trick']['directed_triggers'] = 0
         no_trick = pgr.make_receipt(**_receipt_inputs(causes=causes))
-        self.assertIs(no_trick['verdict']['passed'], False)
-        self.assertTrue(any("'knock_off_then_trick' has only 0" in f for f in no_trick['verdict']['failures']))
+        self.assertTrue(no_trick['form_check']['findings'])
+        self.assertTrue(any("'knock_off_then_trick' has only 0" in f for f in no_trick['form_check']['findings']))
         (grudge,) = pgr.load_unreachable_declarations(gate.DEFAULT_UNREACHABLE_FILE)
         borrowed = grudge._replace(cause='knock_off_then_trick')
         with self.assertRaises(pgr.Refused):
@@ -1179,11 +1194,11 @@ class GateReceiptFailClosedTests(unittest.TestCase):
         # Neither the receipt's own block nor the caller's list may carry it.
         in_receipt = dict(no_trick, unreachable_causes=no_trick['unreachable_causes'] + [borrowed._asdict()])
         with self.assertRaises(pgr.Refused):
-            pgr.evaluate_verdict(in_receipt, **self.reader(in_receipt))
+            pgr.nonqualifying_form_check(in_receipt, **self.reader(in_receipt))
         reader = self.reader(no_trick)
         reader['unreachable_declarations'] = (grudge, borrowed)
         with self.assertRaises(pgr.Refused):
-            pgr.evaluate_verdict(no_trick, **reader)
+            pgr.nonqualifying_form_check(no_trick, **reader)
 
     def test_an_unreachable_declaration_must_equal_its_pinned_row(self):
         (grudge,) = pgr.load_unreachable_declarations(gate.DEFAULT_UNREACHABLE_FILE)
@@ -1225,18 +1240,18 @@ class GateReceiptFailClosedTests(unittest.TestCase):
 
     def test_check_group_mismatches_need_divergence_records(self):
         groups = {_GROUP: dict(scenarios=3, cases=24, triggers=24, mismatches=0)}
-        self.assertIs(pgr.make_receipt(**_receipt_inputs(groups=groups))['verdict']['passed'], True)   # control
+        self.assertEqual(pgr.make_receipt(**_receipt_inputs(groups=groups))['form_check']['findings'], [])   # control
         groups[_GROUP]['mismatches'] = 1
         unrecorded = pgr.make_receipt(**_receipt_inputs(groups=groups))
-        self.assertIs(unrecorded['verdict']['passed'], False)
+        self.assertTrue(unrecorded['form_check']['findings'])
         self.assertTrue(any(f"directed check '{_GROUP}' reports 1 mismatches but 0" in f
-                            for f in unrecorded['verdict']['failures']), unrecorded['verdict'])
+                            for f in unrecorded['form_check']['findings']), unrecorded['form_check'])
         # Accounted for by one observed record, named individually: passes.
         div = dict(scenario='pin_trace_truant_forced_stay', case='dmg=3', seed=[1, 2, 3, 4], check=_GROUP, step=2,
                    field='0:0:hp')
         named = pgr.make_receipt(**_receipt_inputs(groups=groups, directed_divs=[div]),
                                  declared_mismatches=_declared(directed=[_waiver(div)]))
-        self.assertIs(named['verdict']['passed'], True, named['verdict'])
+        self.assertEqual(named['form_check']['findings'], [], named['form_check'])
 
     def test_cause_mismatches_need_one_record_per_case(self):
         div = dict(scenario='pin_pressure_sleeptalk_snorlax', case='st=0,dmg=1', seed=[1, 2, 3, 4],
@@ -1244,12 +1259,12 @@ class GateReceiptFailClosedTests(unittest.TestCase):
         declared = _declared(directed=[_waiver(div)])
         one = pgr.make_receipt(**_receipt_inputs(causes=_clean_causes(pressure_sleep_talk=1), directed_divs=[div]),
                                declared_mismatches=declared)
-        self.assertIs(one['verdict']['passed'], True, one['verdict'])   # control
+        self.assertEqual(one['form_check']['findings'], [], one['form_check'])   # control
         two = pgr.make_receipt(**_receipt_inputs(causes=_clean_causes(pressure_sleep_talk=2), directed_divs=[div]),
                                declared_mismatches=declared)
-        self.assertIs(two['verdict']['passed'], False)
+        self.assertTrue(two['form_check']['findings'])
         self.assertTrue(any("cause 'pressure_sleep_talk' reports 2 mismatches but 1" in f
-                            for f in two['verdict']['failures']), two['verdict'])
+                            for f in two['form_check']['findings']), two['form_check'])
 
     def test_directed_observations_are_kept_and_waived_per_case_and_seed(self):
         # 124 directed observations: 62 diverging cases of 13 scenarios, two fields each, which share only 26
@@ -1267,15 +1282,15 @@ class GateReceiptFailClosedTests(unittest.TestCase):
         self.assertEqual(len(one_case_each), 26)
         partial = pgr.make_receipt(**_receipt_inputs(causes=causes, directed_divs=divs),
                                    declared_mismatches=_declared(directed=one_case_each))
-        self.assertIs(partial['verdict']['passed'], False)
-        self.assertEqual(sum('unnamed directed mismatch' in f for f in partial['verdict']['failures']), 98)
-        self.assertEqual(partial['verdict']['waived_directed_observations'], 26)
-        self.assertEqual(partial['verdict']['directed_waiver_keys'], 26)
+        self.assertTrue(partial['form_check']['findings'])
+        self.assertEqual(sum('unnamed directed mismatch' in f for f in partial['form_check']['findings']), 98)
+        self.assertEqual(partial['form_check']['waived_directed_observations'], 26)
+        self.assertEqual(partial['form_check']['directed_waiver_keys'], 26)
         every_case = pgr.make_receipt(**_receipt_inputs(causes=causes, directed_divs=divs),
                                       declared_mismatches=_declared(directed=[_waiver(d) for d in divs]))
-        self.assertIs(every_case['verdict']['passed'], True, every_case['verdict'])   # control
-        self.assertEqual(every_case['verdict']['waived_directed_observations'], 124)
-        self.assertEqual(every_case['verdict']['directed_waiver_keys'], 124)
+        self.assertEqual(every_case['form_check']['findings'], [], every_case['form_check'])   # control
+        self.assertEqual(every_case['form_check']['waived_directed_observations'], 124)
+        self.assertEqual(every_case['form_check']['directed_waiver_keys'], 124)
         # One observation recorded twice is refused, not counted once.
         with self.assertRaises(pgr.Refused):
             pgr.make_receipt(**_receipt_inputs(causes=causes, directed_divs=divs + divs[:1]))

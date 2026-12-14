@@ -22,8 +22,18 @@ Pre-existing defect fixes (preexisting_trace_truant, preexisting_truant_departur
 non-cause checks (soundproof_dealt_sound_moves, n16_inert_tie_proofs) run under
 additional_directed_checks and are never counted as April -> December changes.
 
-Closed receipt schema: pokezero.pin_gate_receipt.v2. Any cause with fewer than 20 total triggers is
-marked NOT CHECKED.
+Closed receipt schema: pokezero.pin_gate_receipt.v3. Any cause with fewer than 20 total triggers is
+marked NOT CHECKED. Neither the closed receipt nor the detail report is a gate verdict: both carry a
+NON-QUALIFYING form check (gpu_engine/pin_gate_receipt.py), because a qualifying result needs per-pair
+rows and observed directed firings, which these aggregates do not hold.
+
+The gate's one verdict comes from pin_gate_witness.verify_witnessed_run over the per-pair rows and the
+directed case records, written by write_gate_verdict (pin_gate_witnessed_verdict.json and .md). Exit status
+of the gate command is that verdict's:
+  0  the witnessed verdict passed.
+  1  the witnessed verdict failed or was refused (no rows, a refused receipt, identities that do not match).
+With --census-only, 0 means only that the Grudge census concluded NO_SET_CARRIES_GRUDGE (1 otherwise); it is
+not a gate result.
 """
 from __future__ import annotations
 
@@ -62,6 +72,11 @@ CAUSES = pgr.CAUSES
 CAUSE_IDS = pgr.CAUSE_IDS
 CAUSE_LABELS = pgr.CAUSE_LABELS
 EXEMPT_BY_CENSUS = frozenset({'grudge_recoil_ko'})
+# The random-play protocol a closed receipt may record as completed: full-state comparison, with the ordinary
+# turn cap at least this large (None runs to battle end).
+PROTOCOL_TURN_CAP = 200
+# Exit status of the gate command when it wrote a form-checked, non-qualifying closed receipt.
+EXIT_NONQUALIFYING = 3
 
 WEATHER_ABILITIES = frozenset({'drizzle', 'drought', 'sandstream'})
 SUPPRESSOR_ABILITIES = frozenset({'airlock', 'cloudnine'})
@@ -993,15 +1008,70 @@ def _resolve_source_commit() -> str:
     return os.environ.get('V2_SOURCE_COMMIT') or 'unknown'
 
 
+class ShowdownRevisionMismatch(pgr.Refused):
+    """An explicit simulator revision that is not the commit the Showdown checkout has checked out."""
+
+    def __init__(self, explicit, actual):
+        super().__init__(f'simulator revision {explicit!r} was given, but the checkout has '
+                         f'{actual if actual is not None else "no readable commit"} checked out')
+
+
+_GIT_OBJECT_RE = re.compile(r'^[0-9a-f]{40}$')
+
+
+def _git_text(path: Path) -> str | None:
+    try:
+        return Path(path).read_text(encoding='utf-8').strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _checkout_commit(showdown_root: Path) -> str | None:
+    """The commit a git checkout has checked out, read from its metadata (no process), or None when it cannot be
+    read exactly: HEAD is a 40-hex object name, or a ref resolved through loose refs and then packed-refs."""
+    dot_git = Path(showdown_root) / '.git'
+    if dot_git.is_dir():
+        git_dir = dot_git
+    elif dot_git.is_file():
+        text = _git_text(dot_git) or ''
+        if not text.startswith('gitdir: ') or '\n' in text:
+            return None
+        git_dir = Path(text[len('gitdir: '):])
+        git_dir = git_dir if git_dir.is_absolute() else Path(showdown_root) / git_dir
+    else:
+        return None
+    pointer = _git_text(git_dir / 'commondir')
+    common_dir = git_dir if not pointer else (Path(pointer) if Path(pointer).is_absolute() else git_dir / pointer)
+    value = _git_text(git_dir / 'HEAD')
+    for _ in range(5):
+        if value is None:
+            return None
+        if _GIT_OBJECT_RE.fullmatch(value):
+            return value
+        if not value.startswith('ref: refs/'):
+            return None
+        ref = value[len('ref: '):]
+        if '..' in ref.split('/'):
+            return None
+        loose = next((d / ref for d in (git_dir, common_dir) if (d / ref).is_file()), None)
+        if loose is not None:
+            value = _git_text(loose)
+            continue
+        packed = [line.split(' ', 1)[0] for line in (_git_text(common_dir / 'packed-refs') or '').splitlines()
+                  if line.endswith(' ' + ref) and not line.startswith(('#', '^'))]
+        return packed[0] if len(packed) == 1 and _GIT_OBJECT_RE.fullmatch(packed[0]) else None
+    return None
+
+
 def _resolve_showdown_commit(showdown_root: Path, explicit: str | None = None) -> str:
+    """The Showdown checkout's own commit, read from its git metadata. An explicit revision is only a cross-check,
+    never the source: it is refused (ShowdownRevisionMismatch) unless it equals the commit read from the checkout."""
+    actual = _checkout_commit(showdown_root)
     if explicit:
-        return explicit
-    head_path = Path(showdown_root) / '.git/HEAD'
-    if head_path.exists():
-        text = head_path.read_text(encoding='utf-8').strip()
-        if text:
-            return text
-    return 'unknown'
+        if actual is None or explicit != actual:
+            raise ShowdownRevisionMismatch(explicit, actual)
+        return actual
+    return actual if actual is not None else 'unknown'
 
 
 def run_grudge_census(
@@ -1014,6 +1084,7 @@ def run_grudge_census(
 ) -> dict:
     """Exhaustive census of December (24c80eef) generator sets proving 0 sets carry Grudge."""
     showdown_root = Path(showdown_root)
+    showdown_commit = _resolve_showdown_commit(showdown_root, showdown_commit)
     sets_path = showdown_root / 'data/random-battles/gen3/sets.json'
     teams_ts_path = showdown_root / 'data/random-battles/gen3/teams.ts'
     teams_js_path = showdown_root / 'dist/data/random-battles/gen3/teams.js'
@@ -1024,7 +1095,6 @@ def run_grudge_census(
     teams_ts_sha = sha256_file(teams_ts_path)
     teams_js_text = teams_js_path.read_text(encoding='utf-8')
     teams_js_sha = sha256_file(teams_js_path)
-    showdown_commit = _resolve_showdown_commit(showdown_root, showdown_commit)
 
     species_count = 0
     roles_count = 0
@@ -1770,6 +1840,27 @@ def run_directed_scenarios(
 # ---------------------------------------------------------------------------
 # Receipt builder & Markdown renderer (pure).
 
+_MATCHED_THROUGH_RE = re.compile(r'^MATCHED_THROUGH_TURN([1-9][0-9]*)$')
+
+
+def _require_full_protocol(random_play: dict) -> None:
+    if type(random_play) is not dict:
+        raise pgr.Refused('random_play: must be a JSON object')
+    if random_play.get('full_state') is not True:
+        raise pgr.Refused('random_play: full_state must be exact true; a summary comparison is diagnostic only')
+    if 'turn_cap' not in random_play:
+        raise pgr.Refused('random_play: turn_cap must be recorded')
+    turn_cap = random_play['turn_cap']
+    if turn_cap is not None and not (type(turn_cap) is int and turn_cap >= PROTOCOL_TURN_CAP):
+        raise pgr.Refused(f'random_play: turn_cap={turn_cap!r} is shorter than the protocol cap of '
+                          f'{PROTOCOL_TURN_CAP} turns; a capped run is diagnostic only')
+    for status in (random_play.get('status_counts') or {}):
+        match = _MATCHED_THROUGH_RE.fullmatch(str(status))
+        if match and (turn_cap is None or int(match.group(1)) != turn_cap):
+            raise pgr.Refused(f'random_play: status {status!r} does not match the turn cap {turn_cap!r}; '
+                              'the protocol did not complete')
+
+
 def build_closed_receipt(
     *,
     source_commit: str,
@@ -1783,8 +1874,14 @@ def build_closed_receipt(
     declared_mismatches: dict | None = None,
     registered_range: list[int] | tuple[int, int] | None = None,
 ) -> dict:
-    """Build the closed receipt via pin_gate_receipt.make_receipt from the workers' totals. It is evidence for the
-    witnessed verdict to check against the rows, never itself a qualifying verdict."""
+    """Build the closed receipt via pin_gate_receipt.make_receipt from the workers' totals, which derives its
+    non-qualifying form check. It is evidence for the witnessed verdict to check against the rows, never itself a
+    qualifying verdict.
+
+    The receipt records protocol_completed=true and truncated=false, so it is refused unless random play ran the
+    full protocol: full-state comparison, the ordinary turn cap of at least PROTOCOL_TURN_CAP turns (or none), and
+    no game recorded as matched through any turn but that cap. A shorter or summary run is diagnostic only."""
+    _require_full_protocol(random_play)
     rand_tr = random_play.get('triggers') or empty_trigger_counts()
     dir_tr = (directed_scenarios or {}).get('triggers') or empty_trigger_counts()
     rand_mm = random_play.get('mismatches_by_cause') or empty_trigger_counts()
@@ -1853,8 +1950,9 @@ def build_receipt(
     grudge_census_sha256: str | None = None,
     min_triggers: int = MIN_TRIGGERS,
 ) -> dict:
-    """Assemble the detailed gate report (not the closed receipt). It carries no pass or fail: the gate's verdict
-    comes only from pin_gate_witness.verify_witnessed_run over the per-pair rows and directed case records."""
+    """Assemble the detailed gate report (not the closed receipt). It reports counts and a non-qualifying form
+    check only (summary.qualifying is always false); it issues no gate verdict, which comes only from
+    pin_gate_witness.verify_witnessed_run over the per-pair rows and directed case records."""
     rand_tr = (random_play or {}).get('triggers') or empty_trigger_counts()
     dir_tr = (directed_scenarios or {}).get('triggers') or empty_trigger_counts()
     rand_mm = (random_play or {}).get('mismatches_by_cause') or empty_trigger_counts()
@@ -1885,7 +1983,7 @@ def build_receipt(
             status = 'NOT CHECKED'
             causes_not_checked.append(cid)
         elif mm_t == 0:
-            status = 'NO MISMATCH'
+            status = 'NO_MISMATCH_COUNTED'
             causes_checked += 1
         else:
             status = 'MISMATCH'
@@ -1959,6 +2057,8 @@ def build_receipt(
             unattributed_mismatches=unattributed,
             harness_errors=harness_errors,
             skips=skips,
+            qualifying=False,
+            reason=pgr.NONQUALIFYING_REASON,
         ),
     )
 
@@ -1971,9 +2071,10 @@ def render_receipt_markdown(receipt: dict) -> str:
         f"- Source commit: `{receipt['source_commit']}`",
         f"- Showdown target: `{receipt['showdown_commit']}` (`{receipt['showdown_root']}`)",
         f"- Team pool sha256: `{receipt['team_pool_sha256']}`",
+        f"- Result: **non-qualifying form check** ({receipt['summary']['reason']}; "
+        f"harness errors: {receipt['summary']['harness_errors']}, skips: {receipt['summary']['skips']}, "
+        f"unattributed mismatches: {receipt['summary']['unattributed_mismatches']})",
         "- Verdict: see the witnessed verdict (pin_gate_witnessed_verdict.md); this report is not a verdict",
-        f"- Harness errors: {receipt['summary']['harness_errors']}, skips: {receipt['summary']['skips']}, "
-        f"unattributed mismatches: {receipt['summary']['unattributed_mismatches']}",
         '',
         '| Cause | Random triggers | Directed triggers | Total triggers | Random mismatches | Directed mismatches | Status |',
         '|---|---:|---:|---:|---:|---:|---|',
@@ -2149,7 +2250,10 @@ def main(argv=None):
             )
             (args.out / 'pin_gate_receipt.json').write_text(json.dumps(closed, indent=2, sort_keys=True) + '\n', encoding='utf-8')
         except pgr.Refused as error:
-            print(f'closed receipt refused: {error}', file=sys.stderr, flush=True)
+            print(f'closed receipt refused: {error}', flush=True)
+    if closed is None:
+        # No closed receipt was admitted: the JSON receipt is the detail report's non-qualifying form check.
+        (args.out / 'pin_gate_receipt.json').write_text(json.dumps(detail, indent=2, sort_keys=True) + '\n', encoding='utf-8')
     status = write_gate_verdict(
         args.out, random_play=random_play, directed=directed, closed_receipt=closed, pool_path=args.team_pool,
         showdown_root=args.showdown_root, registered_range=args.registered_range,
@@ -2188,6 +2292,9 @@ def write_gate_verdict(out_dir: Path, *, random_play: dict | None, directed: dic
         )
     except pgr.Refused as error:
         document = witness.refusal_document(error)
+    except (KeyError, TypeError) as error:
+        # A random-play summary without the rows file or its settings is refused, never passed.
+        document = witness.refusal_document(witness.WitnessRefused(f'random play summary lacks {error}'))
     return witness.write_witness_outputs(out_dir, document)
 
 

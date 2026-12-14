@@ -25,6 +25,7 @@ RECORD_TYPES = (
     pgr.DeclaredRandomMismatch,
     pgr.DeclaredDirectedMismatch,
     pgr.DeclaredMismatches,
+    pgr.FormCheck,
 )
 VALIDATORS = {
     pgr.CauseSpec: pgr.validate_cause_spec,
@@ -32,6 +33,7 @@ VALIDATORS = {
     pgr.DeclaredRandomMismatch: pgr.validate_declared_random_mismatch,
     pgr.DeclaredDirectedMismatch: pgr.validate_declared_directed_mismatch,
     pgr.DeclaredMismatches: pgr.validate_declared_mismatches,
+    pgr.FormCheck: pgr.validate_form_check,
 }
 
 # Honest field values by field name. A record type that gains a field needs a value here.
@@ -43,6 +45,9 @@ FIELD_VALUES = {
                                      optional=True, optional_reason='seen only on some seeds'),
     pgr.DeclaredDirectedMismatch: dict(scenario='pin_x', case='case_0', seed=(1, 2, 3, 4), step=1, field='0:0:hp',
                                        reason='named difference', optional=False, optional_reason=''),
+    pgr.FormCheck: dict(qualifying=False, reason=pgr.NONQUALIFYING_REASON, findings=('a named finding',),
+                        waived_random_observations=1, random_waiver_keys=2, waived_directed_observations=3,
+                        directed_waiver_keys=4),
 }
 
 
