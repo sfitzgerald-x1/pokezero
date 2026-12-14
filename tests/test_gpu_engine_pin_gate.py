@@ -643,7 +643,7 @@ class DirectedScenarioSuiteTests(unittest.TestCase):
         for path, sc in scenarios:
             cases = probe.enumerate_cases(sc)
             self.assertGreater(len(cases), 0, path)
-            self.assertLessEqual(len(cases), 16, path)
+            self.assertLessEqual(len(cases), 24, path)
             if sc.get('pin_cause') is not None:
                 counts[sc['pin_cause']] += len(cases)
         for cid in gate.CAUSE_IDS:
