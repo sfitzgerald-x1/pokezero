@@ -411,6 +411,9 @@ class Watchdog:
             raise ValueError('several-longest-game stall window and distant backstop required')
 
 
+LEARNER_TOKEN_BACKWARD = 'fixed-role-fp32-v1'   # the declarable learner token-backward mode (Plan.learner_token_backward)
+
+
 @dataclass(frozen=True)
 class Plan:
     run_id:str
@@ -521,9 +524,10 @@ class Plan:
             if type(self.evaluation) is not EvaluationProtocol:raise ValueError('typed evaluation protocol required')
             self.evaluation_milestones()
         if self.learner_token_backward is not None:
-            from .v2_fused_state import FIXED_ROLE_FP32
-            if type(self.learner_token_backward) is not str or self.learner_token_backward!=FIXED_ROLE_FP32:
-                raise ValueError(f'plan: learner_token_backward is exactly {FIXED_ROLE_FP32!r} when declared')
+            # The one declarable mode, v2_fused_state.FIXED_ROLE_FP32, spelled here so this module imports nothing new
+            # (tests/test_v5_run_token_backward pins the two spellings equal).
+            if type(self.learner_token_backward) is not str or self.learner_token_backward!=LEARNER_TOKEN_BACKWARD:
+                raise ValueError(f'plan: learner_token_backward is exactly {LEARNER_TOKEN_BACKWARD!r} when declared')
             if not self.compact:
                 raise ValueError('plan: a declared learner token backward requires a compact plan (the fused route)')
 

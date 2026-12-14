@@ -83,6 +83,9 @@ class PlanTests(unittest.TestCase):
                 self.assertEqual(loaded, plan)
                 self.assertIsNone(loaded.learner_token_backward)
 
+    def test_the_plan_spells_the_trainers_mode(self):
+        self.assertEqual(run.LEARNER_TOKEN_BACKWARD, FIXED_ROLE_FP32)
+
     def test_only_the_exact_mode_is_accepted(self):
         for value in (1, True, '', 'fixed-role-fp32-v2', ' fixed-role-fp32-v1', b'fixed-role-fp32-v1'):
             with self.subTest(value=value):
