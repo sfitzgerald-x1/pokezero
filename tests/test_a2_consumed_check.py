@@ -608,3 +608,14 @@ def test_no_node_child_leaves_node_process_unchecked(real, env):
     env.child.wait()
     record = CC.check_consumed(consumed(real), env.reg).final(p_owners_expected=0)
     assert not record['complete'] and 'node.process' in record['missing']
+
+
+def test_node_children_agree_with_the_runner_record(real, env):
+    seal = CC.check_consumed(consumed(real), env.reg)
+    sha = next(v['sha256'] for v in seal.node_processes.values())
+    same = dict(children=[dict(pid=env.child.pid, sha256=sha)])
+    record = seal.final(p_owners_expected=0, runner_node_children=same)
+    assert record['complete'] and record['node_agreement']['matched'] == 1
+    other = dict(children=[dict(pid=env.child.pid, sha256='0' * 64)])
+    record = seal.final(p_owners_expected=0, runner_node_children=other)
+    assert not record['complete'] and 'REFUSE_CONSUMED_NODE' in record['reasons']

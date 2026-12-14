@@ -453,7 +453,7 @@ class Seal:
                     raise ConsumedRefusal('REFUSE_CONSUMED_DEX', 'p.dex', detail)
             record['dex_consumption_rechecks'] = record.get('dex_consumption_rechecks', 0) + 1
 
-    def final(self, *, p_owners_expected):
+    def final(self, *, p_owners_expected, runner_node_children=None):
         """The record for run.json. ``complete`` only when every expected item and P owner was checked and passed and
         the final recheck found nothing moved. Never raises for incompleteness: the runner exits non-zero on it."""
         reasons = []
@@ -472,6 +472,20 @@ class Seal:
             reasons.append('REFUSE_CONSUMED_INCOMPLETE')
         if self.p_sealed_rechecked != 2 * len(self.p_owners):     # every P owner's two seals rechecked once
             reasons.append('REFUSE_CONSUMED_INCOMPLETE')
+        # The runner's own Node-child check (run.json node_children) and this one read the same processes: every child
+        # the runner verified must be one this check verified, with the same running image. A disagreement refuses.
+        agreement = None
+        if runner_node_children is not None:
+            mine = {(int(k.split(':')[0]), v['sha256']) for k, v in self.node_processes.items()}
+            theirs = {(int(c['pid']), c['sha256']) for c in runner_node_children.get('children', [])}
+            unmatched = sorted(theirs - mine)
+            agreement = dict(runner_children=len(theirs), matched=len(theirs) - len(unmatched),
+                             unmatched=[dict(pid=pid, sha256=sha) for pid, sha in unmatched])
+            if unmatched:
+                reasons.append('REFUSE_CONSUMED_NODE')
+                self.refusal = self.refusal or dict(code='REFUSE_CONSUMED_NODE', item='node.process',
+                                                    detail=f'the runner verified Node children this check did not: '
+                                                           f'{unmatched[:4]}')
         if self.refusal and self.refusal['code'] not in reasons:
             reasons.append(self.refusal['code'])
         return dict(schema=SCHEMA, mode=self.consumed.mode, lineage=REGISTERED_LINEAGE['lineage'],
@@ -481,7 +495,7 @@ class Seal:
                     p_items=list(P_ITEMS), p_owners_expected=p_owners_expected, p_owners_checked=len(p_ok),
                     p_owners=[dict(case=o['case'], owner=o['owner'], ok=o in p_ok) for o in self.p_owners],
                     sealed={name: dict(digest=w[3]) for name, w in sorted(self.watch.items())},
-                    node_processes=self.node_processes, rechecks=self.rechecks, p_sealed_rechecked=self.p_sealed_rechecked, refusal=self.refusal, reasons=sorted(set(reasons)),
+                    node_processes=self.node_processes, node_agreement=agreement, rechecks=self.rechecks, p_sealed_rechecked=self.p_sealed_rechecked, refusal=self.refusal, reasons=sorted(set(reasons)),
                     complete=not reasons)
 
     # -- P owners

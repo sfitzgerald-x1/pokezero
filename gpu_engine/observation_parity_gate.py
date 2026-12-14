@@ -276,6 +276,57 @@ def game_record(key, unit_row, observer, identity):
                              for x in getattr(observer, 'w_lifecycle', [])])
 
 
+NODE_CHILDREN = dict(checked=False, record=None)
+
+
+def verify_node_children(node_identity, roots):
+    """Verify every live Node child of this process (the simulator, bridge and probe processes) is the registered
+    binary and runs from the run's checkout: the child's actual executable (/proc/<pid>/exe) re-hashed against the
+    registered Node sha256, and the root it was handed (argv) and its environment's root variables naming the run's
+    roots. Refuses REFUSE_NODE_CHILD on any difference; returns the record for run.json."""
+    me = os.getpid()
+    allowed = {str(Path(r).resolve()) for r in roots if r}
+    children = []
+    for entry in Path('/proc').iterdir() if Path('/proc').exists() else ():
+        if not entry.name.isdigit():
+            continue
+        try:
+            stat = (entry / 'stat').read_text()
+            ppid = int(stat.rsplit(')', 1)[1].split()[1])
+            if ppid != me:
+                continue
+            exe = os.readlink(entry / 'exe')
+        except (OSError, ValueError, IndexError):
+            continue
+        if Path(exe).name != 'node':
+            continue
+        argv = (entry / 'cmdline').read_bytes().split(b'\0')
+        argv = [x.decode(errors='replace') for x in argv if x]
+        try:
+            environ = dict(x.decode(errors='replace').split('=', 1) for x in (entry / 'environ').read_bytes().split(b'\0')
+                           if b'=' in x)
+        except OSError:
+            environ = {}
+        env_roots = {k: environ[k] for k in ('POKEZERO_ENGINE_SHOWDOWN_ROOT', 'POKEZERO_SHOWDOWN_ROOT') if k in environ}
+        sha = hashlib.sha256(Path(exe).read_bytes()).hexdigest()
+        arg_roots = [a for a in argv[1:] if Path(a).is_dir()]
+        problems = []
+        if node_identity and sha != node_identity.get('sha256'):
+            problems.append('node binary sha256 differs from the run\'s Node')
+        if node_identity and str(Path(exe).resolve()) != str(Path(node_identity.get('path', exe)).resolve()):
+            problems.append('node executable path differs from the run\'s Node')
+        for value in [*arg_roots, *env_roots.values()]:
+            if str(Path(value).resolve()) not in allowed:
+                problems.append(f'root {value} is not the run\'s checkout')
+        children.append(dict(pid=int(entry.name), exe=exe, sha256=sha, argv=argv, roots=arg_roots, env_roots=env_roots,
+                             problems=problems))
+    NODE_CHILDREN.update(checked=True, record=dict(children=children, allowed_roots=sorted(allowed)))
+    bad = [c for c in children if c['problems']]
+    if bad:
+        raise SystemExit(f'REFUSE_NODE_CHILD: {bad[0]["problems"]} (pid {bad[0]["pid"]}, {bad[0]["exe"]})')
+    return NODE_CHILDREN['record']
+
+
 def note_unit(units, key, unit_row, rows):
     """Count one replayed unit and check its row accounting: 2 rows per decided request step + 2 terminal rows."""
     units['done'] += 1
@@ -348,6 +399,17 @@ def _where(fn):
 _PROCESS = dict(kind=None, identity=None)
 
 
+def production_precision():
+    """The precision every production process sets before it builds a reader or compiles a tick (v2_fused.py:121,
+    v5_worker.py:296, v5_evaluation.py:612): 32-bit JAX and the highest matmul precision. The production W backend
+    refuses any other ('JAX precision drift'), and D's lowering depends on it."""
+    import jax
+    jax.config.update('jax_enable_x64', False)
+    jax.config.update('jax_default_matmul_precision', 'highest')
+    return dict(jax_enable_x64=bool(jax.config.jax_enable_x64),
+                jax_default_matmul_precision=jax.config.jax_default_matmul_precision)
+
+
 def _registry_sizes():
     """Sizes of the process-wide registries and caches readers fill (the source, law-prior and K1 registries, the dex
     and randbat caches)."""
@@ -393,6 +455,7 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     contract with the recipe's self_moves and set_posterior_law), the device tables from that catalog
     (v5_device_backend.prepare), the W factory and P configuration from the SAME catalog, and the D view function."""
     isolate_process('literal' if source is not None else 'declared' if recipe.get('set_source_root') else 'default')
+    production_precision()
     from dataclasses import replace
     import jax
     import jax.numpy as j
@@ -2039,6 +2102,20 @@ class _Snapshot(NamedTuple):
     bridge_snapshot: dict
 
 
+def witness_sets_outside(scenarios, source):
+    """(scenario, species) pairs whose authored species the declared source does not carry (a randbat-legal witness
+    has none)."""
+    species = {_norm(name) for name in getattr(source, 'universes', {}) or ()}
+    out = []
+    for scenario in scenarios:
+        for team in scenario.get('teams') or ():
+            for mon in team:
+                name = _norm(mon.get('species', '')) if isinstance(mon, dict) else None
+                if name and species and name not in species:
+                    out.append((scenario.get('move') or scenario.get('name'), name))
+    return out
+
+
 def witness_catalog_source(scenarios, showdown, showdown_root):
     """The literal belief source over the authored sets of the run's witness scenarios (effect_probe_device.
     literal_source, the effect-probe device mode's construction). The universe is the run's registered witness set,
@@ -2392,6 +2469,9 @@ def main(argv=None):
     p.add_argument('--no-consumed-check', action='store_true', help='skip the consumed-object check: DEVELOPMENT ONLY, '
                    'recorded in run.json, and the run can never be complete')
     p.add_argument('--trial', action='store_true', help='a TRIAL run (non-qualifying): recorded in run.json')
+    p.add_argument('--witness-source', default='literal', choices=('literal', 'declared'),
+                   help='literal (default): the witnesses\' own authored sets; declared: randbat-legal witnesses on the '
+                        'recipe\'s declared set source and K1 prior (production W), refused for any set outside it')
     p.add_argument('--universe', default=None, help='a declared belief universe file: the witness literal source is '
                    'compiled from exactly it; the run\'s witnesses must equal its bound scenarios')
     p.add_argument('--run-name', default=None, help="the roster entry's name")
@@ -2564,7 +2644,8 @@ def main(argv=None):
         if a.no_consumed_check:
             record = dict(complete=False, development_only=True, reasons=['NOT_RUN'])
         else:
-            segments = {name: seal.final(p_owners_expected=2 * consumed['done'].get(name, 0) if p_factory else 0)
+            segments = {name: seal.final(p_owners_expected=2 * consumed['done'].get(name, 0) if p_factory else 0,
+                                         runner_node_children=NODE_CHILDREN['record'])
                         for name, seal in sorted(consumed['seals'].items())}
             reasons = sorted({r for rec in segments.values() for r in rec['reasons']}
                              | ({consumed['refusal']['code']} if consumed['refusal'] else set())
@@ -2629,6 +2710,8 @@ def main(argv=None):
                         pairs_out.write(R.canonical_line(R.to_jsonable(pair_row)))
                         rows_out.flush();pairs_out.flush()
                         note_unit(units, f'pair:{pair}', pair_row, rows)
+                        if not NODE_CHILDREN['checked']:
+                            verify_node_children(node_identity, (a.showdown_root, recipe.get('set_source_root')))
                         games_out.write(json.dumps(game_record(f'pair:{pair}', pair_row, worker.observer, dict(
                             pair=pair, seed_offset=pair, action_rng=f'gpu-fidelity-actions-v1:{pair}',
                             band_seeds=[BAND_LO + 2 * pair, BAND_LO + 2 * pair + 1])), sort_keys=True, default=str) + '\n')
@@ -2672,9 +2755,23 @@ def main(argv=None):
                 _UNIVERSE.update(document=universe, sha256=_file_sha(a.universe))
             showdown = EP.Showdown(a.node, a.showdown_root)
             try:
-                source = witness_catalog_source(scenarios, showdown, a.showdown_root)
-                readers = prepare_readers(a.showdown_root, a.node, metadata, recipe, source=source)
-                source_hashes['witness_literal'] = readers.source.metadata.source_hash
+                if a.witness_source == 'declared':
+                    # Randbat-legal witnesses on the DECLARED source and its K1 prior: the bridge-style readers
+                    # (production W through JaxBackend), never a literal subset. Every authored set must belong to
+                    # the declared namespace; a witness outside it refuses here.
+                    if a.universe:
+                        raise SystemExit('refused: --universe binds a literal source; not with --witness-source declared')
+                    if not recipe.get('set_source_root'):
+                        raise SystemExit('refused: --witness-source declared needs the recipe set_source_root')
+                    readers = prepare_readers(a.showdown_root, a.node, metadata, recipe)
+                    outside = witness_sets_outside(scenarios, readers.source)
+                    if outside:
+                        raise SystemExit(f'refused: witness sets outside the declared source: {outside[:5]}')
+                    source_hashes['witness_declared'] = readers.source.metadata.source_hash
+                else:
+                    source = witness_catalog_source(scenarios, showdown, a.showdown_root)
+                    readers = prepare_readers(a.showdown_root, a.node, metadata, recipe, source=source)
+                    source_hashes['witness_literal'] = readers.source.metadata.source_hash
                 run_constructors['witness'] = readers.constructors
                 if a.probe_lines:
                     (out / 'probe_lines.json').write_text(json.dumps(probe_wire_lines(
@@ -2706,6 +2803,8 @@ def main(argv=None):
                         cases_out.write(R.canonical_line(R.to_jsonable(dict(case_row, scenario_path=str(path)))))
                         rows_out.flush();cases_out.flush()
                         note_unit(units, case_row['case'], case_row, rows)
+                        if not NODE_CHILDREN['checked']:
+                            verify_node_children(node_identity, (a.showdown_root, recipe.get('set_source_root')))
                         games_out.write(json.dumps(game_record(case_row['case'], case_row, worker.observer, dict(
                             scenario_path=str(path), scenario_sha256=_file_sha(path), seed=scenario.get('seed'),
                             teams=scenario.get('teams'))), sort_keys=True, default=str) + '\n')
@@ -2742,7 +2841,7 @@ def main(argv=None):
             arch=node_identity['arch'], dex_root_configured=dex_root,
             consumed_check=consumed_final(),
             law_prior_consumed_sha256=consumed_final().get('law_prior_consumed_sha256'),
-            w_p_source='online', process_identity=_PROCESS['identity'],
+            w_p_source='online', process_identity=_PROCESS['identity'], node_children=NODE_CHILDREN['record'], precision=production_precision(), witness_source=a.witness_source,
             process_isolation=dict(isolated=_PROCESS['kind'] is not None,
                                    shared=sorted(k for k, v in ((_PROCESS['identity'] or {}).get('registries_at_start')
                                                                or {}).items() if v)),
