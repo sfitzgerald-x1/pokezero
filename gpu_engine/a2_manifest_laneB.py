@@ -93,15 +93,15 @@ REFS = {
     'pin_knockoff_trick_hypno/dmg=0/4': (WIT, 0, 'side 1 item.removed true, item.possession false (Knock Off)'),
     'a2_pp_pressure_clamp/base/1': (WIT, 1, 'side 0 Kangaskhan declares Encore: first revealed move; lexical rank 0 of its single literal variant {encore, protect, seismictoss, splash}'),
     'a2_pp_pressure_clamp/base/3': (WIT, 1, 'side 0 Kangaskhan declares Splash: lexical rank 3 of its single literal variant'),
-    'a2_rb_pp_pressure_sleeptalk/base/1': (WIT + ' @ d3d06a53', 0, 'side 1 Suicune Calm Mind: |-boost| spa +1 and spd +1 each turn, steps 1-4 (+4 by step 5)'),
     'a2_rb_pp_pressure_sleeptalk/base/0': (WIT + ' @ a0433f69 (randbat-legal)', None,
         'real bound source, first view: obs 1 sees Snorlax (6 variants: abilities immunity/thickfat, items '
         'choiceband/leftovers, 7 moves); obs 0 sees Suicune (4 variants, 7 moves)'),
     'a2_rb_pp_pressure_sleeptalk/base/1': (WIT + ' @ a0433f69 (randbat-legal)', None,
         'obs 1: Snorlax reveals Curse (5 variants left, one item, Curse at bucket 1); obs 0: Suicune reveals Surf '
         '(bucket 6 of its 7-move union under the hard support)'),
-    'a2_rb_pp_pressure_sleeptalk/base/2': (WIT + ' @ a0433f69 (randbat-legal)', 1,
-        'Snorlax reveals Rest: 3 variants, 5-move union'),
+    'a2_rb_pp_pressure_sleeptalk/base/2': (WIT + ' @ a0433f69 (randbat-legal)', None,
+        'obs 1: Snorlax reveals Rest (3 variants, 5-move union); obs 0: opponent Suicune at +1 SpA and +1 SpD after its first '
+        'Calm Mind (+1 more at each of steps 3-5)'),
     'a2_rb_pp_pressure_sleeptalk/base/3': (WIT + ' @ a0433f69 (randbat-legal)', 1,
         'Snorlax reveals Sleep Talk: 1 variant {bodyslam, curse, rest, sleeptalk}; Rest at bucket 2, Sleep Talk at 3'),
     'a2_rb_item_knockoff_trick/base/1': (WIT + ' @ a0433f69 (randbat-legal)', 1,
@@ -378,7 +378,7 @@ def opponent_numeric(column, recipe, reader):
                     evidence=witness('pin_whiteherb_intimidate_lead/dmg=0/0', 'transform_basic/base/1'), set_source=[])
     if names & {'BOOST_' + s for s in ('ATK', 'DEF', 'SPA', 'SPD', 'SPE')}:
         stat = next(iter(names))[6:]
-        ev = witness('transform_boosts/base/2') if stat in ('ATK', 'DEF', 'SPE') else witness('a2_rb_pp_pressure_sleeptalk/base/1')
+        ev = witness('transform_boosts/base/2') if stat in ('ATK', 'DEF', 'SPE') else witness('a2_rb_pp_pressure_sleeptalk/base/2')
         return dict(family='opp_boost', writers=BOOST_WRITERS[reader] + {'D': D_OPP, 'W': W_OPP, 'P': P_OPP}[reader],
                     evidence=ev, set_source=[])
     if names & {'ACTUAL_' + s for s in ('HP', 'ATK', 'DEF', 'SPA', 'SPD', 'SPE')}:
