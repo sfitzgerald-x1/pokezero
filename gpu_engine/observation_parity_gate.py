@@ -1429,7 +1429,9 @@ class PairObserver:
                     # cross-run identity checks without storing tensors.
                     tensor_sha256=_tensor_digest(pending['observations'][seat]),
                     rows_sha256=_tensor_digest({str(k): r for k, r in enumerate(lane_rows)}))
+            stream_line = getattr(self.streams[seat], 'request_line', None) if getattr(self, 'streams', None) else None
             self.rows.append(dict(index=index, seat=seat, sim=sim[seat], dev=dev, request=request[seat],
+                                  stream_request_sha256=None if stream_line is None else _sha(stream_line),
                                   lines=lines[seat], w=w_views[seat], p=p_views[seat], pending=pending))
         if pending is not None:
             self._boundary(index, request, battle, lines, pending, w_views, sim)
@@ -1749,6 +1751,9 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
         row = dict(schema=R.SCHEMA_ROW, source=observer.source, case=observer.case, step=index, seat=seat,
                    engine_state_sha256=None if item['pending'] is None else item['pending'].get('engine_state_sha256'),
                    d_row_sha256=d_row_digest(item, seat), transcript_check=transcript_status(observer),
+                   server_request_sha256=None if item.get('request') is None else _sha(
+                       json.dumps(item['request'], sort_keys=True, separators=(',', ':'))),
+                   stream_request_line_sha256=item.get('stream_request_sha256'),
                    w_obs_sha256=obs_digest(None if (item['w'] is None or item['w'][0] is None) else item['w'][0]),
                    p_obs_sha256=obs_digest(None if (item.get('p') is None or item['p'][0] is None) else item['p'][0]),
                    turn=None if item['pending'] is None else item['pending']['turn'], fault=fault, source_tree=source_tree,

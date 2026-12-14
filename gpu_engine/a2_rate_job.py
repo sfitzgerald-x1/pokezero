@@ -112,6 +112,20 @@ def preflight(root, node):
     return dict(root=str(root), checks=checks, all_passed=passed, read_only=True), passed
 
 
+def consumed_args():
+    """The consumed-object check's arguments for a runner invocation: the registered file and its sha256 when
+    A2_CONSUMED_REGISTRATION names one, else --no-consumed-check (development: recorded NOT_RUN); nothing on a runner
+    without the check."""
+    if '--consumed-registration' not in (SRC / 'gpu_engine' / 'observation_parity_gate.py').read_text():
+        return []
+    path = os.environ.get('A2_CONSUMED_REGISTRATION')
+    if path:
+        import hashlib
+        return ['--consumed-registration', path, '--consumed-registration-sha256',
+                hashlib.sha256(Path(path).read_bytes()).hexdigest()]
+    return ['--no-consumed-check']
+
+
 def build_inputs(root, node):
     from pokezero.randbat_vocab import gen3_category_vocabulary
     import hashlib
@@ -140,7 +154,8 @@ def runner(args, *, timeout, stage=None):
     """One runner invocation; a non-zero exit (the runner exits non-zero unless its expected rows are complete) is a
     failed stage, and the job then exits non-zero."""
     started = time.monotonic()
-    r = run([sys.executable, '-B', '-m', 'gpu_engine.observation_parity_gate', *args], timeout=timeout, cwd=SRC)
+    r = run([sys.executable, '-B', '-m', 'gpu_engine.observation_parity_gate', *args, *consumed_args()], timeout=timeout,
+            cwd=SRC)
     r['seconds'] = round(time.monotonic() - started, 1)
     if r['code'] != 0:
         FAILURES.append(dict(stage=stage or args[-1], code=r['code'], err=r['err'][-800:]))

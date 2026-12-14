@@ -49,7 +49,8 @@ def gpu_sampler(path, stop):
 
 def runner(args, *, stage, timeout):
     started = time.monotonic()
-    p = subprocess.run([sys.executable, '-B', '-m', 'gpu_engine.observation_parity_gate', *args], capture_output=True,
+    p = subprocess.run([sys.executable, '-B', '-m', 'gpu_engine.observation_parity_gate', *args, *base.consumed_args()],
+                       capture_output=True,
                        text=True, timeout=timeout, cwd=SRC)
     r = dict(code=p.returncode, seconds=round(time.monotonic() - started, 1), err=p.stderr[-2000:], out=p.stdout[-1500:])
     if p.returncode != 0:
@@ -124,7 +125,7 @@ def main():
     # compiled run's (a step-limited eager run is incomplete by design; its own exit status is recorded, not counted).
     if left() > 2400:
         e1 = out / 'bridge_eager_prefix'
-        p = subprocess.run([sys.executable, '-B', '-m', 'gpu_engine.observation_parity_gate', '--pool',
+        p = subprocess.run([sys.executable, '-B', '-m', 'gpu_engine.observation_parity_gate', *base.consumed_args(), '--pool',
                             str(sample / 'pool.npz'), '--showdown-root', root, '--node', node, '--recipe', str(b_recipe),
                             '--execution', 'eager', '--bridge-rows', str(rows), '--pairs', '3:3', '--max-steps', '3',
                             '--out', str(e1), '--trial', '--run-kind', 'eager_crosscheck', '--clean-counterpart',
@@ -147,7 +148,8 @@ def main():
         if not share:
             continue
         folder = out / f'bridge_warm_{k}'
-        args = [sys.executable, '-B', '-m', 'gpu_engine.observation_parity_gate', '--pool', str(sample / 'pool.npz'),
+        args = [sys.executable, '-B', '-m', 'gpu_engine.observation_parity_gate', *base.consumed_args(), '--pool',
+                str(sample / 'pool.npz'),
                 '--showdown-root', root, '--node', node, '--recipe', str(b_recipe), '--execution', 'compiled',
                 '--bridge-rows', str(rows), '--pairs', ','.join(str(p) for p in share), '--out', str(folder), '--trial',
                 '--budget-seconds', str(int(max(60, left() - 300)))]
