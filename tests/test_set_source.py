@@ -570,11 +570,15 @@ class AdversaryTests(unittest.TestCase):
             species_metadata: dict
         sources = {'December hash, other content': Source(Meta(record.source_hash), {'pikachu': {'level': 86}}, {}, {}),
                    'December hash, empty content': Source(Meta(record.source_hash), {}, {}, {}),
-                   'December hash, unreadable content': NS(metadata=NS(source_hash=record.source_hash)),
-                   'a str-like hash': NS(metadata=NS(source_hash=UserString(record.source_hash))),
-                   'no metadata': NS()}
+                   'December hash, unreadable content': NS(metadata=NS(source_hash=record.source_hash))}
         for label, source in sources.items():
             self.assert_refused(f'declared_prior_inputs <- {label}', lambda: set_source.declared_prior_inputs(source))
+        # A source that does not name a declared pin by an exact str hash is not a declared source: the default path
+        # (k1_prior's own defaults and frozen hash) applies, exactly as before this change.
+        for label, source in (('a str-like hash', NS(metadata=NS(source_hash=UserString(record.source_hash)))),
+                              ('no metadata', NS()), ("April's hash", NS(metadata=NS(source_hash='f5a5265143d423af')))):
+            with self.subTest(case=label):
+                self.assertIsNone(set_source.declared_prior_inputs(source))
 
     def test_the_runtime_taker_refuses_every_malformed_declaration(self):
         from collections import UserString
