@@ -326,9 +326,9 @@ class AttributionAndReceiptTests(unittest.TestCase):
     def test_closed_receipt_and_captain_verdict_counterexamples(self):
         unreach = pgr.load_unreachable_declarations(gate.DEFAULT_UNREACHABLE_FILE, repo_root=ROOT)
         empty_dm = pgr.load_declared_mismatches(gate.DEFAULT_DECLARED_MISMATCHES_FILE)
-        self.assertEqual([u['cause'] for u in unreach], ['grudge_recoil_ko'])
-        self.assertEqual(empty_dm['random_mismatches'], [])
-        self.assertEqual(empty_dm['directed_mismatches'], [])
+        self.assertEqual([u.cause for u in unreach], ['grudge_recoil_ko'])
+        self.assertEqual(empty_dm.random_mismatches, ())
+        self.assertEqual(empty_dm.directed_mismatches, ())
 
         def make(
             *,
@@ -403,7 +403,12 @@ class AttributionAndReceiptTests(unittest.TestCase):
         self.assertTrue(any('refuted' in f for f in r_refuted['verdict']['failures']))
 
         # 4. Counterexample: tampered census sha256 raises Refused.
-        bad_unreach = [dict(unreach[0], census_sha256='0' * 64)]
+        bad_unreach = (pgr.UnreachableCause(
+            cause=unreach[0].cause,
+            reason=unreach[0].reason,
+            census_path=unreach[0].census_path,
+            census_sha256='0' * 64,
+        ),)
         with self.assertRaises(pgr.Refused):
             make(unreachable=bad_unreach)
 
@@ -473,6 +478,56 @@ class AttributionAndReceiptTests(unittest.TestCase):
         # 13. Counterexample: equal-Speed order count mismatch raises Refused.
         with self.assertRaises(pgr.Refused):
             make(rand_ord={'p1_first': 1, 'p2_first': 1})
+
+    def test_registered_records_and_registries_are_immutable_values(self):
+        unreach = pgr.load_unreachable_declarations(gate.DEFAULT_UNREACHABLE_FILE, repo_root=ROOT)
+        dm = pgr.load_declared_mismatches(gate.DEFAULT_DECLARED_MISMATCHES_FILE)
+        rand_entry = pgr.DeclaredRandomMismatch(1, 2, '0:0:pp', 'reason', False, '')
+        dir_entry = pgr.DeclaredDirectedMismatch('pin_x', 0, '0:0:hp', 'reason', False, '')
+
+        # Every record type must reject vars() update, object.__setattr__, re-init, and attribute assignment.
+        for record, field, replacement in (
+            (pgr.CAUSES[0], 'id', 'other'),
+            (unreach[0], 'cause', 'other'),
+            (dm, 'schema', 'other'),
+            (rand_entry, 'field', 'other'),
+            (dir_entry, 'field', 'other'),
+        ):
+            self.assertIsInstance(record, tuple)
+            with self.assertRaises(TypeError):
+                vars(record).update({field: replacement})
+            with self.assertRaises(AttributeError):
+                object.__setattr__(record, field, replacement)
+            with self.assertRaises(TypeError):
+                record.__init__(*record)
+            with self.assertRaises(AttributeError):
+                setattr(record, field, replacement)
+
+        # Every registry must be a tuple or read-only MappingProxyType.
+        self.assertIsInstance(pgr.CAUSES, tuple)
+        self.assertIsInstance(pgr.CAUSE_IDS, tuple)
+        self.assertIsInstance(pgr.REGISTERED_CONSTRUCTOR_RANGE, tuple)
+        self.assertIsInstance(unreach, tuple)
+        self.assertIsInstance(dm.random_mismatches, tuple)
+        self.assertIsInstance(dm.directed_mismatches, tuple)
+        for reg in (pgr.CAUSE_LABELS, pgr.SCHEMA_REGISTRY, pgr.KEY_SET_REGISTRY):
+            with self.assertRaises(TypeError):
+                reg['new_key'] = 'mutated'
+            with self.assertRaises(TypeError):
+                vars(reg)
+            with self.assertRaises(AttributeError):
+                object.__setattr__(reg, 'x', 1)
+
+        # Omitted key in unreachable or declared-mismatches files refuses.
+        with tempfile.TemporaryDirectory() as td:
+            bad_u = Path(td) / 'bad_unreach.json'
+            bad_u.write_text(json.dumps({'schema': pgr.UNREACHABLE_SCHEMA, 'causes': [{'cause': 'grudge_recoil_ko', 'reason': 'x', 'census_path': 'y'}]}))
+            with self.assertRaises(pgr.Refused):
+                pgr.load_unreachable_declarations(bad_u)
+            bad_d = Path(td) / 'bad_decl.json'
+            bad_d.write_text(json.dumps({'schema': pgr.DECLARED_MISMATCHES_SCHEMA, 'random_mismatches': []}))
+            with self.assertRaises(pgr.Refused):
+                pgr.load_declared_mismatches(bad_d)
 
 
 class DirectedScenarioSuiteTests(unittest.TestCase):
