@@ -406,7 +406,18 @@ def verdict(run, games, rows, anchors, *, diagnostic=False):
         if a.get('status') not in ('ok', 'fail'):
             k = (a.get('anchor'), a.get('status'), a.get('reason'))
             unanchored[k] = unanchored.get(k, 0) + 1
+    breakdown, first = {}, {}
+    for a in failed:
+        k = (a.get('anchor'), a.get('role'), a.get('reason'), tuple(a.get('failed') or ()))
+        breakdown[k] = breakdown.get(k, 0) + 1
+        first.setdefault(k, a)
     terms['S'] = dict(ok=not failed and not s_problems, status_counts=status, failures=failed[:200],
+                      failure_breakdown=[dict(anchor=k[0], role=k[1], reason=k[2], failed=list(k[3]), cells=v,
+                                              cases=len({a.get('case') for a in failed if
+                                                         (a.get('anchor'), a.get('role'), a.get('reason'),
+                                                          tuple(a.get('failed') or ())) == k}),
+                                              first=first[k])
+                                         for k, v in sorted(breakdown.items(), key=lambda kv: -kv[1])],
                       failure_count=len(failed), problems=s_problems,
                       unanchored_by_reason=[dict(anchor=k[0], status=k[1], reason=k[2], cells=v)
                                             for k, v in sorted(unanchored.items(), key=repr)])
