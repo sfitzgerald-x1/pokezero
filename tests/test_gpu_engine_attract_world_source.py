@@ -160,6 +160,55 @@ class SimulatorTranscriptTests(unittest.TestCase):
                       self.cases['drag']['lines'])   # the source's identity, which the returned active carries
 
 
+class TruantWorldTests(unittest.TestCase):
+    """Truant's clock and its volatile are one fact on a constructed world (the before-move check and Pursuit read
+    the TRUANT bit)."""
+
+    def test_protocol_transform_history_keeps_the_copied_truant_bit_with_its_clock(self):
+        from types import SimpleNamespace
+        from gpu_engine.state import TRUANT
+        metadata = dict(vocabulary=dict(abilities=('', 'truant'), moves=('',), items=('',)))
+        for owner in (0, 1):
+            foe = 1-owner
+            for loaf in (True, False):
+                def place(active):
+                    active[0, foe] = 3
+                def ability(values):
+                    values[0, foe, 3] = 1
+                def flag(transformed):
+                    transformed[0, foe] = True
+                def stale(volatile):
+                    volatile[0, foe, 3] = (0 if loaf else TRUANT) | LEECH_SEED   # a donor's opposite bit is replaced
+                state = host_state(active=place, ability=ability, transformed=flag, volatile=stale)
+                port = SimpleNamespace(known=np.ones((1, 2), bool), loaf=np.full((1, 2), loaf))
+                public = SimpleNamespace(public_port=port, active_slot=np.zeros((1, 2), np.int32),
+                                         last_moves=np.zeros((1, 2, 6), np.int32))
+                detached = SimpleNamespace(public=public, address=SimpleNamespace(owner=owner))
+                made = protocol._transform_history(state, detached, metadata)
+                self.assertEqual(bool(np.asarray(made.truant_loaf)[0, foe, 3]), loaf)
+                self.assertEqual(int(np.asarray(made.volatile)[0, foe, 3]), (TRUANT if loaf else 0) | LEECH_SEED)
+                unknown = SimpleNamespace(public_port=SimpleNamespace(known=np.zeros((1, 2), bool), loaf=port.loaf),
+                                          active_slot=public.active_slot, last_moves=public.last_moves)
+                with self.assertRaisesRegex(ValueError, 'PUBLIC_TRANSFORM_TRUANT_PHASE_UNAVAILABLE'):
+                    protocol._transform_history(state, SimpleNamespace(public=unknown, address=detached.address), metadata)
+
+    def test_typed_mapper_writes_the_truant_clock_and_bit_together(self):
+        from test_gpu_engine_v5_public_world import TypedMappingTests
+        from gpu_engine.state import TRUANT
+        spec, metadata = TypedMappingTests().fixture()
+        mon = spec.side_one.pokemon[0]
+        args = dict(metadata=metadata, seed=7, turn=2, active_turns=(1, 1), happiness=((255, 255), (255,)))
+        base = replace(spec, side_one=replace(spec.side_one, pokemon=(mon, mon), active_index=1))
+        for host in (False, True):
+            arrays = (lambda: protocol._host_arrays(7, None)) if host else None
+            for loafing in (False, True):
+                side = replace(base.side_one, volatile_statuses=('truant',) if loafing else ())
+                mapped = mapping.map_spec(replace(base, side_one=side), arrays=arrays, **args)
+                self.assertFalse(mapped.refusals)
+                self.assertEqual(np.asarray(mapped.state.truant_loaf).tolist(), [[[False, loafing] + [False]*4, [False]*6]])
+                self.assertEqual(np.asarray(mapped.state.volatile).tolist(), [[[0, TRUANT if loafing else 0] + [0]*4, [0]*6]])
+
+
 class OfflineRealignTests(unittest.TestCase):
     def test_true_world_realign_moves_our_source_with_the_foe_permutation(self):
         from types import SimpleNamespace
