@@ -113,12 +113,18 @@ A declared pin follows the run from its declaration to every place its checkpoin
   (`v5_device_rollout.constructor_truth`).
 - **Python reader.** `local_showdown.DeclaredSourceConfig(set_source=name, set_source_tables=tables, ...)` builds a
   `LocalShowdownEnv` (and so a `live_protocol_actor.PythonBackend`) on a declared source. `tables` is exactly what
-  `set_source.load(name, ...)` returned; `showdown_root` stays the mechanics checkout. The config is a carrier: at
-  construction, and again whenever an env is built from it, the source is checked against the lineage record by name
-  (exact types, source hash, payload digest recomputed from its content, category vocabulary). Every other config
-  loads the cached default source of its checkout, as before. `PythonBackend`'s own source and vocabulary checks are
-  unchanged, so an undeclared env still refuses a declared contract and a declared env refuses the undeclared one
-  (`tests/test_set_source_python_reader.py`).
+  `set_source.load(name, ...)` returned; `showdown_root` stays the mechanics checkout. Construction checks the carrier
+  against the lineage record by name: exact types at every level of the source (a derived species universe or variant
+  is refused even when its payload is identical), the carried lineage record and search-table pin, the source hash, the
+  payload digest recomputed from the content, and the category vocabulary's three registered identities
+  (`set_source.vocabulary_identities`, which also checks its live lookup). The config then holds its own copy of the
+  vocabulary, and each env reads its own copy of the source, rebuilt from the checked content and bound to its belief
+  engine. Every read re-checks them (`LocalShowdownEnv._check_declared_reader`, at observation and at the backend's
+  ingest and encode), as well as own_moves' always-Pressure species against the declared source. Materialization and
+  restore refuse a belief engine that does not read the env's own source before installing anything.
+  `PythonBackend` requires the exact declared carrier whenever either the contract or the config declares, and both
+  must name the same set source. Every other config loads the cached default source of its checkout, exactly as
+  before, and reaches none of these checks (`tests/test_set_source_python_reader.py`).
 
 ## A declared mechanics revision
 
