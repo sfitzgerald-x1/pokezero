@@ -1,0 +1,394 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_rb_forecast_weather",
+ "note": "Random-battle-legal Forecast. Castform leads in clear weather (base forme, Normal) against Blissey. Groudon switches in (Drought: sun) and Castform becomes Sunny (Fire); Kyogre switches in (Drizzle: rain) and Castform becomes Rainy (Water). Every member is one variant of the December gen-3 random battle source; EVs and IVs as data/random-battles/gen3/teams.ts:534-606 set them; distinct species per side.",
+ "teams": [
+  [
+   {
+    "species": "Castform",
+    "level": 90,
+    "ability": "Forecast",
+    "item": "Leftovers",
+    "moves": [
+     "fireblast",
+     "icebeam",
+     "return",
+     "thunderbolt"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Spinda",
+    "level": 100,
+    "ability": "Own Tempo",
+    "item": "Leftovers",
+    "moves": [
+     "protect",
+     "seismictoss",
+     "toxic",
+     "wish"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Togetic",
+    "level": 97,
+    "ability": "Serene Grace",
+    "item": "Leftovers",
+    "moves": [
+     "protect",
+     "seismictoss",
+     "toxic",
+     "wish"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Hypno",
+    "level": 88,
+    "ability": "Insomnia",
+    "item": "Leftovers",
+    "moves": [
+     "protect",
+     "seismictoss",
+     "toxic",
+     "wish"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Lickitung",
+    "level": 94,
+    "ability": "Own Tempo",
+    "item": "Leftovers",
+    "moves": [
+     "protect",
+     "seismictoss",
+     "toxic",
+     "wish"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Quagsire",
+    "level": 84,
+    "ability": "Water Absorb",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "icebeam",
+     "protect",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   }
+  ],
+  [
+   {
+    "species": "Blissey",
+    "level": 74,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "protect",
+     "seismictoss",
+     "toxic",
+     "wish"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Groudon",
+    "level": 69,
+    "ability": "Drought",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "overheat",
+     "rockslide",
+     "thunderwave"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Kyogre",
+    "level": 67,
+    "ability": "Drizzle",
+    "item": "Leftovers",
+    "moves": [
+     "calmmind",
+     "icebeam",
+     "surf",
+     "thunder"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Spinda",
+    "level": 100,
+    "ability": "Own Tempo",
+    "item": "Leftovers",
+    "moves": [
+     "protect",
+     "seismictoss",
+     "toxic",
+     "wish"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Togetic",
+    "level": 97,
+    "ability": "Serene Grace",
+    "item": "Leftovers",
+    "moves": [
+     "protect",
+     "seismictoss",
+     "toxic",
+     "wish"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Hypno",
+    "level": 88,
+    "ability": "Insomnia",
+    "item": "Leftovers",
+    "moves": [
+     "protect",
+     "seismictoss",
+     "toxic",
+     "wish"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 2",
+   "switch 2"
+  ],
+  [
+   "move 2",
+   "switch 3"
+  ],
+  [
+   "move 4",
+   "move 1"
+  ]
+ ],
+ "axes": [],
+ "expect": {
+  "exact": true
+ },
+ "randbat_variants": [
+  [
+   "castform-1-variant-1",
+   "spinda-2-variant-16",
+   "togetic-2-variant-36",
+   "hypno-3-variant-7",
+   "lickitung-3-variant-5",
+   "quagsire-1-variant-1"
+  ],
+  [
+   "blissey-2-variant-6",
+   "groudon-1-variant-1",
+   "kyogre-1-variant-1",
+   "spinda-2-variant-16",
+   "togetic-2-variant-36",
+   "hypno-3-variant-7"
+  ]
+ ],
+ "a2_guard_keys": [],
+ "a2_semantic_keys": [
+  {
+   "id": "FORECAST_FORME_TYPES",
+   "firing_step": 1
+  },
+  {
+   "id": "FORECAST_FORME_TYPES",
+   "firing_step": 2
+  }
+ ]
+}

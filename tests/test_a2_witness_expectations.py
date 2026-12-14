@@ -18,6 +18,8 @@ Field meanings (step = the index of the request decided at the boundary: 0 initi
   sleep.attempts (blocked attempts, refunds not subtracted) and sleep.units (timer units consumed net of refunds);
 - pp: per revealed slot {move_id: value}: moves.charged (raw charge, unclamped), pp.remaining (clamped at 0), pp.max;
   copied (move ids in copied slots);
+- forme: forme (the simulator's current species/forme id, e.g. castformsunny) and types (lowercase simulator types,
+  in order), stated only where that side's active is the Pokemon named;
 - item: item.possession (current possession), item.removed (publicly lost), item.knocked (the knocked-off mark),
   item.revealed (the revealed item history).
 """
@@ -43,6 +45,7 @@ FIELDS = {
     'pp': {'moves.charged', 'pp.remaining', 'pp.max', 'copied'},
     'item': {'item.possession', 'item.removed', 'item.knocked', 'item.revealed'},
     'attract': {'attract', 'attract_source'},
+    'forme': {'forme', 'types'},
 }
 SIM_KINDS = ('none', 'wait', 'force_switch', 'active')
 SIDE_SCOPED = {'sleep_clause_holder', 'sleep_clause_victims'}
