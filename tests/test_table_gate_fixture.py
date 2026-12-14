@@ -411,7 +411,7 @@ class RegressionEnvelopeTests(unittest.TestCase):
         tampered['payload']['identical'] = False
         with self.assertRaises(F.RegressionFixtureError):
             F.read_regression_envelope(tampered)
-        # Diagnostic v1 claiming qualifying=True (#2114 point 3)
+        # Diagnostic v1 payload claiming qualifying=True must refuse.
         with self.assertRaises(F.RegressionFixtureError):
             F.wrap_regression_report(
                 dict(schema='pokezero.table_gate.v1', qualifying=True),
@@ -420,7 +420,7 @@ class RegressionEnvelopeTests(unittest.TestCase):
                 base_mechanics_revision=EXPECTED_APRIL_COMMIT,
                 head_mechanics_revision=EXPECTED_DEC_COMMIT,
             )
-        # Receipt v1 missing bool qualifying or str evidence (#2114 points 1 & 3)
+        # Receipt v1 payload missing bool qualifying or str evidence must refuse.
         with self.assertRaises(F.RegressionFixtureError):
             F.wrap_regression_report(
                 dict(schema='pokezero.table_gate.receipt.v1', qualifying='yes', evidence=123),
@@ -851,7 +851,7 @@ class RealAprilFixtureAndNegativeEvidenceTests(unittest.TestCase):
             w.close()
 
     def test_negative_evidence_gate_side_rows(self):
-        """Gate-side rows of reviewer 4237ff45's 7-row negative evidence table against G1's guard."""
+        """Gate-side containment rows against the mechanics contract guard and raw-table entries."""
         from pokezero.live_protocol_actor import ActorContract
         from gpu_engine import (
             benchmark_device_selfplay,
