@@ -491,6 +491,19 @@ TAIL_PLACE = {'D': [c(D_ENC, '500-503'), c(D_ENC, '548')], 'W': [c(W_V5, '268-27
 TAIL_SOURCE = {'D': SRC_D_BELIEF + [c(D_BEL, '343-345')], 'W': [c(W_V5, '219'), c(W_V5, '236-237'), c(W_ENC, '537'), c(W_ENC, '555')]}
 
 
+SOURCE_WIDTH = {}   # filled from --source-width: value, identity, evidence
+
+
+def beyond_width(lane, writers):
+    """Lanes at or beyond the bound source's variant width W_src: structural zero (padding), once W_src is bound."""
+    if not SOURCE_WIDTH or lane < SOURCE_WIDTH['value']:
+        return None
+    return zero(f'boundary kind: lane index >= W_src - lane {lane} is at or beyond the variant width W_src = '
+                f'{SOURCE_WIDTH["value"]} of the recipe\'s bound source ({SOURCE_WIDTH["identity"]}); every reader pads '
+                f'lanes past the width with 0 and no species row can reach them. Width read: {SOURCE_WIDTH["evidence"]}',
+                [c(W_V5, '73-79'), c(W_V5, '82-86'), c(D_ENC, '155-165'), c(D_BEL, '391-392')] + writers)
+
+
 def tail_numeric(column, recipe, reader):
     if reader == 'P':
         return dict(family='tail', writers=[], evidence=unreachable(P_SCOPE, [c(P_SD, '8419-8428'), c(P_SD, '8431-8458')]), set_source=[])
@@ -501,6 +514,9 @@ def tail_numeric(column, recipe, reader):
                    'W': [c(W_V5, '266'), c(W_ENC, '640-641'), c(W_ENC, '667-668'), c(W_BF, '222-224')]
                    + ([c(W_ENC, '642-650'), c(W_V5, '220-226'), c(W_V5, '237')] if law else [])}[reader]
         src = TAIL_SOURCE[reader] + ({'D': SRC_D_LAW, 'W': SRC_W_LAW}[reader] if law else [])
+        padded = beyond_width(column, writers + TAIL_PLACE[reader])
+        if padded:
+            return dict(family='tail_posterior', writers=[], evidence=padded, set_source=[])
         if column < 3:
             ref = 'a2_belief_strike/base/1' if law else 'a2_belief_strike/base/2'
             ev = witness('a2_belief_strike/base/0', ref)
@@ -514,6 +530,9 @@ def tail_numeric(column, recipe, reader):
                    'W': [c(W_V5, '260-261'), c(W_V5, '84-86')] + ([c(W_V5, '262-263'), c(W_V5, '103-120')] if law else [c(W_V5, '264-265')])}[reader]
         src = {'D': [c(D_ENC, '155-165'), c(D_ENC, '448')] + ([c(D_BEL, '399'), c(D_BEL, '219-241')] if law else []),
                'W': [c(W_V5, '84-85'), c(W_V5, '261')] + ([c(W_V5, '93'), c(W_V5, '111-119'), c(W_V5, '263')] if law else [])}[reader]
+        padded = beyond_width(lane, writers + TAIL_PLACE[reader])
+        if padded:
+            return dict(family='tail_prior', writers=[], evidence=padded, set_source=[])
         if lane < 2:
             ev = witness('a2_belief_strike/base/0', 'a2_belief_hard_only/base/2')
         elif lane < 3:
@@ -683,7 +702,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--out', required=True)
     parser.add_argument('--summary', help='optional plain-text per-cell summary (December recipe) for review')
+    parser.add_argument('--source-width', type=int, help='W_src: the bound source\'s largest per-species variant count')
+    parser.add_argument('--source-identity', default='', help='identity of the source W_src was read from (lineage, hashes)')
+    parser.add_argument('--source-width-evidence', default='', help='where W_src was read (run receipt)')
     args = parser.parse_args()
+    if args.source_width is not None:
+        if not 1 <= args.source_width <= 64 or not args.source_identity or not args.source_width_evidence:
+            raise SystemExit('--source-width needs 1..64, --source-identity and --source-width-evidence')
+        SOURCE_WIDTH.update(value=args.source_width, identity=args.source_identity, evidence=args.source_width_evidence)
     expanded, collapsed = build()
     cell_count = check(expanded, collapsed)
     counts = {}
@@ -718,6 +744,7 @@ def main():
             change='a cell is exercised when it moves off its writer default (numeric != default, categorical id != 0), including the step-0 first view',
             witness_source='D/W: every directed witness runs with a literal source built from its own sets; P set-source cells need real-source runs',
             set_source_read='structural reads of the bound set source by this reader in this cell (path:line); [] = none'),
+        source_width=dict(SOURCE_WIDTH) or None,
         witness_refs={ref: dict(where=v[0], observer=v[1], fact=v[2]) for ref, v in REFS.items()},
         cell_count=cell_count, row_counts=counts, evidence_counts_by_reader=by_kind,
         registered_writers=collapsed, outstanding=pending)
