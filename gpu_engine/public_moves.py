@@ -57,7 +57,9 @@ class UnregisteredSimulatorRevision(SimulatorRevisionError):
     """A missing or unregistered simulator revision; the public PP ledger has no default rule."""
 
     def __init__(self, revision):
-        super().__init__(f'public PP ledger refuses simulator revision {revision!r}: '
+        # A malformed rule record cannot render itself (NamedTuple.__repr__ needs its exact arity): show its items.
+        shown = tuple.__repr__(revision) if isinstance(revision, tuple) else repr(revision)
+        super().__init__(f'public PP ledger refuses simulator revision {shown}: '
                          f'exactly one of {REGISTERED_SIMULATOR_REVISIONS} is required')
 
 
@@ -108,6 +110,15 @@ def require_simulator_revision(rule, expected, *, world) -> None:
     revision = tuple.__getitem__(rule, 0)
     if revision != _registered_revision(expected):
         raise SimulatorRevisionMismatch(revision, expected, world)
+
+
+def is_pressure_rule(value) -> bool:
+    """For immutable-holder checks: True only for an exact rule record naming a registered revision."""
+    try:
+        sleep_talk_caller_extra(value)
+    except UnregisteredSimulatorRevision:
+        return False
+    return True
 
 
 def sleep_talk_caller_extra(rule) -> bool:

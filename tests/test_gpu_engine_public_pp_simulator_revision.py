@@ -151,6 +151,26 @@ class PublicPpSimulatorRevisionTests(unittest.TestCase):
                         side=0, slot=0, encounter=1, move_id=self.catalogs[APRIL].move_id("sleeptalk"))
                 self.assertEqual(type(caught.exception).__name__, 'UnregisteredSimulatorRevision')
 
+    def test_immutable_holder_checks_admit_only_an_exact_registered_rule(self):
+        from gpu_engine import engine_lifecycle_event_device as lifecycle
+        class Lookalike(str):
+            pass
+        class Overriding(self.p.PressureLedgerRule):
+            pass
+        rule = self.p.PressureLedgerRule
+        tables = self.catalogs[APRIL].device
+        for revision in (APRIL, DECEMBER):
+            with self.subTest(admitted=revision):
+                self.assertIs(self.p.is_pressure_rule(self.catalogs[revision].device.pressure_rule), True)
+                self.assertIs(lifecycle._immutable(self.catalogs[revision].device), True)
+        forged = [tuple.__new__(rule, (Lookalike(APRIL),)), tuple.__new__(rule, ('0' * 40,)),
+                  tuple.__new__(rule, (APRIL, True)), tuple.__new__(rule, ()), tuple.__new__(Overriding, (APRIL,)),
+                  (APRIL,)]
+        for index, value in enumerate(forged):
+            with self.subTest(forged=index):
+                self.assertIs(self.p.is_pressure_rule(value), False)
+                self.assertIs(lifecycle._immutable(tables._replace(pressure_rule=value)), False)
+
     def test_registered_champion_revision_is_the_actor_contracts(self):
         self.assertIs(type(self.p.CHAMPION_SHOWDOWN_REVISION), str)
         self.assertEqual(self.p.CHAMPION_SHOWDOWN_REVISION, CHAMPION_SHOWDOWN_REVISION)

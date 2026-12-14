@@ -159,13 +159,13 @@ def _immutable_tables(engine_table, public_moves):
     can stand in for the original compiled JAX tables at this host boundary.
     """
     from .transition import MoveTable
-    from .public_moves import MoveCatalog, MoveTables, PressureLedgerRule, sleep_talk_caller_extra
+    from .public_moves import MoveCatalog, MoveTables, PressureLedgerRule, is_pressure_rule
     def immutable(value):
         if isinstance(value,jax.Array) and not isinstance(value,jax.core.Tracer):
             return True
         if type(value) is PressureLedgerRule:
-            # The move ledger's static simulator revision: a tuple of one str, validated (a forged record refuses).
-            return type(sleep_talk_caller_extra(value)) is bool
+            # The move ledger's static simulator revision: one exact registered str (a forged record refuses).
+            return is_pressure_rule(value)
         return value is None or (isinstance(value,tuple) and hasattr(value,'_fields')
             and all(immutable(field) for field in value))
     if (type(engine_table) is not MoveTable or not immutable(engine_table)
