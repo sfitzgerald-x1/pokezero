@@ -220,6 +220,7 @@ class Game:
                     row['class'] = 'P_REFUSED'
                 else:
                     row['class'] = 'COMPARED'
+                    row['pw_law_skip_applied'] = self.readers.recipe.get('set_posterior_law') == 3
                     diffs = compare_PW(p_view, w_arrays)
                     self.ledger.add(self.case, step, s, diffs)
                     row['pw'] = dict(n_diffs=len(diffs), first_diffs=diffs[:FIRST_DIFF_CAP],
@@ -813,6 +814,8 @@ def main(argv=None):
                   non_qualifying=bool(a.provisional or a.diagnostic is not None), diagnostic=a.diagnostic,
                   law=(f'set_posterior_law {law}, real-source K1 prior (no literal prior)' if law is not None
                        else 'none (K1 unbuildable under the default source)'),
+                  set_posterior_law=law,
+                  pw_law_skipped_cells=(list(reg.REGISTERED_P_LAWDEP_CELLS) if law == 3 else []),
                   provisional=bool(a.provisional), source_tree=source_tree,
                   source_binding=binding, reader_masks=json.loads(json.dumps(reader_masks, default=str)),
                   reader_construction=dict(binding=getattr(readers, 'source_binding', None),

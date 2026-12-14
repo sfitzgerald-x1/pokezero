@@ -70,6 +70,25 @@ REFUSAL_CLASSES = ('W_REFUSED', 'P_REFUSED')
 # to it; any other source (the April champion source, or the default-rules source read from the December root) fails B.
 SET_SOURCE_PIN = 'sets-24c80eef'
 NODE_VERSION = 'v22.22.2'      # the one Node for the server and the simulator, selected by absolute path (ruled)
+# Registered 51-cell Python-reader law-dependent exclusion list (law 3 ONLY; WAKE_KNOWN 26 and ITEM_HELD 120 stay gated).
+REGISTERED_P_LAWDEP_CELLS_SHA256 = '7a830c8f5c9e2433ca5a5d3c681829f49baccbe381041774554cc655feb4afd2'
+_P_LAWDEP_RANGES = (
+    ('opponent', 'numeric', 43, 43),
+    ('opponent', 'numeric', 44, 44),
+    ('opponent', 'numeric', 45, 47),
+    ('opponent', 'numeric', 54, 55),
+    ('opponent', 'numeric', 57, 62),
+    ('opponent', 'numeric', 63, 71),
+    ('opponent', 'numeric', 79, 87),
+    ('opponent', 'categorical', 9, 10),
+    ('opponent', 'categorical', 11, 15),
+    ('opponent', 'categorical', 17, 29),
+)
+REGISTERED_P_LAWDEP_CELLS = tuple(sorted(
+    f'{role}:{kind}:{col}'
+    for role, kind, lo, hi in _P_LAWDEP_RANGES
+    for col in range(lo, hi + 1)
+))
 SET_SOURCE_HASH = 'c77b19b6990ed2e5'
 # A ruled observation convention awaiting registration: a fainted member's sleep columns and status token hold their
 # pre-faint value in every reader. Anchor failures on a fainted member's sleep cells are reported under this name, as

@@ -259,6 +259,17 @@ class A2ReplayUnitTests(unittest.TestCase):
         # Live own member keeps its request status.
         self.assertEqual(out[1].status, 'par')
 
+    def test_registered_lawdep_cells_51_and_keeps_gated(self):
+        from gpu_engine import a2_realwire_registration as reg
+
+        cells = reg.REGISTERED_P_LAWDEP_CELLS
+        self.assertEqual(len(cells), 51)
+        self.assertEqual(list(cells), sorted(set(cells)))
+        self.assertNotIn('opponent:numeric:26', cells)
+        self.assertNotIn('opponent:numeric:120', cells)
+        self.assertIn('opponent:numeric:43', cells)
+        self.assertIn('opponent:categorical:29', cells)
+
 
 if __name__ == '__main__':
     unittest.main()

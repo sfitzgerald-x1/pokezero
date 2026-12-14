@@ -836,6 +836,10 @@ def replay_gate_run(online_dir: Path, out: Path, *, readers, online_meta: dict, 
                         if p_view is not None and w_view is not None:
                             pw = compare_PW(p_view, w_view)
                             row['pw'] = dict(n_diffs=len(pw), first_diffs=pw[:64])
+                            if readers.recipe.get('set_posterior_law') == 3:
+                                row['pw_law_skip_applied'] = True
+                            else:
+                                row['pw_law_skip_applied'] = False
 
                         for reader_name, view in (('D', d_view), ('W', w_view), ('P', p_view)):
                             if view is not None:
@@ -915,11 +919,15 @@ def replay_gate_run(online_dir: Path, out: Path, *, readers, online_meta: dict, 
                        real_wire=False, shard_d_mismatches=shard_d_mismatches,
                        p_lifecycle_equal=p_life_equal, w_lifecycle_equal=w_life_equal)
 
+    from . import a2_realwire_registration as reg
+    law = readers.recipe.get('set_posterior_law')
     run_doc = dict(online_meta)
     run_doc.update(
         name=offline_name,
         source_tree=source_tree,
         w_p_source='offline_replay',
+        set_posterior_law=law,
+        pw_law_skipped_cells=(list(reg.REGISTERED_P_LAWDEP_CELLS) if law == 3 else []),
         node_path=node_identity['path'],
         node_sha256=node_identity['sha256'],
         node_version=node_identity['version'],
@@ -994,7 +1002,7 @@ def replay_realwire_run(online_dir: Path, out: Path, *, readers, online_meta: di
             idx = int(g_entry['game'])
             game = rw.Game(idx, readers, str(online_meta.get('mechanics_root') or ''), node_identity['path'],
                            capabilities, source_tree, request_cap=int(online_meta.get('request_cap') or 512),
-                           manifest=manifest, offline=rw._load_offline_game(online_dir, g_entry['case']))
+                           manifest=manifest, offline=rw.load_offline(online_dir, g_entry['case']))
             try:
                 summary = game.run()
             finally:
@@ -1058,12 +1066,15 @@ def replay_realwire_run(online_dir: Path, out: Path, *, readers, online_meta: di
                        projection=projection, replay_tool_sha256=replay_tool_sha256,
                        real_wire=True, p_lifecycle_equal=p_life_equal)
 
+    law = readers.recipe.get('set_posterior_law')
     run_doc = dict(online_meta)
     run_doc.update(
         name=offline_name,
         source_tree=source_tree,
         real_wire=True,
         w_p_source='offline_replay',
+        set_posterior_law=law,
+        pw_law_skipped_cells=(list(reg.REGISTERED_P_LAWDEP_CELLS) if law == 3 else []),
         node=node_identity,
         dex_root=dex_root,
         p_constructed=rw._P_CONSTRUCTED['record'],

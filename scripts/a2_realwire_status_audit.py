@@ -101,7 +101,7 @@ def main(argv=None):
     for g_entry in online_games:
         idx = int(g_entry['game'])
         case = g_entry['case']
-        offline_data = rw._load_offline_game(online_dir, case)
+        offline_data = rw.load_offline(online_dir, case)
         game = rw.Game(idx, readers, root, a.node, capabilities, None, request_cap=512,
                        manifest=manifest, offline=offline_data)
         # Hook _observe_boundary to inspect the ACTUAL encoded W and P views at pre_own / pre_opp coordinates.
