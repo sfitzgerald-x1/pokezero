@@ -15,36 +15,17 @@ import random
 import re
 from typing import Any, Mapping, NamedTuple, Optional, Protocol, Sequence
 
+from . import replay_rules as _replay_rules
+
 
 class SimulatorRevisionError(ValueError):
     """The ledger was given an unregistered simulator revision, or needs one it was not given."""
 
 
-class _SimulatorRules(NamedTuple):
-    """The revision-dependent Gen 3 rules the public ledger replays, for one simulator revision."""
-
-    revision: str
-    # Pressure's extra PP for a foe-targeted move CALLED by Sleep Talk is charged to Sleep Talk.
-    # f76228a1: data/mods/gen3/scripts.ts excludes Sleep Talk from that charge (no extra PP).
-    # 24c80eef: callerMoveForPressure (upstream #12220) charges it to the caller (+1 PP).
-    sleep_talk_pressure_charges_caller: bool
-    # A Pokemon whose item Knock Off removed loses any item it holds again each time it switches in.
-    # f76228a1: a knocked-off Pokemon can never receive an item (Trick, Thief and Covet fail), so the
-    # state does not arise. 24c80eef (upstream #12374): it can, and sim/battle-actions.ts switchIn
-    # clears the item (pokemon.itemKnockedOff, gens 3-4).
-    knocked_off_item_lost_on_switch_in: bool
-
-
-# The registered simulator revisions, each with the rules its own Gen 3 code applies. The rule a
-# ledger replays is looked up from the revision of the world it reads; it is never supplied on its
-# own. The first is the April-trained champion's contract revision
-# (pokezero.live_protocol_actor.CHAMPION_SHOWDOWN_REVISION), the second the engine's mechanics
-# revision (gpu_engine.mechanics_pin.ENGINE_MECHANICS_REVISION); tests bind both.
-_SIMULATOR_RULES: tuple[_SimulatorRules, ...] = (
-    _SimulatorRules("f76228a1354b5d0f307ca2d16101294ad3a2308b", False, False),
-    _SimulatorRules("24c80eefdadc02bbcac1d3a3e69c9f89dad244f7", True, True),
-)
-REGISTERED_SIMULATOR_REVISIONS: tuple[str, ...] = tuple(rules.revision for rules in _SIMULATOR_RULES)
+# The revision-dependent rules a ledger replays are the replay-rule registry's (pokezero.replay_rules): one
+# record per described simulator revision. A ledger knows only the revision of the world it reads and looks its
+# rules up from the registry; it keeps no rule of its own. The registered revisions are the registry's.
+REGISTERED_SIMULATOR_REVISIONS: tuple[str, ...] = _replay_rules.DESCRIBED_REVISIONS
 
 
 def _registered_simulator_revision(revision: Any) -> Optional[str]:
@@ -59,19 +40,33 @@ def _registered_simulator_revision(revision: Any) -> Optional[str]:
     return revision
 
 
-def _simulator_rules(revision: Any, *, needed_for: str) -> _SimulatorRules:
-    """The registered rules of ``revision``; refuses a missing or unregistered revision."""
+def replay_rules_of(revision: Any, *, needed_for: str) -> "_replay_rules.ReplayRules":
+    """The registry's record of the rules the world at ``revision`` applies
+    (``replay_rules.described_rules``); refuses a missing or unregistered revision.
+
+    It holds no rule: a reader reads the one field it replays from the record it returns.
+    """
 
     if revision is None:
         raise SimulatorRevisionError(
             f"{needed_for} differs between the registered simulator revisions; construct the belief "
             "engine with the simulator_revision of the world it replays"
         )
-    checked = _registered_simulator_revision(revision)
-    for rules in _SIMULATOR_RULES:
-        if rules.revision == checked:
-            return rules
-    raise SimulatorRevisionError(f"unregistered simulator revision {revision!r}")
+    return _replay_rules.described_rules(_registered_simulator_revision(revision))
+
+
+class _KnockedOffRule(NamedTuple):
+    revision: str
+    knocked_off_item_lost_on_switch_in: bool
+
+
+def _simulator_rules(revision: Any, *, needed_for: str) -> _KnockedOffRule:
+    """TRANSITIONAL, for the three item readers still to migrate (public_items, the device hooks'
+    knocked_item_lost_on_switch_in, constructor_worlds.knocked_holder_admitted): their knocked-off rule,
+    read from the registry record. Remove it with the last of them."""
+
+    rules = replay_rules_of(revision, needed_for=needed_for)
+    return _KnockedOffRule(rules.revision, rules.knocked_off_item == "stripped_on_switch_in")
 
 
 @dataclass(frozen=True)
@@ -584,7 +579,7 @@ class PublicBattleBeliefEngine:
         # by itself say the resolution path ever ran.
         self._transform_forme_corrections: dict[str, int] = {}
         # Belief keys whose held item Knock Off removed (the simulator's ``itemKnockedOff``). Never
-        # cleared: in gens 3-4 the mark lasts the battle (see _SimulatorRules).
+        # cleared: in gens 3-4 the mark lasts the battle (replay rule knocked_off_item).
         self._knocked_off: set[str] = set()
 
     @classmethod
@@ -791,7 +786,7 @@ class PublicBattleBeliefEngine:
                 # A Sleep-Talk-called move spends none of the callee's PP (the Sleep Talk |move| line
                 # already charged the caller 1 PP). Whether a foe-targeted called move into opposing
                 # Pressure also deducts +1 extra PP from Sleep Talk depends on the simulator revision
-                # (see _SimulatorRules).
+                # (replay rule pressure_extra_pp).
                 if not sleep_talk_called:
                     belief = self._charge_move_use(
                         belief, move_id, wire_target_slot=target_slot or ""
@@ -1709,10 +1704,10 @@ class PublicBattleBeliefEngine:
             )
         if not (foe_targeted and opposing_ability == "pressure"):
             return belief
-        rules = _simulator_rules(
+        caller_pays = replay_rules_of(
             self._simulator_revision, needed_for="Pressure's PP charge on a Sleep-Talk-called move"
-        )
-        if not rules.sleep_talk_pressure_charges_caller:
+        ).pressure_extra_pp == "pp_bearing_caller"
+        if not caller_pays:
             return belief
         self._pressure_charge_counts["charges"] += 1
         self._pressure_charge_counts["vs_pressure"] += 1
@@ -1778,10 +1773,10 @@ class PublicBattleBeliefEngine:
         if belief.key in self._knocked_off and not belief.item_removed:
             # A knocked-off Pokemon holding an item again (Trick, Thief or Covet gave it one).
             # Only some simulator revisions strip it here, so only this state needs the revision.
-            rules = _simulator_rules(
+            rules = replay_rules_of(
                 self._simulator_revision, needed_for="A knocked-off Pokemon's item at switch-in"
             )
-            if rules.knocked_off_item_lost_on_switch_in:
+            if rules.knocked_off_item == "stripped_on_switch_in":
                 changes["item_removed"] = True
                 changes["current_public_item"] = None
         # skippedTime is consumed on switch-in in the sim; clear it regardless of the return status.

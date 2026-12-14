@@ -105,7 +105,7 @@ class ContractCheckTests(unittest.TestCase):
         for on in (False, True):
             catalog = fx.B2SelfMovesTests.catalogs[on]
             contract = ActorContract(catalog.checkpoint_sha256, _vocab_sha(catalog.vocabulary), catalog.source.source_hash, 'b' * 64,
-                tuple((k, getattr(catalog.masks, k)) for k in MASK_NAMES), catalog.moves.device.pressure_rule.simulator_revision,
+                tuple((k, getattr(catalog.masks, k)) for k in MASK_NAMES), catalog.moves.device.rules.revision,
                 categorical_vocab_size=catalog.vocabulary.size,
                 self_moves=on)
             JaxBackend(contract, catalog=catalog, battle_id='ok', owner='p1', stream_id=1)

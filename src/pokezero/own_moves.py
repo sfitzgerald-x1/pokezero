@@ -27,7 +27,7 @@ from .belief import (
     _NEVER_PRESSURED_POOL_MOVES,
     _called_move_source,
     _registered_simulator_revision,
-    _simulator_rules,
+    replay_rules_of,
 )
 from .dex import normalize_id
 from .tier2 import canonical_move_id
@@ -104,8 +104,8 @@ class OwnMoveHistory:
     """One encoder's real movesets and PP ledger, continued only from an identical literal prefix."""
 
     def __init__(self, *, simulator_revision: str | None = None):
-        # The revision of the simulator that wrote the history; it selects the revision-dependent charges (the belief
-        # ledger's _SimulatorRules). Without one, a charge that depends on it refuses the team's PP
+        # The revision of the simulator that wrote the history; it selects the revision-dependent charges (the replay-rule
+        # registry's record for it, read through belief.replay_rules_of). Without one, a charge that depends on it refuses the team's PP
         # (OWN_PP_SIMULATOR_REVISION_REQUIRED), as own_pp_carry refuses; it is never guessed.
         self.simulator_revision = _registered_simulator_revision(simulator_revision)
         self.lines = None
@@ -208,12 +208,12 @@ class OwnMoveHistory:
                 if (caller == "sleeptalk" and move != "struggle" and move not in _NEVER_PRESSURED_POOL_MOVES
                         and ability.get("p2" if owner == "p1" else "p1") == "pressure"):
                     # A foe-targeted move called by Sleep Talk into public Pressure: whether Sleep Talk pays Pressure's
-                    # extra PP depends on the simulator revision (charged at 24c80eef, not at f76228a1).
+                    # extra PP depends on the simulator revision: the registry's pressure_extra_pp for it.
                     if self.simulator_revision is None:
                         self.pp_reason = "OWN_PP_SIMULATOR_REVISION_REQUIRED"
                         return
-                    if _simulator_rules(self.simulator_revision, needed_for="Pressure's PP charge on Sleep Talk"
-                                        ).sleep_talk_pressure_charges_caller:
+                    if replay_rules_of(self.simulator_revision, needed_for="Pressure's PP charge on Sleep Talk"
+                                       ).pressure_extra_pp == "pp_bearing_caller":
                         if active.get(owner) != identity or "sleeptalk" not in value:
                             ledger[identity] = "OWN_PP_MOVE_SLOT_UNAVAILABLE"
                             continue

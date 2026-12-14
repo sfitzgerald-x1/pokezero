@@ -1739,32 +1739,16 @@ class SimulatorRevisionLedgerTest(unittest.TestCase):
         self.assertEqual(REGISTERED_SIMULATOR_REVISIONS, (CHAMPION_SHOWDOWN_REVISION, ENGINE_MECHANICS_REVISION))
         self.assertEqual((APRIL_REVISION, DECEMBER_REVISION), REGISTERED_SIMULATOR_REVISIONS)
 
-    def test_registered_rules_are_immutable_values(self) -> None:
+    def test_the_ledger_keeps_no_rule_table_and_reads_the_registry(self) -> None:
         from pokezero import belief as belief_module
+        from pokezero import replay_rules
 
-        rules = belief_module._SIMULATOR_RULES
-        self.assertIs(type(rules), tuple)
-        for row in rules:
-            self.assertIsInstance(row, tuple)
-            self.assertFalse(hasattr(row, "__dict__"))
-            with self.assertRaises(AttributeError):
-                row.sleep_talk_pressure_charges_caller = not row.sleep_talk_pressure_charges_caller
-            with self.assertRaises((AttributeError, TypeError)):
-                object.__setattr__(row, "revision", "x")
-        self.assertEqual(
-            rules,
-            (
-                (APRIL_REVISION, False, False),
-                (DECEMBER_REVISION, True, True),
-            ),
-        )
-        for row in rules:
-            self.assertEqual(
-                row._fields, ("revision", "sleep_talk_pressure_charges_caller", "knocked_off_item_lost_on_switch_in")
-            )
-            self.assertIs(type(row.revision), str)
-            self.assertIs(type(row.sleep_talk_pressure_charges_caller), bool)
-            self.assertIs(type(row.knocked_off_item_lost_on_switch_in), bool)
+        self.assertFalse(hasattr(belief_module, "_SIMULATOR_RULES"))
+        self.assertEqual(belief_module.REGISTERED_SIMULATOR_REVISIONS, replay_rules.DESCRIBED_REVISIONS)
+        for revision in (APRIL_REVISION, DECEMBER_REVISION):
+            self.assertIs(belief_module.replay_rules_of(revision, needed_for="t"), replay_rules.described_rules(revision))
+        with self.assertRaises(belief_module.SimulatorRevisionError):
+            belief_module.replay_rules_of(None, needed_for="t")
 
     def test_same_sequence_charges_by_revision(self) -> None:
         for revision, uses in SLEEP_TALK_USES:

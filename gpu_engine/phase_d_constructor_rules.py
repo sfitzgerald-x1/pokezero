@@ -67,12 +67,13 @@ def own_pp_carry(lines,request,maximum_pp,*,transform_base=False,simulator_revis
     which the engine's transform_moves/transform_pp hold. Its own refusal code raises, as the copied ledger's does.
 
     `simulator_revision` is the revision of the simulator that wrote `lines`: a foe-targeted move called by Sleep Talk
-    into public Pressure charges Sleep Talk one extra PP at 24c80eef and nothing at f76228a1 (the belief ledger's
-    _SimulatorRules). Without one, that event raises SimulatorRevisionError('OWN_PP_SIMULATOR_REVISION_REQUIRED').
+    into public Pressure charges Sleep Talk one extra PP exactly where the registry's pressure_extra_pp for that revision
+    is pp_bearing_caller (pokezero.replay_rules, read through belief.replay_rules_of). Without one, that event raises
+    SimulatorRevisionError('OWN_PP_SIMULATOR_REVISION_REQUIRED').
     """
     from pokezero.live_protocol_actor import _packet
     from pokezero.belief import _called_move_source,_CALLER_MOVES,_NEVER_PRESSURED_POOL_MOVES
-    from pokezero.belief import SimulatorRevisionError,_registered_simulator_revision,_simulator_rules
+    from pokezero.belief import SimulatorRevisionError,_registered_simulator_revision,replay_rules_of
     simulator_revision=_registered_simulator_revision(simulator_revision)
     from pokezero.own_moves import switch_in_ability
     from pokezero.dex import normalize_id
@@ -129,9 +130,9 @@ def own_pp_carry(lines,request,maximum_pp,*,transform_base=False,simulator_revis
             move=_move_key(p[3]);caller=_called_move_source(line)
             if (caller=='sleeptalk' and move!='struggle' and move not in _NEVER_PRESSURED_POOL_MOVES
                     and ability.get('p2' if owner=='p1' else 'p1')=='pressure'):
-                # Sleep Talk pays Pressure's extra PP for its called foe-targeted move only at 24c80eef.
+                # Sleep Talk pays Pressure's extra PP for its called foe-targeted move where the registry says the caller pays.
                 if simulator_revision is None:raise SimulatorRevisionError('OWN_PP_SIMULATOR_REVISION_REQUIRED')
-                if _simulator_rules(simulator_revision,needed_for="Pressure's PP charge on Sleep Talk").sleep_talk_pressure_charges_caller:
+                if replay_rules_of(simulator_revision,needed_for="Pressure's PP charge on Sleep Talk").pressure_extra_pp=='pp_bearing_caller':
                     if active.get(owner)!=identity or 'sleeptalk' not in value:
                         ledger[identity]='OWN_PP_MOVE_SLOT_UNAVAILABLE';continue
                     value['sleeptalk']=max(0,value['sleeptalk']-1)

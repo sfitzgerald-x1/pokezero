@@ -97,8 +97,8 @@ dict keys and leaves two members None). This module turns prepared roots into De
     [from]Magic Coat: public_moves' OTHER_FROM caller); line_facts and the device do not count those declarations, so
     neither does this recount: an existing B2-vs-device difference, not one this fill introduces. A foe-targeted move CALLED
     by the owner's Sleep Talk (a [from] Sleep Talk line, facts.owner_calls) against that silently Pressured peer charges Sleep
-    Talk one more where the world's simulator revision charges the caller (24c80eef; nothing at f76228a1): the device move
-    hook's caller_move charge and B2's own public rule (public_moves.sleep_talk_caller_extra). The revision is the carry
+    Talk one more where the world's replay rules charge the caller (the registry's pressure_extra_pp): the device move
+    hook's caller_move charge and B2's own public rule (public_moves.record_move). The revision is the carry
     tables' (carry_tables: the constructor's catalog), read through _sleep_talk_charges_caller.
   - a Trace holder's base ability (on the world STATE, both sides): the materializer writes an ACTIVE Trace holder's current
     copy into both ability and base_ability (local_showdown._apply_traced_ability_materialization_state ->
@@ -390,21 +390,20 @@ def _table(species_types,species_count=None,type_count=None,species_names=(),mov
 
 
 def catalog_simulator_revision(catalog):
-    """The simulator revision an encoder catalog's public PP ledger replays: its move tables' rule record
-    (catalog.moves.device.pressure_rule, the record engine_device_belief.compile_tables checks), re-validated."""
-    from .public_moves import sleep_talk_caller_extra
-    rule=catalog.moves.device.pressure_rule
-    sleep_talk_caller_extra(rule)   # an exact registered rule record, else UnregisteredSimulatorRevision
-    return tuple.__getitem__(rule,0)
+    """The simulator revision an encoder catalog's public PP ledger replays: its move tables' replay rules
+    (catalog.moves.device.rules, the record engine_device_belief.compile_tables checks), re-validated."""
+    from .public_moves import require_simulator_revision
+    rules=catalog.moves.device.rules
+    require_simulator_revision(rules,rules.revision,world="the encoder catalog")   # exactly a registry compiled record
+    return rules.revision
 
 
 def _sleep_talk_charges_caller(simulator_revision):
-    """Whether Sleep Talk pays Pressure's extra PP for a foe-targeted move it calls, at the world's simulator revision: the belief
-    ledger's rule row (pokezero.belief._SimulatorRules.sleep_talk_pressure_charges_caller; 24c80eef data/mods/gen3/scripts.ts:198-210
-    callerMoveForPressure charges the caller, f76228a1 data/mods/gen3/scripts.ts:176 charges nothing). The one lookup of that rule in
+    """Whether Sleep Talk pays Pressure's extra PP for a foe-targeted move it calls, at the world's simulator revision: the replay-rule
+    registry's pressure_extra_pp for it (pokezero.replay_rules; pp_bearing_caller charges the caller). The one lookup of that rule in
     this module. A missing or unregistered revision refuses (SimulatorRevisionError)."""
-    from pokezero.belief import _simulator_rules
-    return _simulator_rules(simulator_revision,needed_for="Pressure's PP charge on a Sleep-Talk-called move").sleep_talk_pressure_charges_caller
+    from pokezero.belief import replay_rules_of
+    return replay_rules_of(simulator_revision,needed_for="Pressure's PP charge on a Sleep-Talk-called move").pressure_extra_pp=='pp_bearing_caller'
 
 
 def copied_charges(fact,simulator_revision):
@@ -626,9 +625,9 @@ class TransformFacts:
     line of the transformer without [from] (not Struggle), or with [from] Pursuit (a switch intercept), charges 1, or 2 when
     the opposing active's Pressure is known to the owner (a public -ability Pressure, or the owner's own side-private start
     line) and the move is foe-targeted. `pressured_calls` ((caller, count), ...): the transformer's move lines CALLED by
-    Sleep Talk ([from] Sleep Talk; not Struggle) whose called move is foe-targeted against that known Pressure. Lexical: at
-    24c80eef each charges the caller one more (callerMoveForPressure), at f76228a1 nothing; copied_charges applies the world's
-    revision. A switch, drag or faint ends it; a re-transform restarts the uses (fresh 5 PP)."""
+    Sleep Talk ([from] Sleep Talk; not Struggle) whose called move is foe-targeted against that known Pressure. Lexical: where
+    the registry's pressure_extra_pp is pp_bearing_caller each charges the caller one more, else nothing; copied_charges applies
+    the world's rule. A switch, drag or faint ends it; a re-transform restarts the uses (fresh 5 PP)."""
     donor:str
     copied_uses:tuple=()
     pressured_calls:tuple=()
@@ -1118,8 +1117,8 @@ def fill_peer_pressure(state,public,owner,facts,tables,root):
     revealed Pressure only) charged one. The count starts from `root`'s pp_used (from_b2's, B2's own), so it is the same
     on every pass; unchanged without root or facts, or when a move or member does not join. Each owner move CALLED by Sleep Talk
     (facts.owner_calls) under the same conditions, its called move foe-targeted, costs Sleep Talk's slot one more where the world's
-    simulator revision charges the caller (tables.simulator_revision through _sleep_talk_charges_caller: 24c80eef yes, f76228a1
-    no; the device move hook's caller_move charge, read only when such a call would be charged here)."""
+    replay rules charge the caller (tables.simulator_revision's registry record through _sleep_talk_charges_caller; the device
+    move hook's caller_move charge, read only when such a call would be charged here)."""
     b=_trackers(public)
     if facts is None or root is None or not(facts.owner_moves or facts.owner_calls)or not tables.pressure:return public
     peer=1-owner

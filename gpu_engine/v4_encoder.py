@@ -332,8 +332,8 @@ def check_catalog(catalog):
 def compile_encoder(source,dex,vocabulary,*,simulator_revision,checkpoint_sha256,feature_masks):
     # simulator_revision: the effective simulator revision of the world the fold replays (a protocol stream's Showdown
     # checkout, or the engine's mechanics revision for an engine battle). Required, no default; the move ledger
-    # (public_moves.compile_moves) refuses any revision outside public_moves.REGISTERED_SIMULATOR_REVISIONS.
-    public_moves.pressure_ledger_rule(simulator_revision)
+    # (public_moves.compile_moves) refuses any revision the replay-rule registry does not describe.
+    public_moves.ledger_rules(simulator_revision)
     if not isinstance(checkpoint_sha256,str) or len(checkpoint_sha256)!=64 or any(c not in '0123456789abcdef' for c in checkpoint_sha256):
         raise ValueError('exact champion checkpoint SHA256 required')
     masks=Masks.from_checkpoint(feature_masks)

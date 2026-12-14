@@ -28,7 +28,7 @@ from pokezero.belief import _TRICK_EFFECT, _simulator_rules
 from pokezero.dex import normalize_id
 from . import public_mon_state as mon
 from .public_abilities import _bool
-from .public_moves import _static_category, sleep_talk_caller_extra
+from .public_moves import _static_category
 
 
 SCHEMA = 'pokezero.public_items.v1'
@@ -40,12 +40,12 @@ LAST_OPERATION = KNOCK_OFF
 def knocked_item_lost_on_switch_in(rule) -> bool:
     """Whether the replayed world strips a knocked-off mon's held item at each switch-in and drag-in.
 
-    `rule` is the world's public PP ledger rule (public_moves.PressureLedgerRule: the world's simulator
-    revision, validated exactly there). The answer is that revision's row of the Python ledger's rule table
-    (pokezero.belief._SimulatorRules.knocked_off_item_lost_on_switch_in), never a value of its own.
+    `rule` is the world's replay rules as the public PP ledger carries them (MoveTables.rules: the registry's
+    compiled record, validated exactly). The answer is read through belief's transitional knocked-off view of
+    the registry, never a value of its own.
     """
-    sleep_talk_caller_extra(rule)
-    return _simulator_rules(tuple.__getitem__(rule, 0),
+    from .public_moves import require_ledger_rules
+    return _simulator_rules(require_ledger_rules(rule).revision,
                             needed_for="A knocked-off Pokemon's item at switch-in").knocked_off_item_lost_on_switch_in
 
 

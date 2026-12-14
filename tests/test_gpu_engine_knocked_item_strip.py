@@ -37,9 +37,10 @@ class RuleLookupTests(unittest.TestCase):
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
     def test_the_wire_lookup_reads_the_worlds_ledger_rule(self):
         from gpu_engine import public_items, public_moves
-        self.assertIs(public_items.knocked_item_lost_on_switch_in(public_moves.pressure_ledger_rule(APRIL)), False)
-        self.assertIs(public_items.knocked_item_lost_on_switch_in(public_moves.pressure_ledger_rule(DECEMBER)), True)
-        for bad in (None, DECEMBER, (DECEMBER,), public_moves.PressureLedgerRule('0' * 40)):
+        from gpu_engine.replay_rules_device import CompiledRules
+        self.assertIs(public_items.knocked_item_lost_on_switch_in(public_moves.ledger_rules(APRIL)), False)
+        self.assertIs(public_items.knocked_item_lost_on_switch_in(public_moves.ledger_rules(DECEMBER)), True)
+        for bad in (None, DECEMBER, (DECEMBER,), object.__new__(CompiledRules)):
             with self.subTest(bad=bad), self.assertRaises(public_moves.UnregisteredSimulatorRevision):
                 public_items.knocked_item_lost_on_switch_in(bad)
 
@@ -379,7 +380,7 @@ class ConstructorKnockedHolderTests(unittest.TestCase):
         reads anything else, so no completion route admits an April world's knocked holder."""
         from types import SimpleNamespace as NS
         from gpu_engine import constructor_worlds as cw, public_moves
-        catalog = NS(moves=NS(device=NS(pressure_rule=public_moves.pressure_ledger_rule(APRIL))))
+        catalog = NS(moves=NS(device=NS(rules=public_moves.ledger_rules(APRIL))))
         with self.assertRaises(public_moves.SimulatorRevisionMismatch):cw.carry_tables({'vocabulary': {}}, catalog)
 
 

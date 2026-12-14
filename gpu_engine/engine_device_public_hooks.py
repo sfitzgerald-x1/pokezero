@@ -18,6 +18,7 @@ from . import engine_device_visible_belief as visible_belief
 from . import lane_index as _li
 from .mechanics_pin import ENGINE_MECHANICS_REVISION
 from pokezero.belief import _simulator_rules
+from pokezero.replay_rules import engine_rules
 
 # Same-write HP notification classes for the separate public negative-item
 # updater. These are static provenance labels, not an event/witness roster.
@@ -645,10 +646,11 @@ def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,prep
     That observer knows its OWN active ability, including owner-only Pressure;
     using it for PP accounting does not reveal that ability to the acting seat.
     Original source targeting applies; called Sleep Talk children stay uncharged
-    on their own slot, while a foe-targeted child against opposing Pressure
-    adds +1 extra PP to caller_move (Gen 3 24c80eef, upstream #12220). That charge is the engine's own
-    mechanics revision's (ENGINE_MECHANICS_REVISION), the only world these hooks mirror; the belief tables they
-    read (engine_device_belief.compile_tables) refuse a catalog bound to any other simulator revision.
+    on their own slot. Whether a foe-targeted child against opposing Pressure adds +1 extra PP to caller_move
+    is the engine's own rules' pressure_extra_pp (replay_rules.engine_rules(), the registry's engine binding:
+    pp_bearing_caller charges the caller, called_move charges nothing), read once at trace time; it is the only
+    world these hooks mirror, and the belief tables they read (engine_device_belief.compile_tables) refuse a
+    catalog bound to any other simulator revision.
 
     from_tag (a static bool): the header line carries a [from] tag, as a Pursuit intercept's
     |move|X|Pursuit|Y|[from] Pursuit does. B2 records a last move only from an untagged line
@@ -706,7 +708,9 @@ def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,prep
         extra=own_pressure&target_known&targets[j.clip(actual_move,0,len(targets)-1)]
     charge=(use&j.asarray(pp_use)).astype(j.int32)*(1+extra.astype(j.int32))
     pp=_li.put(t.pp_used,r,(side,slot,at),count+charge)
-    if caller_move is not None:
+    # The engine's rules decide who pays Pressure's extra PP for a called move: the one registry read in this hook.
+    caller_pays=engine_rules().pressure_extra_pp=='pp_bearing_caller'
+    if caller_move is not None and caller_pays:
         caller_actual=j.broadcast_to(j.asarray(caller_move,j.int32),(len(r),))
         if c.belief_tables is not None and hasattr(c.belief_tables,'public_move'):
             caller_valid=(caller_actual>=0)&(caller_actual<len(c.belief_tables.public_move))
@@ -726,7 +730,7 @@ def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,prep
         hit=(copied_moves==actual_move[:,None])&(actual_move[:,None]>0)
         paid=(declared&copied_actor&j.asarray(pp_use)).astype(j.int32)*(1+extra.astype(j.int32))
         delta=j.where(hit,paid[:,None],0)
-        if caller_move is not None:
+        if caller_move is not None and caller_pays:
             caller_actual=j.broadcast_to(j.asarray(caller_move,j.int32),(len(r),))
             caller_hit=(copied_moves==caller_actual[:,None])&(caller_actual[:,None]>0)
             caller_paid=(declared&copied_actor&~j.asarray(pp_use)&extra).astype(j.int32)

@@ -82,9 +82,9 @@ class JaxRecordedAdapter:
         # The revision of the simulator that wrote the folded lines; the law fold's belief ledger replays its rules.
         # It is the revision the catalog's device move ledger is bound to (validated there), never a caller's
         # argument, so the host law fold and the device fold cannot replay different worlds.
-        rule=catalog.moves.device.pressure_rule
-        public_moves.sleep_talk_caller_extra(rule)
-        self.simulator_revision=rule.simulator_revision
+        rules=catalog.moves.device.rules
+        public_moves.require_simulator_revision(rules,rules.revision,world="the recorded encoder's catalog")
+        self.simulator_revision=rules.revision
         self._law_log=[];self._law_requests=[];self._law_folds={};self.last_law_inputs=None;self.last_law_fold=None;self.last_law_state=None
         self.model=model;self.torch=torch_module;self.registered={}
         if owner_side is not None and (type(owner_side) is not int or owner_side not in (0,1)):
