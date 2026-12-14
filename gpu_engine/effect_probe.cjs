@@ -69,6 +69,16 @@ function fill(env, set) {
 function choice(battle, side, text) {
   if (!text) return '';
   const [kind, value] = text.split(/\s+/, 2);
+  if (kind === 'move') {
+    // A lock (a charge turn, a locked move, Bide): the request offers the one move, as "move 1", while the mask
+    // (requestMask) marks the slot that holds it; translate that slot to the request's position.
+    const s = battle.sides[side], req = s.activeRequest, active = s.active[0];
+    const moves = req && req.active && req.active[0] && req.active[0].moves;
+    const slot = Number(value) - 1;
+    if (moves && moves.length === 1 && active && slot > 0 && active.moveSlots[slot]
+        && active.moveSlots[slot].id === moves[0].id) return 'move 1';
+    return text;
+  }
   if (kind !== 'switch') return text;
   // Scripts name party members by original (authored) 1-based position.
   const target = Number(value) - 1;
@@ -127,6 +137,8 @@ function snapshot(battle) {
           // move_proof's comparison contract: Protect/Detect/Endure's stall counter and the linked trap volatiles
           stall:v.stall ? (v.stall.counter ?? null) : null, stall_duration:v.stall ? (v.stall.duration ?? null) : null,
           trapped:!!v.trapped, trapper:!!v.trapper,
+          // two-turn moves (Solar Beam, Dig, Fly, ...): the charge volatile and its remaining turns
+          twoturnmove:v.twoturnmove ? {duration:v.twoturnmove.duration ?? null, move:v.twoturnmove.move || null} : null,
           names:Object.keys(v).sort(),
         },
         // Transform (compared only under require_fields ["transform"]): the copy's species, stats, types, ability and
@@ -134,12 +146,19 @@ function snapshot(battle) {
         transform:{transformed:!!p.transformed, species:p.species.id,
           stats:['atk', 'def', 'spa', 'spd', 'spe'].map(k => p.storedStats[k]), types:p.getTypes().map(t => t.toLowerCase()),
           ability:p.ability || '', hp_type:(p.hpType || '').toLowerCase(), hp_power:p.hpPower ?? null,
-          base_moves:p.baseMoveSlots.map(m => m.id), base_pp:p.baseMoveSlots.map(m => m.pp)}};
+          base_moves:p.baseMoveSlots.map(m => m.id), base_pp:p.baseMoveSlots.map(m => m.pp)},
+        // not compared: the holder's own ability and its species' typing, so move_proof can tell a natural holder from
+        // a copied ability (Trace) or a changed type (Color Change) when it scopes an exemption or reads a witness
+        natural:{ability:p.baseAbility || '', types:p.species.types.map(t => t.toLowerCase())},
+        // move_proof's comparison contract: Truant's clock (Gen 3 writes it on the holder's switch-in and residual)
+        truant_turn:!!p.truantTurn};
     });
     // move_proof's comparison contract: Spikes layers and the active slot's Wish (duration and stored HP).
     const wish = side.slotConditions && side.slotConditions[0] && side.slotConditions[0].wish;
     return {active:originalIndex(side.active[0]), mons, mask:requestMask(battle, side.n),
       spikes:side.sideConditions.spikes ? side.sideConditions.spikes.layers : 0,
+      // not compared: the side's conditions by name (Safeguard and Mist silently stop a secondary in Gen 3)
+      side_conditions:Object.keys(side.sideConditions).sort(),
       action_pending:battle.queue.list.some(a => a.pokemon === side.active[0] && a.choice === 'move'),
       wish:wish ? {duration:wish.duration ?? null, hp:wish.hp ?? null} : null};
   });
