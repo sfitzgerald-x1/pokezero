@@ -36,9 +36,25 @@ class DeviceActorBankTests(unittest.TestCase):
    after=state._replace(turn=turn,done=state.done|done,winner=j.where(done,j.arange(2),state.winner),
     forced_switch=j.zeros_like(state.forced_switch))
    return h.PublicStepResult(transition.StepResult(after,j.zeros(2,bool),j.zeros(2,j.int32)),public)
+  from typing import NamedTuple
+  from gpu_engine import mechanics_guard
+  from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+  from pokezero import mechanics_revision, set_source
+  class _Eng(NamedTuple):
+   struggle:object
+  class _Obs(NamedTuple):
+   belief:object
+  dec_meta={'source_commit_label':ENGINE_MECHANICS_REVISION}
+  set_source.write_declaration(dec_meta,'sets-24c80eef')
+  mechanics_revision.write_declaration(dec_meta,ENGINE_MECHANICS_REVISION)
+  dec_cat=NS(source=NS(source_hash=set_source.lineage('sets-24c80eef').source_hash))
+  with patch.object(transition,'tables_from_metadata',return_value=_Eng(j.array(2,j.int32))),\
+   patch.object(e,'compile_tables',return_value=_Obs(None)):
+   eng_tables,obs_tables=mechanics_guard.compile_admitted_tables(dec_meta,dec_cat,
+    declared=ENGINE_MECHANICS_REVISION,context='test_device_actor_bank')
   with patch.object(e,'encode',encode),patch.object(v5_model,'forward',forward),\
    patch.object(transition,'step_with_public',step),patch.object(transition,'action_mask',lambda s,t:j.ones((2,2,9),bool)):
-   collect=d.make_collector(NS(struggle=j.array(2,j.int32)),NS(belief=None),config,labels,bindings,
+   collect=d.make_collector(eng_tables,obs_tables,config,labels,bindings,
     sampling_seed=7,chunk_steps=3,max_requests=4,actor_bank=bank)
    params=tuple({'actor':j.array(i,j.int32)} for i in range(len(bank.actor_archives))) if bank is not None else ({'actor':j.array(0,j.int32)},)*2
    out=d.boundary(collect(carry,params))
