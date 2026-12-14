@@ -1,7 +1,8 @@
 #!/bin/sh
 # One shard of the real-wire observation leg on a held CPU runner (run from the unpacked source archive).
 # usage: scripts/a2_realwire_held.sh SOURCE_COMMIT FIRST:LAST OUT [extra driver arguments]
-# Environment: POKEZERO_ENGINE_SHOWDOWN_ROOT (the 24c80eef checkout), A_NODE (node binary).
+# Environment: POKEZERO_ENGINE_SHOWDOWN_ROOT (the 24c80eef checkout), A_NODE (node binary), and optionally
+# A2_RECIPE_LAW: the recipe's set_posterior_law, 3 (default, the qualified recipe) or none (development only).
 set -eu
 COMMIT=$1; GAMES=$2; OUT=$3; shift 3
 WORK=$(mktemp -d)
@@ -14,15 +15,16 @@ SD=$POKEZERO_ENGINE_SHOWDOWN_ROOT
 # Pool metadata only (vocabulary and tables for the reader construction); no pool team is played.
 python -B -m gpu_engine.team_pool --showdown-root "$SD" --source-commit-label 24c80eefdadc02bbcac1d3a3e69c9f89dad244f7 \
   --node "$A_NODE" --teams 8 --seed-start 3508020000 --out "$WORK/pool.npz" > "$WORK/pool.log" 2>&1
-python -B - "$SD" "$WORK" <<'PY'
+python -B - "$SD" "$WORK" "${A2_RECIPE_LAW:-3}" <<'PY'
 import hashlib, json, sys
 from pokezero.randbat_vocab import gen3_category_vocabulary
-root, work = sys.argv[1], sys.argv[2]
+root, work, law = sys.argv[1], sys.argv[2], sys.argv[3]
+law = None if law == 'none' else int(law)
 v = gen3_category_vocabulary(root, include_feature_pack_v4=True)
 blob = json.dumps(dict(tokens=list(v.tokens), oov_buckets=v.oov_buckets, aliases=dict(v.aliases))).encode()
 open(work + '/vocab.json', 'wb').write(blob)
 sha = hashlib.sha256(blob).hexdigest()
-json.dump(dict(self_moves=True, set_posterior_law=3, learner='selfplay',
+json.dump(dict(self_moves=True, set_posterior_law=law, learner='selfplay',
                category_vocabulary=dict(path=work + '/vocab.json', sha256=sha)), open(work + '/recipe.json', 'w'))
 print('vocabulary rows', len(v.tokens), 'sha256', sha)
 PY
