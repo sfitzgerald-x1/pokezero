@@ -142,8 +142,7 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     doc = json.loads(Path(recipe['category_vocabulary']['path']).read_text())
     vocabulary = CategoryVocabulary(tuple(doc['tokens']), doc['oov_buckets'], doc['aliases'])
     dex = load_showdown_dex_cached(showdown_root)
-    # The training label namespace always comes from the real public source; a witness run's BELIEF source is the
-    # literal source of its authored sets (effect-probe device mode), and the labels stay the training labels.
+    # A witness run's belief source is the literal source of its authored sets (effect-probe device mode).
     real = load_gen3_randbat_source_cached(showdown_root)
     # The champion contract binds the April public source; the December recipe's set source is the December
     # simulator's own (its declared binding is pending the merged head). Bind the contract to the source actually
@@ -156,8 +155,18 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     catalog = v4_encoder.compile_encoder(public_belief.compile_source(source), dex, vocabulary,
         checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
     v4_encoder.check_catalog(catalog)
-    labels_vocab = LabelVocabulary.from_public_source(real, move_ids=tuple(catalog.moves.names[1:]),
-                                                      expected_source_hash=real.metadata.source_hash)
+    if source is real:
+        labels_vocab = LabelVocabulary.from_public_source(real, move_ids=tuple(catalog.moves.names[1:]),
+                                                          expected_source_hash=real.metadata.source_hash)
+    else:
+        # A witness run's label namespace is its literal source's (the v5 adapter binds labels to the catalog's own
+        # source); the same census the public-source constructor reads, without its 16-hex public-hash check.
+        from pokezero.v5_contract import source_variant_census
+        census = source_variant_census(source)
+        if census['species_over_capacity']:
+            raise ValueError('witness source axis exceeds 64: ' + repr(census['species_over_capacity']))
+        labels_vocab = LabelVocabulary(census['source_rows_sha256'], tuple(catalog.moves.names[1:]),
+                                       census['species_variants'])
     model_config = V5ModelConfig(category_vocab_size=vocabulary.size, category_vocabulary_sha256=category_binding(vocabulary),
                                  label_vocabulary=labels_vocab)
     engine = transition.tables_from_metadata(metadata)
