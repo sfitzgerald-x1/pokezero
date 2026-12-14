@@ -1,32 +1,44 @@
 {
  "schema": "pokezero.a2.expect_simrun_receipt.v1",
- "commit": "a7eb5572f5c36148e65ff9754a547bf694b7f4ce",
- "archive_sha256": "945ce53736b9cc4e416bacd89fe29e50c8a5dcd26235f5a9ab7026d55feecfc5",
+ "commit": "f710c410c0283099f8dce524a3814306ff9c73ab",
+ "archive_sha256": "726fab0557e8c2669239e67d5d690d133f02b88e031672a764b5a631e6a9a9df",
  "simulator_heads": {
   "december": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7"
  },
- "command": "python -m gpu_engine.a2_expect_simrun --out OUT",
+ "command": "python -m gpu_engine.a2_belief_simcheck --out OUT/belief; python -m gpu_engine.a2_expect_simrun --out OUT/all",
  "exit_status": 0,
  "summary": {
-  "schema": "pokezero.a2.expect_simrun.v1",
-  "simulator": "24c80eef",
-  "cases": 54,
-  "counts": {
-   "MATCH": 1250,
-   "DIFF": 0,
-   "UNCHECKED": 0,
-   "NO_BOUNDARY": 0
+  "expect_simrun": {
+   "schema": "pokezero.a2.expect_simrun.v1",
+   "simulator": "24c80eef",
+   "cases": 59,
+   "counts": {
+    "MATCH": 1334,
+    "DIFF": 0,
+    "UNCHECKED": 88,
+    "NO_BOUNDARY": 0
+   },
+   "failing_cases": []
   },
-  "failing_cases": []
+  "belief_simcheck": {
+   "counts": {
+    "MATCH": 88,
+    "DIFF": 0
+   }
+  }
  },
  "outputs": {
-  "a2_expect_simrun.json": {
-   "sha256": "dc81e9bd5a577ef958646fcc8b860ff7af919e7034044da37de8de8249f70d48",
-   "bytes": 291545
+  "out/all/a2_expect_simrun.json": {
+   "sha256": "4628ae6b811c9c9abae462ffd56f6048f460506f6ab2af9e0d872bb64e7d3e5b",
+   "bytes": 336062
   },
-  "a2_expect_transcripts.json": {
-   "sha256": "63dc32d249442fdb7617e4a6d6e5b5dd360be989e17d1e9834ad92e2add17ea2",
-   "bytes": 332604
+  "out/all/a2_expect_transcripts.json": {
+   "sha256": "9e2f0a96d20f0b35f0b73fe8e29ebc9f40741c48d609eebd1f14580477978e47",
+   "bytes": 353159
+  },
+  "out/belief/a2_belief_simcheck.json": {
+   "sha256": "3f2baba2129ef2ac9f9639765bcd86a5c0eae6c6a118c2904200763e28981548",
+   "bytes": 30607
   }
  }
 }
