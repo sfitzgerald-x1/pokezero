@@ -551,6 +551,21 @@ class StoreTests(contract.RefusalAssertions, unittest.TestCase):
             self.assertEqual(contract.listing(path), ['keep'])
             self.assertEqual(contract.listing(root), ['store'])
 
+    def test_a_store_written_under_the_catalogue_before_the_duration_fills_is_refused(self):
+        """A store written under the catalogue as it was before the duration fills (digest e472127b) is refused under
+        the current catalogue, naming both digests; read under its own declaration it is accepted."""
+        old = v6.V6Declaration(tuple(contract.before_duration_fills(b) for b in v6.V0_CATALOGUE))
+        self.assertEqual(old.v6_digest, contract.CATALOGUE_BEFORE_DURATION_FILLS)
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / 'store'
+            v6_data.write_v6_cache(path, v6_data.V6Batch(v5_batch(), old, blocks(declaration=old)))
+            with self.assertRaises(ValueError) as caught:
+                read(path, catalogue())
+            self.assertIn(v6_data.OTHER_DECLARATION, str(caught.exception))
+            self.assertIn(old.v6_digest, str(caught.exception))
+            self.assertIn(catalogue().v6_digest, str(caught.exception))
+            self.assertIs(type(read(path, old)), v6_data.V6Batch)   # control
+
     def test_read_refusals(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / 'store'

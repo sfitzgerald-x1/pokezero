@@ -562,7 +562,9 @@ V0_CATALOGUE = (
            rules=('a countdown, not an elapsed count (its length is fixed and public): the turns until the attack lands '
                   'on that side, counting the current turn; 3 on the turn Future Sight or Doom Desire is used, '
                   'including at a mid-turn request, then 2, then 1 on the turn it lands; 0 when none is pending',
-                  'the use is public to both players (the -start line), so both sides read the same value',
+                  'it starts on the successful use (a public -start line naming the user), not on every attempt; the '
+                  'pending attack belongs to the target side slot, not to a Pokemon; a second use into an occupied '
+                  'slot fails without refreshing it; both players see the same public lines',
                   _PIN),
            engine_facts=('a pending Future Sight or Doom Desire counter, stored damage and source per side',
                          'a search-world constructor that builds the state')),
@@ -572,8 +574,9 @@ V0_CATALOGUE = (
                   'the opponent\'s disabled move is not in this block: whichever form is chosen later, it arrives '
                   'as an appended companion block (a slot channel, or a rows or bag descriptor)',
                   _ELAPSED, _FROM_PUBLIC, _MID_TURN,
-                  'Taunt: at most 2 turns active; Disable: at most 6 (a 2-5 roll, plus one when the target has not '
-                  'moved yet); own move disabled: a 0 or 1 flag',
+                  'Taunt: at most 2 turns active; Disable: at most 6 (a 2-5 roll, plus one when the target has no '
+                  'move still queued that turn, ordinarily because it has already moved); own move disabled: a 0 or '
+                  '1 flag',
                   _PIN),
            engine_facts=('Taunt and Disable counters and the disabled move', 'a random role for Disable',
                          'both public-state trackers')),
@@ -581,9 +584,11 @@ V0_CATALOGUE = (
            columns=('locked_move_turns', 'chain_count'), divisors=(5.0, 5.0),
            rules=(_ELAPSED, _FROM_PUBLIC, _MID_TURN,
                   'locked_move_turns folds the ordinary lock (Outrage, Thrash, Petal Dance: at most 3), Bide (at most '
-                  '3) and Uproar (at most 5); the volatile name rows keep the three apart in the same position',
-                  'chain_count: Rollout and Ice Ball, the hits so far (1 to 5); Fury Cutter, the consecutive '
-                  'successful hits so far, capped at 5 (its power stops rising after the fourth)',
+                  '3) and Uproar (at most 5); Bide and Uproar have their own volatile name rows, the ordinary lock has '
+                  'none and is told apart by the last-move name column (a test on the producers)',
+                  'chain_count: Rollout and Ice Ball, the uses so far in the current chain as the simulator counts '
+                  'them (1 to 5); Fury Cutter, the consecutive successful hits so far (a hit on a substitute does not '
+                  'advance it), capped at 5 (its power stops rising after the fourth)',
                   _PIN),
            engine_facts=('lock and chain counters',)),
     _block('state.stockpile', 'STATE', OWN_POKEMON_TOKENS + OPPONENT_POKEMON_TOKENS, shape=(V6_TOKENS, 1),

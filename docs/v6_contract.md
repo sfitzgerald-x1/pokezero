@@ -144,6 +144,13 @@ Known cases where a static duration alone would mislead:
 
 Filling a divisor is a descriptor change. It moves the catalogue digest, as filling any open field does.
 
+### Before any v6 block is switched on
+
+These must be done first, each in its own pull request:
+1. **Immutable records.** `V6BlockDescriptor` and `V6Declaration` are frozen dataclasses, and the catalogue accessor returns the registered descriptor; re-running a dataclass initialiser can refresh a descriptor's stored bytes together with its fields. Migrate both to immutable value records, with the four mutation regressions of the worker rules.
+2. **Executable no-leak tests** on both duration producers (device and reference), once they exist. Identical public histories with different hidden rolls must give identical block values, including called moves (Sleep Talk and the like) and mid-turn requests. Silent expiry of an ordinary lock must not leak: Own Tempo can suppress the confusion that marks the end, so the absence of a public end event does not reveal that the lock ended. The producer either fails closed or defines an observable surrogate; it never reads concealed state.
+3. **Distinguishable locks.** A test that Uproar, Bide and an ordinary lock are told apart at the same token position (volatile name rows for Uproar and Bide, the last-move column for the ordinary lock).
+
 ### The duration fills at Showdown 24c80eef
 
 `state.delayed.v1`, `state.restrict.v1` and `state.locked.v1` were filled at Showdown `24c80eefdadc02bbcac1d3a3e69c9f89dad244f7`, the accepted mechanics target. Each block's rules record the convention, the bounds and the pin.
@@ -152,19 +159,23 @@ Filling a divisor is a descriptor change. It moves the catalogue digest, as fill
 |---|---|---|
 | `own_side_turns_until_delayed_attack`, `opponent_side_turns_until_delayed_attack` | 3 | A **countdown**: turns until the attack lands on that side, counting the current turn. It reads 3 on the turn Future Sight or Doom Desire is used (a mid-turn request included), then 2, then 1 on the turn it lands, and 0 when none is pending. |
 | `taunt_turns` | 2 | Turns active, 1-based |
-| `disable_turns` | 6 | Turns active, 1-based: a 2 to 5 roll, plus one when the target has not moved yet |
+| `disable_turns` | 6 | Turns active, 1-based: a 2 to 5 roll, plus one when the target has no move still queued that turn (ordinarily because it has already moved; `!this.queue.willMove(pokemon)` in Disable's `onStart`) |
 | `own_move_disabled` | 1 | A 0 or 1 flag |
-| `locked_move_turns` | 5 | Turns active, 1-based. It folds the ordinary lock (Outrage, Thrash, Petal Dance: at most 3), Bide (at most 3) and Uproar (at most 5). The volatile name rows keep the three apart. |
-| `chain_count` | 5 | Rollout and Ice Ball: the hits so far (1 to 5). Fury Cutter: the consecutive successful hits so far, capped at 5, because its power stops rising after the fourth. |
+| `locked_move_turns` | 5 | Turns active, 1-based. It folds the ordinary lock (Outrage, Thrash, Petal Dance: at most 3), Bide (at most 3) and Uproar (at most 5). Bide and Uproar have their own volatile name rows; the ordinary lock has none and is told apart by the last-move name column. |
+| `chain_count` | 5 | Rollout and Ice Ball: the uses so far in the current chain, as the simulator counts them (1 to 5). Fury Cutter: the consecutive successful hits so far, capped at 5, because its power stops rising after the fourth; a hit on a substitute does not advance it. |
 
 **Convention.** Every turn column other than the delayed attack is a 1-based count of turns active as seen at the request. The turn on which the condition starts reads 1, including at a mid-turn request before any residual. 0 means absent, and only absent. The delayed attack is a countdown instead, because its length is fixed and public.
 
-**Requirements on the producers.** These are recorded in the rules and tested by the PRs that build the Disable, lock and Uproar fact producers:
+**Producer notes.**
+- The delayed-attack countdown starts on the successful use (the public `-start` line, which names the user), not on every attempted use. A second use into a slot that already has a pending attack fails without refreshing it. The pending attack belongs to the target side's slot, not to a Pokemon: it stays when the target switches.
+- A hit on a substitute does not advance a Fury Cutter chain.
+
+**Requirements on the producers.** These are recorded in the rules and tested by the PRs that build the Disable, lock and Uproar fact producers. Today the contract records them as rule text only; no test in this repository executes them yet.
 - **No leak.** The columns are counted from public information only. Two states with the same public history and different hidden remaining lengths give byte-identical columns, on both the device and the reference producer.
 - **Mid-turn creation.** A condition created this turn and seen at a mid-turn request (Baton Pass, Explosion, a KO) reads 1. This is a named test on both producers.
 
 **Evidence.** The scenario pack was run at the pin, and its traces were checked by a separate script. Two claims are read from source rather than executed:
-- a slower Disable is never observed at remaining duration 6 at a request (this does not affect the bound under the turns-active convention);
+- a Disable that gains its extra turn (the target has already moved that turn, as when the Disable user is slower) is never observed at remaining duration 6 at a request (this does not affect the bound under the turns-active convention);
 - no other Gen 3 effect extends these counters.
 
 ## The v5-over-v6 identity

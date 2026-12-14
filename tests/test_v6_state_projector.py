@@ -688,6 +688,45 @@ class SimulatorBoundTests(unittest.TestCase):
         self.assertRegex(self.handler('rollout', 'move.basePowerCallback'), r'hitCount\s*<\s*5')
         self.assertRegex(' '.join(self.durations['furycutter']['handlers'].values()), r'multiplier\s*<\s*16')
 
+    def test_disable_gains_its_extra_turn_when_the_target_has_already_moved(self):
+        """The DIRECTION of Disable's extra turn, by a scenario pair at the checkout under test: the target has already
+        moved (the Disable user is slower) against the target still to move (the user is faster). The initial duration
+        sets must be {3..6} and {2..5}."""
+        from pokezero.node_json import run_node_json
+        script = r'''
+const root = process.argv[1];
+const {Battle, Teams} = require(root + '/dist/sim');
+function mon(species, moves, spe) {
+  return {name: species, species, ability: '', item: '', moves, nature: 'Serious', level: 100, gender: 'M',
+          evs: {hp: 252, atk: 0, def: 252, spa: 0, spd: 252, spe}, ivs: {hp: 31, atk: 31, def: 31, spa: 31, spd: 31, spe: 31}};
+}
+function initial(targetAlreadyMoved, seed) {
+  // The target uses Splash on turn 1 so it has a last move; Disable is used on turn 2.
+  const target = mon('Snorlax', ['Splash', 'Rest'], targetAlreadyMoved ? 252 : 0);
+  const user = mon('Slowbro', ['Disable', 'Splash'], targetAlreadyMoved ? 0 : 252);
+  const b = new Battle({formatid: 'gen3customgame', seed});
+  b.setPlayer('p1', {name: 'P1', team: Teams.pack([target])});
+  b.setPlayer('p2', {name: 'P2', team: Teams.pack([user])});
+  b.choose('p1', 'move 1'); b.choose('p2', 'move 2');
+  b.choose('p1', 'move 1'); b.choose('p2', 'move 1');
+  const d = b.sides[0].active[0].volatiles.disable;
+  return d ? d.duration + 1 : null;   // one residual has run since it started
+}
+const out = {already_moved: [], still_to_move: []};
+for (let s = 1; s <= 120; s++) {
+  const seed = [s, s + 17, s + 31, s + 73];
+  const a = initial(true, seed); if (a !== null) out.already_moved.push(a);
+  const f = initial(false, seed); if (f !== null) out.still_to_move.push(f);
+}
+console.log(JSON.stringify(out));
+'''
+        out = run_node_json(script, str(ROOT), what='Disable initial durations by turn order')
+        self.assertGreater(len(out['already_moved']), 40)
+        self.assertGreater(len(out['still_to_move']), 40)
+        self.assertEqual(sorted(set(out['already_moved'])), [3, 4, 5, 6])
+        self.assertEqual(sorted(set(out['still_to_move'])), [2, 3, 4, 5])
+        self.assertEqual(descriptor(ref._CATALOGUE, 'state.restrict.v1').v6_divisors[1], 6.0)
+
     def test_the_known_cases_are_in_handlers_not_static_durations(self):
         """The reviewer's five cases: a static duration alone would misread each."""
         self.assertRegex(self.handler('doomdesire', 'move.onTry'), r'duration:\s*3')
