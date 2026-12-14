@@ -98,7 +98,7 @@ def legal_setup(root, tags=None, receipt_mutate=lambda r: None, pointer='leg.jso
     f = legal / 'a2_slp_x.json';f.write_text(json.dumps(doc))
     receipt = dict(schema='pokezero.a2.legality_receipt.v1', checker_sha256=CHECKER, node_sha256='c' * 64, node_version='v22.22.2',
                    node_path='/usr/local/bin/node', set_root='/srv/showdown',
-                   scenarios=[dict(scenario=str(f), sha256=hashlib.sha256(f.read_bytes()).hexdigest(), problems=[],
+                   scenarios=[dict(scenario=str(f), scenario_digest=ev.scenario_digest(doc), problems=[],
                                    members=[dict(side=0, index=0, species='Snorlax', claimed='v1', matches=['v1'])])])
     receipt_mutate(receipt)
     rd = Path(root) / 'receipts';rd.mkdir(exist_ok=True);(rd / 'leg.json').write_text(json.dumps(receipt))
@@ -267,12 +267,13 @@ class EvaluatorTests(unittest.TestCase):
         cls._dex = (ev.REGISTERED_REGISTRATION_SHA256, ev.REGISTERED_VOCABULARY_SHA256, ev.REGISTERED_VOCABULARY_ALIASES_SHA256)
         ev.REGISTERED_REGISTRATION_SHA256 = hashlib.sha256(json.dumps(REGISTRATION).encode()).hexdigest()
         ev.REGISTERED_VOCABULARY_SHA256, ev.REGISTERED_VOCABULARY_ALIASES_SHA256 = 'a1' * 32, 'b2' * 32
+        cls._binding = ev.REGISTERED_VOCABULARY_BINDING_SHA256;ev.REGISTERED_VOCABULARY_BINDING_SHA256 = 'd4' * 32
 
 
     @classmethod
     def tearDownClass(cls):
         ev.REGISTERED_APPLICABILITY_SHA256_PREFIX = cls._prefix;ev.REGISTERED_DUP_SPECIES_SHA256 = cls._dup
-        ev.check_frozen = ORIGINAL_CHECK_FROZEN;ev.REGISTERED_LEGALITY_CHECKER_SHA256 = cls._checker
+        ev.check_frozen = ORIGINAL_CHECK_FROZEN;ev.REGISTERED_VOCABULARY_BINDING_SHA256 = cls._binding;ev.REGISTERED_LEGALITY_CHECKER_SHA256 = cls._checker
         (ev.REGISTERED_REGISTRATION_SHA256, ev.REGISTERED_VOCABULARY_SHA256,
          ev.REGISTERED_VOCABULARY_ALIASES_SHA256) = cls._dex
 
@@ -1011,7 +1012,7 @@ class EvaluatorTests(unittest.TestCase):
                 ('node', lambda r: r.update(node_sha256='e' * 64), 'registered Node'),
                 ('set root', lambda r: r.update(set_root='/elsewhere'), 'registered dex root'),
                 ('member', lambda r: r['scenarios'][0]['members'][0].update(matches=['v2']), 'exact'),
-                ('file changed', lambda r: r['scenarios'][0].update(sha256='0' * 64), 'exact scenario file')):
+                ('file changed', lambda r: r['scenarios'][0].update(scenario_digest='0' * 64), 'exact scenario file')):
             with self.subTest(name):
                 rc, err, _ = self.run_guard(lambda fx, g, t, sc, m=m: sc.update(__receipt__=m))
                 self.assertEqual(rc, 2);self.assertIn('REFUSE_LEGALITY_RECEIPT', err);self.assertIn(want, err)

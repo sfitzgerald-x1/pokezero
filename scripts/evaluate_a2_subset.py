@@ -855,6 +855,8 @@ REPLAY_SCHEMA = 'pokezero.a2.replay_equality.v1'
 REPLAY_CONDITIONS = ('a', 'b', 'c', 'd', 'e', 'f')
 TRANSCRIPT_CHECK = ('pass', 'not_applicable')
 REGISTERED_VOCABULARY_ALIASES_SHA256 = None
+# The lineage's category_vocabulary_binding digest: vocabulary_binding.binding_sha256 must equal it once registered.
+REGISTERED_VOCABULARY_BINDING_SHA256 = None
 REGISTERED_GUARD_BRANCHES_SHA256 = None
 GUARD_DIR = 'a2_witnesses/guard'
 GUARD_STATUS = ('absent', 'supported')
@@ -863,7 +865,8 @@ GUARD_CONTEXT_SUFFIX = {'pressure': '_PRESSURE', 'plain': '_PLAIN', '-': ''}
 
 # Legality receipts (19:12Z): every scenario counted as a legal tag or a legal witness points (a2_status.legality) to a
 # receipt (schema LEGALITY_SCHEMA) from the one registered checker (scripts/check_a2_legality.py), in
-# --legality-receipts. The checker sha must be the registered one; the scenario's entry (matched by the file's sha256)
+# --legality-receipts. The checker sha must be the registered one; the scenario's entry (matched by scenario_digest:
+# sha256 of the canonical JSON without the top-level a2_status key, which the receipt pointer itself lives in)
 # must have every member exact and no problem; its Node must be a registered Node (version and an arch sha from the
 # runtime registration) and its set_root a registered dex root. Otherwise REFUSE_LEGALITY_RECEIPT.
 REGISTERED_LEGALITY_CHECKER_SHA256 = None
@@ -895,14 +898,20 @@ class Legality:
             if rec.get('node_version') != NODE_VERSION or rec.get('node_sha256') not in set(self.node_shas.values()):
                 refuse('the receipt\'s Node is not a registered Node')
             if rec.get('set_root') not in set(self.record['roots'].values()):refuse('the receipt\'s set_root is not a registered dex root')
-        sha = hashlib.sha256(path.read_bytes()).hexdigest()
-        entries = [e for e in rec.get('scenarios') or () if e.get('sha256') == sha]
+        sha = scenario_digest(read_json(path))
+        entries = [e for e in rec.get('scenarios') or () if e.get('scenario_digest') == sha]
         if len(entries) != 1:refuse('the receipt has no entry for this exact scenario file')
         e = entries[0]
         if e.get('problems') or not e.get('members') or any(not m.get('matches') or m.get('claimed') not in m['matches'] for m in e['members']):
             refuse(f'not every member is exact ({(e.get("problems") or ["unclaimed member"])[:2]})')
         self.done[path] = True
         self.v.count('legality.receipts')
+
+
+def scenario_digest(scenario):
+    """The legality receipts' scenario binding: sha256 of the canonical JSON without the top-level a2_status key."""
+    body = {k: v for k, v in scenario.items() if k != 'a2_status'}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode('utf-8')).hexdigest()
 
 
 def scenario_file(root, case):
@@ -1243,6 +1252,10 @@ def check_dex_root(runs, v, record=None):
                     or vb.get('binding_sha256') != vb.get('lineage_binding_sha256'):
                 raise Refuse(f'REFUSE_VOCABULARY_BINDING {run.name}: {reader}.vocabulary_binding must be verdict ok with '
                              f'binding_sha256 == lineage_binding_sha256 (got {canonical(vb)[:200]})')
+            if REGISTERED_VOCABULARY_BINDING_SHA256 is None:
+                v.fail(run.name, 'frozen_inputs' if qualifying else 'trial_deviation', 'the vocabulary binding sha256 is not registered yet')
+            elif vb['binding_sha256'] != REGISTERED_VOCABULARY_BINDING_SHA256:
+                raise Refuse(f'REFUSE_VOCABULARY_BINDING {run.name}: {reader} binding is not the registered lineage binding')
             seen.append(pair + (vb['binding_sha256'],))
         if seen[0] != seen[1]:raise Refuse(f'{run.name}: w_constructed and p_constructed vocabularies differ')
         def problem(detail, unregistered=False):
