@@ -1,4 +1,4 @@
-"""Dispositions for every (key, module) pair the enrolment search finds; see tests/test_replay_rule_enrolment.py.
+"""Dispositions for every (key, module) pair the enrolment search finds; see tests/test_gpu_engine_replay_rule_enrolment.py.
 
 Each value is (kind, reason), or ('pending migration', 'part N', reason). None marks a pair still to classify.
 """

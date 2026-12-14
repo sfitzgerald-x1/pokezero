@@ -9,7 +9,7 @@ PENDING MIGRATION dispositions name the stack part that removes them. The tree m
 part's own review: a part reaches review only with none of its own left (see
 test_a_part_carries_no_pending_migration_of_its_own).
 
-python -m tests.test_replay_rule_enrolment --skeleton prints the current pairs as table entries, with
+python -m tests.test_gpu_engine_replay_rule_enrolment --skeleton prints the current pairs as table entries, with
 the dispositions already given kept.
 """
 from __future__ import annotations
