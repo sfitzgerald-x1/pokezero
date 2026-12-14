@@ -650,6 +650,7 @@ class PairObserver:
         self.channel_mismatch = []
         self.display_violations = []
         self.removed_kinds = Counter()
+        self.w_first_step = [None, None]
         self.streams = [self.readers.factory.game(owner_side=s, stream_id=self._stream_id(), battle_id=f'{case}/p{s+1}')
                         for s in (0, 1)]
         self.p_owners = [None, None] if self.python_owner is None else [self.python_owner(self.readers, s, case)
@@ -784,9 +785,13 @@ class PairObserver:
             fed = project_channel(self.delta[seat], self.removed_kinds) + (
                 [] if request[seat] is None else ['|request|' + json.dumps(request[seat])])
             refusal = feed_owner(self.streams[seat], fed)
+            if refusal is not None and self.w_first_step[seat] is None:
+                self.w_first_step[seat] = index
             self.delta[seat] = []
             if sim[seat]['requested'] and refusal is None:
                 arrays, refusal = self.streams[seat].view()
+                if refusal is not None and self.w_first_step[seat] is None:
+                    self.w_first_step[seat] = index
                 w_views[seat] = (arrays, refusal)
             elif sim[seat]['requested']:
                 w_views[seat] = (None, refusal)
@@ -938,7 +943,8 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
                    dev_kind=None if dev is None else dev['kind'], dev_legal=None if dev is None else dev['legal'],
                    parity={})
         if w is not None and w[1] is not None:
-            row['w_refusal'] = w[1]
+            row['w_refusal'] = dict(kind=w[1].get('kind'), reason=w[1].get('reason'),
+                                    first_step=observer.w_first_step[seat], detail=w[1])
         if cls == 'COMPARED' and dev is not None and w is not None and w[0] is not None:
             d_view_ = item['pending']['observations'][seat]
             diffs_dw, n = first_diffs(d_view_, w[0])
