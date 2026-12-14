@@ -725,6 +725,22 @@ class EvaluatorTests(unittest.TestCase):
         rc, v = self.run_a1(lambda fx: self.a1(fx, 'attract', True, volatile=False))
         self.assertEqual(rc, 1)
 
+    def forme(self, fx, forme='castformsunny', types=('fire',), token='castform', reader_types=('fire', '')):
+        for field, value in (('forme', forme), ('types', list(types))):
+            fx.expect['facts'].append(dict(step=1, seat_observer=1, side=0, physical=0, family='forme', field=field,
+                                           value=value, citation='data/mods/gen3/abilities.ts forecast'))
+        for run in ('clean', 'companion'):
+            for r in ev.READERS:
+                fx.runs[run]['facts'][1]['facts'][r][1]['active'] = [
+                    dict(species_forme=token, types=list(reader_types), volatiles=[], encore_elapsed=None, legal=[]), None]
+
+    def test_forecast_forme_facts(self):
+        rc, v, err = self.run_eval(lambda fx: self.forme(fx))
+        self.assertEqual(rc, 0, (err, v and v['failures']))
+        self.assert_fails('authored', lambda fx: self.forme(fx, token='castformsunny'))     # a reader emitting a forme token
+        self.assert_fails('authored', lambda fx: self.forme(fx, reader_types=('normal', '')))  # types not the forme's
+        self.assert_refuses(lambda fx: self.forme(fx, forme='deoxysattack'), 'base species')
+
     def test_a1_facts_without_a1_rows_refuse(self):
         self.assert_refuses(lambda fx: fx.expect['facts'].append(dict(step=1, seat_observer=1, side=0, physical=0,
             family='attract', field='attract_source', value=-1, citation='x')), 'a1_source')

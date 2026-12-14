@@ -205,6 +205,12 @@ CONTROL_ALLOWLIST_SCHEMA = 'pokezero.a2.control_allowlist.v1'
 # against the A1 hook's rows (a1_source.jsonl: engine_source and sim_source), joined on (case, step, side, physical).
 A1_SCHEMA = 'pokezero.a2.a1_source.v1'
 A1_FIELD = ('attract', 'attract_source')
+# Forecast facts (family 'forme'; the Castform convention, R3): the v5 vocabulary has no forme rows, so every reader's
+# active species token must be the BASE species, and the forme is checked through 'types' (each reader's active TYPE_1/
+# TYPE_2, unwritten '' dropped, against the simulator's current types). 'forme' is the simulator's forme id; a reader
+# emitting that forme token (or any species but the base) fails. Gen 3's in-battle forme changes are Castform's only.
+FORME_FIELD = ('forme', 'types')
+FORME_BASE = {'castform': 'castform', 'castformsunny': 'castform', 'castformrainy': 'castform', 'castformsnowy': 'castform'}
 # ... or Stage 1's row, or the collector output, or a simulator-side quantity checked against the anchor's expected.
 SEAT_FIELD = {'requested': 'sim_requested', 'wait': 'sim_wait', 'force_switch': 'sim_force_switch', 'kind': 'sim_kind',
               'legal': 'sim_legal'}
@@ -645,6 +651,22 @@ def check_authored(run, expects, collector, capabilities, v, universe=None, plan
                         active = (readers[reader][obs_seat].get('active') or [None, None])[fact['side']]
                         got = None if not isinstance(active, dict) else 'attract' in (active.get('volatiles') or [])
                         if got != fact['value']:v.fail(run.name, 'authored', f'{where}: {reader} attract={got!r}, expected {fact["value"]!r}')
+            elif field in FORME_FIELD:
+                readers = run.fact_at.get(('witness', case, step))
+                if readers is None:v.fail(run.name, 'authored', f'{where}: no reader facts at this boundary');continue
+                if field == 'forme' and fact['value'] not in FORME_BASE:
+                    raise Refuse(f'{where}: forme {fact["value"]!r} has no registered base species')
+                for reader in READERS:
+                    active = (readers[reader][obs_seat].get('active') or [None, None])[fact['side']]
+                    if not isinstance(active, dict):v.fail(run.name, 'authored', f'{where}: {reader} has no active facts');continue
+                    if field == 'types':
+                        got = [t for t in (active.get('types') or ()) if t]
+                        if got != list(fact['value']):v.fail(run.name, 'authored', f'{where}: {reader} types {got}, expected {fact["value"]}')
+                    else:
+                        base = FORME_BASE[fact['value']]
+                        if active.get('species_forme') != base:
+                            v.fail(run.name, 'authored', f'{where}: {reader} species token {active.get("species_forme")!r}, '
+                                   f'expected the base {base!r} (simulator forme {fact["value"]!r})')
             elif field in SIDE_FIELD:
                 readers = run.fact_at.get(('witness', case, step))
                 if readers is None:v.fail(run.name, 'authored', f'{where}: no reader facts at this boundary');continue
