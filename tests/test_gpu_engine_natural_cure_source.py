@@ -8,14 +8,14 @@ import subprocess
 import unittest
 
 NODE=os.environ.get('NODE') or shutil.which('node')
-SHOWDOWN=os.environ.get('POKEZERO_SHOWDOWN_ROOT')
+from _showdown_root import engine_showdown_root_str
 
 
-@unittest.skipUnless(NODE and SHOWDOWN,'requires pinned source simulator')
+@unittest.skipUnless(NODE,'requires pinned source simulator')
 class NaturalCureSourceTests(unittest.TestCase):
     def test_natural_cure_ends_rest_before_a_fresh_natural_sleep(self):
         rows=json.loads(subprocess.check_output([NODE,
-            str(Path(__file__).with_name('gpu_natural_cure_sleep_oracle.cjs')),SHOWDOWN],text=True))
+            str(Path(__file__).with_name('gpu_natural_cure_sleep_oracle.cjs')),engine_showdown_root_str()],text=True))
         for side in (0,1):
             cases=[r for r in rows if r['side']==side]
             self.assertEqual(sorted(r['forcedNaturalDuration'] for r in cases),[2,3,4,5])

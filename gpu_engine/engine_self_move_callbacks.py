@@ -95,7 +95,7 @@ process.stdout.write(JSON.stringify({out,talkFrom:d.conditions.get('sleeptalk').
     talking=table.sleep_talk if ids[1]>0 else None
     if talking is not None:
         if descriptor['talkFrom']!='sleeptalk':raise ValueError('original literal Sleep Talk source annotation changed')
-        if descriptor['talk_hooks']!={'before': '69a6ba02bb56466f43b8fd6422165dff5caca176790b2495be2a7a0e5793e672', 'use': '8c35e507bccb4bc25d13e24d582895097cd14ea6b24630b163e6ffafc7b4a160'}:raise ValueError('original Sleep Talk callback chronology changed')
+        if descriptor['talk_hooks']!={'before': '69a6ba02bb56466f43b8fd6422165dff5caca176790b2495be2a7a0e5793e672', 'use': 'de8dcfc5cfd7b7a8bdb82ea5f8a794b5044db7c1573cde380494b910418018a4'}:raise ValueError('original Sleep Talk callback chronology changed')
         if not np.array_equal(talking.callable,np.asarray(descriptor['talk_callable'],bool)&np.array([n!='struggle'for n in names])) or not np.array_equal(talking.early_bird,np.array([n=='earlybird'for n in metadata['vocabulary']['abilities']])):raise ValueError('original installed Sleep Talk selection required')
     rest_abilities=np.zeros(len(metadata['vocabulary']['abilities']),bool);rest_items=np.zeros(len(metadata['vocabulary']['items']),bool)
     if table.secondary is not None:rest_abilities=np.asarray(rules.device.ability_supported)&~np.asarray(descriptor['rest_immune'],bool)

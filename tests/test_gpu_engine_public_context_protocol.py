@@ -48,7 +48,7 @@ class PublicContextProtocolTests(unittest.TestCase):
         ids=state.move_ids[0,0,0].tolist();uses=state.uses[0,0,0].tolist()
         self.assertEqual({self.catalog.names[i]:u for i,u in zip(ids,uses) if i and u},dict(actor.move_uses))
         self.assertEqual([self.catalog.names[i] for i in ids if i],[x.lower().replace(" ","") for x in actor.revealed_moves])
-        self.assertEqual(uses[:3],[1,0,2])
+        self.assertEqual(uses[:3],[2,0,2])
 
     def test_trace_lexical_discriminators_can_emit_two_facts_for_one_line(self):
         from pokezero.showdown import parse_showdown_replay

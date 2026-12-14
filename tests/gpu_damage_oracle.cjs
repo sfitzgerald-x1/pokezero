@@ -15,6 +15,7 @@ const result = rows.map(r => {
     debug() {},
     clampIntRange:(v,lo,hi=Infinity)=>Math.max(lo,Math.min(hi,Math.floor(v))),
     random:()=>100-r.roll, randomizer:Battle.prototype.randomizer,
+    priorityEvent(name,...args) { return this.runEvent(name,...args); },
     runEvent(name,...args) {
       const value = args.at(-1);
       if (name === 'WeatherModifyDamage' && (r.weather_num !== 1 || r.weather_den !== 1)) {
