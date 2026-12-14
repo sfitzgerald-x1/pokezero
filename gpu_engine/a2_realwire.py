@@ -329,6 +329,8 @@ def main(argv=None):
     p.add_argument('--execution', default='compiled', choices=('compiled', 'eager'))
     p.add_argument('--budget-seconds', type=float, default=None, help='start no new game after this many seconds')
     p.add_argument('--provisional', action='store_true', help='mark the run non-qualifying (development)')
+    p.add_argument('--diagnostic', default=None, metavar='LABEL',
+                   help='a non-qualifying diagnostic run outside the registered recipe or construction (kind diagnostic)')
     p.add_argument('--allow-source-mismatch', action='store_true',
                    help='development only: run although the readers are not bound to the recipe set source (B fails)')
     a = p.parse_args(argv)
@@ -374,13 +376,21 @@ def main(argv=None):
     if not binding['ok'] and not a.allow_source_mismatch:
         raise SystemExit('refused: the readers are not bound to the recipe set source: ' + json.dumps(binding))
     prepared = time.monotonic() - started
-    header = dict(schema=reg.SCHEMA_RUN, kind=reg.SOURCE, provisional=bool(a.provisional), source_tree=source_tree,
+    law = recipe['set_posterior_law']
+    if a.diagnostic is None and (law != 3 or not binding['ok']):
+        raise SystemExit('refused: only the registered recipe (law 3) on the bound source is a realwire run; '
+                         'anything else needs --diagnostic LABEL')
+    header = dict(schema=reg.SCHEMA_RUN, kind=reg.SOURCE if a.diagnostic is None else reg.DIAGNOSTIC,
+                  non_qualifying=bool(a.provisional or a.diagnostic is not None), diagnostic=a.diagnostic,
+                  law=(f'set_posterior_law {law}, real-source K1 prior (no literal prior)' if law is not None
+                       else 'none (K1 unbuildable under the default source)'),
+                  provisional=bool(a.provisional), source_tree=source_tree,
                   source_binding=binding,
                   showdown_revision=revision, format_id=reg.FORMAT_ID, recipe=recipe,
                   belief_set_source_hash=readers.contract.belief_set_source_hash,
                   contract_showdown_revision=getattr(readers.contract, 'showdown_revision', None),
                   catalog_simulator_revision=readers.catalog.moves.device.pressure_rule.simulator_revision,
-                  law_prior='real-source K1 (no literal prior)', execution=a.execution, request_cap=a.request_cap,
+                  execution=a.execution, request_cap=a.request_cap,
                   capabilities_sha256=hashlib.sha256(Path(a.capabilities).read_bytes()).hexdigest(),
                   pw_tolerance={k: (list(v) if isinstance(v, tuple) else v) for k, v in reg.PW_TOLERANCE.items()},
                   registration=dict(base_seed=reg.BASE_SEED, games=reg.GAMES, choice_offset=reg.CHOICE_OFFSET,
@@ -447,7 +457,7 @@ def main(argv=None):
     games = reg.read_jsonl(out / 'games.jsonl')
     rows = reg.read_jsonl(out / 'rows.jsonl')
     anchors = reg.read_jsonl(out / 'anchors.jsonl')
-    shard = reg.verdict(header, games, rows, anchors)
+    shard = reg.verdict(header, games, rows, anchors, diagnostic=a.diagnostic is not None)
     (out / 'verdict.json').write_text(json.dumps(shard, indent=1, sort_keys=True))
     print(json.dumps(dict(shard_terms={k: v['ok'] for k, v in shard['terms'].items()}, counts=shard['counts'],
                           wall_seconds=round(header['wall_seconds'], 1), peak_rss_gib=header['peak_rss_gib'])))

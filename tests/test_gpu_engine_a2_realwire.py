@@ -167,6 +167,16 @@ class Predicate(unittest.TestCase):
             self.assertFalse(result['pass'], term)
             self.assertFalse(result['terms'][term]['ok'], term)
 
+    def test_diagnostic_never_passes(self):
+        run, games, rows, anchors = _passing()
+        run = dict(run, kind=reg.DIAGNOSTIC, law='none')
+        with self.assertRaises(ValueError):
+            reg.verdict(run, games, rows, anchors)
+        result = reg.verdict(run, games, rows, anchors, diagnostic=True)
+        self.assertFalse(result['pass'])
+        self.assertFalse(result['terms']['QUALIFYING']['ok'])
+        self.assertTrue(all(t['ok'] for k, t in result['terms'].items() if k != 'QUALIFYING'))
+
     def test_requested_row_must_be_compared(self):
         run, games, rows, anchors = _passing()
         rows = copy.deepcopy(rows)

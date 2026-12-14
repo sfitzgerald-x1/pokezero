@@ -51,6 +51,7 @@ SCHEMA_GAME = 'pokezero.a2.realwire_game.v1'
 SCHEMA_ROW = 'pokezero.observation_parity_row.v1'
 SCHEMA_VERDICT = 'pokezero.a2.realwire_verdict.v1'
 SOURCE = 'realwire'
+DIAGNOSTIC = 'diagnostic'      # a non-qualifying run outside the registered recipe or construction
 SHOWDOWN_REVISION = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
 FORMAT_ID = 'gen3randombattle'
 BASE_SEED = 81000
@@ -289,11 +290,14 @@ def _canonical_terminal(line):
 
 
 # ------------------------------------------------------------------------------------------------------- predicate
-def verdict(run, games, rows, anchors):
+def verdict(run, games, rows, anchors, *, diagnostic=False):
     """The leg's verdict, re-derived from the run header, game records, decision rows and anchor rows.
 
-    Returns dict(schema, pass, terms={G,R,PW,TAIL,S,L: dict(ok, ...)}, counts). Malformed input raises ValueError."""
-    if run.get('schema') != SCHEMA_RUN or run.get('kind') != SOURCE:
+    Returns dict(schema, pass, terms={B,G,R,PW,TAIL,S,L: dict(ok, ...)}, counts). Malformed input raises ValueError.
+    A diagnostic run (kind 'diagnostic': not the registered recipe or construction) is evaluated only when asked, by
+    the same terms, and its result is marked non-qualifying; it never passes as the leg."""
+    kinds = (SOURCE, DIAGNOSTIC) if diagnostic else (SOURCE,)
+    if run.get('schema') != SCHEMA_RUN or run.get('kind') not in kinds:
         raise ValueError('a realwire run header is required')
     terms = {}
     binding = run.get('source_binding') or {}
@@ -407,7 +411,11 @@ def verdict(run, games, rows, anchors):
                 life.append(dict(case=g['case'], owner=owner, problems=None if not rec else rec.get('problems')))
     terms['L'] = dict(ok=not life and len(games) == GAMES, problems=life)
 
-    return dict(schema=SCHEMA_VERDICT, **{'pass': all(t['ok'] for t in terms.values())}, terms=terms,
+    passed = all(t['ok'] for t in terms.values())
+    if run.get('kind') != SOURCE:
+        terms['QUALIFYING'] = dict(ok=False, kind=run.get('kind'), law=run.get('law'))
+        passed = False
+    return dict(schema=SCHEMA_VERDICT, **{'pass': passed}, terms=terms,
                 counts=dict(games=len(games), rows=len(rows), compared=compared, anchor_rows=len(anchors)))
 
 
@@ -424,12 +432,14 @@ def main(argv=None):
     p = argparse.ArgumentParser(description='Re-derive the real-wire leg verdict from its rows (one or more shards).')
     p.add_argument('runs', nargs='+', help='shard output directories (run.json, games.jsonl, rows.jsonl, anchors.jsonl)')
     p.add_argument('--out', default=None, help='write verdict.json here')
+    p.add_argument('--diagnostic', action='store_true', help='evaluate a non-qualifying diagnostic run (never passes)')
     a = p.parse_args(argv)
     run, games, rows, anchors = None, [], [], []
     for d in a.runs:
         header = json.load(open(os.path.join(d, 'run.json')))
         shard = {k: v for k, v in header.items() if k not in ('games', 'started', 'finished', 'wall_seconds',
-                                                                'peak_rss_gib', 'outputs')}
+                                                                'peak_rss_gib', 'outputs', 'prepare_seconds',
+                                                                'stopped')}
         if run is None:
             run = shard
         elif shard != run:
@@ -439,7 +449,7 @@ def main(argv=None):
         rows += read_jsonl(os.path.join(d, 'rows.jsonl'))
         anchors += read_jsonl(os.path.join(d, 'anchors.jsonl'))
     try:
-        result = verdict(run, games, rows, anchors)
+        result = verdict(run, games, rows, anchors, diagnostic=a.diagnostic)
     except (ValueError, KeyError, TypeError) as error:
         print(f'refused: {error}', file=sys.stderr)
         return 2
