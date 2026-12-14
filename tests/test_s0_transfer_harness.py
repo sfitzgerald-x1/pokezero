@@ -209,21 +209,32 @@ def test_evaluation_draw_uses_exact_engine_key_and_masked_law():
         EvaluationDraw(1, 2, 3, 0).choose(logits.at[1].set(jnp.nan), legal)
 
 
-def test_control_reloads_final_actor_with_the_same_policy(tmp_path):
+def test_control_reloads_final_actor_with_the_same_policy(monkeypatch, tmp_path):
     pytest.importorskip("jax")
     pytest.importorskip("torch")
-    from pokezero import v5_training
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    from pokezero import mechanics_revision, set_source, v5_training
     from pokezero.s0_transfer_control import shadow, write_actor
     from pokezero.s0_transfer_harness import fixed_fixture
     from pokezero.v5_loss import V5LossConfig
     from pokezero.v5_model import V5ModelConfig
     from test_v5_contract import vocabulary
 
+    original_metadata = v5_training._metadata
+
+    def declared_metadata(runtime):
+        doc = original_metadata(runtime)
+        set_source.write_declaration(doc, "sets-24c80eef")
+        mechanics_revision.write_declaration(doc, ENGINE_MECHANICS_REVISION)
+        return doc
+
+    monkeypatch.setattr(v5_training, "_metadata", declared_metadata)
     model = V5ModelConfig(128, "b"*64, vocabulary(), width=8, layers=1, attention_heads=2,
                           expert_width=8, value_hidden=(8, 8), value_bins=5)
     initial = v5_training.create(model, V5LossConfig(), v5_training.TrainConfig(71), enable_v5=True)
     baseline = write_actor(tmp_path / "B", initial)
-    control = shadow(tmp_path / "C", baseline, 2, fixture=fixed_fixture)
+    dec_fixture = lambda actor, cfg: fixed_fixture(dict(actor, set_source="sets-24c80eef"), cfg)
+    control = shadow(tmp_path / "C", baseline, 2, fixture=dec_fixture)
     assert baseline["tensor_sha256"] == control["tensor_sha256"]
     assert baseline["archive"] != control["archive"]
     assert set(path.name for path in (tmp_path / "C").iterdir()) == {"checkpoint.pt", "actor.npz", "checkpoint.pt.encoding.json"}

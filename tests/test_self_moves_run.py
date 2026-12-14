@@ -39,9 +39,12 @@ class PlanDeclarationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'explicit bool self_moves'):replace(recipe, self_moves=1)
 
     def test_python_routes_fail_closed_when_on(self):
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         from pokezero import v5_worker as w, v5_python_backend as python
+        dec_inputs = SimpleNamespace(plan=SimpleNamespace(self_moves=True, pool_sha256='p' * 64,
+                                                          mechanics_revision=ENGINE_MECHANICS_REVISION))
+        with self.assertRaisesRegex(ValueError, 'device route only'):w.prepare_runtime(dec_inputs)
         inputs = SimpleNamespace(plan=SimpleNamespace(self_moves=True, pool_sha256='p' * 64))
-        with self.assertRaisesRegex(ValueError, 'device route only'):w.prepare_runtime(inputs)
         with self.assertRaisesRegex(ValueError, 'device route only'):python.prepare(inputs)
 
 

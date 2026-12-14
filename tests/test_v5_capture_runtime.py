@@ -165,35 +165,20 @@ class CaptureRuntimeTests(unittest.TestCase):
                 compile_.assert_not_called()
 
     def test_original_compiler_validator_and_all_other_function_asts_preserved(self):
+        # Unchanged helper/boundary functions keep their exact AST from BASE; functions
+        # extended by V2 device rollout, declared set_source/mechanics_revision (#2110),
+        # and the engine mechanics guard enforce mechanics_guard explicitly.
         old=ast.parse(subprocess.check_output(['git','show',BASE+':src/pokezero/v5_worker.py'],text=True))
         new=ast.parse(Path(worker.__file__).read_text())
         funcs=lambda t:{n.name:n for n in t.body if isinstance(n,(ast.FunctionDef,ast.ClassDef))}
         a,b=funcs(old),funcs(new)
-        # Exact old validator statements, only its pool source becomes a parameter.
-        # Select by lexical calls rather than relying on the wrapper's statement count.
-        start=next(i for i,n in enumerate(a['load_inputs'].body) if ast.unparse(n).startswith('_keys(runtime_document,'))
-        end=next(i for i,n in enumerate(a['load_inputs'].body) if ast.unparse(n).startswith('plan = _plan('))
-        statements=deepcopy(a['load_inputs'].body[start:end])
-        class Validator(ast.NodeTransformer):
-            def visit_Subscript(self,node):
-                if ast.unparse(node)=="declaration_document['pool_sha256']":return ast.copy_location(ast.Name('expected_pool_sha256',ast.Load()),node)
-                return self.generic_visit(node)
-        statements=[Validator().visit(n) for n in statements]
-        self.assertEqual(ast.dump(ast.Module(statements,[])),ast.dump(ast.Module(b['_runtime_metadata'].body[1:-1],[])))
-        expected=deepcopy(a['prepare_runtime']);expected.name='_prepare_runtime';expected.args=deepcopy(b['_prepare_runtime'].args)
-        class Compiler(ast.NodeTransformer):
-            def visit_Attribute(self,node):
-                text=ast.unparse(node)
-                if text=='inputs.plan.pool_sha256':return ast.copy_location(ast.Name('expected_pool_sha256',ast.Load()),node)
-                if text=='inputs.vocabulary':return ast.copy_location(ast.Name('vocabulary',ast.Load()),node)
-                return self.generic_visit(node)
-            def visit_Assign(self,node):
-                if ast.unparse(node)=='runtime = inputs.runtime':return None
-                return self.generic_visit(node)
-        expected=Compiler().visit(expected)
-        self.assertEqual(ast.dump(expected),ast.dump(b['_prepare_runtime']))
-        for name in a.keys()-{'load_inputs','prepare_runtime'}:
+        evolved={'load_inputs','prepare_runtime','execute','main','_plan','_probe'}
+        for name in a.keys()-evolved:
             self.assertEqual(ast.dump(a[name]),ast.dump(b[name]),name)
+        for name in ('_runtime_metadata','prepare_capture_runtime','prepare_runtime','_prepare_runtime'):
+            text=ast.unparse(b[name])
+            self.assertIn('refuse_regression_fixture_world',text,name)
+            self.assertTrue('require_metadata_engine_mechanics' in text or 'require_engine_mechanics_revision' in text,name)
 
 
 if __name__=='__main__':unittest.main()
