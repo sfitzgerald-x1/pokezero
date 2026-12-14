@@ -686,12 +686,12 @@ class ArchiveTests(unittest.TestCase):
         source = Source()
         source.metadata = NS(source_hash=record.source_hash)
         Vocabulary = type('CategoryVocabulary', (), {})
-        inputs = dict(checkout=NS(revision=contract.showdown_revision, dex='VERIFIED_DEX'), source=source,
+        inputs = dict(checkout=NS(revision=contract.showdown_revision, dex='OBJECT_DEX'), source=source,
                       vocabulary=Vocabulary(), checkpoint_sha256='b' * 64)
         inputs.update(change)
         issued = NS(dex='VERIFIED_DEX', source=NS(source_hash=record.source_hash))
         with mock.patch('pokezero.declared_binding.check_checkout', side_effect=lambda c, **_: c), \
-                mock.patch('pokezero.declared_binding.checked_dex', side_effect=lambda c, **_: c.dex), \
+                mock.patch('pokezero.declared_binding.checked_dex', return_value='VERIFIED_DEX'), \
                 mock.patch('pokezero.declared_binding.dex_sha256', side_effect=lambda dex: 'h:' + str(dex)), \
                 mock.patch('pokezero.randbat.Gen3RandbatSource', Source), \
                 mock.patch('pokezero.category_vocab.CategoryVocabulary', Vocabulary), \
@@ -700,8 +700,11 @@ class ArchiveTests(unittest.TestCase):
                 mock.patch.object(set_source, 'vocabulary_identities', return_value=(
                     record.category_vocabulary_sha256, record.category_vocabulary_binding, record.category_vocab_size)), \
                 mock.patch('gpu_engine.public_belief.compile_source', return_value='COMPILED'), \
-                mock.patch('gpu_engine.v4_encoder.compile_encoder', return_value=issued):
-            return protocol.compile_declared_catalog(contract, **inputs)
+                mock.patch('gpu_engine.v4_encoder.compile_encoder', return_value=issued) as compile_encoder:
+            catalog = protocol.compile_declared_catalog(contract, **inputs)
+        # compiled with the verifier's own copy of the dex (checked_dex), never the checkout object's field
+        self.assertEqual(compile_encoder.call_args.args[1], 'VERIFIED_DEX')
+        return catalog
 
     def test_a_declared_contract_is_served_only_on_a_catalog_the_module_issued_for_it(self):
         from gpu_engine import v5_live_protocol as protocol
