@@ -28,7 +28,7 @@ import random
 from typing import Any, Iterable
 
 
-WIN, NATURAL_DRAW, LOSS, CAP = 1.0, 0.5, 0.0, 0.0      # the plan's convention, as its block states it
+_WIN, _NATURAL_DRAW, _LOSS, _CAP = 1.0, 0.5, 0.0, 0.0      # the plan's convention, as its block states it
 _HALVES = dict(win=2, natural_draw=1, loss=0, cap=0)     # the same, exactly, in half points
 _MAX_DRAWS = 1_000_000                                   # bounds every bootstrap before any arithmetic or allocation
 _CLUSTER_TOTAL_MAX = 4                                   # two seats of at most two half points: score = total / 4
@@ -99,7 +99,7 @@ class ScorerSpec:
         """A spec from the plan's scorer block, refusing any key, convention or type other than the declared ones."""
         if type(block) is not dict or not all(type(key) is str for key in block) or set(block) != set(_SPEC_KEYS):
             raise ScorerError(f'scorer: the plan block must be a dict carrying exactly {list(_SPEC_KEYS)}')
-        convention = dict(win=WIN, natural_draw=NATURAL_DRAW, loss=LOSS, cap=CAP)
+        convention = dict(win=_WIN, natural_draw=_NATURAL_DRAW, loss=_LOSS, cap=_CAP)
         for key, expected in convention.items():
             if not _number(block[key]) or block[key] != expected:
                 raise ScorerError(f'scorer: {key} scores {expected}')
