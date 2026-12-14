@@ -4,7 +4,7 @@
  "head": "bf12aa1c2",
  "source_hash": "c77b19b6990ed2e5",
  "status": "CANDIDATE (not registered): semantic dependency on the set-posterior law support",
- "count": 52,
+ "count": 51,
  "cells": [
   {
    "role": "opponent",
@@ -303,61 +303,62 @@
     "src/pokezero/showdown.py:6852@bf12aa1c2",
     "src/pokezero/showdown.py:4243-4250@bf12aa1c2"
    ],
-   "reachable": [
-    "aipom",
-    "ariados",
-    "hariyama",
-    "heracross",
-    "kabutops",
-    "mantine",
-    "omastar",
-    "qwilfish",
-    "relicanth",
-    "shiftry",
-    "snorlax",
-    "tentacruel"
-   ]
-  },
-  {
-   "role": "opponent",
-   "kind": "numeric",
-   "columns": [
-    26,
-    26
-   ],
-   "reads": [
-    "gpu_engine/v4_encoder.py:565-582@bf12aa1c2",
-    "gpu_engine/set_posterior_features.py:173-195@bf12aa1c2",
-    "gpu_engine/v4_encoder.py:623@bf12aa1c2",
-    "gpu_engine/public_exact.py:136-155@bf12aa1c2",
-    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
-    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
-    "gpu_engine/engine_device_observation.py:526-532@bf12aa1c2"
-   ],
-   "law_support_quantity": "WAKE_KNOWN: certainty of an ability over the support (W public_exact live set over the law summary; P belief candidates)",
-   "w_reads": [
-    "gpu_engine/v4_encoder.py:565-582@bf12aa1c2",
-    "gpu_engine/set_posterior_features.py:173-195@bf12aa1c2",
-    "gpu_engine/v4_encoder.py:623@bf12aa1c2",
-    "gpu_engine/public_exact.py:136-155@bf12aa1c2"
-   ],
-   "d_reads": [
-    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
-    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
-    "gpu_engine/engine_device_observation.py:526-532@bf12aa1c2"
-   ],
-   "p_reads": [
-    "src/pokezero/showdown.py:7008-7050@bf12aa1c2",
-    "src/pokezero/showdown.py:4243-4250@bf12aa1c2"
-   ],
    "reachable": {
+    "aipom": {
+     "pickup": 21,
+     "runaway": 21
+    },
+    "ariados": {
+     "insomnia": 2,
+     "swarm": 2
+    },
+    "hariyama": {
+     "guts": 12,
+     "thickfat": 10
+    },
+    "heracross": {
+     "guts": 3,
+     "swarm": 2
+    },
+    "kabutops": {
+     "battlearmor": 3,
+     "swiftswim": 3
+    },
+    "mantine": {
+     "swiftswim": 2,
+     "waterabsorb": 8
+    },
+    "omastar": {
+     "shellarmor": 2,
+     "swiftswim": 4
+    },
+    "qwilfish": {
+     "poisonpoint": 2,
+     "swiftswim": 2
+    },
+    "relicanth": {
+     "rockhead": 2,
+     "swiftswim": 4
+    },
     "shiftry": {
      "chlorophyll": 2,
      "earlybird": 2
     },
+    "snorlax": {
+     "immunity": 4,
+     "thickfat": 2
+    },
+    "tentacruel": {
+     "clearbody": 6,
+     "liquidooze": 6
+    },
     "xatu": {
      "earlybird": 1,
      "synchronize": 3
+    },
+    "yanma": {
+     "compoundeyes": 8,
+     "speedboost": 2
     }
    }
   }
@@ -371,6 +372,15 @@
     28
    ],
    "why": "no species splits arenatrap/shadowtag/magnetpull against another ability: certainty is the same over any nonempty subset of the species variants"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    26,
+    26
+   ],
+   "why": "WAKE_KNOWN: only meaningful while the opponent is asleep from Rest. The Early Bird split species are shiftry and xatu; shiftry has no Rest variant and xatu's only Rest variant is Early Bird, so after Rest is revealed every consistent variant (hard or law support) is Early Bird and both readers give the same certainty. No reachable counterexample on c77b19b6990ed2e5 (reviewer 4237ff45, 20:31Z, item 1)"
   },
   {
    "role": "opponent",
@@ -429,28 +439,39 @@
  ],
  "semantic_anchors": [
   {
-   "kind": "revealed_move_pp",
-   "cells": {
+   "kind": "simulator_revealed_move_pp",
+   "excluded_positions": {
     "role": "opponent",
     "numeric": [
      [
       63,
-      78
+      71
      ],
      [
       79,
-      94
+      87
      ]
     ],
     "categorical": [
      [
       17,
-      32
+      29
      ]
     ]
    },
-   "compare": "per opponent token and reader, the set of (move category at bucket k, PP at k, PP_VALID at k) over the buckets with PP_VALID = 1 must be equal between P and W: the revealed moves, their PP fractions and validity, independent of bucket position"
+   "required_by": "evaluator (each counted decision) and the frozen applicability predicates",
+   "compare": "against SIMULATOR truth, per opponent token and reader (P and W, and D): the moves at buckets with PP_VALID = 1 are unique move identities; that set equals EXACTLY the simulator's revealed moves of the mon; each revealed move's PP fraction equals the simulator's remaining PP over max PP and its validity bit is 1; a duplicate move identity, a revealed move with no valid bucket, or a valid bucket for an unrevealed move REFUSES the decision. Set equality between P and W alone is not sufficient."
+  },
+  {
+   "kind": "deterministic_sleep",
+   "required_by": "evaluator",
+   "compare": "the existing simulator sleep anchors (sleep counters, Rest sleep, wake certainty) stay required on every counted decision; no exclusion here removes them"
+  },
+  {
+   "kind": "deterministic_item",
+   "required_by": "evaluator",
+   "compare": "the existing simulator item anchors (held/removed, revealed item, knocked-off mark) stay required; ITEM_HELD (num 120) stays a compared cell"
   }
  ],
- "manifest_sha256": "92749b959fb36bb731f844f669fbc1172ca78019662fa01826bb00e20f32ee79"
+ "manifest_sha256": "e6dab60f2a730a567630a094e971572462f9b1b5ee16369f9325a65403845aaa"
 }
