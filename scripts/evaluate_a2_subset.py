@@ -142,7 +142,11 @@ BELIEF_FIELD = ('belief_hard', 'visible_hard', 'belief_pin', 'visible_pin', 'bel
 AUTHORED_LAW_ULPS = 4
 # The belief readers: the device and wire records carry the belief fields (a2_records v1.3, opponent Pokemon only).
 BELIEF_READERS = ('D', 'W')
-REGISTERED_PLAN_SHA256 = '4c91b8a40413aa0ce52a2765996c58be19de1935a6fce54133975ac77f716d54'   # extension 5
+# The archived frozen plan copy that registers the tolerance (registration/ACCEPTANCE-PLAN.9ea43d66.md).
+REGISTERED_PLAN_SHA256 = '9ea43d66d78053e400db8580f8d0bd4dee7deae71c763dbad8b2de8a7a2d51e3'
+# Every registered section this evaluator relies on, by header prefix; --plan refuses unless its copy has all of them.
+REQUIRED_PLAN_SECTIONS = ('Addendum A2 (', 'Addendum A2, extension 1 (', 'Addendum A2, extension 2 (', 'A2 extension 3 (',
+                          'A2 extension 4 (', 'A2 extension 5 (', 'A2 extension 5, preregistration note (')
 # ... or Stage 1's row, or the collector output, or a simulator-side quantity checked against the anchor's expected.
 SEAT_FIELD = {'requested': 'sim_requested', 'wait': 'sim_wait', 'force_switch': 'sim_force_switch', 'kind': 'sim_kind',
               'legal': 'sim_legal'}
@@ -769,7 +773,12 @@ def evaluate(args):
         recomputed = mod.p_setsource_cells(read_json(args.manifest))
         if set(recomputed) != frozen_cells:
             raise Refuse('the frozen p_setsource_cells differs from a2_manifest.p_setsource_cells(manifest)')
-    plan_sha256 = hashlib.sha256(Path(args.plan).read_bytes()).hexdigest() if args.plan else None
+    plan = Path(args.plan)
+    if not plan.is_file():raise Refuse(f'missing {plan}')
+    headers = [line.lstrip('#').strip() for line in plan.read_text().splitlines() if line.startswith('#')]
+    absent = [h for h in REQUIRED_PLAN_SECTIONS if not any(x.startswith(h) for x in headers)]
+    if absent:raise Refuse(f'--plan lacks registered sections {absent}')
+    plan_sha256 = hashlib.sha256(plan.read_bytes()).hexdigest()
     universe = None
     if args.belief_universe:
         doc = read_json(args.belief_universe)
@@ -802,7 +811,7 @@ def evaluate(args):
     if expected_w is not None:check_admitted_positives(runs, expected_w, v)
     if module is None:v.fail('-', 'classified', 'the classified-cell enumeration was not run (--applicability)')
     digest = lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
-    inputs.update(bridge_rows_sha256=digest(args.bridge_rows), slice_pairs=slice_pairs,
+    inputs.update(plan_sha256=plan_sha256, bridge_rows_sha256=digest(args.bridge_rows), slice_pairs=slice_pairs,
                   runs={r.name: dict(kind=r.meta['kind'], fault=r.meta['fault'], source_tree=r.meta['source_tree'],
                                      files={p.name: digest(p) for p in [r.dir / 'run.json'] + [jsonl_path(r.dir, f) for f in
                                             ('rows', 'pairs', 'anchors', 'facts')]}) for r in runs},
@@ -823,7 +832,8 @@ def main(argv=None):
     ap.add_argument('--p-setsource-cells', help='a2_p_setsource_cells.json, the frozen P/W skipped cells')
     ap.add_argument('--manifest-module', help='gpu_engine/a2_manifest.py, loaded by path')
     ap.add_argument('--manifest', help='a2_manifest.json')
-    ap.add_argument('--plan', help='the registered acceptance plan; its sha256 gates the authored law_posterior tolerance')
+    ap.add_argument('--plan', required=True, help='an archived frozen copy of the acceptance plan (registration/); it must hold '
+                    'every section the evaluator relies on, and its sha256 gates the authored law_posterior tolerance')
     ap.add_argument('--belief-universe', help='a2_belief_universe.json: the exact witness universe of the belief facts')
     ap.add_argument('--applicability')
     ap.add_argument('--capabilities')

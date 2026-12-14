@@ -97,6 +97,7 @@ class Fixture:
                                        field='sleep_clause_victims', value=[False] * 6, citation='data/rulesets.ts')])
         # P keeps no knocked-off mark: its item.knocked cell is NOT_REPRESENTED.
         self.universe = None
+        self.plan_sections = ev.REQUIRED_PLAN_SECTIONS
         self.capabilities = {'readers': {'D': {'knocked_mark': True}, 'W': {'knocked_mark': True},
                                          'P': {'knocked_mark': False}}}
 
@@ -157,9 +158,10 @@ class Fixture:
         (e / 'a2_slp_x.a2_expect.json').write_text(json.dumps(self.expect))
         (self.root / 'app.py').write_text(APPLICABILITY)
         (self.root / 'caps.json').write_text(json.dumps(self.capabilities))
+        (self.root / 'plan.md').write_text(''.join(f'## {h}x)\n\ntext\n' for h in self.plan_sections))
         return ['--bridge-rows', str(self.root / 'bridge.jsonl'), '--slice-pairs', ','.join(map(str, SLICE)),
                 '--expect-dir', str(e), '--applicability', str(self.root / 'app.py'),
-                '--capabilities', str(self.root / 'caps.json')] + [x for d in dirs for x in ('--run', d)]
+                '--capabilities', str(self.root / 'caps.json'), '--plan', str(self.root / 'plan.md')] + [x for d in dirs for x in ('--run', d)]
 
 
 class EvaluatorTests(unittest.TestCase):
@@ -362,7 +364,7 @@ class EvaluatorTests(unittest.TestCase):
                 'support_count': 1, 'conflict': 0}
         rc, v = self.run_belief(lambda fx: self.belief(fx, 'law_posterior', want))
         self.assertEqual(rc, 2)
-        self.assertEqual(ev.REGISTERED_PLAN_SHA256, '4c91b8a40413aa0ce52a2765996c58be19de1935a6fce54133975ac77f716d54')
+        self.assertEqual(ev.REGISTERED_PLAN_SHA256, '9ea43d66d78053e400db8580f8d0bd4dee7deae71c763dbad8b2de8a7a2d51e3')
 
     def test_posterior_ulps_reports_the_largest_difference_per_lane(self):
         want = {'token': 23, 'support': [0, 1], 'weights': {'0': 0.75, '1': 0.25}, 'prior': {'64': 0.5, '65': 0.5},
@@ -557,6 +559,9 @@ class EvaluatorTests(unittest.TestCase):
             args = Fixture(d).write();i = args.index('--capabilities');del args[i:i + 2]
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(ev.main(args), 2)
+
+    def test_refuses_a_plan_missing_a_registered_section(self):
+        self.assert_refuses(lambda fx: setattr(fx, 'plan_sections', ev.REQUIRED_PLAN_SECTIONS[:-1]), 'registered sections')
 
     def test_refuses_without_clean_run(self):
         self.assert_refuses(lambda fx: (fx.runs.pop('clean'), fx.runs['companion']['meta'].update(kind='companion')), 'no clean run')
