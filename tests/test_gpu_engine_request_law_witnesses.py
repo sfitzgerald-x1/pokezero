@@ -109,7 +109,8 @@ class EngineBoundaryWitnesses(unittest.TestCase):
         return self.tr.step(s, self.j.array(actions, self.j.int32), self.table).state
 
     def law(self, s):
-        host = type('S', (), {k: np.asarray(getattr(s, k)) for k in ('hp', 'active', 'forced_switch', 'done')})
+        # Every field of the stepped state, so the law sees what the step left (including a suspended replacement).
+        host = type('S', (), {k: np.asarray(v) for k, v in s._asdict().items() if k != 'keys'})
         requests = law.seat_requests(host, done=host.done, xp=np)
         mask = np.asarray(self.tr.action_mask(s, self.table))
         if not bool(host.done[0]):

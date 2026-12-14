@@ -3,6 +3,7 @@
 Known semantic chance inputs are coupled, not native PRNG streams. Unmapped
 roles stop a trajectory as unresolved and stay in the fixed denominator.
 """
+from types import SimpleNamespace
 import argparse
 from collections import Counter
 import hashlib
@@ -268,11 +269,10 @@ def compare(state,snapshot,original,vocab,*,initial=False,full_state=False,check
 
 def requested_seats(state):
     """The kernel's own request law, independent of the reference requests."""
-    active_hp=np.take_along_axis(np.asarray(state.hp),np.asarray(state.active)[...,None],axis=2)[...,0]
-    queued=getattr(state,'queued_switch_target',None)
-    suspended=np.zeros_like(active_hp,dtype=bool) if queued is None else (np.asarray(queued)>=0)
-    forced=(np.asarray(state.forced_switch) | (active_hp<=0)) & ~suspended
-    return ((~forced.any(axis=1)[:,None] | forced) & ~np.asarray(state.done)[:,None])[0]
+    from .request_law import seat_requests
+    names=('hp','active','forced_switch','done','queued_switch_target')
+    host=SimpleNamespace(**{name:np.asarray(getattr(state,name)) for name in names if getattr(state,name,None) is not None})
+    return seat_requests(host,done=host.done,xp=np).requested[0]
 
 
 def completion(state,terminal,*,turn_cap=20):

@@ -277,6 +277,7 @@ class Book(NamedTuple):
     # so the trend is not comparable across that change.
     calc_overflow: object = None
     skip_stats: object = None     # dict of () counters with skip diagnostics on (tail skip gate), else None
+    refused_boundaries: object = None  # () int32 live boundaries the request law refused (only suspended seats forced)
 
 
 class Rows(NamedTuple):
@@ -512,6 +513,7 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
         state = c.state;b = len(c.streams);r = j.arange(b)[:, None];sides = j.arange(2)[None, :]
         live = c.status == RUNNING;state = state._replace(done=state.done | ~live)
         requested = sampling.request_seats(state) & live[:, None]
+        request_refused = sampling.refused_boundaries(state) & live
         physical = rollout._physical(c.public)
         masks = transition.action_mask(state, engine_tables)
         observations = [encoder.encode(state, trackers.readout(c.public, j.full(b, s, j.int32)), observation_tables,
@@ -646,7 +648,7 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
         stack = lambda name: j.stack([getattr(o, name) for o in observations], axis=1)
         record = rollout.Frames(stack('numeric_features'), stack('categorical_ids'), stack('token_type_ids'), stack('attention_mask'),
             legal, c.streams, c.frames, state.turn, requested, trainable, valid, errors, actions, engine_actions, probabilities, values, finite, live & ~refused, physical,
-            opponent_targets, opponent_mask, hidden, hs, hm, j.asarray(lane_actor, j.int32), lanes.learner, None)
+            opponent_targets, opponent_mask, hidden, hs, hm, j.asarray(lane_actor, j.int32), lanes.learner, None, request_refused)
         if telemetry:
             # Voluntary decision: the seat acts, at least one move (policy actions 0-3) is legal and more than one
             # action is legal. Struggle: a move dispatch with no usable move and no charge lock.
@@ -693,7 +695,8 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
             bad=book.bad.at[index].set(bad, mode='drop'),
             ticks=book.ticks + 1, live=book.live + j.sum(live, dtype=j.int32),
             physical=book.physical + len(lanes.game), requested=book.requested + j.sum(record.requested, dtype=j.int32),
-            calc_calls=book.calc_calls + extra['calc_calls'], calc_overflow=book.calc_overflow + extra['calc_overflow'])
+            calc_calls=book.calc_calls + extra['calc_calls'], calc_overflow=book.calc_overflow + extra['calc_overflow'],
+            refused_boundaries=book.refused_boundaries + j.sum(record.request_refused, dtype=j.int32))
         if book.skip_stats is not None and 'skip' in extra:
             book = book._replace(skip_stats={k: (j.maximum(v, extra['skip'][k]) if k == 'max_ulp' else v + extra['skip'][k])
                                              for k, v in book.skip_stats.items()})
@@ -890,7 +893,7 @@ class RefillCollector:
                     j.zeros((N, 2, 6), j.int32), j.zeros((N, 2, 6), j.int32), j.zeros((N, 2), bool), zero, zero, zero, zero, zero,
                     LoopBook(*_empty_loop_lanes(N)[1:6]) if self.telemetry else None, zero, zero,
                     {k: j.zeros((), j.float32 if k == 'max_ulp' else j.int32) for k in SKIP_STATS}
-                    if self.skip_diagnostics else None)
+                    if self.skip_diagnostics else None, zero)
                 return refill(lanes, book, roster, j.ones(L, bool))
             return jax.jit(start)
         return self._cached(('start',), build)
@@ -1003,6 +1006,7 @@ class RefillCollector:
             ticks=int(host.ticks), live_lane_steps=int(host.live), physical_lane_steps=int(host.physical),
             requested_views=int(host.requested), occupancy=int(host.live) / max(1, int(host.physical)), calc_shared=list(self.calc_shared),
             calc_calls=int(host.calc_calls), calc_overflow=int(host.calc_overflow),
+            request_law_refused_boundaries=int(host.refused_boundaries),
             skip_stats=None if host.skip_stats is None else {k: float(v) for k, v in host.skip_stats.items()},
             not_ended=int(jax.device_get(j.sum(book.status == NOT_ENDED))),
             rows=sum(c for _, c in segments))
@@ -1132,6 +1136,7 @@ def finalize(result, *, loss_config, discount=1., cap_as_tie=False):
     begin = time.perf_counter();roster = result.roster;bindings = roster.bindings
     book = jax.device_get(result.book._replace(rows=None, ticks=None, live=None, physical=None, requested=None, cursor=None,
                                                calc_calls=None, calc_overflow=None, skip_stats=None))
+    sampling.raise_refused_boundaries(book.refused_boundaries, 'collector row store')
     status = np.asarray(book.status);winner = np.asarray(book.winner)
     hp = np.asarray(book.terminal_hp);maximum = np.asarray(book.terminal_max_hp);bad = np.asarray(book.bad)
     if np.any(status == NOT_ENDED):raise ValueError('every declared roster game must end before finalization')

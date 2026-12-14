@@ -9,6 +9,7 @@ This module supplies no B4/fidelity/strength admission or physics qualification.
 """
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from types import SimpleNamespace
 import time
 import random
 import numpy as np
@@ -364,10 +365,12 @@ class _Runtime:
         return physical,next_cursor,next_profile,result.callbacks,result.step.invalid_actions,result.step.placeholder_moves,raw_good,namespace,next_orders
 
     def requested(self):
+        from .request_law import seat_requests
         state=self.engine;rows=np.arange(len(state.done))[:,None];sides=np.arange(2)[None,:]
         hp=np.asarray(state.hp)[rows,sides,np.asarray(state.active)]
-        forced=np.asarray(state.forced_switch)|(hp<=0)
-        return ~forced.any(axis=1)[:,None]|forced
+        host=SimpleNamespace(forced_switch=np.asarray(state.forced_switch),
+            **({} if getattr(state,'queued_switch_target',None) is None else dict(queued_switch_target=np.asarray(state.queued_switch_target))))
+        return seat_requests(host,hp=hp,xp=np).requested
 
     def check_physical_source(self):
         # Policy normally performs this exact outer check. The diagnostic
