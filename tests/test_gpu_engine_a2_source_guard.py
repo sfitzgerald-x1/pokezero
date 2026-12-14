@@ -82,14 +82,15 @@ def readers():
 
 
 def corrected_readers():
-    """The readers with the acquired-Pressure fix emulated: after a foe's -transform into our Pokemon whose request
-    states Pressure, the history the reader sees carries the foe's Pressure (as the corrected own_moves infers)."""
+    """The readers with the two December fixes emulated: after a foe's -transform into our Pokemon whose request states
+    Pressure, the history the reader sees carries the foe's Pressure; a move line tagged [from] Pursuit (Pursuit on a
+    switching foe) reads as the Pokemon's own Pursuit."""
     def fix(lines, request):
         pressure = {f"p1a: {row['ident'].split(':', 1)[1].strip()}" for row in request['side']['pokemon']
                     if row.get('baseAbility') == 'pressure'}
         out, requests = [], {}
         for line in lines:
-            out.append(line)
+            out.append(line.replace('|[from] Pursuit', '') if line.endswith('|[from] Pursuit') else line)
             parts = line.split('|')
             if len(parts) > 3 and parts[1] == '-transform' and parts[2].startswith('p2a') and parts[3] in pressure:
                 out.append(f'|-ability|{parts[2]}|Pressure')
@@ -203,8 +204,8 @@ class SourceGuardTests(unittest.TestCase):
 
     def test_december_composition_before_and_after_the_fix(self):
         """The bound source's relevant composition (census at 24c80eef): Transform on Ditto and some Mew sets, 15
-        always-Pressure species, Trace, Roar and Whirlwind on non-Pressure species, Baton Pass, Solar Beam and Hyper Beam.
-        Refused by name before the acquired-Pressure fix; passes with it."""
+        always-Pressure species, Trace, Roar and Whirlwind on non-Pressure species, Baton Pass, Sleep Talk, Pursuit, Solar
+        Beam and Hyper Beam. Refused by name before the two reader fixes; passes with them."""
         pressure = [(n, ('thunderbolt', 'rest', 'calmmind', 'icebeam'), 'pressure', 'leftovers') for n in (
             'Absol', 'Articuno', 'Deoxys', 'Deoxys-Attack', 'Deoxys-Defense', 'Deoxys-Speed', 'Dusclops', 'Entei', 'Ho-Oh',
             'Lugia', 'Mewtwo', 'Moltres', 'Raikou', 'Suicune', 'Zapdos')]
@@ -215,16 +216,19 @@ class SourceGuardTests(unittest.TestCase):
                           ('Skarmory', ('whirlwind', 'bodyslam', 'rest', 'calmmind'), 'keeneye', 'leftovers'),
                           ('Blastoise', ('roar', 'surf', 'icebeam', 'rest'), 'keeneye', 'leftovers'),
                           ('Jolteon', ('batonpass', 'thunderbolt', 'calmmind', 'rest'), 'keeneye', 'leftovers'),
+                          ('Snorlax', ('sleeptalk', 'bodyslam', 'rest', 'calmmind'), 'thickfat', 'leftovers'),
+                          ('Tyranitar', ('pursuit', 'earthquake', 'bodyslam', 'rest'), 'keeneye', 'leftovers'),
                           ('Sunflora', ('solarbeam', 'rest', 'calmmind', 'bodyslam'), 'keeneye', 'leftovers'),
                           ('Slaking', ('hyperbeam', 'earthquake', 'bodyslam', 'doubleedge'), 'keeneye', 'leftovers'))
         code, before = guard(december)
-        self.assertEqual((code, before['refusals']), (G.REFUSE, ['REFUSE_ACQUIRED_PRESSURE_INTERRUPT']))
+        self.assertEqual((code, before['refusals']), (G.REFUSE, ['REFUSE_ACQUIRED_PRESSURE_INTERRUPT', 'REFUSE_PURSUIT_SWITCH_PP']))
         check = next(c for c in before['combinations'] if c['name'] == 'ACQUIRED_PRESSURE_INTERRUPT')['check']
         self.assertEqual(check['instances'], 2 * 15)
         self.assertEqual(check['failed'], 2 * 15)
         code, after = guard(december, readers_=corrected_readers())
         self.assertEqual((code, after['refusals']), (G.PASS, []))
         self.assertEqual(statuses(after)['TRACE_PRESSURE'], G.SUPPORTED)
+        self.assertEqual(statuses(after)['CALLER_PP'], G.SUPPORTED)
         self.assertEqual(statuses(after)['ACQUIRED_PRESSURE_FORCED_EXIT'], G.ABSENT)
 
 
