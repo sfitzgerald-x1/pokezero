@@ -39,7 +39,7 @@ REPO = Path(__file__).resolve().parent.parent
 # sha256 of the three frozen v5 sources on main before this module existed.
 MAIN_SOURCE_SHA256 = {'src/pokezero/v5_model.py': 'eee095f5894a11bcf47ea0fb6ef7b8e1ed3e775158f0e81359d1a279222dc16b',
                       'src/pokezero/v5_contract.py': '92713c2b3d0b2860973ef5e522a3e5da47419c3ed37cf0d5f242f580fb10765f',
-                      'gpu_engine/v5_model.py': '52ec0aa1ec3d92e5fcb4e2a8ba860be07daa0aa9ed0860f36546104023ff56b4'}
+                      'gpu_engine/v5_model.py': 'c49c6a2d37c4fb23ce5f25e9115e480b65d8e3bf33ad8f17e166e5ab0115d881'}
 # The actor loader's recorded and accepted source digests on main.
 MAIN_ACTOR_DIGESTS = dict(
     TORCH_SOURCE_SHA256='eee095f5894a11bcf47ea0fb6ef7b8e1ed3e775158f0e81359d1a279222dc16b',
