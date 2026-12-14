@@ -18,7 +18,10 @@ A version is one upstream Showdown commit, and a registry holds each commit at m
 registered commit (another build of it, or any other entry) is refused. Entries and registries are immutable values: an
 entry is a `SetVersion` named tuple of primitives built by `set_version`, which validates it, and a registry is a tuple
 of entries built by `set_version_registry`. `registry_version` validates the registry and every entry again on each
-read. Each entry records:
+read, in this order: the exact type (a subclass is refused), the exact length before any field is read (an over-long or
+shortened instance is refused), the exact primitive type of every field (`index` an `int`, not a `bool`; every other
+field a `str`, not a str-like), then the values. A listed set and a built set list are checked the same way
+(`check_listed_set`, `check_set_list`), and a set list's census checks it first. Each entry records:
 
 - the commit and its executed generator build (`search_tables.executed_digest`);
 - the upstream `sets.json` hash;

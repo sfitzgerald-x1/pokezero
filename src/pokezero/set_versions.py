@@ -147,18 +147,22 @@ class SetVersion(NamedTuple):
 
 
 def _validate_version(v: Any) -> None:
+    """An entry, in this order before any value is read: its exact type (a subclass is refused), its exact length (an
+    over-long or shortened instance is refused, never read), the exact primitive type of every field (bool is not an int;
+    a str-like is not a str), then the values."""
     _require(type(v) is SetVersion, 'a registry entry is a SetVersion (built by set_version)')
-    _require(type(v.index) is int and v.index > NO_LIST, 'a version index is a positive integer; 0 means no list')
-    _require(type(v.name) is str and _ID.fullmatch(v.name) is not None, 'a version name is a canonical id')
+    _require(tuple.__len__(v) == len(FIELDS), f'a registry entry has exactly {len(FIELDS)} fields')
+    for field in FIELDS:
+        _require(type(getattr(v, field)) is FIELD_TYPES[field], f'{field}: an exact {FIELD_TYPES[field].__name__} is required')
+    _require(v.index > NO_LIST, 'a version index is a positive integer; 0 means no list')
+    _require(_ID.fullmatch(v.name) is not None, 'a version name is a canonical id')
     _require(v.origin in ORIGINS, f'unknown set-list origin {v.origin!r}')
-    _require(type(v.showdown_commit) is str and _HEX40.fullmatch(v.showdown_commit) is not None,
-             'a version names a full upstream commit')
+    _require(_HEX40.fullmatch(v.showdown_commit) is not None, 'a version names a full upstream commit')
     for field in ('executed_sha256', 'sets_sha256', 'rows_sha256', 'weights_sha256', 'contexts_sha256', 'prior_sha256',
                   'payload_sha256'):
-        value = getattr(v, field)
-        _require(type(value) is str and _HEX64.fullmatch(value) is not None, f'{field}: a sha256 is required')
+        _require(_HEX64.fullmatch(getattr(v, field)) is not None, f'{field}: a sha256 is required')
     pattern = _HEX16 if v.origin == 'port' else _HEX64
-    _require(type(v.source_hash) is str and pattern.fullmatch(v.source_hash) is not None,
+    _require(pattern.fullmatch(v.source_hash) is not None,
              'source_hash: a randbat source hash (port) or an enumeration sha256 (enumeration) is required')
     _require(v.origin == 'port' or v.weights_sha256 == v.source_hash,
              'an enumeration version reads its weights from its enumeration file')
@@ -175,8 +179,9 @@ def set_version(**fields: Any) -> SetVersion:
 
 
 def _validate_registry(versions: Any) -> None:
-    _require(type(versions) is tuple and len(versions) > 0 and all(type(v) is SetVersion for v in versions),
-             'a registry is a nonempty tuple of versions')
+    """A registry: its exact type (a tuple, not a subclass or a list), then each entry (``_validate_version``), then the
+    numbering and uniqueness."""
+    _require(type(versions) is tuple and tuple.__len__(versions) > 0, 'a registry is a nonempty tuple of versions')
     for v in versions:
         _validate_version(v)
     _require([v.index for v in versions] == list(range(1, len(versions) + 1)), 'versions are numbered 1..n in order')
@@ -279,6 +284,40 @@ class ListedSet(NamedTuple):
         return set_key(self.species, self.level, self.moves, self.ability, self.item)
 
 
+LISTED_SET_FIELDS = ('species', 'level', 'moves', 'ability', 'item')
+SET_LIST_FIELDS = ('version', 'sets', 'weights', 'prior', 'contexts', 'source')
+
+
+def check_listed_set(s: Any) -> Any:
+    """A listed set, in the entry's order: exact type, exact length, the exact type of every field (str; level an int;
+    moves a tuple of str), then the values. Returns it."""
+    _require(type(s) is ListedSet, 'a listed set is a ListedSet')
+    _require(tuple.__len__(s) == len(LISTED_SET_FIELDS), f'a listed set has exactly {len(LISTED_SET_FIELDS)} fields')
+    for field, kind in (('species', str), ('level', int), ('moves', tuple), ('ability', str), ('item', str)):
+        _require(type(getattr(s, field)) is kind, f'listed set {field}: an exact {kind.__name__} is required')
+    _require(all(type(m) is str for m in s.moves), 'listed set moves: each an exact str')
+    _require(1 <= s.level <= 100, 'listed set level: 1 to 100')
+    return s
+
+
+def check_set_list(result: Any) -> Any:
+    """A built set list: exact type, exact length, its entry (``_validate_version``), each table an exact read-only
+    mapping, every listed set (``check_listed_set``), and the source (None or exactly a randbat source). Returns it."""
+    from .randbat import Gen3RandbatSource
+    _require(type(result) is SetList, 'a set list is a SetList')
+    _require(tuple.__len__(result) == len(SET_LIST_FIELDS), f'a set list has exactly {len(SET_LIST_FIELDS)} fields')
+    _validate_version(result.version)
+    for field in ('sets', 'weights', 'prior', 'contexts'):
+        _require(type(getattr(result, field)) is MappingProxyType, f'set list {field}: a read-only mapping is required')
+    _require(result.source is None or type(result.source) is Gen3RandbatSource,
+             'set list source: None or a randbat source is required')
+    for rows in result.sets.values():
+        _require(type(rows) is tuple, 'set list sets: each species a tuple of listed sets')
+        for row in rows:
+            check_listed_set(row)
+    return result
+
+
 class SetList(NamedTuple):
     """A version's set list (a named tuple). Per species, in list order: the listed sets, the exact per-context integer weights
     (``generator_weights.SpeciesWeights``, whose variant ids are the port's variant ids or, for an enumeration, the set
@@ -293,7 +332,9 @@ class SetList(NamedTuple):
 
     def census(self) -> dict[str, Any]:
         """The row census. For ``port`` it is ``v5_contract.source_variant_census`` of the source, unchanged; for an
-        enumeration the same fields, bound to the enumeration's ordered set keys."""
+        enumeration the same fields, bound to the enumeration's ordered set keys. The set list is checked first
+        (``check_set_list``)."""
+        check_set_list(self)
         if self.source is not None:
             from .v5_contract import source_variant_census
             return source_variant_census(self.source)

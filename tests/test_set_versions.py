@@ -335,9 +335,9 @@ class ImmutableRegistryTests(unittest.TestCase):
         bad_entry = V.SetVersion(**dict(APRIL_VALUES, name='Not An Id'))   # the raw type, bypassing set_version
         cases = (
             ([V.APRIL], 'a registry is a nonempty tuple of versions'),
-            ((tuple(V.APRIL),), 'a registry is a nonempty tuple of versions'),
+            ((tuple(V.APRIL),), 'a registry entry is a SetVersion'),
             ((bad_entry,), 'a version name is a canonical id'),
-            ((V.SetVersion(**dict(APRIL_VALUES, index=True)),), 'a version index is a positive integer'),
+            ((V.SetVersion(**dict(APRIL_VALUES, index=True)),), 'index: an exact int is required'),
         )
         for reg, message in cases:
             with self.subTest(message=message):
@@ -349,6 +349,127 @@ class ImmutableRegistryTests(unittest.TestCase):
         self.assertIn('a version has exactly the fields', str(caught.exception))
 
 
+LISTED_SET_VALUES = ('venusaur', 81, ('leechseed', 'sludgebomb', 'sleeppowder', 'synthesis'), 'overgrow', 'leftovers')
+
+
+class ValidatorChecklistTests(unittest.TestCase):
+    """The warp's validator checklist, run against every reader: exact type, then exact length before any field is read,
+    then the exact primitive type of every field, then the values; for the entry (through the registry reader), the
+    registry container, a listed set and a built set list. Values are written out in this file."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.built = V.build_set_list(registry(DECEMBER_ENTRY), 2, enumeration=FIXTURE, contexts=december_contexts())
+
+    def refused(self, call, message):
+        with self.assertRaises(Exception) as caught:
+            call()
+        self.assertIn(message, str(caught.exception))
+
+    def read(self, entry):
+        return lambda: V.registry_version((entry,), 1)
+
+    def test_a_str_like_or_bool_in_any_entry_field_is_refused(self):
+        from collections import UserString
+        for field in V.FIELDS:
+            value = APRIL_VALUES[field]
+            bad = True if field == 'index' else UserString(value)
+            with self.subTest(field=field):
+                self.refused(self.read(V.SetVersion(**dict(APRIL_VALUES, **{field: bad}))), f'{field}: an exact')
+        origin = UserString('port')
+        entry = V.SetVersion(**dict(APRIL_VALUES, origin=origin))
+        self.refused(self.read(entry), 'origin: an exact str is required')
+        self.refused(lambda: V.set_version(**dict(APRIL_VALUES, origin=UserString('port'))), 'origin: an exact str is required')
+
+    def test_an_over_long_entry_is_refused_even_after_its_extra_element_changes(self):
+        extra = []
+        entry = tuple.__new__(V.SetVersion, (*APRIL_VALUES.values(), extra))
+        self.assertIs(type(entry), V.SetVersion)
+        self.assertEqual(len(entry), 13)
+        self.refused(self.read(entry), 'a registry entry has exactly 12 fields')
+        extra.append('changed')
+        self.refused(self.read(entry), 'a registry entry has exactly 12 fields')
+        self.refused(lambda: V.set_version_registry((entry,)), 'a registry entry has exactly 12 fields')
+        self.refused(lambda: V.registry_sha256((entry,)), 'a registry entry has exactly 12 fields')
+
+    def test_a_shortened_entry_is_refused_not_an_index_error(self):
+        for length in (11, 1, 0):
+            entry = tuple.__new__(V.SetVersion, tuple(APRIL_VALUES.values())[:length])
+            with self.subTest(length=length):
+                with self.assertRaises(Exception) as caught:
+                    V.registry_version((entry,), 1)
+                self.assertIs(type(caught.exception), V.SetVersionError, repr(caught.exception))
+                self.assertIn('a registry entry has exactly 12 fields', str(caught.exception))
+
+    def test_a_subclass_entry_or_registry_is_refused(self):
+        class Entry(V.SetVersion):
+            pass
+        class Registry(tuple):
+            pass
+        self.refused(self.read(Entry(**APRIL_VALUES)), 'a registry entry is a SetVersion')
+        self.refused(lambda: V.registry_version(Registry((V.APRIL,)), 1), 'a registry is a nonempty tuple of versions')
+
+    def test_replace_with_an_invalid_value_is_refused_when_read(self):
+        from collections import UserString
+        for changes, message in ((dict(origin='latest'), 'unknown set-list origin'), (dict(name='Not An Id'), 'canonical id'),
+                                 (dict(origin=UserString('port')), 'origin: an exact str'), (dict(index=0), '0 means no list')):
+            with self.subTest(changes=changes):
+                self.refused(self.read(V.APRIL._replace(**changes)), message)
+
+    def test_a_listed_set_of_another_shape_is_refused(self):
+        good = V.ListedSet(*LISTED_SET_VALUES)
+        self.assertIs(V.check_listed_set(good), good)
+        class Sub(V.ListedSet):
+            pass
+        cases = ((tuple(LISTED_SET_VALUES), 'a listed set is a ListedSet'), (Sub(*LISTED_SET_VALUES), 'a listed set is a ListedSet'),
+                 (tuple.__new__(V.ListedSet, (*LISTED_SET_VALUES, [])), 'a listed set has exactly 5 fields'),
+                 (tuple.__new__(V.ListedSet, LISTED_SET_VALUES[:4]), 'a listed set has exactly 5 fields'))
+        for value, message in cases:
+            with self.subTest(message=message, length=len(value)):
+                self.refused(lambda: V.check_listed_set(value), message)
+
+    def test_a_listed_set_field_of_another_type_is_refused(self):
+        from collections import UserString
+        species, level, moves, ability, item = LISTED_SET_VALUES
+        cases = ((V.ListedSet(UserString(species), level, moves, ability, item), 'listed set species: an exact str'),
+                 (V.ListedSet(species, True, moves, ability, item), 'listed set level: an exact int'),
+                 (V.ListedSet(species, level, list(moves), ability, item), 'listed set moves: an exact tuple'),
+                 (V.ListedSet(species, level, moves, ability, UserString(item)), 'listed set item: an exact str'),
+                 (V.ListedSet(species, level, (UserString('leechseed'),) + moves[1:], ability, item), 'listed set moves: each an exact str'),
+                 (V.ListedSet(species, 0, moves, ability, item), 'listed set level: 1 to 100'))
+        for value, message in cases:
+            with self.subTest(message=message):
+                self.refused(lambda: V.check_listed_set(value), message)
+
+    def test_a_set_list_of_another_shape_is_refused(self):
+        self.assertIs(V.check_set_list(self.built), self.built)
+        class Sub(V.SetList):
+            pass
+        cases = ((tuple(self.built), 'a set list is a SetList'), (Sub(*self.built), 'a set list is a SetList'),
+                 (tuple.__new__(V.SetList, (*self.built, [])), 'a set list has exactly 6 fields'),
+                 (tuple.__new__(V.SetList, tuple(self.built)[:5]), 'a set list has exactly 6 fields'))
+        for value, message in cases:
+            with self.subTest(message=message, length=len(value)):
+                self.refused(lambda: V.check_set_list(value), message)
+
+    def test_a_set_list_with_a_mutable_table_a_foreign_source_or_a_bad_entry_is_refused(self):
+        built = self.built
+        cases = ((built._replace(prior=dict(built.prior)), 'set list prior: a read-only mapping'),
+                 (built._replace(contexts=dict(built.contexts)), 'set list contexts: a read-only mapping'),
+                 (built._replace(source=NS(metadata=None)), 'set list source: None or a randbat source'),
+                 (built._replace(version=built.version._replace(origin='latest')), 'unknown set-list origin'),
+                 (built._replace(sets=MappingProxyType({'x': [V.ListedSet(*LISTED_SET_VALUES)]})), 'each species a tuple of listed sets'),
+                 (built._replace(sets=MappingProxyType({'x': (V.ListedSet(*LISTED_SET_VALUES[:1], True, *LISTED_SET_VALUES[2:]),)})),
+                  'listed set level: an exact int'))
+        for value, message in cases:
+            with self.subTest(message=message):
+                self.refused(lambda: V.check_set_list(value), message)
+
+    def test_the_census_checks_the_set_list_first(self):
+        self.refused(lambda: tuple.__new__(V.SetList, (*self.built, [])).census(), 'a set list has exactly 6 fields')
+        self.refused(lambda: self.built._replace(weights=dict(self.built.weights)).census(), 'set list weights: a read-only mapping')
+
+
 class PortRefusalTests(unittest.TestCase):
     """Each check of the port build refuses with its own message. The builders it calls are replaced by stand-ins, so
     no checkout is needed; the stand-ins pass every earlier check and fail only the one under test."""
@@ -356,10 +477,12 @@ class PortRefusalTests(unittest.TestCase):
     def build(self, *, source_hash=V.APRIL.source_hash, payload=V.APRIL.payload_sha256, provenance=V.APRIL.weights_sha256,
               contexts=None, prior=None, rows='0' * 64):
         from pokezero import generator_weights, set_posterior_tables, v5_contract
-        source = NS(metadata=NS(source_hash=source_hash), universes={})
+        from pokezero.randbat import Gen3RandbatSource
+        source = Gen3RandbatSource(metadata=NS(source_hash=source_hash), universes={})   # a stand-in of the exact type
         patches = [mock.patch.object(V, '_fresh_port_source', lambda *a, **k: source),
                    mock.patch.object(V, 'source_payload_sha256', lambda s: payload),
-                   mock.patch.object(generator_weights, 'load_generator_weights', lambda s: NS(provenance=provenance, species={})),
+                   mock.patch.object(generator_weights, 'load_generator_weights',
+                                     lambda s: NS(provenance=provenance, species=MappingProxyType({}))),
                    mock.patch.object(v5_contract, 'source_variant_census', lambda s: {'source_rows_sha256': rows})]
         if contexts is not None:
             patches.append(mock.patch.object(set_posterior_tables, 'load_p1_contexts', lambda: contexts))
