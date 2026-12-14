@@ -25,6 +25,7 @@ import json
 
 SCHEMA = 'pokezero.a2.manifest.v1'
 SETSOURCE_SCHEMA = 'pokezero.a2.p_setsource_cells.v1'
+LAWDEPENDENT_SCHEMA = 'pokezero.a2.p_lawdependent_cells.v1'
 READERS = ('D', 'W', 'P')
 KINDS = {'numeric': 132, 'categorical': 41}
 TOKENS = {'field': (0, 1), 'own': (1, 7), 'opponent': (7, 13), 'move_lanes': (13, 17), 'switch_lanes': (17, 22),
@@ -409,15 +410,43 @@ def p_setsource_cells(manifest, recipe=None):
     return sorted(cells)
 
 
+def p_lawdependent_cells(manifest, recipe=None):
+    """Sorted ``<role>:<kind>:<column>`` keys of P-scope cells (tokens 0-22) whose D or W writer reads the set-posterior
+    law under the recipe, recomputed from the inventory rows' ``law_reads`` (the citations a D/W row carries with the
+    law on that the same cell and reader do not carry with it off). Lane roles report as ``actions``."""
+    document = manifest.document if isinstance(manifest, Manifest) else _validate(manifest)
+    recipe = document['december_recipe'] if recipe is None else recipe
+    cells = set()
+    for row in document.get('inventory', ()):
+        if not row.get('law_reads') or row.get('reader') not in ('D', 'W'):
+            continue
+        reads = row['law_reads']
+        if type(reads) is not list or any(type(r) is not str or ':' not in r for r in reads):
+            raise ManifestError('law_reads must be a list of path:line citations')
+        for row_recipe, role, kind, column, _ in _rows(row):
+            if row_recipe == recipe and role != 'tail':
+                cells.add(f"{'actions' if role in ACTIONS else role}:{kind}:{column}")
+    return sorted(cells)
+
+
+def check_lawdependent_cells(frozen, manifest):
+    """Refuse unless a law-dependent cell list (pokezero.a2.p_lawdependent_cells.v1) equals p_lawdependent_cells."""
+    return _check_cell_list(frozen, manifest, LAWDEPENDENT_SCHEMA, p_lawdependent_cells)
+
+
 def check_setsource_cells(frozen, manifest):
     """Refuse unless the frozen set-source cell file lists exactly the cells ``p_setsource_cells`` recomputes."""
-    if type(frozen) is not dict or frozen.get('schema') != SETSOURCE_SCHEMA:
-        raise ManifestError('a set-source cell list of schema ' + SETSOURCE_SCHEMA + ' is required')
+    return _check_cell_list(frozen, manifest, SETSOURCE_SCHEMA, p_setsource_cells)
+
+
+def _check_cell_list(frozen, manifest, schema, recompute):
+    if type(frozen) is not dict or frozen.get('schema') != schema:
+        raise ManifestError('a cell list of schema ' + schema + ' is required')
     listed = set()
     for cell in frozen.get('cells', ()):
         role, kind, columns = cell.get('role'), cell.get('kind'), cell.get('columns')
         if role not in ('field', 'own', 'opponent', 'actions', 'stats'):
-            raise ManifestError(f'set-source cells name unknown role {role!r}')
+            raise ManifestError(f'cell lists name unknown role {role!r}')
         if (kind not in KINDS or type(columns) is not list or len(columns) != 2
                 or any(type(c) is not int for c in columns) or columns[0] > columns[1]
                 or columns[0] < 0 or columns[1] >= KINDS[kind]):
@@ -425,8 +454,8 @@ def check_setsource_cells(frozen, manifest):
         if not cell.get('reads'):
             raise ManifestError('every set-source cell cites the read that puts it on the list')
         listed |= {f'{role}:{kind}:{c}' for c in range(columns[0], columns[1] + 1)}
-    expected = set(p_setsource_cells(manifest, frozen.get('recipe')))
+    expected = set(recompute(manifest, frozen.get('recipe')))
     if listed != expected:
-        raise ManifestError(f'frozen set-source cells differ from the inventory: missing {sorted(expected - listed)[:5]}, '
+        raise ManifestError(f'frozen cells ({schema}) differ from the inventory: missing {sorted(expected - listed)[:5]}, '
                             f'extra {sorted(listed - expected)[:5]}')
     return sorted(listed)

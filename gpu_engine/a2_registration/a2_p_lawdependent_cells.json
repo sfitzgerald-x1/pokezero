@@ -1,0 +1,121 @@
+{
+ "schema": "pokezero.a2.p_lawdependent_cells.v1",
+ "recipe": "sm_law3",
+ "baseline_sha": "7b8b6c40",
+ "status": "CANDIDATE (not registered): P cells whose D or W writer reads the set-posterior law under the December recipe",
+ "manifest_sha256": "10573a213f77cd7cf88b24498b9865f6cd90c93017341a105927f878144c2b6c",
+ "derivation": "law_reads on D/W rows of sm_law3: citations a cell carries under self_moves + law 3 and not under self_moves alone; law-off rows contribute nothing; tail excluded (P scope tokens 0-22)",
+ "cells": [
+  {
+   "role": "opponent",
+   "kind": "categorical",
+   "columns": [
+    9,
+    15
+   ],
+   "reads": [
+    "gpu_engine/engine_device_belief.py:177-342@7b8b6c40",
+    "gpu_engine/engine_device_belief.py:184-189",
+    "gpu_engine/engine_device_belief.py:219-241",
+    "gpu_engine/engine_device_belief.py:355@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:173-195@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188",
+    "gpu_engine/v4_encoder.py:562-570@7b8b6c40",
+    "gpu_engine/v4_encoder.py:578@7b8b6c40"
+   ]
+  },
+  {
+   "role": "opponent",
+   "kind": "categorical",
+   "columns": [
+    17,
+    29
+   ],
+   "reads": [
+    "gpu_engine/engine_device_belief.py:177-342@7b8b6c40",
+    "gpu_engine/engine_device_belief.py:184-189",
+    "gpu_engine/engine_device_belief.py:219-241",
+    "gpu_engine/engine_device_belief.py:355@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:173-195@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188",
+    "gpu_engine/v4_encoder.py:562-570@7b8b6c40",
+    "gpu_engine/v4_encoder.py:578@7b8b6c40"
+   ]
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    43,
+    47
+   ],
+   "reads": [
+    "gpu_engine/engine_device_belief.py:177-342@7b8b6c40",
+    "gpu_engine/engine_device_belief.py:184-189",
+    "gpu_engine/engine_device_belief.py:219-241",
+    "gpu_engine/engine_device_belief.py:355@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:173-195@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188",
+    "gpu_engine/v4_encoder.py:562-570@7b8b6c40",
+    "gpu_engine/v4_encoder.py:578@7b8b6c40"
+   ]
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    63,
+    71
+   ],
+   "reads": [
+    "gpu_engine/engine_device_belief.py:177-342@7b8b6c40",
+    "gpu_engine/engine_device_belief.py:184-189",
+    "gpu_engine/engine_device_belief.py:219-241",
+    "gpu_engine/engine_device_belief.py:355@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:173-195@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188",
+    "gpu_engine/v4_encoder.py:562-570@7b8b6c40",
+    "gpu_engine/v4_encoder.py:578@7b8b6c40"
+   ]
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    79,
+    87
+   ],
+   "reads": [
+    "gpu_engine/engine_device_belief.py:177-342@7b8b6c40",
+    "gpu_engine/engine_device_belief.py:184-189",
+    "gpu_engine/engine_device_belief.py:219-241",
+    "gpu_engine/engine_device_belief.py:355@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:173-195@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188",
+    "gpu_engine/v4_encoder.py:562-570@7b8b6c40",
+    "gpu_engine/v4_encoder.py:578@7b8b6c40"
+   ]
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    120,
+    120
+   ],
+   "reads": [
+    "gpu_engine/engine_device_observation.py:349-350@7b8b6c40",
+    "gpu_engine/engine_device_observation.py:359@7b8b6c40",
+    "gpu_engine/engine_device_observation.py:468-472@7b8b6c40",
+    "gpu_engine/engine_device_observation.py:547@7b8b6c40",
+    "gpu_engine/engine_device_public_hooks.py:752@7b8b6c40",
+    "gpu_engine/engine_device_public_hooks.py:776@7b8b6c40",
+    "gpu_engine/engine_device_public_hooks.py:796@7b8b6c40",
+    "gpu_engine/engine_device_public_hooks.py:845@7b8b6c40",
+    "gpu_engine/v4_assembly.py:64-77@7b8b6c40",
+    "gpu_engine/v4_encoder.py:658-662@7b8b6c40",
+    "gpu_engine/v4_encoder.py:663-666@7b8b6c40"
+   ]
+  }
+ ]
+}

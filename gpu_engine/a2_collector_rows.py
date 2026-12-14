@@ -136,9 +136,10 @@ def compare_rows(forced, real):
     return diffs
 
 
-def make_twin_lane(base, *, seed=0, log=None):
+def make_twin_lane(base, *, seed=0, log=None, stream=None):
     """A CollectorLane subclass (``base`` is the runner's CollectorLane) that steps a forced and a real-actor collector
-    in lock step and appends every difference to ``log`` (a list)."""
+    in lock step and appends every difference to ``log`` (a list), and to ``stream`` (a text file, one JSON line per
+    tick, flushed) when given, so a run that stops early keeps every finished tick."""
     log = [] if log is None else log
 
     class RealLane(base):
@@ -180,8 +181,12 @@ def make_twin_lane(base, *, seed=0, log=None):
             diffs = compare_frames(forced.frames, real.frames) + compare_rows(forced.rows, real.rows)
             if forced.status != real.status:
                 diffs.append(dict(field='status', kind='value', forced=forced.status, real=real.status))
-            log.append(dict(tick=self.ticks, policy=[int(x) for x in np.asarray(policy_actions).reshape(-1)],
-                            rows=len(forced.rows), diffs=diffs))
+            entry = dict(tick=self.ticks, policy=[int(x) for x in np.asarray(policy_actions).reshape(-1)],
+                         rows=len(forced.rows), diffs=diffs)
+            log.append(entry)
+            if stream is not None:
+                stream.write(json.dumps(entry, sort_keys=True) + '\n')
+                stream.flush()
             self.ticks += 1
             return forced
 
@@ -194,14 +199,12 @@ def run(argv, out_log, *, seed=0):
     from . import observation_parity_gate as gate
     log = []
     saved = gate.CollectorLane
-    gate.CollectorLane = make_twin_lane(saved, seed=seed, log=log)
-    try:
-        gate.main(argv)
-    finally:
-        gate.CollectorLane = saved
     with open(out_log, 'w', encoding='utf-8') as stream:
-        for entry in log:
-            stream.write(json.dumps(entry, sort_keys=True) + '\n')
+        gate.CollectorLane = make_twin_lane(saved, seed=seed, log=log, stream=stream)
+        try:
+            gate.main(argv)
+        finally:
+            gate.CollectorLane = saved
     return len(log), sum(1 for entry in log if entry['diffs'])
 
 

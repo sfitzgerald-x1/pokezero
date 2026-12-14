@@ -266,6 +266,25 @@ class ManifestTests(unittest.TestCase):
         with self.assertRaises(m.ManifestError):
             m.Manifest(broken)
 
+    def test_law_dependent_cells_from_law_reads(self):
+        document = copy.deepcopy(self.document)
+        document['inventory'] = [
+            dict(recipe='law', role='opponent', kind='categorical', columns=[9, 11], reader='W', writers=['a.py:1'],
+                 law_reads=['law.py:5']),
+            dict(recipe='law', role='tail', kind='numeric', columns=[0, 2], reader='D', writers=['b.py:1'], law_reads=['law.py:6']),
+            dict(recipe='law', role='opponent', kind='numeric', columns=[1, 1], reader='P', writers=['c.py:1'], law_reads=['law.py:7']),
+            dict(recipe='off', role='opponent', kind='numeric', columns=[2, 2], reader='D', writers=['d.py:1'], law_reads=['law.py:8'])]
+        self.assertEqual(m.p_lawdependent_cells(document), ['opponent:categorical:10', 'opponent:categorical:11',
+                                                            'opponent:categorical:9'])
+        frozen = dict(schema=m.LAWDEPENDENT_SCHEMA, recipe='law',
+                      cells=[dict(role='opponent', kind='categorical', columns=[9, 11], reads=['law.py:5'])])
+        self.assertEqual(len(m.check_lawdependent_cells(frozen, document)), 3)
+        with self.assertRaises(m.ManifestError):
+            m.check_lawdependent_cells(dict(frozen, schema=m.SETSOURCE_SCHEMA), document)
+        broken = copy.deepcopy(document); broken['inventory'][0]['law_reads'] = ['no citation']
+        with self.assertRaises(m.ManifestError):
+            m.p_lawdependent_cells(broken)
+
     def test_helper_imports_only_the_standard_library(self):
         source = (ROOT / 'gpu_engine' / 'a2_manifest.py').read_text()
         imports = [line.split()[1] for line in source.splitlines() if line.startswith(('import ', 'from '))]
