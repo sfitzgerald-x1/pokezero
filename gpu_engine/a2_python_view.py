@@ -76,7 +76,10 @@ class PythonOwner:
         from .a2_python_constructed import consuming, install_dex_probe
         install_dex_probe()
         try:
-            from pokezero.live_protocol_actor import PythonBackend
+            from pokezero import live_protocol_actor
+            # The comparison's reference-only Python view where the tree has one (it alone may encode under a declared
+            # set-posterior law, and no actor can take it); the production backend otherwise.
+            PythonBackend = getattr(live_protocol_actor, 'PythonReferenceBackend', live_protocol_actor.PythonBackend)
             self.contract, config = _bindings(readers, python_config)
             if not allow_undeclared:
                 # P reads the declared set source W and D read: a plain configuration would load the checkout's own
