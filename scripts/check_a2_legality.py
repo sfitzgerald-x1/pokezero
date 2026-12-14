@@ -28,6 +28,13 @@ SOURCE_HASH = 'c77b19b6990ed2e5'
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def scenario_digest(scenario: dict) -> str:
+    """The scenario's identity for receipts: sha256 of its canonical JSON without the a2_status key (which records
+    the receipts themselves): json.dumps(sort_keys=True, separators=(',', ':'), ensure_ascii=False), UTF-8."""
+    body = {k: v for k, v in scenario.items() if k != 'a2_status'}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode('utf-8')).hexdigest()
+
+
 def _recorded(path: Path, scenario: dict):
     if 'randbat_variants' in scenario:
         return scenario['randbat_variants']
@@ -61,7 +68,8 @@ def check(paths, set_root, node):
         path = Path(raw)
         scenario = json.loads(path.read_text())
         recorded = _recorded(path, scenario)
-        entry = dict(scenario=str(path), sha256=hashlib.sha256(path.read_bytes()).hexdigest(), members=[], problems=[])
+        entry = dict(scenario=str(path), scenario_digest=scenario_digest(scenario),
+                     digest_rule='sha256 of canonical JSON without a2_status', members=[], problems=[])
         if recorded is None:
             entry['problems'].append('no randbat_variants recorded')
         for side, team in enumerate(scenario['teams']):
