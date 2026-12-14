@@ -530,3 +530,24 @@ def test_a_p_owner_refused_at_construction_leaves_the_count_short(real, env):
     seal.check_p_owner(SimpleNamespace(backend=None, refusal=dict(reason='x'), owner='p1', case='t'))
     record = seal.final(p_owners_expected=1)
     assert not record['complete'] and record['p_owners_checked'] == 0
+
+
+def test_consumed_from_readers_reaches_the_readers_objects(real, env):
+    """The extraction the runner uses: every object comes from the readers themselves (catalog, factory and adapter
+    catalogs, the P config), and a factory holding another vocabulary refuses."""
+    from gpu_engine.observation_parity_gate import Readers
+    base = consumed(real)
+    catalog = SimpleNamespace(vocabulary=real.vocabulary, source=real.compiled, dex=real.dex,
+                              masks=SimpleNamespace(set_posterior_law=None))
+    python_config = SimpleNamespace(category_vocab=real.vocabulary, showdown_root=real.root, node_binary=NODE)
+    readers = Readers(catalog=catalog, contract=base.contract, source=real.source, metadata={}, engine=None,
+                      tables=SimpleNamespace(belief=None), adapter=SimpleNamespace(catalog=catalog),
+                      model_config=base.model_config, labels=None, bindings=base.bindings,
+                      factory=SimpleNamespace(catalog=catalog), python_config=python_config, observe=None,
+                      recipe={'learner': 'selfplay'}, source_binding='DECLARED')
+    c = CC.consumed_from_readers(readers, node_paths=dict(runner=NODE, python_config=NODE))
+    assert c.mode == 'declared' and sorted(c.vocabularies) == ['python_config', 'w_adapter', 'w_factory']
+    assert CC.check_consumed(c, env.reg).final(p_owners_expected=0)['complete']
+    readers = readers._replace(factory=SimpleNamespace(catalog=SimpleNamespace(vocabulary=fresh_vocabulary(real))))
+    c = CC.consumed_from_readers(readers, node_paths=dict(runner=NODE))
+    refuses('REFUSE_CONSUMED_BINDING', 'binding.shared', lambda: CC.check_consumed(c, env.reg))
