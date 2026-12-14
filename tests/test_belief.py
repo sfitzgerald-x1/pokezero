@@ -1850,18 +1850,12 @@ class SleepRefundAtDepartureTest(unittest.TestCase):
             self.engine(lines + _OUT, None)
 
     def test_rule_lookup_reads_the_registered_rules(self) -> None:
-        from types import MappingProxyType
-
-        from pokezero import belief as belief_module
+        from pokezero import replay_rules
         from pokezero.belief import sleep_refund_at_departure
 
-        table = belief_module._SLEEP_REFUND_AT_DEPARTURE
-        self.assertIs(type(table), MappingProxyType)
-        self.assertEqual(dict(table), {APRIL_REVISION: False, DECEMBER_REVISION: True})
-        with self.assertRaises(TypeError):
-            table[APRIL_REVISION] = True  # type: ignore[index]
-        # The rule rows keep their three fields, which the device PP ledger's row check counts.
-        self.assertEqual(len(belief_module._SimulatorRules._fields), 3)
+        # The rule is the replay-rule registry's sleep_skipped_time_refund field; the ledger keeps no table of its own.
+        for revision, refund in ((APRIL_REVISION, "switch_in"), (DECEMBER_REVISION, "switch_out")):
+            self.assertEqual(replay_rules.described_rules(revision).sleep_skipped_time_refund, refund)
         import importlib.util
 
         if importlib.util.find_spec("jax"):
