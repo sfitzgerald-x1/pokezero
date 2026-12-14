@@ -1213,7 +1213,7 @@ class ContractSimulatorRevisionReplayTests(unittest.TestCase):
         snap_dec = _replay_through_python_backend(_dec_contract(), DEC_REV)
 
         def _snorlax_uses(snap):
-            for mon in snap.revealed_by_side['p2']:
+            for mon in snap.side('p2'):
                 if mon.species == 'Snorlax':
                     return dict(mon.move_uses)
             self.fail('Snorlax missing from p2 belief snapshot')
@@ -1300,7 +1300,7 @@ class ContractSimulatorRevisionReplayTests(unittest.TestCase):
         fake_env.terminal = lambda: NS(winner='p1', reason='normal')
         fake_env.close = lambda: None
         fake_env.owner_lines = {'p1': [], 'p2': []}
-        fake_env.protocol_lines = []
+        fake_env._lines = []
         fake_actor = NS(battle_id='b', generation=0, prefix_sha256='0' * 64,
                         begin_game=lambda **kw: None, close=lambda: None)
         f_april = NS(contract=april, actor=lambda rt: fake_actor)
