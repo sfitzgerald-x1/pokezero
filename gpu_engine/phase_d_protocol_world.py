@@ -349,27 +349,22 @@ def _perish_counts(lines):
 
 
 def _encore_adds_unqueued_turn(simulator_revision):
-    """Whether Gen 3 Encore's onStart adds one turn when its target has no move queued, at the world's simulator revision. The
-    belief ledger's rule rows have no Encore field, so this one literal table, read only here, holds it:
-    - f76228a1: yes. data/mods/gen3 and gen4 inherit data/moves.ts encore.condition.onStart, which ends with
-      `if (!this.queue.willMove(target)) this.effectState.duration!++`.
-    - 24c80eef: no. data/mods/gen4/moves.ts:405-416 overrides onStart without that increment (gen3 inherits it), so the count
-      is the roll D = random(3, 7) alone (data/mods/gen3/moves.ts:256-258), whether or not the target still has a move queued.
+    """Whether Gen 3 Encore's onStart adds one turn when its target has no move queued, at the world's simulator revision: the
+    replay-rule registry's encore_without_queued_move for it (pokezero.replay_rules: extra_turn adds it, no_extra_turn does not;
+    its sources cite each revision's Encore code). The one lookup of that rule in this module.
     A missing or unregistered revision refuses (SimulatorRevisionError)."""
-    from pokezero.belief import SimulatorRevisionError,_registered_simulator_revision
-    table={'f76228a1354b5d0f307ca2d16101294ad3a2308b':True,'24c80eefdadc02bbcac1d3a3e69c9f89dad244f7':False}
-    revision=_registered_simulator_revision(simulator_revision)
-    if revision not in table:
-        raise SimulatorRevisionError(f'PUBLIC_ENCORE_SIMULATOR_REVISION_REQUIRED: Encore\'s count differs between the registered '
-            f'simulator revisions; got {simulator_revision!r}')
-    return table[revision]
+    from pokezero.belief import SimulatorRevisionError,replay_rules_of
+    if simulator_revision is None:
+        raise SimulatorRevisionError('PUBLIC_ENCORE_SIMULATOR_REVISION_REQUIRED: Encore\'s count differs between the registered '
+            'simulator revisions; got None')
+    return replay_rules_of(simulator_revision,needed_for="Encore's count").encore_without_queued_move=='extra_turn'
 
 
 def encore_support(k,b,*,simulator_revision):
     """The remaining Encore count Showdown can hold after k residuals since the start, at the world's simulator revision. Gen 3
-    rolls D = random(3, 7) (data/mods/gen3/moves.ts); at f76228a1 onStart adds one (e = b) when the target no longer has a queued
-    move (data/moves.ts: !this.queue.willMove(target)), which b = 1 stands for: the target had already acted that turn
-    (_encore_facts); at 24c80eef nothing is added (e = 0, whatever b is: _encore_adds_unqueued_turn). Each residual decrements
+    rolls D = random(3, 7) (data/mods/gen3/moves.ts); under the registry's extra_turn onStart adds one (e = b) when the target no
+    longer has a queued move (data/moves.ts: !this.queue.willMove(target)), which b = 1 stands for: the target had already acted
+    that turn (_encore_facts); under no_extra_turn nothing is added (e = 0, whatever b is: _encore_adds_unqueued_turn). Each residual decrements
     before the end check. Still active after k residuals means D + e > k, so the remaining count r = D + e - k is uniform on this
     support (empty: the lines contradict an active Encore). Pre-registered against Showdown's measured counts at both revisions
     (tests/fixtures/phase_d_held_volatiles)."""
