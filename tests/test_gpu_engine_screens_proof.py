@@ -314,7 +314,7 @@ class FieldExtensionTests(unittest.TestCase):
         on = self.catalog(True);t = on.device
         # The extended tables carry the original fields only: no duration operand a caller could swap under the binding.
         self.assertEqual(public_field.ScreenFieldTables._fields, public_field.FieldTables._fields)
-        with self.assertRaises(ValueError):t._replace(screens=jnp.asarray(4, jnp.int32))
+        with self.assertRaises((TypeError, ValueError)):t._replace(screens=jnp.asarray(4, jnp.int32))   # TypeError from 3.13
         state = public_field.initialize(1, t)
         state, ok = public_field.apply(state, t, operation=public_field.LIGHT_SCREEN, side=1, value=1, producer_binding=t.binding)
         self.assertTrue(bool(ok[0]))
