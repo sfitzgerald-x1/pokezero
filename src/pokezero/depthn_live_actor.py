@@ -272,10 +272,11 @@ class Client:
     oracle_lambda=None
     reply_scope=None
     search_tables=None   # the request's search-table pin identity {name, sha256}; None sends no field (the default pin)
+    set_source=None   # the request's home set source identity {name, sha256}; None sends no field (the default home)
 
     def __init__(self,host,port,*,rung,deadline_seconds=3.,reserve_seconds=.15,retry_on_timeout=False,search_depth=None,
                  reply_model=None,battle_tag=None,oracle_mode=None,oracle_lambda=None,reply_scope=None,retry_wire_budget_seconds=None,ladder_timer=False,
-                 search_tables=None):
+                 search_tables=None,set_source=None):
         if (rung not in CLIENT_RUNGS or type(host)is not str or not host or type(port)is not int or not 0<port<65536
                 or any(type(x)not in (int,float)or not math.isfinite(x)for x in (deadline_seconds,reserve_seconds))
                 or not 0<deadline_seconds<=60 or not 0<=reserve_seconds<deadline_seconds):
@@ -316,6 +317,7 @@ class Client:
         self.oracle_lambda = oracle_lambda
         self.reply_scope = reply_scope
         self.search_tables = request_search_tables(search_tables)
+        self.set_source = request_set_source(set_source)
         self._oracle_lock = threading.Lock()
         self._bound_oracle = None
         # A slow lookup or a second dead address must never spend a decision's budget:
@@ -354,8 +356,10 @@ class Client:
         return snapshot.battle_id if self.battle_tag is None else f'{snapshot.battle_id}~{self.battle_tag}'
 
     def tables(self):
-        """The request's search_tables field: the pin a non-default server must serve, absent for the default pin."""
-        return {} if self.search_tables is None else dict(search_tables=dict(self.search_tables))
+        """The request's search_tables field (the pin a non-default server must serve, absent for the default pin) and its
+        set_source field (the declared home the server's root encoder must be built on, absent for the default home)."""
+        return {**({} if self.search_tables is None else dict(search_tables=dict(self.search_tables))),
+                **({} if self.set_source is None else dict(set_source=dict(self.set_source)))}
 
     def mode(self):
         return {**({}if self.search_depth is None else dict(search_depth=self.search_depth,reply_model=self.reply_model)),
@@ -521,6 +525,9 @@ class Client:
         # be the pin asked for (absent for the default), never another server's.
         if status=='COMPLETE' and response.get('search_tables')!=request.get('search_tables'):
             raise ValueError('response search tables differ from the request')
+        # Likewise the home set source: a COMPLETE response names exactly the declared home asked for (absent for the default).
+        if status=='COMPLETE' and response.get('set_source')!=request.get('set_source'):
+            raise ValueError('response set source differs from the request')
         if self.oracle_mode is not None or request.get("reply_model") == "FP":
             action_oracle = self.oracle_mode is not None and "action" in foulplay_oracle.MODE_KEYS[self.oracle_mode]
             if not action_oracle and _contains_field(response, "oracle_coverage"):
@@ -561,6 +568,16 @@ def request_search_tables(name):
     except search_tables.SearchTableError as error:raise ValueError(str(error))from None
     if pin.name==search_tables.DEFAULT_SEARCH_TABLES:return None
     return MappingProxyType(dict(name=pin.name,sha256=pin.sha256))
+
+
+def request_set_source(name):
+    """A client's set_source field: None (the default home: no field, so a default client's requests are unchanged) or a
+    declared set source's compact {name, sha256} identity (the pin and its lineage digest, from the lineage registry),
+    which a server whose root encoder is built on that home requires exactly."""
+    if name is None:return None
+    from . import set_source as declared
+    record=declared.lineage(declared.check(name,context='search client'))
+    return MappingProxyType(dict(name=record.pin,sha256=record.sha256))
 
 
 def request_kind(legal_action_mask):

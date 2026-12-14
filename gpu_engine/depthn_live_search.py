@@ -176,6 +176,7 @@ REPLY_SCOPES=('tree','root')   # module docstring, Reply scope: tree, the one co
 DEFAULT_REPLY_SCOPE='tree'
 SCOPE_KEY='reply_scope'   # a request's optional reply scope (any search; absent: the search's default)
 SEARCH_TABLES_KEY='search_tables'   # a request's optional search-table pin (search_world_source.request_problem)
+HOME_KEY='set_source'   # a declared home's requests name it (search_world_source.home_problem); unexpected on a default server
 FATAL=(MemoryError,)
 WARMUP_BUDGET=3600.
 _DEFAULT=object()   # _price's below: the search's default mode's below-root reply model
@@ -186,6 +187,7 @@ def protocol_request(request):
     p={k:request[k] for k in PROTOCOL_KEYS}
     if 'oracle' in request:p['oracle']=request['oracle']
     if SEARCH_TABLES_KEY in request:p[SEARCH_TABLES_KEY]=request[SEARCH_TABLES_KEY]   # checked again by prepare_root
+    if HOME_KEY in request:p[HOME_KEY]=request[HOME_KEY]   # checked again by prepare_root
     return p
 
 
@@ -609,6 +611,8 @@ class DepthNLiveSearch:
         source=getattr(constructor,'source',None)
         pin=None if source is None else pin_of(source)
         if pin is not None:field=dict(field,search_tables=pin.identity())
+        from .search_world_source import home_field   # a declared home's responses name it ({} for the default)
+        field=dict(field,**home_field(getattr(constructor,'set_source',None)))
         self._world_prior_memo=(constructor,field)
         return field
 
@@ -640,7 +644,10 @@ class DepthNLiveSearch:
     def _admit(self,request,n):
         """(response row, refusal): the request's response skeleton (a batch of n) and its bad_request refusal, or None."""
         rid=request.get('request_id')if isinstance(request,dict)else None
-        row=self._response(rid if type(rid)is str else None,n);problem=self._problem(request)
+        row=self._response(rid if type(rid)is str else None,n)
+        home=getattr(getattr(self,'constructor',None),'set_source',None)   # the declared home set source (None: the default)
+        # A declared home's requests carry its key (checked below, home_problem); a default server's contract is unchanged.
+        problem=self._problem(request if home is None or not isinstance(request,dict) else{k:v for k,v in request.items()if k!=HOME_KEY})
         if isinstance(request,dict) and 'oracle' in request and not getattr(getattr(self,'constructor',None),'allow_oracle',False):
             problem=problem or'ORACLE_NOT_SERVED: this server does not accept oracle requests (start it with --allow-oracle)'
         elif isinstance(request,dict) and 'oracle' in request:
@@ -657,6 +664,9 @@ class DepthNLiveSearch:
         if problem is None:   # a request names exactly the search tables this server serves (none: the default)
             from .search_world_source import request_problem
             problem=request_problem(request,getattr(getattr(self,'constructor',None),'source',None))
+        if problem is None:   # a declared home's requests name exactly it (None: never asked)
+            from .search_world_source import home_problem
+            problem=home_problem(request,home)
         if problem is None:
             mode,problem=self._mode(request)
             # The oracle prices the root opponent decision only, at any served depth and under any served reply model (O
@@ -1068,6 +1078,8 @@ class DepthNLiveSearch:
         keys=PROTOCOL_KEYS[2:];pool=[];listed=[]
         from .search_world_source import request_field
         pin_field=request_field(getattr(getattr(self,'constructor',None),'source',None))   # {} for the default search tables
+        from .search_world_source import home_field
+        pin_field=dict(pin_field,**home_field(getattr(getattr(self,'constructor',None),'set_source',None)))   # a declared home's
         for r in requests:
             if not isinstance(r,dict)or any(k not in r for k in keys):raise ValueError('saved requests with '+', '.join(keys)+' required')
             pool.append(dict({k:r[k]for k in keys},**pin_field))   # every warmup request names the served search tables

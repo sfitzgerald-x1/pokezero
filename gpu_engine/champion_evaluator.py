@@ -292,24 +292,33 @@ class V2ArchiveEvaluator:
 
 
 def load_v2(path, *, expected_archive_sha256, expected_checkpoint_sha256, expected_category_vocabulary_sha256,
-            expected_label_vocabulary_sha256, precision='bfloat16', search_calc13=False):
+            expected_label_vocabulary_sha256, precision='bfloat16', search_calc13=False, expected_set_source=None):
     """v5_model.load of a committed V2 actor archive (every binding explicit) as a V2ArchiveEvaluator. v5_model.load also checks
     the archive's own declarations for internal consistency (the law key with its hash, the calculator's layer against its
-    tables); what the server serves is check_v2_declarations'."""
+    tables) and refuses an archive whose declared set source is not `expected_set_source` (the server's home; None: the
+    default), naming both; what the server serves is check_v2_declarations'."""
     if precision not in PRECISIONS.values():raise ValueError(f'V2 evaluator precision in {tuple(PRECISIONS.values())} required')
     from . import v5_model
     params, config, meta = v5_model.load(path, expected_archive_sha256=expected_archive_sha256,
         expected_checkpoint_sha256=expected_checkpoint_sha256, expected_category_vocabulary_sha256=expected_category_vocabulary_sha256,
-        expected_label_vocabulary_sha256=expected_label_vocabulary_sha256, enable_v5=True)
+        expected_label_vocabulary_sha256=expected_label_vocabulary_sha256, enable_v5=True,
+        **({} if expected_set_source is None else dict(expected_set_source=expected_set_source)))
     return V2ArchiveEvaluator(params, config, meta, precision, search_calc13=search_calc13)
 
 
 def check_v2_binding(evaluator, catalog):
-    """A V2 archive evaluator against the search's encoder catalog: the routing contract's category vocabulary (sha256 and the
-    archive's size) and feature masks, and the archive's own self_moves declaration equal to the catalog's. ValueError otherwise."""
+    """A V2 archive evaluator against the search's encoder catalog: the archive's declared set source must be the catalog's
+    home (the declared set source whose lineage has the catalog source's hash; None: the default), by name; then the
+    routing contract of the archive's own set source (ActorContract.for_set_source: the champion's for the default) for the
+    category vocabulary (sha256 and the archive's size) and feature masks, and the archive's own self_moves declaration
+    equal to the catalog's. ValueError otherwise."""
+    from pokezero import set_source as declared_source
     from pokezero.live_protocol_actor import ActorContract, _mask_values, _vocab_sha
     from pokezero.checkpoint_self_moves import archive_self_moves
-    contract = ActorContract.champion()
+    archived = declared_source.read_declaration(evaluator.meta, context='V2 archive')[0]
+    declared_source.require_equal(archived, declared_source.name_of_source_hash(getattr(getattr(catalog, 'source', None), 'source_hash', None)),
+        context='the V2 archive against the search encoder catalog\'s home set source')
+    contract = ActorContract.for_set_source(archived)
     if _vocab_sha(catalog.vocabulary) != contract.category_vocab_sha256 or catalog.vocabulary.size != evaluator.config.category_vocab_size:
         raise ValueError('the search encoder catalog\'s category vocabulary is not the V2 archive\'s (sha256 or size)')
     if _mask_values(catalog.masks) != contract.feature_masks:
@@ -341,7 +350,7 @@ def catalog_law_declaration(catalog):
     return live_rule(catalog)
 
 
-def check_v2_declarations(evaluator, catalog, *, set_posterior_law=None, k1=None):
+def check_v2_declarations(evaluator, catalog, *, set_posterior_law=None, k1=None, set_source=None):
     """The archive's declarations against what this server serves; ValueError naming the first mismatch. Exact comparisons
     through the declaration helpers, no tolerance:
     - law: the search encoder catalog must encode the served law (catalog.masks.set_posterior_law: a server whose constructor
@@ -352,13 +361,17 @@ def check_v2_declarations(evaluator, catalog, *, set_posterior_law=None, k1=None
       and an archive without the layer refuses one. On, v5_calc_model.check_declaration (this source's layer version, blocks and
       calculator contract: v5_calc.VERSION and its normalisation) and the archive's declared K1 entry must equal
       v5_calc_model.k1_declaration(k1, set_posterior_law) (the payload's sha256, prior, source hash and class sizes, the law, its
-      hash and held column). The archive's tables are already held to its declaration's tables_sha256 by v5_model.load."""
+      hash and held column). The archive's tables are already held to its declaration's tables_sha256 by v5_model.load.
+    `set_source`: the server's home set source (None: the default); the law hash and the K1 entry are the ones bound to its
+    prior and source (posterior_law_flag.run_declaration, v5_calc_model.k1_declaration)."""
     from pokezero import v5_calc_model as v5_layer
     from pokezero.posterior_law_flag import check as check_law, read_declaration, require_equal_declaration, run_declaration
     meta = evaluator.meta;check_law(set_posterior_law, context='served set_posterior_law')
+    from pokezero import set_source as declared_source
+    home = declared_source.check(set_source, context='served set source')
     archive_law = read_declaration(meta, context='V2 archive')
     if archive_law[0] != set_posterior_law:
-        require_equal_declaration(archive_law, run_declaration(set_posterior_law),
+        require_equal_declaration(archive_law, run_declaration(set_posterior_law, *(() if home is None else (home,))),
             context='the V2 archive against the server\'s --set-posterior-law (version, law hash)')
     catalog_law = getattr(catalog.masks, 'set_posterior_law', None)
     if catalog_law != set_posterior_law:
@@ -374,7 +387,7 @@ def check_v2_declarations(evaluator, catalog, *, set_posterior_law=None, k1=None
     if k1 is None:raise ValueError('the V2 archive declares the v5 calculator layer: --v5-calc-k1 and --v5-calc-k1-sha256 required')
     try:v5_layer.check_declaration(declared)
     except ValueError as error:raise ValueError(f'the V2 archive\'s calculator declaration: {error}')from None
-    expected = v5_layer.k1_declaration(k1, set_posterior_law=set_posterior_law)
+    expected = v5_layer.k1_declaration(k1, set_posterior_law=set_posterior_law, **({} if home is None else dict(set_source=home)))
     got = (declared.get('calc') or {}).get('k1')
     if got != expected:
         differs = sorted(k for k in set(expected) | set(got or {}) if (got or {}).get(k) != expected.get(k))
@@ -467,11 +480,15 @@ def load_v2_from_arguments(args, catalog):
     if not getattr(args, 'v2_archive', None):return None
     from pokezero.v5_phasec import category_binding
     k1 = read_k1(args.v5_calc_k1, args.v5_calc_k1_sha256) if getattr(args, 'v5_calc_k1', None) else None
+    # The server's home set source (args.set_source: the archive's declaration, read before the constructor was built;
+    # None: the default, every call below exactly as before).
+    home = getattr(args, 'set_source', None)
     evaluator = load_v2(args.v2_archive, expected_archive_sha256=args.v2_archive_sha256, expected_checkpoint_sha256=args.v2_checkpoint_sha256,
         expected_category_vocabulary_sha256=category_binding(catalog.vocabulary),
         expected_label_vocabulary_sha256=args.v2_label_vocabulary_sha256, precision=PRECISIONS[args.v2_precision or 'bf16'],
-        search_calc13=getattr(args, 'v2_search_calc13', False))
-    check_v2_declarations(evaluator, catalog, set_posterior_law=getattr(args, 'set_posterior_law', None), k1=k1)
+        search_calc13=getattr(args, 'v2_search_calc13', False), **({} if home is None else dict(expected_set_source=home)))
+    check_v2_declarations(evaluator, catalog, set_posterior_law=getattr(args, 'set_posterior_law', None), k1=k1,
+        **({} if home is None else dict(set_source=home)))
     check_v2_self_moves(evaluator, catalog, bool(getattr(args, 'self_moves', False)))
     check_v2_binding(evaluator, catalog)
     return evaluator

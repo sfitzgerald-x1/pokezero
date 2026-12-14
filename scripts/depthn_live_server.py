@@ -49,6 +49,15 @@ server serves (champion_evaluator.check_v2_declarations): its law (version and h
 law the constructor's catalog encodes, and its v5 calculator declaration against --v5-calc-k1 (the K1 payload, its bytes held to
 --v5-calc-k1-sha256) under that law; then its vocabulary, masks and self_moves against the catalog (check_v2_binding). READY records
 the archive's declarations.
+Home set source (--set-source NAME --set-source-root ROOT; docs/set_source.md): the set source the root encoder is built on is
+the served V2 archive's own declaration, read in main before the prepare workers start or the constructor is built
+(resolve_set_source; a caller of build() that skips it is still refused by name when the archive is loaded, because the
+archive must then declare the set source args.set_source names, v5_model.load's expected_set_source). An archive that declares none
+is served exactly as before (the default, pinned). A declared archive needs --set-source-root (the pin's built checkout, a
+separate argument from --showdown-root, the mechanics checkout; neither is inferred from the other), and --set-source, when
+given, must equal the declaration. The constructor then encodes with the home's tables (phase_d_protocol_constructor
+.load_home_inputs), the worlds default to the home's own source (--search-tables naming the home itself is refused), READY
+records set_source, every request must name it, and the compilation cache is a home-specific subdirectory.
 Per-request modes (--search-depths 1,2[,3] and/or --reply-model NAME ARCHIVE SHA256 CHECKPOINT_SHA256, repeatable; off by default):
 a request may name its search_depth and reply_model (O, the evaluator's own policy, is always served), each defaulting to
 --default-search-depth / --default-reply-model (depthn_live_search's module docstring, Modes). Serial prepare only. Depth 3 prices
@@ -456,6 +465,10 @@ def parser():
         'generator the hidden worlds are drawn from. pinned (default) is the model\'s own; another pin needs --search-tables-root and '
         'changes the hidden worlds only (the root encoder stays on pinned), and serves law 3 only (see check_search_tables_arguments)')
     p.add_argument('--search-tables-root',default=None,help='the verified built Showdown checkout of a non-default --search-tables pin')
+    p.add_argument('--set-source',default=None,help='the home set source (pokezero.set_source) the served --v2-archive declares; '
+        'optional, but when given it must equal the archive\'s declaration (the home is always read from the archive)')
+    p.add_argument('--set-source-root',default=None,help='the built checkout of the archive\'s declared set source (required '
+        'with a declared archive; never the mechanics checkout by inference)')
     from gpu_engine.public_opponent_levels import WARNING as public_level_warning
     p.add_argument('--experimental-public-level-worlds',action='store_true',help='Off by default. '+public_level_warning)
     p.add_argument('--world-prior',choices=('model','legacy','law3','law3-uncapped','joint','archived'),default='model',help='the belief the opponent\'s '
@@ -638,11 +651,64 @@ def modes_on(args):
     return getattr(args,'default_reply_model',None)is not None
 
 
+def archive_home(path):
+    """The set source a V2 actor archive's metadata declares (None: the default), read with numpy before anything heavy loads
+    and only to choose the constructor's home: v5_model.load later binds the archive's digest and refuses any set source that
+    is not the server's (champion_evaluator.load_v2's expected_set_source)."""
+    import numpy as np
+    from pokezero.set_source import read_declaration
+    with np.load(path,allow_pickle=False) as archive:
+        metadata=json.loads(archive['metadata_json'].tobytes())
+    if type(metadata) is not dict:raise ValueError('a V2 archive metadata object required')
+    return read_declaration(metadata,context='v5 archive')[0]
+
+
+def check_set_source_arguments(p,args):
+    """--set-source and --set-source-root go with --v2-archive (the champion archive is built on the default set source);
+    --set-source, when given, names a declarable set source. The archive itself is read by resolve_set_source."""
+    given=getattr(args,'set_source',None);root=getattr(args,'set_source_root',None)
+    if not getattr(args,'v2_archive',None):
+        if given is not None or root is not None:
+            p.error('--set-source and --set-source-root go with --v2-archive (the champion archive is built on the default set source)')
+        return
+    if given is not None:
+        from pokezero import set_source as declared
+        try:declared.check(given,context='--set-source')
+        except ValueError as error:p.error(str(error))
+
+
+def resolve_set_source(args):
+    """The home set source: the --v2-archive's declaration (archive_home), read before the constructor is built (main, before
+    the prepare workers start and before build). Sets args.set_source to it (None: the default) and returns it. --set-source,
+    when given, must equal it (refused naming both); a declared archive needs --set-source-root and an undeclared one refuses
+    it; a declared home refuses an inherited compilation cache and naming itself as --search-tables. ValueError otherwise."""
+    if not getattr(args,'v2_archive',None):return None
+    from pokezero import set_source as declared
+    given=getattr(args,'set_source',None);root=getattr(args,'set_source_root',None)
+    home=archive_home(args.v2_archive)
+    if given is not None:declared.require_equal(home,given,context='--v2-archive')
+    if home is None and root is not None:
+        raise ValueError('--set-source-root needs a --v2-archive that declares a set source')
+    if home is not None and root is None:
+        raise ValueError(f"--v2-archive declares set source '{home}': --set-source-root (its built checkout) is required")
+    if home is not None and inherited_compilation_cache(args):
+        raise ValueError(f"set source '{home}': a persistent compilation cache configured only through the environment would be "
+                         'shared with the default set source; pass --compilation-cache (a home-specific subdirectory is used) or unset it')
+    if home is not None and getattr(args,'search_tables','pinned')==home:
+        raise ValueError(f"--search-tables {home} is the home set source's own: omit it (the worlds are the home's own source)")
+    args.set_source=home
+    return home
+
+
 def check_search_tables_arguments(p,args):
     """A non-default search-table pin needs its own checkout, and a checkout needs a non-default pin. The pin serves law 3 only
     (a law-3 archive, the model, law3 or law3-uncapped world prior), without joint generation, oracle requests or public-level
-    worlds; everything else refuses the start before any worker launches."""
+    worlds; everything else refuses the start before any worker launches. Under a declared home set source (args.set_source)
+    the worlds default to the home's own source; naming the home itself is refused."""
     name=getattr(args,'search_tables','pinned');root=getattr(args,'search_tables_root',None)
+    home=getattr(args,'set_source',None)
+    if home is not None and name==home:
+        p.error(f"--search-tables {name} is the home set source's own: omit it (the worlds are the home's own source)")
     if name=='pinned':
         if root is not None:p.error('--search-tables-root needs a non-default --search-tables pin')
         return
@@ -678,7 +744,8 @@ def options(argv=None):
     except ValueError as error:p.error(str(error))
     if not args.champion_archive and not getattr(args,'v2_archive',None):
         p.error('--champion-archive (or --v2-archive) with its sha256 flags is required: the evaluator prices every root and leaf')
-    check_reply_arguments(p,args);check_mode_arguments(p,args);check_scope_arguments(p,args);check_search_tables_arguments(p,args)
+    check_reply_arguments(p,args);check_mode_arguments(p,args);check_scope_arguments(p,args);check_set_source_arguments(p,args)
+    check_search_tables_arguments(p,args)
     if args.v2_search_calc13:
         if args.leaf_layout != 'wide' or max(args.search_depths) > 2:
             p.error('--v2-search-calc13 requires --leaf-layout wide and search depths at most 2 (try --search-depths 2)')
@@ -774,6 +841,8 @@ def build(args):
         raise ValueError(f'--compilation-cache needs whole-entry cache writes: {atomic_compilation_cache.STATUS["reason"]}')
     if getattr(args,'search_tables','pinned')!='pinned' and inherited_compilation_cache(args,jax.config):
         raise ValueError('a non-default --search-tables pin refuses an inherited persistent compilation cache; pass --compilation-cache')
+    if getattr(args,'set_source',None) is not None and inherited_compilation_cache(args,jax.config):
+        raise ValueError('a declared home set source refuses an inherited persistent compilation cache; pass --compilation-cache')
     if args.compilation_cache:
         from pokezero.owning_worker_runtime import configure_compilation_cache
         configure_compilation_cache(compilation_cache_dir(args))
@@ -863,12 +932,14 @@ def build_constructor(args):
         saved_root_admission=args.saved_root_admission,incremental_roots=bool(getattr(args,'incremental_roots',False)),
         eager_peer_fold=bool(getattr(args,'eager_peer_fold',False)),allow_oracle=bool(getattr(args,'allow_oracle',False)),
         world_prior=getattr(args,'world_prior','archived'),
-        experimental_public_level_worlds=getattr(args,'experimental_public_level_worlds',False))
+        experimental_public_level_worlds=getattr(args,'experimental_public_level_worlds',False),
+        **({} if getattr(args,'set_source',None) is None else dict(set_source=args.set_source)))
 
 
 CONSTRUCTOR_ARGUMENTS=('showdown_root','node_binary','metadata','expected_metadata_sha256','vocabulary','expected_vocabulary_sha256','rung','seed',
     'saved_root_admission','incremental_roots','eager_peer_fold','set_posterior_law','self_moves','world_prior','allow_oracle','experimental_public_level_worlds')
 SEARCH_TABLE_ARGUMENTS=('search_tables','search_tables_root')   # optional constructor arguments: absent means the default pin   # the served law and self_moves (load_inputs' catalog masks)
+SET_SOURCE_ARGUMENTS=('set_source','set_source_root')   # optional constructor arguments: absent means the default home
 
 
 def worker_constructor(payload):
@@ -901,6 +972,8 @@ def make_pool(args):
     # A default worker payload is the one before search-table pins existed; a non-default selection travels explicitly.
     if getattr(args,'search_tables','pinned')!='pinned':   # name and checkout travel together, the checkout whatever its path
         payload.update(search_tables=args.search_tables,search_tables_root=args.search_tables_root)
+    if getattr(args,'set_source',None) is not None:   # a declared home and its checkout travel together; absent for the default
+        payload.update(set_source=args.set_source,set_source_root=args.set_source_root)
     payload.update(world_prior=getattr(args,'world_prior','archived'),allow_oracle=bool(getattr(args,'allow_oracle',False)),
         experimental_public_level_worlds=getattr(args,'experimental_public_level_worlds',False))
     redaction={**({'redact_private_reveals':True}if args.redact_private_reveals or args.peer_view_b else{}),**({'peer_view_b':True}if args.peer_view_b else{})}
@@ -920,14 +993,19 @@ def search_tables_pin_field(args):
 
 
 def compilation_cache_dir(args):
-    """The persistent JAX compilation directory: --compilation-cache for the default search tables, unchanged; a pin-specific
-    subdirectory of it for another pin, so no compiled entry is shared across pins."""
+    """The persistent JAX compilation directory: --compilation-cache for the default search tables and home, unchanged; a
+    home-specific subdirectory of it for a declared home set source, and within that a pin-specific subdirectory for another
+    pin, so no compiled entry is shared across homes or pins."""
     if not args.compilation_cache:return None
-    name=getattr(args,'search_tables','pinned')
-    if name=='pinned':return args.compilation_cache
+    name=getattr(args,'search_tables','pinned');home=getattr(args,'set_source',None)
+    base=args.compilation_cache
+    if home is not None:
+        from gpu_engine.search_world_source import home_identity
+        base=str(Path(base)/f'set-source-{home}-{home_identity(home)["sha256"][:16]}')
+    if name=='pinned':return base
     from pokezero import search_tables
     pin=search_tables.search_table_pin(name)
-    return str(Path(args.compilation_cache)/f'search-tables-{pin.name}-{pin.sha256[:16]}')
+    return str(Path(base)/f'search-tables-{pin.name}-{pin.sha256[:16]}')
 
 
 def warm_in_requests(args):
@@ -936,6 +1014,7 @@ def warm_in_requests(args):
     (warm-in-<j> request ids)."""
     keys=live.PROTOCOL_KEYS[2:];passes=(read_requests(args.warmup_requests),list(read_warm_in(args)));out=[];j=0
     pin=search_tables_pin_field(args)   # a non-default server's requests name its pin (search_world_source.request_problem)
+    pin.update(set_source_field(args))   # and a declared home's name it (search_world_source.home_problem)
     for rows in passes:
         if rows:out.append(tuple(dict({k:r[k]for k in keys},schema=original.SCHEMA,request_id=f'warm-in-{j+i}',**pin)for i,r in enumerate(rows)));j+=len(rows)
     return tuple(out)
@@ -950,6 +1029,21 @@ def world_prior_record(args,search):
     catalog=getattr(getattr(search,'constructor',None),'catalog',None)
     source=getattr(getattr(search,'constructor',None),'source',None)
     return {}if protocol.draws_as_archived(prior,catalog)else dict(world_prior=prior,**protocol.backline_record(prior,catalog,source))
+
+
+def set_source_field(args):
+    """The request field naming a declared home set source ({name, sha256}: search_world_source.home_identity), {} for the
+    default home."""
+    home=getattr(args,'set_source',None)
+    if home is None:return {}
+    from gpu_engine.search_world_source import home_field
+    return home_field(home)
+
+
+def set_source_record(args):
+    """The header's set_source: a declared home's compact identity, the same object requests and responses carry; absent
+    for the default home so a default run keeps its header byte for byte."""
+    return set_source_field(args)
 
 
 def search_tables_record(args):
@@ -973,7 +1067,7 @@ def header(args,search):
         recipe_seed=args.recipe_seed,saved_root_admission=args.saved_root_admission,**({'incremental_roots':True}if getattr(args,'incremental_roots',False)else{}),
         **({'eager_peer_fold':True}if getattr(args,'eager_peer_fold',False)else{}),**world_prior_record(args,search),
         **({'experimental_public_level_worlds':True}if getattr(args,'experimental_public_level_worlds',False)else{}),
-        **search_tables_record(args),
+        **search_tables_record(args),**set_source_record(args),
         **({'allow_oracle':True}if getattr(args,'allow_oracle',False)else{}),
         **({}if not getattr(search,'ability_guard',False)else dict(ability_guard=dict(arms={f:list(a)for f,a in effect_guard.ABILITY_ARMS.items()},
             pinch_root=effect_guard.PINCH_ROOT,families=dict(effect_guard.ABILITY_FAMILIES)))),
@@ -1002,7 +1096,8 @@ def header(args,search):
 
 
 def main(argv=None):
-    args=options(argv);saved=read_requests(args.warmup_requests);warm_in=read_warm_in(args);pool=make_pool(args)
+    args=options(argv);resolve_set_source(args)   # the home set source, from the archive, before any constructor is built
+    saved=read_requests(args.warmup_requests);warm_in=read_warm_in(args);pool=make_pool(args)
     try:   # the workers start before build(): whatever fails from here (build, header, run) never orphans them (close is idempotent)
         search=build(args)
         run(search,host=args.host,port=args.port,warmup_requests=saved,max_requests=args.max_requests,batch_wait_seconds=args.batch_wait_seconds,
