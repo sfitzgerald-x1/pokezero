@@ -3,7 +3,8 @@
 Every reader view, simulator anchor, ownership row and evaluator uses these types. This module imports no fold, hook,
 encoder or simulator module, so anchors and evaluators can import it without importing a reader.
 
-Schema version 1.1 (ActiveFacts, PublicFacts.active; step = the request decided at the boundary).
+Schema version 1.2 (1.1: ActiveFacts, PublicFacts.active; step = the request decided at the boundary;
+1.2: PublicFacts.sleep_clause).
 
 Readers:
 - D: the device training path, the same callables the training collectors call;
@@ -67,6 +68,10 @@ class PublicFacts(NamedTuple):    # one reader, one observer seat, at one bounda
     own_move_pp_fraction: tuple   # MOVE_PP_FRACTION on action lanes 13..16 (float or None if lane empty)
     refusal: object               # None, or {'reason': str, 'first_step': int} (sticky)
     active: object = None         # (ActiveFacts for side 0, ActiveFacts for side 1); None for a side with no active
+    sleep_clause: object = None   # ((holder, victims) for side 0, (holder, victims) for side 1) as the reader stores
+                                  # them: holder = the STABLE physical index of that side's Sleep Clause holder, -1 for
+                                  # none; victims = a 6-tuple of bools indexed by that side's stable physical index
+                                  # (True: the reader marks that Pokemon a victim), from the reader's per-slot flags
 
 
 class Boundary(NamedTuple):       # one request boundary of one game (bridge pair or witness case)

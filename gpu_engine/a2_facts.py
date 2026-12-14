@@ -136,6 +136,29 @@ def active_facts(side_view, view, catalog, tokens, legal):
                          None if active is None else active.get('encore_turns'), tuple(legal), encore_col, carry_types)
 
 
+def sleep_clause(side_views, physical_species):
+    """((holder, victims) per side) from a reader's side views (device_view / b2_side: 'side' holds
+    sleep_clause_holder, a slot index or -1, and sleep_clause_victims, per-slot bools), mapped onto stable physical
+    indices by each slot's species."""
+    out = []
+    for side, view in enumerate(side_views):
+        mons = view['mons']
+        def physical(slot):
+            if slot is None or not 0 <= slot < len(mons) or mons[slot] is None:
+                return -1
+            return physical_index(physical_species, side, mons[slot]['species'])
+        info = view['side']
+        victims = [False] * 6
+        for slot, flag in enumerate(info['sleep_clause_victims']):
+            if flag:
+                p = physical(slot)
+                if 0 <= p < 6:
+                    victims[p] = True
+        holder = int(info['sleep_clause_holder'])
+        out.append((physical(holder) if holder >= 0 else -1, tuple(victims)))
+    return tuple(out)
+
+
 def own_move_pp_fraction(view):
     if view is None:
         return (None, None, None, None)
@@ -161,7 +184,7 @@ def facts_D(trackers, view, observer, physical_species, vocab, catalog, *, item_
                                  OWN_TOKENS if side == observer else OPP_TOKENS, legal if side == observer else ())
                     for side in (0, 1))
     return R.PublicFacts('D', observer, sides[1 - observer], sides[observer], own_move_pp_fraction(view), refusal,
-                         actives)
+                         actives, sleep_clause((carry[0], carry[1]), physical_species))
 
 
 def facts_W(state, view, observer, physical_species, catalog, *, item_held_written, refusal=None, legal=()):
@@ -184,4 +207,4 @@ def facts_W(state, view, observer, physical_species, catalog, *, item_held_writt
                                  OWN_TOKENS if side == observer else OPP_TOKENS, legal if side == observer else ())
                     for side in (0, 1))
     return R.PublicFacts('W', observer, sides[1 - observer], sides[observer], own_move_pp_fraction(view), refusal,
-                         actives)
+                         actives, sleep_clause(views, physical_species))
