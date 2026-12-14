@@ -22,7 +22,156 @@ Three contracts decide what a move's proof must contain before its state verdict
 from __future__ import annotations
 
 import re
+import sys
 from collections import Counter
+from types import MappingProxyType
+
+
+def _is_exact_type(x, *kinds):
+    t = type(x)
+    return any(t is k for k in kinds)
+
+
+def _bind_checked_methods(cls, validator):
+    """Rule 9b: bind every dunder and public method directly to the defining class `cls` and `validator` by closure.
+    No method or property ever dispatches through an unvalidated receiver (`self.__eq__`, `self._exact_cls`, etc.)."""
+    fields = cls._fields
+    cls_name = cls.__name__
+
+    def __new__(subcls, *args, **kw):
+        if subcls is not cls:
+            raise ValueError(f'{cls_name}: subclassing a registered record is refused')
+        if len(args) > len(fields):
+            raise ValueError(f'{cls_name}: expected {len(fields)} fields, got {len(args)}')
+        vals = list(args)
+        for name in fields[len(args):]:
+            if name not in kw:
+                raise ValueError(f'{cls_name}: missing field {name!r}')
+            vals.append(kw.pop(name))
+        if kw:
+            raise ValueError(f'{cls_name}: unexpected or duplicate field(s) {sorted(kw)}')
+        obj = tuple.__new__(cls, vals)
+        return validator(obj)
+
+    def __len__(self):
+        validator(self)
+        return tuple.__len__(self)
+
+    def __bool__(self):
+        validator(self)
+        return bool(tuple.__len__(self))
+
+    def __getitem__(self, idx):
+        validator(self)
+        return tuple.__getitem__(self, idx)
+
+    def __iter__(self):
+        validator(self)
+        return tuple.__iter__(self)
+
+    def __contains__(self, item):
+        validator(self)
+        return tuple.__contains__(self, item)
+
+    def __add__(self, other):
+        validator(self)
+        validator(other)
+        raise ValueError(f'{cls_name} does not support concatenation')
+
+    def __mul__(self, n):
+        validator(self)
+        raise ValueError(f'{cls_name} does not support repetition')
+
+    def __rmul__(self, n):
+        validator(self)
+        raise ValueError(f'{cls_name} does not support repetition')
+
+    def __eq__(self, other):
+        validator(self)
+        validator(other)
+        return tuple.__eq__(self, other)
+
+    def __ne__(self, other):
+        validator(self)
+        validator(other)
+        return not tuple.__eq__(self, other)
+
+    def __hash__(self):
+        validator(self)
+        return tuple.__hash__(self)
+
+    def __lt__(self, other):
+        validator(self)
+        validator(other)
+        raise ValueError(f'{cls_name} does not support ordering')
+
+    def __le__(self, other):
+        validator(self)
+        validator(other)
+        raise ValueError(f'{cls_name} does not support ordering')
+
+    def __gt__(self, other):
+        validator(self)
+        validator(other)
+        raise ValueError(f'{cls_name} does not support ordering')
+
+    def __ge__(self, other):
+        validator(self)
+        validator(other)
+        raise ValueError(f'{cls_name} does not support ordering')
+
+    def count(self, value):
+        validator(self)
+        return tuple.count(self, value)
+
+    def index(self, value, start=0, stop=sys.maxsize):
+        validator(self)
+        return tuple.index(self, value, start, stop)
+
+    def _replace(self, **kw):
+        validator(self)
+        for k in kw:
+            if type(k) is not str or k not in fields:
+                raise ValueError(f'{cls_name}._replace: unknown field {k!r}')
+        vals = [kw[f] if f in kw else tuple.__getitem__(self, i) for i, f in enumerate(fields)]
+        return cls(*vals)
+
+    def _asdict(self):
+        validator(self)
+        return {f: tuple.__getitem__(self, i) for i, f in enumerate(fields)}
+
+    def __copy__(self):
+        validator(self)
+        return self
+
+    def __deepcopy__(self, memo):
+        validator(self)
+        return self
+
+    def __repr__(self):
+        validator(self)
+        parts = ', '.join(f'{f}={tuple.__getitem__(self, i)!r}' for i, f in enumerate(fields))
+        return f'{cls_name}({parts})'
+
+    cls._exact_cls = cls
+    cls._validate = staticmethod(validator)
+    for mname, fn in (
+        ('__new__', __new__), ('__len__', __len__), ('__bool__', __bool__), ('__getitem__', __getitem__),
+        ('__iter__', __iter__), ('__contains__', __contains__), ('__add__', __add__), ('__mul__', __mul__),
+        ('__rmul__', __rmul__), ('__eq__', __eq__), ('__ne__', __ne__), ('__hash__', __hash__),
+        ('__lt__', __lt__), ('__le__', __le__), ('__gt__', __gt__), ('__ge__', __ge__),
+        ('count', count), ('index', index), ('_replace', _replace), ('_asdict', _asdict),
+        ('__copy__', __copy__), ('__deepcopy__', __deepcopy__), ('__repr__', __repr__),
+    ):
+        setattr(cls, mname, fn)
+    return cls
+
+
+class _CheckedTuple(tuple):
+    """Base for immutable checked tuple records; concrete classes call _bind_checked_methods(cls, validator)."""
+    __slots__ = ()
+    _fields = ()
+    _exact_cls = None
 
 GEN3_TYPES = ('Normal', 'Fire', 'Water', 'Electric', 'Grass', 'Ice', 'Fighting', 'Poison', 'Ground', 'Flying',
               'Psychic', 'Bug', 'Rock', 'Ghost', 'Dragon', 'Dark', 'Steel')
@@ -30,8 +179,8 @@ PHYSICAL_TYPES = frozenset({'Normal', 'Fighting', 'Flying', 'Poison', 'Ground', 
 FOE_TARGETS = frozenset({'normal', 'any', 'randomNormal', 'adjacentFoe', 'allAdjacentFoes', 'allAdjacent'})
 STATUSES = ('par', 'slp', 'psn', 'tox', 'brn', 'frz')
 STATS = ('atk', 'def', 'spa', 'spd', 'spe', 'accuracy', 'evasion')
-STAT_NAMES = {'atk': 'Attack', 'def': 'Defense', 'spa': 'Special Attack', 'spd': 'Special Defense', 'spe': 'Speed',
-              'accuracy': 'accuracy', 'evasion': 'evasion'}
+STAT_NAMES = MappingProxyType({'atk': 'Attack', 'def': 'Defense', 'spa': 'Special Attack', 'spd': 'Special Defense',
+                               'spe': 'Speed', 'accuracy': 'accuracy', 'evasion': 'evasion'})
 
 # ---------------------------------------------------------------------------------------------------- move facts
 
@@ -409,8 +558,72 @@ def merge_coverage(covs):
     return out
 
 
-# Numeric minimums (one table; the PR carries it with its basis).
-MINIMUMS = dict(
+# Numeric minimums (one table; immutable value registry built by a validating constructor with exact keys).
+class MinimumRule(_CheckedTuple):
+    __slots__ = ()
+    _fields = ('value', 'basis')
+
+    @classmethod
+    def _validate(cls, v):
+        return _check_minimum_rule(v)
+
+    @property
+    def value(self):
+        _check_minimum_rule(self)
+        return tuple.__getitem__(self, 0)
+
+    @property
+    def basis(self):
+        _check_minimum_rule(self)
+        return tuple.__getitem__(self, 1)
+
+
+MinimumRule._exact_cls = MinimumRule
+MINIMUM_KEYS = frozenset({'uses', 'hits', 'applied', 'eligible_not_applied', 'threshold_side', 'entry'})
+
+
+def _check_minimum_rule(v, label='MinimumRule'):
+    """Validator checklist (exact type, exact length before field access, exact primitive types, then values)."""
+    if type(v) is not MinimumRule:
+        raise ValueError(f'{label}: expected exact MinimumRule, got {type(v).__name__}')
+    if tuple.__len__(v) != len(MinimumRule._fields):
+        raise ValueError(f'{label}: expected {len(MinimumRule._fields)} fields, got {tuple.__len__(v)}')
+    val, basis = tuple.__getitem__(v, 0), tuple.__getitem__(v, 1)
+    if type(val) is not int or type(basis) is not str:
+        raise ValueError(f'{label}: requires exact (int, str) fields')
+    if val < 1 or not basis.strip():
+        raise ValueError(f'{label}: requires positive int value and non-empty str basis')
+    return v
+
+
+_bind_checked_methods(MinimumRule, _check_minimum_rule)
+
+
+def check_minimums(entries):
+    if type(entries) is not MappingProxyType:
+        raise ValueError(f'MINIMUMS: expected MappingProxyType, got {type(entries).__name__}')
+    if len(entries) != len(MINIMUM_KEYS) or any(type(k) is not str for k in entries) or set(entries.keys()) != MINIMUM_KEYS:
+        raise ValueError(f'MINIMUMS requires exact str keys {sorted(MINIMUM_KEYS)}')
+    for k in sorted(MINIMUM_KEYS):
+        _check_minimum_rule(entries[k], f'MINIMUMS[{k!r}]')
+    return entries
+
+
+def build_minimums(entries):
+    if (not _is_exact_type(entries, dict, MappingProxyType) or len(entries) != len(MINIMUM_KEYS)
+            or any(type(k) is not str for k in entries) or set(entries.keys()) != MINIMUM_KEYS):
+        raise ValueError(f'MINIMUMS requires exact str keys {sorted(MINIMUM_KEYS)}')
+    out = {}
+    for k in sorted(MINIMUM_KEYS):
+        raw = entries[k]
+        if not _is_exact_type(raw, tuple, MinimumRule) or tuple.__len__(raw) != 2:
+            raise ValueError(f'MINIMUMS[{k!r}] must be a 2-tuple (value, basis)')
+        v, b = tuple.__getitem__(raw, 0), tuple.__getitem__(raw, 1)
+        out[k] = _check_minimum_rule(MinimumRule(v, b), f'MINIMUMS[{k!r}]')
+    return check_minimums(MappingProxyType(out))
+
+
+MINIMUMS = build_minimums(dict(
     uses=(64, 'one use per default lane: below this the move barely ran'),
     hits=(32, 'half the default lanes: enough successful hits that damage, type and stage changes are compared '
               'against varied rolls'),
@@ -419,7 +632,7 @@ MINIMUMS = dict(
                              'compared as often as its presence is required'),
     threshold_side=(1, 'each side of each threshold consumed at least once against an eligible target'),
     entry=(1, 'each contract entry encountered at least once (the holder targeted by, or using, the move)'),
-)
+))
 
 
 def threshold_cases(move, crit):
@@ -447,26 +660,160 @@ def threshold_cases(move, crit):
 # (the simulator's audited critical draw for the user was below its threshold), secondary_would_apply (the move has a
 # secondary and the use's forced secondary draw is below its chance: Shield Dust removes the secondaries before the
 # simulator draws, so the draw is the tape's).
-PRECONDITIONS = {
+def _prec_marvelscale(c):
+    return bool((c['holder'] or {}).get('status'))
+
+
+def _prec_armor(c):
+    return bool(c['crit_rolled'])
+
+
+def _prec_shielddust(c):
+    return bool(c['secondary_would_apply'])
+
+
+def _prec_colorchange(c):
+    return c['hit'] and c['damaged'] and c['move_type'] not in c['holder_types'] and not c['fainted']
+
+
+def _prec_rockhead(c):
+    return c['hit'] and c['damaged']
+
+
+_PRECONDITION_PREDICATES = MappingProxyType({
+    'marvelscale': _prec_marvelscale,
+    'battlearmor': _prec_armor,
+    'shellarmor': _prec_armor,
+    'shielddust': _prec_shielddust,
+    'colorchange': _prec_colorchange,
+    'rockhead': _prec_rockhead,
+})
+_ALLOWED_PRECONDITION_PREDICATES = (_prec_marvelscale, _prec_armor, _prec_shielddust, _prec_colorchange, _prec_rockhead)
+
+
+class PreconditionRule(_CheckedTuple):
+    __slots__ = ()
+    _fields = ('description', 'predicate')
+
+    @classmethod
+    def _validate(cls, v):
+        return _check_precondition_rule(v)
+
+    @property
+    def description(self):
+        _check_precondition_rule(self)
+        return tuple.__getitem__(self, 0)
+
+    @property
+    def predicate(self):
+        _check_precondition_rule(self)
+        return tuple.__getitem__(self, 1)
+
+
+PreconditionRule._exact_cls = PreconditionRule
+PRECONDITION_KEYS = frozenset({'marvelscale', 'battlearmor', 'shellarmor', 'shielddust', 'colorchange', 'rockhead'})
+
+
+def _check_precondition_rule(v, label='PreconditionRule'):
+    """Validator checklist (exact type, exact length before field access, exact primitive types, closed predicate identity)."""
+    if type(v) is not PreconditionRule:
+        raise ValueError(f'{label}: expected exact PreconditionRule, got {type(v).__name__}')
+    if tuple.__len__(v) != len(PreconditionRule._fields):
+        raise ValueError(f'{label}: expected {len(PreconditionRule._fields)} fields, got {tuple.__len__(v)}')
+    desc, pred = tuple.__getitem__(v, 0), tuple.__getitem__(v, 1)
+    if type(desc) is not str:
+        raise ValueError(f'{label}: requires exact str description')
+    if not any(pred is allowed for allowed in _ALLOWED_PRECONDITION_PREDICATES):
+        raise ValueError(f'{label}: predicate must be one of the closed registered predicates by identity')
+    if not desc.strip():
+        raise ValueError(f'{label}: description must be non-empty')
+    return v
+
+
+_bind_checked_methods(PreconditionRule, _check_precondition_rule)
+
+
+def check_preconditions(entries):
+    if type(entries) is not MappingProxyType:
+        raise ValueError(f'PRECONDITIONS: expected MappingProxyType, got {type(entries).__name__}')
+    if (len(entries) != len(PRECONDITION_KEYS) or any(type(k) is not str for k in entries)
+            or set(entries.keys()) != PRECONDITION_KEYS):
+        raise ValueError(f'PRECONDITIONS requires exact str keys {sorted(PRECONDITION_KEYS)}')
+    for k in sorted(PRECONDITION_KEYS):
+        rule = _check_precondition_rule(entries[k], f'PRECONDITIONS[{k!r}]')
+        if tuple.__getitem__(rule, 1) is not _PRECONDITION_PREDICATES[k]:
+            raise ValueError(f'PRECONDITIONS[{k!r}]: predicate does not match registered predicate for {k!r}')
+    return entries
+
+
+def build_preconditions(entries):
+    if (not _is_exact_type(entries, dict, MappingProxyType) or len(entries) != len(PRECONDITION_KEYS)
+            or any(type(k) is not str for k in entries) or set(entries.keys()) != PRECONDITION_KEYS):
+        raise ValueError(f'PRECONDITIONS requires exact str keys {sorted(PRECONDITION_KEYS)}')
+    out = {}
+    for k in sorted(PRECONDITION_KEYS):
+        raw = entries[k]
+        if not _is_exact_type(raw, tuple, PreconditionRule) or tuple.__len__(raw) != 2:
+            raise ValueError(f'PRECONDITIONS[{k!r}] must be a 2-tuple (description, predicate)')
+        desc, pred = tuple.__getitem__(raw, 0), tuple.__getitem__(raw, 1)
+        out[k] = _check_precondition_rule(PreconditionRule(desc, pred), f'PRECONDITIONS[{k!r}]')
+    return check_preconditions(MappingProxyType(out))
+
+
+PRECONDITIONS = build_preconditions({
     'marvelscale': ('the holder has a major status (data/abilities.ts marvelscale.onModifyDef: if (pokemon.status))',
-                    lambda c: bool((c['holder'] or {}).get('status'))),
+                    _prec_marvelscale),
     'battlearmor': ('the simulator rolled a critical hit for the user (audited draw below its threshold)',
-                    lambda c: bool(c['crit_rolled'])),
+                    _prec_armor),
     'shellarmor': ('the simulator rolled a critical hit for the user (audited draw below its threshold)',
-                   lambda c: bool(c['crit_rolled'])),
+                   _prec_armor),
     'shielddust': ('the move has a secondary and its draw would have applied it',
-                   lambda c: bool(c['secondary_would_apply'])),
+                   _prec_shielddust),
     'colorchange': ('a damaging hit of a type the holder does not have, the holder surviving '
-                    '(data/abilities.ts colorchange.onAfterMoveSecondary)',
-                    lambda c: c['hit'] and c['damaged'] and c['move_type'] not in c['holder_types'] and not c['fainted']),
+                    '(Gen 3 inherits data/mods/gen4/abilities.ts colorchange.onDamagingHit)',
+                    _prec_colorchange),
     'rockhead': ('the holder used a recoil move that hit (data/abilities.ts rockhead.onDamage, effect recoil)',
-                 lambda c: c['hit'] and c['damaged']),
-}
+                 _prec_rockhead),
+})
+
+
+# Color Change cannot act when the holder already has the move's type (data/abilities.ts colorchange: !target.hasType
+# (type)); such a hit is recorded under the entry id + SAME_TYPE, the input of the committed conditional exemption.
+# Any unknown/unresolvable Color Change encounter (missing target snapshot, empty types, or mid-step type/ability
+# change) is recorded under entry id + UNKNOWN_ENCOUNTER and fails closed.
+SAME_TYPE = '#same-current-type'
+UNKNOWN_ENCOUNTER = '#unknown-encounter'
+DYNAMIC_TYPE_MOVES = frozenset({'hiddenpower', 'weatherball', 'conversion', 'conversion2', 'camouflage', 'struggle',
+                                'curse', 'beatup'})
+TYPE_SETTING_HANDLERS = frozenset({'onModifyType', 'onModifyMove'})
+
+
+def dynamic_type_move(move):
+    """Whether the move's type at damage time cannot be trusted to equal its static extracted type (pure).
+    Hidden Power, Weather Ball, any type-changing move, any non-Gen-3-typed move, or any move with a type-setting
+    handler (onModifyType, onModifyMove, or any handler whose name references type) is refused outright."""
+    mid = (move.get('id') or '').lower()
+    if mid in DYNAMIC_TYPE_MOVES or mid.startswith('hiddenpower'):
+        return True
+    if move.get('type') not in GEN3_TYPES:
+        return True
+    for ns in (move.get('fns') or {}).values():
+        for n in ns:
+            if n in TYPE_SETTING_HANDLERS or 'type' in n.lower():
+                return True
+    return False
+
+
+def same_current_type(ref, c):
+    """A Color Change encounter whose damaging hit, the holder surviving, was of a type the holder already had (pure)."""
+    return (ref == 'colorchange' and c['hit'] and c['damaged'] and not c['fainted']
+            and c.get('move_type') in GEN3_TYPES and bool(c.get('holder_types'))
+            and c['move_type'] in c['holder_types'])
 
 
 def precondition_held(ref, ctx):
     """(held, rule) for an ability or item ref (pure); refs without a committed precondition hold on presence."""
-    rule = PRECONDITIONS.get(ref)
+    rule = check_preconditions(PRECONDITIONS).get(ref)
     return (True, None) if rule is None else (bool(rule[1](ctx)), rule[0])
 
 
@@ -477,7 +824,36 @@ MUTATION_CLASSES = ('DETECTED', 'UNATTRIBUTED', 'SURVIVED', 'ERRORED', 'NOT_TABL
 # a witness. The three state-refusal witnesses never apply to a secondary effect (even at 100%: Shield Dust,
 # Substitute and Safeguard stop a secondary silently), nor to a use on which the target fainted: a failed secondary roll
 # was never an attempt, so those entries need a detection. A kind with no definition here is met by a mutation detection only. Read by move_proof.witnessed.
-WITNESSES = {
+WITNESS_KEYS = frozenset({'ability', 'item', 'type:immune', 'volatile:substitute', 'volatile:protect',
+                          'state:has-status', 'state:has-volatile', 'state:stage-limit', 'state:gender'})
+
+
+def check_witnesses(entries):
+    if type(entries) is not MappingProxyType:
+        raise ValueError(f'WITNESSES: expected MappingProxyType, got {type(entries).__name__}')
+    if len(entries) != len(WITNESS_KEYS) or any(type(k) is not str for k in entries) or set(entries.keys()) != WITNESS_KEYS:
+        raise ValueError(f'WITNESSES requires exact str keys {sorted(WITNESS_KEYS)}')
+    for k in sorted(WITNESS_KEYS):
+        v = entries[k]
+        if type(v) is not str or not v.strip():
+            raise ValueError(f'WITNESSES[{k!r}] requires exact non-empty str description')
+    return entries
+
+
+def build_witnesses(entries):
+    if (not _is_exact_type(entries, dict, MappingProxyType) or len(entries) != len(WITNESS_KEYS)
+            or any(type(k) is not str for k in entries) or set(entries.keys()) != WITNESS_KEYS):
+        raise ValueError(f'WITNESSES requires exact str keys {sorted(WITNESS_KEYS)}')
+    out = {}
+    for k in sorted(WITNESS_KEYS):
+        v = entries[k]
+        if type(v) is not str or not v.strip():
+            raise ValueError(f'WITNESSES[{k!r}] requires non-empty str description')
+        out[k] = v
+    return check_witnesses(MappingProxyType(out))
+
+
+WITNESSES = build_witnesses({
     'ability': 'the simulator printed the ability acting for its holder in its role on that use '
                '([from] ability: <name> or -ability on the holder)',
     'item': 'the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or '
@@ -496,7 +872,7 @@ WITNESSES = {
                          '(no stage line on it first in the step), the move reached it, and no nonzero change of that '
                          'stage was printed',
     'state:gender': 'the move reached a target with the gender condition and was refused (-fail or -immune)',
-}
+})
 
 
 def witness_kind(e):
@@ -521,10 +897,10 @@ def mutation_class(m):
     return 'ERRORED'
 
 
-def handler_gaps(move, handled):
-    """(gaps, requires) for the move's own function handlers (pure). handled: the policy's committed list
-    (move_proof_policy.json 'handled'). Every handler of the move, its condition or its self-effect that is not listed
-    is a gap (the move is HARNESS_GAP); a listed one brings its required evidence (requirement tokens)."""
+def _handler_gaps(move, handled):
+    """Internal (gaps, requires) for the move's own function handlers (pure); called only from move_proof after
+    authenticating the policy. Every handler of the move, its condition or its self-effect that is not listed is a gap
+    (the move is HARNESS_GAP); a listed one brings its required evidence (requirement tokens)."""
     gaps, requires = [], []
     listed = {(h['move'], h['scope'], h['handler']): h for h in handled}
     for scope, names in sorted((move.get('fns') or {}).items()):
@@ -535,12 +911,12 @@ def handler_gaps(move, handled):
     return gaps, requires
 
 
-def requirements(move, contract, cov, scenario_uses, *, cases, mutations, controls=(), exemptions=(), requires=(),
-                 boundaries=()):
-    """[(requirement, met, detail)] (pure). cases: threshold_cases; mutations: one per table leaf, dict(entry, leaf,
-    detected, attributed, blocking, exempt); a None detected = not table-driven, so no self-test applies. exemptions:
-    the committed (move, entry) pairs; requires: (handler, token) from handler_gaps; boundaries: (name, met, detail)
-    for modified-threshold pairs (move_proof.boundary_requirements)."""
+def _requirements(move, contract, cov, scenario_uses, *, cases, mutations, controls=(), exemptions=(), requires=(),
+                  conditional=(), boundaries=()):
+    """Internal policy-aware [(requirement, met, detail)] evaluator (pure); called only by move_proof's centralized
+    policy-derivation path after authenticating the policy (Rule 8d)."""
+    check_minimums(MINIMUMS)
+    check_witnesses(WITNESSES)
     out = []
     def need(name, met, detail):out.append((name, met is True, detail))
     exempt = {x['entry']: x['reason'] for x in exemptions if x['move'] == move['id'] and x.get('leaf', '*') == '*'}
@@ -562,9 +938,28 @@ def requirements(move, contract, cov, scenario_uses, *, cases, mutations, contro
         elif c['expect'] == 'crit':n = got['crits'] if got else 0
         else:n = got['hit_no_crit'] if got else 0
         need(f'threshold {c["label"]} ({c["expect"]})', n >= MINIMUMS['threshold_side'][0], f'{n} qualifying uses')
+    ruled = set()
     for e in contract:
         if e['id'] in exempt:
             need(f'contract {e["id"]}', True, f'committed exemption: {exempt[e["id"]]}');continue
+        x = next((x for x in conditional if e['id'].startswith(x['entry_prefix'])), None)
+        if x is not None and x['rule'] == 'same_current_type':
+            got = cov['entries'].get(e['id'], Counter())
+            same = cov['entries'].get(e['id'] + SAME_TYPE, Counter())['encountered']
+            unmet_n = cov.get('unmet_precondition', Counter())[e['id']]
+            unknown = cov['entries'].get(e['id'] + UNKNOWN_ENCOUNTER, Counter())['encountered']
+            total = got['encountered'] + unmet_n
+            if (not dynamic_type_move(move)
+                    and got['encountered'] == 0
+                    and unknown == 0
+                    and same >= MINIMUMS['entry'][0]
+                    and total == same):
+                # EVERY exact-lane encounter with a Color Change defender was a surviving damaging hit of a type the
+                # holder already had: the ability cannot act (committed rule); any miss, KO, other-type hit, unknown
+                # encounter or dynamic-type move fails closed and makes the entry need its own evidence
+                need(f'contract {e["id"]}', True, f'committed conditional exemption ({x["rule"]}): all {same} of {total} '
+                     f'exact-lane encounters were surviving damaging hits of a type the holder already had: {x["reason"]}')
+                ruled.add(e['id']);continue
         if not e.get('placeable', True):
             need(f'contract {e["id"]}', False, e.get('unplaced', 'no usable holder to place'));continue
         got = cov['entries'].get(e['id'], Counter())
@@ -590,6 +985,7 @@ def requirements(move, contract, cov, scenario_uses, *, cases, mutations, contro
             # an execution failure never establishes anything, blocking or not, exempt or excluded
             need(f'self-test {m["entry"]} {m.get("leaf", "")}'.rstrip(), False, f'ERRORED: {m.get("detail", "")}');continue
         if m['detected'] is None or not m.get('blocking', True):continue
+        if m['entry'] in ruled and cls == 'SURVIVED':continue        # the ability cannot act in any encounter (above)
         # the detection value itself goes to need(): only a literal True (attributed) is met; 'errored' is not
         need(f'self-test {m["entry"]} {m.get("leaf", "")}'.rstrip(), m['detected'] if cls != 'UNATTRIBUTED' else False,
              f'{cls}: {m.get("detail", "")}')
@@ -604,6 +1000,14 @@ def requirements(move, contract, cov, scenario_uses, *, cases, mutations, contro
         need(f'handler {handler} ({tok})', ok, d)
     for name, met, detail in boundaries:need(name, met, detail)
     return out
+
+
+def requirements(move, contract, cov, scenario_uses, *, cases, mutations, controls=(), boundaries=()):
+    """Policy-free baseline [(requirement, met, detail)] evaluator (pure; Rule 8d: accepts no exemptions, conditional
+    exemptions, or handler requires from callers; policy-dependent diagnostic derivation lives in
+    move_proof.diagnostic_derive_verdict)."""
+    return _requirements(move, contract, cov, scenario_uses, cases=cases, mutations=mutations,
+                         controls=controls, boundaries=boundaries)
 
 
 # ---------------------------------------------------------------------------------------------------- comparison contract
@@ -631,7 +1035,7 @@ NOT_COMPARED = (
 MAPPED_VOLATILES = frozenset({'substitute', 'confusion', 'leechseed', 'ingrain', 'destinybond', 'attract', 'flinch',
                               'choicelock', 'encore', 'perishsong', 'yawn', 'partiallytrapped', 'mustrecharge', 'stall',
                               'trapped', 'trapper', 'flashfire'})
-TURN_LOCAL = {
+TURN_LOCAL = MappingProxyType({
     'protect': 'lives until the end of the turn it was used in; a request inside that turn (a replacement after a '
                'faint) has no move left to block (data/moves.ts protect condition duration 1)',
     'endure': 'as Protect: duration 1, nothing left to endure at a request inside the turn',
@@ -639,9 +1043,9 @@ TURN_LOCAL = {
     'stall-expiring': "Protect's stall counter at a request inside a turn, before the residual that expires it (duration "
                       "1), on a mon with no move still queued that turn: nothing reads it before it expires; compared as absent",
     'substitutebroken': 'a marker with no handlers in Gen 3 (data/mods/gen4/conditions.ts; read only by U-turn)',
-}
-COMPARED_SIDE = {'spikes': 'spikes'}
-COMPARED_SLOT = {'wish': 'wish'}
+})
+COMPARED_SIDE = MappingProxyType({'spikes': 'spikes'})
+COMPARED_SLOT = MappingProxyType({'wish': 'wish'})
 
 
 def defining_state(move):
@@ -664,13 +1068,16 @@ def filler_allowed(move):
     return all(ok for _, ok in defining_state(move))
 
 
-def state_verdict(lane_counts, reqs, unmapped, defining, handler_gaps=()):
+def state_verdict(lane_counts, reqs, unmapped, defining, handler_gaps=(), *, lane_details=None):
     """(verdict, reasons) for the state part (pure). Fail-closed: PROVEN only when every lane is exact, every
     requirement is met by a literal True, and no simulator handler of the move is outside the committed list."""
     bad = {k: v for k, v in lane_counts.items() if k != 'EXACT' and not k.startswith('DEFERRED:')}
+    def _fmt(k, v):
+        detail = (lane_details or {}).get(k)
+        return f'{k}: {v} lanes ({detail})' if detail else f'{k}: {v} lanes'
     if any(k in bad for k in ('MISMATCH', 'INITIAL_MISMATCH', 'ENGINE_INVALID_ACTION')):
-        return 'FAILED', [f'{k}: {v} lanes' for k, v in sorted(bad.items())]
-    gap = [f'{k}: {v} lanes' for k, v in sorted(bad.items())]
+        return 'FAILED', [_fmt(k, v) for k, v in sorted(bad.items())]
+    gap = [_fmt(k, v) for k, v in sorted(bad.items())]
     gap += [f'unmapped simulator volatile {n} ({c} requests)' for n, c in sorted(unmapped.items())]
     gap += [f'defining state not compared: {s}' for s, ok in defining if not ok]
     gap += list(handler_gaps)

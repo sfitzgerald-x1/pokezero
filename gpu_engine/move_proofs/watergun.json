@@ -4,14 +4,14 @@
  "move": "watergun",
  "name": "Water Gun",
  "verdict": {
-  "state": "THIN",
+  "state": "PROVEN",
   "public": "NOT_RUN"
  },
  "registry_eligible": false,
+ "policy_digest": "385bb706faac93fb0b2d13da5d6c66b45d06630f131a452f0107433704a4e36d",
+ "contract_digest": "4d0ddd9d2bbf200adf24b873dcaa98e3b9ec788734c5a79153242659a8a5ffd4",
  "reasons": {
-  "state": [
-   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact"
-  ],
+  "state": [],
   "public": "not certified by this harness; a --device run is diagnostic only"
  },
  "backend": {
@@ -27,17 +27,26 @@
   "secondaries": [],
   "status": null,
   "volatile": null,
-  "boosts": null
+  "boosts": null,
+  "damage": null,
+  "ohko": false,
+  "fns": {
+   "condition": [],
+   "move": [],
+   "self": []
+  }
  },
  "contract": [
   {
    "id": "ability:minus:attacker",
    "kind": "ability",
    "name": "Minus",
+   "ref": "minus",
    "side": "attacker",
    "why": [
     "onModifySpA"
    ],
+   "placeable": true,
    "encountered": 27,
    "outcomes": {
     "hit": 16,
@@ -49,10 +58,12 @@
    "id": "ability:plus:attacker",
    "kind": "ability",
    "name": "Plus",
+   "ref": "plus",
    "side": "attacker",
    "why": [
     "onModifySpA"
    ],
+   "placeable": true,
    "encountered": 26,
    "outcomes": {
     "hit": 11,
@@ -64,10 +75,12 @@
    "id": "ability:pressure:defender",
    "kind": "ability",
    "name": "Pressure",
+   "ref": "pressure",
    "side": "defender",
    "why": [
     "onDeductPP"
    ],
+   "placeable": true,
    "encountered": 91,
    "outcomes": {
     "hit": 91
@@ -77,10 +90,12 @@
    "id": "ability:colorchange:defender",
    "kind": "ability",
    "name": "Color Change",
+   "ref": "colorchange",
    "side": "defender",
    "why": [
     "onDamagingHit"
    ],
+   "placeable": true,
    "encountered": 14,
    "outcomes": {
     "hit": 14,
@@ -92,10 +107,12 @@
    "id": "ability:sandveil:defender",
    "kind": "ability",
    "name": "Sand Veil",
+   "ref": "sandveil",
    "side": "defender",
    "why": [
     "onModifyAccuracy"
    ],
+   "placeable": true,
    "encountered": 177,
    "outcomes": {
     "hit": 91,
@@ -106,10 +123,12 @@
    "id": "ability:wonderguard:defender",
    "kind": "ability",
    "name": "Wonder Guard",
+   "ref": "wonderguard",
    "side": "defender",
    "why": [
     "onTryHit"
    ],
+   "placeable": true,
    "encountered": 88,
    "outcomes": {
     "immune": 75,
@@ -122,10 +141,12 @@
    "id": "ability:battlearmor:defender",
    "kind": "ability",
    "name": "Battle Armor",
+   "ref": "battlearmor",
    "side": "defender",
    "why": [
     "onCriticalHit"
    ],
+   "placeable": true,
    "encountered": 20,
    "outcomes": {
     "hit": 20
@@ -135,10 +156,12 @@
    "id": "ability:shellarmor:defender",
    "kind": "ability",
    "name": "Shell Armor",
+   "ref": "shellarmor",
    "side": "defender",
    "why": [
     "onCriticalHit"
    ],
+   "placeable": true,
    "encountered": 30,
    "outcomes": {
     "hit": 30
@@ -148,10 +171,12 @@
    "id": "ability:waterabsorb:defender",
    "kind": "ability",
    "name": "Water Absorb",
+   "ref": "waterabsorb",
    "side": "defender",
    "why": [
     "onTryHit"
    ],
+   "placeable": true,
    "encountered": 92,
    "outcomes": {
     "failed": 4,
@@ -165,10 +190,12 @@
    "id": "item:lightball:attacker",
    "kind": "item",
    "name": "Light Ball",
+   "ref": "lightball",
    "side": "attacker",
    "why": [
     "onModifySpA"
    ],
+   "placeable": true,
    "encountered": 30,
    "outcomes": {
     "hit": 10,
@@ -180,10 +207,12 @@
    "id": "item:stick:attacker",
    "kind": "item",
    "name": "Stick",
+   "ref": "stick",
    "side": "attacker",
    "why": [
     "onModifyCritRatio"
    ],
+   "placeable": true,
    "encountered": 137,
    "outcomes": {
     "hit": 44,
@@ -195,10 +224,12 @@
    "id": "item:souldew:defender",
    "kind": "item",
    "name": "Soul Dew",
+   "ref": "souldew",
    "side": "defender",
    "why": [
     "onModifySpD"
    ],
+   "placeable": true,
    "encountered": 29,
    "outcomes": {
     "hit": 29
@@ -208,10 +239,12 @@
    "id": "item:souldew:attacker",
    "kind": "item",
    "name": "Soul Dew",
+   "ref": "souldew",
    "side": "attacker",
    "why": [
     "onModifySpA"
    ],
+   "placeable": true,
    "encountered": 31,
    "outcomes": {
     "hit": 6,
@@ -223,10 +256,12 @@
    "id": "volatile:substitute",
    "kind": "volatile",
    "name": "Substitute",
+   "ref": "substitute",
    "side": "defender",
    "why": [
     "a Substitute stands between the move and its target"
    ],
+   "placeable": true,
    "encountered": 315,
    "outcomes": {
     "failed": 4,
@@ -241,10 +276,12 @@
    "id": "volatile:protect",
    "kind": "volatile",
    "name": "Protect",
+   "ref": "protect",
    "side": "defender",
    "why": [
     "flags.protect: Protect blocks it"
    ],
+   "placeable": true,
    "encountered": 161,
    "outcomes": {
     "protected": 161,
@@ -448,11 +485,6 @@
    "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:plus:attacker', 'step': 0, 'fields': ['0:0:hp', '1:0:hp']}"
   },
   {
-   "name": "self-test ability:pressure:defender .entry.pressure[47]",
-   "met": false,
-   "detail": "SURVIVED: every scenario still exact"
-  },
-  {
    "name": "self-test ability:pressure:defender .pressure.pressure[47]",
    "met": true,
    "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:pressure:defender', 'step': 0, 'fields': ['0:0:base_pp', '0:0:pp']}"
@@ -544,14 +576,6 @@
   }
  ],
  "minimums": {
-  "uses": {
-   "value": 64,
-   "basis": "one use per default lane: below this the move barely ran"
-  },
-  "hits": {
-   "value": 32,
-   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
-  },
   "applied": {
    "value": 4,
    "basis": "four applications of each effect: one per forced lane of a threshold case"
@@ -560,15 +584,24 @@
    "value": 4,
    "basis": "four eligible non-applications of each effect under 100%: the effect's absence is compared as often as its presence is required"
   },
+  "entry": {
+   "value": 1,
+   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  },
+  "hits": {
+   "value": 32,
+   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
+  },
   "threshold_side": {
    "value": 1,
    "basis": "each side of each threshold consumed at least once against an eligible target"
   },
-  "entry": {
-   "value": 1,
-   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  "uses": {
+   "value": 64,
+   "basis": "one use per default lane: below this the move barely ran"
   }
  },
+ "handler_gaps": [],
  "thresholds": [
   {
    "label": "crit<1",
@@ -637,8 +670,8 @@
    "detected": false,
    "attributed": false,
    "result": "SURVIVED",
-   "blocking": true,
-   "exempt": null,
+   "blocking": false,
+   "exempt": "leaf exclusion: Reviewer ruling (13 Dec, #2087 third review): Pressure's switch-in leaf is read only on entry: the Gen 3 Pressure onStart is an owner-only addSplit of a [silent] -ability line and nothing else (data/mods/gen3/abilities.ts:183-187 at the mechanics target 24c80eef; :145 at the pinned f76228a1), routed by gpu_engine/entry.py and gpu_engine/engine_pressure_callbacks.py; gpu_engine/engine_trace_callbacks.py:32-38 also reads the Pressure mask, because Trace obtaining Pressure is accepted as a supported Trace copy and is not a new Pressure start; no move under proof reads it. Its entry and Trace-copy behavior are covered separately by the named covering test in the nightly light component tier; the PP-cost table (.pressure.pressure) stays blocking, and this exclusion is void for any record without a blocking mutation on it. (covered by tests.test_gpu_engine_pressure_entry_owning.PressureEntryOwningTests.test_actual_entry_component_pretrace_noop_dead_inactive_and_numeric_identity; .pressure.pressure stays blocking)",
    "detail": "every scenario still exact"
   },
   {
@@ -1049,7 +1082,7 @@
   "eligible_applied": {},
   "eligible_not_applied": {},
   "unmet_precondition": {
-   "ability:colorchange:defender": 25,
+   "ability:colorchange:defender": 37,
    "ability:battlearmor:defender": 91,
    "ability:shellarmor:defender": 148
   }
@@ -1245,7 +1278,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
+  "engine_source": "f1ff94f910c0fe78933d35c5b30a9425ec873df4",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1265,10 +1298,9 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 21.4,
-  "self_test": 36.1
+  "proof": 29.7,
+  "self_test": 62.2
  },
- "contract_digest": "4d0ddd9d2bbf200adf24b873dcaa98e3b9ec788734c5a79153242659a8a5ffd4",
  "scenario_inventory": [
   "ability:battlearmor:defender@crit0",
   "ability:battlearmor:defender@crit1",
@@ -1315,10 +1347,5 @@
   "matchup:x4 Golem",
   "volatile:protect",
   "volatile:substitute"
- ],
- "policy": {
-  "exemptions": [],
-  "handler_gaps": [],
-  "handled": []
- }
+ ]
 }

@@ -26,6 +26,13 @@ from uuid import UUID
 
 CHECKPOINT_WRITE_EXIT = 75
 CHECKPOINT_WRITE_EXIT_GRACE = 10
+# Only for a run with --rank-state-digests: a rank whose rank-state gate refused (pokezero.v2_gate_refusal) exits with
+# this code after trying to write its receipt, and the coordinator gives it precedence over every other outcome. After
+# an ordinary nonzero rank exit it keeps collecting the other ranks for up to GATE_REFUSAL_GRACE seconds, so a refusing
+# peer's reserved exit and receipt are seen even when a secondary failure exits first. Every other run keeps the
+# immediate stop after an ordinary nonzero exit, and its exit record and code are unchanged.
+GATE_REFUSAL_EXIT = 79
+GATE_REFUSAL_GRACE = 30
 IDLE_WINDOW_SECONDS = 900
 GPU_SAMPLE_SECONDS = 15
 GPU_PROBE_TIMEOUT = 8
@@ -141,16 +148,43 @@ def _worker(args, fused_args):
             rank=args.rank, world_size=args.ranks, timeout=datetime.timedelta(seconds=args.collective_timeout))
         group = dist.group.WORLD
     try:
-        from gpu_engine import v2_fused
-        from pokezero.v2_trainer import CheckpointWriteError
-        try:
-            return v2_fused.main(fused_args, distribution=Distribution(args.rank, args.ranks, group))
-        except CheckpointWriteError as error:
-            print(str(error), file=sys.stderr, flush=True)
-            return CHECKPOINT_WRITE_EXIT
+        return _run_rank(fused_args, Distribution(args.rank, args.ranks, group))
     finally:
         if group is not None:
             dist.destroy_process_group()
+
+
+def _run_rank(fused_args, distribution):
+    """One rank's fused run; a checkpoint write failure and a gate refusal each map to their reserved exit code."""
+    import traceback
+    from gpu_engine import v2_fused
+    from pokezero.v2_gate_refusal import GateRefusal
+    from pokezero.v2_trainer import CheckpointWriteError
+    try:
+        return v2_fused.main(fused_args, distribution=distribution)
+    except CheckpointWriteError as error:
+        print(str(error), file=sys.stderr, flush=True)
+        return CHECKPOINT_WRITE_EXIT
+    except GateRefusal:
+        traceback.print_exc(file=sys.stderr)
+        sys.stderr.flush()
+        return GATE_REFUSAL_EXIT
+
+
+def gate_outcome(out, attempt, codes):
+    """The gate refusal evidence for this attempt, derived from the published receipts and the rank exit codes.
+
+    Receipts bound to another attempt are ignored here (they are stale for this attempt). A reserved exit without a
+    valid receipt for this attempt is reported as incomplete evidence, never as an ordinary failure.
+    """
+    from pokezero.v2_gate_refusal import read_receipts
+    valid, invalid, partial = read_receipts(out) if attempt is not None else ([], [], [])
+    ours = sorted(name for name, receipt in valid if receipt['attempt'] == attempt)
+    unreadable = sorted(name for name, _ in invalid if attempt is not None and name.startswith(attempt + '-'))
+    exit_seen = any(code == GATE_REFUSAL_EXIT for code in codes.values())
+    refused = bool(ours or unreadable or exit_seen)
+    return dict(refused=refused, receipts=ours, unreadable=unreadable, partial=sorted(partial), exit_seen=exit_seen,
+                complete=bool(ours) and not unreadable)
 
 
 def _stop(processes):
@@ -299,20 +333,30 @@ def _observe_idle(completed, processes, logs, identifiers, cache, started, retir
         retire.wait(GPU_SAMPLE_SECONDS)
 
 
-def _wait_workers(completed, ranks, deadline, *, processes=(), retire=None):
+def _wait_workers(completed, ranks, deadline, *, processes=(), retire=None, refusal_grace=None):
+    """Collect rank exits. ``refusal_grace`` (seconds; only for a run with rank-state digests) keeps collecting peers
+    after an ordinary nonzero exit; None stops at once, as every other run always has.
+
+    Within that grace the end of collection, whether the grace, a checkpoint drain or the parent deadline, never adds
+    a deadline outcome: the ordinary failure already recorded stands as the outcome. A code 75 exit keeps its own
+    10-second drain, which ends any grace with it.
+    """
     codes = {}
     checkpoint_deadline = None
+    grace_end = None    # after an ordinary nonzero exit: the end of the window in which peers may still report
     while len(codes) < ranks:
-        end = deadline if checkpoint_deadline is None else checkpoint_deadline
+        end = min(value for value in (deadline, checkpoint_deadline, grace_end) if value is not None)
         try:
             rank, code = completed.get(timeout=max(.001, end - time.monotonic()))
         except queue.Empty:
-            codes['deadline'] = 124
+            if grace_end is None:
+                codes['deadline'] = 124
             break
         if rank == 'idle':
             now = time.monotonic()
             if now >= end:
-                codes['deadline'] = 124
+                if grace_end is None:
+                    codes['deadline'] = 124
                 break
             if codes or not processes or not 0 <= now - code <= GPU_SAMPLE_SECONDS:
                 continue
@@ -332,7 +376,12 @@ def _wait_workers(completed, ranks, deadline, *, processes=(), retire=None):
             if checkpoint_deadline is None:
                 checkpoint_deadline = min(deadline, time.monotonic() + CHECKPOINT_WRITE_EXIT_GRACE)
         elif code:
-            break
+            if refusal_grace is None:
+                break
+            # A run with rank-state digests: keep collecting peers briefly, so a refusing rank's reserved exit and
+            # receipt are seen even when a secondary failure (a broken collective, say) exits first.
+            if grace_end is None:
+                grace_end = min(deadline, time.monotonic() + refusal_grace)
     return codes
 
 
@@ -393,8 +442,18 @@ def main(argv=None):
     from pokezero.v2_fused_state import validate_output
 
     fused = parse_fused_args(fused_args)
+    digests = bool(fused.rank_state_digests)    # only such a run has refusal receipts, a reserved exit and a grace
     out = Path(fused.out)
     validate_output(out, Path(fused.cooldown_child) if fused.cooldown_child else None)
+    if digests:
+        # Admission before any child exists and before this attempt's exit record can replace the last one: recorded
+        # refusal evidence stops the attempt here and is left exactly as it is (pokezero.v2_gate_refusal).
+        from pokezero.v2_gate_refusal import admission_findings, clearing_instruction
+        findings = admission_findings(out)
+        if findings:
+            print(f'uncleared gate refusals: {"; ".join(findings)}. {clearing_instruction(out)}', file=sys.stderr,
+                  flush=True)
+            return GATE_REFUSAL_EXIT
     if fused.require_resume and not (out / 'state.json').is_file():
         raise ValueError('--require-resume needs a committed state.json in --out')
     out.mkdir(parents=True, exist_ok=True)
@@ -418,7 +477,7 @@ def main(argv=None):
             return GPU_PREFLIGHT_EXIT
     with tempfile.TemporaryDirectory(prefix='v2-rendezvous-') as temporary:
         rendezvous = str(Path(temporary) / 'store')
-        processes = []; logs = []; completed = queue.Queue(); codes = {}
+        processes = []; logs = []; completed = queue.Queue(); codes = {}; gate = None
         started = time.monotonic(); deadline = started + args.timeout_seconds
         retire = threading.Event() if args.s0_idle_guard else None
         try:
@@ -441,7 +500,8 @@ def main(argv=None):
                     ), daemon=True).start()
                 except RuntimeError as error:
                     print(f'S0 idle guard observer unavailable: {error}', file=sys.stderr, flush=True)
-            codes = _wait_workers(completed, args.ranks, deadline, processes=processes, retire=retire)
+            codes = _wait_workers(completed, args.ranks, deadline, processes=processes, retire=retire,
+                                  refusal_grace=GATE_REFUSAL_GRACE if digests else None)
         finally:
             if retire is not None:
                 retire.set()
@@ -450,9 +510,33 @@ def main(argv=None):
                 log.close()
             for rank, process in enumerate(processes):
                 codes.setdefault(rank, process.returncode)
-            (out / 'rank-exit.json').write_text(json.dumps(dict(codes=codes,
-                wall_seconds=time.monotonic() - started, world_size=args.ranks), indent=2) + '\n')
-    return 0 if len(codes) == args.ranks and all(code == 0 for code in codes.values()) else 1
+            record = dict(codes=codes, wall_seconds=time.monotonic() - started, world_size=args.ranks)
+            outcome = 0 if len(codes) == args.ranks and all(code == 0 for code in codes.values()) else 1
+            if digests:
+                try:
+                    gate = gate_outcome(out, os.environ.get('V2_RUN_NAME'), codes)
+                except Exception as error:   # noqa: BLE001 - unreadable refusal evidence is a hard stop, not a pass
+                    gate = dict(refused=True, receipts=[], unreadable=[f'{type(error).__name__}: {error}'], partial=[],
+                                exit_seen=any(code == GATE_REFUSAL_EXIT for code in codes.values()), complete=False)
+                    # The raw codes may be ordinary, and no reader trusts this summary: leave a marker in the refusals
+                    # folder, whose presence alone stops admission and resubmission until a person clears it.
+                    from pokezero.v2_gate_refusal import mark_incomplete_inspection
+                    if mark_incomplete_inspection(out, os.environ.get('V2_RUN_NAME'),
+                                                  f'{type(error).__name__}: {error}') is None:
+                        print('the incomplete-inspection marker could not be written; the exit record carries the '
+                              'refusal as the coordinator exit', file=sys.stderr, flush=True)
+                if gate['refused']:
+                    outcome = GATE_REFUSAL_EXIT
+                # The coordinator's own return, raw: a reserved value here stops the next admission by itself.
+                record.update(attempt=os.environ.get('V2_RUN_NAME'), gate_refusal=gate, coordinator_exit=outcome)
+            try:
+                (out / 'rank-exit.json').write_text(json.dumps(record, indent=2) + '\n')
+            except Exception as error:   # noqa: BLE001 - a decided refusal is returned even when it cannot be recorded
+                if outcome != GATE_REFUSAL_EXIT:
+                    raise
+                print(f'the exit record could not be written ({type(error).__name__}: {error}); returning the reserved '
+                      'exit', file=sys.stderr, flush=True)
+    return outcome
 
 
 if __name__ == '__main__':

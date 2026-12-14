@@ -8,6 +8,8 @@
   "public": "NOT_RUN"
  },
  "registry_eligible": false,
+ "policy_digest": "daedb49ab4efd316325b20b9001becb8da86bd68c827620f560e6254829e9e44",
+ "contract_digest": "091acc967f62d480e4934579df03a7f501722ec454cee4dcdbcb1ce65b418137",
  "reasons": {
   "state": [
    "unhandled simulator handler condition.onEnd (not on the committed handled list)",
@@ -28,17 +30,33 @@
   "secondaries": [],
   "status": null,
   "volatile": "attract",
-  "boosts": null
+  "boosts": null,
+  "damage": null,
+  "ohko": false,
+  "fns": {
+   "condition": [
+    "onBeforeMove",
+    "onEnd",
+    "onStart",
+    "onUpdate"
+   ],
+   "move": [
+    "onTryImmunity"
+   ],
+   "self": []
+  }
  },
  "contract": [
   {
    "id": "ability:hustle:attacker",
    "kind": "ability",
    "name": "Hustle",
+   "ref": "hustle",
    "side": "attacker",
    "why": [
     "onSourceModifyAccuracy"
    ],
+   "placeable": true,
    "encountered": 151,
    "outcomes": {
     "applied:volatile:attract": 8,
@@ -51,10 +69,12 @@
    "id": "ability:pressure:defender",
    "kind": "ability",
    "name": "Pressure",
+   "ref": "pressure",
    "side": "defender",
    "why": [
     "onDeductPP"
    ],
+   "placeable": true,
    "encountered": 134,
    "outcomes": {
     "applied:volatile:attract": 39,
@@ -67,10 +87,12 @@
    "id": "ability:sandveil:defender",
    "kind": "ability",
    "name": "Sand Veil",
+   "ref": "sandveil",
    "side": "defender",
    "why": [
     "onModifyAccuracy"
    ],
+   "placeable": true,
    "encountered": 170,
    "outcomes": {
     "applied:volatile:attract": 29,
@@ -84,10 +106,12 @@
    "id": "ability:oblivious:defender",
    "kind": "ability",
    "name": "Oblivious",
+   "ref": "oblivious",
    "side": "defender",
    "why": [
     "onUpdate"
    ],
+   "placeable": true,
    "encountered": 94,
    "outcomes": {
     "failed": 64,
@@ -99,10 +123,12 @@
    "id": "volatile:substitute",
    "kind": "volatile",
    "name": "Substitute",
+   "ref": "substitute",
    "side": "defender",
    "why": [
     "a Substitute stands between the move and its target"
    ],
+   "placeable": true,
    "encountered": 298,
    "outcomes": {
     "applied:volatile:attract": 3,
@@ -116,10 +142,12 @@
    "id": "volatile:protect",
    "kind": "volatile",
    "name": "Protect",
+   "ref": "protect",
    "side": "defender",
    "why": [
     "flags.protect: Protect blocks it"
    ],
+   "placeable": true,
    "encountered": 65,
    "outcomes": {
     "protected": 65,
@@ -130,10 +158,12 @@
    "id": "state:has-volatile:attract",
    "kind": "state",
    "name": "target already has attract",
+   "ref": "attract",
    "side": "defender",
    "why": [
     "addVolatile fails on an existing attract"
    ],
+   "placeable": true,
    "encountered": 674,
    "outcomes": {
     "failed": 650,
@@ -144,10 +174,12 @@
    "id": "state:same-gender",
    "kind": "state",
    "name": "target of the same gender",
+   "ref": "same",
    "side": "defender",
    "why": [
     "data/moves.ts attract.onTryImmunity: fails unless the genders are opposite"
    ],
+   "placeable": true,
    "encountered": 460,
    "outcomes": {
     "failed": 2,
@@ -159,10 +191,12 @@
    "id": "state:genderless",
    "kind": "state",
    "name": "a genderless user or target",
+   "ref": "genderless",
    "side": "defender",
    "why": [
     "data/moves.ts attract.onTryImmunity: a genderless Pokemon is never infatuated"
    ],
+   "placeable": true,
    "encountered": 163,
    "outcomes": {
     "immune": 163,
@@ -307,11 +341,6 @@
    "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:hustle:attacker@acc80', 'step': 0, 'fields': ['1:0:attract', '1:0:volatile_set']}"
   },
   {
-   "name": "self-test ability:pressure:defender .entry.pressure[47]",
-   "met": false,
-   "detail": "SURVIVED: every scenario still exact"
-  },
-  {
    "name": "self-test ability:pressure:defender .pressure.pressure[47]",
    "met": true,
    "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:pressure:defender', 'step': 0, 'fields': ['0:0:base_pp', '0:0:pp']}"
@@ -357,11 +386,6 @@
    "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:pressure:defender', 'step': 0, 'fields': ['0:0:base_pp', '0:0:pp']}"
   },
   {
-   "name": "self-test row .damage_moves.hits .damage_moves.hits[14]",
-   "met": false,
-   "detail": "SURVIVED: every scenario still exact"
-  },
-  {
    "name": "self-test row .infatuation.attract .infatuation.attract[14]",
    "met": true,
    "detail": "DETECTED: {'scenario': 'matchups', 'case': 'matchup:x0 Misdreavus', 'step': 0, 'fields': ['1:0:attract', '1:0:volatile_set']}"
@@ -398,14 +422,6 @@
   }
  ],
  "minimums": {
-  "uses": {
-   "value": 64,
-   "basis": "one use per default lane: below this the move barely ran"
-  },
-  "hits": {
-   "value": 32,
-   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
-  },
   "applied": {
    "value": 4,
    "basis": "four applications of each effect: one per forced lane of a threshold case"
@@ -414,15 +430,27 @@
    "value": 4,
    "basis": "four eligible non-applications of each effect under 100%: the effect's absence is compared as often as its presence is required"
   },
+  "entry": {
+   "value": 1,
+   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  },
+  "hits": {
+   "value": 32,
+   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
+  },
   "threshold_side": {
    "value": 1,
    "basis": "each side of each threshold consumed at least once against an eligible target"
   },
-  "entry": {
-   "value": 1,
-   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  "uses": {
+   "value": 64,
+   "basis": "one use per default lane: below this the move barely ran"
   }
  },
+ "handler_gaps": [
+  "unhandled simulator handler condition.onEnd (not on the committed handled list)",
+  "unhandled simulator handler condition.onUpdate (not on the committed handled list)"
+ ],
  "thresholds": [
   {
    "label": "volatile:attract at 100%",
@@ -460,8 +488,8 @@
    "detected": false,
    "attributed": false,
    "result": "SURVIVED",
-   "blocking": true,
-   "exempt": null,
+   "blocking": false,
+   "exempt": "leaf exclusion: Reviewer ruling (13 Dec, #2087 third review): Pressure's switch-in leaf is read only on entry: the Gen 3 Pressure onStart is an owner-only addSplit of a [silent] -ability line and nothing else (data/mods/gen3/abilities.ts:183-187 at the mechanics target 24c80eef; :145 at the pinned f76228a1), routed by gpu_engine/entry.py and gpu_engine/engine_pressure_callbacks.py; gpu_engine/engine_trace_callbacks.py:32-38 also reads the Pressure mask, because Trace obtaining Pressure is accepted as a supported Trace copy and is not a new Pressure start; no move under proof reads it. Its entry and Trace-copy behavior are covered separately by the named covering test in the nightly light component tier; the PP-cost table (.pressure.pressure) stays blocking, and this exclusion is void for any record without a blocking mutation on it. (covered by tests.test_gpu_engine_pressure_entry_owning.PressureEntryOwningTests.test_actual_entry_component_pretrace_noop_dead_inactive_and_numeric_identity; .pressure.pressure stays blocking)",
    "detail": "every scenario still exact"
   },
   {
@@ -661,8 +689,8 @@
    "detected": false,
    "attributed": false,
    "result": "SURVIVED",
-   "blocking": true,
-   "exempt": null,
+   "blocking": false,
+   "exempt": "status_no_damage: Reviewer ruling (13 Dec, #2087 third review): an ordinary non-damaging Status move never deals a second hit. Simulator: getDamage returns no damage for a move with no damageCallback, no damage value and base power 0 (sim/battle-actions.ts:1678 at the mechanics target 24c80eef; :1624 at the pinned f76228a1: 'if (!basePower) return basePower === 0 ? undefined : basePower'), and no Gen 3 Status move has multihit. Engine dataflow: the second hit is gated on table.damage_moves.hits[move] > 1 (gpu_engine/transition.py, _second); with power 0, mechanics.damage returns 0, so _dealt2 is 0, HP, substitute HP and the taken-damage record are unchanged, hits_sub is recomputed from the same substitute and bypass inputs, Color Change requires dealt > 0, and Focus Punch's guard (gpu_engine/focus_punch.py:19,42-50) triggers on any eligible non-status direct hit, even at zero Endure damage (not Substitute), using the damaging-move classification (table.focus_punch.damaging[move], i.e. category != 'Status'), which is false for every Status move. The condition excludes any Status move with power, fixed or OHKO damage, any move-calling Status move (sleeptalk, metronome, naturepower, assist, mirrormove), or any damageCallback, basePowerCallback or onModifyMove handler.",
    "detail": "every scenario still exact"
   },
   {
@@ -903,7 +931,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
+  "engine_source": "f1ff94f910c0fe78933d35c5b30a9425ec873df4",
   "simulator": {
    "certified": true,
    "checks": {
@@ -923,10 +951,9 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 12.1,
-  "self_test": 22.9
+  "proof": 17.2,
+  "self_test": 38.9
  },
- "contract_digest": "091acc967f62d480e4934579df03a7f501722ec454cee4dcdbcb1ce65b418137",
  "scenario_inventory": [
   "ability:hustle:attacker@acc79",
   "ability:hustle:attacker@acc80",
@@ -957,18 +984,5 @@
   "state:same-gender",
   "volatile:protect",
   "volatile:substitute"
- ],
- "policy": {
-  "exemptions": [],
-  "handler_gaps": [
-   "unhandled simulator handler condition.onEnd (not on the committed handled list)",
-   "unhandled simulator handler condition.onUpdate (not on the committed handled list)"
-  ],
-  "handled": [
-   "condition.onBeforeMove (role:infatuation)",
-   "condition.onStart (applied:volatile:attract)",
-   "move.onTryImmunity (contract:state:same-gender)",
-   "move.onTryImmunity (contract:state:genderless)"
-  ]
- }
+ ]
 }

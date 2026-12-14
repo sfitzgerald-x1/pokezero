@@ -365,12 +365,12 @@ class MainWiringTests(unittest.TestCase):
             return source.index(text)
         at("context['declared'] = dict(context['declared'], rank_state_digests=v2_rank_state.SCHEMA)")
         # The restore check runs right after the native load, before the trainer is built (so before any update).
-        restore = at('check_restored_rank_state(runtime, reports, own_checkpoint, distribution)')
+        restore = at('check_restored_rank_state(runtime, reports, own_checkpoint, distribution')
         self.assertLess(at('_load_committed_checkpoint(checkpoint'), restore)
         self.assertLess(restore, at("log('RESUMED'"))
         self.assertLess(restore, at('trainer = v2t.Trainer(runtime)'))
         # The commit record is added after the round report is reduced and before the round is appended.
-        record = at("report['rank_state'] = committed_rank_state(runtime, distribution)")
+        record = at("report['rank_state'] = committed_rank_state(runtime, distribution")
         self.assertLess(at('report = distribution.reduce_report(report)'), record)
         self.assertLess(record, at('reports.append('))
 
