@@ -108,6 +108,10 @@ IMPOSSIBLE_PREDICATES: Mapping[str, Callable] = {
     # A Transform user facing itself as the target of its own copied Transform: impossible when both roles are one
     # Pokemon (own and foe are distinct teams), so no unit; kept as an example of the shape.
     'SAME_POKEMON_BOTH_SIDES': lambda branch, rows, census: False,
+    # Rock Head nulls recoil from every move but Struggle (24c80eef data/abilities.ts:3906-3910): a Rock Head user can
+    # never faint by its own recoil, so INTERRUPT_RECOIL has no unit for it.
+    'IMPOSSIBLE_RECOIL_UNDER_ROCK_HEAD': lambda branch, rows, census: (branch == 'INTERRUPT_RECOIL' and bool(rows)
+                                                                       and rows[0]['ability'] == 'rockhead'),
 }
 
 
@@ -153,14 +157,17 @@ def allowlist_verdicts(census: Mapping, allowlist: Mapping, branch_names: set) -
 
 
 def coverage_gaps(census: Mapping, branches_by_token: Mapping, fillers_by_branch: Mapping) -> list:
-    """Every (row, token) whose supported token lists branches, none of whose fillers include that row (and, for a
-    move on a slot-wise branch, that move). A per-token allowlist alone does not establish the interactions."""
+    """Every (row, move) whose supported move lists branches, none of which puts that row in an OWN role (OURS) using
+    it: the move's OWN use must be keyed. A row filling a foe role does not cover its own moves (a foe's use is
+    another branch's business). A per-token allowlist alone does not establish the interactions."""
     gaps = []
     covered = {}
     for branch, assignments in fillers_by_branch.items():
         rows = set()
         for assignment in assignments:
             for role, rid, move in assignment:
+                if not role.startswith('OURS'):
+                    continue
                 rows.add((rid, move))
                 rows.add((rid, None))
         covered[branch] = rows
@@ -192,7 +199,7 @@ def max_pp_rule(template: Mapping, census: Mapping) -> Callable[[str], int]:
         return (sig.get('facts') or {}).get('pp')
 
     for boundary in template['boundaries']:
-        for nick, slots in boundary['truth'].items():
+        for nick, slots in base_truth(boundary).items():
             for move, (pp, maxpp) in slots.items():
                 base = pp_of(move)
                 if base is not None and maxpp != base * 8 // 5:
@@ -202,6 +209,16 @@ def max_pp_rule(template: Mapping, census: Mapping) -> Callable[[str], int]:
 
 class ExpansionDrift(ValueError):
     pass
+
+
+def base_truth(boundary: Mapping) -> dict:
+    """The recorded simulator truth of every own member's BASE (real) slots at one boundary: {nickname: {move:
+    [pp, maxpp]}}. Recorded templates carry {p1: {nickname: {base, current, fainted, ...}}, p2_active}; the readers
+    state the real set, so the oracle is the base slots."""
+    truth = boundary['truth']
+    if isinstance(truth, Mapping) and isinstance(truth.get('p1'), Mapping):
+        return {nick: {m: list(v) for m, v in (row.get('base') or {}).items()} for nick, row in truth['p1'].items()}
+    return {nick: {m: list(v) for m, v in slots.items()} for nick, slots in truth.items()}
 
 
 def _role_moves(spec):
@@ -236,7 +253,7 @@ def expand(template: Mapping, assignment: Sequence[tuple], rows: Mapping, census
     for boundary in template['boundaries']:
         request = json.loads(json.dumps(boundary['request']))
         truth = {}
-        for nick, slots in boundary['truth'].items():
+        for nick, slots in base_truth(boundary).items():
             sub = subs.get(nick)
             if sub is None:
                 truth[nick] = {m: list(v) for m, v in slots.items()}
@@ -315,7 +332,7 @@ def reproduce_example(template, census, effects_name) -> None:
     if unit.lines != list(template['lines']):
         raise ExpansionDrift(f'{template["branch"]}: the identity expansion changes the recorded lines')
     for got, want in zip(unit.boundaries, template['boundaries']):
-        if got['truth'] != {n: {m: list(v) for m, v in s.items()} for n, s in want['truth'].items()}:
+        if got['truth'] != base_truth(want):
             raise ExpansionDrift(f'{template["branch"]}: the identity expansion changes the recorded truth')
 
 
@@ -366,6 +383,78 @@ def real_catalog(source, mechanics_root: Path, set_root: Path):
     vocabulary = category_vocabulary(set_root, mechanics_root)
     moves = public_moves.compile_moves(compiled, dex, vocabulary, simulator_revision=MECHANICS_REVISION)
     return SimpleNamespace(moves=moves, device=SimpleNamespace(max_pp=moves.device.max_pp, move_binding=moves.device.binding))
+
+
+# ------------------------------------------------------------------------------------------------ adapter equivalence
+def compile_self_moves_catalog(source, mechanics_root: Path, set_root: Path):
+    """The production encoder catalog with V2 self_moves on, compiled from the bound source, the mechanics dex and the
+    source's category vocabulary (as the run plan compiles it)."""
+    from gpu_engine import public_belief, v4_encoder
+    from pokezero.dex import load_showdown_dex_cached
+    from pokezero.recorded_mirror_roots import CHAMPION_CONTRACT
+    from pokezero.set_source import category_vocabulary
+    dex = load_showdown_dex_cached(str(mechanics_root))
+    vocabulary = category_vocabulary(set_root, mechanics_root)
+    masks = dict(CHAMPION_CONTRACT['feature_masks'], self_moves=True)
+    return v4_encoder.compile_encoder(public_belief.compile_source(source), dex, vocabulary, checkpoint_sha256='0' * 64,
+                                      feature_masks=masks, simulator_revision=MECHANICS_REVISION)
+
+
+def adapter_equivalence(units: Sequence[Unit], encoder_catalog, readers: Mapping[str, Callable], maximum_pp) -> dict:
+    """For each unit (one per supported branch x context), every boundary: the full JaxRecordedAdapter's own-token
+    columns (move count, PP fraction and PP validity per bucket, the move category per bucket) against the same columns
+    computed from the guard's own-moves and wire reader outputs. Own token rows are 1..6 in request order."""
+    import numpy as np
+    from pokezero import showdown as S
+    from pokezero.recorded_encoder_runner import JaxRecordedAdapter, literal_history
+    pp_cols = [S.v4_numeric_index(S.NUMERIC_OPP_MOVE_PP_OFFSET + i) for i in range(4)]
+    valid_cols = [S.v4_numeric_index(S.NUMERIC_OPP_MOVE_PP_VALID_OFFSET + i) for i in range(4)]
+    count_col = S.v4_numeric_index(S.NUMERIC_REVEALED_MOVE_COUNT)
+    cat_cols = [S.CATEGORY_BELIEF_MOVE_OFFSET + i for i in range(4)]
+    moves_catalog = encoder_catalog.self_moves.moves
+    tables = encoder_catalog.self_moves.device
+    top = np.asarray(tables.max_pp)
+    category = np.asarray(tables.category)
+    rows_out, differences = [], []
+    for n, unit in enumerate(units, 1):
+        adapter = JaxRecordedAdapter(encoder_catalog, owner_side=0)
+        adapter.reset(stream_id=n, battle_id=f'source-guard-equivalence-{n}')
+        fed = 0
+        for index, boundary in enumerate(unit.boundaries):
+            line = boundary['line']
+            delta = tuple(x for x in unit.lines[fed:line] if not x.startswith('|request|'))
+            if delta:
+                adapter.feed(delta)
+            fed = line + 1
+            with literal_history(adapter, list(unit.lines[:line + 1])):
+                out = adapter.encode(boundary['request'], owner_side=0)
+            numeric, categorical = np.asarray(out['numeric_features']), np.asarray(out['categorical_ids'])
+            for reader_name, reader in readers.items():
+                states = reader(tuple(unit.lines[:line + 1]), boundary['request'], maximum_pp)
+                for i, row in enumerate(boundary['request']['side']['pokemon']):
+                    ident = row['ident'].split(':', 1)[-1].strip().casefold()
+                    moves, pps = states.get(ident, ([], None))
+                    order = sorted(range(len(moves)), key=lambda k: moves_catalog.move_id(moves[k]))
+                    want_pp, want_valid, want_cat = [0.0] * 4, [0.0] * 4, [0] * 4
+                    for bucket, k in enumerate(order):
+                        mid = moves_catalog.move_id(moves[k])
+                        want_cat[bucket] = int(category[mid])
+                        if pps is not None:
+                            want_valid[bucket] = 1.0
+                            want_pp[bucket] = float(np.float32(min(1.0, max(0, pps[k]) / max(int(top[mid]), 1))))
+                    got_pp = [float(x) for x in numeric[1 + i, pp_cols]]
+                    got_valid = [float(x) for x in numeric[1 + i, valid_cols]]
+                    got_cat = [int(x) for x in categorical[1 + i, cat_cols]]
+                    got_count = float(numeric[1 + i, count_col])
+                    record = {'unit': f'{unit.branch}/{unit.context}/{unit.variant}', 'boundary': index, 'reader': reader_name,
+                              'member': ident, 'pp': got_pp, 'valid': got_valid, 'category': got_cat, 'count': got_count}
+                    rows_out.append(record)
+                    if (not np.allclose(got_pp, want_pp, atol=0, rtol=0) or got_valid != want_valid or got_cat != want_cat
+                            or got_count != float(len(moves))):
+                        differences.append(dict(record, expected={'pp': want_pp, 'valid': want_valid, 'category': want_cat,
+                                                                  'count': float(len(moves))}))
+    return {'units': len(units), 'rows': len(rows_out), 'differences': differences[:100], 'difference_count': len(differences),
+            'sha256': _sha(rows_out)}
 
 
 # ------------------------------------------------------------------------------------------------ evaluation
@@ -495,7 +584,7 @@ def evaluate(census: Mapping, allowlist: Mapping, impossible: Mapping, templates
             usable[name] = template
     expected = table.expected_keys(census, usable, table.BRANCHES)
     removed = set()
-    observed, mismatches_by = [], {}
+    observed, mismatches_by, representatives = [], {}, {}
     results = [] if results_path is not None else None
     for branch in table.BRANCHES:
         for context in branch.contexts:
@@ -519,6 +608,7 @@ def evaluate(census: Mapping, allowlist: Mapping, impossible: Mapping, templates
                     combo['check'] = {'expansion': str(error), 'variant': variant}
                     continue
                 unit.variant, unit.branch, unit.context = variant, branch.name, context
+                representatives.setdefault(name, unit)
                 keys, bad = observe(unit, readers, maximum_pp)
                 observed += keys
                 if bad:
@@ -550,6 +640,8 @@ def evaluate(census: Mapping, allowlist: Mapping, impossible: Mapping, templates
                 'impossible_removed': len(removed), 'refusals': sorted(set(refusals))}
     if set(document['readers_exercised']) != set(READERS):
         document['refusals'] = sorted(set(document['refusals']) | {'REFUSE_READER_COVERAGE'})
+    document['representatives'] = {name: unit for name, unit in representatives.items()
+                                   if next(c for c in combos if c['template'] == name)['status'] == 'supported'}
     if results is not None:
         results_path.write_text(''.join(json.dumps(r, sort_keys=True) + '\n' for r in results))
         document['results_sha256'] = _file_sha(results_path)
@@ -609,6 +701,16 @@ def run(set_source: str, root: str, mechanics_root: str | None, out_dir: Path) -
         result = evaluate(census, allowlist, impossible, templates, readers,
                           drift=lambda template: R.drift_check(template, str(mechanics)), effects_name=effects_name,
                           maximum_pp=maximum_pp, results_path=out_dir / 'guard_units.jsonl')
+        units = list(result.pop('representatives').values())
+        try:
+            equivalence = adapter_equivalence(units, compile_self_moves_catalog(source, mechanics, root_path), readers, maximum_pp)
+        except Exception as error:   # noqa: BLE001 - the equivalence must run; anything else refuses
+            equivalence = {'error': f'{type(error).__name__}: {error}', 'difference_count': None}
+        (out_dir / 'adapter_equivalence.json').write_text(json.dumps(equivalence, sort_keys=True) + '\n')
+        result['adapter_equivalence'] = {k: equivalence.get(k) for k in ('units', 'rows', 'difference_count', 'sha256', 'error')}
+        result['adapter_equivalence']['receipt_sha256'] = _file_sha(out_dir / 'adapter_equivalence.json')
+        if equivalence.get('difference_count') != 0 or not units:
+            result['refusals'] = sorted(set(result['refusals']) | {'REFUSE_ADAPTER_EQUIVALENCE'})
         from gpu_engine import a2_source_guard_diagnostic as D
         prerequisites = run_prerequisites(D)
         result['prerequisites'] = prerequisites

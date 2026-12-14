@@ -26,7 +26,7 @@ MOVES = {'bodyslam': ('Body Slam', 15), 'surf': ('Surf', 15), 'icebeam': ('Ice B
 def census(*rows):
     tokens = {'moves': {}, 'abilities': {}, 'items': {}}
     for token, (name, pp) in MOVES.items():
-        target = 'self' if token == 'rest' else 'normal'
+        target = 'normal'
         carriers = [r for r in rows if token in r['moves']]
         tokens['moves'][token] = {'rows': len(carriers), 'name': name, 'species': sorted({r['species'] for r in carriers}),
                                   'signature': sig(token, target=target, pp=pp)}
@@ -53,7 +53,7 @@ def allowlist(c, *, drop=(), refuse=()):
         for token, entry in c['tokens'][group].items():
             if token in drop:
                 continue
-            branches = ['PRESSURE_FOE_HOLDER', 'PRESSURE_FOE_NONHOLDER'] if kind == 'move' else []
+            branches = ['MOVE_COST_TARGET'] if kind == 'move' else []
             e = {'kind': kind, 'id': token, 'signature_sha256': entry['signature']['sha256'],
                  'verdict': 'REFUSED' if token in refuse else 'SUPPORTED', 'branches': [] if token in refuse else branches,
                  'reason': 'synthetic', 'cites': []}
@@ -141,10 +141,19 @@ def table(*names):
                            variant_key=B.variant_key, expected_keys=B.expected_keys, row_id=B.row_id)
 
 
-TEMPLATES = {'PRESSURE_FOE_HOLDER': foe_template(True), 'PRESSURE_FOE_NONHOLDER': foe_template(False)}
+def renamed(template, branch, context):
+    out = copy.deepcopy(template)
+    out.update(branch=branch, context=context)
+    return out
 
 
-def guard(c=None, *, allow=None, templates=TEMPLATES, readers=None, names=('PRESSURE_FOE_HOLDER', 'PRESSURE_FOE_NONHOLDER'),
+TEMPLATES = {'PRESSURE_FOE_HOLDER': foe_template(True), 'PRESSURE_FOE_NONHOLDER': foe_template(False),
+             'MOVE_COST_TARGET_PRESSURE': renamed(foe_template(True), 'MOVE_COST_TARGET', 'pressure'),
+             'MOVE_COST_TARGET_PLAIN': renamed(foe_template(False), 'MOVE_COST_TARGET', 'plain')}
+
+
+def guard(c=None, *, allow=None, templates=TEMPLATES, readers=None,
+          names=('PRESSURE_FOE_HOLDER', 'PRESSURE_FOE_NONHOLDER', 'MOVE_COST_TARGET'),
           drift=None):
     c = c or census(*ROWS)
     readers = {'own_moves': stub_reader(), 'wire': stub_reader()} if readers is None else readers
@@ -159,7 +168,8 @@ class SourceGuardV2Tests(unittest.TestCase):
         self.assertEqual(doc['keys']['expected'], doc['keys']['observed'])
         self.assertEqual(sorted(doc['readers_exercised']), ['own_moves', 'wire'])
         statuses = {(c['branch'], c['context']): c['status'] for c in doc['combinations']}
-        self.assertEqual(statuses, {('PRESSURE_FOE_HOLDER', '-'): 'supported', ('PRESSURE_FOE_NONHOLDER', '-'): 'supported'})
+        self.assertEqual(statuses, {('PRESSURE_FOE_HOLDER', '-'): 'supported', ('PRESSURE_FOE_NONHOLDER', '-'): 'supported',
+                                    ('MOVE_COST_TARGET', 'pressure'): 'supported', ('MOVE_COST_TARGET', 'plain'): 'supported'})
 
     def test_a_reader_that_misses_pressure_is_refused_by_branch(self):
         wrong = stub_reader(wrong=True)
@@ -169,7 +179,7 @@ class SourceGuardV2Tests(unittest.TestCase):
         self.assertNotIn('REFUSE_READER_MISMATCH_PRESSURE_FOE_NONHOLDER', doc['refusals'])
 
     def test_a_missing_template_refuses(self):
-        code, doc = guard(templates={'PRESSURE_FOE_HOLDER': TEMPLATES['PRESSURE_FOE_HOLDER']})
+        code, doc = guard(templates={k: v for k, v in TEMPLATES.items() if k != 'PRESSURE_FOE_NONHOLDER'})
         self.assertIn('REFUSE_TEMPLATE_MISSING', doc['refusals'])
 
     def test_drift_refuses(self):
@@ -207,7 +217,7 @@ class SourceGuardV2Tests(unittest.TestCase):
         allow = allowlist(c)
         for e in allow['entries']:
             if e['id'] == 'surf':
-                e['branches'] = ['PRESSURE_FOE_HOLDER']      # its fillers hold the holder's row only; Snorlax carries Surf too
+                e['branches'] = ['PRESSURE_FOE_HOLDER']      # a foe role: it never keys Surf's OWN use
         code, doc = guard(c, allow=allow)
         self.assertIn('REFUSE_UNCOVERED_TOKEN', doc['refusals'])
 
@@ -238,6 +248,19 @@ class SourceGuardV2Tests(unittest.TestCase):
                         lambda m: MOVES.get(m, (m,))[0])
         self.assertIn('|switch|p2a: Foe|Zapdos, L80|100/100', unit.lines)
         self.assertEqual(unit.boundaries[1]['truth']['Ours']['bodyslam'], [22, 24])
+
+    def test_slot_wise_substitution_moves_the_charge_with_the_move(self):
+        c = census(*ROWS)
+        rows = {B.row_id(r): r for r in c['rows']}
+        unit = G.expand(TEMPLATES['MOVE_COST_TARGET_PRESSURE'], (('OURS', 'zapdos#0', 'icebeam'),), rows, c,
+                        lambda m: MOVES.get(m, (m,))[0])
+        self.assertIn('|move|p1a: Ours|Ice Beam|p2a: Foe', unit.lines)
+        self.assertEqual(unit.boundaries[1]['truth']['Ours'], {'surf': [24, 24], 'icebeam': [14, 16], 'rest': [16, 16],
+                                                              'bodyslam': [24, 24]})
+
+    def test_rock_head_recoil_units_are_registered_impossible(self):
+        self.assertTrue(G.IMPOSSIBLE_PREDICATES['IMPOSSIBLE_RECOIL_UNDER_ROCK_HEAD']('INTERRUPT_RECOIL', [{'ability': 'rockhead'}], {}))
+        self.assertFalse(G.IMPOSSIBLE_PREDICATES['IMPOSSIBLE_RECOIL_UNDER_ROCK_HEAD']('INTERRUPT_RECOIL', [{'ability': 'pressure'}], {}))
 
     def test_census_absence_is_reported_absent(self):
         c = census(row('snorlax', 0, ('bodyslam', 'rest', 'surf', 'icebeam'), 'thickfat'))

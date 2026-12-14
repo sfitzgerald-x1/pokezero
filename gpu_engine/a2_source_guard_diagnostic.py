@@ -50,5 +50,6 @@ def run(census: Mapping, allowlist: Mapping, impossible: Mapping, templates: Map
     except G.GuardInputError as error:
         document.update(error=str(error), refusals=[])
         return G.INPUT_REFUSED, document
+    result.pop('representatives', None)
     document.update(result)
     return (G.REFUSE if document['refusals'] else G.PASS), document
