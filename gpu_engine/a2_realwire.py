@@ -114,6 +114,7 @@ class Game:
         self.problems = []
         from .a2_python_view import ColumnLedger
         self.ledger = ColumnLedger()
+        self.token0 = []
 
     # ------------------------------------------------------------------------------------------------- one boundary
     def _take_chunks(self):
@@ -224,6 +225,10 @@ class Game:
                     row['pw'] = dict(n_diffs=len(diffs), first_diffs=diffs[:FIRST_DIFF_CAP],
                                      columns=sorted({(d['field'], -1 if d['column'] is None else d['column'])
                                                      for d in diffs}))
+                    try:
+                        self.token0.append(_token0_record(self.case, step, s, battle, w_arrays, p_view))
+                    except Exception as error:      # a diagnostic dump never stops a game
+                        self.token0.append(dict(case=self.case, step=step, seat=s, error=str(error)[:300]))
                     fails = reg.tail_check(w_arrays)
                     row['tail'] = dict(ok=not fails, failures=fails)
             if row['w_refusal'] is not None or row['p_refusal'] is not None:
@@ -441,6 +446,32 @@ def _python_owner(readers, side, case):
     return PythonOwner(readers, side, case, **extra)
 
 
+def _token0_record(case, step, seat, battle, w_view, p_view):
+    """Diagnostic dump: the two hazard-expectation cells of the field token (token 0) on W and P at one compared
+    decision, with each side's live Pokemon that Spikes cannot touch (Levitate, or Flying type), from the server."""
+    from pokezero import showdown as S
+    cols = {name: S.v4_numeric_index(getattr(S, 'NUMERIC_' + name)) for name in ('SELF_HAZARD_EXPECTED',
+                                                                                  'OPP_HAZARD_EXPECTED')}
+
+    def air(side):
+        out = []
+        for p in battle['sides'][side]['pokemon']:
+            if p.get('fainted') or p.get('hp') == 0:
+                continue
+            ability = _toid(p.get('ability') or p.get('baseAbility'))
+            types = [_toid(t) for t in (p.get('types') or p.get('baseTypes') or ())]
+            if ability == 'levitate' or 'flying' in types:
+                out.append(dict(species=_toid(p['set']['species']), ability=ability, types=types,
+                                active=bool(p.get('isActive') or p.get('position') == 0 and p.get('isStarted'))))
+        return out
+    return dict(case=case, step=step, seat=seat, columns=cols,
+                w={k: float(np.asarray(w_view['numeric_features'])[0, c]) for k, c in cols.items()},
+                p={k: float(np.asarray(p_view['numeric_features'])[0, c]) for k, c in cols.items()},
+                self_air=air(seat), opp_air=air(1 - seat),
+                hazards={side: {k: v.get('layers', v.get('level')) for k, v in
+                                (battle['sides'][side].get('sideConditions') or {}).items()} for side in (0, 1)})
+
+
 def _chunk_env_class():
     """finite_stream_comparison.OwningShowdownEnv, also keeping each owner's raw transport chunks (one per bridge stream
     event, in arrival order). It changes neither the simulator, the bridge nor the base class's handling."""
@@ -620,7 +651,8 @@ def main(argv=None):
     # Every Showdown root variable names the run's registered December checkout, for this process and every child:
     # a path-keyed cache or an environment default can never select another checkout (the pod's default
     # POKEZERO_SHOWDOWN_ROOT is the April checkout).
-    root_env = {name: os.environ.get(name) for name in ('POKEZERO_SHOWDOWN_ROOT', 'POKEZERO_ENGINE_SHOWDOWN_ROOT')}
+    root_env = {name: os.environ.get(name) for name in ('POKEZERO_SHOWDOWN_ROOT', 'POKEZERO_ENGINE_SHOWDOWN_ROOT',
+                                                        'SHOWDOWN_ROOT')}
     for name in root_env:
         os.environ[name] = a.showdown_root
     jax.config.update('jax_enable_x64', False)
@@ -851,6 +883,9 @@ def main(argv=None):
             anchors_f.write(R.canonical_line(R.to_jsonable(row)))
         for row in game.boundaries:
             bounds_f.write(R.canonical_line(row))
+        with (out / 'token0.jsonl').open('a') as f:
+            for row in game.token0:
+                f.write(R.canonical_line(row))
         for row in game.facts:
             facts_f.write(R.canonical_line(row))
         games_f.write(R.canonical_line(record))

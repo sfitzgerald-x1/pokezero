@@ -20,6 +20,8 @@ EOF
 chmod +x "$WORK/bin/git"
 export PATH="$WORK/bin:$PATH" A2_SOURCE_COMMIT="$COMMIT"
 SD=$POKEZERO_ENGINE_SHOWDOWN_ROOT
+# Every Showdown root variable names the run's December checkout for every process this script starts.
+export POKEZERO_SHOWDOWN_ROOT="$SD" SHOWDOWN_ROOT="$SD"
 # Pool metadata only (vocabulary and tables for the reader construction); no pool team is played.
 python -B -m gpu_engine.team_pool --showdown-root "$SD" --source-commit-label 24c80eefdadc02bbcac1d3a3e69c9f89dad244f7 \
   --node "$A_NODE" --teams 8 --seed-start 3508020000 --out "$WORK/pool.npz" > "$WORK/pool.log" 2>&1
