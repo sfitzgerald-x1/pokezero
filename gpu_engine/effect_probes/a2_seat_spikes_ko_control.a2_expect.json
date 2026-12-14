@@ -1,0 +1,319 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "a2_seat_spikes_ko_control",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "facts": [
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "seat",
+   "field": "requested",
+   "value": true,
+   "citation": "sim/battle.ts:1452-1460 (getRequests switch: a side with an active switchFlag gets forceSwitch); data/mods/gen3/scripts.ts:16-33 (checkFainted: both sides fainted, so onePerSide is false and every fainted active is flagged)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "seat",
+   "field": "wait",
+   "value": false,
+   "citation": "sim/battle.ts:1452-1460 (getRequests switch: a side with an active switchFlag gets forceSwitch); data/mods/gen3/scripts.ts:16-33 (checkFainted: both sides fainted, so onePerSide is false and every fainted active is flagged)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "seat",
+   "field": "force_switch",
+   "value": true,
+   "citation": "sim/battle.ts:1452-1460 (getRequests switch: a side with an active switchFlag gets forceSwitch); data/mods/gen3/scripts.ts:16-33 (checkFainted: both sides fainted, so onePerSide is false and every fainted active is flagged)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "seat",
+   "field": "kind",
+   "value": "force_switch",
+   "citation": "sim/battle.ts:1452-1460 (getRequests switch: a side with an active switchFlag gets forceSwitch); data/mods/gen3/scripts.ts:16-33 (checkFainted: both sides fainted, so onePerSide is false and every fainted active is flagged)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "seat",
+   "field": "trainable",
+   "value": true,
+   "citation": "a requested seat with two or more legal choices is a decision; sim/battle.ts:1452-1460,1474-1482"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "seat",
+   "field": "aux_targets",
+   "value": true,
+   "citation": "a requested seat with two or more legal choices is a decision; sim/battle.ts:1452-1460,1474-1482"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "seat",
+   "field": "legal",
+   "value": [
+    "switch:blissey",
+    "switch:shedinja",
+    "switch:skarmory",
+    "switch:starmie",
+    "switch:swampert"
+   ],
+   "citation": "sim/battle.ts:1452-1460 (getRequests switch: a side with an active switchFlag gets forceSwitch); data/mods/gen3/scripts.ts:16-33 (checkFainted: both sides fainted, so onePerSide is false and every fainted active is flagged)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "seat",
+   "field": "requested",
+   "value": true,
+   "citation": "sim/battle.ts:1452-1460 (getRequests switch: a side with an active switchFlag gets forceSwitch); data/mods/gen3/scripts.ts:16-33 (checkFainted: both sides fainted, so onePerSide is false and every fainted active is flagged)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "seat",
+   "field": "wait",
+   "value": false,
+   "citation": "sim/battle.ts:1452-1460 (getRequests switch: a side with an active switchFlag gets forceSwitch); data/mods/gen3/scripts.ts:16-33 (checkFainted: both sides fainted, so onePerSide is false and every fainted active is flagged)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "seat",
+   "field": "force_switch",
+   "value": true,
+   "citation": "sim/battle.ts:1452-1460 (getRequests switch: a side with an active switchFlag gets forceSwitch); data/mods/gen3/scripts.ts:16-33 (checkFainted: both sides fainted, so onePerSide is false and every fainted active is flagged)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "seat",
+   "field": "kind",
+   "value": "force_switch",
+   "citation": "sim/battle.ts:1452-1460 (getRequests switch: a side with an active switchFlag gets forceSwitch); data/mods/gen3/scripts.ts:16-33 (checkFainted: both sides fainted, so onePerSide is false and every fainted active is flagged)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "seat",
+   "field": "trainable",
+   "value": true,
+   "citation": "a requested seat with two or more legal choices is a decision; sim/battle.ts:1452-1460,1474-1482"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "seat",
+   "field": "aux_targets",
+   "value": true,
+   "citation": "a requested seat with two or more legal choices is a decision; sim/battle.ts:1452-1460,1474-1482"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "seat",
+   "field": "legal",
+   "value": [
+    "switch:blissey",
+    "switch:skarmory",
+    "switch:snorlax",
+    "switch:starmie",
+    "switch:swampert"
+   ],
+   "citation": "sim/battle.ts:1452-1460 (getRequests switch: a side with an active switchFlag gets forceSwitch); data/mods/gen3/scripts.ts:16-33 (checkFainted: both sides fainted, so onePerSide is false and every fainted active is flagged)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "seat",
+   "field": "requested",
+   "value": true,
+   "citation": "data/mods/gen4/moves.ts:1270-1273 (one layer: maxhp*3/24, Starmie survives); data/mods/gen3/scripts.ts:16-33 (no fainted active after the switches); sim/battle.ts:1474-1482 (default request: active move request for every side with Pokemon left)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "seat",
+   "field": "wait",
+   "value": false,
+   "citation": "data/mods/gen4/moves.ts:1270-1273 (one layer: maxhp*3/24, Starmie survives); data/mods/gen3/scripts.ts:16-33 (no fainted active after the switches); sim/battle.ts:1474-1482 (default request: active move request for every side with Pokemon left)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "seat",
+   "field": "force_switch",
+   "value": false,
+   "citation": "data/mods/gen4/moves.ts:1270-1273 (one layer: maxhp*3/24, Starmie survives); data/mods/gen3/scripts.ts:16-33 (no fainted active after the switches); sim/battle.ts:1474-1482 (default request: active move request for every side with Pokemon left)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "seat",
+   "field": "kind",
+   "value": "active",
+   "citation": "data/mods/gen4/moves.ts:1270-1273 (one layer: maxhp*3/24, Starmie survives); data/mods/gen3/scripts.ts:16-33 (no fainted active after the switches); sim/battle.ts:1474-1482 (default request: active move request for every side with Pokemon left)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "seat",
+   "field": "trainable",
+   "value": true,
+   "citation": "a requested seat with two or more legal choices is a decision; sim/battle.ts:1452-1460,1474-1482"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "seat",
+   "field": "aux_targets",
+   "value": true,
+   "citation": "a requested seat with two or more legal choices is a decision; sim/battle.ts:1452-1460,1474-1482"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "seat",
+   "field": "legal",
+   "value": [
+    "move:protect",
+    "move:recover",
+    "move:splash",
+    "move:surf",
+    "switch:blissey",
+    "switch:shedinja",
+    "switch:skarmory",
+    "switch:swampert"
+   ],
+   "citation": "data/mods/gen4/moves.ts:1270-1273 (one layer: maxhp*3/24, Starmie survives); data/mods/gen3/scripts.ts:16-33 (no fainted active after the switches); sim/battle.ts:1474-1482 (default request: active move request for every side with Pokemon left)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "seat",
+   "field": "requested",
+   "value": true,
+   "citation": "data/mods/gen4/moves.ts:1270-1273 (one layer: maxhp*3/24, Starmie survives); data/mods/gen3/scripts.ts:16-33 (no fainted active after the switches); sim/battle.ts:1474-1482 (default request: active move request for every side with Pokemon left)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "seat",
+   "field": "wait",
+   "value": false,
+   "citation": "data/mods/gen4/moves.ts:1270-1273 (one layer: maxhp*3/24, Starmie survives); data/mods/gen3/scripts.ts:16-33 (no fainted active after the switches); sim/battle.ts:1474-1482 (default request: active move request for every side with Pokemon left)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "seat",
+   "field": "force_switch",
+   "value": false,
+   "citation": "data/mods/gen4/moves.ts:1270-1273 (one layer: maxhp*3/24, Starmie survives); data/mods/gen3/scripts.ts:16-33 (no fainted active after the switches); sim/battle.ts:1474-1482 (default request: active move request for every side with Pokemon left)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "seat",
+   "field": "kind",
+   "value": "active",
+   "citation": "data/mods/gen4/moves.ts:1270-1273 (one layer: maxhp*3/24, Starmie survives); data/mods/gen3/scripts.ts:16-33 (no fainted active after the switches); sim/battle.ts:1474-1482 (default request: active move request for every side with Pokemon left)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "seat",
+   "field": "trainable",
+   "value": true,
+   "citation": "a requested seat with two or more legal choices is a decision; sim/battle.ts:1452-1460,1474-1482"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "seat",
+   "field": "aux_targets",
+   "value": true,
+   "citation": "a requested seat with two or more legal choices is a decision; sim/battle.ts:1452-1460,1474-1482"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "seat",
+   "field": "legal",
+   "value": [
+    "move:bodyslam",
+    "move:earthquake",
+    "move:protect",
+    "move:splash",
+    "switch:blissey",
+    "switch:skarmory",
+    "switch:starmie",
+    "switch:swampert"
+   ],
+   "citation": "data/mods/gen4/moves.ts:1270-1273 (one layer: maxhp*3/24, Starmie survives); data/mods/gen3/scripts.ts:16-33 (no fainted active after the switches); sim/battle.ts:1474-1482 (default request: active move request for every side with Pokemon left)"
+  }
+ ],
+ "authored_by": "hand-authored from simulator source"
+}

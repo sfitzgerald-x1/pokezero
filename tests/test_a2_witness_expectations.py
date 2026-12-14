@@ -1,0 +1,132 @@
+"""Schema and citation check of the hand-authored witness expectations (`*.a2_expect.json`).
+
+Each expectation file sits beside its scenario (gpu_engine/effect_probes/ or gpu_engine/pin_gate_scenarios/) and holds
+sparse expected public facts at the scenario's consequential request boundaries. The values are written by hand from
+the December simulator source and the scenario's actions; every fact cites the simulator source lines it rests on.
+This test checks the structure and the citations only (stdlib, no simulator run). When POKEZERO_ENGINE_SHOWDOWN_ROOT
+names a checkout of the cited simulator, every cited line must exist in the cited file.
+"""
+import itertools
+import json
+import os
+from pathlib import Path
+import re
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+DIRS = (ROOT / 'gpu_engine' / 'effect_probes', ROOT / 'gpu_engine' / 'pin_gate_scenarios')
+SCHEMA = 'pokezero.a2.expect.v1'
+SIMULATOR = '24c80eef'
+AUTHORED_BY = 'hand-authored from simulator source'
+FIELDS = {
+    'seat': {'requested', 'wait', 'force_switch', 'kind', 'trainable', 'aux_targets', 'legal'},
+    'sleep': {'status', 'sleep_raw.sleep_turns', 'sleep_raw.rest', 'sleep.timer', 'sleep.attempts', 'sleep.units'},
+    'pp': {'moves.charged', 'pp.remaining', 'pp.max', 'copied'},
+    'item': {'item_held', 'item_removed', 'knocked_mark', 'shown_item'},
+}
+SIM_KINDS = ('none', 'wait', 'force_switch', 'active')
+CITE = re.compile(r'((?:sim|data)/[A-Za-z0-9_./-]+\.ts):(\d+)(?:-(\d+))?((?:,\d+(?:-\d+)?)*)')
+
+
+def case_labels(scenario):
+    """The effect probe's case labels: the Cartesian product of the axes in axis order, 'base' with none."""
+    axes = scenario.get('axes', [])
+    return [','.join(f"{a['name']}={v}" for a, v in zip(axes, values)) or 'base'
+            for values in itertools.product(*(a['values'] for a in axes))]
+
+
+def expectation_files():
+    return sorted(p for d in DIRS for p in d.glob('*.a2_expect.json'))
+
+
+def cited_lines(citation):
+    """(path, [line, ...]) for every simulator source citation in one citation string."""
+    out = []
+    for m in CITE.finditer(citation):
+        lines = []
+        spans = [m.group(2) + (f'-{m.group(3)}' if m.group(3) else '')] + [s for s in m.group(4).split(',') if s]
+        for span in spans:
+            lo, _, hi = span.partition('-')
+            lines += [int(lo), int(hi or lo)]
+        out.append((m.group(1), lines))
+    return out
+
+
+class A2WitnessExpectationTest(unittest.TestCase):
+    def test_files_exist(self):
+        self.assertTrue(expectation_files(), 'no expectation files found')
+
+    def test_schema_and_scenario_binding(self):
+        for path in expectation_files():
+            with self.subTest(path=path.name):
+                doc = json.loads(path.read_text())
+                self.assertEqual(set(doc), {'schema', 'scenario', 'case_id', 'simulator', 'facts', 'authored_by'})
+                self.assertEqual(doc['schema'], SCHEMA)
+                self.assertEqual(doc['simulator'], SIMULATOR)
+                self.assertEqual(doc['authored_by'], AUTHORED_BY)
+                scenario_path = path.parent / f"{doc['scenario']}.json"
+                self.assertTrue(scenario_path.exists(), scenario_path)
+                scenario = json.loads(scenario_path.read_text())
+                self.assertEqual(scenario['move'], doc['scenario'])
+                labels = case_labels(scenario)
+                self.assertIn(doc['case_id'], labels)
+                expected_name = (f"{doc['scenario']}.a2_expect.json" if labels == ['base']
+                                 else f"{doc['scenario']}.{doc['case_id']}.a2_expect.json")
+                self.assertEqual(path.name, expected_name)
+                self.assertTrue(doc['facts'])
+                last_step = len(scenario['script'])
+                seen = set()
+                for fact in doc['facts']:
+                    self.assertEqual(set(fact), {'step', 'seat_observer', 'side', 'physical', 'family', 'field', 'value',
+                                                 'citation'}, fact)
+                    self.assertIn(fact['family'], FIELDS, fact)
+                    self.assertIn(fact['field'], FIELDS[fact['family']], fact)
+                    self.assertIs(type(fact['step']), int)
+                    self.assertTrue(0 <= fact['step'] <= last_step, fact)
+                    self.assertIn(fact['seat_observer'], (0, 1))
+                    self.assertIn(fact['side'], (0, 1))
+                    if fact['family'] == 'seat':
+                        self.assertIsNone(fact['physical'])
+                        self.assertEqual(fact['side'], fact['seat_observer'])
+                    else:
+                        self.assertIn(fact['physical'], range(6), fact)
+                    if fact['field'] == 'kind':
+                        self.assertIn(fact['value'], SIM_KINDS)
+                    if fact['field'] == 'legal':
+                        self.assertEqual(fact['value'], sorted(fact['value']))
+                    if fact['field'] in ('moves.charged', 'pp.remaining', 'pp.max'):
+                        # per-slot values of one Pokemon: {move_id: int}
+                        self.assertIsInstance(fact['value'], dict, fact)
+                        self.assertTrue(all(type(v) is int and v >= 0 for v in fact['value'].values()), fact)
+                    if fact['field'] == 'copied':
+                        self.assertEqual(fact['value'], sorted(fact['value']))
+                    key = (fact['step'], fact['seat_observer'], fact['side'], fact['physical'], fact['field'])
+                    self.assertNotIn(key, seen, f'duplicate fact {key}')
+                    seen.add(key)
+
+    def test_every_fact_cites_simulator_source(self):
+        for path in expectation_files():
+            doc = json.loads(path.read_text())
+            for fact in doc['facts']:
+                with self.subTest(path=path.name, step=fact['step'], field=fact['field']):
+                    self.assertTrue(cited_lines(fact['citation']), fact['citation'])
+
+    def test_cited_lines_exist(self):
+        root = os.environ.get('POKEZERO_ENGINE_SHOWDOWN_ROOT')
+        if not root or not (Path(root) / 'sim' / 'battle.ts').exists():
+            self.skipTest('POKEZERO_ENGINE_SHOWDOWN_ROOT does not name a simulator source checkout')
+        lengths = {}
+        for path in expectation_files():
+            doc = json.loads(path.read_text())
+            for fact in doc['facts']:
+                for rel, lines in cited_lines(fact['citation']):
+                    with self.subTest(path=path.name, cite=rel):
+                        source = Path(root) / rel
+                        self.assertTrue(source.exists(), source)
+                        if rel not in lengths:
+                            lengths[rel] = len(source.read_text().splitlines())
+                        self.assertTrue(all(1 <= n <= lengths[rel] for n in lines), (rel, lines))
+
+
+if __name__ == '__main__':
+    unittest.main()
