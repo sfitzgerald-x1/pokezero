@@ -182,9 +182,14 @@ machine. Stored input bytes (a committed fixture's arrays, as written) may be pi
   another job, or claimed on another device) are refused.
 - **In-process comparisons are separate.** Comparisons of two encodings that one process computed itself (bundle A
   against bundle B, the gate's rows against the direct oracle, the "gate can fail" proofs) go through
-  `table_gate.compare_in_process`. It admits only encodings this process computed: an in-process mark that no file
-  can carry, so nothing read from a file, nothing from another run, reaches it. One process is one device, one runtime
-  and one set of libraries, so it needs no job; the nightly subset, which runs outside any job, uses it.
+  `table_gate.compare_in_process`. It admits only the exact objects the encoder returned in this process: they are held
+  weakly in a module-private registry keyed by id and checked by identity, so an entry dies with its object and a
+  later object at a reused id is not in it. The mark is not on the encoding (no field, no attribute), so an encoding
+  read by `load_encoded`, a copy (`copy.copy`, `copy.deepcopy`, `dataclasses.replace`), a pickle round-trip and a
+  hand-built `Encoded`, whatever attributes it is given, are all refused. One process is one device, one runtime and
+  one set of libraries, so it needs no job; the nightly subset, which runs outside any job, uses it. Nothing on the
+  job-bound path calls it: `compare`, `self_comparison`, `verdict`, `check_receipt` and the command line run with it
+  made to fail.
 - **The self-comparison is a precondition of the verdict.** In each job the head tree's replay runs twice, in two
   separate processes, and the two encodings are compared (`self-compare`). The stored record holds the job, whether
   they are identical, the bytes compared, the differing bytes, the two process ids, the comparison report and the

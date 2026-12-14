@@ -44,6 +44,7 @@ import platform
 import secrets
 import sys
 from typing import NamedTuple
+import weakref
 
 import jax
 import jax.numpy as j
@@ -111,9 +112,6 @@ class Encoded:
     outputs: dict | None = None
     census: dict = field(default_factory=dict)
     header: dict = field(default_factory=dict)
-    # _ORIGIN when this process computed it (encode, encode_snapshot); never stored, so an encoding read from a file
-    # (load_encoded) or built by hand has none and compare_in_process refuses it.
-    origin: object = field(default=None, repr=False, compare=False)
 
     @property
     def states(self):
@@ -174,8 +172,24 @@ ABSENT = 'absent'                  # a fingerprint field the runtime does not ha
 FINGERPRINT_FIELDS = ('device', 'device_count', 'cpu', 'driver', 'cuda_driver', 'cuda_runtime', 'cublas', 'cudnn',
                       'python', 'jax', 'jaxlib', 'numpy', 'platform', 'xla_flags')
 PROCESS = secrets.token_hex(8)     # this process (an encoding's ``process``; a self-comparison needs two)
-_ORIGIN = object()                 # marks an Encoded this process computed (never stored)
 _FINGERPRINT = {}
+# The encodings this process computed (encode, encode_snapshot): the exact objects the encoder returned, held weakly and
+# keyed by id; an entry dies with its object, so a later object at a reused id is not in it, and membership is identity
+# (the stored object IS the one asked about). The mark is not on the encoding (no field, no attribute), so nothing a
+# caller does to an Encoded acquires it: a file read by load_encoded, a copy (copy.copy, copy.deepcopy,
+# dataclasses.replace), a pickle round-trip and a hand-built Encoded are new objects the encoder never returned.
+_COMPUTED = weakref.WeakValueDictionary()
+
+
+def _register(encoded):
+    """Mark ``encoded`` as computed in this process (the encoder only)."""
+    _COMPUTED[id(encoded)] = encoded
+    return encoded
+
+
+def computed_here(encoded):
+    """Whether ``encoded`` is an object the encoder returned in this process (see _COMPUTED)."""
+    return _COMPUTED.get(id(encoded)) is encoded
 
 
 def _cuda_version(name):
@@ -661,12 +675,12 @@ class _Rows:
         observation = {name: np.concatenate(v) for name, v in self.rows.items() if v}
         out = Encoded(np.concatenate(self.game).astype(np.int32), np.concatenate(self.step).astype(np.int32),
                       np.concatenate(self.seat).astype(np.int32), observation,
-                      header=dict(header, params=params_digest(params, config, compute_dtype)), origin=_ORIGIN)
+                      header=dict(header, params=params_digest(params, config, compute_dtype)))
         out.census = _census(observation['numeric_features'])
         if bundle.calc is not None or params is not None:
             note('encode: calculator and actor rows')
             out.calc, out.outputs = _rows(observation, bundle.calc, params, config, compute_dtype)
-        return out
+        return _register(out)
 
 
 def encode(recording, bundle, *, params=None, config=None, compute_dtype='bfloat16', progress=None):
@@ -1080,10 +1094,12 @@ def compare(a, b, *, profile, examples=5):
 def compare_in_process(a, b, *, profile, examples=5):
     """``compare`` for two encodings THIS process computed (encode, encode_snapshot; e.g. bundle A against bundle B, or
     the gate's rows against a direct oracle): one process is one device, one runtime and one set of libraries, so no
-    job identity is needed, and an encoding read from a file or built by hand (no in-process origin, which is never
-    stored) refuses. If either carries a job, both carry the same one. Not a verdict; the controls use it."""
+    job identity is needed. Only the exact objects the encoder returned are admitted (``computed_here``): an encoding
+    read from a file, a copy, a pickle round-trip or a hand-built one refuses. If either carries a job, both carry the
+    same one. Not a verdict: the controls use it, and nothing on the job-bound path (``compare``, ``self_comparison``,
+    ``verdict``, ``check_receipt``, the command line) calls it."""
     for side, e in (('base', a), ('head', b)):
-        if getattr(e, 'origin', None) is not _ORIGIN:
+        if not computed_here(e):
             raise Refused(f'{side}: not computed in this process; an encoding read from a file is compared only by '
                           'compare, inside its job')
     validate(a, profile, 'base'); validate(b, profile, 'head')

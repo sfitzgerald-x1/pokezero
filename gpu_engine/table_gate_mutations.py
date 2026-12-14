@@ -92,15 +92,21 @@ J_FIELDS, J_NEW, J_NO_NONCE, J_JOBS, J_REUSE, J_CLAIM, J_WRITE, J_IN_PROCESS = (
     'test_the_fingerprint_names_every_runtime_field', 'test_a_new_job_has_a_fresh_128_bit_nonce_and_the_live_fingerprint',
     'test_an_encoding_without_a_nonce_cannot_be_compared', 'test_encodings_of_different_jobs_are_refused',
     'test_a_nonce_reused_across_jobs_is_refused', 'test_a_process_on_another_runtime_cannot_claim_the_job',
-    'test_a_process_writes_only_its_own_jobs_encodings', 'test_in_process_comparison_admits_only_this_processs_encodings'))
+    'test_a_process_writes_only_its_own_jobs_encodings', 'test_in_process_comparison_admits_the_encoders_own_objects'))
+I_OWN, I_LOADER, I_COPY, I_PICKLE, I_HAND, I_REUSED, I_NEVER = (J + t for t in (
+    'test_in_process_comparison_admits_the_encoders_own_objects', 'test_in_process_refuses_an_encoding_read_by_the_loader',
+    'test_in_process_refuses_a_copy', 'test_in_process_refuses_a_pickle_round_trip',
+    'test_in_process_refuses_a_hand_built_encoding', 'test_in_process_refuses_an_object_at_a_reused_id',
+    'test_the_job_bound_path_never_uses_the_in_process_comparison'))
 V_REQUIRED, V_NONIDENT, V_OTHER_JOB, V_PROCESSES, V_RECEIPT = (J + t for t in (
     'test_the_verdict_requires_a_stored_self_comparison', 'test_a_non_identical_self_comparison_is_refused',
     'test_a_self_comparison_from_another_job_is_refused', 'test_a_self_comparison_needs_two_processes',
     'test_a_receipt_is_checked_against_its_encodings'))
 K_JOBS, K_VERDICT = (K + t for t in ('test_compare_refuses_another_job_no_nonce_or_another_runtime',
                                      'test_the_verdict_command_requires_the_same_jobs_identical_self_comparison'))
-ALL = ALL + (J_FIELDS, J_NEW, J_NO_NONCE, J_JOBS, J_REUSE, J_CLAIM, J_WRITE, J_IN_PROCESS, V_REQUIRED, V_NONIDENT,
-             V_OTHER_JOB, V_PROCESSES, V_RECEIPT, K_JOBS, K_VERDICT)
+ALL = ALL + (J_FIELDS, J_NEW, J_NO_NONCE, J_JOBS, J_REUSE, J_CLAIM, J_WRITE, I_OWN, I_LOADER, I_COPY, I_PICKLE, I_HAND,
+             I_REUSED, I_NEVER, V_REQUIRED, V_NONIDENT, V_OTHER_JOB, V_PROCESSES, V_RECEIPT, K_JOBS, K_VERDICT)
+I_FORGERIES = (I_LOADER, I_COPY, I_PICKLE, I_HAND, I_REUSED)
 
 # Rows deleted with the decision logic (the fifth review's ruling A: the tool decides nothing about the full GPU gate, so
 # the code these rows broke no longer exists): m25 (the VALUE rule), m28 and m35 (the exempt list), m32, m33, m34, m38,
@@ -435,10 +441,10 @@ MUTATIONS = (
          change="the self-comparison's job no longer compared with the encodings'", file=GATE,
          old="    if job['nonce'] != head_job['nonce'] or job['fingerprint'] != head_job['fingerprint']:", new='    if False:',
          tests=(V_OTHER_JOB,), expect=(V_OTHER_JOB,)),
-    dict(id='m84-in-process-admits-files', property='the in-process comparison admits only encodings this process computed',
-         change='the in-process origin check removed', file=GATE,
-         old="        if getattr(e, 'origin', None) is not _ORIGIN:", new='        if False:',
-         tests=(J_IN_PROCESS,), expect=(J_IN_PROCESS,)),
+    dict(id='m84-in-process-admits-anything', property='the in-process comparison admits only the objects the encoder returned in this process',
+         change='the in-process mark check removed', file=GATE,
+         old="        if not computed_here(e):", new='        if False:',
+         tests=I_FORGERIES + (I_OWN,), expect=I_FORGERIES),
     dict(id='m85-self-comparison-one-process', property='a self-comparison is of two separate processes',
          change='the two-process check removed', file=GATE,
          old="    if not all(isinstance(p, str) and p for p in processes) or processes[0] == processes[1]:", new='    if False:',
@@ -450,6 +456,44 @@ MUTATIONS = (
     dict(id='m87-write-any-job', property="a process writes only encodings of its own job", change="save_encoded's job check removed", file=GATE,
          old="    if (encoded.header or {}).get('job') != job:", new='    if False:',
          tests=(J_WRITE,), expect=(J_WRITE,)),
+    # The in-process mark cannot be acquired: each way a caller could obtain an Encoded given the mark in turn.
+    dict(id='m88-loader-acquires-mark', property='an encoding read by the loader is not admitted in-process',
+         change='load_encoded marks what it returns as computed here',
+         edits=((GATE, "    return Encoded(stored['game'], stored['step'], stored['seat'], groups.get('observation', {}), groups.get('calc'),",
+                 "    return _register(Encoded(stored['game'], stored['step'], stored['seat'], groups.get('observation', {}), groups.get('calc'),"),
+                (GATE, "                   groups.get('outputs'), text('census'), text('header'))",
+                 "                   groups.get('outputs'), text('census'), text('header')))")),
+         tests=(I_LOADER, I_OWN), expect=(I_LOADER,)),
+    dict(id='m89-copy-acquires-mark', property='a copy (copy.copy, copy.deepcopy) is not admitted in-process',
+         change='Encoded gains __copy__ and __deepcopy__ that mark the copy', file=GATE,
+         old='    header: dict = field(default_factory=dict)\n',
+         new=('    header: dict = field(default_factory=dict)\n\n'
+              '    def __copy__(self):\n        new = object.__new__(type(self)); new.__dict__.update(self.__dict__)\n        return _register(new)\n\n'
+              '    def __deepcopy__(self, memo):\n        import copy as c\n        new = object.__new__(type(self)); new.__dict__.update(c.deepcopy(self.__dict__, memo))\n'
+              '        return _register(new)\n'),
+         tests=(I_COPY, I_OWN), expect=(I_COPY,)),
+    dict(id='m90-pickle-acquires-mark', property='a pickle round-trip is not admitted in-process',
+         change='Encoded gains a __setstate__ that marks the restored object', file=GATE,
+         old='    header: dict = field(default_factory=dict)\n',
+         new=('    header: dict = field(default_factory=dict)\n\n'
+              '    def __setstate__(self, state):\n        self.__dict__.update(state)\n        _register(self)\n'),
+         tests=(I_PICKLE, I_OWN), expect=(I_PICKLE,)),
+    dict(id='m91-constructor-acquires-mark', property='a hand-built Encoded is not admitted in-process',
+         change='every constructed Encoded is marked (__post_init__)', file=GATE,
+         old='    header: dict = field(default_factory=dict)\n',
+         new='    header: dict = field(default_factory=dict)\n\n    def __post_init__(self):\n        _register(self)\n',
+         tests=(I_HAND, I_OWN), expect=(I_HAND,)),
+    dict(id='m92-registry-by-reused-id', property='the mark dies with its object: an object at a reused id is not admitted',
+         change='a strong registry of ids (not the weakly held objects themselves)',
+         edits=((GATE, '_COMPUTED = weakref.WeakValueDictionary()', '_COMPUTED = {}'),
+                (GATE, '    _COMPUTED[id(encoded)] = encoded', '    _COMPUTED[id(encoded)] = True'),
+                (GATE, '    return _COMPUTED.get(id(encoded)) is encoded', '    return bool(_COMPUTED.get(id(encoded)))')),
+         tests=(I_REUSED, I_OWN), expect=(I_REUSED,)),
+    dict(id='m93-verdict-through-in-process', property='the base-against-head verdict goes through the job-bound compare only',
+         change='the verdict compares base and head with compare_in_process', file=GATE,
+         old="    report = compare(base, head, profile='complete', examples=examples)",
+         new="    report = compare_in_process(base, head, profile='complete', examples=examples)",
+         tests=(I_NEVER,), expect=(I_NEVER,)),
 )
 
 

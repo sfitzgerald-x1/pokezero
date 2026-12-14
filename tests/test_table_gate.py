@@ -615,20 +615,112 @@ class JobBindingTests(unittest.TestCase):
                 G.save_encoded(path, a)
             self.assertEqual(G.load_encoded(path).header['job'], FAKE_JOB)
 
-    def test_in_process_comparison_admits_only_this_processs_encodings(self):
-        a = synthetic(n=2, job=FAKE_JOB)
-        mine = copy(a, origin=G._ORIGIN)
-        self.assertTrue(G.compare_in_process(mine, copy(mine, origin=G._ORIGIN), profile='complete').identical)
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / 'e.npz'
-            with written_by(FAKE_JOB):
-                G.save_encoded(path, a)
-            loaded = G.load_encoded(path)
-        self.assertIsNone(loaded.origin)
-        for x, y in ((mine, loaded), (loaded, mine), (a, copy(a))):
+    # The in-process comparison: only the exact objects the encoder returned in this process (table_gate._COMPUTED, a
+    # weak registry keyed by id and checked by identity). _register is the encoder's own marking, used here in place of
+    # an engine encoding; everything below is something a caller can do to an Encoded without the encoder.
+
+    def computed(self, seed=0):
+        return G._register(synthetic(n=2, seed=seed, job=FAKE_JOB))
+
+    def refused_in_process(self, forged):
+        mine = self.computed()
+        for x, y in ((mine, forged), (forged, mine)):
             with self.assertRaises(G.Refused) as caught:
                 G.compare_in_process(x, y, profile='complete')
             self.assertIn('not computed in this process', str(caught.exception))
+
+    def test_in_process_comparison_admits_the_encoders_own_objects(self):
+        a, b = self.computed(), self.computed()
+        self.assertTrue(G.computed_here(a))
+        self.assertTrue(G.compare_in_process(a, b, profile='complete').identical)
+
+    def test_in_process_refuses_an_encoding_read_by_the_loader(self):
+        mine = self.computed()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'e.npz'
+            with written_by(FAKE_JOB):
+                G.save_encoded(path, mine)
+            loaded = G.load_encoded(path)
+        self.assertFalse(G.computed_here(loaded))
+        self.refused_in_process(loaded)
+
+    def test_in_process_refuses_a_copy(self):
+        import copy as copying
+        mine = self.computed()
+        for name, forged in (('copy.copy', copying.copy(mine)), ('copy.deepcopy', copying.deepcopy(mine))):
+            with self.subTest(name):
+                self.assertFalse(G.computed_here(forged))
+                self.refused_in_process(forged)
+
+    def test_in_process_refuses_a_pickle_round_trip(self):
+        import pickle
+        forged = pickle.loads(pickle.dumps(self.computed()))
+        self.assertFalse(G.computed_here(forged))
+        self.refused_in_process(forged)
+
+    def test_in_process_refuses_a_hand_built_encoding(self):
+        """Built by hand, from a computed encoding's own fields, with every attribute a caller might think the mark
+        lives in set (the mark is not on the object at all), or as a bare object given a computed one's __dict__."""
+        import dataclasses
+        mine = self.computed()
+        fields = {f.name: getattr(mine, f.name) for f in dataclasses.fields(G.Encoded)}
+        built = G.Encoded(**fields)
+        for name in ('origin', '_origin', 'computed', '_computed', '__computed__', '_ORIGIN', '_COMPUTED'):
+            setattr(built, name, True)
+        bare = object.__new__(G.Encoded)
+        bare.__dict__.update(mine.__dict__)
+        for name, forged in (('constructor', built), ('dataclasses.replace', dataclasses.replace(mine)), ('__dict__', bare)):
+            with self.subTest(name):
+                self.assertFalse(G.computed_here(forged))
+                self.refused_in_process(forged)
+
+    def test_in_process_refuses_an_object_at_a_reused_id(self):
+        """The registry holds its objects weakly: when a computed encoding dies its entry goes, so a hand-built object
+        that the allocator places at the dead one's id is not admitted."""
+        import gc
+        dead = self.computed(seed=1)
+        dead_id = id(dead)
+        template = {k: v for k, v in dead.__dict__.items()}
+        del dead
+        gc.collect()
+        found, keep = None, []
+        for _ in range(20000):
+            candidate = G.Encoded(**template)
+            if id(candidate) == dead_id:
+                found = candidate
+                break
+            keep.append(candidate)
+        self.assertIsNotNone(found, 'the allocator never reused the id (nothing measured)')
+        self.assertFalse(G.computed_here(found))
+        self.refused_in_process(found)
+
+    def test_the_job_bound_path_never_uses_the_in_process_comparison(self):
+        """compare, self_comparison, verdict, check_receipt and the command line's compare, self-compare, verdict and
+        check-receipt all run with compare_in_process made to fail if called (the base-against-head verdict goes
+        through the job-bound compare only)."""
+        from unittest import mock
+        from gpu_engine.table_gate_world import _entry
+
+        def reached(*args, **kwargs):
+            raise AssertionError('compare_in_process was reached from the job-bound path')
+        base, first, second = self._three()
+        with mock.patch.object(G, 'compare_in_process', reached):
+            G.compare(base, first, profile='complete')
+            record = G.self_comparison(first, second)
+            report, receipt = G.verdict(base, first, record)
+            self.assertTrue(report.identical)
+            G.check_receipt(json.loads(json.dumps(receipt)), base, first, record)
+            with tempfile.TemporaryDirectory() as folder:
+                files = {}
+                for name, e in (('base', base), ('first', first), ('second', second)):
+                    files[name] = str(Path(folder) / f'{name}.npz')
+                    with written_by(FAKE_JOB):
+                        G.save_encoded(files[name], e)
+                stored, out = str(Path(folder) / 'self.json'), str(Path(folder) / 'receipt.json')
+                self.assertEqual(_entry(['compare', files['base'], files['first']]), 0)
+                self.assertEqual(_entry(['self-compare', files['first'], files['second'], stored]), 0)
+                self.assertEqual(_entry(['verdict', files['base'], files['first'], stored, '--json', out]), 0)
+                self.assertEqual(_entry(['check-receipt', out, files['base'], files['first'], stored]), 0)
 
     def _three(self, job=FAKE_JOB):
         return tuple(synthetic(n=3, job=job, process=p * 16) for p in ('a', 'b', 'c'))
