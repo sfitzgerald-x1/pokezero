@@ -93,18 +93,51 @@ def digests(revision):
     return {name: hashlib.sha256(text.encode()).hexdigest() for name, text in lowered_programs(revision).items()}
 
 
+ENVIRONMENT_KEYS = frozenset({'jax', 'jaxlib', 'backend', 'machine', 'xla_flags'})
+
+
+def _hex(value, length):
+    return type(value) is str and len(value) == length and all(c in '0123456789abcdef' for c in value)
+
+
+def validate_golden(golden):
+    """Exact keys and primitive types of the committed digests, before any of them is compared."""
+    if type(golden) is not dict or set(golden) != {'champion', 'engine'}:
+        raise ValueError('golden: exactly the champion and engine records')
+    for name, record in golden.items():
+        if type(record) is not dict or set(record) != {'simulator_revision', 'source_commit', 'jax', 'digests',
+                                                         'compile_keys'}:
+            raise ValueError(f'golden {name}: exact record keys')
+        if not (_hex(record['simulator_revision'], 40) and _hex(record['source_commit'], 40)
+                and type(record['jax']) is str):
+            raise ValueError(f'golden {name}: revision, commit and jax version types')
+        digests = record['digests']
+        if type(digests) is not dict or set(digests) != set(PROGRAMS) or not all(_hex(v, 64) for v in digests.values()):
+            raise ValueError(f'golden {name}: one sha256 per program')
+        keys = record['compile_keys']
+        if type(keys) is not dict or set(keys) != {'environment', 'keys'}:
+            raise ValueError(f'golden {name}: compile key record keys')
+        environment_ = keys['environment']
+        if (type(environment_) is not dict or set(environment_) != ENVIRONMENT_KEYS
+                or not all(type(v) is str for v in environment_.values())):
+            raise ValueError(f'golden {name}: environment fingerprint')
+        programs = keys['keys']
+        if (type(programs) is not dict or set(programs) != set(PROGRAMS) or not all(
+                type(v) is list and len(v) == 1 and type(v[0]) is str for v in programs.values())):
+            raise ValueError(f'golden {name}: one compile key per program')
+    return golden
+
+
 @unittest.skipUnless(importlib.util.find_spec('jax'), 'requires isolated JAX')
 class EncoderLoweredIdentityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         import jax
-        cls.golden = json.loads(GOLDEN.read_text())
+        cls.golden = validate_golden(json.loads(GOLDEN.read_text()))
         cls.jax_version = jax.__version__
 
     def check(self, key, revision):
         record = self.golden[key]
-        self.assertEqual(set(record), {'simulator_revision', 'source_commit', 'jax', 'digests', 'compile_keys'})
-        self.assertIs(type(record['simulator_revision']), str)
         self.assertEqual(record['simulator_revision'], revision)
         self.assertEqual(self.jax_version, record['jax'],
                          'lowered text is jax-version specific: regenerate the digests at their recorded commits')
@@ -112,9 +145,11 @@ class EncoderLoweredIdentityTests(unittest.TestCase):
         # The actual persistent-cache key, compared only in the environment it was recorded in (it hashes the
         # backend, jaxlib version, compile options and XLA flags along with the program).
         keys = record['compile_keys']
-        self.assertEqual(set(keys), {'environment', 'keys'})
-        if keys['environment'] != environment():
-            self.skipTest('compile keys were recorded in another environment; the lowered digests above still hold')
+        here = environment()
+        if keys['environment'] != here:
+            differs = {k: (keys['environment'][k], here.get(k)) for k in sorted(ENVIRONMENT_KEYS)
+                       if keys['environment'][k] != here.get(k)}
+            self.skipTest(f'compile keys were recorded in another environment {differs}; the lowered digests still hold')
         import subprocess
         import sys
         import tempfile
@@ -131,6 +166,26 @@ class EncoderLoweredIdentityTests(unittest.TestCase):
 
     def test_engine_revision_program_is_the_sleep_talk_pressure_change(self):
         self.check('engine', DECEMBER)
+
+    def test_golden_reader_refuses_inexact_records(self):
+        import copy
+        good = copy.deepcopy(self.golden)
+        validate_golden(good)
+        def broken(edit):
+            value = copy.deepcopy(good); edit(value); return value
+        cases = {
+            'extra record': lambda g: g.update(extra={}),
+            'int revision': lambda g: g['champion'].update(simulator_revision=1),
+            'short digest': lambda g: g['engine']['digests'].update(fold='ab'),
+            'extra program': lambda g: g['engine']['digests'].update(other='0' * 64),
+            'bool key list': lambda g: g['champion']['compile_keys']['keys'].update(fold=True),
+            'two keys': lambda g: g['champion']['compile_keys']['keys'].update(fold=['a', 'b']),
+            'float flag': lambda g: g['engine']['compile_keys']['environment'].update(xla_flags=1.0),
+            'missing jax': lambda g: g['engine'].pop('jax'),
+        }
+        for name, edit in cases.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                validate_golden(broken(edit))
 
     def test_the_two_revisions_compile_different_folds(self):
         self.assertNotEqual(self.golden['champion']['digests']['fold'], self.golden['engine']['digests']['fold'])
