@@ -218,13 +218,15 @@ class DeclaredInitializerTests(unittest.TestCase):
     @staticmethod
     def undeclared_snapshot(store, checkpoint, *, iteration):
         """Store.snapshot without the plan's expectations: the archive an undeclared export of the checkpoint makes
-        (the unit model's labels are the synthetic lineage's, so the absent-direction lookup is silenced for it)."""
+        (the unit model's labels and category binding are the synthetic lineage's, so the absent-direction lookups are
+        silenced for it)."""
         import uuid
         from gpu_engine import v5_model
         from pokezero import set_source
         path = store.resolve(checkpoint['path'], checkpoint['sha256'])
         relative = f'artifacts/actor-{iteration}-{uuid.uuid4().hex}.npz'
-        with patch.object(set_source, 'name_of_label_vocabulary', return_value=None):
+        with patch.object(set_source, 'name_of_label_vocabulary', return_value=None), \
+                patch.object(set_source, 'name_of_category_binding', return_value=None):
             metadata = v5_model.export(path, store.path / relative, expected_checkpoint_sha256=checkpoint['sha256'],
                                        enable_v5=True, self_moves=store.plan.self_moves,
                                        off_provenance=store.checkpoint_provenance(checkpoint))
@@ -330,8 +332,8 @@ class DeclaredInitializerTests(unittest.TestCase):
 
     def test_the_initializer_checkpoint_snapshotted_at_another_iteration_gets_no_proof(self):
         """Store.snapshot mints the proof only for iteration -1 AND a CHECKPOINT record of iteration -1: the builder's
-        checkpoint snapshotted as round 0 refuses under the commitment, and a record relabelled to iteration 0 is
-        refused by the provenance itself."""
+        checkpoint snapshotted as round 0 is refused by the store (the record's iteration is bound to the snapshot's),
+        and a record relabelled to iteration 0 is refused by the provenance itself."""
         from gpu_engine import layer_provenance
         import shutil
         self.result('calculator'); plan = self.plan('calculator')
@@ -343,7 +345,7 @@ class DeclaredInitializerTests(unittest.TestCase):
             store = run.Store(out, plan, resume=True)
             with self.assertRaises(ValueError) as caught:
                 store.snapshot(record, iteration=0)
-            self.assertIn('the run commits a calculator but the artifact carries none', str(caught.exception))
+            self.assertIn("the checkpoint record's iteration -1 is not the snapshot iteration 0", str(caught.exception))
             with self.assertRaises(ValueError) as caught:
                 layer_provenance.of_initializer_checkpoint(out, dict(record, iteration=0),
                                                            expected_declaration_sha256=run._sha(plan.manifest()))
