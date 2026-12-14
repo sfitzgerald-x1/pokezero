@@ -41,6 +41,14 @@ COMMIT = 'c' * 40
 DECLARED = dict(set_source=DEC, mechanics_revision=REV)
 
 
+def accepts(test, call):
+    """call() must return; any exception fails the asking test (it does not error it)."""
+    try:
+        return call()
+    except Exception as error:  # noqa: BLE001
+        test.fail(f'expected acceptance, got {type(error).__name__}: {error}')
+
+
 def metadata_of_checkpoint(path):
     return torch.load(path, map_location='cpu', weights_only=False)['metadata']
 
@@ -127,7 +135,7 @@ class DeclaredInitializerTests(unittest.TestCase):
     def result(self, name):
         """The declared build for plan ``name``, made once; a refusal fails the asking test (it does not error it)."""
         if name not in self.built:
-            self.built[name] = builder_tests.accepts(self, lambda: self.build(self.root / f'build-{name}', name))
+            self.built[name] = accepts(self, lambda: self.build(self.root / f'build-{name}', name))
         return self.built[name]
 
     def plan(self, name):
