@@ -148,10 +148,14 @@ jobs:
           tests.test_v2_distributed_launch
           tests.test_v2_foulplay_client
           tests.test_v2_fused_deferred
+          tests.test_v2_fused_launch_refusals
           tests.test_v2_fused_resume_provenance
+          tests.test_v2_gate_refusal
           tests.test_v2_learner_profile
           tests.test_v2_native_embedding
           tests.test_v2_offline_view_parity
+          tests.test_v2_output_lock
+          tests.test_v2_rank_state
           tests.test_v2_role_routing
           tests.test_v2_trainer
           tests.test_v5_contract
@@ -175,6 +179,7 @@ jobs:
           tests.test_build_v2_scratch_initializer
           tests.test_search_tables
           tests.test_search_tables_worlds
+          tests.test_set_source
           tests.test_category_vocab_extension
           tests.test_gen3_universe
           tests.test_randbat_vocab_gen3_universe
@@ -189,6 +194,7 @@ jobs:
           tests.test_v6_state_projector
           tests.test_v6_data
           tests.test_v6_observation
+          tests.test_mutation_evidence
 
   mark-tested:
     needs: [source, light, extended, depthn, search-serving, learner-and-adapters]

@@ -3,7 +3,7 @@ the v6 observation type. It declares; it admits nothing.
 
 v6 is the v5 observation, unchanged, plus an ordered list of declared blocks. Each block has a name and a version,
 starts at zero weight and is either absent (no key, no tensor) or present. Nothing here encodes, trains, collects,
-searches or plays: no existing module imports this one, and the v5 admission points refuse its types (they are not
+searches or plays: no active v5 production path imports this module, and the v5 admission points refuse its types (they are not
 subclasses of anything a v5 consumer accepts, and every public name they expose starts with ``v6_``). See
 docs/v6_contract.md for the exact scope of that refusal, and for the untyped v5 helpers, which behave exactly as they
 did before the records became opaque.
@@ -358,10 +358,12 @@ class V6BlockDescriptor:
 
     def __eq__(self, other):
         """Equal only to an exact descriptor with the same fields; both operands are checked first, so a record that is
-        not intact is refused rather than compared."""
-        if type(self) is not V6BlockDescriptor or type(other) is not V6BlockDescriptor:
+        not intact is refused rather than compared. A receiver that is not an intact exact descriptor (an unbound call,
+        or a subclass instance) is refused; any other value compared with a descriptor is unequal."""
+        view = _descriptor_view(self)
+        if type(other) is not V6BlockDescriptor:
             return False
-        return tuple(_descriptor_view(self)) == tuple(_descriptor_view(other))
+        return tuple(view) == tuple(_descriptor_view(other))
 
     def __ne__(self, other):
         return not V6BlockDescriptor.__eq__(self, other)
@@ -535,10 +537,12 @@ class V6Declaration:
 
     def __eq__(self, other):
         """Equal only to an exact declaration with the same blocks and v5 base; both operands are checked first, so a
-        record that is not intact is refused rather than compared."""
-        if type(self) is not V6Declaration or type(other) is not V6Declaration:
+        record that is not intact is refused rather than compared. A receiver that is not an intact exact declaration
+        (an unbound call, or a subclass instance) is refused; any other value compared with a declaration is unequal."""
+        mine = _declaration_view(self)
+        if type(other) is not V6Declaration:
             return False
-        mine, theirs = _declaration_view(self), _declaration_view(other)
+        theirs = _declaration_view(other)
         return mine.v6_base == theirs.v6_base and mine.v6_blocks == theirs.v6_blocks
 
     def __ne__(self, other):
@@ -772,6 +776,12 @@ def _block(name, kind, tokens, *, shape, columns, divisors, rank=0, rules=(), en
 
 
 _SIDES = ('own', 'opponent')
+# The opponent's disabled move, as read from the Disable handlers and the switch-out and faint paths at the pinned
+# simulator: a switch-out or a faint discards the volatile without its end line, and Baton Pass does not pass it on.
+_DISABLED_MOVE_RULE = ('Record the move named by a successful public Disable start on the opposing Pokemon. Clear it to 0 '
+                       'on Disable end, when that Pokemon leaves the field (including forced switching and Baton Pass), '
+                       'or when it faints, whether or not a Disable end line is emitted. It is not inherited by a '
+                       'replacement and does not revive on re-entry. Never infer an unannounced name.')
 _SIMULATOR = 'V6: read from the pinned simulator'
 # The three duration fills, read at the accepted simulator pin (Showdown 24c80eefdadc02bbcac1d3a3e69c9f89dad244f7).
 _PIN = 'divisors read at Showdown 24c80eefdadc02bbcac1d3a3e69c9f89dad244f7 (Gen 3), from executed scenarios and the handlers'
@@ -879,6 +889,13 @@ V0_CATALOGUE = (
            columns=tuple(f'volatile_status_{n}' for n in range(7, 13)), divisors=(),
            rules=('padding id 0 adds nothing',
                   'declared only if the synthetic panel shows five or more simultaneous statuses')),
+    _block('bag.disabled_move', 'BAG', OPPONENT_POKEMON_TOKENS, shape=(V6_TOKENS, 1),
+           columns=('opponent_disabled_move',), divisors=(),
+           rules=(_DISABLED_MOVE_RULE,
+                  'the value is the move\'s row id in the move family, so name dropout\'s unknown row for that family '
+                  'applies; no new vocabulary rows',
+                  'padding id 0 adds nothing'),
+           engine_facts=(_DISABLED_MOVE_RULE,)),
 )
 
 

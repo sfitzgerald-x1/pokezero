@@ -47,10 +47,11 @@ Only STATE blocks are assembled here.
 
 ## Mandatory admission gate for W5 (collection switch-on)
 
-W5 does not pass review without both of these:
+W5 does not pass review without all three of these:
 
 1. **One selection.** In collection, producer rows, observers and addresses are taken by **one** selection of the rollout: one index applied to all of them in one place, as `gpu_engine/v5_device_rollout.py:423–433` does for the v5 fields. A test on a batch holding several decisions of the **same owner** shows that a selection applied to only some of them cannot occur, or is refused.
 2. **int32 at the tracker.** Every tracker field a source reads is shown to be int32 before its first conversion or compile boundary.
+3. **Nothing declared is silently unwritten.** No v6 declaration is admitted for training or serving while `v6_state_projector.not_projectable_yet(declaration)` is non-empty (`v6_state_projector.ADMISSION_CONDITION`; activation condition 4 in `docs/v6_contract.md`). And when the writer of a declared but not-yet-projectable block arrives, the assembler must carry its named refusal forward: today the assembler filters the inputs it does not know before it calls the projector, so it would drop a pending fact (for example `opponent_disabled_move`) rather than refuse it.
 
 ## Fact sources (`gpu_engine.v6_fact_sources`)
 
