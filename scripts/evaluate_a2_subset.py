@@ -1262,6 +1262,13 @@ SUPERSEDED_TREES = ('8a494383',)
 # cells are lower-construction evidence, never production admission, so its first activations count for D and P only.
 REGISTERED_W_EQUIVALENCE_SHA256 = None
 W_EQUIVALENCE_SCHEMA = 'pokezero.a2.w_equivalence.v1'
+# Its scope: legs [{case | pair, boundaries_compared, verdict}] covering every randbat-legal witness case the runs
+# hold and all 40 slice pairs, each PASS with boundaries compared.
+# Branch legal coverage (the lead, 18:50Z: the custom-only list is EMPTY): a registered file
+# (--branch-legal-coverage, schema BRANCH_COVERAGE_SCHEMA: {census_sha256, branches [{branch, status legal|absent,
+# cases, census_ref}]}); every branch is absent with a census_ref, or has a legal case that ran clean in the runs.
+REGISTERED_BRANCH_COVERAGE_SHA256 = None
+BRANCH_COVERAGE_SCHEMA = 'pokezero.a2.branch_legal_coverage.v1'
 
 
 def is_custom(run):
@@ -1304,6 +1311,49 @@ def check_consumed(runs, v):
             if qualifying:raise Refuse(f'REFUSE_CONSUMED_INCOMPLETE {run.name}: {p}')
             v.fail(run.name, 'trial_deviation', f'REFUSE_CONSUMED_INCOMPLETE: {p}')
         if not problems:v.count('consumed_check.complete')
+
+
+def legal_witness_cases(runs):
+    return {k[1] for r in runs if not is_custom(r) and r.meta['kind'] not in D_ONLY_KINDS for k in r.by_key if k[0] == 'witness'}
+
+
+def w_equivalence_scope(doc, runs, slice_pairs):
+    """The receipt's legs against the required scope; a list of problems (empty when it covers everything, all PASS)."""
+    legs = doc.get('legs')
+    if not isinstance(legs, list):return ['no legs']
+    done, problems = set(), []
+    for leg in legs:
+        key = leg.get('case') if leg.get('case') is not None else f'pair:{leg.get("pair")}'
+        if leg.get('verdict') != 'PASS' or not (type(leg.get('boundaries_compared')) is int and leg['boundaries_compared'] > 0):
+            problems.append(f'leg {key} is not PASS with boundaries compared')
+        done.add(key)
+    need = legal_witness_cases(runs) | {f'pair:{p}' for p in slice_pairs}
+    if need - done:problems.append(f'legs do not cover {sorted(need - done)[:5]} ({len(need - done)} missing)')
+    return problems
+
+
+def check_branch_legal_coverage(runs, doc, v):
+    clean_cases = set()
+    for r in runs:
+        if r.meta['kind'] not in CLEAN_KINDS or is_custom(r):continue
+        by_case = {}
+        for k, row in r.by_key.items():
+            if k[0] == 'witness':by_case.setdefault(k[1], []).append(row)
+        clean_cases |= {c for c, rows in by_case.items()
+                        if not any(x['class'] in REFUSAL_CLASSES or x['class'] == 'OWNERSHIP_DIFF' for x in rows)}
+    branches = doc.get('branches')
+    if not _hex64(doc.get('census_sha256')) or not isinstance(branches, list) or not branches:
+        raise Refuse('--branch-legal-coverage: census_sha256 and branches required')
+    for b in branches:
+        name, status = b.get('branch'), b.get('status')
+        if status == 'absent':
+            if not b.get('census_ref'):v.fail('-', 'branch_coverage', f'{name}: absent without a census_ref')
+            v.count('branch_coverage.absent')
+        elif status == 'legal':
+            cases = b.get('cases') or []
+            if not any(c in clean_cases for c in cases):v.fail('-', 'branch_coverage', f'{name}: no legal case ran clean ({cases[:3]})')
+            else:v.count('branch_coverage.legal')
+        else:raise Refuse(f'--branch-legal-coverage: {name} status {status!r} (legal | absent; the custom-only list is empty)')
 
 
 def check_custom_witnesses(runs, v, w_equivalence_ok):
@@ -1598,9 +1648,19 @@ def evaluate(args):
         doc = read_json(args.w_equivalence_receipt, W_EQUIVALENCE_SCHEMA)
         if REGISTERED_W_EQUIVALENCE_SHA256 is None:v.fail('-', 'frozen_inputs', 'the W equivalence receipt is not registered yet')
         elif got != REGISTERED_W_EQUIVALENCE_SHA256:raise Refuse('--w-equivalence-receipt is not the registered receipt')
-        else:w_equivalence_ok = doc.get('verdict') == 'PASS'
+        else:
+            scope = w_equivalence_scope(doc, runs, slice_pairs)
+            for p in scope:v.fail('-', 'w_equivalence', p)
+            w_equivalence_ok = doc.get('verdict') == 'PASS' and not scope
         inputs['w_equivalence_sha256'] = got
     check_custom_witnesses(runs, v, w_equivalence_ok)
+    if args.branch_legal_coverage:
+        got = hashlib.sha256(Path(args.branch_legal_coverage).read_bytes()).hexdigest()
+        doc = read_json(args.branch_legal_coverage, BRANCH_COVERAGE_SCHEMA)
+        if REGISTERED_BRANCH_COVERAGE_SHA256 is None:v.fail('-', 'frozen_inputs', 'the branch legal coverage file is not registered yet')
+        elif got != REGISTERED_BRANCH_COVERAGE_SHA256:raise Refuse('--branch-legal-coverage is not the registered file')
+        check_branch_legal_coverage(runs, doc, v)
+        inputs['branch_legal_coverage_sha256'] = got
     check_consumed(runs, v)
     record = node_shas = None
     if args.consumed_registration:
@@ -1671,6 +1731,7 @@ def main(argv=None):
     ap.add_argument('--guard', help="the source guard's verdict (guard.json)")
     ap.add_argument('--guard-branches', help="the guard's branch table (a2_source_guard_branches.table_document() as JSON)")
     ap.add_argument('--guard-scenarios', help='gpu_engine/a2_witnesses/guard: the directed witnesses with their a2_guard')
+    ap.add_argument('--branch-legal-coverage', help='the registered per-branch legal coverage (absent | legal cases)')
     ap.add_argument('--w-equivalence-receipt', help='the registered two-construction W equivalence receipt')
     ap.add_argument('--replay-receipt', help='the registered online-vs-offline replay-equality receipt')
     ap.add_argument('--consumed-registration', help='the registered runtime registration: dex root (head, compiled tree, '

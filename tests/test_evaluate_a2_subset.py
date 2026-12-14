@@ -533,7 +533,9 @@ class EvaluatorTests(unittest.TestCase):
         return {'--p-setsource-cells': ('cells.json', self.CELLS), '--manifest-module': ('a2_manifest.py', self.MANIFEST_MOD),
                 '--manifest': ('m.json', json.dumps({'cells': list(manifest_cells)}))}
 
-    W_EQUIV = json.dumps({'schema': 'pokezero.a2.w_equivalence.v1', 'verdict': 'PASS'})
+    W_EQUIV = json.dumps({'schema': 'pokezero.a2.w_equivalence.v1', 'verdict': 'PASS', 'legs':
+        [dict(case=c, boundaries_compared=6, verdict='PASS') for c in (WIT, PPW, SEAT)] +
+        [dict(pair=p, boundaries_compared=6, verdict='PASS') for p in SLICE]})
 
     def custom(self, fx, cells=('opponent:numeric:3', 'opponent:numeric:4'), mode='witness', isolated=True):
         m = fx.runs['fault-sleep']['meta']
@@ -542,6 +544,23 @@ class EvaluatorTests(unittest.TestCase):
 
     def custom_files(self):
         return dict(self.cells_files(), **{'--w-equivalence-receipt': ('weq.json', self.W_EQUIV)})
+
+    def test_branch_legal_coverage(self):
+        doc = lambda branches: json.dumps({'schema': 'pokezero.a2.branch_legal_coverage.v1', 'census_sha256': '7' * 64,
+                                           'branches': branches})
+        good = doc([dict(branch='SLEEP_REFUND', status='legal', cases=[WIT], census_ref='c:1'),
+                    dict(branch='CURSE_GHOST', status='absent', cases=[], census_ref='c:2')])
+        rc, v = self.run_extra(lambda fx: None, {'--branch-legal-coverage': ('blc.json', good)})
+        self.assertEqual(rc, 1);self.assertEqual({f['check'] for f in v['failures']}, {'frozen_inputs'})   # unregistered only
+        from unittest import mock
+        for text, want in ((doc([dict(branch='X', status='legal', cases=['a2_witnesses/nope/base'], census_ref='c')]), 'no legal case'),
+                           (doc([dict(branch='X', status='absent', cases=[])]), 'without a census_ref')):
+            with mock.patch.object(ev, 'REGISTERED_BRANCH_COVERAGE_SHA256', hashlib.sha256(text.encode()).hexdigest()):
+                rc, v = self.run_extra(lambda fx: None, {'--branch-legal-coverage': ('blc.json', text)})
+                self.assertEqual(rc, 1);self.assertIn(want, json.dumps(v['failures']))
+        custom = doc([dict(branch='X', status='custom', cases=[], census_ref='c')])
+        with mock.patch.object(ev, 'REGISTERED_BRANCH_COVERAGE_SHA256', hashlib.sha256(custom.encode()).hexdigest()):
+            rc, v = self.run_extra(lambda fx: None, {'--branch-legal-coverage': ('blc.json', custom)});self.assertEqual(rc, 2)
 
     def test_skipped_cells_equal_the_frozen_set(self):
         from unittest import mock
@@ -554,6 +573,11 @@ class EvaluatorTests(unittest.TestCase):
                 with self.subTest(name):
                     rc, v = self.run_extra(m, self.custom_files());self.assertEqual(rc, 1)
                     self.assertIn('REFUSE_CUSTOM_WITNESS', json.dumps(v['failures']))
+        short = json.loads(self.W_EQUIV);short['legs'].pop()
+        short = json.dumps(short)
+        with mock.patch.object(ev, 'REGISTERED_W_EQUIVALENCE_SHA256', hashlib.sha256(short.encode()).hexdigest()):
+            rc, v = self.run_extra(self.custom, dict(self.cells_files(), **{'--w-equivalence-receipt': ('weq.json', short)}))
+            self.assertEqual(rc, 1);self.assertIn('legs do not cover', json.dumps(v['failures']))   # a slice pair missing
         rc, v = self.run_extra(self.custom, self.cells_files())            # no W equivalence receipt
         self.assertEqual(rc, 1);self.assertIn('W equivalence', json.dumps(v['failures']))
         def qualifying(fx):self.custom(fx);fx.runs['fault-sleep']['meta']['qualifying'] = True
