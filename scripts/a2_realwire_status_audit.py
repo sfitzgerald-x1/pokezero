@@ -103,15 +103,9 @@ def main(argv=None):
         case = g_entry['case']
         offline_data = rw.load_offline(online_dir, case)
         game = rw.Game(idx, readers, root, a.node, capabilities, None, request_cap=512,
-                       manifest=manifest, offline=offline_data)
-        # Hook _observe_boundary to inspect the ACTUAL encoded W and P views at pre_own / pre_opp coordinates.
-        orig_observe = game._observe_boundary
-
-        def _wrapped(step, battle, sim_requests, owner_lines, *, terminal=False):
-            # Capture views by wrapping compare_PW or inspecting right inside a light copy:
-            # Instead, call orig_observe and inspect game.w[s].view() / game.p[s] via monkey-patched compare?
-            # Even cleaner: inspect right before orig_observe returns by intercepting facts_W / facts_P!
-            return orig_observe(step, battle, sim_requests, owner_lines, terminal=terminal)
+                       manifest=manifest, online=False)
+        game.offline = offline_data
+        orig_boundary = game.boundary
 
         # Intercept W and P views cleanly via a lightweight wrapper around a2_facts.facts_W and facts_P.
         captured_views = {}
@@ -128,31 +122,31 @@ def main(argv=None):
             captured_views[('P', cur_step[0], owner.owner_side)] = (view, physical_species)
             return orig_fp(owner, view, physical_species, catalog, *args, **kwargs)
 
-        def _step_wrap(step, battle, sim_requests, owner_lines, *, terminal=False):
+        def _step_wrap(step, battle, sim_requests, chunks, physical, *, terminal=False):
             cur_step[0] = int(step)
-            res = orig_observe(step, battle, sim_requests, owner_lines, terminal=terminal)
+            res = orig_boundary(step, battle, sim_requests, chunks, physical, terminal=terminal)
             if not terminal:
                 for s in (0, 1):
                     wv, phys = captured_views.get(('W', int(step), s), (None, None))
                     pv_view, _ = captured_views.get(('P', int(step), s), (None, None))
                     if phys is None:
                         continue
-                    for physical in range(6):
-                        coord_own = (case, int(step), s, s, physical)
+                    for phys_idx in range(6):
+                        coord_own = (case, int(step), s, s, phys_idx)
                         if coord_own in pre_own:
-                            sp = phys[s][physical]
+                            sp = phys[s][phys_idx]
                             wl = _token_status_label(wv, readers.catalog, a2_facts.OWN_TOKENS, sp, None, vocab_tokens)
                             pl = _token_status_label(pv_view, readers.catalog, a2_facts.OWN_TOKENS, sp, None, vocab_tokens)
                             own_encoded[(wl, pl)] += 1
-                            if wl != 'status:none' or pl != 'status:none':
+                            if (wl is not None and wl != 'status:none') or (pl is not None and pl != 'status:none'):
                                 if len(own_non_none) < 16:
                                     own_non_none.append(dict(coord=list(coord_own), species=sp, w_token=wl, p_token=pl))
                             if coord_own == ('realwire:81000', 29, 0, 0, 5):
                                 own_spot_check = dict(coord=list(coord_own), species=sp, w_token=wl, p_token=pl,
                                                       pre_fact=pre_own[coord_own])
-                        coord_opp = (case, int(step), s, 1 - s, physical)
+                        coord_opp = (case, int(step), s, 1 - s, phys_idx)
                         if coord_opp in pre_opp:
-                            sp = phys[1 - s][physical]
+                            sp = phys[1 - s][phys_idx]
                             wl = _token_status_label(wv, readers.catalog, a2_facts.OPP_TOKENS, sp, None, vocab_tokens)
                             pl = _token_status_label(pv_view, readers.catalog, a2_facts.OPP_TOKENS, sp, None, vocab_tokens)
                             opp_encoded_examples.append(dict(pre_opp[coord_opp], species=sp, w_token=wl, p_token=pl))
@@ -160,7 +154,7 @@ def main(argv=None):
 
         a2_facts.facts_W = _track_fw
         pv.facts_P = _track_fp
-        game._observe_boundary = _step_wrap
+        game.boundary = _step_wrap
         try:
             game.run()
         finally:

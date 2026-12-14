@@ -1002,7 +1002,8 @@ def replay_realwire_run(online_dir: Path, out: Path, *, readers, online_meta: di
             idx = int(g_entry['game'])
             game = rw.Game(idx, readers, str(online_meta.get('mechanics_root') or ''), node_identity['path'],
                            capabilities, source_tree, request_cap=int(online_meta.get('request_cap') or 512),
-                           manifest=manifest, offline=rw.load_offline(online_dir, g_entry['case']))
+                           manifest=manifest, online=False)
+            game.offline = rw.load_offline(online_dir, g_entry['case'])
             try:
                 summary = game.run()
             finally:
