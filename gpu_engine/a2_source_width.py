@@ -26,6 +26,9 @@ def main():
                   maximum_species=list(census['maximum_species']),
                   species_over_capacity=[list(x) for x in census['species_over_capacity']],
                   hash_matches=census['source_hash'].startswith(args.expect_hash))
+    multi_level = {name: sorted({v.level for v in universe.variants}) for name, universe in source.universes.items()
+                   if len({v.level for v in universe.variants}) > 1}
+    result.update(multi_level_species_count=len(multi_level), multi_level_species=multi_level)
     with open(args.out, 'w') as handle:
         json.dump(result, handle, indent=1)
     print(json.dumps(result))
