@@ -157,6 +157,33 @@ print(json.dumps(dict(armed=armed, rec=rec, pin=after.pin.tolist(), active=after
         self.assertEqual(r['incoming'], [[0b1100, 0]]);self.assertEqual(r['pin'], [[0b0011, 0]])
         self.assertEqual(r['active'], [True]);self.assertEqual(r['conflicts'], [1]);self.assertEqual(r['bad'], 'refused')
 
+    def test_python_disjoint_candidates_keep_the_pin_and_count_one_conflict(self):
+        rc, out, err = self.run_py('''
+import json
+from gpu_engine import a2_faults as f
+from pokezero.belief import PublicBattleBeliefEngine, variant_identity
+variants = [dict(moves=('a', 'b'), ability='x', item='i', level=80), dict(moves=('c', 'd'), ability='x', item='i', level=80),
+            dict(moves=('e', 'f'), ability='y', item='j', level=80)]
+engine = PublicBattleBeliefEngine()
+engine.narrow_candidate_variants('k', variants[:1])
+before = dict(engine._variant_pins)
+try:
+    f.inject_disjoint_candidates(engine, 'k', variants);armed = 'no refusal'
+except f.FaultRefused:
+    armed = 'refused'
+f.install('pin_disjoint')
+changed = f.inject_disjoint_candidates(engine, 'k', variants)
+try:
+    f.inject_disjoint_candidates(engine, 'other', variants);nopin = 'no refusal'
+except f.FaultRefused:
+    nopin = 'refused'
+print(json.dumps(dict(armed=armed, changed=changed, same=engine._variant_pins == before,
+                      conflicts=dict(engine.variant_pin_conflicts), nopin=nopin)))
+''')
+        self.assertEqual(rc, 0, err)
+        r = json.loads(out.strip().splitlines()[-1])
+        self.assertEqual(r, dict(armed='refused', changed=False, same=True, conflicts={'k': 1}, nopin='refused'))
+
     def test_faults_without_their_fixed_code_refuse_by_target(self):
         for name in ('item_shared', 'sleep_shared'):
             with self.subTest(name=name):

@@ -37,9 +37,11 @@ Faults:
   because the true variant always fits. At ONE named boundary of ONE named belief witness, the runner calls
   inject_disjoint_pin on the device carry and on the wire state alike. That applies, through the readers' own
   public_belief.narrow_pin, a second incoming pin that is non-empty and disjoint from the standing pin: every pool bit
-  outside it. Expected: the standing pin is preserved, the conflict count rises by 1, nothing else changes. install()
-  patches nothing for this fault and only arms the hook; the hook refuses unless pin_disjoint is installed in the
-  process.
+  outside it. Expected: the standing pin is preserved, the conflict count rises by 1, nothing else changes. The
+  Python twin, inject_disjoint_candidates, does the same for the belief ledger at the same boundary: through
+  PublicBattleBeliefEngine.narrow_candidate_variants it offers the source-bound variants outside the standing pin.
+  install() patches nothing for this fault and only arms the hooks; each hook refuses unless pin_disjoint is installed
+  in the process.
 item_shared and sleep_shared are declared by their target names on all three readers. install() refuses, naming every
 missing target, until the fixed reader code exists in this tree: the knocked-off item strip at switch-in (wire and
 device; the belief ledger has it), and the skipped-sleep refund at departure (all three).
@@ -244,6 +246,20 @@ def inject_disjoint_pin(state, pool):
         raise FaultRefused('inject_disjoint_pin: needs an active standing pin and a non-empty disjoint incoming pin')
     updated, _ = importlib.import_module('gpu_engine.public_belief').narrow_pin(state, incoming)
     return updated
+
+
+def inject_disjoint_candidates(engine, key, variants):
+    """The Python control: offer `engine` (a pokezero.belief.PublicBattleBeliefEngine) the source-bound `variants` of
+    `key`'s species that lie OUTSIDE its standing pin, through narrow_candidate_variants (the ledger's own rule).
+    Refuses unless pin_disjoint is installed, a standing pin exists, and the disjoint set is non-empty. Returns the
+    ledger's own result (False: the standing pin is kept)."""
+    if 'pin_disjoint' not in _INSTALLED:raise FaultRefused('inject_disjoint_candidates: pin_disjoint is not installed')
+    from pokezero.belief import variant_identity
+    standing = engine._variant_pins.get(key)
+    if not standing:raise FaultRefused(f'inject_disjoint_candidates: {key!r} has no standing pin')
+    disjoint = [v for v in variants if variant_identity(v) not in standing]
+    if not disjoint:raise FaultRefused(f'inject_disjoint_candidates: every variant of {key!r} lies inside the pin')
+    return engine.narrow_candidate_variants(key, disjoint, reason='a2 disjoint-pin control')
 
 
 def _false(original):
