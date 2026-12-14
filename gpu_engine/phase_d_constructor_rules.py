@@ -69,7 +69,7 @@ def own_pp_carry(lines,request,maximum_pp,*,pressure_species,transform_base=Fals
 
     `simulator_revision` is the revision of the simulator that wrote `lines`: a foe-targeted move called by Sleep Talk
     into public Pressure charges Sleep Talk one extra PP exactly where the registry's pressure_extra_pp for that revision
-    is pp_bearing_caller (pokezero.replay_rules, read through belief.replay_rules_of). Without one, that event raises
+    is charged_to_pp_bearing_caller (pokezero.replay_rules, read through belief.replay_rules_of). Without one, that event raises
     SimulatorRevisionError('OWN_PP_SIMULATOR_REVISION_REQUIRED').
     """
     from pokezero.live_protocol_actor import _packet
@@ -133,7 +133,7 @@ def own_pp_carry(lines,request,maximum_pp,*,pressure_species,transform_base=Fals
                 # Sleep Talk pays Pressure's extra PP for its called foe-targeted move where the registry says the caller pays.
                 if simulator_revision is None:raise SimulatorRevisionError('OWN_PP_SIMULATOR_REVISION_REQUIRED')
                 if replay_rules_of(simulator_revision,
-                        needed_for="Pressure's PP charge on Sleep Talk").pressure_extra_pp=='pp_bearing_caller':
+                        needed_for="Pressure's PP charge on Sleep Talk").pressure_extra_pp=='charged_to_pp_bearing_caller':
                     if active.get(owner)!=identity or 'sleeptalk' not in value:
                         ledger[identity]='OWN_PP_MOVE_SLOT_UNAVAILABLE';continue
                     value['sleeptalk']=max(0,value['sleeptalk']-1)

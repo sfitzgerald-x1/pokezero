@@ -271,14 +271,14 @@ def record_move(state: MoveState, beliefs: public_belief.BeliefState, mons: publ
     pressure_extra_pp, read here at trace time; anything but a registry compiled record refuses. Each value traces
     exactly its own body below, so the compiled program for one revision never carries the other's charge.
     """
-    body = (_record_move_sleep_talk_caller_charged if require_ledger_rules(tables.rules).pressure_extra_pp == 'pp_bearing_caller'
+    body = (_record_move_sleep_talk_caller_charged if require_ledger_rules(tables.rules).pressure_extra_pp == 'charged_to_pp_bearing_caller'
             else _record_move_sleep_talk_caller_uncharged)
     return body(state, beliefs, mons, tables, source_tables, side=side, slot=slot, encounter=encounter,
                 move_id=move_id, caller=caller, has_from=has_from, transformed=transformed,
                 opposing_pressure=opposing_pressure, wire_target_side=wire_target_side, valid=valid)
 
 
-# pressure_extra_pp == 'called_move': Sleep Talk itself is never charged for its callee. This body is the
+# pressure_extra_pp == 'charged_to_called_move': Sleep Talk itself is never charged for its callee. This body is the
 # unconditional record_move that preceded the caller-charge rule, unchanged, so its program is unchanged.
 def _record_move_sleep_talk_caller_uncharged(state: MoveState, beliefs: public_belief.BeliefState, mons: public_mon_state.MonState,
                 tables: MoveTables, source_tables: public_belief.DeviceTables, *,
@@ -334,7 +334,7 @@ def _record_move_sleep_talk_caller_uncharged(state: MoveState, beliefs: public_b
     return MoveUpdate(next_state, next_beliefs, admitted, reveal, charge,
         admitted & (charge == 2) & (wire_target_side != 1 - seat))
 
-# pressure_extra_pp == 'pp_bearing_caller': a pressured foe-targeted Sleep Talk callee also charges Sleep Talk +1 PP.
+# pressure_extra_pp == 'charged_to_pp_bearing_caller': a pressured foe-targeted Sleep Talk callee also charges Sleep Talk +1 PP.
 def _record_move_sleep_talk_caller_charged(state: MoveState, beliefs: public_belief.BeliefState, mons: public_mon_state.MonState,
                 tables: MoveTables, source_tables: public_belief.DeviceTables, *,
                 side, slot, encounter, move_id, caller=NONE, has_from=False,
@@ -369,7 +369,7 @@ def _record_move_sleep_talk_caller_charged(state: MoveState, beliefs: public_bel
     empty = jnp.any(ids == 0, axis=-1)
     index = jnp.argmax(jnp.where(seen[..., None], ids == move_id[..., None], ids == 0), axis=-1)
     old_uses = state.uses[address][rows, index]
-    # Gen 3 Pressure + Sleep Talk under the registry's pp_bearing_caller (data/mods/gen3/scripts.ts callerMoveForPressure):
+    # Gen 3 Pressure + Sleep Talk under the registry's charged_to_pp_bearing_caller (data/mods/gen3/scripts.ts callerMoveForPressure):
     # a foe-targeted move called by Sleep Talk deducts +1 extra PP from Sleep Talk (the preceding untagged move).
     caller_id = state.last_id[rows, seat]
     caller_seen = (state.last_kind[rows, seat] == LAST_MOVE) & (caller_id > 0) & jnp.any(

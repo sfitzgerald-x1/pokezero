@@ -648,7 +648,7 @@ def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,prep
     Original source targeting applies; called Sleep Talk children stay uncharged
     on their own slot. Whether a foe-targeted child against opposing Pressure adds +1 extra PP to caller_move
     is the engine's own rules' pressure_extra_pp (replay_rules.engine_rules(), the registry's engine binding:
-    pp_bearing_caller charges the caller, called_move charges nothing), read once at trace time; it is the only
+    charged_to_pp_bearing_caller charges the caller, charged_to_called_move charges nothing), read once at trace time; it is the only
     world these hooks mirror, and the belief tables they read (engine_device_belief.compile_tables) refuse a
     catalog bound to any other simulator revision.
 
@@ -709,7 +709,7 @@ def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,prep
     charge=(use&j.asarray(pp_use)).astype(j.int32)*(1+extra.astype(j.int32))
     pp=_li.put(t.pp_used,r,(side,slot,at),count+charge)
     # The engine's rules decide who pays Pressure's extra PP for a called move: the one registry read in this hook.
-    caller_pays=engine_rules().pressure_extra_pp=='pp_bearing_caller'
+    caller_pays=engine_rules().pressure_extra_pp=='charged_to_pp_bearing_caller'
     if caller_move is not None and caller_pays:
         caller_actual=j.broadcast_to(j.asarray(caller_move,j.int32),(len(r),))
         if c.belief_tables is not None and hasattr(c.belief_tables,'public_move'):

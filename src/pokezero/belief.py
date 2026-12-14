@@ -1706,7 +1706,7 @@ class PublicBattleBeliefEngine:
             return belief
         caller_pays = replay_rules_of(
             self._simulator_revision, needed_for="Pressure's PP charge on a Sleep-Talk-called move"
-        ).pressure_extra_pp == "pp_bearing_caller"
+        ).pressure_extra_pp == "charged_to_pp_bearing_caller"
         if not caller_pays:
             return belief
         self._pressure_charge_counts["charges"] += 1

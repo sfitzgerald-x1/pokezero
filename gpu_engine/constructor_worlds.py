@@ -400,10 +400,10 @@ def catalog_simulator_revision(catalog):
 
 def _sleep_talk_charges_caller(simulator_revision):
     """Whether Sleep Talk pays Pressure's extra PP for a foe-targeted move it calls, at the world's simulator revision: the replay-rule
-    registry's pressure_extra_pp for it (pokezero.replay_rules; pp_bearing_caller charges the caller). The one lookup of that rule in
+    registry's pressure_extra_pp for it (pokezero.replay_rules; charged_to_pp_bearing_caller charges the caller). The one lookup of that rule in
     this module. A missing or unregistered revision refuses (SimulatorRevisionError)."""
     from pokezero.belief import replay_rules_of
-    return replay_rules_of(simulator_revision,needed_for="Pressure's PP charge on a Sleep-Talk-called move").pressure_extra_pp=='pp_bearing_caller'
+    return replay_rules_of(simulator_revision,needed_for="Pressure's PP charge on a Sleep-Talk-called move").pressure_extra_pp=='charged_to_pp_bearing_caller'
 
 
 def copied_charges(fact,simulator_revision):
@@ -626,7 +626,7 @@ class TransformFacts:
     the opposing active's Pressure is known to the owner (a public -ability Pressure, or the owner's own side-private start
     line) and the move is foe-targeted. `pressured_calls` ((caller, count), ...): the transformer's move lines CALLED by
     Sleep Talk ([from] Sleep Talk; not Struggle) whose called move is foe-targeted against that known Pressure. Lexical: where
-    the registry's pressure_extra_pp is pp_bearing_caller each charges the caller one more, else nothing; copied_charges applies
+    the registry's pressure_extra_pp is charged_to_pp_bearing_caller each charges the caller one more, else nothing; copied_charges applies
     the world's rule. A switch, drag or faint ends it; a re-transform restarts the uses (fresh 5 PP)."""
     donor:str
     copied_uses:tuple=()

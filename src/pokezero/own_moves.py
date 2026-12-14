@@ -313,7 +313,7 @@ class OwnMoveHistory:
                         self.pp_reason = "OWN_PP_SIMULATOR_REVISION_REQUIRED"
                         return
                     if replay_rules_of(self.simulator_revision, needed_for="Pressure's PP charge on Sleep Talk"
-                                       ).pressure_extra_pp == "pp_bearing_caller":
+                                       ).pressure_extra_pp == "charged_to_pp_bearing_caller":
                         if active.get(owner) != identity or "sleeptalk" not in value:
                             ledger[identity] = "OWN_PP_MOVE_SLOT_UNAVAILABLE"
                             continue
