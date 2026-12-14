@@ -137,7 +137,10 @@ Showdown revision declares it (`pokezero.mechanics_revision`), separately from i
 | default (April) | champion's (April), neither declared | supported: the champion, byte-identical to before |
 | declared (`sets-24c80eef`) | declared (`24c80eef`) | supported: the December run |
 | default (April) | declared | refused by name (`mechanics_revision.require_supported`): the default set source is read from the mechanics checkout, so it cannot follow other mechanics |
-| declared (`sets-24c80eef`) | champion's (April) | supported: the December set list played by the April engine. The two dexes agree on every move and species field the tables read |
+| declared (`sets-24c80eef`) | champion's (April) | constructible: the pairing this stack was first built on. It cannot run through main's engine once the engine-side guard merges, because the engine's rules are December's. The two dexes agree on every move and species field the tables read (a measurement of both checkouts' dex data) |
+
+The last pairing is for tests of the set-source mechanism in isolation. Nothing registered uses it, and it is not a run
+configuration: a December run declares both the set source and the mechanics revision.
 
 The refusal fires in the plan, the runtime (before any source is loaded), the contract and the trainer.
 `gpu_engine.v2_engine_eval_runner` is not adapted: it plays two contracts in one game. A declared archive reaching it is
