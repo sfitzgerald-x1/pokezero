@@ -212,7 +212,7 @@ def compile_declared_catalog(contract,*,checkout,source,vocabulary,checkpoint_sh
     if type(checkpoint_sha256) is not str or len(checkpoint_sha256)!=64:
         raise ValueError('declared serving catalog: an exact sha256 checkpoint digest is required')
     dex=declared_binding.checked_dex(checked,context='declared serving catalog')   # a fresh copy of the verifier's own
-    # The protocol stream this catalog folds is played on the verified checkout, so its revision is the ledger's.
+    # The fold replays this verified checkout's protocol stream, so its ledger is bound to that checkout's revision.
     catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),dex,vocabulary,
         simulator_revision=checked.revision,checkpoint_sha256=checkpoint_sha256,feature_masks=contract.encoder_masks())
     key=id(catalog)
