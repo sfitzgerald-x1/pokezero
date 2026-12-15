@@ -878,9 +878,9 @@ KERNEL_WITNESSES = {
     'tied_switch_in_sorts': (UNVERIFIED, 'part 2'),
     'sleep_skipped_time_refund': (UNVERIFIED, 'part 2'),
     'phazing_switch_in': (UNVERIFIED, 'part 3'),
-    'pursuit_faint_order': (UNVERIFIED, 'part 3'),
+    'pursuit_faint_order': 'tests.test_replay_rule_kernel_witnesses.PursuitFaintOrderKernelWitness',
     'truant_state': (UNVERIFIED, 'part 3'),
-    'grudge_source': (UNVERIFIED, 'part 3'),
+    'grudge_source': 'tests.test_replay_rule_kernel_witnesses.GrudgeSourceCensusWitness',
     'hazard_ko_source_cleanup': (UNVERIFIED, 'part 3'),
 }
 
