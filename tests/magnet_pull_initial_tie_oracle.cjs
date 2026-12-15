@@ -283,7 +283,7 @@ function runSyntheticNeg(name, mode, mutator) {
   let cleanup = null;
   // Stub findEventHandlers so battle.runEvent('TrapPokemon', p1) actually calls battle.speedSort(handlers) on our exact group!
   const origFind = battle.findEventHandlers.bind(battle);
-  battle.findEventHandlers = () => handlers;
+  battle.findEventHandlers = (target, eid, ...rest) => (eid === 'TrapPokemon' ? handlers : origFind(target, eid, ...rest));
   try {
     cleanup = mutator(battle, p1, p2, handlers) || null;
     events = [];
@@ -315,7 +315,8 @@ function runSyntheticNeg(name, mode, mutator) {
 {
   const {battle, p1, p2} = setupSyntheticBattle();
   const handlers = makeHandlers(battle, p1, p2, 'TrapPokemon');
-  battle.findEventHandlers = () => handlers;
+  const origFind = battle.findEventHandlers.bind(battle);
+  battle.findEventHandlers = (target, eid, ...rest) => (eid === 'TrapPokemon' ? handlers : origFind(target, eid, ...rest));
   events = [];
   control = null;
   initPacket = {initial_tie: 0};
@@ -370,7 +371,8 @@ for (const mode of ['initial', 'turn']) {
 {
   const {battle, p1, p2} = setupSyntheticBattle();
   const handlers = makeHandlers(battle, p1, p2, 'TrapPokemon');
-  battle.findEventHandlers = () => handlers;
+  const origFind = battle.findEventHandlers.bind(battle);
+  battle.findEventHandlers = (target, eid, ...rest) => (eid === 'TrapPokemon' ? handlers : origFind(target, eid, ...rest));
   events = [];
   control = null;
   initPacket = null;

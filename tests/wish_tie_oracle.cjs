@@ -50,6 +50,7 @@ function makeWishBattle() {
     mon.baseMaxhp = mon.maxhp = 400;
     mon.hp = 150;
     mon.storedStats.spe = 180;
+    mon.speed = 180;
   }
   return {battle, p1, p2};
 }
@@ -164,8 +165,8 @@ function makeWishHandlers(battle, p1, p2) {
 {
   const {battle, p1, p2} = makeWishBattle();
   const hs = makeWishHandlers(battle, p1, p2);
-  const origFindBase = battle.findEventHandlers.bind(battle);
-  battle.findEventHandlers = (target, eid, ...rest) => (eid === 'Residual' ? hs : origFindBase(target, eid, ...rest));
+  const origFindBase = battle.findSideEventHandlers.bind(battle);
+  battle.findSideEventHandlers = (side, cb, gk, active) => (cb === 'onResidual' && active ? [hs[side.n]] : origFindBase(side, cb, gk, active));
   events = [];
   control = makeTape('wish:baseline');
   battle.fieldEvent('Residual');
@@ -178,8 +179,8 @@ const negsPassed = [];
 function runNeg(name, mutator) {
   const {battle, p1, p2} = makeWishBattle();
   const hs = makeWishHandlers(battle, p1, p2);
-  const origFind = battle.findEventHandlers.bind(battle);
-  battle.findEventHandlers = (target, eid, ...rest) => (eid === 'Residual' ? hs : origFind(target, eid, ...rest));
+  const origFind = battle.findSideEventHandlers.bind(battle);
+  battle.findSideEventHandlers = (side, cb, gk, active) => (cb === 'onResidual' && active ? [hs[side.n]] : origFind(side, cb, gk, active));
   let cleanup = null;
   try {
     cleanup = mutator(battle, p1, p2, hs) || null;
@@ -191,7 +192,7 @@ function runNeg(name, mutator) {
     assert.equal(events.filter(e => e.kind === 'INERT_WISH_TIE').length, 0);
     negsPassed.push(name);
   } finally {
-    battle.findEventHandlers = origFind;
+    battle.findSideEventHandlers = origFind;
     if (cleanup) cleanup();
     control = null;
     battle.destroy();
