@@ -890,11 +890,11 @@ HAND = {
 UNVERIFIED = 'P-kernel, unverified'
 KERNEL_WITNESSES = {
     'pressure_extra_pp': ('part1_pressure_extra_pp_witness.json',
-        '911731b0bcad912cf2faebe5490d22f631667161fe172cec957f70fc5071281e', 'charged_to_pp_bearing_caller'),
+        '7788e931cf0054d6f311c180f394874b64d814c08d4fd73feb2a450cf8a3a13f', 'charged_to_pp_bearing_caller'),
     'encore_without_queued_move': ('part1_encore_without_queued_move_witness.json',
-        'fcceb882c71fab647a2296b5ca28011dea895981dcc1afc9a6c76dab4ef34e02', 'no_extra_turn'),
+        '37c2415030c86625cfd9fe1f3d764a96ade5aadfd5f37ba5503989f2f41481a8', 'no_extra_turn'),
     'knocked_off_item': ('part1_knocked_off_item_witness.json',
-        '8b614eb15a85a25c0d94e4e7ba6c6b769e9baf8f98b4f33023b8a83b65672d33', 'stripped_on_switch_in'),
+        '7911c4c499b670387e2271e6f1921a168ae272a6b3d6c396bce7d3a816e76139', 'stripped_on_switch_in'),
     'white_herb_entry_drop': (UNVERIFIED, 'part 2'),
     'simultaneous_weather': (UNVERIFIED, 'part 2'),
     'forecast_with_suppressor': (UNVERIFIED, 'part 2'),

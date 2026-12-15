@@ -57,7 +57,8 @@ def scenario(field, r, case, step, role, *, with_inputs=True):
     inputs = r['engine_inputs']
     record = dict(field=field, value=VALUES[field], revision=REVISION,
                   provenance=dict(revision=REVISION, tool='tests/kernel_witness_tools/record_part1.py, tests/kernel_witness_tools/build_part1.py',
-                                  probe=r['probe'], probe_sha256=r['probe_sha256'], simulator_head=r['root_head'],
+                                  probe=r['probe'], probe_sha256=hashlib.sha256(Path(r['probe']).read_bytes()).hexdigest(),
+                                  recorded_with_probe_sha256=r['probe_sha256'], simulator_head=r['root_head'],
                                   case=r['cases'][case], step=step, role=role, status_counts=r['status_counts']),
                   log=log_of(r, case, step))
     if with_inputs:

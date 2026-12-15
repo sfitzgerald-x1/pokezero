@@ -144,27 +144,27 @@ def trick_onto_knocked_off_holder(log):
 FIXTURES = {
     'pressure_extra_pp': {
         'witness': ('part1_pressure_extra_pp_witness.json',
-                    '911731b0bcad912cf2faebe5490d22f631667161fe172cec957f70fc5071281e'),
+                    '7788e931cf0054d6f311c180f394874b64d814c08d4fd73feb2a450cf8a3a13f'),
         'control': ('part1_pressure_extra_pp_control.json',
-                    '96e0278e4cd548d51194612f2314dd92b62ba54812ec033ad842aa35f086b0a8'),
+                    '8cc718943c7b892e4ec78cae0ee028be01d227d9e69a04e9b4ddfce31651c8a6'),
         'near_miss': ('part1_pressure_extra_pp_near_miss.json',
-                    'd8d8d812aa1aad3dec7183edd2875cc8c6037dedf9a80fab1a7930aabcdc45c5'),
+                    'ffca343df6441cc4edc4beef9e2c6770f01238e74fb62acbd7c180ccb906e0a2'),
     },
     'encore_without_queued_move': {
         'witness': ('part1_encore_without_queued_move_witness.json',
-                    'fcceb882c71fab647a2296b5ca28011dea895981dcc1afc9a6c76dab4ef34e02'),
+                    '37c2415030c86625cfd9fe1f3d764a96ade5aadfd5f37ba5503989f2f41481a8'),
         'control': ('part1_encore_without_queued_move_control.json',
-                    '986e7d2adad5a074d77ae7da39f0f4de7b74aca6937de1ada3f1b8bf4e33aa3e'),
+                    'a9429a59f2138f43ea8913eaecec4aaf2f5921869e371343eea345ac11946cc0'),
         'near_miss': ('part1_encore_without_queued_move_near_miss.json',
-                    '502baedd7e39c8d09575dbeb0449230a3ad90fb6d55eaa0b387b1e86b035b4f1'),
+                    'd69bf0d50ae830fe8f82cf1de7f31b91f2bb8af2751d40d4023e2fe950c4b5be'),
     },
     'knocked_off_item': {
         'witness': ('part1_knocked_off_item_witness.json',
-                    '8b614eb15a85a25c0d94e4e7ba6c6b769e9baf8f98b4f33023b8a83b65672d33'),
+                    '7911c4c499b670387e2271e6f1921a168ae272a6b3d6c396bce7d3a816e76139'),
         'control': ('part1_knocked_off_item_control.json',
-                    'd968042a6588ccb521be7fb58693f3e7ee0c0e91074f4d8d5fef851faf51ec1d'),
+                    '8c8e8ac7c4f7a252f70838fc049175f5eb49abee89d6268a3bc8ac9b5c96befe'),
         'near_miss': ('part1_knocked_off_item_near_miss.json',
-                    '1237e2820171fa7e9ae762b89bcebed85daf3a277dd15c16c6252e1154492a09'),
+                    '1e028f4049f4c8c70a2d44272284de3af97eb550b5d1e58fd20f256d53850bde'),
     },
 }
 
