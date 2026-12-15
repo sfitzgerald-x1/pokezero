@@ -802,25 +802,248 @@ class _Counted(unittest.TestCase):
         receipt.update(self.receipt_changes)
         return receipt
 
-    def evaluate(self, *, plan_bytes=None, plan_sha=None, owner='job-1', batch_size=4):
+    def stand_ins(self):
+        """The substituted readers (see the class docstring), as one context."""
+        import contextlib
         from pokezero import v5_deferred_evaluation as deferred
         from pokezero.v5_model import V5ModelConfig
-        request = self.request()
-        with mock.patch.object(deferred, 'read_owned_milestone', return_value=request), \
-                mock.patch.object(deferred, 'read_evaluation_declaration', return_value=self.declaration), \
-                mock.patch.object(deferred, 'require_live_milestone', return_value=None), \
-                mock.patch.object(V5ModelConfig, 'from_metadata',
-                                  side_effect=lambda meta: NS(metadata=lambda: dict(self.model_meta))), \
-                mock.patch.object(runner, '_play_declared', side_effect=self.play):
-            return runner.evaluate_declared(
-                NS(sha256='a' * 64), NS(sha256='c' * 64, document=lambda: self.config), self.match,
-                expectations=_expectations(), plan_bytes=self.plan_bytes if plan_bytes is None else plan_bytes,
-                plan_sha256=self.plan_sha if plan_sha is None else plan_sha, panel_id='P-MAX',
-                bank_sha256=self.plan_bank['bank_sha256'], source_sha='c' * 40, batch_size=batch_size, owner=owner,
-                pod_uid=UID)
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(deferred, 'read_owned_milestone', return_value=self.request()))
+        stack.enter_context(mock.patch.object(deferred, 'read_evaluation_declaration', return_value=self.declaration))
+        stack.enter_context(mock.patch.object(deferred, 'require_live_milestone', return_value=None))
+        stack.enter_context(mock.patch.object(V5ModelConfig, 'from_metadata',
+                                              side_effect=lambda meta: NS(metadata=lambda: dict(self.model_meta))))
+        stack.enter_context(mock.patch.object(runner, '_play_declared', side_effect=self.play))
+        return stack
+
+    def inputs(self, *, plan_bytes=None, plan_sha=None, batch_size=4):
+        return dict(expectations=_expectations(), plan_bytes=self.plan_bytes if plan_bytes is None else plan_bytes,
+                    plan_sha256=self.plan_sha if plan_sha is None else plan_sha, panel_id='P-MAX',
+                    bank_sha256=self.plan_bank['bank_sha256'], source_sha='c' * 40, batch_size=batch_size)
+
+    def refs(self):
+        return NS(sha256='a' * 64), NS(sha256='c' * 64, document=lambda: self.config)
+
+    def evaluate(self, *, plan_bytes=None, plan_sha=None, owner='job-1', batch_size=4):
+        with self.stand_ins():
+            return runner.evaluate_declared(*self.refs(), self.match, owner=owner, pod_uid=UID,
+                                            **self.inputs(plan_bytes=plan_bytes, plan_sha=plan_sha,
+                                                          batch_size=batch_size))
 
     def attempt_path(self, number=1):
         return self.match / f'attempt-{number:04d}'
+
+
+class InspectionTests(_Counted):
+    """inspect_declared through the real match folder, with the same stand-ins as the counted entry tests: every status,
+    a missing match, unreadable evidence, a live writer, delayed exit and terminal records; inspection writes nothing,
+    and a released match's receipt is exactly scored_attempt's."""
+
+    def inspect(self, **inputs):
+        with self.stand_ins():
+            return runner.inspect_declared(*self.refs(), self.match, **self.inputs(**inputs))
+
+    def entry(self):
+        with self.stand_ins():
+            entry = runner._declared_entry(*self.refs(), self.match, expected=runner._expected(_expectations()),
+                                           opponent=None, bindings=None,
+                                           **{k: v for k, v in self.inputs().items() if k != 'expectations'})
+            return entry, entry.admit()
+
+    def tree(self):
+        """Every path under the test folder with its kind, mode and bytes."""
+        found = {}
+        for root, folders, files in os.walk(self.dir):
+            for name in folders + files:
+                path = Path(root) / name
+                found[str(path)] = (path.is_dir(), path.lstat().st_mode,
+                                    None if path.is_dir() else path.read_bytes())
+        return found
+
+    def inspected(self, status, **inputs):
+        """Inspect, asserting the status and that inspection changed nothing under the test folder."""
+        before = self.tree()
+        state = self.inspect(**inputs)
+        self.assertEqual(self.tree(), before)
+        self.assertEqual(state.status, status, state.reason)
+        return state
+
+    def opened(self):
+        entry, _ = self.entry()
+        return runner.open_attempt(self.match, entry.identity, owner='job-1', pod_uid=UID)
+
+    def hold_lock(self):
+        """Hold the match lock exclusively, as the writing paths will (v2_distributed.acquire_output_lock)."""
+        import fcntl
+        self.match.mkdir(exist_ok=True)
+        fd = os.open(self.match / '.resume.lock', os.O_RDWR | os.O_CREAT, 0o644)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.addCleanup(os.close, fd)
+        return fd
+
+    def test_a_missing_match_is_untouched_and_nothing_is_created(self):
+        state = self.inspected('untouched')
+        self.assertFalse(self.match.exists())
+        self.assertEqual((state.attempts, state.attempt, state.receipt, state.evidence), (0, None, None, ()))
+        self.evaluate()   # the digest inspection reconstructs is the one the match's admission records
+        admission = json.loads((self.attempt_path() / 'admission.json').read_bytes())
+        self.assertEqual(state.admitted_sha256, admission['admitted_sha256'])
+
+    def test_a_released_match_returns_scored_attempts_receipt_and_its_evidence(self):
+        from pokezero import v2_gate_refusal
+        self.evaluate()
+        _exit(self.attempt_path(), 'job-1', 0)
+        state = self.inspected('released')
+        entry, match = self.entry()
+        scored = runner.scored_attempt(self.match, entry.identity, admitted_sha256=match.sha256,
+                                       **entry.expected_match(match))
+        self.assertEqual((state.receipt, state.attempt, state.attempts, state.reason), (scored, 1, 1, None))
+        path = self.attempt_path()
+        self.assertEqual(state.evidence, tuple(
+            (str(path / name), hashlib.sha256((path / name).read_bytes()).hexdigest())
+            for name in ('receipt.json', runner._TERMINAL, 'admission.json', v2_gate_refusal.EXIT_RECORD)))
+
+    def test_a_delayed_exit_record_is_complete_unreleased_until_it_is_written(self):
+        self.evaluate()
+        state = self.inspected('complete_unreleased')
+        self.assertIn('exit', state.reason)
+        self.hold_lock()   # the supervisor may still be writing it
+        self.assertEqual(self.inspect().status, 'in_progress')
+
+    def test_a_missing_admission_record_is_complete_unreleased(self):
+        self.evaluate()
+        _exit(self.attempt_path(), 'job-1', 0)
+        (self.attempt_path() / 'admission.json').unlink()
+        self.assertIn('admission', self.inspected('complete_unreleased').reason)
+
+    def test_an_open_attempt_is_in_progress_only_with_a_live_writer(self):
+        attempt = self.opened()
+        state = self.inspected('interrupted_unclassified')
+        self.assertEqual(state.evidence, ((str(attempt.path / 'start.json'),
+                                           hashlib.sha256((attempt.path / 'start.json').read_bytes()).hexdigest()),))
+        fd = self.hold_lock()
+        self.assertEqual(self.inspected('in_progress').attempt, 1)
+        import fcntl
+        fcntl.flock(fd, fcntl.LOCK_UN)   # the writer is gone; its lock file stays
+        self.inspected('interrupted_unclassified')
+
+    def test_a_delayed_terminal_record_is_not_a_decision(self):
+        attempt = self.opened()
+        runner._write_once(attempt.path / 'receipt.json', dict(staged=True))   # staged, decision not yet committed
+        self.inspected('interrupted_unclassified')
+        self.hold_lock()
+        self.inspected('in_progress')
+
+    def test_a_held_lock_on_a_folder_with_no_attempt_is_in_progress(self):
+        self.hold_lock()
+        self.inspected('in_progress')
+
+    def test_an_eligible_interruption_is_interrupted_eligible(self):
+        self.opened()
+        runner.classify_interruption(self.match, 1, _pod())
+        state = self.inspected('interrupted_eligible')
+        self.assertEqual([Path(p).name for p, _ in state.evidence],
+                         ['start.json', runner._TERMINAL, runner._EVIDENCE_FILE])
+
+    def test_a_failed_attempt_is_failed(self):
+        self.receipt_changes = dict(declared_games=6000)
+        with self.assertRaises(runner.DeclaredEvaluationError):
+            self.evaluate()
+        state = self.inspected('failed')
+        self.assertIn('failure.json', [Path(p).name for p, _ in state.evidence])
+
+    def test_a_quarantined_match_is_quarantined(self):
+        self.evaluate()
+        runner._write_once(self.match / runner._QUARANTINE, dict(reason='a unit reason'))
+        state = self.inspected('quarantined')
+        self.assertEqual((state.reason, Path(state.evidence[0][0]).name), ('a unit reason', runner._QUARANTINE))
+
+    def test_contradicting_evidence_is_reported_and_never_quarantined_by_inspection(self):
+        attempt = self.opened()
+        runner.classify_interruption(self.match, 1, _pod())
+        runner._write_once(attempt.path / 'receipt.json', dict(late=True))   # a late outcome after an interruption
+        state = self.inspected('contradicted')
+        self.assertIn('contradicts its decision', state.reason)
+        self.assertFalse((self.match / runner._QUARANTINE).exists())
+
+    def test_release_evidence_that_is_not_the_expected_matchs_is_contradicted(self):
+        self.evaluate()
+        _exit(self.attempt_path(), 'job-1', 0)
+        admission = self.attempt_path() / 'admission.json'
+        record = json.loads(admission.read_bytes())
+        admission.chmod(0o644)
+        admission.write_text(json.dumps(dict(record, admitted_sha256='0' * 64)))
+        self.assertIn('admission', self.inspected('contradicted').reason)
+
+    def test_a_receipt_of_another_milestone_is_contradicted(self):
+        self.evaluate()
+        _exit(self.attempt_path(), 'job-1', 0)
+        receipt = self.attempt_path() / 'receipt.json'
+        terminal = self.attempt_path() / runner._TERMINAL
+        changed = (json.dumps(dict(json.loads(receipt.read_bytes()), declared_games=6000), sort_keys=True) + '\n')
+        for path, text in ((receipt, changed), (terminal, json.dumps(dict(
+                json.loads(terminal.read_bytes()), staged_sha256=hashlib.sha256(changed.encode()).hexdigest())))):
+            path.chmod(0o644)
+            path.write_text(text)
+        self.assertIn('declared_games', self.inspected('contradicted').reason)
+
+    def test_unreadable_evidence_is_unavailable(self):
+        with self.subTest('no registered output folder'):
+            self.match = self.dir / 'absent' / 'match'
+            with self.assertRaisesRegex(runner.EvidenceUnavailable, 'not a readable folder'):
+                self.inspect()
+            self.assertFalse((self.dir / 'absent').exists())
+        with self.subTest('the output folder is a file'):
+            (self.dir / 'plain').write_text('x')
+            self.match = self.dir / 'plain' / 'match'
+            with self.assertRaises(runner.EvidenceUnavailable):
+                self.inspect()
+        with self.subTest('the match is a file'):
+            self.match = self.dir / 'match-file'
+            self.match.write_text('x')
+            with self.assertRaisesRegex(runner.EvidenceUnavailable, 'not a folder'):
+                self.inspect()
+        with self.subTest('a record that cannot be read'):
+            self.match = self.dir / 'match'
+            self.evaluate()
+            receipt = self.attempt_path() / 'receipt.json'
+            receipt.unlink()
+            receipt.mkdir()   # the staged receipt is now unreadable
+            with self.assertRaisesRegex(runner.EvidenceUnavailable, 'cannot be read'):
+                self.inspect()
+
+    def test_a_folder_that_changes_while_it_is_read_is_unavailable(self):
+        self.opened()
+        real = runner._classify
+        changes = []
+
+        def writing(match_dir, *args):
+            state = real(match_dir, *args)
+            if len(changes) < self.limit:   # a writer adds a file while the folder is read
+                changes.append(match_dir / f'note-{len(changes)}')
+                changes[-1].write_text('x')
+            return state
+
+        self.limit = 3
+        with mock.patch.object(runner, '_classify', side_effect=writing):
+            with self.assertRaisesRegex(runner.EvidenceUnavailable, 'changed while it was read'):
+                self.inspect()
+        self.limit = 4   # it settles on the next reading
+        with mock.patch.object(runner, '_classify', side_effect=writing):
+            self.assertEqual(self.inspect().status, 'interrupted_unclassified')
+
+    def test_inspection_admits_the_match_as_evaluation_does(self):
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'not the registered plan'):
+            self.inspect(plan_sha='0' * 64)
+        self.assertFalse(self.match.exists())
+
+    def test_a_match_state_holds_only_consistent_values(self):
+        for values in (('released', 1, 'a' * 64), ('untouched', 0, 'a' * 64, None, None, (), 'a reason'),
+                       ('done', 0, 'a' * 64), ('failed', 1, 'a' * 64, 1, None, (), None)):
+            with self.subTest(values=values), self.assertRaises(runner.DeclaredEvaluationError):
+                runner._match_state(*values)
+        state = runner._match_state('untouched', 0, 'a' * 64)
+        self.assertEqual(tuple(state), ('untouched', 0, 'a' * 64, None, None, (), None))
 
 
 class EntryVerificationTests(_Counted):

@@ -17,7 +17,7 @@ import subprocess
 import tempfile
 import time
 from types import SimpleNamespace
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from .v2_engine_evaluation import PANEL_PAIRS, SEATS, Terminal, schedule, score
 
@@ -1070,27 +1070,35 @@ def _decision(path, start):
     return kind
 
 
-def _chain(match_dir, identity):
-    """The validated attempt chain: [(number, path, start, decision)]. Every attempt before the last carries a
-    committed eligible interruption; a complete or failed attempt is the last; anything contradictory quarantines the
-    whole match. A quarantined match always refuses."""
+def _read_chain(match_dir, identity):
+    """The attempt chain as recorded, read WITHOUT side effects: ([(number, path, start, decision)], contradiction).
+    ``contradiction`` is None, or the reason the chain must be quarantined (a decision its evidence contradicts, or a
+    complete or failed attempt followed by another). Refuses (DeclaredEvaluationError) a quarantined match and any
+    other invalid chain; never writes."""
     match_dir = Path(match_dir)
     if (match_dir / _QUARANTINE).exists():
         raise DeclaredEvaluationError(f'match {match_dir.name}: quarantined; no score of it is admissible')
     chain = []
-    attempts = _attempts(match_dir)
-    for number, path in attempts:
+    for number, path in _attempts(match_dir):
         start = _start(path, number, identity)
-        decision = _decision(path, start)
-        chain.append((number, path, start, decision))
-    names = [path.name for _, path, _, _ in chain]
+        chain.append((number, path, start, _decision(path, start)))
     for index, (number, path, _, decision) in enumerate(chain):
         if decision == 'contradicted':
-            _quarantine(match_dir, f'{path.name} carries terminal evidence that contradicts its decision', names)
+            return chain, f'{path.name} carries terminal evidence that contradicts its decision'
         if index < len(chain) - 1 and decision != 'interrupted':
             if decision in ('complete', 'failed'):
-                _quarantine(match_dir, f'{path.name} is {decision} but a later attempt exists', names)
+                return chain, f'{path.name} is {decision} but a later attempt exists'
             raise DeclaredEvaluationError(f'{path.name}: a later attempt exists but it has no committed interruption')
+    return chain, None
+
+
+def _chain(match_dir, identity):
+    """The validated attempt chain: [(number, path, start, decision)]. Every attempt before the last carries a
+    committed eligible interruption; a complete or failed attempt is the last; anything contradictory quarantines the
+    whole match (the writing paths' side effect on _read_chain's finding). A quarantined match always refuses."""
+    chain, contradiction = _read_chain(match_dir, identity)
+    if contradiction is not None:
+        _quarantine(match_dir, contradiction, [path.name for _, path, _, _ in chain])
     return chain
 
 
@@ -1343,15 +1351,32 @@ def scored_attempt(match_dir, identity, *, admitted_sha256, declared_games, worl
     if got is None:
         return None
     number, path, start, receipt = got
-    admission = _read(path / 'admission.json') if (path / 'admission.json').is_file() else None
-    if not _same(admission, dict(schema=_ATTEMPT_SCHEMA, attempt=number, admitted_sha256=admitted_sha256)):
+    missing, wrong = _release_findings(path, start, number, admitted_sha256)
+    if 'admission' in missing + wrong:
         raise DeclaredEvaluationError(f'{path.name}: its admission record is not the expected match\'s; it stops for '
                                       f'investigation')
-    exit_record = _exit_record(path, start)
-    if exit_record is None or exit_record['coordinator_exit'] != 0 or exit_record['codes'] != {'0': 0}:
+    if missing or wrong:
         raise DeclaredEvaluationError(f'{path.name}: complete, but its supervisor recorded no successful exit; it is '
                                       f'not released and stops for investigation')
     return receipt
+
+
+def _release_findings(path, start, number, admitted_sha256):
+    """(missing, wrong): the release evidence of complete attempt ``path`` that is absent, and that is present but not
+    the expected one ('admission': the admission record with the reconstructed admission digest; 'exit': the
+    supervisor's successful exit, code 0). Both empty: the attempt is releasable. Reads only."""
+    missing, wrong = [], []
+    if not (path / 'admission.json').exists():
+        missing.append('admission')
+    elif not _same(_read(path / 'admission.json'),
+                   dict(schema=_ATTEMPT_SCHEMA, attempt=number, admitted_sha256=admitted_sha256)):
+        wrong.append('admission')
+    exit_record = _exit_record(path, start)
+    if exit_record is None:
+        missing.append('exit')
+    elif exit_record['coordinator_exit'] != 0 or exit_record['codes'] != {'0': 0}:
+        wrong.append('exit')
+    return missing, wrong
 
 
 def _committed_snapshot(request):
@@ -1514,29 +1539,13 @@ def _admit(request, dispatch, opponent, config_ref, *, expected, plan_bytes, pla
                            sha256=hashlib.sha256(_canon(admitted).encode()).hexdigest())
 
 
-def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, plan_bytes, plan_sha256, panel_id, bank_sha256,
-                      source_sha, batch_size, owner, pod_uid, opponent=None, bindings=None, progress=None):
-    """One declared roster match: the candidate milestone ``dispatch`` on panel ``panel_id`` of the plan, against max
-    damage (``opponent`` None) or the panel's registered earlier milestone of the same run (``opponent``, its
-    dispatch), on the panel's slice of the registered bank (``bank_sha256``, from the caller's registration), capped
-    and scored as the plan states.
-
-    A complete match is re-admitted (the same admission, then the whole chain, the receipt against the expected
-    milestone, world and sides, and its release evidence) and returned, with no attempt created; any failure on that
-    path is recorded under readmissions/. Otherwise the next attempt is opened (its start record before admission),
-    admitted (its admission digest recorded), played, checked against the expected match and committed with one
-    terminal decision; the returned receipt is released for consumption only once the supervisor records this
-    process's successful exit.
-
-    ``plan_bytes`` is the plan; it is verified here (evaluation_plan.verify) for this request and declaration and its
-    digest must be ``plan_sha256``, the execution registration's. INTERIM: the match lock is not yet taken here.
-    ``owner`` is the launcher run name and ``pod_uid`` this pod's UID. ``bindings`` (name -> sha256) are the caller's
-    authority digests recorded with the match identity. The match writes only under ``match_dir``, never under the
-    training run."""
-    from pokezero import set_source as declared_source, v5_deferred_evaluation as deferred
-    start = time.perf_counter()
-    expected = _expected(expectations)   # read and checked once; everything below reads this dict
-    _refuse_law_prior_override(declared_source.lineage(expected['set_source']).source_hash)
+def _declared_entry(dispatch, config_ref, match_dir, *, expected, plan_bytes, plan_sha256, panel_id, bank_sha256,
+                    source_sha, batch_size, opponent, bindings):
+    """The checked inputs of one declared roster match, shared by evaluate_declared and inspect_declared, read only:
+    the candidate's owned milestone request, the resolved match folder (never under the training run), the match
+    identity every attempt's start record carries, the admission (_admit, bound to these inputs) and the expected
+    match a receipt is checked against."""
+    from pokezero import v5_deferred_evaluation as deferred
     if bindings is not None and type(bindings) is not dict:
         raise DeclaredEvaluationError('declared evaluation: bindings map names to sha256 hex strs')
     bindings = {} if bindings is None else dict(bindings)
@@ -1565,6 +1574,38 @@ def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, plan_byt
         return dict(declared_games=request.declared_games, world=world, sides=match.sides, cells=match.cells,
                     first_cluster=match.first, cap=match.cap, block=match.block)
 
+    return SimpleNamespace(request=request, match_dir=match_dir, identity=identity, admit=admit,
+                           expected_match=expected_match)
+
+
+def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, plan_bytes, plan_sha256, panel_id, bank_sha256,
+                      source_sha, batch_size, owner, pod_uid, opponent=None, bindings=None, progress=None):
+    """One declared roster match: the candidate milestone ``dispatch`` on panel ``panel_id`` of the plan, against max
+    damage (``opponent`` None) or the panel's registered earlier milestone of the same run (``opponent``, its
+    dispatch), on the panel's slice of the registered bank (``bank_sha256``, from the caller's registration), capped
+    and scored as the plan states.
+
+    A complete match is re-admitted (the same admission, then the whole chain, the receipt against the expected
+    milestone, world and sides, and its release evidence) and returned, with no attempt created; any failure on that
+    path is recorded under readmissions/. Otherwise the next attempt is opened (its start record before admission),
+    admitted (its admission digest recorded), played, checked against the expected match and committed with one
+    terminal decision; the returned receipt is released for consumption only once the supervisor records this
+    process's successful exit.
+
+    ``plan_bytes`` is the plan; it is verified here (evaluation_plan.verify) for this request and declaration and its
+    digest must be ``plan_sha256``, the execution registration's. INTERIM: the match lock is not yet taken here.
+    ``owner`` is the launcher run name and ``pod_uid`` this pod's UID. ``bindings`` (name -> sha256) are the caller's
+    authority digests recorded with the match identity. The match writes only under ``match_dir``, never under the
+    training run."""
+    from pokezero import set_source as declared_source
+    start = time.perf_counter()
+    expected = _expected(expectations)   # read and checked once; everything below reads this dict
+    _refuse_law_prior_override(declared_source.lineage(expected['set_source']).source_hash)
+    entry = _declared_entry(dispatch, config_ref, match_dir, expected=expected, plan_bytes=plan_bytes,
+                            plan_sha256=plan_sha256, panel_id=panel_id, bank_sha256=bank_sha256, source_sha=source_sha,
+                            batch_size=batch_size, opponent=opponent, bindings=bindings)
+    request, match_dir, identity, admit = entry.request, entry.match_dir, entry.identity, entry.admit
+    expected_match = entry.expected_match
     try:
         chain = _chain(match_dir, identity) if match_dir.is_dir() else []
         if chain and chain[-1][3] == 'complete':
@@ -1597,6 +1638,249 @@ def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, plan_byt
     # Committed and confirmed; RELEASED for consumption (scored_attempt) only after the supervisor records this
     # process's successful exit.
     return _completed_receipt(match_dir, identity, **expected_match(match))[3]
+
+
+# ---- read-only inspection of one declared match -----------------------------------------------------------------
+#
+# inspect_declared reports what a match folder establishes, through the SAME admission (_admit), chain reading
+# (_read_chain), receipt checks (_receipt_findings) and release evidence (_release_findings) as evaluate_declared and
+# scored_attempt, with every side effect left to the writing paths: it creates no folder, lock, refusal, readmission or
+# quarantine record. Evidence it cannot read, or a folder that changes while it is read, raises EvidenceUnavailable;
+# it never becomes a status.
+
+class EvidenceUnavailable(RuntimeError):
+    """The match's evidence could not be read, or did not hold still while it was read: no status is established."""
+
+
+class MatchState(NamedTuple):
+    """What one declared match folder establishes (a checked record; read it through its fields).
+
+    status: one of untouched, in_progress, interrupted_unclassified, interrupted_eligible, failed, complete_unreleased,
+    released, quarantined, contradicted. attempts: the number of attempts recorded. admitted_sha256: the admission
+    digest reconstructed from the expected match. attempt: the attempt the status is about (None when there is none).
+    receipt: for released only, the verified receipt (exactly what scored_attempt returns). evidence: ((path, sha256),
+    ...) of the files that establish the status. reason: why, for every status but released and untouched."""
+    status: str
+    attempts: int
+    admitted_sha256: str
+    attempt: Any
+    receipt: Any
+    evidence: tuple
+    reason: Any
+
+
+_MATCH_STATE_FIELDS = ('status', 'attempts', 'admitted_sha256', 'attempt', 'receipt', 'evidence', 'reason')
+_STATUSES = ('untouched', 'in_progress', 'interrupted_unclassified', 'interrupted_eligible', 'failed',
+             'complete_unreleased', 'released', 'quarantined', 'contradicted')
+_MATCH_LOCK = '.resume.lock'   # the match lock file: the trainer's output-lock name (v2_distributed.OUTPUT_LOCK)
+
+
+def _match_state_seal():
+    if 'match_state' not in _SEALS:
+        _SEALS['match_state'] = _checked_record().seal(MatchState, _MATCH_STATE_FIELDS)
+    return _SEALS['match_state']
+
+
+def _match_state_ok(values):
+    status, attempts, admitted, attempt, receipt, evidence, reason = values
+    return (type(status) is str and status in _STATUSES and type(attempts) is int and attempts >= 0 and _hex(admitted)
+            and (attempt is None or type(attempt) is int and 0 < attempt <= attempts)
+            and (receipt is None) == (status != 'released') and (receipt is None or type(receipt) is dict)
+            and type(evidence) is tuple and all(type(e) is tuple and len(e) == 2 and type(e[0]) is str
+                                                and _hex(e[1]) for e in evidence)
+            and (reason is None or type(reason) is str and reason)
+            and (reason is None) == (status in ('untouched', 'released')))
+
+
+def _match_state(status, attempts, admitted, attempt=None, receipt=None, evidence=(), reason=None):
+    record = _checked_record().build(_match_state_seal(), (status, attempts, admitted, attempt, receipt,
+                                                           tuple(evidence), reason), _match_state_ok)
+    if record is None:
+        raise DeclaredEvaluationError('inspection: not a well-formed match state')
+    return record
+
+
+def _evidence(*paths):
+    """((path, sha256), ...) of the files among ``paths`` that exist, in the order given."""
+    return tuple((str(path), _file_sha(path)) for path in paths if Path(path).is_file())
+
+
+def _fingerprint(match_dir):
+    """Every entry under the match folder (relative path, kind, size, modification time, inode), read without following
+    links: two equal fingerprints around a reading show the folder held still."""
+    import stat
+    entries = []
+    for root, folders, files in os.walk(match_dir, followlinks=False):
+        for name in sorted(folders) + sorted(files):
+            path = Path(root) / name
+            st = path.lstat()
+            kind = 'dir' if stat.S_ISDIR(st.st_mode) else 'file' if stat.S_ISREG(st.st_mode) else 'other'
+            entries.append((str(path.relative_to(match_dir)), kind, st.st_size, st.st_mtime_ns, st.st_ino))
+    return tuple(sorted(entries))
+
+
+def _writer_lock(match_dir):
+    """(live, descriptor). With no match lock file there is no evidence of a live writer (live False, no descriptor;
+    nothing is created). Otherwise the existing file is opened read-only and a SHARED lock is tried without waiting:
+    refused because a writer holds it exclusively, live is True; granted, the descriptor is returned and keeps writers
+    out until the caller closes it, so the observation is consistent."""
+    import errno
+    import fcntl
+    import stat
+    path = Path(match_dir) / _MATCH_LOCK
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return False, None
+    except OSError as error:
+        raise EvidenceUnavailable(f'match {Path(match_dir).name}: its lock cannot be opened ({error})') from error
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise EvidenceUnavailable(f'match {Path(match_dir).name}: its lock is not a regular file')
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except OSError as error:
+        os.close(fd)
+        if error.errno in (errno.EWOULDBLOCK, errno.EAGAIN):
+            return True, None
+        raise EvidenceUnavailable(f'match {Path(match_dir).name}: its lock cannot be read ({error})') from error
+    return False, fd
+
+
+def _classify(match_dir, identity, admitted, expected_match, live):
+    """The status the match folder establishes, read only (see inspect_declared)."""
+    from pokezero import v2_gate_refusal
+    quarantine = match_dir / _QUARANTINE
+    try:
+        attempts = _attempts(match_dir)
+    except DeclaredEvaluationError as error:
+        return _match_state('contradicted', 0, admitted, reason=str(error))
+    count = len(attempts)
+    if quarantine.exists():
+        record = _read(quarantine)
+        reason = record.get('reason') if type(record) is dict and type(record.get('reason')) is str else None
+        return _match_state('quarantined', count, admitted, evidence=_evidence(quarantine),
+                            reason=reason or 'the match is quarantined')
+    try:
+        chain, contradiction = _read_chain(match_dir, identity)
+    except ValueError as error:   # an invalid chain the writing paths refuse (malformed or mismatched records)
+        files = [path / name for _, path in attempts
+                 for name in ('start.json', 'admission.json', 'receipt.json', 'failure.json', _TERMINAL,
+                              _EVIDENCE_FILE, v2_gate_refusal.EXIT_RECORD)]
+        return _match_state('contradicted', count, admitted, attempt=count or None, evidence=_evidence(*files),
+                            reason=str(error))
+    if contradiction is not None:
+        files = [path / name for _, path, _, _ in chain
+                 for name in ('start.json', 'receipt.json', 'failure.json', _TERMINAL, _EVIDENCE_FILE,
+                              v2_gate_refusal.EXIT_RECORD)]
+        return _match_state('contradicted', count, admitted, attempt=count, evidence=_evidence(*files),
+                            reason=contradiction)
+    if not chain:
+        refusals = v2_gate_refusal.uncleared_entries(match_dir)
+        if refusals:
+            return _match_state('contradicted', 0, admitted, evidence=_evidence(
+                *[match_dir / 'refusals' / name for name in refusals]), reason='uncleared refusal entries and no attempt')
+        if live:
+            return _match_state('in_progress', 0, admitted, reason='a writer holds the match lock')
+        return _match_state('untouched', 0, admitted)
+    number, path, start, decision = chain[-1]
+    if decision is None:
+        if live:
+            return _match_state('in_progress', count, admitted, attempt=number, evidence=_evidence(path / 'start.json'),
+                                reason='its last attempt is open and a writer holds the match lock')
+        return _match_state('interrupted_unclassified', count, admitted, attempt=number,
+                            evidence=_evidence(path / 'start.json'),
+                            reason='its last attempt is open, with no committed decision and no live writer')
+    if decision == 'interrupted':
+        if live:
+            return _match_state('in_progress', count, admitted, attempt=number,
+                                evidence=_evidence(path / _TERMINAL, path / _EVIDENCE_FILE),
+                                reason='its last attempt is interrupted and a writer holds the match lock')
+        return _match_state('interrupted_eligible', count, admitted, attempt=number,
+                            evidence=_evidence(path / 'start.json', path / _TERMINAL, path / _EVIDENCE_FILE),
+                            reason='its last attempt carries a committed eligible interruption')
+    if decision == 'failed':
+        return _match_state('failed', count, admitted, attempt=number,
+                            evidence=_evidence(path / 'start.json', path / 'failure.json', path / _TERMINAL,
+                                               path / v2_gate_refusal.EXIT_RECORD),
+                            reason=f'attempt {number} failed')
+    try:
+        receipt = _read(path / 'receipt.json')
+        findings = _receipt_findings(receipt, number=number, owner=start['owner'], identity=identity,
+                                     **expected_match)
+        missing, wrong = _release_findings(path, start, number, admitted)
+    except ValueError as error:
+        findings, missing, wrong = [str(error)], [], []
+    if findings:
+        return _match_state('contradicted', count, admitted, attempt=number,
+                            evidence=_evidence(path / 'receipt.json', path / _TERMINAL),
+                            reason=f'its receipt is not the expected match\'s ({"; ".join(findings)})')
+    files = _evidence(path / 'receipt.json', path / _TERMINAL, path / 'admission.json',
+                      path / v2_gate_refusal.EXIT_RECORD)
+    if wrong:
+        return _match_state('contradicted', count, admitted, attempt=number, evidence=files,
+                            reason=f'its release evidence is not the expected match\'s ({", ".join(wrong)})')
+    if missing:
+        if live:
+            return _match_state('in_progress', count, admitted, attempt=number, evidence=files,
+                                reason=f'complete, its {" and ".join(missing)} record not yet written, and a writer '
+                                       f'holds the match lock')
+        return _match_state('complete_unreleased', count, admitted, attempt=number, evidence=files,
+                            reason=f'complete, but its {" and ".join(missing)} record is missing')
+    return _match_state('released', count, admitted, attempt=number, receipt=receipt, evidence=files)
+
+
+def inspect_declared(dispatch, config_ref, match_dir, *, expectations, plan_bytes, plan_sha256, panel_id, bank_sha256,
+                     source_sha, batch_size, opponent=None, bindings=None):
+    """What one declared roster match folder establishes, READ ONLY, as a MatchState.
+
+    The inputs are evaluate_declared's (the caller's complete registration values; nothing is inferred from a stored
+    receipt), and so are the admission (the same _admit: plan verification, roster entry, cap, scorer, bank slice,
+    both committed live snapshots; its refusals propagate), the match identity, the chain reading and the release
+    evidence. A released match's receipt is exactly what scored_attempt returns for it.
+
+    Statuses: untouched (the registered output folder is readable and holds no attempt); in_progress (a writer holds
+    the match lock: positive evidence of live work); interrupted_unclassified (the last attempt is open with no
+    committed decision and no live writer); interrupted_eligible (its committed decision is an eligible interruption,
+    classify_interruption's evidence); failed; complete_unreleased (complete, but its admission record or the
+    supervisor's successful exit is not yet written); released; quarantined; contradicted (evidence that the writing
+    paths would quarantine or refuse: the status reports it and writes nothing).
+
+    Raises EvidenceUnavailable when the output root or a record cannot be read, or the folder changes while it is read
+    (three tries). Creates no folder, lock, refusal, readmission or quarantine record. The observation is consistent:
+    when a match lock file exists, a shared lock is held while the folder is read (a writer holding it marks the match
+    in_progress), and the folder's fingerprint is compared before and after each reading. INTERIM, until the match lock
+    is taken by the writing paths: with no lock file there is no live-writer evidence, so an open attempt reads as
+    interrupted_unclassified."""
+    expected = _expected(expectations)
+    try:
+        entry = _declared_entry(dispatch, config_ref, match_dir, expected=expected, plan_bytes=plan_bytes,
+                                plan_sha256=plan_sha256, panel_id=panel_id, bank_sha256=bank_sha256,
+                                source_sha=source_sha, batch_size=batch_size, opponent=opponent, bindings=bindings)
+        match = entry.admit()
+    except OSError as error:
+        raise EvidenceUnavailable(f'inspection: the match inputs cannot be read ({error})') from error
+    match_dir, expected_match = entry.match_dir, entry.expected_match(match)
+    root = match_dir.parent
+    if not root.is_dir() or not os.access(root, os.R_OK | os.X_OK):
+        raise EvidenceUnavailable(f'inspection: the registered output folder {root} is not a readable folder')
+    for _ in range(3):
+        if not os.path.lexists(match_dir):
+            return _match_state('untouched', 0, match.sha256)
+        if match_dir.is_symlink() or not match_dir.is_dir():
+            raise EvidenceUnavailable(f'inspection: match {match_dir.name} is not a folder')
+        live, fd = _writer_lock(match_dir)
+        try:
+            before = _fingerprint(match_dir)
+            state = _classify(match_dir, entry.identity, match.sha256, expected_match, live)
+            if _fingerprint(match_dir) == before:
+                return state
+        except OSError as error:
+            raise EvidenceUnavailable(f'inspection: match {match_dir.name} cannot be read ({error})') from error
+        finally:
+            if fd is not None:
+                os.close(fd)
+    raise EvidenceUnavailable(f'inspection: match {match_dir.name} changed while it was read; a writer is active')
 
 
 def _play_declared(match, request, expected, identity, attempt, batch_size, progress, start):
