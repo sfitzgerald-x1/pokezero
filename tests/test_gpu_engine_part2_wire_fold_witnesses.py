@@ -110,7 +110,7 @@ def _build_fixture() -> dict:
     items = public_items.compile_items(source, vocab)
     species = public_team.compile_species(source, dex, vocab, abilities)
     field = public_field.compile_field(vocab)
-    sleep = public_sleep.compile_sleep(species, vocab)
+    sleep = public_sleep.compile_sleep(species, vocab, simulator_revision=rr.ENGINE_REVISION)
     tendency = public_tendency.compile_tendency(species, moves, vocab)
     refresh = public_belief_refresh.compile_refresh(source, moves)
     lifecycle = public_belief_lifecycle.compile_lifecycle(species, abilities, moves, sleep)
