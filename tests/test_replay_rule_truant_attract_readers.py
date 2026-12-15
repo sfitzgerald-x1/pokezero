@@ -14,7 +14,9 @@ public lines cannot show the clock its next residual flips (truant_repeat_residu
 from __future__ import annotations
 
 import ast
+from dataclasses import replace
 import functools
+import importlib
 import json
 import os
 from pathlib import Path
@@ -1121,6 +1123,8 @@ def _protocol_world_env(revision, root_str):
     from gpu_engine import device_public_worlds as plans, effect_probe as probe, public_belief, team_pool, v4_encoder
 
     node = os.environ.get('A_NODE') or shutil.which('node') or 'node'
+    if revision == DECEMBER:
+        return _declared_december_protocol_world_env(revision, root_str, node)
     raw = load_gen3_randbat_source_cached(root_str)
     dex = load_showdown_dex_cached(root_str)
     vocab = gen3_category_vocabulary(root_str)
@@ -1159,6 +1163,70 @@ def _protocol_world_env(revision, root_str):
     )
     return raw, metadata, contract, config, catalog, source
 
+
+
+DECLARED_DECEMBER_SET_SOURCE = 'sets-24c80eef'
+
+
+def _verified_mechanics_checkout(root_str, contract, node):
+    """The December checkout verified as the contract's mechanics checkout by the declared-binding verifier (git HEAD
+    and status, the compiled tree computed by the declared Node, the dex it loads fresh)."""
+    import hashlib
+    import json as _json
+    from pokezero import set_source
+    from pokezero.declared_binding import verify_mechanics_checkout
+    node_path = str(Path(node).resolve(strict=True)) if os.path.sep in node else str(
+        Path(__import__('shutil').which(node)).resolve(strict=True))
+    script = Path(set_source.__file__).resolve().parents[2] / 'gpu_engine' / 'gender_policy.cjs'
+    code = "const p=require(process.argv[1]); console.log(JSON.stringify(p.compiledTree(process.argv[2])));"
+    tree = _json.loads(subprocess.check_output([node_path, '-e', code, str(script), str(Path(root_str) / 'dist')],
+                                               text=True))
+    runtime = dict(showdown=dict(root=str(Path(root_str).resolve()), commit=contract.showdown_revision,
+                                 compiled_tree_sha256=tree['sha256'],
+                                 node=dict(path=node_path, sha256=hashlib.sha256(Path(node_path).read_bytes()).hexdigest())))
+    return verify_mechanics_checkout(runtime, contract, context='truant wire fold')
+
+
+def _declared_december_protocol_world_env(revision, root_str, node):
+    """December's production static inputs: a December contract declares its mechanics and the set source that goes with
+    them (sets-24c80eef), so the environment is the declared one (DeclaredSourceConfig over set_source.load's tables
+    and the verified mechanics checkout) and the catalog is the declared serving catalog. The recorded teams are
+    registered variants of that source (checked against every member before this witness was converted)."""
+    import tempfile
+    from pokezero import set_source, v5_contract
+    from pokezero.live_protocol_actor import ActorContract
+    from pokezero.local_showdown import DeclaredSourceConfig
+    from pokezero.observation import ObservationFeatureMasks
+    from gpu_engine import effect_probe as probe, search_world_source, team_pool, v5_live_protocol
+
+    tables = set_source.load(DECLARED_DECEMBER_SET_SOURCE, set_source_root=root_str, mechanics_root=root_str)
+    raw, vocab = tables.world.source, tables.category_vocabulary
+    contract = ActorContract.for_set_source(DECLARED_DECEMBER_SET_SOURCE, mechanics_revision=revision)
+    checkout = _verified_mechanics_checkout(root_str, contract, node)
+    masks = contract.encoder_masks()
+    masks['opponent_tendency_stats_block'] = masks.pop('stats_block')
+    config = DeclaredSourceConfig(
+        showdown_root=root_str,
+        node_binary=node,
+        set_belief_source=True,
+        category_vocab=vocab,
+        observation_spec=v5_contract.V4_SPEC,
+        feature_masks=ObservationFeatureMasks(**masks),
+        set_source=DECLARED_DECEMBER_SET_SOURCE,
+        set_source_tables=tables,
+        mechanics_checkout=checkout,
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        pool = Path(tmp) / 'pool.npz'
+        team_pool.generate(pool, teams=2, seed_start=650000000, node=node,
+                           showdown_root=root_str, source_commit_label=revision)
+        metadata, _ = probe.load_pool(pool, None)
+    catalog = v5_live_protocol.compile_declared_catalog(contract, checkout=checkout, source=raw, vocabulary=vocab,
+                                                        checkpoint_sha256=contract.checkpoint_sha256)
+    # A non-default pin's world source is obtained only by binding it (search_world_source.bind: the verified loader,
+    # then a sealed claim), exactly as the protocol constructor binds a declared pin.
+    source = search_world_source.bind(set_source.lineage(DECLARED_DECEMBER_SET_SOURCE).pin, root_str, metadata)
+    return raw, metadata, contract, config, catalog, source
 
 def build_protocol_world_truant_inputs(inputs):
     """(recorded owning wire) -> the real production arguments of phase_d_protocol_world.map_protocol_world."""
@@ -1220,9 +1288,12 @@ W.register_view(PROTOCOL_SITE, 'part3.truant.protocol_world_phase', view_protoco
 
 
 class TruantWireFoldTests(unittest.TestCase):
-    """phase_d_protocol_world.map_protocol_world folds engine_world._truant_volatile_decision end to end: at April the
-    opposing repeat-Trace Truant holder's phase is determined and written to both the clock and the TRUANT volatile; at
-    December the upstream refuses by name (truant_phase_unknown)."""
+    """phase_d_protocol_world.map_protocol_world folds engine_world._truant_volatile_decision end to end at April: the
+    opposing repeat-Trace Truant holder's phase is determined and written to both the clock and the TRUANT volatile.
+    At December the row is a closed upstream refusal (replay_rule_enrolment.CLOSED_UPSTREAM_REFUSAL_ROWS): the
+    declared December world, built on its genuine inputs, is refused at from_b2's encoder-pin admission
+    (PUBLIC_SOURCE_BINDING_DIFFERS) before the mapper or the upstream runs. The December fold is NOT EXECUTED; the
+    December Truant decision is witnessed by the kernel witness and the canonical-record tests."""
 
     @W.wire_fold_witness(
         PROTOCOL_SITE,
@@ -1238,11 +1309,34 @@ class TruantWireFoldTests(unittest.TestCase):
         view='part3.truant.protocol_world_phase',
         expected={
             APRIL: {'p1': {'clock': True, 'volatile': True}, 'p2': {'clock': False, 'volatile': False}},
-            DECEMBER: {'raises': 'pokezero.engine_world.EngineWorldUnsupported', 'match': TRUANT_PHASE_UNKNOWN},
+            DECEMBER: {'raises': 'gpu_engine.phase_d_live_worlds.Refusal', 'match': 'PUBLIC_SOURCE_BINDING_DIFFERS'},
         },
     )
     def test_protocol_world_folds_engine_worlds_truant_decision(self):
         pass
+
+
+class TruantWireFoldClosedRefusalTests(unittest.TestCase):
+    """The December leg's closed upstream refusal, beside the witness: the undeclared December contract is its own
+    construction refusal, and the row names executed December Truant evidence."""
+
+    def test_an_undeclared_december_contract_is_refused_at_construction(self):
+        from pokezero.live_protocol_actor import ActorContract
+        with self.assertRaises(ValueError) as caught:
+            replace(ActorContract.champion(), showdown_revision=DECEMBER)
+        self.assertEqual(str(caught.exception),
+                         f'actor contract: Showdown revision {DECEMBER} is a declarable mechanics revision '
+                         f'and needs its declaration')
+
+    def test_the_closed_row_names_this_pair_and_its_december_evidence(self):
+        from tests import replay_rule_enrolment as table
+        row = table.CLOSED_UPSTREAM_REFUSAL_ROWS[('truant_state', PROTOCOL_SITE)]
+        self.assertEqual(row['successor_fold'], 'not executed')
+        self.assertEqual(row['set_source'], DECLARED_DECEMBER_SET_SOURCE)
+        module, cls, method = row['kernel_evidence'].rsplit('.', 2)
+        evidence = getattr(getattr(importlib.import_module(module), cls), method)
+        self.assertTrue(callable(evidence))
+        self.assertIn(('truant_state', PROTOCOL_SITE), table.RAISING_WIRE_ROWS)
 
 
 
