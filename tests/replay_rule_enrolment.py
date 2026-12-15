@@ -938,6 +938,10 @@ WITNESS_TESTS = (
     'tests.test_gpu_engine_switch_in_kernel_witnesses.SwitchInKernelWitnessTests.test_entry_ability_after_hazard_ko',
     'tests.test_gpu_engine_switch_in_kernel_witnesses.SwitchInKernelWitnessTests.test_sleep_skipped_time_refund',
     'tests.test_gpu_engine_part2_wire_fold_witnesses.SwitchEvidenceContextWireFoldTests.test_public_context_folds_switch_evidence_rules',
+    'tests.test_gpu_engine_part2_sleep_wire_fold_witnesses.Part2SleepWitnessTests.test_phase_d_sleep_support_folds_sleep_origins',
+    'tests.test_gpu_engine_part2_sleep_wire_fold_witnesses.Part2SleepWitnessTests.test_public_context_folds_sleep_tables',
+    'tests.test_gpu_engine_part2_sleep_wire_fold_witnesses.Part2SleepWitnessTests.test_reference_sleep_is_april_only_guarded_reconstruction',
+    'tests.test_gpu_engine_part2_sleep_wire_fold_witnesses.Part2SleepWitnessTests.test_showdown_public_rest_ledger_is_revision_invariant_projection',
 )
 
 # Required sites accepted as identical at both simulator revisions: exactly these, a reviewed list. Each row names
