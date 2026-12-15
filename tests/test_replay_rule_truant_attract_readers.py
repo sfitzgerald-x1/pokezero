@@ -693,5 +693,154 @@ class RevisionInvarianceTests(unittest.TestCase):
         pass
 
 
+# ---- truant_state: the registered end-to-end wire fold (data; tests/replay_rule_witness.py runs it) ------------------
+
+TRUANT_WIRE_FOLD = 'truant_protocol_world.wire_fold.json'
+TRUANT_WIRE_FOLD_SHA256 = 'e51de12a8f7e2f91d3a5450e5d7ca81187f6a5a845dac09c897278643970eb28'
+TRUANT_PHASE_UNKNOWN = (
+    "truant_phase_unknown: side 'p1': Truant holder with no public phase; "
+    "one volatile cannot carry a clock and a before-move volatile that may differ"
+)
+
+
+@functools.lru_cache(maxsize=None)
+def _protocol_world_env(revision, root_str):
+    """Production static inputs (source, metadata, contract, config, catalog, bound source) for one checkout."""
+    from dataclasses import replace
+    import shutil
+    import tempfile
+    from pokezero import v5_contract
+    from pokezero.dex import load_showdown_dex_cached
+    from pokezero.live_protocol_actor import ActorContract, _vocab_sha
+    from pokezero.local_showdown import LocalShowdownConfig
+    from pokezero.observation import ObservationFeatureMasks
+    from pokezero.randbat import load_gen3_randbat_source_cached
+    from pokezero.randbat_vocab import gen3_category_vocabulary
+    from gpu_engine import device_public_worlds as plans, effect_probe as probe, public_belief, team_pool, v4_encoder
+
+    node = os.environ.get('A_NODE') or shutil.which('node') or 'node'
+    raw = load_gen3_randbat_source_cached(root_str)
+    dex = load_showdown_dex_cached(root_str)
+    vocab = gen3_category_vocabulary(root_str)
+    contract = replace(
+        ActorContract.champion(),
+        belief_set_source_hash=raw.metadata.source_hash,
+        showdown_revision=revision,
+        category_vocab_sha256=_vocab_sha(vocab),
+        categorical_vocab_size=vocab.size,
+    )
+    masks = contract.encoder_masks()
+    masks['opponent_tendency_stats_block'] = masks.pop('stats_block')
+    config = LocalShowdownConfig(
+        showdown_root=root_str,
+        node_binary=node,
+        set_belief_source=True,
+        category_vocab=vocab,
+        observation_spec=v5_contract.V4_SPEC,
+        feature_masks=ObservationFeatureMasks(**masks),
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        pool = Path(tmp) / 'pool.npz'
+        team_pool.generate(pool, teams=2, seed_start=650000000, node=node,
+                           showdown_root=root_str, source_commit_label=revision)
+        metadata, _ = probe.load_pool(pool, None)
+    catalog = v4_encoder.compile_encoder(
+        public_belief.compile_source(raw), dex, vocab,
+        checkpoint_sha256=contract.checkpoint_sha256,
+        feature_masks=contract.encoder_masks(),
+        simulator_revision=revision,
+    )
+    source = plans.compile_source(
+        raw, metadata,
+        expected_source_hash=contract.belief_set_source_hash,
+        expected_source_rows_sha256=v5_contract.source_variant_census(raw)['source_rows_sha256'],
+    )
+    return raw, metadata, contract, config, catalog, source
+
+
+def build_protocol_world_truant_inputs(inputs):
+    """(recorded owning wire) -> the real production arguments of phase_d_protocol_world.map_protocol_world."""
+    import random
+    from pokezero import determinization as D
+    from pokezero.live_protocol_actor import _packet
+    from pokezero.recorded_encoder_runner import JaxRecordedAdapter
+    from pokezero.v5_contract import DecisionAddress
+    from pokezero.v5_teacher_public_root import capture_root
+    from gpu_engine import phase_d_live_worlds as live, phase_d_protocol_world as pw, phase_d_tail as tail
+
+    revision = inputs['revision']
+    root = W._checkout(revision)
+    raw, metadata, contract, config, catalog, source = _protocol_world_env(revision, str(root))
+    lines = tuple(inputs['lines'])
+    owner = int(inputs['owner'])
+    seed = int(inputs['seed'])
+    battle_id = inputs['battle_id']
+    address = DecisionAddress(int(inputs['stream_id']), int(inputs['decision_index']), owner)
+    public = capture_root(config=config, contract=contract, lines=lines, address=address,
+                          battle_id=battle_id, seed=seed)
+    adapter = JaxRecordedAdapter(catalog, owner_side=owner)
+    adapter.reset(stream_id=address.stream, battle_id=battle_id)
+    adapter.feed(tuple(line for line in lines if not line.startswith('|request|')))
+    packet = _packet(lines[-1], SLOTS[owner])
+    facts = tail.facts(public, packet, lines)
+    detached = live.from_b2(adapter, packet, source, metadata, address=address, defer_sleep=True,
+                            protocol_facts=facts, lines=lines)
+    detached = pw._carried_root(public, detached, lines, metadata)
+    protocol_inputs = pw.ProtocolInputs(detached, lines, catalog, metadata, source)
+    posts = pw._set_posteriors(protocol_inputs, public)
+    start, reason = D._gen3_randbat_belief_start_override_result(
+        context=public.context, set_source=raw, rng=random.Random(seed), team_size=6,
+        canonicalize_revealed_variants=True, set_posteriors=posts)
+    if start is None:
+        raise RuntimeError(f'start sampling failed at {revision[:8]}: {reason}')
+    return dict(args=[public, start], kwargs=dict(inputs=protocol_inputs, seed=seed, key=None, diagnostics=[]))
+
+
+def view_protocol_world_truant_phase(world):
+    """The Truant clock and TRUANT volatile bit of each side's active Pokemon in the mapped ProtocolWorld."""
+    import numpy as np
+    from gpu_engine.state import TRUANT
+
+    state = world.state
+    out = {}
+    for side, slot in enumerate(SLOTS):
+        at = int(np.asarray(state.active)[0, side])
+        out[slot] = {
+            'clock': bool(np.asarray(state.truant_loaf)[0, side, at]),
+            'volatile': bool(int(np.asarray(state.volatile)[0, side, at]) & TRUANT),
+        }
+    return out
+
+
+W.register_builder(PROTOCOL_SITE, 'part3.truant.protocol_world_inputs', build_protocol_world_truant_inputs)
+W.register_view(PROTOCOL_SITE, 'part3.truant.protocol_world_phase', view_protocol_world_truant_phase)
+
+
+class TruantWireFoldTests(unittest.TestCase):
+    """phase_d_protocol_world.map_protocol_world folds engine_world._truant_volatile_decision end to end: at April the
+    opposing repeat-Trace Truant holder's phase is determined and written to both the clock and the TRUANT volatile; at
+    December the upstream refuses by name (truant_phase_unknown)."""
+
+    @W.wire_fold_witness(
+        PROTOCOL_SITE,
+        callable='gpu_engine.phase_d_protocol_world.map_protocol_world',
+        upstream='src/pokezero/engine_world.py',
+        upstream_callable='pokezero.engine_world._truant_volatile_decision',
+        field='truant_state',
+        decision=None,
+        rules_kwarg='replay_rules',
+        scenario=TRUANT_WIRE_FOLD,
+        sha256=TRUANT_WIRE_FOLD_SHA256,
+        build='part3.truant.protocol_world_inputs',
+        view='part3.truant.protocol_world_phase',
+        expected={
+            APRIL: {'p1': {'clock': True, 'volatile': True}, 'p2': {'clock': False, 'volatile': False}},
+            DECEMBER: {'raises': 'pokezero.engine_world.EngineWorldUnsupported', 'match': TRUANT_PHASE_UNKNOWN},
+        },
+    )
+    def test_protocol_world_folds_engine_worlds_truant_decision(self):
+        pass
+
+
 if __name__ == '__main__':
     unittest.main()

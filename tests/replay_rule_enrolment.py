@@ -901,6 +901,7 @@ WITNESS_TESTS = (
     'tests.test_replay_rule_kernel_witnesses.GrudgeSourceCensus.test_grudge_source',
     'tests.test_replay_rule_truant_attract_readers.RevisionInvarianceTests.test_protocol_world_binding_is_identical_at_both_revisions',
     'tests.test_replay_rule_truant_attract_readers.RevisionInvarianceTests.test_device_public_attract_bag_is_identical_at_both_revisions',
+    'tests.test_replay_rule_truant_attract_readers.TruantWireFoldTests.test_protocol_world_folds_engine_worlds_truant_decision',
     'tests.test_replay_rule_kernel_witnesses.PhazingCoincident.test_phazing_switch_in',
 )
 
