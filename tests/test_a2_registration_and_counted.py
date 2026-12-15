@@ -125,7 +125,7 @@ def _build_clean_sealed_run(
     np.savez_compressed(shard_path, **arrays)
     shard_sha = REG.sha256_file(shard_path)
 
-    req_obj = {'active': [{'moves': [{'id': 'tackle', 'pp': 35, 'maxpp': 35}]}]}
+    req_obj = {'forceSwitch': [True]}
     req_sha = REG.sha256_bytes(REG.canonical_bytes(req_obj))
     boundaries = [
         {
@@ -170,8 +170,8 @@ def _build_clean_sealed_run(
         'errors': 0, 'request_refused': False, 'action': 0, 'engine_action': 0,
         'advanced': True, 'turn': 10, 'semantic_mask': True, 'hidden_mask_any': False, 'rows_emitted': 1,
     }
-    sim_pr = {'requested': True, 'wait': False, 'force_switch': False, 'kind': 'active',
-              'legal': ['move:tackle'], 'request_sha256': req_sha}
+    sim_pr = {'requested': True, 'wait': False, 'force_switch': True, 'kind': 'force_switch',
+              'legal': ['switch:1'], 'request_sha256': req_sha}
     sim_nt = {'requested': False, 'wait': False, 'force_switch': False, 'kind': 'none',
               'legal': [], 'request_sha256': None}
     no_reader = {'present': False, 'sha256': None, 'refusal': None, 'ingest': None}
