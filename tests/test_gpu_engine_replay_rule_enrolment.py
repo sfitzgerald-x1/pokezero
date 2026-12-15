@@ -2184,6 +2184,7 @@ NON_EVIDENCE_COMPARISONS = {
     )),
     '_get_path': ('container type dispatch, field/key presence and index bounds', (
         (994, 'kind is dict'),
+        (994, 'kind is MappingProxyType'),
         (995, 'step not in cur'),
         (998, 'kind is list'),
         (999, 'type(step) is not int'),
@@ -4691,7 +4692,8 @@ class AprilGuardedHelperTests(_Isolated):
             self._run(view='bad_view')
 
     def test_correct_rejection_after_restoration_is_refused(self):
-        sha = self._scenario('after.json', mode='restore_before_guard')
+        sha = self._scenario('after.json',
+                             combo_modes={('reference_rest_sleep', 'server_mismatch'): 'restore_before_guard'})
         with self.assertRaisesRegex(witness.WitnessError, 'executed restoration despite refusal'):
             self._run(sha=sha, scenario='after.json')
 

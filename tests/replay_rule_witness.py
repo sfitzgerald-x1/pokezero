@@ -991,7 +991,7 @@ def _get_path(obj, path, where):
     cur = obj
     for step in path:
         kind = type(cur)
-        if kind is dict:
+        if kind is dict or kind is MappingProxyType:
             if step not in cur:
                 raise WitnessError(f'{where}: missing key {step!r} along path {path!r}')
             cur = cur[step]
