@@ -34,6 +34,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from pokezero.belief import REGISTERED_SIMULATOR_REVISIONS
 from pokezero.actions import ACTION_COUNT, MOVE_ACTION_COUNT, canonical_switch_action_map
 from pokezero.dex import load_showdown_dex_cached
 from pokezero.neural_policy import evaluate_transformer_action_priors
@@ -201,6 +202,7 @@ def _build_states_from_captures(
     *,
     set_source: Any,
     max_states: int | None,
+    simulator_revision: str,
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
     records: list[dict[str, Any]] = []
     stats = {
@@ -223,6 +225,7 @@ def _build_states_from_captures(
                         format_id="gen3randombattle",
                         set_source=set_source,
                         include_turn_merged=True,
+                        simulator_revision=simulator_revision,
                     )
                 except ValueError:
                     stats["parse_errors"] += 1
@@ -453,6 +456,12 @@ def main() -> int:
     parser.add_argument("--device", default=None)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument(
+        "--simulator-revision",
+        choices=REGISTERED_SIMULATOR_REVISIONS,
+        required=True,
+        help="Revision of the simulator that wrote the capture; the belief ledger replays its rules.",
+    )
+    parser.add_argument(
         "--allow-legacy-checkpoints",
         action="store_true",
         help=(
@@ -489,7 +498,8 @@ def main() -> int:
     # Keep vocab referenced so linters do not "simplify" away the early cache/gate.
     _ = vocab
 
-    states, stats = _build_states_from_captures(capture_specs, set_source=set_source, max_states=args.max_states)
+    states, stats = _build_states_from_captures(capture_specs, set_source=set_source, max_states=args.max_states,
+                                                simulator_revision=args.simulator_revision)
     if not states:
         raise SystemExit("no scoreable decision states found in capture(s)")
     print(f"[rank-probe] scoreable states: {len(states)}", file=sys.stderr)

@@ -1,0 +1,212 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "pin_n2_encore_faster_locked_solarbeam",
+ "note": "N2 (#11803): slower Exeggutor charges SolarBeam (slot 2) on turn 0; on turn 1 faster Mew Encores Exeggutor before its locked SolarBeam release; duration is 3+roll (2+roll after residual) through charge/release cycles to expiry.",
+ "teams": [
+  [
+   {
+    "species": "Mew",
+    "level": 100,
+    "moves": [
+     "encore",
+     "splash",
+     "softboiled",
+     "protect"
+    ],
+    "ability": "Synchronize",
+    "item": "Leftovers",
+    "evs": {
+     "spe": 252
+    }
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "peck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Metagross",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ],
+    "ability": "Clear Body",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Celebi",
+    "moves": [
+     "splash",
+     "protect",
+     "psychic",
+     "recover"
+    ],
+    "ability": "Natural Cure",
+    "item": "Leftovers"
+   }
+  ],
+  [
+   {
+    "species": "Exeggutor",
+    "level": 70,
+    "moves": [
+     "splash",
+     "solarbeam",
+     "protect",
+     "synthesis"
+    ],
+    "ability": "Chlorophyll",
+    "item": "Leftovers",
+    "evs": {
+     "spe": 0
+    }
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "peck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Metagross",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ],
+    "ability": "Clear Body",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Celebi",
+    "moves": [
+     "splash",
+     "protect",
+     "psychic",
+     "recover"
+    ],
+    "ability": "Natural Cure",
+    "item": "Leftovers"
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 2",
+   "move 2"
+  ],
+  [
+   "move 1",
+   "move 2"
+  ],
+  [
+   "move 3",
+   "move 2"
+  ],
+  [
+   "move 2",
+   "move 2"
+  ],
+  [
+   "move 3",
+   "move 2"
+  ],
+  [
+   "move 2",
+   "move 2"
+  ],
+  [
+   "move 3",
+   "move 2"
+  ],
+  [
+   "move 3",
+   "move 2"
+  ]
+ ],
+ "axes": [
+  {
+   "name": "encore_roll",
+   "field": "draws.0.7",
+   "steps": [
+    1
+   ],
+   "values": [
+    0,
+    1,
+    2,
+    3
+   ]
+  }
+ ],
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "perish_counter",
+  "yawn_counter",
+  "partial_trap_counter",
+  "partial_trap_source",
+  "item_knocked",
+  "destiny_bond",
+  "effect"
+ ]
+}

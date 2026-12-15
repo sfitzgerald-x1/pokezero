@@ -3,7 +3,7 @@ import hashlib,json,subprocess,unittest
 from unittest import mock
 import jax.numpy as j
 import numpy as np
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_leech_seed_owning as fixture
 from gpu_engine import engine_leech_seed_callbacks as cb,engine_execution_completeness as ex,sustain
 
@@ -18,7 +18,7 @@ class LeechLiquidOozeRefusalTests(unittest.TestCase):
   cls.f=fixture.LeechSeedOwningTests;cls.case=cls.f();cls.case.setUp()
  def test_original_callback_and_unhandled_victim_for_half_and_full_hp_recipient(self):
   script="""const d=require(process.argv[1]).Dex.mod('gen3'),f=d.abilities.get('liquidooze').onSourceTryHeal,calls=[];const result=f.call({debug(){},activeMove:null,damage(...x){calls.push(x);}},25,{hp:201,maxhp:201},{id:'victim'},{id:'leechseed'});console.log(JSON.stringify({sha:require('crypto').createHash('sha256').update(f.toString()).digest('hex'),result,calls}));"""
-  witness=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root()/'dist/sim/dex.js')],text=True));self.assertEqual(witness,dict(sha=cb.LIQUID_OOZE_SHA,result=0,calls=[[25,None,None,None,True]]))
+  witness=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root()/'dist/sim/dex.js')],text=True));self.assertEqual(witness,dict(sha=cb.LIQUID_OOZE_SHA,result=0,calls=[[25,None,None,None,True]]))
   s,seeded,source,target,eligible,t,c,_,_=self.case.component();rows=j.arange(8);sp=seeded.active[rows,source];tp=seeded.active[rows,target];ooze=self.f.metadata['vocabulary']['abilities'].index('liquidooze');self.assertTrue(bool(self.f.rules.device.ability_supported[ooze]));self.assertEqual(int(self.f.helper.device.leech_seed.liquid_ooze_id),ooze)
   blocked=seeded._replace(ability=seeded.ability.at[rows,target,tp].set(ooze));after,tape,drain,heal=self.case.residual(blocked,source,target,t)
   self.assertFalse(bool(cb.captured_matches(tape,drain).any()));self.assertFalse(bool(cb.captured_matches(tape,heal).any()));self.assertTrue(bool(((tape.refusal&256)!=0).all()))

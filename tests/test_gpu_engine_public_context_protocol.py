@@ -2,6 +2,8 @@
 import importlib.util
 import unittest
 
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+
 
 @unittest.skipUnless(importlib.util.find_spec("jax"),"requires isolated JAX")
 class PublicContextProtocolTests(unittest.TestCase):
@@ -48,7 +50,7 @@ class PublicContextProtocolTests(unittest.TestCase):
         ids=state.move_ids[0,0,0].tolist();uses=state.uses[0,0,0].tolist()
         self.assertEqual({self.catalog.names[i]:u for i,u in zip(ids,uses) if i and u},dict(actor.move_uses))
         self.assertEqual([self.catalog.names[i] for i in ids if i],[x.lower().replace(" ","") for x in actor.revealed_moves])
-        self.assertEqual(uses[:3],[1,0,2])
+        self.assertEqual(uses[:3],[2,0,2])
 
     def test_trace_lexical_discriminators_can_emit_two_facts_for_one_line(self):
         from pokezero.showdown import parse_showdown_replay
@@ -114,7 +116,7 @@ class PublicContextProtocolTests(unittest.TestCase):
             line=f"|-transform|p1a: Snorlax|p2a: {named}"
             reference=PublicBattleBeliefEngine.from_events([_public_event_from_line(x) for x in
                 ["|switch|p1a: Snorlax|Snorlax, L80|100/100",f"|switch|p2a: {named}|{tracked}, L80|100/100",line]],
-                format_id="gen3randombattle",set_source=self.source)
+                format_id="gen3randombattle",set_source=self.source,simulator_revision=ENGINE_MECHANICS_REVISION)
             actual=reference.snapshot().side("p1")[0].transform_species
             if accepted:
                 projection=w.project_line(line,sequence=1,turn=0,addresses=registry,moves=self.catalog,abilities=self.abilities)

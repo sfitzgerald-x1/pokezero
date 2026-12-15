@@ -9,7 +9,7 @@ from gpu_engine import engine_toxic_callbacks as primary,engine_lifecycle_callba
 from gpu_engine import engine_kernel_frame_risk as risk,engine_source_frame_witness as witness
 from gpu_engine import public_wire,v4_encoder as v4
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_thunder_wave_substitute_failure as fixture
 BASE='6a55ed80787129fdfab289f20f97193e263f60c2'
 
@@ -65,7 +65,7 @@ class ThunderGroundTests(unittest.TestCase):
    subprocess.run([sys.executable,'-B','-c','import importlib;'+''.join('importlib.import_module('+repr(n)+');'for n in order.split(','))],check=True,capture_output=True,text=True)
   # Actual pinned runImmunity callback, inert target; no Battle is constructed.
   script=r"""const root=process.argv[1],d=require(root+'/dist/sim/dex.js').Dex.mod('gen3'),f=require(root+'/dist/sim/pokemon.js').Pokemon.prototype.runImmunity,rows=[];for(const type of ['Ground','Normal']){const lines=[],p={hp:100,status:'',pp:[5],getTypes:()=>[type],toString:()=> 'p2a: Target',battle:{dex:d,runEvent:()=>true,add:(...xs)=>lines.push('|'+xs.map(String).join('|'))}};const ok=f.call(p,d.moves.get('thunderwave'),true);rows.push({type,ok,lines,hp:p.hp,status:p.status,pp:p.pp})}console.log(JSON.stringify(rows))"""
-  actual=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True));self.assertEqual(actual,[dict(type='Ground',ok=False,lines=['|-immune|p2a: Target'],hp=100,status='',pp=[5]),dict(type='Normal',ok=True,lines=[],hp=100,status='',pp=[5])])
+  actual=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True));self.assertEqual(actual,[dict(type='Ground',ok=False,lines=['|-immune|p2a: Target'],hp=100,status='',pp=[5]),dict(type='Normal',ok=True,lines=[],hp=100,status='',pp=[5])])
  def test_02_original_both_full_plain_immunity(self):
   s,t,consumers,actor,phys,target,move,a,ticket,p=self.literal(True);yes=j.ones(8,bool);z=j.zeros(8,j.int32);cap=risk.CapturedThunderWave(self.runtime['thunder_wave_context'],ticket,actor,phys,target,move,a)
   t=risk.primary_status_on_tape(t,yes,active=yes,captured_thunder_wave=cap);self.assertEqual(t.execution.risks.carry.risk.tolist(),[0]*8)

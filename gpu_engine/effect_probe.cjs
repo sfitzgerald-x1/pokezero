@@ -69,6 +69,16 @@ function fill(env, set) {
 function choice(battle, side, text) {
   if (!text) return '';
   const [kind, value] = text.split(/\s+/, 2);
+  if (kind === 'move') {
+    // A lock (a charge turn, a locked move, Bide): the request offers the one move, as "move 1", while the mask
+    // (requestMask) marks the slot that holds it; translate that slot to the request's position.
+    const s = battle.sides[side], req = s.activeRequest, active = s.active[0];
+    const moves = req && req.active && req.active[0] && req.active[0].moves;
+    const slot = Number(value) - 1;
+    if (moves && moves.length === 1 && active && slot > 0 && active.moveSlots[slot]
+        && active.moveSlots[slot].id === moves[0].id) return 'move 1';
+    return text;
+  }
   if (kind !== 'switch') return text;
   // Scripts name party members by original (authored) 1-based position.
   const target = Number(value) - 1;
@@ -123,10 +133,15 @@ function snapshot(battle) {
           mustrecharge:v.mustrecharge ? v.mustrecharge.duration : null,
           destinybond:!!v.destinybond,
           attract:!!v.attract,
+          // the relation's recorded source (effectState.source) as its side's original party index, compared with the
+          // engine's attract_source: two engines must not agree on the bit while disagreeing on when it ends
+          attract_source:v.attract && v.attract.source ? originalIndex(v.attract.source) : null,
           substitute:v.substitute ? v.substitute.hp : null,
           // move_proof's comparison contract: Protect/Detect/Endure's stall counter and the linked trap volatiles
           stall:v.stall ? (v.stall.counter ?? null) : null, stall_duration:v.stall ? (v.stall.duration ?? null) : null,
           trapped:!!v.trapped, trapper:!!v.trapper,
+          // two-turn moves (Solar Beam, Dig, Fly, ...): the charge volatile and its remaining turns
+          twoturnmove:v.twoturnmove ? {duration:v.twoturnmove.duration ?? null, move:v.twoturnmove.move || null} : null,
           names:Object.keys(v).sort(),
         },
         // Transform (compared only under require_fields ["transform"]): the copy's species, stats, types, ability and
@@ -134,12 +149,19 @@ function snapshot(battle) {
         transform:{transformed:!!p.transformed, species:p.species.id,
           stats:['atk', 'def', 'spa', 'spd', 'spe'].map(k => p.storedStats[k]), types:p.getTypes().map(t => t.toLowerCase()),
           ability:p.ability || '', hp_type:(p.hpType || '').toLowerCase(), hp_power:p.hpPower ?? null,
-          base_moves:p.baseMoveSlots.map(m => m.id), base_pp:p.baseMoveSlots.map(m => m.pp)}};
+          base_moves:p.baseMoveSlots.map(m => m.id), base_pp:p.baseMoveSlots.map(m => m.pp)},
+        // not compared: the holder's own ability and its species' typing, so move_proof can tell a natural holder from
+        // a copied ability (Trace) or a changed type (Color Change) when it scopes an exemption or reads a witness
+        natural:{ability:p.baseAbility || '', types:p.species.types.map(t => t.toLowerCase())},
+        // move_proof's comparison contract: Truant's clock (Gen 3 writes it on the holder's switch-in and residual)
+        truant_turn:!!p.truantTurn};
     });
     // move_proof's comparison contract: Spikes layers and the active slot's Wish (duration and stored HP).
     const wish = side.slotConditions && side.slotConditions[0] && side.slotConditions[0].wish;
     return {active:originalIndex(side.active[0]), mons, mask:requestMask(battle, side.n),
       spikes:side.sideConditions.spikes ? side.sideConditions.spikes.layers : 0,
+      // not compared: the side's conditions by name (Safeguard and Mist silently stop a secondary in Gen 3)
+      side_conditions:Object.keys(side.sideConditions).sort(),
       action_pending:battle.queue.list.some(a => a.pokemon === side.active[0] && a.choice === 'move'),
       wish:wish ? {duration:wish.duration ?? null, hp:wish.hp ?? null} : null};
   });
@@ -148,6 +170,38 @@ function snapshot(battle) {
   return {turn:battle.turn, ended:!!battle.ended, winner, sides, log_tail:battle.log.slice(-40),
     residual_pending:battle.queue.list.some(a => a.choice === 'residual'),
     weather:field.weather || '', weather_duration:field.weather ? (field.weatherState.duration ?? null) : null};
+}
+
+// The gate's trigger detector (pin_gate.py detect_initial_triggers / detect_step_triggers) reads the same fields
+// random play reads from State.serializeBattle: each side's pokemon in side order (active first), and the field's
+// weather. This is that projection of the live Battle; it changes no state and draws nothing.
+function detectorBattle(battle) {
+  return {
+    field:{weather:battle.field.weather || ''},
+    sides:battle.sides.map(side => ({pokemon:side.pokemon.map(p => ({
+      set:{species:p.set.species}, ability:p.ability || '', item:p.item || '', itemKnockedOff:!!p.itemKnockedOff,
+      status:p.status || '', statusState:{time:p.statusState.time ?? null, skippedTime:p.statusState.skippedTime ?? null},
+      moveSlots:p.moveSlots.map(m => ({id:m.id, pp:m.pp})),
+      volatiles:Object.fromEntries(Object.keys(p.volatiles).sort().map(k => [k, {}])),
+      hp:p.hp, fainted:!!p.fainted,
+    }))})),
+  };
+}
+
+// The protocol lines since the previous call (the detector's per-step log), and the requests standing before a step.
+function freshLog(battle) {
+  const fresh = battle.log.slice(battle.pzDetectorCursor || 0);
+  battle.pzDetectorCursor = battle.log.length;
+  return fresh;
+}
+
+function standingRequests(battle) {
+  const out = {};
+  battle.sides.forEach((side, s) => {
+    const req = side.activeRequest;
+    out[`p${s + 1}`] = req ? {forceSwitch:req.forceSwitch ?? null, wait:!!req.wait} : null;
+  });
+  return out;
 }
 
 // Device mode (effect_probe.py --device): each player's own protocol channel since the previous call, as
@@ -212,7 +266,8 @@ function main() {
           return b;
         });
       } finally {env.setInitializing(null);}
-      const out = {snapshots:battles.map(snapshot), audit:env.takeAudit()};
+      const out = {snapshots:battles.map(snapshot), audit:env.takeAudit(),
+        detectors:battles.map(b => ({battle:detectorBattle(b), log:freshLog(b)}))};
       if (device) out.channels = battles.map(b => playerChannels(env, b));
       return out;
     },
@@ -222,6 +277,8 @@ function main() {
         env.setTape(cmd.tapes[i]); env.takeAudit();
         let error = null;
         const ignored = [];
+        const pre = detectorBattle(b), requests = standingRequests(b);
+        let made = ['', ''];
         try {
           // A side Showdown is not asking (wait) gets no choice; a requested side
           // without a scripted choice is a script error, never an automatic one.
@@ -231,10 +288,12 @@ function main() {
             if (!text) throw new Error(`SCRIPT_MISSING_CHOICE: side ${s} is requested`);
             return choice(b, s, text);
           });
+          made = choices;
           b.makeChoices(...choices);
         } catch (e) {error = String(e && e.message || e);}
         env.setTape(null);
-        const out = {snapshot:snapshot(b), audit:env.takeAudit(), error, ignored};
+        const out = {snapshot:snapshot(b), audit:env.takeAudit(), error, ignored,
+          detector:{pre, post:detectorBattle(b), log:freshLog(b), requests, actions:{p1:made[0], p2:made[1]}}};
         if (device) out.channels = playerChannels(env, b);
         return out;
       });
@@ -254,5 +313,5 @@ function main() {
   });
 }
 
-module.exports = {fill, requestMask, snapshot, choice, playerChannels, nicknamed};
+module.exports = {fill, requestMask, snapshot, choice, playerChannels, nicknamed, detectorBattle, freshLog, standingRequests};
 if (require.main === module) main();

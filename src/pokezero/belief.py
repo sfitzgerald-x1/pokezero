@@ -15,6 +15,74 @@ import random
 import re
 from typing import Any, Mapping, Optional, Protocol, Sequence
 
+from . import replay_rules as _replay_rules
+
+
+class SimulatorRevisionError(ValueError):
+    """The ledger was given an unregistered simulator revision, or needs one it was not given."""
+
+
+# The revision-dependent rules a ledger replays are the replay-rule registry's (pokezero.replay_rules): one
+# record per described simulator revision. A ledger knows only the revision of the world it reads and looks its
+# rules up from the registry; it keeps no rule of its own. The registered revisions are the registry's.
+REGISTERED_SIMULATOR_REVISIONS: tuple[str, ...] = _replay_rules.DESCRIBED_REVISIONS
+
+
+def _registered_simulator_revision(revision: Any) -> Optional[str]:
+    """``None`` (no revision given) or an exact registered revision string; anything else refuses."""
+
+    if revision is None:
+        return None
+    if type(revision) is not str or revision not in REGISTERED_SIMULATOR_REVISIONS:
+        raise SimulatorRevisionError(
+            f"unregistered simulator revision {revision!r}; registered: {REGISTERED_SIMULATOR_REVISIONS}"
+        )
+    return revision
+
+
+def replay_rules_of(revision: Any, *, needed_for: str) -> "_replay_rules.ReplayRules":
+    """The registry's record of the rules the world at ``revision`` applies
+    (``replay_rules.described_rules``); refuses a missing or unregistered revision.
+
+    It holds no rule: a reader reads the one field it replays from the record it returns.
+    """
+
+    if revision is None:
+        raise SimulatorRevisionError(
+            f"{needed_for} differs between the registered simulator revisions; construct the belief "
+            "engine with the simulator_revision of the world it replays"
+        )
+    return _replay_rules.described_rules(_registered_simulator_revision(revision))
+
+
+def sleep_refund_at_departure(revision: Any) -> bool:
+    """The sleep-refund rule of ``revision``, the registry's ``sleep_skipped_time_refund``: True refunds
+    skippedTime when the sleeper departs (``refund_at_switch_out``), False when it next enters (``refund_at_switch_in``). The one
+    lookup every reader of this rule calls; refuses a missing or unregistered revision."""
+
+    rules = replay_rules_of(revision, needed_for="The sleep skippedTime refund")
+    return rules.sleep_skipped_time_refund == "refund_at_switch_out"
+
+
+def _entry_ability_waits_for_replacement(revision: Any) -> bool:
+    """The one reader of replay rule ``entry_ability_after_hazard_ko`` for this ledger: True where a faster entrant's
+    Intimidate targets the replacement of a foe entrant that an entry hazard knocked out, so it prints only after that
+    replacement (24c80eef), False where it targets the doomed entrant at once (f76228a1). Read from the registry record
+    of the revision this ledger replays; a missing or unregistered revision refuses."""
+
+    from .replay_rules import ReplayRuleError, described_rules
+
+    if revision is None:
+        raise SimulatorRevisionError(
+            "Intimidate's switch-in timing differs between the registered simulator revisions; construct the belief "
+            "engine with the simulator_revision of the world it replays"
+        )
+    try:
+        rules = described_rules(revision)
+    except ReplayRuleError as error:
+        raise SimulatorRevisionError(str(error)) from None
+    return rules.entry_ability_after_hazard_ko == "targets_replacement"
+
 
 @dataclass(frozen=True)
 class BeliefEvidence:
@@ -95,10 +163,11 @@ class RevealedPokemonBelief:
     sleep_turns: int = 0
     rest_sleep: bool = False
     # gen3 sleep ``skippedTime``: the count of TRAILING contiguous Sleep-Talk/Snore (``sleepUsable``)
-    # turns immediately before this mon last switched out. Those turns did not advance the wake
-    # timer once the mon returns — gen3 refunds them on switch-in (``time += skippedTime``) — so
-    # ``_on_switch_in`` subtracts this from ``sleep_turns``. Resets to 0 on a non-sleepUsable sleep
-    # turn (matching the sim) and on switch-in (once consumed).
+    # attempts. Gen 3 gives them back to the wake timer (``time += skippedTime``), so they are
+    # subtracted from ``sleep_turns`` when the refund happens: on the sleeper's next switch-in at
+    # f76228a1 (``_on_switch_in``), on its departure at 24c80eef (``_record_switch_out_state``);
+    # ``sleep_refund_at_departure`` selects the rule from the ledger's simulator revision. Resets
+    # to 0 on a non-sleepUsable sleep turn (matching the sim) and once refunded.
     sleep_skipped_turns: int = 0
     # Turns this mon has been active in its current stint (reset on entry).
     turns_active: int = 0
@@ -436,9 +505,14 @@ class PublicBattleBeliefEngine:
         format_id: Optional[str] = None,
         set_source: PokemonSetSource | None = None,
         item_belief_narrowing: bool = False,
+        simulator_revision: Optional[str] = None,
     ) -> None:
         self.format_id = format_id
         self.set_source = set_source
+        # The revision of the simulator whose wire this ledger replays (a registered revision, or
+        # None when the caller cannot name one). It selects the revision-dependent rules; a ledger
+        # without one refuses at the first event whose replay depends on it, never guessing.
+        self._simulator_revision = _registered_simulator_revision(simulator_revision)
         # ObservationFeatureMasks.item_belief_narrowing, carried down by the env. When True the
         # protocol-CERTAIN item facts this engine records are allowed to narrow candidate sets:
         # the ORIGINAL assignment named by a Knock Off / Trick (``original_public_item``) becomes
@@ -520,6 +594,9 @@ class PublicBattleBeliefEngine:
         # signal of its own: a `transform_unexpressible` refusal that stops firing does not
         # by itself say the resolution path ever ran.
         self._transform_forme_corrections: dict[str, int] = {}
+        # Belief keys whose held item Knock Off removed (the simulator's ``itemKnockedOff``). Never
+        # cleared: in gens 3-4 the mark lasts the battle (replay rule knocked_off_item).
+        self._knocked_off: set[str] = set()
 
     @classmethod
     def from_events(
@@ -529,11 +606,13 @@ class PublicBattleBeliefEngine:
         format_id: Optional[str] = None,
         set_source: PokemonSetSource | None = None,
         item_belief_narrowing: bool = False,
+        simulator_revision: Optional[str] = None,
     ) -> "PublicBattleBeliefEngine":
         engine = cls(
             format_id=format_id,
             set_source=set_source,
             item_belief_narrowing=item_belief_narrowing,
+            simulator_revision=simulator_revision,
         )
         for event in events:
             engine.ingest_event(event)
@@ -721,10 +800,16 @@ class PublicBattleBeliefEngine:
                 if not sleep_talk_called:
                     belief = self._note_choice_lock_selection(belief, move_id)
                 # A Sleep-Talk-called move spends none of the callee's PP (the Sleep Talk |move| line
-                # already charged the caller); everything else that reaches here charges normally.
+                # already charged the caller 1 PP). Whether a foe-targeted called move into opposing
+                # Pressure also deducts +1 extra PP from Sleep Talk depends on the simulator revision
+                # (replay rule pressure_extra_pp).
                 if not sleep_talk_called:
                     belief = self._charge_move_use(
                         belief, move_id, wire_target_slot=target_slot or ""
+                    )
+                else:
+                    belief = self._charge_called_pressure_pp(
+                        belief, "sleeptalk", move_id, wire_target_slot=target_slot or ""
                     )
                 revealed_moves = _append_unique(belief.revealed_moves, str(primary))
                 evidence = belief.evidence
@@ -1203,6 +1288,8 @@ class PublicBattleBeliefEngine:
                 # otherwise discard: the item is gone, but it is now KNOWN.
                 if not belief.item_mutated and not belief.original_public_item:
                     mutation["original_public_item"] = item
+                if "[from] move: Knock Off" in raw_line:
+                    self._knocked_off.add(belief.key)
                 belief = self._replace_belief(belief, **mutation)
             elif "[from] move:" in raw_line:
                 # Hardening (PR #741 review): an -enditem from an UNAUDITED move source
@@ -1355,6 +1442,11 @@ class PublicBattleBeliefEngine:
             )
         return summary_fields
 
+    def knocked_off_keys(self) -> frozenset[str]:
+        """Belief keys whose held item Knock Off removed (the simulator's ``itemKnockedOff``; never cleared), so a
+        materialized world can carry the mark alongside a received item."""
+        return frozenset(self._knocked_off)
+
     def clone(self) -> "PublicBattleBeliefEngine":
         """Copy only the public-evidence state needed to continue a sampled world."""
 
@@ -1362,6 +1454,7 @@ class PublicBattleBeliefEngine:
             format_id=self.format_id,
             set_source=self.set_source,
             item_belief_narrowing=self.item_belief_narrowing,
+            simulator_revision=self._simulator_revision,
         )
         twin._event_count = self._event_count
         twin._sides = copy.deepcopy(self._sides)
@@ -1385,6 +1478,7 @@ class PublicBattleBeliefEngine:
         twin._variant_pins = dict(self._variant_pins)
         twin._variant_pin_conflicts = dict(self._variant_pin_conflicts)
         twin._transform_forme_corrections = dict(self._transform_forme_corrections)
+        twin._knocked_off = set(self._knocked_off)
         return twin
 
     def snapshot(self) -> BattleBeliefSnapshot:
@@ -1557,6 +1651,11 @@ class PublicBattleBeliefEngine:
         return self._turn_number
 
     @property
+    def simulator_revision(self) -> Optional[str]:
+        """The simulator revision whose rules this ledger replays (None: not given)."""
+        return self._simulator_revision
+
+    @property
     def pressure_charge_counts(self) -> dict[str, int]:
         """Reachability tallies for the Pressure branch of the PP ledger (see `__init__`)."""
         return dict(self._pressure_charge_counts)
@@ -1601,15 +1700,75 @@ class PublicBattleBeliefEngine:
         uses[normalized] = uses.get(normalized, 0) + charge
         return self._replace_belief(belief, move_uses=tuple(sorted(uses.items())))
 
+    def _charge_called_pressure_pp(
+        self,
+        belief: RevealedPokemonBelief,
+        caller_move_id: str,
+        called_move_id: str,
+        *,
+        wire_target_slot: str = "",
+    ) -> RevealedPokemonBelief:
+        """Charge +1 extra PP to Sleep Talk when its called move targets a Pressure foe, where the
+        simulator revision of this ledger's world does so.
+
+        Gen 3 Showdown 24c80eef (data/mods/gen3/scripts.ts:198-210, upstream #12220):
+        callerMoveForPressure charges Pressure's extra PP to the caller (Sleep Talk). At f76228a1
+        (data/mods/gen3/scripts.ts:176) Sleep Talk is excluded and nothing extra is charged. Only
+        this case depends on the revision, so only this case needs one.
+        """
+        foe_targeted = _normalize_identifier(called_move_id) not in _NEVER_PRESSURED_POOL_MOVES
+        opposing = self._active_belief(_other_side(belief.showdown_slot))
+        opposing_ability = ""
+        if opposing is not None:
+            opposing_ability = _normalize_identifier(
+                self._running_ability.get(opposing.key) or opposing.revealed_ability or ""
+            )
+        if not (foe_targeted and opposing_ability == "pressure"):
+            return belief
+        rules = replay_rules_of(
+            self._simulator_revision, needed_for="Pressure's PP charge on a Sleep-Talk-called move"
+        )
+        if rules.pressure_extra_pp != "charged_to_pp_bearing_caller":
+            return belief
+        self._pressure_charge_counts["charges"] += 1
+        self._pressure_charge_counts["vs_pressure"] += 1
+        self._pressure_charge_counts["doubled"] += 1
+        wire_says_foe = bool(wire_target_slot) and wire_target_slot != belief.showdown_slot
+        if not wire_says_foe:
+            self._pressure_charge_counts["doubled_despite_blank_or_self_wire_slot"] += 1
+        normalized_caller = _normalize_identifier(caller_move_id)
+        uses = dict(belief.move_uses)
+        uses[normalized_caller] = uses.get(normalized_caller, 0) + 1
+        return self._replace_belief(belief, move_uses=tuple(sorted(uses.items())))
+
     def _record_switch_out_state(self, showdown_slot: str) -> None:
         outgoing = self._active_belief(showdown_slot)
         if outgoing is None or outgoing.condition == "0 fnt":
             return
+        # A living sleeper departs (a fainted mon runs no SwitchOut).
+        changes = self._refund_skipped_on_departure(outgoing)
         self._replace_belief(
             outgoing,
             status_on_exit=outgoing.status,
             cure_all_count_on_exit=self._cure_all_count.get(showdown_slot, 0),
+            **changes,
         )
+
+    def _refund_skipped_on_departure(self, outgoing: RevealedPokemonBelief) -> dict[str, Any]:
+        """The belief changes of 24c80eef slp.onSwitchOut for a living departing mon: its trailing
+        Sleep Talk/Snore run goes back to the timer now, one attempt each. A |cant|...|slp still
+        pending here saw no sleepUsable move, so the simulator already cleared skippedTime: nothing
+        to refund (upkeep retires the stale count, as at f76228a1). No change at f76228a1."""
+
+        skipped = 0 if outgoing.key in self._sleep_cant_pending else outgoing.sleep_skipped_turns
+        if outgoing.status != "slp" or not skipped or not self._sleep_refund_at_departure():
+            return {}
+        return {"sleep_turns": max(0, outgoing.sleep_turns - skipped), "sleep_skipped_turns": 0}
+
+    def _sleep_refund_at_departure(self) -> bool:
+        """This ledger's sleep-refund rule, from the revision of the world it replays."""
+
+        return sleep_refund_at_departure(self._simulator_revision)
 
     def _on_switch_in(
         self,
@@ -1646,12 +1805,27 @@ class PublicBattleBeliefEngine:
             changes["rest_sleep"] = False
         elif condition_status is not None:
             changes["status"] = condition_status
-            if condition_status == "slp":
-                # gen3 refunds the sleep turns spent on Sleep Talk / Snore before this pivot
+            if (
+                condition_status == "slp"
+                and belief.sleep_skipped_turns
+                and not self._sleep_refund_at_departure()
+            ):
+                # f76228a1 refunds the sleep turns spent on Sleep Talk / Snore before this pivot
                 # (``time += skippedTime`` in ``slp.onSwitchIn``): those turns did not advance the
                 # wake timer, so subtract them from the observed sleep count on re-entry.
+                # (24c80eef refunded them at departure, so the count is already net.)
                 changes["sleep_turns"] = max(0, belief.sleep_turns - belief.sleep_skipped_turns)
-        # skippedTime is consumed on switch-in in the sim; clear it regardless of the return status.
+        if belief.key in self._knocked_off and not belief.item_removed:
+            # A knocked-off Pokemon holding an item again (Trick, Thief or Covet gave it one).
+            # Only some simulator revisions strip it here, so only this state needs the revision.
+            rules = replay_rules_of(
+                self._simulator_revision, needed_for="A knocked-off Pokemon's item at switch-in"
+            )
+            if rules.knocked_off_item == "stripped_on_switch_in":
+                changes["item_removed"] = True
+                changes["current_public_item"] = None
+        # skippedTime is consumed by the refund (on switch-in, or already at departure); clear it
+        # regardless of the return status.
         changes["sleep_skipped_turns"] = 0
         changes["status_on_exit"] = None
         changes["cure_all_count_on_exit"] = -1
@@ -2091,7 +2265,12 @@ class PublicBattleBeliefEngine:
 
     def _can_queue_intimidate_non_trigger(self, belief: RevealedPokemonBelief) -> bool:
         abilities = {_normalize_identifier(ability) for ability in belief.possible_abilities}
-        return "intimidate" in abilities and any(ability != "intimidate" for ability in abilities)
+        if "intimidate" not in abilities or not any(ability != "intimidate" for ability in abilities):
+            return False
+        # Only a species with Intimidate plus another possible ability reaches here; no admitted source has one
+        # (tests/test_december_rule_reachability.py). Where an entrant's Intimidate can wait for the replacement of a
+        # foe entrant knocked out by an entry hazard, the next boundary does not prove it absent: nothing is queued.
+        return not _entry_ability_waits_for_replacement(self._simulator_revision)
 
     def _can_rule_out_intimidate(self, belief: RevealedPokemonBelief) -> bool:
         abilities = {_normalize_identifier(ability) for ability in belief.possible_abilities}

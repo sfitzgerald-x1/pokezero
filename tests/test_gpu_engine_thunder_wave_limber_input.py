@@ -15,9 +15,10 @@ from gpu_engine import engine_retained_encoder_driver as driver,engine_request_s
 from gpu_engine import engine_direct_hit_controls as direct,engine_leftovers_callbacks as leftovers
 from gpu_engine import engine_substitute_callbacks as sub_callbacks
 from gpu_engine import transition,public_belief,v4_encoder as v4,public_wire,engine_source_frame_witness as witness
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_thunder_wave_substitute_failure as fixture
 import test_gpu_engine_thunder_wave_ground_immunity as ground_fixture
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 BASE='de4180168925e163cb87d3220d58975086f8e96f'
 class ThunderLimberTests(unittest.TestCase):
  @classmethod
@@ -28,9 +29,9 @@ class ThunderLimberTests(unittest.TestCase):
   variants={name:Gen3RandbatSpeciesUniverse(name,80,tuple(Gen3RandbatVariant('limber-'+name+str(i),'unit',name,'unit',80,cls.names,a,'Leftovers')for i,a in enumerate(('Pressure','Limber'))))for name in cls.metadata['vocabulary']['species'][1:]}
   source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-original-thunder-limber'),variants)
   labels=set(cls.catalog.vocabulary.tokens)|{'ability:limber','belief:possible_ability:limber'}
-  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=cls.catalog.masks.__dict__)
+  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=cls.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.table=transition.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
-  cls.rules=request.load_source_rules(showdown_root(),cls.metadata);req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(req,cls.catalog)
+  cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata);req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(req,cls.catalog)
   cls.helper=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules);cls.thunder=cb.compile_thunder_wave(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules);cls.legacy=cb.compile_thunder_wave(engine_catalog=cls.producer,metadata=cls.metadata)
   cls.prepared=driver.prepare(req,facts,public_mode='retained-full',account_source_sites=True,track_kernel_risks=True,frame_input_mode='source-witness',leftovers_compiled=leftovers.compile_leftovers(cls.metadata,engine_catalog=cls.producer),leftovers_mode='retained',direct_hit_compiled=cls.helper,direct_hit_mode='kernel-event',thunder_wave_compiled=cls.thunder,thunder_wave_mode='kernel-event',fake_forward=lambda _:driver.FakeScores(j.zeros(9),j.array(0,j.int32)))
   cls.runtime=driver._checked(cls.prepared);cls.fold=staticmethod(jax.jit(lambda s,f,p:full.project_and_fold(s,f,cls.runtime['public'].device,p,cls.catalog)))
@@ -76,8 +77,8 @@ class ThunderLimberTests(unittest.TestCase):
   witness._source()
   # Original current setStatus -> Limber callback -> runMoveEffects null
   # interruption emits immunity only, without fail/still or private writes.
-  script=r'''const r=process.argv[1],d=require(r+'/dist/sim/dex.js').Dex.mod('gen3'),P=require(r+'/dist/sim/pokemon.js').Pokemon,A=require(r+'/dist/sim/battle-actions.js').BattleActions,move=d.moves.get('thunderwave'),lines=[],source={hp:100,hasAbility:()=>false,toString:()=> 'p1a: Actor'},battle={dex:d,effect:move,event:null,debug(){},add:(...xs)=>lines.push('|'+xs.map(String).join('|')),attrLastMove:x=>lines.push(x)},target={hp:100,status:'',pp:[5],item:'leftovers',battle,trySetStatus:P.prototype.trySetStatus,setStatus:P.prototype.setStatus,runStatusImmunity:()=>true,toString:()=> 'p2a: Target'};battle.runEvent=(name,t,src,effect,status)=>{if(name!=='SetStatus')throw Error(name);return d.abilities.get('limber').onSetStatus.call(battle,status,t,src,effect)};const actions={battle,combineResults:A.prototype.combineResults};const result=A.prototype.runMoveEffects.call(actions,[undefined],[target],source,move,move,false,false);console.log(JSON.stringify({result,lines,hp:target.hp,status:target.status,pp:target.pp,item:target.item}));'''
-  got=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True));self.assertEqual(got,dict(result=[False],lines=['|-immune|p2a: Target|[from] ability: Limber'],hp=100,status='',pp=[5],item='leftovers'))
+  script=r'''const r=process.argv[1],d=require(r+'/dist/sim/dex.js').Dex.mod('gen3'),P=require(r+'/dist/sim/pokemon.js').Pokemon,A=require(r+'/dist/sim/battle-actions.js').BattleActions,move=d.moves.get('thunderwave'),lines=[],source={hp:100,hasAbility:()=>false,toString:()=> 'p1a: Actor'},battle={dex:d,effect:move,event:null,debug(){},add:(...xs)=>lines.push('|'+xs.map(String).join('|')),attrLastMove:x=>lines.push(x)},target={hp:100,isActive:true,status:'',pp:[5],item:'leftovers',battle,trySetStatus:P.prototype.trySetStatus,setStatus:P.prototype.setStatus,runStatusImmunity:()=>true,toString:()=> 'p2a: Target'};battle.runEvent=(name,t,src,effect,status)=>{if(name!=='SetStatus')throw Error(name);return d.abilities.get('limber').onSetStatus.call(battle,status,t,src,effect)};const actions={battle,combineResults:A.prototype.combineResults};const result=A.prototype.runMoveEffects.call(actions,[undefined],[target],source,move,move,false,false);console.log(JSON.stringify({result,lines,hp:target.hp,status:target.status,pp:target.pp,item:target.item}));'''
+  got=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True));self.assertEqual(got,dict(result=[False],lines=['|-immune|p2a: Target|[from] ability: Limber'],hp=100,status='',pp=[5],item='leftovers'))
  def test_04_each_private_after_field_keeps_actual_geometry(self):
   _,t,_,actor,phys,target,move,a,ticket,p,_=self.literal()
   c=t.execution.thunder_wave_immunity[0];self.assertEqual(cb.owned_limber_immunity(t,2).tolist(),[True]*8)

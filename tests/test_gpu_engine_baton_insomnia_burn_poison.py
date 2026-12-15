@@ -9,8 +9,9 @@ import numpy as np
 import test_gpu_engine_baton_outgoing_dormant_ability as original
 from gpu_engine import engine_baton_pass_callbacks as cb,engine_kernel_frame_risk as risk
 from gpu_engine import engine_outcome_diagnostics as diag,public_active
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 from gpu_engine_transition_certification import CURRENT_FULL_EVENT_DEVICE
+from gpu_engine_pin_move_deltas import anchored  # declared pin-move deltas over the historical anchor
 
 BASE='fd3256d2305a0770764e737640fc80157156cb29'
 
@@ -103,7 +104,7 @@ for(const [id,hook]of[['insomnia','onUpdate'],['naturalcure','onSwitchOut']])for
 }
 console.log(JSON.stringify({abilities,rows}));
 """
-  value=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True));self.assertEqual(len(value['abilities']),81);self.assertEqual(value['abilities'][26],'insomnia');self.assertEqual(value['abilities'][38],'naturalcure')
+  value=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True));self.assertEqual(len(value['abilities']),81);self.assertEqual(value['abilities'][26],'insomnia');self.assertEqual(value['abilities'][38],'naturalcure')
   for row in value['rows']:
    self.assertEqual((row['hp'],row['maxhp'],row['pp'],row['boosts']),(71,100,[4,5,6,7],{'atk':1}))
    self.assertEqual(row['sha'],cb.INSOMNIA_UPDATE_SHA256 if row['id']=='insomnia'else cb.NATURAL_CURE_SWITCH_OUT_SHA256)
@@ -115,7 +116,7 @@ console.log(JSON.stringify({abilities,rows}));
   # entry.py, baton.py and state.py are byte-certified against the reviewed SOURCE_PINS by transition_observer_wiring.
   pins = {'mechanics.py': '233bf444', 'engine_full_v4_event_device.py': CURRENT_FULL_EVENT_DEVICE}
   for name in('mechanics.py','engine_retained_encoder_driver.py','engine_full_v4_event_device.py','engine_lifecycle_event_device.py'):
-   self.assertEqual(Path('gpu_engine',name).read_bytes(),subprocess.check_output(['git','show',pins.get(name, 'b8092a85')+':gpu_engine/'+name]),name)
+   self.assertEqual(Path('gpu_engine',name).read_bytes(),anchored(pins.get(name, 'b8092a85'),'gpu_engine/'+name),name)
   # engine_baton_pass_callbacks.py is byte-certified against the reviewed SOURCE_PINS by transition_observer_wiring.
   after=ast.parse(Path(cb.__file__).read_text())
   self.assertEqual([n.name for n in ast.walk(after)if isinstance(n,ast.FunctionDef)and n.name in('begin_start','before_copy')],['begin_start','before_copy'])

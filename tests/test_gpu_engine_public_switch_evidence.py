@@ -3,6 +3,9 @@ import importlib.util
 import unittest
 from typing import NamedTuple
 
+APRIL='f76228a1354b5d0f307ca2d16101294ad3a2308b'
+DECEMBER='24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
+
 
 class Mons(NamedTuple):
     encounter: object
@@ -44,7 +47,8 @@ class SwitchEvidenceTests(unittest.TestCase):
         cls.abilities=public_abilities.compile_abilities(cls.source,vocab)
         dex=replace(f.catalog.dex,species=dict(f.catalog.dex.species,snorlaxblue=replace(f.catalog.dex.species['snorlax'],name='Snorlax-Blue')))
         cls.species=public_team.compile_species(cls.source,dex,vocab,cls.abilities)
-        cls.tables=x.compile_switch_evidence(cls.source,cls.species,cls.abilities)
+        cls.tables=x.compile_switch_evidence(cls.source,cls.species,cls.abilities,simulator_revision=APRIL)
+        cls.december=x.compile_switch_evidence(cls.source,cls.species,cls.abilities,simulator_revision=DECEMBER)
         cls.j,cls.jax,cls.x=j,jax,x
         cls.queue=jax.jit(lambda s,m,a,e,l:x.queue_arrival(s,cls.tables,m,a,cls.source.device,e,l,
             side=0,slot=0,encounter=1,producer_binding=cls.tables.binding))
@@ -73,10 +77,10 @@ class SwitchEvidenceTests(unittest.TestCase):
             self.j.broadcast_to(self.abilities.device.binding,(1,8)),binding,self.j.asarray(running),self.j.asarray(transformed)),\
             self.j.asarray(effective),self.j.asarray(live)
 
-    def engine(self,lines):
+    def engine(self,lines,revision=APRIL):
         from pokezero.belief import PublicBattleBeliefEngine
         from pokezero.showdown import _public_event_from_line
-        engine=PublicBattleBeliefEngine(format_id='gen3randombattle',set_source=self.raw)
+        engine=PublicBattleBeliefEngine(format_id='gen3randombattle',set_source=self.raw,simulator_revision=revision)
         for line in lines:engine.ingest_event(_public_event_from_line(line))
         return engine
 
@@ -100,6 +104,33 @@ class SwitchEvidenceTests(unittest.TestCase):
             again=type(self).resolve(prior,m,a,e,l,False,True,0,-1,-1,0,False,0)
             self.assertEqual(again.checkpoint.tolist(),[expected])
             self.assertTrue(bool(again.state.ruled_out[0,0,0]))
+
+    def test_where_the_entry_ability_waits_for_a_replacement_nothing_is_queued_or_excluded(self):
+        # entry_ability_after_hazard_ko: at the successor an entrant's Intimidate can print after a foe replacement, so
+        # the next boundary proves nothing. Snorlax here has Intimidate and Pressure (no admitted source has such a species).
+        import numpy as np
+        prefix=['|switch|p1a: Nick|Snorlax, L80|100/100','|switch|p2a: Absol|Absol, L80|100/100']
+        engine=self.engine(prefix,DECEMBER);record=engine.snapshot().side('p1')[0]
+        self.assertEqual(engine._can_queue_intimidate_non_trigger(record),False)
+        for tail in (['|turn|1'],['|-ability|p2a: Absol|Pressure','|turn|1']):
+            engine=self.engine(prefix+tail,DECEMBER)
+            self.assertNotIn('Intimidate',engine.snapshot().side('p1')[0].ruled_out_abilities)
+        m,a,e,l=self.snapshot(self.engine(prefix,DECEMBER))
+        queue=self.jax.jit(lambda s,m,a,e,l:self.x.queue_arrival(s,self.december,m,a,self.source.device,e,l,
+            side=0,slot=0,encounter=1,producer_binding=self.december.binding))
+        pending,ok=queue(self.x.initialize(1,self.december),m,a,e,l)
+        self.assertTrue(bool(ok.all()));self.assertEqual(pending.side.tolist(),[-1])
+        snorlax=self.source.species_id('Snorlax')
+        self.assertTrue(np.asarray(self.tables.other)[snorlax].any());self.assertFalse(np.asarray(self.december.other)[snorlax].any())
+        np.testing.assert_array_equal(np.asarray(self.december.intimidate),np.asarray(self.tables.intimidate))
+        # Every other species keeps the same masks on both revisions.
+        rest=[i for i in range(np.asarray(self.tables.other).shape[0]) if i!=snorlax]
+        np.testing.assert_array_equal(np.asarray(self.december.other)[rest],np.asarray(self.tables.other)[rest])
+        with self.assertRaises(Exception):
+            self.x.compile_switch_evidence(self.source,self.species,self.abilities,simulator_revision=DECEMBER[:8])
+        from pokezero.belief import PublicBattleBeliefEngine,SimulatorRevisionError
+        unbound=PublicBattleBeliefEngine(format_id='gen3randombattle',set_source=self.raw)
+        with self.assertRaises(SimulatorRevisionError):unbound._can_queue_intimidate_non_trigger(record)
 
     def test_claim_matching_boundary_and_arrival_order(self):
         from pokezero.belief import _PendingSwitch,_ident_matches_pending,_is_pending_switch_boundary

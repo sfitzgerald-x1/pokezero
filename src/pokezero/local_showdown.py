@@ -9,6 +9,7 @@ import math
 import os
 from pathlib import Path
 import queue
+import re
 import shutil
 import subprocess
 import threading
@@ -19,6 +20,7 @@ if TYPE_CHECKING:
     from .category_vocab import CategoryVocabulary
 
 from .belief import PublicBattleBeliefEngine, RevealedPokemonBelief
+from .replay_rules import ReplayRuleError, described_rules
 from .bridge_error_sites import safe_bridge_error_origin, safe_bridge_error_reason, safe_bridge_error_sites
 from .actions import ACTION_COUNT, MOVE_ACTION_COUNT
 from .dex import load_showdown_dex_cached, normalize_id
@@ -63,6 +65,129 @@ _SHOWDOWN_ROOT_CANDIDATES = (
     _REPO_ROOT / "vendor" / "pokemon-showdown",
     _REPO_ROOT.parent / "pokemon-showdown",
 )
+
+
+_GIT_OBJECT_NAME = re.compile(r"[0-9a-f]{40}")
+_GIT_REF_NAME = re.compile(r"refs/[A-Za-z0-9._/-]+")
+
+
+def _git_file_text(path: Path, *, limit: int = 1 << 16) -> str:
+    """A git metadata file's text; a file longer than ``limit`` bytes refuses (never read in part)."""
+    with path.open("rb") as handle:
+        data = handle.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError(f"git metadata file larger than {limit} bytes: {path.name}")
+    return data.decode("ascii")
+
+
+def _git_ref_value(git_dir: Path, common_dir: Path, ref: str) -> Optional[str]:
+    """``ref``'s object name: the worktree's loose ref, then the common loose ref, then packed-refs."""
+    if not _GIT_REF_NAME.fullmatch(ref) or ".." in ref.split("/") or ref.endswith("/"):
+        return None
+    for folder in (git_dir, common_dir):
+        loose = folder / ref
+        if loose.is_file():
+            return _git_file_text(loose).strip()
+    packed = common_dir / "packed-refs"
+    if not packed.is_file():
+        return None
+    found = None
+    for line in _git_file_text(packed, limit=1 << 26).splitlines():
+        if not line or line.startswith("#") or line.startswith("^"):
+            continue
+        name, sep, packed_ref = line.partition(" ")
+        if not sep or not _GIT_OBJECT_NAME.fullmatch(name):
+            return None   # a malformed packed-refs line: refuse rather than skip it
+        if packed_ref == ref:
+            if found is not None:
+                return None
+            found = name
+    return found
+
+
+def _reference_sleep_refund_at_departure(revision: Any) -> bool:
+    """The sleep-refund rule a reference sleep reconstruction meets at ``revision``: the registry's
+    sleep_skipped_time_refund (refuses a missing or unregistered revision)."""
+
+    return described_rules(revision).sleep_skipped_time_refund == "refund_at_switch_out"
+
+
+def _require_reference_sleep_revisions(server_revision: Any, source_revision: Any) -> None:
+    """Admit the historical reference sleep reconstructions only where their refund rule holds.
+
+    The Rest bridge (scripts/battle_bridge_reference_rest.mjs), the joint sleep bridge
+    (scripts/battle_bridge_reference_sleep.mjs) and its sampler (mcts_eval/reference_sleep.py)
+    restore a benched sleeper with its trailing Sleep Talk/Snore run still stored, to be refunded
+    when it next enters: the f76228a1 rule. At 24c80eef the refund happens at departure, so a server
+    or source world on that rule would keep a refund it never pays. Both revisions must be named and
+    must refund at re-entry; anything else refuses by name.
+    """
+
+    for role, revision in (("server", server_revision), ("source world", source_revision)):
+        try:
+            departs = _reference_sleep_refund_at_departure(revision)
+        except ReplayRuleError:
+            departs = True
+        if departs:
+            raise LocalShowdownError(
+                "REFERENCE_SLEEP_REFUND_AT_REENTRY_ONLY: reference sleep reconstruction replays the "
+                f"refund at re-entry and refuses the {role} simulator revision {revision!r}."
+            )
+
+
+def checkout_simulator_revision(root: Path | str) -> Optional[str]:
+    """The commit the simulator checkout at ``root`` has checked out, or None when it cannot be read exactly.
+
+    The belief ledger replays this checkout's wire, so it is bound to this revision: a registered
+    revision selects that revision's rules, an unregistered one refuses when the ledger is built,
+    and None leaves the ledger to refuse at the first event whose replay depends on the revision.
+
+    Read from the repository metadata with the standard library only (no process is started, so
+    runtimes and tests that forbid subprocesses can still build an env): ``root/.git`` is the git
+    directory, or a ``gitdir:`` file naming it (a linked worktree, whose ``commondir`` holds the
+    shared refs). ``HEAD`` is a detached 40-hex object name or ``ref: refs/...``, resolved through
+    the worktree's and the common loose refs, then ``packed-refs``. Anything else (no ``.git``, an
+    unexpected file shape, a missing ref, a ref chain longer than five, a non-SHA-1 object name)
+    gives None: the reader never guesses.
+    """
+    try:
+        root = Path(root)
+        dot_git = root / ".git"
+        if dot_git.is_dir():
+            git_dir = dot_git
+        elif dot_git.is_file():
+            text = _git_file_text(dot_git).strip()
+            if not text.startswith("gitdir: ") or "\n" in text:
+                return None
+            git_dir = Path(text[len("gitdir: "):])
+            if not git_dir.is_absolute():
+                git_dir = root / git_dir
+            if not git_dir.is_dir():
+                return None
+        else:
+            return None
+        common_dir = git_dir
+        commondir_file = git_dir / "commondir"
+        if commondir_file.is_file():
+            pointer = _git_file_text(commondir_file).strip()
+            if not pointer or "\n" in pointer:
+                return None
+            common_dir = Path(pointer) if Path(pointer).is_absolute() else git_dir / pointer
+            if not common_dir.is_dir():
+                return None
+        value = _git_file_text(git_dir / "HEAD").strip()
+        for _ in range(5):
+            if _GIT_OBJECT_NAME.fullmatch(value):
+                return value
+            if not value.startswith("ref: "):
+                return None
+            resolved = _git_ref_value(git_dir, common_dir, value[len("ref: "):].strip())
+            if resolved is None:
+                return None
+            value = resolved
+        return None
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
 
 
 def default_showdown_root() -> Path:
@@ -736,10 +861,13 @@ class LocalShowdownEnv:
         # Persistent incremental state: the parser + belief engine are fed each new protocol line
         # / event exactly once (see _sync_incremental_state), so observations cost O(state) instead
         # of re-parsing and re-ingesting the whole accumulated log every call (O(n^2) per battle).
+        # The revision of the simulator this env drives; the belief ledger and the parser replay its wire.
+        self._simulator_revision = checkout_simulator_revision(self.config.resolved_showdown_root())
         self._parser = _ReplayParser(
             self._battle_id,
             complete_prefix=True,
             hp_visibility={"p1": "exact", "p2": "exact"},
+            simulator_revision=self._simulator_revision,
         )
         # Shared, immutable candidate-set source (built once per process, cached). None when the
         # belief set source is disabled, in which case only protocol-revealed facts populate.
@@ -758,6 +886,7 @@ class LocalShowdownEnv:
             # Unlike the tier2 producers, this narrowing lives INSIDE the engine (the facts are
             # protocol lines, not inferences), so the mask has to reach the constructor.
             item_belief_narrowing=self.item_belief_narrowing_active(),
+            simulator_revision=self._simulator_revision,
         )
         self._parsed_line_count = 0
         self._belief_fed_count = 0
@@ -1037,11 +1166,13 @@ class LocalShowdownEnv:
             self._battle_id,
             complete_prefix=True,
             hp_visibility={"p1": "exact", "p2": "exact"},
+            simulator_revision=self._simulator_revision,
         )
         self._belief_engine = PublicBattleBeliefEngine(
             format_id=self._observation_format_id,
             set_source=self._belief_set_source,
             item_belief_narrowing=self.item_belief_narrowing_active(),
+            simulator_revision=self._simulator_revision,
         )
         self._parsed_line_count = 0
         self._belief_fed_count = 0
@@ -1214,6 +1345,8 @@ class LocalShowdownEnv:
             )
         if not isinstance(reference_rest_sleep, bool):
             raise LocalShowdownError("Reference Rest opt-in must be boolean.")
+        if reference_rest_sleep or reference_joint_sleep is not None:
+            _require_reference_sleep_revisions(self._simulator_revision, state.belief_engine.simulator_revision)
         if reference_trace is not None and (type(reference_trace) is not list or reference_joint_sleep is None):
             raise LocalShowdownError("Reference Trace requires the opt-in joint sampler certificate.")
         if reference_joint_sleep is not None:
@@ -1314,11 +1447,14 @@ class LocalShowdownEnv:
         direct_requests = _json_clone_requests(requests)
         if set(direct_requests) != set(PLAYER_IDS):
             raise LocalShowdownError("Scenario materialization did not produce both player requests.")
-        synthetic_lines = scenario_public_protocol_lines(state, direct_requests)
+        synthetic_lines = scenario_public_protocol_lines(
+            state, direct_requests, rules=_scenario_world_rules(self._simulator_revision)
+        )
         synthetic_parser = _ReplayParser(
             self._battle_id,
             complete_prefix=True,
             hp_visibility={"p1": "exact", "p2": "exact"},
+            simulator_revision=self._simulator_revision,
         )
         synthetic_parser.feed(synthetic_lines)
         _seed_scenario_parser_state(synthetic_parser, state)
@@ -1327,6 +1463,7 @@ class LocalShowdownEnv:
             synthetic_replay.public_events,
             format_id=self._observation_format_id,
             set_source=self._belief_set_source,
+            simulator_revision=self._simulator_revision,
         )
         # The reveal ledger is intentionally retained in the belief engine, while the fabricated
         # disclosure lines never become transition-history training features. Future real protocol
@@ -2316,7 +2453,7 @@ class LocalShowdownEnv:
         env's line log (the protocol stream with ``player``'s requests; another seat's requests are ignored) and its
         latest request. Attached to the player state by ``_state_for_player`` when the masks have self_moves; public so
         a measurement can attach it to a state encoded under other masks."""
-        from .own_moves import own_move_states
+        from .own_moves import own_move_states, pressure_species
 
         request = self._latest_requests.get(player)
         if request is None:
@@ -2327,7 +2464,11 @@ class LocalShowdownEnv:
             info = dex.move_info(key)
             return info.max_pp if info is not None else 0
 
-        return own_move_states(tuple(self._lines), request, maximum_pp=maximum)
+        # The always-Pressure species of this env's own checkout's sets (the belief's source when it has one).
+        source = self._belief_set_source or load_gen3_randbat_source_cached(self.config.resolved_showdown_root())
+        return own_move_states(tuple(self._lines), request, maximum_pp=maximum,
+                               pressure_species=pressure_species(source),
+                               simulator_revision=self._simulator_revision)
 
     def tier2_residuals_active(self) -> bool:
         """Whether this env populates Tier-2 residuals into transition tokens.
@@ -2499,9 +2640,21 @@ def requested_players_from_requests(requests: Mapping[PlayerId, Mapping[str, Any
     return tuple(player for player in PLAYER_IDS if _is_actionable_request(requests.get(player)))
 
 
+def _scenario_world_rules(simulator_revision: Any):
+    """The replay-rule registry's record of the env's world, or None when the env names no revision."""
+    from .belief import SimulatorRevisionError, replay_rules_of
+
+    try:
+        return replay_rules_of(simulator_revision, needed_for="the scenario reveal order")
+    except SimulatorRevisionError:
+        return None
+
+
 def scenario_public_protocol_lines(
     state: Mapping[str, Any],
     requests: Mapping[PlayerId, Mapping[str, Any]],
+    *,
+    rules: Any = None,
 ) -> tuple[str, ...]:
     """Build a synthetic, fully revealed public root for a scenario-materialized battle.
 
@@ -2519,6 +2672,12 @@ def scenario_public_protocol_lines(
         f"|player|p2|{_DEFAULT_PLAYER_NAMES['p2']}|",
     ]
     active_rows: dict[PlayerId, Mapping[str, Any]] = {}
+    # `rules` is the world's replay-rule record (None: no revision named). A Sleep-Talk-called reveal charges the callee
+    # nothing, but where Pressure's extra PP falls on the PP-bearing caller (pressure_extra_pp
+    # charged_to_pp_bearing_caller), a reveal into a foe whose Pressure is already public charges Sleep Talk a phantom
+    # use. Under that rule every member's ability line follows every reveal, so no foe ability is public while they run.
+    # Otherwise each ability line follows its member's switch-in, as it always has.
+    ability_lines: list[str] = []
     for player in PLAYER_IDS:
         side = sides.get(player)
         if not isinstance(side, Mapping):
@@ -2545,7 +2704,9 @@ def scenario_public_protocol_lines(
             ident = f"{player}a: {species}"
             lines.append(f"|switch|{ident}|{details}|{condition}")
             ability = _scenario_protocol_optional_field(row.get("ability"), "ability")
-            if ability:
+            if ability and rules is not None and rules.pressure_extra_pp == "charged_to_pp_bearing_caller":
+                ability_lines += [f"|switch|{ident}|{details}|{condition}", f"|-ability|{ident}|{ability}"]
+            elif ability:
                 lines.append(f"|-ability|{ident}|{ability}")
             item = _scenario_protocol_optional_field(row.get("item"), "item")
             if item:
@@ -2572,6 +2733,7 @@ def scenario_public_protocol_lines(
         if not isinstance(active_row, Mapping):
             raise LocalShowdownError(f"Scenario materialization state has no active {player} row.")
         active_rows[player] = active_row
+    lines += ability_lines
     for player in PLAYER_IDS:
         active_row = active_rows[player]
         species = _scenario_protocol_field(active_row.get("species"), "species")
@@ -2853,6 +3015,7 @@ def _public_materialization_payload(
             rows,
             belief_snapshot.side(player),
             blockers,
+            knocked_off=state.belief_engine.knocked_off_keys(),
         )
         _apply_traced_ability_materialization_state(rows, replay.traced_ability.get(player))
         _apply_rest_sleep_provenance(rows, replay, player)
@@ -3236,6 +3399,8 @@ def _apply_public_item_materialization_state(
     rows: list[dict[str, Any]],
     beliefs: Sequence[RevealedPokemonBelief],
     blockers: set[str],
+    *,
+    knocked_off: frozenset[str] = frozenset(),
 ) -> None:
     """Attach only protocol-confirmed live item state to direct-world rows.
 
@@ -3269,6 +3434,10 @@ def _apply_public_item_materialization_state(
             blockers.add(f"item-state-unconfirmed:{species}")
             continue
         matching_rows[0]["currentItem"] = current_item
+        if belief.key in knocked_off:
+            # A knocked-off holder of a received item (possible only where the world's simulator lets it receive one):
+            # the materialized Pokemon keeps the mark, so the simulator itself decides the item's fate at re-entry.
+            matching_rows[0]["itemKnockedOff"] = True
 
 
 def _mark_legacy_rest_refund_pending(row: dict[str, Any]) -> None:

@@ -25,7 +25,7 @@ move.condition.onStart.call(subContext,target);
 move.onHit.call(subContext,target);
 const cost = 101-target.hp, sub_hp = target.volatiles.substitute.hp;
 const source = {};
-const hitContext = {actions:{getDamage:()=>1000},add:()=>{},runEvent:()=>{},HIT_SUBSTITUTE:'sub'};
+const hitContext = {actions:{getDamage:()=>1000,applyRecoilDamage:()=>{}},add:()=>{},singleEvent:()=>{},runEvent:()=>{},HIT_SUBSTITUTE:'sub'};
 dex.conditions.get('substitute').onTryPrimaryHit.call(hitContext,target,source,dex.moves.get('tackle'));
 process.stdout.write(JSON.stringify({stall:{start,after_restart,successes},
   substitute:{cost,sub_hp,remaining_sub_hp:target.volatiles.substitute?.hp || 0,damage:source.lastDamage},

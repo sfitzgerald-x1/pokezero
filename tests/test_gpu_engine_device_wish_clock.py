@@ -12,7 +12,7 @@ from gpu_engine.state import empty_state
 from pokezero import showdown as reference
 
 NODE=os.environ.get('NODE') or shutil.which('node')
-SHOWDOWN=os.environ.get('POKEZERO_SHOWDOWN_ROOT')
+from _showdown_root import engine_showdown_root_str
 
 def initial(batch=1):
     shape=(batch,2,6)
@@ -34,9 +34,9 @@ def source(lines,slot='p1'):
 
 
 class DeviceWishClockTests(unittest.TestCase):
-    @unittest.skipUnless(NODE and SHOWDOWN,'requires pinned Showdown')
+    @unittest.skipUnless(NODE,'requires pinned Showdown')
     def test_native_tied_wish_and_counter_pair(self):
-        subprocess.run([NODE,str(Path(__file__).with_name('gpu_residual_tie_oracle.cjs')),SHOWDOWN],check=True)
+        subprocess.run([NODE,str(Path(__file__).with_name('gpu_residual_tie_oracle.cjs')),engine_showdown_root_str()],check=True)
 
     def test_wish_heals_commute_in_device_and_python_carry(self):
         def finish(order):

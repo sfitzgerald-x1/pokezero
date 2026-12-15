@@ -11,7 +11,7 @@ class PublicRefreshContextTests(unittest.TestCase):
         from gpu_engine import public_sleep,public_belief_refresh,public_belief_snapshot
         fixtures.PublicTendencyContextTests.setUpClass.__func__(cls)
         cls.snapshot=public_belief_snapshot
-        cls.sleep_tables=public_sleep.compile_sleep(cls.species_catalog,cls.vocab)
+        cls.sleep_tables=public_sleep.compile_sleep(cls.species_catalog,cls.vocab,simulator_revision=__import__("gpu_engine.mechanics_pin",fromlist=["x"]).ENGINE_MECHANICS_REVISION)
         cls.refresh_tables=public_belief_refresh.compile_refresh(cls.host,cls.catalog)
         cls.contexts={n:cls.c.compile_context(cls.host,cls.abilities,cls.catalog,items=cls.item_catalog,
             item_belief_narrowing=n,field_catalog=cls.field_catalog,active_catalog=cls.active_catalog,
@@ -41,7 +41,10 @@ class PublicRefreshContextTests(unittest.TestCase):
 
     def reference_engine(self,lines,narrow=False):
         from pokezero.belief import PublicBattleBeliefEngine
-        engine=PublicBattleBeliefEngine(format_id='gen3randombattle',set_source=self.source,item_belief_narrowing=narrow)
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        # The device fold compares against the engine's revision (its move catalog's ledger rule).
+        engine=PublicBattleBeliefEngine(format_id='gen3randombattle',set_source=self.source,item_belief_narrowing=narrow,
+            simulator_revision=ENGINE_MECHANICS_REVISION)
         calls=[];original=engine._with_set_summary
         def observe(p):
             out=original(p);calls.append(out.key);return out

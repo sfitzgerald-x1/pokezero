@@ -38,7 +38,7 @@ function copied(){
  p.addVolatile('substitute');p.volatiles.substitute.hp=100;
  p.addVolatile('leechseed',q,b.dex.moves.get('leechseed'));
  p.addVolatile('flashfire');p.addVolatile('choicelock');
- next.hp=800;next.setStatus('psn');
+ next.hp=800;next.status='psn';next.statusState=b.initEffectState({id:'psn',target:next});
  b.makeChoices('move 1','move 1');
  // Isolate copy of an existing confusion counter from BeforeMove RNG.
  p.addVolatile('confusion');p.volatiles.confusion.time=3;

@@ -1,4 +1,5 @@
 """Owning/public fact transport controls, no game or native oracle execution."""
+from test_own_moves import APRIL_PRESSURE_SPECIES
 import copy
 from dataclasses import replace
 import json
@@ -17,7 +18,10 @@ from gpu_engine import phase_d_live_worlds as live
 from gpu_engine.state import empty_state,legal_actions
 from gpu_engine.mechanics import before_move
 from gpu_engine import entry
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
+APRIL='f76228a1354b5d0f307ca2d16101294ad3a2308b'
+DECEMBER='24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
 NAMES=tuple('abcdef')
 def packet(active=0,pp=5,move='tackle',order=NAMES):
     return dict(side=dict(id='p1',pokemon=[dict(ident='p1: '+name,details=name+', L100',condition='100/100',active=NAMES.index(name)==active,moves=[move]) for name in order]),
@@ -35,11 +39,11 @@ class OwnPPCarry(unittest.TestCase):
         first=packet();last=packet(active=1,pp=12,order=tuple('bacdef'))
         lines=('|start','|switch|p1a: a|a, L100|100/100','|switch|p2a: x|x, L100|100/100','|-ability|p2a: x|Pressure',request(first),
             '|move|p1a: a|Tackle|p2a: x','|drag|p1a: b|b, L100|100/100',request(last))
-        actual=own_pp_carry(lines,last,{'tackle':16})
+        actual=own_pp_carry(lines,last,{'tackle':16},pressure_species=APRIL_PRESSURE_SPECIES)
         self.assertEqual([v[0] for v in actual],[12,3,16,16,16,16])
         # Later active packet replaces ALL earlier cost arithmetic, never max PP.
         newer=packet(pp=2)
-        self.assertEqual(own_pp_carry(lines+(request(newer),),newer,{'tackle':16})[0][0],2)
+        self.assertEqual(own_pp_carry(lines+(request(newer),),newer,{'tackle':16},pressure_species=APRIL_PRESSURE_SPECIES)[0][0],2)
 
     def test_called_move_and_locked_charge_release_do_not_spend_twice(self):
         first=packet(move='solarbeam');locked=packet(move='solarbeam');locked['active'][0]['moves']=[dict(id='solarbeam',disabled=False)]
@@ -47,24 +51,24 @@ class OwnPPCarry(unittest.TestCase):
         lines=('|start','|switch|p1a: a|a, L100|100/100',request(first),'|move|p1a: a|Solar Beam||[still]',
             '|-prepare|p1a: a|Solar Beam',request(locked),'|move|p1a: a|Solar Beam|p2a: x|[from] lockedmove',
             '|drag|p1a: b|b, L100|100/100',request(last))
-        self.assertEqual(own_pp_carry(lines,last,{'solarbeam':16})[0][0],4)
+        self.assertEqual(own_pp_carry(lines,last,{'solarbeam':16},pressure_species=APRIL_PRESSURE_SPECIES)[0][0],4)
         forced=copy.deepcopy(first);forced.pop('active');forced['forceSwitch']=[True]
-        self.assertEqual(own_pp_carry(lines[:6]+(request(forced),)+lines[6:],last,{'solarbeam':16})[0][0],4)
+        self.assertEqual(own_pp_carry(lines[:6]+(request(forced),)+lines[6:],last,{'solarbeam':16},pressure_species=APRIL_PRESSURE_SPECIES)[0][0],4)
         first=packet(move='sleeptalk');last=packet(active=1,move='sleeptalk')
         lines=('|start','|switch|p1a: a|a, L100|100/100',request(first),'|move|p1a: a|Sleep Talk|p1a: a',
             '|move|p1a: a|Tackle|p2a: x|[from] move: Sleep Talk','|switch|p1a: b|b, L100|100/100',request(last))
-        self.assertEqual(own_pp_carry(lines,last,{'sleeptalk':16})[0][0],4)
+        self.assertEqual(own_pp_carry(lines,last,{'sleeptalk':16},pressure_species=APRIL_PRESSURE_SPECIES)[0][0],4)
 
     def test_missing_history_or_pp_mutation_refuses_until_exact_refresh(self):
         first=packet();last=packet(active=1)
         lines=('|start','|switch|p1a: a|a, L100|100/100',request(first),'|move|p2a: x|Spite|p1a: a',
             '|switch|p1a: b|b, L100|100/100',request(last))
-        with self.assertRaisesRegex(ValueError,'OWN_PP_NONMOVE_CHANGE_UNAVAILABLE'):own_pp_carry(lines,last,{'tackle':16})
+        with self.assertRaisesRegex(ValueError,'OWN_PP_NONMOVE_CHANGE_UNAVAILABLE'):own_pp_carry(lines,last,{'tackle':16},pressure_species=APRIL_PRESSURE_SPECIES)
         refreshed=packet(pp=1)
-        self.assertEqual(own_pp_carry(lines+(request(refreshed),),refreshed,{'tackle':16})[0][0],1)
-        with self.assertRaisesRegex(ValueError,'COMPLETE_UNIQUE_START'):own_pp_carry(lines[1:],last,{'tackle':16})
+        self.assertEqual(own_pp_carry(lines+(request(refreshed),),refreshed,{'tackle':16},pressure_species=APRIL_PRESSURE_SPECIES)[0][0],1)
+        with self.assertRaisesRegex(ValueError,'COMPLETE_UNIQUE_START'):own_pp_carry(lines[1:],last,{'tackle':16},pressure_species=APRIL_PRESSURE_SPECIES)
         foreign=copy.deepcopy(last);foreign['side']['id']='p2'
-        with self.assertRaises(ValueError):own_pp_carry(lines+(request(foreign),),last,{'tackle':16})
+        with self.assertRaises(ValueError):own_pp_carry(lines+(request(foreign),),last,{'tackle':16},pressure_species=APRIL_PRESSURE_SPECIES)
 
 class SleepFacts(unittest.TestCase):
     def test_declared_support_and_one_unit_early_bird_refunds(self):
@@ -85,12 +89,63 @@ class SleepFacts(unittest.TestCase):
         lines=('|start','|switch|p1a: a|a, L100|100/100',request(p),'|-status|p1a: a|slp|[from] move: Rest',
             '|cant|p1a: a|slp','|move|p1a: a|Sleep Talk|p1a: a','|upkeep','|switch|p1a: b|b, L100|100/100',
             '|switch|p1a: a|a, L100|100/100 slp',request(p))
-        fact=protocol._sleep_origins(lines)[('p1','a')]
+        # f76228a1 world: the run is refunded at the re-entry. The 24c80eef twin is
+        # test_departure_refund_chronology_bench_before_return.
+        fact=protocol._sleep_origins(lines,simulator_revision=APRIL)[('p1','a')]
         self.assertEqual((len(fact['attempt_abilities']),fact['refunded'],fact['skipped'],fact['pending']),(1,1,0,False))
         self.assertEqual(sleep_support(0,True,early_bird=True,refunded=fact['refunded'],attempt_refunds=fact['attempt_refunds']),(2,))
         # Only actual public ability declarations alter attempt factors.
-        fact=protocol._sleep_origins(lines[:4]+('|-ability|p1a: a|Early Bird',)+lines[4:])[('p1','a')]
+        fact=protocol._sleep_origins(lines[:4]+('|-ability|p1a: a|Early Bird',)+lines[4:],simulator_revision=APRIL)[('p1','a')]
         self.assertEqual(fact['attempt_abilities'],['earlybird'])
+
+    def test_departure_refund_chronology_bench_before_return(self):
+        # Rest (time 3), one Sleep Talk attempt (time 2, skippedTime 1), then a switch-out. 24c80eef refunds on the
+        # switch-out: on the bench refunded 1, skipped 0 (time 3); f76228a1 keeps skipped 1 until the re-entry.
+        p=packet()
+        lines=('|start','|switch|p1a: a|a, L100|100/100',request(p),'|-status|p1a: a|slp|[from] move: Rest',
+            '|cant|p1a: a|slp','|move|p1a: a|Sleep Talk|p1a: a','|upkeep','|switch|p1a: b|b, L100|100/100')
+        facts=lambda lines,revision:(lambda f:(f['refunded'],f['skipped'],f['attempt_refunds']))(
+            protocol._sleep_origins(lines,simulator_revision=revision)[('p1','a')])
+        self.assertEqual(facts(lines,DECEMBER),(1,0,[0]))
+        self.assertEqual(facts(lines,APRIL),(0,1,[0]))
+        back=lines+('|switch|p1a: a|a, L100|100/100 slp','|cant|p1a: a|slp','|upkeep')
+        for revision in (APRIL,DECEMBER):
+            with self.subTest(revision=revision):
+                self.assertEqual(facts(back,revision),(1,0,[0,1]))
+                fact=protocol._sleep_origins(back,simulator_revision=revision)[('p1','a')]
+                # Rest, one refunded attempt and one more attempt: time 3-1+1-1 = 2 before the next attempt.
+                self.assertEqual(sleep_support(1,True,refunded=1,attempt_refunds=tuple(fact['attempt_refunds'])),(2,))
+        # A plain cant in the turn of a drag clears the run first: nothing is refunded at the drag.
+        dragged=lines[:7]+('|turn|2','|cant|p1a: a|slp','|drag|p1a: b|b, L100|100/100')
+        self.assertEqual(facts(dragged,DECEMBER),(0,0,[0,0]))
+        with self.assertRaises(ValueError):protocol._sleep_origins(lines,simulator_revision=None)
+        self.assertEqual(protocol._sleep_stints(lines),frozenset({('p1','a')}))
+        self.assertEqual(protocol._sleep_stints(lines[:3]),frozenset())
+
+    def test_benched_sleeper_is_written_with_its_refund_in_the_engine_timer(self):
+        # The engine refunds at departure (entry.depart), never again on the bench. An f76228a1 wire leaves a benched
+        # Rest sleeper with two Sleep Talk attempts as time 1 + skippedTime 2; the engine stores it as time 3,
+        # skippedTime 0 (what it would hold after its own departure). The active sleeper keeps its run.
+        physical=empty_state(1)._replace(species=j.arange(1,13,dtype=j.int32).reshape(1,2,6),hp=j.full((1,2,6),10,j.int32))
+        self.assertEqual(int(physical.active[0,0]),0)
+        carry=carry_fixture()
+        for slot in (0,1):
+            carry.status[0,0,slot]=5;carry.mon_features['rest_sleep'][0,0,slot]=1
+            carry.mon_features['sleep_turns'][0,0,slot]=2;carry.mon_features['sleep_skipped_turns'][0,0,slot]=2
+        origins={('p1',name):dict(rest=True,attempt_abilities=[None,None],attempt_refunds=[0,0],refunded=0,skipped=2,pending=False)
+            for name in 'ab'}
+        restored,_=protocol._restore_sleep(physical,NS(public=carry),metadata(),((0,'a'),(0,'b')),origins,random.Random(1),
+            {(0,'a'):'pressure',(0,'b'):'pressure'})
+        self.assertEqual(np.asarray(restored.status_counter)[0,0,:2].tolist(),[1,3])
+        self.assertEqual(np.asarray(restored.sleep_skipped)[0,0,:2].tolist(),[2,0])
+        # The engine's own departure of the active sleeper produces the same bench leaves.
+        departed=entry.depart(restored,0,None,eligible=j.array([True]))
+        self.assertEqual((int(departed.status_counter[0,0,0]),int(departed.sleep_skipped[0,0,0])),(3,0))
+        # Under an engine on the f76228a1 rule the bench run would stay stored for its next entry.
+        with patch.object(protocol,'_engine_sleep_refunds_at_departure',return_value=False):
+            restored,_=protocol._restore_sleep(physical,NS(public=carry),metadata(),((0,'b'),),
+                {('p1','b'):origins[('p1','b')]},random.Random(1),{(0,'b'):'pressure'})
+        self.assertEqual((int(restored.status_counter[0,0,1]),int(restored.sleep_skipped[0,0,1])),(1,2))
 
     def test_deferred_bridge_preserves_source_and_unknown_status(self):
         payload=dict(sides=dict(p1=dict(pokemon=[dict(species='a',condition='10/10 slp',restSleepAttempts=1)]),p2=dict(pokemon=[dict(species='g',condition='33/100 mystery')])))
@@ -165,7 +220,7 @@ class ProductionTransport(unittest.TestCase):
         payload=dict(turn=2,sides={seat:dict(pokemon=[dict(species=n,condition='100/100'+(' slp' if i==0 else '')) for i,n in enumerate(names)],
             volatiles=[],materializationBlockers=['item-state-removed:h'] if seat=='p2' else []) for seat,names in (('p1','abcdef'),('p2','ghijkl'))})
         address=DecisionAddress(1,0,0);source=NS(source_hash='same')
-        state=NS(self_request=last,belief_engine=NS(set_source=NS(metadata=source)))
+        state=NS(self_request=last,belief_engine=NS(set_source=NS(metadata=source),simulator_revision=ENGINE_MECHANICS_REVISION))
         public=PublicRoot(address,hashlib.sha256(''.join(x+'\n' for x in lines).encode()).hexdigest(),NS(public_materialization_state=state),payload,())
         view=dict(present=np.ones((1,6),bool),species=np.arange(7,13).reshape(1,6),hp_percent=np.full((1,6),100),
             revealed_moves=np.zeros((1,6,4),np.int32),move_pp_used=np.zeros((1,6,4),np.int32),
@@ -176,7 +231,7 @@ class ProductionTransport(unittest.TestCase):
         teams={seat:']'.join('|'.join([n]+['']*11) for n in names) for seat,names in (('p1','abcdef'),('p2','ghijkl'))}
         start=BattleStartOverride(teams)
         world=NS(spec=NS(side_one=NS(pokemon=(None,)*6),side_two=NS(pokemon=(None,)*6)),party_species={'p1':tuple('abcdef'),'p2':tuple('ghijkl')})
-        inputs=protocol.ProtocolInputs(detached,lines,catalog,meta,object())
+        inputs=protocol.ProtocolInputs(detached,lines,catalog,meta,NS(original=NS(universes={})))   # a bound world source with no always-Pressure species
         return public,start,inputs,physical,world
 
     def test_production_restores_before_rebase_and_reports_nonfatal_pp(self):

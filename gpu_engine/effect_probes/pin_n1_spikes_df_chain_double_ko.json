@@ -1,0 +1,200 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "pin_n1_spikes_df_chain_double_ko",
+ "note": "Cause #6 (multi-step chain): p2 Smeargle chips L50 Magikarp to <25% HP with Seismic Toss and lays 3 Spikes while p1 Electrode lays nothing / explodes with Forretress? Even simpler: p1 Smeargle lays Spikes + explodes; p2 Pineco lays 3 Spikes after Seismic Toss. Wait: L50 Magikarp (HP ~95) vs L80 Blissey Seismic Toss (80 dmg -> ~15 HP, dies to 3 Spikes=23 dmg). Then p1 switches to Forretress (L90, sets 1 Spikes), p2 switches to L15 Pineco (sets 3 Spikes), Forretress explodes (faster than L15 Pineco) -> double faint! p1 sends Shedinja (Spikes KO #1), then Magikarp (Spikes KO #2), then Kyogre (survives -> Rain, then resumed Groudon takes Spikes & sets Sun).",
+ "teams": [
+  [
+   {
+    "species": "Magikarp",
+    "moves": [
+     "splash",
+     "tackle",
+     "flail",
+     "protect"
+    ],
+    "ability": "Swift Swim",
+    "item": "",
+    "level": 50
+   },
+   {
+    "species": "Forretress",
+    "moves": [
+     "spikes",
+     "explosion",
+     "splash",
+     "protect"
+    ],
+    "ability": "Sturdy",
+    "item": "",
+    "level": 90
+   },
+   {
+    "species": "Shedinja",
+    "moves": [
+     "splash",
+     "protect",
+     "shadowball",
+     "swordsdance"
+    ],
+    "ability": "Wonder Guard",
+    "item": ""
+   },
+   {
+    "species": "Kyogre",
+    "moves": [
+     "surf",
+     "splash",
+     "protect",
+     "calmmind"
+    ],
+    "ability": "Drizzle",
+    "item": "",
+    "level": 75
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   }
+  ],
+  [
+   {
+    "species": "Blissey",
+    "moves": [
+     "seismictoss",
+     "splash",
+     "protect",
+     "softboiled"
+    ],
+    "ability": "Serene Grace",
+    "item": "",
+    "level": 85
+   },
+   {
+    "species": "Pineco",
+    "moves": [
+     "spikes",
+     "splash",
+     "protect",
+     "tackle"
+    ],
+    "ability": "Sturdy",
+    "item": "",
+    "level": 15
+   },
+   {
+    "species": "Groudon",
+    "moves": [
+     "flamethrower",
+     "earthquake",
+     "splash",
+     "protect"
+    ],
+    "ability": "Drought",
+    "item": "",
+    "level": 75
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "switch 2",
+   "switch 2"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 3",
+   "move 1"
+  ],
+  [
+   "move 3",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "move 2"
+  ],
+  [
+   "switch 3",
+   "switch 3"
+  ],
+  [
+   "switch 1",
+   ""
+  ],
+  [
+   "switch 4",
+   ""
+  ],
+  [
+   "move 3",
+   "move 4"
+  ]
+ ],
+ "axes": [],
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond",
+  "effect"
+ ]
+}

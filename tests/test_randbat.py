@@ -327,6 +327,7 @@ class Gen3RandbatBeliefPruningTest(unittest.TestCase):
             replay.public_events,
             format_id="gen3randombattle",
             set_source=source(),
+            simulator_revision="f76228a1354b5d0f307ca2d16101294ad3a2308b",
         )
         xatu = engine.snapshot().side("p1")[0]
 
@@ -347,6 +348,7 @@ class Gen3RandbatBeliefPruningTest(unittest.TestCase):
             replay.public_events,
             format_id="gen3randombattle",
             set_source=source(),
+            simulator_revision="f76228a1354b5d0f307ca2d16101294ad3a2308b",
         )
         arcanine = engine.snapshot().side("p1")[0]
 
@@ -367,6 +369,7 @@ class Gen3RandbatBeliefPruningTest(unittest.TestCase):
             replay.public_events,
             format_id="gen3randombattle",
             set_source=source(),
+            simulator_revision="f76228a1354b5d0f307ca2d16101294ad3a2308b",
         )
         arcanine = engine.snapshot().side("p1")[0]
 
@@ -387,6 +390,7 @@ class Gen3RandbatBeliefPruningTest(unittest.TestCase):
             replay.public_events,
             format_id="gen3randombattle",
             set_source=source(),
+            simulator_revision="f76228a1354b5d0f307ca2d16101294ad3a2308b",
         )
         arcanine = engine.snapshot().side("p1")[0]
 
@@ -407,6 +411,8 @@ class Gen3RandbatBeliefPruningTest(unittest.TestCase):
             replay.public_events,
             format_id="gen3randombattle",
             set_source=source(),
+            # The champion revision, where the next boundary proves a queued Intimidate absent.
+            simulator_revision="f76228a1354b5d0f307ca2d16101294ad3a2308b",
         )
         engine.resolve_pending_switches_at_boundary()
         arcanine = engine.snapshot().side("p1")[0]

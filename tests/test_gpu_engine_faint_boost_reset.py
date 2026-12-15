@@ -1,5 +1,5 @@
 """Measured dead-slot stage correction, tiny original default components only."""
-from _showdown_root import showdown_root_str
+from _showdown_root import engine_showdown_root_str
 import ast
 from pathlib import Path
 import subprocess
@@ -47,10 +47,13 @@ class FaintBoostResetTests(unittest.TestCase):
         # Preserve the existing effect exclusion; verify the cure bank save rule separately.
         old=self.old.step_with_chance(before,actions,table,self.old.ChanceInputs(*chance[:6]))
         for name in actual.state._fields:
-            if name not in ('boosts','effect_draws','shed_skin_draws'):
+            if name not in ('boosts','effect_draws','shed_skin_draws','queued_switch_target','queued_run_switch','attract_source'):
                 np.testing.assert_array_equal(getattr(actual.state,name),getattr(old.state,name),err_msg=name)
         np.testing.assert_array_equal(actual.state.shed_skin_draws,
             j.where(actual.state.pending_residual[:,None],chance.shed_skin,0))
+        np.testing.assert_array_equal(actual.state.queued_switch_target,j.full((len(actions),2),-1,j.int32))
+        np.testing.assert_array_equal(actual.state.queued_run_switch,j.zeros((len(actions),2),j.bool_))
+        np.testing.assert_array_equal(actual.state.attract_source,j.full((len(actions),2,6),-1,j.int32))
         np.testing.assert_array_equal(actual.invalid_actions,old.invalid_actions)
         return actual.state,old.state
 
@@ -103,7 +106,7 @@ class FaintBoostResetTests(unittest.TestCase):
         current=ast.parse(Path(tr.__file__).read_text());original=ast.parse(subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/transition.py'],text=True))
         # Re-certify the complete program at the reviewed CURRENT_TRANSITION before the feature erasure.
         self.assertEqual(ast.dump(current),ast.dump(original))
-        expected_eligibility=['used','do_switch & ~replacement','eligible','live & move_context','ordinary','eligible','_perish_continues']
+        expected_eligibility=['used','do_switch','live & move_context','ordinary','eligible','_perish_continues']
         calls=[x for x in ast.walk(current) if isinstance(x,ast.Call) and isinstance(x.func,ast.Name) and x.func.id=='_clear_fainted_boosts']
         calls.sort(key=lambda x:x.lineno)
         self.assertEqual([ast.unparse(x.keywords[0].value) for x in calls],expected_eligibility)
@@ -125,9 +128,9 @@ class FaintBoostResetTests(unittest.TestCase):
         assert_hp_rng_mutations_detected(self,normalized,baseline)
 
     def test_pinned_original_faint_clear_source_and_minimal_call_order(self):
-        source=Path(showdown_root_str())
+        source=Path(engine_showdown_root_str())
         battle=(source/'sim/battle.ts').read_text();pokemon=(source/'sim/pokemon.ts').read_text()
-        faint=battle[battle.index('\tfaintMessages('):battle.index('\tcheckWin(',battle.index('\tfaintMessages('))]
+        faint=battle[battle.index('\tresolveFaints('):battle.index('\tcheckWin(',battle.index('\tresolveFaints('))]
         self.assertIn('pokemon.clearVolatile(false);',faint)
         clear=pokemon[pokemon.index('\tclearVolatile('):pokemon.index('\thasType(',pokemon.index('\tclearVolatile('))]
         self.assertIn('this.boosts = {',clear)

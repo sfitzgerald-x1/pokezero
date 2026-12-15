@@ -1,6 +1,7 @@
 """Device tendencies against actual source folds and checkpoint writers."""
 import importlib.util
 import unittest
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
@@ -20,7 +21,7 @@ class PublicTendencyTests(unittest.TestCase):
         for name in ('pursuit','batonpass'):moves[name]=moves['bodyslam']
         cls.dex=ShowdownDex(moves,cls.dex.species,{})
         cls.species_catalog=public_team.compile_species(cls.host,cls.dex,cls.vocab,cls.abilities)
-        cls.moves=cls.p.compile_moves(cls.host,cls.dex,cls.vocab)
+        cls.moves=cls.p.compile_moves(cls.host,cls.dex,cls.vocab, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.catalog=cls.t.compile_tendency(cls.species_catalog,cls.moves,cls.vocab);cls.tables=cls.catalog.device
         cls.step=staticmethod(cls.jax.jit(lambda s,f:cls.t.apply(s,cls.tables,f,producer_binding=cls.tables.binding)))
         cls.prefix=['|switch|p1a: Snorlax|Snorlax, L80|100/100',

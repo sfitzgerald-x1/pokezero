@@ -1,0 +1,219 @@
+{
+  "schema": "pokezero.effect_probe.scenario.v1",
+  "move": "pin_n14_df_faster_intimidate_spikes_ko",
+  "pin_cause": "faster_entrant_ability_on_replacement",
+  "note": "Double faint with 3-layer Spikes on P2: faster P1 Gyarados (Intimidate) survives while slower P2 8-HP Pineco faints to Spikes; 24c80eef suspends Gyarados runSwitch until P2 replaces with Snorlax, dropping Snorlax Atk to -1 (24 cases).",
+  "teams": [
+    [
+      {
+        "species": "Forretress",
+        "level": 52,
+        "nature": "Hardy",
+        "ability": "Sturdy",
+        "item": "",
+        "moves": [
+          "spikes",
+          "seismictoss",
+          "explosion",
+          "splash"
+        ]
+      },
+      {
+        "species": "Gyarados",
+        "level": 85,
+        "nature": "Hardy",
+        "ability": "Intimidate",
+        "item": "",
+        "moves": [
+          "bodyslam",
+          "splash",
+          "protect",
+          "dragondance"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Blissey",
+        "level": 75,
+        "ability": "Serene Grace",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "softboiled",
+          "protect",
+          "seismictoss"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "drillpeck"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ]
+      }
+    ],
+    [
+      {
+        "species": "Pineco",
+        "level": 20,
+        "nature": "Hardy",
+        "ability": "Sturdy",
+        "item": "",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "tackle"
+        ]
+      },
+      {
+        "species": "Smeargle",
+        "level": 15,
+        "nature": "Hardy",
+        "ability": "Own Tempo",
+        "item": "",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "tackle"
+        ]
+      },
+      {
+        "species": "Snorlax",
+        "level": 75,
+        "nature": "Hardy",
+        "ability": "Immunity",
+        "item": "",
+        "moves": [
+          "bodyslam",
+          "splash",
+          "protect",
+          "rest"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Blissey",
+        "level": 75,
+        "ability": "Serene Grace",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "softboiled",
+          "protect",
+          "seismictoss"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "drillpeck"
+        ]
+      }
+    ]
+  ],
+  "script": [
+    [
+      "move 2",
+      "move 1"
+    ],
+    [
+      "move 1",
+      "switch 2"
+    ],
+    [
+      "move 1",
+      "move 1"
+    ],
+    [
+      "move 1",
+      "move 1"
+    ],
+    [
+      "move 3",
+      "move 1"
+    ],
+    [
+      "switch 2",
+      "switch 1"
+    ],
+    [
+      "",
+      "switch 3"
+    ],
+    [
+      "move 1",
+      "move 1"
+    ]
+  ],
+  "axes": [
+    {
+      "name": "dmg0",
+      "field": "draws.0.5",
+      "values": [
+        0,
+        3,
+        6,
+        9,
+        12,
+        15
+      ]
+    },
+    {
+      "name": "dmg1",
+      "field": "draws.1.5",
+      "values": [
+        0,
+        5,
+        10,
+        15
+      ]
+    }
+  ]
+}

@@ -7,8 +7,8 @@ import shutil
 import subprocess
 import unittest
 
+from _showdown_root import engine_showdown_root_str
 NODE=os.environ.get("NODE") or shutil.which("node")
-SHOWDOWN=os.environ.get("POKEZERO_SHOWDOWN_ROOT")
 
 
 @unittest.skipUnless(importlib.util.find_spec("jax"),"requires isolated spike JAX")
@@ -58,7 +58,7 @@ class EncoreTests(unittest.TestCase):
 
     def test_all_four_duration_rolls_and_fast_vs_slow_target_queue(self):
         j=self.j;s=self.live(4)
-        for queued,expected in ((True,[3,4,5,6]),(False,[4,5,6,7])):
+        for queued,expected in ((True,[3,4,5,6]),(False,[3,4,5,6])):
             a=self.enc.apply(s,j.ones(4,j.int32),j.ones(4,j.int32),j.arange(4),self.profile,
                 eligible=j.ones(4,bool),queued=j.full(4,queued))
             self.assertEqual(a.encore_counter[:,1,0].tolist(),expected)
@@ -67,7 +67,7 @@ class EncoreTests(unittest.TestCase):
         self.assertEqual(fast.encore_move[:,1,0].tolist(),[2]*4)
         self.assertEqual(fast.pp[:,1,0,:2].tolist(),[[9,10]]*4)
         slow=self.live(4,slow=True);a=self.play(slow).state
-        self.assertEqual(a.encore_counter[:,1,0].tolist(),(3+self.duration_roll(slow)).tolist())
+        self.assertEqual(a.encore_counter[:,1,0].tolist(),(2+self.duration_roll(slow)).tolist())
         self.assertEqual(a.encore_move[:,1,0].tolist(),[3]*4)
         self.assertEqual(a.pp[:,1,0,:2].tolist(),[[10,9]]*4)
 
@@ -202,15 +202,15 @@ class EncoreTests(unittest.TestCase):
             self.assertTrue(bool(j.array_equal(x[:2],y)))
         for x,y in zip(s,a.state):self.assertTrue(bool(j.array_equal(x[2:],y[2:])))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,"requires pinned Showdown and Node")
+    @unittest.skipUnless(NODE,"requires Node")
     def test_pinned_gen3_override_clock_pp_and_nocopy(self):
         r=subprocess.run([NODE,str(Path(__file__).with_name("gpu_encore_oracle.cjs")),
-            str(Path(SHOWDOWN).resolve())],capture_output=True,text=True)
+            engine_showdown_root_str()],capture_output=True,text=True)
         self.assertEqual(r.returncode,0,r.stderr)
         cases=json.loads(r.stdout)
         self.assertEqual(cases["durations"],[2,3,4,5])
         self.assertEqual((cases["fast"]["initial"]["move"],cases["fast"]["initial"]["duration"]),("tackle",2))
-        self.assertEqual((cases["slow"]["initial"]["move"],cases["slow"]["initial"]["duration"]),("splash",3))
+        self.assertEqual((cases["slow"]["initial"]["move"],cases["slow"]["initial"]["duration"]),("splash",2))
         for name in ("none","zero","missing","excluded","protect"):
             self.assertEqual(cases[name]["initial"]["duration"],0)
         for name in ("sub","ghost"):self.assertEqual(cases[name]["initial"]["move"],"tackle")

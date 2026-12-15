@@ -1,0 +1,197 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "pin_n4_knockoff_trick_by_knocked_user",
+ "note": "N4 target 24c80eef (#12374): Trick used BY a knocked-off mon from both sides. Faster p2 Banette knocks off p1 Kecleon's Band; p1 Kecleon Tricks Banette's Leftovers and heals; both switch (p1 Kecleon keeps Leftovers on bench), faster p1 Banette knocks off p2 Kecleon's Band, p2 Kecleon Tricks p1 Banette's Leftovers and heals; then each Kecleon switches back in and loses its stolen Leftovers on switch-in (sim/battle-actions.ts:162-166).",
+ "teams": [
+  [
+   {
+    "species": "Kecleon",
+    "moves": [
+     "trick",
+     "return",
+     "shadowball",
+     "splash"
+    ],
+    "ability": "Color Change",
+    "item": "Choice Band",
+    "level": 75
+   },
+   {
+    "species": "Banette",
+    "moves": [
+     "knockoff",
+     "splash",
+     "protect",
+     "shadowball"
+    ],
+    "ability": "Insomnia",
+    "item": "Leftovers",
+    "level": 85
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "peck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   }
+  ],
+  [
+   {
+    "species": "Banette",
+    "moves": [
+     "knockoff",
+     "splash",
+     "protect",
+     "shadowball"
+    ],
+    "ability": "Insomnia",
+    "item": "Leftovers",
+    "level": 85
+   },
+   {
+    "species": "Kecleon",
+    "moves": [
+     "trick",
+     "return",
+     "shadowball",
+     "splash"
+    ],
+    "ability": "Color Change",
+    "item": "Choice Band",
+    "level": 75
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "peck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 4",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 2"
+  ],
+  [
+   "switch 2",
+   "switch 2"
+  ],
+  [
+   "move 1",
+   "move 4"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "switch 1",
+   "switch 1"
+  ],
+  [
+   "move 4",
+   "switch 2"
+  ]
+ ],
+ "axes": [
+  {
+   "name": "knock_roll",
+   "steps": [
+    0
+   ],
+   "field": "draws.1.5",
+   "values": [
+    0,
+    15
+   ]
+  }
+ ],
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond"
+ ]
+}

@@ -70,8 +70,13 @@ def b2_of(view,*,shift=.5):
 
 
 def catalog(source_hash,checkpoint='c'*64):
+    # The move ledger's rules are the registry's own compiled record for the engine's revision, as compile_encoder binds
+    # them (encoder_identity carries their digest).
+    from gpu_engine.replay_rules_device import compiled
+    from pokezero.replay_rules import engine_rules
     return NS(checkpoint_sha256=checkpoint,vocabulary=NS(tokens=('field','pokemon:self'),size=2),
-        masks=NS(**{k:(0 if k=='transition_token_budget'else True)for k in MASK_NAMES}),source=NS(source_hash=source_hash))
+        masks=NS(**{k:(0 if k=='transition_token_budget'else True)for k in MASK_NAMES}),source=NS(source_hash=source_hash),
+        moves=NS(device=NS(rules=compiled(engine_rules()))))
 
 
 class Evaluator:

@@ -1,0 +1,210 @@
+{
+  "schema": "pokezero.effect_probe.scenario.v1",
+  "move": "pin_n11_truant_repeat_trace",
+  "note": "Repeat Trace of Truant after switch-out (Pair 3805 pre-existing defect against both simulators): Gardevoir Traces Truant at Turn 0, stays through Turn 1 residual (truantTurn false->true), switches out on Turn 2 holding truantTurn=true (clearVolatile never resets truantTurn), returns on Turn 3 mid-turn faint replacement and repeat-Traces Truant before Turn 3 residual (flips true->false); Turn 4 Gardevoir ACTs with Psychic; Turn 5 Gardevoir LOAFs. Exact on both April f76228a1 and December 24c80eef.",
+  "teams": [
+    [
+      {
+        "species": "Gardevoir",
+        "moves": [
+          "psychic",
+          "splash",
+          "protect",
+          "calmmind"
+        ],
+        "ability": "Trace",
+        "item": "Leftovers",
+        "level": 79
+      },
+      {
+        "species": "Pineco",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "tackle"
+        ],
+        "ability": "Sturdy",
+        "item": "",
+        "level": 15
+      },
+      {
+        "species": "Starmie",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ],
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "level": 75
+      },
+      {
+        "species": "Blissey",
+        "moves": [
+          "splash",
+          "softboiled",
+          "protect",
+          "seismictoss"
+        ],
+        "ability": "Serene Grace",
+        "item": "Leftovers",
+        "level": 75
+      },
+      {
+        "species": "Skarmory",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "drillpeck"
+        ],
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "level": 75
+      },
+      {
+        "species": "Swampert",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ],
+        "ability": "Torrent",
+        "item": "Leftovers",
+        "level": 75
+      }
+    ],
+    [
+      {
+        "species": "Slaking",
+        "moves": [
+          "earthquake",
+          "splash",
+          "protect",
+          "return"
+        ],
+        "ability": "Truant",
+        "item": "",
+        "level": 75
+      },
+      {
+        "species": "Torkoal",
+        "moves": [
+          "splash",
+          "protect",
+          "flamethrower",
+          "bodyslam"
+        ],
+        "ability": "White Smoke",
+        "item": "Leftovers",
+        "level": 90
+      },
+      {
+        "species": "Starmie",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ],
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "level": 75
+      },
+      {
+        "species": "Blissey",
+        "moves": [
+          "splash",
+          "softboiled",
+          "protect",
+          "seismictoss"
+        ],
+        "ability": "Serene Grace",
+        "item": "Leftovers",
+        "level": 75
+      },
+      {
+        "species": "Skarmory",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "drillpeck"
+        ],
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "level": 75
+      },
+      {
+        "species": "Swampert",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ],
+        "ability": "Torrent",
+        "item": "Leftovers",
+        "level": 75
+      }
+    ]
+  ],
+  "script": [
+    [
+      "move 2",
+      "move 2"
+    ],
+    [
+      "switch 2",
+      "move 2"
+    ],
+    [
+      "move 1",
+      "move 1"
+    ],
+    [
+      "switch 1",
+      ""
+    ],
+    [
+      "move 1",
+      "switch 2"
+    ],
+    [
+      "move 1",
+      "move 1"
+    ]
+  ],
+  "axes": [
+    {
+      "name": "dmg",
+      "field": "draws.0.5",
+      "values": [
+        0,
+        1,
+        2,
+        3,
+        5,
+        6,
+        8,
+        9,
+        11,
+        12,
+        14,
+        15
+      ]
+    }
+  ],
+  "expect": {
+    "exact": true
+  },
+  "require_fields": [
+    "item_knocked",
+    "destiny_bond",
+    "effect"
+  ],
+  "check_group": "preexisting_truant_departure"
+}
