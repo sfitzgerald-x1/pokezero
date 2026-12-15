@@ -24,8 +24,18 @@ META = 'part1_pool_metadata.json'
 META_SHA = hashlib.sha256(meta_bytes).hexdigest()
 
 
+DETECTOR_LOG_REQUIRED = ('DETECTOR_LOG_REQUIRED: the recording {key} has no simulator detector log (the effect probe\'s '
+                         '"detectors" reply). The fixtures are built from the full simulator log, which the effect probe '
+                         'reports only on a tree that includes the pin gate\'s detector-observed trigger counting; '
+                         'regenerate on such a tree.')
+
+
 def load(key):
-    return json.loads((rec / f'{key}.json').read_text())
+    r = json.loads((rec / f'{key}.json').read_text())
+    replies = r.get('replies') or []
+    if len(replies) < 2 or 'detectors' not in (replies[1].get('reply') or {}):
+        sys.exit(DETECTOR_LOG_REQUIRED.format(key=key))
+    return r
 
 
 def log_of(r, case, through):
