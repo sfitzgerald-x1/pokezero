@@ -329,6 +329,11 @@ def _record_one(
         sets=prep['sets'],
         initial_ties=[init_tie],
     )
+    if 'detectors' not in started:
+        # The effect probe returns per-case detector logs only from the layer that adds them (part 3); below it the
+        # fixtures cannot be regenerated or compared, and the run stops by name rather than on a missing key.
+        raise SystemExit('KERNEL_WITNESS_FIXTURES_REQUIRE_DETECTORS: the effect probe on this tree returns no per-case '
+                         'detectors; regenerate and compare these fixtures on a tree that includes part 3 (or the final tree)')
     init_log = list(started['detectors'][0]['log'])
     init_snapshot = started['snapshots'][0]
     recorded_steps: list[dict] = []
