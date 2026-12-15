@@ -678,13 +678,15 @@ class StruggleTests(unittest.TestCase):
         self.assertFalse(_reach('STRUGGLE_PRESSURE', make(real_pay_in_struggle=True))['reached'])
 
     def test_struggle_choiceband_positive_and_near_misses(self):
-        def make(*, all_zero=False, real_pay_in_struggle=False):
+        def make(*, all_zero=False, real_pay_in_struggle=False, unlocked_other=False):
             tb = TraceBuilder({'OURS': 'charizard', 'FOE': 'blastoise'}, move='earthquake')
             tb.request()
             tb.run_and_pay('OURS', 'earthquake', foe_role='FOE', surcharge=0, slot=0, pp_before=1, base_before=1)
             pp_map = {m: 0 for m in ROWS['charizard']['moves']} if all_zero else {'earthquake': 0}
+            cur = [[m, pp_map.get(m, 16), 16, (False if (m == 'earthquake' or unlocked_other) else True)]
+                   for m in ROWS['charizard']['moves']]
             tb.request({'active': [{'moves': [{'id': 'struggle', 'move': 'Struggle'}]}]},
-                       tb.default_truth({'OURS': {'pp': pp_map}}))
+                       tb.default_truth({'OURS': {'pp': pp_map, 'current': cur}}))
             tb.turn, tb.step = 2, 1
             tb.event('run', mon=tb.actors['OURS'], move='struggle')
             tb.line('|move|p1a: Charizard|Struggle|p2a: Blastoise')
@@ -698,7 +700,75 @@ class StruggleTests(unittest.TestCase):
 
         self.assertTrue(_reach('STRUGGLE_CHOICEBAND', make())['reached'])
         self.assertFalse(_reach('STRUGGLE_CHOICEBAND', make(all_zero=True))['reached'])
+        self.assertFalse(_reach('STRUGGLE_CHOICEBAND', make(unlocked_other=True))['reached'])
         self.assertFalse(_reach('STRUGGLE_CHOICEBAND', make(real_pay_in_struggle=True))['reached'])
+
+
+class ExtraNearMissAndReentryTests(unittest.TestCase):
+    def test_near_miss_wrong_actor_by_member_same_species_name(self):
+        tb = _simple_paid_faint('PRESSURE_FOE_HOLDER', 'venomoth', 'suicune', 'psychic', surcharge=1)
+        for e in tb.events:
+            if e.get('mon') and e['mon']['side'] == 'p1':
+                e['mon'] = {'side': 'p1', 'member': 1, 'name': 'Venomoth'}
+            if e.get('user') and e['user']['side'] == 'p1':
+                e['user'] = {'side': 'p1', 'member': 1, 'name': 'Venomoth'}
+        self.assertFalse(_reach('PRESSURE_FOE_HOLDER', tb)['reached'])
+
+    def test_near_miss_wrong_choice_slot_binding(self):
+        tb = _simple_paid_faint('PRESSURE_FOE_HOLDER', 'venomoth', 'suicune', 'psychic', surcharge=1)
+        tb.choices[0]['slot'] = 2
+        self.assertFalse(_reach('PRESSURE_FOE_HOLDER', tb)['reached'])
+
+    def test_near_miss_missing_reconstruction_request(self):
+        tb = TraceBuilder({'OURS': 'venomoth', 'FOE': 'suicune'}, move='psychic')
+        tb.request()
+        tb.run_and_pay('OURS', 'psychic', surcharge=1)
+        tb.line('|faint|p1a: Venomoth')
+        self.assertFalse(_reach('PRESSURE_FOE_HOLDER', tb)['reached'])
+
+    def test_reentry_positive_and_near_miss_drag(self):
+        def make(*, drag_out=False):
+            tb = TraceBuilder({'OURS': 'venomoth', 'OURS2': 'venusaur', 'FOE': 'suicune'}, move='hiddenpowerfire')
+            tb.request()
+            tb.run_and_pay('OURS', 'hiddenpowerfire', foe_role='FOE', surcharge=1, pp_before=16, base_before=16)
+            tb.request({}, tb.default_truth({'OURS': {'active': True, 'pp': {'hiddenpowerfire': 14}}}))
+            tb.turn, tb.step = 2, 1
+            if drag_out:
+                tb.line('|drag|p1a: Venusaur|')
+            else:
+                tb.choice('p1', 'switch 2')
+                tb.line('|switch|p1a: Venusaur|')
+            tb.request({}, tb.default_truth({'OURS': {'active': False, 'pp': {'hiddenpowerfire': 14}}, 'OURS2': {'active': True}}))
+            tb.turn, tb.step = 3, 2
+            tb.choice('p1', 'switch 2')
+            tb.line('|switch|p1a: Venomoth|')
+            tb.request({}, tb.default_truth({'OURS': {'active': True, 'pp': {'hiddenpowerfire': 14}}, 'OURS2': {'active': False}}))
+            tb.turn, tb.step = 4, 3
+            tb.run_and_pay('OURS', 'hiddenpowerfire', foe_role='FOE', surcharge=1, pp_before=14, base_before=14)
+            tb.line('|faint|p1a: Venomoth')
+            tb.request({'forceSwitch': [True]}, tb.default_truth({'OURS': {'active': False, 'fainted': True, 'pp': {'hiddenpowerfire': 12}}}))
+            return tb
+
+        self.assertTrue(_reach('REENTRY_PRESSURE', make())['reached'])
+        self.assertFalse(_reach('REENTRY_PRESSURE', make(drag_out=True))['reached'])
+
+    def test_solarbeam_charge_interrupted_and_sun_pressure(self):
+        tb_int = TraceBuilder({'OURS': 'victreebel', 'FOE': 'suicune'}, move='solarbeam')
+        tb_int.request()
+        tb_int.run_and_pay('OURS', 'solarbeam', foe_role='FOE', surcharge=1)
+        tb_int.line('|-prepare|p1a: Victreebel|Solar Beam|p2a: Suicune')
+        tb_int.line('|faint|p1a: Victreebel')
+        tb_int.request({'forceSwitch': [True]}, tb_int.default_truth({'OURS': {'fainted': True, 'active': False}}))
+        self.assertTrue(_reach('SOLARBEAM_CHARGE_INTERRUPTED_PRESSURE', tb_int)['reached'])
+
+        tb_sun = TraceBuilder({'OURS': 'victreebel', 'FOE': 'groudon', 'FOE2': 'suicune'}, move='solarbeam')
+        tb_sun.line('|-weather|SunnyDay|[from] ability: Drought|[of] p2a: Groudon')
+        tb_sun.request()
+        tb_sun.line('|switch|p2a: Suicune|')
+        tb_sun.run_and_pay('OURS', 'solarbeam', foe_role='FOE2', foe_ability='pressure', surcharge=1)
+        tb_sun.line('|faint|p1a: Victreebel')
+        tb_sun.request({'forceSwitch': [True]}, tb_sun.default_truth({'OURS': {'fainted': True, 'active': False}}, foe_role='FOE2'))
+        self.assertTrue(_reach('SOLARBEAM_SUN_PRESSURE', tb_sun)['reached'])
 
 
 if __name__ == '__main__':

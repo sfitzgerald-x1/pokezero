@@ -1259,8 +1259,8 @@ def _b1_check_struggle_req(items, positions, at, step, job, result, roles):
         return 'Struggle request cannot be wait or forceSwitch'
     active = rq.get('active') or []
     moves = (active[0].get('moves') if active else None) or []
-    if [m.get('id') for m in moves] != ['struggle']:
-        return f'expected Struggle-only request, got {[m.get("id") for m in moves]}'
+    if [m.get('id') for m in moves] != ['struggle'] or 'pp' in moves[0]:
+        return f'expected PP-less Struggle-only request, got {moves}'
     name = roles[role]['name']
     truth = ((b.get('truth') or {}).get('p1') or {}).get(name)
     if truth is None or not truth.get('current'):
@@ -1280,6 +1280,8 @@ def _b1_check_struggle_req(items, positions, at, step, job, result, roles):
             return f'locked move {want_m!r} not exhausted: {locked}'
         if not any(_canon(s[0]) != want_m and s[1] > 0 for s in cur):
             return f'expected another real slot with PP > 0 under Choice Band lock: {cur}'
+        if not all(s[1] == 0 or bool(s[3]) for s in cur):
+            return f'non-locked slot not disabled under Choice Band Struggle: {cur}'
     return None
 
 
