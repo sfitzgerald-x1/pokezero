@@ -1357,6 +1357,8 @@ def a1_source_rows(case, step, host, battle, lane=0):
 # --d-only (test-scoped; changes no default path): the registered compiled-vs-eager cross-check compares D against D,
 # so no W reader and no P owner is built or fed. Rows then carry no W/P view, and the run records the mode.
 _D_ONLY = {'on': False}
+# Where the engine-contract guard module was (or was not) imported on this run's path, by checkpoint.
+GUARD_IMPORTS = []
 D_ONLY_MODE = 'D-vs-D cross-check; W/P not involved'
 
 
@@ -2681,6 +2683,8 @@ class WitnessWorker:
         truth = rollout.ConstructorTruth(j.zeros((b, 2, 6, 64), j.float32), j.full((b, 2, 6), -1, j.int32),
                                          j.zeros((b, 2, 6), bool))
         self.lane.start((initialized.state, initialized.trackers), truth, stream_id=1)
+        GUARD_IMPORTS.append(dict(point='D constructed (witness lane started)', case=str(case),
+                                  imported='gpu_engine.mechanics_guard' in sys.modules))
         obs = self.observer
         case_name = witness_key(group, scenario, case)
         obs.begin_pair(case_name, None)
@@ -3011,7 +3015,7 @@ def main(argv=None):
         metadata = json.loads(archive['metadata_utf8'].tobytes())
         pool = {k: archive[k] for k in archive.files if k != 'metadata_utf8'}
     header = dict(schema=SCHEMA_RUN, source_tree=source_tree, recipe=recipe, fault=fault_record,
-                  mode=D_ONLY_MODE if a.d_only else None,
+                  mode=D_ONLY_MODE if a.d_only else None, guard_imports=GUARD_IMPORTS,
                   pool_sha256=hashlib.sha256(Path(a.pool).read_bytes()).hexdigest(), gate_settings=GATE_SETTINGS,
                   forced_actor='the collector tick runs with its actor forward replaced by forced logits that select '
                                "the gate driver's action; observation tensors, masks and row selection are unchanged",
@@ -3259,6 +3263,8 @@ def main(argv=None):
                 else:
                     source = witness_catalog_source(scenarios, showdown, a.showdown_root)
                     readers = prepare_readers(a.showdown_root, a.node, metadata, recipe, source=source)
+                    GUARD_IMPORTS.append(dict(point='literal readers built',
+                                              imported='gpu_engine.mechanics_guard' in sys.modules))
                     source_hashes['witness_literal'] = readers.source.metadata.source_hash
                 run_constructors['witness'] = readers.constructors
                 run_constructed['witness'] = w_constructed_record(readers, out, 'witness')
