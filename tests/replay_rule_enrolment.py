@@ -374,7 +374,7 @@ HAND = {
     ('pressure_extra_pp', 'gpu_engine/phase_d_constructor_rules.py'): ('reads the registry or the law', "own_pp_carry reads replay_rules_of(simulator_revision).pressure_extra_pp for Sleep Talk's caller charge", 'tests.test_gpu_engine_part1_replay_witness.SleepTalkPressureWitness.test_own_pp_history_and_carry_match_the_later_request'),
     ('pressure_extra_pp', 'gpu_engine/phase_d_protocol_world.py'): ('wire fold, no rule of its own', "own PP carries go through own_pp_carry and the foe carry through the belief ledger, each with the world's revision; no PP rule of its own"),
     ('pressure_extra_pp', 'gpu_engine/phase_d_tail.py'): ('unrelated match', 'passes the Sleep Talk selection draw into the state (:191); no PP charge'),
-    ('pressure_extra_pp', 'gpu_engine/phase_d_transform.py'): ('wire fold, no rule of its own', "retained_copy takes a transformed peer's copied PP from constructor_worlds.copied_charges (lines 121-127), which reads the world's rule; the own carry goes through own_pp_carry (lines 235-245); no PP rule of its own", 'gpu_engine/constructor_worlds.py'),
+    ('pressure_extra_pp', 'gpu_engine/phase_d_transform.py'): ('wire fold, no rule of its own', "retained_copy takes a transformed peer's copied PP from constructor_worlds.copied_charges (lines 121-127), which reads the world's rule; the own carry goes through own_pp_carry (lines 235-245); no PP rule of its own", 'gpu_engine/constructor_worlds.py', 'tests.test_gpu_engine_part1_transform_wire_fold_witness.TransformPressureWireFoldWitnessTests.test_phase_d_transform_folds_copied_charges_rule'),
     ('pressure_extra_pp', 'gpu_engine/public_abilities.py'): ('unrelated match', 'move_context (lines 198-208) reports whether the opposing active publicly has Pressure; which move pays is decided in public_moves'),
     ('pressure_extra_pp', 'gpu_engine/public_belief_refresh.py'): ('wire fold, no rule of its own', "passes opposing_pressure and MoveTables (the registry's compiled rules) to public_moves.record_move; no PP rule of its own"),
     ('pressure_extra_pp', 'gpu_engine/public_context.py'): ('wire fold, no rule of its own', "folds record_move with opposing_pressure and tables.moves, whose rules are the registry's compiled record; no PP rule of its own"),
@@ -919,6 +919,7 @@ WITNESS_TESTS = (
     'tests.test_gpu_engine_part1_wire_fold_witnesses.KnockedOffWireFoldWitnessTests.test_device_observation_folds_knocked_item_strip',
     'tests.test_gpu_engine_part1_wire_fold_witnesses.KnockedOffWireFoldWitnessTests.test_public_belief_features_folds_knocked_item_strip',
     'tests.test_gpu_engine_part1_wire_fold_witnesses.KnockedOffWireFoldWitnessTests.test_v4_encoder_folds_knocked_item_strip',
+    'tests.test_gpu_engine_part1_transform_wire_fold_witness.TransformPressureWireFoldWitnessTests.test_phase_d_transform_folds_copied_charges_rule',
 )
 
 # Required sites accepted as identical at both simulator revisions: exactly these, a reviewed list. Each row names
