@@ -208,13 +208,13 @@ def check_anchors(run, boundaries, manifest_path, capabilities_path, f):
         return json.dumps({k: r.get(k) for k in sorted(r) if k not in ('seconds',)}, sort_keys=True, default=str)
     a, b = {key(r) for r in recomputed}, {key(r) for r in written}
     for missing in sorted(a - b)[:20]:
-        f.fail('ANCHOR_MISSING', json.loads(missing).get('case'), missing[:300])
+        f.fail('ANCHOR_MISSING', json.loads(missing).get('case'), missing)
     for extra in sorted(b - a)[:20]:
-        f.fail('ANCHOR_UNEXPECTED', json.loads(extra).get('case'), extra[:300])
+        f.fail('ANCHOR_UNEXPECTED', json.loads(extra).get('case'), extra)
     for r in recomputed:
         if r.get('status') not in ('ok', 'excluded', 'UNANCHORED_SIMULATOR', 'NOT_REPRESENTED', 'omitted') \
                 and r.get('schema') == 'pokezero.a2.anchor.v1':
-            f.fail('ANCHOR_FAILED', f"{r.get('case')}/{r.get('step')}", json.dumps(r, default=str)[:300])
+            f.fail('ANCHOR_FAILED', f"{r.get('case')}/{r.get('step')}", json.dumps(r, default=str))
     return len(recomputed)
 
 
