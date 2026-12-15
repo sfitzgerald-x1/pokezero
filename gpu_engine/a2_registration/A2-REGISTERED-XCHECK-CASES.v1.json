@@ -1,0 +1,32 @@
+{
+ "name": "A2 registered compiled-vs-eager cross-check cases v1",
+ "frozen_utc": "2026-12-15T04:40:00Z",
+ "registration": "R/A2-SLICE-REGISTRATION-CHOICE.md line 18 (as reviewed, 716c1c47): every step of the eight-row pin_n28 witness and of one short fault witness per family, re-executed eagerly from the same input carry",
+ "readings": {
+  "families": "A2.9 directed-witness families (ACCEPTANCE-PLAN.md A2.9 table)",
+  "mode": "D-vs-D cross-check; W/P not involved (test-scoped --d-only): production compiled D against CPU eager D, from identical carries, both seats, full observation outputs and the successor's observation-relevant carry",
+  "confirmed_by": "R/reviews/REVIEW-EAGER-CROSSCHECK-READINGS-4237ff45-20261215T0434Z.md (sha256 737b133994a877c8cfa50bd7eb79339152b58de0242c46b3d3f2d0e0e178ec54)"
+ },
+ "earns": "ONLY the compiled-versus-eager cross-check. It does not substitute for the separately bound trainer-program equivalence (the three-way check), and it discharges no W/P, independent-anchor or directed-witness parity obligation.",
+ "selection_rule": "per family, the shortest fault-TRIGGERING case by request steps x axis cases, ties by file name; a no-trigger control is never chosen; every step of every axis case is run",
+ "cases": [
+  {"family": "Queued replacement (6, 7, 12) and the eight-row witness", "witness": "pin_n28_spikes_ko_suspended_request", "steps": 5, "axis_cases": 1, "triggering": true, "why": "named by the registration; Spikes-KO simultaneous replacement with a suspended request"},
+  {"family": "PP (difference 1)", "witness": "pin_n3_pressure_sleeptalk_special_targets", "steps": 3, "axis_cases": 3, "triggering": true, "why": "shortest #12220 Pressure + Sleep Talk case (tie with spikes_field, by name); transform_pressure (3x1) is shorter but exercises Transform PP, not the Sleep Talk/Pressure rule"},
+  {"family": "Item possession (8)", "witness": "pin_n4_knockoff_trick_by_knocked_user", "steps": 7, "axis_cases": 2, "triggering": true, "why": "shortest #12374 Knock Off/Trick strip case; wh_knockoff/wh_trick (2-4 steps) are White Herb cases and do not exercise the strip"},
+  {"family": "Bench-before-return sleep (11)", "witness": "pin_n1_slp_sleeptalk_switchout", "steps": 5, "axis_cases": 1, "triggering": true, "why": "the skippedTime refund on switch-out"},
+  {"family": "Encore (3)", "witness": "pin_n2_encore_slower_moved", "steps": 7, "axis_cases": 4, "triggering": true, "why": "the named #11803 slower-Encore-after-moved case; transform_encore_same_turn (3) is a failed Encore (control), transform_encore_next_turn (4) has no guaranteed slower Encorer (Ditto copies Speed)"},
+  {"family": "Transform", "witness": "transform_ditto_mirror", "steps": 2, "axis_cases": 1, "triggering": true, "why": "a successful Transform and a failed re-Transform"},
+  {"family": "Other differences: 2 (White Herb / Intimidate)", "witness": "pin_n1_wh_lead_trace_intimidate", "steps": 1, "axis_cases": 1, "triggering": true, "why": "cause #2 at Turn 0"},
+  {"family": "Other differences: 4 (simultaneous weather)", "witness": "pin_n1_weather_lead_tie", "steps": 1, "axis_cases": 2, "triggering": true, "why": "cause #4 at Turn 0, both tie outcomes"},
+  {"family": "Other differences: 5 (Forecast / Air Lock)", "witness": "pin_n1_forecast_df_airlock_rain", "steps": 4, "axis_cases": 1, "triggering": true, "why": "cause #5 double faint into Rain"},
+  {"family": "Other differences: 9, 10 (drag-in speed)", "witness": "pin_n14_dragin_equal_speed_fresh_swiftswim", "steps": 3, "axis_cases": 2, "triggering": true, "why": "fresh entrant raw vs effective Speed, both tie outcomes"},
+  {"family": "Other differences: 13 (Truant), and D1/D2", "witness": "pin_n11_truant_first_trace", "steps": 4, "axis_cases": 1, "triggering": true, "why": "first Trace of Truant mid-turn; listed under both difference 13 and D1/D2"},
+  {"family": "Other differences: 15 (infatuation, A1)", "witness": "attract_recipient_baton", "steps": 4, "axis_cases": 1, "triggering": true, "why": "infatuation present, not copied by the recipient's Baton Pass"},
+  {"family": "Defect fixes: D4", "witness": "pin_n1_wh_drag_intimidate", "steps": 2, "axis_cases": 1, "triggering": true, "why": "White Herb on drag-in Intimidate"}
+ ],
+ "dispositions": {
+  "14 (Grudge)": "no witness: the census shows it unreachable; stated in the receipt",
+  "D3 (benched Quick Claw roll)": "chance-tape only, with no public line: N/A with that reason"
+ },
+ "total_request_steps": 86
+}

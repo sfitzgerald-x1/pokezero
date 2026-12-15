@@ -760,10 +760,13 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
         ('self_moves', bool(getattr(catalog.masks, 'self_moves', False)) == backend_contract.self_moves),
         ('set_posterior_law', getattr(catalog.masks, 'set_posterior_law', None) == backend_contract.set_posterior_law))
         if not ok]
-    if differing:
+    if differing and not _D_ONLY['on']:
         raise ValueError(f'owning backend contract differs from the catalog in {differing}')
-    factory = Factory(catalog, adapter, law_prior=law_prior, contract=backend_contract)
-    factory.functions.require_catalog(catalog)
+    if _D_ONLY['on']:
+        factory = None                       # --d-only: no W reader is built
+    else:
+        factory = Factory(catalog, adapter, law_prior=law_prior, contract=backend_contract)
+        factory.functions.require_catalog(catalog)
     masks = dict(catalog.masks.__dict__)
     masks['opponent_tendency_stats_block'] = masks.pop('stats_block')
     p_kwargs = dict(showdown_root=showdown_root, node_binary=node, observation_spec=V4_REPLAY_OBSERVATION_SPEC,
@@ -1346,6 +1349,28 @@ def a1_source_rows(case, step, host, battle, lane=0):
     return rows
 
 
+# --d-only (test-scoped; changes no default path): the registered compiled-vs-eager cross-check compares D against D,
+# so no W reader and no P owner is built or fed. Rows then carry no W/P view, and the run records the mode.
+_D_ONLY = {'on': False}
+D_ONLY_MODE = 'D-vs-D cross-check; W/P not involved'
+
+
+class _NoReader:
+    """Stands in for W's owning stream under --d-only: accepts every feed, never refuses, gives no view."""
+    refusal = None
+    adapter = None
+    request_line = None
+
+    class backend:
+        adapter = None
+
+    def feed(self, lines):
+        return None
+
+    def view(self):
+        return None, None
+
+
 class PairObserver:
     """Wraps pin_gate.GameStepObserver (so the comparison digest is the gate's own code) and builds, per request
     boundary, Stage 1 and the D/W/P views. One instance per worker; begin_pair() before each pair."""
@@ -1378,8 +1403,9 @@ class PairObserver:
         self.transcript_checked = bool(getattr(env, 'owner_transcripts', None) is not None)
         self.removed_kinds = Counter()
         self.w_first_step = [None, None]
-        self.streams = [self.readers.factory.backend_game(owner_side=s, stream_id=self._stream_id(),
-                                                          battle_id=f'{case}/p{s+1}') for s in (0, 1)]
+        self.streams = ([_NoReader(), _NoReader()] if _D_ONLY['on'] else
+                        [self.readers.factory.backend_game(owner_side=s, stream_id=self._stream_id(),
+                                                           battle_id=f'{case}/p{s+1}') for s in (0, 1)])
         self.w_lifecycle = [dict(seat=s, owner=f'p{s+1}', battle_id=f'{case}/p{s+1}',
                                  stream_id=getattr(self.streams[s].backend.adapter, 'stream_id', None),
                                  events=[dict(event='reset')]) for s in (0, 1)]
@@ -2808,6 +2834,9 @@ def main(argv=None):
     p.add_argument('--recipe', required=True)
     p.add_argument('--manifest', default=None)
     p.add_argument('--fault', default=None)
+    p.add_argument('--d-only', action='store_true',
+                   help='test-scoped: D only (no W reader, no P owner) for the registered D compiled-vs-eager '
+                        'cross-check; requires --trial; recorded in run.json')
     p.add_argument('--out', required=True)
     p.add_argument('--workers', type=int, default=1)
     p.add_argument('--anchors', action='store_true', help='run the simulator-truth anchors on every boundary')
@@ -2865,7 +2894,11 @@ def main(argv=None):
     fault_record = None
     pre_tick_hook = None
     p_factory = None
-    if not a.no_p:
+    if a.d_only:
+        if not a.trial:
+            raise SystemExit('--d-only is test-scoped: it requires --trial')
+        _D_ONLY['on'] = True
+    if not a.no_p and not a.d_only:
         from .a2_python_view import PythonOwner as p_factory
     if a.fault:
         from . import a2_faults            # test-only; installed before anything compiles
@@ -2913,6 +2946,7 @@ def main(argv=None):
         metadata = json.loads(archive['metadata_utf8'].tobytes())
         pool = {k: archive[k] for k in archive.files if k != 'metadata_utf8'}
     header = dict(schema=SCHEMA_RUN, source_tree=source_tree, recipe=recipe, fault=fault_record,
+                  mode=D_ONLY_MODE if a.d_only else None,
                   pool_sha256=hashlib.sha256(Path(a.pool).read_bytes()).hexdigest(), gate_settings=GATE_SETTINGS,
                   forced_actor='the collector tick runs with its actor forward replaced by forced logits that select '
                                "the gate driver's action; observation tensors, masks and row selection are unchanged",
