@@ -481,6 +481,49 @@ class RawPolicy(OwnedProvider):
         return bound
 
 
+def require_contract_simulator_revision(contract, *, env=None, showdown_root=None,
+                                        context='simulator replay'):
+    """Verify that a real-simulator env or checkout derives ``contract.showdown_revision``.
+
+    Reads ``contract`` exclusively through ``ActorContract`` class methods (rule 9b), validates
+    that its ``showdown_revision`` is a registered simulator revision, and refuses with
+    ``SimulatorRevisionError`` when the env's derived ``_simulator_revision`` (and its belief
+    ledger's ``simulator_revision``) or ``checkout_simulator_revision(showdown_root)`` is missing
+    or differs from ``contract.showdown_revision``.
+    """
+    from .belief import SimulatorRevisionError, _registered_simulator_revision
+    from .local_showdown import checkout_simulator_revision
+    if type(contract) is not ActorContract:
+        raise SimulatorRevisionError(
+            f'{context}: exact ActorContract required, got {type(contract).__name__}')
+    try:
+        ActorContract.require_set_source_fields(contract)
+        identity = ActorContract.identity(contract)
+    except ValueError as exc:
+        raise SimulatorRevisionError(f'{context}: {exc}') from exc
+    expected = identity.get('showdown_revision')
+    if expected is None:
+        raise SimulatorRevisionError(f'{context}: ActorContract lacks showdown_revision')
+    expected = _registered_simulator_revision(expected)
+    if env is not None:
+        actual = getattr(env, '_simulator_revision', None)
+        ledger = getattr(env, '_belief_engine', None)
+        if ledger is not None and getattr(ledger, 'simulator_revision', None) != actual:
+            raise SimulatorRevisionError(
+                f'{context}: env belief ledger simulator_revision '
+                f'{getattr(ledger, "simulator_revision", None)!r} differs from env revision {actual!r}')
+    elif showdown_root is not None:
+        actual = checkout_simulator_revision(showdown_root)
+    else:
+        raise SimulatorRevisionError(
+            f'{context}: env or showdown_root required to verify simulator revision')
+    if type(actual) is not str or actual != expected:
+        raise SimulatorRevisionError(
+            f'{context}: contract requires simulator revision {expected}, '
+            f'but checkout/env derived {actual!r}')
+    return expected
+
+
 class PythonBackend(OwnedProvider):
     """Production incremental parser/encoder over one actual owning history."""
     def __init__(self, contract, *, config, battle_id, owner, stream_id):
@@ -501,6 +544,7 @@ class PythonBackend(OwnedProvider):
             and getattr(config.feature_masks, 'set_posterior_law', None) == contract.set_posterior_law
             and config.set_belief_source is True, 'Python encoder contract differs')
         self.owner, self.env = owner, LocalShowdownEnv(config)   # a declared env checks its own reader when built
+        require_contract_simulator_revision(contract, env=self.env, context='PythonBackend')
         _require(self.env._process is None and self.env._battle_token is None
             and self.env._belief_set_source.metadata.source_hash == contract.belief_set_source_hash,
             'fresh process-free bound Python source required')
@@ -542,6 +586,7 @@ class PythonBackend(OwnedProvider):
         if (object.__getattribute__(self.contract, 'set_source') is not None or declares_set_source(self.env.config)
                 or self.env._declared_source is not None):
             self._check_declared()
+        require_contract_simulator_revision(self.contract, env=self.env, context='PythonBackend')
         _require(self.env._process is None and self.env._battle_token is None
             and self.env._belief_set_source.metadata.source_hash == self.contract.belief_set_source_hash
             and _vocab_sha(self.env.config.category_vocab) == self.contract.category_vocab_sha256
@@ -554,6 +599,46 @@ class PythonBackend(OwnedProvider):
     def close(self):
         _require(self.env._process is None and self.env._battle_token is None, 'unexpected simulator ownership')
 
+
+
+class PythonReferenceBackend(PythonBackend):
+    """A comparison's REFERENCE-ONLY Python view: the production PythonBackend, which alone may encode under a declared
+    set-posterior law (showdown.PythonLawNotThreaded), because its product never reaches a forward pass. It holds the
+    one reference capability and presents it only around its own encode; every actor refuses it by exact type
+    (require_servable_backend), so it cannot serve. It exists only for the observation-parity comparison."""
+    def encode(self, snapshot):
+        from . import showdown
+        token = showdown._LAW_REFERENCE.set((_LAW_REFERENCE_CAPABILITY, self))
+        try:
+            return PythonBackend.encode(self, snapshot)
+        finally:
+            showdown._LAW_REFERENCE.reset(token)
+
+
+def _issue_reference_capability():
+    from .showdown import _issue_law_reference_capability
+    return _issue_law_reference_capability()
+
+
+_LAW_REFERENCE_CAPABILITY = _issue_reference_capability()
+
+
+def require_servable_backend(contract, backend, *, context):
+    """The backend an actor is about to serve with: never the reference-only Python view, and never a Python backend
+    under a declared set-posterior law (showdown.PythonLawNotThreaded: lifted only by threading the law into the
+    Python reader and passing the observation-parity leg with the Python view fully gated)."""
+    from .showdown import PYTHON_LAW_NOT_THREADED, PythonLawNotThreaded, require_serving_law_threaded
+    if type(backend) is PythonReferenceBackend:
+        raise PythonLawNotThreaded(f'{PYTHON_LAW_NOT_THREADED}: {context}: a reference-only Python view cannot serve '
+                                   f'an actor')
+    if isinstance(backend, PythonBackend):
+        # Keyed on the contract AND on the masks the backend's env encodes with: either one declaring a law refuses,
+        # so a contract and masks that disagree cannot serve a law-less Python view.
+        ActorContract.require_set_source_fields(contract)
+        require_serving_law_threaded(object.__getattribute__(contract, 'set_posterior_law'), context=context)
+        env = getattr(backend, 'env', None)
+        masks = getattr(getattr(env, 'config', None), 'feature_masks', None)
+        require_serving_law_threaded(getattr(masks, 'set_posterior_law', None), context=context + ' (encoder masks)')
 
 class JaxBackend(OwnedProvider):
     """Public fold, own requests, and explicit non-feature terminal lifecycle."""
@@ -738,6 +823,7 @@ class LiveProtocolActor:
         self.status = 'ACTIVE'
         try:
             self._backend = self.backend_factory(self.contract,battle_id=battle_id,owner=owner,stream_id=stream_id)
+            require_servable_backend(self.contract, self._backend, context='LiveProtocolActor')
             self._policy = self.policy_factory(self.contract)
             _require(isinstance(self._backend,OwnedProvider) and isinstance(self._policy,RawPolicy),
                      'owned backend and common raw policy required')

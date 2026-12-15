@@ -81,6 +81,12 @@ class _Stop(Exception):
     pass
 
 
+def _engine_revision():
+    """The GPU engine's mechanics revision: every device entry point refuses any other, and an undeclared one, by name."""
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    return ENGINE_MECHANICS_REVISION
+
+
 class RegistryReadTests(unittest.TestCase):
     """Every lookup PR 2 adds reads the lineage record through set_source.lineage(), which refuses a tampered entry."""
     def test_a_tampered_record_is_refused_by_every_lookup(self):
@@ -503,12 +509,21 @@ class PlanAndRuntimeTests(unittest.TestCase):
                 v5_run._run(on, self.root / 'run', backend=None)
             self.assertIn(f"declaring set source '{DEC}' trains on the V2 fused route only", str(caught.exception))
         inputs = _Sealed(plan=NS(self_moves=False, set_posterior_law=None, set_source=DEC, pool_sha256='p' * 64))
-        with self.assertRaisesRegex(ValueError, 'declaring a set source collects on the device route only'):
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+        # The device-table route refuses a plan without the engine's mechanics revision by name, before its own checks.
+        with self.assertRaisesRegex(EngineMechanicsMismatch, r'v5_worker\.prepare_runtime: .*undeclared mechanics revision'):
             w.prepare_runtime(inputs)
+        on_engine = _Sealed(plan=NS(self_moves=False, set_posterior_law=None, set_source=DEC,
+                                    mechanics_revision=_engine_revision(), pool_sha256='p' * 64))
+        with self.assertRaisesRegex(ValueError, 'declaring a set source collects on the device route only'):
+            w.prepare_runtime(on_engine)
         with self.assertRaisesRegex(ValueError, 'declaring a set source collects on the device route only'):
             python.prepare(inputs)
+        declared_runtime = dict(self.runtime, set_source=dict(name=DEC, root='/unit/december'))
+        with self.assertRaisesRegex(EngineMechanicsMismatch, r'v5_worker\._prepare_runtime: .*undeclared mechanics revision'):
+            w._prepare_runtime(declared_runtime, {}, expected_pool_sha256='p' * 64)
         with self.assertRaisesRegex(ValueError, 'declaring a set source collects on the device route only'):
-            w._prepare_runtime(dict(self.runtime, set_source=dict(name=DEC, root='/unit/december')), {}, expected_pool_sha256='p' * 64)
+            w._prepare_runtime(dict(declared_runtime, mechanics_revision=_engine_revision()), {}, expected_pool_sha256='p' * 64)
 
 
 def _frozen_as_compile_encoder_freezes(dex):
@@ -525,12 +540,27 @@ def _frozen_as_compile_encoder_freezes(dex):
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
 class DeviceRuntimeTests(unittest.TestCase):
     def inputs(self, *, plan_source=DEC, runtime_source=DEC):
-        runtime = dict(showdown=dict(root='/unit/showdown', compiled_tree_sha256='d' * 64),
+        # The device route admits only the engine's mechanics revision (refusing an undeclared one by name), so the plan,
+        # the runtime and its mechanics checkout declare it; the set-source checks below are then the ones exercised.
+        from pokezero import mechanics_revision
+        engine = _engine_revision()
+        runtime = dict(showdown=dict(root='/unit/showdown', compiled_tree_sha256='d' * 64, commit=engine),
                        constructor_pool=dict(path='/unit/pool.npz', sha256='p' * 64), source_commit='s' * 40)
+        mechanics_revision.write_declaration(runtime, engine)
         if runtime_source is not None:
             runtime['set_source'] = dict(name=runtime_source, root='/unit/december')
-        return NS(runtime=runtime, plan=NS(pool_sha256='p' * 64, set_source=plan_source),
+        return NS(runtime=runtime, plan=NS(pool_sha256='p' * 64, set_source=plan_source, mechanics_revision=engine),
                   vocabulary=dict(tokens=['a'], oov_buckets=1, aliases={}))
+
+    def test_an_undeclared_mechanics_revision_is_refused_by_name(self):
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+        from pokezero import v5_worker as w
+        inputs = self.inputs()
+        undeclared = NS(runtime={k: v for k, v in inputs.runtime.items() if k != 'mechanics_revision'},
+                        plan=NS(pool_sha256='p' * 64, set_source=DEC), vocabulary=inputs.vocabulary)
+        with mock.patch.object(w, 'declared_tables', side_effect=_past('declared tables built')), \
+                self.assertRaisesRegex(EngineMechanicsMismatch, r'v5_worker\.prepare_device_runtime runtime: .*undeclared'):
+            w.prepare_device_runtime(undeclared)
 
     def test_a_runtime_on_another_set_source_is_refused(self):
         from pokezero import v5_worker as w
@@ -558,8 +588,11 @@ class DeviceRuntimeTests(unittest.TestCase):
                 w.prepare_device_runtime(self.inputs())
         self.assertIn(f"constructor pool: drawn by generator None, not by the declared set source '{DEC}'", str(caught.exception))
 
-    def test_an_undeclared_run_refuses_a_pool_drawn_by_a_declared_generator(self):
-        """The absent direction: a pool header recording a declared pin's generator under a run that declares none."""
+    def test_an_undeclared_device_runtime_refuses_by_name_before_reading_pool(self):
+        """On the December GPU engine, an undeclared device runtime is refused by EngineMechanicsMismatch
+        at entry before opening any pool (declared pool-generator mismatches remain covered by
+        test_a_pool_from_another_generator_is_refused)."""
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
         from pokezero import v5_worker as w
         from pokezero.live_protocol_actor import ActorContract
         source = NS(metadata=NS(source_hash=ActorContract.champion().belief_set_source_hash))
@@ -568,6 +601,9 @@ class DeviceRuntimeTests(unittest.TestCase):
                        {'set_generator': dict(obj)}, {'set_generator_sha256': set_source.set_generator_sha256(obj)}):
             with self.subTest(keys=sorted(header)):
                 pool = NS(metadata=lambda header=header: dict(compiled_tree=dict(sha256='d' * 64), **header))
+                base = self.inputs(plan_source=None, runtime_source=None)
+                undeclared = NS(runtime={k: v for k, v in base.runtime.items() if k != 'mechanics_revision'},
+                                plan=NS(pool_sha256='p' * 64, set_source=None), vocabulary=base.vocabulary)
                 with (mock.patch.object(w, 'verify_mechanics_checkout', side_effect=_past('checkout verified')),
                       mock.patch.object(w, 'declared_tables', return_value=None),   # undeclared: no declared tables
                       mock.patch('pokezero.randbat.load_gen3_randbat_source_cached', return_value=source),
@@ -577,10 +613,8 @@ class DeviceRuntimeTests(unittest.TestCase):
                       mock.patch('gpu_engine.source_provenance.load_constructor_pool', return_value=pool),
                       mock.patch('gpu_engine.source_provenance._pool', return_value=dict(pool_sha256='p' * 64)),
                       mock.patch('gpu_engine.v5_device_backend.prepare', side_effect=_past('device tables prepared'))):
-                    with self.assertRaises(ValueError) as caught:
-                        w.prepare_device_runtime(self.inputs(plan_source=None, runtime_source=None))
-                self.assertIn("constructor pool: drawn by a declared set source's generator, but this run declares no "
-                              "set source", str(caught.exception))
+                    with self.assertRaisesRegex(EngineMechanicsMismatch, r'v5_worker\.prepare_device_runtime runtime: .*undeclared'):
+                        w.prepare_device_runtime(undeclared)
 
     def test_a_declared_source_that_is_not_the_lineages_is_refused(self):
         from pokezero import v5_worker as w
@@ -1096,16 +1130,26 @@ class TrainingLaunchTests(unittest.TestCase):
         self.assertIn(f"training launch: set source '{DEC}' is declared without a mechanics revision", str(caught.exception))
 
     def test_both_declared_and_neither_declared_are_admitted_past_the_check(self):
+        """Both declared, on the engine's mechanics revision, passes the launch check. Neither declared also passes the launch
+        check, and is then refused by name because the GPU engine runs only its own mechanics revision."""
         from gpu_engine import v2_fused
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+        from pokezero import mechanics_revision
+        engine = _engine_revision()
         args = NS(config=None, material=None, declaration='/unit/d.json', declaration_sha256='a' * 64, runtime='/unit/r.json',
                   runtime_sha256='b' * 64, plan_arm='B0')
-        with _registered(REV):
-            for set_source_name, revision in ((None, None), (DEC, REV)):
-                inputs = NS(plan=NS(set_source=set_source_name, mechanics_revision=revision), runtime={}, gender_policy=None)
-                with self.subTest(set_source=set_source_name, mechanics=revision), \
-                        mock.patch('pokezero.v5_worker.load_inputs', return_value=inputs), \
-                        mock.patch('pokezero.v5_worker._probe', side_effect=_Stop), self.assertRaises(_Stop):
-                    v2_fused.prepare(args)
+        for set_source_name, revision in ((None, None), (DEC, engine)):
+            runtime = mechanics_revision.write_declaration({}, revision)
+            inputs = NS(plan=NS(set_source=set_source_name, mechanics_revision=revision), runtime=runtime, gender_policy=None)
+            with self.subTest(set_source=set_source_name, mechanics=revision), \
+                    mock.patch('pokezero.v5_worker.load_inputs', return_value=inputs), \
+                    mock.patch('pokezero.v5_worker._probe', side_effect=_Stop):
+                if revision is None:
+                    with self.assertRaisesRegex(EngineMechanicsMismatch, r'v2_fused\.prepare runtime: .*undeclared'):
+                        v2_fused.prepare(args)
+                else:
+                    with self.assertRaises(_Stop):
+                        v2_fused.prepare(args)
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -1116,20 +1160,26 @@ class FusedActorTests(unittest.TestCase):
         def load(*args, **kwargs):
             seen.update(kwargs)
             raise _Stop
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+        engine = _engine_revision()
         snapshot = NS(archive='a.npz', archive_sha256='a' * 64, checkpoint_sha256='b' * 64, iteration=2)
         for name in (None, DEC):
+            # A plan without the engine's mechanics revision is refused by name before the archive is read.
             plan = NS(model=NS(category_vocabulary_sha256='c' * 64, label_vocabulary=NS(sha256='d' * 64)),
                       self_moves=False, set_posterior_law=None, set_source=name)
-            with mock.patch('gpu_engine.v5_model.load', side_effect=load), self.assertRaises(_Stop):
+            seen.clear()
+            with self.subTest(set_source=name, mechanics=None), \
+                    mock.patch('gpu_engine.v5_model.load', side_effect=_past('archive read')), \
+                    self.assertRaisesRegex(EngineMechanicsMismatch, r'v2_fused\.load_actor: .*undeclared'):
+                v2_fused.load_actor(plan, snapshot, '/unit')
+            # On the engine's revision the plan's set source and mechanics revision both reach the choke point.
+            plan = NS(model=NS(category_vocabulary_sha256='c' * 64, label_vocabulary=NS(sha256='d' * 64)),
+                      self_moves=False, set_posterior_law=None, set_source=name, mechanics_revision=engine)
+            with self.subTest(set_source=name, mechanics=engine), \
+                    mock.patch('gpu_engine.v5_model.load', side_effect=load), self.assertRaises(_Stop):
                 v2_fused.load_actor(plan, snapshot, '/unit')
             self.assertEqual(seen['expected_set_source'], name)
-            self.assertIsNone(seen['expected_mechanics_revision'])
-        with _registered(REV):
-            plan = NS(model=NS(category_vocabulary_sha256='c' * 64, label_vocabulary=NS(sha256='d' * 64)),
-                      self_moves=False, set_posterior_law=None, set_source=None, mechanics_revision=REV)
-            with mock.patch('gpu_engine.v5_model.load', side_effect=load), self.assertRaises(_Stop):
-                v2_fused.load_actor(plan, snapshot, '/unit')
-            self.assertEqual(seen['expected_mechanics_revision'], REV)
+            self.assertEqual(seen['expected_mechanics_revision'], engine)
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -1485,12 +1535,24 @@ class MechanicsPlanAndRuntimeTests(unittest.TestCase):
             self.assertIn(f'declaring mechanics revision {REV} trains on the V2 fused route only', str(caught.exception))
             inputs = _Sealed(plan=NS(self_moves=False, set_posterior_law=None, set_source=None, mechanics_revision=REV,
                                      pool_sha256='p' * 64))
-            for route in (w.prepare_runtime, python.prepare):
-                with self.subTest(route=route.__name__), \
-                        self.assertRaisesRegex(ValueError, 'declaring a mechanics revision collects on the device route only'):
-                    route(inputs)
-            with self.assertRaisesRegex(ValueError, 'declaring a mechanics revision collects on the device route only'):
+            from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+            # The device-table route admits only the engine's mechanics revision, refusing any other by name first.
+            with self.subTest(route='prepare_runtime'), self.assertRaisesRegex(
+                    EngineMechanicsMismatch, rf"v5_worker\.prepare_runtime: .*received mechanics revision '{REV}'"):
+                w.prepare_runtime(inputs)
+            with self.subTest(route='prepare'), \
+                    self.assertRaisesRegex(ValueError, 'declaring a mechanics revision collects on the device route only'):
+                python.prepare(inputs)
+            with self.assertRaisesRegex(EngineMechanicsMismatch,
+                                        rf"v5_worker\._prepare_runtime: .*received mechanics revision '{REV}'"):
                 w._prepare_runtime(dict(self.runtime, mechanics_revision=REV), {}, expected_pool_sha256='p' * 64)
+        # On the engine's own (registered) revision, both device-table routes still refuse a declared plan or runtime.
+        on_engine = _Sealed(plan=NS(self_moves=False, set_posterior_law=None, set_source=None,
+                                    mechanics_revision=_engine_revision(), pool_sha256='p' * 64))
+        with self.assertRaisesRegex(ValueError, 'declaring a mechanics revision collects on the device route only'):
+            w.prepare_runtime(on_engine)
+        with self.assertRaisesRegex(ValueError, 'declaring a mechanics revision collects on the device route only'):
+            w._prepare_runtime(dict(self.runtime, mechanics_revision=_engine_revision()), {}, expected_pool_sha256='p' * 64)
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -1779,6 +1841,8 @@ class EvaluatorBindingTests(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             for patch in (mock.patch.object(evaluation.Artifact, 'document', side_effect=[runtime, vocabulary]),
                           mock.patch.dict(os.environ, environ or {}),
+                          mock.patch('pokezero.local_showdown.checkout_simulator_revision',
+                                     return_value=contract.showdown_revision),
                           mock.patch('pokezero.declared_binding.verify_mechanics_checkout', mocks.verify),
                           mock.patch('pokezero.declared_binding.checked_dex', mocks.check),
                           mock.patch('pokezero.v5_worker.declared_tables', mocks.tables),
@@ -1843,15 +1907,15 @@ class EvaluatorBindingTests(unittest.TestCase):
                           self.refusal(self.runtime(), self.protocol(), str(root / 'none.npz')))
         # the values load_factory compares the bound archive with, and the contract, are the RUNTIME's own objects
         # (the archive's unbound read is only a diagnostic: here it agrees by value, as distinct objects)
-        with _registered(REV):
-            runtime = self.runtime(REV)
-            steps, kwargs, _, _ = self.run_factory(runtime, self.protocol(), archive=(DEC[:3] + DEC[3:], REV[:4] + REV[4:]))
-            self.assertIs(kwargs.get('expected_set_source'), runtime['set_source']['name'])
-            self.assertIs(kwargs.get('expected_mechanics_revision'), runtime['mechanics_revision'])
-            self.assertEqual((kwargs['contract'].set_source, kwargs['contract'].mechanics_revision), (DEC, REV))
-            # the run's law (off here) is stated to the loader, so a declared archive's law is compared, never skipped
-            self.assertIn('expected_set_posterior_law', kwargs)
-            self.assertIsNone(kwargs['expected_set_posterior_law'])
+        engine = _engine_revision()
+        runtime = self.runtime(engine)
+        steps, kwargs, _, _ = self.run_factory(runtime, self.protocol(), archive=(DEC[:3] + DEC[3:], engine[:4] + engine[4:]))
+        self.assertIs(kwargs.get('expected_set_source'), runtime['set_source']['name'])
+        self.assertIs(kwargs.get('expected_mechanics_revision'), runtime['mechanics_revision'])
+        self.assertEqual((kwargs['contract'].set_source, kwargs['contract'].mechanics_revision), (DEC, engine))
+        # the run's law (off here) is stated to the loader, so a declared archive's law is compared, never skipped
+        self.assertIn('expected_set_posterior_law', kwargs)
+        self.assertIsNone(kwargs['expected_set_posterior_law'])
 
     def test_an_undeclared_runtime_refuses_an_archive_that_declares_a_set_source(self):
         from pokezero import v5_evaluation as evaluation
@@ -1883,9 +1947,10 @@ class EvaluatorBindingTests(unittest.TestCase):
 
     def test_both_paths_verify_the_checkout_before_reading_it(self):
         from pokezero.live_protocol_actor import ActorContract
-        with tempfile.TemporaryDirectory() as directory, _registered(REV):
+        engine = _engine_revision()
+        with tempfile.TemporaryDirectory() as directory:
             out = Path(directory)
-            for mechanics in (REV, None):
+            for mechanics in (engine, None):
                 runtime = self.runtime(mechanics)
                 (out / 'source.json').write_text(json.dumps(dict(commit=runtime['source_commit'],
                                                                  archive_sha256=runtime['source_archive_sha256'])))
@@ -1902,7 +1967,7 @@ class EvaluatorBindingTests(unittest.TestCase):
                         # a declared set source on undeclared mechanics: the effective (champion) checkout is verified
                         self.assertEqual(args[1], ActorContract.for_set_source(DEC, mechanics))
                         self.assertEqual(args[1].showdown_revision,
-                                         REV if mechanics else ActorContract.champion().showdown_revision)
+                                         engine if mechanics else ActorContract.champion().showdown_revision)
                         self.assertEqual(kw, dict(context='evaluation runtime'))
                         self.assertIs(mocks.tables.call_args.kwargs.get('checkout'), mocks.checkout)
                         self.assertIs(mocks.check.call_args.args[0], mocks.checkout)
@@ -1928,23 +1993,23 @@ class EvaluatorBindingTests(unittest.TestCase):
                 self.assertIn('a declared evaluation needs a request bound to its run declaration', str(caught.exception))
 
     def test_the_expected_label_vocabulary_is_the_lineages(self):
-        with _registered(REV):
-            self.assertIn(f"evaluation protocol: the expected label vocabulary is not set source '{DEC}''s lineage's",
-                          self.refusal(self.runtime(REV), dict(self.protocol(), label_vocabulary_sha256='0' * 64)))
-            _, kwargs, _, _ = self.run_factory(self.runtime(REV), self.protocol(), archive=(DEC, REV))
-            self.assertEqual(kwargs['expected_label_vocabulary_sha256'], self.LABEL)
+        engine = _engine_revision()
+        self.assertIn(f"evaluation protocol: the expected label vocabulary is not set source '{DEC}''s lineage's",
+                      self.refusal(self.runtime(engine), dict(self.protocol(), label_vocabulary_sha256='0' * 64)))
+        _, kwargs, _, _ = self.run_factory(self.runtime(engine), self.protocol(), archive=(DEC, engine))
+        self.assertEqual(kwargs['expected_label_vocabulary_sha256'], self.LABEL)
 
     def test_the_calculator_commitment_is_the_protocols(self):
-        with _registered(REV):
-            _, kwargs, _, _ = self.run_factory(self.runtime(REV), self.protocol(v5_calc_sha256=self.CALC), archive=(DEC, REV))
-            self.assertEqual(kwargs.get('expected_v5_calc_sha256'), self.CALC)
-            # a declared protocol without one: none is passed, so load refuses any calculator the archive carries
-            _, kwargs, _, _ = self.run_factory(self.runtime(REV), self.protocol(), archive=(DEC, REV))
-            self.assertNotIn('expected_v5_calc_sha256', kwargs)
-            for bad in ('A' * 64, '9' * 63, b'9' * 64, None):
-                with self.subTest(value=bad):
-                    self.assertIn('evaluation protocol: v5_calc_sha256 is an exact sha256 hex str',
-                                  self.refusal(self.runtime(REV), self.protocol(v5_calc_sha256=bad)))
+        engine = _engine_revision()
+        _, kwargs, _, _ = self.run_factory(self.runtime(engine), self.protocol(v5_calc_sha256=self.CALC), archive=(DEC, engine))
+        self.assertEqual(kwargs.get('expected_v5_calc_sha256'), self.CALC)
+        # a declared protocol without one: none is passed, so load refuses any calculator the archive carries
+        _, kwargs, _, _ = self.run_factory(self.runtime(engine), self.protocol(), archive=(DEC, engine))
+        self.assertNotIn('expected_v5_calc_sha256', kwargs)
+        for bad in ('A' * 64, '9' * 63, b'9' * 64, None):
+            with self.subTest(value=bad):
+                self.assertIn('evaluation protocol: v5_calc_sha256 is an exact sha256 hex str',
+                              self.refusal(self.runtime(engine), self.protocol(v5_calc_sha256=bad)))
         self.assertIn('evaluation protocol: v5_calc_sha256 is accepted only beside a runtime that declares',
                       self.refusal(self.runtime(name=None), self.protocol(v5_calc_sha256=self.CALC)))
 
@@ -1973,6 +2038,8 @@ class EvaluatorBindingTests(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             for patch in (mock.patch.object(evaluation.Artifact, 'document',
                                             side_effect=[runtime, dict(tokens=['x'], oov_buckets=1, aliases={})]),
+                          mock.patch('pokezero.local_showdown.checkout_simulator_revision',
+                                     return_value=champion.showdown_revision),
                           mock.patch('pokezero.declared_binding.verify_mechanics_checkout', verify),
                           mock.patch('pokezero.declared_binding.check_checkout', check),
                           mock.patch('pokezero.declared_binding.checked_dex', check),
@@ -2508,38 +2575,56 @@ class FusedCalculatorFlagTests(unittest.TestCase):
 
     def prepare(self, plan, args):
         from gpu_engine import v2_fused
-        inputs = NS(plan=plan, runtime={}, gender_policy=None)
+        from pokezero import mechanics_revision
+        runtime = mechanics_revision.write_declaration({}, getattr(plan, 'mechanics_revision', None))
+        inputs = NS(plan=plan, runtime=runtime, gender_policy=None)
         with mock.patch('pokezero.v5_worker.load_inputs', return_value=inputs), \
                 mock.patch('pokezero.v5_worker._probe', side_effect=_StopHere):
             return v2_fused.prepare(args)
 
     def plans(self):
-        return {'set source and mechanics': NS(set_source=DEC, mechanics_revision=REV, v5_calc_sha256='d' * 64),
-                'mechanics only': NS(set_source=None, mechanics_revision=REV, v5_calc_sha256=None),
+        engine = _engine_revision()
+        return {'set source and mechanics': NS(set_source=DEC, mechanics_revision=engine, v5_calc_sha256='d' * 64),
+                'mechanics only': NS(set_source=None, mechanics_revision=engine, v5_calc_sha256=None),
                 'commitment only': NS(set_source=None, mechanics_revision=None, v5_calc_sha256='d' * 64)}
 
     def test_the_december_calculator_flags_pass_admission(self):
-        with _registered(REV):
-            args = self.args(*DECEMBER_CALCULATOR_FLAGS)
-            for label, plan in self.plans().items():
-                with self.subTest(plan=label), self.assertRaises(_StopHere):   # reached the probe: admitted
-                    self.prepare(plan, args)
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+        args = self.args(*DECEMBER_CALCULATOR_FLAGS)
+        for label, plan in self.plans().items():
+            with self.subTest(plan=label):
+                if plan.mechanics_revision is None:
+                    with self.assertRaisesRegex(EngineMechanicsMismatch, r'v2_fused\.prepare runtime: .*undeclared'):
+                        self.prepare(plan, args)
+                else:
+                    with self.assertRaises(_StopHere):   # reached the probe: admitted
+                        self.prepare(plan, args)
 
     def test_a_declared_plan_refuses_the_unbound_calculator_flags(self):
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
         cases = {'--damage-calc': ('--damage-calc', 'v1'), '--damage-calc-cudagraph': ('--damage-calc-cudagraph',),
                  '--v5-calc-cudagraph': ('--v5-calc-cudagraph',), "--v5-calc-store 'torch'": ('--v5-calc-store', 'torch')}
-        with _registered(REV):
-            for flag, extra in cases.items():
-                args = self.args(*extra)
-                for label, plan in self.plans().items():
-                    with self.subTest(flag=flag, plan=label), self.assertRaises(ValueError) as caught:
-                        self.prepare(plan, args)
-                    self.assertIn(f'training launch: {flag} ', str(caught.exception))
+        for flag, extra in cases.items():
+            args = self.args(*extra)
+            for label, plan in self.plans().items():
+                with self.subTest(flag=flag, plan=label):
+                    if plan.mechanics_revision is None:
+                        with self.assertRaisesRegex(EngineMechanicsMismatch, r'v2_fused\.prepare runtime: .*undeclared'):
+                            self.prepare(plan, args)
+                    else:
+                        with self.assertRaises(ValueError) as caught:
+                            self.prepare(plan, args)
+                        self.assertIn(f'training launch: {flag} ', str(caught.exception))
 
-    def test_an_undeclared_plan_takes_every_calculator_flag_as_before(self):
+    def test_an_undeclared_fused_plan_is_refused_before_calculator_flags(self):
+        """On the December GPU engine, v2_fused.prepare refuses undeclared plans with EngineMechanicsMismatch
+        before admitting any calculator flag; declared plans exercise all calculator-flag admissions and
+        refusals in the two tests above."""
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
         plan = NS(set_source=None, mechanics_revision=None, v5_calc_sha256=None)
         for extra in (('--damage-calc', 'v1', '--damage-calc-cudagraph'), ('--v5-calc-store', 'torch', '--v5-calc-cudagraph')):
-            with self.subTest(flags=extra), self.assertRaises(_StopHere):
+            with self.subTest(flags=extra), self.assertRaisesRegex(EngineMechanicsMismatch,
+                                                                   r'v2_fused\.prepare runtime: .*undeclared'):
                 self.prepare(plan, self.args(*extra))
 
     def test_a_config_carrying_an_uncarried_declaration_key_is_refused_by_presence(self):

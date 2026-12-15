@@ -722,6 +722,8 @@ def _factory(protocol,request,*,compute_dtype='bfloat16',cpu_only=False,allow_ma
         original=ActorContract.for_set_source(set_source,mechanics)
         _require_undeclared_checkout(runtime,original,compiled['sha256'],set_source=set_source,mechanics=mechanics)
     vocabulary=Artifact(**runtime['category_vocabulary']).document()
+    from .live_protocol_actor import require_contract_simulator_revision
+    require_contract_simulator_revision(original,showdown_root=runtime['showdown']['root'],context='v5_evaluation')
     v=CategoryVocabulary(tuple(vocabulary['tokens']),vocabulary['oov_buckets'],vocabulary['aliases'])
     if _vocab_sha(v)!=original.category_vocab_sha256:raise ValueError('original categorical row order required')
     if set_source is None:

@@ -113,6 +113,10 @@ async def load_and_run(config,archive,*,catalog,contract,expected_archive_sha256
     """Actual explicit archive load -> owning actor -> original FP game body."""
     if enable_v5 is not True:raise ValueError('explicit v5 FP enablement required')
     _refuse_declared(contract)   # the caller's side; a declared archive refuses in load_factory (expected: none)
+    from .live_protocol_actor import require_contract_simulator_revision
+    if config is not None:
+        require_contract_simulator_revision(contract,showdown_root=config.showdown_root,
+            context='v5_foulplay.load_and_run')
     import jax
     from gpu_engine.v5_live_protocol import load_factory   # V2 self_moves: it serves the archive as declared
     # Own matched main-thread setup, restoring it when this explicit call ends.

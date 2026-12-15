@@ -125,12 +125,16 @@ def read_journal(manifest):
 
 def prepare_context(worker, config, runtime, *, arm):
     """Use original factories; runtime/precision probe failures are fatal."""
+    from gpu_engine.mechanics_guard import refuse_regression_fixture_world, require_metadata_engine_mechanics
+    refuse_regression_fixture_world(config, runtime, context='fresh200_driver.prepare_context')
+    require_metadata_engine_mechanics(runtime, context='fresh200_driver.prepare_context')
     from pokezero import v5_run as runs, v5_contract as contract, v5_device_smoke as smoke
     labels = contract.LabelVocabulary(**worker._record(config['labels']))
     profile, vocabulary, gender, category = worker._runtime_metadata(runtime, expected_pool_sha256=config['bank']['pool_sha256'])
     if gender is None:raise ValueError('original prospective gender policy required')
     worker._source(runtime);worker._memory(runtime['memory_policy'], apply=True);worker._probe(runtime)
-    plan = smoke.build_plan(config['bank'], profile, labels, category, arm=arm, iterations=1)
+    plan = smoke.build_plan(config['bank'], profile, labels, category, arm=arm, iterations=1,
+        set_source=config.get('set_source'), mechanics_revision=config.get('mechanics_revision'))
     inputs = worker.Inputs(plan, profile, json.dumps(runtime), json.dumps(vocabulary), json.dumps(gender), runs._sha(plan.manifest()))
     prepared, pool, _, _ = worker.prepare_device_runtime(inputs)
     return dict(config=config, runtime=runtime, plan=plan, prepared=prepared, pool=pool, gender=gender)

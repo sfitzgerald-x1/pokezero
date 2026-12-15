@@ -93,6 +93,9 @@ def render_markdown(result):
 
 def measure(pool_path,weights_path,expected_pool_sha,*,batches=(256,1024,2048,8192),
             warmup=5,repeats=100,max_requests=1000):
+    from .mechanics_guard import (refuse_regression_fixture_world, require_metadata_engine_mechanics,
+        require_pool_engine_mechanics)
+    refuse_regression_fixture_world(pool_path, weights_path, context='benchmark_games.measure')
     # Import only at execution: the champion port is a separately reviewed PR.
     from . import champion
     if (not batches or any(type(b)is not int or b<=0 for b in batches)
@@ -100,6 +103,7 @@ def measure(pool_path,weights_path,expected_pool_sha,*,batches=(256,1024,2048,81
             or type(repeats)is not int or repeats<2):
         raise ValueError('positive batches/warmup/request cap and >=2 repeats required')
     device=sole_gpu();pool,metadata,pool_sha=load_bound_pool(pool_path)
+    require_pool_engine_mechanics(metadata, context='benchmark_games.measure pool')
     if (pool_sha!=expected_pool_sha or len(pool['species'])<200000
             or metadata.get('completed_teams')!=len(pool['species']) or 2*max(batches)>len(pool['species'])):
         raise ValueError('bound complete >=200000-team pool with distinct prefix pairs required')
@@ -111,6 +115,7 @@ def measure(pool_path,weights_path,expected_pool_sha,*,batches=(256,1024,2048,81
     if git('status','--porcelain','--','gpu_engine'):raise RuntimeError('dirty GPU source')
     with jax.default_device(device):
         params,config,weightmeta=champion.load(weights_path)
+        require_metadata_engine_mechanics(weightmeta, context='benchmark_games.measure weights')
         table=transition.tables_from_metadata(metadata)
     params=jax.device_put(params,device)
     if (config.tokens,config.numeric,config.categorical)!=(23,132,41):raise ValueError('placeholder shape differs')

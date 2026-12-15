@@ -16,15 +16,53 @@ from pokezero import v5_foulplay
 class V5ClientTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        from dataclasses import replace
+        from types import MappingProxyType
         import jax
+        from gpu_engine import v5_live_protocol as p
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision, set_source
         from test_gpu_engine_v5_live_protocol import V5LiveProtocolTests
 
         cls.jax = jax
         V5LiveProtocolTests.setUpClass()
         cls.addClassCleanup(V5LiveProtocolTests.doClassCleanups)
         cls.fixture = V5LiveProtocolTests()
+        c = cls.fixture.contract
+        record_lin = set_source.LINEAGES["sets-24c80eef"]._replace(
+            category_vocabulary_sha256=c.category_vocab_sha256,
+            category_vocab_size=c.categorical_vocab_size,
+        )
+        lin_patch = patch.object(set_source, "LINEAGES", MappingProxyType({"sets-24c80eef": record_lin}))
+        lin_patch.start()
+        cls.addClassCleanup(lin_patch.stop)
+        dec_contract = replace(
+            c, belief_set_source_hash=record_lin.source_hash,
+            set_source="sets-24c80eef", mechanics_revision=ENGINE_MECHANICS_REVISION,
+            showdown_revision=ENGINE_MECHANICS_REVISION,
+        )
+        from gpu_engine import public_moves
+        dec_source = replace(cls.fixture.catalog.source, source_hash=record_lin.source_hash)
+        dec_moves = replace(
+            cls.fixture.catalog.moves,
+            device=replace(cls.fixture.catalog.moves.device,
+                           rules=public_moves.ledger_rules(ENGINE_MECHANICS_REVISION)),
+        )
+        dec_catalog = replace(cls.fixture.catalog, source=dec_source, moves=dec_moves)
+        meta = {"weights_archive_sha256": "b" * 64}
+        set_source.write_declaration(meta, "sets-24c80eef")
+        mechanics_revision.write_declaration(meta, ENGINE_MECHANICS_REVISION)
         with jax.default_matmul_precision("highest"):
-            cls.raw = cls.fixture.make_factory(deterministic=True)
+            with patch.object(p.model, "load", return_value=({}, cls.fixture.config, meta)), \
+                    patch.object(p, "_issued_catalog"):
+                cls.raw = p.load_factory(
+                    "/synthetic-only", catalog=dec_catalog, contract=dec_contract,
+                    expected_archive_sha256="b" * 64, expected_checkpoint_sha256="a" * 64,
+                    expected_category_vocabulary_sha256=cls.fixture.config.category_vocabulary_sha256,
+                    expected_label_vocabulary_sha256=cls.fixture.config.label_vocabulary.sha256,
+                    expected_set_source="sets-24c80eef", expected_mechanics_revision=ENGINE_MECHANICS_REVISION,
+                    expected_set_posterior_law=None, deterministic=True, enable_v5=True,
+                )
         # Compile the owning ingest, encode and forward once outside the learner budget (as
         # v5_live_protocol.prime_evaluation does), so a cold CPU compile is not charged to the first timed decision.
         import math

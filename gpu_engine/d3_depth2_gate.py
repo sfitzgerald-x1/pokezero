@@ -1434,13 +1434,22 @@ def oracle_chunk_progress(log_line, *, interval=PROGRESS_INTERVAL, clock=time.pe
 def load_head(args, *, plan, labels, category_sha256):
     """--head-archive: U1's load and arm check. The bank declaration's category vocabulary and the plan's labels bind the
     archive; its geometry must be the bank's D model up to arm/replicate. Returns (params, head_config, metadata, model_sha256)."""
+    from gpu_engine.mechanics_guard import (load_engine_v5_model, refuse_regression_fixture_world,
+        require_engine_mechanics_revision)
+    refuse_regression_fixture_world(args, plan, labels, context='d3_depth2_gate.load_head')
+    mechanics = require_engine_mechanics_revision(getattr(plan, 'mechanics_revision', None),
+        context='d3_depth2_gate.load_head')
     from pokezero import v5_run as runs
-    from gpu_engine import v5_model
     if args.head_category_sha256 is not None and args.head_category_sha256 != category_sha256:
         raise ValueError(f'head category vocabulary {args.head_category_sha256} differs from the bank declaration\'s {category_sha256}')
-    params, head_config, meta = v5_model.load(args.head_archive, expected_archive_sha256=args.head_archive_sha256,
+    params, head_config, meta = load_engine_v5_model(args.head_archive, expected_archive_sha256=args.head_archive_sha256,
         expected_checkpoint_sha256=args.head_checkpoint_sha256, expected_category_vocabulary_sha256=category_sha256,
-        expected_label_vocabulary_sha256=labels.sha256, enable_v5=True)
+        expected_label_vocabulary_sha256=labels.sha256, enable_v5=True,
+        expected_set_source=getattr(plan, 'set_source', None),
+        expected_mechanics_revision=mechanics,
+        expected_set_posterior_law=getattr(plan, 'set_posterior_law', None),
+        expected_v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None),
+        context='d3_depth2_gate.load_head')
     from gpu_engine.private_self_moves import check_run_actor
     check_run_actor(meta, plan_self_moves=getattr(plan, 'self_moves', False), iteration=None, context='d3 depth gate head')
     if replace(head_config, arm='D', replicate=0) != plan.model:raise ValueError('head geometry differs from the bank D model')

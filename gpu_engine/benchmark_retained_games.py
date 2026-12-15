@@ -66,6 +66,9 @@ def prepare(request_compiled, own_compiled, weights_path, *,
     loading weights. Source-witness mode enables actual source accounting and
     kernel-risk tracking; it confers no global or scientific qualification.
     """
+    from .mechanics_guard import refuse_regression_fixture_world, require_metadata_engine_mechanics
+    refuse_regression_fixture_world(request_compiled, own_compiled, weights_path,
+        context='benchmark_retained_games.prepare')
     if enable_unqualified is not True:
         raise ValueError('explicit unqualified retained benchmark enablement required')
     if not all(_hex(x) for x in (expected_weights_sha256, expected_checkpoint_sha256)):
@@ -109,6 +112,7 @@ def prepare(request_compiled, own_compiled, weights_path, *,
     device = sole_gpu()
     with jax.default_device(device):
         params, config, metadata = champion.load(weights_path)
+    require_metadata_engine_mechanics(metadata, context='benchmark_retained_games.prepare')
     if (config != champion.Config()
             or metadata['weights_archive_sha256'] != expected_weights_sha256
             or metadata['checkpoint_sha256'] != expected_checkpoint_sha256):

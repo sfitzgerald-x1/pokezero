@@ -86,13 +86,21 @@ def attribute(engine, showdown, *, foulplay_failed):
     return dict(cause='UNRESOLVED_DIRECT_COMPARISONS', training_route=None)
 
 
-def make_engine_duel(prepared, config, *, max_requests=4096, chunk_steps=8):
+def make_engine_duel(prepared, config, *, max_requests=4096, chunk_steps=8, archive_metadata=None):
     """Same frozen device step/trackers/encoder, two deterministic public heads.
 
     This module is loaded alongside the externally pinned engine checkout.
     It changes neither engine code nor tracker knowledge. An initial physical
     state is duplicated for the two seats before calling this chunk.
     """
+    from gpu_engine.mechanics_guard import (refuse_regression_fixture_world, require_admitted_prepared,
+        require_metadata_engine_mechanics)
+    refuse_regression_fixture_world(prepared, config, archive_metadata,
+        context='canary_attribution.make_engine_duel')
+    require_admitted_prepared(prepared, context='canary_attribution.make_engine_duel')
+    if archive_metadata is not None:
+        require_metadata_engine_mechanics(archive_metadata,
+            context='canary_attribution.make_engine_duel archive')
     import jax
     import jax.numpy as j
     from gpu_engine import champion, transition, engine_device_trackers as trackers
@@ -159,6 +167,10 @@ def showdown_game(env, *, factories, runtimes, seed, stream, candidate_seat,
     from .v5_python_collection import OwningEnv, _terminal_winner
     if not isinstance(env, OwningEnv) or set(factories) != {0, 1} or set(runtimes) != {0, 1}:
         raise ValueError('literal owning streams and two separately bound raw factories required')
+    from .live_protocol_actor import require_contract_simulator_revision
+    for side in (0, 1):
+        require_contract_simulator_revision(factories[side].contract, env=env,
+                                            context=f'canary_attribution seat {side}')
     if candidate_seat not in (0, 1) or decision_seconds != 60.:
         raise ValueError('declared candidate seat and original60-second learner required')
     actors = {}; positions = {0: 0, 1: 0}; frames = 0

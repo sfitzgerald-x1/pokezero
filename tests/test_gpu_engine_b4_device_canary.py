@@ -44,7 +44,19 @@ def fake_chunk(test, *, bad_actor=False):
         live=~state.done;turn=state.turn+live.astype(j.int32);finished=live&(j.arange(2)==0)&(turn>=2)
         after=state._replace(done=state.done|finished,turn=turn,winner=j.where(finished,0,state.winner),forced_switch=j.zeros((2,2),bool))
         return PublicStepResult(transition.StepResult(after,j.zeros(2,bool),j.zeros(2,j.int32)),Public(public.turn+live.astype(j.int32)))
-    prepared=NS(engine_tables=object(),observation_tables=NS(belief=None))
+    from gpu_engine import source_provenance, v5_device_backend
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    from test_engine_mechanics_guard import _real_december_sources
+    from tests.test_gpu_engine_v2_collector import StandInEngineTables, StandInObservationTables
+    raw_src, compiled_src = _real_december_sources()
+    meta = {'source_commit_label': ENGINE_MECHANICS_REVISION, 'mechanics_revision': ENGINE_MECHANICS_REVISION}
+    catalog = NS(source=compiled_src, vocabulary=NS(tokens=('a',), oov_buckets=1, aliases={}, size=2), masks=NS(self_moves=False))
+    with patch.object(source_provenance, '_pool', return_value={'pool_sha256': 'b' * 64}), \
+            patch.object(transition, 'tables_from_metadata', return_value=StandInEngineTables(j.array(2, j.int32))), \
+            patch.object(e, 'compile_tables', return_value=StandInObservationTables()), \
+            patch('pokezero.v5_phasec.category_binding', return_value='c' * 64):
+        prepared = v5_device_backend.prepare(catalog, raw_src, NS(metadata=lambda: dict(meta)),
+                                             source_commit='a' * 40, mechanics_revision=ENGINE_MECHANICS_REVISION)
     with patch.object(e,'encode',encode),patch.object(champion,'forward',actor),patch.object(d.trackers,'readout',lambda *a:None),\
             patch.object(e,'map_actions',lambda o,s,side,choice:choice),patch.object(transition,'step_with_public',step),\
             patch.object(transition,'action_mask',lambda s,t:j.zeros((2,2,9),bool).at[:,:,0].set(True)):

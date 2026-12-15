@@ -98,6 +98,9 @@ class Runtime:
             'original category and every feature mask required')
         env = bridge.LocalShowdownConfig(showdown_root=config.showdown_root, node_binary=config.node_binary,
             observation_spec=spec, category_vocab=vocab, feature_masks=masks, set_belief_source=True)
+        from .live_protocol_actor import require_contract_simulator_revision
+        require_contract_simulator_revision(contract, showdown_root=env.resolved_showdown_root(),
+                                            context='b4_device_canary_runtime')
         from .dex import load_showdown_dex_cached
         from .randbat import load_gen3_randbat_source_cached
         from gpu_engine import public_belief, v4_encoder

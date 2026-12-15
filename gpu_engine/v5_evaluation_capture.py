@@ -438,6 +438,11 @@ def collect_declared_bank(bank_reference,*,prepared,pool,learner,opponent,public
     seed, bank, retry or continuation is generated. This path is NONTRAINING;
     it returns capture artifacts and NEVER writes a training cache.
     """
+    from .mechanics_guard import (refuse_regression_fixture_world, require_contract_engine_mechanics,
+        require_metadata_engine_mechanics)
+    refuse_regression_fixture_world(bank_reference, prepared, pool, learner, opponent, public_config,
+        contract, teacher, context='v5_evaluation_capture.collect_declared_bank')
+    require_contract_engine_mechanics(contract, context='v5_evaluation_capture.collect_declared_bank')
     from . import v5_collection as original, v5_selfplay as paired, source_provenance
     from pokezero.live_protocol_actor import ActorContract,_mask_values,_vocab_sha
     from pokezero.local_showdown import LocalShowdownConfig
@@ -457,6 +462,8 @@ def collect_declared_bank(bank_reference,*,prepared,pool,learner,opponent,public
     if actual_pool['pool_sha256']!=heldout['pool_sha256']:raise ValueError('original heldout constructor pool differs')
     from .v5_depth1_provider import _actor
     _,archive=_actor(learner,prepared);_,peer_archive=_actor(opponent,prepared)
+    require_metadata_engine_mechanics(json.loads(learner.metadata), context='v5_evaluation_capture.collect_declared_bank learner')
+    require_metadata_engine_mechanics(json.loads(opponent.metadata), context='v5_evaluation_capture.collect_declared_bank opponent')
     if (learner.config!=opponent.config or archive!=bank.document['collector_archive_sha256']
             or peer_archive!=bank.document['opponent_archive_sha256']):
         raise ValueError('predeclared fixed collector-policy archives differ')

@@ -68,8 +68,13 @@ def result(batch=3, *, reasons=None, waiting=(), forced=(), frames=None, done=No
 
 class RetainedBenchmarkTests(unittest.TestCase):
     def runtime(self, config):
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision, set_source
         params, digest = precision_benchmark.random_parameters(config, 73)
-        return bench._bind(NS(binding='test-only-driver'), params, config, {'tiny_synthetic_sha256': digest})
+        meta = {'tiny_synthetic_sha256': digest}
+        set_source.write_declaration(meta, 'sets-24c80eef')
+        mechanics_revision.write_declaration(meta, ENGINE_MECHANICS_REVISION)
+        return bench._bind(NS(binding='test-only-driver'), params, config, meta)
 
     def measure(self, first, config, *, advance=None, network=None, cap=2):
         runtime = self.runtime(config)

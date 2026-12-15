@@ -11,6 +11,7 @@ class RefillTests(unittest.TestCase):
     def test_measurement_only_sampling_and_failed_cleanup_stops_later_batches(self):
         import numpy as np
         from gpu_engine import benchmark_refill as b
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         device=mock.Mock(device_kind='authored GPU')
         head=mock.Mock();head.devices.return_value={device}
         def advance(state,ids,counts,cursor,initial):
@@ -22,9 +23,9 @@ class RefillTests(unittest.TestCase):
             with self.subTest(stopped=stopped), contextlib.ExitStack() as stack:
                 patch=lambda target,**kw:stack.enter_context(mock.patch.object(*target,**kw))
                 patch((b,'sole_gpu'),return_value=device)
-                patch((b,'load_bound_pool'),return_value=({'species':range(200000)},{},'pool'))
+                patch((b,'load_bound_pool'),return_value=({'species':range(200000)},{'source_commit_label':ENGINE_MECHANICS_REVISION},'pool'))
                 identity=patch((b,'cuda_device_uuid'),return_value='bound-uuid')
-                patch((b.champion,'load'),return_value=({},None,{}))
+                patch((b.champion,'load'),return_value=({},None,{'mechanics_revision':ENGINE_MECHANICS_REVISION}))
                 patch((b.transition,'tables_from_metadata'),return_value=None)
                 patch((b.transition,'state_from_pool'),return_value={'x':np.arange(2)})
                 patch((b.jax,'default_device'),side_effect=lambda _:contextlib.nullcontext())

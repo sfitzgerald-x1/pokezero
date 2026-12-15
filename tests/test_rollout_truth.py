@@ -1,3 +1,4 @@
+import json
 import unittest
 from dataclasses import replace
 from types import SimpleNamespace
@@ -169,7 +170,11 @@ class ReconstructionControllerTests(unittest.TestCase):
   import numpy as np
   from typing import NamedTuple
   from unittest.mock import patch
-  from gpu_engine import transition,v5_model,engine_request_source
+  from gpu_engine import transition,v5_device_backend,v5_model,engine_request_source
+  from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+  from pokezero import mechanics_revision,set_source
+  class _Eng(NamedTuple):tag:int
+  class _Obs(NamedTuple):belief:object
   class S(NamedTuple):done:object;counter:object
   class View(NamedTuple):numeric:object
   class Init(NamedTuple):state:object;trackers:object
@@ -190,8 +195,22 @@ class ReconstructionControllerTests(unittest.TestCase):
    for frame in (0,4,12,24):positions.append(dict(selector=dict(stream=r,frame=frame,owner=0),status='OBSERVED'if r or frame==0 else'REFUSED'))
   batch=SimpleNamespace(games=[SimpleNamespace(team_indices=(2*i,2*i+1),stream_id=i)for i in range(16)],constructor_seed=1,sampling_seed=2,gender_seed=3,gender_domain=4,gender_root_ids=range(16))
   decl=dict(actors=[dict(archive=dict(path='unused',sha256='a'*64),checkpoint_sha256='b'*64)],category_vocabulary_sha256='c'*64,label_vocabulary=dict(source_binding_sha256='d'*64,moves=('tackle',),species_variants=(('ditto',1),)))
-  with patch.object(v5_model,'load',return_value=(None,None,{})),patch.object(transition,'state_from_pool',return_value=S(j.zeros(16,bool),j.zeros(16,j.int32))),patch.object(transition,'initialize_with_public',side_effect=lambda s,*a,**k:Init(s,j.zeros((16,1)))),patch.object(engine_request_source,'_gender',side_effect=lambda s,*a:s),patch.object(producer,'accept_root',return_value=True):
-   entries=producer.reconstruct(SimpleNamespace(engine_tables=None,observation_tables=SimpleNamespace(belief=None)),SimpleNamespace(arrays={}),None,decl,[batch],positions,dict(namespace={}),__import__('pathlib').Path('/unused'),fakebank,SimpleNamespace(FRAMES=(0,4,12,24)),snapshots)
+  set_source.write_declaration(decl,'sets-24c80eef')
+  mechanics_revision.write_declaration(decl,ENGINE_MECHANICS_REVISION)
+  actor_meta={}
+  set_source.write_declaration(actor_meta,'sets-24c80eef')
+  mechanics_revision.write_declaration(actor_meta,ENGINE_MECHANICS_REVISION)
+  dec_hash=set_source.lineage('sets-24c80eef').source_hash
+  pool_meta=dict(actor_meta,source_commit_label=ENGINE_MECHANICS_REVISION)
+  src_obj=SimpleNamespace(metadata=SimpleNamespace(source_hash=dec_hash))
+  cat_obj=SimpleNamespace(source=SimpleNamespace(source_hash=dec_hash),vocabulary=SimpleNamespace(size=16),masks=SimpleNamespace(self_moves=False))
+  with (patch.object(v5_device_backend.source_provenance,'_pool',return_value={'pool_sha256':'p'*64}),
+        patch.object(v5_device_backend.transition,'tables_from_metadata',return_value=_Eng(1)),
+        patch.object(v5_device_backend.encoder,'compile_tables',return_value=_Obs(None)),
+        patch('pokezero.v5_phasec.category_binding',return_value='c'*64)):
+   prepared=v5_device_backend.prepare(cat_obj,src_obj,SimpleNamespace(metadata=lambda:dict(pool_meta)),source_commit='a'*40,mechanics_revision=ENGINE_MECHANICS_REVISION)
+  with patch.object(v5_model,'load',return_value=(None,None,actor_meta)),patch.object(transition,'state_from_pool',return_value=S(j.zeros(16,bool),j.zeros(16,j.int32))),patch.object(transition,'initialize_with_public',side_effect=lambda s,*a,**k:Init(s,j.zeros((16,1)))),patch.object(engine_request_source,'_gender',side_effect=lambda s,*a:s),patch.object(producer,'accept_root',return_value=True):
+   entries=producer.reconstruct(prepared,SimpleNamespace(arrays={}),None,decl,[batch],positions,dict(namespace={}),__import__('pathlib').Path('/unused'),fakebank,SimpleNamespace(FRAMES=(0,4,12,24)),snapshots)
   self.assertEqual(len(counter),24);self.assertTrue(all(not a[0]for a in counter))
   self.assertEqual([x for x in published if x[0]==0],[(0,0)])
   self.assertEqual(sum(e['status']=='SAVED'for e in entries),61)
@@ -200,40 +219,61 @@ class ReconstructionControllerTests(unittest.TestCase):
 class SelfMovesTests(unittest.TestCase):
  def test_original_off_bank_accepts_frozen_encoder_contract(self):
   from unittest.mock import Mock,patch
-  from pokezero import category_vocab,dex,live_protocol_actor,randbat
+  from pokezero import category_vocab,dex,live_protocol_actor,mechanics_revision,randbat,set_source
   from gpu_engine import public_belief,source_provenance,v4_encoder,v5_device_backend
+  from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
   decl=dict(source_commit='a'*40,source_sha256='b'*64,pool_sha256='c'*64,category_vocabulary_sha256='d'*64)
-  runtime=dict(source_commit=decl['source_commit'],memory_policy={},showdown=dict(root='original'),
+  set_source.write_declaration(decl,'sets-24c80eef')
+  mechanics_revision.write_declaration(decl,ENGINE_MECHANICS_REVISION)
+  runtime=dict(source_commit=decl['source_commit'],memory_policy={},
+               showdown=dict(root='/original',commit=ENGINE_MECHANICS_REVISION),
+               set_source=dict(name='sets-24c80eef',root='/original'),
+               mechanics_revision=ENGINE_MECHANICS_REVISION,
                constructor_pool=dict(path='original-pool'))
   vocabulary=dict(tokens=(),oov_buckets=0,aliases={})
+  contract=live_protocol_actor.ActorContract.for_set_source('sets-24c80eef',mechanics_revision=ENGINE_MECHANICS_REVISION)
+  source=SimpleNamespace(metadata=SimpleNamespace(source_hash=contract.belief_set_source_hash))
   worker=Mock()
   worker._runtime_metadata.return_value=(None,vocabulary,'gender',None)
-  masks={'exact_state':True}
-  contract=SimpleNamespace(checkpoint_sha256='e'*64,feature_masks=tuple(masks.items()))
+  worker.declared_tables.return_value=SimpleNamespace(world=SimpleNamespace(source=source))
   catalog=SimpleNamespace(masks=SimpleNamespace())
   prepared=SimpleNamespace(source_sha256=decl['source_sha256'],pool_sha256=decl['pool_sha256'],
       category_sha256=decl['category_vocabulary_sha256'],observation_tables=SimpleNamespace(belief=None))
   with patch.object(producer,'read',return_value=runtime),patch.object(category_vocab,'CategoryVocabulary'), \
        patch.object(dex,'load_showdown_dex_cached'),patch.object(randbat,'load_gen3_randbat_source_cached'), \
-       patch.object(live_protocol_actor.ActorContract,'champion',return_value=contract),patch.object(public_belief,'compile_source'), \
+       patch.object(public_belief,'compile_source'), \
        patch.object(v4_encoder,'compile_encoder',return_value=catalog) as compile_encoder, \
        patch.object(source_provenance,'load_constructor_pool',return_value='pool'), \
        patch.object(v5_device_backend,'prepare',return_value=prepared):
    self.assertEqual(producer.prepare_original(worker,decl,{}),(prepared,'pool','gender'))
-   self.assertEqual(compile_encoder.call_args.kwargs['feature_masks'],masks)
+   self.assertEqual(compile_encoder.call_args.kwargs['feature_masks'],contract.encoder_masks())
 
  def test_truth_actor_encodes_off_and_grid_views_follow_the_bank(self):
+  from typing import NamedTuple
   from types import SimpleNamespace as Namespace
   from unittest.mock import patch
   import jax
   import jax.numpy as j
   from gpu_engine import benchmark_device_selfplay as sample, champion, engine_device_observation as obs
-  from gpu_engine import engine_device_trackers as public, transition
+  from gpu_engine import engine_device_trackers as public, transition, v5_device_backend
+  from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+  from pokezero import mechanics_revision, set_source
+  class _Eng(NamedTuple):tag:int
+  class _Obs(NamedTuple):belief:object
   archive=dict(path='unused',sha256='a'*64)
   meta=dict(weights_archive_sha256=archive['sha256'],checkpoint_sha256=t.CHAMPION)
+  set_source.write_declaration(meta,'sets-24c80eef')
+  mechanics_revision.write_declaration(meta,ENGINE_MECHANICS_REVISION)
   config=Namespace(tokens=23,vocabulary=32)
-  prepared=Namespace(category_size=32,catalog=Namespace(masks=Namespace(self_moves=True)),
-                     observation_tables=Namespace(belief=None),engine_tables=None)
+  dec_hash=set_source.lineage('sets-24c80eef').source_hash
+  pool_meta=dict(meta,source_commit_label=ENGINE_MECHANICS_REVISION)
+  src_obj=Namespace(metadata=Namespace(source_hash=dec_hash))
+  cat_obj=Namespace(source=Namespace(source_hash=dec_hash),vocabulary=Namespace(size=32),masks=Namespace(self_moves=True))
+  with (patch.object(v5_device_backend.source_provenance,'_pool',return_value={'pool_sha256':'p'*64}),
+        patch.object(v5_device_backend.transition,'tables_from_metadata',return_value=_Eng(2)),
+        patch.object(v5_device_backend.encoder,'compile_tables',return_value=_Obs(None)),
+        patch('pokezero.v5_phasec.category_binding',return_value='c'*64)):
+   prepared=v5_device_backend.prepare(cat_obj,src_obj,Namespace(metadata=lambda:dict(pool_meta)),source_commit='a'*40,mechanics_revision=ENGINE_MECHANICS_REVISION)
   state=Namespace(done=j.zeros(1,bool))
   def encode(s,p,tables,*,observer_sides,legal_action_mask,self_moves=None):
    return Namespace(legal_action_mask=legal_action_mask,error=j.zeros(1,j.int32),self_moves=self_moves is not False)

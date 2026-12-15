@@ -35,7 +35,7 @@ import test_set_source_run as source_tests
 import test_v5_worker as worker_tests
 
 DEC = source_tests.DEC
-REV = source_tests.REV
+REV = source_tests._engine_revision()
 CALC = '9' * 64
 SEED = 2_000_000_000
 COMMIT = 'c' * 40
@@ -223,9 +223,11 @@ class DeclaredInitializerTests(unittest.TestCase):
                 patch.object(v2_trainer, 'save_checkpoint', side_effect=undeclared_save), \
                 patch.object(run.Store, 'snapshot', autospec=True, side_effect=self.undeclared_snapshot):
             result = self.tool.build(**self.arguments(out, 'declared', 'declared'))
-        with self.patched(), self.assertRaises(ValueError) as caught:
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+        with self.patched(), self.assertRaises(EngineMechanicsMismatch) as caught:
             v2_fused.load_actor(self.plan('declared'), self.first_snapshot(out), out)
-        self.assertIn(f"built on set source 'pinned', but this consumer is built on '{DEC}'", str(caught.exception))
+        self.assertIn(REV, str(caught.exception))
+        self.assertIn('undeclared mechanics revision', str(caught.exception))
         self.assertTrue(result['archive_sha256'])
 
     @staticmethod

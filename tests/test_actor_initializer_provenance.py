@@ -15,16 +15,22 @@ from unittest.mock import patch
 class ActorInitializerTests(unittest.TestCase):
     def setup_run(self,root,*,steps=0):
         from test_self_moves_checkpoint import RuntimeDeclarationTests
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         from pokezero.v5_run import Snapshot
         store,record=RuntimeDeclarationTests().make_run(root,steps=steps)
         snapshot=Snapshot(**store.matching('SNAPSHOT')[0])
-        plan=SimpleNamespace(model=store.plan.model,self_moves=True)
+        plan=SimpleNamespace(model=store.plan.model,self_moves=True,
+            set_source='sets-24c80eef',mechanics_revision=ENGINE_MECHANICS_REVISION)
         return store,record,snapshot,plan
 
     def load_actors(self,store,snapshot,plan,events=None):
         from gpu_engine import v2_bench_collector,v2_fused,v5_model
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision,set_source
         params=object();metadata=dict(checkpoint_sha256=snapshot.checkpoint_sha256,
             weights_archive_sha256=snapshot.archive_sha256)
+        set_source.write_declaration(metadata,'sets-24c80eef')
+        mechanics_revision.write_declaration(metadata,ENGINE_MECHANICS_REVISION)
         args=SimpleNamespace(reference_run=str(store.path))
         with patch.object(v5_model,'load',return_value=(params,plan.model,metadata)):
             return (v2_bench_collector.actor(args,plan,store.events if events is None else events),
@@ -71,6 +77,10 @@ class ActorInitializerTests(unittest.TestCase):
                     for event in events:
                         if event['kind']=='SNAPSHOT':event['payload']=dict(snapshot.__dict__)
                 metadata=dict(checkpoint_sha256=snapshot.checkpoint_sha256,weights_archive_sha256=snapshot.archive_sha256)
+                from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+                from pokezero import mechanics_revision,set_source
+                set_source.write_declaration(metadata,'sets-24c80eef')
+                mechanics_revision.write_declaration(metadata,ENGINE_MECHANICS_REVISION)
                 with patch.object(v5_model,'load',return_value=(object(),plan.model,metadata)):
                     with self.assertRaisesRegex(ValueError,'verified original initializer'):
                         v2_bench_collector.actor(SimpleNamespace(reference_run=str(store.path)),plan,events)

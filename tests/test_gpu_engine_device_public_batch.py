@@ -50,7 +50,15 @@ class PublicBatchTests(unittest.TestCase):
   vector=jax.jit(lambda public:tr._install(public,s,j.zeros(3,j.int32),use))(carry)
   for a,b in zip(jax.tree.leaves(scalar),jax.tree.leaves(vector)):np.testing.assert_array_equal(a,b)
  def test_both_driver_actor_shapes_lower_actual_public_step_without_model(self):
+  from gpu_engine import mechanics_guard
+  from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+  from test_engine_mechanics_guard import _real_december_sources
+  from tests.test_gpu_engine_v2_collector import StandInObservationTables
   s,table,carry=fixture(3);start=bench.initialize(s,carry,2)
+  _,compiled_src=_real_december_sources()
+  dec_meta={'source_commit_label':ENGINE_MECHANICS_REVISION,'mechanics_revision':ENGINE_MECHANICS_REVISION}
+  with patch.object(t,'tables_from_metadata',return_value=table),patch.object(encoder,'compile_tables',return_value=StandInObservationTables()):
+   eng_tables,obs_tables=mechanics_guard.compile_admitted_tables(dec_meta,NS(source=compiled_src),context='public batch fixture')
   def encode(state,view,tables,*,observer_sides,legal_action_mask):
    b=len(observer_sides)
    return encoder.Observation(j.zeros((b,29,132),j.float32),j.zeros((b,29,41),j.int32),
@@ -63,7 +71,7 @@ class PublicBatchTests(unittest.TestCase):
    return bench.ActorResult(j.zeros((b,2,9)),j.zeros((b,2)),j.ones((b,2),bool))
   for kind in ('champion23','v5-public29'):
    with self.subTest(actor=kind),patch.object(encoder,'encode',encode),patch.object(bench,'run_actor',actor):
-    driver=bench.make_driver(None,table,NS(belief=None),sampling_seed=9,chunk_steps=1,actor_kind=kind)
+    driver=bench.make_driver(None,eng_tables,obs_tables,sampling_seed=9,chunk_steps=1,actor_kind=kind)
     lowered=driver.lower(start,s,carry,j.arange(3,dtype=j.uint32),{})
     self.assertEqual(lowered.out_info.trackers.boosts.shape,(2,2,6,7))
     self.assertEqual(lowered.out_info.state.hp.shape,(2,2,6))
