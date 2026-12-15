@@ -95,6 +95,9 @@ HARNESS_ERROR_STATUSES = frozenset({
     'NO_REFERENCE_REQUEST',
     'GPU_INVALID_ACTION',
 })
+DIRECTED_NO_CASES = 'DIRECTED_NO_CASES'
+DIRECTED_MISSING_CASE = 'DIRECTED_MISSING_CASE'
+DIRECTED_UNEXPECTED_CASE = 'DIRECTED_UNEXPECTED_CASE'
 DIRECTED_HARNESS_ERROR_STATUSES = frozenset({
     'SHOWDOWN_ERROR',
     'SHOWDOWN_LINES_MISSING',
@@ -104,6 +107,9 @@ DIRECTED_HARNESS_ERROR_STATUSES = frozenset({
     'UNRESOLVED_INITIAL_CHANCE',
     'UNRESOLVED',
     'DIRECTED_TRIGGER_NOT_OBSERVED',
+    DIRECTED_NO_CASES,
+    DIRECTED_MISSING_CASE,
+    DIRECTED_UNEXPECTED_CASE,
 })
 # A directed case of a pin cause whose cause the simulator-side detector never reported during the case.
 DIRECTED_TRIGGER_NOT_OBSERVED = 'DIRECTED_TRIGGER_NOT_OBSERVED'
@@ -186,13 +192,18 @@ def sha256_file(path: Path) -> str:
 
 
 def source_file_hashes() -> dict[str, str]:
-    """Exact bound source file map matching gpu_engine/fidelity.py."""
+    """Exact bound source file map matching gpu_engine/fidelity.py plus committed directed scenarios."""
     paths = (
         sorted((ROOT / 'gpu_engine').glob('*'))
+        + sorted(DEFAULT_SCENARIO_DIR.rglob('*'))
         + sorted((ROOT / 'scripts').glob('battle_bridge*.mjs'))
         + sorted((ROOT / 'src').rglob('*.py'))
     )
-    return {str(p.relative_to(ROOT)): sha256_file(p) for p in paths if p.is_file()}
+    return {
+        str(p.relative_to(ROOT)): sha256_file(p)
+        for p in paths
+        if p.is_file() and '__pycache__' not in p.parts and not p.name.startswith('.')
+    }
 
 
 def combine_source_hashes(file_hashes: dict[str, str]) -> str:
@@ -318,13 +329,147 @@ def empty_order_counts() -> dict[str, int]:
     return {'p1_first': 0, 'p2_first': 0, 'phazing_drag_ties': 0}
 
 
+_POKEMON_REF_RE = re.compile(r'^\[Pokemon:p([12])([a-f])\]$')
+
+
+def _side_current_to_original(battle: dict, side: int, label: str) -> list[int]:
+    """Map current slot index -> original party index from side['team'] (State.serializeBattle permutation)."""
+    side_obj = battle['sides'][side]
+    mons = side_obj['pokemon']
+    n = len(mons)
+    team = side_obj.get('team')
+    if type(team) is not str or not team:
+        raise pgr.Refused(f"{label}: side {side} missing permutation string 'team'")
+    tokens = team.split(',') if ',' in team else list(team)
+    if len(tokens) != n or any(not tok.isdigit() for tok in tokens):
+        raise pgr.Refused(f"{label}: side {side} malformed 'team' permutation {team!r} for {n} pokemon")
+    positions = [int(tok) - 1 for tok in tokens]
+    if sorted(positions) != list(range(n)):
+        raise pgr.Refused(f"{label}: side {side} non-permutation 'team' {team!r} for {n} pokemon")
+    inv = [-1] * n
+    for orig, cur in enumerate(positions):
+        inv[cur] = orig
+    return inv
+
+
+def _active_original_slot(battle: dict, side: int, label: str) -> int:
+    return _side_current_to_original(battle, side, label)[0]
+
+
+def _resolve_attract_source(battle: dict, holder_side: int, label: str) -> tuple[int, int] | None:
+    """Resolve the active mon's volatiles['attract']['source'] to (source_side, source_original_slot), or None if absent.
+    Refuses by name if 'attract' is present without a valid [Pokemon:pNx] source reference."""
+    mon = _active_mon(battle, holder_side)
+    if not mon:
+        return None
+    vols = mon['volatiles']
+    if 'attract' not in vols:
+        return None
+    rel = vols['attract']
+    if not isinstance(rel, dict) or 'source' not in rel or type(rel['source']) is not str:
+        raise pgr.Refused(f"{label}: side {holder_side} active 'attract' volatile missing string 'source'")
+    m = _POKEMON_REF_RE.fullmatch(rel['source'])
+    if m is None:
+        raise pgr.Refused(f"{label}: side {holder_side} active 'attract' volatile has malformed source {rel['source']!r}")
+    src_side = int(m.group(1)) - 1
+    src_cur = ord(m.group(2)) - ord('a')
+    inv = _side_current_to_original(battle, src_side, label)
+    if src_cur < 0 or src_cur >= len(inv):
+        raise pgr.Refused(
+            f"{label}: side {holder_side} active 'attract' source {rel['source']!r} out of range for side {src_side}"
+        )
+    return src_side, inv[src_cur]
+
+
+def _validate_detector_mon(mon: dict, label: str) -> None:
+    if not isinstance(mon, dict):
+        raise pgr.Refused(f'{label}: pokemon entry must be an object')
+    mon_set = mon.get('set')
+    if not isinstance(mon_set, dict) or 'species' not in mon_set or type(mon_set['species']) is not str or not mon_set['species']:
+        raise pgr.Refused(f"{label}: pokemon missing non-empty string 'set.species'")
+    for key in ('ability', 'item', 'status'):
+        if key not in mon or type(mon[key]) is not str:
+            raise pgr.Refused(f'{label}: pokemon missing string {key!r}')
+    for key in ('itemKnockedOff', 'fainted', 'truantTurn'):
+        if key not in mon or type(mon[key]) is not bool:
+            raise pgr.Refused(f'{label}: pokemon missing boolean {key!r}')
+    if 'hp' not in mon or type(mon['hp']) is not int:
+        raise pgr.Refused(f"{label}: pokemon missing integer 'hp'")
+    ss = mon.get('statusState')
+    if 'statusState' not in mon or not isinstance(ss, dict):
+        raise pgr.Refused(f"{label}: pokemon missing object 'statusState'")
+    if mon['status'] == 'slp':
+        if 'time' not in ss or type(ss['time']) is not int:
+            raise pgr.Refused(f"{label}: sleeping pokemon missing integer 'statusState.time'")
+        if 'skippedTime' in ss and ss['skippedTime'] is not None and type(ss['skippedTime']) is not int:
+            raise pgr.Refused(f"{label}: sleeping pokemon has non-integer 'statusState.skippedTime'")
+    slots = mon.get('moveSlots')
+    if 'moveSlots' not in mon or not isinstance(slots, list):
+        raise pgr.Refused(f"{label}: pokemon missing list 'moveSlots'")
+    for idx, slot in enumerate(slots):
+        if not isinstance(slot, dict) or 'id' not in slot or type(slot['id']) is not str:
+            raise pgr.Refused(f"{label}: moveSlots[{idx}] missing string 'id'")
+        if 'pp' not in slot or type(slot['pp']) is not int:
+            raise pgr.Refused(f"{label}: moveSlots[{idx}] missing integer 'pp'")
+    vols = mon.get('volatiles')
+    if 'volatiles' not in mon or not isinstance(vols, dict):
+        raise pgr.Refused(f"{label}: pokemon missing object 'volatiles'")
+
+
+def _validate_detector_battle(battle: dict, *, label: str, require_log: bool = False) -> None:
+    if not isinstance(battle, dict):
+        raise pgr.Refused(f'{label}: battle must be an object')
+    if require_log:
+        if 'log' not in battle or not isinstance(battle['log'], list) or not all(type(x) is str for x in battle['log']):
+            raise pgr.Refused(f"{label}: battle missing string list 'log'")
+    field = battle.get('field')
+    if 'field' not in battle or not isinstance(field, dict) or 'weather' not in field or type(field['weather']) is not str:
+        raise pgr.Refused(f"{label}: battle missing string 'field.weather'")
+    sides = battle.get('sides')
+    if 'sides' not in battle or not isinstance(sides, list) or len(sides) != 2:
+        raise pgr.Refused(f"{label}: battle missing 2-element list 'sides'")
+    for s, side_obj in enumerate(sides):
+        if not isinstance(side_obj, dict):
+            raise pgr.Refused(f'{label}: sides[{s}] must be an object')
+        mons = side_obj.get('pokemon')
+        if 'pokemon' not in side_obj or not isinstance(mons, list) or not mons:
+            raise pgr.Refused(f"{label}: sides[{s}] missing non-empty list 'pokemon'")
+        _side_current_to_original(battle, s, label)
+        for idx, mon in enumerate(mons):
+            _validate_detector_mon(mon, f'{label}.sides[{s}].pokemon[{idx}]')
+    for s, side_obj in enumerate(sides):
+        for idx, mon in enumerate(side_obj['pokemon']):
+            if 'attract' in mon['volatiles']:
+                rel = mon['volatiles']['attract']
+                mlabel = f'{label}.sides[{s}].pokemon[{idx}]'
+                if not isinstance(rel, dict) or 'source' not in rel or type(rel['source']) is not str:
+                    raise pgr.Refused(f"{mlabel}: 'attract' volatile missing string 'source'")
+                m = _POKEMON_REF_RE.fullmatch(rel['source'])
+                if m is None:
+                    raise pgr.Refused(f"{mlabel}: 'attract' volatile has malformed source {rel['source']!r}")
+                src_side = int(m.group(1)) - 1
+                src_cur = ord(m.group(2)) - ord('a')
+                if src_cur < 0 or src_cur >= len(sides[src_side]['pokemon']):
+                    raise pgr.Refused(f"{mlabel}: 'attract' source {rel['source']!r} out of range for side {src_side}")
+
+
+def _validate_detector_requests(pre_requests: dict, *, label: str) -> None:
+    if not isinstance(pre_requests, dict) or 'p1' not in pre_requests or 'p2' not in pre_requests:
+        raise pgr.Refused(f"{label}: requests must be an object containing 'p1' and 'p2'")
+    for seat in ('p1', 'p2'):
+        req = pre_requests[seat]
+        if req is not None and not isinstance(req, dict):
+            raise pgr.Refused(f'{label}: requests[{seat!r}] must be an object or None')
+
+
 def detect_initial_triggers(initial_battle: dict, initial_events: list[dict]) -> dict:
     """Detect Turn-0 triggers from Showdown's initial battle log and chance audit."""
+    _validate_detector_battle(initial_battle, label='initial_battle', require_log=True)
     triggers = empty_trigger_counts()
     order_counts = empty_order_counts()
     role_counts: dict[str, int] = {}
 
-    log = initial_battle.get('log') or []
+    log = initial_battle['log']
     intimidate_targets: set[int] = set()
     for line in log:
         parts = line.split('|')
@@ -386,6 +531,10 @@ def detect_step_triggers(
     pre_requests: dict | None = None,
 ) -> dict:
     """Detect all fifteen causes on one Turn > 0 request step strictly from Showdown outputs."""
+    _validate_detector_battle(pre_battle, label='pre_battle')
+    _validate_detector_battle(post_battle, label='post_battle')
+    if pre_requests is not None:
+        _validate_detector_requests(pre_requests, label='pre_requests')
     triggers = empty_trigger_counts()
     order_counts = empty_order_counts()
     role_counts: dict[str, int] = {}
@@ -424,13 +573,13 @@ def detect_step_triggers(
             game_state['grudge_active'][side] = True
         has_truant_vol = 'truant' in vols
         pre_has_truant_vol[side] = has_truant_vol
-        if mon and toid(mon.get('ability', '')) == 'truant':
-            if bool(mon.get('truantTurn')) != has_truant_vol:
+        if mon and toid(mon['ability']) == 'truant':
+            if mon['truantTurn'] != has_truant_vol:
                 pre_truant_desync[side] = True
 
     both_forced = _both_forced_replacement(pre_battle, pre_requests)
     both_switch = both_forced or _both_chose_switch(showdown_actions)
-    pre_weather = (pre_battle.get('field') or {}).get('weather', '')
+    pre_weather = pre_battle['field']['weather']
 
     # Track sequential protocol windows within this step.
     intimidate_unboosted: set[int] = set()
@@ -530,14 +679,23 @@ def detect_step_triggers(
             # Infatuation surviving an entrant's Spikes KO (24c80eef sim/battle-actions.ts:195-208,226; sim/battle.ts
             # 2895-2939): the KO is inside switchIn, so no Update runs before the replacement request or the battle's end,
             # and the opposing active's attract stays although its source has left. Counted when it is still there after
-            # the step (an |-end| would have removed it); a drag's entrant is also counted under its own role.
+            # the step (an |-end| would have removed it); record the source's original slot identity so a chained KO
+            # keeps it pending and only the actual source's surviving return is credited as source return.
             if (target is not None and '0 fnt' in parts[3] and 'spikes' in rest.lower() and not attract_ko_counted
                     and _has_volatile(post_battle, 1 - target, 'attract')):
-                triggers['attract_survives_entry_hazard_ko'] += 1
-                attract_ko_counted = True
-                game_state['attract_hazard_ko'] = dict(holder=1 - target, side=target)
-                if last_drag_side == target:
-                    role_counts['attract_hazard_ko_drag'] = role_counts.get('attract_hazard_ko_drag', 0) + 1
+                holder = 1 - target
+                src = _resolve_attract_source(post_battle, holder, 'post_battle')
+                if src is not None and src[0] == target:
+                    triggers['attract_survives_entry_hazard_ko'] += 1
+                    attract_ko_counted = True
+                    game_state['attract_hazard_ko'] = dict(
+                        holder=holder,
+                        holder_slot=_active_original_slot(post_battle, holder, 'post_battle'),
+                        side=target,
+                        source_slot=src[1],
+                    )
+                    if last_drag_side == target:
+                        role_counts['attract_hazard_ko_drag'] = role_counts.get('attract_hazard_ko_drag', 0) + 1
             if target is not None and '0 fnt' in parts[3] and 'recoil' in rest.lower():
                 if last_move_actor == target:
                     recoil_faint_actor.add(target)
@@ -795,12 +953,30 @@ def detect_step_triggers(
             order_counts['phazing_drag_ties'] += 1
 
     game_state['last_step_phazing_drag_ties'] = order_counts['phazing_drag_ties']
-    # The kept infatuation's source came back as the replacement: the holder is still infatuated after this step's
-    # Update (December keeps it, the source being active again; a third Pokemon's install ends it there).
-    if (pending_attract_ko is not None and pending_attract_ko['side'] in replaced_sides
-            and _has_volatile(pre_battle, pending_attract_ko['holder'], 'attract')
-            and _has_volatile(post_battle, pending_attract_ko['holder'], 'attract')):
-        triggers['attract_hazard_ko_source_returns'] += 1
+    # The kept infatuation's recorded source came back as the replacement and survived entry: the holder is the same
+    # Pokemon and still infatuated by that recorded source after this step's Update (December keeps it when the source
+    # is active again; a second hazard KO keeps the pending relation across the chain without crediting a return, and a
+    # third-party replacement ends it and earns no credit).
+    if pending_attract_ko is not None:
+        p_holder = pending_attract_ko['holder']
+        p_holder_slot = pending_attract_ko['holder_slot']
+        p_side = pending_attract_ko['side']
+        p_source_slot = pending_attract_ko['source_slot']
+        pre_src = _resolve_attract_source(pre_battle, p_holder, 'pre_battle')
+        post_src = _resolve_attract_source(post_battle, p_holder, 'post_battle')
+        same_relation = (
+            pre_src == (p_side, p_source_slot)
+            and post_src == (p_side, p_source_slot)
+            and _active_original_slot(pre_battle, p_holder, 'pre_battle') == p_holder_slot
+            and _active_original_slot(post_battle, p_holder, 'post_battle') == p_holder_slot
+        )
+        post_side_active = _active_mon(post_battle, p_side)
+        post_side_slot = _active_original_slot(post_battle, p_side, 'post_battle')
+        post_side_alive = bool(post_side_active) and not post_side_active['fainted'] and post_side_active['hp'] > 0
+        if same_relation and p_side in replaced_sides and post_side_slot == p_source_slot and post_side_alive:
+            triggers['attract_hazard_ko_source_returns'] += 1
+        elif same_relation and game_state['attract_hazard_ko'] is None and not post_side_alive:
+            game_state['attract_hazard_ko'] = dict(pending_attract_ko)
     return dict(triggers=triggers, order_counts=order_counts, role_counts=role_counts)
 
 
@@ -1618,7 +1794,7 @@ def detect_directed_case_triggers(record: dict) -> dict[str, int]:
     found = empty_trigger_counts()
     initial = record.get('initial_detector')
     if not isinstance(initial, dict) or not isinstance(initial.get('battle'), dict) or not isinstance(initial.get('log'), list):
-        raise ValueError(f"case {record.get('case_id')!r}: no initial detector evidence")
+        raise pgr.Refused(f"case {record.get('case_id')!r}: no initial detector evidence")
     for cid, n in detect_initial_triggers(dict(initial['battle'], log=initial['log']), [])['triggers'].items():
         if cid != 'equal_speed_switch_in':
             found[cid] += n
@@ -1626,7 +1802,12 @@ def detect_directed_case_triggers(record: dict) -> dict[str, int]:
     for step in record.get('steps') or ():
         d = step.get('detector')
         if not isinstance(d, dict) or set(d) != {'pre', 'post', 'log', 'requests', 'actions'}:
-            raise ValueError(f"case {record.get('case_id')!r} step {step.get('step')}: no detector evidence")
+            raise pgr.Refused(f"case {record.get('case_id')!r} step {step.get('step')}: no detector evidence")
+        if not isinstance(d['log'], list) or not all(type(x) is str for x in d['log']):
+            raise pgr.Refused(f"case {record.get('case_id')!r} step {step.get('step')}: detector log must be string list")
+        if (not isinstance(d['actions'], dict) or set(d['actions']) != {'p1', 'p2'}
+                or not all(type(d['actions'][s]) is str for s in ('p1', 'p2'))):
+            raise pgr.Refused(f"case {record.get('case_id')!r} step {step.get('step')}: detector actions must map p1/p2 to strings")
         result = detect_step_triggers(d['pre'], d['post'], d['log'], d['actions'], [], game_state,
                                       pre_requests=d['requests'])
         for cid, n in result['triggers'].items():
@@ -1679,6 +1860,23 @@ def reconcile_directed_counts(records: list[dict], mismatches_by_cause: dict, ad
         raise ValueError(f'directed mismatch counts {counted} disagree with recorded diverging cases {dict(observed)}')
 
 
+def _expected_case_ids(scenario: dict, enumerated: list) -> list[str]:
+    """Validate and extract the ordered expected case_id roster for one directed scenario."""
+    if not isinstance(enumerated, list) or not enumerated:
+        raise pgr.Refused(f"{scenario.get('move')!r}: expected at least one directed case")
+    ids: list[str] = []
+    seen: set[str] = set()
+    for idx, item in enumerate(enumerated):
+        cid = item.get('case_id') if isinstance(item, dict) else None
+        if type(cid) is not str or not cid.strip():
+            raise pgr.Refused(f"{scenario.get('move')!r}: expected case {idx} missing non-empty string 'case_id'")
+        if cid in seen:
+            raise pgr.Refused(f"{scenario.get('move')!r}: duplicate expected case_id {cid!r}")
+        seen.add(cid)
+        ids.append(cid)
+    return ids
+
+
 def run_directed_scenarios(
     scenario_dir: Path,
     pool_path: Path,
@@ -1698,7 +1896,8 @@ def run_directed_scenarios(
     case, seed) and every mismatch count is reconciled with those records. Every case also leaves one case record
     (scenario, case, seed, cause or check group, final status, the detector's triggers and its equal-Speed orders,
     drag entry ties split by order):
-    the witnessed verdict counts a directed hit only from these records.
+    the witnessed verdict counts a directed hit only from these records. A scenario returning no cases, missing
+    expected cases, or executing unexpected cases is charged as a named harness error.
     """
     from gpu_engine import effect_probe as probe
 
@@ -1713,7 +1912,10 @@ def run_directed_scenarios(
     if not scenarios:
         raise ValueError(f'no directed scenarios found in {scenario_dir}')
 
-    max_cases = max(len(probe.enumerate_cases(s)) for _, s in scenarios)
+    expected_by_scenario = [
+        _expected_case_ids(s, probe.enumerate_cases(s)) for _, s in scenarios
+    ]
+    max_cases = max(len(ids) for ids in expected_by_scenario)
     effective_lanes = max(lanes, max_cases)
     engine = probe.Engine(metadata, effective_lanes)
     showdown = probe.Showdown(node, showdown_root)
@@ -1730,9 +1932,10 @@ def run_directed_scenarios(
     skips = 0
     total_cases = 0
     per_scenario: dict[str, dict] = {}
+    empty_orders = dict(empty_order_counts(), drag_p1_first=0, drag_p2_first=0)
 
     try:
-        for path, scenario in scenarios:
+        for (path, scenario), expected_ids in zip(scenarios, expected_by_scenario):
             cause = scenario.get('pin_cause')
             group = scenario.get('check_group')
             result = probe.run_scenario(scenario, engine, showdown, metadata)
@@ -1740,41 +1943,109 @@ def run_directed_scenarios(
                 json.dumps(result, indent=2, sort_keys=True) + '\n', encoding='utf-8'
             )
             cases = result.get('results') or []
-            total_cases += len(cases)
+            expected_set = set(expected_ids)
             sc_triggers = 0
             sc_mismatches = 0
             sc_errors = 0
+            sc_cases_recorded = 0
+
+            if not cases:
+                no_case_status = (
+                    'MISSING_ENGINE_FIELDS'
+                    if (result.get('missing_engine_fields')
+                        or 'MISSING_ENGINE_FIELDS' in (result.get('status_counts') or {}))
+                    else DIRECTED_NO_CASES
+                )
+                for cid in expected_ids:
+                    total_cases += 1
+                    sc_cases_recorded += 1
+                    status_counts[no_case_status] += 1
+                    harness_errors += 1
+                    sc_errors += 1
+                    case_records.append(dict(
+                        scenario=str(scenario['move']).strip(), case=cid, seed=list(scenario['seed']),
+                        cause=cause, check=group, status=no_case_status, detected=empty_trigger_counts(),
+                        orders=dict(empty_orders),
+                    ))
+                if group is not None:
+                    g = additional_checks.setdefault(group, dict(scenarios=0, cases=0, triggers=0, mismatches=0))
+                    g['scenarios'] += 1
+                    g['cases'] += sc_cases_recorded
+                per_scenario[scenario['move']] = dict(
+                    file=path.name,
+                    pin_cause=cause,
+                    check_group=group,
+                    cases=sc_cases_recorded,
+                    expected_cases=list(expected_ids),
+                    executed_cases=[],
+                    missing_cases=list(expected_ids),
+                    unexpected_cases=[],
+                    triggers=0,
+                    mismatches=0,
+                    harness_errors=sc_errors,
+                    status_counts={no_case_status: sc_cases_recorded},
+                    diff_fields=[],
+                    detected_triggers=[],
+                )
+                continue
+
+            executed_ids: list[str] = []
+            seen_executed: set[str] = set()
+            for rec in cases:
+                cid = rec.get('case_id')
+                if type(cid) is not str or not cid.strip():
+                    raise pgr.Refused(f"{scenario['move']}: executed case missing non-empty string 'case_id'")
+                if cid in seen_executed:
+                    raise pgr.Refused(f"{scenario['move']}: duplicate executed case_id {cid!r}")
+                seen_executed.add(cid)
+                executed_ids.append(cid)
+            missing_ids = [cid for cid in expected_ids if cid not in seen_executed]
+            unexpected_ids = [cid for cid in executed_ids if cid not in expected_set]
 
             # Count equal_speed_switch_in triggers & order_counts from the exact same Showdown tie-audit events
             # so p1_first + p2_first == directed_triggers['equal_speed_switch_in'] is an exact identity.
             eq_ties_in_scenario = 0
             initial_by_case = [None] * len(cases)
-            if cases:
-                init_ties = [
-                    ev for ev in (cases[0].get('initial_audit') or ())
-                    if ev.get('kind') == 'COUPLED_INITIAL' and ev.get('role') == 'initial_tie'
-                ]
-                if init_ties:
-                    role_counts['initial_tie'] += len(init_ties)
-                    if (len(init_ties) == 2 * len(cases)
-                            and all(init_ties[2 * i].get('raw') == init_ties[2 * i + 1].get('raw')
-                                    for i in range(len(cases)))):
-                        init_ties = [init_ties[2 * i] for i in range(len(cases))]
-                    if len(init_ties) == len(cases):
-                        initial_by_case = [ev.get('raw') for ev in init_ties]
-                    for ev in init_ties:
-                        if ev.get('raw') in (0, 1):
-                            order_counts['p1_first' if ev['raw'] == 0 else 'p2_first'] += 1
-                            triggers['equal_speed_switch_in'] += 1
-                            eq_ties_in_scenario += 1
+            init_ties = [
+                ev for ev in (cases[0].get('initial_audit') or ())
+                if ev.get('kind') == 'COUPLED_INITIAL' and ev.get('role') == 'initial_tie'
+            ]
+            if init_ties:
+                role_counts['initial_tie'] += len(init_ties)
+                if (len(init_ties) == 2 * len(cases)
+                        and all(init_ties[2 * i].get('raw') == init_ties[2 * i + 1].get('raw')
+                                for i in range(len(cases)))):
+                    init_ties = [init_ties[2 * i] for i in range(len(cases))]
+                if len(init_ties) == len(cases):
+                    initial_by_case = [ev.get('raw') for ev in init_ties]
 
             detected_cases: list[dict] = []
             for index, rec in enumerate(cases):
-                case_orders = dict(empty_order_counts(), drag_p1_first=0, drag_p2_first=0)
-                if initial_by_case[index] in (0, 1):
-                    case_orders['p1_first' if initial_by_case[index] == 0 else 'p2_first'] += 1
+                total_cases += 1
+                sc_cases_recorded += 1
+                case_orders = dict(empty_orders)
                 st = rec.get('status')
                 rec['authored_status'] = st
+                if rec['case_id'] not in expected_set:
+                    st = rec['status'] = DIRECTED_UNEXPECTED_CASE
+                    status_counts[st] += 1
+                    detected_cases.append(empty_trigger_counts())
+                    rec['detected_triggers'] = {}
+                    harness_errors += 1
+                    sc_errors += 1
+                    case_records.append(dict(
+                        scenario=str(scenario['move']).strip(), case=str(rec['case_id']), seed=list(scenario['seed']),
+                        cause=cause, check=group, status=str(st), detected=dict(detected_cases[-1]),
+                        orders=case_orders,
+                    ))
+                    continue
+
+                if initial_by_case[index] in (0, 1):
+                    side_key = 'p1_first' if initial_by_case[index] == 0 else 'p2_first'
+                    case_orders[side_key] += 1
+                    order_counts[side_key] += 1
+                    triggers['equal_speed_switch_in'] += 1
+                    eq_ties_in_scenario += 1
                 status_counts[st] += 1
                 detected_cases.append(
                     empty_trigger_counts() if st in DIRECTED_HARNESS_ERROR_STATUSES
@@ -1835,24 +2106,44 @@ def run_directed_scenarios(
                     cause=cause, check=group, status=str(rec.get('status')), detected=dict(detected_cases[-1]),
                     orders=case_orders,
                 ))
+
+            for cid in missing_ids:
+                total_cases += 1
+                sc_cases_recorded += 1
+                status_counts[DIRECTED_MISSING_CASE] += 1
+                harness_errors += 1
+                sc_errors += 1
+                case_records.append(dict(
+                    scenario=str(scenario['move']).strip(), case=cid, seed=list(scenario['seed']),
+                    cause=cause, check=group, status=DIRECTED_MISSING_CASE, detected=empty_trigger_counts(),
+                    orders=dict(empty_orders),
+                ))
+
             if cause == 'equal_speed_switch_in':
                 sc_triggers = eq_ties_in_scenario
             if group is not None:
                 g = additional_checks.setdefault(group, dict(scenarios=0, cases=0, triggers=0, mismatches=0))
                 g['scenarios'] += 1
-                g['cases'] += len(cases)
+                g['cases'] += sc_cases_recorded
                 g['triggers'] += sc_triggers
                 g['mismatches'] += sc_mismatches
 
+            sc_status_counts = Counter(rec.get('status') for rec in cases)
+            if missing_ids:
+                sc_status_counts[DIRECTED_MISSING_CASE] += len(missing_ids)
             per_scenario[scenario['move']] = dict(
                 file=path.name,
                 pin_cause=cause,
                 check_group=group,
-                cases=len(cases),
+                cases=sc_cases_recorded,
+                expected_cases=list(expected_ids),
+                executed_cases=list(executed_ids),
+                missing_cases=list(missing_ids),
+                unexpected_cases=list(unexpected_ids),
                 triggers=sc_triggers,
                 mismatches=sc_mismatches,
                 harness_errors=sc_errors,
-                status_counts=result.get('status_counts', {}),
+                status_counts=dict(sc_status_counts),
                 diff_fields=sorted({f for rec in cases for f in rec.get('diff_fields', [])}),
                 detected_triggers=[dict(case=rec.get('case_id'), status=rec.get('status'),
                                         triggers=rec.get('detected_triggers', {})) for rec in cases],

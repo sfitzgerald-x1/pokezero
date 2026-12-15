@@ -173,18 +173,49 @@ function snapshot(battle) {
 }
 
 // The gate's trigger detector (pin_gate.py detect_initial_triggers / detect_step_triggers) reads the same fields
-// random play reads from State.serializeBattle: each side's pokemon in side order (active first), and the field's
-// weather. This is that projection of the live Battle; it changes no state and draws nothing.
+// random play reads from State.serializeBattle: each side's pokemon in side order (active first), its original-to-current
+// team permutation, the field's weather, truantTurn, and attract's recorded source. This is that projection of the live
+// Battle; it changes no state and draws nothing.
 function detectorBattle(battle) {
   return {
     field:{weather:battle.field.weather || ''},
-    sides:battle.sides.map(side => ({pokemon:side.pokemon.map(p => ({
-      set:{species:p.set.species}, ability:p.ability || '', item:p.item || '', itemKnockedOff:!!p.itemKnockedOff,
-      status:p.status || '', statusState:{time:p.statusState.time ?? null, skippedTime:p.statusState.skippedTime ?? null},
-      moveSlots:p.moveSlots.map(m => ({id:m.id, pp:m.pp})),
-      volatiles:Object.fromEntries(Object.keys(p.volatiles).sort().map(k => [k, {}])),
-      hp:p.hp, fainted:!!p.fainted,
-    }))})),
+    sides:battle.sides.map((side, sideIndex) => {
+      const order = Array(side.pokemon.length);
+      side.pokemon.forEach((p, pos) => {
+        const orig = Number.isInteger(p.pzIndex) ? p.pzIndex : pos;
+        order[orig] = pos + 1;
+      });
+      if (order.some(x => x === undefined)) {
+        throw new Error(`detectorBattle: side ${sideIndex} has incomplete original-slot permutation`);
+      }
+      const team = order.join(order.length > 9 ? ',' : '');
+      return {
+        team,
+        pokemon:side.pokemon.map(p => {
+          if (typeof p.truantTurn !== 'boolean') {
+            throw new Error(`detectorBattle: pokemon ${p.set.species} missing boolean truantTurn`);
+          }
+          return {
+            set:{species:p.set.species}, ability:p.ability || '', item:p.item || '', itemKnockedOff:!!p.itemKnockedOff,
+            truantTurn:p.truantTurn,
+            status:p.status || '', statusState:{time:p.statusState.time ?? null, skippedTime:p.statusState.skippedTime ?? null},
+            moveSlots:p.moveSlots.map(m => ({id:m.id, pp:m.pp})),
+            volatiles:Object.fromEntries(Object.keys(p.volatiles).sort().map(k => {
+              const v = p.volatiles[k];
+              if (k === 'attract') {
+                if (!v || !v.source) throw new Error(`detectorBattle: attract volatile on ${p.set.species} missing source`);
+                const s = battle.sides.indexOf(v.source.side);
+                const pos = s >= 0 ? battle.sides[s].pokemon.indexOf(v.source) : -1;
+                if (pos < 0) throw new Error(`detectorBattle: attract source on ${p.set.species} not found on any side`);
+                return [k, {source:`[Pokemon:p${s + 1}${String.fromCharCode(97 + pos)}]`}];
+              }
+              return [k, {}];
+            })),
+            hp:p.hp, fainted:!!p.fainted,
+          };
+        }),
+      };
+    }),
   };
 }
 

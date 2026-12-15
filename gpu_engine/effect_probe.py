@@ -545,9 +545,14 @@ def judge_device(records):
 def run_scenario(scenario, engine, showdown, metadata, device=None):
     missing = sorted(set(scenario.get('require_fields', ())) - engine.fields)
     if missing:
-        return dict(schema=RESULT_SCHEMA, move=scenario['move'], format=scenario['format'], cases=0,
-            status_counts={'MISSING_ENGINE_FIELDS': 1}, missing_engine_fields=missing, expectation=scenario.get('expect'),
-            expectation_met=False, expectation_detail=f'engine lacks required fields {missing}', results=[])
+        cases = enumerate_cases(scenario)
+        records = [dict(case_id=c['case_id'], assignment=c['assignment'], status='MISSING_ENGINE_FIELDS',
+                        initial_diffs=[], initial_audit=[], steps=[], first_mismatch_step=None, diff_fields=[],
+                        missing_engine_fields=missing) for c in cases]
+        return dict(schema=RESULT_SCHEMA, move=scenario['move'], format=scenario['format'], cases=len(records),
+            status_counts={'MISSING_ENGINE_FIELDS': len(records)}, missing_engine_fields=missing,
+            expectation=scenario.get('expect'), expectation_met=False,
+            expectation_detail=f'engine lacks required fields {missing}', results=records)
     prepared = showdown.ask(cmd='prepare', teams=scenario['teams'])
     engine.explicit_genders=prepared.get('genders')
     if prepared['vocabulary'] != metadata['vocabulary']:raise ValueError('probe vocabulary differs from the pool metadata')
