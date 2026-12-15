@@ -1490,7 +1490,7 @@ def repo_import_closure(*, checkout_root: Path = REPO_ROOT) -> dict:
 
 
 def source_tree_sha256(root: Path) -> str:
-    """Deterministic SHA-256 over all files, symlinks, and empty dirs under ``root``, matching the held runner's
+    """Deterministic SHA-256 over all files, symlinks, and empty dirs under ``root``, matching the qualifying runner's
     ``tree_sha256`` algorithm byte for byte."""
     base = Path(root).resolve()
     entries = []
@@ -1525,7 +1525,7 @@ def source_tree_sha256(root: Path) -> str:
 def verify_qualifying_receipt(guard_document: Mapping, runner_receipt: Mapping | None, *,
                               declared_commit: str | None = None,
                               declared_archive_sha256: str | None = None) -> tuple[list, dict]:
-    """Verify a held runner ``--qualifying`` receipt against ``guard.json``'s recorded source provenance and optional
+    """Verify the qualifying runner's ``--qualifying`` receipt against ``guard.json``'s recorded source provenance and optional
     preregistered declarations: ``qualifying`` true, ``source_mutated`` false, matching commit, archive digest, and
     pre/post source tree digests."""
     if not isinstance(runner_receipt, Mapping):
@@ -1573,7 +1573,7 @@ def source_archive_check(env: Mapping[str, str] | None = None, *, out_dir: Path 
                          declared_commit: str | None = None, declared_archive_sha256: str | None = None,
                          archive_path: Path | None = None, runner_receipt: Mapping | None = None,
                          compute_tree: bool = False) -> tuple[list, dict]:
-    """Bind the qualifying run to the held runner's verified ``--qualifying`` source identity:
+    """Bind the qualifying run to the qualifying runner's verified ``--qualifying`` source identity:
     - ``V2_SOURCE_COMMIT`` (40-hex) and ``V2_ARCHIVE_SHA256`` (64-hex);
     - the runner's ``source.json`` record (commit & archive_sha256 matching env and declarations);
     - ``HELD_SOURCE`` (when set) resolving to ``checkout_root``;
@@ -1596,7 +1596,7 @@ def source_archive_check(env: Mapping[str, str] | None = None, *, out_dir: Path 
             refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
             diff['declared_archive_sha256'] = {'declared': declared_archive_sha256, 'observed': archive}
 
-    # Verify runner's source.json record written alongside HELD_OUT (or out_dir) by pod_runner --qualifying.
+    # Verify the runner's source.json record written beside the run's output directory (or out_dir) in qualifying mode.
     rec_path = source_record_path
     if rec_path is None:
         held_out = src.get('HELD_OUT')
