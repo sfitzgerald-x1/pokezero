@@ -1364,6 +1364,7 @@ def a1_source_rows(case, step, host, battle, lane=0):
 # --d-only (test-scoped; changes no default path): the registered compiled-vs-eager cross-check compares D against D,
 # so no W reader and no P owner is built or fed. Rows then carry no W/P view, and the run records the mode.
 _D_ONLY = {'on': False}
+WITNESS_BRIDGE = {'mode': None}
 # Where the engine-contract guard module was (or was not) imported on this run's path, by checkpoint.
 GUARD_IMPORTS = []
 D_ONLY_MODE = 'D-vs-D cross-check; W/P not involved'
@@ -2683,7 +2684,14 @@ class WitnessWorker:
         tie = EP.step_inputs(scenario, case, 0)[1]['initial_tie']
         started = self.showdown.ask(cmd='start', format=scenario['format'], seed=scenario['seed'], cases=1,
                                     sets=prepared['sets'], initial_ties=[tie], device=True, a2=True)
-        engine.explicit_genders = drawn_genders(prepared.get('genders'), started['battles'][0])
+        # A bridge without the observation-parity fields (an older stack tree's effect_probe.cjs): only under --d-only,
+        # with the engine's genders as authored (the bridge's own prepare reply), and no per-seat requests or battle.
+        a2_bridge = 'battles' in started
+        if not a2_bridge and not _D_ONLY['on']:
+            raise SystemExit('REFUSE_WITNESS_BRIDGE: the simulator bridge lacks per-seat requests and the serialized battle')
+        WITNESS_BRIDGE['mode'] = 'observation-parity fields' if a2_bridge else 'legacy bridge: genders as authored; D only'
+        engine.explicit_genders = (drawn_genders(prepared.get('genders'), started['battles'][0]) if a2_bridge
+                                   else prepared.get('genders'))
         raw = engine._raw(prepared['rows'])
         initialized = jax.block_until_ready(self.init(raw, j.asarray([tie], j.int32)))
         b = 1
@@ -2698,11 +2706,12 @@ class WitnessWorker:
         obs.original = None
         obs.vocab = vocab
         obs.push_channels(started['channels'][0])
-        obs.check_transcript(started['battles'][0].get('log') or [], started['channels'][0])
+        if a2_bridge:
+            obs.check_transcript(started['battles'][0].get('log') or [], started['channels'][0])
         obs.physical_species = tuple(tuple(wire.toid(m['species']) for m in team) for team in prepared['sets'])
-        requests = started['requests'][0]
-        battle = started['battles'][0]
-        if battle.get('reportPercentages') is not True:
+        requests = started['requests'][0] if a2_bridge else (None, None)
+        battle = started['battles'][0] if a2_bridge else None
+        if a2_bridge and battle.get('reportPercentages') is not True:
             obs.display_violations.append(dict(boundary=0, reason='reportPercentages is not true',
                                                value=battle.get('reportPercentages')))
         snapshot = started['snapshots'][0]
@@ -2746,9 +2755,10 @@ class WitnessWorker:
             steps = step + 1
             state = self.lane.carry.state
             obs.push_channels(reply['channels'])
-            obs.check_transcript(reply['battle'].get('log') or [], reply['channels'])
-            requests = reply['requests']
-            battle = reply['battle']
+            if a2_bridge:
+                obs.check_transcript(reply['battle'].get('log') or [], reply['channels'])
+                requests = reply['requests']
+                battle = reply['battle']
             snapshot = reply['snapshot']
             obs.last_snapshot = _Snapshot({'boundaryRequests': {'p1': requests[0], 'p2': requests[1]}})
             unresolved = [e for e in reply['audit'] if e['kind'] == 'UNRESOLVED']
@@ -3022,7 +3032,7 @@ def main(argv=None):
         metadata = json.loads(archive['metadata_utf8'].tobytes())
         pool = {k: archive[k] for k in archive.files if k != 'metadata_utf8'}
     header = dict(schema=SCHEMA_RUN, source_tree=source_tree, recipe=recipe, fault=fault_record,
-                  mode=D_ONLY_MODE if a.d_only else None, guard_imports=GUARD_IMPORTS,
+                  mode=D_ONLY_MODE if a.d_only else None, guard_imports=GUARD_IMPORTS, witness_bridge=WITNESS_BRIDGE,
                   pool_sha256=hashlib.sha256(Path(a.pool).read_bytes()).hexdigest(), gate_settings=GATE_SETTINGS,
                   forced_actor='the collector tick runs with its actor forward replaced by forced logits that select '
                                "the gate driver's action; observation tensors, masks and row selection are unchanged",
