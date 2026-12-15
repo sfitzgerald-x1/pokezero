@@ -622,6 +622,14 @@ class WitnessSetsOutsideTests(unittest.TestCase):
         scenarios = [dict(move='x', teams=[[dict(species='Skarmory')], [dict(species='Gengar'), dict(species='Mew')]])]
         self.assertEqual(G.witness_sets_outside(scenarios, source), [('x', 'mew')])
 
+    def test_variant_id_required(self):
+        """Every randbat-legal set names its census row; a missing or empty variant_id is listed (and refuses)."""
+        scenarios = [dict(move='x', teams=[[dict(species='Skarmory', variant_id='skarmory-0')],
+                                           [dict(species='Gengar', variant_id=''), dict(species='Mew')]])]
+        self.assertEqual(G.sets_without_variant_id(scenarios), [('x', 1, 0), ('x', 1, 1)])
+        scenarios[0]['teams'][1] = [dict(species='Gengar', variant_id='gengar-2')]
+        self.assertEqual(G.sets_without_variant_id(scenarios), [])
+
 
 class LawDependentCellsTests(unittest.TestCase):
     """The registered 51-cell P law-dependent list applies to P/W on law-3 runs only."""

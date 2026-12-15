@@ -1972,6 +1972,16 @@ def persist_unit(unit, observer_rows, terminal=None):
         for k, row in enumerate(r for r in pending['lane'].rows if int(r['owners']) == seat):
             for field, value in row.items():
                 arrays[f'{step}/{seat}/row{k}/{field}'] = np.asarray(value)
+        arrays[f'{step}/{seat}/d/switch_targets'] = np.asarray(view['switch_targets'])
+        # W and P as exact sparse deltas from this D view (a2_schema: one tensor store), bound by their view digests
+        # in the row (readers.W/P.sha256); the evaluator rebuilds them and re-runs the comparators.
+        from . import a2_schema
+        w, p = item.get('w'), item.get('p')
+        for reader, rv, tokens in (('w', None if w is None else w[0], 29), ('p', None if p is None else p[0], 23)):
+            if rv is None:
+                continue
+            for key, value in a2_schema.encode_delta(view, rv, tokens).items():
+                arrays[f'{step}/{seat}/{reader}/{key}'] = value
         arrays[f'{step}/{seat}/raw_legal_mask'] = np.asarray(view['legal_action_mask'])
         arrays[f'{step}/{seat}/routes'] = np.asarray(pending['routes'][seat])
         arrays[f'{step}/{seat}/error_bits'] = np.asarray(pending['errors'][seat])
@@ -2280,8 +2290,106 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
                 parity.add(decision_id=f'{observer.case}/{index}/{seat}', turn=row['turn'] or 0,
                            line_kinds=sorted({x.split('|', 2)[1] for x in item['lines'] if x.startswith('|')}),
                            agreement=True, reference=dict(w[0]), candidate=d_view_)
+        row['_v2'] = row_v2(observer, item, row, first_ineligible=first_ineligible,
+                            boundary_kind=boundary_kind_of(sim, other['sim'], index, first_ineligible))
         out.append(row)
     return out
+
+
+RUN_IDENTITY = {'exec_id': 'development', 'route': 'declared'}
+
+
+def _seat_value(record, name, seat):
+    value = record.get(name) if record is not None else None
+    if value is None:
+        return None
+    arr = np.asarray(value)
+    return arr[seat] if arr.ndim >= 1 and arr.shape[0] == 2 else arr
+
+
+def _book_record(observer):
+    """The collector's Book entry of this lane's game (lanes=1: game index 0): its status (v2_collector NOT_ENDED
+    while live; EMPTY is a lane status, never a disposition), bad flag and the request-law refusal counter."""
+    book = getattr(getattr(observer, 'lane', None), 'book', None)
+    if book is None:
+        return None
+    status = int(np.asarray(book.status).reshape(-1)[0])
+    bad = bool(np.asarray(book.bad).reshape(-1)[0]) if getattr(book, 'bad', None) is not None else False
+    refused = getattr(book, 'refused_boundaries', None)
+    return dict(status={-1: 'NOT_ENDED'}.get(status, str(status)), bad=bad,
+                refused_boundaries=None if refused is None else int(np.asarray(refused).reshape(-1)[0]))
+
+
+def _reader_entry(view, refusal, tokens):
+    from . import a2_schema
+    return dict(present=view is not None, sha256=None if view is None else a2_schema.view_digest(view, tokens),
+                refusal=None if refusal is None else json.loads(json.dumps(refusal, default=str)), ingest=None)
+
+
+def row_v2(observer, item, row, *, boundary_kind, first_ineligible):
+    """The a2_schema row (pokezero.a2.row.v2) of one decided boundary, from the evidence itself: the collector's own
+    Frames record and Book entry for the seat, the routing prepass, the simulator's request facts, the readers'
+    view digests (the views themselves go to the unit's shard as deltas from D) and the comparison results."""
+    seat, index, pending = item['seat'], item['index'], item['pending']
+    sim, dev = item['sim'], item['dev']
+    frames = None
+    if pending is not None:
+        rec = pending['lane'].frames
+
+        def f(name, cast):
+            v = _seat_value(rec, name, seat)
+            return None if v is None else cast(np.asarray(v).reshape(-1)[0])
+        frames = dict(requested=f('requested', bool), policy_valid=f('policy_valid', bool),
+                      actor_finite=f('actor_finite', bool), trainable=f('trainable', bool), errors=f('errors', int),
+                      request_refused=f('request_refused', bool), action=f('actions', int),
+                      engine_action=f('engine_actions', int), advanced=f('advanced', bool), turn=int(pending['turn']),
+                      semantic_mask=f('semantic_mask', bool),
+                      hidden_mask_any=bool(np.asarray(_seat_value(rec, 'hidden_mask', seat)).any()),
+                      rows_emitted=sum(1 for r in pending['lane'].rows if int(r['owners']) == seat))
+    w, p = item.get('w'), item.get('p')
+    d_view = None if pending is None else pending['observations'][seat]
+    cmp_dw = None
+    if row.get('parity_detail'):
+        dw = row['parity_detail']['dw']
+        cmp_dw = dict(n_diffs=int(dw['n_diffs']), excluded=0, diffs=json.loads(json.dumps(dw['first_diffs'], default=str)))
+    cmp_pw = None
+    if row.get('pw'):
+        cmp_pw = dict(n_diffs=int(row['pw']['n_diffs']), excluded=int(row['pw']['law_skipped']),
+                      diffs=json.loads(json.dumps(row['pw']['first_diffs'], default=str)))
+    cls = {'TERMINAL_BOUNDARY': 'TERMINAL', 'NOT_REQUESTED_BOTH': 'WAITING'}.get(row['class'], row['class'])
+    if boundary_kind == 'PW' and cls == 'COMPARED':
+        cls = 'WAITING'
+    return dict(schema='pokezero.a2.row.v2', exec_id=RUN_IDENTITY['exec_id'], route=RUN_IDENTITY['route'],
+                unit=observer.case, step=int(index), seat=int(seat), boundary_kind=boundary_kind, **{'class': cls},
+                sim=dict(requested=bool(sim['requested']), wait=bool(sim['wait']),
+                         force_switch=bool(sim['force_switch']), kind=sim['kind'],
+                         legal=list(sim.get('legal_engine') or []),
+                         request_sha256=None if item.get('request') is None else _sha(
+                             json.dumps(item['request'], sort_keys=True, separators=(',', ':')))),
+                frames=frames if frames is not None and None not in frames.values() else None,
+                book=_book_record(observer) if pending is not None else None,
+                prepass=None if pending is None or dev is None else dict(
+                    routing=json.loads(json.dumps(pending['routing'][seat], default=str)),
+                    view_consistent=bool(pending['view_consistent'][seat]), d_kind=str(dev['kind']),
+                    d_legal=list(dev['legal'])),
+                submitted_action=None, stage1_diffs=list(row['diffs']),
+                readers=dict(D=_reader_entry(d_view, None, 29),
+                             W=_reader_entry(None if w is None else w[0], None if w is None else w[1], 29),
+                             P=_reader_entry(None if p is None else p[0], None if p is None else p[1], 23)),
+                dw=cmp_dw, pw=cmp_pw)
+
+
+def boundary_kind_of(sim, other_sim, index, first_ineligible, ended=False, stopped=False):
+    """PR / PW / NT / NS / PD of one observer seat (applicability amendment B), from the simulator and the driver."""
+    if index >= first_ineligible:
+        return 'PD'
+    if ended:
+        return 'NT'
+    if stopped:
+        return 'NS'
+    if sim['requested']:
+        return 'PR'
+    return 'PW'
 
 
 def terminal_rows(observer, *, identity_ok, request_steps, fault, source_tree, post_divergence=False):
@@ -2310,7 +2418,47 @@ def terminal_rows(observer, *, identity_ok, request_steps, fault, source_tree, p
                         sim={k: sim[k] for k in ('requested', 'wait', 'force_switch', 'kind', 'legal')},
                         dev=dict(view_requested=bool(requested[seat]), collector_status=int(np.asarray(carry.status)[0]),
                                  done=bool(np.asarray(carry.state.done)[0])))))
+        ended = bool(((snapshot.bridge_snapshot.get('battle') or {}) if snapshot is not None else {}).get('ended'))
+        kind = 'PD' if post_divergence or not identity_ok else ('NT' if ended else 'NS')
+        out[-1]['_v2'] = dict(
+            schema='pokezero.a2.row.v2', exec_id=RUN_IDENTITY['exec_id'], route=RUN_IDENTITY['route'],
+            unit=observer.case, step=int(request_steps), seat=seat, boundary_kind=kind,
+            **{'class': {'PD': 'POST_DIVERGENCE', 'NT': 'TERMINAL', 'NS': 'STOPPED'}[kind]
+               if identity_ok else 'GAME_IDENTITY_REFUSED'},
+            sim=dict(requested=bool(sim['requested']), wait=bool(sim['wait']), force_switch=bool(sim['force_switch']),
+                     kind=sim['kind'], legal=list(sim.get('legal') or []),
+                     request_sha256=None if requests.get(('p1', 'p2')[seat]) is None else _sha(json.dumps(
+                         requests.get(('p1', 'p2')[seat]), sort_keys=True, separators=(',', ':')))),
+            frames=None, book=_book_record(observer), prepass=None, submitted_action=None, stage1_diffs=list(diffs),
+            readers=dict(D=_reader_entry(None, None, 29), W=_reader_entry(None, None, 29), P=_reader_entry(None, None, 23)),
+            dw=None, pw=None)
     return out
+
+
+
+def write_unit_v2(stream, unit, unit_kind, unit_row, rows, shard, *, seeds=None, mismatch=None):
+    """units.jsonl: one a2_schema unit record per pair or witness case, after its shard is sealed."""
+    from . import a2_schema
+    harness = unit_row.get('harness_error')
+    a2_schema.write(stream, 'unit', dict(
+        schema='pokezero.a2.unit.v2', exec_id=RUN_IDENTITY['exec_id'], route=RUN_IDENTITY['route'], unit=unit,
+        unit_kind=unit_kind, status=str(unit_row['status']), request_steps=int(unit_row.get('request_steps') or 0),
+        mismatch_step=None if mismatch is None else mismatch.get('step'),
+        mismatch_phase=None if mismatch is None else mismatch.get('phase'),
+        address=unit_row.get('address'), constructor_seeds=None if seeds is None else [int(x) for x in seeds],
+        comparison_digest=unit_row.get('comparison_digest'),
+        harness_error=None if not harness else str(harness)[:3000],
+        shard=None if shard is None else shard['shard'], shard_sha256=None if shard is None else shard['sha256'],
+        rows=len(rows), boundaries=int(unit_row.get('request_steps') or 0) + 1))
+
+def _write_row_v2(stream, row):
+    """rows.jsonl carries the a2_schema row only (checked on write); the in-memory v1 dict keeps feeding the run's
+    own counters."""
+    from . import a2_schema
+    v2 = row.get('_v2')
+    if v2 is None:
+        raise RuntimeError(f"row without its schema record: {row.get('case')} step {row.get('step')}")
+    a2_schema.write(stream, 'row', v2)
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -2497,6 +2645,19 @@ class BridgeWorker:
 
 class _Snapshot(NamedTuple):
     bridge_snapshot: dict
+
+
+def sets_without_variant_id(scenarios):
+    """(scenario, team, index) of every authored set in a witness claiming randbat legality that carries no
+    `variant_id` naming its census row (the Captain's ruling, 2026-12-15 07:21Z): each such set refuses the run."""
+    out = []
+    for scenario in scenarios:
+        for t, team in enumerate(scenario.get('teams') or ()):
+            for i, mon in enumerate(team):
+                vid = mon.get('variant_id') if isinstance(mon, dict) else None
+                if not isinstance(vid, str) or not vid:
+                    out.append((scenario.get('move') or scenario.get('name'), t, i))
+    return out
 
 
 def witness_sets_outside(scenarios, source):
@@ -3047,6 +3208,7 @@ def main(argv=None):
     parity = AgreementParity(source_bindings=dict(source_tree=source_tree, recipe_sha256=recipe['recipe_sha256']),
                              comparison_mode='source_routing_coordinates')
     rows_out = (out / 'rows.jsonl').open('x')
+    units_out = (out / 'units.jsonl').open('x')
     pairs_out = (out / 'pairs.jsonl').open('x')
     cases_out = (out / 'cases.jsonl').open('x')
     anchors_out = (out / 'anchors.jsonl').open('x')
@@ -3212,7 +3374,7 @@ def main(argv=None):
                         flush_hooks(worker.observer, trackers)
                         flush_boundaries(worker.observer)
                         for row in rows:
-                            rows_out.write(R.canonical_line(R.to_jsonable(row)))
+                            _write_row_v2(rows_out, row)
                         pairs_out.write(R.canonical_line(R.to_jsonable(pair_row)))
                         rows_out.flush();pairs_out.flush()
                         note_unit(units, f'pair:{pair}', pair_row, rows)
@@ -3227,6 +3389,9 @@ def main(argv=None):
                         if shard is not None:
                             replay_out.write(json.dumps(dict(unit=f'pair:{pair}', **shard), sort_keys=True) + '\n')
                             replay_out.flush()
+                        write_unit_v2(units_out, f'pair:{pair}', 'a2_bridge', pair_row, rows, shard,
+                                      seeds=[BAND_LO + 2 * pair, BAND_LO + 2 * pair + 1])
+                        units_out.flush()
                         summary.update(pair_row['counts'])
                         run_removed.update(pair_row['removed_line_kinds'])
                         run_law_refused = _add_optional(run_law_refused, pair_row['request_law_refused_boundaries'])
@@ -3272,6 +3437,10 @@ def main(argv=None):
                         raise SystemExit('refused: --universe binds a literal source; not with --witness-source declared')
                     if not recipe.get('set_source_root'):
                         raise SystemExit('refused: --witness-source declared needs the recipe set_source_root')
+                    missing = sets_without_variant_id(scenarios)
+                    if missing:
+                        raise SystemExit(f'refused: REFUSE_LEGAL_NO_VARIANT_ID: {len(missing)} randbat-legal set(s) '
+                                         f'name no census row, first {missing[:3]}')
                     readers = prepare_readers(a.showdown_root, a.node, metadata, recipe)
                     outside = witness_sets_outside(scenarios, readers.source)
                     if outside:
@@ -3311,7 +3480,7 @@ def main(argv=None):
                         witnesses_run.append(case_row['case'])
                         flush_boundaries(worker.observer)
                         for row in rows:
-                            rows_out.write(R.canonical_line(R.to_jsonable(row)))
+                            _write_row_v2(rows_out, row)
                         cases_out.write(R.canonical_line(R.to_jsonable(dict(case_row, scenario_path=str(path)))))
                         rows_out.flush();cases_out.flush()
                         note_unit(units, case_row['case'], case_row, rows)
@@ -3323,6 +3492,7 @@ def main(argv=None):
                         consumed_unit('witness', case_row['case'])
                         shard = persist_unit(case_row['case'], worker.observer.rows,
                                              terminal=_terminal_carry(worker))
+                        write_unit_v2(units_out, case_row['case'], 'witness', case_row, rows, shard)
                         if shard is not None:
                             replay_out.write(json.dumps(dict(unit=case_row['case'], **shard), sort_keys=True) + '\n')
                             replay_out.flush()
@@ -3337,7 +3507,8 @@ def main(argv=None):
                 showdown.close()
     finally:
         rows_out.close();pairs_out.close();cases_out.close();anchors_out.close();facts_out.close();boundaries_out.close()
-        games_out.close()
+        games_out.close();units_out.close();replay_out.close();a1_out.close()
+        verdict = completeness_verdict(units, header.get('budget_stop'), header.get('refusal'))
         (out / 'coverage.json').write_text(json.dumps(dict(schema='pokezero.a2.coverage.v1', activations=[
             dict(case=v[0], step=v[1], reader=k.split('|')[0], token=int(k.split('|')[1].split(':')[0]),
                  kind=k.split('|')[1].split(':')[1], column=int(k.split('|')[1].split(':')[2]),
@@ -3381,7 +3552,8 @@ def main(argv=None):
             coverage_file='coverage.json',
             roster_name=a.run_name, applicability_sha256=applicability_sha,
             applicability_registered=REGISTERED_APPLICABILITY_PREFIX, plan_registered=REGISTERED_PLAN_PREFIX,
-            applicability_matches=(applicability_sha or '').startswith(REGISTERED_APPLICABILITY_PREFIX)),
+            applicability_matches=(applicability_sha or '').startswith(REGISTERED_APPLICABILITY_PREFIX),
+            completeness=verdict, exec_id=RUN_IDENTITY['exec_id'], route=RUN_IDENTITY['route']),
             indent=1, sort_keys=True) + '\n')
     header.update(first_activation=dict(sorted(_ACTIVATION.items())), removed_line_kinds=dict(run_removed), request_law_refused_boundaries=run_law_refused, source_binding=run_binding, constructors=run_constructors,
                   finished=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), class_counts=dict(summary),
@@ -3390,14 +3562,7 @@ def main(argv=None):
                                                                        'run.json')})
     # EARLY-EXIT RULE: the run succeeds only if every expected unit (pair or witness case) was replayed and wrote its
     # complete rows (two per decided request step plus the two terminal rows), with no budget or step-limit stop.
-    verdict = completeness_verdict(units, header.get('budget_stop'), header.get('refusal'))
     header['completeness'] = verdict
-    try:
-        doc = json.loads((out / 'run.json').read_text())
-        doc['completeness'] = verdict
-        (out / 'run.json').write_text(json.dumps(doc, indent=1, sort_keys=True) + '\n')
-    except (OSError, ValueError):
-        pass
     status = 0 if verdict['complete'] else 5
     # The independent consumed-object check: complete only when every stated item was checked (never from the
     # absence of a failure); otherwise the run exits non-zero.
@@ -3410,7 +3575,42 @@ def main(argv=None):
                                             met=witness_w_refusals == a.expect_w_refusals)
         status = status if witness_w_refusals == a.expect_w_refusals else 1
     (out / 'receipt.json').write_text(json.dumps(R.to_jsonable(header), indent=1, sort_keys=True, default=str) + '\n')
+    seal_run(out)
     return status
+
+
+# The files every run seals (design v2 section 4): the evaluator requires exactly this inventory, plus one shard per
+# unit under d_shards/. Logs that are still appended to (timing, memory, P lifecycle) are not sealed evidence.
+SEALED_FILES = ('rows.jsonl', 'units.jsonl', 'pairs.jsonl', 'cases.jsonl', 'anchors.jsonl', 'facts.jsonl',
+                'games.jsonl.gz', 'replay.jsonl', 'a1_source.jsonl', 'coverage.json', 'run.json', 'receipt.json')
+
+
+def seal_run(out):
+    """seal.json, written last: every sealed file's sha256, bytes and record count (JSONL), and every shard. Any
+    failure propagates."""
+    from . import a2_schema
+    out = Path(out)
+    names = [n for n in SEALED_FILES if (out / n).exists() or (out / n.replace('.gz', '')).exists()]
+    names = [n if (out / n).exists() else n.replace('.gz', '') for n in names]
+    if (out / 'boundaries.jsonl.gz').exists():
+        names.append('boundaries.jsonl.gz')
+    elif (out / 'boundaries.jsonl').exists():
+        names.append('boundaries.jsonl')
+    shards = out / 'd_shards'
+    if shards.is_dir():
+        names.extend(f'd_shards/{p.name}' for p in sorted(shards.iterdir()))
+    files = {}
+    for name in names:
+        blob = (out / name).read_bytes()
+        records = None
+        if name.endswith('.jsonl'):
+            records = sum(1 for line in blob.splitlines() if line.strip())
+        elif name.endswith('.jsonl.gz'):
+            records = sum(1 for line in gzip.decompress(blob).splitlines() if line.strip())
+        files[name] = dict(sha256=hashlib.sha256(blob).hexdigest(), bytes=len(blob), records=records)
+    with (out / 'seal.json').open('x') as stream:
+        a2_schema.write(stream, 'seal', dict(schema='pokezero.a2.seal.v2', exec_id=RUN_IDENTITY['exec_id'],
+                                               files=files))
 
 
 if __name__ == '__main__':
