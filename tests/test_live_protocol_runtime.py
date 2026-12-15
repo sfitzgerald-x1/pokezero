@@ -255,7 +255,9 @@ class FactoryTests(unittest.TestCase):
                             lambda: adapter.reset(stream_id=2, battle_id='authored-next'),
                             lambda: adapter.feed(('|turn|2',)),
                             lambda: adapter.encode(request, owner_side=0)):
-                        with self.assertRaisesRegex(ValueError, 'namespace drift'):
+                        # The holder's namespace guard, or the catalog's own authentication (part 1: the catalog
+                        # identity checks the compiled catalog's edges first); either refuses before any use.
+                        with self.assertRaisesRegex(ValueError, 'namespace drift|original encoder catalog edges required'):
                             operation()
                     self.assertEqual((initialize.call_count, parse.call_count, project.call_count), (0, 0, 0))
                 for actual, original in zip((adapter.state, adapter.host, adapter.bindings, adapter.stream_ids), before[:4]):
