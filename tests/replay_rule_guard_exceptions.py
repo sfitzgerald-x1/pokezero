@@ -28,6 +28,14 @@ GUARD_EXCEPTIONS = {
         'rationale': 'revision mismatch refusal; selects no battle rule',
         'layers_from': 'part 1',
     },
+    # Part 3: the witnessed verdict fails a receipt read from a simulator checkout other than the registered one; it
+    # validates the receipt's identity and selects no battle rule.
+    ('gpu_engine/pin_gate_witness.py', 'derive_witnessed_verdict',
+     '288c3c62b3f97c37256f4eb87b0918a59209ec64346ac95f363f7f7264deef5a'): {
+        'reason': 'branches on a revision',
+        'rationale': 'receipt-identity validation; selects no battle rule',
+        'layers_from': 'part 3',
+    },
 }
 
 
