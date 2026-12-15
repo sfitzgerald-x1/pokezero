@@ -119,15 +119,15 @@ def main():
 
     # 1. cross-check: six legs at once.
     xpairs = [p for p in chosen if p in (3, 13, 23)]
-    legs = {(ex, p): start(out / f'x_{ex}_{p}', [p], ex, caps=False, max_steps=8) for p in xpairs
-            for ex in ('compiled', 'eager')}
     errs = {}
-    for key, proc in legs.items():
-        try:
-            _, se = proc.communicate(timeout=max(60, min(left() - n_cfg * config_s, 1500)))
-        except subprocess.TimeoutExpired:
-            proc.kill(); _, se = proc.communicate()
-        errs[key] = J.clean_err(se, 2000)
+    for ex in ('compiled', 'eager'):     # two waves of three, so the host memory holds
+        legs = {(ex, p): start(out / f'x_{ex}_{p}', [p], ex, caps=False, max_steps=8) for p in xpairs}
+        for key, proc in legs.items():
+            try:
+                _, se = proc.communicate(timeout=max(60, min(left() - n_cfg * config_s, 1500)))
+            except subprocess.TimeoutExpired:
+                proc.kill(); _, se = proc.communicate()
+            errs[key] = J.clean_err(se, 2000)
     results, planted = {}, {}
     for p in xpairs:
         (c, cs), (e, es) = read_rows(out / f'x_compiled_{p}'), read_rows(out / f'x_eager_{p}')
