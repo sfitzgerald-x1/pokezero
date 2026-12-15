@@ -269,7 +269,8 @@ class AdmissionTests(unittest.TestCase):
         with self.assertRaises(ReplayRuleError):
             rd.admit_engine(Lookalike(_Moves(tables), _Context(tables), _Features(tables)))
         from gpu_engine import v4_encoder
-        self.assertEqual(rd.rule_paths(v4_encoder.Catalog), ())   # migrates with the encoder's rules
+        self.assertEqual(rd.rule_paths(v4_encoder.Catalog), (('moves', 'device', 'rules'), ('tendency', 'moves', 'device', 'rules'),
+                                                            ('context', 'moves', 'rules'), ('features', 'move_tables', 'rules')))
         with self.assertRaises(ReplayRuleError):
             rd._register_catalog_type(_Catalog, _check, (('moves',),))
 
