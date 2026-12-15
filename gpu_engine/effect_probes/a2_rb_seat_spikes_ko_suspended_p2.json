@@ -182,15 +182,15 @@
   [
    {
     "species": "Espeon",
-    "variant_id": "espeon-1-variant-3",
+    "variant_id": "espeon-1-variant-1",
     "level": 76,
     "ability": "Synchronize",
     "item": "Leftovers",
     "moves": [
      "calmmind",
+     "hiddenpowerfire",
      "morningsun",
-     "psychic",
-     "substitute"
+     "psychic"
     ],
     "evs": {
      "hp": 85,
@@ -202,24 +202,24 @@
     },
     "ivs": {
      "hp": 31,
-     "atk": 0,
+     "atk": 2,
      "def": 31,
-     "spa": 31,
+     "spa": 30,
      "spd": 31,
-     "spe": 31
+     "spe": 30
     }
    },
    {
     "species": "Shedinja",
-    "variant_id": "shedinja-1-variant-3",
+    "variant_id": "shedinja-1-variant-1",
     "level": 100,
     "ability": "Wonder Guard",
     "item": "Lum Berry",
     "moves": [
      "agility",
+     "hiddenpowerfighting",
      "shadowball",
-     "silverwind",
-     "toxic"
+     "silverwind"
     ],
     "evs": {
      "hp": 85,
@@ -232,10 +232,10 @@
     "ivs": {
      "hp": 31,
      "atk": 31,
-     "def": 31,
-     "spa": 31,
-     "spd": 31,
-     "spe": 31
+     "def": 30,
+     "spa": 30,
+     "spd": 30,
+     "spe": 30
     }
    },
    {
@@ -397,8 +397,8 @@
    "heracross-1-variant-1"
   ],
   [
-   "espeon-1-variant-3",
-   "shedinja-1-variant-3",
+   "espeon-1-variant-1",
+   "shedinja-1-variant-1",
    "starmie-1-variant-4",
    "metagross-2-variant-4",
    "swampert-1-variant-2",

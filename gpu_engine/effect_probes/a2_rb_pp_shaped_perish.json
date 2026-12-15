@@ -211,12 +211,12 @@
    },
    {
     "species": "Zapdos",
-    "variant_id": "zapdos-2-variant-5",
+    "variant_id": "zapdos-2-variant-7",
     "level": 73,
     "ability": "Pressure",
     "item": "Leftovers",
     "moves": [
-     "batonpass",
+     "hiddenpowerice",
      "substitute",
      "thunderbolt",
      "thunderwave"
@@ -231,8 +231,8 @@
     },
     "ivs": {
      "hp": 31,
-     "atk": 0,
-     "def": 31,
+     "atk": 2,
+     "def": 30,
      "spa": 31,
      "spd": 31,
      "spe": 31
@@ -240,14 +240,15 @@
    },
    {
     "species": "Flygon",
+    "variant_id": "flygon-2-variant-11",
     "level": 78,
     "ability": "Levitate",
     "item": "Leftovers",
     "moves": [
-     "dragonclaw",
      "earthquake",
-     "fireblast",
-     "rockslide"
+     "protect",
+     "rockslide",
+     "toxic"
     ],
     "evs": {
      "hp": 85,
@@ -390,11 +391,11 @@
   ],
   [
    "move 2",
-   "move 1"
+   "move 2"
   ],
   [
    "move 3",
-   "move 4"
+   "move 3"
   ],
   [
    "switch 3",
@@ -496,8 +497,8 @@
   ],
   [
    "misdreavus-2-variant-8",
-   "zapdos-2-variant-5",
-   "flygon-2-variant-3",
+   "zapdos-2-variant-7",
+   "flygon-2-variant-11",
    "swampert-1-variant-2",
    "exploud-2-variant-6",
    "lanturn-1-variant-1"

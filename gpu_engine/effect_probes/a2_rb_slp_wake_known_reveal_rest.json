@@ -185,7 +185,7 @@
   [
    {
     "species": "Blissey",
-    "variant_id": "blissey-1-variant-1",
+    "variant_id": "blissey-1-variant-2",
     "level": 74,
     "ability": "Natural Cure",
     "item": "Leftovers",
@@ -193,7 +193,7 @@
      "aromatherapy",
      "seismictoss",
      "softboiled",
-     "thunderwave"
+     "toxic"
     ],
     "evs": {
      "hp": 85,
@@ -407,7 +407,7 @@
    "machamp-1-variant-2"
   ],
   [
-   "blissey-1-variant-1",
+   "blissey-1-variant-2",
    "skarmory-2-variant-2",
    "sableye-1-variant-1",
    "heracross-1-variant-1",

@@ -6,15 +6,15 @@
   [
    {
     "species": "Breloom",
-    "variant_id": "breloom-1-variant-13",
+    "variant_id": "breloom-1-variant-1",
     "level": 84,
     "ability": "Effect Spore",
     "item": "Leftovers",
     "moves": [
+     "hiddenpowerghost",
      "machpunch",
      "skyuppercut",
-     "spore",
-     "substitute"
+     "spore"
     ],
     "evs": {
      "hp": 85,
@@ -27,9 +27,9 @@
     "ivs": {
      "hp": 31,
      "atk": 31,
-     "def": 31,
+     "def": 30,
      "spa": 31,
-     "spd": 31,
+     "spd": 30,
      "spe": 31
     }
    },
@@ -64,15 +64,15 @@
    },
    {
     "species": "Venomoth",
-    "variant_id": "venomoth-1-variant-1",
+    "variant_id": "venomoth-1-variant-4",
     "level": 87,
     "ability": "Shield Dust",
     "item": "Leftovers",
     "moves": [
      "batonpass",
      "hiddenpowerfire",
-     "psychic",
-     "sludgebomb"
+     "sludgebomb",
+     "substitute"
     ],
     "evs": {
      "hp": 85,
@@ -122,15 +122,15 @@
    },
    {
     "species": "Yanma",
-    "variant_id": "yanma-1-variant-3",
+    "variant_id": "yanma-2-variant-5",
     "level": 93,
     "ability": "Compound Eyes",
     "item": "Leftovers",
     "moves": [
-     "hiddenpowerflying",
-     "hypnosis",
-     "shadowball",
-     "substitute"
+     "aerialace",
+     "doubleedge",
+     "hiddenpowerground",
+     "hypnosis"
     ],
     "evs": {
      "hp": 85,
@@ -141,9 +141,9 @@
      "spe": 85
     },
     "ivs": {
-     "hp": 30,
-     "atk": 30,
-     "def": 30,
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
      "spa": 30,
      "spd": 30,
      "spe": 31
@@ -358,7 +358,7 @@
  ],
  "script": [
   [
-   "move 3",
+   "move 4",
    "move 4"
   ],
   [
@@ -374,7 +374,7 @@
    ""
   ],
   [
-   "move 4",
+   "move 3",
    "switch 3"
   ],
   [
@@ -398,7 +398,7 @@
    "switch 5"
   ],
   [
-   "move 2",
+   "move 4",
    "move 4"
   ],
   [
@@ -412,11 +412,11 @@
  },
  "randbat_variants": [
   [
-   "breloom-1-variant-13",
+   "breloom-1-variant-1",
    "raichu-1-variant-2",
-   "venomoth-1-variant-1",
+   "venomoth-1-variant-4",
    "jolteon-1-variant-1",
-   "yanma-1-variant-3",
+   "yanma-2-variant-5",
    "swampert-1-variant-2"
   ],
   [

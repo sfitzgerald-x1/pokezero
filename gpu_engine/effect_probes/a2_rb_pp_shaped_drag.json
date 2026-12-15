@@ -182,14 +182,14 @@
   [
    {
     "species": "Hypno",
-    "variant_id": "hypno-1-variant-3",
+    "variant_id": "hypno-1-variant-2",
     "level": 88,
     "ability": "Insomnia",
     "item": "Leftovers",
     "moves": [
      "calmmind",
+     "firepunch",
      "psychic",
-     "substitute",
      "thunderwave"
     ],
     "evs": {
@@ -443,7 +443,7 @@
    "claydol-1-variant-5"
   ],
   [
-   "hypno-1-variant-3",
+   "hypno-1-variant-2",
    "skarmory-3-variant-3",
    "lapras-1-variant-2",
    "venomoth-1-variant-18",

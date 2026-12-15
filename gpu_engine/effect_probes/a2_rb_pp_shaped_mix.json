@@ -36,15 +36,15 @@
    },
    {
     "species": "Breloom",
-    "variant_id": "breloom-1-variant-13",
+    "variant_id": "breloom-1-variant-1",
     "level": 84,
     "ability": "Effect Spore",
     "item": "Leftovers",
     "moves": [
+     "hiddenpowerghost",
      "machpunch",
      "skyuppercut",
-     "spore",
-     "substitute"
+     "spore"
     ],
     "evs": {
      "hp": 85,
@@ -57,9 +57,9 @@
     "ivs": {
      "hp": 31,
      "atk": 31,
-     "def": 31,
+     "def": 30,
      "spa": 31,
-     "spd": 31,
+     "spd": 30,
      "spe": 31
     },
     "gender": "M"
@@ -382,15 +382,15 @@
    ""
   ],
   [
-   "move 1",
+   "move 2",
    "switch 2"
   ],
   [
-   "move 1",
+   "move 2",
    "move 2"
   ],
   [
-   "move 1",
+   "move 2",
    "move 1"
   ],
   [
@@ -450,7 +450,7 @@
  "randbat_variants": [
   [
    "aerodactyl-1-variant-1",
-   "breloom-1-variant-13",
+   "breloom-1-variant-1",
    "raichu-1-variant-5",
    "noctowl-1-variant-4",
    "swampert-1-variant-2",

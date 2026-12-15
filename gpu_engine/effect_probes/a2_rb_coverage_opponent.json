@@ -240,14 +240,14 @@
    },
    {
     "species": "Girafarig",
-    "variant_id": "girafarig-2-variant-19",
+    "variant_id": "girafarig-2-variant-17",
     "level": 86,
     "ability": "Early Bird",
     "item": "Leftovers",
     "moves": [
      "protect",
+     "psychic",
      "return",
-     "toxic",
      "wish"
     ],
     "evs": {

@@ -6,6 +6,7 @@
   [
    {
     "species": "Aipom",
+    "variant_id": "aipom-2-variant-7",
     "level": 93,
     "ability": "Pickup",
     "item": "Choice Band",
@@ -34,7 +35,7 @@
    },
    {
     "species": "Miltank",
-    "variant_id": "miltank-1-variant-8",
+    "variant_id": "miltank-1-variant-7",
     "level": 77,
     "ability": "Thick Fat",
     "item": "Leftovers",
@@ -42,7 +43,7 @@
      "bodyslam",
      "earthquake",
      "healbell",
-     "toxic"
+     "milkdrink"
     ],
     "evs": {
      "hp": 85,
@@ -150,6 +151,7 @@
    },
    {
     "species": "Exeggutor",
+    "variant_id": "exeggutor-1-variant-4",
     "level": 83,
     "ability": "Chlorophyll",
     "item": "Leftovers",
@@ -209,13 +211,13 @@
    },
    {
     "species": "Swalot",
-    "variant_id": "swalot-1-variant-4",
+    "variant_id": "swalot-1-variant-13",
     "level": 87,
     "ability": "Liquid Ooze",
     "item": "Leftovers",
     "moves": [
      "encore",
-     "explosion",
+     "icebeam",
      "sludgebomb",
      "toxic"
     ],
@@ -238,14 +240,14 @@
    },
    {
     "species": "Kecleon",
-    "variant_id": "kecleon-1-variant-3",
+    "variant_id": "kecleon-1-variant-2",
     "level": 92,
     "ability": "Color Change",
     "item": "Choice Band",
     "moves": [
      "brickbreak",
      "return",
-     "thunderwave",
+     "shadowball",
      "trick"
     ],
     "evs": {
@@ -267,30 +269,30 @@
    },
    {
     "species": "Sharpedo",
-    "variant_id": "sharpedo-2-variant-2",
+    "variant_id": "sharpedo-1-variant-1",
     "level": 85,
     "ability": "Rough Skin",
-    "item": "Leftovers",
+    "item": "Choice Band",
     "moves": [
-     "crunch",
-     "hiddenpowerelectric",
-     "hydropump",
-     "icebeam"
+     "doubleedge",
+     "earthquake",
+     "hiddenpowerflying",
+     "hydropump"
     ],
     "evs": {
      "hp": 85,
-     "atk": 0,
+     "atk": 85,
      "def": 85,
      "spa": 85,
      "spd": 85,
      "spe": 85
     },
     "ivs": {
-     "hp": 31,
-     "atk": 3,
-     "def": 31,
+     "hp": 30,
+     "atk": 30,
+     "def": 30,
      "spa": 30,
-     "spd": 31,
+     "spd": 30,
      "spe": 31
     }
    },
@@ -431,7 +433,7 @@
  "randbat_variants": [
   [
    "aipom-2-variant-7",
-   "miltank-1-variant-8",
+   "miltank-1-variant-7",
    "starmie-1-variant-1",
    "claydol-1-variant-5",
    "machamp-1-variant-2",
@@ -439,9 +441,9 @@
   ],
   [
    "blissey-1-variant-5",
-   "swalot-1-variant-4",
-   "kecleon-1-variant-3",
-   "sharpedo-2-variant-2",
+   "swalot-1-variant-13",
+   "kecleon-1-variant-2",
+   "sharpedo-1-variant-1",
    "metagross-2-variant-4",
    "swampert-1-variant-2"
   ]

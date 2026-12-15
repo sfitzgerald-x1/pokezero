@@ -6,15 +6,15 @@
   [
    {
     "species": "Breloom",
-    "variant_id": "breloom-1-variant-13",
+    "variant_id": "breloom-1-variant-1",
     "level": 84,
     "ability": "Effect Spore",
     "item": "Leftovers",
     "moves": [
+     "hiddenpowerghost",
      "machpunch",
      "skyuppercut",
-     "spore",
-     "substitute"
+     "spore"
     ],
     "evs": {
      "hp": 85,
@@ -27,15 +27,15 @@
     "ivs": {
      "hp": 31,
      "atk": 31,
-     "def": 31,
+     "def": 30,
      "spa": 31,
-     "spd": 31,
+     "spd": 30,
      "spe": 31
     }
    },
    {
     "species": "Miltank",
-    "variant_id": "miltank-1-variant-8",
+    "variant_id": "miltank-1-variant-7",
     "level": 77,
     "ability": "Thick Fat",
     "item": "Leftovers",
@@ -43,7 +43,7 @@
      "bodyslam",
      "earthquake",
      "healbell",
-     "toxic"
+     "milkdrink"
     ],
     "evs": {
      "hp": 85,
@@ -211,15 +211,15 @@
    },
    {
     "species": "Lapras",
-    "variant_id": "lapras-2-variant-5",
+    "variant_id": "lapras-1-variant-3",
     "level": 78,
     "ability": "Water Absorb",
     "item": "Leftovers",
     "moves": [
-     "healbell",
      "icebeam",
      "rest",
-     "sleeptalk"
+     "sleeptalk",
+     "surf"
     ],
     "evs": {
      "hp": 85,
@@ -240,15 +240,15 @@
    },
    {
     "species": "Venomoth",
-    "variant_id": "venomoth-1-variant-6",
+    "variant_id": "venomoth-1-variant-10",
     "level": 87,
     "ability": "Shield Dust",
     "item": "Leftovers",
     "moves": [
      "batonpass",
-     "psychic",
      "sleeppowder",
-     "sludgebomb"
+     "sludgebomb",
+     "substitute"
     ],
     "evs": {
      "hp": 85,
@@ -268,16 +268,16 @@
     }
    },
    {
-    "species": "Metagross",
-    "variant_id": "metagross-2-variant-4",
-    "level": 73,
-    "ability": "Clear Body",
+    "species": "Miltank",
+    "variant_id": "miltank-1-variant-7",
+    "level": 77,
+    "ability": "Thick Fat",
     "item": "Leftovers",
     "moves": [
-     "agility",
+     "bodyslam",
      "earthquake",
-     "meteormash",
-     "rockslide"
+     "healbell",
+     "milkdrink"
     ],
     "evs": {
      "hp": 85,
@@ -358,36 +358,40 @@
  ],
  "script": [
   [
-   "move 3",
+   "move 4",
    "move 2"
   ],
   [
-   "move 3",
-   "switch 2"
-  ],
-  [
-   "move 1",
-   "move 1"
-  ],
-  [
-   "move 1",
-   "move 3"
-  ],
-  [
-   "move 1",
-   "switch 3"
+   "move 4",
+   "switch 4"
   ],
   [
    "move 2",
    "move 3"
   ],
   [
-   "switch 2",
-   "move 4"
+   "move 2",
+   "switch 2"
+  ],
+  [
+   "move 2",
+   "move 2"
+  ],
+  [
+   "move 2",
+   "switch 3"
   ],
   [
    "move 3",
-   "move 4"
+   "move 2"
+  ],
+  [
+   "switch 2",
+   "move 3"
+  ],
+  [
+   "move 3",
+   "move 3"
   ]
  ],
  "axes": [],
@@ -396,8 +400,8 @@
  },
  "randbat_variants": [
   [
-   "breloom-1-variant-13",
-   "miltank-1-variant-8",
+   "breloom-1-variant-1",
+   "miltank-1-variant-7",
    "metagross-2-variant-4",
    "swampert-1-variant-2",
    "machamp-1-variant-2",
@@ -405,9 +409,9 @@
   ],
   [
    "snorlax-3-variant-5",
-   "lapras-2-variant-5",
-   "venomoth-1-variant-6",
-   "metagross-2-variant-4",
+   "lapras-1-variant-3",
+   "venomoth-1-variant-10",
+   "miltank-1-variant-7",
    "swampert-1-variant-2",
    "machamp-1-variant-2"
   ]
@@ -422,7 +426,7 @@
   {
    "id": "SLEEP_INDUCED_TIMER_SAME_TURN",
    "obligation": "our side: Sleep Powder, then our Breloom attempts in the same turn",
-   "firing_step": 6
+   "firing_step": 7
   },
   {
    "id": "WAKE_KNOWN_INDUCED",
@@ -432,7 +436,7 @@
   {
    "id": "WAKE_KNOWN_INDUCED",
    "obligation": "induced sleep on our side",
-   "firing_step": 6
+   "firing_step": 7
   },
   {
    "id": "SLEEP_CLAUSE_HOLDER_VICTIMS",
@@ -452,17 +456,17 @@
   {
    "id": "SLEEP_CLAUSE_HOLDER_VICTIMS",
    "obligation": "a Rest sleeper is not a clause victim",
-   "firing_step": 4
+   "firing_step": 5
   },
   {
    "id": "SLEEP_CLAUSE_HOLDER_VICTIMS",
    "obligation": "our side gains a holder from the foe's Sleep Powder",
-   "firing_step": 6
+   "firing_step": 7
   },
   {
    "id": "SLEEP_CLAUSE_HOLDER_VICTIMS",
    "obligation": "our Heal Bell cures our benched holder: holder -1",
-   "firing_step": 8
+   "firing_step": 9
   }
  ],
  "a2_status": {

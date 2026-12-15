@@ -122,15 +122,15 @@
    },
    {
     "species": "Electrode",
-    "variant_id": "electrode-1-variant-3",
+    "variant_id": "electrode-1-variant-1",
     "level": 81,
     "ability": "Static",
     "item": "Leftovers",
     "moves": [
      "explosion",
+     "hiddenpowerice",
      "substitute",
-     "thunderbolt",
-     "toxic"
+     "thunderbolt"
     ],
     "evs": {
      "hp": 85,
@@ -142,8 +142,8 @@
     },
     "ivs": {
      "hp": 31,
-     "atk": 31,
-     "def": 31,
+     "atk": 30,
+     "def": 30,
      "spa": 31,
      "spd": 31,
      "spe": 31
@@ -444,7 +444,7 @@
    "claydol-1-variant-5",
    "mightyena-1-variant-1",
    "snorlax-1-variant-1",
-   "electrode-1-variant-3",
+   "electrode-1-variant-1",
    "skarmory-1-variant-1"
   ],
   [

@@ -327,7 +327,7 @@
    },
    {
     "species": "Starmie",
-    "variant_id": "starmie-1-variant-2",
+    "variant_id": "starmie-1-variant-1",
     "level": 74,
     "ability": "Natural Cure",
     "item": "Leftovers",
@@ -335,7 +335,7 @@
      "hydropump",
      "icebeam",
      "psychic",
-     "thunderbolt"
+     "recover"
     ],
     "evs": {
      "hp": 85,
@@ -402,7 +402,7 @@
    "swampert-1-variant-2",
    "machamp-1-variant-2",
    "heracross-1-variant-1",
-   "starmie-1-variant-2"
+   "starmie-1-variant-1"
   ]
  ],
  "a2_guard_keys": [

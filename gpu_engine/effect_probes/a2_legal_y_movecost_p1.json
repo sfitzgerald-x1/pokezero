@@ -35,7 +35,7 @@
    },
    {
     "species": "Miltank",
-    "variant_id": "miltank-1-variant-8",
+    "variant_id": "miltank-1-variant-7",
     "level": 77,
     "ability": "Thick Fat",
     "item": "Leftovers",
@@ -43,7 +43,7 @@
      "bodyslam",
      "earthquake",
      "healbell",
-     "toxic"
+     "milkdrink"
     ],
     "evs": {
      "hp": 85,
@@ -93,12 +93,12 @@
    },
    {
     "species": "Celebi",
-    "variant_id": "celebi-2-variant-7",
+    "variant_id": "celebi-1-variant-2",
     "level": 74,
     "ability": "Natural Cure",
     "item": "Leftovers",
     "moves": [
-     "healbell",
+     "calmmind",
      "hiddenpowergrass",
      "psychic",
      "recover"
@@ -541,9 +541,9 @@
  "randbat_variants": [
   [
    "machamp-1-variant-2",
-   "miltank-1-variant-8",
+   "miltank-1-variant-7",
    "cloyster-1-variant-6",
-   "celebi-2-variant-7",
+   "celebi-1-variant-2",
    "regirock-1-variant-3",
    "skarmory-3-variant-3"
   ],
