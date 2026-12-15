@@ -77,6 +77,7 @@ def _move_signature(census: Mapping, move: str) -> Mapping:
 
 
 def _pressure_class(signature: Mapping, foe_pressure_targets: frozenset[str]) -> str:
+    """Derive pressure target class strictly from raw signature facts (never from signature['classes'])."""
     facts = signature.get('facts') or {}
     flags = facts.get('flags') or {}
     target = facts.get('target')
@@ -88,20 +89,20 @@ def _pressure_class(signature: Mapping, foe_pressure_targets: frozenset[str]) ->
         return 'target'
     if target is not None:
         return f'none({target})'
-    for cls in signature.get('classes') or ():
-        if cls.startswith('pressure:'):
-            return cls.split(':', 1)[1]
     return 'none(None)'
 
 
 def _signature_classes(signature: Mapping, foe_pressure_targets: frozenset[str]) -> set[str]:
-    """Semantic classes read directly from signature facts/calls/handlers plus any declared class labels."""
+    """Derive semantic classes strictly from raw frozen signature facts, handlers, calls, and dependencies.
+
+    Never reads or seeds from production-computed ``signature['classes']``.
+    """
     facts = signature.get('facts') or {}
     flags = facts.get('flags') or {}
     calls = set(signature.get('calls') or ())
     handlers = set(signature.get('handlers') or ())
     direct_deps = signature.get('direct_dependencies') or {}
-    out = set(signature.get('classes') or ())
+    out: set[str] = set()
     out.add(f'pressure:{_pressure_class(signature, foe_pressure_targets)}')
     if 'nonGhostTarget' in facts or ('onModifyMove' in handlers and 'retarget' in calls):
         out.add('target:dynamic')

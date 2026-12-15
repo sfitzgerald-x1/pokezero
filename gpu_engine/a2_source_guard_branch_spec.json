@@ -326,8 +326,9 @@
     {
      "predicate": "holder_with_plain_pressure_move",
      "role": "OURS",
+     "slot_equivalence": "Acquisition by foe Transform completes on turn 1 before an intervening owner request; our charged move runs on turn 2 against an already-acquired Pressure holder, so move priority cannot invert acquisition and payment. Every plain_pressure_target move excludes callers, forced/self/handler exits, ability transfers, slot copies, PP handlers, charge/recharge/locked shapes, dynamic targets, Hidden Power, and unresolved/dynamic calls, so all plain_pressure_target slots of a holder share one single-payment (1+1) PP projection; individual move payment semantics are enumerated per slot in MOVE_COST_TARGET.",
      "slot_mode": "first",
-     "slot_rule": "cost_target"
+     "slot_rule": "plain_pressure_target"
     }
    ],
    "summary": "a foe Transforms into our Pressure holder (silent), we attack it and faint before the next request",
@@ -352,8 +353,8 @@
     {
      "predicate": "holder_with_plain_pressure_move",
      "role": "OURS",
-     "slot_mode": "first",
-     "slot_rule": "cost_target"
+     "slot_mode": "all",
+     "slot_rule": "plain_pressure_target"
     }
    ],
    "summary": "same-turn foe Transform into our Pressure holder, charged own attack, and interruption before any correcting request",
@@ -508,8 +509,9 @@
     {
      "predicate": "holder_with_plain_pressure_move",
      "role": "OURS",
+     "slot_equivalence": "Foe Trace copies our Pressure on entry before turn 1 begins; our charged move runs on turn 1 against an already-active Pressure holder, so move priority cannot invert acquisition and payment. Every plain_pressure_target move excludes callers, forced/self/handler exits, ability transfers, slot copies, PP handlers, charge/recharge/locked shapes, dynamic targets, Hidden Power, and unresolved/dynamic calls, so all plain_pressure_target slots of a holder share one single-payment (1+1) PP projection; individual move payment semantics are enumerated per slot in MOVE_COST_TARGET.",
      "slot_mode": "first",
-     "slot_rule": "cost_target"
+     "slot_rule": "plain_pressure_target"
     }
    ],
    "summary": "a foe Trace holder copies our Pressure (announced before turn 1)",
@@ -1360,12 +1362,13 @@
    "cites": [
     "24c80eef:sim/battle-queue.ts:comparePriority",
     "24c80eef:data/moves.ts:transform",
-    "24c80eef:data/moves.ts:extremespeed"
+    "24c80eef:data/moves.ts:extremespeed",
+    "24c80eef:data/moves.ts:quickattack"
    ],
    "effective_ability_condition": "not applicable: the order depends on move priority, not ability",
    "move_priority_gt": 0,
    "name": "IMPOSSIBLE_SAME_TURN_PRIORITY_MOVE",
-   "reason": "Same-turn acquisition needs the foe's Transform (priority 0) before our charged move; a positive-priority move always acts first (priority is compared before speed), and no Transform user holds Quick Claw.",
+   "reason": "Same-turn acquisition needs the foe's Transform (priority 0) before our charged move; a positive-priority move always acts first (priority is compared before speed), and no Transform user holds Quick Claw. Applies per assigned attack slot so ordinary-priority slots on the same holder remain required.",
    "record_transform_user_items": true,
    "require_preserved_ability": false,
    "role": "OURS",

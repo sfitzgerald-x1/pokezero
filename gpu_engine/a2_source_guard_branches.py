@@ -68,6 +68,10 @@ def _plain_move(census, move):
                      'unresolved', 'dynamic_calls'}) and not move.startswith('hiddenpower')
 
 
+def _plain_pressure_target(census, move):
+    return _plain_move(census, move) and 'pressure:target' in _classes(census, move)
+
+
 PRECONDITIONS: Mapping[str, Callable] = {
     'any': lambda row, census: True,
     'holder': lambda row, census: row['ability'] == 'pressure',
@@ -78,7 +82,7 @@ PRECONDITIONS: Mapping[str, Callable] = {
     'any_foe': lambda row, census: True,
     'tracer': lambda row, census: row['ability'] == 'trace',
     'holder_with_plain_pressure_move': lambda row, census: row['ability'] == 'pressure' and any(
-        _plain_move(census, m) and 'pressure:target' in _classes(census, m) for m in row['moves']),
+        _plain_pressure_target(census, m) for m in row['moves']),
     'holder_with_phazing': lambda row, census: row['ability'] == 'pressure' and bool({'roar', 'whirlwind'} & set(row['moves'])),
     'phazer_nonacquirer': lambda row, census: bool({'roar', 'whirlwind'} & set(row['moves'])) and 'transform' not in row['moves'],
     'baton_passer': lambda row, census: 'batonpass' in row['moves'],
@@ -111,6 +115,7 @@ def _foe_paid(row, census, m):
 
 # Slot-wise preconditions: (row, census, move) -> the slot's move may fill the branch.
 SLOT_PRECONDITIONS: Mapping[str, Callable] = {
+    'plain_pressure_target': lambda row, census, m: _plain_pressure_target(census, m),
     'cost_target': lambda row, census, m: _own_use_shaped(census, m) and 'pressure:target' in _classes(census, m),
     'cost_self': lambda row, census, m: _plain_move(census, m) and 'pressure:none(self)' in _classes(census, m),
     'cost_allyteam': lambda row, census, m: _plain_move(census, m) and 'pressure:none(allyTeam)' in _classes(census, m),
@@ -152,7 +157,7 @@ BRANCHES = (
            'Curse used by a non-Ghost retargets to the user (no Pressure)', 'S-PP.effective own, non-Ghost Curse'),
     # acquisition and loss
     Branch('ACQUIRED_PRESSURE_GAIN_TRANSFORM', 'ACQUIRED_PRESSURE_GAIN_TRANSFORM',
-           (Role('FOE', 'transform_user_nonholder'), Role('OURS', 'holder_with_plain_pressure_move', pick='cost_target')), ('-',),
+           (Role('FOE', 'transform_user_nonholder'), Role('OURS', 'holder_with_plain_pressure_move', pick='plain_pressure_target')), ('-',),
            'a foe Transforms into our Pressure holder (silent), we attack it and faint before the next request',
            'S-PP.effective own after a foe Transform, fainted member'),
     Branch('ACQUIRED_PRESSURE_LOSS_TRANSFORM', 'ACQUIRED_PRESSURE_LOSS_TRANSFORM',
@@ -162,7 +167,7 @@ BRANCHES = (
            'our transformed Pokemon uses its copied Transform again (on a foe Transform user), then faints',
            'S-PP.effective own, repeated Transform and reversion'),
     Branch('ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT', 'ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT',
-           (Role('FOE', 'transform_user_nonholder'), Role('OURS', 'holder_with_plain_pressure_move', pick='cost_target')), ('-',),
+           (Role('FOE', 'transform_user_nonholder'), Role('OURS', 'holder_with_plain_pressure_move', slot_wise=True)), ('-',),
            'a foe Transforms into our Pressure holder and, in the same turn, our charged move pays against the copied '
            'Pressure and we faint before any request', 'S-PP.effective own, same-turn acquisition, fainted member'),
     Branch('OWN_TRANSFORM_RECOPY_RESTORE', 'OWN_TRANSFORM_RECOPY_RESTORE',
@@ -179,7 +184,7 @@ BRANCHES = (
            (Role('FOE2', 'transform_user_nonholder'),), ('-',),
            'our tracer copies a foe Pressure (announced); a foe Transform user then copies it from us silently; '
            'our next attack pays two, and we faint', 'S-PP.effective own, Trace then Transform'),
-    Branch('TRACE_PRESSURE', 'TRACE_PRESSURE', (Role('FOE', 'tracer'), Role('OURS', 'holder_with_plain_pressure_move', pick='cost_target')), ('-',),
+    Branch('TRACE_PRESSURE', 'TRACE_PRESSURE', (Role('FOE', 'tracer'), Role('OURS', 'holder_with_plain_pressure_move', pick='plain_pressure_target')), ('-',),
            'a foe Trace holder copies our Pressure (announced before turn 1)', 'S-PP.effective own after Trace'),
     Branch('ACQUISITION_RESET', 'ACQUISITION_RESET', (Role('FOE', 'transform_user_nonholder'),), ('-',),
            'a foe that acquired Pressure switches out and back: Pressure gone', 'S-PP.effective own'),
@@ -436,6 +441,7 @@ def required(branch: Branch, census) -> bool:
 SLOT_RULE = {
     'MOVE_COST_TARGET': 'cost_target', 'MOVE_COST_SELF': 'cost_self', 'MOVE_COST_ALLYTEAM': 'cost_allyteam',
     'MOVE_COST_MUSTPRESSURE': 'cost_mustpressure', 'MOVE_COST_FOESIDE': 'cost_foeside',
+    'ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT': 'plain_pressure_target',
     'CALLER_SLEEPTALK_FOE_CALL': 'talk_foe_call', 'CALLER_SLEEPTALK_NONFOE_CALL': 'talk_nonfoe_call',
     'CALLER_SLEEPTALK_ZERO_PP': 'talk_any_call', 'INTERRUPT_RECOIL': 'recoil_move',
     'MOVE_COST_HIDDENPOWER': 'hidden_power_slot', 'MOVE_COST_RETURN': 'return_slot',
