@@ -1213,6 +1213,7 @@ def _snapshot_static(obj, where):
 def _validate_static_object(obj, where):
     """Validate a parameter pinned as STATIC: refuse any revision-bearing holder (ReplayRules, CompiledRules, or any
     nested rule alias such as MoveCatalog.device.rules), then return its structural pre/post snapshot digest."""
+    from gpu_engine import replay_rules_device as rd
     if isinstance(obj, (rr.ReplayRules, rd.CompiledRules)) or _collect_rule_aliases(obj):
         raise WitnessError(f'{where}: revision-bearing holder cannot be classified as static')
     return _snapshot_static(obj, where)
