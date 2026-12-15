@@ -238,6 +238,7 @@ HAND = {
     ('knocked_off_item', 'src/pokezero/set_posterior.py'): ('wire fold, no rule of its own', 'marks a public Thief/Covet/Trick/Knock Off item change (:370, :429) and stops item narrowing; no received-item rule'),
     ('knocked_off_item', 'src/pokezero/showdown.py'): ('pending migration', 'part 1', 'copies belief.item_removed into the item columns (:6605-6611); B4 counts knocked-off items (:1929)'),
     ('knocked_off_item', 'src/pokezero/tier2.py'): ('wire fold, no rule of its own', 'a Trick or Knock Off item line marks the mon item-mutated (:260-263, :474-477) and disqualifies inference (:1469-1473); no received-item rule'),
+    ('knocked_off_item', 'src/pokezero/v2_trainer.py'): ('unrelated match', 'a declaration "changed or removed" (:895, :1618) is a checkpoint-save refusal; no item'),
     ('knocked_off_item', 'src/pokezero/v5_calc.py'): ('unrelated match', "ko_uses' knockoff flag (:91-107, :603-675) prices the hit's item removal, not receiving an item"),
     ('knocked_off_item', 'src/pokezero/v5_contract.py'): ('unrelated match', 'no rows removed (:150) is an error message'),
     ('knocked_off_item', 'src/pokezero/v5_loss.py'): ('unrelated match', 'clipping is removed (:69) is an error message'),
@@ -922,11 +923,24 @@ RAISING_WIRE_ROWS = (
 # kernel_coincident witness (tests/replay_rule_witness.py).
 COINCIDENT_FIELDS = ('phazing_switch_in',)
 
+# The admitted format's identity, as the simulator names it. A coincident witness binds its format definition to this
+# id; the enrolment test checks it against the engine's own format constant.
+ADMITTED_FORMAT = 'gen3randombattle'
+
 # Test modules that state each revision's expected values by name; the structural guard admits their revision branches.
 TEST_ORACLES = ()
 
 # The stack parts that have landed on this tree, in order; each part adds itself when it lands.
 LANDED_PARTS = ()
+
+# Obligations the freeze cannot pass with open, each against the part that owes it. An entry is refused once its part
+# has landed, so none remains at the freeze; the owning part removes its entry when it delivers.
+FREEZE_OBLIGATIONS = {
+    'pin gate activation detector': (
+        'part 3', 'authored directed cases are credited only with observed activation of their rule'),
+    'pin gate receipt-derivation consumer': (
+        'part 3', 'receipt aggregates are rederived from their units, never trusted as written'),
+}
 
 REQUIRED_PRESENT = {
     ('encore_without_queued_move', 'gpu_engine/phase_d_protocol_world.py'): {'kind': 'pending migration', 'part': 'part 1'},

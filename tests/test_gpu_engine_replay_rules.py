@@ -163,7 +163,14 @@ def _successor_contract():
     from pokezero.live_protocol_actor import ActorContract
     declare = getattr(ActorContract, 'for_set_source', None)
     if declare is not None and 'mechanics_revision' in inspect.signature(declare).parameters:
-        return declare('sets-' + SUCCESSOR[:8], mechanics_revision=SUCCESSOR)
+        try:
+            return declare('sets-' + SUCCESSOR[:8], mechanics_revision=SUCCESSOR)
+        except Exception as refusal:
+            # A tree with the declaration API but without the successor registered refuses to declare it. That is
+            # the stronger refusal; it is allowed only before part 1 lands, and the contract is then built by
+            # replacement so the registry's own refusal is checked too.
+            if 'part 1' in _landed_parts() or 'no declarable mechanics revision' not in str(refusal):
+                raise
     return replace(ActorContract.champion(), showdown_revision=SUCCESSOR)
 
 
