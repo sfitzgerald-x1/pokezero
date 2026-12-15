@@ -11,8 +11,8 @@ The same rules as ``pokezero.set_source``:
 - a declaration is written only when declared, and every consumer compares the producer's declaration with its own,
   refusing a difference by naming both sides.
 
-The registry holds the declarable non-champion mechanics revisions (the December GPU engine's
-``ENGINE_MECHANICS_REVISION``).
+The registry is empty until the engine's mechanics-revision constant lands on main; until then nothing is declarable
+and every declaration is refused.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from types import MappingProxyType
 
 KEY = 'mechanics_revision'
 # Declarable revisions, each exactly 40 lowercase hex characters. Not the champion's (absent means it).
-DECLARABLE: tuple[str, ...] = ('24c80eefdadc02bbcac1d3a3e69c9f89dad244f7',)
+DECLARABLE: tuple[str, ...] = ()
 
 
 class MechanicsRevisionError(ValueError):
