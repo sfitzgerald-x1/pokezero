@@ -91,7 +91,8 @@ class EncoreRevisionTests(unittest.TestCase):
 
     def test_the_protocol_world_draws_at_its_belief_engines_revision(self):
         tree = ast.parse((ROOT / 'gpu_engine/phase_d_protocol_world.py').read_text())
-        scope = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == 'materialize_protocol')
+        # materialize_protocol's mapping is map_protocol_world (materialize_protocol calls it and wraps its refusal).
+        scope = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == 'map_protocol_world')
         calls = [n for n in ast.walk(scope) if isinstance(n, ast.Call) and ast.unparse(n.func) == '_write_encores']
         self.assertEqual(len(calls), 1)
         self.assertEqual({k.arg: ast.unparse(k.value) for k in calls[0].keywords}['simulator_revision'],

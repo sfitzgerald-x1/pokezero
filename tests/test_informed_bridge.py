@@ -9,6 +9,8 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 import pokezero.foulplay_bridge as bridge
+from pokezero.local_showdown import LocalShowdownConfig
+from pokezero.replay_rules import CHAMPION_REVISION
 
 
 class InformedBridgeTests(unittest.TestCase):
@@ -65,9 +67,12 @@ class InformedBridgeTests(unittest.TestCase):
         cfg=self.config()
         with patch.object(bridge,'load_showdown_dex_cached',return_value='dex'), \
              patch.object(bridge,'load_gen3_randbat_source_cached',return_value='source'), \
-             patch('pokezero.informed_policy.InformedRootPolicy') as factory:
+             patch('pokezero.informed_policy.InformedRootPolicy') as factory, \
+             patch.object(bridge,'require_checkout_simulator_revision',side_effect=lambda root,*,context:CHAMPION_REVISION):
+            # The search guard reads the stand-in checkout's revision with the refusing reader; give it the champion's.
             bridge._build_policy(config=cfg,model=object(),result=object(),value_model=object(),
-                value_result=object(),env_config=object(),rollout_config=object(),policy_id='candidate')
+                value_result=object(),env_config=LocalShowdownConfig(showdown_root=cfg.showdown_root),rollout_config=object(),
+                policy_id='candidate')
         args=factory.call_args.kwargs
         self.assertEqual(args['policy_id'],'candidate+informed-one-ply')
         self.assertEqual(args['model_path'],'model.pt')

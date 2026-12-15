@@ -20,7 +20,7 @@ from unittest.mock import AsyncMock, patch
 from pokezero.actions import ACTION_COUNT
 from pokezero.belief import PublicBattleBeliefEngine
 import pokezero.foulplay_bridge as bridge
-from pokezero.local_showdown import PublicBattleMaterializationState
+from pokezero.local_showdown import LocalShowdownConfig, PublicBattleMaterializationState
 from pokezero.mcts_eval.paper_reference import Evaluation, ReferenceRefusal
 from pokezero.mcts_eval.paper_reference_parallel import ParallelTrajectorySearch, PreparedDecision
 import pokezero.mcts_eval.paper_reference_policy as reference
@@ -30,6 +30,7 @@ from pokezero.observation import PokeZeroObservationV0
 from pokezero.policy import PolicyContext
 from pokezero.trajectory import BattleTrajectory
 from test_paper_reference import ToyWorld
+from pokezero.replay_rules import CHAMPION_REVISION
 
 
 CATALOG = "a" * 16
@@ -514,9 +515,11 @@ class TrajectoryReferenceBridgeTests(unittest.TestCase):
             stack.enter_context(patch.object(bridge, "TransformerSoftmaxPolicy",
                                              return_value=SimpleNamespace(result=result)))
             created = stack.enter_context(patch.object(reference, "ParallelTrajectorySearch"))
+            # The search guard reads the stand-in checkout's revision with the refusing reader; give it the champion's.
+            stack.enter_context(patch.object(bridge, "require_checkout_simulator_revision", side_effect=lambda root, *, context: CHAMPION_REVISION))
             with self.assertRaisesRegex(ReferenceRefusal, "one-snapshot"):
                 bridge._build_policy(config=cfg, model=object(), result=result,
-                    value_model=object(), value_result=result, env_config=object(),
+                    value_model=object(), value_result=result, env_config=LocalShowdownConfig(showdown_root=cfg.showdown_root),
                     rollout_config=object(), policy_id="authored")
             created.assert_not_called()
 
