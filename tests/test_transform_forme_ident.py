@@ -55,6 +55,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
+from pokezero import replay_rules as _rr  # poke-engine / pokezero_search tests are April (champion) by construction
 from pokezero.belief import PublicBattleBeliefEngine, _base_species_id  # noqa: E402
 from pokezero.dex import MoveInfo, ShowdownDex, SpeciesInfo, normalize_id  # noqa: E402
 from pokezero.engine_world import (  # noqa: E402
@@ -665,6 +666,7 @@ class TheFormeDonorIsFoundAndCopiedTests(unittest.TestCase):
             _override(donor),
             dex=self.dex,
             transformed_slots={"p2": target},
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
 
     def test_the_base_name_is_what_used_to_refuse(self) -> None:
@@ -714,6 +716,7 @@ class TheFormeDonorIsFoundAndCopiedTests(unittest.TestCase):
             _override(donor),
             dex=self.dex,
             transformed_slots={"p2": "Deoxys-Defense"},
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         donor_side = getattr(world.spec, world.slot_sides["p1"])
         self.assertNotEqual(
@@ -750,6 +753,7 @@ class ASiblingFormeIsNotADonorTests(unittest.TestCase):
             _override(donor),
             dex=self.dex,
             transformed_slots={"p2": target},
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
 
     def test_a_defense_copy_does_not_settle_for_an_attack_forme(self) -> None:
@@ -789,6 +793,7 @@ class TheRefusalMessageTests(unittest.TestCase):
                 _override(donor),
                 dex=self.dex,
                 transformed_slots={"p2": target},
+                simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
             )
         return str(caught.exception)
 
@@ -832,6 +837,7 @@ class TheWholeChainOnTheCapturedDecisionTests(unittest.TestCase):
         world = battle_spec_from_payload(
             _payload(dex, donor), _override(donor), dex=dex,
             transformed_slots={"p2": str(target)},
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         self.assertEqual(_active_spec(world, "p2").id, "deoxysdefense")
         self.assertEqual(dict(engine.transform_forme_corrections), {"Deoxys->Deoxys-Defense": 1})
@@ -851,6 +857,7 @@ class TheWholeChainOnTheCapturedDecisionTests(unittest.TestCase):
         self.assertEqual(payload["selfPlayer"], "p1", "fixture guard: the OPPONENT is p2")
         world = battle_spec_from_payload(
             payload, _override(donor), dex=dex, transformed_slots={"p2": str(target)},
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         self.assertEqual(_active_spec(world, "p2").id, "deoxysdefense")
 
@@ -862,6 +869,7 @@ class TheWholeChainOnTheCapturedDecisionTests(unittest.TestCase):
             battle_spec_from_payload(
                 _payload_opponent_transformed(dex, donor), _override(donor), dex=dex,
                 transformed_slots={"p2": "Deoxys"},
+                simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
             )
         self.assertEqual(caught.exception.reason, "transform_unexpressible")
 

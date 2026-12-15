@@ -103,9 +103,11 @@ def _has_from(parts: Sequence[str]) -> bool:
     return any(part.strip().startswith("[from]") for part in parts[4:])
 
 
-def _native_modules() -> tuple[Any | None, Any | None, str | None]:
+def _native_modules(showdown_root: Path | str | None = None) -> tuple[Any | None, Any | None, str | None]:
     """Load optional native consumers only when a native comparison is needed."""
 
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/attest_damage_arithmetic_tail.py', showdown_root=showdown_root)
     try:
         return importlib.import_module("poke_engine"), importlib.import_module("pokezero_search"), None
     except BaseException as error:  # pyo3 panics and missing wheels must fail closed
@@ -1088,7 +1090,13 @@ def _candidate_report(
     }
 
 
-def _branch_report(row: Mapping[str, Any], direct: DirectHit, dex: ShowdownDex) -> dict[str, object]:
+def _branch_report(
+    row: Mapping[str, Any],
+    direct: DirectHit,
+    dex: ShowdownDex,
+    *,
+    showdown_root: Path | str | None = None,
+) -> dict[str, object]:
     if direct.damage <= 0:
         return {
             "verdict": "comparison_limit",
@@ -1115,7 +1123,7 @@ def _branch_report(row: Mapping[str, Any], direct: DirectHit, dex: ShowdownDex) 
     side_two_choice = choices.get(side_two_slot)
     if not isinstance(side_one_choice, str) or not isinstance(side_two_choice, str):
         return {"verdict": "comparison_limit", "reason": "invalid_repro_choices"}
-    native_engine, native_search, native_reason = _native_modules()
+    native_engine, native_search, native_reason = _native_modules(showdown_root=showdown_root)
     if native_reason is not None:
         return {"verdict": "comparison_limit", "reason": native_reason}
     context = json.dumps({
@@ -1386,6 +1394,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if identity in by_identity:
             raise SystemExit(f"ambiguous retained target appears in multiple input rows: {identity[0]}/{identity[1]}")
         by_identity[identity] = row
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/attest_damage_arithmetic_tail.py', showdown_root=args.showdown_root)
     dex = load_showdown_dex(args.showdown_root)
     results: list[dict[str, object]] = []
     for identity in sorted(targets):
@@ -1397,7 +1407,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if direct is None:
             results.append({"seed": identity[0], "step": identity[1], "verdict": "comparison_limit", "reason": "no_standard_direct_hit"})
             continue
-        result = _branch_report(row, direct, dex)
+        result = _branch_report(row, direct, dex, showdown_root=args.showdown_root)
         result.update({"seed": identity[0], "step": identity[1]})
         results.append(result)
     payload = {

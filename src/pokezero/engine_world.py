@@ -404,7 +404,8 @@ def battle_spec_from_payload(
     transformed_slots: Mapping[str, str] | None = None,
     rng: Any | None = None,
     construction_observer: Any | None = None,
-    replay_rules: Any | None = None,
+    simulator_revision: str,
+    replay_rules: Any,
 ) -> EngineWorld:
     """Pure construction: public materialization payload + sampled teams -> spec.
 
@@ -526,6 +527,8 @@ def battle_spec_from_payload(
         self_active_request_moves, str
     ):
         self_active_request_moves = None
+    # One canonical replay-rule record for both Truant and Forecast (refuses contradictory or forged aliases).
+    resolved_rules = _resolve_replay_rules(simulator_revision, replay_rules)
     for slot in _PLAYER_SLOTS:
         side_payload = sides_payload.get(slot)
         if not isinstance(side_payload, Mapping):
@@ -563,6 +566,7 @@ def battle_spec_from_payload(
             },
             must_recharge=slot in (recharging_slots or ()),
             truant_loafs=slot in (truant_slots or ()),
+            replay_rules=resolved_rules,
             transformed_active=slot in (transformed_slots or {}),
             self_active_request_moves=(
                 self_active_request_moves if is_self_slot else None
@@ -603,7 +607,7 @@ def battle_spec_from_payload(
         _require_world_reproduces_trap(built_sides, dex=dex, self_player=self_player)
 
     weather, weather_turns = _weather_fields(payload)
-    built_sides = _apply_forecast_types(built_sides, weather=weather, payload=payload, rules=replay_rules)
+    built_sides = _apply_forecast_types(built_sides, weather=weather, payload=payload, rules=resolved_rules)
     # LAST of the three retype arms, deliberately. Precedence, from sim source:
     #
     #   * `_apply_transform` (above) mirrors Transform, which copies the donor's types.
@@ -1005,23 +1009,77 @@ def _require_world_reproduces_trap(
     )
 
 
+def _world_replay_rules(simulator_revision: Any) -> Any:
+    """The one revision-to-record helper: the registry's record for ``simulator_revision``, or None when none was
+    given (battle_spec_from_payload then refuses REPLAY_RULES_REQUIRED). An unregistered revision refuses through the
+    registry. Callers holding a world state read its belief engine's revision once and pass it here."""
+    if simulator_revision is None:
+        return None
+    from .replay_rules import described_rules
+
+    return described_rules(simulator_revision)
+
+
+def _resolve_replay_rules(simulator_revision: Any, replay_rules: Any) -> Any:
+    """Resolve one canonical replay-rule record from required ``simulator_revision`` and ``replay_rules``.
+
+    Both arguments are required: missing/None, unregistered, forged, or contradictory values
+    refuse by name (:class:`ReplayRuleError`).
+    """
+    from .replay_rules import ReplayRuleError, validated
+
+    if simulator_revision is None or replay_rules is None:
+        raise ReplayRuleError(
+            "REPLAY_RULES_REQUIRED: battle_spec_from_payload requires both "
+            f"simulator_revision and replay_rules (got {simulator_revision!r}, {replay_rules!r})"
+        )
+    checked_rules = validated(replay_rules)
+    from_revision = _world_replay_rules(simulator_revision)
+    if checked_rules is not from_revision:
+        raise ReplayRuleError(
+            f"REPLAY_RULES_CONFLICT: simulator_revision {simulator_revision!r} "
+            f"disagrees with replay_rules ({checked_rules.revision!r})"
+        )
+    return checked_rules
+
+
 def _truant_volatile_decision(
-    side_payload: Mapping[str, Any], truant_loafs: bool
+    side_payload: Mapping[str, Any],
+    truant_loafs: bool,
+    *,
+    holder: bool = False,
+    replay_rules: Any = None,
+    slot: str = "",
 ) -> bool:
-    """Whether this side's active mon carries the TRUANT (loafing) volatile.
+    """Whether this side's active mon carries the engine's one TRUANT (loafing) volatile.
 
     The PAYLOAD wins whenever it is a bool. The parser tracks the sim's own free-running
     toggle; `truant_loafs` is the caller-side "acted last round -> loafs now" proxy that this
     replaces, so a payload `False` must OVERRIDE a proxy `True` rather than OR with it.
 
-    `None` means no phase assertion: no holder, a truncated prefix, or a full-prefix Trace
-    acquisition whose residual event-queue membership is not public-derivable. It falls back
-    to the legacy proxy; this preserves previous behaviour but is not a fail-closed
-    materialization block.
+    A known phase is one state the engine's single volatile can carry: the parser knows a
+    phase only once the world's clock and its before-move check agree (see
+    ``showdown._ReplayParser._truant_unsynced``).
+
+    `None` means no phase assertion: no holder, a truncated prefix, or a Trace acquisition
+    the public lines do not phase. For a Truant holder, the world's ``truant_state``
+    (``replay_rules``, its registry record) decides. ``clock_and_volatile``: the world may hold a clock and a
+    volatile that differ, which one volatile cannot carry, so the world refuses
+    (``truant_phase_unknown``). Otherwise (``clock_only``, or no revision given) the legacy
+    proxy, as before; it is not a fail-closed materialization block.
     """
     phase = side_payload.get("truantPhase")
     if isinstance(phase, bool):
         return phase
+    if holder and replay_rules is not None:
+        from .replay_rules import validated
+
+        if validated(replay_rules).truant_state == "clock_and_volatile":
+            raise EngineWorldUnsupported(
+                "truant_phase_unknown",
+                f"side {slot!r}: Truant holder with no public phase; one volatile cannot carry "
+                "a clock and a before-move volatile that may differ",
+            )
     return bool(truant_loafs)
 
 
@@ -1172,21 +1230,6 @@ def pending_baton_opponent_action(public_lines: Sequence[str], *, turn: int, pas
     return proof
 
 
-def _world_replay_rules(state: Any) -> Any | None:
-    """The replay-rule registry's record for the public world's simulator revision, or ``None`` when unbound.
-
-    Reads ``state.belief_engine.simulator_revision`` without defaulting: ``None`` stays ``None`` so callers with no
-    bound revision keep main's calculation, while an unregistered non-``None`` revision refuses through the registry.
-    """
-    belief = getattr(state, "belief_engine", None)
-    revision = getattr(belief, "simulator_revision", None)
-    if revision is None:
-        return None
-    from .replay_rules import described_rules
-
-    return described_rules(revision)
-
-
 @boundary("world.public_payload", arguments=("override",))
 def world_battle_spec(
     state: Any,
@@ -1218,12 +1261,20 @@ def world_battle_spec(
     """
 
     from .local_showdown import _public_materialization_payload
+    from .replay_rules import ReplayRuleError
+
+    belief_rev = getattr(getattr(state, "belief_engine", None), "simulator_revision", None)
+    replay_rev = getattr(getattr(state, "replay", None), "simulator_revision", None)
+    if belief_rev is not None and replay_rev is not None and belief_rev != replay_rev:
+        raise ReplayRuleError(
+            f"STATE_SIMULATOR_REVISION_MISMATCH: replay revision {replay_rev!r} "
+            f"disagrees with belief_engine revision {belief_rev!r}"
+        )
 
     payload = _public_materialization_payload(state)
     if payload.get("pendingBatonPassSides"):
         payload["pendingBatonPassOpponentAction"] = pending_baton_opponent_action(
             state.replay.public_lines, turn=payload["turn"], passer=state.player_id)
-    replay_rules = _world_replay_rules(state)
     return battle_spec_from_payload(
         payload,
         override,
@@ -1240,8 +1291,11 @@ def world_battle_spec(
         truant_slots=truant_slots,
         transformed_slots=transformed_slots,
         rng=rng,
-        **({"construction_observer": construction_observer} if construction_observer is not None else {}),
-        **({"replay_rules": replay_rules} if replay_rules is not None else {}),
+        **({"construction_observer":construction_observer} if construction_observer is not None else {}),
+        # The belief engine's revision, read once above and checked against the replay's: the world's revision and
+        # its record. An unbound world (no revision) refuses REPLAY_RULES_REQUIRED there, never a permissive default.
+        simulator_revision=belief_rev,
+        replay_rules=_world_replay_rules(belief_rev),
     )
 
 
@@ -1329,6 +1383,7 @@ def _build_side_spec(
     current_item_overrides: Mapping[str, str] | None = None,
     must_recharge: bool = False,
     truant_loafs: bool = False,
+    replay_rules: Any = None,
     baton_passing: bool = False,
     opponent_committed_pending: bool = False,
     transformed_active: bool = False,
@@ -1557,7 +1612,13 @@ def _build_side_spec(
     # `None` means no phase assertion (no holder, a truncated prefix, or a full-prefix Trace
     # acquisition whose residual event-queue membership is ambiguous). It falls back to the
     # caller's legacy proxy; this is intentionally compatible, not fail-closed.
-    if _truant_volatile_decision(side_payload, truant_loafs):
+    if _truant_volatile_decision(
+        side_payload,
+        truant_loafs,
+        holder=normalize_id(str(party[active_index].ability or "")) == "truant",
+        replay_rules=replay_rules,
+        slot=slot,
+    ):
         volatiles = volatiles + ["truant"]
         supported = supported | {"truant"}
     unsupported = sorted(set(volatiles) - supported)

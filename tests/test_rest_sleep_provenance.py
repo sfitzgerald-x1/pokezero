@@ -24,6 +24,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
+from pokezero import replay_rules as _rr  # poke-engine / pokezero_search tests are April (champion) by construction
 from pokezero import engine_world  # noqa: E402
 from pokezero.belief import PublicBattleBeliefEngine  # noqa: E402
 from pokezero.dex import MoveInfo, ShowdownDex, SpeciesInfo  # noqa: E402
@@ -238,7 +239,8 @@ class RestTurnsReconstructionTests(unittest.TestCase):
 
     def _sleeper(self, *, sleeper: FixturePokemon = _SKARMORY, **kwargs):
         world = battle_spec_from_payload(
-            _payload(self.dex, **kwargs), _override(sleeper=sleeper), dex=self.dex
+            _payload(self.dex, **kwargs), _override(sleeper=sleeper), dex=self.dex,
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         return world.spec.side_two.pokemon[0]
 
@@ -251,7 +253,8 @@ class RestTurnsReconstructionTests(unittest.TestCase):
 
         self.probe_calls.clear()
         battle_spec_from_payload(
-            _payload(self.dex), _override(), dex=self.dex, approximate_sleep_turns=True
+            _payload(self.dex), _override(), dex=self.dex, approximate_sleep_turns=True,
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         self.assertEqual(self.probe_calls, [])
 
@@ -272,7 +275,8 @@ class RestTurnsReconstructionTests(unittest.TestCase):
             skipped_time=1,
         )
         battle_spec_from_payload(
-            payload, _override(), dex=self.dex, approximate_sleep_turns=True
+            payload, _override(), dex=self.dex, approximate_sleep_turns=True,
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         self.assertEqual(len(self.probe_calls.refund_calls), 1)
 
@@ -301,7 +305,8 @@ class RestTurnsReconstructionTests(unittest.TestCase):
         )
         with self.assertRaises(EngineWorldUnsupported) as caught:
             battle_spec_from_payload(
-                payload, _override(), dex=self.dex, approximate_sleep_turns=True
+                payload, _override(), dex=self.dex, approximate_sleep_turns=True,
+                simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
             )
         self.assertEqual(caught.exception.reason, "rest_sleep_provenance_unrepresentable")
 
@@ -320,7 +325,8 @@ class RestTurnsReconstructionTests(unittest.TestCase):
         self.assertNotIn("restSleepAttempts", payload["sides"]["p2"]["pokemon"][0])
         with self.assertRaises(EngineWorldUnsupported) as caught:
             battle_spec_from_payload(
-                payload, _override(), dex=self.dex, approximate_sleep_turns=True
+                payload, _override(), dex=self.dex, approximate_sleep_turns=True,
+                simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
             )
         self.assertEqual(
             caught.exception.reason, "rest_sleep_refund_pending_precounts_legacy"
@@ -427,6 +433,7 @@ class RestTurnsReconstructionTests(unittest.TestCase):
                         _override(sleeper=_SKARMORY_EARLY_BIRD),
                         dex=self.dex,
                         approximate_sleep_turns=True,
+                        simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
                     )
                 self.assertEqual(caught.exception.reason, "rest_sleep_provenance_unrepresentable")
 
@@ -462,6 +469,7 @@ class RestTurnsReconstructionTests(unittest.TestCase):
             _override(),
             dex=self.dex,
             approximate_sleep_turns=True,
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         sleeper = world.spec.side_two.pokemon[0]
         self.assertEqual(sleeper.status, "sleep")
@@ -487,7 +495,8 @@ class RestTurnsReconstructionTests(unittest.TestCase):
                 payload["sides"]["p2"]["pokemon"][0][flag] = True
                 with self.assertRaises(EngineWorldUnsupported) as caught:
                     battle_spec_from_payload(
-                        payload, _override(), dex=self.dex, approximate_sleep_turns=True
+                        payload, _override(), dex=self.dex, approximate_sleep_turns=True,
+                        simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
                     )
                 self.assertEqual(caught.exception.reason, reason)
 
@@ -539,7 +548,8 @@ class RestTurnsReconstructionTests(unittest.TestCase):
 
                 if expected is None:
                     world = battle_spec_from_payload(
-                        payload, _override(), dex=self.dex, approximate_sleep_turns=True
+                        payload, _override(), dex=self.dex, approximate_sleep_turns=True,
+                        simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
                     )
                     sleeper = world.spec.side_two.pokemon[0]
                     self.assertEqual(sleeper.status, "sleep")
@@ -549,7 +559,8 @@ class RestTurnsReconstructionTests(unittest.TestCase):
                 else:
                     with self.assertRaises(EngineWorldUnsupported) as caught:
                         battle_spec_from_payload(
-                            payload, _override(), dex=self.dex, approximate_sleep_turns=True
+                            payload, _override(), dex=self.dex, approximate_sleep_turns=True,
+                            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
                         )
                     self.assertEqual(caught.exception.reason, expected)
 
@@ -569,11 +580,12 @@ class RestTurnsReconstructionTests(unittest.TestCase):
         # is the regression guard on the arm the fix does NOT change.
         payload = _payload(self.dex)
         with self.assertRaises(EngineWorldUnsupported) as caught:
-            battle_spec_from_payload(payload, _override(), dex=self.dex)
+            battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertEqual(caught.exception.reason, "status_unsupported")
 
         world = battle_spec_from_payload(
-            payload, _override(), dex=self.dex, approximate_sleep_turns=True
+            payload, _override(), dex=self.dex, approximate_sleep_turns=True,
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         induced = world.spec.side_two.pokemon[0]
         self.assertEqual(induced.status, "sleep")
@@ -589,6 +601,7 @@ class RestTurnsReconstructionTests(unittest.TestCase):
                 _override(),
                 dex=self.dex,
                 approximate_sleep_turns=True,
+                simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
             )
         self.assertEqual(caught.exception.reason, "rest_sleep_provenance_unrepresentable")
 
@@ -611,6 +624,7 @@ class RestTurnsReconstructionTests(unittest.TestCase):
                         _override(),
                         dex=self.dex,
                         approximate_sleep_turns=True,
+                        simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
                     )
                 self.assertEqual(caught.exception.reason, "rest_sleep_provenance_unrepresentable")
 
@@ -627,6 +641,7 @@ class RestTurnsReconstructionTests(unittest.TestCase):
                         _override(),
                         dex=self.dex,
                         approximate_sleep_turns=True,
+                        simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
                     )
                 self.assertEqual(caught.exception.reason, "rest_sleep_provenance_unrepresentable")
 
@@ -634,7 +649,7 @@ class RestTurnsReconstructionTests(unittest.TestCase):
         payload = _payload(self.dex, rest_attempts=1)
         payload["sides"]["p2"]["pokemon"][0]["condition"] = "0 fnt"
         payload["sides"]["p2"]["pokemon"][1]["active"] = True
-        world = battle_spec_from_payload(payload, _override(), dex=self.dex)
+        world = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         fainted = world.spec.side_two.pokemon[0]
         self.assertEqual(fainted.hp, 0)
         self.assertEqual(fainted.status, "none")
@@ -1072,7 +1087,7 @@ class RestSleepRowAnnotationTests(unittest.TestCase):
         payload = _payload(_dex())
         payload["sides"]["p2"]["pokemon"] = rows
         with _stubbed_capability_probe():
-            world = battle_spec_from_payload(payload, _override(), dex=_dex())
+            world = battle_spec_from_payload(payload, _override(), dex=_dex(), simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertEqual(world.spec.side_two.pokemon[0].rest_turns, 3)
 
     def test_plain_sleep_turn_after_sleep_talk_cancels_the_refund(self) -> None:
@@ -1225,6 +1240,7 @@ class RestSleepRowAnnotationTests(unittest.TestCase):
                         _override(),
                         dex=_dex(),
                         approximate_sleep_turns=True,
+                    simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
                 )
                 self.assertEqual(caught.exception.reason, "rest_sleep_provenance_unrepresentable")
 
@@ -1243,6 +1259,7 @@ class RestSleepRowAnnotationTests(unittest.TestCase):
                 _override(),
                 dex=_dex(),
                 approximate_sleep_turns=True,
+                simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
             )
         self.assertEqual(caught.exception.reason, "rest_sleep_provenance_unrepresentable")
 
@@ -1274,6 +1291,7 @@ class RestSleepRowAnnotationTests(unittest.TestCase):
                 _override(sleeper=_UNOWN_Z),
                 dex=_dex(),
                 approximate_sleep_turns=True,
+                simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
             )
         self.assertEqual(world.spec.side_two.pokemon[0].rest_turns, 2)
 
@@ -1306,6 +1324,7 @@ class RestSleepRowAnnotationTests(unittest.TestCase):
                 _override(sleeper=_UNOWN_Z, bench=_UNOWN_QUESTION),
                 dex=_dex(),
                 approximate_sleep_turns=True,
+                simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
             )
         self.assertEqual(caught.exception.reason, "rest_sleep_provenance_unrepresentable")
 
@@ -1326,6 +1345,7 @@ class RestSleepRowAnnotationTests(unittest.TestCase):
                 _override(),
                 dex=_dex(),
                 approximate_sleep_turns=True,
+                simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
             )
         self.assertEqual(caught.exception.reason, "rest_sleep_provenance_unrepresentable")
 

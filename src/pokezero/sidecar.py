@@ -75,6 +75,7 @@ class BeliefSidecarState:
             lines,
             battle_id=self.room_id,
             complete_prefix=False,
+            simulator_revision=self.simulator_revision,
         )
         engine = PublicBattleBeliefEngine.from_events(
             replay.public_events,

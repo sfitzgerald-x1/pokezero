@@ -4,6 +4,7 @@ import unittest
 from dataclasses import replace
 
 from tests import test_leaf_encoder as fixture
+from pokezero import replay_rules as _rr  # poke-engine / pokezero_search tests are April (champion) by construction
 
 
 @unittest.skipUnless(fixture._wheel_has('LeafEncoder'),'requires actual native encoder')
@@ -31,7 +32,7 @@ class BulkLeafPackedTests(unittest.TestCase):
             try:
                 world=battle_spec_from_payload(row.public_materialization,
                     BattleStartOverride(player_teams=packed),dex=dex,
-                    approximate_sleep_turns=True,approximate_substitute_health=True)
+                    approximate_sleep_turns=True,approximate_substitute_health=True, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
             except EngineWorldUnsupported:continue
             state=build_poke_engine_state(world.spec).to_string()
             context=dict(p1=list(world.party_species['p1']),p2=list(world.party_species['p2']),

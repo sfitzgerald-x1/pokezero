@@ -48,7 +48,8 @@ def _encode_capture(path, username, *, vocab, dex, spec, stats, simulator_revisi
         for counter, decision in enumerate(game.decisions):
             stats["total"] += 1
             try:
-                replay = parse_showdown_replay(decision.protocol_lines, battle_id=decision.room)
+                replay = parse_showdown_replay(decision.protocol_lines, battle_id=decision.room,
+                                               simulator_revision=simulator_revision)
                 state = normalize_for_player(
                     replay,
                     player_id="bot",

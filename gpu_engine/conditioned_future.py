@@ -7,6 +7,8 @@ comparison, including any earlier positive branches; no fallback or filtering.
 from dataclasses import asdict, dataclass, replace
 import hashlib
 from importlib import import_module
+
+from pokezero.search_world import require_native_oracle_revision
 import json
 import math
 
@@ -150,6 +152,8 @@ def suspended_input_from_jax(state, index, metadata, *, certificate, module=None
         if gaps:
             return mapping.Refused(tuple(gaps), raw)
         capsule = _from_data(data)
+        # The native successor is the crate's oracle input; it implements the champion's rules only (search_world).
+        require_native_oracle_revision('conditioned_future.suspended_input_from_jax')
         module = import_module("poke_engine") if module is None else module
         if native_successor is not None:
             if not isinstance(native_successor, ConditionedFuture) or native_successor.capsule != capsule:
@@ -264,7 +268,7 @@ def canonical_resumed_jax(state, index, metadata, *, native_input):
             physical.raw_jax)
 
 
-def native_successors(native_input, replacement, entry_ties, *, module=None):
+def native_successors(native_input, replacement, entry_ties, *, module=None, rules=None):
     """Return every positive successor, or a refusal for the entire request.
 
     The replacement is supplied by the caller; this function chooses no action.
@@ -296,6 +300,7 @@ def native_successors(native_input, replacement, entry_ties, *, module=None):
         if not isinstance(ties, tuple) or len(ties) != 2 or any(type(v) is not int or v not in (0, 1) for v in ties):
             raise ValueError("INVALID_ENTRY_TIES")
         _check_binding(native_input)
+        require_native_oracle_revision('conditioned_future.native_successors', rules)
         module = import_module("pokezero_search") if module is None else module
         if getattr(module, "CONDITIONED_ORACLE_ENABLED", False) is not True:
             raise ValueError("CONDITIONED_ORACLE_REQUIRED")

@@ -303,7 +303,9 @@ def _engine_choice(display: str) -> str:
     return token
 
 
-def _options(state_str: str, *, root: bool) -> tuple[list[str], list[str], float]:
+def _options(state_str: str, *, root: bool, showdown_root: Path | str | None = None) -> tuple[list[str], list[str], float]:
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/depth_tactics_probe.py', showdown_root=showdown_root)
     import pokezero_search
 
     payload = json.loads(pokezero_search.env_options(state_str, root))
@@ -325,6 +327,7 @@ def solve_forced(
     *,
     root: bool = True,
     _cache: dict | None = None,
+    showdown_root: Path | str | None = None,
 ) -> dict[str, bool]:
     """Per side-one root option: is the option a FORCED WIN within `horizon`?
 
@@ -334,6 +337,8 @@ def solve_forced(
     Requires the side-two option surface to be a singleton at every reached
     decision (the design contract); raises otherwise.
     """
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/depth_tactics_probe.py', showdown_root=showdown_root)
     import pokezero_search
 
     cache = _cache if _cache is not None else {}
@@ -349,7 +354,7 @@ def solve_forced(
         key = (state_str, depth_left)
         if key in cache:
             return cache[key]
-        s1_opts, s2_opts, _ = _options(state_str, root=False)
+        s1_opts, s2_opts, _ = _options(state_str, root=False, showdown_root=showdown_root)
         if len(s2_opts) != 1:
             raise AssertionError(
                 f"design contract violated: side two has {len(s2_opts)} options: {s2_opts}"
@@ -372,7 +377,7 @@ def solve_forced(
                 return False
         return True
 
-    s1_opts, s2_opts, over = _options(state.to_string(), root=root)
+    s1_opts, s2_opts, over = _options(state.to_string(), root=root, showdown_root=showdown_root)
     if over != 0.0:
         raise AssertionError("battle already over at the probed root")
     if len(s2_opts) != 1:
@@ -385,7 +390,7 @@ def solve_forced(
     }
 
 
-def solve_win_bounds(pe, state, horizon: int) -> dict[str, dict[str, float]]:
+def solve_win_bounds(pe, state, horizon: int, *, showdown_root: Path | str | None = None) -> dict[str, dict[str, float]]:
     """Per side-one root option: exact bounds on the achievable win probability.
 
     The engine branches accuracy, secondary effects, and crit/damage splits
@@ -400,6 +405,8 @@ def solve_win_bounds(pe, state, horizon: int) -> dict[str, dict[str, float]]:
       arm with upper bound ~1/16 loses on everything but the crit lottery;
       0.0 is a strict forced loss.
     """
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/depth_tactics_probe.py', showdown_root=showdown_root)
     import pokezero_search
 
     cache: dict = {}
@@ -415,7 +422,7 @@ def solve_win_bounds(pe, state, horizon: int) -> dict[str, dict[str, float]]:
         key = (state_str, depth_left)
         if key in cache:
             return cache[key]
-        s1_opts, s2_opts, _ = _options(state_str, root=False)
+        s1_opts, s2_opts, _ = _options(state_str, root=False, showdown_root=showdown_root)
         if len(s2_opts) != 1:
             raise AssertionError("design contract violated (side two options)")
         state_obj = pe.State.from_string(state_str)
@@ -441,7 +448,7 @@ def solve_win_bounds(pe, state, horizon: int) -> dict[str, dict[str, float]]:
             upper += probability * hi
         return lower, upper
 
-    s1_opts, s2_opts, _ = _options(state.to_string(), root=True)
+    s1_opts, s2_opts, _ = _options(state.to_string(), root=True, showdown_root=showdown_root)
     return {
         option: dict(zip(("p_win_lower", "p_win_upper"),
                          map(float, _edge_bounds(state, option, s2_opts[0], horizon))))
@@ -470,7 +477,7 @@ def _hp_fraction_value(pe, state) -> Fraction:
     return Fraction(1, 2) + (side_fraction(state.side_one) - side_fraction(state.side_two)) / 2
 
 
-def solve_horizon_values(pe, state, horizon: int) -> dict[str, Fraction]:
+def solve_horizon_values(pe, state, horizon: int, *, showdown_root: Path | str | None = None) -> dict[str, Fraction]:
     """Exact expectimax value per side-one ROOT option at a fixed horizon.
 
     Semantics mirror the search tree's ideal limit: terminal branches are
@@ -480,6 +487,8 @@ def solve_horizon_values(pe, state, horizon: int) -> dict[str, Fraction]:
     infinitely-sampled depth-`horizon` HP-leaf search converges to, so its
     argmax flip point is the position's `needed_depth` for the control arm.
     """
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/depth_tactics_probe.py', showdown_root=showdown_root)
     import pokezero_search
 
     cache: dict = {}
@@ -496,7 +505,7 @@ def solve_horizon_values(pe, state, horizon: int) -> dict[str, Fraction]:
         key = (state_str, depth_left)
         if key in cache:
             return cache[key]
-        s1_opts, s2_opts, _ = _options(state_str, root=False)
+        s1_opts, s2_opts, _ = _options(state_str, root=False, showdown_root=showdown_root)
         if len(s2_opts) != 1:
             raise AssertionError("design contract violated (side two options)")
         result = max(
@@ -517,16 +526,16 @@ def solve_horizon_values(pe, state, horizon: int) -> dict[str, Fraction]:
             acc += probability * value(nxt.to_string(), depth_left - 1)
         return acc
 
-    s1_opts, s2_opts, _ = _options(state.to_string(), root=True)
+    s1_opts, s2_opts, _ = _options(state.to_string(), root=True, showdown_root=showdown_root)
     return {
         option: _edge_value(state, option, s2_opts[0], horizon) for option in s1_opts
     }
 
 
-def horizon_argmax_table(pe, state, max_horizon: int) -> list[dict[str, Any]]:
+def horizon_argmax_table(pe, state, max_horizon: int, *, showdown_root: Path | str | None = None) -> list[dict[str, Any]]:
     rows = []
     for horizon in range(1, max_horizon + 1):
-        values = solve_horizon_values(pe, state, horizon)
+        values = solve_horizon_values(pe, state, horizon, showdown_root=showdown_root)
         best = max(values, key=values.get)
         rows.append(
             {
@@ -543,7 +552,9 @@ def horizon_argmax_table(pe, state, max_horizon: int) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 
-def run_hp_crate(state_str: str, depth: int, sims: int, seed: int) -> dict[str, Any]:
+def run_hp_crate(state_str: str, depth: int, sims: int, seed: int, *, showdown_root: Path | str | None = None) -> dict[str, Any]:
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/depth_tactics_probe.py', showdown_root=showdown_root)
     import pokezero_search
 
     report = json.loads(
@@ -555,13 +566,15 @@ def run_hp_crate(state_str: str, depth: int, sims: int, seed: int) -> dict[str, 
 
 
 def run_model(policy, context, world, state_str: str, depth: int, sims: int, batch: int,
-              seed: int, *, model_priors: bool = True) -> dict[str, Any]:
+              seed: int, *, model_priors: bool = True, showdown_root: Path | str | None = None) -> dict[str, Any]:
     """The full in-crate model pipeline on the constructed position.
 
     Mirrors EngineMctsPolicy._search_model's crate invocation exactly (same
     root inputs surface, same live fold, same latched tables, same ctx);
     captures the crate's raw report instead of discarding it.
     """
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/depth_tactics_probe.py', showdown_root=showdown_root)
     import pokezero_search
 
     policy._validate_model_root_observation(context.observation)
@@ -811,12 +824,12 @@ POSITIONS: tuple[PositionSpec, ...] = (
 )
 
 
-def design_report(spec: PositionSpec, state, pe) -> dict[str, Any]:
+def design_report(spec: PositionSpec, state, pe, *, showdown_root: Path | str | None = None) -> dict[str, Any]:
     """Forcing proof + horizon flip table for one materialized position."""
 
-    forced_win = solve_forced(pe, state, spec.proof_horizon)
-    win_bounds = solve_win_bounds(pe, state, spec.proof_horizon)
-    table = horizon_argmax_table(pe, state, spec.proof_horizon)
+    forced_win = solve_forced(pe, state, spec.proof_horizon, showdown_root=showdown_root)
+    win_bounds = solve_win_bounds(pe, state, spec.proof_horizon, showdown_root=showdown_root)
+    table = horizon_argmax_table(pe, state, spec.proof_horizon, showdown_root=showdown_root)
     flip = next(
         (row["horizon"] for row in table if row["argmax"] == spec.win_move), None
     )
@@ -938,14 +951,17 @@ def probe_position(env, spec: PositionSpec, args, policies) -> dict[str, Any]:
     import poke_engine as pe
 
     from pokezero.dex import load_showdown_dex_cached
-    from pokezero.local_showdown import DEFAULT_SHOWDOWN_ROOT
+    from pokezero.local_showdown import default_showdown_root
 
-    dex = load_showdown_dex_cached(args.showdown_root or str(DEFAULT_SHOWDOWN_ROOT))
+    showdown_root = args.showdown_root or str(default_showdown_root())
+    dex = load_showdown_dex_cached(showdown_root)
     context, override = materialize_context(env, spec, dex, battle_id=f"tactics-{spec.name}")
     reference_policy = policies.get("hp_fraction_crate") or next(iter(policies.values()))
     world, state = build_world_state(reference_policy, context, override)
     state_str = state.to_string()
 
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/depth_tactics_probe.py', showdown_root=showdown_root)
     record: dict[str, Any] = {
         "position": spec.name,
         "title": spec.title,
@@ -958,7 +974,7 @@ def probe_position(env, spec: PositionSpec, args, policies) -> dict[str, Any]:
                 __import__("pokezero_search").env_options(state_str, True))["p1"]],
             json.loads(__import__("pokezero_search").env_options(state_str, True))["p2"][0],
         ),
-        "design": design_report(spec, state, pe),
+        "design": design_report(spec, state, pe, showdown_root=showdown_root),
     }
     if args.design_only:
         return record
@@ -973,9 +989,10 @@ def probe_position(env, spec: PositionSpec, args, policies) -> dict[str, Any]:
                     report = run_model(
                         policy, context, world, state_str, depth, args.sims,
                         args.batch, seed, model_priors=not args.no_model_priors,
+                        showdown_root=showdown_root,
                     )
                 else:
-                    report = run_hp_crate(state_str, depth, args.sims, seed)
+                    report = run_hp_crate(state_str, depth, args.sims, seed, showdown_root=showdown_root)
                 arms = report["side_one"]
                 total = max(sum(a["visits"] for a in arms), 1)
                 runs.append(
@@ -1029,6 +1046,12 @@ def main() -> int:
     parser.add_argument("--batch", type=int, default=64)
     parser.add_argument("--positions", nargs="*", default=None)
     args = parser.parse_args()
+    from pokezero.local_showdown import default_showdown_root
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment(
+        'scripts/depth_tactics_probe.py',
+        showdown_root=args.showdown_root or str(default_showdown_root()),
+    )
 
     wanted = set(args.positions or [p.name for p in POSITIONS])
     roster = [p for p in POSITIONS if p.name in wanted]

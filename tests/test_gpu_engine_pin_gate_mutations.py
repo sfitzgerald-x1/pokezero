@@ -1,4 +1,5 @@
-"""Mutation evidence for the random-play gate's fail-closed checks (gpu_engine/pin_gate_receipt.py, gpu_engine/pin_gate.py).
+"""Mutation evidence for the random-play gate's fail-closed checks (gpu_engine/pin_gate_receipt.py, gpu_engine/pin_gate.py,
+gpu_engine/pin_gate_witness.py).
 
 Each row reinstates one earlier, fail-open behaviour in production code: a single exact source string (it must occur
 exactly once) is rewritten when the module is imported in a child interpreter, and the row's named test is run there.
@@ -23,17 +24,23 @@ sys.path.insert(0, str(REPO / 'tests'))
 import _mutation_evidence as evidence  # noqa: E402
 
 TEST_FILE = REPO / 'tests' / 'test_gpu_engine_pin_gate.py'
+WITNESS_TEST_FILE = REPO / 'tests' / 'test_gpu_engine_pin_gate_witness.py'
+NONQUALIFYING_TEST_FILE = REPO / 'tests' / 'test_gpu_engine_pin_gate_nonqualifying.py'
+TEST_FILES = (TEST_FILE, WITNESS_TEST_FILE, NONQUALIFYING_TEST_FILE)
 T = 'tests.test_gpu_engine_pin_gate.'
+TW = 'tests.test_gpu_engine_pin_gate_witness.WitnessedVerdictTests.'
+NQ = 'tests.test_gpu_engine_pin_gate_nonqualifying.NonQualifyingGateTests.'
 R = 'gpu_engine/pin_gate_receipt.py'
 G = 'gpu_engine/pin_gate.py'
+W = 'gpu_engine/pin_gate_witness.py'
 TIMEOUT_SECONDS = 600
 
 # (row id, file, exact original text, rewrite, named test)
 ROWS = (
-    ('stored verdict not compared with the derived verdict', R,
+    ('stored form check not compared with the derived form check', R,
      '    if stored != derived:\n',
      '    if False:\n',
-     T + 'GateReceiptFailClosedTests.test_validate_receipt_refuses_an_edited_verdict'),
+     T + 'GateReceiptFailClosedTests.test_form_check_refuses_an_edited_form_check'),
     ('unreachable lookup borrows the Grudge row for any cause name', R,
      '    pinned = PINNED_UNREACHABLE.get(value.cause)\n',
      "    pinned = PINNED_UNREACHABLE['grudge_recoil_ko']._replace(cause=value.cause)\n",
@@ -74,7 +81,85 @@ ROWS = (
      '    if dict(observed) != counted:\n',
      '    if False:\n',
      T + 'DirectedObservationTests.test_directed_divergence_records_are_kept_per_case_and_seed'),
+    ('a directed case counts as a trigger without its cause detected', G,
+     "                elif cause is not None and cause != 'equal_speed_switch_in' and not detected_cases[-1][cause]:\n",
+     '                elif False:\n',
+     T + 'DirectedObservationTests.test_a_directed_case_without_its_detected_cause_is_refused'),
+    ('witnessed verdict trusts a stored total (stored aggregates not compared with the rows)', W,
+     "    if not ok:\n        _refuse(f'stored aggregate {loc} disagrees with the rows and records')\n",
+     "    if False:\n        _refuse(f'stored aggregate {loc} disagrees with the rows and records')\n",
+     TW + 'test_totals_that_disagree_with_the_rows_are_refused'),
+    ('witnessed verdict accepts missing rows (coverage of the roster not checked)', W,
+     "    if [r['game_id'] for r in rows] != list(range(first_game, first_game + games)):\n",
+     '    if False:\n',
+     TW + 'test_one_missing_pair_address_is_refused'),
+    ('witnessed verdict skips the case-record check for directed hits', W,
+     "        directed_hits_have_records(directed['triggers'], dirx)\n",
+     '        pass\n',
+     TW + 'test_a_directed_hit_without_a_case_record_is_refused'),
+    ('witnessed verdict counts a random hit without the observed flag', W,
+     "            if f['observed']:\n                observed[f['cause']] += f['count']\n",
+     "            if True:\n                observed[f['cause']] += f['count']\n",
+     TW + 'test_unobserved_firings_do_not_count_toward_the_floor'),
+    ('witnessed verdict counts a directed case whose cause the detector never observed', W,
+     "            if not rec['detected'][cause]:\n",
+     '            if False:\n',
+     TW + 'test_a_directed_case_counts_only_when_its_cause_was_observed'),
+    ('witnessed verdict passes with one equal-Speed order never observed', W,
+     '        if ties[k] == 0:\n',
+     '        if False:\n',
+     TW + 'test_both_tie_orders_must_be_observed'),
+    ('witnessed verdict passes at an unregistered comparison mode or cap', W,
+     '        if settings[key] != value:\n',
+     '        if False:\n',
+     TW + 'test_mode_and_caps_are_registered_and_bound'),
+    ('witnessed verdict does not require drag ties in both orders', W,
+     "REQUIRED_TIE_ORDERS = ('p1_first', 'p2_first', 'ordinary_p1_first', 'ordinary_p2_first', 'drag_p1_first',\n"
+     "                       'drag_p2_first')\n",
+     "REQUIRED_TIE_ORDERS = ('p1_first', 'p2_first', 'ordinary_p1_first', 'ordinary_p2_first')\n",
+     TW + 'test_drag_ties_required_in_both_orders'),
+    ('witnessed verdict counts unobserved random firings toward a directed-only floor', W,
+     "        q = dirx['triggers'][c] + (rand['observed_firings'][c] if rule == 'observed' else 0)\n",
+     "        q = dirx['triggers'][c] + rand['triggers'][c]\n",
+     TW + 'test_a_directed_only_cause_needs_twenty_observed_directed_cases'),
+    ('form check returns a passed field', R,
+     '    return record\n',
+     '    return dict(_form_check_json(record), passed=not record.findings)\n',
+     NQ + 'test_aggregates_only_reproduction_yields_no_pass_from_any_reader'),
+    ('aggregate evaluator re-exported as evaluate_verdict', R,
+     'def validate_receipt(*args, **kwargs):\n',
+     'evaluate_verdict = _form_check_from_evidence\n\n\ndef validate_receipt(*args, **kwargs):\n',
+     NQ + 'test_public_surface_is_enumerated_and_none_returns_a_pass'),
+    ('previous-schema receipt with a stored verdict read as plain malformed', R,
+     "    if type(data) is dict and (data.get('schema') == _AGGREGATE_VERDICT_SCHEMA or 'verdict' in data):\n",
+     '    if False:\n',
+     NQ + 'test_aggregates_only_reproduction_yields_no_pass_from_any_reader'),
+    ('writer emits passed in the closed receipt', G,
+     "            (args.out / 'pin_gate_receipt.json').write_text(json.dumps(closed, indent=2",
+     "            (args.out / 'pin_gate_receipt.json').write_text(json.dumps(dict(closed, passed=not closed['form_check']['findings']), indent=2",
+     NQ + 'test_cli_json_markdown_and_exit_status_agree'),
+    ('detail summary carries a gate pass again', G,
+     '            qualifying=False,\n',
+     '            qualifying=False, gate_pass=(harness_errors == 0 and skips == 0),\n',
+     NQ + 'test_markdown_reproduction_with_loosely_typed_census_has_no_pass'),
+    ('Markdown reports a gate pass line again', G,
+     'f"- Result: **non-qualifying form check** (',
+     'f"- Gate pass: **True** (',
+     NQ + 'test_markdown_reproduction_with_loosely_typed_census_has_no_pass'),
+    ('closed receipt admits a run short of the full protocol', G,
+     '    _require_full_protocol(random_play)\n',
+     '    random_play = dict(random_play)\n',
+     NQ + 'test_one_turn_summary_is_refused_by_the_writer'),
+    ('explicit simulator revision taken from the argument alone', G,
+     '        if actual is None or explicit != actual:\n            raise ShowdownRevisionMismatch(explicit, actual)\n',
+     '        return explicit\n',
+     NQ + 'test_explicit_revision_must_equal_the_checkout'),
 )
+
+
+def _test_file(test):
+    """The test file that defines a named test (tests.<module>.<Class>.<method>)."""
+    return REPO / 'tests' / (test.split('.')[1] + '.py')
 
 _MUTATION_TEXT = r'''
 import importlib.abc, importlib.machinery, importlib.util, json, sys
@@ -101,7 +186,12 @@ with open(spec['out'], 'w') as handle:
     json.dump(report, handle)
 '''
 _BOOTSTRAP = evidence.BOOTSTRAP_PREFIX + evidence.RECORDER + _MUTATION_TEXT
-_TEST_TEXT = TEST_FILE.read_text(encoding='utf-8')
+_TEST_TEXTS = {path.stem: path.read_text(encoding='utf-8') for path in TEST_FILES}
+
+
+def _test_source(test_id):
+    module, cls, method = test_id.split('.')[-3:]
+    return evidence.function_source(_TEST_TEXTS[module], f'{cls}.{method}')
 
 
 def _child_env(scratch):
@@ -135,8 +225,10 @@ def run_row(row):
         if not Path(out).exists():
             return dict(row=name, path=path, test=test, cls='BROKEN', findings=[dict(reason='no report')], output=output)
         report = json.loads(Path(out).read_text(encoding='utf-8'))
+        test_file = _test_file(test)
+        test_text = test_file.read_text(encoding='utf-8')
         mutant = evidence.Mutant(
-            root=REPO, test_files=[TEST_FILE], helpers=(),
+            root=REPO, test_files=list(TEST_FILES), helpers=(),
             sources={str(REPO / path): mutated, bootstrap: _BOOTSTRAP},
             written={str(REPO / path): evidence.written_spans(original, mutated)}, whole=[bootstrap],
         )
@@ -144,8 +236,7 @@ def run_row(row):
                              dict(harness='pin_gate', path=path, old=old, new=new,
                                   mutation=evidence.sha256_text(_MUTATION_TEXT)))
         cls, findings = evidence.classify(
-            report, mutant, evidence.EMPTY, site,
-            lambda t: evidence.function_source(_TEST_TEXT, '.'.join(t.split('.')[-2:])))
+            report, mutant, evidence.EMPTY, site, _test_source)
     return dict(row=name, path=path, test=test, cls=cls, findings=findings, report=report,
                 seconds=round(time.monotonic() - started, 1), original=old, rewrite=new)
 

@@ -1,0 +1,244 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "pin_attract_switch_spikes_ko_chain_source_returns",
+ "note": "Skarmory lays three layers of Spikes while three exploders faint. A level-100 Cute Charm Clefable comes in and Skarmory's Drill Peck makes contact: Skarmory is infatuated. Clefable switches out to a Shedinja that faints to Spikes; the replacement, a second Shedinja, faints to Spikes too; the next replacement is Clefable. No Update runs between those entries (each KO is inside switchIn), so on 24c80eef the infatuation survives the chain and the return. Axis: the infatuation roll on the two later turns.",
+ "teams": [
+  [
+   {
+    "species": "Electrode",
+    "moves": [
+     "explosion",
+     "splash",
+     "protect",
+     "thunderbolt"
+    ],
+    "ability": "Soundproof",
+    "item": "",
+    "level": 85
+   },
+   {
+    "species": "Claydol",
+    "moves": [
+     "explosion",
+     "splash",
+     "protect",
+     "earthquake"
+    ],
+    "ability": "Levitate",
+    "item": "",
+    "level": 85
+   },
+   {
+    "species": "Solrock",
+    "moves": [
+     "explosion",
+     "splash",
+     "protect",
+     "rockslide"
+    ],
+    "ability": "Levitate",
+    "item": "",
+    "level": 85
+   },
+   {
+    "species": "Clefable",
+    "moves": [
+     "splash",
+     "seismictoss",
+     "protect",
+     "batonpass"
+    ],
+    "ability": "Cute Charm",
+    "item": "",
+    "level": 100,
+    "gender": "F"
+   },
+   {
+    "species": "Shedinja",
+    "moves": [
+     "splash",
+     "protect",
+     "shadowball",
+     "toxic"
+    ],
+    "ability": "Wonder Guard",
+    "item": "",
+    "level": 75
+   },
+   {
+    "species": "Shedinja",
+    "moves": [
+     "splash",
+     "protect",
+     "shadowball",
+     "toxic"
+    ],
+    "ability": "Wonder Guard",
+    "item": "",
+    "level": 75
+   }
+  ],
+  [
+   {
+    "species": "Skarmory",
+    "moves": [
+     "spikes",
+     "whirlwind",
+     "drillpeck",
+     "protect"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "gender": "M"
+   },
+   {
+    "species": "Machamp",
+    "moves": [
+     "machpunch",
+     "splash",
+     "protect",
+     "rest"
+    ],
+    "ability": "Guts",
+    "item": "",
+    "level": 100,
+    "gender": "M"
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "level": 75
+   },
+   {
+    "species": "Metagross",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ],
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "level": 75
+   },
+   {
+    "species": "Celebi",
+    "moves": [
+     "splash",
+     "protect",
+     "psychic",
+     "recover"
+    ],
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "level": 100,
+    "gender": "M"
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 4"
+  ],
+  [
+   "switch 2",
+   ""
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 4"
+  ],
+  [
+   "switch 3",
+   ""
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 4"
+  ],
+  [
+   "switch 4",
+   ""
+  ],
+  [
+   "move 1",
+   "move 3"
+  ],
+  [
+   "switch 5",
+   "move 4"
+  ],
+  [
+   "switch 6",
+   ""
+  ],
+  [
+   "switch 4",
+   ""
+  ],
+  [
+   "move 1",
+   "move 3"
+  ],
+  [
+   "move 1",
+   "move 3"
+  ]
+ ],
+ "tape": {
+  "phazing.1": 0
+ },
+ "axes": [
+  {
+   "name": "cant",
+   "field": "effect.1.4",
+   "values": [
+    0,
+    1
+   ],
+   "steps": [
+    13,
+    14
+   ]
+  }
+ ],
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond",
+  "effect"
+ ]
+}

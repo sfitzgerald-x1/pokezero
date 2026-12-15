@@ -17,7 +17,7 @@ from pokezero.determinization import _normalize_species_id, _gen3_randbat_fixtur
 from pokezero.engine_world import hidden_power_engine_id
 from pokezero.gen3_damage import gen3_hp_stat, gen3_stat
 from pokezero.v5_gumbel import Recipe
-from . import device_public_worlds as plans
+from . import attract_world_source, device_public_worlds as plans
 from .public_active import NAMES as VOLATILES
 from .state import empty_state, BattleState, LEECH_SEED, ROOTED, ATTRACT
 
@@ -493,6 +493,9 @@ def _materialize(root, start, tables, recipe, host_keys=None, transform_mapper=N
         arrays['turn'][0] = turn-1
         arrays['entry_pending'][0] = False
         arrays['done'][0], arrays['winner'][0] = False, -1
+        # Recomputed from this world's coordinates, never the donor's (both
+        # actives are alive here: replacement boundaries refused above).
+        attract_world_source.bind_arrays(arrays)
         if host_keys is None:
             state = type(state)(**{name: j.asarray(value) for name, value in arrays.items()})
             carry = _rebase(root, assignment, active, state=state)

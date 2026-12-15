@@ -1,7 +1,11 @@
-"""Gen 3 Attract and Cute Charm (Showdown f76228a1).
+"""Gen 3 Attract and Cute Charm (Showdown 24c80eef data/moves.ts attract; data/abilities.ts cutecharm).
 
-Singles source identity is the opposing active. Departure clears the relation
-before installing a replacement; Baton Pass never copies ATTRACT.
+The relation records its source (state.attract_source, an opposing party index) when it starts. It ends only where the
+simulator ends it: the holder's own departure or faint (clearVolatile), Oblivious and Mental Herb at an Update, and the
+condition's own onUpdate once its source is no longer active (data/moves.ts attract condition). The source leaving does
+not end it by itself: the next Update that actually runs does, and a Spikes KO of the entrant inside switchIn runs none
+before the replacement request or the battle's end (sim/battle-actions.ts:195-214; sim/battle.ts:2909-2911,2981-2990).
+Baton Pass never copies ATTRACT (noCopy).
 """
 from typing import NamedTuple
 
@@ -40,32 +44,65 @@ def apply(state, target, table, *, eligible):
     applied = (jnp.asarray(eligible) & (state.hp[rows, target, own] > 0)
         & ((old & jnp.uint32(ATTRACT)) == 0) & opposite
         & ~table.oblivious[state.ability[rows, target, own]])
+    # The source is recorded with the bit; a repeated or failed application keeps the original relation.
     return state._replace(volatile=state.volatile.at[rows, target, own].set(
-        jnp.where(applied, old | jnp.uint32(ATTRACT), old))), applied
+        jnp.where(applied, old | jnp.uint32(ATTRACT), old)),
+        attract_source=state.attract_source.at[rows, target, own].set(
+            jnp.where(applied, foe, state.attract_source[rows, target, own]))), applied
 
 
-def source_departed(state, source, *, eligible):
-    rows = jnp.arange(state.hp.shape[0]); target = 1-source
-    own = state.active[rows, target]; old = state.volatile[rows, target, own]
-    return state._replace(volatile=state.volatile.at[rows, target, own].set(
-        jnp.where(eligible, old & ~jnp.uint32(ATTRACT), old)))
+def clear_holder(state, side, *, eligible):
+    """The holder's clearVolatile (switch-out, drag-out, Baton Pass departure): the relation and its source end together."""
+    rows = jnp.arange(state.hp.shape[0]); own = state.active[rows, side]
+    gate = jnp.broadcast_to(jnp.asarray(eligible), rows.shape)
+    return state._replace(
+        volatile=state.volatile.at[rows, side, own].set(jnp.where(gate,
+            state.volatile[rows, side, own] & ~jnp.uint32(ATTRACT), state.volatile[rows, side, own])),
+        attract_source=state.attract_source.at[rows, side, own].set(jnp.where(gate, -1,
+            state.attract_source[rows, side, own])))
 
 
 def clear_fainted(state, *, eligible):
-    # Gen3's replacement request (and terminal return) precedes Update. Keep
-    # the survivor's bit at that boundary, even when its source just fainted;
-    # source_departed clears it when the replacement actually installs.
-    clear = jnp.asarray(eligible)[:, None, None] & (state.hp <= 0)
-    return state._replace(volatile=jnp.where(clear,
-        state.volatile & ~jnp.uint32(ATTRACT), state.volatile))
+    # A fainted holder's clearVolatile ends its relation. A survivor whose source just fainted keeps it: Gen 3's
+    # replacement request (and the terminal return) precede the next Update, which ends it once the source is inactive.
+    clear = (jnp.asarray(eligible)[:, None, None] & (state.hp <= 0)
+        & ((state.volatile & jnp.uint32(ATTRACT)) != 0))
+    return state._replace(volatile=jnp.where(clear, state.volatile & ~jnp.uint32(ATTRACT), state.volatile),
+        attract_source=jnp.where(clear, -1, state.attract_source))
 
 
-def update(state, table, *, eligible, _device_public=None):
-    """Oblivious and Mental Herb's inherited Gen 3 Update cures; never Lum."""
+def source_inactive(state, side):
+    """[B] `side`'s active holds a relation whose recorded source is not the opposing active (sim/pokemon.ts isActive:
+    a zero-HP source awaiting faint processing is still active; the engine keeps a fainted active installed until its
+    replacement, and no Update runs between that faint and the replacement in Gen 3)."""
+    rows = jnp.arange(state.hp.shape[0]); own = state.active[rows, side]
+    held = (state.volatile[rows, side, own] & jnp.uint32(ATTRACT)) != 0
+    source = state.attract_source[rows, side, own]
+    # A relation without a recorded source is never tested here: the step does not rebind or guess one. Saved and
+    # reconstructed roots bind the source (or refuse) before they reach a step.
+    return held & (source >= 0) & (source != state.active[rows, 1 - side])
+
+
+def update(state, table, *, eligible, source_update=None, _device_public=None):
+    """One Gen 3 Update on each active holder, in the simulator's handler order: the attract condition's own onUpdate
+    (a Condition) ends the relation when its recorded source is not active; then Oblivious (an Ability), then Mental
+    Herb (an Item) cure what is left. Never Lum.
+
+    `eligible` marks the rows where this Update ran. `source_update` (default `eligible`) marks where the condition's
+    source test runs; a caller passes a narrower mask only where an engine-side Update stands for a simulator Update
+    that has not run yet (a replacement step's start)."""
     from . import engine_device_public_hooks as public
     rows = jnp.arange(state.hp.shape[0])
+    source_update = eligible if source_update is None else source_update
     for side in range(2):
-        own = state.active[rows, side]; old = state.volatile[rows, side, own]
+        own = state.active[rows, side]
+        departed = (jnp.asarray(source_update) & (state.hp[rows, side, own] > 0) & source_inactive(state, side))
+        old = state.volatile[rows, side, own]
+        state = state._replace(volatile=state.volatile.at[rows, side, own].set(
+            jnp.where(departed, old & ~jnp.uint32(ATTRACT), old)),
+            attract_source=state.attract_source.at[rows, side, own].set(
+                jnp.where(departed, -1, state.attract_source[rows, side, own])))
+        old = state.volatile[rows, side, own]
         held = state.item[rows, side, own]
         active = (jnp.asarray(eligible) & (state.hp[rows, side, own] > 0)
             & ((old & jnp.uint32(ATTRACT)) != 0))
@@ -77,6 +114,8 @@ def update(state, table, *, eligible, _device_public=None):
         state = state._replace(
             volatile=state.volatile.at[rows, side, own].set(jnp.where(
                 ability_cure | herb, old & ~jnp.uint32(ATTRACT), old)),
+            attract_source=state.attract_source.at[rows, side, own].set(jnp.where(
+                ability_cure | herb, -1, state.attract_source[rows, side, own])),
             item=state.item.at[rows, side, own].set(jnp.where(herb, 0, held)))
         if _device_public is not None:
             public.reveal_ability(_device_public, state, side, ability_cure)

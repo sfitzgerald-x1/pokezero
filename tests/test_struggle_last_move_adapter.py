@@ -4,6 +4,7 @@ import json
 from types import SimpleNamespace
 import unittest
 
+from pokezero import replay_rules as _rr  # poke-engine / pokezero_search tests are April (champion) by construction
 from pokezero.engine_world import battle_spec_from_payload
 from pokezero.poke_engine_adapter import (
     PokeEngineStruggleLastMoveUnsupportedError,
@@ -54,7 +55,7 @@ class StruggleLastMoveAdapterTest(unittest.TestCase):
             with self.subTest(seat=seat):
                 dex = _dex(); payload = _payload(dex)
                 payload["sides"][seat]["lastUsedMove"] = "struggle"
-                spec = battle_spec_from_payload(payload, _override(), dex=dex).spec
+                spec = battle_spec_from_payload(payload, _override(), dex=dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION)).spec
                 state = build_poke_engine_state(spec, module=engine_with_roundtrip())
                 self.assertEqual(getattr(state, attribute).last_used_move, "move:struggle")
                 self.assertNotIn("struggle", [move.id for move in getattr(spec, attribute).pokemon[0].moves])
@@ -62,7 +63,7 @@ class StruggleLastMoveAdapterTest(unittest.TestCase):
     def test_unsupported_producer_state_is_a_typed_refusal(self):
         dex = _dex(); payload = _payload(dex)
         payload["sides"]["p2"]["lastUsedMove"] = "struggle"
-        spec = battle_spec_from_payload(payload, _override(), dex=dex).spec
+        spec = battle_spec_from_payload(payload, _override(), dex=dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION)).spec
         with self.assertRaises(PokeEngineStruggleLastMoveUnsupportedError):
             build_poke_engine_state(spec, module=fake_construction_module())
 

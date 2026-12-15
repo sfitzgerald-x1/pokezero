@@ -1,0 +1,1547 @@
+[
+ {
+  "name": "truant_repeat_residual_faint",
+  "family": "truant",
+  "teams": [
+   [
+    {
+     "species": "Tyranitar",
+     "moves": [
+      "splash",
+      "protect",
+      "crunch",
+      "rockslide"
+     ],
+     "ability": "Sand Stream",
+     "item": "",
+     "level": 75
+    },
+    {
+     "species": "Gardevoir",
+     "moves": [
+      "psychic",
+      "splash",
+      "protect",
+      "calmmind"
+     ],
+     "ability": "Trace",
+     "item": "",
+     "level": 75
+    },
+    {
+     "species": "Shedinja",
+     "moves": [
+      "splash",
+      "protect",
+      "scratch",
+      "shadowball"
+     ],
+     "ability": "Wonder Guard",
+     "item": "",
+     "level": 75
+    },
+    {
+     "species": "Starmie",
+     "moves": [
+      "splash",
+      "surf",
+      "recover",
+      "protect"
+     ],
+     "ability": "Illuminate",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Blissey",
+     "moves": [
+      "splash",
+      "softboiled",
+      "protect",
+      "seismictoss"
+     ],
+     "ability": "Serene Grace",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Skarmory",
+     "moves": [
+      "splash",
+      "protect",
+      "spikes",
+      "drillpeck"
+     ],
+     "ability": "Keen Eye",
+     "item": "Leftovers",
+     "level": 75
+    }
+   ],
+   [
+    {
+     "species": "Slaking",
+     "moves": [
+      "splash",
+      "earthquake",
+      "protect",
+      "return"
+     ],
+     "ability": "Truant",
+     "item": "",
+     "level": 75
+    },
+    {
+     "species": "Blissey",
+     "moves": [
+      "splash",
+      "softboiled",
+      "protect",
+      "seismictoss"
+     ],
+     "ability": "Natural Cure",
+     "item": "",
+     "level": 75
+    },
+    {
+     "species": "Starmie",
+     "moves": [
+      "splash",
+      "surf",
+      "recover",
+      "protect"
+     ],
+     "ability": "Illuminate",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Skarmory",
+     "moves": [
+      "splash",
+      "protect",
+      "spikes",
+      "drillpeck"
+     ],
+     "ability": "Keen Eye",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Swampert",
+     "moves": [
+      "splash",
+      "protect",
+      "surf",
+      "earthquake"
+     ],
+     "ability": "Torrent",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Metagross",
+     "moves": [
+      "splash",
+      "protect",
+      "meteormash",
+      "earthquake"
+     ],
+     "ability": "Clear Body",
+     "item": "Leftovers",
+     "level": 75
+    }
+   ]
+  ],
+  "script": [
+   [
+    "switch 2",
+    "move 1"
+   ],
+   [
+    "switch 3",
+    "move 1"
+   ],
+   [
+    "switch 2",
+    ""
+   ],
+   [
+    "move 1",
+    "move 1"
+   ],
+   [
+    "move 1",
+    "move 1"
+   ]
+  ]
+ },
+ {
+  "name": "truant_pursuit_after_repeat",
+  "family": "truant",
+  "teams": [
+   [
+    {
+     "species": "Tyranitar",
+     "moves": [
+      "splash",
+      "protect",
+      "crunch",
+      "rockslide"
+     ],
+     "ability": "Sand Stream",
+     "item": "",
+     "level": 75
+    },
+    {
+     "species": "Gardevoir",
+     "moves": [
+      "pursuit",
+      "splash",
+      "protect",
+      "calmmind"
+     ],
+     "ability": "Trace",
+     "item": "",
+     "level": 75
+    },
+    {
+     "species": "Shedinja",
+     "moves": [
+      "splash",
+      "protect",
+      "scratch",
+      "shadowball"
+     ],
+     "ability": "Wonder Guard",
+     "item": "",
+     "level": 75
+    },
+    {
+     "species": "Starmie",
+     "moves": [
+      "splash",
+      "surf",
+      "recover",
+      "protect"
+     ],
+     "ability": "Illuminate",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Blissey",
+     "moves": [
+      "splash",
+      "softboiled",
+      "protect",
+      "seismictoss"
+     ],
+     "ability": "Serene Grace",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Skarmory",
+     "moves": [
+      "splash",
+      "protect",
+      "spikes",
+      "drillpeck"
+     ],
+     "ability": "Keen Eye",
+     "item": "Leftovers",
+     "level": 75
+    }
+   ],
+   [
+    {
+     "species": "Slaking",
+     "moves": [
+      "splash",
+      "earthquake",
+      "protect",
+      "return"
+     ],
+     "ability": "Truant",
+     "item": "",
+     "level": 75
+    },
+    {
+     "species": "Blissey",
+     "moves": [
+      "splash",
+      "softboiled",
+      "protect",
+      "seismictoss"
+     ],
+     "ability": "Natural Cure",
+     "item": "",
+     "level": 75
+    },
+    {
+     "species": "Starmie",
+     "moves": [
+      "splash",
+      "surf",
+      "recover",
+      "protect"
+     ],
+     "ability": "Illuminate",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Skarmory",
+     "moves": [
+      "splash",
+      "protect",
+      "spikes",
+      "drillpeck"
+     ],
+     "ability": "Keen Eye",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Swampert",
+     "moves": [
+      "splash",
+      "protect",
+      "surf",
+      "earthquake"
+     ],
+     "ability": "Torrent",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Metagross",
+     "moves": [
+      "splash",
+      "protect",
+      "meteormash",
+      "earthquake"
+     ],
+     "ability": "Clear Body",
+     "item": "Leftovers",
+     "level": 75
+    }
+   ]
+  ],
+  "script": [
+   [
+    "switch 2",
+    "move 1"
+   ],
+   [
+    "switch 3",
+    "move 1"
+   ],
+   [
+    "switch 2",
+    ""
+   ],
+   [
+    "move 1",
+    "switch 2"
+   ],
+   [
+    "move 1",
+    "move 1"
+   ]
+  ]
+ },
+ {
+  "name": "truant_first_trace",
+  "family": "truant",
+  "teams": [
+   [
+    {
+     "species": "Pineco",
+     "moves": [
+      "splash",
+      "protect",
+      "spikes",
+      "tackle"
+     ],
+     "ability": "Sturdy",
+     "item": "",
+     "level": 15
+    },
+    {
+     "species": "Gardevoir",
+     "moves": [
+      "psychic",
+      "splash",
+      "protect",
+      "calmmind"
+     ],
+     "ability": "Trace",
+     "item": "Leftovers",
+     "level": 79
+    },
+    {
+     "species": "Starmie",
+     "moves": [
+      "splash",
+      "surf",
+      "recover",
+      "protect"
+     ],
+     "ability": "Illuminate",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Blissey",
+     "moves": [
+      "splash",
+      "softboiled",
+      "protect",
+      "seismictoss"
+     ],
+     "ability": "Serene Grace",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Skarmory",
+     "moves": [
+      "splash",
+      "protect",
+      "spikes",
+      "drillpeck"
+     ],
+     "ability": "Keen Eye",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Swampert",
+     "moves": [
+      "splash",
+      "protect",
+      "surf",
+      "earthquake"
+     ],
+     "ability": "Torrent",
+     "item": "Leftovers",
+     "level": 75
+    }
+   ],
+   [
+    {
+     "species": "Slaking",
+     "moves": [
+      "earthquake",
+      "splash",
+      "protect",
+      "return"
+     ],
+     "ability": "Truant",
+     "item": "",
+     "level": 75
+    },
+    {
+     "species": "Torkoal",
+     "moves": [
+      "splash",
+      "protect",
+      "flamethrower",
+      "bodyslam"
+     ],
+     "ability": "White Smoke",
+     "item": "Leftovers",
+     "level": 90
+    },
+    {
+     "species": "Starmie",
+     "moves": [
+      "splash",
+      "surf",
+      "recover",
+      "protect"
+     ],
+     "ability": "Illuminate",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Blissey",
+     "moves": [
+      "splash",
+      "softboiled",
+      "protect",
+      "seismictoss"
+     ],
+     "ability": "Serene Grace",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Skarmory",
+     "moves": [
+      "splash",
+      "protect",
+      "spikes",
+      "drillpeck"
+     ],
+     "ability": "Keen Eye",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Swampert",
+     "moves": [
+      "splash",
+      "protect",
+      "surf",
+      "earthquake"
+     ],
+     "ability": "Torrent",
+     "item": "Leftovers",
+     "level": 75
+    }
+   ]
+  ],
+  "script": [
+   [
+    "move 1",
+    "move 1"
+   ],
+   [
+    "switch 2",
+    ""
+   ],
+   [
+    "move 1",
+    "switch 2"
+   ],
+   [
+    "move 1",
+    "move 1"
+   ]
+  ]
+ },
+ {
+  "name": "truant_repeat_trace",
+  "family": "truant",
+  "teams": [
+   [
+    {
+     "species": "Gardevoir",
+     "moves": [
+      "psychic",
+      "splash",
+      "protect",
+      "calmmind"
+     ],
+     "ability": "Trace",
+     "item": "Leftovers",
+     "level": 79
+    },
+    {
+     "species": "Pineco",
+     "moves": [
+      "splash",
+      "protect",
+      "spikes",
+      "tackle"
+     ],
+     "ability": "Sturdy",
+     "item": "",
+     "level": 15
+    },
+    {
+     "species": "Starmie",
+     "moves": [
+      "splash",
+      "surf",
+      "recover",
+      "protect"
+     ],
+     "ability": "Illuminate",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Blissey",
+     "moves": [
+      "splash",
+      "softboiled",
+      "protect",
+      "seismictoss"
+     ],
+     "ability": "Serene Grace",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Skarmory",
+     "moves": [
+      "splash",
+      "protect",
+      "spikes",
+      "drillpeck"
+     ],
+     "ability": "Keen Eye",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Swampert",
+     "moves": [
+      "splash",
+      "protect",
+      "surf",
+      "earthquake"
+     ],
+     "ability": "Torrent",
+     "item": "Leftovers",
+     "level": 75
+    }
+   ],
+   [
+    {
+     "species": "Slaking",
+     "moves": [
+      "earthquake",
+      "splash",
+      "protect",
+      "return"
+     ],
+     "ability": "Truant",
+     "item": "",
+     "level": 75
+    },
+    {
+     "species": "Torkoal",
+     "moves": [
+      "splash",
+      "protect",
+      "flamethrower",
+      "bodyslam"
+     ],
+     "ability": "White Smoke",
+     "item": "Leftovers",
+     "level": 90
+    },
+    {
+     "species": "Starmie",
+     "moves": [
+      "splash",
+      "surf",
+      "recover",
+      "protect"
+     ],
+     "ability": "Illuminate",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Blissey",
+     "moves": [
+      "splash",
+      "softboiled",
+      "protect",
+      "seismictoss"
+     ],
+     "ability": "Serene Grace",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Skarmory",
+     "moves": [
+      "splash",
+      "protect",
+      "spikes",
+      "drillpeck"
+     ],
+     "ability": "Keen Eye",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Swampert",
+     "moves": [
+      "splash",
+      "protect",
+      "surf",
+      "earthquake"
+     ],
+     "ability": "Torrent",
+     "item": "Leftovers",
+     "level": 75
+    }
+   ]
+  ],
+  "script": [
+   [
+    "move 2",
+    "move 2"
+   ],
+   [
+    "switch 2",
+    "move 2"
+   ],
+   [
+    "move 1",
+    "move 1"
+   ],
+   [
+    "switch 1",
+    ""
+   ],
+   [
+    "move 1",
+    "switch 2"
+   ],
+   [
+    "move 1",
+    "move 1"
+   ]
+  ]
+ },
+ {
+  "name": "truant_repeat_voluntary",
+  "family": "truant",
+  "teams": [
+   [
+    {
+     "species": "Gardevoir",
+     "moves": [
+      "psychic",
+      "splash",
+      "protect",
+      "calmmind"
+     ],
+     "ability": "Trace",
+     "item": "",
+     "level": 75
+    },
+    {
+     "species": "Blissey",
+     "moves": [
+      "splash",
+      "softboiled",
+      "protect",
+      "seismictoss"
+     ],
+     "ability": "Natural Cure",
+     "item": "",
+     "level": 75
+    },
+    {
+     "species": "Starmie",
+     "moves": [
+      "splash",
+      "surf",
+      "recover",
+      "protect"
+     ],
+     "ability": "Illuminate",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Skarmory",
+     "moves": [
+      "splash",
+      "protect",
+      "spikes",
+      "drillpeck"
+     ],
+     "ability": "Keen Eye",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Swampert",
+     "moves": [
+      "splash",
+      "protect",
+      "surf",
+      "earthquake"
+     ],
+     "ability": "Torrent",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Metagross",
+     "moves": [
+      "splash",
+      "protect",
+      "meteormash",
+      "earthquake"
+     ],
+     "ability": "Clear Body",
+     "item": "Leftovers",
+     "level": 75
+    }
+   ],
+   [
+    {
+     "species": "Slaking",
+     "moves": [
+      "splash",
+      "earthquake",
+      "protect",
+      "return"
+     ],
+     "ability": "Truant",
+     "item": "",
+     "level": 75
+    },
+    {
+     "species": "Torkoal",
+     "moves": [
+      "splash",
+      "protect",
+      "flamethrower",
+      "bodyslam"
+     ],
+     "ability": "White Smoke",
+     "item": "",
+     "level": 75
+    },
+    {
+     "species": "Starmie",
+     "moves": [
+      "splash",
+      "surf",
+      "recover",
+      "protect"
+     ],
+     "ability": "Illuminate",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Blissey",
+     "moves": [
+      "splash",
+      "softboiled",
+      "protect",
+      "seismictoss"
+     ],
+     "ability": "Serene Grace",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Skarmory",
+     "moves": [
+      "splash",
+      "protect",
+      "spikes",
+      "drillpeck"
+     ],
+     "ability": "Keen Eye",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Swampert",
+     "moves": [
+      "splash",
+      "protect",
+      "surf",
+      "earthquake"
+     ],
+     "ability": "Torrent",
+     "item": "Leftovers",
+     "level": 75
+    }
+   ]
+  ],
+  "script": [
+   [
+    "move 2",
+    "move 1"
+   ],
+   [
+    "switch 2",
+    "move 1"
+   ],
+   [
+    "switch 1",
+    "move 1"
+   ],
+   [
+    "move 1",
+    "move 1"
+   ],
+   [
+    "move 1",
+    "move 1"
+   ]
+  ]
+ },
+ {
+  "name": "truant_slaking_switch",
+  "family": "truant",
+  "teams": [
+   [
+    {
+     "species": "Slaking",
+     "moves": [
+      "splash",
+      "return",
+      "protect",
+      "slackoff"
+     ],
+     "ability": "Truant",
+     "item": "",
+     "level": 75
+    },
+    {
+     "species": "Starmie",
+     "moves": [
+      "splash",
+      "surf",
+      "recover",
+      "protect"
+     ],
+     "ability": "Illuminate",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Blissey",
+     "moves": [
+      "splash",
+      "softboiled",
+      "protect",
+      "seismictoss"
+     ],
+     "ability": "Serene Grace",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Skarmory",
+     "moves": [
+      "splash",
+      "protect",
+      "spikes",
+      "drillpeck"
+     ],
+     "ability": "Keen Eye",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Swampert",
+     "moves": [
+      "splash",
+      "protect",
+      "surf",
+      "earthquake"
+     ],
+     "ability": "Torrent",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Metagross",
+     "moves": [
+      "splash",
+      "protect",
+      "meteormash",
+      "earthquake"
+     ],
+     "ability": "Clear Body",
+     "item": "Leftovers",
+     "level": 75
+    }
+   ],
+   [
+    {
+     "species": "Blissey",
+     "moves": [
+      "splash",
+      "softboiled",
+      "protect",
+      "seismictoss"
+     ],
+     "ability": "Serene Grace",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Starmie",
+     "moves": [
+      "splash",
+      "surf",
+      "recover",
+      "protect"
+     ],
+     "ability": "Illuminate",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Skarmory",
+     "moves": [
+      "splash",
+      "protect",
+      "spikes",
+      "drillpeck"
+     ],
+     "ability": "Keen Eye",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Swampert",
+     "moves": [
+      "splash",
+      "protect",
+      "surf",
+      "earthquake"
+     ],
+     "ability": "Torrent",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Metagross",
+     "moves": [
+      "splash",
+      "protect",
+      "meteormash",
+      "earthquake"
+     ],
+     "ability": "Clear Body",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Torkoal",
+     "moves": [
+      "splash",
+      "protect",
+      "flamethrower",
+      "bodyslam"
+     ],
+     "ability": "White Smoke",
+     "item": "Leftovers",
+     "level": 75
+    }
+   ]
+  ],
+  "script": [
+   [
+    "move 1",
+    "move 1"
+   ],
+   [
+    "switch 2",
+    "move 1"
+   ],
+   [
+    "switch 1",
+    "move 1"
+   ],
+   [
+    "move 1",
+    "move 1"
+   ],
+   [
+    "move 1",
+    "move 1"
+   ],
+   [
+    "switch 2",
+    "move 1"
+   ],
+   [
+    "switch 1",
+    "move 1"
+   ],
+   [
+    "move 1",
+    "move 1"
+   ],
+   [
+    "move 1",
+    "move 1"
+   ]
+  ]
+ },
+ {
+  "name": "truant_transform",
+  "family": "truant",
+  "teams": [
+   [
+    {
+     "species": "Ditto",
+     "moves": [
+      "transform"
+     ],
+     "ability": "Limber",
+     "item": "",
+     "level": 75
+    },
+    {
+     "species": "Starmie",
+     "moves": [
+      "splash",
+      "surf",
+      "recover",
+      "protect"
+     ],
+     "ability": "Illuminate",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Blissey",
+     "moves": [
+      "splash",
+      "softboiled",
+      "protect",
+      "seismictoss"
+     ],
+     "ability": "Serene Grace",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Skarmory",
+     "moves": [
+      "splash",
+      "protect",
+      "spikes",
+      "drillpeck"
+     ],
+     "ability": "Keen Eye",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Swampert",
+     "moves": [
+      "splash",
+      "protect",
+      "surf",
+      "earthquake"
+     ],
+     "ability": "Torrent",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Metagross",
+     "moves": [
+      "splash",
+      "protect",
+      "meteormash",
+      "earthquake"
+     ],
+     "ability": "Clear Body",
+     "item": "Leftovers",
+     "level": 75
+    }
+   ],
+   [
+    {
+     "species": "Slaking",
+     "moves": [
+      "splash",
+      "return",
+      "protect",
+      "shadowball"
+     ],
+     "ability": "Truant",
+     "item": "",
+     "level": 75
+    },
+    {
+     "species": "Starmie",
+     "moves": [
+      "splash",
+      "surf",
+      "recover",
+      "protect"
+     ],
+     "ability": "Illuminate",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Blissey",
+     "moves": [
+      "splash",
+      "softboiled",
+      "protect",
+      "seismictoss"
+     ],
+     "ability": "Serene Grace",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Skarmory",
+     "moves": [
+      "splash",
+      "protect",
+      "spikes",
+      "drillpeck"
+     ],
+     "ability": "Keen Eye",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Swampert",
+     "moves": [
+      "splash",
+      "protect",
+      "surf",
+      "earthquake"
+     ],
+     "ability": "Torrent",
+     "item": "Leftovers",
+     "level": 75
+    },
+    {
+     "species": "Metagross",
+     "moves": [
+      "splash",
+      "protect",
+      "meteormash",
+      "earthquake"
+     ],
+     "ability": "Clear Body",
+     "item": "Leftovers",
+     "level": 75
+    }
+   ]
+  ],
+  "script": [
+   [
+    "move 1",
+    "move 1"
+   ],
+   [
+    "move 1",
+    "move 1"
+   ],
+   [
+    "move 1",
+    "move 1"
+   ],
+   [
+    "switch 2",
+    "move 1"
+   ],
+   [
+    "switch 1",
+    "move 1"
+   ],
+   [
+    "move 1",
+    "move 1"
+   ],
+   [
+    "move 1",
+    "move 1"
+   ],
+   [
+    "move 1",
+    "move 1"
+   ]
+  ]
+ },
+ {
+  "name": "truant_first_trace_post_residual",
+  "family": "truant",
+  "teams": [
+   [
+    {
+     "species": "Tyranitar",
+     "ability": "Sand Stream",
+     "moves": [
+      "splash",
+      "protect",
+      "crunch",
+      "rockslide"
+     ],
+     "item": "",
+     "level": 75
+    },
+    {
+     "species": "Shedinja",
+     "ability": "Wonder Guard",
+     "moves": [
+      "splash",
+      "protect",
+      "scratch",
+      "shadowball"
+     ],
+     "item": "",
+     "level": 75
+    },
+    {
+     "species": "Gardevoir",
+     "ability": "Trace",
+     "moves": [
+      "psychic",
+      "splash",
+      "protect",
+      "calmmind"
+     ],
+     "item": "",
+     "level": 75
+    }
+   ],
+   [
+    {
+     "species": "Slaking",
+     "ability": "Truant",
+     "moves": [
+      "splash",
+      "earthquake",
+      "protect",
+      "return"
+     ],
+     "item": "",
+     "level": 75
+    },
+    {
+     "species": "Blissey",
+     "ability": "Natural Cure",
+     "moves": [
+      "splash",
+      "softboiled",
+      "protect",
+      "seismictoss"
+     ],
+     "item": "",
+     "level": 75
+    }
+   ]
+  ],
+  "script": [
+   [
+    "switch 2",
+    "move 1"
+   ],
+   [
+    "switch 3",
+    ""
+   ],
+   [
+    "move 2",
+    "move 1"
+   ],
+   [
+    "move 2",
+    "move 1"
+   ],
+   [
+    "move 2",
+    "move 1"
+   ],
+   [
+    "move 2",
+    "move 1"
+   ]
+  ]
+ },
+ {
+  "name": "attract_switch_spikes_ko_source_returns",
+  "family": "attract",
+  "teams": [
+   [
+    {
+     "species": "Clefable",
+     "ability": "Cute Charm",
+     "moves": [
+      "attract",
+      "splash",
+      "protect",
+      "seismictoss"
+     ],
+     "item": "",
+     "level": 75,
+     "gender": "F"
+    },
+    {
+     "species": "Shedinja",
+     "ability": "Wonder Guard",
+     "moves": [
+      "splash",
+      "protect",
+      "scratch",
+      "shadowball"
+     ],
+     "item": "",
+     "level": 75
+    },
+    {
+     "species": "Blissey",
+     "ability": "Natural Cure",
+     "moves": [
+      "splash",
+      "softboiled",
+      "protect",
+      "seismictoss"
+     ],
+     "item": "",
+     "level": 75,
+     "gender": "F"
+    }
+   ],
+   [
+    {
+     "species": "Skarmory",
+     "ability": "Keen Eye",
+     "moves": [
+      "spikes",
+      "splash",
+      "protect",
+      "drillpeck"
+     ],
+     "item": "",
+     "level": 75,
+     "gender": "M"
+    },
+    {
+     "species": "Snorlax",
+     "ability": "Immunity",
+     "moves": [
+      "splash",
+      "protect",
+      "bodyslam",
+      "rest"
+     ],
+     "item": "",
+     "level": 75,
+     "gender": "M"
+    }
+   ]
+  ],
+  "script": [
+   [
+    "move 1",
+    "move 1"
+   ],
+   [
+    "switch 2",
+    "move 2"
+   ],
+   [
+    "switch 1",
+    ""
+   ],
+   [
+    "move 2",
+    "move 2"
+   ],
+   [
+    "move 2",
+    "move 2"
+   ]
+  ]
+ },
+ {
+  "name": "attract_switch_spikes_ko_third_replaces",
+  "family": "attract",
+  "teams": [
+   [
+    {
+     "species": "Clefable",
+     "ability": "Cute Charm",
+     "moves": [
+      "attract",
+      "splash",
+      "protect",
+      "seismictoss"
+     ],
+     "item": "",
+     "level": 75,
+     "gender": "F"
+    },
+    {
+     "species": "Shedinja",
+     "ability": "Wonder Guard",
+     "moves": [
+      "splash",
+      "protect",
+      "scratch",
+      "shadowball"
+     ],
+     "item": "",
+     "level": 75
+    },
+    {
+     "species": "Blissey",
+     "ability": "Natural Cure",
+     "moves": [
+      "splash",
+      "softboiled",
+      "protect",
+      "seismictoss"
+     ],
+     "item": "",
+     "level": 75,
+     "gender": "F"
+    }
+   ],
+   [
+    {
+     "species": "Skarmory",
+     "ability": "Keen Eye",
+     "moves": [
+      "spikes",
+      "splash",
+      "protect",
+      "drillpeck"
+     ],
+     "item": "",
+     "level": 75,
+     "gender": "M"
+    },
+    {
+     "species": "Snorlax",
+     "ability": "Immunity",
+     "moves": [
+      "splash",
+      "protect",
+      "bodyslam",
+      "rest"
+     ],
+     "item": "",
+     "level": 75,
+     "gender": "M"
+    }
+   ]
+  ],
+  "script": [
+   [
+    "move 1",
+    "move 1"
+   ],
+   [
+    "switch 2",
+    "move 2"
+   ],
+   [
+    "switch 3",
+    ""
+   ],
+   [
+    "move 2",
+    "move 2"
+   ],
+   [
+    "move 2",
+    "move 2"
+   ]
+  ]
+ }
+]
