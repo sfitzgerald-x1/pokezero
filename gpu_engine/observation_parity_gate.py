@@ -3053,7 +3053,9 @@ def main(argv=None):
                         run_removed.update(pair_row['removed_line_kinds'])
                         run_law_refused = _add_optional(run_law_refused, pair_row['request_law_refused_boundaries'])
                         print(json.dumps(dict(pair=pair, identity=pair_row['game_identity'], status=pair_row['status'],
-                                              counts=pair_row['counts'], seconds=pair_row['seconds'])), flush=True)
+                                              counts=pair_row['counts'], seconds=pair_row['seconds'],
+                                              harness_error=(str(pair_row.get('harness_error'))[:3000]
+                                                             if pair_row.get('harness_error') else None))), flush=True)
                 finally:
                     worker.close()
         for d in a.witness_dir:
