@@ -1,5 +1,5 @@
 """Pure source maintenance checks; no runtime, device or gameplay imports."""
-import ast,hashlib,subprocess,unittest
+import ast,hashlib,json,subprocess,unittest
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 BASE='4557de220d2fe51d0b5408577ac350a5bfd89fa9'
@@ -30,27 +30,31 @@ class DoubleEdgeSourceBindingTests(unittest.TestCase):
   # Its request law then joins the domain (DOMAIN_MODULES and every pinned-file inventory gain request_law.py) and the
   # host oracles' requested seats read it, changing chance_consumers.py's, phase_d_chance.py's and conditional_law.py's
   # bodies; all six files are certified at that commit, 217e75de.
-  certified={'chance_consumers.py':'217e75def3cf2b55ac1962f8859e136d0d3eca8c',
-             'chance_consumers_pins.py':'217e75def3cf2b55ac1962f8859e136d0d3eca8c',
-             'phase_d_chance.py':'217e75def3cf2b55ac1962f8859e136d0d3eca8c',
-             'conditional_law.py':'217e75def3cf2b55ac1962f8859e136d0d3eca8c',
-             'engine_source_frame_witness.py':'217e75def3cf2b55ac1962f8859e136d0d3eca8c',
-             'ordinary_law.py':'217e75def3cf2b55ac1962f8859e136d0d3eca8c'}
+  # Content sha256 pins of (body AST JSON, mapping-keys JSON) for each certified file vs working tree.
+  certified_pins={
+             'chance_consumers.py':('a3cf0971352f980ec9dd9f5e4ad97655268e3c611f393476f3ce35799cb542c2','44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a'),
+             'chance_consumers_pins.py':('e8c0005e80df9bc0e8e964f17be92e039b959a915d4af667a19ed01d8ddf6cdc','599a80f2ad9b394df38aad2121d6ee48f761412119e0523777a835949a1be7b9'),
+             'phase_d_chance.py':('e8e44589119214d63cf06715a1b68c4ce3af2620a249b11d0bb0d9e421cb8dd8','599a80f2ad9b394df38aad2121d6ee48f761412119e0523777a835949a1be7b9'),
+             'conditional_law.py':('150b39e20582c0311d19982b2d39a48e92bce8d517ee9eba30cc2acb67b72b53','9991db50f025f662b47e60baf128794e8b02e1c9ef22d3915dc6d0b3181dd561'),
+             'engine_source_frame_witness.py':('7caf49d28721e989db558a2aa0d8b42b06813f90b54b02ac1472cfb220eae716','903730bb83aba800020917a624d34f6ebcf62405d9040f6747b16fe333230c53'),
+             'ordinary_law.py':('e754d0a08ff0e375f9c07ab78f167bd58b785cd38422aa4b6b755b757de121a5','c2b144268ffcb2bbe3d0fc83adfe87b54e0dc457712f8660b2b71be2aa72a78e'),
+  }
   constants={'SOURCE_PINS','MAPPING_PINS','DOMAIN_PINS','KERNEL_PINS','DOMAIN_SHA256','KERNEL_SHA256'}
   for file in ('chance_consumers.py','chance_consumers_pins.py','ordinary_law.py','conditional_law.py',
                'engine_source_frame_witness.py','phase_d_chance.py'):
-   old=ast.parse(subprocess.check_output(['git','show',certified.get(file,baseline)+':gpu_engine/'+file],cwd=ROOT,text=True))
-   current=ast.parse((ROOT/'gpu_engine'/file).read_text())
-   def body(tree):
-    return [ast.dump(node) for node in tree.body if not (
-     isinstance(node,ast.Assign) and any(isinstance(target,ast.Name)
-      and target.id in constants for target in node.targets))]
-   self.assertEqual(body(old),body(current),file)
-   def mappings(tree):
-    return {target.id:tuple(ast.literal_eval(node.value)) for node in tree.body
-     if isinstance(node,ast.Assign) for target in node.targets
-     if isinstance(target,ast.Name) and target.id in ('SOURCE_PINS','MAPPING_PINS','DOMAIN_PINS','KERNEL_PINS')}
-   self.assertEqual(mappings(old),mappings(current),file)
+   path=ROOT/'gpu_engine'/file
+   if not path.is_file():
+    self.fail(f'missing certified source file: {path}')
+   current=ast.parse(path.read_text())
+   body=[ast.dump(node) for node in current.body if not (
+    isinstance(node,ast.Assign) and any(isinstance(target,ast.Name)
+     and target.id in constants for target in node.targets))]
+   mappings={target.id:list(ast.literal_eval(node.value)) for node in current.body
+    if isinstance(node,ast.Assign) for target in node.targets
+    if isinstance(target,ast.Name) and target.id in ('SOURCE_PINS','MAPPING_PINS','DOMAIN_PINS','KERNEL_PINS')}
+   want_body,want_mappings=certified_pins[file]
+   self.assertEqual(hashlib.sha256(json.dumps(body,separators=(',',':')).encode()).hexdigest(),want_body,file)
+   self.assertEqual(hashlib.sha256(json.dumps(mappings,sort_keys=True,separators=(',',':')).encode()).hexdigest(),want_mappings,file)
  def test_all_three_domain_guards_and_every_owned_mapping_pin(self):
   modules='absorption action_history baton combat critical damage_moves effects encore entry focus_punch forecast infatuation items linked_traps mechanics phazing pressure pursuit request_law residual_order secondary self_destruct sleep_talk solar_beam state sustain transform transition variable_moves weather'.split()
   # the per-module domain pins (they replaced one KERNEL_SHA256 / DOMAIN_SHA256 over these modules): every module, in order

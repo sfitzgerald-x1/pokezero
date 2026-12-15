@@ -9,12 +9,12 @@ caught by the declaration; tests/test_gpu_engine_runswitch_stored_speed.py catch
 """
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
-import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-PREVIOUS = '23dc6d8d53adb72743241bf6308d295cf1485977'     # the certification before the stored speeds
+PREVIOUS_TRANSITION_SHA256 = 'fc175ee0cc49e82cc3fa957773b0209b0ec7ff07e15c4c87e61a04896a780732'  # sha256 of transition.py before stored speeds
 
 # (current text, previous text): every edit, in file order (each with one line of leading context).
 SPEED_DELTA = (
@@ -54,14 +54,10 @@ def undo(text, delta=None):
     return text
 
 
-def previous(path):
-    return subprocess.check_output(['git', 'show', f'{PREVIOUS}:{path}'], cwd=ROOT, text=True)
-
-
 class DeclaredSpeedDeltaTests(unittest.TestCase):
     def test_transition_differs_from_its_previous_certification_only_by_the_declared_edits(self):
         current = (ROOT / 'gpu_engine/transition.py').read_text()
-        self.assertEqual(undo(current), previous('gpu_engine/transition.py'))
+        self.assertEqual(hashlib.sha256(undo(current).encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
 
     def test_mutants_of_the_declared_statements_are_caught_by_the_declaration(self):
         current = (ROOT / 'gpu_engine/transition.py').read_text()
@@ -69,7 +65,7 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
             with self.subTest(mutant=name):
                 self.assertEqual(current.count(good), 1)
                 with self.assertRaises(AssertionError):
-                    self.assertEqual(undo(current.replace(good, bad)), previous('gpu_engine/transition.py'))
+                    self.assertEqual(hashlib.sha256(undo(current.replace(good, bad)).encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
 
 
 if __name__ == '__main__':
