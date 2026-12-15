@@ -10,7 +10,6 @@ permissions:
 
 jobs:
   source:
-    if: false  # TEMPORARY (coverage probe): regular nightly jobs off on this branch
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -54,7 +53,7 @@ jobs:
           python-version: '3.13'
       - name: Check sharding and memory-monitor behavior
         if: steps.decide.outputs.run == 'true'
-        run: python -m unittest tests.test_gpu_component_shards tests.test_component_memory_check tests.test_fp_journal_archive -v
+        run: python -m unittest tests.test_gpu_component_shards tests.test_component_memory_check tests.test_fp_journal_archive tests.test_nightly_coverage -v
 
   light:
     needs: source
@@ -205,14 +204,17 @@ jobs:
           tests.test_v6_observation
           tests.test_mutation_evidence
 
-  # TEMPORARY coverage probe (reverted before review): each unselected module alone, outcome recorded.
-  probe-plain:
+  # Modules no other job selects (tests/nightly_coverage.json). Each runs alone in its own process.
+  coverage:
+    name: Coverage shard ${{ matrix.shard }}
+    needs: source
+    if: needs.source.outputs.run == 'true'
     strategy:
       fail-fast: false
-      max-parallel: 5
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
-    timeout-minutes: 170
+        shard: [0, 1, 2]
+    # Measured 2026-12-15: about 30 min of module wall per shard on a hosted runner.
+    timeout-minutes: 75
     runs-on: ubuntu-latest
     env:
       JAX_PLATFORMS: cpu
@@ -225,6 +227,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ needs.source.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v6
@@ -251,28 +254,30 @@ jobs:
             .ci/pokemon-showdown-24c80eef/package-lock.json
       - name: Install CPU dependencies and build both pinned Showdown checkouts
         run: |
-          python -m pip install 'jax==0.12.0' 'numpy==2.5.4' 'scipy==1.18.1' 'websockets==15.0.1'
+          python -m pip install 'jax==0.12.0' 'numpy==2.5.4' 'scipy==1.18.1' 'websockets==15.0.1' 'pytest>=8,<10'
           python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.13.0+cpu'
           for root in "$POKEZERO_SHOWDOWN_ROOT" "$POKEZERO_SEARCH_TABLES_ROOT_24C80EEF"; do
             npm ci --prefix "$root"
             npm run build --prefix "$root"
           done
-      - name: Probe
-        env: {KIND: plain, SHARD: '${{ matrix.shard }}', COUNT: '16'}
-        run: python .ci-probe/probe.py
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: probe-plain-${{ matrix.shard }}
-          path: probe-plain-*.jsonl
+      - name: Run each listed module alone
+        env:
+          LIST: ${{ matrix.shard }}
+        run: |
+          mapfile -t modules < <(python -c "import json, os; print('\\n'.join(json.load(open('tests/nightly_coverage.json'))['plain_shards'][int(os.environ['LIST'])]))")
+          test "${#modules[@]}" -gt 0
+          status=0
+          for module in "${modules[@]}"; do
+            python -m scripts.run_ci_unittest "tests.$module" || { status=1; echo "::error::tests.$module failed"; }
+          done
+          exit "$status"
 
-  probe-native:
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        shard: [0, 1, 2, 3]
-    timeout-minutes: 170
+  coverage-native:
+    name: Coverage with native wheels
+    needs: source
+    if: needs.source.outputs.run == 'true'
+    # Measured 2026-12-15: about 5 min to build both wheels and 13 min of module wall.
+    timeout-minutes: 60
     runs-on: ubuntu-latest
     env:
       JAX_PLATFORMS: cpu
@@ -285,6 +290,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ needs.source.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v6
@@ -311,7 +317,7 @@ jobs:
             .ci/pokemon-showdown-24c80eef/package-lock.json
       - name: Install CPU dependencies and build both pinned Showdown checkouts
         run: |
-          python -m pip install 'jax==0.12.0' 'numpy==2.5.4' 'scipy==1.18.1' 'websockets==15.0.1'
+          python -m pip install 'jax==0.12.0' 'numpy==2.5.4' 'scipy==1.18.1' 'websockets==15.0.1' 'pytest>=8,<10'
           python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.13.0+cpu'
           for root in "$POKEZERO_SHOWDOWN_ROOT" "$POKEZERO_SEARCH_TABLES_ROOT_24C80EEF"; do
             npm ci --prefix "$root"
@@ -323,18 +329,21 @@ jobs:
         run: |
           python -m pip install -e . 'maturin>=1.5,<2'
           bash scripts/build_search_crate_engine.sh "$(command -v python)"
-          python -c "import poke_engine, pokezero_search; print('native ok')"
-      - name: Probe
-        env: {KIND: native, SHARD: '${{ matrix.shard }}', COUNT: '4', BUDGET_S: '6600'}
-        run: python .ci-probe/probe.py
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: probe-native-${{ matrix.shard }}
-          path: probe-native-*.jsonl
+          python -c "import poke_engine, pokezero_search"
+      - name: Run each listed module alone
+        env:
+          LIST: native
+        run: |
+          mapfile -t modules < <(python -c "import json, os; print('\\n'.join(json.load(open('tests/nightly_coverage.json'))[os.environ['LIST']]))")
+          test "${#modules[@]}" -gt 0
+          status=0
+          for module in "${modules[@]}"; do
+            python -m scripts.run_ci_unittest "tests.$module" || { status=1; echo "::error::tests.$module failed"; }
+          done
+          exit "$status"
 
   mark-tested:
-    needs: [source, light, extended, depthn, search-serving, learner-and-adapters]
+    needs: [source, light, extended, depthn, search-serving, learner-and-adapters, coverage, coverage-native]
     if: ${{ !cancelled() && needs.source.result == 'success' && needs.source.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
