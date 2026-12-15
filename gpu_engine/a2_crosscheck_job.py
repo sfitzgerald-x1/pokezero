@@ -84,7 +84,11 @@ def read_rows(folder, r=None):
     """The per-row digests of one replay folder (non-terminal rows) and the runner's pair summary line."""
     path = folder / 'rows.jsonl'
     got = [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
-    digests = [(x.get('step'), x.get('seat'), x.get('engine_state_sha256'), x.get('d_row_sha256'))
+    # (step, seat, engine-state digest = the input carry at the boundary, D-row digest, successor carry digests by
+    # field when recorded, else None)
+    digests = [(x.get('step'), x.get('seat'), x.get('engine_state_sha256'), x.get('d_row_sha256'),
+                None if x.get('successor_carry_sha256') is None
+                else json.dumps(x['successor_carry_sha256'], sort_keys=True))
                for x in got if x.get('class') != 'TERMINAL_BOUNDARY' and x.get('step') is not None]
     pairs = folder / 'pairs.jsonl'
     summary = json.loads(pairs.read_text().splitlines()[0]) if pairs.exists() and pairs.read_text().strip() else None
@@ -96,8 +100,9 @@ def compare(compiled, eager, summaries, plant=None):
     row's D digest, 'missing' drops the last row; either must fail."""
     compiled = list(compiled)
     if plant == 'digest' and compiled:
-        step, seat, engine, d = compiled[-1]
-        compiled[-1] = (step, seat, engine, 'planted-' + str(d))
+        last = list(compiled[-1])
+        last[3] = 'planted-' + str(last[3])
+        compiled[-1] = tuple(last)
     elif plant == 'missing' and compiled:
         compiled = compiled[:-1]
     harness = [s for s in summaries if s is None or s.get('harness_error') or s.get('status') == 'HARNESS_ERROR']

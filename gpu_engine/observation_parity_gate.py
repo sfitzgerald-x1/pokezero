@@ -1525,6 +1525,12 @@ class PairObserver:
         gate = np.asarray(actions)[0]
         policy, routing = route(routes, legal, gate, np.asarray(requested)[0])
         out = self.lane.step(policy, chance)
+        successor = None
+        if os.environ.get('A2_SUCCESSOR_DIGEST') == '1':
+            # The successor's observation-relevant carry, field by field (development cross-check; off in rate runs):
+            # every Carry field except `truth` (the oracle record, read by no seat's observation).
+            succ = self.lane.carry
+            successor = {name: _tree_digest(getattr(succ, name)) for name in SUCCESSOR_FIELDS}
         views = [view_arrays(o) for o in observations]
         # The D tensors are the collector's own Frames record; the view built here for routing must equal it.
         consistent = []
@@ -1536,6 +1542,7 @@ class PairObserver:
             for name in ('numeric_features', 'categorical_ids', 'token_type_ids', 'attention_mask', 'legal_action_mask'):
                 views[seat][name] = np.asarray(out.frames[name][seat])
         self.pending = dict(state=_host_state(carry.state), engine_state_sha256=_tree_digest(carry.state),
+            successor_carry_sha256=successor,
             successor=self.lane.successor_host,
             pre=jax.device_get(carry) if _PERSIST['dir'] is not None else None,
             observations=views, view_consistent=consistent,
@@ -1863,6 +1870,10 @@ def p_runtime_record(out, p_factory, p_lifecycle):
     return record
 
 
+SUCCESSOR_FIELDS = ('state', 'public', 'streams', 'frames', 'status', 'winner', 'terminal_frame', 'terminal_hp',
+                    'terminal_max_hp')
+
+
 def _tree_digest(tree):
     from .a2_digest import tree_digest
     return tree_digest(tree)
@@ -2117,6 +2128,7 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
         row = dict(schema=R.SCHEMA_ROW, source=observer.source, case=observer.case, step=index, seat=seat,
                    engine_state_sha256=None if item['pending'] is None else item['pending'].get('engine_state_sha256'),
                    d_row_sha256=d_row_digest(item, seat), transcript_check=transcript_status(observer),
+                   successor_carry_sha256=None if item['pending'] is None else item['pending'].get('successor_carry_sha256'),
                    server_request_sha256=None if item.get('request') is None else _sha(
                        json.dumps(item['request'], sort_keys=True, separators=(',', ':'))),
                    stream_request_line_sha256=item.get('stream_request_sha256'),

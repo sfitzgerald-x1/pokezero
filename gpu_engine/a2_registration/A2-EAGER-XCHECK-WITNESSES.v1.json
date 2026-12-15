@@ -1,0 +1,23 @@
+{
+ "name": "A2 fixed compiled-vs-eager cross-check witnesses v1",
+ "frozen_utc": "2026-12-15T04:35:00Z",
+ "development": true,
+ "witnesses": [
+  {"pair": 3, "global_seed": 670000003},
+  {"pair": 13, "global_seed": 670000013},
+  {"pair": 23, "global_seed": 670000023}
+ ],
+ "steps_per_pair": 2,
+ "seats": "both",
+ "compared": ["engine_state_sha256 (the input carry at each boundary)", "d_row_sha256 (that seat's D tensors and masks)",
+              "successor carry by field: state, public, streams, frames, status, winner, terminal_frame, terminal_hp, terminal_max_hp (truth excluded: read by no observation)"],
+ "stop_rule": "any unexplained difference fails the pair, with its first differing row and field named",
+ "self_test": "a changed D digest and a missing row, applied to the same rows, must each fail",
+ "reference": {
+  "sample": "/shared/scott/v2p/v2e-3c4a1d15e-gpu/attempt-20261215T035838Z/sample",
+  "pool_sha256": "67f5449b11e481ab841f0c69a4766711a9a9311fd562f7dfa67228a25c1d7f66",
+  "gate_rows_sha256": "8e9761c2fa8012ace8bfede9a1575fe8674e52afe1e1f5d1f5516e87cb1d3753",
+  "recipe": "/shared/scott/v2p/v2e-3c4a1d15e-gpu/attempt-20261215T035838Z/recipe_bridge.json",
+  "recipe_sha256": "713811d8ce7e6a0ded9f6a1046437bef5f6a8088541d3c98d08dc87e186ce665"
+ }
+}
