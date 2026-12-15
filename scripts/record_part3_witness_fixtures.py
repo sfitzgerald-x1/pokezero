@@ -260,8 +260,8 @@ const {BattleStream, getPlayerStreams} = require(path.join(root, "dist/sim/index
       count++;
     }
   }
-  process.stdout.write(JSON.stringify({turn: bs.battle.turn, lines: p2Lines.slice(0, cut)}) + "\n");
-  process.exit(0);
+  // Exit only once the write has flushed: process.exit() right after write() truncates a piped stdout.
+  process.stdout.write(JSON.stringify({turn: bs.battle.turn, lines: p2Lines.slice(0, cut)}) + "\n", () => process.exit(0));
 })().catch(e => { console.error(e); process.exit(1); });
 """
 
