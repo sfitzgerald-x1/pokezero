@@ -659,5 +659,32 @@ class StageErrorFilterTests(unittest.TestCase):
         self.assertNotIn('cuda_device_allocator', out)
 
 
+class ScriptsShimTests(unittest.TestCase):
+    """The development shim's copies equal the tracked scripts/battle_bridge*.mjs byte for byte, and restore() puts
+    them into a tree that lacks them, refusing a differing file."""
+
+    def test_copies_equal_tracked_files(self):
+        import hashlib, json
+        shim = ROOT / 'gpu_engine' / 'a2_scripts_shim'
+        manifest = json.loads((shim / 'MANIFEST.json').read_text())
+        tracked = sorted(p.name for p in (ROOT / 'scripts').glob('battle_bridge*.mjs'))
+        self.assertEqual(sorted(manifest), tracked)
+        for name, sha in manifest.items():
+            self.assertEqual(hashlib.sha256((ROOT / 'scripts' / name).read_bytes()).hexdigest(), sha)
+            self.assertEqual((shim / name).read_bytes(), (ROOT / 'scripts' / name).read_bytes())
+
+    def test_restore_into_tree_without_scripts(self):
+        import tempfile
+        from pathlib import Path
+        from gpu_engine import a2_scripts_shim
+        with tempfile.TemporaryDirectory() as tmp:
+            rec = a2_scripts_shim.restore(tmp)
+            self.assertTrue(rec['restored'])
+            self.assertTrue((Path(tmp) / 'scripts' / 'battle_bridge.mjs').exists())
+            (Path(tmp) / 'scripts' / 'battle_bridge.mjs').write_text('changed')
+            with self.assertRaises(SystemExit):
+                a2_scripts_shim.restore(tmp)
+
+
 if __name__ == '__main__':
     unittest.main()

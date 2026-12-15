@@ -103,6 +103,10 @@ def development_only_consumed(args):
 def main():
     root, node, hard_end, pairs, concurrency = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), \
         int(sys.argv[5])
+    # DEVELOPMENT-ONLY: launcher pods ship src/gpu_engine/schemas/tests only; restore the gate bridge's tracked
+    # scripts/battle_bridge*.mjs (sha-checked byte copies) before anything spawns the bridge, and record it.
+    from gpu_engine import a2_scripts_shim
+    record('scripts_shim.json', a2_scripts_shim.restore(SRC))
     # The shared input builders (a2_rate_job.build_inputs, recipe) write into THIS attempt's folder too: a resubmitted
     # job reuses V2_OUT, and the team pool refuses to overwrite an earlier attempt's pool.
     base.out_dir = out_dir

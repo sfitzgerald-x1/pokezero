@@ -1,0 +1,8 @@
+{
+ "battle_bridge.mjs": "5bd6810f50c7e3b9ccac185c0d9a576bcf96e43d7645830f8c81f29552b539ec",
+ "battle_bridge_boundary_requests.mjs": "e678dd53025a92f450ae0a1460112a611870c10271794bd5c11b866521542976",
+ "battle_bridge_reference_rest.mjs": "8502436838704b75fcecda38d637f5ad6a04935d6e788ff3eb483c9584576f4e",
+ "battle_bridge_reference_sleep.mjs": "fb7a70199f04b63374187edae39275aa4cfbd419e277069d879600000526f796",
+ "battle_bridge_reference_trace.mjs": "8d6b18042def9609a23e9f07c92557ae8529650ed366ea90fa92fdd193ad988b",
+ "battle_bridge_witness_port.mjs": "352064a838132df5a7cb029b414e4ef8bacf7b299f798da9ec92dbfa46cf1f18"
+}

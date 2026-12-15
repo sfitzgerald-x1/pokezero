@@ -21,6 +21,8 @@ def main():
         os.environ[name] = str(Path(root).resolve())
     out = Path(os.environ.get('V2_OUT', '.')) / ('diag-' + time.strftime('%Y%m%dT%H%M%SZ', time.gmtime()))
     out.mkdir(parents=True, exist_ok=False)
+    from gpu_engine import a2_scripts_shim
+    print('SCRIPTS_SHIM', json.dumps(a2_scripts_shim.restore(SRC)), flush=True)
     from gpu_engine import a2_concurrency_job as J
     from gpu_engine import a2_rate_job as base
     base.out_dir = lambda: out

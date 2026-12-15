@@ -71,6 +71,11 @@ def main():
     (out / 'receipt.json').write_text(json.dumps(receipt, indent=1, sort_keys=True) + '\n')
     print(json.dumps(dict(pairs=len(pairs), rows_sha256=rows_sha, pool_sha256=pool_sha,
                           statuses=sorted({k for _, s, _ in results for k in s}))))
+    harness = sorted(q for q, st, _ in results if st.get('HARNESS_ERROR'))
+    if harness:
+        # A gate row that is a harness error is not a bound game: the sample fails.
+        print(json.dumps(dict(refused='HARNESS_ERROR gate rows', pairs=harness)), file=sys.stderr, flush=True)
+        sys.exit(7)
 
 
 if __name__ == '__main__':
