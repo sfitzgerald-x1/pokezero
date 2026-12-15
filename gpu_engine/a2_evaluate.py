@@ -22,6 +22,7 @@ import argparse
 import gzip
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -32,6 +33,10 @@ from . import a2_schema as S
 EXIT = dict(PASS_QUALIFYING=0, FAIL=1, NON_QUALIFYING=3)
 REQUIRED_FILES = ('rows.jsonl', 'units.jsonl', 'anchors.jsonl', 'run.json')
 UNSEALED_LOGS = ('timing.jsonl', 'memory.jsonl', 'p_lifecycle.jsonl', 'seal.json')
+# The evaluator's own inventory: every sealed file must match one of these (anything else is refused).
+ALLOWED_FILES = re.compile(r'^(rows|units|pairs|cases|anchors|facts|replay|a1_source)\.jsonl$|^(games|boundaries)\.jsonl(\.gz)?$'
+                           r'|^(coverage|run|receipt|p_runtime_identity)\.json$|^w_constructed\.[a-z]+\.schema\.json$'
+                           r'|^d_shards/[A-Za-z0-9_.-]+\.npz$')
 
 
 class Findings:
@@ -72,6 +77,9 @@ def check_seal(run, f):
         blob = path.read_bytes()
         if hashlib.sha256(blob).hexdigest() != entry['sha256'] or len(blob) != entry['bytes']:
             f.fail('SEAL_STALE', name, 'content differs from its sealed digest')
+    for name in sorted(files):
+        if not ALLOWED_FILES.match(name):
+            f.fail('SEAL_UNEXPECTED_FILE', name)
     on_disk = {str(p.relative_to(run)) for p in run.rglob('*') if p.is_file()}
     for extra in sorted(on_disk - set(files) - set(UNSEALED_LOGS)):
         f.fail('SEAL_UNLISTED_FILE', extra)

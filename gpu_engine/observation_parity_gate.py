@@ -3582,26 +3582,19 @@ def main(argv=None):
     return status
 
 
-# The files every run seals (design v2 section 4): the evaluator requires exactly this inventory, plus one shard per
-# unit under d_shards/. Logs that are still appended to (timing, memory, P lifecycle) are not sealed evidence.
-SEALED_FILES = ('rows.jsonl', 'units.jsonl', 'pairs.jsonl', 'cases.jsonl', 'anchors.jsonl', 'facts.jsonl',
-                'games.jsonl.gz', 'replay.jsonl', 'a1_source.jsonl', 'coverage.json', 'run.json', 'receipt.json')
+# Sealing (design v2 section 4): every file the run wrote, except the logs still appended to while it runs (timing,
+# memory, the P lifecycle sink); the evaluator requires its own required inventory to be a subset and refuses any file
+# on disk that the seal does not list.
+UNSEALED_LOGS = ('timing.jsonl', 'memory.jsonl', 'p_lifecycle.jsonl', 'seal.json')
 
 
 def seal_run(out):
-    """seal.json, written last: every sealed file's sha256, bytes and record count (JSONL), and every shard. Any
+    """seal.json, written last: every sealed file's sha256, bytes and record count (JSONL), shards included. Any
     failure propagates."""
     from . import a2_schema
     out = Path(out)
-    names = [n for n in SEALED_FILES if (out / n).exists() or (out / n.replace('.gz', '')).exists()]
-    names = [n if (out / n).exists() else n.replace('.gz', '') for n in names]
-    if (out / 'boundaries.jsonl.gz').exists():
-        names.append('boundaries.jsonl.gz')
-    elif (out / 'boundaries.jsonl').exists():
-        names.append('boundaries.jsonl')
-    shards = out / 'd_shards'
-    if shards.is_dir():
-        names.extend(f'd_shards/{p.name}' for p in sorted(shards.iterdir()))
+    names = sorted(str(p.relative_to(out)) for p in out.rglob('*') if p.is_file()
+                   and str(p.relative_to(out)) not in UNSEALED_LOGS)
     files = {}
     for name in names:
         blob = (out / name).read_bytes()
