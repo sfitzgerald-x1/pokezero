@@ -11,6 +11,8 @@ from dataclasses import asdict, dataclass
 from fractions import Fraction
 import hashlib
 from importlib import import_module
+
+from pokezero.search_world import require_native_oracle_revision
 import json
 from pathlib import Path
 
@@ -254,7 +256,9 @@ ROOT_DOMAIN_REFUSALS = frozenset({'STEP_UNSUPPORTED_FIELD_CONTEXT','STEP_UNSUPPO
     'ORDINARY_LIVE_REQUEST_REQUIRED','STEP_UNSUPPORTED_INCOMING_CONTEXT'})
 
 
-def _native_requirements(native_input,actions):
+def _native_requirements(native_input,actions,*,rules=None):
+    # The crate's oracle implements the champion's rules only (pokezero.search_world).
+    require_native_oracle_revision('ordinary_law._native_requirements',rules)
     module=import_module('pokezero_search')
     report=json.loads(module.conditioned_step_requirements(native_input.raw_native,json.dumps(actions)))
     if set(report)!={'version','schema','requirements'} or report['version']!=1 or report['schema']!='pokezero.native-step-consumers':
@@ -332,6 +336,7 @@ def compare_plan(plan,state,actions,table,*,cap,batch_size,max_nodes,retain_evid
         # Keep only the current batch instead of materializing the full grid.
         cells=algebra.execution_cells(plan.law,cap=cap)
         execute=JaxCaseExecutor(state,actions,table,plan,batch_size=batch_size)
+        require_native_oracle_revision('ordinary_law.compare_plan')
         reference=[];native=[];emissions=[];module=import_module('pokezero_search')
         for batch in chunks(iter(cells),batch_size):
             outputs=execute(tuple(cell.case for cell in batch))
