@@ -1598,5 +1598,71 @@ class DeviceObservationCollectorAndTransportGuardTests(unittest.TestCase):
                     server_cls(forged)
 
 
+class DeclaredEvalRunnerGuardTests(unittest.TestCase):
+    """The declared evaluation runner compiles engine and side observation tables through the
+    admitted builders so make_batch admits candidate and opponent tables and refuses raw ones."""
+
+    def test_compile_declared_tables_admits_candidate_and_opponent_and_refuses_unadmitted_inputs(self):
+        from typing import NamedTuple
+        from gpu_engine import engine_device_observation, transition, v2_engine_eval_runner as v2e
+        from gpu_engine import v2_engine_evaluation_device as device, v4_encoder
+
+        class _Eng(NamedTuple):
+            tag: int
+
+        class _Obs(NamedTuple):
+            belief: int
+
+        with mock.patch.object(mr, 'DECLARABLE', (DEC_REV,)):
+            dec_meta = {'source_commit_label': DEC_REV}
+            ss.write_declaration(dec_meta, DEC_SOURCE)
+            mr.write_declaration(dec_meta, DEC_REV)
+            dec_src = NS(source_hash=ss.lineage(DEC_SOURCE).source_hash)
+            dec_cat = NS(source=dec_src)
+            cand_contract = _dec_contract()
+            opp_contract = replace(cand_contract, self_moves=True)
+
+            with (mock.patch.object(transition, 'tables_from_metadata', return_value=_Eng(2135)),
+                  mock.patch.object(engine_device_observation, 'compile_tables', return_value=_Obs(0))):
+                engine_tables, _ = mg.compile_admitted_tables(
+                    dec_meta, dec_cat, declared=DEC_REV, context='test_declared_eval_runner')
+
+            world = NS(metadata=dec_meta, belief=object(), dex=object(), vocabulary=object(), engine=engine_tables)
+            with (mock.patch.object(v4_encoder, 'compile_encoder', return_value=dec_cat),
+                  mock.patch.object(engine_device_observation, 'compile_tables', side_effect=[_Obs(1), _Obs(2)])):
+                cand_tables = v2e._compile_declared_tables(world, cand_contract)
+                opp_tables = v2e._compile_declared_tables(world, opp_contract)
+
+            # Both candidate and opponent tables are admitted into make_batch.
+            batch = device.make_batch(engine_tables, cand_tables, object(), lambda *a: None,
+                                      max_requests=4, opponent_tables=opp_tables)
+            self.assertTrue(callable(batch))
+
+            # Raw un-admitted opponent tables are refused by make_batch.
+            with self.assertRaises(EngineMechanicsMismatch):
+                device.make_batch(engine_tables, cand_tables, object(), lambda *a: None,
+                                  max_requests=4, opponent_tables=_Obs(999))
+
+            # Un-admitted world.engine is refused by _compile_declared_tables.
+            raw_world = NS(metadata=dec_meta, belief=object(), dex=object(), vocabulary=object(), engine=_Eng(999))
+            with mock.patch.object(v4_encoder, 'compile_encoder', return_value=dec_cat), \
+                    self.assertRaises(EngineMechanicsMismatch):
+                v2e._compile_declared_tables(raw_world, cand_contract)
+
+            # Undeclared (April) and sets-only contracts are refused by _compile_declared_tables.
+            for bad_contract in (ActorContract.champion(), _sets_only_contract()):
+                with self.assertRaises(EngineMechanicsMismatch):
+                    v2e._compile_declared_tables(world, bad_contract)
+
+            # Regression fixture worlds are refused before reading revisions.
+            with _fake_fixture_module() as (World, _):
+                with self.assertRaises(FixtureWorldNotAdmitted):
+                    v2e._compile_declared_tables(object.__new__(World), cand_contract)
+                with self.assertRaises(FixtureWorldNotAdmitted):
+                    v2e._declared_prepare(object.__new__(World), {}, {})
+                with self.assertRaises(FixtureWorldNotAdmitted):
+                    v2e._declared_actor(object.__new__(World), world, None, role='candidate')
+
+
 if __name__ == '__main__':
     unittest.main()
