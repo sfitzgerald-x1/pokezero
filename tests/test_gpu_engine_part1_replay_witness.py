@@ -12,7 +12,7 @@ constructor's own PP carry (phase_d_constructor_rules.own_pp_carry), the device 
 (public_moves.record_move) and the device move hook (engine_device_public_hooks.move).
 encore_without_queued_move: the protocol world's Encore support (phase_d_protocol_world._encore_facts, encore_support).
 
-It runs only where both checkouts and Node are present (the held runner): POKEZERO_PART1_WITNESS=1.
+It runs only where both checkouts and Node are present: POKEZERO_PART1_WITNESS=1.
 """
 from __future__ import annotations
 
@@ -110,7 +110,7 @@ def sleep_talk_battles(revision):
     return out
 
 
-@unittest.skipUnless(ENABLED and NODE and all(ROOTS.values()), 'needs both simulator checkouts and Node (held runner)')
+@unittest.skipUnless(ENABLED and NODE and all(ROOTS.values()), 'needs both simulator checkouts and Node')
 class SleepTalkPressureWitness(unittest.TestCase):
     """pressure_extra_pp on the simulator's own Sleep Talk into a silent Pressure, at both revisions."""
 
@@ -181,7 +181,7 @@ def encore_battles(revision, scenario):
     return out
 
 
-@unittest.skipUnless(ENABLED and NODE and all(ROOTS.values()), 'needs both simulator checkouts and Node (held runner)')
+@unittest.skipUnless(ENABLED and NODE and all(ROOTS.values()), 'needs both simulator checkouts and Node')
 class EncoreWitness(unittest.TestCase):
     """encore_without_queued_move on the simulator's own Encore, target acted first or still queued, at both revisions."""
 
@@ -229,7 +229,7 @@ def _snorlax_moves(battle):
     return out, pressure
 
 
-@unittest.skipUnless(ENABLED and NODE and all(ROOTS.values()), 'needs both simulator checkouts and Node (held runner)')
+@unittest.skipUnless(ENABLED and NODE and all(ROOTS.values()), 'needs both simulator checkouts and Node')
 class DevicePressureWitness(unittest.TestCase):
     """The device public PP ledger and the device move hook on the same battles."""
 
@@ -299,7 +299,7 @@ class DevicePressureWitness(unittest.TestCase):
 
 
 
-@unittest.skipUnless(ENABLED and all(ROOTS.values()), 'needs both simulator checkouts (held runner)')
+@unittest.skipUnless(ENABLED and all(ROOTS.values()), 'needs both simulator checkouts')
 class PressureSpeciesWitness(unittest.TestCase):
     """own_moves.pressure_species follows the bound set source; reports whether April's and December's sets differ."""
 

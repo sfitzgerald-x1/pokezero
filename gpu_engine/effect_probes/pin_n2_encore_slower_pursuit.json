@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "pin_n2_encore_slower_pursuit",
- "note": "N2 (#11803): faster Houndoom uses Pursuit and slower Blissey Encores it; exercises Gen 4 encore.onStart Pursuit volatile path (data/mods/gen4/moves.ts:413-415 at 24c80eef) and 3+roll duration (2+roll after residual).",
+ "note": "Showdown #11803: faster Houndoom uses Pursuit and slower Blissey Encores it; exercises Gen 4 encore.onStart Pursuit volatile path (data/mods/gen4/moves.ts:413-415 at 24c80eef) and 3+roll duration (2+roll after residual).",
  "teams": [
   [
    {

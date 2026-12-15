@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "pin_n3_pressure_sleeptalk_transform",
- "note": "N3 target 24c80eef (#12220 / 9b5c760fc): sleeping Mew calls Transform via Sleep Talk into Pressure Suicune (base Sleep Talk PP 16->14 before Transform snapshot), then Transformed 5-PP Sleep Talk calls Surf into Pressure Suicune (5->3->1->0, clamping at 1 PP), then switches out to restore base Sleep Talk PP=14.",
+ "note": "Showdown 24c80eef (#12220 / 9b5c760fc): sleeping Mew calls Transform via Sleep Talk into Pressure Suicune (base Sleep Talk PP 16->14 before Transform snapshot), then Transformed 5-PP Sleep Talk calls Surf into Pressure Suicune (5->3->1->0, clamping at 1 PP), then switches out to restore base Sleep Talk PP=14.",
  "teams": [
   [
    {

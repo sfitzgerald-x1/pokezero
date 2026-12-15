@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "pin_n2_encore_slower_locked_solarbeam",
- "note": "N2 (#11803): faster Venusaur charges SolarBeam (slot 2, twoturnmove lock) and slower Blissey Encores it on the charge turn; duration is 3+roll (2+roll after residual) through repeated charge/release cycles to expiry.",
+ "note": "Showdown #11803: faster Venusaur charges SolarBeam (slot 2, twoturnmove lock) and slower Blissey Encores it on the charge turn; duration is 3+roll (2+roll after residual) through repeated charge/release cycles to expiry.",
  "teams": [
   [
    {

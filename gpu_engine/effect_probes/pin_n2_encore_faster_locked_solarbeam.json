@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "pin_n2_encore_faster_locked_solarbeam",
- "note": "N2 (#11803): slower Exeggutor charges SolarBeam (slot 2) on turn 0; on turn 1 faster Mew Encores Exeggutor before its locked SolarBeam release; duration is 3+roll (2+roll after residual) through charge/release cycles to expiry.",
+ "note": "Showdown #11803: slower Exeggutor charges SolarBeam (slot 2) on turn 0; on turn 1 faster Mew Encores Exeggutor before its locked SolarBeam release; duration is 3+roll (2+roll after residual) through charge/release cycles to expiry.",
  "teams": [
   [
    {

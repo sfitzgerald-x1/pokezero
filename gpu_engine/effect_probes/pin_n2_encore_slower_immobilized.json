@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "pin_n2_encore_slower_immobilized",
- "note": "N2 (#11803): faster Raichu uses Splash on turn 0 while slower Hypno puts it to sleep; on turn 1 asleep Raichu consumes its queue slot without moving (lastMove remains Splash) and slower Hypno Encores Splash with 3+roll (no +1).",
+ "note": "Showdown #11803: faster Raichu uses Splash on turn 0 while slower Hypno puts it to sleep; on turn 1 asleep Raichu consumes its queue slot without moving (lastMove remains Splash) and slower Hypno Encores Splash with 3+roll (no +1).",
  "teams": [
   [
    {

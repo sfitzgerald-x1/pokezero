@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "pin_n4_knockoff_trick_p1_to_p2",
- "note": "N4 target 24c80eef (#12374): p1 Banette knocks off p2 Snorlax's Leftovers; p1 Kecleon Tricks Choice Band onto knocked-off Snorlax (succeeds in Gen 3, sim/pokemon.ts:1876; Snorlax locks & boosts, Kecleon unlocked); Snorlax keeps Band on bench when switching out, loses it on switching back in (sim/battle-actions.ts:162-166; unboosted & unlocked); then p1 Alakazam Tricks Leftovers onto Snorlax (heals), Snorlax switches out & back in and loses Leftovers too (itemKnockedOff persists).",
+ "note": "Showdown 24c80eef (#12374): p1 Banette knocks off p2 Snorlax's Leftovers; p1 Kecleon Tricks Choice Band onto knocked-off Snorlax (succeeds in Gen 3, sim/pokemon.ts:1876; Snorlax locks & boosts, Kecleon unlocked); Snorlax keeps Band on bench when switching out, loses it on switching back in (sim/battle-actions.ts:162-166; unboosted & unlocked); then p1 Alakazam Tricks Leftovers onto Snorlax (heals), Snorlax switches out & back in and loses Leftovers too (itemKnockedOff persists).",
  "teams": [
   [
    {

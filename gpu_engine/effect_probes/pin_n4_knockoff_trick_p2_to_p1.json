@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "pin_n4_knockoff_trick_p2_to_p1",
- "note": "N4 target 24c80eef (#12374): mirror side. p2 Banette knocks off p1 Snorlax's Leftovers; p2 Kecleon Tricks Choice Band onto knocked-off p1 Snorlax (succeeds in Gen 3, sim/pokemon.ts:1876); Snorlax hits with Band boost & locks while Kecleon stays unlocked; Snorlax keeps Band on bench when switching out, loses it on switching back in (sim/battle-actions.ts:162-166) and attacks unboosted & unlocked.",
+ "note": "Showdown 24c80eef (#12374): mirror side. p2 Banette knocks off p1 Snorlax's Leftovers; p2 Kecleon Tricks Choice Band onto knocked-off p1 Snorlax (succeeds in Gen 3, sim/pokemon.ts:1876); Snorlax hits with Band boost & locks while Kecleon stays unlocked; Snorlax keeps Band on bench when switching out, loses it on switching back in (sim/battle-actions.ts:162-166) and attacks unboosted & unlocked.",
  "teams": [
   [
    {

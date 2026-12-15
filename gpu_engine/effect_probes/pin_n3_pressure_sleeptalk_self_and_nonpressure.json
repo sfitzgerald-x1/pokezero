@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "pin_n3_pressure_sleeptalk_self_and_nonpressure",
- "note": "N3 target 24c80eef (#12220 / 9b5c760fc): sleeping Pressure Dusclops uses Sleep Talk into non-Pressure Starmie (1 PP: own Pressure never charges self), then Starmie switches to Pressure Suicune mid-sleep (2 PP on Seismic Toss and Will-O-Wisp hit/miss, 1 PP on self-targeted Rest).",
+ "note": "Showdown 24c80eef (#12220 / 9b5c760fc): sleeping Pressure Dusclops uses Sleep Talk into non-Pressure Starmie (1 PP: own Pressure never charges self), then Starmie switches to Pressure Suicune mid-sleep (2 PP on Seismic Toss and Will-O-Wisp hit/miss, 1 PP on self-targeted Rest).",
  "teams": [
   [
    {

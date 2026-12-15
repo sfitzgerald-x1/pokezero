@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "pin_n2_encore_faster_locked_choice",
- "note": "N2 (#11803): faster Raichu Encores slower Choice Band Snorlax before Snorlax moves with Choice-locked Splash; duration is 3+roll (2+roll after residual) and Choice lock persists past Encore expiry.",
+ "note": "Showdown #11803: faster Raichu Encores slower Choice Band Snorlax before Snorlax moves with Choice-locked Splash; duration is 3+roll (2+roll after residual) and Choice lock persists past Encore expiry.",
  "teams": [
   [
    {

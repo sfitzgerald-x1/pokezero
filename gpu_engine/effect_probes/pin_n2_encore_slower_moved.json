@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "pin_n2_encore_slower_moved",
- "note": "N2 (#11803): slower Blissey Encores faster Raichu after Raichu already used Splash; Gen 4 onStart at 24c80eef drops !willMove +1 so duration is 3+roll (2+roll after residual), 1 turn shorter than April.",
+ "note": "Showdown #11803: slower Blissey Encores faster Raichu after Raichu already used Splash; Gen 4 onStart at 24c80eef drops !willMove +1 so duration is 3+roll (2+roll after residual), 1 turn shorter than April.",
  "teams": [
   [
    {

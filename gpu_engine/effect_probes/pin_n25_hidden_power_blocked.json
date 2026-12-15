@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "pin_n25_hidden_power_blocked",
- "note": "N25: typed Hidden Power (hiddenpowerfighting, 70 BP Fighting IVs) chosen while asleep (step 0), while paralysed with full-para roll both ways (step 2: draws.0.2 in [0, 25]), and while frozen with thaw roll both ways (step 4: draws.0.1 in [0, 20]). Exact on state and device public paths at 24c80eef.",
+ "note": "Typed Hidden Power (hiddenpowerfighting, 70 BP Fighting IVs) chosen while asleep (step 0), while paralysed with full-para roll both ways (step 2: draws.0.2 in [0, 25]), and while frozen with thaw roll both ways (step 4: draws.0.1 in [0, 20]). Exact on state and device public paths at 24c80eef.",
  "teams": [
   [
    {

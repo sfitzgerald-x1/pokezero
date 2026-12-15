@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "pin_n2_encore_faster_queued",
- "note": "N2 (#11803): faster Raichu Encores slower Blissey before Blissey moves; queued Splash is overridden to Softboiled and duration is 3+roll (2+roll after residual), matching both April and December.",
+ "note": "Showdown #11803: faster Raichu Encores slower Blissey before Blissey moves; queued Splash is overridden to Softboiled and duration is 3+roll (2+roll after residual), matching both April and December.",
  "teams": [
   [
    {

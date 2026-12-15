@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "pin_n3_pressure_sleeptalk_targets",
- "note": "N3 target 24c80eef (#12220 / 9b5c760fc): sleeping Snorlax uses Sleep Talk into Pressure Zapdos; foe-targeted Body Slam deducts 2 PP from Sleep Talk (including into Protect), while self-targeted Rest and non-Ghost Curse deduct 1 PP, and waking awake Sleep Talk deducts 1 PP.",
+ "note": "Showdown 24c80eef (#12220 / 9b5c760fc): sleeping Snorlax uses Sleep Talk into Pressure Zapdos; foe-targeted Body Slam deducts 2 PP from Sleep Talk (including into Protect), while self-targeted Rest and non-Ghost Curse deduct 1 PP, and waking awake Sleep Talk deducts 1 PP.",
  "teams": [
   [
    {

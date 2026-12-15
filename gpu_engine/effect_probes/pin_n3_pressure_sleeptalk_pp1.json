@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "pin_n3_pressure_sleeptalk_pp1",
- "note": "N3 target 24c80eef (#12220 / 9b5c760fc): Sleep Talk drained to 1 PP (15 awake uses) then used asleep into Pressure Zapdos; foe-targeted Body Slam clamps caller PP 1->0 and still executes, self-targeted Rest/Splash also end at 0 PP.",
+ "note": "Showdown 24c80eef (#12220 / 9b5c760fc): Sleep Talk drained to 1 PP (15 awake uses) then used asleep into Pressure Zapdos; foe-targeted Body Slam clamps caller PP 1->0 and still executes, self-targeted Rest/Splash also end at 0 PP.",
  "teams": [
   [
    {

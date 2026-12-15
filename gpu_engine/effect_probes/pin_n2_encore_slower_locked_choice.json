@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "pin_n2_encore_slower_locked_choice",
- "note": "N2 (#11803): slower Blissey Encores faster Choice Band Kangaskhan after Kangaskhan moves with Choice-locked Splash; duration is 3+roll (2+roll after residual) and Choice lock persists past Encore expiry.",
+ "note": "Showdown #11803: slower Blissey Encores faster Choice Band Kangaskhan after Kangaskhan moves with Choice-locked Splash; duration is 3+roll (2+roll after residual) and Choice lock persists past Encore expiry.",
  "teams": [
   [
    {

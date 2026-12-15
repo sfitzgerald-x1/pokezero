@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "pin_n32_natural_cure_departure",
- "note": "N32 parity (Natural Cure departure across all 6 major statuses: par, brn, psn, tox, slp, frz): six distinct unrevealed Natural Cure holders on p2 (Blissey, Starmie, Corsola, Celebi, Altaria, Chansey) each take one major status and voluntarily switch out. Both April (f76228a1, without |[silent]) and December (24c80eef, with |[silent]) emit public -curestatus|[from] ability: Natural Cure; B2's public fold and the engine's device public path must agree on status clearing, sleep/toxic cleanup, and ability reveal at both pins.",
+ "note": "Parity (Natural Cure departure across all 6 major statuses: par, brn, psn, tox, slp, frz): six distinct unrevealed Natural Cure holders on p2 (Blissey, Starmie, Corsola, Celebi, Altaria, Chansey) each take one major status and voluntarily switch out. Both April (f76228a1, without |[silent]) and December (24c80eef, with |[silent]) emit public -curestatus|[from] ability: Natural Cure; B2's public fold and the engine's device public path must agree on status clearing, sleep/toxic cleanup, and ability reveal at both pins.",
  "teams": [
   [
    {

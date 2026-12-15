@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "pin_n4_knockoff_trick_by_knocked_user",
- "note": "N4 target 24c80eef (#12374): Trick used BY a knocked-off mon from both sides. Faster p2 Banette knocks off p1 Kecleon's Band; p1 Kecleon Tricks Banette's Leftovers and heals; both switch (p1 Kecleon keeps Leftovers on bench), faster p1 Banette knocks off p2 Kecleon's Band, p2 Kecleon Tricks p1 Banette's Leftovers and heals; then each Kecleon switches back in and loses its stolen Leftovers on switch-in (sim/battle-actions.ts:162-166).",
+ "note": "Showdown 24c80eef (#12374): Trick used BY a knocked-off mon from both sides. Faster p2 Banette knocks off p1 Kecleon's Band; p1 Kecleon Tricks Banette's Leftovers and heals; both switch (p1 Kecleon keeps Leftovers on bench), faster p1 Banette knocks off p2 Kecleon's Band, p2 Kecleon Tricks p1 Banette's Leftovers and heals; then each Kecleon switches back in and loses its stolen Leftovers on switch-in (sim/battle-actions.ts:162-166).",
  "teams": [
   [
    {

@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "pin_n2_encore_slower_locked_recharge",
- "note": "N2 (#11803): faster Jolteon uses Hyper Beam on turn 0, recharges on turn 1 (locked mustrecharge, lastMove remains hyperbeam), and slower Skarmory Encores Hyper Beam after the recharge turn; duration is 3+roll (2+roll after residual).",
+ "note": "Showdown #11803: faster Jolteon uses Hyper Beam on turn 0, recharges on turn 1 (locked mustrecharge, lastMove remains hyperbeam), and slower Skarmory Encores Hyper Beam after the recharge turn; duration is 3+roll (2+roll after residual).",
  "teams": [
   [
    {

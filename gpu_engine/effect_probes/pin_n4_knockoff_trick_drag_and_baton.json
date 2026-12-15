@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "pin_n4_knockoff_trick_drag_and_baton",
- "note": "N4 target 24c80eef (#12374): switch-in strip on Roar drag-in and Baton Pass. p1 Banette knocks off p2 Snorlax; Alakazam Tricks Lum Berry onto Snorlax; Snorlax switches out (keeps Lum on bench) and Skarmory Roars Snorlax back in -> dragIn calls switchIn (sim/battle-actions.ts:226, 162-166) and strips Lum Berry; then Kecleon Tricks White Herb onto Snorlax, Snorlax switches out (keeps White Herb on bench), Alakazam Charms Ninjask (-2 Atk), and Ninjask Baton Passes -2 Atk into Snorlax -> switchIn strips White Herb BEFORE runSwitch so -2 Atk remains; Toxic then sticks confirming Lum is gone.",
+ "note": "Showdown 24c80eef (#12374): switch-in strip on Roar drag-in and Baton Pass. p1 Banette knocks off p2 Snorlax; Alakazam Tricks Lum Berry onto Snorlax; Snorlax switches out (keeps Lum on bench) and Skarmory Roars Snorlax back in -> dragIn calls switchIn (sim/battle-actions.ts:226, 162-166) and strips Lum Berry; then Kecleon Tricks White Herb onto Snorlax, Snorlax switches out (keeps White Herb on bench), Alakazam Charms Ninjask (-2 Atk), and Ninjask Baton Passes -2 Atk into Snorlax -> switchIn strips White Herb BEFORE runSwitch so -2 Atk remains; Toxic then sticks confirming Lum is gone.",
  "teams": [
   [
    {

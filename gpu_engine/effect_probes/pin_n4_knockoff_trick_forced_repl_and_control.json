@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "pin_n4_knockoff_trick_forced_repl_and_control",
- "note": "N4 target 24c80eef (#12374): forced-replacement switch-in strip, second Knock Off on a Tricked item, itemless Trick fail, and Sticky Hold control. Banette knocks off Snorlax; Kecleon Tricks Leftovers onto Snorlax (heals); Snorlax switches out to L5 Starmie (keeps Leftovers on bench), Banette KOs Starmie, Snorlax enters as forced replacement and loses Leftovers; p1 Starmie Tricks Leftovers onto Snorlax again (heals), Banette knocks it off a second time; itemless Kecleon's Trick fails; Sticky Hold Muk blocks Knock Off and keeps Leftovers across switch-out/switch-in.",
+ "note": "Showdown 24c80eef (#12374): forced-replacement switch-in strip, second Knock Off on a Tricked item, itemless Trick fail, and Sticky Hold control. Banette knocks off Snorlax; Kecleon Tricks Leftovers onto Snorlax (heals); Snorlax switches out to L5 Starmie (keeps Leftovers on bench), Banette KOs Starmie, Snorlax enters as forced replacement and loses Leftovers; p1 Starmie Tricks Leftovers onto Snorlax again (heals), Banette knocks it off a second time; itemless Kecleon's Trick fails; Sticky Hold Muk blocks Knock Off and keeps Leftovers across switch-out/switch-in.",
  "teams": [
   [
    {
