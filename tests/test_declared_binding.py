@@ -2289,6 +2289,19 @@ class DeclaredLayerMatrixTests(unittest.TestCase):
                     self.cells[(label, name)] = 'ok'
         self.write()
 
+    def test_the_fused_wrapper_requests_only_the_layers_a_declared_plan_has(self):
+        # the flags the wrapper hands the trainer, before any proof: a declared run warm-starts only a layer it has
+        from gpu_engine import v2_fused
+        for label, cfg, expected in (
+                ('neither', dict(set_source=DEC, law=None, calc=False), (False, False)),
+                ('law only', dict(set_source=DEC, law=3, calc=False), (False, True)),
+                ('calculator only', dict(set_source=DEC, law=None, calc=True), (True, False)),
+                ('both', dict(set_source=DEC, law=3, calc=True), (True, True)),
+                ('undeclared', dict(set_source=None, law=None, calc=False), (True, True))):
+            with self.subTest(configuration=label):
+                self.assertEqual(v2_fused.warm_starts(self.plan(cfg), None, None, frozenset({'own'}),
+                                                      calculator=True, law=True), expected)
+
     def test_the_mechanics_only_declaration_on_the_default_source_is_refused_by_name(self):
         # a declared mechanics revision with the default set source is an unsupported pairing at every entry
         from pokezero import v2_trainer as v2
