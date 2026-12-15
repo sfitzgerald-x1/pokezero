@@ -1,6 +1,6 @@
 """DEVELOPMENT CPU smoke of gpu_engine.a2_crosscheck_job (no GPU).
 
-usage: python -m gpu_engine.a2_crosscheck_smoke ROOT NODE STEPS
+usage: python -m gpu_engine.a2_crosscheck_smoke ROOT NODE STEPS [EARLIER_REPLAYS_FOLDER]
 
 1. The cross-check job on bridge pair 3 for STEPS steps with BOTH legs eager (no compiled tick on a CPU): must exit 0.
 2. The same replays compared again with a planted digest difference: must exit non-zero.
@@ -27,7 +27,7 @@ def run(root, node, steps, **env):
 def main():
     root, node, steps = sys.argv[1], sys.argv[2], int(sys.argv[3])
     out = Path(os.environ.get('V2_OUT', '.'))
-    reuse = os.environ.get('A2_SMOKE_REPLAYS')   # an earlier smoke's replay folder: only the planted cases rerun
+    reuse = sys.argv[4] if len(sys.argv) > 4 else os.environ.get('A2_SMOKE_REPLAYS')   # an earlier smoke's replay folder: only the planted cases rerun
     if reuse:
         code, lines, err, first = 0, ['(replays reused from an earlier smoke)'], '', Path(reuse)
     else:
