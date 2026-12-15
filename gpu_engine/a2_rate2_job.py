@@ -176,6 +176,25 @@ def main():
     # caps are the library thread counts plus the CPU affinity (XLA sizes its host pools to the schedulable CPUs).
     env = dict(os.environ, **CAPS)
 
+    # The warm-cache probe: one capped process, one request step. Its compile must HIT the persistent cache (hits > 0,
+    # misses == 0); otherwise the job stops here, so a cold compile can never pass as a measurement window.
+    probe_dir = out / 'probe'
+    probe_args = [sys.executable, '-B', '-m', 'gpu_engine.observation_parity_gate', *base.consumed_args(), '--pool',
+                  str(sample / 'pool.npz'), '--showdown-root', root, '--node', node, '--recipe', str(recipe),
+                  '--execution', execution, '--bridge-rows', str(rows), '--pairs', str(chosen[0]), '--max-steps', '1',
+                  '--out', str(probe_dir), '--trial']
+    probe = base.run(probe_args, timeout=max(60, min(600, left() - 300)), cwd=SRC, env=env)
+    compiles = [t for t in base.timings(probe_dir) if t.get('case') == 'compile']
+    cache = compiles[0].get('persistent_cache') if compiles else None
+    warm = execution != 'compiled' or bool(cache and cache.get('hits', 0) > 0 and cache.get('misses', 0) == 0)
+    J.record('cache_probe.json', dict(code=probe['code'], cache=cache, warm=warm,
+                                      compile=compiles[0].get('compile_seconds') if compiles else None,
+                                      wall_s=compiles[0].get('wall_s') if compiles else None,
+                                      err=None if warm else J.clean_err(probe['err'], 1500)))
+    if not warm:
+        J.FAILURES.append(dict(stage='cache_probe', note='the warm compile did not hit the persistent cache', cache=cache))
+        return done()
+
     for conc, ncores, seconds in configs:
         name = f'c{conc}_cpu{ncores}'
         if left() < seconds + 120:

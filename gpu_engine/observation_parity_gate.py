@@ -1008,14 +1008,16 @@ class CollectorLane:
             # the start, kernel and compactions under its trace memo; start() and kernel() then use the executables.
             # The first step's parameter tree gives the shapes (forced logits per actor archive, witness chance).
             started = time.monotonic()
+            cache_events = _persistent_cache_counter()
             with forced_actor(), engine_scope():
                 self.compile_seconds = self.collector.compile(self.params(policy_actions, chance), threads=COMPILE_THREADS)
+            cache_events = cache_events.finish()
             self.compiled = True
             self.lowering_id = lowering_id(self.collector, self.lanes, self.book, self.rows, self.roster.device,
                                            self.params(policy_actions, chance))
             _LOWERING['id'] = self.lowering_id
             _timing(dict(case='compile', wall_s=round(time.monotonic() - started, 1), compile_seconds=self.compile_seconds,
-                         lowering_id=self.lowering_id,
+                         lowering_id=self.lowering_id, persistent_cache=cache_events,
                          trace_memo=getattr(self.collector, 'trace_memo_stats', None)))
         with forced_actor(), engine_scope():
             self.lanes, self.book, self.rows, out, frames = self.collector.kernel(0)(
@@ -2092,6 +2094,40 @@ def _take_phases(since):
     out = {name: [round(v[0], 4), v[1]] for name, v in _PHASES.items()}
     _PHASES.clear()
     return dict(phases=out, since_last_advance_s=None if since is None else round(time.monotonic() - since, 4))
+
+
+def _persistent_cache_counter():
+    """Counts JAX persistent compilation-cache hits and misses (jax._src.compiler's own debug records) while open:
+    a warm compile shows hits and no misses; a cold one shows misses."""
+    import logging
+
+    class Counter(logging.Handler):
+        def __init__(self):
+            super().__init__(logging.DEBUG)
+            self.hits, self.misses, self.keys = 0, 0, []
+
+        def emit(self, record):
+            message = record.getMessage()
+            if 'persistent compilation cache hit' in message.lower():
+                self.hits += 1
+                self.keys.append(('hit', message.rsplit("'", 2)[-2][-16:] if "'" in message else ''))
+            elif 'persistent compilation cache miss' in message.lower():
+                self.misses += 1
+                self.keys.append(('miss', message.rsplit("'", 2)[-2][-16:] if "'" in message else ''))
+
+        def finish(self):
+            logger.removeHandler(self)
+            logger.setLevel(self.saved_level)
+            logger.propagate = self.saved_propagate
+            return dict(hits=self.hits, misses=self.misses, keys=self.keys[:40])
+
+    logger = logging.getLogger('jax._src.compiler')
+    counter = Counter()
+    counter.saved_level, counter.saved_propagate = logger.level, logger.propagate
+    logger.setLevel(logging.DEBUG)
+    logger.propagate = False
+    logger.addHandler(counter)
+    return counter
 
 
 def _timing(record):
