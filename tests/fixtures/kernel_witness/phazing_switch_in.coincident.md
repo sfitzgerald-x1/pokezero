@@ -59,7 +59,7 @@ order and draws as the runSwitch December runs inside it.
 ## Recorded evidence (both simulators, identical inputs)
 
 Every drag/Roar/Whirlwind effect probe in `gpu_engine/effect_probes/`, all axis cases, recorded on the April and the
-December simulator on the same probe case (held run N90/20261215T014318Z, tool record_coincident.py; committed as
+December simulator on the same probe case (by `scripts/record_part3_witness_fixtures.py`; committed as
 `phazing_case.*.json` and `phazing_control.*.json` beside this file, each with one recording per revision):
 - 43 cases: the 7 equal-Speed drag-in probes (`pin_n14_dragin_equal_speed_*`, 30 cases) and 13 other drag cases
   (Natural Cure, Forecast, Transform, Hyper Beam, Wrap trapper, Spikes drag-back and non-proc, White Herb + Intimidate,
@@ -70,5 +70,5 @@ December simulator on the same probe case (held run N90/20261215T014318Z, tool r
   Its counterpart `pin_attract_drag_control_entrant_survives` is a case above and does not differ.
 - Not used: `pin_n4_knockoff_trick_drag_and_baton` (knocked_off_item) differs between the revisions only in protocol
   line order, which these consequences do not read.
-- Earlier run N90/20261215T012121Z compared the same probes on switch/drag/ability line order as well: identical for
+- A separate comparison of the same probes on switch/drag/ability line order was also identical for
   every case above.

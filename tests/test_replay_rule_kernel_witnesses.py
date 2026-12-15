@@ -136,7 +136,7 @@ PHAZING_PROOF = 'tests/fixtures/kernel_witness/phazing_switch_in.coincident.md'
 class PhazingCoincident(unittest.TestCase):
     @W.kernel_coincident('phazing_switch_in', cases=PHAZING_CASES, controls=PHAZING_CONTROLS,
                          runner='part3.phazing_switch_in.run_probe_case', observe='part3.phazing_switch_in.consequences',
-                         proof=PHAZING_PROOF, proof_sha256='c14023c6cd4e65881ab432dc58032f242bdb32cca2f8fc487a1a10bcc57e0af9',
+                         proof=PHAZING_PROOF, proof_sha256='88fc3cf65e7e3c7c1cfd3af42430f617a274897b47444520272f2a9a9253969c',
                          sources={'f76228a1354b5d0f307ca2d16101294ad3a2308b': {
                                       'sim/battle-actions.ts': 'd46d88f745059e40cda771beda7f834f6b1120a2ff73a68040aafbd0e89c39ba',
                                       'sim/battle.ts': 'b5958545c4539ca60aead0280f5eadad9e098777d38e0d56a50f143e22a5cc6d',
