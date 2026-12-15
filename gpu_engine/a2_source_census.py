@@ -139,37 +139,88 @@ class CensusInputError(ValueError):
 
 
 NODE_VERSION = 'v22.22.2'
+NODE_SHA256 = '81925c0995b5c1427b5d538e6a90ca2fdc4daffb786b09af749beaf7369d4e90'
 
 
-def node_identity() -> dict:
-    """The Node that runs the simulator, selected by ABSOLUTE PATH at NODE_VERSION (POKEZERO_NODE, else the PATH node,
-    which must be the same binary: the source verification's own Node calls use the PATH one). Refused otherwise."""
+def resolve_node(path: str | None = None, *, expected_version: str = NODE_VERSION,
+                 expected_sha256: str = NODE_SHA256) -> tuple[dict, str]:
+    """Select and verify the Node executable once: absolute path (explicit, POKEZERO_NODE, or PATH), PATH agreement
+    (the source verification's own Node calls use PATH), exact version and exact preregistered binary sha256.
+
+    Returns ``(durable_identity, runtime_path)`` where ``durable_identity`` is ``{'version', 'sha256'}`` (path-free,
+    safe for durable recording) and ``runtime_path`` is the resolved executable path used only at runtime."""
     import os
     import shutil
     import subprocess
-    declared = os.environ.get('POKEZERO_NODE')
+    declared = path if path is not None else os.environ.get('POKEZERO_NODE')
     found = shutil.which('node')
-    path = declared or found
-    if not path or not Path(path).is_absolute() and declared:
+    if declared and not Path(declared).is_absolute():
+        raise CensusInputError('REFUSE_NODE_IDENTITY: Node must be selected by absolute path')
+    chosen = declared or found
+    if not chosen or not Path(chosen).is_absolute():
         raise CensusInputError('REFUSE_NODE_IDENTITY: no Node selected by absolute path')
-    path = str(Path(path).resolve())
-    if found is None or str(Path(found).resolve()) != path:
-        raise CensusInputError(f'REFUSE_NODE_IDENTITY: the PATH node is not {path}')
+    resolved = Path(chosen).resolve()
+    if not resolved.is_file():
+        raise CensusInputError('REFUSE_NODE_IDENTITY: selected Node binary does not exist')
+    if found is None or Path(found).resolve() != resolved:
+        raise CensusInputError('REFUSE_NODE_IDENTITY: PATH node disagrees with the selected Node binary')
     try:
-        version = subprocess.run([path, '--version'], capture_output=True, text=True, timeout=30).stdout.strip()
+        proc = subprocess.run([str(resolved), '--version'], capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError) as error:
-        raise CensusInputError(f'REFUSE_NODE_IDENTITY: {path} does not run ({type(error).__name__})') from None
-    if version != NODE_VERSION:
-        raise CensusInputError(f'REFUSE_NODE_IDENTITY: {path} is {version}, not {NODE_VERSION}')
-    return {'node_path': path, 'node_sha256': hashlib.sha256(Path(path).read_bytes()).hexdigest(), 'node_version': version}
+        raise CensusInputError(f'REFUSE_NODE_IDENTITY: Node does not run ({type(error).__name__})') from None
+    if proc.returncode != 0:
+        raise CensusInputError(f'REFUSE_NODE_IDENTITY: Node --version exited {proc.returncode}')
+    version = proc.stdout.strip()
+    if version != expected_version:
+        raise CensusInputError(f'REFUSE_NODE_IDENTITY: Node version {version!r} is not {expected_version!r}')
+    try:
+        digest = hashlib.sha256(resolved.read_bytes()).hexdigest()
+    except OSError as error:
+        raise CensusInputError(f'REFUSE_NODE_IDENTITY: cannot hash Node binary ({type(error).__name__})') from None
+    if digest != expected_sha256:
+        raise CensusInputError(f'REFUSE_NODE_IDENTITY: Node binary sha256 {digest} is not {expected_sha256}')
+    return {'version': version, 'sha256': digest}, str(resolved)
 
 
-def _run_node(node: Mapping, script: str, *args: str) -> Any:
+def node_identity(path: str | None = None, *, expected_version: str = NODE_VERSION,
+                  expected_sha256: str = NODE_SHA256) -> dict:
+    """The durable, path-free Node identity ``{'version', 'sha256'}`` verified via ``resolve_node``."""
+    durable, _ = resolve_node(path, expected_version=expected_version, expected_sha256=expected_sha256)
+    return durable
+
+
+def durable_census(census: Mapping) -> dict:
+    """A path-free copy of a census document suitable for durable serialization (``source_census.json``) and
+    path-independent receipt hashing: strips any runtime-only Node path (``node_path`` / ``_path``) and normalizes
+    ``node`` to ``{'version', 'sha256'}``."""
+    out = dict(census)
+    node = out.get('node')
+    if isinstance(node, Mapping):
+        version = node.get('version') if 'version' in node else node.get('node_version')
+        digest = node.get('sha256') if 'sha256' in node else node.get('node_sha256')
+        clean = {k: v for k, v in node.items() if not k.startswith('_') and k not in ('node_path', 'path', 'node_version', 'node_sha256')}
+        if version is not None:
+            clean['version'] = version
+        if digest is not None:
+            clean['sha256'] = digest
+        out['node'] = clean
+    return out
+
+
+def census_receipt_sha256(census: Mapping) -> str:
+    """Path-independent sha256 receipt digest of a census document."""
+    return _sha(durable_census(census))
+
+
+def _run_node(node: str | Mapping, script: str, *args: str) -> Any:
     import subprocess
+    exe = node if isinstance(node, str) else (node.get('_path') or node.get('node_path'))
+    if not exe:
+        raise CensusInputError('REFUSE_NODE_IDENTITY: missing runtime Node path')
     failures = []
     for attempt, timeout in enumerate((120, 240), 1):
         try:
-            result = subprocess.run([node['node_path'], '-e', script, *args], check=True, capture_output=True, text=True,
+            result = subprocess.run([exe, '-e', script, *args], check=True, capture_output=True, text=True,
                                     timeout=timeout)
             return json.loads(result.stdout)
         except (subprocess.SubprocessError, OSError, ValueError) as error:
@@ -289,7 +340,23 @@ def move_classes(signature: Mapping) -> list[str]:
     return out
 
 
+def _require_species_types(species_metadata: Any, species_key: str) -> list[str]:
+    """Require non-empty species types from ``source.species_metadata``; never silently fall back to empty types
+    (which would let ``species_uniformity``'s variant-type check pass vacuously)."""
+    if not isinstance(species_metadata, Mapping) or not species_metadata:
+        raise CensusInputError('REFUSE_SPECIES_METADATA: source has no species_metadata')
+    meta = species_metadata.get(_id(species_key))
+    types = meta.get('types') if isinstance(meta, Mapping) else None
+    if not isinstance(types, Sequence) or isinstance(types, (str, bytes)) or not types or not all(isinstance(t, str) and t for t in types):
+        raise CensusInputError(f'REFUSE_SPECIES_METADATA: missing species types for {species_key!r}')
+    return list(types)
+
+
 def build(source, mechanics_root: Path, set_root: Path, *, weights=None, lineage=None) -> dict:
+    species_metadata = getattr(source, 'species_metadata', None)
+    if not isinstance(species_metadata, Mapping) or not species_metadata:
+        raise CensusInputError('REFUSE_SPECIES_METADATA: source has no species_metadata')
+    species_types = {_id(k): _require_species_types(species_metadata, k) for k in source.universes}
     rows = []
     for key, universe in source.universes.items():
         species_weights = weights.species[key] if weights is not None else None
@@ -299,9 +366,9 @@ def build(source, mechanics_root: Path, set_root: Path, *, weights=None, lineage
                 if species_weights.variant_ids[index] != v.variant_id:
                     raise CensusInputError(f'weight order differs from the source at {key}#{index}')
                 positive = sum(1 for context in species_weights.contexts if context[index] > 0)
-            meta = (getattr(source, 'species_metadata', None) or {}).get(_id(v.species)) or {}
+            row_types = _require_species_types(species_metadata, v.species)
             rows.append({'species': key, 'display': v.species, 'index': index, 'variant_id': v.variant_id,
-                         'types': list(meta.get('types') or []),
+                         'types': row_types,
                          'level': int(v.level), 'moves': [_id(m) for m in v.moves if m], 'ability': _id(v.ability),
                          'item': _id(v.item), 'positive_contexts': positive})
     wanted = {'moves': sorted({m for r in rows for m in r['moves']} | {'struggle'}),
@@ -309,8 +376,8 @@ def build(source, mechanics_root: Path, set_root: Path, *, weights=None, lineage
               'items': sorted({r['item'] for r in rows if r['item']})}
     if not (mechanics_root / 'dist' / 'sim' / 'index.js').is_file():
         raise CensusInputError('the mechanics root has no built simulator')
-    node = node_identity()
-    scanned = _run_node(node, _SCRIPT, str(mechanics_root), json.dumps(wanted))
+    node_durable, node_path = resolve_node()
+    scanned = _run_node(node_path, _SCRIPT, str(mechanics_root), json.dumps(wanted))
     executed = bind_executed(mechanics_root, set_root, scanned.pop('loaded', []))
     effects = scanned['effects']
     tokens = {'moves': {}, 'abilities': {}, 'items': {}}
@@ -347,7 +414,7 @@ def build(source, mechanics_root: Path, set_root: Path, *, weights=None, lineage
                            'classes': (entry['signature'] or {}).get('classes') if entry else None}
     zero = sum(1 for r in rows if r['positive_contexts'] == 0)
     return {'schema': SCHEMA, 'source_hash': source.metadata.source_hash, 'binding': lineage, 'executed': executed,
-            'node': node,
+            'node': node_durable,
             'counts': {'species': len(source.universes), 'variant_rows': len(rows), 'zero_weight_rows': zero,
                        'positive_rows': len(rows) - zero, 'moves': len({m for r in rows for m in r['moves']}),
                        'abilities': len(wanted['abilities']), 'items': len(wanted['items'])},
@@ -355,8 +422,7 @@ def build(source, mechanics_root: Path, set_root: Path, *, weights=None, lineage
                                  'has nonzero weight (0 = zero in all). Positive weight is not joint reachability, and '
                                  'no Pressure membership or other support is pruned by weight.',
             'named': named, 'tokens': tokens, 'rows': rows, 'inventory': move_inventory(effects, wanted['moves']),
-            'species_types': {_id(k): list(((getattr(source, 'species_metadata', None) or {}).get(_id(k)) or {}).get('types') or [])
-                              for k in source.universes},
+            'species_types': species_types,
             'identity': census_identity(source.metadata.source_hash, rows, tokens)}
 
 
@@ -398,25 +464,56 @@ def census_identity(source_hash: str, rows: Sequence[Mapping], tokens: Mapping) 
             'sha256': _sha({'source_hash': source_hash, 'rows': row_part, 'signatures': signatures})}
 
 
+def compiled_dist_manifest(mechanics: Path) -> tuple[str, dict[str, str]]:
+    """Hash every .js and .json file under ``mechanics / 'dist'`` with the exact ``compiledTree`` algorithm
+    (``gpu_engine/gender_policy.cjs``) used by ``declared_binding`` and pinned in ``pokezero.rulesets``.
+    Returns ``(compiled_tree_sha256, {'dist/' + rel_posix: file_sha256})``."""
+    dist = mechanics.resolve() / 'dist'
+    if not dist.is_dir():
+        raise CensusInputError('the mechanics root has no dist directory')
+    files = sorted((p for p in dist.rglob('*') if p.is_file() and p.suffix in ('.js', '.json')),
+                   key=lambda p: p.as_posix())
+    h = hashlib.sha256()
+    manifest = {}
+    for p in files:
+        rel = p.relative_to(dist).as_posix()
+        digest = hashlib.sha256(p.read_bytes()).digest()
+        h.update((rel + '\0').encode())
+        h.update(digest)
+        manifest['dist/' + rel] = digest.hex()
+    return h.hexdigest(), manifest
+
+
 def bind_executed(mechanics: Path, set_root: Path, loaded: Sequence[str]) -> dict:
     mechanics, set_root = mechanics.resolve(), set_root.resolve()
+    ct_sha, ct_map = compiled_dist_manifest(mechanics)
+    if mechanics != set_root:
+        set_ct_sha, _ = compiled_dist_manifest(set_root)
+        if set_ct_sha != ct_sha:
+            raise CensusInputError('mechanics compiled tree differs from the verified set-source checkout')
     out = []
     for name in loaded:
         path = Path(name).resolve()
         try:
             rel = path.relative_to(mechanics)
         except ValueError:
-            raise CensusInputError(f'the scan executed a file outside the mechanics root: {name}') from None
+            raise CensusInputError('the scan executed a file outside the mechanics root') from None
+        rel_posix = rel.as_posix()
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if rel_posix.startswith('dist/') and path.suffix in ('.js', '.json'):
+            if ct_map.get(rel_posix) != digest:
+                raise CensusInputError(f'executed {rel_posix} disagrees with the compiled tree')
         if mechanics != set_root:
             twin = set_root / rel
             if not twin.is_file() or hashlib.sha256(twin.read_bytes()).hexdigest() != digest:
-                raise CensusInputError(f'executed {rel} differs from the verified set-source checkout')
-        out.append([str(rel), digest])
+                raise CensusInputError(f'executed {rel_posix} differs from the verified set-source checkout')
+        out.append([rel_posix, digest])
     out.sort()
     if not any(r[0] == 'dist/sim/index.js' for r in out):
         raise CensusInputError('the scan did not execute the built simulator')
-    return {'files': len(out), 'sha256': _sha(out)}
+    non_dist = {r[0]: r[1] for r in out if not r[0].startswith('dist/')}
+    return {'files': len(out), 'sha256': _sha(out), 'compiled_tree_sha256': ct_sha,
+            'compiled_tree_files': len(ct_map), 'non_dist': non_dist}
 
 
 def bound_source(set_source: str, root: Path):
@@ -499,6 +596,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         (out / 'source_census.json').write_text(json.dumps({'schema': SCHEMA, 'error': str(error)}) + '\n')
         print(json.dumps({'exit': 3, 'error': str(error)}))
         return 3
+    census = durable_census(census)
     census['set_source'] = args.set_source
     (out / 'source_census.json').write_text(json.dumps(census, indent=1, sort_keys=True) + '\n')
     (out / 'source_census.md').write_text(summary(census))

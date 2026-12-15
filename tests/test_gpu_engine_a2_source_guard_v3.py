@@ -323,9 +323,17 @@ class AccountingTests(unittest.TestCase):
         self.assertEqual(out['refusals'], ['REFUSE_KEYSET_EXTRA'])
 
     def test_witness_drift_and_unregistered(self):
+        from gpu_engine import a2_source_census as C
+        from gpu_engine import a2_source_guard as G
         outcomes = {0: {'outcome': 'REACHED', 'setup': 0, 'seed': [1], 'recording_sha256': 'a'}}
         self.assertEqual(R.witness_check(outcomes, [('T', ())], None)[0], ['REFUSE_WITNESS_UNREGISTERED'])
-        registered = {'witnesses': {'T': {'setup': 0, 'seed': [1], 'recording_sha256': 'b'}}}
+        registered = {
+            'schema': R.WITNESS_SCHEMA,
+            'mechanics_revision': G.MECHANICS_REVISION,
+            'driver_sha256': SIM.DRIVER_SHA256,
+            'node': {'version': C.NODE_VERSION, 'sha256': C.NODE_SHA256},
+            'witnesses': {'T': {'setup': 0, 'seed': [1], 'recording_sha256': 'b'}},
+        }
         self.assertEqual(R.witness_check(outcomes, [('T', ())], registered)[0], ['REFUSE_WITNESS_DRIFT'])
         registered['witnesses']['T']['recording_sha256'] = 'a'
         self.assertEqual(R.witness_check(outcomes, [('T', ())], registered)[0], [])

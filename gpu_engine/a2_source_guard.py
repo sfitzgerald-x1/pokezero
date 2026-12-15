@@ -458,14 +458,12 @@ def reproduce_example(template, census, effects_name) -> None:
 
 # ------------------------------------------------------------------------------------------------ readers
 def history_factory(source):
-    """A fresh OwnMoveHistory of the launched head, bound to the declared source's always-Pressure species where the
-    head takes them (own_moves.pressure_species, a required argument once the readers are source-bound)."""
-    import inspect
+    """A fresh OwnMoveHistory of the launched head, unconditionally bound to the declared source's always-Pressure
+    species and mechanics revision (historical-constructor compatibility lives only in the c2950dbbb fixture)."""
     from pokezero import own_moves
-    kwargs = {'simulator_revision': MECHANICS_REVISION}
-    if 'pressure_species' in inspect.signature(own_moves.OwnMoveHistory.__init__).parameters:
-        kwargs['pressure_species'] = own_moves.pressure_species(source)
-    return lambda: own_moves.OwnMoveHistory(**kwargs)
+    species = own_moves.pressure_species(source)
+    own_moves.OwnMoveHistory(simulator_revision=MECHANICS_REVISION, pressure_species=species)
+    return lambda: own_moves.OwnMoveHistory(simulator_revision=MECHANICS_REVISION, pressure_species=species)
 
 
 def make_own_moves_reader(new_history):
@@ -476,9 +474,10 @@ def make_own_moves_reader(new_history):
 
 
 def make_wire_reader(catalog, new_history):
+    import numpy as np
+    from gpu_engine.private_self_moves import parse_own_moves
+
     def wire_reader(lines, request, maximum_pp):
-        import numpy as np
-        from gpu_engine.private_self_moves import parse_own_moves
         history = new_history()
         parsed = parse_own_moves(request, owner_side=0, catalog=catalog, lines=list(lines), history=history)
         names = catalog.moves.names
@@ -493,28 +492,32 @@ def make_wire_reader(catalog, new_history):
     return wire_reader
 
 
-def real_catalog(source, mechanics_root: Path, set_root: Path):
-    """The wire reader's move catalog, compiled as production compiles it from the bound source and mechanics dex."""
+def real_catalog(source, mechanics_root: Path, set_root: Path, *, node: str | None = None):
+    """The wire reader's move catalog, compiled fresh (never from the path-keyed dex cache) using the verified Node."""
+    from gpu_engine import a2_source_census as C
     from gpu_engine import public_belief, public_moves
-    from pokezero.dex import load_showdown_dex_cached
+    from pokezero.dex import load_showdown_dex
     from pokezero.set_source import category_vocabulary
-    dex = load_showdown_dex_cached(str(mechanics_root))
+    node_path = node if node is not None else C.resolve_node()[1]
+    dex = load_showdown_dex(mechanics_root, node=node_path)
     compiled = public_belief.compile_source(source)
-    vocabulary = category_vocabulary(set_root, mechanics_root)
+    vocabulary = category_vocabulary(set_root, mechanics_root, dex=dex)
     moves = public_moves.compile_moves(compiled, dex, vocabulary, simulator_revision=MECHANICS_REVISION)
     return SimpleNamespace(moves=moves, device=SimpleNamespace(max_pp=moves.device.max_pp, move_binding=moves.device.binding))
 
 
 # ------------------------------------------------------------------------------------------------ adapter equivalence
-def compile_self_moves_catalog(source, mechanics_root: Path, set_root: Path):
-    """The production encoder catalog with V2 self_moves on, compiled from the bound source, the mechanics dex and the
-    source's category vocabulary (as the run plan compiles it)."""
+def compile_self_moves_catalog(source, mechanics_root: Path, set_root: Path, *, node: str | None = None):
+    """The production encoder catalog with V2 self_moves on, compiled fresh (never from the path-keyed dex cache)
+    using the verified Node."""
+    from gpu_engine import a2_source_census as C
     from gpu_engine import public_belief, v4_encoder
-    from pokezero.dex import load_showdown_dex_cached
+    from pokezero.dex import load_showdown_dex
     from pokezero.recorded_mirror_roots import CHAMPION_CONTRACT
     from pokezero.set_source import category_vocabulary
-    dex = load_showdown_dex_cached(str(mechanics_root))
-    vocabulary = category_vocabulary(set_root, mechanics_root)
+    node_path = node if node is not None else C.resolve_node()[1]
+    dex = load_showdown_dex(mechanics_root, node=node_path)
+    vocabulary = category_vocabulary(set_root, mechanics_root, dex=dex)
     masks = dict(CHAMPION_CONTRACT['feature_masks'], self_moves=True)
     return v4_encoder.compile_encoder(public_belief.compile_source(source), dex, vocabulary, checkpoint_sha256='0' * 64,
                                       feature_masks=masks, simulator_revision=MECHANICS_REVISION)
@@ -807,7 +810,7 @@ def evaluate(census: Mapping, allowlist: Mapping, impossible: Mapping, templates
     return document
 
 
-def run_prerequisites(harness, source=None) -> dict:
+def run_prerequisites(harness, source=None, *, mechanics_root: Path | str | None = None) -> dict:
     """The mutation suite and the three historical negatives, loaded by path and run against the frozen checker."""
     if not PREREQUISITES.is_file():
         return {'status': 'missing', 'path': str(PREREQUISITES)}
@@ -816,7 +819,7 @@ def run_prerequisites(harness, source=None) -> dict:
     spec.loader.exec_module(module)
     if not hasattr(module, 'run_prerequisites'):
         return {'status': 'missing', 'why': 'no run_prerequisites(harness) in the suite'}
-    result = module.run_prerequisites(harness, source=source)
+    result = module.run_prerequisites(harness, source=source, mechanics_root=mechanics_root)
     return {'status': 'passed' if result.get('passed') else 'failed', 'result': result}
 
 

@@ -92,5 +92,7 @@
   }
  },
  "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95",
+ "compiled_tree_sha256": "291c46c77cf9b43193ee5888861bdc7193f2b58e91fb4b65cf07a14ef9e1c059",
+ "executed_sha256": "3a0b03bfce48212eb0064bee8f21886257e3c543a4dce5af58ca05455026c53d",
  "schema": "pokezero.a2.source_guard_registration.v1"
 }
