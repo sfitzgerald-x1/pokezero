@@ -1997,8 +1997,8 @@ _REVISIONLESS_LEDGER_CALLS = {
         "revision-dependent PP rule",
 }
 # Wrappers are found, not listed: every function, method or class in the scanned folders that takes
-# a ``simulator_revision`` (a parameter, defaulted or required, or a dataclass field) can build a ledger
-# for an unnamed revision, so every call to it must pass one, an explicit None included. Fixed entries cover the constructors themselves.
+# a ``simulator_revision`` by keyword (a defaulted parameter, a keyword-only one, or a dataclass field) can build a
+# ledger for an unnamed revision, so every call to it must pass one, an explicit None included. Fixed entries cover the constructors themselves.
 # The value is a keyword that hands a ledger in already built (normalize_for_player builds one only
 # when it is not given a belief_engine).
 _LEDGER_CALLEES_FIXED = {"PublicBattleBeliefEngine": None, "from_events": None}
@@ -2007,11 +2007,15 @@ _SCANNED_FOLDERS = ("src/pokezero", "gpu_engine", "scripts")
 
 
 def _has_defaulted_revision(function) -> bool:
-    """Whether the callable takes a ``simulator_revision``, defaulted or required: a required one is still a
-    ledger's revision, so every call to it must name one (an explicit None included)."""
+    """Whether the callable takes a ``simulator_revision`` a call must name by keyword: a defaulted one (positional or
+    keyword), or a keyword-only one, required or not. A required positional revision is passed by position, which this
+    scan does not read; a call cannot omit it."""
     arguments = function.args
     positional = arguments.posonlyargs + arguments.args
-    return any(arg.arg == "simulator_revision" for arg in (*positional, *arguments.kwonlyargs))
+    first_default = len(positional) - len(arguments.defaults)
+    if any(arg.arg == "simulator_revision" and index >= first_default for index, arg in enumerate(positional)):
+        return True
+    return any(arg.arg == "simulator_revision" for arg in arguments.kwonlyargs)
 
 
 def _parsed(repo_root: Path):
@@ -2024,7 +2028,7 @@ def _parsed(repo_root: Path):
 
 
 def _ledger_wrappers(repo_root: Path) -> dict:
-    """{name: (defining files)} for every callable that takes a simulator_revision, defaulted or required."""
+    """{name: (defining files)} for every callable whose simulator_revision a call names by keyword (defaulted, or keyword-only)."""
     import ast
 
     found: dict = {}
