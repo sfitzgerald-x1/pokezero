@@ -1983,6 +1983,9 @@ class SimulatorRevisionLedgerTest(unittest.TestCase):
 _REVISIONLESS_LEDGER_CALLS = {
     ("src/pokezero/deep_line_audit.py", "audit_protocol_cut_fixture", "from_events"):
         "a hand-written protocol fixture, written by no simulator",
+    ("gpu_engine/g3rb_views.py", "replay_rows", "build_policy_opponent_view"):
+        "explicit None for public server replays, whose simulator revision is not recorded; off every counted path "
+        "(call-site gate on the candidate)",
     ("src/pokezero/policy_opponent_view.py", "build_policy_opponent_view_from_native_bundle", "build_policy_opponent_view"):
         "forwards its caller's keyword arguments, simulator_revision included",
     ("src/pokezero/online_client.py", "build_agent", "OnlineBattleAgent"):
