@@ -18,33 +18,69 @@ def replay_rules_of(simulator_revision):
 def _replacement_queue(window,owner,payload,simulator_revision):
     """Per seat, whether an installed replacement's runSwitch is still queued (``state.queued_run_switch``).
 
-    Read from the public window only, and only where the rule differs between revisions: the owner's dead active
-    entered as a replacement in this phase (its previous active fainted first) and fainted in turn, while the other
-    side had fainted before that replacement. Then, at 24c80eef:
-      - the other side's replacement shows no switch line: its switch is suspended in the queue and its target is the
-        other side's private choice, which no public line names. That root is REFUSED by name,
+    Read from the public window only, and only where the rule differs between revisions: inside the current
+    simultaneous replacement episode (after the last ``|upkeep|`` if residual has completed, otherwise after the
+    turn's latest double faint with no subsequent move action), the owner's replacement switch(es) suffered a
+    positive Spikes knock-out (``|-damage|<owner>a:...|0 fnt|[from] Spikes`` followed by ``|faint|``), while the
+    other side also entered this episode fainted. A replacement installed before a completed residual (``|upkeep|``)
+    already drained its ``runSwitch`` batch and is never pending after it. Then, at 24c80eef:
+      - the other side shows no switch line in this episode: its switch is suspended in the queue and its target is
+        the other side's private choice, which no public line names. That root is REFUSED by name,
         PUBLIC_REPLACEMENT_SUSPENDED_SWITCH_UNAVAILABLE; the search request is answered constructor_refused and no world
         is built (depthn_live_search causes);
-      - the other side's replacement installed before the owner's: its runSwitch waits for the owner's next
-        replacement, so that seat's queued_run_switch is True (and queued_switch_target stays -1 on both seats).
+      - the other side's surviving replacement installed in this episode before the owner's first replacement switch:
+        its runSwitch waits for the owner's next replacement, so that seat's queued_run_switch is True (and
+        queued_switch_target stays -1 on both seats).
     At f76228a1 neither leaf is set, as before.
     """
     queued=[False,False]
     foe='p2' if owner=='p1' else 'p1'
-    def rows(side,kinds):return [i for i,row in enumerate(window) if len(row)>2 and row[1] in kinds and row[2][:3]==side+'a']
-    own_events=sorted([(i,'switch') for i in rows(owner,('switch',))]+[(i,'faint') for i in rows(owner,('faint',))])
-    switches=[k for k,(i,kind) in enumerate(own_events) if kind=='switch']
-    if not switches:return tuple(queued)
-    last=switches[-1];entered=own_events[last][0]
-    if last==0 or own_events[last-1][1]!='faint' or not any(kind=='faint' for _,kind in own_events[last+1:]):return tuple(queued)
-    foe_faints=[i for i in rows(foe,('faint',)) if i<entered]
-    if not foe_faints:return tuple(queued)
+    def side_of(row):
+        if len(row)>2 and row[2][:3] in ('p1a','p2a'):return row[2][:2]
+        return None
+    upkeeps=[i for i,row in enumerate(window) if len(row)>1 and row[1]=='upkeep']
+    if upkeeps:
+        u=upkeeps[-1];dead={'p1':False,'p2':False}
+        for row in window[:u]:
+            if len(row)>2 and row[1] in ('switch','faint'):
+                s=side_of(row)
+                if s is not None:dead[s]=row[1]=='faint'
+        if not (dead[owner] and dead[foe]):return tuple(queued)
+        ep=window[u+1:]
+    else:
+        dead={'p1':False,'p2':False};ep_start=None
+        for i,row in enumerate(window):
+            if len(row)>1 and (row[1] in ('move','cant')
+                    or row[1]=='-activate' and len(row)>3 and normalize_id(row[3])=='confusion'):
+                ep_start=None
+            elif len(row)>2 and row[1] in ('switch','faint'):
+                s=side_of(row)
+                if s is not None:
+                    dead[s]=row[1]=='faint'
+                    if dead['p1'] and dead['p2'] and ep_start is None:ep_start=i+1
+        if ep_start is None:return tuple(queued)
+        ep=window[ep_start:]
+    def ep_rows(side,kinds):
+        return [i for i,row in enumerate(ep) if len(row)>2 and row[1] in kinds and row[2][:3]==side+'a']
+    own_switches=ep_rows(owner,('switch',))
+    if not own_switches:return tuple(queued)
+    for k,entered in enumerate(own_switches):
+        hi=own_switches[k+1] if k+1<len(own_switches) else len(ep)
+        ident=ep[entered][2]
+        spikes_ko=[i for i in range(entered+1,hi) if len(ep[i])>4 and ep[i][1]=='-damage'
+            and ep[i][2]==ident and ep[i][3].split()==['0','fnt'] and '[from] Spikes' in ep[i][4:]]
+        if not spikes_ko:return tuple(queued)
+        if not any(len(ep[i])>2 and ep[i][1]=='faint' and ep[i][2]==ident for i in range(spikes_ko[-1]+1,hi)):
+            return tuple(queued)
     rules=replay_rules_of(simulator_revision)
     if rules.spikes_ko_replacement!='replacement_queued_behind_entry':return tuple(queued)
-    installed=[i for i in rows(foe,('switch',)) if i>foe_faints[-1]]
-    if not installed:raise ValueError('PUBLIC_REPLACEMENT_SUSPENDED_SWITCH_UNAVAILABLE')
+    foe_switches=ep_rows(foe,('switch',));foe_faints=ep_rows(foe,('faint',))
+    if not foe_switches and not foe_faints:raise ValueError('PUBLIC_REPLACEMENT_SUSPENDED_SWITCH_UNAVAILABLE')
+    if any(i>own_switches[0] for i in foe_faints):raise ValueError('PUBLIC_REPLACEMENT_QUEUE_UNAVAILABLE')
+    after=foe_faints[-1] if foe_faints else -1
+    installed=[i for i in foe_switches if i>after]
     members=[row for row in payload['sides'][foe]['pokemon'] if row.get('active')is True]
-    if installed[0]>entered or len(members)!=1 or str(members[0].get('condition','')).split()[:1]==['0']:
+    if len(installed)!=1 or installed[0]>own_switches[0] or len(members)!=1 or str(members[0].get('condition','')).split()[:1]==['0']:
         raise ValueError('PUBLIC_REPLACEMENT_QUEUE_UNAVAILABLE')
     queued[int(foe[1])-1]=True
     return tuple(queued)
