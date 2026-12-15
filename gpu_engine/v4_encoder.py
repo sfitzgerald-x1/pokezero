@@ -332,6 +332,35 @@ def check_catalog(catalog):
     return catalog
 
 
+def catalog_rules(catalog):
+    """Authenticate a compiled catalog outside a trace and return its single interned CompiledRules."""
+    replay_rules_device._not_tracing()
+    check_catalog(catalog)
+    paths = replay_rules_device.rule_paths(Catalog)
+    if not paths:
+        raise replay_rules_device.ReplayRuleError('v4_encoder.Catalog has no registered rule paths')
+    rules = replay_rules_device.require_compiled(replay_rules_device._resolve(catalog, paths[0]))
+    replay_rules_device._require_aliases(catalog, paths, rules)
+    if catalog.self_moves is not None:
+        if (type(catalog.self_moves) is not private_self_moves.Catalog
+                or catalog.self_moves.moves is not catalog.moves
+                or catalog.self_moves.moves.device is not catalog.moves.device
+                or catalog.self_moves.moves.device.rules is not rules):
+            raise replay_rules_device.ReplayRuleError(
+                'catalog alias self_moves.moves.device.rules does not hold the admitted rules')
+    return rules
+
+
+replay_rules_device._register_catalog_type(
+    Catalog,
+    catalog_rules,
+    (('moves', 'device', 'rules'),
+     ('tendency', 'moves', 'device', 'rules'),
+     ('context', 'moves', 'rules'),
+     ('features', 'move_tables', 'rules')),
+)
+
+
 def compile_encoder(source,dex,vocabulary,*,simulator_revision,checkpoint_sha256,feature_masks):
     # simulator_revision: the effective simulator revision of the world the fold replays (a protocol stream's Showdown
     # checkout, or the engine's mechanics revision for an engine battle). Required, no default; the move ledger
