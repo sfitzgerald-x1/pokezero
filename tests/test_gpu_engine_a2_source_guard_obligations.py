@@ -822,6 +822,163 @@ class ObligationDischargeTest(unittest.TestCase):
         report_ok = O.check_obligation_discharge(inv, tackle_receipts + [selected_receipt])
         self.assertEqual(report_ok['refusals'], [])
 
+    def test_pinned_representative_selection_and_missing_pinned_refuses(self) -> None:
+        spec = json.loads(SPEC_PATH.read_text())
+        rough_sig = _sig('ability', 'roughskin', handlers=['onDamagingHit'])
+        tackle_sig = _sig('move', 'tackle', facts={'target': 'normal', 'flags': {}, 'pp': 35})
+        rows = [
+            {'variant_id': 'sharpedo-1', 'species': 'Sharpedo', 'index': 1, 'ability': 'roughskin', 'item': '', 'types': ['Water', 'Dark'], 'moves': ['tackle']},
+            {'variant_id': 'sharpedo-2', 'species': 'Sharpedo', 'index': 2, 'ability': 'roughskin', 'item': '', 'types': ['Water', 'Dark'], 'moves': ['tackle']},
+        ]
+        census = {
+            'rows': rows,
+            'tokens': {
+                'moves': {'tackle': {'rows': 2, 'signature': tackle_sig}},
+                'abilities': {'roughskin': {'rows': 2, 'signature': rough_sig}},
+                'items': {},
+            },
+        }
+        tackle_receipts = [
+            _receipt('population', 'MOVE_COST_TARGET', ctx, (('OURS', vid, 'tackle'),))
+            for ctx in ('pressure', 'plain')
+            for vid in ('sharpedo-1', 'sharpedo-2')
+        ]
+
+        # Valid pinned representative (sharpedo-2): fallback to sharpedo-1 refuses, sharpedo-2 passes.
+        al_ok = {
+            'schema': 'pokezero.a2.source_guard_allowlist.v1',
+            'entries': [
+                {'kind': 'move', 'id': 'tackle', 'signature_sha256': tackle_sig['sha256'], 'verdict': 'SUPPORTED',
+                 'obligations': [{'kind': 'slot', 'branches': ['MOVE_COST_TARGET'], 'contexts': ['pressure', 'plain'], 'role': 'OURS'}]},
+                {'kind': 'ability', 'id': 'roughskin', 'signature_sha256': rough_sig['sha256'], 'verdict': 'SUPPORTED',
+                 'obligations': [{
+                     'kind': 'holder', 'branches': ['INTERRUPT_CONTACT'], 'contexts': ['-'], 'role': 'FOE',
+                     'mechanism': 'contact recoil',
+                     'representative': {'class': 'roughskin', 'reason': 'identical recoil', 'selection': 'pinned:sharpedo-2'},
+                 }]},
+            ],
+        }
+        inv_ok = O.derive_obligation_inventory(census, spec, al_ok)
+        self.assertEqual(inv_ok['representatives'][0]['selected_variant_id'], 'sharpedo-2')
+        r_wrong = O.check_obligation_discharge(
+            inv_ok,
+            tackle_receipts + [_receipt('population', 'INTERRUPT_CONTACT', '-', (('FOE', 'sharpedo-1', None),))],
+        )
+        self.assertIn('REFUSE_ALLOWLIST_UNDISCHARGED_roughskin', r_wrong['refusals'])
+        r_good = O.check_obligation_discharge(
+            inv_ok,
+            tackle_receipts + [_receipt('population', 'INTERRUPT_CONTACT', '-', (('FOE', 'sharpedo-2', None),))],
+        )
+        self.assertEqual(r_good['refusals'], [])
+
+        # Missing pinned representative (sharpedo-999 not in census) refuses.
+        al_bad = json.loads(json.dumps(al_ok))
+        al_bad['entries'][1]['obligations'][0]['representative']['selection'] = 'pinned:sharpedo-999'
+        inv_bad = O.derive_obligation_inventory(census, spec, al_bad)
+        r_bad = O.check_obligation_discharge(
+            inv_bad,
+            tackle_receipts + [_receipt('population', 'INTERRUPT_CONTACT', '-', (('FOE', 'sharpedo-1', None),))],
+        )
+        self.assertIn('REFUSE_ALLOWLIST_UNDISCHARGED_roughskin', r_bad['refusals'])
+
+    def test_fixed_required_predicates_enforced(self) -> None:
+        census, spec, allowlist, registration = _build_fixture()
+        for entry in allowlist['entries']:
+            if entry['id'] == 'levitate':
+                entry['obligations'][0]['predicates'] = ['paid_but_failed', 'ability_block:levitate']
+        inv = O.derive_obligation_inventory(census, spec, allowlist, registration=registration)
+        receipts, impossible, witnesses = _receipts_and_impossible_for_inventory(inv)
+        # Missing one predicate refuses.
+        bad_receipts = [
+            _receipt(
+                'population', r.unit.branch, r.unit.context, r.unit.assignment,
+                semantic_witness='PAID_BUT_FAILED_LEVITATE',
+                predicates=('paid_but_failed',),
+            ) if r.unit.branch == 'PAID_BUT_FAILED/LEVITATE' else r
+            for r in receipts
+        ]
+        rep_bad = O.check_obligation_discharge(inv, bad_receipts, impossible=impossible, verified_witnesses=witnesses)
+        self.assertIn('REFUSE_ALLOWLIST_UNDISCHARGED_levitate', rep_bad['refusals'])
+        # Superset of predicates passes.
+        rep_ok = O.check_obligation_discharge(inv, receipts, impossible=impossible, verified_witnesses=witnesses)
+        self.assertEqual(rep_ok['refusals'], [])
+
+    def test_move_predicated_slot_mode_none_and_multi_role_holders(self) -> None:
+        """Verify slot_mode=none move branches (batonpass, curse, roar) and multi-role TRACE_PRESSURE."""
+        spec = json.loads(SPEC_PATH.read_text())
+        sigs = {
+            'batonpass': _sig('move', 'batonpass', facts={'target': 'self', 'selfSwitch': 'copyvolatile', 'flags': {}, 'pp': 40}),
+            'curse': _sig('move', 'curse', facts={'target': 'normal', 'nonGhostTarget': 'self', 'flags': {}, 'pp': 10}),
+            'roar': _sig('move', 'roar', facts={'target': 'normal', 'forceSwitch': True, 'flags': {}, 'pp': 20}),
+            'tackle': _sig('move', 'tackle', facts={'target': 'normal', 'flags': {}, 'pp': 35}),
+            'pressure': _sig('ability', 'pressure', calls=['deduct_pp_event']),
+            'trace': _sig('ability', 'trace', calls=['set_ability']),
+        }
+        rows = [
+            {'variant_id': 'suicune-1', 'species': 'Suicune', 'index': 1, 'ability': 'pressure', 'item': '', 'types': ['Water'], 'moves': ['tackle']},
+            {'variant_id': 'gardevoir-1', 'species': 'Gardevoir', 'index': 1, 'ability': 'trace', 'item': '', 'types': ['Psychic'], 'moves': ['tackle']},
+            {'variant_id': 'snorlax-1', 'species': 'Snorlax', 'index': 1, 'ability': 'blaze', 'item': '', 'types': ['Normal'], 'moves': ['curse', 'batonpass', 'roar']},
+        ]
+        blaze_sig = _sig('ability', 'blaze')
+        census = {
+            'rows': rows,
+            'tokens': {
+                'moves': {
+                    'batonpass': {'rows': 1, 'signature': sigs['batonpass']},
+                    'curse': {'rows': 1, 'signature': sigs['curse']},
+                    'roar': {'rows': 1, 'signature': sigs['roar']},
+                    'tackle': {'rows': 2, 'signature': sigs['tackle']},
+                },
+                'abilities': {
+                    'pressure': {'rows': 1, 'signature': sigs['pressure']},
+                    'trace': {'rows': 1, 'signature': sigs['trace']},
+                    'blaze': {'rows': 1, 'signature': blaze_sig},
+                },
+                'items': {},
+            },
+        }
+        allowlist = {
+            'schema': 'pokezero.a2.source_guard_allowlist.v1',
+            'entries': [
+                {'kind': 'move', 'id': 'batonpass', 'signature_sha256': sigs['batonpass']['sha256'], 'verdict': 'SUPPORTED',
+                 'obligations': [{'kind': 'slot', 'branches': ['SELF_EXIT_BATONPASS'], 'contexts': ['pressure', 'plain'], 'role': 'OURS'}]},
+                {'kind': 'move', 'id': 'curse', 'signature_sha256': sigs['curse']['sha256'], 'verdict': 'SUPPORTED',
+                 'obligations': [
+                     {'kind': 'slot', 'branches': ['CURSE_NONGHOST'], 'contexts': ['pressure', 'plain'], 'role': 'OURS'},
+                     {'kind': 'closed', 'closure': 'CURSE_GHOST'},
+                 ]},
+                {'kind': 'move', 'id': 'roar', 'signature_sha256': sigs['roar']['sha256'], 'verdict': 'SUPPORTED',
+                 'obligations': [
+                     {'kind': 'slot', 'branches': ['MOVE_COST_TARGET'], 'contexts': ['pressure', 'plain'], 'role': 'OURS'},
+                     {'kind': 'slot', 'branches': ['DRAG_ORDINARY'], 'contexts': ['-'], 'role': 'FOE'},
+                     {'kind': 'closed', 'closure': 'ACQUIRED_PRESSURE_FORCED_EXIT'},
+                 ]},
+                {'kind': 'move', 'id': 'tackle', 'signature_sha256': sigs['tackle']['sha256'], 'verdict': 'SUPPORTED',
+                 'obligations': [{'kind': 'slot', 'branches': ['MOVE_COST_TARGET'], 'contexts': ['pressure', 'plain'], 'role': 'OURS'}]},
+                {'kind': 'ability', 'id': 'pressure', 'signature_sha256': sigs['pressure']['sha256'], 'verdict': 'SUPPORTED',
+                 'obligations': [
+                     {'kind': 'holder', 'branches': ['PRESSURE_FOE_HOLDER'], 'contexts': ['-'], 'role': 'FOE', 'mechanism': 'foe pressure', 'representative': None},
+                     {'kind': 'holder', 'branches': ['TRACE_PRESSURE'], 'contexts': ['-'], 'role': 'OURS', 'mechanism': 'traced pressure donor', 'representative': None},
+                 ]},
+                {'kind': 'ability', 'id': 'trace', 'signature_sha256': sigs['trace']['sha256'], 'verdict': 'SUPPORTED',
+                 'obligations': [
+                     {'kind': 'holder', 'branches': ['TRACE_PRESSURE'], 'contexts': ['-'], 'role': 'FOE', 'mechanism': 'foe traces pressure', 'representative': None},
+                 ]},
+                {'kind': 'ability', 'id': 'blaze', 'signature_sha256': blaze_sig['sha256'], 'verdict': 'SUPPORTED',
+                 'obligations': [_inert_ob(blaze_sig['sha256'], ['snorlax-1'])]},
+            ],
+        }
+        inv = O.derive_obligation_inventory(census, spec, allowlist)
+        receipts, impossible, witnesses = _receipts_and_impossible_for_inventory(inv)
+        rep = O.check_obligation_discharge(inv, receipts, impossible=impossible, verified_witnesses=witnesses)
+        self.assertEqual(rep['refusals'], [], rep)
+        self.assertEqual(rep['counts']['closed'], 2)
+        # Drop TRACE_PRESSURE receipt -> BOTH trace and pressure must refuse!
+        no_trace = [r for r in receipts if r.unit.branch != 'TRACE_PRESSURE']
+        rep2 = O.check_obligation_discharge(inv, no_trace, impossible=impossible, verified_witnesses=witnesses)
+        self.assertIn('REFUSE_ALLOWLIST_UNDISCHARGED_trace', rep2['refusals'])
+        self.assertIn('REFUSE_ALLOWLIST_UNDISCHARGED_pressure', rep2['refusals'])
+
     def test_reopened_closure_refuses(self) -> None:
         census, spec, allowlist, registration = _build_fixture(include_primary_freeze_move=True)
         inv = O.derive_obligation_inventory(census, spec, allowlist, registration=registration)
