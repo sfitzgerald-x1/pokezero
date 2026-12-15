@@ -156,8 +156,18 @@ class CarryDonationTests(unittest.TestCase):
         current=Path(b.__file__).read_bytes()
         def functions(payload):return {n.name:ast.dump(n,include_attributes=False)for n in ast.walk(ast.parse(payload))if isinstance(n,ast.FunctionDef)}
         old,new=functions(base),functions(current)
+        # Main's own inherited change, declared apart rather than skipped: request_seats became the request law's
+        # re-export on main in 81dbd9dd3, after the pin. It must differ from the pin and equal that commit's body exactly.
+        inherited={'request_seats':'81dbd9dd3c4bd9ef02373aaba46392c650e0a016'}
+        # Each function is its own subtest: one function's difference never stops the check of the functions after it.
         for name in('run_actor','select_rows','request_seats','physical_actions','sample_keys','retire','initialize','summary','advance','chunk','body'):
-            self.assertEqual(old[name],new[name],name)
+            with self.subTest(function=name):
+                if name in inherited:
+                    ref=functions(subprocess.check_output(['git','show',inherited[name]+':gpu_engine/benchmark_device_selfplay.py'],cwd=Path(__file__).parents[1]))
+                    self.assertNotEqual(old[name],new[name],name)
+                    self.assertEqual(ref[name],new[name],name)
+                else:
+                    self.assertEqual(old[name],new[name],name)
 
 
 if __name__=='__main__':unittest.main()
