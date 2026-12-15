@@ -55,230 +55,34 @@ REGISTERED: dict[str, tuple[str, Any]] = {}
 EXECUTED: set[str] = set()
 
 # field -> (activation predicate over the recorded simulator log, consequence keys compared with the engine).
-# A field's predicate states, from the simulator's own protocol lines, that the rule really fired; it is
-# reviewed with the witness that first needs it. A field without one cannot be witnessed.
-
-def _split_battles(log: list[str]) -> list[list[str]]:
-    starts = [i for i, line in enumerate(log) if line == '|start']
-    if not starts:
-        return []
-    ends = starts[1:] + [len(log)]
-    return [log[a:b] for a, b in zip(starts, ends)]
-
-
-def _turn_segments(battle: list[str]) -> list[list[str]]:
-    """Split one battle log into segments: index 0 is startup (before |turn|1), index k is turn k."""
-    marks = [i for i, line in enumerate(battle) if line.startswith('|turn|')]
-    if not marks:
-        return [battle]
-    segs = [battle[:marks[0]]]
-    for a, b in zip(marks, marks[1:] + [len(battle)]):
-        segs.append(battle[a:b])
-    return segs
-
-
-def _slot_of(ident: str) -> str:
-    return ident.split(':', 1)[0].strip()
-
-
-def _species_of(ident: str) -> str:
-    return ident.split(':', 1)[1].strip() if ':' in ident else ''
-
-
-def _ability_weather_setters(lines: list[str]) -> list[tuple[str, str]]:
-    """Ordered (weather, side_slot) pairs for |-weather|<W>|[from] ability: ...|[of] <ident> lines."""
-    out = []
-    for line in lines:
-        if not line.startswith('|-weather|'):
-            continue
-        parts = line.split('|')
-        if len(parts) < 5:
-            continue
-        weather = parts[2]
-        from_part = next((p for p in parts[3:] if p.startswith('[from] ability:')), None)
-        of_part = next((p for p in parts[3:] if p.startswith('[of] ')), None)
-        if from_part and of_part:
-            out.append((weather, _slot_of(of_part[5:])))
-    return out
-
-
-def _replacement_phases(battle: list[str]) -> list[list[str]]:
-    """Post-double-faint replacement slices within turn >= 1 segments (from first |faint| to segment end)."""
-    out = []
-    for seg in _turn_segments(battle)[1:]:
-        faints = [i for i, line in enumerate(seg) if line.startswith('|faint|')]
-        if len(faints) >= 2:
-            out.append(seg[faints[0]:])
-    return out
-
-
-def _activated_white_herb_entry_drop(log: list[str]) -> bool:
-    for battle in _split_battles(log):
-        for seg in _turn_segments(battle)[1:]:
-            intimidated = None
-            restored = False
-            for line in seg:
-                parts = line.split('|')
-                if line.startswith('|-ability|') and len(parts) >= 4 and parts[3] == 'Intimidate':
-                    intimidated = _slot_of(parts[2])
-                elif intimidated and line.startswith('|-unboost|') and len(parts) >= 4 and parts[3] == 'atk':
-                    holder = _slot_of(parts[2])
-                    if holder != intimidated:
-                        intimidated = holder
-                elif intimidated and line.startswith('|-enditem|') and len(parts) >= 4 and parts[3] == 'White Herb':
-                    if _slot_of(parts[2]) == intimidated:
-                        restored = True
-                elif restored and line.startswith('|-clearnegativeboost|') and len(parts) >= 3:
-                    if _slot_of(parts[2]) == intimidated:
-                        # Confirm the holder attacks afterwards in the same turn.
-                        idx = seg.index(line)
-                        if any(l.startswith(f'|move|{intimidated}:') for l in seg[idx + 1:]):
-                            return True
-    return False
-
-
-def _activated_simultaneous_weather(log: list[str]) -> bool:
-    battles = _split_battles(log)
-    if len(battles) != 1:
-        return False
-    for phase in _replacement_phases(battles[0]):
-        if any('|0 fnt|[from] Spikes' in line for line in phase):
-            continue
-        setters = _ability_weather_setters(phase)
-        if len(setters) >= 2 and len({s for _, s in setters}) >= 2 and len({w for w, _ in setters}) >= 2:
-            return True
-    return False
-
-
-def _activated_forecast_with_suppressor(log: list[str]) -> bool:
-    has_forecast_forme = False
-    has_suppressor = False
-    for battle in _split_battles(log):
-        for phase in _replacement_phases(battle):
-            switches = [_slot_of(l.split('|')[2]) for l in phase if l.startswith('|switch|') and len(l.split('|')) >= 3]
-            if len(set(switches)) >= 2 and any(
-                l.startswith('|-formechange|') and '|Castform-' in l and '[from] ability: Forecast' in l
-                for l in phase
-            ):
-                has_forecast_forme = True
-        if any(
-            'suppressed by Air Lock' in line
-            or (line.startswith('|-ability|') and ('|Cloud Nine' in line or '|Air Lock' in line))
-            for line in battle
-        ):
-            has_suppressor = True
-    return has_forecast_forme and has_suppressor
-
-
-def _activated_tied_switch_in_sorts(log: list[str]) -> bool:
-    battles = _split_battles(log)
-    if len(battles) < 2:
-        return False
-    orders = set()
-    for battle in battles:
-        startup = _turn_segments(battle)[0]
-        setters = _ability_weather_setters(startup)
-        if len(setters) >= 2:
-            orders.add(tuple(side for _, side in setters[:2]))
-    return ('p1a', 'p2a') in orders and ('p2a', 'p1a') in orders
-
-
-def _activated_spikes_ko_replacement(log: list[str]) -> bool:
-    for battle in _split_battles(log):
-        for phase in _replacement_phases(battle):
-            ko_side = None
-            replaced_same_side = False
-            for line in phase:
-                parts = line.split('|')
-                if ko_side is None and line.startswith('|-damage|') and '|0 fnt|[from] Spikes' in line:
-                    ko_side = _slot_of(parts[2])
-                elif ko_side is not None and not replaced_same_side and line.startswith('|switch|'):
-                    if _slot_of(parts[2]) == ko_side:
-                        replaced_same_side = True
-                    else:
-                        break
-                elif replaced_same_side and line.startswith('|switch|'):
-                    if _slot_of(parts[2]) != ko_side:
-                        return True
-    return False
-
-
-def _activated_entry_ability_after_hazard_ko(log: list[str]) -> bool:
-    for battle in _split_battles(log):
-        for phase in _replacement_phases(battle):
-            first_entrant = None
-            ko_side = None
-            replacement_in = False
-            for line in phase:
-                parts = line.split('|')
-                if first_entrant is None and line.startswith('|switch|'):
-                    first_entrant = _slot_of(parts[2])
-                elif first_entrant is not None and ko_side is None and line.startswith('|-damage|') and '|0 fnt|[from] Spikes' in line:
-                    side = _slot_of(parts[2])
-                    if side != first_entrant:
-                        ko_side = side
-                elif ko_side is not None and not replacement_in and line.startswith('|switch|'):
-                    if _slot_of(parts[2]) == ko_side:
-                        replacement_in = True
-                elif replacement_in and line.startswith('|-ability|') and len(parts) >= 4:
-                    if _slot_of(parts[2]) == first_entrant and parts[3] in ('Intimidate', 'Trace'):
-                        return True
-    return False
-
-
-def _activated_sleep_skipped_time_refund(log: list[str]) -> bool:
-    for battle in _split_battles(log):
-        sleeper = None
-        used_sleep_talk = False
-        for line in battle:
-            parts = line.split('|')
-            if line.startswith('|-status|') and len(parts) >= 4 and parts[3] == 'slp':
-                sleeper = (_slot_of(parts[2]), _species_of(parts[2]))
-                used_sleep_talk = False
-            elif sleeper and line.startswith('|move|') and len(parts) >= 4 and parts[3] == 'Sleep Talk':
-                if (_slot_of(parts[2]), _species_of(parts[2])) == sleeper:
-                    used_sleep_talk = True
-            elif sleeper and used_sleep_talk and line.startswith('|switch|') and len(parts) >= 3:
-                if _slot_of(parts[2]) == sleeper[0] and _species_of(parts[2]) != sleeper[1]:
-                    return True
-    return False
-
-
-ACTIVATION: dict[str, tuple[Callable[[list[str]], bool], tuple[str, ...]]] = {
-    'white_herb_entry_drop': (
-        _activated_white_herb_entry_drop,
-        ('holder_item_after_step0', 'holder_boosts_after_step0', 'target_hp_after_step0'),
-    ),
-    'simultaneous_weather': (
-        _activated_simultaneous_weather,
-        ('weather_after_entry', 'hp_after_exchange'),
-    ),
-    'forecast_with_suppressor': (
-        _activated_forecast_with_suppressor,
-        ('castform_types_after_entry', 'target_hp_after_weatherball'),
-    ),
-    'tied_switch_in_sorts': (
-        _activated_tied_switch_in_sorts,
-        ('weather_by_tie_order', 'hp_by_tie_order'),
-    ),
-    'spikes_ko_replacement': (
-        _activated_spikes_ko_replacement,
-        ('active_after_ko', 'requested_seats_after_ko', 'active_after_replacement',
-         'weather_after_replacement', 'p2_entrant_hp_after_replacement'),
-    ),
-    'entry_ability_after_hazard_ko': (
-        _activated_entry_ability_after_hazard_ko,
-        ('replacement_boosts_after_entry', 'faster_entrant_hp_after_exchange'),
-    ),
-    'sleep_skipped_time_refund': (
-        _activated_sleep_skipped_time_refund,
-        ('bench_sleep_time_after_switch_out', 'active_sleep_time_after_reentry'),
-    ),
-}
+# A field's predicate states, from the simulator's own protocol lines, that the rule really fired. Each part
+# registers its fields' predicates from its own witness module with register_activation, never by editing this
+# file; a field without one cannot be witnessed, and a second registration is refused.
+ACTIVATION: dict[str, tuple[Callable[[list[str]], bool], tuple[str, ...]]] = {}
+ACTIVATION_OWNER: dict[str, str] = {}    # field -> the module that registered its predicate (register_activation)
 
 
 class WitnessError(AssertionError):
     pass
+
+
+def register_activation(field, predicate, consequence_keys):
+    """Register a rule's activation predicate and consequence keys, once, from the part's own witness module.
+
+    The predicate takes the recorded simulator log (a list of protocol lines) and states that the rule really
+    fired; the keys name the engine consequences compared with the recorded truth. A second registration for the
+    same field is refused, so exactly one module owns each field's predicate."""
+    if field not in rr.FIELD_NAMES:
+        raise WitnessError(f'{field!r} is not a registry field')
+    if field in ACTIVATION:
+        raise WitnessError(f'{field}: an activation predicate is already registered by {ACTIVATION_OWNER[field]}')
+    if not callable(predicate) or type(consequence_keys) is not tuple or not consequence_keys \
+            or any(type(k) is not str for k in consequence_keys):
+        raise WitnessError(f'{field}: register a callable predicate and a non-empty tuple of consequence keys')
+    import inspect
+    caller = inspect.stack()[1].frame.f_globals.get('__name__', '?')
+    ACTIVATION[field] = (predicate, consequence_keys)
+    ACTIVATION_OWNER[field] = caller
 
 
 def _test_id(case) -> str:
@@ -387,13 +191,53 @@ def _module_path(obj):
     return Path(module.__file__).resolve().relative_to(ROOT).as_posix()
 
 
+def _site_calls(site, production):
+    """True when the site module calls the production callable by name: it imports the callable, or the module
+    defining it, and refers to the callable's name."""
+    import ast
+    tree = ast.parse((ROOT / site).read_text())
+    name, module = production.__name__, production.__module__
+    imported_name = imported_module = False
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name == name and (node.module or '').split('.')[-1] == module.split('.')[-1]:
+                    imported_name = True
+                if alias.name == module.split('.')[-1]:
+                    imported_module = True
+        elif isinstance(node, ast.Import):
+            imported_module |= any(alias.name == module for alias in node.names)
+    used = any((isinstance(n, ast.Attribute) and n.attr == name) or (isinstance(n, ast.Name) and n.id == name)
+               for n in ast.walk(tree))
+    return used and (imported_name or imported_module)
+
+
 def _check_callable(site, dotted, used):
+    """The registered production callable, checked by identity: the witness used that very object, and it is
+    defined in the site module or called by name from it."""
     production = resolve(dotted)
     if used is not production:
         raise WitnessError(f'the witness used {used!r}, not the registered production callable {dotted}')
-    if _module_path(production) != site:
-        raise WitnessError(f'{dotted} is defined in {_module_path(production)}, not in the site {site}')
+    if _module_path(production) != site and not _site_calls(site, production):
+        raise WitnessError(f'{dotted} is neither defined in nor called by the site {site}')
     return production
+
+
+def _same(a, b):
+    """Equality for plain values and array-valued outputs (NumPy and JAX arrays, nested tuples, lists, dicts)."""
+    try:
+        import numpy as np
+    except ImportError:
+        np = None
+    if np is not None and (hasattr(a, '__array__') or hasattr(b, '__array__')):
+        return np.shape(a) == np.shape(b) and bool(np.array_equal(np.asarray(a), np.asarray(b)))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_same(a[k], b[k]) for k in a)
+    if isinstance(a, (tuple, list)) and isinstance(b, (tuple, list)):
+        if type(a) is not type(b) and not (hasattr(a, '_fields') or hasattr(b, '_fields')):
+            return False
+        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b))
+    return a == b
 
 
 def _head(root):
@@ -425,6 +269,8 @@ class RevisionInvariantCase(NamedTuple):
     expected: Any                       # the independently expected site output on the discriminating case
     control_input: Any                  # a genuine change to the site's input
     control_expected: Any               # the site output it must produce (different from expected)
+    call: Any = None                    # (function, site input) -> output, for a callable taking several arguments
+    view: Any = None                    # output -> the part of it the site decides (arrays are compared exactly)
 
 
 def revision_invariant_witness(site, callable):
@@ -436,20 +282,23 @@ def _invariant(case, key, outcome, roots=None):
     if not isinstance(outcome, RevisionInvariantCase):
         raise WitnessError(f'{site}: the witness must return a RevisionInvariantCase')
     fn = _check_callable(site, dotted, outcome.function)
+    call = outcome.call or (lambda f, x: f(x))
+    view = outcome.view or (lambda y: y)
+    run = lambda x: view(call(fn, copy.deepcopy(x)))
     roots = simulator_checkouts() if roots is None else roots
     recorded = {r: outcome.record(r, roots[r]) for r in rr.DESCRIBED_REVISIONS}
     raws = [recorded[r][0] for r in rr.DESCRIBED_REVISIONS]
-    if raws[0] == raws[1]:
-        raise WitnessError(f'{site}: the case does not discriminate; both simulators recorded {raws[0]!r}')
-    outputs = [fn(copy.deepcopy(recorded[r][1])) for r in rr.DESCRIBED_REVISIONS]
-    if outputs[0] != outputs[1]:
-        raise WitnessError(f'{site}: the site differs between the revisions: {outputs[0]!r} / {outputs[1]!r}')
-    if outputs[0] != outcome.expected:
+    if _same(raws[0], raws[1]):
+        raise WitnessError(f'{site}: the case does not discriminate; both simulators recorded the same outcome')
+    outputs = [run(recorded[r][1]) for r in rr.DESCRIBED_REVISIONS]
+    if not _same(outputs[0], outputs[1]):
+        raise WitnessError(f'{site}: the site differs between the revisions')
+    if not _same(outputs[0], outcome.expected):
         raise WitnessError(f'{site}: the site gives {outputs[0]!r}, expected {outcome.expected!r}')
-    if outcome.control_expected == outcome.expected:
+    if _same(outcome.control_expected, outcome.expected):
         raise WitnessError(f'{site}: the positive control expects no change')
-    control = fn(copy.deepcopy(outcome.control_input))
-    if control != outcome.control_expected:
+    control = run(outcome.control_input)
+    if not _same(control, outcome.control_expected):
         raise WitnessError(f'{site}: the positive control gives {control!r}, expected {outcome.control_expected!r}')
 
 
@@ -462,6 +311,7 @@ class WireFoldCase(NamedTuple):
     fold: Callable[[Any, Any, Any], Any]  # (site callable, decision, fixed inputs) -> the site's output
     fixed: Any                          # every other input to the site, held fixed
     expected: dict                      # revision -> the site's exact expected output
+    view: Any = None                    # output -> the part of it the site decides (arrays are compared exactly)
 
 
 def wire_fold_witness(site, callable, upstream, upstream_callable, field):
@@ -478,11 +328,12 @@ def _wire(case, key, outcome):
     if len(set(values.values())) != 2:
         raise WitnessError(f'{field}: the two revisions do not differ')
     decisions = {r: outcome.decide(up, rr.described_rules(r)) for r in rr.DESCRIBED_REVISIONS}
-    if decisions[rr.DESCRIBED_REVISIONS[0]] == decisions[rr.DESCRIBED_REVISIONS[1]]:
+    if _same(decisions[rr.DESCRIBED_REVISIONS[0]], decisions[rr.DESCRIBED_REVISIONS[1]]):
         raise WitnessError(f'{upstream}: the upstream decision does not change with the rule')
+    view = outcome.view or (lambda y: y)
     for r in rr.DESCRIBED_REVISIONS:
-        got = outcome.fold(fn, decisions[r], copy.deepcopy(outcome.fixed))
-        if got != outcome.expected.get(r):
+        got = view(outcome.fold(fn, decisions[r], copy.deepcopy(outcome.fixed)))
+        if not _same(got, outcome.expected.get(r)):
             raise WitnessError(f'{site}: with the {r[:8]} decision the site gives {got!r}, expected '
                                f'{outcome.expected.get(r)!r}')
 
