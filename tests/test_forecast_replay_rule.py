@@ -266,6 +266,10 @@ class ForecastReplayRuleTests(unittest.TestCase):
             patch('pokezero.local_showdown.load_gen3_randbat_source_cached', return_value=self.source.original),
             patch('pokezero.local_showdown.load_showdown_dex_cached', return_value=self.dex),
             patch('pokezero.local_showdown.checkout_simulator_revision', return_value=revision),
+            # The replay parser reads its world from the contract (world_rules); this fixture's contract is the
+            # champion's, so the captured world is bound to the requested revision here, as the belief engine is
+            # above: a world whose replay and belief revisions disagree is refused by name.
+            patch('pokezero.replay_rules.world_rules', return_value=rr.described_rules(revision)),
         ):
             public = capture_root(
                 config=self.config,
@@ -276,6 +280,9 @@ class ForecastReplayRuleTests(unittest.TestCase):
                 seed=7,
             )
         self.assertEqual(public.context.public_materialization_state.belief_engine.simulator_revision, revision)
+        # The replay parser's world is the belief engine's: the world_rules patch cannot mask a disagreement.
+        self.assertEqual(public.context.public_materialization_state.replay.simulator_revision,
+                         public.context.public_materialization_state.belief_engine.simulator_revision)
         return public
 
     def _materialize_protocol(self, lines, last_packet, owner, p1_names, p2_names, *, revision):
