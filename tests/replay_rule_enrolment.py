@@ -877,7 +877,15 @@ KERNEL_WITNESSES = {
 # Every witness test the enrolment relies on (kernel witnesses, the census, revision-invariant and wire-fold
 # witnesses), by unittest id. The enrolment test runs them with the standard runner: each must be a decorated
 # witness and must succeed without a skip.
-WITNESS_TESTS = ()
+WITNESS_TESTS = (
+    'tests.test_gpu_engine_switch_in_kernel_witnesses.SwitchInKernelWitnessTests.test_white_herb_entry_drop',
+    'tests.test_gpu_engine_switch_in_kernel_witnesses.SwitchInKernelWitnessTests.test_simultaneous_weather',
+    'tests.test_gpu_engine_switch_in_kernel_witnesses.SwitchInKernelWitnessTests.test_forecast_with_suppressor',
+    'tests.test_gpu_engine_switch_in_kernel_witnesses.SwitchInKernelWitnessTests.test_tied_switch_in_sorts',
+    'tests.test_gpu_engine_switch_in_kernel_witnesses.SwitchInKernelWitnessTests.test_spikes_ko_replacement',
+    'tests.test_gpu_engine_switch_in_kernel_witnesses.SwitchInKernelWitnessTests.test_entry_ability_after_hazard_ko',
+    'tests.test_gpu_engine_switch_in_kernel_witnesses.SwitchInKernelWitnessTests.test_sleep_skipped_time_refund',
+)
 
 # Required sites accepted as identical at both simulator revisions: exactly these, a reviewed list. Each row names
 # a registered revision_invariant_witness test (tests/replay_rule_witness.py).
