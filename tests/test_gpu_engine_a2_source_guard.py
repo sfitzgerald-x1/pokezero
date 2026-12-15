@@ -176,7 +176,7 @@ def _max_pp(key: str) -> int:
 
 def _compare_v3(job, result, rows_by_vid, readers, *, holder=True):
     branch = 'PRESSURE_FOE_HOLDER' if holder else 'PRESSURE_FOE_NONHOLDER'
-    unit = R.UnitIdentity(role='obligation', branch=branch, context='-', assignment=())
+    unit = R.UnitIdentity(role='population', branch=branch, context='-', assignment=())
     expectation = R.derive_unit_expectation(unit, job, result, rows_by_vid)
     with mock.patch.object(R, '_ROWS', rows_by_vid), \
          mock.patch.object(R, '_READERS', readers), \
