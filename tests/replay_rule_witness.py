@@ -461,13 +461,89 @@ def _invariant(site, callable, scenario, sha256, build, view, expected, control,
 
 
 def wire_fold_witness(site, *, callable, upstream, upstream_callable, field, decision, view, expected, args=(),
-                      kwargs=None, upstream_args=(), upstream_kwargs=None, rules_kwarg='rules'):
+                      kwargs=None, upstream_args=(), upstream_kwargs=None, rules_kwarg='rules',
+                      site_rules_kwarg=None):
     data = dict(site=site, callable=callable, upstream=upstream, upstream_callable=upstream_callable, field=field,
                 decision=decision, view=view, expected=expected, args=tuple(args), kwargs=dict(kwargs or {}),
                 upstream_args=tuple(upstream_args), upstream_kwargs=dict(upstream_kwargs or {}),
                 rules_kwarg=rules_kwarg)
+    if site_rules_kwarg is not None:
+        # End to end, for a RAISING_WIRE_ROWS row only: the site's own entry receives the revision's record and the
+        # decision flows to it internally; there is no decision slot and no upstream input.
+        data = dict(data, site_rules_kwarg=site_rules_kwarg)
     _data_only(data, f'{site} wire-fold witness')
-    return _witness('wire', (site, callable, upstream, upstream_callable, field), lambda: _wire(**data))
+    check = _wire_end_to_end if site_rules_kwarg is not None else _wire
+    return _witness('wire', (site, callable, upstream, upstream_callable, field), lambda: check(**data))
+
+
+def _reached(code, rules_kwarg, record, call):
+    """Run call() and report whether a frame of `code` was entered with `record` as its rules keyword."""
+    import sys
+    seen = []
+
+    def profile(frame, event, arg):
+        if event == 'call' and frame.f_code is code:
+            seen.append(frame.f_locals.get(rules_kwarg) is record)
+
+    previous = sys.getprofile()
+    sys.setprofile(profile)
+    try:
+        return call(), any(seen)
+    except Exception as error:                           # noqa: BLE001 - the consequence under test
+        error.__witness_reached__ = any(seen)
+        raise
+    finally:
+        sys.setprofile(previous)
+
+
+def _wire_end_to_end(site, callable, upstream, upstream_callable, field, decision, view, expected, args, kwargs,
+                     upstream_args, upstream_kwargs, rules_kwarg, site_rules_kwarg):
+    from tests import replay_rule_enrolment as table
+    if (field, site) not in tuple(getattr(table, 'RAISING_WIRE_ROWS', ())):
+        raise WitnessError(f'{site}: the end-to-end form is allowed only for a row in RAISING_WIRE_ROWS')
+    fn, up = production(callable), production(upstream_callable)
+    if _module_path(fn) != site or _module_path(up) != upstream:
+        raise WitnessError(f'{site}: the site and upstream callables must be defined in the site and upstream modules')
+    viewer = _bound('view', site, view).function
+    for name in (rules_kwarg, site_rules_kwarg):
+        if type(name) is not str or not name.isidentifier():
+            raise WitnessError(f'{site}: a rules keyword is named by an identifier')
+    if decision is not None or upstream_args or upstream_kwargs:
+        raise WitnessError(f'{site}: the end-to-end form takes no decision slot and no upstream inputs')
+    if site_rules_kwarg in kwargs:
+        raise WitnessError(f'{site}: "{site_rules_kwarg}" is reserved for the registry record')
+    if set(expected) != set(rr.DESCRIBED_REVISIONS) or _same(*(expected[r] for r in rr.DESCRIBED_REVISIONS)):
+        raise WitnessError(f'{site}: expected outputs must give both revisions, and they must differ')
+    refusals = {r: _refusal_expected(expected[r]) for r in rr.DESCRIBED_REVISIONS}
+    if sum(1 for v in refusals.values() if v) != 1:
+        raise WitnessError(f'{site}: the end-to-end form expects a refusal at exactly one revision')
+    for r in rr.DESCRIBED_REVISIONS:
+        record = rr.described_rules(r)
+        a, kw = list(copy.deepcopy(args)), copy.deepcopy(kwargs)
+        kw[site_rules_kwarg] = record
+        try:
+            output, reached = _reached(up.__code__, rules_kwarg, record, lambda: fn(*a, **kw))
+            outcome = ('value', viewer(output))
+        except WitnessError:
+            raise
+        except Exception as error:                       # noqa: BLE001 - the consequence under test
+            reached, outcome = getattr(error, '__witness_reached__', False), ('raised', error)
+        if not reached:
+            raise WitnessError(f'{site}: at {r[:8]} the site path does not reach {upstream_callable} with that '
+                               f'revision\'s record')
+        if refusals[r] is not None:
+            error_type, match = refusals[r]
+            if outcome[0] != 'raised':
+                raise WitnessError(f'{site}: at {r[:8]} the path returns {outcome[1]!r}, expected a '
+                                   f'{error_type.__name__}')
+            if type(outcome[1]) is not error_type or not re.search(match, str(outcome[1])):
+                raise WitnessError(f'{site}: at {r[:8]} the path raises {type(outcome[1]).__name__}: {outcome[1]}, '
+                                   f'expected {error_type.__name__} matching {match!r}')
+        elif outcome[0] != 'value':
+            raise WitnessError(f'{site}: at {r[:8]} the path raises {type(outcome[1]).__name__}: {outcome[1]}, '
+                               f'where a value is expected')
+        elif not _same(outcome[1], expected[r]):
+            raise WitnessError(f'{site}: at {r[:8]} the site gives {outcome[1]!r}, expected {expected[r]!r}')
 
 
 def _wire(site, callable, upstream, upstream_callable, field, decision, view, expected, args, kwargs, upstream_args,

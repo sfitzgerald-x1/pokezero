@@ -515,6 +515,28 @@ def _always_refusing(rules):
     raise ValueError('the source is ambiguous')
 
 
+def _refusing_named(*, replay_rules):
+    """An upstream decision taking its record as replay_rules, refusing at the successor's rule."""
+    return _refusing_upstream(replay_rules)
+
+
+def _site_entry(payload, *, replay_rules):
+    """A site entry whose decision flows internally from the upstream."""
+    return payload - _refusing_named(replay_rules=replay_rules)
+
+
+def _site_shortcut(payload, *, replay_rules):
+    """A counterexample: a site that reproduces the refusal without reaching the upstream."""
+    if replay_rules.pressure_extra_pp != rr.described_rules(rr.CHAMPION_REVISION).pressure_extra_pp:
+        raise ValueError('the source is ambiguous')
+    return payload - 1
+
+
+def _site_fixed_record(payload, *, replay_rules):
+    """A counterexample: a site that reaches the upstream, but always with the champion's record."""
+    return payload - _refusing_named(replay_rules=rr.described_rules(rr.CHAMPION_REVISION))
+
+
 def _upstream_charge_named(*, replay_rules):
     """An upstream taking its record under another keyword."""
     return _upstream_charge(replay_rules)
@@ -986,6 +1008,43 @@ class WireFoldHelperTests(_Isolated):
                                     successor: {'raises': SELF_MODULE + '._fold_charge', 'match': 'ambiguous'}})
         with self.assertRaisesRegex(witness.WitnessError, 'named reason'):
             self.refusing(expected={rr.CHAMPION_REVISION: 9, successor: {'raises': 'builtins.ValueError'}})
+
+    def end_to_end(self, rows=(('pressure_extra_pp', SELF),), **change):
+        from unittest import mock
+        from tests import replay_rule_enrolment as table
+        successor = [r for r in rr.DESCRIBED_REVISIONS if r != rr.CHAMPION_REVISION][0]
+        data = dict(site=SELF, callable=SELF_MODULE + '._site_entry', upstream=SELF,
+                    upstream_callable=SELF_MODULE + '._refusing_named', field='pressure_extra_pp', decision=None,
+                    view='same', args=(10,), kwargs={}, upstream_args=(), upstream_kwargs={},
+                    rules_kwarg='replay_rules', site_rules_kwarg='replay_rules',
+                    expected={rr.CHAMPION_REVISION: 9,
+                              successor: {'raises': 'builtins.ValueError', 'match': 'ambiguous'}})
+        data.update(change)
+        with mock.patch.object(table, 'RAISING_WIRE_ROWS', rows):
+            return witness._wire_end_to_end(**data)
+
+    def test_end_to_end_a_value_and_a_named_refusal_through_the_upstream_are_accepted(self):
+        self.assertIsNone(self.end_to_end())
+
+    def test_end_to_end_a_site_whose_path_does_not_reach_the_upstream_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'does not reach'):
+            self.end_to_end(callable=SELF_MODULE + '._site_shortcut')
+        with self.assertRaisesRegex(witness.WitnessError, 'does not reach'):
+            self.end_to_end(callable=SELF_MODULE + '._site_fixed_record')
+
+    def test_end_to_end_is_only_for_a_listed_row_with_one_refusal(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'RAISING_WIRE_ROWS'):
+            self.end_to_end(rows=())
+        with self.assertRaisesRegex(witness.WitnessError, 'exactly one revision'):
+            self.end_to_end(expected={r: 9 + i for i, r in enumerate(rr.DESCRIBED_REVISIONS)})
+        with self.assertRaisesRegex(witness.WitnessError, 'no decision slot'):
+            self.end_to_end(decision=0)
+
+    def test_end_to_end_a_different_reason_is_refused(self):
+        successor = [r for r in rr.DESCRIBED_REVISIONS if r != rr.CHAMPION_REVISION][0]
+        with self.assertRaisesRegex(witness.WitnessError, 'expected ValueError matching'):
+            self.end_to_end(expected={rr.CHAMPION_REVISION: 9,
+                                      successor: {'raises': 'builtins.ValueError', 'match': 'unrelated'}})
 
     def test_callables_outside_the_named_modules_are_refused(self):
         with self.assertRaisesRegex(witness.WitnessError, 'defined in the site and upstream'):
