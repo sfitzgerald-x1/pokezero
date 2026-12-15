@@ -462,17 +462,19 @@ def _invariant(site, callable, scenario, sha256, build, view, expected, control,
 
 def wire_fold_witness(site, *, callable, upstream, upstream_callable, field, decision, view, expected, args=(),
                       kwargs=None, upstream_args=(), upstream_kwargs=None, rules_kwarg='rules',
-                      site_rules_kwarg=None):
+                      scenario=None, sha256=None, build=None):
     data = dict(site=site, callable=callable, upstream=upstream, upstream_callable=upstream_callable, field=field,
                 decision=decision, view=view, expected=expected, args=tuple(args), kwargs=dict(kwargs or {}),
                 upstream_args=tuple(upstream_args), upstream_kwargs=dict(upstream_kwargs or {}),
                 rules_kwarg=rules_kwarg)
-    if site_rules_kwarg is not None:
-        # End to end, for a RAISING_WIRE_ROWS row only: the site's own entry receives the revision's record and the
-        # decision flows to it internally; there is no decision slot and no upstream input.
-        data = dict(data, site_rules_kwarg=site_rules_kwarg)
+    end_to_end = build is not None
+    if end_to_end:
+        # End to end, for a RAISING_WIRE_ROWS row only: the site's own entry runs on each revision's recorded input,
+        # which carries the revision; the decision flows to it internally. No decision slot, no fixed or upstream
+        # inputs.
+        data = dict(data, scenario=scenario, sha256=sha256, build=build)
     _data_only(data, f'{site} wire-fold witness')
-    check = _wire_end_to_end if site_rules_kwarg is not None else _wire
+    check = _wire_end_to_end if end_to_end else _wire
     return _witness('wire', (site, callable, upstream, upstream_callable, field), lambda: check(**data))
 
 
@@ -497,7 +499,7 @@ def _reached(code, rules_kwarg, record, call):
 
 
 def _wire_end_to_end(site, callable, upstream, upstream_callable, field, decision, view, expected, args, kwargs,
-                     upstream_args, upstream_kwargs, rules_kwarg, site_rules_kwarg):
+                     upstream_args, upstream_kwargs, rules_kwarg, scenario, sha256, build):
     from tests import replay_rule_enrolment as table
     if (field, site) not in tuple(getattr(table, 'RAISING_WIRE_ROWS', ())):
         raise WitnessError(f'{site}: the end-to-end form is allowed only for a row in RAISING_WIRE_ROWS')
@@ -505,13 +507,19 @@ def _wire_end_to_end(site, callable, upstream, upstream_callable, field, decisio
     if _module_path(fn) != site or _module_path(up) != upstream:
         raise WitnessError(f'{site}: the site and upstream callables must be defined in the site and upstream modules')
     viewer = _bound('view', site, view).function
-    for name in (rules_kwarg, site_rules_kwarg):
-        if type(name) is not str or not name.isidentifier():
-            raise WitnessError(f'{site}: a rules keyword is named by an identifier')
-    if decision is not None or upstream_args or upstream_kwargs:
-        raise WitnessError(f'{site}: the end-to-end form takes no decision slot and no upstream inputs')
-    if site_rules_kwarg in kwargs:
-        raise WitnessError(f'{site}: "{site_rules_kwarg}" is reserved for the registry record')
+    builder = _bound('builder', site, build).function
+    if type(rules_kwarg) is not str or not rules_kwarg.isidentifier():
+        raise WitnessError(f'{site}: the upstream\'s rules keyword is named by an identifier')
+    if decision is not None or args or kwargs or upstream_args or upstream_kwargs:
+        raise WitnessError(f'{site}: the end-to-end form takes no decision slot and no fixed or upstream inputs')
+    recording = load_scenario(scenario, sha256)
+    if recording.get('field') != field:
+        raise WitnessError(f'{site}: the scenario {scenario} was recorded for {recording.get("field")!r}')
+    records = recording.get('records') or {}
+    if set(records) != set(rr.DESCRIBED_REVISIONS):
+        raise WitnessError(f'{site}: the scenario must hold one recorded input per described revision')
+    for revision, entry in records.items():
+        _provenance(entry, revision, f'{site} record')
     if set(expected) != set(rr.DESCRIBED_REVISIONS) or _same(*(expected[r] for r in rr.DESCRIBED_REVISIONS)):
         raise WitnessError(f'{site}: expected outputs must give both revisions, and they must differ')
     refusals = {r: _refusal_expected(expected[r]) for r in rr.DESCRIBED_REVISIONS}
@@ -519,9 +527,10 @@ def _wire_end_to_end(site, callable, upstream, upstream_callable, field, decisio
         raise WitnessError(f'{site}: the end-to-end form expects a refusal at exactly one revision')
     for r in rr.DESCRIBED_REVISIONS:
         record = rr.described_rules(r)
-        a, kw = list(copy.deepcopy(args)), copy.deepcopy(kwargs)
-        kw[site_rules_kwarg] = record
+        built = builder(copy.deepcopy(records[r]['inputs']))
+        a, kw = list(built.get('args', ())), dict(built.get('kwargs', {}))
         try:
+            # The upstream must be entered with this revision's registry record itself (the same object).
             output, reached = _reached(up.__code__, rules_kwarg, record, lambda: fn(*a, **kw))
             outcome = ('value', viewer(output))
         except WitnessError:

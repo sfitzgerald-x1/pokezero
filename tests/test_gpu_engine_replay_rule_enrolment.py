@@ -520,21 +520,26 @@ def _refusing_named(*, replay_rules):
     return _refusing_upstream(replay_rules)
 
 
-def _site_entry(payload, *, replay_rules):
-    """A site entry whose decision flows internally from the upstream."""
-    return payload - _refusing_named(replay_rules=replay_rules)
+def _site_entry(payload):
+    """A site entry that reads the revision from its input; the decision flows internally from the upstream."""
+    return payload['value'] - _refusing_named(replay_rules=rr.described_rules(payload['revision']))
 
 
-def _site_shortcut(payload, *, replay_rules):
+def _site_shortcut(payload):
     """A counterexample: a site that reproduces the refusal without reaching the upstream."""
-    if replay_rules.pressure_extra_pp != rr.described_rules(rr.CHAMPION_REVISION).pressure_extra_pp:
+    rules = rr.described_rules(payload['revision'])
+    if rules.pressure_extra_pp != rr.described_rules(rr.CHAMPION_REVISION).pressure_extra_pp:
         raise ValueError('the source is ambiguous')
-    return payload - 1
+    return payload['value'] - 1
 
 
-def _site_fixed_record(payload, *, replay_rules):
-    """A counterexample: a site that reaches the upstream, but always with the champion's record."""
-    return payload - _refusing_named(replay_rules=rr.described_rules(rr.CHAMPION_REVISION))
+def _build_entry(inputs):
+    return {'args': [inputs]}
+
+
+def _build_wrong_revision(inputs):
+    """A counterexample: a builder that sets the champion's revision whatever was recorded."""
+    return {'args': [dict(inputs, revision=rr.CHAMPION_REVISION)]}
 
 
 def _upstream_charge_named(*, replay_rules):
@@ -1013,10 +1018,16 @@ class WireFoldHelperTests(_Isolated):
         from unittest import mock
         from tests import replay_rule_enrolment as table
         successor = [r for r in rr.DESCRIBED_REVISIONS if r != rr.CHAMPION_REVISION][0]
+        for name, fn in (('entry', _build_entry), ('wrong', _build_wrong_revision)):
+            if ('builder', SELF, name) not in witness._BINDINGS:
+                witness.register_builder(SELF, name, fn)
+        records = {r: {'provenance': dict(PROVENANCE, revision=r), 'inputs': {'revision': r, 'value': 10}}
+                   for r in rr.DESCRIBED_REVISIONS}
+        sha = self.write('entry.json', {'field': 'pressure_extra_pp', 'records': records})
         data = dict(site=SELF, callable=SELF_MODULE + '._site_entry', upstream=SELF,
                     upstream_callable=SELF_MODULE + '._refusing_named', field='pressure_extra_pp', decision=None,
-                    view='same', args=(10,), kwargs={}, upstream_args=(), upstream_kwargs={},
-                    rules_kwarg='replay_rules', site_rules_kwarg='replay_rules',
+                    view='same', args=(), kwargs={}, upstream_args=(), upstream_kwargs={},
+                    rules_kwarg='replay_rules', scenario='entry.json', sha256=sha, build='entry',
                     expected={rr.CHAMPION_REVISION: 9,
                               successor: {'raises': 'builtins.ValueError', 'match': 'ambiguous'}})
         data.update(change)
@@ -1029,8 +1040,14 @@ class WireFoldHelperTests(_Isolated):
     def test_end_to_end_a_site_whose_path_does_not_reach_the_upstream_is_refused(self):
         with self.assertRaisesRegex(witness.WitnessError, 'does not reach'):
             self.end_to_end(callable=SELF_MODULE + '._site_shortcut')
+
+    def test_end_to_end_a_builder_setting_the_wrong_revision_is_refused(self):
         with self.assertRaisesRegex(witness.WitnessError, 'does not reach'):
-            self.end_to_end(callable=SELF_MODULE + '._site_fixed_record')
+            self.end_to_end(build='wrong')
+
+    def test_end_to_end_inputs_come_from_the_recording_only(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'no fixed or upstream inputs'):
+            self.end_to_end(args=(10,))
 
     def test_end_to_end_is_only_for_a_listed_row_with_one_refusal(self):
         with self.assertRaisesRegex(witness.WitnessError, 'RAISING_WIRE_ROWS'):
