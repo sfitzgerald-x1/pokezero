@@ -1452,6 +1452,188 @@ class EvaluatorTests(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(ev.main(args), 2)
 
+    def test_a2_bridge_amendment_rosters_and_choice(self):
+        # Bound amendment, plan, branch digests, and floor constants.
+        self.assertEqual(ev.REGISTERED_A2_BRIDGE_AMENDMENT_SHA256,
+                         '69517dee3fe9e7558d3b845aa4967cc1f8a707b5105299845cea8a6bd176c1aa')
+        self.assertEqual(ev.A2_BRIDGE_BRANCHES[4000],
+                         ('p % 10 == 3', 'dddf936596c285d19c2c59204126c4f297e5dc0efdfb7cfaaf7aacb5f3cac142'))
+        self.assertEqual(ev.A2_BRIDGE_BRANCHES[1600],
+                         ('p % 50 in {3, 23}', '78f23f401b89bd044d8f5b241ef023879c2ab97f000571c4b7c5a0a63fd1bfcb'))
+        self.assertEqual((ev.A2_BRIDGE_FLOOR_VIEWS, ev.A2_BRIDGE_FLOOR_TURN10, ev.A2_BRIDGE_FLOOR_SEAT_SHARE),
+                         (250000, 20000, 0.45))
+        self.assertIn('58b96dd7d17aa7a81d818fc3035d6835b03c9aaa44becba3c0d5ded75c2c92cf', ev.REGISTERED_PLAN_SHA256)
+
+        from unittest import mock
+        p4000 = sorted(ev.a2_bridge_expected_pairs(4000))
+        p1600 = sorted(ev.a2_bridge_expected_pairs(1600))
+        self.assertEqual((len(p4000), len(p1600)), (4000, 1600))
+        self.assertTrue(set(p1600) < set(p4000))
+        sha4000 = hashlib.sha256(ev.canonical_bytes([dict(pair=p, **ADDRESS(p)) for p in p4000])).hexdigest()
+        sha1600 = hashlib.sha256(ev.canonical_bytes([dict(pair=p, **ADDRESS(p)) for p in p1600])).hexdigest()
+        branches = {4000: ('p % 10 == 3', sha4000), 1600: ('p % 50 in {3, 23}', sha1600)}
+
+        def make_bridge_run(fx, pairs_list, *, qualifying=True):
+            by_pair = {b['pair']: b for b in fx.bridge + fx.bridge_rest}
+            rows, pairs = [], []
+            for p in pairs_list:
+                b = by_pair[p];last = b['request_steps'];first = ev.first_divergence(b);counts = {}
+                for s in range(last + 1):
+                    for seat in (0, 1):
+                        cls = 'POST_DIVERGENCE' if first is not None and s >= first else ('TERMINAL_BOUNDARY' if s == last else 'COMPARED')
+                        rows.append(dict(row('bridge', f'pair:{p}', s, seat, cls=cls), turn=12))
+                        counts[cls] = counts.get(cls, 0) + 1
+                pairs.append(dict(schema=ev.PAIR_SCHEMA, pair=p, comparison_digest=b['comparison_digest'],
+                                  bridge_comparison_digest=b['comparison_digest'], request_steps=last,
+                                  game_identity='ok', counts=counts, removed_line_kinds={'debug': 0},
+                                  request_law_refused_boundaries=0))
+            meta = dict(fx.runs['clean']['meta'], name='a2-bridge', kind='a2_bridge', qualifying=qualifying,
+                        witnesses=[], removed_line_kinds={'debug': 0}, request_law_refused_boundaries=0)
+            n_cmp = sum(1 for r in rows if r['class'] == 'COMPARED')
+            meta['hazard_activation'] = dict({x: dict(compared=n_cmp, nonzero_117=0, nonzero_118=0) for x in 'DWP'},
+                                             discriminating=dict(decisions=0, dw_differences=0))
+            return dict(meta=meta, rows=rows, pairs=pairs, anchors=[], facts=[], boundaries=[])
+
+        def make_docs(n_pairs, *, rule=None, addr_sha=None, bad_amend=False, bad_parent=False,
+                      before_sub=True, roster_sha_override=None):
+            r_rule, r_sha = branches[n_pairs]
+            if rule is None:rule = r_rule
+            if addr_sha is None:addr_sha = r_sha
+            amend = '0' * 64 if bad_amend else ev.REGISTERED_A2_BRIDGE_AMENDMENT_SHA256
+            roster_doc = {'schema': ev.A2_BRIDGE_ROSTER_SCHEMA, 'amendment_sha256': amend,
+                          'parent_roster_sha256': '0' * 64 if bad_parent else ev.REGISTERED_WITNESSED_ROSTER_SHA256,
+                          'pairs': n_pairs, 'rule': rule, 'addresses_sha256': addr_sha}
+            roster_raw = json.dumps(roster_doc)
+            rsha = roster_sha_override or hashlib.sha256(roster_raw.encode()).hexdigest()
+            choice_doc = {'schema': ev.A2_BRIDGE_CHOICE_SCHEMA, 'amendment_sha256': amend,
+                          'pairs': n_pairs, 'rule': rule, 'addresses_sha256': addr_sha,
+                          'a2_roster_sha256': rsha, 'rate_receipt_sha256': '7' * 64,
+                          'capacity_read': {'free_gpu_nodes': 8}, 'recorded_before_submission': before_sub}
+            return roster_raw, json.dumps(choice_doc)
+
+        def setup(fx, run_pairs, *, drop_state_pair=False):
+            fx.runs['clean']['meta']['qualifying'] = True
+            for b in fx.bridge_rest:b['request_steps'] = 1
+            fx.runs['a2-bridge'] = make_bridge_run(fx, run_pairs)
+            if drop_state_pair:fx.bridge_rest.pop()
+
+        with mock.patch.object(ev, 'A2_BRIDGE_BRANCHES', branches), \
+             mock.patch.object(ev, 'A2_BRIDGE_FLOOR_VIEWS', 2000), \
+             mock.patch.object(ev, 'A2_BRIDGE_FLOOR_TURN10', 1000):
+            # 1,600 branch passes end-to-end with state/rebase bridge untouched at 4,000.
+            r16, c16 = make_docs(1600)
+            rc, v = self.run_extra(lambda fx: setup(fx, p1600),
+                                   {'--a2-bridge-roster': ('a2r.json', r16), '--a2-bridge-choice': ('a2c.json', c16)})
+            self.assertEqual(rc, 0, v and v['failures'])
+            self.assertEqual(v['counts']['roster.bridge_pairs'], 4000)
+            self.assertEqual(v['counts']['a2_bridge.chosen_pairs'], 1600)
+            self.assertEqual(v['counts']['a2_bridge.rare_event_disclosure'], '1600_less_than_4000')
+            self.assertGreater(v['counts']['a2_bridge.excluded_slice_views'], 0)
+            # 4,000 branch passes end-to-end.
+            r4, c4 = make_docs(4000)
+            rc, v = self.run_extra(lambda fx: setup(fx, p4000),
+                                   {'--a2-bridge-roster': ('a2r.json', r4), '--a2-bridge-choice': ('a2c.json', c4)})
+            self.assertEqual(rc, 0, v and v['failures'])
+            self.assertEqual(v['counts']['a2_bridge.chosen_pairs'], 4000)
+            self.assertNotIn('a2_bridge.rare_event_disclosure', v['counts'])
+            # State/rebase bridge leg untouched at 4,000 even under the 1,600 A2 branch.
+            rc, _ = self.run_extra(lambda fx: setup(fx, p1600, drop_state_pair=True),
+                                   {'--a2-bridge-roster': ('a2r.json', r16), '--a2-bridge-choice': ('a2c.json', c16)})
+            self.assertEqual(rc, 2)
+            # Negative control: missing choice record refuses.
+            rc, _ = self.run_extra(lambda fx: setup(fx, p1600), {'--a2-bridge-roster': ('a2r.json', r16)})
+            self.assertEqual(rc, 2)
+            # Negative control: wrong roster (1,600 run against 4,000 choice, and 4,000 run against 1,600 choice).
+            rc, _ = self.run_extra(lambda fx: setup(fx, p1600),
+                                   {'--a2-bridge-roster': ('a2r.json', r4), '--a2-bridge-choice': ('a2c.json', c4)})
+            self.assertEqual(rc, 2)
+            rc, _ = self.run_extra(lambda fx: setup(fx, p4000),
+                                   {'--a2-bridge-roster': ('a2r.json', r16), '--a2-bridge-choice': ('a2c.json', c16)})
+            self.assertEqual(rc, 2)
+            # Negative control: withdrawn p%25==3 rule or choice not recorded before submission refuses.
+            rb, cb = make_docs(1600, rule='p % 25 == 3')
+            rc, _ = self.run_extra(lambda fx: setup(fx, p1600),
+                                   {'--a2-bridge-roster': ('a2r.json', rb), '--a2-bridge-choice': ('a2c.json', cb)})
+            self.assertEqual(rc, 2)
+            rb2, cb2 = make_docs(1600, before_sub=False)
+            rc, _ = self.run_extra(lambda fx: setup(fx, p1600),
+                                   {'--a2-bridge-roster': ('a2r.json', rb2), '--a2-bridge-choice': ('a2c.json', cb2)})
+            self.assertEqual(rc, 2)
+
+    def test_a2_bridge_floors_and_slice_exclusion(self):
+        # Test the REAL production floors (250,000 views, 20,000 turn>=10, 45% per seat) and slice/mutant exclusion.
+        from types import SimpleNamespace
+        from unittest import mock
+        p1600 = sorted(ev.a2_bridge_expected_pairs(1600))
+        bridge = {p: {'pair': p, 'address': ADDRESS(p)} for p in ev.a2_bridge_expected_pairs(4000)}
+        sha1600 = hashlib.sha256(ev.canonical_bytes([dict(pair=p, **ADDRESS(p)) for p in p1600])).hexdigest()
+        branches = {4000: ev.A2_BRIDGE_BRANCHES[4000], 1600: ('p % 50 in {3, 23}', sha1600)}
+        non_slice = next(p for p in p1600 if p not in set(SLICE))
+        slice_p = next(p for p in p1600 if p in set(SLICE))
+
+        def build_rows(n_s0, n_s1, n_t10_s0, n_t10_s1, *, n_slice=0, missing_turn=False):
+            r_s0_hi = {'source': 'bridge', 'case': f'pair:{non_slice}', 'step': 1, 'seat': 0, 'class': 'COMPARED', 'turn': 10}
+            r_s0_lo = {'source': 'bridge', 'case': f'pair:{non_slice}', 'step': 1, 'seat': 0, 'class': 'COMPARED', 'turn': 5}
+            r_s1_hi = {'source': 'bridge', 'case': f'pair:{non_slice}', 'step': 1, 'seat': 1, 'class': 'COMPARED', 'turn': 10}
+            r_s1_lo = {'source': 'bridge', 'case': f'pair:{non_slice}', 'step': 1, 'seat': 1, 'class': 'COMPARED', 'turn': 5}
+            rows = ([r_s0_hi] * n_t10_s0 + [r_s0_lo] * (n_s0 - n_t10_s0)
+                    + [r_s1_hi] * n_t10_s1 + [r_s1_lo] * (n_s1 - n_t10_s1))
+            if n_slice:
+                rows.extend([{'source': 'bridge', 'case': f'pair:{slice_p}', 'step': 1, 'seat': 0,
+                              'class': 'COMPARED', 'turn': 12}] * n_slice)
+            if missing_turn:
+                rows[0] = {'source': 'bridge', 'case': f'pair:{non_slice}', 'step': 1, 'seat': 0, 'class': 'COMPARED'}
+            return rows
+
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(ev, 'A2_BRIDGE_BRANCHES', branches):
+            rp, cp = Path(d) / 'r.json', Path(d) / 'c.json'
+            r_doc = {'schema': ev.A2_BRIDGE_ROSTER_SCHEMA, 'amendment_sha256': ev.REGISTERED_A2_BRIDGE_AMENDMENT_SHA256,
+                     'parent_roster_sha256': ev.REGISTERED_WITNESSED_ROSTER_SHA256,
+                     'pairs': 1600, 'rule': 'p % 50 in {3, 23}', 'addresses_sha256': sha1600}
+            rp.write_text(json.dumps(r_doc))
+            c_doc = {'schema': ev.A2_BRIDGE_CHOICE_SCHEMA, 'amendment_sha256': ev.REGISTERED_A2_BRIDGE_AMENDMENT_SHA256,
+                     'pairs': 1600, 'rule': 'p % 50 in {3, 23}', 'addresses_sha256': sha1600,
+                     'a2_roster_sha256': hashlib.sha256(rp.read_bytes()).hexdigest(),
+                     'rate_receipt_sha256': '7' * 64, 'capacity_read': {'nodes': 8}, 'recorded_before_submission': True}
+            cp.write_text(json.dumps(c_doc))
+            pairs_list = [{'pair': p} for p in p1600]
+            clean_slice = SimpleNamespace(name='clean', meta={'kind': 'clean'}, pairs=[], rows=[
+                {'source': 'bridge', 'case': f'pair:{slice_p}', 'step': 1, 'seat': 0, 'class': 'COMPARED', 'turn': 12}] * 5000)
+            fault_run = SimpleNamespace(name='fault-pp', meta={'kind': 'fault'}, pairs=[], rows=[
+                {'source': 'bridge', 'case': f'pair:{non_slice}', 'step': 1, 'seat': 0, 'class': 'COMPARED', 'turn': 12}] * 5000)
+
+            def check(rows, *, extra_meta=None):
+                meta = {'kind': 'a2_bridge'} | (extra_meta or {})
+                b_run = SimpleNamespace(name='a2-bridge', meta=meta, pairs=pairs_list, rows=rows)
+                v = ev.Verdict()
+                ev.check_a2_bridge([clean_slice, fault_run, b_run], SLICE, bridge, str(rp), str(cp), v, {})
+                return v
+
+            # Exact floor pass (250,000 views, 20,000 turn>=10, 50%/50% seats).
+            v = check(build_rows(125000, 125000, 10000, 10000))
+            self.assertEqual((v.counts['a2_bridge.compared_views'], v.counts['a2_bridge.turn_ge_10_views']), (250000, 20000))
+            # Negative control: shortfall on compared views (<250,000) refuses.
+            with self.assertRaisesRegex(ev.Refuse, 'REFUSE_A2_BRIDGE_FLOOR.*compared views 249999 < 250000'):
+                check(build_rows(125000, 124999, 10000, 10000))
+            # Negative control: shortfall on turn>=10 (<20,000) refuses.
+            with self.assertRaisesRegex(ev.Refuse, 'REFUSE_A2_BRIDGE_FLOOR.*turn>=10 views 19999 < 20000'):
+                check(build_rows(125000, 125000, 10000, 9999))
+            # Negative control: shortfall on seat 0 share (<45%) refuses.
+            with self.assertRaisesRegex(ev.Refuse, 'REFUSE_A2_BRIDGE_FLOOR.*seat 0 share'):
+                check(build_rows(112499, 137501, 10000, 10000))
+            # Negative control: shortfall on seat 1 share (<45%) refuses.
+            with self.assertRaisesRegex(ev.Refuse, 'REFUSE_A2_BRIDGE_FLOOR.*seat 1 share'):
+                check(build_rows(137501, 112499, 10000, 10000))
+            # Negative control: slice rows (both in a2_bridge on slice_pairs and in clean_slice/fault_run) NEVER rescue a shortfall.
+            with self.assertRaisesRegex(ev.Refuse, 'REFUSE_A2_BRIDGE_FLOOR.*compared views 249900 < 250000'):
+                check(build_rows(124950, 124950, 10000, 10000, n_slice=2000))
+            # Negative control: explicitly marking slice rows counted refuses immediately.
+            with self.assertRaisesRegex(ev.Refuse, 'REFUSE_A2_BRIDGE_SLICE_IN_FLOORS'):
+                check(build_rows(125000, 125000, 10000, 10000), extra_meta={'include_slice_in_floors': True})
+            # Missing integer turn on a COMPARED bridge row refuses.
+            with self.assertRaisesRegex(ev.Refuse, 'REFUSE_A2_BRIDGE_FLOOR.*integer turn'):
+                check(build_rows(125000, 125000, 10000, 10000, missing_turn=True))
+
     def test_imports_no_reader(self):
         import ast
         tree = ast.parse((ROOT / 'scripts' / 'evaluate_a2_subset.py').read_text())

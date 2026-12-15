@@ -84,7 +84,7 @@ def bare_reason(reason):
     return reason
 CELL_ROLES = ('field', 'own', 'opponent', 'actions', 'stats')
 CELL_KINDS = ('numeric', 'categorical')
-KINDS = ('clean', 'fault', 'overlay', 'nseat', 'companion', 'before_fix', 'after_fix', 'counterpart', 'guard_d_only')
+KINDS = ('clean', 'fault', 'overlay', 'nseat', 'companion', 'before_fix', 'after_fix', 'counterpart', 'guard_d_only', 'a2_bridge')
 # guard_d_only (the lead, 18:07Z): the source guard's directed witnesses, D only; the effect probe applies identical state
 # edits to the engine and the simulator and checks the states exactly after each edit (run.json state_edit_checks >= 1,
 # state_edit_failures == 0, else refused). W and P cells and the P/W parity are neither compared nor counted, and the
@@ -92,7 +92,10 @@ KINDS = ('clean', 'fault', 'overlay', 'nseat', 'companion', 'before_fix', 'after
 D_ONLY_KINDS = ('guard_d_only',)
 # A counterpart: the clean tree's witness-only run bound as a historical control's clean counterpart (identical
 # inputs and configuration). It is held to every clean check except the slice accounting.
-CLEAN_KINDS = ('clean', 'companion', 'counterpart')
+# a2_bridge: an A2 observation-parity bridge shard run covering pairs of the separate chosen A2 bridge roster (4,000 or
+# 1,600, A2-BRIDGE-AMENDMENT-v2.md); held to every clean check and counted toward the A2 bridge floors (excluding the
+# 40-pair calibration slice and mutants).
+CLEAN_KINDS = ('clean', 'companion', 'counterpart', 'a2_bridge')
 FAMILIES = ('pp', 'item', 'sleep', 'seat')
 ANCHOR_FAMILY = {'S-PP': 'pp', 'S-ITEM': 'item', 'S-SLEEP': 'sleep', 'S-STATUS': 'status'}
 CLASSIFIED = ('UNANCHORED_SIMULATOR', 'NOT_REPRESENTED')
@@ -193,7 +196,8 @@ REGISTERED_PLAN_SHA256 = ('9ea43d66d78053e400db8580f8d0bd4dee7deae71c763dbad8b2d
                           '128860cc730fb535785a91794e1e52c033c651e31102ecd8813579fab322d411',
                           '2fc7ed4787afab93c6ccdba1148d5070753eccf5b601407535fb16d03329caea',
                           '131fad90393a2db4774adf757a38d5b038093de30336790dbb41f53b6fbe4012',
-                          'df25e45a0530b0b7c063586cf1199d2d9faf3c033f7eecc21ef3759099e4b5bd')
+                          'df25e45a0530b0b7c063586cf1199d2d9faf3c033f7eecc21ef3759099e4b5bd',
+                          '58b96dd7d17aa7a81d818fc3035d6835b03c9aaa44becba3c0d5ded75c2c92cf')
 # The frozen removal list per run kind (extension 5(c)): witness runs may remove the whole |debug| kind plus exactly two
 # whole lines, counted under '-nothing' ('|-nothing') and 'bigerror_ev_limit' (the 510-EV-limit warning); slice and
 # bridge pairs only |debug|; the real-wire leg nothing at all.
@@ -213,7 +217,9 @@ REQUIRED_PLAN_SECTIONS = ('Addendum A2 (', 'Addendum A2, extension 1 (', 'Addend
                           'Freeze condition (2026-12-14 20:43Z',
                           'Freeze condition amended (2026-12-14 20:49Z',
                           'Freeze condition (2026-12-14 21:26Z',
-                          '23:43Z note: Python-reader law-dependent cell list registered (law 3 only)')
+                          '23:43Z note: Python-reader law-dependent cell list registered (law 3 only)',
+                          '03:15Z note: A2 bridge count rule and budget (',
+                          '03:17Z note: correction to the 03:15Z note (')
 # Historical controls (the reviewer's compiled-reader ruling, item 4): a hash-only binding refuses. Each control run's
 # run.json carries control = {tree, patch_sha256 (allowlisted for its kind in --control-allowlist), inputs_sha256,
 # config_sha256, clean_counterpart (a run name), fires_at [{case, step}]} and, like every run, d_execution and an
@@ -438,6 +444,10 @@ def check_accounting(run, slice_pairs, bridge, v):
         if bridge_cases != want:v.fail(run.name, 'accounting', f'bridge cases differ from the slice: missing '
                                        f'{sorted(want - bridge_cases)[:5]}, extra {sorted(bridge_cases - want)[:5]}')
         if set(pair_rows) != set(slice_pairs):v.fail(run.name, 'accounting', 'pairs.jsonl differs from the slice')
+    elif run.meta['kind'] == 'a2_bridge':
+        if not bridge_cases:v.fail(run.name, 'accounting', 'a2_bridge run has no bridge cases')
+        if bridge_cases != {f'pair:{p}' for p in pair_rows}:
+            v.fail(run.name, 'accounting', 'a2_bridge rows and pairs.jsonl cover different pairs')
     elif not bridge_cases <= want:v.fail(run.name, 'accounting', f'bridge cases outside the slice {sorted(bridge_cases - want)[:5]}')
     for (source, case), seen in sorted(cases.items()):
         if source == 'bridge':
@@ -1862,6 +1872,130 @@ def check_witnessed_roster(runs, path, v, inputs, bridge=None):
         v.count('roster.bridge_pairs', len(bridge))
 
 
+# Conditional A2 bridge amendment (A2-BRIDGE-AMENDMENT-v2.md, plan notes 03:15Z and 03:17Z, plan 58b96dd7):
+# the independent state/rebase bridge leg stays untouched at 4,000 (p % 10 == 3, dddf9365... above). The A2
+# observation-parity bridge leg binds to its own SEPARATE A2 bridge roster (--a2-bridge-roster) selected once before
+# submission by a registered choice record (--a2-bridge-choice): either 4,000 (p % 10 == 3, dddf9365...) or 1,600
+# (p % 50 in {3, 23}, 78f23f40...). Floors apply strictly to the A2 bridge rows, excluding the 40-pair slice and mutants.
+REGISTERED_A2_BRIDGE_AMENDMENT_SHA256 = '69517dee3fe9e7558d3b845aa4967cc1f8a707b5105299845cea8a6bd176c1aa'
+A2_BRIDGE_ROSTER_SCHEMA = 'pokezero.a2.bridge_roster.v1'
+A2_BRIDGE_CHOICE_SCHEMA = 'pokezero.a2.bridge_choice.v1'
+REGISTERED_A2_BRIDGE_CHOICE_SHA256 = None   # bound once the single pre-submission choice record is registered
+A2_BRIDGE_BRANCHES = {
+    4000: ('p % 10 == 3', 'dddf936596c285d19c2c59204126c4f297e5dc0efdfb7cfaaf7aacb5f3cac142'),
+    1600: ('p % 50 in {3, 23}', '78f23f401b89bd044d8f5b241ef023879c2ab97f000571c4b7c5a0a63fd1bfcb'),
+}
+A2_BRIDGE_FLOOR_VIEWS = 250000
+A2_BRIDGE_FLOOR_TURN10 = 20000
+A2_BRIDGE_FLOOR_SEAT_SHARE = 0.45
+
+
+def a2_bridge_expected_pairs(pairs, games=40000):
+    if pairs == 4000:return {p for p in range(games) if p % 10 == 3}
+    if pairs == 1600:return {p for p in range(games) if p % 50 in (3, 23)}
+    raise Refuse(f'REFUSE_A2_BRIDGE_CHOICE: unsupported A2 bridge pair count {pairs!r} (only 4000 or 1600)')
+
+
+def check_a2_bridge(runs, slice_pairs, bridge, roster_path, choice_path, v, inputs):
+    """Separate A2 bridge roster, registered choice record, exact address set equality, and strict coverage floors
+    excluding the 40-pair calibration slice and mutants (A2-BRIDGE-AMENDMENT-v2.md)."""
+    bridge_runs = [r for r in runs if r.meta['kind'] == 'a2_bridge']
+    if not bridge_runs and not roster_path and not choice_path:return
+    if choice_path is None:
+        raise Refuse('REFUSE_A2_BRIDGE_CHOICE: A2 bridge evaluation requires a registered --a2-bridge-choice record')
+    if roster_path is None:
+        raise Refuse('REFUSE_A2_BRIDGE_ROSTER: A2 bridge evaluation requires a separate --a2-bridge-roster file')
+    if not bridge_runs:
+        raise Refuse('REFUSE_A2_BRIDGE_ROSTER: --a2-bridge-roster/--a2-bridge-choice given with no a2_bridge run')
+    choice_p, roster_p = Path(choice_path), Path(roster_path)
+    if not choice_p.is_file():raise Refuse(f'REFUSE_A2_BRIDGE_CHOICE: missing {choice_p}')
+    if not roster_p.is_file():raise Refuse(f'REFUSE_A2_BRIDGE_ROSTER: missing {roster_p}')
+    choice_sha = hashlib.sha256(choice_p.read_bytes()).hexdigest()
+    roster_sha = hashlib.sha256(roster_p.read_bytes()).hexdigest()
+    inputs['a2_bridge_choice_sha256'] = choice_sha
+    inputs['a2_bridge_roster_sha256'] = roster_sha
+    if REGISTERED_A2_BRIDGE_CHOICE_SHA256 is not None and choice_sha != REGISTERED_A2_BRIDGE_CHOICE_SHA256:
+        raise Refuse(f'REFUSE_A2_BRIDGE_CHOICE: choice record sha256 {choice_sha[:8]} is not the registered '
+                     f'{REGISTERED_A2_BRIDGE_CHOICE_SHA256[:8]}')
+    choice = read_json(choice_p, A2_BRIDGE_CHOICE_SCHEMA)
+    a2_roster = read_json(roster_p, A2_BRIDGE_ROSTER_SCHEMA)
+    if choice.get('amendment_sha256') != REGISTERED_A2_BRIDGE_AMENDMENT_SHA256:
+        raise Refuse('REFUSE_A2_BRIDGE_CHOICE: choice record does not bind the registered amendment sha256')
+    pairs = choice.get('pairs')
+    if pairs not in A2_BRIDGE_BRANCHES:
+        raise Refuse(f'REFUSE_A2_BRIDGE_CHOICE: pairs {pairs!r} is not one of {sorted(A2_BRIDGE_BRANCHES)}')
+    want_rule, want_addr_sha = A2_BRIDGE_BRANCHES[pairs]
+    if choice.get('rule') != want_rule or choice.get('addresses_sha256') != want_addr_sha:
+        raise Refuse(f'REFUSE_A2_BRIDGE_CHOICE: rule/addresses_sha256 do not match the {pairs}-pair branch ({want_rule})')
+    if choice.get('a2_roster_sha256') != roster_sha:
+        raise Refuse('REFUSE_A2_BRIDGE_CHOICE: a2_roster_sha256 does not equal --a2-bridge-roster')
+    if not _hex64(choice.get('rate_receipt_sha256')) or not choice.get('capacity_read') or choice.get('recorded_before_submission') is not True:
+        raise Refuse('REFUSE_A2_BRIDGE_CHOICE: rate_receipt_sha256, capacity_read and recorded_before_submission=true required')
+    if a2_roster.get('amendment_sha256') != REGISTERED_A2_BRIDGE_AMENDMENT_SHA256:
+        raise Refuse('REFUSE_A2_BRIDGE_ROSTER: A2 roster does not bind the registered amendment sha256')
+    if REGISTERED_WITNESSED_ROSTER_SHA256 and a2_roster.get('parent_roster_sha256') != REGISTERED_WITNESSED_ROSTER_SHA256:
+        raise Refuse('REFUSE_A2_BRIDGE_ROSTER: parent_roster_sha256 is not the registered 40,000-pair roster')
+    if (a2_roster.get('pairs') != pairs or a2_roster.get('rule') != want_rule
+            or a2_roster.get('addresses_sha256') != want_addr_sha):
+        raise Refuse('REFUSE_A2_BRIDGE_ROSTER: A2 bridge roster disagrees with the registered choice record')
+    seen_pairs = {}
+    for run in bridge_runs:
+        if run.meta.get('include_slice_in_floors') or run.meta.get('slice_rows_counted'):
+            raise Refuse(f'REFUSE_A2_BRIDGE_SLICE_IN_FLOORS: {run.name} declares slice rows counted toward bridge floors')
+        for p in run.pairs:
+            pid = p['pair']
+            if pid in seen_pairs:raise Refuse(f'REFUSE_A2_BRIDGE_ROSTER: duplicate A2 bridge pair {pid}')
+            bound = bridge.get(pid)
+            if bound is None or not isinstance(bound.get('address'), dict):
+                raise Refuse(f'REFUSE_A2_BRIDGE_ROSTER: pair {pid} has no bound bridge address')
+            addr = p.get('address', bound['address'])
+            if addr != bound['address']:
+                raise Refuse(f'REFUSE_A2_BRIDGE_ROSTER: pair {pid} address differs from the bound 40,000-pair roster')
+            seen_pairs[pid] = addr
+    want_pairs = a2_bridge_expected_pairs(pairs)
+    if set(seen_pairs) != want_pairs:
+        raise Refuse(f'REFUSE_A2_BRIDGE_ROSTER: A2 bridge runs cover {len(seen_pairs)} pairs, not exactly the chosen '
+                     f'{len(want_pairs)}-pair set ({want_rule})')
+    recorded = hashlib.sha256(canonical_bytes([dict(pair=p, **seen_pairs[p]) for p in sorted(seen_pairs)])).hexdigest()
+    if recorded != want_addr_sha:
+        raise Refuse(f'REFUSE_A2_BRIDGE_ROSTER: A2 bridge addresses hash to {recorded[:8]}, not the chosen {want_addr_sha[:8]}')
+    v.counts['a2_bridge.chosen_pairs'] = pairs
+    if pairs == 1600:v.counts['a2_bridge.rare_event_disclosure'] = '1600_less_than_4000'
+    # Strict floors on A2 bridge COMPARED rows ONLY, excluding the 40-pair slice and all mutant/control runs.
+    slice_set = set(slice_pairs)
+    views = turn10 = excluded_slice = 0
+    seats = [0, 0]
+    for run in bridge_runs:
+        for r in run.rows:
+            if r['source'] != 'bridge' or r['class'] != 'COMPARED':continue
+            pid = int(r['case'].split(':', 1)[1])
+            if pid in slice_set:
+                excluded_slice += 1
+                continue
+            turn = r.get('turn')
+            if type(turn) is not int or turn < 0:
+                raise Refuse(f'REFUSE_A2_BRIDGE_FLOOR: {run.name} {r["case"]} step {r["step"]} seat {r["seat"]}: '
+                             'COMPARED bridge row lacks integer turn')
+            views += 1
+            if turn >= 10:turn10 += 1
+            seats[r['seat']] += 1
+    v.counts['a2_bridge.compared_views'] = views
+    v.counts['a2_bridge.turn_ge_10_views'] = turn10
+    v.counts['a2_bridge.seat_0_views'] = seats[0]
+    v.counts['a2_bridge.seat_1_views'] = seats[1]
+    v.counts['a2_bridge.excluded_slice_views'] = excluded_slice
+    shortfalls = []
+    if views < A2_BRIDGE_FLOOR_VIEWS:shortfalls.append(f'compared views {views} < {A2_BRIDGE_FLOOR_VIEWS}')
+    if turn10 < A2_BRIDGE_FLOOR_TURN10:shortfalls.append(f'turn>=10 views {turn10} < {A2_BRIDGE_FLOOR_TURN10}')
+    s0 = seats[0] / views if views else 0.0
+    s1 = seats[1] / views if views else 0.0
+    if s0 < A2_BRIDGE_FLOOR_SEAT_SHARE:shortfalls.append(f'seat 0 share {s0:.4f} < {A2_BRIDGE_FLOOR_SEAT_SHARE:.2f}')
+    if s1 < A2_BRIDGE_FLOOR_SEAT_SHARE:shortfalls.append(f'seat 1 share {s1:.4f} < {A2_BRIDGE_FLOOR_SEAT_SHARE:.2f}')
+    if shortfalls:
+        raise Refuse('REFUSE_A2_BRIDGE_FLOOR: ' + '; '.join(shortfalls)
+                     + ' (no enlargement or substitution; 40-pair slice and mutants excluded)')
+
+
 def check_execution(runs, v):
     """d_execution and lowering_id on every run; eager CPU only on the named cross-check, against a compiled GPU run on
     identical inputs."""
@@ -2175,6 +2309,7 @@ def evaluate(args):
         check_guard_coverage(runs, read_json(args.guard), read_json(args.guard_branches), args.guard_scenarios, v,
                              legal_root=args.legal_scenarios, legality=legality)
     check_witnessed_roster(runs, args.witnessed_roster, v, inputs, bridge)
+    check_a2_bridge(runs, slice_pairs, bridge, args.a2_bridge_roster, args.a2_bridge_choice, v, inputs)
     if args.roster:
         roster_bytes = Path(args.roster).read_bytes();roster = read_json(args.roster, 'pokezero.a2.run_roster.v1')
         if not isinstance(roster.get('runs'), list):raise Refuse('--roster: a runs list required')
@@ -2219,6 +2354,8 @@ def main(argv=None):
     ap.add_argument('--legal-scenarios', help='gpu_engine: the legal owner-stream scenarios carrying a2_guard_keys')
     ap.add_argument('--guard-scenarios', help='gpu_engine/a2_witnesses/guard: the directed witnesses with their a2_guard')
     ap.add_argument('--witnessed-roster', help='the externally registered 40,000-game roster the qualifying verdict binds to')
+    ap.add_argument('--a2-bridge-roster', help='the separate A2 bridge roster (4,000 or 1,600 pairs, A2-BRIDGE-AMENDMENT-v2)')
+    ap.add_argument('--a2-bridge-choice', help='the registered pre-submission choice record selecting 4,000 or 1,600 for A2')
     ap.add_argument('--branch-legal-coverage', help='the registered per-branch legal coverage (absent | legal cases)')
     ap.add_argument('--w-equivalence-receipt', help='the registered two-construction W equivalence receipt')
     ap.add_argument('--replay-receipt', help='the registered online-vs-offline replay-equality receipt')
