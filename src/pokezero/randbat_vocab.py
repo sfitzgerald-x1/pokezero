@@ -21,7 +21,7 @@ from __future__ import annotations
 from functools import lru_cache
 import json
 from pathlib import Path
-from typing import Iterable, Mapping
+from typing import Any, Iterable, Mapping
 
 from .category_vocab import CategoryVocabulary, build_category_vocabulary, normalize_category_value
 from .dex import DYNAMIC_MOVE_EFFECT_LABELS, PHYSICAL_TYPES, SPECIAL_TYPES, load_showdown_dex_cached
@@ -229,6 +229,7 @@ def gen3_randbat_category_strings(
     include_feature_pack_v4: bool = False,
     extra_moves: Iterable[str] = (),
     sets_root: str | Path | None = None,
+    dex: Any = None,
 ) -> dict[str, list[str]]:
     """Enumerate the categorical strings the encoder emits for the closed Gen 3 universe.
 
@@ -247,7 +248,9 @@ def gen3_randbat_category_strings(
     fresh (never through the cached builder below) and validates it against the lineage record.
     """
     entities = gen3_randbat_entities(showdown_root if sets_root is None else sets_root)
-    dex = load_showdown_dex_cached(showdown_root)
+    # ``dex``: a dex loaded and verified by the caller (pokezero.set_source passes the verified mechanics checkout's, so
+    # a declared build never reads the path-keyed cache). Omitted, exactly as before.
+    dex = load_showdown_dex_cached(showdown_root) if dex is None else dex
     groups: dict[str, list[str]] = {}
     move_universe = tuple(
         sorted(

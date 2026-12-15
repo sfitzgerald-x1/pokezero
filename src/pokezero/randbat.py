@@ -347,7 +347,10 @@ class Gen3RandbatSource:
         cache_dir: Path | str | None = None,
         use_cache: bool = True,
         rules: str = DEFAULT_GEN3_RULES,
+        node: str = "node",
     ) -> "Gen3RandbatSource":
+        # ``node``: the Node executable that resolves the dex metadata (default ``node`` from PATH; a declared route
+        # passes the executable it has verified).
         _check_rules(rules)
         root = Path(showdown_root).expanduser().resolve()
         sets_path = root / "data" / "random-battles" / "gen3" / "sets.json"
@@ -361,7 +364,7 @@ class Gen3RandbatSource:
                 f"{dist_generator_path}. Run `node build` in the Showdown checkout, or point "
                 "`--showdown-root` at a built checkout."
             )
-        move_metadata, species_metadata = _load_showdown_metadata(root)
+        move_metadata, species_metadata = _load_showdown_metadata(root, node=node)
         source_hash = _source_hash(
             _audit_source_paths(
                 root,
@@ -1220,7 +1223,7 @@ def _base_stat(
     return 0
 
 
-def _load_showdown_metadata(root: Path) -> tuple[dict[str, Mapping[str, Any]], dict[str, Mapping[str, Any]]]:
+def _load_showdown_metadata(root: Path, *, node: str = "node") -> tuple[dict[str, Mapping[str, Any]], dict[str, Mapping[str, Any]]]:
     sim_index_path = root / "dist" / "sim" / "index.js"
     if not sim_index_path.exists():
         return {}, {}
@@ -1256,7 +1259,7 @@ console.log(JSON.stringify(out));
 """
     # The resolved metadata enters the source hash every artifact binds: a timeout or crash must raise, never
     # substitute empty metadata (which silently changed the hash on cold shared-filesystem reads).
-    payload = run_node_json(script, str(root), what=f"Gen 3 Showdown metadata from {root}")
+    payload = run_node_json(script, str(root), what=f"Gen 3 Showdown metadata from {root}", node=node)
     moves = payload.get("moves") if isinstance(payload, Mapping) else None
     species = payload.get("species") if isinstance(payload, Mapping) else None
     if not isinstance(moves, dict) or not isinstance(species, dict) or not moves or not species:
