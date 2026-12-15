@@ -88,13 +88,8 @@ def _enrich_real_boundary(raw_b, *, kinds, seen_by_side, status_override=None, t
     """Take a REAL bound boundary dict and populate typed 1.4 view/carry facts derived from its own simulator battle
     (with targeted per-test mutations applied ONLY where requested)."""
     b = anchors.boundary_from(copy.deepcopy(raw_b))
-    battle = b.battle
-    mons_by_side = []
-    for s in (0, 1):
-        by_phys = {}
-        for m in battle['sides'][s]['pokemon']:
-            by_phys[int(m['pzIndex'])] = m
-        mons_by_side.append(by_phys)
+    battle_mons = app_v1.battle_mons(b)
+    mons_by_side = [{m.physical: m.raw for m in battle_mons[s]} for s in (0, 1)]
 
     new_facts = {}
     for reader in READERS:
@@ -683,7 +678,8 @@ class FactsDKnockedMarkTests(unittest.TestCase):
         from gpu_engine import transition
         from gpu_engine.state import empty_state
 
-        types = ['_none', 'normal', 'psychic', 'dark']
+        types = ['_none', 'normal', 'fire', 'water', 'electric', 'grass', 'ice', 'fighting', 'poison', 'ground',
+                 'flying', 'psychic', 'bug', 'rock', 'ghost', 'dragon', 'dark', 'steel']
         moves = ['_none', 'struggle', 'splash', 'knockoff']
         items = ['_none', 'leftovers', 'choiceband']
         species = ['_none', 'sableye', 'starmie', 'snorlax', 'blissey', 'skarmory', 'muk']
@@ -693,8 +689,8 @@ class FactsDKnockedMarkTests(unittest.TestCase):
         meta = {
             'vocabulary': dict(moves=moves, abilities=['_none', 'keeneye'], items=items, species=species, types=types),
             'moves': [None, row('struggle', 50, 1, 'Physical'), row('splash', 0, 1, 'Status'),
-                      row('knockoff', 20, 3, 'Physical')],
-            'type_chart': np.ones((4, 4)).tolist(),
+                      row('knockoff', 20, 16, 'Physical')],
+            'type_chart': np.ones((17, 17)).tolist(),
         }
         table = transition.tables_from_metadata(meta)
         s = empty_state(1, seed=42)
