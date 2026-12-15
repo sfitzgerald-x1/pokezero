@@ -1988,6 +1988,9 @@ _REVISIONLESS_LEDGER_CALLS = {
         "(call-site gate on the candidate)",
     ("src/pokezero/policy_opponent_view.py", "build_policy_opponent_view_from_native_bundle", "build_policy_opponent_view"):
         "forwards its caller's keyword arguments, simulator_revision included",
+    ("gpu_engine/v4_encoder.py", "parse_own_requests", "parse_own_moves"):
+        "forwards the authenticated catalog's own-PP world (its admitted rules' revision and its bound source's "
+        "Pressure species) as keyword arguments",
     ("src/pokezero/online_client.py", "build_agent", "OnlineBattleAgent"):
         "a remote server, which does not report its simulator revision; the operator sets it on the agent",
     ("src/pokezero/online_client.py", "build_agent_remote", "OnlineBattleAgent"):
