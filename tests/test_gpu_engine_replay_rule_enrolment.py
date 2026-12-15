@@ -468,6 +468,20 @@ class WitnessHelperTests(unittest.TestCase):
                     witness.RevisionInvariantCase(_constant, lambda r, root: (r, {}), {'source': 1}, {}, {'source': 9}),
                     roots=self.ROOTS)
 
+    def test_revision_invariant_compares_array_outputs_and_takes_several_arguments(self):
+        import numpy as np
+        record = lambda revision, root: (np.array([1 if revision == rr.DESCRIBED_REVISIONS[0] else 2]), {'source': 2})
+        case = witness.RevisionInvariantCase(_bind, record, np.array([2]), {'source': 3}, np.array([3]),
+                                             call=lambda fn, x: (fn(x), None), view=lambda out: np.array([out[0]['source']]))
+        self.assertIsNone(_helper('invariant', (SELF, SELF_MODULE + '._bind'), case, roots=self.ROOTS))
+        with self.assertRaisesRegex(witness.WitnessError, 'expected'):
+            _helper('invariant', (SELF, SELF_MODULE + '._bind'), case._replace(expected=np.array([4])), roots=self.ROOTS)
+
+    def test_a_callable_neither_defined_in_nor_called_by_the_site_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'neither defined in nor called by'):
+            _helper('invariant', ('gpu_engine/state.py', SELF_MODULE + '._bind'),
+                    witness.RevisionInvariantCase(_bind, lambda r, root: (r, {}), {}, {'a': 1}, {'a': 1}), roots=self.ROOTS)
+
     def test_revision_invariant_refuses_a_case_that_does_not_discriminate(self):
         with self.assertRaisesRegex(witness.WitnessError, 'does not discriminate'):
             self._invariant(record=lambda revision, root: ('same', {'source': 2}))

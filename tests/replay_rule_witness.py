@@ -170,13 +170,53 @@ def _module_path(obj):
     return Path(module.__file__).resolve().relative_to(ROOT).as_posix()
 
 
+def _site_calls(site, production):
+    """True when the site module calls the production callable by name: it imports the callable, or the module
+    defining it, and refers to the callable's name."""
+    import ast
+    tree = ast.parse((ROOT / site).read_text())
+    name, module = production.__name__, production.__module__
+    imported_name = imported_module = False
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name == name and (node.module or '').split('.')[-1] == module.split('.')[-1]:
+                    imported_name = True
+                if alias.name == module.split('.')[-1]:
+                    imported_module = True
+        elif isinstance(node, ast.Import):
+            imported_module |= any(alias.name == module for alias in node.names)
+    used = any((isinstance(n, ast.Attribute) and n.attr == name) or (isinstance(n, ast.Name) and n.id == name)
+               for n in ast.walk(tree))
+    return used and (imported_name or imported_module)
+
+
 def _check_callable(site, dotted, used):
+    """The registered production callable, checked by identity: the witness used that very object, and it is
+    defined in the site module or called by name from it."""
     production = resolve(dotted)
     if used is not production:
         raise WitnessError(f'the witness used {used!r}, not the registered production callable {dotted}')
-    if _module_path(production) != site:
-        raise WitnessError(f'{dotted} is defined in {_module_path(production)}, not in the site {site}')
+    if _module_path(production) != site and not _site_calls(site, production):
+        raise WitnessError(f'{dotted} is neither defined in nor called by the site {site}')
     return production
+
+
+def _same(a, b):
+    """Equality for plain values and array-valued outputs (NumPy and JAX arrays, nested tuples, lists, dicts)."""
+    try:
+        import numpy as np
+    except ImportError:
+        np = None
+    if np is not None and (hasattr(a, '__array__') or hasattr(b, '__array__')):
+        return np.shape(a) == np.shape(b) and bool(np.array_equal(np.asarray(a), np.asarray(b)))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_same(a[k], b[k]) for k in a)
+    if isinstance(a, (tuple, list)) and isinstance(b, (tuple, list)):
+        if type(a) is not type(b) and not (hasattr(a, '_fields') or hasattr(b, '_fields')):
+            return False
+        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b))
+    return a == b
 
 
 def _head(root):
@@ -208,6 +248,8 @@ class RevisionInvariantCase(NamedTuple):
     expected: Any                       # the independently expected site output on the discriminating case
     control_input: Any                  # a genuine change to the site's input
     control_expected: Any               # the site output it must produce (different from expected)
+    call: Any = None                    # (function, site input) -> output, for a callable taking several arguments
+    view: Any = None                    # output -> the part of it the site decides (arrays are compared exactly)
 
 
 def revision_invariant_witness(site, callable):
@@ -219,20 +261,23 @@ def _invariant(case, key, outcome, roots=None):
     if not isinstance(outcome, RevisionInvariantCase):
         raise WitnessError(f'{site}: the witness must return a RevisionInvariantCase')
     fn = _check_callable(site, dotted, outcome.function)
+    call = outcome.call or (lambda f, x: f(x))
+    view = outcome.view or (lambda y: y)
+    run = lambda x: view(call(fn, copy.deepcopy(x)))
     roots = simulator_checkouts() if roots is None else roots
     recorded = {r: outcome.record(r, roots[r]) for r in rr.DESCRIBED_REVISIONS}
     raws = [recorded[r][0] for r in rr.DESCRIBED_REVISIONS]
-    if raws[0] == raws[1]:
-        raise WitnessError(f'{site}: the case does not discriminate; both simulators recorded {raws[0]!r}')
-    outputs = [fn(copy.deepcopy(recorded[r][1])) for r in rr.DESCRIBED_REVISIONS]
-    if outputs[0] != outputs[1]:
-        raise WitnessError(f'{site}: the site differs between the revisions: {outputs[0]!r} / {outputs[1]!r}')
-    if outputs[0] != outcome.expected:
+    if _same(raws[0], raws[1]):
+        raise WitnessError(f'{site}: the case does not discriminate; both simulators recorded the same outcome')
+    outputs = [run(recorded[r][1]) for r in rr.DESCRIBED_REVISIONS]
+    if not _same(outputs[0], outputs[1]):
+        raise WitnessError(f'{site}: the site differs between the revisions')
+    if not _same(outputs[0], outcome.expected):
         raise WitnessError(f'{site}: the site gives {outputs[0]!r}, expected {outcome.expected!r}')
-    if outcome.control_expected == outcome.expected:
+    if _same(outcome.control_expected, outcome.expected):
         raise WitnessError(f'{site}: the positive control expects no change')
-    control = fn(copy.deepcopy(outcome.control_input))
-    if control != outcome.control_expected:
+    control = run(outcome.control_input)
+    if not _same(control, outcome.control_expected):
         raise WitnessError(f'{site}: the positive control gives {control!r}, expected {outcome.control_expected!r}')
 
 
@@ -245,6 +290,7 @@ class WireFoldCase(NamedTuple):
     fold: Callable[[Any, Any, Any], Any]  # (site callable, decision, fixed inputs) -> the site's output
     fixed: Any                          # every other input to the site, held fixed
     expected: dict                      # revision -> the site's exact expected output
+    view: Any = None                    # output -> the part of it the site decides (arrays are compared exactly)
 
 
 def wire_fold_witness(site, callable, upstream, upstream_callable, field):
@@ -261,11 +307,12 @@ def _wire(case, key, outcome):
     if len(set(values.values())) != 2:
         raise WitnessError(f'{field}: the two revisions do not differ')
     decisions = {r: outcome.decide(up, rr.described_rules(r)) for r in rr.DESCRIBED_REVISIONS}
-    if decisions[rr.DESCRIBED_REVISIONS[0]] == decisions[rr.DESCRIBED_REVISIONS[1]]:
+    if _same(decisions[rr.DESCRIBED_REVISIONS[0]], decisions[rr.DESCRIBED_REVISIONS[1]]):
         raise WitnessError(f'{upstream}: the upstream decision does not change with the rule')
+    view = outcome.view or (lambda y: y)
     for r in rr.DESCRIBED_REVISIONS:
-        got = outcome.fold(fn, decisions[r], copy.deepcopy(outcome.fixed))
-        if got != outcome.expected.get(r):
+        got = view(outcome.fold(fn, decisions[r], copy.deepcopy(outcome.fixed)))
+        if not _same(got, outcome.expected.get(r)):
             raise WitnessError(f'{site}: with the {r[:8]} decision the site gives {got!r}, expected '
                                f'{outcome.expected.get(r)!r}')
 
