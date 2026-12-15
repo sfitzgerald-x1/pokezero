@@ -59,9 +59,11 @@ const {Dex} = require(root + '/dist/sim/dex.js');
 const dex = Dex.mod('gen3');
 
 let rec = null;   // the running battle's recorder
-// The stable team member: its side and its index in the team as submitted (assigned once at battle start, unchanged
-// by switching, fainting or Transform), with its name for readability.
-const who = mon => mon ? {side: mon.side.id, member: mon.sgMember === undefined ? null : mon.sgMember, name: mon.name} : null;
+// The stable team member: its side and its index in the team as submitted, read from the simulator's own construction
+// (Side keeps the submitted team; each Pokemon keeps its own set object, sim/side.ts:242-246 and sim/pokemon.ts:347),
+// so it is defined from construction on (lead Trace included) and unchanged by switching, fainting or Transform.
+const memberOf = mon => { const i = mon.side.team.indexOf(mon.set); return i < 0 ? null : i; };
+const who = mon => mon ? {side: mon.side.id, member: memberOf(mon), name: mon.name} : null;
 const foeOf = mon => { const s = mon.side.foe; return s && s.active[0] ? s.active[0] : null; };
 // The ordered trace: every log line, instrumented event, request (both sides, WAIT included), setup and choice, in the
 // order they occur. Log lines are flushed into the trace whenever anything else is observed, so the interleaving is
@@ -272,7 +274,6 @@ function runJob(job) {
   instrument(battle);
   battle.setPlayer('p1', {name: 'Us', team: job.p1});
   battle.setPlayer('p2', {name: 'Them', team: job.p2});
-  for (const side of [battle.p1, battle.p2]) side.pokemon.forEach((mon, i) => { mon.sgMember = i; });
   const sets = {p1: battle.p1.pokemon.map(identity), p2: battle.p2.pokemon.map(identity)};
   let stop = false;
   for (const [n, step] of job.steps.entries()) {
