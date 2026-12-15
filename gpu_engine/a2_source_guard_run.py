@@ -22,7 +22,12 @@ import concurrent.futures
 import hashlib
 import json
 import multiprocessing
+import os
 import re
+import secrets
+import sys
+import tarfile
+import tempfile
 import time
 from collections import Counter
 from pathlib import Path
@@ -32,10 +37,15 @@ from gpu_engine import a2_source_guard_scripts as S
 from gpu_engine import a2_source_guard_sim as SIM
 
 SCHEMA = 'pokezero.a2.source_guard.v3'
+WITNESS_SCHEMA = 'pokezero.a2.source_guard_witnesses.v1'
+IDENTITY_SCHEMA = 'pokezero.a2.source_guard_identity.v2'
 READERS = ('own_moves', 'wire')
 CHUNK = 960
 HERE = Path(__file__).resolve().parent
+REPO_ROOT = HERE.parent.resolve()
 WITNESSES = HERE / 'a2_source_guard_witnesses.json'
+_HEX40 = re.compile(r'^[0-9a-f]{40}$')
+_HEX64 = re.compile(r'^[0-9a-f]{64}$')
 
 
 def _sha(value: Any) -> str:
@@ -547,84 +557,840 @@ def population(expected: Mapping, production: Mapping) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------ drift witnesses
-def witness_check(outcomes: Mapping, units: Sequence[tuple], registered: Mapping | None) -> tuple[list, dict]:
-    """Each pinned assignment (the recorded example) must reproduce its registered recording digest, in this run."""
+def witness_check(outcomes: Mapping, units: Sequence, registered: Mapping | None,
+                  runtime: Mapping | None = None) -> tuple[list, dict]:
+    """Each pinned assignment (the recorded example) must reproduce its registered recording digest in this run, and
+    the registered witness document's runtime metadata (schema, Node version & binary sha256, driver sha256, and
+    mechanics revision) must equal this run's (refusing REFUSE_WITNESS_RUNTIME on any difference).
+
+    Supports both legacy ``(template, assignment)`` tuples and ``UnitIdentity(role, branch, context, assignment)``
+    objects (selecting witnesses strictly by ``unit.role == 'witness'``)."""
+    from gpu_engine import a2_source_census as C
+    from gpu_engine import a2_source_guard as G
     current = {}
-    for i, (template, assignment) in enumerate(units):
-        if assignment == () and outcomes.get(i, {}).get('outcome') == 'REACHED':
-            o = outcomes[i]
+    for i, unit in enumerate(units):
+        if hasattr(unit, 'role'):
+            if getattr(unit, 'role', None) != 'witness':
+                continue
+            template = getattr(unit, 'template', None) or template_of(unit.branch, unit.context)
+            o = outcomes.get(unit, outcomes.get(i, {}))
+        else:
+            template, assignment = unit
+            if assignment != ():
+                continue
+            o = outcomes.get(i, {})
+        if o.get('outcome') == 'REACHED':
             current[template] = {'setup': o['setup'], 'seed': o['seed'], 'recording_sha256': o['recording_sha256']}
     if registered is None:
         return ['REFUSE_WITNESS_UNREGISTERED'], {'current': current}
-    drift = {t: {'registered': registered['witnesses'].get(t), 'current': current.get(t)}
-             for t in sorted(set(registered['witnesses']) | set(current))
-             if registered['witnesses'].get(t) != current.get(t)}
-    return (['REFUSE_WITNESS_DRIFT'] if drift else []), {'drift': drift, 'witnesses': len(current)}
+    expected = runtime if runtime is not None else {
+        'schema': WITNESS_SCHEMA,
+        'mechanics_revision': G.MECHANICS_REVISION,
+        'driver_sha256': SIM.DRIVER_SHA256,
+        'node': {'version': C.NODE_VERSION, 'sha256': C.NODE_SHA256},
+    }
+    runtime_diff = {}
+    for field in ('schema', 'mechanics_revision', 'driver_sha256'):
+        if registered.get(field) != expected.get(field):
+            runtime_diff[field] = {'registered': registered.get(field), 'current': expected.get(field)}
+    reg_node = registered.get('node')
+    exp_node = expected.get('node') or {}
+    if not isinstance(reg_node, Mapping):
+        runtime_diff['node'] = {'registered': reg_node, 'current': dict(exp_node)}
+    else:
+        for subfield in ('version', 'sha256'):
+            if reg_node.get(subfield) != exp_node.get(subfield):
+                runtime_diff[f'node.{subfield}'] = {'registered': reg_node.get(subfield), 'current': exp_node.get(subfield)}
+    reg_witnesses = registered.get('witnesses')
+    if not isinstance(reg_witnesses, Mapping):
+        runtime_diff['witnesses'] = {'registered': type(reg_witnesses).__name__, 'current': 'dict'}
+        reg_witnesses = {}
+    drift = {t: {'registered': reg_witnesses.get(t), 'current': current.get(t)}
+             for t in sorted(set(reg_witnesses) | set(current))
+             if reg_witnesses.get(t) != current.get(t)}
+    refusals = []
+    if runtime_diff:
+        refusals.append('REFUSE_WITNESS_RUNTIME')
+    if drift:
+        refusals.append('REFUSE_WITNESS_DRIFT')
+    return refusals, {'drift': drift, 'runtime_diff': runtime_diff, 'witnesses': len(current)}
 
 
-def reader_pool(workers: int, set_source: str, root: str, rows_by_vid: Mapping):
-    return concurrent.futures.ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context('spawn'),
-                                                  initializer=_init_reader_worker, initargs=(set_source, str(root), dict(rows_by_vid)))
+def executed_build_check(census: Mapping, registration: Mapping | None,
+                         driver_build: Mapping | None = None) -> tuple[list, dict]:
+    """Compare the census's executed scan digest and compiled simulator tree — and, when battles ran, the driver's
+    verified loaded implementation set — against the registered simulation build expectation."""
+    reg_executed = (registration or {}).get('executed_sha256')
+    reg_tree = (registration or {}).get('compiled_tree_sha256')
+    executed = census.get('executed') if isinstance(census.get('executed'), Mapping) else {}
+    got_executed = executed.get('sha256')
+    got_tree = executed.get('compiled_tree_sha256')
+    differences = {}
+    if not reg_executed or got_executed != reg_executed:
+        differences['executed_sha256'] = {'registered': reg_executed, 'observed': got_executed}
+    if not reg_tree or got_tree != reg_tree:
+        differences['compiled_tree_sha256'] = {'registered': reg_tree, 'observed': got_tree}
+    driver_summary = None
+    if driver_build is not None:
+        driver_summary = {k: v for k, v in driver_build.items() if not str(k).startswith('_')}
+        if not driver_build.get('ok'):
+            differences['driver'] = {'error': driver_build.get('error') or 'driver build not verified',
+                                     'compiled_tree_sha256': driver_build.get('compiled_tree_sha256')}
+        elif driver_build.get('compiled_tree_sha256') != reg_tree:
+            differences['driver_compiled_tree_sha256'] = {'registered': reg_tree,
+                                                          'observed': driver_build.get('compiled_tree_sha256')}
+        elif int(driver_build.get('batches') or 0) > 0 and int(driver_build.get('files') or 0) <= 0:
+            differences['driver'] = {'error': 'driver reported zero loaded files'}
+    detail = {
+        'registered_executed_sha256': reg_executed,
+        'observed_executed_sha256': got_executed,
+        'registered_compiled_tree_sha256': reg_tree,
+        'observed_compiled_tree_sha256': got_tree,
+        'driver': driver_summary,
+        'differences': differences,
+    }
+    return (['REFUSE_EXECUTED_BUILD'] if differences else []), detail
 
 
-def _init_reader_worker(set_source: str, root: str, rows_by_vid: Mapping) -> None:
-    """A reader worker: the production catalog and both real readers, built from the bound source."""
-    global _READERS, _MAXPP, _ROWS
-    from gpu_engine import a2_source_census as C
-    from gpu_engine import a2_source_guard as G
-    source, _, _ = C.bound_source(set_source, Path(root))
-    catalog = G.real_catalog(source, Path(root), Path(root))
-    top = {name: int(pp) for name, pp in zip(catalog.moves.names, list(catalog.device.max_pp))}
-    _MAXPP = lambda key: top.get(key, 0)
-    new_history = G.history_factory(source)
-    _READERS = {'own_moves': G.make_own_moves_reader(new_history), 'wire': G.make_wire_reader(catalog, new_history)}
-    _ROWS = rows_by_vid
-
-
-# ------------------------------------------------------------------------------------------------ provenance
+# ------------------------------------------------------------------------------------------------ provenance & workers
 IDENTITY = HERE / 'a2_source_guard_identity.json'
-READER_MODULES = ('pokezero.own_moves', 'gpu_engine.private_self_moves', 'gpu_engine.public_wire',
-                  'pokezero.recorded_encoder_runner', 'pokezero.belief')
+# Mandatory roster defined OUTSIDE the manifest (F12 4.1): readers, production catalog & encoder composition,
+# _actionable and its delegate, checker modules, and frozen inputs.
+MANDATORY_READERS = {
+    'pokezero.own_moves': 'src/pokezero/own_moves.py',
+    'gpu_engine.private_self_moves': 'gpu_engine/private_self_moves.py',
+    'gpu_engine.public_wire': 'gpu_engine/public_wire.py',
+    'pokezero.recorded_encoder_runner': 'src/pokezero/recorded_encoder_runner.py',
+    'pokezero.belief': 'src/pokezero/belief.py',
+    'gpu_engine.public_moves': 'gpu_engine/public_moves.py',
+    'gpu_engine.public_belief': 'gpu_engine/public_belief.py',
+    'gpu_engine.v4_encoder': 'gpu_engine/v4_encoder.py',
+    'pokezero.live_protocol_actor': 'src/pokezero/live_protocol_actor.py',
+    'pokezero.local_showdown': 'src/pokezero/local_showdown.py',
+    'pokezero.dex': 'src/pokezero/dex.py',
+    'pokezero.set_source': 'src/pokezero/set_source.py',
+    'pokezero.showdown': 'src/pokezero/showdown.py',
+}
+MANDATORY_CHECKER = {
+    'gpu_engine.a2_source_census': 'gpu_engine/a2_source_census.py',
+    'gpu_engine.a2_source_guard': 'gpu_engine/a2_source_guard.py',
+    'gpu_engine.a2_source_guard_branches': 'gpu_engine/a2_source_guard_branches.py',
+    'gpu_engine.a2_source_guard_run': 'gpu_engine/a2_source_guard_run.py',
+    'gpu_engine.a2_source_guard_scripts': 'gpu_engine/a2_source_guard_scripts.py',
+    'gpu_engine.a2_source_guard_sim': 'gpu_engine/a2_source_guard_sim.py',
+    'gpu_engine.a2_source_guard_expected': 'gpu_engine/a2_source_guard_expected.py',
+    'gpu_engine.a2_source_guard_diagnostic': 'gpu_engine/a2_source_guard_diagnostic.py',
+}
+MANDATORY_INPUTS = (
+    'gpu_engine/a2_source_guard_allowlist.json',
+    'gpu_engine/a2_source_guard_impossible.json',
+    'gpu_engine/a2_source_guard_registration.json',
+    'gpu_engine/a2_source_guard_witnesses.json',
+    'gpu_engine/a2_source_guard_branch_spec.json',
+    'gpu_engine/a2_source_guard_mutation_roster.json',
+    'tests/test_gpu_engine_a2_source_guard_mutations.py',
+    'tests/fixtures/a2_guard_negative_readers/census_subset.json',
+    'tests/fixtures/a2_guard_negative_readers/own_moves_c2950dbbb.py',
+    'tests/fixtures/a2_guard_negative_readers/belief_c2950dbbb.py',
+    'tests/fixtures/a2_guard_negative_readers/readers.py',
+)
+READER_MODULES = tuple(MANDATORY_READERS)
 
 
-def module_identity(names: Sequence[str]) -> dict:
+class WorkerProvenanceError(RuntimeError):
+    """Raised inside a spawned reader worker when provenance or runtime binding fails."""
+
+    def __init__(self, refusals: Sequence[str], detail: Mapping | None = None):
+        self.refusals = list(refusals)
+        self.detail = dict(detail or {})
+        super().__init__(f"worker provenance refused: {', '.join(self.refusals)}")
+
+
+def _catalog_digest(catalog) -> str:
+    import numpy as np
+    return _sha({
+        'names': list(catalog.moves.names),
+        'max_pp': [int(x) for x in np.asarray(catalog.device.max_pp).tolist()],
+        'move_binding': [int(x) for x in np.asarray(catalog.device.move_binding).tolist()],
+    })
+
+
+def _pressure_species_digest(source) -> str:
+    from pokezero import own_moves
+    if not hasattr(own_moves, 'pressure_species'):
+        raise WorkerProvenanceError(['REFUSE_READER_IDENTITY'], {'why': 'pokezero.own_moves lacks pressure_species'})
+    return _sha(sorted(own_moves.pressure_species(source)))
+
+
+def module_identity(names: Sequence[str], *, checkout_root: Path = REPO_ROOT) -> dict:
+    """Import and hash each module, verifying its resolved origin lies inside ``checkout_root`` and recording only
+    its normalized repo-relative POSIX origin (never an absolute path) and content sha256."""
     import importlib
+    root = Path(checkout_root).resolve()
     out = {}
     for name in names:
-        module = importlib.import_module(name)
-        origin = Path(module.__spec__.origin).resolve()
-        out[name] = {'sha256': hashlib.sha256(origin.read_bytes()).hexdigest(), 'file': origin.name}
+        try:
+            module = importlib.import_module(name)
+        except Exception as error:   # noqa: BLE001
+            out[name] = {'sha256': None, 'origin': None, 'inside_checkout': False, 'error': f'{type(error).__name__}: {error}'[:200]}
+            continue
+        spec = getattr(module, '__spec__', None)
+        raw_origin = getattr(spec, 'origin', None) if spec is not None else getattr(module, '__file__', None)
+        if not raw_origin or raw_origin in ('built-in', 'frozen'):
+            out[name] = {'sha256': None, 'origin': None, 'inside_checkout': False}
+            continue
+        origin = Path(raw_origin).resolve()
+        try:
+            rel = origin.relative_to(root).as_posix()
+            inside = True
+        except ValueError:
+            rel = None
+            inside = False
+        digest = hashlib.sha256(origin.read_bytes()).hexdigest() if origin.is_file() else None
+        out[name] = {'sha256': digest, 'origin': rel, 'inside_checkout': inside}
     return out
 
 
-def provenance_check(declared_sha256: str | None, path: Path = IDENTITY) -> tuple[list, dict]:
-    """The integrated reader and checker identity, declared in a frozen file whose sha256 is registered separately
-    (``declared_sha256``); the modules actually loaded must equal it."""
+def repo_import_closure(*, checkout_root: Path = REPO_ROOT) -> dict:
+    """Normalized repo-relative origins and sha256s of every currently imported repository module under
+    ``checkout_root`` (never third-party installations, never absolute paths)."""
+    root = Path(checkout_root).resolve()
+    entries = {}
+    for name, mod in list(sys.modules.items()):
+        if mod is None:
+            continue
+        spec = getattr(mod, '__spec__', None)
+        raw = getattr(spec, 'origin', None) if spec is not None else getattr(mod, '__file__', None)
+        if not raw or raw in ('built-in', 'frozen'):
+            continue
+        try:
+            p = Path(raw).resolve()
+            rel = p.relative_to(root).as_posix()
+        except (OSError, ValueError):
+            continue
+        if p.is_file():
+            entries[name] = {'origin': rel, 'sha256': hashlib.sha256(p.read_bytes()).hexdigest()}
+    ordered = sorted(entries.items())
+    return {'modules': len(ordered), 'sha256': _sha(ordered), 'origins': {k: v['sha256'] for k, v in ordered}}
+
+
+def source_tree_sha256(root: Path) -> str:
+    """Deterministic SHA-256 over all files, symlinks, and empty dirs under ``root``, matching the held runner's
+    ``tree_sha256`` algorithm byte for byte."""
+    base = Path(root).resolve()
+    entries = []
+    for cur, dirs, files in os.walk(base):
+        dirs.sort()
+        files.sort()
+        rel_cur = Path(cur).relative_to(base).as_posix()
+        if rel_cur != '.':
+            entries.append(('D', rel_cur, None))
+        for name in files:
+            p = Path(cur) / name
+            rel = p.relative_to(base).as_posix()
+            if p.is_symlink():
+                entries.append(('L', rel, os.readlink(p)))
+            else:
+                entries.append(('F', rel, p))
+    entries.sort(key=lambda x: (x[1], x[0]))
+    h = hashlib.sha256()
+    for kind, rel, payload in entries:
+        h.update(f'{kind}\0{rel}\0'.encode())
+        if kind == 'L':
+            h.update(payload.encode() + b'\0')
+        elif kind == 'F':
+            sz = payload.stat().st_size
+            h.update(f'{sz}\0'.encode())
+            with open(payload, 'rb') as f:
+                for chunk in iter(lambda: f.read(1 << 20), b''):
+                    h.update(chunk)
+    return h.hexdigest()
+
+
+def verify_qualifying_receipt(guard_document: Mapping, runner_receipt: Mapping | None, *,
+                              declared_commit: str | None = None,
+                              declared_archive_sha256: str | None = None) -> tuple[list, dict]:
+    """Verify a held runner ``--qualifying`` receipt against ``guard.json``'s recorded source provenance and optional
+    preregistered declarations: ``qualifying`` true, ``source_mutated`` false, matching commit, archive digest, and
+    pre/post source tree digests."""
+    if not isinstance(runner_receipt, Mapping):
+        return ['REFUSE_SOURCE_ARCHIVE_MISSING'], {'why': 'runner receipt missing'}
+    prov = guard_document.get('source_provenance') if isinstance(guard_document.get('source_provenance'), Mapping) else {}
+    refusals, diff = [], {}
+    if runner_receipt.get('qualifying') is not True:
+        diff['qualifying'] = {'expected': True, 'observed': runner_receipt.get('qualifying')}
+        refusals.append('REFUSE_SOURCE_ARCHIVE_MISSING')
+    if runner_receipt.get('source_mutated') is not False:
+        diff['source_mutated'] = {'expected': False, 'observed': runner_receipt.get('source_mutated')}
+        refusals.append('REFUSE_SOURCE_MUTATED')
+    r_commit = runner_receipt.get('commit')
+    r_archive = runner_receipt.get('archive_sha256')
+    g_commit = prov.get('source_commit')
+    g_archive = prov.get('archive_sha256')
+    if not isinstance(r_commit, str) or not _HEX40.fullmatch(r_commit) or not isinstance(r_archive, str) or not _HEX64.fullmatch(r_archive):
+        diff['identity'] = {'commit': r_commit, 'archive_sha256': r_archive}
+        refusals.append('REFUSE_SOURCE_ARCHIVE_MISSING')
+    else:
+        if g_commit != r_commit or (declared_commit is not None and r_commit != declared_commit):
+            diff['commit'] = {'receipt': r_commit, 'guard': g_commit, 'declared': declared_commit}
+            refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
+        if g_archive != r_archive or (declared_archive_sha256 is not None and r_archive != declared_archive_sha256):
+            diff['archive_sha256'] = {'receipt': r_archive, 'guard': g_archive, 'declared': declared_archive_sha256}
+            refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
+    tb = runner_receipt.get('source_tree_sha256_before')
+    ta = runner_receipt.get('source_tree_sha256_after')
+    gtb = prov.get('source_tree_sha256_before')
+    gta = prov.get('source_tree_sha256_after')
+    if not tb or not ta or tb != ta:
+        diff['runner_tree'] = {'before': tb, 'after': ta}
+        refusals.append('REFUSE_SOURCE_MUTATED')
+    elif (gtb is not None and gtb != tb) or (gta is not None and gta != ta):
+        diff['tree_match'] = {'runner': tb, 'guard_before': gtb, 'guard_after': gta}
+        refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
+    if runner_receipt.get('status') != 'exited' or runner_receipt.get('exit_status') != 0:
+        diff['exit'] = {'status': runner_receipt.get('status'), 'exit_status': runner_receipt.get('exit_status')}
+        refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
+    return sorted(set(refusals)), {'differences': diff, 'commit': r_commit, 'archive_sha256': r_archive}
+
+
+def source_archive_check(env: Mapping[str, str] | None = None, *, out_dir: Path | None = None,
+                         checkout_root: Path = REPO_ROOT, source_record_path: Path | None = None,
+                         declared_commit: str | None = None, declared_archive_sha256: str | None = None,
+                         archive_path: Path | None = None, runner_receipt: Mapping | None = None,
+                         compute_tree: bool = False) -> tuple[list, dict]:
+    """Bind the qualifying run to the held runner's verified ``--qualifying`` source identity:
+    - ``V2_SOURCE_COMMIT`` (40-hex) and ``V2_ARCHIVE_SHA256`` (64-hex);
+    - the runner's ``source.json`` record (commit & archive_sha256 matching env and declarations);
+    - ``HELD_SOURCE`` (when set) resolving to ``checkout_root``;
+    - optional delivered ``archive_path`` verified by sha256 and member byte equality against ``checkout_root``;
+    - optional ``runner_receipt`` verified for ``qualifying: true`` and ``source_mutated: false``;
+    - optional pre-run ``source_tree_sha256_before`` over ``checkout_root`` (checked again at end of run)."""
+    src = os.environ if env is None else env
+    commit = src.get('V2_SOURCE_COMMIT')
+    archive = src.get('V2_ARCHIVE_SHA256')
+    root = Path(checkout_root).resolve()
+    refusals, diff = [], {}
+    if not isinstance(commit, str) or not _HEX40.fullmatch(commit) or not isinstance(archive, str) or not _HEX64.fullmatch(archive):
+        refusals.append('REFUSE_SOURCE_ARCHIVE_MISSING')
+        diff['env'] = {'V2_SOURCE_COMMIT': commit, 'V2_ARCHIVE_SHA256': archive}
+    else:
+        if declared_commit is not None and commit != declared_commit:
+            refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
+            diff['declared_commit'] = {'declared': declared_commit, 'observed': commit}
+        if declared_archive_sha256 is not None and archive != declared_archive_sha256:
+            refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
+            diff['declared_archive_sha256'] = {'declared': declared_archive_sha256, 'observed': archive}
+
+    # Verify runner's source.json record written alongside HELD_OUT (or out_dir) by pod_runner --qualifying.
+    rec_path = source_record_path
+    if rec_path is None:
+        held_out = src.get('HELD_OUT')
+        if held_out:
+            rec_path = Path(held_out).parent / 'source.json'
+        elif out_dir is not None:
+            rec_path = Path(out_dir).parent / 'source.json'
+    source_record_ok = False
+    if rec_path is None or not Path(rec_path).is_file():
+        refusals.append('REFUSE_SOURCE_ARCHIVE_MISSING')
+        diff['source_record'] = 'missing'
+    else:
+        try:
+            rec = json.loads(Path(rec_path).read_text())
+        except (OSError, ValueError):
+            rec = None
+        if not isinstance(rec, Mapping) or not isinstance(rec.get('commit'), str) or not isinstance(rec.get('archive_sha256'), str):
+            refusals.append('REFUSE_SOURCE_ARCHIVE_MISSING')
+            diff['source_record'] = 'malformed'
+        elif rec.get('commit') != commit or rec.get('archive_sha256') != archive:
+            refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
+            diff['source_record'] = {'record': {'commit': rec.get('commit'), 'archive_sha256': rec.get('archive_sha256')},
+                                     'env': {'commit': commit, 'archive_sha256': archive}}
+        else:
+            source_record_ok = True
+
+    held_source = src.get('HELD_SOURCE')
+    if held_source:
+        try:
+            same_root = Path(held_source).resolve() == root
+        except OSError:
+            same_root = False
+        if not same_root:
+            refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
+            diff['checkout_root'] = 'HELD_SOURCE disagrees with loaded checkout root'
+
+    # Optional direct archive verification (checks archive sha256 AND mandatory member bytes against checkout_root).
+    arch_file = archive_path
+    if arch_file is None and src.get('V2_ARCHIVE_PATH'):
+        arch_file = Path(src['V2_ARCHIVE_PATH'])
+    archive_verified = False
+    if arch_file is not None:
+        arch_p = Path(arch_file)
+        if not arch_p.is_file():
+            refusals.append('REFUSE_SOURCE_ARCHIVE_MISSING')
+            diff['archive_file'] = 'missing'
+        else:
+            got_arch = hashlib.sha256(arch_p.read_bytes()).hexdigest()
+            if got_arch != archive:
+                refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
+                diff['archive_file'] = {'expected': archive, 'observed': got_arch}
+            else:
+                try:
+                    mismatched = []
+                    with tarfile.open(arch_p, 'r:*') as tf:
+                        members = {m.name.lstrip('./'): m for m in tf.getmembers() if m.isfile()}
+                        required = set(MANDATORY_READERS.values()) | set(MANDATORY_CHECKER.values()) | set(MANDATORY_INPUTS)
+                        for rel in sorted(required):
+                            mem = members.get(rel)
+                            disk = root / rel
+                            if mem is None or not disk.is_file():
+                                mismatched.append(rel)
+                                continue
+                            data = tf.extractfile(mem).read()
+                            if hashlib.sha256(data).hexdigest() != hashlib.sha256(disk.read_bytes()).hexdigest():
+                                mismatched.append(rel)
+                    if mismatched:
+                        refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
+                        diff['archive_members'] = mismatched[:20]
+                    else:
+                        archive_verified = True
+                except (OSError, tarfile.TarError):
+                    refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
+                    diff['archive_file'] = 'unreadable tar archive'
+
+    tree_before = source_tree_sha256(root) if compute_tree else None
+    detail = {
+        'source_commit': commit,
+        'archive_sha256': archive,
+        'declared_commit': declared_commit,
+        'declared_archive_sha256': declared_archive_sha256,
+        'source_record_verified': source_record_ok,
+        'archive_verified': archive_verified,
+        'source_tree_sha256_before': tree_before,
+        'source_tree_sha256_after': None,
+        'source_mutated': None,
+        'differences': diff,
+    }
+    if runner_receipt is not None:
+        r_refusals, r_detail = verify_qualifying_receipt(
+            {'source_provenance': detail}, runner_receipt,
+            declared_commit=declared_commit, declared_archive_sha256=declared_archive_sha256,
+        )
+        refusals += r_refusals
+        detail['runner_receipt'] = r_detail
+    return sorted(set(refusals)), detail
+
+
+def provenance_check(declared_sha256: str | None, path: Path = IDENTITY, *,
+                     checkout_root: Path = REPO_ROOT) -> tuple[list, dict]:
+    """The integrated reader, catalog/encoder/actionability, checker and input identity, declared in a frozen manifest
+    whose sha256 is registered separately (``declared_sha256``). Validates the mandatory schema and exact required
+    roster defined OUTSIDE the manifest, and verifies every module's resolved origin inside ``checkout_root`` and
+    content sha256."""
     if not path.is_file():
         return ['REFUSE_IDENTITY_MISSING'], {}
     raw = path.read_bytes()
     actual_sha = hashlib.sha256(raw).hexdigest()
     if declared_sha256 is None or actual_sha != declared_sha256:
         return ['REFUSE_IDENTITY_UNDECLARED'], {'identity_sha256': actual_sha, 'declared': declared_sha256}
-    declared = json.loads(raw)
-    loaded = module_identity(sorted(set(declared.get('readers', {})) | set(declared.get('checker', {}))))
-    refusals, diff = [], {}
-    for group, code in (('readers', 'REFUSE_READER_IDENTITY'), ('checker', 'REFUSE_CHECKER_IDENTITY')):
-        for name, sha in sorted((declared.get(group) or {}).items()):
-            if loaded[name]['sha256'] != sha:
-                diff[name] = {'declared': sha, 'loaded': loaded[name]['sha256']}
+    try:
+        declared = json.loads(raw)
+    except ValueError:
+        return ['REFUSE_IDENTITY_INCOMPLETE'], {'identity_sha256': actual_sha, 'why': 'invalid JSON'}
+    if not isinstance(declared, Mapping):
+        return ['REFUSE_IDENTITY_INCOMPLETE'], {'identity_sha256': actual_sha, 'why': 'manifest is not a mapping'}
+    refusals, diff, incomplete = [], {}, {}
+    if declared.get('schema') != IDENTITY_SCHEMA:
+        incomplete['schema'] = {'expected': IDENTITY_SCHEMA, 'observed': declared.get('schema')}
+    for group, mandatory in (('readers', MANDATORY_READERS), ('checker', MANDATORY_CHECKER)):
+        entries = declared.get(group)
+        if not isinstance(entries, Mapping):
+            incomplete[group] = 'missing or not a mapping'
+            continue
+        missing = sorted(set(mandatory) - set(entries))
+        extra = sorted(set(entries) - set(mandatory))
+        if missing or extra:
+            incomplete[group] = {'missing': missing, 'extra': extra}
+    inputs_decl = declared.get('inputs')
+    if not isinstance(inputs_decl, Mapping):
+        incomplete['inputs'] = 'missing or not a mapping'
+    else:
+        missing = sorted(set(MANDATORY_INPUTS) - set(inputs_decl))
+        extra = sorted(set(inputs_decl) - set(MANDATORY_INPUTS))
+        if missing or extra:
+            incomplete['inputs'] = {'missing': missing, 'extra': extra}
+    if incomplete:
+        refusals.append('REFUSE_IDENTITY_INCOMPLETE')
+
+    root = Path(checkout_root).resolve()
+    names_to_load = sorted(set(MANDATORY_READERS) | set(MANDATORY_CHECKER)
+                           | set((declared.get('readers') or {}) if isinstance(declared.get('readers'), Mapping) else ())
+                           | set((declared.get('checker') or {}) if isinstance(declared.get('checker'), Mapping) else ()))
+    loaded = module_identity(names_to_load, checkout_root=root)
+
+    for group, mandatory, code in (('readers', MANDATORY_READERS, 'REFUSE_READER_IDENTITY'),
+                                   ('checker', MANDATORY_CHECKER, 'REFUSE_CHECKER_IDENTITY')):
+        entries = declared.get(group) if isinstance(declared.get(group), Mapping) else {}
+        for name in sorted(set(mandatory) | set(entries)):
+            spec_entry = entries.get(name)
+            if spec_entry is None:
+                continue   # already reported in incomplete
+            if isinstance(spec_entry, Mapping):
+                want_sha = spec_entry.get('sha256')
+                want_origin = spec_entry.get('origin')
+            else:
+                want_sha = None
+                want_origin = None
+                if 'REFUSE_IDENTITY_INCOMPLETE' not in refusals:
+                    refusals.append('REFUSE_IDENTITY_INCOMPLETE')
+                incomplete.setdefault('malformed', []).append(name)
+                continue
+            expected_origin = mandatory.get(name, want_origin)
+            if not isinstance(want_sha, str) or not _HEX64.fullmatch(want_sha) or want_origin != expected_origin:
+                if 'REFUSE_IDENTITY_INCOMPLETE' not in refusals:
+                    refusals.append('REFUSE_IDENTITY_INCOMPLETE')
+                incomplete.setdefault('malformed', []).append(name)
+            got = loaded.get(name) or {}
+            if (not got.get('inside_checkout') or got.get('origin') != expected_origin
+                    or got.get('sha256') != want_sha):
+                diff[name] = {
+                    'declared_sha256': want_sha,
+                    'declared_origin': expected_origin,
+                    'loaded_sha256': got.get('sha256'),
+                    'loaded_origin': got.get('origin'),
+                    'inside_checkout': got.get('inside_checkout'),
+                }
                 if code not in refusals:
                     refusals.append(code)
+
     files = {}
-    for rel, sha in sorted((declared.get('inputs') or {}).items()):
-        p = HERE.parent / rel
-        got = hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None
-        files[rel] = got
-        if got != sha:
-            diff[rel] = {'declared': sha, 'loaded': got}
-            if 'REFUSE_INPUT_IDENTITY' not in refusals:
-                refusals.append('REFUSE_INPUT_IDENTITY')
-    return refusals, {'identity_sha256': actual_sha, 'loaded': loaded, 'inputs': files, 'differences': diff}
+    if isinstance(inputs_decl, Mapping):
+        for rel, sha in sorted(inputs_decl.items()):
+            p = root / rel
+            got = hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None
+            files[rel] = got
+            if got != sha:
+                diff[rel] = {'declared': sha, 'loaded': got}
+                if 'REFUSE_INPUT_IDENTITY' not in refusals:
+                    refusals.append('REFUSE_INPUT_IDENTITY')
+
+    modules_sha256 = _sha(sorted((k, v.get('origin'), v.get('sha256')) for k, v in loaded.items()))
+    return sorted(set(refusals)), {
+        'schema': declared.get('schema'),
+        'identity_sha256': actual_sha,
+        'modules_sha256': modules_sha256,
+        'loaded': loaded,
+        'inputs': files,
+        'incomplete': incomplete,
+        'differences': diff,
+    }
+
+
+def compute_worker_receipt(*, manifest_sha256: str | None, run_nonce: str, worker_id: str,
+                           worker_nonce: str, modules_sha256: str, runtime_sha256: str) -> str:
+    """Deterministic worker receipt binding one initialized worker to this run's nonce, the registered manifest,
+    and its verified module and runtime identities."""
+    return _sha({
+        'manifest_sha256': manifest_sha256,
+        'run_nonce': run_nonce,
+        'worker_id': worker_id,
+        'worker_nonce': worker_nonce,
+        'modules_sha256': modules_sha256,
+        'runtime_sha256': runtime_sha256,
+    })
+
+
+class WorkerRegistry:
+    """Parent-side observer of spawned reader worker initializations (F12 4.2).
+
+    A comparison receipt never establishes its own worker's validity: every worker writes its initialization evidence
+    during ``_init_reader_worker`` into a parent-owned per-run directory, the parent independently verifies the
+    run nonce, manifest digest, module digest, runtime digest and worker receipt, and every comparison receipt's
+    ``worker_receipt`` must match a verified worker registered for THIS run."""
+
+    def __init__(self, *, run_nonce: str, manifest_sha256: str | None, expected_modules_sha256: str,
+                 expected_runtime_sha256: str, init_dir: Path):
+        self.run_nonce = run_nonce
+        self.manifest_sha256 = manifest_sha256
+        self.expected_modules_sha256 = expected_modules_sha256
+        self.expected_runtime_sha256 = expected_runtime_sha256
+        self.init_dir = Path(init_dir)
+        self.verified_workers: dict[str, dict] = {}
+        self.rejected_inits: list[dict] = []
+        self.worker_errors: list[dict] = []
+        self.receipt_errors: list[dict] = []
+        self.units_by_worker: Counter = Counter()
+        self.closures_by_worker: dict[str, str] = {}
+        self._seen_files: set[str] = set()
+
+    def register_init_record(self, record: Mapping) -> bool:
+        """Independently verify one worker initialization record and register it if valid for THIS run."""
+        if not isinstance(record, Mapping):
+            self.rejected_inits.append({'why': 'init record is not a mapping'})
+            return False
+        if record.get('status') == 'refused':
+            self.worker_errors.append({
+                'worker_id': record.get('worker_id'),
+                'refusals': list(record.get('refusals') or ['REFUSE_WORKER_PROVENANCE']),
+                'detail': record.get('detail'),
+            })
+            return False
+        if record.get('status') != 'ready':
+            self.rejected_inits.append({'worker_id': record.get('worker_id'), 'why': f"unexpected status {record.get('status')!r}"})
+            return False
+        reasons = []
+        if record.get('run_nonce') != self.run_nonce:
+            reasons.append('run_nonce_mismatch')
+        if record.get('manifest_sha256') != self.manifest_sha256:
+            reasons.append('manifest_sha256_mismatch')
+        if record.get('modules_sha256') != self.expected_modules_sha256:
+            reasons.append('modules_sha256_mismatch')
+        if record.get('runtime_sha256') != self.expected_runtime_sha256:
+            reasons.append('runtime_sha256_mismatch')
+        wid = record.get('worker_id')
+        wnonce = record.get('worker_nonce')
+        claimed = record.get('worker_receipt')
+        if not isinstance(wid, str) or not wid or not isinstance(wnonce, str) or not wnonce or not isinstance(claimed, str):
+            reasons.append('missing_worker_identity')
+        else:
+            expected_receipt = compute_worker_receipt(
+                manifest_sha256=record.get('manifest_sha256'),
+                run_nonce=str(record.get('run_nonce') or ''),
+                worker_id=wid,
+                worker_nonce=wnonce,
+                modules_sha256=str(record.get('modules_sha256') or ''),
+                runtime_sha256=str(record.get('runtime_sha256') or ''),
+            )
+            if claimed != expected_receipt:
+                reasons.append('worker_receipt_mismatch')
+        if reasons:
+            self.rejected_inits.append({'worker_id': wid, 'worker_receipt': claimed, 'reasons': reasons})
+            return False
+        if claimed in self.verified_workers and self.verified_workers[claimed]['worker_id'] != wid:
+            self.rejected_inits.append({'worker_id': wid, 'worker_receipt': claimed, 'reasons': ['duplicate_worker_receipt']})
+            return False
+        self.verified_workers[claimed] = {
+            'worker_id': wid,
+            'worker_receipt': claimed,
+            'manifest_sha256': record['manifest_sha256'],
+            'modules_sha256': record['modules_sha256'],
+            'runtime_sha256': record['runtime_sha256'],
+            'init_closure_sha256': record.get('init_closure_sha256'),
+        }
+        return True
+
+    def ingest_init_dir(self) -> None:
+        """Read any newly written worker initialization or refusal files from ``self.init_dir``."""
+        if not self.init_dir.is_dir():
+            return
+        for path in sorted(self.init_dir.glob('*.json')):
+            if path.name in self._seen_files:
+                continue
+            self._seen_files.add(path.name)
+            try:
+                record = json.loads(path.read_text())
+            except (OSError, ValueError):
+                self.rejected_inits.append({'file': path.name, 'why': 'unreadable init record'})
+                continue
+            self.register_init_record(record)
+
+    def verify_comparison_receipt(self, receipt: Any) -> list[str]:
+        """Verify that a comparison receipt (dict or ComparisonReceipt object) carries a ``worker_receipt``
+        registered by a verified worker of THIS run."""
+        wr = receipt.get('worker_receipt') if isinstance(receipt, Mapping) else getattr(receipt, 'worker_receipt', None)
+        closure = (receipt.get('worker_closure_sha256') if isinstance(receipt, Mapping)
+                   else getattr(receipt, 'worker_closure_sha256', None))
+        if not isinstance(wr, str) or not _HEX64.fullmatch(wr):
+            self.receipt_errors.append({'why': 'missing_or_malformed_worker_receipt', 'worker_receipt': wr})
+            return ['REFUSE_WORKER_PROVENANCE']
+        if wr not in self.verified_workers:
+            self.receipt_errors.append({'why': 'unregistered_or_prior_run_worker_receipt', 'worker_receipt': wr})
+            return ['REFUSE_WORKER_PROVENANCE']
+        self.units_by_worker[wr] += 1
+        if isinstance(closure, str):
+            self.closures_by_worker[wr] = closure
+        return []
+
+    def refusals(self) -> list[str]:
+        out = []
+        for err in self.worker_errors:
+            out.extend(err.get('refusals') or ['REFUSE_WORKER_PROVENANCE'])
+        if self.rejected_inits or self.receipt_errors:
+            out.append('REFUSE_WORKER_PROVENANCE')
+        return sorted(set(out))
+
+    def summary(self) -> dict:
+        workers = []
+        for wr, info in sorted(self.verified_workers.items()):
+            workers.append({
+                **info,
+                'units_processed': int(self.units_by_worker.get(wr, 0)),
+                'post_closure_sha256': self.closures_by_worker.get(wr, info.get('init_closure_sha256')),
+            })
+        return {
+            'run_nonce': self.run_nonce,
+            'manifest_sha256': self.manifest_sha256,
+            'verified_count': len(workers),
+            'active_count': sum(1 for w in workers if w['units_processed'] > 0),
+            'workers': workers,
+            'rejected_inits': self.rejected_inits[:20],
+            'worker_errors': self.worker_errors[:20],
+            'receipt_errors': self.receipt_errors[:20],
+        }
+
+
+def _atomic_write_json(path: Path, payload: Mapping) -> None:
+    tmp = path.with_suffix(path.suffix + f'.{os.getpid()}.tmp')
+    tmp.write_text(json.dumps(payload, sort_keys=True) + '\n')
+    os.replace(tmp, path)
+
+
+def reader_pool(workers: int, set_source: str, root: str, rows_by_vid: Mapping, *,
+                manifest_path: Path = IDENTITY, declared_manifest_sha256: str | None = None,
+                run_nonce: str | None = None, checkout_root: Path = REPO_ROOT,
+                expected_runtime: Mapping | None = None, init_dir: Path | None = None,
+                qualifying: bool = True):
+    """Spawned reader worker pool. Every worker verifies the declared manifest, repo-relative module origins,
+    fresh dex, verified Node, mechanics build, catalog and pressure_species before processing any unit."""
+    initargs = (
+        set_source,
+        str(root),
+        dict(rows_by_vid),
+        str(manifest_path),
+        declared_manifest_sha256,
+        run_nonce or secrets.token_hex(16),
+        str(Path(checkout_root).resolve()),
+        dict(expected_runtime or {}),
+        str(init_dir) if init_dir is not None else None,
+        bool(qualifying),
+    )
+    return concurrent.futures.ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context('spawn'),
+                                                  initializer=_init_reader_worker, initargs=initargs)
+
+
+def _init_reader_worker(set_source: str, root: str, rows_by_vid: Mapping,
+                        manifest_path: str | None = None, declared_manifest_sha256: str | None = None,
+                        run_nonce: str | None = None, checkout_root: str | None = None,
+                        expected_runtime: Mapping | None = None, init_dir: str | None = None,
+                        qualifying: bool = True) -> None:
+    """A spawned reader worker: pre-imports and verifies every mandatory dependency against the registered manifest
+    and checkout root, binds fresh dex / verified Node / mechanics build / catalog / pressure_species to the parent's
+    runtime identities, records parent-observed initialization evidence, and constructs both real readers."""
+    global _READERS, _MAXPP, _ROWS, _WORKER_RECEIPT, _WORKER_CHECKOUT_ROOT, _WORKER_MANIFEST, _WORKER_VERIFIED_CLOSURE
+    import importlib
+    from gpu_engine import a2_source_census as C
+    from gpu_engine import a2_source_guard as G
+
+    worker_nonce = secrets.token_hex(16)
+    worker_id = f'w-{os.getpid()}-{worker_nonce[:8]}'
+    ck_root = Path(checkout_root).resolve() if checkout_root else REPO_ROOT
+    m_path = Path(manifest_path) if manifest_path else IDENTITY
+    exp_rt = dict(expected_runtime or {})
+    init_path = Path(init_dir) if init_dir else None
+
+    def _refuse(codes: Sequence[str], detail: Mapping) -> None:
+        unique = sorted(set(codes)) or ['REFUSE_WORKER_PROVENANCE']
+        if init_path is not None and init_path.is_dir():
+            try:
+                _atomic_write_json(init_path / f'error-{worker_id}.json', {
+                    'status': 'refused', 'worker_id': worker_id, 'refusals': unique, 'detail': detail,
+                })
+            except OSError:
+                pass
+        raise WorkerProvenanceError(unique, detail)
+
+    # 4.3: Pre-import mandatory execution dependencies (including lazy-imported parse_own_moves & _actionable delegate).
+    for mod_name in sorted(set(MANDATORY_READERS) | set(MANDATORY_CHECKER)):
+        try:
+            importlib.import_module(mod_name)
+        except Exception as error:   # noqa: BLE001
+            code = 'REFUSE_READER_IDENTITY' if mod_name in MANDATORY_READERS else 'REFUSE_CHECKER_IDENTITY'
+            _refuse([code], {'module': mod_name, 'error': f'{type(error).__name__}: {error}'[:200]})
+
+    # 4.1: Independently verify the registered manifest and every module's origin inside checkout_root.
+    manifest_declared = None
+    if qualifying or declared_manifest_sha256 is not None:
+        prov_refusals, prov = provenance_check(declared_manifest_sha256, m_path, checkout_root=ck_root)
+        if prov_refusals:
+            _refuse(prov_refusals, {'incomplete': prov.get('incomplete'), 'differences': prov.get('differences')})
+        modules_sha256 = prov['modules_sha256']
+        manifest_sha256 = prov['identity_sha256']
+        manifest_declared = json.loads(m_path.read_bytes())
+    else:
+        loaded = module_identity(sorted(set(MANDATORY_READERS) | set(MANDATORY_CHECKER)), checkout_root=ck_root)
+        bad_origin = {k: v for k, v in loaded.items() if not v.get('inside_checkout')
+                      or v.get('origin') != (MANDATORY_READERS.get(k) or MANDATORY_CHECKER.get(k))}
+        if bad_origin:
+            codes = []
+            if any(k in MANDATORY_READERS for k in bad_origin):
+                codes.append('REFUSE_READER_IDENTITY')
+            if any(k in MANDATORY_CHECKER for k in bad_origin):
+                codes.append('REFUSE_CHECKER_IDENTITY')
+            _refuse(codes, {'bad_origin': bad_origin})
+        modules_sha256 = _sha(sorted((k, v.get('origin'), v.get('sha256')) for k, v in loaded.items()))
+        manifest_sha256 = None
+
+    # 4.4: Bind Node, source lineage/payload, mechanics compiled tree, fresh dex, catalog and pressure_species.
+    root_p = Path(root)
+    try:
+        node_durable, node_path = C.resolve_node()
+        source, _, binding = C.bound_source(set_source, root_p)
+        ct_sha, _ = C.compiled_dist_manifest(root_p)
+        catalog = G.real_catalog(source, root_p, root_p, node=node_path)
+        new_history = G.history_factory(source)
+        cat_sha = _catalog_digest(catalog)
+        ps_sha = _pressure_species_digest(source)
+    except WorkerProvenanceError as error:
+        _refuse(error.refusals, error.detail)
+    except Exception as error:   # noqa: BLE001
+        msg = f'{type(error).__name__}: {error}'
+        code = 'REFUSE_READER_IDENTITY' if 'REFUSE_READER_IDENTITY' in msg else 'REFUSE_WORKER_PROVENANCE'
+        _refuse([code], {'error': msg[:300]})
+
+    worker_runtime = {
+        'node': node_durable,
+        'source_hash': source.metadata.source_hash,
+        'binding': binding,
+        'compiled_tree_sha256': ct_sha,
+        'catalog_sha256': cat_sha,
+        'pressure_species_sha256': ps_sha,
+    }
+    if exp_rt:
+        rt_diff = {k: {'expected': exp_rt.get(k), 'observed': worker_runtime.get(k)}
+                   for k in sorted(set(exp_rt) | set(worker_runtime)) if exp_rt.get(k) != worker_runtime.get(k)}
+        if rt_diff:
+            _refuse(['REFUSE_WORKER_PROVENANCE'], {'runtime_diff': rt_diff})
+    runtime_sha256 = _sha(worker_runtime)
+
+    top = {name: int(pp) for name, pp in zip(catalog.moves.names, list(catalog.device.max_pp))}
+    _MAXPP = lambda key: top.get(key, 0)
+    _READERS = {'own_moves': G.make_own_moves_reader(new_history), 'wire': G.make_wire_reader(catalog, new_history)}
+    _ROWS = rows_by_vid
+    _WORKER_CHECKOUT_ROOT = ck_root
+    _WORKER_MANIFEST = manifest_declared
+    init_closure = repo_import_closure(checkout_root=ck_root)
+    _WORKER_VERIFIED_CLOSURE = dict(init_closure['origins'])
+
+    receipt = compute_worker_receipt(
+        manifest_sha256=manifest_sha256,
+        run_nonce=run_nonce or '',
+        worker_id=worker_id,
+        worker_nonce=worker_nonce,
+        modules_sha256=modules_sha256,
+        runtime_sha256=runtime_sha256,
+    )
+    _WORKER_RECEIPT = receipt
+    if init_path is not None and init_path.is_dir():
+        _atomic_write_json(init_path / f'init-{worker_id}.json', {
+            'status': 'ready',
+            'worker_id': worker_id,
+            'worker_nonce': worker_nonce,
+            'run_nonce': run_nonce or '',
+            'manifest_sha256': manifest_sha256,
+            'modules_sha256': modules_sha256,
+            'runtime_sha256': runtime_sha256,
+            'init_closure_sha256': init_closure['sha256'],
+            'worker_receipt': receipt,
+        })
 
 
 # ------------------------------------------------------------------------------------------------ the qualifying run
@@ -656,14 +1422,17 @@ def production_population(census: Mapping, B, impossible_predicates: Mapping, im
 
 
 def run(set_source: str, root: str, out_dir: Path, *, identity_sha256: str | None, workers: int | None = None,
-        record_witnesses: Path | None = None, log: Callable = print) -> tuple[int, dict]:
+        record_witnesses: Path | None = None, source_commit: str | None = None,
+        archive_sha256: str | None = None, log: Callable = print) -> tuple[int, dict]:
     """The QUALIFYING run: nothing is injectable. ``record_witnesses`` (non-qualifying) writes the witness file."""
     return _evaluate(set_source, root, out_dir, identity_sha256=identity_sha256, workers=workers,
-                     record_witnesses=record_witnesses, log=log, inject=None)
+                     record_witnesses=record_witnesses, source_commit=source_commit,
+                     archive_sha256=archive_sha256, log=log, inject=None)
 
 
 def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str | None, workers: int | None,
-              record_witnesses: Path | None, log: Callable, inject: Mapping | None) -> tuple[int, dict]:
+              record_witnesses: Path | None, log: Callable, inject: Mapping | None,
+              source_commit: str | None = None, archive_sha256: str | None = None) -> tuple[int, dict]:
     """The evaluation. ``inject`` (the diagnostic harness only; stamps qualifying: false) may replace: census,
     readers, simulate, expected (the obligations document), registration, scripts, adapter, prerequisites,
     witnesses (the registered witness document) and branches (a production branch table module)."""
@@ -684,18 +1453,36 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
     except Exception as error:   # noqa: BLE001 - an unbindable input refuses the run
         document.update(error=f'{type(error).__name__}: {error}', refusals=['REFUSE_INPUT'])
         return G.INPUT_REFUSED, document
+    durable = C.durable_census(census)
     census_path = out_dir / 'source_census.json'
-    census_path.write_text(json.dumps(census, sort_keys=True) + '\n')
+    census_path.write_text(json.dumps(durable, sort_keys=True) + '\n')
     node = SIM.node_identity()
-    document.update(source_hash=census.get('source_hash'), binding=census.get('binding'), executed=census.get('executed'),
-                    node={k: v for k, v in node.items() if not k.startswith('_')}, census_sha256=_sha(census))
-    rows_by_vid = {r['variant_id']: r for r in census['rows']}
-    facts = {m: (e.get('signature') or {}).get('facts') or {} for m, e in census['tokens']['moves'].items()}
+    document.update(source_hash=durable.get('source_hash'), binding=durable.get('binding'), executed=durable.get('executed'),
+                    node={k: v for k, v in node.items() if not k.startswith('_')},
+                    census_sha256=C.census_receipt_sha256(durable))
+    rows_by_vid = {r['variant_id']: r for r in durable['rows']}
+    facts = {m: (e.get('signature') or {}).get('facts') or {} for m, e in durable['tokens']['moves'].items()}
 
-    # R9 provenance first: nothing counts on an undeclared reader or checker.
+    # R9 provenance first: nothing counts on an undeclared reader, checker, or unverified source archive.
     prov_refusals, prov = provenance_check(identity_sha256)
     refusals += prov_refusals if qualifying else []
     document['provenance'] = prov
+    check_archive = qualifying or any(k in inject for k in ('env', 'source_record_path', 'archive_path', 'runner_receipt')) \
+        or source_commit is not None or archive_sha256 is not None
+    arch_refusals, arch_detail = source_archive_check(
+        env=inject.get('env'),
+        out_dir=out_dir,
+        checkout_root=REPO_ROOT,
+        source_record_path=inject.get('source_record_path'),
+        declared_commit=source_commit,
+        declared_archive_sha256=archive_sha256,
+        archive_path=inject.get('archive_path'),
+        runner_receipt=inject.get('runner_receipt'),
+        compute_tree=qualifying,
+    )
+    if check_archive:
+        refusals += arch_refusals
+    document['source_provenance'] = arch_detail
 
     # Allowlist, uniformity, absence closures and registration (unchanged checks).
     allowlist, impossible = G.load_allowlist(), G.load_impossible()
@@ -764,23 +1551,35 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
     representatives = set(adapter_units([t for t in production if t in scripts],
                                         {t: production[t] for t in production}))
     rep_results = {}
-    new_history = G.history_factory(source)
     if 'readers' in inject and 'maximum_pp' in inject:
-        catalog, maximum_pp = None, inject['maximum_pp']      # the diagnostic harness: no production catalog compile
+        catalog, maximum_pp, new_history = None, inject['maximum_pp'], None   # diagnostic harness: no catalog compile
     else:
-        catalog = G.real_catalog(source, root_path, root_path)
+        catalog = G.real_catalog(source, root_path, root_path, node=node['_path'])
         top = {name: int(pp) for name, pp in zip(catalog.moves.names, list(catalog.device.max_pp))}
         maximum_pp = lambda key: top.get(key, 0)
-    global _READERS, _MAXPP, _ROWS
+        new_history = None if 'readers' in inject else G.history_factory(source)
+    global _READERS, _MAXPP, _ROWS, _WORKER_RECEIPT, _WORKER_CHECKOUT_ROOT, _WORKER_MANIFEST, _WORKER_VERIFIED_CLOSURE
     _ROWS = rows_by_vid
     _READERS = inject['readers'] if 'readers' in inject else {'own_moves': G.make_own_moves_reader(new_history),
                                                               'wire': G.make_wire_reader(catalog, new_history)}
     _MAXPP = maximum_pp
-    simulate = inject['simulate'] if 'simulate' in inject else (lambda jobs: SIM.simulate(jobs, root_path, node, workers=workers))
+    _WORKER_RECEIPT = None
+    _WORKER_CHECKOUT_ROOT = REPO_ROOT
+    _WORKER_MANIFEST = None
+    _WORKER_VERIFIED_CLOSURE = {}
+    driver_build: dict = {}
+    reg_tree = (registration or {}).get('compiled_tree_sha256')
+    reg_non_dist = (durable.get('executed') or {}).get('non_dist') if isinstance(durable.get('executed'), Mapping) else None
+    simulate = inject['simulate'] if 'simulate' in inject else (
+        lambda jobs: SIM.simulate(jobs, root_path, node, workers=workers,
+                                  expected_compiled_tree=reg_tree, expected_non_dist=reg_non_dist,
+                                  build_receipt=driver_build)
+    )
     def keep(items):
         for i, job, result in items:
             if units[i] in representatives:
                 rep_results[assignment_key(*units[i])] = result
+    worker_summary = None
     if 'readers' in inject:
         # injected readers are compared in this process (the diagnostic harness)
         def on_reached(items):
@@ -788,13 +1587,66 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
             return [_compare_one((job, result)) for _, job, result in items]
         outcomes = execute(units, rows_by_vid, facts, simulate, on_reached, log=log, scripts=scripts)
     else:
-        # the real readers in spawned workers, each building its own catalog and readers from the bound source
+        # the real readers in spawned workers, each verifying manifest/origins/fresh-dex/runtime before any unit
         # (never forked from a process that has started JAX threads)
-        with reader_pool(workers or 8, set_source, root, rows_by_vid) as pool:
-            def on_reached(items):
-                keep(items)
-                return list(pool.map(_compare_one, [(job, result) for _, job, result in items], chunksize=8))
-            outcomes = execute(units, rows_by_vid, facts, simulate, on_reached, log=log, scripts=scripts)
+        ct_sha, _ = C.compiled_dist_manifest(root_path)
+        expected_worker_runtime = {
+            'node': document['node'],
+            'source_hash': source.metadata.source_hash,
+            'binding': binding,
+            'compiled_tree_sha256': ct_sha,
+            'catalog_sha256': _catalog_digest(catalog),
+            'pressure_species_sha256': _pressure_species_digest(source),
+        }
+        parent_loaded = prov.get('loaded') or module_identity(sorted(set(MANDATORY_READERS) | set(MANDATORY_CHECKER)))
+        expected_modules_sha = prov.get('modules_sha256') or _sha(
+            sorted((k, v.get('origin'), v.get('sha256')) for k, v in parent_loaded.items())
+        )
+        with tempfile.TemporaryDirectory(prefix='a2-guard-workers-') as init_tmp:
+            registry = WorkerRegistry(
+                run_nonce=secrets.token_hex(16),
+                manifest_sha256=prov.get('identity_sha256') if (qualifying or identity_sha256 is not None) else None,
+                expected_modules_sha256=expected_modules_sha,
+                expected_runtime_sha256=_sha(expected_worker_runtime),
+                init_dir=Path(init_tmp),
+            )
+            with reader_pool(
+                workers or 8, set_source, root, rows_by_vid,
+                manifest_path=IDENTITY, declared_manifest_sha256=identity_sha256,
+                run_nonce=registry.run_nonce, checkout_root=REPO_ROOT,
+                expected_runtime=expected_worker_runtime, init_dir=Path(init_tmp),
+                qualifying=qualifying,
+            ) as pool:
+                def on_reached(items):
+                    keep(items)
+                    try:
+                        records = list(pool.map(_compare_one, [(job, result) for _, job, result in items], chunksize=8))
+                    except Exception as error:   # noqa: BLE001 - worker provenance or pool failure refuses the run
+                        registry.ingest_init_dir()
+                        if not registry.worker_errors:
+                            registry.worker_errors.append({'refusals': ['REFUSE_WORKER_PROVENANCE'],
+                                                           'detail': f'{type(error).__name__}: {error}'[:300]})
+                        return []
+                    registry.ingest_init_dir()
+                    for rec in records:
+                        refusals.extend(registry.verify_comparison_receipt(rec))
+                    return records
+                outcomes = execute(units, rows_by_vid, facts, simulate, on_reached, log=log, scripts=scripts)
+            registry.ingest_init_dir()
+            refusals += registry.refusals()
+            worker_summary = registry.summary()
+
+    # F13: Compare the census's executed scan digest and compiled tree, plus the driver's loaded implementation set.
+    check_build = qualifying or bool((registration or {}).get('executed_sha256')) \
+        or bool((registration or {}).get('compiled_tree_sha256')) or ('executed' in durable) \
+        or (driver_build.get('ok') is False)
+    build_refusals, build_detail = executed_build_check(
+        durable, registration, driver_build if ('simulate' not in inject and driver_build) else None,
+    )
+    if check_build:
+        refusals += build_refusals
+    document['executed_build'] = build_detail
+    document['workers'] = worker_summary
 
     # Outcomes and the per-unit exact reader key sets.
     per_unit, counts = [], Counter()
@@ -827,15 +1679,15 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
     results_path = out_dir / 'guard_units.jsonl'
     results_path.write_text(''.join(json.dumps(u, sort_keys=True, default=str) + '\n' for u in per_unit))
 
-    # Drift witnesses: the recorded examples reproduce their registered recordings in this run.
+    # Drift witnesses: the recorded examples reproduce their registered recordings and runtime metadata in this run.
+    witness_runtime = {'schema': WITNESS_SCHEMA, 'mechanics_revision': G.MECHANICS_REVISION,
+                       'driver_sha256': SIM.DRIVER_SHA256, 'node': document['node']}
     if record_witnesses is not None:
         _, current = witness_check(outcomes, units, None)
-        record_witnesses.write_text(json.dumps({'schema': 'pokezero.a2.source_guard_witnesses.v1',
-                                                'mechanics_revision': G.MECHANICS_REVISION, 'driver_sha256': SIM.DRIVER_SHA256,
-                                                'node': document['node'], 'witnesses': current['current']},
+        record_witnesses.write_text(json.dumps({**witness_runtime, 'witnesses': current['current']},
                                                indent=1, sort_keys=True) + '\n')
     registered = inject['witnesses'] if 'witnesses' in inject else (json.loads(WITNESSES.read_text()) if WITNESSES.is_file() else None)
-    w_refusals, witness_detail = witness_check(outcomes, units, registered)
+    w_refusals, witness_detail = witness_check(outcomes, units, registered, runtime=witness_runtime)
     refusals += w_refusals
 
     # R6: the adapter leg on unmodified recordings with production input handling.
@@ -854,7 +1706,8 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
         if 'adapter' in inject:
             leg = inject['adapter'](expected_reps, rep_results, _READERS, maximum_pp, _actionable)
         else:
-            leg = adapter_leg(expected_reps, rep_results, G.compile_self_moves_catalog(source, root_path, root_path),
+            leg = adapter_leg(expected_reps, rep_results,
+                              G.compile_self_moves_catalog(source, root_path, root_path, node=node['_path']),
                               _READERS, maximum_pp, _actionable)
         gate_expected, gate_errors, _ = adapter_obligations(expected_reps, rep_results, _actionable)
         gate_refusals = list(leg.get('refusals') or [])
@@ -878,17 +1731,27 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
                  for t in sorted(production) if t in scripts]
     (out_dir / 'anchor_inventory.json').write_text(json.dumps(inventory, indent=1, sort_keys=True) + '\n')
 
-    # R8: the registered prerequisites.
+    # R8: the registered prerequisites (bound to this run's verified mechanics root).
     try:
         if 'prerequisites' in inject:
             prerequisites = inject['prerequisites']
         else:
             from gpu_engine import a2_source_guard_diagnostic as D
-            prerequisites = G.run_prerequisites(D, source=source)
+            prerequisites = G.run_prerequisites(D, source=source, mechanics_root=root_path)
     except Exception as error:   # noqa: BLE001
         prerequisites = {'status': 'error', 'error': f'{type(error).__name__}: {error}'}
     if prerequisites.get('status') != 'passed':
         refusals.append('REFUSE_PREREQUISITE')
+
+    # F12 4.5: Verify post-run source tree immutability (when qualifying) and record parent import closure separately.
+    if qualifying and arch_detail.get('source_tree_sha256_before') is not None:
+        tree_after = source_tree_sha256(REPO_ROOT)
+        mutated = tree_after != arch_detail['source_tree_sha256_before']
+        arch_detail['source_tree_sha256_after'] = tree_after
+        arch_detail['source_mutated'] = mutated
+        if mutated:
+            refusals.append('REFUSE_SOURCE_MUTATED')
+    document['import_closure'] = repo_import_closure(checkout_root=REPO_ROOT)
 
     document.update(outcomes=dict(counts), reader_keys=dict(totals), readers_exercised=exercised,
                     results_sha256=hashlib.sha256(results_path.read_bytes()).hexdigest(),
@@ -902,10 +1765,34 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
 
 _READERS: Mapping = {}
 _MAXPP: Callable = lambda key: 0
+_WORKER_RECEIPT: str | None = None
+_WORKER_CHECKOUT_ROOT: Path = REPO_ROOT
+_WORKER_MANIFEST: Mapping | None = None
+_WORKER_VERIFIED_CLOSURE: dict[str, str] = {}
+
+
+def _verify_worker_post_closure() -> str | None:
+    """Verify any repository module lazily imported during comparison execution (F12 4.3)."""
+    if _WORKER_RECEIPT is None:
+        return None
+    closure = repo_import_closure(checkout_root=_WORKER_CHECKOUT_ROOT)
+    origins = closure['origins']
+    if origins != _WORKER_VERIFIED_CLOSURE:
+        if isinstance(_WORKER_MANIFEST, Mapping):
+            for group, code in (('readers', 'REFUSE_READER_IDENTITY'), ('checker', 'REFUSE_CHECKER_IDENTITY')):
+                entries = _WORKER_MANIFEST.get(group) or {}
+                for name, spec_entry in entries.items():
+                    if name in origins and isinstance(spec_entry, Mapping):
+                        if origins[name] != spec_entry.get('sha256'):
+                            raise WorkerProvenanceError([code], {'lazy_module': name})
+        _WORKER_VERIFIED_CLOSURE.clear()
+        _WORKER_VERIFIED_CLOSURE.update(origins)
+    return closure['sha256']
 
 
 def _compare_one(args) -> dict:
-    """One REACHED unit, in a worker: the effective-request check, both readers, and the exact per-unit key set."""
+    """One REACHED unit, in a worker: the effective-request check, both readers, the exact per-unit key set, and
+    the worker provenance receipt bound to this run."""
     job, result = args
     by_vid = _ROWS
     expected = expected_unit_keys(job, result, by_vid)
@@ -913,6 +1800,7 @@ def _compare_one(args) -> dict:
     counts_ = Counter(c['observed'])
     observed = set(counts_)
     effective = effective_request_problems(result)
+    post_closure_sha = _verify_worker_post_closure()
     return {'readers': sorted({k[1] for k in observed}),
             'counts': {'expected': len(expected), 'observed': len(c['observed']), 'missing': len(expected - observed),
                        'extra': len(observed - expected), 'duplicate': sum(1 for n in counts_.values() if n > 1),
@@ -920,7 +1808,9 @@ def _compare_one(args) -> dict:
                        'effective': len(effective)},
             'mismatches': c['mismatches'][:10], 'roster': c['roster'][:5], 'errors': c['errors'][:5],
             'effective': effective[:3], 'missing': sorted(expected - observed)[:10], 'extra': sorted(observed - expected)[:10],
-            'keys_sha256': _sha(sorted(observed))}
+            'keys_sha256': _sha(sorted(observed)),
+            'worker_receipt': _WORKER_RECEIPT,
+            'worker_closure_sha256': post_closure_sha}
 
 
 _ROWS: Mapping = {}
@@ -933,13 +1823,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument('--root', required=True)
     parser.add_argument('--out', required=True)
     parser.add_argument('--identity-sha256', default=None, help='the registered sha256 of a2_source_guard_identity.json')
+    parser.add_argument('--source-commit', default=None, help='preregistered 40-hex commit matching V2_SOURCE_COMMIT')
+    parser.add_argument('--archive-sha256', default=None, help='preregistered 64-hex archive digest matching V2_ARCHIVE_SHA256')
     parser.add_argument('--workers', type=int, default=None)
     parser.add_argument('--record-witnesses', default=None, help='non-qualifying: write the witness file here')
     args = parser.parse_args(argv)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     code, document = run(args.set_source, args.root, out, identity_sha256=args.identity_sha256, workers=args.workers,
-                         record_witnesses=Path(args.record_witnesses) if args.record_witnesses else None)
+                         record_witnesses=Path(args.record_witnesses) if args.record_witnesses else None,
+                         source_commit=args.source_commit, archive_sha256=args.archive_sha256)
     (out / 'guard.json').write_text(json.dumps(document, indent=1, sort_keys=True, default=str) + '\n')
     print(json.dumps({'exit': code, 'outcomes': document.get('outcomes'), 'refusals': document.get('refusals'),
                       'error': document.get('error')}, default=str))

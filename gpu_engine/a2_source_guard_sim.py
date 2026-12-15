@@ -37,7 +37,12 @@ import subprocess
 from pathlib import Path
 from typing import Iterable, Mapping, Sequence
 
+from gpu_engine import a2_source_census as _census
+
 SCHEMA = 'pokezero.a2.source_guard_sim.v1'
+NODE_VERSION = _census.NODE_VERSION
+NODE_SHA256 = _census.NODE_SHA256
+REQUIRED_DRIVER_FILES = ('dist/sim/battle.js', 'dist/sim/pokemon.js', 'dist/sim/dex.js')
 FORMAT = 'gen3randombattle'   # the production format; explicit teams replace the generated ones (no debug lines)
 SEED_BUDGET = 8
 BATCH = 120
@@ -313,6 +318,9 @@ for (const job of input.jobs) {
   try { result = runJob(job); } catch (e) { result = {id: job.id, seed: job.seed, exception: String(e && e.stack || e)}; rec = null; }
   process.stdout.write(JSON.stringify(result) + '\n');
 }
+const _fs = require('node:fs'), _crypto = require('node:crypto');
+const _loaded = Object.keys(require.cache).map(f => [f, _crypto.createHash('sha256').update(_fs.readFileSync(f)).digest('hex')]);
+process.stdout.write(JSON.stringify({_meta: 'driver_loaded', loaded: _loaded}) + '\n');
 """
 DRIVER_SHA256 = hashlib.sha256(DRIVER.encode()).hexdigest()
 
@@ -321,36 +329,140 @@ class SimulatorError(RuntimeError):
     pass
 
 
-def node_identity(path: str | None = None) -> dict:
-    """The Node binary the driver runs, by absolute path ($POKEZERO_NODE): {version, sha256}. The path is used to run it
-    and is never recorded."""
-    path = path or os.environ.get('POKEZERO_NODE')
-    if not path or not os.path.isabs(path) or not os.path.isfile(path):
-        raise SimulatorError('REFUSE_NODE_IDENTITY: no absolute Node path')
-    version = subprocess.run([path, '--version'], capture_output=True, text=True, check=False).stdout.strip()
-    return {'version': version, 'sha256': hashlib.sha256(Path(path).read_bytes()).hexdigest(), '_path': path}
+def node_identity(path: str | None = None, *, expected_version: str = NODE_VERSION,
+                  expected_sha256: str = NODE_SHA256) -> dict:
+    """The checked Node binary the driver runs, selected through ``a2_source_census.resolve_node`` (version and
+    preregistered binary sha256): durable ``{version, sha256}`` plus runtime-only ``'_path'`` (never recorded)."""
+    try:
+        durable, resolved = _census.resolve_node(path, expected_version=expected_version,
+                                                 expected_sha256=expected_sha256)
+    except _census.CensusInputError as error:
+        raise SimulatorError(str(error)) from None
+    return {**durable, '_path': resolved}
 
 
-def _batch(jobs: Sequence[Mapping], root: Path, node: Mapping) -> list:
+def verify_driver_loaded(root: Path, loaded: Sequence, *, expected_compiled_tree: str | None = None,
+                         expected_non_dist: Mapping[str, str] | None = None,
+                         dist_manifest: tuple[str, Mapping[str, str]] | None = None) -> dict:
+    """Verify the battle driver's reported ``require.cache`` implementation set against the verified mechanics checkout
+    and its compiled ``dist`` tree (and any non-dist dependencies bound by the census). Refuses on any discrepancy."""
+    mechanics = Path(root).resolve()
+    try:
+        ct_sha, ct_map = dist_manifest if dist_manifest is not None else _census.compiled_dist_manifest(mechanics)
+    except _census.CensusInputError as error:
+        raise SimulatorError(f'REFUSE_EXECUTED_BUILD: {error}') from None
+    if expected_compiled_tree is not None and ct_sha != expected_compiled_tree:
+        raise SimulatorError(f'REFUSE_EXECUTED_BUILD: compiled tree {ct_sha} != declared {expected_compiled_tree}')
+    if not isinstance(loaded, Sequence) or isinstance(loaded, (str, bytes)) or not loaded:
+        raise SimulatorError('REFUSE_EXECUTED_BUILD: driver reported an empty or malformed loaded-file set')
+    entries = []
+    seen = set()
+    for item in loaded:
+        if not isinstance(item, Sequence) or isinstance(item, (str, bytes)) or len(item) != 2:
+            raise SimulatorError('REFUSE_EXECUTED_BUILD: malformed driver loaded-file entry')
+        name, reported_sha = item
+        if not isinstance(name, str) or not isinstance(reported_sha, str):
+            raise SimulatorError('REFUSE_EXECUTED_BUILD: malformed driver loaded-file entry types')
+        path = Path(name).resolve()
+        try:
+            rel = path.relative_to(mechanics).as_posix()
+        except ValueError:
+            raise SimulatorError('REFUSE_EXECUTED_BUILD: driver loaded a file outside the mechanics root') from None
+        if not path.is_file():
+            raise SimulatorError(f'REFUSE_EXECUTED_BUILD: driver loaded missing file {rel}')
+        disk_sha = hashlib.sha256(path.read_bytes()).hexdigest()
+        if disk_sha != reported_sha:
+            raise SimulatorError(f'REFUSE_EXECUTED_BUILD: driver digest for {rel} disagrees with disk')
+        if rel.startswith('dist/') and path.suffix in ('.js', '.json'):
+            if ct_map.get(rel) != disk_sha:
+                raise SimulatorError(f'REFUSE_EXECUTED_BUILD: driver loaded {rel} not matching verified compiled tree')
+        elif expected_non_dist is not None:
+            if expected_non_dist.get(rel) != disk_sha:
+                raise SimulatorError(f'REFUSE_EXECUTED_BUILD: driver loaded undeclared non-dist file {rel}')
+        elif not rel.startswith('node_modules/'):
+            raise SimulatorError(f'REFUSE_EXECUTED_BUILD: driver loaded file outside dist/ and node_modules/: {rel}')
+        if rel not in seen:
+            seen.add(rel)
+            entries.append([rel, disk_sha])
+    entries.sort()
+    missing = [req for req in REQUIRED_DRIVER_FILES if req not in seen]
+    if missing:
+        raise SimulatorError(f'REFUSE_EXECUTED_BUILD: driver did not load required simulator files {missing}')
+    return {'files': len(entries), 'sha256': _census._sha(entries), 'compiled_tree_sha256': ct_sha, 'entries': entries}
+
+
+def _batch(jobs: Sequence[Mapping], root: Path, node: Mapping, *, expected_compiled_tree: str | None = None,
+           expected_non_dist: Mapping[str, str] | None = None,
+           dist_manifest: tuple[str, Mapping[str, str]] | None = None) -> tuple[list, dict]:
     payload = json.dumps({'jobs': list(jobs)})
     result = subprocess.run([node['_path'], '-e', DRIVER, str(root)], input=payload, capture_output=True, text=True,
                             timeout=1800, check=False)
     if result.returncode:
         raise SimulatorError(f'driver exit {result.returncode}: {result.stderr[-2000:]}')
-    out = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
-    if [r['id'] for r in out] != [j['id'] for j in jobs]:
+    lines = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+    if not lines or not isinstance(lines[-1], Mapping) or lines[-1].get('_meta') != 'driver_loaded':
+        raise SimulatorError('REFUSE_EXECUTED_BUILD: driver did not report its loaded implementation set')
+    meta = lines.pop()
+    if [r['id'] for r in lines] != [j['id'] for j in jobs]:
         raise SimulatorError('driver returned a different job sequence')
-    return out
+    verified = verify_driver_loaded(root, meta.get('loaded'), expected_compiled_tree=expected_compiled_tree,
+                                    expected_non_dist=expected_non_dist, dist_manifest=dist_manifest)
+    return lines, verified
 
 
-def simulate(jobs: Sequence[Mapping], root: Path, node: Mapping, workers: int | None = None) -> list:
-    """Play every job (each with its own seed) in batches across worker processes; results in job order."""
+def simulate(jobs: Sequence[Mapping], root: Path, node: Mapping, workers: int | None = None, *,
+             expected_compiled_tree: str | None = None, expected_non_dist: Mapping[str, str] | None = None,
+             build_receipt: dict | None = None) -> list:
+    """Play every job (each with its own seed) in batches across worker processes; results in job order.
+    Verifies every batch's driver loaded implementation set against the verified checkout build."""
     jobs = list(jobs)
+    if not jobs:
+        return []
+    try:
+        ct_sha, ct_map = _census.compiled_dist_manifest(Path(root))
+    except _census.CensusInputError as error:
+        if build_receipt is not None:
+            build_receipt.update(ok=False, error=f'REFUSE_EXECUTED_BUILD: {error}')
+        raise SimulatorError(f'REFUSE_EXECUTED_BUILD: {error}') from None
+    if expected_compiled_tree is not None and ct_sha != expected_compiled_tree:
+        msg = f'REFUSE_EXECUTED_BUILD: compiled tree {ct_sha} != declared {expected_compiled_tree}'
+        if build_receipt is not None:
+            build_receipt.update(ok=False, error=msg, compiled_tree_sha256=ct_sha)
+        raise SimulatorError(msg)
     chunks = [jobs[i:i + BATCH] for i in range(0, len(jobs), BATCH)]
     workers = workers or max(1, (os.cpu_count() or 1))
-    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-        parts = list(pool.map(lambda chunk: _batch(chunk, root, node), chunks))
-    return [r for part in parts for r in part]
+    dist_manifest = (ct_sha, ct_map)
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            parts = list(pool.map(
+                lambda chunk: _batch(chunk, root, node, expected_compiled_tree=expected_compiled_tree,
+                                     expected_non_dist=expected_non_dist, dist_manifest=dist_manifest),
+                chunks,
+            ))
+    except SimulatorError as error:
+        if build_receipt is not None:
+            build_receipt.update(ok=False, error=str(error), compiled_tree_sha256=ct_sha)
+        raise
+    if build_receipt is not None:
+        union = dict(build_receipt.get('_entries') or {})
+        for _, v in parts:
+            for rel, sha in v['entries']:
+                prev = union.get(rel)
+                if prev is not None and prev != sha:
+                    msg = f'REFUSE_EXECUTED_BUILD: inconsistent digest for {rel} across driver batches'
+                    build_receipt.update(ok=False, error=msg, compiled_tree_sha256=ct_sha)
+                    raise SimulatorError(msg)
+                union[rel] = sha
+        ordered = [[rel, sha] for rel, sha in sorted(union.items())]
+        build_receipt.update(
+            ok=True,
+            batches=int(build_receipt.get('batches', 0)) + len(parts),
+            files=len(ordered),
+            sha256=_census._sha(ordered),
+            compiled_tree_sha256=ct_sha,
+            _entries=union,
+        )
+    return [r for part, _ in parts for r in part]
 
 
 def omniscient(log: Iterable[str]) -> list:
