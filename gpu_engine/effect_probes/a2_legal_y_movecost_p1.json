@@ -6,6 +6,7 @@
   [
    {
     "species": "Machamp",
+    "variant_id": "machamp-1-variant-2",
     "level": 82,
     "ability": "Guts",
     "item": "Leftovers",
@@ -34,6 +35,7 @@
    },
    {
     "species": "Miltank",
+    "variant_id": "miltank-1-variant-8",
     "level": 77,
     "ability": "Thick Fat",
     "item": "Leftovers",
@@ -62,6 +64,7 @@
    },
    {
     "species": "Cloyster",
+    "variant_id": "cloyster-1-variant-6",
     "level": 82,
     "ability": "Shell Armor",
     "item": "Leftovers",
@@ -90,6 +93,7 @@
    },
    {
     "species": "Celebi",
+    "variant_id": "celebi-2-variant-7",
     "level": 74,
     "ability": "Natural Cure",
     "item": "Leftovers",
@@ -118,6 +122,7 @@
    },
    {
     "species": "Regirock",
+    "variant_id": "regirock-1-variant-3",
     "level": 80,
     "ability": "Clear Body",
     "item": "Leftovers",
@@ -146,6 +151,7 @@
    },
    {
     "species": "Skarmory",
+    "variant_id": "skarmory-3-variant-3",
     "level": 71,
     "ability": "Keen Eye",
     "item": "Leftovers",
@@ -176,6 +182,7 @@
   [
    {
     "species": "Dusclops",
+    "variant_id": "dusclops-1-variant-1",
     "level": 86,
     "ability": "Pressure",
     "item": "Leftovers",
@@ -204,6 +211,7 @@
    },
    {
     "species": "Metagross",
+    "variant_id": "metagross-2-variant-4",
     "level": 73,
     "ability": "Clear Body",
     "item": "Leftovers",
@@ -232,6 +240,7 @@
    },
    {
     "species": "Swampert",
+    "variant_id": "swampert-1-variant-2",
     "level": 78,
     "ability": "Torrent",
     "item": "Leftovers",
@@ -260,6 +269,7 @@
    },
    {
     "species": "Heracross",
+    "variant_id": "heracross-1-variant-1",
     "level": 76,
     "ability": "Guts",
     "item": "Choice Band",
@@ -288,6 +298,7 @@
    },
    {
     "species": "Starmie",
+    "variant_id": "starmie-1-variant-1",
     "level": 74,
     "ability": "Natural Cure",
     "item": "Leftovers",
@@ -316,6 +327,7 @@
    },
    {
     "species": "Tyranitar",
+    "variant_id": "tyranitar-2-variant-6",
     "level": 74,
     "ability": "Sand Stream",
     "item": "Leftovers",

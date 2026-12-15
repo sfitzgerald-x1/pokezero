@@ -6,6 +6,7 @@
   [
    {
     "species": "Heracross",
+    "variant_id": "heracross-3-variant-4",
     "level": 76,
     "ability": "Swarm",
     "item": "Salac Berry",
@@ -34,6 +35,7 @@
    },
    {
     "species": "Swampert",
+    "variant_id": "swampert-1-variant-2",
     "level": 78,
     "ability": "Torrent",
     "item": "Leftovers",
@@ -63,6 +65,7 @@
    },
    {
     "species": "Claydol",
+    "variant_id": "claydol-1-variant-1",
     "level": 81,
     "ability": "Levitate",
     "item": "Leftovers",
@@ -91,6 +94,7 @@
    },
    {
     "species": "Starmie",
+    "variant_id": "starmie-1-variant-6",
     "level": 74,
     "ability": "Natural Cure",
     "item": "Leftovers",
@@ -119,6 +123,7 @@
    },
    {
     "species": "Metagross",
+    "variant_id": "metagross-2-variant-4",
     "level": 73,
     "ability": "Clear Body",
     "item": "Leftovers",
@@ -147,6 +152,7 @@
    },
    {
     "species": "Machamp",
+    "variant_id": "machamp-1-variant-2",
     "level": 82,
     "ability": "Guts",
     "item": "Leftovers",
@@ -178,6 +184,7 @@
   [
    {
     "species": "Tyranitar",
+    "variant_id": "tyranitar-3-variant-18",
     "level": 74,
     "ability": "Sand Stream",
     "item": "Choice Band",
@@ -206,6 +213,7 @@
    },
    {
     "species": "Blissey",
+    "variant_id": "blissey-1-variant-1",
     "level": 74,
     "ability": "Natural Cure",
     "item": "Leftovers",
@@ -234,6 +242,7 @@
    },
    {
     "species": "Skarmory",
+    "variant_id": "skarmory-2-variant-2",
     "level": 71,
     "ability": "Keen Eye",
     "item": "Leftovers",
@@ -263,6 +272,7 @@
    },
    {
     "species": "Sableye",
+    "variant_id": "sableye-1-variant-1",
     "level": 92,
     "ability": "Keen Eye",
     "item": "Leftovers",
@@ -291,6 +301,7 @@
    },
    {
     "species": "Qwilfish",
+    "variant_id": "qwilfish-1-variant-1",
     "level": 81,
     "ability": "Poison Point",
     "item": "Leftovers",
@@ -319,6 +330,7 @@
    },
    {
     "species": "Venusaur",
+    "variant_id": "venusaur-1-variant-2",
     "level": 80,
     "ability": "Overgrow",
     "item": "Leftovers",

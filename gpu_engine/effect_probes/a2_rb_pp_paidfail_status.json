@@ -6,6 +6,7 @@
   [
    {
     "species": "Breloom",
+    "variant_id": "breloom-2-variant-17",
     "level": 84,
     "ability": "Effect Spore",
     "item": "Leftovers",
@@ -34,6 +35,7 @@
    },
    {
     "species": "Kecleon",
+    "variant_id": "kecleon-1-variant-1",
     "level": 92,
     "ability": "Color Change",
     "item": "Leftovers",
@@ -62,6 +64,7 @@
    },
    {
     "species": "Furret",
+    "variant_id": "furret-2-variant-4",
     "level": 86,
     "ability": "Keen Eye",
     "item": "Choice Band",
@@ -90,6 +93,7 @@
    },
    {
     "species": "Blastoise",
+    "variant_id": "blastoise-2-variant-8",
     "level": 81,
     "ability": "Torrent",
     "item": "Leftovers",
@@ -118,6 +122,7 @@
    },
    {
     "species": "Metagross",
+    "variant_id": "metagross-2-variant-4",
     "level": 73,
     "ability": "Clear Body",
     "item": "Leftovers",
@@ -146,6 +151,7 @@
    },
    {
     "species": "Skarmory",
+    "variant_id": "skarmory-1-variant-1",
     "level": 71,
     "ability": "Keen Eye",
     "item": "Leftovers",
@@ -176,6 +182,7 @@
   [
    {
     "species": "Hypno",
+    "variant_id": "hypno-2-variant-6",
     "level": 88,
     "ability": "Insomnia",
     "item": "Leftovers",
@@ -204,6 +211,7 @@
    },
    {
     "species": "Primeape",
+    "variant_id": "primeape-1-variant-2",
     "level": 84,
     "ability": "Vital Spirit",
     "item": "Leftovers",
@@ -232,6 +240,7 @@
    },
    {
     "species": "Persian",
+    "variant_id": "persian-2-variant-5",
     "level": 87,
     "ability": "Limber",
     "item": "Leftovers",
@@ -260,6 +269,7 @@
    },
    {
     "species": "Exploud",
+    "variant_id": "exploud-2-variant-6",
     "level": 87,
     "ability": "Soundproof",
     "item": "Leftovers",
@@ -288,6 +298,7 @@
    },
    {
     "species": "Muk",
+    "variant_id": "muk-2-variant-4",
     "level": 84,
     "ability": "Sticky Hold",
     "item": "Leftovers",
@@ -316,6 +327,7 @@
    },
    {
     "species": "Cradily",
+    "variant_id": "cradily-1-variant-3",
     "level": 85,
     "ability": "Suction Cups",
     "item": "Leftovers",

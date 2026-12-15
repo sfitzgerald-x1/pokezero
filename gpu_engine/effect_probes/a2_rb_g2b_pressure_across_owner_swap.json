@@ -6,6 +6,7 @@
   [
    {
     "species": "Zapdos",
+    "variant_id": "zapdos-1-variant-1",
     "level": 73,
     "ability": "Pressure",
     "item": "Leftovers",
@@ -34,6 +35,7 @@
    },
    {
     "species": "Snorlax",
+    "variant_id": "snorlax-1-variant-1",
     "level": 71,
     "ability": "Immunity",
     "item": "Leftovers",
@@ -62,6 +64,7 @@
    },
    {
     "species": "Metagross",
+    "variant_id": "metagross-2-variant-4",
     "level": 73,
     "ability": "Clear Body",
     "item": "Leftovers",
@@ -90,6 +93,7 @@
    },
    {
     "species": "Swampert",
+    "variant_id": "swampert-1-variant-2",
     "level": 78,
     "ability": "Torrent",
     "item": "Leftovers",
@@ -118,6 +122,7 @@
    },
    {
     "species": "Machamp",
+    "variant_id": "machamp-1-variant-2",
     "level": 82,
     "ability": "Guts",
     "item": "Leftovers",
@@ -146,6 +151,7 @@
    },
    {
     "species": "Claydol",
+    "variant_id": "claydol-1-variant-5",
     "level": 81,
     "ability": "Levitate",
     "item": "Leftovers",
@@ -176,6 +182,7 @@
   [
    {
     "species": "Ditto",
+    "variant_id": "ditto-1-variant-1",
     "level": 100,
     "ability": "Limber",
     "item": "Leftovers",
@@ -201,6 +208,7 @@
    },
    {
     "species": "Blissey",
+    "variant_id": "blissey-1-variant-5",
     "level": 74,
     "ability": "Natural Cure",
     "item": "Leftovers",
@@ -229,6 +237,7 @@
    },
    {
     "species": "Metagross",
+    "variant_id": "metagross-2-variant-4",
     "level": 73,
     "ability": "Clear Body",
     "item": "Leftovers",
@@ -257,6 +266,7 @@
    },
    {
     "species": "Swampert",
+    "variant_id": "swampert-1-variant-2",
     "level": 78,
     "ability": "Torrent",
     "item": "Leftovers",
@@ -285,6 +295,7 @@
    },
    {
     "species": "Machamp",
+    "variant_id": "machamp-1-variant-2",
     "level": 82,
     "ability": "Guts",
     "item": "Leftovers",
@@ -313,6 +324,7 @@
    },
    {
     "species": "Heracross",
+    "variant_id": "heracross-1-variant-1",
     "level": 76,
     "ability": "Guts",
     "item": "Choice Band",

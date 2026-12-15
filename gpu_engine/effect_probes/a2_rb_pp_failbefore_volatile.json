@@ -6,6 +6,7 @@
   [
    {
     "species": "Machamp",
+    "variant_id": "machamp-1-variant-2",
     "level": 82,
     "ability": "Guts",
     "item": "Leftovers",
@@ -35,6 +36,7 @@
    },
    {
     "species": "Snorlax",
+    "variant_id": "snorlax-2-variant-4",
     "level": 71,
     "ability": "Thick Fat",
     "item": "Leftovers",
@@ -64,6 +66,7 @@
    },
    {
     "species": "Shedinja",
+    "variant_id": "shedinja-3-variant-6",
     "level": 100,
     "ability": "Wonder Guard",
     "item": "Choice Band",
@@ -93,6 +96,7 @@
    },
    {
     "species": "Slaking",
+    "variant_id": "slaking-1-variant-2",
     "level": 78,
     "ability": "Truant",
     "item": "Choice Band",
@@ -122,6 +126,7 @@
    },
    {
     "species": "Swampert",
+    "variant_id": "swampert-1-variant-2",
     "level": 78,
     "ability": "Torrent",
     "item": "Leftovers",
@@ -151,6 +156,7 @@
    },
    {
     "species": "Skarmory",
+    "variant_id": "skarmory-1-variant-1",
     "level": 71,
     "ability": "Keen Eye",
     "item": "Leftovers",
@@ -182,6 +188,7 @@
   [
    {
     "species": "Venomoth",
+    "variant_id": "venomoth-1-variant-18",
     "level": 87,
     "ability": "Shield Dust",
     "item": "Leftovers",
@@ -211,6 +218,7 @@
    },
    {
     "species": "Clefable",
+    "variant_id": "clefable-1-variant-5",
     "level": 85,
     "ability": "Cute Charm",
     "item": "Leftovers",
@@ -240,6 +248,7 @@
    },
    {
     "species": "Metagross",
+    "variant_id": "metagross-2-variant-4",
     "level": 73,
     "ability": "Clear Body",
     "item": "Leftovers",
@@ -269,6 +278,7 @@
    },
    {
     "species": "Swampert",
+    "variant_id": "swampert-1-variant-2",
     "level": 78,
     "ability": "Torrent",
     "item": "Leftovers",
@@ -298,6 +308,7 @@
    },
    {
     "species": "Skarmory",
+    "variant_id": "skarmory-1-variant-1",
     "level": 71,
     "ability": "Keen Eye",
     "item": "Leftovers",
@@ -327,6 +338,7 @@
    },
    {
     "species": "Lapras",
+    "variant_id": "lapras-1-variant-2",
     "level": 78,
     "ability": "Water Absorb",
     "item": "Leftovers",

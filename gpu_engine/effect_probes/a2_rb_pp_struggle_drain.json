@@ -34,6 +34,7 @@
    },
    {
     "species": "Spinda",
+    "variant_id": "spinda-2-variant-16",
     "level": 100,
     "ability": "Own Tempo",
     "item": "Leftovers",
@@ -62,6 +63,7 @@
    },
    {
     "species": "Togetic",
+    "variant_id": "togetic-2-variant-36",
     "level": 97,
     "ability": "Serene Grace",
     "item": "Leftovers",
@@ -90,6 +92,7 @@
    },
    {
     "species": "Hypno",
+    "variant_id": "hypno-3-variant-7",
     "level": 88,
     "ability": "Insomnia",
     "item": "Leftovers",
@@ -118,6 +121,7 @@
    },
    {
     "species": "Lickitung",
+    "variant_id": "lickitung-3-variant-5",
     "level": 94,
     "ability": "Own Tempo",
     "item": "Leftovers",
@@ -146,6 +150,7 @@
    },
    {
     "species": "Quagsire",
+    "variant_id": "quagsire-1-variant-1",
     "level": 84,
     "ability": "Water Absorb",
     "item": "Leftovers",
@@ -176,6 +181,7 @@
   [
    {
     "species": "Dusclops",
+    "variant_id": "dusclops-1-variant-1",
     "level": 86,
     "ability": "Pressure",
     "item": "Leftovers",
@@ -288,6 +294,7 @@
    },
    {
     "species": "Blissey",
+    "variant_id": "blissey-2-variant-6",
     "level": 74,
     "ability": "Natural Cure",
     "item": "Leftovers",
@@ -316,6 +323,7 @@
    },
    {
     "species": "Togetic",
+    "variant_id": "togetic-2-variant-36",
     "level": 97,
     "ability": "Serene Grace",
     "item": "Leftovers",

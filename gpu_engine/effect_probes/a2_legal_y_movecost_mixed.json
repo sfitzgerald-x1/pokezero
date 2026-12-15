@@ -6,6 +6,7 @@
   [
    {
     "species": "Granbull",
+    "variant_id": "granbull-3-variant-5",
     "level": 83,
     "ability": "Intimidate",
     "item": "Leftovers",
@@ -62,6 +63,7 @@
    },
    {
     "species": "Starmie",
+    "variant_id": "starmie-1-variant-1",
     "level": 74,
     "ability": "Natural Cure",
     "item": "Leftovers",
@@ -90,6 +92,7 @@
    },
    {
     "species": "Skarmory",
+    "variant_id": "skarmory-1-variant-1",
     "level": 71,
     "ability": "Keen Eye",
     "item": "Leftovers",
@@ -118,6 +121,7 @@
    },
    {
     "species": "Houndoom",
+    "variant_id": "houndoom-2-variant-2",
     "level": 79,
     "ability": "Flash Fire",
     "item": "Leftovers",
@@ -146,6 +150,7 @@
    },
    {
     "species": "Claydol",
+    "variant_id": "claydol-1-variant-5",
     "level": 81,
     "ability": "Levitate",
     "item": "Leftovers",
@@ -176,6 +181,7 @@
   [
    {
     "species": "Deoxysdefense",
+    "variant_id": "deoxysdefense-1-variant-1",
     "level": 73,
     "ability": "Pressure",
     "item": "Leftovers",
@@ -204,6 +210,7 @@
    },
    {
     "species": "Blissey",
+    "variant_id": "blissey-1-variant-5",
     "level": 74,
     "ability": "Natural Cure",
     "item": "Leftovers",
@@ -232,6 +239,7 @@
    },
    {
     "species": "Metagross",
+    "variant_id": "metagross-2-variant-4",
     "level": 73,
     "ability": "Clear Body",
     "item": "Leftovers",
@@ -260,6 +268,7 @@
    },
    {
     "species": "Swampert",
+    "variant_id": "swampert-1-variant-2",
     "level": 78,
     "ability": "Torrent",
     "item": "Leftovers",
@@ -288,6 +297,7 @@
    },
    {
     "species": "Heracross",
+    "variant_id": "heracross-1-variant-1",
     "level": 76,
     "ability": "Guts",
     "item": "Choice Band",
@@ -316,6 +326,7 @@
    },
    {
     "species": "Tyranitar",
+    "variant_id": "tyranitar-2-variant-6",
     "level": 74,
     "ability": "Sand Stream",
     "item": "Leftovers",

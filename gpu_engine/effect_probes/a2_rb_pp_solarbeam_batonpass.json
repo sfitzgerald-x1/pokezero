@@ -6,6 +6,7 @@
   [
    {
     "species": "Jolteon",
+    "variant_id": "jolteon-2-variant-2",
     "level": 77,
     "ability": "Volt Absorb",
     "item": "Leftovers",
@@ -62,6 +63,7 @@
    },
    {
     "species": "Umbreon",
+    "variant_id": "umbreon-2-variant-3",
     "level": 88,
     "ability": "Synchronize",
     "item": "Leftovers",
@@ -118,6 +120,7 @@
    },
    {
     "species": "Blissey",
+    "variant_id": "blissey-2-variant-6",
     "level": 74,
     "ability": "Natural Cure",
     "item": "Leftovers",
@@ -146,6 +149,7 @@
    },
    {
     "species": "Hypno",
+    "variant_id": "hypno-3-variant-7",
     "level": 88,
     "ability": "Insomnia",
     "item": "Leftovers",
@@ -176,6 +180,7 @@
   [
    {
     "species": "Zapdos",
+    "variant_id": "zapdos-3-variant-9",
     "level": 73,
     "ability": "Pressure",
     "item": "Leftovers",
@@ -204,6 +209,7 @@
    },
    {
     "species": "Snorlax",
+    "variant_id": "snorlax-2-variant-4",
     "level": 71,
     "ability": "Thick Fat",
     "item": "Leftovers",
@@ -232,6 +238,7 @@
    },
    {
     "species": "Spinda",
+    "variant_id": "spinda-2-variant-16",
     "level": 100,
     "ability": "Own Tempo",
     "item": "Leftovers",
@@ -260,6 +267,7 @@
    },
    {
     "species": "Togetic",
+    "variant_id": "togetic-2-variant-36",
     "level": 97,
     "ability": "Serene Grace",
     "item": "Leftovers",
@@ -288,6 +296,7 @@
    },
    {
     "species": "Quagsire",
+    "variant_id": "quagsire-1-variant-1",
     "level": 84,
     "ability": "Water Absorb",
     "item": "Leftovers",
@@ -316,6 +325,7 @@
    },
    {
     "species": "Lickitung",
+    "variant_id": "lickitung-3-variant-5",
     "level": 94,
     "ability": "Own Tempo",
     "item": "Leftovers",

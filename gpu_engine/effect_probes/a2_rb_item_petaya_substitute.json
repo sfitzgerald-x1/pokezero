@@ -6,6 +6,7 @@
   [
    {
     "species": "Starmie",
+    "variant_id": "starmie-1-variant-6",
     "level": 74,
     "ability": "Natural Cure",
     "item": "Leftovers",
@@ -34,6 +35,7 @@
    },
    {
     "species": "Skarmory",
+    "variant_id": "skarmory-2-variant-2",
     "level": 71,
     "ability": "Keen Eye",
     "item": "Leftovers",
@@ -63,6 +65,7 @@
    },
    {
     "species": "Blissey",
+    "variant_id": "blissey-1-variant-1",
     "level": 74,
     "ability": "Natural Cure",
     "item": "Leftovers",
@@ -91,6 +94,7 @@
    },
    {
     "species": "Sableye",
+    "variant_id": "sableye-1-variant-1",
     "level": 92,
     "ability": "Keen Eye",
     "item": "Leftovers",
@@ -119,6 +123,7 @@
    },
    {
     "species": "Granbull",
+    "variant_id": "granbull-3-variant-7",
     "level": 83,
     "ability": "Intimidate",
     "item": "Leftovers",
@@ -147,6 +152,7 @@
    },
    {
     "species": "Zapdos",
+    "variant_id": "zapdos-2-variant-7",
     "level": 73,
     "ability": "Pressure",
     "item": "Leftovers",
@@ -177,6 +183,7 @@
   [
    {
     "species": "Electabuzz",
+    "variant_id": "electabuzz-2-variant-6",
     "level": 82,
     "ability": "Static",
     "item": "Petaya Berry",
@@ -205,6 +212,7 @@
    },
    {
     "species": "Swampert",
+    "variant_id": "swampert-1-variant-2",
     "level": 78,
     "ability": "Torrent",
     "item": "Leftovers",
@@ -234,6 +242,7 @@
    },
    {
     "species": "Claydol",
+    "variant_id": "claydol-1-variant-5",
     "level": 81,
     "ability": "Levitate",
     "item": "Leftovers",
@@ -262,6 +271,7 @@
    },
    {
     "species": "Snorlax",
+    "variant_id": "snorlax-1-variant-1",
     "level": 71,
     "ability": "Immunity",
     "item": "Leftovers",
@@ -291,6 +301,7 @@
    },
    {
     "species": "Metagross",
+    "variant_id": "metagross-2-variant-4",
     "level": 73,
     "ability": "Clear Body",
     "item": "Leftovers",
@@ -319,6 +330,7 @@
    },
    {
     "species": "Machamp",
+    "variant_id": "machamp-1-variant-2",
     "level": 82,
     "ability": "Guts",
     "item": "Leftovers",

@@ -6,6 +6,7 @@
   [
    {
     "species": "Aerodactyl",
+    "variant_id": "aerodactyl-1-variant-1",
     "level": 73,
     "ability": "Rock Head",
     "item": "Choice Band",
@@ -35,6 +36,7 @@
    },
    {
     "species": "Breloom",
+    "variant_id": "breloom-1-variant-13",
     "level": 84,
     "ability": "Effect Spore",
     "item": "Leftovers",
@@ -64,6 +66,7 @@
    },
    {
     "species": "Raichu",
+    "variant_id": "raichu-1-variant-5",
     "level": 83,
     "ability": "Static",
     "item": "Leftovers",
@@ -93,6 +96,7 @@
    },
    {
     "species": "Noctowl",
+    "variant_id": "noctowl-1-variant-4",
     "level": 94,
     "ability": "Insomnia",
     "item": "Leftovers",
@@ -122,6 +126,7 @@
    },
    {
     "species": "Swampert",
+    "variant_id": "swampert-1-variant-2",
     "level": 78,
     "ability": "Torrent",
     "item": "Leftovers",
@@ -151,6 +156,7 @@
    },
    {
     "species": "Skarmory",
+    "variant_id": "skarmory-1-variant-1",
     "level": 71,
     "ability": "Keen Eye",
     "item": "Leftovers",
@@ -182,6 +188,7 @@
   [
    {
     "species": "Zapdos",
+    "variant_id": "zapdos-1-variant-1",
     "level": 73,
     "ability": "Pressure",
     "item": "Leftovers",
@@ -211,6 +218,7 @@
    },
    {
     "species": "Clefable",
+    "variant_id": "clefable-1-variant-1",
     "level": 85,
     "ability": "Cute Charm",
     "item": "Leftovers",
@@ -240,6 +248,7 @@
    },
    {
     "species": "Quagsire",
+    "variant_id": "quagsire-1-variant-1",
     "level": 84,
     "ability": "Water Absorb",
     "item": "Leftovers",
@@ -269,6 +278,7 @@
    },
    {
     "species": "Misdreavus",
+    "variant_id": "misdreavus-2-variant-8",
     "level": 85,
     "ability": "Levitate",
     "item": "Leftovers",
@@ -298,6 +308,7 @@
    },
    {
     "species": "Cradily",
+    "variant_id": "cradily-1-variant-3",
     "level": 85,
     "ability": "Suction Cups",
     "item": "Leftovers",
@@ -327,6 +338,7 @@
    },
    {
     "species": "Metagross",
+    "variant_id": "metagross-2-variant-4",
     "level": 73,
     "ability": "Clear Body",
     "item": "Leftovers",
