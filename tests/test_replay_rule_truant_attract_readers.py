@@ -752,7 +752,10 @@ class SweepParserRouteBindingTests(unittest.TestCase):
                 mat = fp._public_materialization_state(state, 'p1')
                 self.assertEqual(mat.replay.simulator_revision, revision)
                 player_state = fp._player_state(state, 'p1')
-                self.assertEqual(player_state.replay.simulator_revision, revision)
+                if revision == DECEMBER:
+                    self.assertFalse(player_state.self_truant_loaf)
+                else:
+                    self.assertTrue(player_state.self_truant_loaf)
 
                 boundary = reconstruct_live_foulplay_boundary(
                     source_battle_id='sweep-cont',
@@ -765,7 +768,7 @@ class SweepParserRouteBindingTests(unittest.TestCase):
                     simulator_revision=revision,
                 )
                 self.assertEqual(boundary.snapshot.replay.simulator_revision, revision)
-                for replay in (mat.replay, player_state.replay, boundary.snapshot.replay):
+                for replay in (mat.replay, boundary.snapshot.replay):
                     phase = replay.truant_phase.get('p1')
                     if revision == DECEMBER:
                         self.assertIsNone(phase)
@@ -856,8 +859,8 @@ class SweepParserRouteBindingTests(unittest.TestCase):
                     seen_sidecar.append(res)
                     return res
 
-                room = sidecar.SidecarRoomState(
-                    'battle-sweep-sidecar',
+                room = sidecar.BeliefSidecarState(
+                    room_id='battle-sweep-sidecar',
                     set_source=source,
                     format_id='gen3customgame',
                     simulator_revision=revision,
