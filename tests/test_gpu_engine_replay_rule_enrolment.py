@@ -563,6 +563,13 @@ def _raising_view(output):
     return output
 
 
+def _raising_view_on_successor(output):
+    """A counterexample: a view that raises the expected refusal itself on the successor's end-to-end output."""
+    if output == 8:
+        raise ValueError('the source is ambiguous')
+    return output
+
+
 def _build_entry(inputs):
     return {'args': [inputs]}
 
@@ -1174,10 +1181,10 @@ class WireFoldHelperTests(_Isolated):
     def test_end_to_end_a_refusal_raised_outside_the_upstream_or_by_the_view_is_refused(self):
         with self.assertRaisesRegex(witness.WitnessError, 'not raised by the upstream'):
             self.end_to_end(callable=SELF_MODULE + '._site_raises_itself', upstream_callable=SELF_MODULE + '._upstream_by_rule')
-        witness.register_view(SELF, 'raising', _raising_view)
+        witness.register_view(SELF, 'raising_e2e', _raising_view_on_successor)
         with self.assertRaisesRegex(witness.WitnessError, 'path returns'):
             self.end_to_end(callable=SELF_MODULE + '._site_value_only',
-                            upstream_callable=SELF_MODULE + '._upstream_by_rule', view='raising')
+                            upstream_callable=SELF_MODULE + '._upstream_by_rule', view='raising_e2e')
 
     def test_callables_outside_the_named_modules_are_refused(self):
         with self.assertRaisesRegex(witness.WitnessError, 'defined in the site and upstream'):

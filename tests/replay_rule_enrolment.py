@@ -238,6 +238,7 @@ HAND = {
     ('knocked_off_item', 'src/pokezero/set_posterior.py'): ('wire fold, no rule of its own', 'marks a public Thief/Covet/Trick/Knock Off item change (:370, :429) and stops item narrowing; no received-item rule'),
     ('knocked_off_item', 'src/pokezero/showdown.py'): ('pending migration', 'part 1', 'copies belief.item_removed into the item columns (:6605-6611); B4 counts knocked-off items (:1929)'),
     ('knocked_off_item', 'src/pokezero/tier2.py'): ('wire fold, no rule of its own', 'a Trick or Knock Off item line marks the mon item-mutated (:260-263, :474-477) and disqualifies inference (:1469-1473); no received-item rule'),
+    ('knocked_off_item', 'src/pokezero/v2_trainer.py'): ('unrelated match', 'a declaration "changed or removed" (:895, :1618) is a checkpoint-save refusal; no item'),
     ('knocked_off_item', 'src/pokezero/v5_calc.py'): ('unrelated match', "ko_uses' knockoff flag (:91-107, :603-675) prices the hit's item removal, not receiving an item"),
     ('knocked_off_item', 'src/pokezero/v5_contract.py'): ('unrelated match', 'no rows removed (:150) is an error message'),
     ('knocked_off_item', 'src/pokezero/v5_loss.py'): ('unrelated match', 'clipping is removed (:69) is an error message'),
