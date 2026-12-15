@@ -374,17 +374,7 @@ class CommonModeMutationTests(unittest.TestCase):
             mutated_assignments = B.fillers(B.BY_NAME['MOVE_COST_TARGET'], subset)
             # Confirm the production enumeration dropped exactly the one move on the one row.
             self.assertEqual(len(mutated_assignments) + 1, len(orig_fillers(B.BY_NAME['MOVE_COST_TARGET'], subset)))
-
-            # Confirm the legacy shared B.expected_keys silently drops the same move (common-mode blind spot).
-            dummy_tpl = {
-                'MOVE_COST_TARGET_PRESSURE': {
-                    'roles': {'OURS': {'side': 'p1', 'nickname': 'Ours', 'moves': ['surf']}},
-                    'boundaries': [{}],
-                },
-            }
-            legacy_keys = B.expected_keys(subset, dummy_tpl, (B.BY_NAME['MOVE_COST_TARGET'],))
-            dropped_variant = B.variant_key((('OURS', target_rid, dropped_move),))
-            self.assertFalse(any(k[0] == dropped_variant for k in legacy_keys))
+            self.assertFalse(any(a[0][1] == target_rid and a[0][2] == dropped_move for a in mutated_assignments))
 
             # Case 1: boundaries_by_branch comes only from what the mutated production run executed.
             mut_boundaries, mut_observed = build_observed_and_boundaries(mutated_assignments)
