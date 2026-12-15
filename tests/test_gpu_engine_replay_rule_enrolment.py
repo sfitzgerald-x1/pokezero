@@ -20,6 +20,7 @@ guard findings and counts.
 from __future__ import annotations
 
 import ast
+import collections
 import functools
 import inspect
 import os
@@ -1452,6 +1453,20 @@ class RosterTests(_KernelFixture):
         self.assertIn('duplicates', problems)
 
 
+_Decision = collections.namedtuple('_Decision', ['owner', 'charge'])
+_DecisionOwnerOnly = collections.namedtuple('_DecisionOwnerOnly', ['owner'])
+_DecisionRenamed = collections.namedtuple('_DecisionRenamed', ['owner', 'pp'])
+
+
+class _DecisionSubclass(_Decision):
+    """A subclass of a named tuple: not admitted."""
+
+
+def _jax_numpy():
+    import jax.numpy as jnp
+    return jnp
+
+
 def _category(scalar_type):
     """The canonical tag of an admitted numpy scalar type, from numpy's own type hierarchy."""
     import numpy as np
@@ -1532,7 +1547,28 @@ def _generated_values():
     def mapping(*items):
         return {k: v for k, _, v, _ in items}, ('map', frozenset((kk, key) for _, kk, _, key in items))
 
-    level1 = scalars + arrays + lists
+    # The one grammar extension: named tuples (every field by name) and concrete JAX arrays (their own tag).
+    named = [(_Decision(True, 1), ('ntuple', (('owner', ('bool', True)), ('charge', num(1))))),
+             (_Decision(np.int64(1), 1.0), ('ntuple', (('owner', num(1)), ('charge', num(1))))),
+             (_Decision('a', None), ('ntuple', (('owner', ('str', 'a')), ('charge', ('none',))))),
+             (_DecisionOwnerOnly(True), ('ntuple', (('owner', ('bool', True)),))),
+             (_DecisionRenamed(True, 1), ('ntuple', (('owner', ('bool', True)), ('pp', num(1)))))]
+    jnp = _jax_numpy()
+    jax_arrays = []
+    for scalar_type in sorted(witness.numpy_scalar_types(), key=lambda t: t.__name__):
+        category = _category(scalar_type)
+        if category == 'str':
+            continue                                    # JAX has no str arrays
+        tag = {'bool': lambda x: ('bool', x), 'num': num}[category]
+        for shape in [(), (3,), (2, 3), (0,), (2, 0)]:
+            size = int(np.prod(shape))
+            flat = [i % 2 == 0 for i in range(size)] if category == 'bool' else list(range(size))
+            source = np.array(flat if shape else (True if category == 'bool' else 1), dtype=scalar_type).reshape(shape)
+            elements = tuple(tag(x) for x in flat) if shape else (tag(True if category == 'bool' else 1),)
+            jax_arrays.append((jnp.asarray(source), ('jnd', shape, category, elements)))
+    named.append((_Decision(jax_arrays[1][0], jax_arrays[2][0]),
+                  ('ntuple', (('owner', jax_arrays[1][1]), ('charge', jax_arrays[2][1])))))
+    level1 = scalars + arrays + lists + named + jax_arrays
     for value, key in scalars[::2]:
         level1.append(wrap(value, key))
         level1.append(((value,), wrap(value, key)[1]))
@@ -1550,7 +1586,7 @@ def _generated_values():
     level1.append(({}, ('map', frozenset())))
 
     level2 = []
-    seeds = [v for v in level1 if v[1][0] in ('nd', 'seq', 'map')][::4]
+    seeds = [v for v in level1 if v[1][0] in ('nd', 'seq', 'map', 'ntuple', 'jnd')][::4]
     for value, key in seeds:
         level2.append(wrap(value, key))
         for k, kk in (key_domain[0], key_domain[2], key_domain[6]):
@@ -1600,6 +1636,9 @@ class EqualityTests(unittest.TestCase):
         self.assertEqual((as_scalar, as_array, as_zero_d), (set(admitted), set(admitted), set(admitted)))
         self.assertTrue({bool, int, float, str, list, tuple, dict, type(None)} <= {type(v) for v in values})
         self.assertTrue(any(type(v) is dict and len(v) >= 2 for v in values))
+        self.assertTrue(any(witness._is_named_tuple(v) for v in values))
+        jax_types = {np.asarray(v).dtype.type for v in values if witness._is_jax_array(v) and v.size}
+        self.assertTrue(jax_types and jax_types <= set(admitted))
 
     def test_every_numpy_scalar_type_is_admitted_or_refused_by_name(self):
         # numpy's own registry: each concrete scalar type is admitted (and compares) or refused by name, as a scalar
@@ -1654,6 +1693,51 @@ class EqualityTests(unittest.TestCase):
             with self.subTest(value=type(value).__name__), \
                     self.assertRaisesRegex(witness.WitnessError, 'not admitted|not an admitted'):
                 witness._same(value, 0)
+
+    def test_named_tuples_compare_by_every_field_and_only_with_named_tuples(self):
+        self.assertTrue(witness._same(_Decision(True, 1), _Decision(True, 1.0)))
+        # A missing field, a renamed field, and the same values as a plain tuple or a mapping.
+        self.assertFalse(witness._same(_Decision(True, 1), _DecisionOwnerOnly(True)))
+        self.assertFalse(witness._same(_Decision(True, 1), _DecisionRenamed(True, 1)))
+        self.assertFalse(witness._same(_Decision(True, 1), (True, 1)))
+        self.assertFalse(witness._same(_Decision(True, 1), {'owner': True, 'charge': 1}))
+        with self.assertRaisesRegex(witness.WitnessError, 'not an admitted'):
+            witness._same(_DecisionSubclass(True, 1), _DecisionSubclass(True, 1))
+
+    def test_jax_arrays_compare_only_with_jax_arrays_of_the_same_shape(self):
+        import numpy as np
+        jnp = _jax_numpy()
+        self.assertTrue(witness._same(jnp.asarray([1, 2]), jnp.asarray([1.0, 2.0])))
+        self.assertFalse(witness._same(jnp.asarray([1, 2]), np.array([1, 2])))
+        self.assertFalse(witness._same(jnp.asarray([1, 2]), np.array([[1, 2]])))
+        self.assertFalse(witness._same(jnp.asarray([1, 2]), jnp.asarray([[1, 2]])))
+        self.assertFalse(witness._same(jnp.zeros((0, 3)), jnp.zeros((0, 4))))
+        self.assertFalse(witness._same(jnp.asarray(1), 1))
+        self.assertFalse(witness._same(jnp.asarray([True]), jnp.asarray([1])))
+
+    def test_jax_dtypes_follow_the_admitted_scalar_types(self):
+        import numpy as np
+        jnp = _jax_numpy()
+        admitted = witness.numpy_scalar_types()
+        for code in np.typecodes['All']:
+            try:
+                array = jnp.zeros(2, dtype=code)
+            except (TypeError, ValueError):
+                continue
+            with self.subTest(code=code):
+                if np.asarray(array).dtype.type in admitted:
+                    self.assertTrue(witness._same(array, jnp.zeros(2, dtype=code)))
+                else:
+                    with self.assertRaisesRegex(witness.WitnessError, 'not admitted'):
+                        witness._same(array, array)
+        with self.assertRaisesRegex(witness.WitnessError, 'not admitted'):
+            witness._same(jnp.zeros(2, dtype=jnp.bfloat16), jnp.zeros(2, dtype=jnp.bfloat16))
+
+    def test_a_tracer_is_not_a_concrete_jax_array(self):
+        import jax
+        jnp = _jax_numpy()
+        with self.assertRaisesRegex(witness.WitnessError, 'not an admitted'):
+            jax.jit(lambda x: witness._same(x, x) and x)(jnp.zeros(2))
 
     def test_values_outside_the_grammar_are_refused_by_name(self):
         import numpy as np

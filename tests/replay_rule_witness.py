@@ -170,6 +170,14 @@ def _provenance(record, revision, where):
 #                                    element rectangular with one shape and kind); an empty sequence is
 #                                    ('nd', (0,), None, ()); otherwise ('seq', element forms)
 #
+# One extension, for structured upstream decisions (enumerated, fixed here, with no parameter):
+#   named tuple -> ('ntuple', ((field, value form), ...))  a class whose only base is tuple and whose _fields name
+#                                    every element; every field by name, so it never equals a plain tuple or a mapping
+#   JAX array   -> ('jnd', shape, kind, elements)       a concrete jax array (not a tracer), its values as np.asarray
+#                                    gives them, with the admitted dtypes only; its own tag, so it never equals a
+#                                    numpy array, a sequence or a scalar (a JAX output is compared with JAX, and a
+#                                    view converts it before it meets a recorded expectation)
+#
 # Evidence must also be SUBSTANTIVE: its canonical form contains at least one bool, number or str. A top-level
 # array of size 0, an empty or all-empty sequence, an empty mapping and None are not evidence; a shaped empty
 # array inside an otherwise substantive record is.
@@ -243,6 +251,12 @@ def _canon(value):
     if kind is list or kind is tuple:
         nd = _sequence_nd(value)
         return ('nd',) + nd if nd is not None else ('seq', tuple(_canon(x) for x in value))
+    if _is_named_tuple(value):
+        # The one grammar extension for structured decisions: every field by name, tagged, so a named tuple never
+        # equals a plain tuple or a mapping with the same values.
+        return ('ntuple', tuple((name, _canon(getattr(value, name))) for name in kind._fields))
+    if _is_jax_array(value):
+        return _jax_form(value)
     np = _np()
     if kind is np.ndarray:
         scalar = value.dtype.type
@@ -255,6 +269,35 @@ def _canon(value):
     if kind in numpy_scalar_types():
         return _scalar_form(value)
     raise _unsupported(value)
+
+
+def _is_named_tuple(value):
+    """A named tuple: a class whose only base is tuple, with _fields naming every element."""
+    kind = type(value)
+    fields = getattr(kind, '_fields', None)
+    return (kind.__bases__ == (tuple,) and type(fields) is tuple and len(fields) == len(value)
+            and all(type(name) is str for name in fields))
+
+
+def _is_jax_array(value):
+    """A concrete JAX array (jax's ArrayImpl), not a tracer or any other jax object."""
+    import sys
+    jax = sys.modules.get('jax')
+    kind = type(value)
+    return (jax is not None and kind.__name__ == 'ArrayImpl' and kind.__module__.split('.')[0] in ('jax', 'jaxlib')
+            and isinstance(value, jax.Array))
+
+
+def _jax_form(value):
+    """('jnd', shape, kind, elements): the values np.asarray gives, with the same admitted dtypes as numpy arrays,
+    under its own tag, so a JAX array never equals a numpy array, a sequence or a scalar."""
+    np = _np()
+    array = np.asarray(value)
+    scalar = array.dtype.type
+    if type(array) is not np.ndarray or scalar not in numpy_scalar_types():
+        raise _unsupported(value, f'has dtype {array.dtype}, which is not admitted')
+    form = 'bool' if scalar is np.bool_ else 'str' if scalar is np.str_ else 'num'
+    return ('jnd', tuple(array.shape), form, tuple(_scalar_form(x) for x in array.reshape(-1)))
 
 
 def _key_form(key):
@@ -297,10 +340,12 @@ def _has_scalar(form):
     tag = form[0]
     if tag in ('bool', 'num', 'str'):
         return True
-    if tag == 'nd':
+    if tag in ('nd', 'jnd'):
         return len(form[3]) > 0
     if tag == 'seq':
         return any(_has_scalar(f) for f in form[1])
+    if tag == 'ntuple':
+        return any(_has_scalar(f) for _, f in form[1])
     if tag == 'map':
         return any(_has_scalar(f) for _, f in form[1])
     return False
@@ -315,10 +360,14 @@ def _nonempty(value, where, identifying=False):
     if identifying:
         def walk(f):
             tag = f[0]
-            if tag == 'none' or f == ('str', '') or (tag == 'nd' and not f[3]) or (tag in ('seq', 'map') and not f[1]):
+            if (tag == 'none' or f == ('str', '') or (tag in ('nd', 'jnd') and not f[3])
+                    or (tag in ('seq', 'map', 'ntuple') and not f[1])):
                 raise WitnessError(f'{where} has an empty part and does not identify anything: {value!r}')
-            if tag == 'nd':
+            if tag in ('nd', 'jnd'):
                 for e in f[3]:
+                    walk(e)
+            elif tag == 'ntuple':
+                for _, e in f[1]:
                     walk(e)
             elif tag == 'seq':
                 for e in f[1]:
