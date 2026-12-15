@@ -642,5 +642,22 @@ class LawDependentCellsTests(unittest.TestCase):
             G._LAWDEP.clear(); G._LAWDEP.update(saved)
 
 
+class StageErrorFilterTests(unittest.TestCase):
+    """A planted traceback survives the job's error cap under heavy CUDA warning noise."""
+
+    def test_planted_traceback_survives_noise(self):
+        from gpu_engine import a2_concurrency_job as J
+        noise = ('W1214 23:35:29.419092 11769 cuda_device_allocator.cc:169] [0] VMM cuMemCreate with FABRIC+POSIX_FD '
+                 'handle types failed: INTERNAL: CUDA error\n=== Source Location Trace: ===\n'
+                 'external/xla+/xla/stream_executor/cuda/cuda_status.cc:50\n; will retry with simpler handle types.\n')
+        planted = ('Traceback (most recent call last):\n  File "x.py", line 1, in advance\n'
+                   'ValueError: PLANTED step-1 failure\n')
+        text = noise * 200 + planted + noise * 200
+        out = J.clean_err(text, 2500)
+        self.assertTrue(out.startswith('Traceback (most recent call last)'))
+        self.assertIn('ValueError: PLANTED step-1 failure', out)
+        self.assertNotIn('cuda_device_allocator', out)
+
+
 if __name__ == '__main__':
     unittest.main()
