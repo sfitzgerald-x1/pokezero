@@ -1,8 +1,12 @@
-"""Closed receipt schema and verdict evaluator for the random-play pin-move gate.
+"""Closed receipt schema and NON-QUALIFYING form check for the random-play pin-move gate.
 
-Pure stdlib only (no jax/numpy/pokezero imports). The receipt never carries a verdict a reader
-trusts: make_receipt derives it with evaluate_verdict, and every reader re-derives it from the
-per-pair and per-case evidence and refuses a receipt whose stored verdict differs. A cause is
+Pure stdlib only (no jax/numpy/pokezero imports). This module issues no verdict. The receipt holds
+aggregate counts (trigger totals, mismatch totals, equal-Speed order counts) and divergence records,
+but no per-pair rows and no observed directed firings, so nothing read from it can qualify the gate:
+a qualifying result needs per-pair rows and observed directed firings, which this reader does not
+verify. What it does is a form check. make_receipt derives the form check's findings from the
+evidence, and nonqualifying_form_check re-derives them and refuses a receipt whose stored form check
+differs. Both always report qualifying=false with a fixed reason. A cause is
 exempt from the trigger minimum only through a row of the pinned unreachable table, looked up by
 the cause's name and backed by a sha256-pinned census whose own conclusion is checked. Every
 mismatch count must be accounted for by observed divergence records, and every record must be
@@ -18,7 +22,13 @@ from pathlib import Path
 import re
 from types import MappingProxyType
 
-SCHEMA = 'pokezero.pin_gate_receipt.v2'
+SCHEMA = 'pokezero.pin_gate_receipt.v3'
+# The previous schema stored an aggregate verdict with a `passed` field; such a receipt is refused on read.
+_AGGREGATE_VERDICT_SCHEMA = 'pokezero.pin_gate_receipt.v2'
+NONQUALIFYING_REASON = (
+    'form check only: a qualifying result needs per-pair rows and observed directed firings, '
+    'which this reader does not verify'
+)
 UNREACHABLE_SCHEMA = 'pokezero.pin_gate_unreachable.v1'
 DECLARED_MISMATCHES_SCHEMA = 'pokezero.pin_gate_declared_mismatches.v2'
 SEED_LENGTH = 4
@@ -90,6 +100,13 @@ class Refused(ValueError):
     """Receipt, unreachable declaration, or declared-mismatches file is malformed or unadmitted."""
 
 
+class VerdictUnavailable(Refused):
+    """A caller asked this module for a gate verdict, or handed it a receipt that stores one.
+
+    The receipt carries aggregates, not per-pair rows or observed directed firings, so this module can
+    only run a non-qualifying form check (nonqualifying_form_check); it never issues a verdict."""
+
+
 def exact_int(value):
     return type(value) is int
 
@@ -123,7 +140,7 @@ def directed_key(scenario, case, seed, step, field):
 
 
 def exact_hex(value, lengths=(64,)):
-    return type(value) is str and len(value) in lengths and bool(_HEX_RE.fullmatch(value))
+    return type(value) is str and any(len(value) == n for n in lengths) and bool(_HEX_RE.fullmatch(value))
 
 
 def nonempty_str(value, *, stripped=False, no_wildcards=False):
@@ -325,43 +342,55 @@ PinnedUnreachable = _immutable_record(
     'PinnedUnreachable',
     ('cause', 'reason', 'census_path', 'census_sha256', 'showdown_commit', 'census_predicate'),
 )
+# The result of the non-qualifying form check: `qualifying` is always exact False and `reason` is always
+# NONQUALIFYING_REASON; `findings` lists what the form check found wrong in the receipt's evidence.
+FormCheck = _immutable_record(
+    'FormCheck',
+    ('qualifying', 'reason', 'findings', 'waived_random_observations', 'random_waiver_keys',
+     'waived_directed_observations', 'directed_waiver_keys'),
+)
 
-# Fixed, enumerated list of the ten April -> December (24c80eef) root causes.
-# Cause 10 (sleep_skipped_time_switch_out) is Gen 3 slp moving skippedTime refund from onSwitchIn
-# to onSwitchOut (data/mods/gen3/conditions.ts:20-23, upstream 437926906).
+# Fixed, enumerated list of the April -> December (24c80eef) class (i) mechanics causes.
+# Covers all 14 documented entries (phazing raw-reset-Speed tie is counted as a sub-count
+# of equal_speed_switch_in, not as a separate cause that can mismatch).
 CAUSES = (
-    CauseSpec('pressure_sleep_talk', 'Pressure with Sleep Talk calling a move into Pressure'),
-    CauseSpec('white_herb_intimidate', 'White Herb + Intimidate at switch-in'),
-    CauseSpec('encore_slower_after_moved', 'Slower Encore onto a target that already moved'),
-    CauseSpec('simultaneous_weather_switch_in', 'Simultaneous weather-setter switch-ins'),
-    CauseSpec('forecast_vs_air_lock_double_faint', 'Forecast vs Air Lock / Cloud Nine on a double faint'),
+    CauseSpec('pressure_sleep_talk', 'Pressure extra PP from calling move (Sleep Talk)'),
+    CauseSpec('white_herb_intimidate', 'White Herb cures Intimidate drop during switch-in'),
+    CauseSpec('encore_slower_after_moved', 'Encore drops +1 duration when no move is queued for target'),
+    CauseSpec('simultaneous_weather_switch_in', 'Turn > 0 simultaneous weather setters (last surviving setter wins)'),
+    CauseSpec('forecast_vs_air_lock_double_faint', 'Forecast vs Air Lock / Cloud Nine on double faint into weather'),
     CauseSpec('spikes_ko_simultaneous_replacement', 'Spikes KO during simultaneous replacement'),
+    CauseSpec('faster_entrant_ability_on_replacement', 'Faster entrant Intimidate or Trace targets Spikes-KO replacement'),
     CauseSpec('knock_off_then_trick', 'Knock Off then Trick (and switch-in item strip)'),
-    CauseSpec('equal_speed_switch_in', 'Equal-Speed switch-ins'),
-    CauseSpec('grudge_recoil_ko', 'Grudge on a recoil KO'),
+    CauseSpec('equal_speed_switch_in', 'Equal-Speed tied-sort timing and count (with phazing raw-Speed sub-count)'),
+    CauseSpec('grudge_recoil_ko', 'Grudge on zero source HP at Faint'),
     CauseSpec('sleep_skipped_time_switch_out', 'Gen 3 sleep skippedTime refund on switch-out'),
+    CauseSpec('pursuit_destiny_bond_win_check', 'Pursuit + Destiny Bond KO of Pursuer last Pokemon: bench enters before win check'),
+    CauseSpec('truant_two_state', 'Truant two-state volatile check diverging from truantTurn'),
+    CauseSpec('attract_survives_entry_hazard_ko', 'Infatuation survives an entrant Spikes KO inside switchIn (switch, Pursuit or drag): no Update'),
+    CauseSpec('attract_hazard_ko_source_returns', 'Infatuation kept after an entrant Spikes KO, then its source returns as the replacement'),
 )
 CAUSE_IDS = tuple(spec.id for spec in CAUSES)
 CAUSE_LABELS = MappingProxyType({spec.id: spec.label for spec in CAUSES})
 CAUSE_ID_SET = frozenset(CAUSE_IDS)
 
 RECEIPT_KEYS = frozenset((
-    'schema', 'source_commit', 'source_sha256', 'showdown_commit', 'pool_sha256',
+    'schema', 'source_commit', 'source_commit_verified', 'source_sha256', 'showdown_commit', 'pool_sha256',
     'format_id', 'protocol_completed', 'truncated', 'roster', 'pairs_expected',
     'pairs_completed', 'matched', 'mismatches', 'status_counts', 'causes',
     'equal_speed_order_counts', 'unreachable_causes', 'additional_directed_checks',
-    'first_divergences', 'directed_first_divergences', 'verdict',
+    'first_divergences', 'directed_first_divergences', 'form_check',
 ))
 ADDITIONAL_CHECK_KEYS = frozenset(('scenarios', 'cases', 'triggers', 'mismatches'))
 ROSTER_KEYS = frozenset(('first_game', 'games', 'constructor_range'))
 CAUSE_KEYS = frozenset(('random_triggers', 'directed_triggers', 'mismatches', 'checked'))
-ORDER_COUNT_KEYS = frozenset(('p1_first', 'p2_first'))
+ORDER_COUNT_KEYS = frozenset(('p1_first', 'p2_first', 'phazing_drag_ties'))
 UNREACHABLE_FILE_KEYS = frozenset(('schema', 'causes'))
 UNREACHABLE_ENTRY_KEYS = frozenset(('cause', 'reason', 'census_path', 'census_sha256'))
 FIRST_DIVERGENCE_KEYS = frozenset(('pair', 'step', 'field', 'cause'))
 DIRECTED_DIVERGENCE_KEYS = frozenset(('scenario', 'case', 'seed', 'check', 'step', 'field'))
-VERDICT_KEYS = frozenset((
-    'passed', 'failures',
+FORM_CHECK_KEYS = frozenset((
+    'qualifying', 'reason', 'findings',
     'waived_random_observations', 'random_waiver_keys',
     'waived_directed_observations', 'directed_waiver_keys',
 ))
@@ -387,7 +416,7 @@ KEY_SET_REGISTRY = MappingProxyType({
     'first_divergence': FIRST_DIVERGENCE_KEYS,
     'directed_divergence': DIRECTED_DIVERGENCE_KEYS,
     'additional_check': ADDITIONAL_CHECK_KEYS,
-    'verdict': VERDICT_KEYS,
+    'form_check': FORM_CHECK_KEYS,
     'declared_file': DECLARED_FILE_KEYS,
     'declared_random': DECLARED_RANDOM_KEYS,
     'declared_directed': DECLARED_DIRECTED_KEYS,
@@ -565,6 +594,21 @@ def check_unreachable_declaration(value, loc='UnreachableCause', *, showdown_com
     return pinned
 
 
+def validate_form_check(value, loc='FormCheck'):
+    _checked_record(value, FormCheck, (bool, str, tuple, int, int, int, int), loc)
+    if value.qualifying is not False:
+        raise Refused(f'{loc}.qualifying: a form check is never qualifying')
+    if value.reason != NONQUALIFYING_REASON:
+        raise Refused(f'{loc}.reason: must be the fixed non-qualifying reason')
+    if not all(type(item) is str and nonempty_str(item) for item in value.findings):
+        raise Refused(f'{loc}.findings: must be a tuple of non-empty strings')
+    for name in ('waived_random_observations', 'random_waiver_keys', 'waived_directed_observations',
+                 'directed_waiver_keys'):
+        if getattr(value, name) < 0:
+            raise Refused(f'{loc}.{name}: must be a non-negative integer')
+    return value
+
+
 def validate_declared_random_mismatch(value, loc='DeclaredRandomMismatch'):
     _checked_record(value, DeclaredRandomMismatch, (int, int, str, str, bool, str), loc)
     if value.pair < 0 or value.step < 0:
@@ -642,6 +686,8 @@ DeclaredRandomMismatch._validator = staticmethod(validate_declared_random_mismat
 DeclaredDirectedMismatch._validator = staticmethod(validate_declared_directed_mismatch)
 DeclaredMismatches._validator = staticmethod(validate_declared_mismatches)
 PinnedUnreachable._validator = staticmethod(validate_pinned_unreachable)
+FormCheck._validator = staticmethod(validate_form_check)
+validate_cause_registry(CAUSES)
 
 
 def check_exact_keys(mapping, expected, loc):
@@ -664,16 +710,16 @@ def reject_nonfinite_tree(value, loc='input'):
         if not math.isfinite(value):
             raise Refused(f'{loc}: non-finite float {value!r} is not admitted')
         return
-    if isinstance(value, dict):
+    if type(value) is dict:
         for k, v in value.items():
             reject_nonfinite_tree(v, f'{loc}.{k}')
-    elif isinstance(value, (list, tuple)):
+    elif any(type(value) is t for t in (list, tuple)):
         for idx, item in enumerate(value):
             reject_nonfinite_tree(item, f'{loc}[{idx}]')
 
 
 def is_matched_status(status):
-    return isinstance(status, str) and (status == 'MATCHED_TERMINAL' or bool(_MATCHED_TURN_RE.fullmatch(status)))
+    return type(status) is str and (status == 'MATCHED_TERMINAL' or bool(_MATCHED_TURN_RE.fullmatch(status)))
 
 
 def file_sha256(path: Path) -> str:
@@ -686,7 +732,7 @@ def file_sha256(path: Path) -> str:
 
 def combine_source_hashes(file_hashes):
     """Return a single 64-hex SHA-256 digest over a non-empty {relpath: sha256} map."""
-    if not isinstance(file_hashes, dict) or not file_hashes:
+    if type(file_hashes) is not dict or not file_hashes:
         raise Refused('file_hashes must be a non-empty mapping of path -> 64-hex sha256')
     for path, digest in file_hashes.items():
         if not nonempty_str(path, stripped=True) or not exact_hex(digest, (64,)):
@@ -696,7 +742,7 @@ def combine_source_hashes(file_hashes):
 
 
 def validate_registered_range(registered_range, loc='registered_range'):
-    if (not isinstance(registered_range, (list, tuple)) or len(registered_range) != 2
+    if (not any(type(registered_range) is t for t in (list, tuple)) or len(registered_range) != 2
             or not exact_nonneg_int(registered_range[0]) or not exact_nonneg_int(registered_range[1])):
         raise Refused(f'{loc}: must be a 2-element [lo, hi] pair of non-negative integers')
     lo, hi = registered_range
@@ -803,8 +849,12 @@ def _declared_record(declared_mismatches):
 
 
 def _validate_evidence(data, *, expected_pairs, registered_range, source):
-    """Validate everything in a receipt except its stored verdict; return the evidence the verdict is derived from."""
+    """Validate everything in a receipt except its stored form check; return the evidence the form check is derived
+    from."""
     reject_nonfinite_tree(data, source)
+    if type(data) is dict and (data.get('schema') == _AGGREGATE_VERDICT_SCHEMA or 'verdict' in data):
+        raise VerdictUnavailable(f'{source}: a receipt that stores an aggregate verdict ({_AGGREGATE_VERDICT_SCHEMA}) '
+                                 f'is not admitted; {NONQUALIFYING_REASON}')
     if not exact_pos_int(expected_pairs):
         raise Refused(f'{source}: expected_pairs must be a positive integer')
     reg_lo, reg_hi = validate_registered_range(registered_range, f'{source}: registered_range')
@@ -815,6 +865,8 @@ def _validate_evidence(data, *, expected_pairs, registered_range, source):
                          ('showdown_commit', (40, 64)), ('pool_sha256', (64,))):
         if not exact_hex(data[key], lengths):
             raise Refused(f'{source}: {key} must be a canonical lowercase hex digest')
+    if not exact_bool(data['source_commit_verified']):
+        raise Refused(f'{source}: source_commit_verified must be exact bool')
     if not nonempty_str(data['format_id'], stripped=True):
         raise Refused(f'{source}: format_id must be a non-empty stripped string')
     if not exact_bool(data['protocol_completed']) or not data['protocol_completed']:
@@ -830,7 +882,7 @@ def _validate_evidence(data, *, expected_pairs, registered_range, source):
     if games != expected_pairs:
         raise Refused(f'{source}: roster.games={games} != expected_pairs={expected_pairs}')
     cr = roster['constructor_range']
-    if not isinstance(cr, list):
+    if type(cr) is not list:
         raise Refused(f'{source}: roster.constructor_range must be a 2-element list')
     lo, hi = validate_registered_range(cr, f'{source}: roster.constructor_range')
     if (lo, hi) != (reg_lo, reg_hi):
@@ -850,11 +902,11 @@ def _validate_evidence(data, *, expected_pairs, registered_range, source):
         raise Refused(f'{source}: matched ({matched}) + mismatches ({mismatches}) != pairs_completed ({pairs_completed})')
 
     sc = data['status_counts']
-    if not isinstance(sc, dict) or not sc:
+    if type(sc) is not dict or not sc:
         raise Refused(f'{source}: status_counts must be a non-empty object')
     sc_total = sc_matched = sc_nonmatched = 0
     for status, count in sc.items():
-        if not isinstance(status, str) or not _STATUS_RE.fullmatch(status):
+        if type(status) is not str or not _STATUS_RE.fullmatch(status):
             raise Refused(f'{source}: status_counts has malformed status {status!r}')
         if not exact_nonneg_int(count):
             raise Refused(f'{source}: status_counts[{status!r}] must be a non-negative integer')
@@ -882,11 +934,16 @@ def _validate_evidence(data, *, expected_pairs, registered_range, source):
 
     oc = data['equal_speed_order_counts']
     check_exact_keys(oc, ORDER_COUNT_KEYS, f'{source}: equal_speed_order_counts')
-    if not exact_nonneg_int(oc['p1_first']) or not exact_nonneg_int(oc['p2_first']):
+    if (not exact_nonneg_int(oc['p1_first'])
+            or not exact_nonneg_int(oc['p2_first'])
+            or not exact_nonneg_int(oc['phazing_drag_ties'])):
         raise Refused(f'{source}: equal_speed_order_counts values must be non-negative integers')
     eq = causes['equal_speed_switch_in']
-    if oc['p1_first'] + oc['p2_first'] != eq['random_triggers'] + eq['directed_triggers']:
+    eq_total = eq['random_triggers'] + eq['directed_triggers']
+    if oc['p1_first'] + oc['p2_first'] != eq_total:
         raise Refused(f'{source}: equal_speed_order_counts sum disagrees with equal_speed_switch_in total triggers')
+    if oc['phazing_drag_ties'] > eq_total:
+        raise Refused(f'{source}: phazing_drag_ties ({oc["phazing_drag_ties"]}) exceeds equal_speed_switch_in total ({eq_total})')
 
     unreachable = _validate_unreachable_entries(
         data['unreachable_causes'], f'{source}: unreachable_causes', showdown_commit=data['showdown_commit'],
@@ -976,7 +1033,7 @@ def _validate_evidence(data, *, expected_pairs, registered_range, source):
     )
 
 
-def _derive_verdict(evidence, *, unreachable_declarations, declared_mismatches) -> dict:
+def _derive_form_check(evidence, *, unreachable_declarations, declared_mismatches):
     failures: list[str] = []
 
     receipt_unreachable = {row.cause: row for row in evidence['unreachable']}
@@ -1051,44 +1108,55 @@ def _derive_verdict(evidence, *, unreachable_declarations, declared_mismatches) 
                 f'seed={list(entry.seed)} step={entry.step} field={entry.field}'
             )
 
-    return dict(
-        passed=(len(failures) == 0),
-        failures=failures,
+    return _registered(FormCheck, FormCheck(
+        qualifying=False,
+        reason=NONQUALIFYING_REASON,
+        findings=tuple(failures),
         waived_random_observations=waived_random,
         random_waiver_keys=len(rand_declared),
         waived_directed_observations=waived_directed,
         directed_waiver_keys=len(dir_declared),
-    )
+    ), 'form check')
 
 
-def evaluate_verdict(
-    receipt,
-    *,
-    expected_pairs,
-    registered_range=REGISTERED_CONSTRUCTOR_RANGE,
-    unreachable_declarations=(),
-    declared_mismatches=None,
-    source='random-play receipt',
-) -> dict:
-    """Derive the gate verdict from a receipt's per-pair and per-case evidence (never from its stored verdict)."""
+def _form_check_from_evidence(receipt, *, expected_pairs, registered_range, unreachable_declarations,
+                              declared_mismatches, source):
     evidence = _validate_evidence(receipt, expected_pairs=expected_pairs, registered_range=registered_range, source=source)
-    return _derive_verdict(
+    return _derive_form_check(
         evidence, unreachable_declarations=unreachable_declarations, declared_mismatches=declared_mismatches,
     )
 
 
-def _check_stored_verdict(verdict, source):
-    check_exact_keys(verdict, VERDICT_KEYS, f'{source}: verdict')
-    if not exact_bool(verdict['passed']):
-        raise Refused(f'{source}: verdict.passed must be bool')
-    if type(verdict['failures']) is not list or not all(nonempty_str(x) for x in verdict['failures']):
-        raise Refused(f'{source}: verdict.failures must be a list of non-empty strings')
+def _form_check_json(record):
+    """The JSON form of a validated FormCheck record, as a receipt stores it."""
+    _registered(FormCheck, record, 'form check')
+    return dict(
+        qualifying=False,
+        reason=record.reason,
+        findings=list(record.findings),
+        waived_random_observations=record.waived_random_observations,
+        random_waiver_keys=record.random_waiver_keys,
+        waived_directed_observations=record.waived_directed_observations,
+        directed_waiver_keys=record.directed_waiver_keys,
+    )
+
+
+def _check_stored_form_check(stored, source):
+    if type(stored) is dict and 'passed' in stored:
+        raise VerdictUnavailable(f'{source}: form_check stores a passed field; {NONQUALIFYING_REASON}')
+    check_exact_keys(stored, FORM_CHECK_KEYS, f'{source}: form_check')
+    if not exact_bool(stored['qualifying']) or stored['qualifying'] is not False:
+        raise Refused(f'{source}: form_check.qualifying must be exact false')
+    if not exact_str(stored['reason']) or stored['reason'] != NONQUALIFYING_REASON:
+        raise Refused(f'{source}: form_check.reason must be the fixed non-qualifying reason')
+    if type(stored['findings']) is not list or not all(nonempty_str(x) for x in stored['findings']):
+        raise Refused(f'{source}: form_check.findings must be a list of non-empty strings')
     for key in ('waived_random_observations', 'random_waiver_keys', 'waived_directed_observations', 'directed_waiver_keys'):
-        if not exact_nonneg_int(verdict[key]):
-            raise Refused(f'{source}: verdict.{key} must be a non-negative integer')
+        if not exact_nonneg_int(stored[key]):
+            raise Refused(f'{source}: form_check.{key} must be a non-negative integer')
 
 
-def validate_receipt(
+def nonqualifying_form_check(
     data,
     *,
     expected_pairs,
@@ -1097,9 +1165,14 @@ def validate_receipt(
     declared_mismatches=None,
     source='random-play receipt',
 ):
-    """Validate a closed pokezero.pin_gate_receipt.v2 receipt: re-derive its verdict from the evidence with
-    evaluate_verdict and refuse it when the stored verdict differs in any field. Returns the derived verdict."""
-    derived = evaluate_verdict(
+    """NON-QUALIFYING form check of a closed pokezero.pin_gate_receipt.v3 receipt. Returns a FormCheck record.
+
+    It checks exact keys and primitive types, the pinned unreachable table and its census, count reconciliation,
+    and the divergence records, re-derives the form check's findings from that evidence, and refuses a receipt whose
+    stored form check differs in any field. It issues no verdict: a qualifying result needs per-pair rows and
+    observed directed firings, which this reader does not verify. The record it returns always has
+    qualifying=False, whatever its findings."""
+    record = _form_check_from_evidence(
         data,
         expected_pairs=expected_pairs,
         registered_range=registered_range,
@@ -1107,17 +1180,27 @@ def validate_receipt(
         declared_mismatches=declared_mismatches,
         source=source,
     )
-    stored = data['verdict']
-    _check_stored_verdict(stored, source)
+    derived = _form_check_json(record)
+    stored = data['form_check']
+    _check_stored_form_check(stored, source)
     if stored != derived:
-        raise Refused(f'{source}: stored verdict differs from the verdict derived from its evidence')
-    return derived
+        raise Refused(f'{source}: stored form check differs from the form check derived from its evidence')
+    return record
+
+
+def validate_receipt(*args, **kwargs):
+    """Compatibility name: it used to return an aggregate verdict and now refuses with VerdictUnavailable.
+
+    The receipt holds aggregates, which cannot qualify the gate; use nonqualifying_form_check for the form check."""
+    raise VerdictUnavailable(f'validate_receipt no longer issues a verdict ({NONQUALIFYING_REASON}); '
+                             'call nonqualifying_form_check for the non-qualifying form check')
 
 
 def make_receipt(
     *,
     source_commit,
     source_sha256,
+    source_commit_verified=False,
     showdown_commit,
     pool_sha256,
     format_id,
@@ -1134,8 +1217,11 @@ def make_receipt(
     declared_mismatches=None,
     registered_range=None,
 ):
-    """Build a closed pokezero.pin_gate_receipt.v2 receipt. The verdict is derived here from the evidence with
-    evaluate_verdict; no caller supplies it. The finished receipt is validated as any reader would."""
+    """Build a closed pokezero.pin_gate_receipt.v3 receipt. Its form check (always non-qualifying) is derived here
+    from the evidence; no caller supplies it. The finished receipt is form-checked as any reader would.
+
+    source_commit_verified is True only when the writer read source_commit from a git checkout; otherwise
+    source_commit is a claim, not verified, and the run's identity is source_sha256 (the source-file hashes)."""
     sc = dict(status_counts)
     matched = sum(v for k, v in sc.items() if exact_nonneg_int(v) and is_matched_status(k))
     mismatches = sum(v for k, v in sc.items() if exact_nonneg_int(v) and not is_matched_status(k))
@@ -1143,18 +1229,31 @@ def make_receipt(
     check_exact_keys(causes, CAUSE_ID_SET, 'causes')
     for cid in CAUSE_IDS:
         c = causes[cid]
-        if not isinstance(c, dict) or set(c) not in (CAUSE_KEYS, CAUSE_KEYS - {'checked'}):
+        if type(c) is not dict or set(c) not in (CAUSE_KEYS, CAUSE_KEYS - {'checked'}):
             check_exact_keys(c, CAUSE_KEYS, f'causes.{cid}')
         rt, dt, mm = c['random_triggers'], c['directed_triggers'], c['mismatches']
         chk = c['checked'] if 'checked' in c else (exact_nonneg_int(rt) and exact_nonneg_int(dt) and (rt + dt) >= MIN_TRIGGERS)
         norm_causes[cid] = dict(random_triggers=rt, directed_triggers=dt, mismatches=mm, checked=chk)
     cr = list(constructor_range)
     reg = list(cr if registered_range is None else registered_range)
-    unreach_list = [u._asdict() if type(u) is UnreachableCause else dict(u) for u in unreachable_causes]
+    if type(unreachable_causes) not in (list, tuple):
+        raise Refused(f'unreachable_causes: expected a list or tuple, got {type(unreachable_causes).__name__}')
+    unreach_list = []
+    for idx, u in enumerate(unreachable_causes):
+        if type(u) is UnreachableCause:
+            unreach_list.append(u._asdict())
+        elif type(u) is dict:
+            unreach_list.append(dict(u))
+        else:
+            raise Refused(f'unreachable_causes[{idx}]: expected UnreachableCause or dict, got {type(u).__name__}')
+    if type(equal_speed_order_counts) is not dict:
+        raise Refused(f'equal_speed_order_counts: expected dict, got {type(equal_speed_order_counts).__name__}')
+    check_exact_keys(equal_speed_order_counts, ORDER_COUNT_KEYS, 'equal_speed_order_counts')
 
     receipt = dict(
         schema=SCHEMA,
         source_commit=source_commit,
+        source_commit_verified=source_commit_verified,
         source_sha256=source_sha256,
         showdown_commit=showdown_commit,
         pool_sha256=pool_sha256,
@@ -1175,16 +1274,17 @@ def make_receipt(
         },
         first_divergences=[dict(item) for item in first_divergences],
         directed_first_divergences=[dict(item) for item in directed_first_divergences],
-        verdict=None,
+        form_check=None,
     )
-    receipt['verdict'] = evaluate_verdict(
+    receipt['form_check'] = _form_check_json(_form_check_from_evidence(
         receipt,
         expected_pairs=games,
         registered_range=reg,
         unreachable_declarations=unreach_list,
         declared_mismatches=declared_mismatches,
-    )
-    validate_receipt(
+        source='random-play receipt',
+    ))
+    nonqualifying_form_check(
         receipt,
         expected_pairs=games,
         registered_range=reg,

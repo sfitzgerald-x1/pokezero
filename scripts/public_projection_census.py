@@ -590,6 +590,8 @@ class RenderArm:
         from pokezero.public_projection import render_projection_mismatch
 
         if self._render_forcing is not None and self._forced_module is None:
+            from pokezero.search_world import require_undeclared_environment  # the crate's world only
+            require_undeclared_environment('scripts/public_projection_census.py')
             import pokezero_search  # noqa: PLC0415
 
             self._forced_module = self._render_forcing(pokezero_search)

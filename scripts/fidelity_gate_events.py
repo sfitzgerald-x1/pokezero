@@ -49,6 +49,8 @@ from typing import Any, Mapping
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
+from pokezero.search_world import require_undeclared_environment  # the crate's world only
+require_undeclared_environment('scripts/fidelity_gate_events.py')
 import pokezero_search  # noqa: E402
 
 from pokezero.dex import load_showdown_dex, normalize_id  # noqa: E402

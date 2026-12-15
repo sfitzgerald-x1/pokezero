@@ -245,6 +245,18 @@ def compare_lane(view, snapshot, vocab, *, mask, destiny_bond=None, transform=Fa
         check(p + 'destiny_bond', v['destinybond'],
               bool(int(view['volatile'][side, active]) & destiny_bond) if destiny_bond is not None else False)
         check(p + 'attract', v.get('attract', False), bool(int(view['volatile'][side, active]) & 128))
+        if 'attract_source' in view:
+            # The recorded source, mapped independently from the simulator's identity (its original party index).
+            source = v.get('attract_source')
+            check(p + 'attract_source', -1 if source is None else source, int(view['attract_source'][side, active]))
+    if 'attract_source' in view:
+        # The engine's own source-bit relation, independent of any digest: a recorded source exactly where ATTRACT is
+        # set (a legacy relation may still read -1), and never a source without the bit.
+        for side in range(2):
+            for slot in range(6):
+                held = bool(int(view['volatile'][side, slot]) & 128); source = int(view['attract_source'][side, slot])
+                if not -1 <= source < 6 or (not held and source != -1):
+                    check(f'{side}:{slot}:attract_source_relation', 'consistent', f'bit={held} source={source}')
     for side in range(2):
         check(f'{side}:mask', snapshot['sides'][side]['mask'], [bool(x) for x in mask[side]])
     done = bool(view['done'])
@@ -569,7 +581,8 @@ def run_scenario(scenario, engine, showdown, metadata, device=None):
         diffs = compare_lane(lane_view(arrays, i), started['snapshots'][i], vocab, mask=mask[i],
             destiny_bond=engine.destiny_bond, transform=transform)
         records.append(dict(case_id=case['case_id'], assignment=case['assignment'], status=None, initial_diffs=diffs,
-            initial_audit=started['audit'], steps=[], last_tape=None, last_aux=None, live=True))
+            initial_audit=started['audit'], initial_detector=(started.get('detectors') or [None] * len(cases))[i], steps=[], last_tape=None,
+            last_aux=None, live=True))
         if initial_random:records[-1].update(status='UNRESOLVED_INITIAL_CHANCE', live=False)
         elif diffs:records[-1].update(status='INITIAL_MISMATCH', live=False)
         if device is not None:
@@ -619,7 +632,8 @@ def run_scenario(scenario, engine, showdown, metadata, device=None):
             unresolved = [e for e in sd['audit'] if e['kind'] == 'UNRESOLVED']
             entry = dict(step=step, choices=choices[i], engine_actions=actions[i], tape=tapes[i],
                 coupled=[(e['role'], e['side'], e['raw']) for e in sd['audit'] if e['kind'] == 'COUPLED'],
-                inert=[e['kind'] for e in sd['audit'] if e['kind'].startswith('INERT')], diffs=[])
+                inert=[e['kind'] for e in sd['audit'] if e['kind'].startswith('INERT')], diffs=[],
+                detector=sd.get('detector'))
             record['steps'].append(entry)
             if unresolved:
                 entry['unresolved'] = unresolved;record.update(status='UNRESOLVED', live=False);continue
@@ -687,7 +701,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('scenarios', nargs='+', help='scenario JSON files')
     parser.add_argument('--team-pool', required=True, help='pool .npz whose metadata defines the vocabulary and tables')
-    parser.add_argument('--expected-pool-sha', default=None)
+    parser.add_argument('--expected-pool-sha', required=True, help='sha256 of --team-pool; the pool is refused when it differs')
     parser.add_argument('--showdown-root', required=True)
     parser.add_argument('--node', default='node')
     parser.add_argument('--out', required=True, help='output directory (must not exist)')

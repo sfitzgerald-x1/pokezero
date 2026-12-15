@@ -404,6 +404,7 @@ def battle_spec_from_payload(
     transformed_slots: Mapping[str, str] | None = None,
     rng: Any | None = None,
     construction_observer: Any | None = None,
+    simulator_revision: str | None = None,
     replay_rules: Any | None = None,
 ) -> EngineWorld:
     """Pure construction: public materialization payload + sampled teams -> spec.
@@ -526,6 +527,8 @@ def battle_spec_from_payload(
         self_active_request_moves, str
     ):
         self_active_request_moves = None
+    # The world's Truant rule, read once (``simulator_revision``: the simulator that wrote the stream).
+    replay_rules = _world_replay_rules(simulator_revision)
     for slot in _PLAYER_SLOTS:
         side_payload = sides_payload.get(slot)
         if not isinstance(side_payload, Mapping):
@@ -563,6 +566,7 @@ def battle_spec_from_payload(
             },
             must_recharge=slot in (recharging_slots or ()),
             truant_loafs=slot in (truant_slots or ()),
+            replay_rules=replay_rules,
             transformed_active=slot in (transformed_slots or {}),
             self_active_request_moves=(
                 self_active_request_moves if is_self_slot else None
@@ -1003,23 +1007,49 @@ def _require_world_reproduces_trap(
     )
 
 
+def _world_replay_rules(simulator_revision: Any) -> Any:
+    """The world's replay-rule record from the registry; None when no revision was given."""
+    if simulator_revision is None:
+        return None
+    from .replay_rules import described_rules
+
+    return described_rules(simulator_revision)
+
+
 def _truant_volatile_decision(
-    side_payload: Mapping[str, Any], truant_loafs: bool
+    side_payload: Mapping[str, Any],
+    truant_loafs: bool,
+    *,
+    holder: bool = False,
+    replay_rules: Any = None,
+    slot: str = "",
 ) -> bool:
-    """Whether this side's active mon carries the TRUANT (loafing) volatile.
+    """Whether this side's active mon carries the engine's one TRUANT (loafing) volatile.
 
     The PAYLOAD wins whenever it is a bool. The parser tracks the sim's own free-running
     toggle; `truant_loafs` is the caller-side "acted last round -> loafs now" proxy that this
     replaces, so a payload `False` must OVERRIDE a proxy `True` rather than OR with it.
 
-    `None` means no phase assertion: no holder, a truncated prefix, or a full-prefix Trace
-    acquisition whose residual event-queue membership is not public-derivable. It falls back
-    to the legacy proxy; this preserves previous behaviour but is not a fail-closed
-    materialization block.
+    A known phase is one state the engine's single volatile can carry: the parser knows a
+    phase only once the world's clock and its before-move check agree (see
+    ``showdown._ReplayParser._truant_unsynced``).
+
+    `None` means no phase assertion: no holder, a truncated prefix, or a Trace acquisition
+    the public lines do not phase. For a Truant holder, the world's ``truant_state``
+    (``replay_rules``, its registry record) decides. ``clock_and_volatile``: the world may hold a clock and a
+    volatile that differ, which one volatile cannot carry, so the world refuses
+    (``truant_phase_unknown``). Otherwise (``clock_only``, or no revision given) the legacy
+    proxy, as before; it is not a fail-closed materialization block.
     """
     phase = side_payload.get("truantPhase")
     if isinstance(phase, bool):
         return phase
+    if holder and replay_rules is not None and replay_rules.truant_state == "clock_and_volatile":
+        raise EngineWorldUnsupported(
+            "truant_phase_unknown",
+            f"side {slot!r}: Truant holder with no public phase; one volatile cannot carry "
+            "a clock and a before-move volatile that may differ",
+        )
     return bool(truant_loafs)
 
 
@@ -1218,6 +1248,7 @@ def world_battle_spec(
         transformed_slots=transformed_slots,
         rng=rng,
         **({"construction_observer":construction_observer} if construction_observer is not None else {}),
+        simulator_revision=getattr(getattr(state, "belief_engine", None), "simulator_revision", None),
     )
 
 
@@ -1305,6 +1336,7 @@ def _build_side_spec(
     current_item_overrides: Mapping[str, str] | None = None,
     must_recharge: bool = False,
     truant_loafs: bool = False,
+    replay_rules: Any = None,
     baton_passing: bool = False,
     opponent_committed_pending: bool = False,
     transformed_active: bool = False,
@@ -1533,7 +1565,13 @@ def _build_side_spec(
     # `None` means no phase assertion (no holder, a truncated prefix, or a full-prefix Trace
     # acquisition whose residual event-queue membership is ambiguous). It falls back to the
     # caller's legacy proxy; this is intentionally compatible, not fail-closed.
-    if _truant_volatile_decision(side_payload, truant_loafs):
+    if _truant_volatile_decision(
+        side_payload,
+        truant_loafs,
+        holder=normalize_id(str(party[active_index].ability or "")) == "truant",
+        replay_rules=replay_rules,
+        slot=slot,
+    ):
         volatiles = volatiles + ["truant"]
         supported = supported | {"truant"}
     unsupported = sorted(set(volatiles) - supported)

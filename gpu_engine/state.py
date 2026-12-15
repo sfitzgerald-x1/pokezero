@@ -22,6 +22,11 @@ FOCUS_LOST = 32   # direct damaging hit landed since that preparation
 # switch-out (depart zeroes volatile) and at a faint; never Baton-passed.
 DESTINY_BOND = 64
 ATTRACT = 128  # noCopy; source is the opposing active, cleared on its departure
+# Showdown 24c80eef (commit 477b52cd0, data/mods/gen3/abilities.ts:248-264, data/abilities.ts:5207):
+# volatiles['truant'] mirrors truantTurn on native Truant SwitchIn and order-27 Residual, is cleared by
+# clearVolatile on switch-out/faint (unlike truantTurn), is copied by Baton Pass (no noCopy), and is
+# what Gen 3 onBeforeMove (inherited from gen4/abilities.ts:570) and Pursuit (gen3/moves.ts:491) check.
+TRUANT = 256  # volatile bit 8
 
 
 class BattleState(NamedTuple):
@@ -105,6 +110,10 @@ class BattleState(NamedTuple):
     shed_skin_draws: jax.Array     # [B,2], independent residual cure rolls saved across suspended turns
     queued_switch_target: jax.Array    # [B,2], suspended instaswitch party slot (-1 none; Gen 3 Spikes-KO replacement)
     queued_run_switch: jax.Array       # [B,2] bool, installed entrant whose runSwitch awaits a Spikes-KO replacement
+    # Infatuation: volatiles.attract.effectState.source as an opposing party index, written atomically with ATTRACT on a
+    # successful Attract or Cute Charm; -1 when ATTRACT is clear. A historical state that predates the leaf carries -1
+    # with the bit; its decoder binds the then-opposing living active once, or refuses (never the step).
+    attract_source: jax.Array          # [B,2,6] int32, opposing party index 0..5 while ATTRACT is set; -1 otherwise
 
 
 def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
@@ -155,7 +164,8 @@ def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
         transform_pp=jnp.zeros((b,2,4),jnp.int32),transform_hidden_power=jnp.zeros((b,2,2),jnp.int32),
         shed_skin_draws=side(),
         queued_switch_target=jnp.full((b,2),-1,jnp.int32),
-        queued_run_switch=jnp.zeros((b,2),jnp.bool_))
+        queued_run_switch=jnp.zeros((b,2),jnp.bool_),
+        attract_source=jnp.full((b,2,6),-1,jnp.int32))
 
 
 def bench_indices(active: jax.Array) -> jax.Array:

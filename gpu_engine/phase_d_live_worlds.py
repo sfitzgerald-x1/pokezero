@@ -29,7 +29,8 @@ from pokezero.v5_gumbel import Recipe
 from . import device_public_worlds as original, device_public_world_state as materializer
 from . import engine_device_trackers as trackers, engine_device_public_hooks as hooks
 from . import engine_device_public_port as port, engine_device_damage_history as damage
-from .state import empty_state, LEECH_SEED, ROOTED, DESTINY_BOND, ATTRACT
+from .state import empty_state, LEECH_SEED, ROOTED, DESTINY_BOND, ATTRACT, TRUANT
+from pokezero.replay_rules import described_rules
 
 SCHEMA = 'pokezero.phase-d.live-public-worlds.v1'
 STATUS = (0, 5, 1, 2, 6, 3, 4)
@@ -377,6 +378,21 @@ def _law_seed(adapter, species, v, owner, own_fresh):
     return law.Fold(**{name: j.asarray(value) for name, value in seed.items()})
 
 
+def own_truant_phase(known, loaf, traced, simulator_revision):
+    """Our active Truant holder's loaf phase for the world's clock and its TRUANT volatile, from the public port.
+
+    Where the world's Truant is the clock alone (truant_state clock_only, read from the replay-rule registry for the
+    world's revision), the public phase is both. Where the world also keeps a volatile (clock_and_volatile), a Trace
+    copy taken after the residual acts whatever its clock says until the next residual, and the public port's anchors
+    cannot tell that copy from another: a traced holder's public phase is neither, and the world refuses. No revision
+    given keeps the builder as it was.
+    """
+    if not known:raise Refusal('OWN_TRUANT_PHASE_UNAVAILABLE')
+    if traced and simulator_revision is not None and described_rules(simulator_revision).truant_state=='clock_and_volatile':
+        raise Refusal('OWN_TRACED_TRUANT_TWO_STATE_UNAVAILABLE')
+    return bool(loaf)
+
+
 def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, protocol_facts=None, lines=(),
             bind_joint_root=False, encoder_source=None):
     """One original owning fold plus own request; no engine donor accepted."""
@@ -515,8 +531,9 @@ def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, p
     own['protect_counter'][own_slot] = _physical_protect_counter(mon_features['stall_counter'][0,owner,pub_slot])
     own['status_counter'][own_slot] = _physical_toxic_counter(mon_features['toxic_stage'][0,owner,pub_slot]) if own['status'][own_slot] == 4 else 0
     own['ability'][own_slot] = running[0,owner,pub_slot] or own['ability'][own_slot]
-    # Attract's source is the opposing active in singles. Keep the public bit
-    # even at its source-faint replacement boundary; departure clears it.
+    # Attract: only the public bit is carried here. Its source is bound per
+    # world from that world's physical opposing active, or the world refuses
+    # when that active has fainted (attract_world_source, from each builder).
     for name, bit in (('leechseed',LEECH_SEED),('ingrain',ROOTED),('destinybond',DESTINY_BOND),('attract',ATTRACT)):
         if name in own_vols:own['volatile'][own_slot] |= bit
     # Trap link names the current opposing active in the sampled physical map;
@@ -538,8 +555,11 @@ def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, p
     elif own_last == -1:
         own['last_action_kind'][()]=1;own['last_action_index'][()]=own_slot
     if normalize_id(v['abilities'][int(own['ability'][own_slot])]) == 'truant':
-        if not bool(_host(ctx.active.truant_known)[0,owner]):raise Refusal('OWN_TRUANT_PHASE_UNAVAILABLE')
-        own['truant_loaf'][own_slot]=bool(_host(ctx.active.truant_loaf)[0,owner])
+        loaf=own_truant_phase(bool(_host(ctx.active.truant_known)[0,owner]),bool(_host(ctx.active.truant_loaf)[0,owner]),
+            bool(_host(ctx.active.traced_truant)[0,owner]),getattr(adapter,'simulator_revision',None))
+        # The clock and the TRUANT volatile together: the step's before-move check reads the volatile.
+        own['truant_loaf'][own_slot]=loaf
+        if loaf:own['volatile'][own_slot] |= TRUANT
     field=ctx.field
     if not replacement and (np.any(_host(ctx.damage.current_dealt)) or np.any(_host(ctx.damage.current_taken))):
         raise Refusal('MIDTURN_DAMAGE_WINDOW_NOT_MATERIALIZED')

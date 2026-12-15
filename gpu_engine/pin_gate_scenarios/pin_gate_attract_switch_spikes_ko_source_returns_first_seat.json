@@ -1,0 +1,256 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "pin_gate_attract_switch_spikes_ko_source_returns_first_seat",
+ "note": "Switch, source returns: the infatuation survives the entrant's Spikes KO and the source's return. Mirror of pin_attract_switch_spikes_ko_source_returns with the holder on the first seat. Gate copy: the contact hit's damage roll is an axis (HP only, never the outcome).",
+ "teams": [
+  [
+   {
+    "species": "Skarmory",
+    "moves": [
+     "spikes",
+     "whirlwind",
+     "drillpeck",
+     "protect"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "gender": "M"
+   },
+   {
+    "species": "Machamp",
+    "moves": [
+     "machpunch",
+     "splash",
+     "protect",
+     "rest"
+    ],
+    "ability": "Guts",
+    "item": "",
+    "level": 100,
+    "gender": "M"
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "level": 75
+   },
+   {
+    "species": "Metagross",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ],
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "level": 75
+   },
+   {
+    "species": "Celebi",
+    "moves": [
+     "splash",
+     "protect",
+     "psychic",
+     "recover"
+    ],
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "level": 100,
+    "gender": "M"
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   }
+  ],
+  [
+   {
+    "species": "Electrode",
+    "moves": [
+     "explosion",
+     "splash",
+     "protect",
+     "thunderbolt"
+    ],
+    "ability": "Soundproof",
+    "item": "",
+    "level": 85
+   },
+   {
+    "species": "Claydol",
+    "moves": [
+     "explosion",
+     "splash",
+     "protect",
+     "earthquake"
+    ],
+    "ability": "Levitate",
+    "item": "",
+    "level": 85
+   },
+   {
+    "species": "Solrock",
+    "moves": [
+     "explosion",
+     "splash",
+     "protect",
+     "rockslide"
+    ],
+    "ability": "Levitate",
+    "item": "",
+    "level": 85
+   },
+   {
+    "species": "Voltorb",
+    "moves": [
+     "explosion",
+     "splash",
+     "protect",
+     "thunderbolt"
+    ],
+    "ability": "Soundproof",
+    "item": "",
+    "level": 1
+   },
+   {
+    "species": "Clefable",
+    "moves": [
+     "splash",
+     "seismictoss",
+     "protect",
+     "batonpass"
+    ],
+    "ability": "Cute Charm",
+    "item": "",
+    "level": 100,
+    "gender": "F"
+   },
+   {
+    "species": "Shedinja",
+    "moves": [
+     "splash",
+     "protect",
+     "shadowball",
+     "toxic"
+    ],
+    "ability": "Wonder Guard",
+    "item": "",
+    "level": 75
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 2"
+  ],
+  [
+   "move 4",
+   "move 1"
+  ],
+  [
+   "",
+   "switch 2"
+  ],
+  [
+   "move 1",
+   "move 2"
+  ],
+  [
+   "move 4",
+   "move 1"
+  ],
+  [
+   "",
+   "switch 3"
+  ],
+  [
+   "move 1",
+   "move 2"
+  ],
+  [
+   "move 4",
+   "move 1"
+  ],
+  [
+   "",
+   "switch 4"
+  ],
+  [
+   "move 1",
+   "move 2"
+  ],
+  [
+   "move 4",
+   "move 1"
+  ],
+  [
+   "",
+   "switch 5"
+  ],
+  [
+   "move 3",
+   "move 1"
+  ],
+  [
+   "move 4",
+   "switch 6"
+  ],
+  [
+   "",
+   "switch 5"
+  ],
+  [
+   "move 3",
+   "move 1"
+  ],
+  [
+   "move 3",
+   "move 1"
+  ]
+ ],
+ "tape": {
+  "phazing.0": 0
+ },
+ "axes": [
+  {
+   "name": "cant",
+   "field": "effect.0.4",
+   "values": [
+    0,
+    1
+   ],
+   "steps": [
+    15,
+    16
+   ]
+  },
+  {
+   "name": "roll",
+   "field": "draws.0.5",
+   "values": [
+    0,
+    15
+   ],
+   "steps": [
+    12
+   ]
+  }
+ ],
+ "pin_cause": "attract_hazard_ko_source_returns"
+}

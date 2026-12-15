@@ -1,4 +1,4 @@
-"""The reviewed delta of transition.py and state.py from their previous certification (42909825) to the request law.
+"""The reviewed delta of transition.py and state.py from their previous certification (12d20550) to the request law.
 
 The step and both request masks read gpu_engine.request_law instead of their own copies. This test declares that
 change exactly: undoing the declared edits on the current sources must give the previously certified programs, AST
@@ -15,8 +15,8 @@ import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-PREVIOUS = '42909825480de4bc3fa23ac887d60e0c895ddee2'     # the certification before the request law
-PREVIOUS_STATE_SHA256 = 'a4e8b505c4ee5e1a0df143c392f5a9f2897bc0f71176ee413e4140c6dc0bf33c'
+PREVIOUS = '12d20550c3bc0996a6ccbccf273afcdb67561c58'     # the certification before the request law
+PREVIOUS_STATE_SHA256 = 'f99b8b335b604aaeeb63936b05061cf8f26abe5ff5f9478b810bb0a491d606ec'
 
 # (current text, previous text): every edit the request law made, in file order.
 TRANSITION_DELTA = (

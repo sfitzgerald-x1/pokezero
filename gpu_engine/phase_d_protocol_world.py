@@ -32,6 +32,7 @@ from pokezero.set_posterior import NON_GAME_LINE_TAGS,game_lines_sha256
 from . import device_public_worlds as public_worlds,device_public_world_state as states
 from . import phase_d_live_worlds as live,phase_d_tail as tail,phase_d_transform as transform_facts
 from . import phase_d_oracle as oracle
+from . import attract_world_source
 from .v5_hypothetical_state import map_spec
 from .phase_d_constructor_rules import public_hp_bin,request_ordered_packed,own_pp_carry,sleep_support
 from .state import BattleState,partially_trapped
@@ -1179,6 +1180,12 @@ def _project_effects(payload, tail_facts, lines, detached, owner):
     return projected, sleepers, yawns, own_rooted, own_meanlook, wrapped, foe_meanlook
 
 
+def bind_attract_sources(physical):
+    """The world's last state change: the source of every ATTRACT bit, bound by attract_world_source to the opposing
+    active (it refuses by name where an infatuation faces a fainted opposing active). The same at both revisions."""
+    return attract_world_source.bind_state(physical)
+
+
 def materialize_protocol(root,start,*,inputs,seed,key=None):
     """Typed mapping of the owning root and either a sampled start or an explicit oracle roster."""
     if type(root)is not PublicRoot or type(start)is not BattleStartOverride or type(inputs)is not ProtocolInputs:
@@ -1258,6 +1265,7 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
         world=battle_spec_from_payload(projected,start,dex=catalog.dex,approximate_sleep_turns=False,
             approximate_substitute_health=False,approximate_partial_trap_turns=False,approximate_hidden_duration_volatiles=False,removed_item_species=removed,
             transformed_slots=_range_fact(inputs,root,transform_facts.public_slots,detached.public,metadata['vocabulary']),
+            simulator_revision=state.belief_engine.simulator_revision,
             replay_rules=tail.replay_rules_of(state.belief_engine.simulator_revision))
         if any(len(x.pokemon)!=6 for x in (world.spec.side_one,world.spec.side_two)):raise ValueError('full-source-six-world-required')
         mood=[]
@@ -1396,6 +1404,9 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
             table=_once(inputs,root,'oracle_combat',lambda:combat.from_metadata(metadata),shared=True)
             mask,struggling=map(np.asarray,_oracle_request_mask(physical,table))
             oracle.check_materialized(inputs.condition.action,physical,foe,metadata['vocabulary'],mask[0,foe],struggling[0,foe])
+        # After every repair: the own update writes our volatile, and tail.restore puts a fainted cursor back over the
+        # mapper's storage cursor. An infatuation facing a fainted active refuses (source unknown until full history).
+        physical=bind_attract_sources(physical)
         diagnostics.append(dict(kind='FINAL_PUBLIC_CARRY',status='CLEAR',fatal=True))
         body=dict(schema=SCHEMA,prefix=root.owner_lines_sha256,address=vars(root.address),seed=seed,
             public_source=catalog.source.source_hash,sampled_teams=dict(start.player_teams))
@@ -1434,7 +1445,9 @@ def _transform_history(physical,detached,metadata):
     from .phase_d_transform import restore_truant
     arrays={name:np.array(value,copy=True) for name,value in physical._asdict().items()}
     restore_truant(arrays,detached.public,metadata['vocabulary'])
-    physical=physical._replace(truant_loaf=j.asarray(arrays['truant_loaf']))
+    # restore_truant writes the copy's clock and the TRUANT volatile together; keep both (the step's before-move check
+    # reads the volatile).
+    physical=physical._replace(truant_loaf=j.asarray(arrays['truant_loaf']),volatile=j.asarray(arrays['volatile']))
     foe=1-detached.address.owner
     if not bool(physical.transformed[0,foe]):return physical
     slot=int(np.asarray(detached.public.active_slot)[0,foe]);move=int(np.asarray(detached.public.last_moves)[0,foe,slot])

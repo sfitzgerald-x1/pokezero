@@ -28,6 +28,7 @@ def fixture():
     data['last_action_index'] = [-1, -1]
     data['rest_origin'] = nested(f.SHAPES['rest_origin'], False)
     data['queued_run_switch'] = [False, False]
+    data['attract_source'] = nested(f.SHAPES['attract_source'], -1)
     metadata = {"vocabulary": {
         "species": ["_none", "ditto"], "types": ["_none", "normal", "fire", "ice"],
         "abilities": ["_none", "truant"], "items": ["_none", "choiceband"],

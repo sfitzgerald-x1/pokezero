@@ -28,6 +28,7 @@ from .failure_capture import (Quarantine, captured_decision, current,
 from .informed_root import exact_informed_one_ply, sample_informed_equilibrium
 from .poke_engine_adapter import build_poke_engine_state
 from .policy import PolicyContext, PolicyDecision
+from .search_world import context_revision, require_undeclared
 from .shallow_exact import ExactSearchRefused
 from .shallow_exact_native import (
     NativePosition, NativeRenderRefused, validate_encoder_frame,
@@ -95,6 +96,8 @@ class InformedRootPolicy:
                 sample_retry_factor=1, strict_fallbacks=True, search_depth=1,
                 checkpoint_path=checkpoint_path, model_path=model_path,
                 tables_path=tables_path, model_device=device))
+        # The search crate runs only on the world it was built for (search_world): refuse a declared one by name.
+        require_undeclared('informed_policy.InformedRootPolicy', set_source=set_source)
         if native is None:
             import pokezero_search as native
         self._native = native
@@ -217,6 +220,8 @@ class InformedRootPolicy:
 
     @captured_decision
     def select_action_with_context(self, context: PolicyContext, *, rng: random.Random):
+        require_undeclared('informed_policy.InformedRootPolicy', simulator_revision=context_revision(context),
+                           set_source=getattr(getattr(self, '_adapter', None), '_set_source', None))
         started = time.perf_counter()
         self.stats.decisions += 1
         row = dict(schema="pokezero.informed-root-decision.v1",battle_id=context.battle_id,

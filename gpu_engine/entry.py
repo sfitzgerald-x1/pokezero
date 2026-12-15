@@ -13,6 +13,7 @@ import jax.numpy as jnp
 from . import weather
 from . import mechanics as m
 from . import transform as shift
+from .state import TRUANT
 
 
 class EntryTable(NamedTuple):
@@ -68,8 +69,9 @@ def depart(state,side,table,*,eligible):
     Baton copies its supported fields before calling this. This does not run
     BeforeSwitchOut/Pursuit, which does not apply to a drag or direct Baton.
     """
-    from . import infatuation
-    state=infatuation.source_departed(state,side,eligible=eligible)
+    # The departing mon's own infatuation ends with its volatiles (and its recorded source, below). An infatuation whose
+    # SOURCE departs is not ended here: the attract condition's onUpdate ends it at the next Update that runs
+    # (infatuation.update), which a Spikes KO of the entrant inside switchIn defers past the replacement request.
     rows=jnp.arange(state.hp.shape[0]);active=state.active[rows,side]
     hp=state.hp[rows,side,active];status=state.status[rows,side,active]
     cure=hp<=0
@@ -77,12 +79,13 @@ def depart(state,side,table,*,eligible):
         cure |= table.natural_cure[state.ability[rows,side,active]]
     # Transform: switchOut's SwitchOut event (a copied Natural Cure, read above) precedes clearVolatile, whose revert
     # restores the base stats, moves, PP and Hidden Power (ability and types are restored below, as for every departure).
-    # Showdown's truantTurn is a Pokemon field that only a Truant holder's onSwitchIn and residual write: a departing
-    # transformed mon keeps the clock its copied Truant left (entry.enter keeps a non-holder's clock), so a later copy of
-    # Truant resumes from it. Every other departure still resets it (a non-holder's clock is otherwise False).
-    keep_clock=jnp.zeros_like(eligible)
+    # Showdown's truantTurn is a Pokemon field (sim/pokemon.ts:257,478 at f76228a1; :278,498 at 24c80eef) that
+    # clearVolatile (sim/pokemon.ts:1509-1561 at f76228a1; :1530-1583 at 24c80eef) and switchIn outgoing cleanup
+    # (sim/battle-actions.ts:103-134 at f76228a1; :120-154 at 24c80eef) never reset for any Pokemon: only a Truant
+    # holder's onSwitchIn and residual write it (data/mods/gen3/abilities.ts:197-213 at f76228a1; :244-265 at
+    # 24c80eef). Leave truant_loaf untouched on departure; volatile (including TRUANT / volatiles['truant']) is
+    # zeroed below as clearVolatile's this.volatiles = {}.
     if hasattr(state,'transformed'):
-        keep_clock=state.transformed[rows,side]
         state,_=shift.revert(state,side,eligible)
     # Departure consumers see the current ability first (including a copied
     # Natural Cure). Restore the immutable constructor ability afterwards.
@@ -99,9 +102,6 @@ def depart(state,side,table,*,eligible):
     # Showdown 24c80eef data/mods/gen3/conditions.ts:20-23 (commit 437926906): slp moved
     # skippedTime refund from onSwitchIn to onSwitchOut (living non-cured departure).
     next_counter=jnp.where(cure,0,jnp.where(status==m.SLP,refunded,counter))
-    old_clock=state.truant_loaf[rows,side,active]
-    state=state._replace(truant_loaf=state.truant_loaf.at[rows,side,active].set(
-        jnp.where(eligible & ~keep_clock,False,old_clock)))
     state=state._replace(status=state.status.at[rows,side,active].set(
         jnp.where(eligible & cure,m.NONE,status)),
         status_counter=state.status_counter.at[rows,side,active].set(
@@ -115,6 +115,9 @@ def depart(state,side,table,*,eligible):
         value=getattr(state,name);old=value[rows,side,active]
         gate=eligible[:,None] if old.ndim==2 else eligible
         state=state._replace(**{name:value.at[rows,side,active].set(jnp.where(gate,0,old))})
+    if hasattr(state,'attract_source'):
+        state=state._replace(attract_source=state.attract_source.at[rows,side,active].set(
+            jnp.where(eligible,-1,state.attract_source[rows,side,active])))
     # Fidelity M1: switchOut's clearVolatile also ends mustrecharge (a drag included; a recharging
     # mon cannot switch or Baton Pass itself). States without the leaf (fixtures) skip it.
     if hasattr(state,'recharge_counter'):
@@ -279,8 +282,9 @@ def run_switch_trace(state,side,table,*,eligible,_weather_trace=None):
 
 
 def run_switch_truant(state,side,table,*,eligible,startup=False):
-    """Gen 3 SwitchIn Truant clock (data/mods/gen3/abilities.ts:247-255), reading pre-Trace ability
-    (fieldEvent('SwitchIn') collects handlers before Trace runs, so copying Truant never triggers onSwitchIn)."""
+    """Gen 3 SwitchIn Truant clock (data/mods/gen3/abilities.ts:247-255 at 24c80eef), reading pre-Trace ability
+    (fieldEvent('SwitchIn') collects handlers before Trace runs, so copying Truant never triggers onSwitchIn).
+    Writes both pokemon.truantTurn (truant_loaf) and volatiles['truant'] (state.volatile bit TRUANT)."""
     if table.truant is None:
         return state
     rows = jnp.arange(state.hp.shape[0])
@@ -288,11 +292,15 @@ def run_switch_truant(state,side,table,*,eligible,startup=False):
     ability = state.ability[rows,side,active]
     starts = eligible & (state.hp[rows,side,active] > 0)
     old_clock = state.truant_loaf[rows,side,active]
+    old_vol = state.volatile[rows,side,active]
     # Gen3 onSwitchIn: turn0 starts ACT; every later entry starts LOAF.
-    # Only a Truant holder's onSwitchIn writes the clock; a non-holder keeps its own.
-    clock = table.truant[ability] & ~jnp.asarray(startup)
-    return state._replace(truant_loaf=state.truant_loaf.at[rows,side,active].set(
-        jnp.where(eligible & table.truant[ability],starts & clock,old_clock)))
+    # Only a Truant holder's onSwitchIn writes the clock and truant volatile; a non-holder keeps its own.
+    writes = eligible & table.truant[ability]
+    clock = starts & ~jnp.asarray(startup)
+    next_vol = jnp.where(clock, old_vol | jnp.uint32(TRUANT), old_vol & jnp.uint32(~TRUANT & 0xffffffff))
+    return state._replace(
+        truant_loaf=state.truant_loaf.at[rows,side,active].set(jnp.where(writes, clock, old_clock)),
+        volatile=state.volatile.at[rows,side,active].set(jnp.where(writes, next_vol, old_vol)))
 
 
 def run_switch_post(state,side,table,*,eligible,startup=False):

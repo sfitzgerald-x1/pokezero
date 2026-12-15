@@ -60,6 +60,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
 import poke_engine as pe  # noqa: E402
+from pokezero.search_world import require_undeclared_environment  # the crate's world only
+require_undeclared_environment('scripts/gen3_sleeptalk_probe.py')
 import pokezero_search  # noqa: E402
 
 from pokezero.local_showdown import LocalShowdownConfig  # noqa: E402

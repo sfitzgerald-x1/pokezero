@@ -396,6 +396,8 @@ def _native_pricer(
     threads: int, branch_on_damage: bool,
 ) -> tuple[Mapping[str, Any], str]:
     try:
+        from pokezero.search_world import require_undeclared_environment  # the crate's world only
+        require_undeclared_environment('scripts/price_uniform_rollout_leaves.py')
         import pokezero_search
     except ImportError as exc:  # pragma: no cover - exercised by the real collection environment
         raise UniformLeafWriterError("pokezero_search native module is required to price leaf states") from exc

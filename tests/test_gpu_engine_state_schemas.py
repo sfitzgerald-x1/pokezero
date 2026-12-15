@@ -37,12 +37,15 @@ class StateSchemaTests(unittest.TestCase):
             if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id.endswith('_FIELDS') for t in node.targets):
                 self.assertNotIn('BattleState', ast.unparse(node.value), ast.unparse(node))
         self.assertEqual(g.STATE_FIELDS, frozenset(BattleState._fields))
-        self.assertEqual(g.PRE_SUSPENSION_FIELDS, g.STATE_FIELDS - set(g.SUSPENSION_QUEUE_FIELDS))
+        self.assertEqual(g.PRE_SUSPENSION_FIELDS,
+                         g.STATE_FIELDS - set(g.SUSPENSION_QUEUE_FIELDS) - set(g.ATTRACT_SOURCE_FIELDS))
         self.assertEqual(len(g.PRE_TRANSFORM_FIELDS), 67)
         self.assertEqual(len(g.PRE_CURE_FIELDS), 73)
         self.assertEqual(len(g.PRE_SUSPENSION_FIELDS), 74)
-        self.assertEqual(len(g.STATE_FIELDS), 76)
+        self.assertEqual(len(g.STATE_FIELDS), 77)
         self.assertEqual(len(set(g.STATE_SCHEMAS)), 4)
+        # PR 2's layout without the infatuation source was never released: current storage requires the leaf.
+        self.assertNotIn(g.STATE_FIELDS - {'attract_source'}, g.STATE_SCHEMAS)
 
     def test_pre_suspension_closed_and_suspended_packets_decode_with_neutral_queue_fields(self):
         fields = g.PRE_SUSPENSION_FIELDS
@@ -55,6 +58,8 @@ class StateSchemaTests(unittest.TestCase):
                 self.assertEqual(state.queued_switch_target.tolist(), [[-1, -1]])
                 self.assertEqual(state.queued_run_switch.dtype, np.dtype('bool'))
                 self.assertEqual(state.queued_run_switch.tolist(), [[False, False]])
+                self.assertEqual(state.attract_source.dtype, np.dtype('int32'))
+                self.assertEqual(state.attract_source.tolist(), [[[-1] * 6] * 2])
                 self.assertEqual(state.pending_residual.tolist(), [pending])
                 self.assertEqual(state.shed_skin_draws.tolist(), [[17, 83]])
                 self.assertEqual(state.hp.tolist(), [[[123] * 6] * 2])
@@ -66,6 +71,45 @@ class StateSchemaTests(unittest.TestCase):
         state = g.decode_state(p, dict(r._state_layout()))
         self.assertEqual(state.queued_switch_target.tolist(), [[3, -1]])
         self.assertEqual(state.queued_run_switch.tolist(), [[False, True]])
+
+    def test_current_storage_requires_the_infatuation_source(self):
+        source = [[[-1] * 6, [-1] * 6]]; source[0][0][2] = 4
+        p = packet(g.STATE_FIELDS, attract_source=source)
+        state = g.decode_state(p, dict(r._state_layout()))
+        self.assertEqual(state.attract_source.dtype, np.dtype('int32'))
+        self.assertEqual(state.attract_source.tolist(), source)
+        lay = dict(r._state_layout())
+        # PR 2's unreleased intermediate layout (queue leaves, no source), a stripped source and a wrong shape refuse.
+        intermediate = packet(g.PRE_SUSPENSION_FIELDS | set(g.SUSPENSION_QUEUE_FIELDS))
+        with self.assertRaisesRegex(ValueError, 'literal complete actual state packet required'):
+            g.decode_state(intermediate, lay)
+        wrong = packet(g.STATE_FIELDS); wrong['attract_source'] = [[-1] * 6]
+        with self.assertRaisesRegex(ValueError, 'attract_source'):
+            g.decode_state(wrong, lay)
+        bad_layout = copy.deepcopy(layout(g.PRE_SUSPENSION_FIELDS))
+        bad_layout.update(layout(g.SUSPENSION_QUEUE_FIELDS)); bad_layout.update(layout(g.ATTRACT_SOURCE_FIELDS))
+        bad_layout['attract_source']['shape'] = [2]
+        with self.assertRaisesRegex(ValueError, 'attract_source'):
+            g.decode_state(packet(g.PRE_SUSPENSION_FIELDS), bad_layout)
+
+    def test_historical_infatuation_binds_the_living_opposing_active_once_or_refuses(self):
+        fields = g.PRE_SUSPENSION_FIELDS; lay = layout(fields)
+        volatile = [[[0] * 6, [0] * 6]]; volatile[0][0][1] = 128
+        bound = g.decode_state(packet(fields, volatile=volatile, active=[[1, 3]], hp=[[[100] * 6] * 2]), lay)
+        expected = [[[-1] * 6, [-1] * 6]]; expected[0][0][1] = 3
+        self.assertEqual(bound.attract_source.tolist(), expected)
+        dead = [[[100] * 6, [100] * 6]]; dead[0][1][3] = 0
+        with self.assertRaisesRegex(ValueError, 'ambiguous historical infatuation source'):
+            g.decode_state(packet(fields, volatile=volatile, active=[[1, 3]], hp=dead), lay)
+        with self.assertRaisesRegex(ValueError, 'ambiguous historical infatuation source'):
+            g.decode_state(packet(fields, volatile=volatile, active=[[2, 3]], hp=[[[100] * 6] * 2]), lay)
+        template = empty_state(1)
+        raw = {name: np.asarray(getattr(template, name))[0].tolist() for name in fields}
+        raw.update(volatile=volatile[0], active=[1, 3], hp=[[100] * 6] * 2)
+        self.assertEqual(np.asarray(ordinary_panel._batched(raw).attract_source).tolist(), expected)
+        raw.update(hp=dead[0])
+        with self.assertRaisesRegex(ValueError, 'ambiguous historical infatuation source'):
+            ordinary_panel._batched(raw)
 
     def test_missing_saved_chance_operands_are_distinct_from_missing_suspension_queue(self):
         p = packet(g.PRE_CURE_FIELDS, pending_residual=[True])
@@ -89,7 +133,7 @@ class StateSchemaTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'queued_switch_target'):
             g.decode_state(bad_shape, lay)
         bad_layout = copy.deepcopy(layout(g.PRE_SUSPENSION_FIELDS))
-        bad_layout.update(layout(g.SUSPENSION_QUEUE_FIELDS))
+        bad_layout.update(layout(g.SUSPENSION_QUEUE_FIELDS)); bad_layout.update(layout(g.ATTRACT_SOURCE_FIELDS))
         bad_layout['queued_run_switch']['dtype'] = 'int32'
         with self.assertRaisesRegex(ValueError, 'queued_run_switch'):
             g.decode_state(packet(g.PRE_SUSPENSION_FIELDS), bad_layout)

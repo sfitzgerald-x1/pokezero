@@ -1,0 +1,185 @@
+{
+  "schema": "pokezero.effect_probe.scenario.v1",
+  "move": "pin_n8_soundproof_perishsong",
+  "note": "N8 directed scenario at target 24c80eef: Perish Song (flags.sound, target all, data/moves.ts:13247-13265 + data/mods/gen7/abilities.ts:98-106) from December carrier Misdreavus into both December Soundproof holders (Mr. Mime and Exploud). Both Soundproof foes are immune (perish_counter stays 0); Misdreavus counts down 3->2->1->0 and faints alone.",
+  "teams": [
+    [
+      {
+        "species": "Misdreavus",
+        "moves": [
+          "perishsong",
+          "splash",
+          "meanlook",
+          "shadowball"
+        ],
+        "ability": "Levitate",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Starmie",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ],
+        "ability": "Illuminate",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Skarmory",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "drillpeck"
+        ],
+        "ability": "Keen Eye",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Swampert",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ],
+        "ability": "Torrent",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Metagross",
+        "moves": [
+          "splash",
+          "protect",
+          "meteormash",
+          "earthquake"
+        ],
+        "ability": "Clear Body",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Suicune",
+        "moves": [
+          "splash",
+          "surf",
+          "icebeam",
+          "protect"
+        ],
+        "ability": "Pressure",
+        "item": "Leftovers"
+      }
+    ],
+    [
+      {
+        "species": "Mr. Mime",
+        "moves": [
+          "splash",
+          "psychic",
+          "calmmind",
+          "substitute"
+        ],
+        "ability": "Soundproof",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Exploud",
+        "moves": [
+          "splash",
+          "return",
+          "earthquake",
+          "protect"
+        ],
+        "ability": "Soundproof",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Starmie",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ],
+        "ability": "Illuminate",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Skarmory",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "drillpeck"
+        ],
+        "ability": "Keen Eye",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Swampert",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ],
+        "ability": "Torrent",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Metagross",
+        "moves": [
+          "splash",
+          "protect",
+          "meteormash",
+          "earthquake"
+        ],
+        "ability": "Clear Body",
+        "item": "Leftovers"
+      }
+    ]
+  ],
+  "script": [
+    [
+      "move 1",
+      "move 1"
+    ],
+    [
+      "move 2",
+      "switch 2"
+    ],
+    [
+      "move 1",
+      "move 1"
+    ],
+    [
+      "move 2",
+      "move 1"
+    ],
+    [
+      "switch 2",
+      ""
+    ],
+    [
+      "move 1",
+      "move 1"
+    ]
+  ],
+  "axes": [],
+  "expect": {
+    "exact": true
+  },
+  "require_fields": [
+    "perish_counter"
+  ],
+  "showdown_lines": {
+    "0": [
+      "|-immune|p2a: Mr. Mime|[from] ability: Soundproof"
+    ],
+    "2": [
+      "|-immune|p2a: Exploud|[from] ability: Soundproof"
+    ]
+  },
+  "check_group": "soundproof_dealt_sound_moves"
+}

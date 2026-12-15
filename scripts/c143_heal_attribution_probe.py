@@ -127,6 +127,8 @@ def measure_showdown(seed: int) -> dict:
 # --- part 2: the crate renderer on the same two positions -------------------
 
 def measure_engine() -> dict:
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/c143_heal_attribution_probe.py')
     import pokezero_search
     from pokezero.poke_engine_adapter import (
         BattleSpec, MoveSpec, PokemonSpec, SideSpec, build_poke_engine_state,
@@ -275,6 +277,8 @@ def _repricer(real, rep: int, silent: bool, stats: dict):
 
 def measure_matrix(row: dict, reps: list[int]) -> dict:
     import poke_engine
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/c143_heal_attribution_probe.py')
     import pokezero_search
     from cert_sweep_reread import reread_row
 
@@ -415,6 +419,8 @@ def measure_enumerated(row: dict) -> dict:
     """Part 4. Must run in a process started with POKEZERO_ENUMERATE_ROLLS=1."""
     import os
 
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/c143_heal_attribution_probe.py')
     import pokezero_search
     from cert_sweep_reread import reread_row
 
