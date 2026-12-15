@@ -611,6 +611,23 @@ def _run_agreement(declaration,protocol,runtime,archive_path,archive_sha256):
     return dict(set_source=run_source,mechanics_revision=run_mechanics,v5_calc_sha256=run_calc,law=run_law)
 
 
+def _require_undeclared_checkout(runtime,contract,compiled_tree_sha256,*,set_source,mechanics):
+    """An undeclared evaluation's Showdown checkout is the contract's own revision, checked twice and independently:
+    the runtime's explicit commit must be the contract's revision (worker._source has already held the checkout's
+    HEAD to that commit, except on the staged CPU route, which has no .git), and the compiled tree the evaluator just
+    measured must be the one the rule set of this world pins. The catalog is then compiled for that revision, so its
+    label and the checkout agree by measurement rather than by construction."""
+    from . import rulesets
+    show=runtime['showdown']
+    if show['commit']!=contract.showdown_revision:
+        raise ValueError(f"evaluation runtime: the Showdown checkout is at {show['commit']}, but the actor contract "
+                         f"replays {contract.showdown_revision}")
+    pinned=rulesets.of(set_source,mechanics).simulator_compiled_tree_sha256
+    if compiled_tree_sha256!=pinned:
+        raise ValueError(f"evaluation runtime: the Showdown checkout's compiled tree is {compiled_tree_sha256}, not the "
+                         f"{pinned} its rule set pins for {contract.showdown_revision}")
+
+
 def _factory(protocol,request,*,compute_dtype='bfloat16',cpu_only=False,allow_maybe_trapped_switches=False):
     """Original public catalog for THIS archive; never load a champion model.
 
@@ -703,6 +720,7 @@ def _factory(protocol,request,*,compute_dtype='bfloat16',cpu_only=False,allow_ma
         declared_mechanics.require_equal(archive_mechanics_revision(request.archive_path),mechanics,
             context='evaluation runtime')
         original=ActorContract.for_set_source(set_source,mechanics)
+        _require_undeclared_checkout(runtime,original,compiled['sha256'],set_source=set_source,mechanics=mechanics)
     vocabulary=Artifact(**runtime['category_vocabulary']).document()
     v=CategoryVocabulary(tuple(vocabulary['tokens']),vocabulary['oov_buckets'],vocabulary['aliases'])
     if _vocab_sha(v)!=original.category_vocab_sha256:raise ValueError('original categorical row order required')
