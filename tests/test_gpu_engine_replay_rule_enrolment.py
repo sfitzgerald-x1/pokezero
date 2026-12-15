@@ -5445,7 +5445,7 @@ class F6SleepSupportRouteAndKeyProjectionTests(_Isolated):
         # F13: Root.view['_b2_root_inputs']['numeric_features'] is REQUIRED and independently checked for
         # shape (23, 132), dtype float32, exact single targeted sleeper cell (2, 24), and exact float32(min(1, count/5)).
         cases = (
-            ('b2_missing', 'missing required _b2_root_inputs.numeric_features'),
+            ('b2_missing', r"missing key '_b2_root_inputs' along path \('view', '_b2_root_inputs', 'numeric_features'\)"),
             ('b2_bad_dtype', r'must have shape \(23, 132\) and dtype float32'),
             ('b2_wrong_tok', r'changed at \(1, 24\), expected targeted sleeper cell \(2, 24\)'),
             ('b2_wrong_col', r'changed at \(2, 25\), expected targeted sleeper cell \(2, 24\)'),
@@ -5456,6 +5456,11 @@ class F6SleepSupportRouteAndKeyProjectionTests(_Isolated):
         for mode, pat in cases:
             with self.subTest(mode=mode), self.assertRaisesRegex(witness.WitnessError, pat):
                 self._run(name=f'f13_{mode}.json', proj_mode=mode)
+        # Also directly exercise _check_root_sleep_projection_linkage's required _b2_root_inputs check.
+        ra = witness._project_fresh_root(_f6_make_root(1, 1, proj_mode='b2_missing'), ('own', 'view'), 'a')
+        rb = witness._project_fresh_root(_f6_make_root(0, 0, proj_mode='b2_missing'), ('own', 'view'), 'b')
+        with self.assertRaisesRegex(witness.WitnessError, 'missing required _b2_root_inputs.numeric_features'):
+            witness._check_root_sleep_projection_linkage(ra, rb, SELF, 'direct')
 
     def test_fabricated_but_internally_consistent_counters_are_refused(self):
         # Omitting counter_producer from the sleep_support row is refused; authoring consistent counters without
