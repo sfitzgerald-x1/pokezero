@@ -6049,7 +6049,7 @@ class ClosedInventoryPreflightTests(_Isolated):
         missing = {k: v for k, v in samples.items() if k != one_key}
         with self.assertRaisesRegex(witness.WitnessError, 'preflight roster mismatch'):
             witness.preflight_closed_inventories(missing)
-        extra = dict(samples, **{('WIRE_DIRECT_SPECS', 'truant_state', 'gpu_engine/other.py'): samples[one_key]})
+        extra = {**samples, ('WIRE_DIRECT_SPECS', 'truant_state', 'gpu_engine/other.py'): samples[one_key]}
         with self.assertRaisesRegex(witness.WitnessError, 'preflight roster mismatch'):
             witness.preflight_closed_inventories(extra)
 
