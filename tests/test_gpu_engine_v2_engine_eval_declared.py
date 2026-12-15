@@ -162,6 +162,11 @@ class _Checkouts(unittest.TestCase):
                       'b': ShowdownDex(moves={}, species={}, type_chart={'fire': {'grass': 3}})}
         for label in self.dexes:
             (self.base / label).mkdir()
+        # the declared Node executable: a real file, bound by its real digest (declared_binding checks its bytes)
+        self.node = self.base / 'bin' / 'node'
+        self.node.parent.mkdir()
+        self.node.write_bytes(b'#!/bin/sh\nexit 1\n')
+        self.node.chmod(0o755)
         for patch in (_registered(REV, OTHER_REV), mock.patch('pokezero.v5_worker._record', return_value=None),
                       mock.patch('pokezero.declared_binding._git_state', return_value=(REV, ''))):
             patch.start()
@@ -169,7 +174,7 @@ class _Checkouts(unittest.TestCase):
 
     def runtime(self, label):
         return dict(showdown=dict(root=str(self.base / label), commit=REV, compiled_tree_sha256=TREE,
-                                  node=dict(path='/unit/node', sha256='9' * 64)),
+                                  node=dict(path=str(self.node), sha256=hashlib.sha256(self.node.read_bytes()).hexdigest())),
                     set_source=dict(name=DEC, root='/unit/sets'), mechanics_revision=REV)
 
     def checkout(self, label):
@@ -177,7 +182,7 @@ class _Checkouts(unittest.TestCase):
         from pokezero.live_protocol_actor import ActorContract
         tree = json.dumps(dict(sha256=TREE, files=1))
         with mock.patch('subprocess.check_output', side_effect=[tree, tree]), \
-                mock.patch('pokezero.dex.load_showdown_dex', side_effect=lambda root: self.dexes[label]):
+                mock.patch('pokezero.dex.load_showdown_dex', side_effect=lambda root, **kw: self.dexes[label]):
             return declared_binding.verify_mechanics_checkout(
                 self.runtime(label), ActorContract.for_set_source(DEC, REV), context='unit')
 
@@ -310,8 +315,7 @@ class ExpectationTests(unittest.TestCase):
 
 class WorldVerificationTests(_Checkouts):
     def test_the_run_runtime_and_checkout_carry_every_expected_binding(self):
-        binding, model = self.verify('a')
-        identity = binding.identity()
+        identity, model = self.verify('a')   # the effective identity (the verifier's record of the checkout)
         self.assertEqual((identity['set_source'], identity['mechanics_revision'], identity['v5_calc_sha256'],
                           identity['set_posterior_law']), (DEC, REV, CALC, 3))
         world = self.world('a')
@@ -331,7 +335,7 @@ class WorldVerificationTests(_Checkouts):
             'set source absent from the run': (dict(declaration=without(decl, set_source.KEY, set_source.SHA_KEY)), 'run declaration has set_source None'),
             'set source absent from the runtime': (dict(runtime=without(rt, 'set_source')), 'runtime has set_source None'),
             'mechanics absent from the runtime': (dict(runtime=without(rt, 'mechanics_revision')), 'runtime has mechanics_revision None'),
-            'another runtime tree': (dict(runtime=dict(rt, showdown=dict(rt['showdown'], compiled_tree_sha256='f' * 64))), 'runtime has compiled_tree_sha256'),
+            'another runtime tree': (dict(runtime=dict(rt, showdown=dict(rt['showdown'], compiled_tree_sha256='f' * 64))), "not this runtime's mechanics checkout"),
             'another expected dex': (dict(expectations=self.expectations('a', dex_sha256='f' * 64)), 'verified checkout has dex_sha256'),
             "the other checkout's dex": (dict(expectations=self.expectations('b')), 'verified checkout has dex_sha256'),
             'a run on a pair with no rule set': (dict(declaration=_declaration(OTHER_REV)), 'run declaration has mechanics_revision'),

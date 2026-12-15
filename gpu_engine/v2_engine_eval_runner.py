@@ -269,7 +269,7 @@ def evaluate(dispatch, config_ref, output, *, source_sha, batch_size, progress=N
 # match (candidate milestone, opponent, bank) per call:
 # - its world is the run's rule set: pokezero.rulesets.of on the run's and each archive's own pair must give the
 #   expected rule set by name. Set source and vocabulary come through set_source.load, the contract through
-#   ActorContract.for_set_source, the verified checkout and identities through declared_binding.effective_binding;
+#   ActorContract.for_set_source, the verified checkout (declared_binding's record of it) and the effective identity;
 #   each binding is compared, in both directions, with the caller's DeclaredExpectations (the frozen plan, the run
 #   declaration and the verified runtime), never with archive metadata;
 # - no champion is loaded;
@@ -491,14 +491,47 @@ def _require_equal(checks):
                                           f'expectation is {_shown(expected)}')
 
 
+def _effective_identity(run, checkout, runtime, *, context):
+    """The effective identity of a declared run and its verified mechanics checkout (what declared_binding's former
+    effective_binding().identity() gave): the run's set source, mechanics revision, vocabularies, law and calculator
+    commitment, admitted against the registries by name, and the VERIFIER's record of the checkout (declared_binding:
+    the very object it issued, associated with this runtime's own mechanics checkout)."""
+    from pokezero import declared_binding, mechanics_revision as declared_mechanics, set_source as declared_source
+    from pokezero.live_protocol_actor import ActorContract
+    from pokezero.posterior_law_flag import check as check_law
+    checkout = declared_binding.check_association(checkout, runtime, context=context)
+    held = declared_binding.VerifiedCheckout.identity(checkout)
+    name = declared_source.check(run.set_source, context=context)
+    revision = declared_mechanics.check(run.mechanics_revision, context=context)
+    if name is None or revision is None:
+        raise DeclaredEvaluationError(f'{context}: an effective identity is for a declared run (set source and '
+                                      f'mechanics revision) only')
+    declared_mechanics.require_supported(name, revision, context=context)
+    if held['revision'] != ActorContract.for_set_source(name, revision).showdown_revision:
+        raise DeclaredEvaluationError(f"{context}: the verified checkout is not at the run's Showdown revision")
+    model = run.model
+    record = declared_source.lineage(name)
+    values = (model.category_vocabulary_sha256, model.category_vocab_size, model.label_vocabulary.sha256)
+    if values != (record.category_vocabulary_binding, record.category_vocab_size, record.label_vocabulary_sha256):
+        raise DeclaredEvaluationError(f"{context}: the vocabularies are not set source '{name}''s lineage's")
+    check_law(run.set_posterior_law, context=context)
+    if run.v5_calc_sha256 is not None and not _hex(run.v5_calc_sha256):
+        raise DeclaredEvaluationError(f'{context}: v5_calc_sha256 is a sha256 hex str or absent')
+    return dict(set_source=name, mechanics_revision=revision, checkout=held, category_binding=values[0],
+                category_vocab_size=values[1], label_vocabulary_sha256=values[2],
+                set_posterior_law=run.set_posterior_law, v5_calc_sha256=run.v5_calc_sha256)
+
+
 def _verify_world(expected, declaration, runtime, checkout):
-    """(effective binding, declared model): every binding of the run declaration, the runtime document and the verified
-    checkout equals the expectation (an absence on either side refuses), and so does the effective binding built from
-    them against the registries."""
+    """(effective identity, declared model): every binding of the run declaration, the runtime document and the
+    verified checkout (the verifier's record of it) equals the expectation (an absence on either side refuses), and so
+    does the effective identity built from them against the registries."""
     from types import SimpleNamespace
     from pokezero import declared_binding, mechanics_revision as declared_mechanics, posterior_law_flag as law
     from pokezero import rulesets, set_source as declared_source
     from pokezero.v5_model import V5ModelConfig
+    held = declared_binding.VerifiedCheckout.identity(
+        declared_binding.check_association(checkout, runtime, context='declared evaluation'))
     e = expected   # the dict _expected returned, in this call
     if type(e) is not dict:
         raise DeclaredEvaluationError('declared evaluation: the checked expectations are required')
@@ -522,15 +555,14 @@ def _verify_world(expected, declaration, runtime, checkout):
         ('runtime', 'mechanics_revision', declared_mechanics.read_declaration(runtime, context='runtime'),
          e['mechanics_revision']),
         ('runtime', 'compiled_tree_sha256', runtime['showdown']['compiled_tree_sha256'], e['compiled_tree_sha256']),
-        ('verified checkout', 'revision', checkout.revision, e['mechanics_revision']),
-        ('verified checkout', 'compiled_tree_sha256', checkout.compiled_tree_sha256, e['compiled_tree_sha256']),
-        ('verified checkout', 'dex_sha256', checkout.dex_sha256, e['dex_sha256']),
+        ('verified checkout', 'revision', held['revision'], e['mechanics_revision']),
+        ('verified checkout', 'compiled_tree_sha256', held['compiled_tree_sha256'], e['compiled_tree_sha256']),
+        ('verified checkout', 'dex_sha256', held['dex_sha256'], e['dex_sha256']),
     ])
     # the run's own pair names the expected rule set, read from its slots against the caller's pin
     record = _ruleset(rulesets.of(source, revision), e['ruleset_sha256'], context='run declaration rule set')
     _require_equal([('run declaration', 'rule set', record['name'], e['ruleset'])])
-    binding = declared_binding.effective_binding(run, checkout, context='declared evaluation')
-    identity = binding.identity()
+    identity = _effective_identity(run, checkout, runtime, context='declared evaluation')
     _require_equal([('effective binding', name, identity[name], e[attr]) for name, attr in (
         ('set_source', 'set_source'), ('mechanics_revision', 'mechanics_revision'),
         ('category_binding', 'category_vocabulary_binding'), ('category_vocab_size', 'category_vocab_size'),
@@ -539,13 +571,13 @@ def _verify_world(expected, declaration, runtime, checkout):
         ('effective binding', 'checkout ' + name, identity['checkout'][name], e[attr]) for name, attr in (
             ('revision', 'mechanics_revision'), ('compiled_tree_sha256', 'compiled_tree_sha256'),
             ('dex_sha256', 'dex_sha256'))])
-    return binding, model
+    return identity, model
 
 
-def _world_identity(binding, expected, *, belief_source_hash, constructor_tree_sha256):
-    """Every binding of one declared world: the effective binding's identity plus the law hash, the belief source and
-    the constructor metadata's compiled tree."""
-    return dict(binding.identity(), ruleset=expected['ruleset'], ruleset_sha256=expected['ruleset_sha256'],
+def _world_identity(identity, expected, *, belief_source_hash, constructor_tree_sha256):
+    """Every binding of one declared world: the effective identity plus the law hash, the belief source and the
+    constructor metadata's compiled tree."""
+    return dict(identity, ruleset=expected['ruleset'], ruleset_sha256=expected['ruleset_sha256'],
                 set_posterior_law_sha256=expected['set_posterior_law_sha256'],
                 belief_source_hash=belief_source_hash, constructor_compiled_tree_sha256=constructor_tree_sha256)
 
@@ -580,7 +612,7 @@ def _declared_prepare(config, expected, declaration):
     os.environ['PATH'] = os.pathsep.join((str(node.parent), os.environ['PATH']))
     contract = ActorContract.for_set_source(e['set_source'], e['mechanics_revision'])
     checkout = declared_binding.verify_mechanics_checkout(runtime, contract, context='declared evaluation runtime')
-    binding, model = _verify_world(e, declaration, runtime, checkout)
+    effective, model = _verify_world(e, declaration, runtime, checkout)
     metadata = _artifact(config['constructor_metadata']).document()
     _require_equal([('constructor metadata', 'compiled tree', metadata['compiled_tree']['sha256'],
                      e['compiled_tree_sha256'])])
@@ -594,8 +626,8 @@ def _declared_prepare(config, expected, declaration):
     # set_source.load: every table rebuilt from the pin and the verified checkout and compared with the lineage
     source = worker.declared_tables(runtime, document, checkout=checkout).world.source
     _require_equal([('belief source', 'source hash', source.metadata.source_hash, contract.belief_set_source_hash)])
-    dex = declared_binding.check_checkout(checkout, context='declared evaluation catalog').dex
-    identity = _world_identity(binding, e, belief_source_hash=source.metadata.source_hash,
+    dex = declared_binding.checked_dex(checkout, context='declared evaluation catalog')   # the verifier's copy
+    identity = _world_identity(effective, e, belief_source_hash=source.metadata.source_hash,
                                constructor_tree_sha256=metadata['compiled_tree']['sha256'])
     return _World(e, identity, contract, model, show, metadata, vocabulary, dex, public_belief.compile_source(source),
                   transition.tables_from_metadata(metadata))
@@ -684,7 +716,7 @@ def _declared_actor(request, world, cache, *, role):
         expected_category_vocabulary_sha256=e['category_vocabulary_binding'],
         expected_label_vocabulary_sha256=e['label_vocabulary_sha256'], enable_v5=True,
         expected_set_source=e['set_source'], expected_mechanics_revision=e['mechanics_revision'],
-        expected_v5_calc_sha256=e['v5_calc_sha256'])
+        expected_v5_calc_sha256=e['v5_calc_sha256'], expected_set_posterior_law=e['set_posterior_law'])
     if model_config != world.model or v5_run._sha(model_config.metadata()) != request.snapshot.model_sha256:
         raise DeclaredEvaluationError(f'{context}: the model differs from the run declaration or the milestone')
     law.require_equal_declaration(law.read_declaration(actor, context=context),
