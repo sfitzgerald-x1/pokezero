@@ -108,10 +108,10 @@ class FaintReplacementTests(unittest.TestCase):
         from gpu_engine.fidelity_panel import compare_slot,JaxCaseExecutor
         bound=cf.suspended_input_from_jax(state,0,self.meta,certificate=certificate,module=self.engine)
         if isinstance(bound,self.f.Refused):
-            self.assertIn('REFUSE_NATIVE_ORACLE_REVISION',{g.code for g in bound.gaps})
+            assert_native_oracle_refused(self,bound)
             plan=law.plan_for_suspension(state,0,actions,self.table,self.meta,certificate=certificate,cap=4)
             self.assertIsInstance(plan,self.f.Refused,plan)
-            self.assertIn('REFUSE_NATIVE_ORACLE_REVISION',{g.code for g in plan.gaps})
+            assert_native_oracle_refused(self,plan)
             return bound,plan
         self.assertIsInstance(bound,cf.SuspendedNativeInput,bound)
         plan=law.plan_for_suspension(state,0,actions,self.table,self.meta,certificate=certificate,cap=4)
