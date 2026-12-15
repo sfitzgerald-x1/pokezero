@@ -51,7 +51,7 @@ CALC_PREFIX, CLASS_PREFIX = 'c.', 'k.'     # the calculator's vocabulary-row tab
 RUNG_DEFAULT = dict(M=10, R=2, E=None, ko3_scope='all', setup='ko12', approximations=())
 
 
-def build(runtime_document, model_config, k1, *, rung=None, set_posterior_law=None, set_source=None):
+def build(runtime_document, model_config, k1, *, rung=None, set_posterior_law=None, set_source=None, dex=None):
     """(tables, calculator declaration, meta) from a V2 runtime document's category vocabulary and Showdown dex and
     workstream P's K1 class-table payload (the source is one build argument: a refresh rebuilds all three).
 
@@ -61,8 +61,17 @@ def build(runtime_document, model_config, k1, *, rung=None, set_posterior_law=No
     from .dex import load_showdown_dex_cached
     dc.check_layout()
     check_k1_source(k1, set_source)
+    if set_source is not None:
+        # A declared run compiles the K1 class tables only after their CONTENT is checked against the registered lineage
+        # (its digest recomputed, its source and prior compared), and compiles from the checked copy, not the object given.
+        from .set_source import check_k1_tables
+        k1 = check_k1_tables(set_source, k1, context='v5 calculator')
     vocabulary = worker._record(runtime_document['category_vocabulary'])
-    dex = load_showdown_dex_cached(runtime_document['showdown']['root'])
+    if dex is None:
+        if set_source is not None:   # a declared calculator compiles with the verified checkout's dex only
+            raise ValueError("v5 calculator: a declared set source's calculator needs the verified mechanics checkout's dex "
+                             '(pokezero.declared_binding.admit_calculator)')
+        dex = load_showdown_dex_cached(runtime_document['showdown']['root'])
     tables, meta = dc.build_tables(vocabulary['tokens'], dex, rows=model_config.category_vocab_size)
     if meta['V'] != model_config.category_vocab_size:
         raise ValueError('v5 calculator tables must cover exactly the model category vocabulary')
@@ -103,6 +112,10 @@ def k1_declaration(k1, *, set_posterior_law=None, set_source=None):
     source hash and class sizes, the law version, and when the law is declared its hash and held-item column."""
     from . import v5_calc as v5
     from .posterior_law_flag import check as check_law
+    if set_source is not None:
+        # A declared run's K1 identity is emitted only from tables whose content was checked against its lineage.
+        from .set_source import check_k1_tables
+        k1 = check_k1_tables(set_source, k1, context='K1 declaration')
     out = dict(sha256=k1.get('sha256'), prior_sha256=k1.get('prior_sha256'), source_hash=k1.get('source_hash'),
                declared=k1.get('declared'), law=check_law(set_posterior_law))
     if set_posterior_law is not None:   # the law's hash and held column beside its version (absent when off)
@@ -556,7 +569,7 @@ def feature_chunks(categorical_ids, numeric_features, torch_tables, rung, *, chu
 _JAX = {}
 
 
-def jax_feature_chunks(categorical_ids, numeric_features, tables, rung, *, chunk=4096, stats=None):
+def jax_feature_chunks(categorical_ids, numeric_features, tables, rung, *, chunk=4096, stats=None, binding=None):
     """feature_chunks() computed by the JAX calculator the actor runs (jitted ``features_of``, one program per chunk
     size): each chunk of the Torch store's rows goes to JAX through DLPack (the last chunk padded with earlier rows) and
     its outputs come back the same way. ``tables`` are the run's numpy tables (cached on the device per process)."""
@@ -564,7 +577,18 @@ def jax_feature_chunks(categorical_ids, numeric_features, tables, rung, *, chunk
     import jax.numpy as jnp
     import torch
     from . import damage_calc as dc
-    key = (id(tables), chunk, json.dumps(rung, sort_keys=True))
+    if binding is None:   # undeclared: exactly as before
+        key = (id(tables), chunk, json.dumps(rung, sort_keys=True))
+    else:
+        # A declared run: the device copy is keyed by the run's calculator commitment (never by an object's id), its
+        # tables are checked against that commitment on EVERY call (a cold copy and a warm reuse alike, so tables that
+        # differ from the committed ones refuse even when the copy already exists), and no rung override is accepted.
+        commitment, layer = binding
+        if rung is not None:
+            raise ValueError('v5 calculator: a declared run takes its rung from its committed declaration only')
+        key = ('declared', commitment, chunk)
+        from .declared_binding import check_calculator
+        check_calculator(tables, layer, commitment, context='v5 calculator device tables')
     if key not in _JAX:
         device_tables = {k: jnp.asarray(np.ascontiguousarray(v)) for k, v in tables.items()}
         ops = dc.JaxOps()
@@ -699,17 +723,27 @@ def store_bytes(store):
 
 
 def add_store_features(store, torch_tables, rung, *, chunk=256, graphed=False, packed=False, stats=None,
-                       backend='torch', numpy_tables=None):
+                       backend='torch', numpy_tables=None, binding=None):
     """Attach the layer's inputs to a V2 row store (in place); returns seconds spent. ``packed`` stores the cell blocks
     compacted (``store.v5_calc_packed``; the trainer rebuilds each batch's dense tensors, bitwise the dense store's).
     ``backend='jax'`` computes them with the JAX calculator the actor runs (``numpy_tables``: the run's tables),
-    through DLPack; 'torch' with the Torch calculator (eager, or ``graphed``)."""
+    through DLPack; 'torch' with the Torch calculator (eager, or ``graphed``). A declared run (``binding`` given) takes
+    the JAX calculator only: its tables are keyed by the commitment, while the Torch path is not bound to it."""
+    if binding is not None and (type(backend) is not str or backend != 'jax'):
+        raise ValueError(f"v5 calculator: a declared run's store features come from the JAX calculator; backend "
+                         f"{backend!r} is refused (the Torch calculator is not bound to the run's commitment)")
+    if binding is not None and graphed is not False:
+        raise ValueError("v5 calculator: a declared run's store features come from the JAX calculator; a CUDA graph "
+                         "(graphed) is refused (the Torch graph is not bound to the run's commitment)")
     import time
     import torch
     begin = time.perf_counter()
     c, x = store.tensors['categorical_ids'], store.tensors['numeric_features']
+    if binding is not None and rung is not None:
+        raise ValueError('v5 calculator: a declared run takes its rung from its committed declaration only')
     if backend == 'jax':
-        chunks = lambda: jax_feature_chunks(c, x, numpy_tables, rung, chunk=chunk, stats=stats)
+        chunks = lambda: jax_feature_chunks(c, x, numpy_tables, rung, chunk=chunk, stats=stats,
+                                            **({} if binding is None else dict(binding=binding)))
     elif backend == 'torch':
         chunks = lambda: feature_chunks(c, x, torch_tables, rung, chunk=chunk, graphed=graphed, stats=stats)
     else:

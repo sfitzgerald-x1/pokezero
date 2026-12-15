@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from gpu_engine import champion_evaluator as evaluators
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 class SearchCalc13Tests(unittest.TestCase):
@@ -24,7 +25,8 @@ class SearchCalc13Tests(unittest.TestCase):
             evaluators.check_v2_arguments(parser, parser.parse_args(['--v2-search-calc13']))
         self.assertIn('--v2-search-calc13 needs --v2-archive', errors.getvalue())
 
-        meta = dict(weights_archive_sha256='a' * 64, checkpoint_sha256='c' * 64, v5_calc={})
+        meta = dict(weights_archive_sha256='a' * 64, checkpoint_sha256='c' * 64, v5_calc={},
+                    mechanics_revision=ENGINE_MECHANICS_REVISION)
         base = evaluators.V2ArchiveEvaluator({}, SimpleNamespace(), meta)
         candidate = replace(base, search_calc13=True)
         self.assertEqual(evaluators.describe(base), evaluators.describe(candidate))
@@ -34,7 +36,8 @@ class SearchCalc13Tests(unittest.TestCase):
 
     def test_candidate_computes_features_for_the_routed_actor_and_rows(self):
         from gpu_engine import v2_search_calc13, v5_model
-        meta = dict(weights_archive_sha256='a' * 64, checkpoint_sha256='c' * 64, v5_calc={})
+        meta = dict(weights_archive_sha256='a' * 64, checkpoint_sha256='c' * 64, v5_calc={},
+                    mechanics_revision=ENGINE_MECHANICS_REVISION)
         base = evaluators.V2ArchiveEvaluator({}, SimpleNamespace(), meta)
         params, inputs = {'routed': object()}, {'view': object()}
         with patch.object(v2_search_calc13, 'features') as features, patch.object(v5_model, 'forward') as forward:

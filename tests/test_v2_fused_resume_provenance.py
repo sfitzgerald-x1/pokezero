@@ -123,22 +123,22 @@ def exercise_fixed_startup(rank, root, snapshot):
         anchor = snapshot.checkpoint_sha256
         with check.assertRaisesRegex(ValueError, 'initial checkpoint recipe differs from plan'):
             v2_fused.load_scratch_weights(scratch, root / 'ref' / snapshot.checkpoint, init, proof, replace(base, seed=base.seed + 1),
-                                         checkpoint_sha256=anchor)
+                                         checkpoint_sha256=anchor, run_declaration=(None,) * 4)
         with check.assertRaisesRegex(ValueError, 'verified initializer'):
             v2_fused.load_scratch_weights(scratch, root / 'ref' / snapshot.checkpoint, init, proof, base,
-                                         checkpoint_sha256=anchor, fixed_request=(mode, 'a'*64))
+                                         checkpoint_sha256=anchor, run_declaration=(None,) * 4, fixed_request=(mode, 'a'*64))
         with check.assertRaisesRegex(ValueError, 'same scratch initializer'):
             v2_fused.load_scratch_weights(scratch, root / 'ref' / snapshot.checkpoint, init, proof, base,
-                checkpoint_sha256=anchor, fixed_request=(mode, anchor) if rank else None)
+                checkpoint_sha256=anchor, run_declaration=(None,) * 4, fixed_request=(mode, anchor) if rank else None)
         # The runtime may contain unrelated weights before the verified initializer is applied.
         with torch.no_grad():
             next(scratch.model.parameters()).add_(1)
         v2_fused.load_scratch_weights(scratch, root / 'ref' / snapshot.checkpoint, init, proof, base,
-                                     checkpoint_sha256=anchor, fixed_request=(mode, anchor))
+                                     checkpoint_sha256=anchor, run_declaration=(None,) * 4, fixed_request=(mode, anchor))
         check.assertEqual(tensor_bytes(scratch.model.state_dict()), tensor_bytes(weights))
         with check.assertRaisesRegex(ValueError, 'unbound runtime'):
             v2_fused.load_scratch_weights(scratch, root / 'ref' / snapshot.checkpoint, init, proof, base,
-                                         checkpoint_sha256=anchor)
+                                         checkpoint_sha256=anchor, run_declaration=(None,) * 4)
 
         def round_and_save(runtime, name, window=None):
             store = _fixed_token_store(rank, 4, runtime)

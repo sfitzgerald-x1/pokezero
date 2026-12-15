@@ -339,18 +339,32 @@ def constructor_truth(raw_state,pool,team_indices,*,source,vocabulary,compiled_s
     indices=np.asarray(team_indices);b=raw_state.hp.shape[0];meta=pool.metadata();v=meta['vocabulary']
     if indices.shape!=(b,2) or indices.dtype.kind not in 'iu' or np.any(indices<0) or np.any(indices>=len(pool.arrays['species'])):
         raise ValueError('same actual constructor team indices required')
-    if contract.source_variant_census(source)['source_rows_sha256']!=vocabulary.source_binding_sha256:
+    census=contract.source_variant_census(source)['source_rows_sha256']
+    if census!=vocabulary.source_binding_sha256:
         raise ValueError('same complete original source label axis required')
     # The full label census belongs to the original Gen3RandbatSource; the
     # constructor matcher uses its compiled source-order species/variant API.
     # These are distinct original types, never interchangeable placeholders.
     from . import public_belief
     if compiled_source is None:compiled_source=public_belief.compile_source(source)
-    if type(compiled_source)is not public_belief.SourceTables or compiled_source.source_hash!=source.metadata.source_hash:
+    if (type(compiled_source) is not public_belief.SourceTables
+            or type(source.metadata.source_hash) is not str
+            or type(compiled_source.source_hash) is not str
+            or compiled_source.source_hash!=source.metadata.source_hash):
         raise ValueError('same original compiled constructor-label source required')
     for actual,key in (('species','species'),('level','level'),('moves','moves'),('base_ability','ability'),('item','item'),('hidden_power_type','hidden_power_type')):
         if not np.array_equal(np.asarray(getattr(raw_state,actual)),pool.arrays[key][indices]):
             raise ValueError('pre-entry original constructor differs: '+actual)
+    # A declared set source: the original source's census and the compiled tables the labels are matched against are
+    # both the lineage's (its source_rows_sha256, by name), so a same-hash table with changed variants is refused.
+    from pokezero.set_source import SetSourceError,lineage,name_of_source_hash
+    declared=name_of_source_hash(source.metadata.source_hash)
+    if declared is not None:
+        if census!=lineage(declared).source_rows_sha256:
+            raise SetSourceError(f"set source '{declared}': constructor labels: the original source's census is not "
+                                 "the lineage's (same hash, other variant rows)")
+        from .declared_device_source import require_compiled
+        require_compiled(compiled_source,declared,context='constructor labels')
     targets=np.zeros((b,2,6,64),np.float32);species=np.full((b,2,6),-1,np.int32);known=np.zeros((b,2,6),bool)
     for row in range(b):
         for side in (0,1):
@@ -366,8 +380,6 @@ def constructor_truth(raw_state,pool,team_indices,*,source,vocabulary,compiled_s
                     species[row,side,p]=vocabulary.species.index(label.species);known[row,side,p]=True
     # A declared set source's teams are drawn by its own generator, every set of which is a source variant: a member that
     # matches none would train with no hidden-set target, so it is refused (undeclared runs are unchanged).
-    from pokezero.set_source import name_of_source_hash
-    declared=name_of_source_hash(source.metadata.source_hash)
     if declared is not None and not known.all():
         raise ValueError(f"set source '{declared}': {int((~known).sum())} constructor team members match no variant of the "
                          'declared source (a bank drawn by another generator?)')

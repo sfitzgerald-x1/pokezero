@@ -73,6 +73,35 @@ def journal(run):
     return events
 
 
+# A --config launch carries set_source and mechanics_revision into its plan (a lineage digest is the registry's, by
+# name). These declaration keys it cannot carry: a config naming one is refused rather than launched without it.
+CONFIG_UNCARRIED_KEYS = ('set_source_sha256', 'set_posterior_law_sha256', 'v5_calc', 'v5_calc_sha256')
+
+
+def _refuse_declared_calculator_flags(args, plan):
+    """A DECLARED plan (a set source, mechanics revision or calculator commitment) refuses, by name, the calculator paths
+    that are not bound to its declaration: the legacy damage calculator (--damage-calc) and the Torch store backend
+    (--v5-calc-store torch). An undeclared plan is unchanged."""
+    declared = [name for name in ('set_source', 'mechanics_revision', 'v5_calc_sha256')
+                if getattr(plan, name, None) is not None]
+    if not declared:
+        return
+    for flag, value in (('--damage-calc', getattr(args, 'damage_calc', None)),
+                        ('--damage-calc-cudagraph', getattr(args, 'damage_calc_cudagraph', False) or None)):
+        if value is not None:
+            raise ValueError(f"training launch: {flag} (the legacy calculator) is refused for a plan declaring "
+                             f"{', '.join(declared)}; a declared run uses the committed v5 calculator (--v5-calc)")
+    if getattr(args, 'v5_calc_cudagraph', False) is not False:
+        raise ValueError(f"training launch: --v5-calc-cudagraph (the Torch calculator's CUDA graph) is refused for a plan "
+                         f"declaring {', '.join(declared)}; a declared run's store features come from the JAX "
+                         f"calculator")
+    store = getattr(args, 'v5_calc_store', 'jax')
+    if type(store) is not str or store != 'jax':
+        raise ValueError(f"training launch: --v5-calc-store {store!r} is refused for a plan declaring "
+                         f"{', '.join(declared)}; a declared run's store features come from the JAX calculator "
+                         f"(--v5-calc-store jax)")
+
+
 def prepare(args):
     from gpu_engine.mechanics_guard import (refuse_regression_fixture_world, require_engine_mechanics_revision,
         require_metadata_engine_mechanics)
@@ -83,6 +112,11 @@ def prepare(args):
         blob = Path(args.config).read_bytes();config = json.loads(blob)
         from pokezero import mechanics_revision as declared_mechanics
         if type(config) is not dict:raise ValueError('a fused-run config is a JSON object')
+        # Declaration keys this branch cannot carry end to end into the plan are refused by name, never dropped.
+        for key in CONFIG_UNCARRIED_KEYS:
+            if key in config:
+                raise ValueError(f'training launch: the config carries {key}, which a --config launch cannot carry into '
+                                 f'its plan; declare it in a --declaration run')
         # A training launch declaring a set source declares its mechanics revision too, refused here before anything is read.
         declared_mechanics.require_launch(config.get('set_source'), config.get('mechanics_revision'), context='training launch')
         runtime = worker._record(config['runtime']);labels = contract.LabelVocabulary(**worker._record(config['labels']))
@@ -114,6 +148,7 @@ def prepare(args):
         require_metadata_engine_mechanics(runtime, context='v2_fused.prepare runtime')
         require_engine_mechanics_revision(getattr(plan, 'mechanics_revision', None), context='v2_fused.prepare plan')
         declared = dict(declaration_sha256=args.declaration_sha256, runtime_sha256=args.runtime_sha256, plan_arm=args.plan_arm)
+    _refuse_declared_calculator_flags(args, plan)
     try:worker._probe(runtime)
     except ValueError as error:
         import jax
@@ -128,11 +163,19 @@ def prepare(args):
         if not plan.compact or round_rows(document['iterations'], *window['rounds']) != window['rows']:
             raise ValueError('segment material does not cover the training declaration')
         options['material_pool'] = segment['pool']
+    checkout = None
+    if getattr(plan, 'set_source', None) is not None or getattr(plan, 'mechanics_revision', None) is not None:
+        # A declared run's mechanics checkout is verified ITSELF (git, Node, a fresh dex) once, here, before any data is
+        # read from it; the device runtime and the calculator take that one verified object.
+        from pokezero.live_protocol_actor import ActorContract
+        checkout = worker.verify_mechanics_checkout(runtime, ActorContract.for_set_source(plan.set_source,
+                                                    plan.mechanics_revision), context='training launch')
+        options['checkout'] = checkout
     begin = time.perf_counter();prepared, pool, _, _ = worker.prepare_device_runtime(inputs, **options)
     if material is not None and pool.metadata()['completed_teams'] != segment['team_rows']:
         raise ValueError('segment material has an incorrect constructor row count')
     return dict(declared=declared, plan=plan, prepared=prepared, pool=pool, gender=gender, material=material,
-        preparation_seconds=time.perf_counter() - begin)
+        preparation_seconds=time.perf_counter() - begin, checkout=checkout)
 
 
 def sha(path):
@@ -142,24 +185,107 @@ def sha(path):
     return h.hexdigest()
 
 
-def load_actor(plan, snapshot, root, damage_calc=None, v5_calc=None):
+def _declared(plan):
+    return getattr(plan, 'set_source', None) is not None or getattr(plan, 'mechanics_revision', None) is not None
+
+
+def _run_expectations(plan):
+    """The admitted run's declarations, as the expectations an export compares a checkpoint with (empty when the run
+    declares nothing: an undeclared export is exactly as before). A declared run states its law too (None = off)."""
+    names = ('set_source', 'mechanics_revision', 'v5_calc_sha256')
+    expectations = {f'expected_{name}': getattr(plan, name, None) for name in names if getattr(plan, name, None) is not None}
+    if _declared(plan):
+        expectations['expected_set_posterior_law'] = getattr(plan, 'set_posterior_law', None)
+    return expectations
+
+
+def _plan_declaration(plan):
+    """(set source, mechanics revision, law version, calculator commitment) of the admitted plan, every run."""
+    return tuple(getattr(plan, name, None) for name in ('set_source', 'mechanics_revision', 'set_posterior_law',
+                                                          'v5_calc_sha256'))
+
+
+def _run_declaration(plan):
+    """A declared run's (set source, mechanics revision, law version, calculator commitment), read from the ADMITTED
+    PLAN, for the trainer to compare what it saves with; None for an undeclared run (its save is exactly as before)."""
+    return _plan_declaration(plan) if _declared(plan) else None
+
+
+def run_provenance(plan, *, reference_run, first, parent_root=None, parent_declaration=None, ancestor_root=None):
+    """The proof of pre-layer provenance (gpu_engine.layer_provenance) for a declared run that commits a calculator or
+    declares a law: proved from the reference run's declaration (no parent) or the cooldown parent's (and its
+    ancestor's), never from the archives it admits. None otherwise: nothing changes for any other run."""
+    if not _declared(plan) or (getattr(plan, 'v5_calc_sha256', None) is None
+                               and getattr(plan, 'set_posterior_law', None) is None):
+        return None
+    from gpu_engine import layer_provenance
+    if parent_root is None:
+        return layer_provenance.of_reference_run(reference_run, first)
+    return layer_provenance.of_parent(parent_root, declaration_fallback=parent_declaration, ancestor_root=ancestor_root)
+
+
+def archive_loads(digest, inherited_history, snapshots):
+    """Every role the archive with this digest holds in the run now: 'inherited' (a cooldown parent's history),
+    'first' (the run's iteration -1 actor) or 'own' (any later snapshot, a branch source's included)."""
+    loads = {'inherited' for item in inherited_history if item.archive_sha256 == digest}
+    loads.update('first' if index == 0 else 'own' for index, item in enumerate(snapshots) if item.archive_sha256 == digest)
+    return frozenset(loads)
+
+
+def layer_provenance_for(provenance, loads):
+    """The run's pre-layer proof restricted to the roles one digest holds now (gpu_engine.layer_provenance.for_roles)."""
+    from gpu_engine import layer_provenance
+    return layer_provenance.for_roles(provenance, loads, context='v2 fused checkpoint load')
+
+
+def warm_starts(plan, provenance, snapshot, loads, *, calculator, law):
+    """(calc_warm_start, law_warm_start) for a checkpoint load: the requested ones, and for a declared run's committed
+    calculator or declared law, only where the checkpoint's snapshot is proven to predate that layer in every role it
+    holds (a branch restart's source shares this run's declaration, so never). A declared run first narrows the
+    requested flags to the layers its declaration actually has (a run without a calculator or without a law adds
+    neither, and needs no proof for it). Undeclared runs: unchanged."""
+    if _declared(plan):
+        calculator = calculator and getattr(plan, 'v5_calc_sha256', None) is not None
+        law = law and getattr(plan, 'set_posterior_law', None) is not None
+    if provenance is None:
+        return calculator, law
+    from gpu_engine import layer_provenance
+    proof = layer_provenance.for_roles(provenance, loads)
+    if getattr(plan, 'v5_calc_sha256', None) is not None:
+        calculator = calculator and layer_provenance.admits(proof, snapshot.archive_sha256, layer_provenance.CALCULATOR)
+    if getattr(plan, 'set_posterior_law', None) is not None:
+        law = law and layer_provenance.admits(proof, snapshot.archive_sha256, layer_provenance.LAW)
+    return calculator, law
+
+
+def load_actor(plan, snapshot, root, damage_calc=None, v5_calc=None, provenance=None, loads=None):
     from gpu_engine.mechanics_guard import (load_engine_v5_model, refuse_regression_fixture_world,
         require_engine_mechanics_revision)
     refuse_regression_fixture_world(plan, snapshot, context='v2_fused.load_actor')
     mechanics = require_engine_mechanics_revision(getattr(plan, 'mechanics_revision', None),
                                                   context='v2_fused.load_actor')
+    commitment = getattr(plan, 'v5_calc_sha256', None)
+    stated = {}
+    if _declared(plan):
+        # The run's law and its pre-layer proof, restricted to the roles this digest holds now (no proof: none admitted).
+        from gpu_engine import layer_provenance
+        stated = dict(expected_set_posterior_law=getattr(plan, 'set_posterior_law', None))
+        if provenance is not None:
+            stated['pre_layer'] = layer_provenance.for_roles(provenance, loads, context='v2 fused actor')
     params, config, meta = load_engine_v5_model(Path(root, snapshot.archive), expected_archive_sha256=snapshot.archive_sha256,
         expected_checkpoint_sha256=snapshot.checkpoint_sha256, expected_category_vocabulary_sha256=plan.model.category_vocabulary_sha256,
         expected_label_vocabulary_sha256=plan.model.label_vocabulary.sha256, enable_v5=True,
         expected_set_source=getattr(plan, 'set_source', None),
-        expected_mechanics_revision=mechanics, context='v2_fused.load_actor')
+        expected_mechanics_revision=mechanics, context='v2_fused.load_actor',
+        **({} if commitment is None else dict(expected_v5_calc_sha256=commitment)), **stated)
     if config != plan.model:raise ValueError('loaded actor configuration differs from plan')
     from gpu_engine.private_self_moves import check_run_actor,checked_actor_initializer
     initializer=checked_actor_initializer(meta,plan_self_moves=plan.self_moves,snapshot=snapshot,root=root)
     check_run_actor(meta, plan_self_moves=plan.self_moves, iteration=snapshot.iteration, context='v2 fused actor',
         initializer=initializer)
-    # Workstream P's law: an archive declaring a law must declare the run's; one without it (a branch parent's
-    # history from before the law) is admitted, as a pre-layer archive is for the calculator below.
+    # Workstream P's law: an archive declaring a law must declare the run's. A declared run's archive without it was
+    # admitted above only when proven to predate the law; an undeclared run's (a branch parent's history from before
+    # the law) is admitted as before.
     from pokezero.posterior_law_flag import read_declaration, require_equal_declaration, run_declaration
     law = read_declaration(meta, context='actor archive')
     if law != (None, None):   # (version, law hash) must be the run's
@@ -173,6 +299,10 @@ def load_actor(plan, snapshot, root, damage_calc=None, v5_calc=None):
             raise ValueError('actor archive v5 calculator declaration differs from the run')
         from pokezero import v5_calc_model as v5_layer
         if v5_declared is None:   # an archive from before the layer: zero layer, identical outputs
+            if commitment is not None:
+                # the padding tables, at their use: the run's committed calculator, never the archive's
+                from pokezero.declared_binding import check_calculator
+                check_calculator(v5_calc[0], v5_calc[1], commitment, context='v2 fused actor padding')
             import jax.numpy as jnp
             padded = v5_layer.archive_arrays(v5_calc[0], v5_layer.zero_layer(plan.model.width))
             return dict(params, **{k: jnp.asarray(v) for k, v in padded.items()})
@@ -1045,8 +1175,13 @@ def check_restored_rank_state(runtime, reports, own_checkpoint, distribution, re
     return current
 
 
-def load_scratch_weights(runtime, path, initializer, proof, initial_train, *, checkpoint_sha256, fixed_request=None):
-    """Load verified original weights and bind the same scratch lineage on every learner rank."""
+def load_scratch_weights(runtime, path, initializer, proof, initial_train, *, checkpoint_sha256, run_declaration,
+                         fixed_request=None, provenance=None):
+    """Load verified original weights and bind the same scratch lineage on every learner rank.
+
+    ``run_declaration``: the ADMITTED PLAN's (set source, mechanics revision, law version, calculator commitment), never
+    the runtime's; the initializer checkpoint's declarations are compared with it (gpu_engine.v2_bench_trainer).
+    ``provenance``: a declared run's proof of the initializer's pre-layer provenance (gpu_engine.layer_provenance)."""
     from gpu_engine import v2_bench_trainer as bench
     from gpu_engine.v2_distributed import Distribution
     from pokezero import checkpoint_self_moves as encoding, v2_trainer as trainer
@@ -1058,7 +1193,8 @@ def load_scratch_weights(runtime, path, initializer, proof, initial_train, *, ch
             raise ValueError('scratch weights must be loaded into a fresh, unbound runtime')
         model, loss, train, weights, loaded = bench.configurations(
             path, expected_checkpoint_sha256=checkpoint_sha256, expected_self_moves=runtime.self_moves,
-            off_provenance=proof, weights_only_initializer=initializer)
+            off_provenance=proof, weights_only_initializer=initializer, run_declaration=run_declaration,
+            **({} if provenance is None else dict(provenance=provenance)))
         if (model, loss, train) != (runtime.model_config, runtime.loss_config, initial_train):
             raise ValueError('initial checkpoint recipe differs from plan')
         if fixed_request is not None and (
@@ -1201,13 +1337,28 @@ def main(argv=None, *, distribution=None):
         k1_bytes = Path(args.v5_calc_k1).read_bytes()
         if hashlib.sha256(k1_bytes).hexdigest() != args.v5_calc_k1_sha256:
             raise ValueError('K1 class tables differ from their binding')
-        v5_tables, v5_calc_declared, v5_meta = v5_layer.build(json.loads(runtime_bytes), plan.model, json.loads(k1_bytes),
-                                                              set_posterior_law=getattr(plan, 'set_posterior_law', None),
-                                                              set_source=getattr(plan, 'set_source', None))
-        v5_full = v5_layer.declaration(v5_calc_declared, width=plan.model.width)
+        if context['checkout'] is None:   # undeclared: exactly as before
+            v5_tables, v5_calc_declared, v5_meta = v5_layer.build(json.loads(runtime_bytes), plan.model, json.loads(k1_bytes),
+                                                                  set_posterior_law=getattr(plan, 'set_posterior_law', None))
+            v5_full = v5_layer.declaration(v5_calc_declared, width=plan.model.width)
+        else:
+            # A declared run compiles its calculator ONCE, from verified inputs (pokezero.declared_binding), and the
+            # result must be the commitment its declaration bound beforehand.
+            from pokezero.declared_binding import admit_calculator
+            if plan.v5_calc_sha256 is None:
+                raise ValueError('a declared run with the v5 calculator needs v5_calc_sha256 in its declaration')
+            v5_tables, v5_full, v5_meta, commitment = admit_calculator(
+                json.loads(runtime_bytes), plan.model, json.loads(k1_bytes), set_source=plan.set_source,
+                mechanics_revision=plan.mechanics_revision, checkout=context['checkout'],
+                set_posterior_law=getattr(plan, 'set_posterior_law', None))
+            if commitment != plan.v5_calc_sha256:
+                raise ValueError(f'the v5 calculator compiles to {commitment}, not the declaration\'s committed '
+                                 f'{plan.v5_calc_sha256}')
         v5_calc = (v5_tables, v5_full)
         context['declared'] = dict(context['declared'], v5_calc=v5_full)
         log('V5_CALC', parameters=v5_layer.parameter_count(plan.model.width), **v5_meta)
+    if v5_calc is None and getattr(plan, 'v5_calc_sha256', None) is not None:
+        raise ValueError('the declaration commits a v5 calculator (v5_calc_sha256) but the run does not use one')
     lr_start_policy = context['declared'].get('lr_start') if lr_start is not None else None
     manifest = plan.manifest()
     declaration_bytes = runs._json(manifest).encode()
@@ -1338,6 +1489,10 @@ def main(argv=None, *, distribution=None):
         inherited_history = tuple(parent['history'])
         roots = dict(parent['roots'], **{first.archive_sha256: parent_root})
     check_fixed_startup_anchor(args, first)
+    # A declared run's pre-layer exceptions, proved from run declarations (None for every other run).
+    provenance = run_provenance(plan, reference_run=args.reference_run, first=first, parent_root=parent_root,
+                                parent_declaration=args.cooldown_parent_declaration, ancestor_root=ancestor_root)
+    run_declaration = _run_declaration(plan)
     v2_config = v2t.V2Config(mode=args.mode, order=args.order, optimizer='fused', check_interval=args.check_interval,
         distributed_rows=distribution is not None, native_embedding_backward=args.native_embedding_backward,
         fallback_random=args.fallback_random, lr_start=lr_start, campaign=base_campaign)
@@ -1453,15 +1608,21 @@ def main(argv=None, *, distribution=None):
         own_checkpoint = snapshots[-1].iteration >= branch_round
         check_token_backward_resume_owner(args, own_checkpoint)
         expected_loss = replace(plan.loss, **args.loss_override) if args.loss_override and own_checkpoint else plan.loss
+        # A branch's first load reads the SOURCE checkpoint: it may predate the layer and use another rank count.
+        loads = archive_loads(snapshots[-1].archive_sha256, inherited_history, snapshots)
+        calc_warm_start, law_warm_start = warm_starts(
+            plan, provenance, snapshots[-1], loads, calculator=not own_checkpoint,
+            law=branch is not None and not own_checkpoint)
+        # the trainer itself re-checks a declared warm start against the proof, by the checkpoint's own digest
+        proof = {} if provenance is None else dict(pre_layer=layer_provenance_for(provenance, loads))
         runtime = _load_committed_checkpoint(checkpoint, snapshots[-1].checkpoint_sha256, reports, args,
             enable_v5=True, v2_config=v2_config, expected_model_config=plan.model,
             expected_loss_config=expected_loss, expected_train_config=plan.train, device='cuda',
             expected_self_moves=plan.self_moves, off_provenance=off_provenance, damage_calc=damage_calc, v5_calc=v5_calc,
-            # A branch's first load reads the SOURCE checkpoint: it may predate the layer and use another rank count.
-            calc_warm_start=not own_checkpoint, allow_world_size_change=branch is not None and not own_checkpoint,
-            set_posterior_law=getattr(plan, 'set_posterior_law', None), law_warm_start=branch is not None and not own_checkpoint,
+            calc_warm_start=calc_warm_start, allow_world_size_change=branch is not None and not own_checkpoint,
+            set_posterior_law=getattr(plan, 'set_posterior_law', None), law_warm_start=law_warm_start,
             set_source=getattr(plan, 'set_source', None), mechanics_revision=getattr(plan, 'mechanics_revision', None),
-            **placement)
+            v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None), **proof, **placement)
         if args.rank_state_digests:
             check_restored_rank_state(runtime, reports, own_checkpoint, distribution, receipt=dict(
                 out=out, attempt=refusal_attempt, committed_rounds=len(reports),
@@ -1486,9 +1647,14 @@ def main(argv=None, *, distribution=None):
             enable_v5=True, v2_config=replace(v2_config, campaign=parent['campaign']),
             expected_model_config=plan.model, expected_loss_config=plan.loss, expected_train_config=plan.train,
             device='cuda', expected_self_moves=plan.self_moves, off_provenance=proof, rewarm=rewarm,
-            damage_calc=damage_calc, calc_warm_start=True, set_posterior_law=getattr(plan, 'set_posterior_law', None),
+            damage_calc=damage_calc, set_posterior_law=getattr(plan, 'set_posterior_law', None),
+            calc_warm_start=warm_starts(plan, provenance, first, archive_loads(first.archive_sha256, inherited_history, snapshots),
+                                        calculator=True, law=False)[0],
             v5_calc=v5_calc, set_source=getattr(plan, 'set_source', None),
-            mechanics_revision=getattr(plan, 'mechanics_revision', None), **placement)
+            mechanics_revision=getattr(plan, 'mechanics_revision', None),
+            v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None),
+            **({} if provenance is None else dict(pre_layer=layer_provenance_for(
+                provenance, archive_loads(first.archive_sha256, inherited_history, snapshots)))), **placement)
 
         def check_parent_origin():
             if (runtime.steps, runtime.rows, runtime.window.end_game) != origin:
@@ -1506,10 +1672,12 @@ def main(argv=None, *, distribution=None):
         runtime = v2t.create(plan.model, plan.loss, plan.train, v2_config, enable_v5=True, device='cuda',
             self_moves=plan.self_moves, damage_calc=damage_calc, set_posterior_law=getattr(plan, 'set_posterior_law', None),
             v5_calc=v5_calc, set_source=getattr(plan, 'set_source', None),
-            mechanics_revision=getattr(plan, 'mechanics_revision', None), **placement)
+            mechanics_revision=getattr(plan, 'mechanics_revision', None),
+            v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None), **placement)
         load_scratch_weights(runtime, Path(args.reference_run, first.checkpoint), initializer, proof, initial_train,
                              checkpoint_sha256=first.checkpoint_sha256,
-                             fixed_request=args.learner_token_backward if args.fixed_token_startup else None)
+                             fixed_request=args.learner_token_backward if args.fixed_token_startup else None,
+                             run_declaration=_plan_declaration(plan), provenance=provenance)
     if args.learner_dropout is not None:
         changed = v2t.set_learner_dropout(runtime.model, args.learner_dropout)
         if changed != 2 * plan.model.layers:
@@ -1531,15 +1699,26 @@ def main(argv=None, *, distribution=None):
     del declaration_bytes, manifest
     params = {}
     calc_device_tables = None
+    loaded_roles = {}
     def actor_params(digest):
+        proof = {}
+        if provenance is not None:
+            # A declared run's pre-layer exception follows EVERY role the digest holds now, and the cache with it: a
+            # digest never keeps the more permissive role it was first loaded under.
+            loads = archive_loads(digest, inherited_history, snapshots)
+            if loaded_roles.get(digest) != loads:
+                params.pop(digest, None)
+            proof = dict(provenance=provenance, loads=loads)
         if digest not in params:
             snapshot = next(s for s in (*inherited_history, *snapshots) if s.archive_sha256 == digest)
             # Flag off: the original call (test fixtures replace load_actor with the three-argument form).
             if v5_calc is not None:
-                params[digest] = load_actor(plan, snapshot, roots[digest], v5_calc=v5_calc)
+                params[digest] = load_actor(plan, snapshot, roots[digest], v5_calc=v5_calc, **proof)
             else:
-                params[digest] = (load_actor(plan, snapshot, roots[digest]) if damage_calc is None else
-                                  load_actor(plan, snapshot, roots[digest], damage_calc=damage_calc))
+                params[digest] = (load_actor(plan, snapshot, roots[digest], **proof) if damage_calc is None else
+                                  load_actor(plan, snapshot, roots[digest], damage_calc=damage_calc, **proof))
+            if provenance is not None:
+                loaded_roles[digest] = proof['loads']
         return params[digest]
     address = None if material is None else (material[0], material[2]['row_offset'])
     backend = RuntimeBackend(context['prepared'], context['pool'], gender_policy=context['gender'],
@@ -1689,12 +1868,17 @@ def main(argv=None, *, distribution=None):
             mark('calc_features')
         if v5_calc is not None:
             from pokezero import v5_calc_model as v5_layer
+            binding = None if getattr(plan, 'v5_calc_sha256', None) is None else (plan.v5_calc_sha256, v5_calc[1])
             if calc_device_tables is None:
+                if binding is not None:   # a declared run's device tables are made only from committed content
+                    from pokezero.declared_binding import check_calculator
+                    check_calculator(v5_calc[0], v5_calc[1], plan.v5_calc_sha256, context='v5 calculator device tables')
                 calc_device_tables = v5_layer.tables_to_torch(v5_calc[0], 'cuda')
             mark('handoff')
             v5_layer.add_store_features(store, calc_device_tables, None, chunk=args.v5_calc_chunk,
                                         graphed=args.v5_calc_cudagraph, packed=args.v5_calc_packed,
-                                        backend=args.v5_calc_store, numpy_tables=v5_calc[0])
+                                        backend=args.v5_calc_store, numpy_tables=v5_calc[0],
+                                        **({} if binding is None else dict(binding=binding)))
             mark('v5_calc_features')
         collection = None
         if both_seats:
@@ -1712,7 +1896,9 @@ def main(argv=None, *, distribution=None):
         # An attempt interrupted before the state commit owns its artifacts.
         suffix = _rank_zero(distribution, 'checkpoint attempt', lambda: f'-{uuid.uuid4().hex}') if deferred or compact else ''
         checkpoint = out / 'artifacts' / f'train-{iteration}{suffix}.pt'
-        receipt = v2t.save_checkpoint(checkpoint, runtime)
+        # A declared run's save compares what it writes with the ADMITTED PLAN's declarations, never the runtime's.
+        receipt = v2t.save_checkpoint(checkpoint, runtime, **({} if run_declaration is None else
+                                                               dict(run_declaration=run_declaration)))
         archive = out / 'artifacts' / f'actor-{iteration}{suffix}.npz'
 
         def export_checkpoint():
@@ -1720,7 +1906,7 @@ def main(argv=None, *, distribution=None):
             encoding_receipt = receipt['encoding_receipt']
             encoding_receipts[checkpoint_sha] = encoding_receipt
             metadata = v5_model.export(checkpoint, archive, expected_checkpoint_sha256=checkpoint_sha, enable_v5=True,
-                self_moves=plan.self_moves,
+                self_moves=plan.self_moves, **_run_expectations(plan),
                 off_provenance=encoding.off_from_receipt(encoding_receipt) if not plan.self_moves else None)
             if compact or deferred:
                 sync_actor(archive)

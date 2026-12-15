@@ -38,7 +38,7 @@ class DeferredTrainingTests(unittest.TestCase):
         for behavior in ('slow', 'failure', 'unknown'):
             with self.subTest(behavior=behavior), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory) / 'run'
-                protocol = artifact(Path(directory) / 'protocol.json', {})
+                protocol = artifact(Path(directory) / 'protocol.json', {'model_sha256': run._sha(fixture.plan().model.metadata())})
                 plan = replace(fixture.plan(), evaluation=run.EvaluationProtocol(protocol.sha256, 2, 'deferred'))
                 invoked = threading.Event()
                 def hook(_):
@@ -62,7 +62,7 @@ class DeferredTrainingTests(unittest.TestCase):
     def test_training_finishes_while_an_actual_eval_attempt_is_still_waiting(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / 'run'
-            protocol = artifact(Path(directory) / 'protocol.json', {})
+            protocol = artifact(Path(directory) / 'protocol.json', {'model_sha256': run._sha(fixture.plan().model.metadata())})
             plan = replace(fixture.plan(), evaluation=run.EvaluationProtocol(protocol.sha256, 2, 'deferred'))
             entered, release = threading.Event(), threading.Event()
             outcomes, threads = [], []
@@ -295,7 +295,7 @@ class DeferredTrainingTests(unittest.TestCase):
     def test_void_arriving_during_final_binding_validation_discards_cpu_result(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / 'run'
-            protocol = artifact(Path(directory) / 'protocol.json', {})
+            protocol = artifact(Path(directory) / 'protocol.json', {'model_sha256': run._sha(fixture.plan().model.metadata())})
             policy = run.EvaluationProtocol(protocol.sha256, 2, 'deferred')
             plan = replace(fixture.plan(), evaluation=policy)
             Harness().execute(root, plan, fixture.FakeBackend(), fixture.FakeTraining(), None)
@@ -311,18 +311,23 @@ class DeferredTrainingTests(unittest.TestCase):
                 attempted = True
                 return Harness().result(actual)
 
+            voided = False
+
             def check_and_void(*args, **kwargs):
-                bind(*args, **kwargs)
-                if attempted:
+                nonlocal voided
+                declaration = bind(*args, **kwargs)
+                if attempted and not voided:
                     self.assertIsNone(deferred.read_eval_void(path, 2))
                     dispatch.publish_committed(request.snapshot, report_error=lambda _: None,
                         full_checkpoint=dict(path='artifacts/different.pt', sha256='f'*64))
+                    voided = True
+                return declaration
 
             with patch.dict(os.environ, {'CUDA_VISIBLE_DEVICES': '', 'JAX_PLATFORMS': 'cpu'}), \
                     patch.object(evaluation, 'EvaluationHook', return_value=finish), \
                     patch.object(evaluation, '_check_request_binding', side_effect=check_and_void) as binding:
                 outcome = deferred.execute_dispatch(reference, protocol=protocol, enable_cpu_panel=True)
-            self.assertEqual(binding.call_count, 2)
+            self.assertEqual(binding.call_count, 4)
             self.assertEqual(outcome.status, 'UNKNOWN')
             self.assertIn('VOID milestone', outcome.reason)
             self.assertIsNone(outcome.report)
@@ -335,7 +340,8 @@ class DeferredTrainingTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / 'run'
-            profile = dict(schema=progress.SCHEMA, banks=dict.fromkeys(progress.OPPONENTS))
+            profile = dict(schema=progress.SCHEMA, banks=dict.fromkeys(progress.OPPONENTS),
+                           model_sha256=run._sha(fixture.plan().model.metadata()))
             protocol = artifact(Path(directory) / 'protocol.json', profile)
             policy = run.EvaluationProtocol(protocol.sha256, 2, 'deferred')
             plan = replace(fixture.plan(), evaluation=policy)

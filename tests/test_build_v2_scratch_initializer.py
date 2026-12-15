@@ -180,38 +180,11 @@ class ScratchInitializerTests(unittest.TestCase):
             for parameter in runtime.model.parameters():
                 parameter.zero_()
         v2_fused.load_scratch_weights(runtime, out / first.checkpoint, initializer, proof, self.recipe.train,
-                                      checkpoint_sha256=first.checkpoint_sha256)
+                                      checkpoint_sha256=first.checkpoint_sha256, run_declaration=(None,) * 4)
         saved = torch.load(out / self.tool.CHECKPOINT, map_location='cpu', weights_only=False)['state_dict']
         loaded = runtime.model.state_dict()
         self.assertEqual(sorted(saved), sorted(loaded))
         self.assertTrue(all(torch.equal(saved[k], loaded[k]) for k in saved))
-
-    def test_the_checkpoint_runtime_carries_the_plans_declarations(self):
-        """A plan that declares a set source and a mechanics revision builds its initializer runtime with both, so the
-        checkpoint records the declarations the run's store records."""
-        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
-        from pokezero import v2_trainer as v2t
-
-        class Stop(Exception):
-            pass
-
-        seen = {}
-        declared_plan = v5_worker._declared_plan
-
-        def december(*args, **kwargs):
-            return replace(declared_plan(*args, **kwargs), set_source='sets-24c80eef',
-                           mechanics_revision=ENGINE_MECHANICS_REVISION)
-
-        def create(*args, **kwargs):
-            seen.update(kwargs)
-            raise Stop
-
-        with patch.object(v5_worker, '_declared_plan', december), patch.object(v2t, 'create', create):
-            with self.assertRaises(Stop):
-                self.build(self.fresh('december-declared'))
-        self.assertEqual(seen['set_source'], 'sets-24c80eef')
-        self.assertEqual(seen['mechanics_revision'], ENGINE_MECHANICS_REVISION)
-        self.assertFalse(self.fresh('december-declared').exists())
 
     def test_the_seed_decides_the_weights(self):
         other = self.build(self.fresh('other-seed'), seed=SEED + 1)

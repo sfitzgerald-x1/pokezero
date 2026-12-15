@@ -70,6 +70,28 @@ class DeclarationTests(unittest.TestCase):
                     set_source.check(value, context='plan')
                 self.assertIn('plan: set source: no declarable lineage', str(caught.exception))
 
+    def test_a_str_like_name_is_refused_by_type_before_it_is_compared(self):
+        class Hostile(str):
+            def __eq__(self, other):
+                raise RuntimeError('compared')
+
+            def __ne__(self, other):
+                raise RuntimeError('compared')
+
+            __hash__ = str.__hash__
+
+        class Equal(str):
+            pass
+
+        for value in (Hostile(DEC), Hostile('pinned'), Equal(DEC)):
+            for call in (set_source.lineage, set_source.check, set_source.run_declaration):
+                with self.subTest(value=type(value).__name__, text=str.__str__(value), call=call.__name__):
+                    with self.assertRaises(SetSourceError) as caught:
+                        call(value)
+                    self.assertIn(f'no declarable lineage for a {type(value).__name__}', str(caught.exception))
+        with self.assertRaises(SetSourceError):
+            set_source.read_declaration({'set_source': Hostile(DEC), 'set_source_sha256': set_source.LINEAGES[DEC].sha256})
+
     def test_a_declared_pin_writes_its_name_and_lineage_digest(self):
         document = set_source.write_declaration({}, DEC)
         self.assertEqual(document, {'set_source': DEC, 'set_source_sha256': set_source.LINEAGES[DEC].sha256})
@@ -273,7 +295,7 @@ def dataclasses_free_record(cls):
 
 def _synthetic_vocabulary():
     with mock.patch.object(randbat_vocab, 'gen3_randbat_entities', side_effect=_fake_entities), \
-            mock.patch.object(randbat_vocab, 'load_showdown_dex_cached', side_effect=_fake_dex):
+            mock.patch.object(set_source, '_fresh_dex', side_effect=_fake_dex):
         return set_source.category_vocabulary('/sets', '/mechanics')
 
 
@@ -282,10 +304,12 @@ def _row_one(vocabulary):
     return next(key for key, row in vocabulary._index.items() if row == 1 and type(row) is int)
 
 
-def _k1_payload(source_hash):
+def _k1_payload(source_hash, prior_sha256=None):
     """A structurally complete K1 class-table payload (species rows with contents) and its digest, computed here by the
-    rule of set_posterior_tables.build (canonical JSON of every key but sha256)."""
-    payload = dict(schema='unit-k1', law_spec={'law': 3}, source_hash=source_hash, prior_sha256='e' * 64,
+    rule of set_posterior_tables.build (canonical JSON of every key but sha256). Its prior digest is the December
+    record's unless another is given."""
+    prior = DECEMBER_RECORD['k1_prior_sha256'] if prior_sha256 is None else prior_sha256
+    payload = dict(schema='unit-k1', law_spec={'law': 3}, source_hash=source_hash, prior_sha256=prior,
                    declared={'Cd': 8}, maxima={'Cd': 2},
                    species={'pikachu': dict(variant_ids=['pikachu-0', 'pikachu-1'], p1=['1/2', '1/2'], level=[86, 86]),
                             'raichu': dict(variant_ids=['raichu-0'], p1=['1/1'], level=[84])})
@@ -374,7 +398,7 @@ class LineageFileTests(unittest.TestCase):
         record = self.record._replace(k1_tables_sha256=april['sha256'])
         with mock.patch.object(set_source, 'LINEAGES', MappingProxyType({DEC: record})):
             carrier = dataclasses.replace(self.carrier, lineage=record, k1_tables=MappingProxyType(dict(april)))
-            self.refused(carrier, "the K1 class tables are not the lineage's")
+            self.refused(carrier, "the K1 class tables' source or prior is not the lineage's")
 
     def test_vocabulary_content_altered_is_refused(self):
         import dataclasses
@@ -416,20 +440,25 @@ class AdversaryTests(unittest.TestCase):
         'law_inputs': ('name', ('name',), ''),
         'name_of_source_hash': ('hash', ('source_hash',), ''),
         'name_of_label_vocabulary': ('hash', ('label_vocabulary_sha256',), ''),
+        'name_of_category_vocabulary': ('hash', ('category_vocabulary_sha256',), ''),
+        'name_of_category_binding': ('hash', ('category_vocabulary_binding',), ''),
         'declared_prior_inputs': ('source', ('source',), ''),
         'runtime_declaration': ('runtime', ('runtime', 'context'), ''),
         'source_payload': ('content', ('source',), 'the payload of the source it is given'),
         'source_payload_sha256': ('content', ('source',), 'the digest of that payload'),
         'load_source': ('name', ('name', 'set_source_root'), ''),
-        'category_vocabulary': ('builder', ('set_source_root', 'mechanics_root'), 'builds from roots; returns checked_lookup'),
+        'category_vocabulary': ('builder', ('set_source_root', 'mechanics_root', 'dex'),
+                                'builds from roots (and the verified checkout dex when given); returns checked_lookup'),
         'expected_lookup': ('content', ('tokens', 'aliases'), 'the lookup rows and aliases define'),
         'checked_lookup': ('vocabulary', ('vocabulary',), ''),
         'variant_coverage': ('content', ('source', 'vocabulary', 'dex'), 'a report; its caller refuses on problems'),
         'require_coverage': ('content', ('source', 'vocabulary', 'dex', 'pin'), 'refuses on problems in what it is given'),
         'label_vocabulary': ('content', ('source', 'expected_source_hash'), 'built from the source it is given'),
         'vocabulary_identities': ('vocabulary', ('vocabulary',), ''),
-        'measure': ('name', ('pin_name', 'set_source_root', 'mechanics_root', 'k1_tables'), ''),
-        'load': ('name', ('name', 'set_source_root', 'mechanics_root', 'k1_tables'), ''),
+        'measure': ('name', ('pin_name', 'set_source_root', 'mechanics_root', 'k1_tables', 'dex', 'node'), ''),
+        'load': ('name', ('name', 'set_source_root', 'mechanics_root', 'k1_tables', 'dex', 'node'), ''),
+        'check_k1_tables': ('name', ('name', 'k1_tables', 'context'),
+                            'names in: the record is looked up by name; the tables are checked by content against it'),
         'vocabulary_document': ('name', ('name', 'set_source_root', 'mechanics_root'), ''),
         'lineage_files': ('name', ('name', 'set_source_root', 'mechanics_root'), ''),
         'set_generator': ('name', ('name',), ''),
@@ -501,7 +530,8 @@ class AdversaryTests(unittest.TestCase):
                   'set_generator': set_source.set_generator,
                   'law_inputs': set_source.law_inputs,
                   'write_declaration': lambda n: set_source.write_declaration({}, n),
-                  'check_bank_generator': lambda n: set_source.check_bank_generator({}, n)}
+                  'check_bank_generator': lambda n: set_source.check_bank_generator({}, n),
+                  'check_k1_tables': lambda n: set_source.check_k1_tables(n, {})}
         self.assertEqual({k.split(' ')[0] for k in takers}, {n for n, (kind, _, _) in self.PUBLIC.items()
                                                             if kind in ('name',)} | {'write_declaration', 'check_bank_generator'})
         for label, name in self.names().items():
@@ -547,7 +577,9 @@ class AdversaryTests(unittest.TestCase):
     def test_the_hash_takers_refuse_a_str_like_or_non_str_hash(self):
         from collections import UserString
         record = set_source.LINEAGES[DEC]
-        for name, value in (('name_of_source_hash', record.source_hash), ('name_of_label_vocabulary', record.label_vocabulary_sha256)):
+        for name, value in (('name_of_source_hash', record.source_hash), ('name_of_label_vocabulary', record.label_vocabulary_sha256),
+                            ('name_of_category_vocabulary', record.category_vocabulary_sha256),
+                            ('name_of_category_binding', record.category_vocabulary_binding)):
             call = getattr(set_source, name)
             for label, bad in (('a str-like', UserString(value)), ('bytes', value.encode()), ('an int', 3), ('None', None)):
                 self.assert_refused(f'{name} <- {label}', lambda: call(bad))
@@ -810,7 +842,7 @@ class FreshLoadTests(unittest.TestCase):
         seen = {}
         class Stop(Exception):
             pass
-        def capture(name, root, *, cache_dir=None):
+        def capture(name, root, *, cache_dir=None, node='node'):
             seen['cache_dir'] = cache_dir
             seen['listing'] = None if cache_dir is None else os.listdir(cache_dir)
             raise Stop
@@ -877,7 +909,7 @@ def _fake_entities(root):
             'items': ('Leftovers',), 'statuses': ()}
 
 
-def _fake_dex(root):
+def _fake_dex(root, *, node='node'):
     return mock.Mock(species_info=lambda s: None, move_info=lambda m: None)
 
 
@@ -894,8 +926,9 @@ class VocabularyBuilderTests(unittest.TestCase):
 
     def test_a_declared_vocabulary_is_built_fresh_never_through_the_cache(self):
         with mock.patch.object(randbat_vocab, '_cached_category_vocabulary', side_effect=AssertionError('cache used')), \
+                mock.patch.object(randbat_vocab, 'load_showdown_dex_cached', side_effect=AssertionError('cached dex used')), \
                 mock.patch.object(randbat_vocab, 'gen3_randbat_entities', side_effect=_fake_entities), \
-                mock.patch.object(randbat_vocab, 'load_showdown_dex_cached', side_effect=_fake_dex):
+                mock.patch.object(set_source, '_fresh_dex', side_effect=_fake_dex):
             first = set_source.category_vocabulary('/sets', '/mechanics')
             second = set_source.category_vocabulary('/sets', '/mechanics')
         self.assertIsNot(first, second)
@@ -905,7 +938,7 @@ class VocabularyBuilderTests(unittest.TestCase):
 
     def test_a_drifted_lookup_is_refused(self):
         with mock.patch.object(randbat_vocab, 'gen3_randbat_entities', side_effect=_fake_entities), \
-                mock.patch.object(randbat_vocab, 'load_showdown_dex_cached', side_effect=_fake_dex):
+                mock.patch.object(set_source, '_fresh_dex', side_effect=_fake_dex):
             vocabulary = set_source.category_vocabulary('/sets', '/mechanics')
         set_source.checked_lookup(vocabulary)
         from pokezero.category_vocab import CategoryVocabulary, copy_category_vocabulary
@@ -932,6 +965,21 @@ class VocabularyBuilderTests(unittest.TestCase):
             set_source.checked_lookup(extended)
         self.assertIn('must be a plain base CategoryVocabulary', str(caught.exception))
         self.assertIs(type(vocabulary), CategoryVocabulary)
+        # A hostile extension (its comparison raises) is refused by type, before anything compares it.
+        class Hostile(tuple):
+            def __eq__(self, other): raise RuntimeError('compared')
+            def __ne__(self, other): raise RuntimeError('compared')
+            __hash__ = tuple.__hash__
+        hostile = copy_category_vocabulary(vocabulary)
+        object.__setattr__(hostile, 'extension', Hostile())
+        try:
+            set_source.checked_lookup(hostile)
+        except Exception as error:   # the module's own refusal, never a sentinel's comparison
+            caught = error
+        else:
+            caught = None
+        self.assertIsInstance(caught, SetSourceError, f'not refused by name: {caught!r}')
+        self.assertIn('must be a plain base CategoryVocabulary', str(caught))
 
     def test_nothing_else_passes_a_set_list_root_to_the_vocabulary_helpers(self):
         repo = Path(__file__).resolve().parents[1]
@@ -965,7 +1013,7 @@ class LoadBoundaryTests(unittest.TestCase):
         record.pop('lineage')
         self.identities = record
         with mock.patch.object(randbat_vocab, 'gen3_randbat_entities', side_effect=_fake_entities), \
-                mock.patch.object(randbat_vocab, 'load_showdown_dex_cached', side_effect=_fake_dex):
+                mock.patch.object(set_source, '_fresh_dex', side_effect=_fake_dex):
             vocabulary = set_source.category_vocabulary('/sets', '/mechanics')
         self.parts = dict(world=mock.Mock(), generator_weights=mock.Mock(), category_vocabulary=vocabulary,
                           label_vocabulary=mock.Mock(), k1_tables=None, coverage={})

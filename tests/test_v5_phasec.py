@@ -106,6 +106,24 @@ class PhaseCPreparationTests(unittest.TestCase):
                 self.assertEqual((bound.watchdog.initial_window_seconds,bound.watchdog.longest_multiplier,
                     bound.watchdog.backstop_seconds),(1800,5.,30*24*3600.))
 
+    def test_a_declared_set_source_needs_both_vocabularies_to_be_its_lineages(self):
+        """configurations() under a declared set source: the category binding and size, then the label vocabulary,
+        each compared with the lineage by name; the April vocabularies are refused, one difference at a time."""
+        from pokezero import set_source
+        dec='sets-24c80eef';record=set_source.LINEAGES[dec]
+        with self.assertRaisesRegex(ValueError,f"set source '{dec}': the category vocabulary is not its lineage's"):
+            profile().configurations(vocabulary(),category_vocabulary=category(),arm='B',set_source=dec)
+        # the category binding and size are the lineage's; only the label vocabulary (April's) differs
+        lineage_category=type('V',(),{'size':record.category_vocab_size})()
+        with patch.object(phase,'category_binding',return_value=record.category_vocabulary_binding):
+            with self.assertRaisesRegex(ValueError,f"set source '{dec}': the label vocabulary is not its lineage's"):
+                profile().configurations(vocabulary(),category_vocabulary=lineage_category,arm='B',set_source=dec)
+        # the size alone differs
+        other_size=type('V',(),{'size':record.category_vocab_size+1})()
+        with patch.object(phase,'category_binding',return_value=record.category_vocabulary_binding):
+            with self.assertRaisesRegex(ValueError,f"set source '{dec}': the category vocabulary is not its lineage's"):
+                profile().configurations(vocabulary(),category_vocabulary=other_size,arm='B',set_source=dec)
+
     def test_backend_wires_original_provider_only_for_D_without_running_it(self):
         from gpu_engine import v5_selfplay,v5_depth1_provider
         from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION

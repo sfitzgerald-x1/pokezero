@@ -1473,6 +1473,7 @@ class DeclarableRegistrationTests(unittest.TestCase):
     they are admitted; and the registry is exactly the engine's pin, so neither can move alone."""
 
     def _declared_routes(self):
+        from types import MappingProxyType
         from gpu_engine.v2_distributed import Distribution
         from pokezero import v2_trainer
         from test_v2_trainer import configurations
@@ -1480,6 +1481,18 @@ class DeclarableRegistrationTests(unittest.TestCase):
         plan = NS(model=model, loss=loss, train=train, iterations=(), set_source=DEC_SOURCE, mechanics_revision=DEC_REV)
         # Past its mechanics check, bind's next refusal is the row order (no device preparation is needed to get there).
         args = NS(row_order='random', order='ordered', mode='eager')
+
+        def create():
+            # Align the lineage's vocabulary bindings with the unit model so v2_trainer.create reaches
+            # the mechanics-revision check rather than refusing the small unit vocabulary first.
+            rec = ss.LINEAGES[DEC_SOURCE]._replace(
+                category_vocabulary_binding=model.category_vocabulary_sha256,
+                category_vocab_size=model.category_vocab_size,
+                label_vocabulary_sha256=model.label_vocabulary.sha256,
+            )
+            with mock.patch.object(ss, 'LINEAGES', MappingProxyType({DEC_SOURCE: rec})):
+                return v2_trainer.create(model, loss, train, enable_v5=True, device='cpu',
+                                         set_source=DEC_SOURCE, mechanics_revision=DEC_REV)
 
         def bind():
             try:
@@ -1496,8 +1509,7 @@ class DeclarableRegistrationTests(unittest.TestCase):
             ('require_engine_mechanics_revision', lambda: require_engine_mechanics_revision(DEC_REV, context='unit')),
             ('require_metadata_engine_mechanics',
              lambda: require_metadata_engine_mechanics({'mechanics_revision': DEC_REV}, context='unit')),
-            ('v2_trainer.create', lambda: v2_trainer.create(model, loss, train, enable_v5=True, device='cpu',
-                                                            set_source=DEC_SOURCE, mechanics_revision=DEC_REV)),
+            ('v2_trainer.create', create),
             ('Distribution.bind', bind),
         )
 

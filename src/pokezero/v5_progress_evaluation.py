@@ -45,12 +45,20 @@ def load_profile(dispatch, protocol):
     if protocol.sha256 != request.protocol_sha256 or request.declared_games % INTERVAL_GAMES:
         raise ValueError('original 1M evaluation request and protocol required')
     declaration = deferred.read_evaluation_declaration(request.run_directory, request.declaration_sha256)
+    # Declared operation is refused by name, from any one side alone, before any actor is built or stored cell read
+    # (_evaluate_lane, summarize and pending_shards all start here). The staged reader refused a declared run
+    # declaration and archive already; an unstaged profile's archive is read and bound here.
+    from .declared_refusal import RUN_KEYS, RUNTIME_KEYS
+    deferred.refuse_staged_declared('run declaration', declaration, RUN_KEYS)
+    if profile.get('staged_run_root') is None:
+        deferred.refuse_staged_declared_archive(request)
     if declaration['evaluation']['interval_games'] != INTERVAL_GAMES:
         raise ValueError('progress panels require the declared million-game interval')
     inventory = _ref(profile['inventory']).document()
     banks = {name: _ref(ref).document() for name, ref in profile['banks'].items()}
     validate_banks(banks, inventory)
     runtime = _ref(profile['runtime']).document()
+    deferred.refuse_staged_declared('runtime', runtime, RUNTIME_KEYS)
     if profile['simulator_sha256'] != runtime['showdown']['compiled_tree_sha256']:
         raise ValueError('progress simulator identity differs from actual runtime')
     declared_games = sum(run.manifest_iteration_game_counts(declaration))
@@ -360,6 +368,7 @@ def _evaluate_lane(dispatch, protocol, name, registry, selected, cores):
     from .v5_python_collection import OwningEnv
 
     os.sched_setaffinity(0, set(cores))
+    # load_profile refuses declared operation (run declaration, runtime or archive) before the actor is built below
     request, profile, banks = load_profile(dispatch, protocol)
     published_root = dispatch.document()['request']['run_directory']
 

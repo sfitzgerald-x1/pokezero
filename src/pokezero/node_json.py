@@ -18,16 +18,22 @@ class NodeScriptError(RuntimeError):
     """A Node script failed on every attempt; no fallback output exists."""
 
 
-def run_node_json(script: str, *args: str, what: str, timeouts: Sequence[float] = NODE_TIMEOUTS_SECONDS) -> Any:
+def run_node_json(script: str, *args: str, what: str, timeouts: Sequence[float] = NODE_TIMEOUTS_SECONDS,
+                  node: str = 'node') -> Any:
     """``json.loads`` of the script's stdout (``node -e script *args``). Each attempt has its own timeout; a timeout,
     a non-zero exit, a missing ``node`` or unparsable output is retried, and after the last attempt raises
-    :class:`NodeScriptError` naming every failure."""
+    :class:`NodeScriptError` naming every failure.
+
+    ``node`` is the executable to run: by default ``node`` from PATH; a declared route passes the absolute path of the
+    Node executable it has verified, so that one executable is the one that runs."""
     if not timeouts:
         raise ValueError('at least one attempt required')
+    if type(node) is not str or not node:
+        raise ValueError(f'{what}: the Node executable is a non-empty str, not {type(node).__name__}')
     failures = []
     for attempt, timeout in enumerate(timeouts, 1):
         try:
-            result = subprocess.run(["node", "-e", script, *args], check=True, capture_output=True, text=True,
+            result = subprocess.run([node, "-e", script, *args], check=True, capture_output=True, text=True,
                                     timeout=timeout)
             return json.loads(result.stdout)
         except subprocess.TimeoutExpired:

@@ -37,9 +37,13 @@ def _hex40(value: Any) -> bool:
     return type(value) is str and len(value) == 40 and all(c in '0123456789abcdef' for c in value)
 
 
+# The champion's Showdown revision, as a literal: ActorContract's own validation reads this module, so building the
+# champion contract here would recurse. tests/test_declared_binding.py pins it equal to ActorContract.champion()'s.
+_CHAMPION_REVISION = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
+
+
 def champion_revision() -> str:
-    from .live_protocol_actor import ActorContract
-    return ActorContract.champion().showdown_revision
+    return _CHAMPION_REVISION
 
 
 def _registry() -> tuple[str, ...]:

@@ -165,7 +165,9 @@ class DeviceRuntimeTests(unittest.TestCase):
                        mechanics_revision=ENGINE_MECHANICS_REVISION)
         inputs = SimpleNamespace(runtime=runtime, plan=plan,
                                  vocabulary=dict(tokens=['a'], oov_buckets=1, aliases={}))
-        with (mock.patch.object(w, 'declared_tables', return_value=SimpleNamespace(world=SimpleNamespace(source=source))),
+        with (mock.patch.object(w, 'verify_mechanics_checkout', return_value=SimpleNamespace(dex=object())),
+              mock.patch('pokezero.declared_binding.checked_dex', return_value=object()),
+              mock.patch.object(w, 'declared_tables', return_value=SimpleNamespace(world=SimpleNamespace(source=source))),
               mock.patch('pokezero.dex.load_showdown_dex_cached', return_value=object()),
               mock.patch('gpu_engine.public_belief.compile_source', return_value=object()),
               mock.patch('gpu_engine.v4_encoder.compile_encoder', side_effect=compile_encoder)):

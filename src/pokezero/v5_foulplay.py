@@ -67,11 +67,23 @@ def recipe_config(document):
     return resolved
 
 
+# Declared operation (a set source or a mechanics revision, from either side: the caller's contract or the archive) is
+# refused on this route, by name, until part 3 of declared set sources binds it; undeclared operation is unchanged. The
+# DepthN live actor's factory is outside this module and is not refused here.
+DECLARED_REFUSED='v5 Foul Play route: declared operation (a set source or mechanics revision) is refused until part 3 of declared set sources'
+
+
+def _refuse_declared(contract):
+    if getattr(contract,'set_source',None) is not None or getattr(contract,'mechanics_revision',None) is not None:
+        raise ValueError(DECLARED_REFUSED)
+
+
 def _recipe(config,factory):
     from . import foulplay_bridge as old
     from .live_protocol_bridge import require_actor_factory
     from .live_protocol_runtime import _require_source,_checkpoint_sha
     if type(config) is not old.ControlledFoulPlayConfig:raise ValueError('original explicit FP configuration required')
+    _refuse_declared(getattr(factory,'contract',None))
     require_actor_factory(config,factory,actor_version='v5')
     old._validate_external_paths(config);_require_source(config,factory.contract)
     if _checkpoint_sha(config.checkpoint)!=factory.contract.checkpoint_sha256:
@@ -100,6 +112,7 @@ async def load_and_run(config,archive,*,catalog,contract,expected_archive_sha256
         deterministic=True,compute_dtype='float32',enable_v5=False,**run_options):
     """Actual explicit archive load -> owning actor -> original FP game body."""
     if enable_v5 is not True:raise ValueError('explicit v5 FP enablement required')
+    _refuse_declared(contract)   # the caller's side; a declared archive refuses in load_factory (expected: none)
     from .live_protocol_actor import require_contract_simulator_revision
     require_contract_simulator_revision(contract,showdown_root=config.showdown_root,context='v5_foulplay.load_and_run')
     import jax
@@ -110,8 +123,7 @@ async def load_and_run(config,archive,*,catalog,contract,expected_archive_sha256
             expected_archive_sha256=expected_archive_sha256,expected_checkpoint_sha256=expected_checkpoint_sha256,
             expected_category_vocabulary_sha256=expected_category_vocabulary_sha256,
             expected_label_vocabulary_sha256=expected_label_vocabulary_sha256,deterministic=deterministic,
-            compute_dtype=compute_dtype,enable_v5=True,expected_set_source=getattr(contract,'set_source',None),
-            expected_mechanics_revision=getattr(contract,'mechanics_revision',None))
+            compute_dtype=compute_dtype,enable_v5=True)
         return await run_panel(config,factory,enable_v5=True,**run_options)
 
 
