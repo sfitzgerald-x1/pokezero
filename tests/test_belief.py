@@ -1983,6 +1983,12 @@ class SimulatorRevisionLedgerTest(unittest.TestCase):
 _REVISIONLESS_LEDGER_CALLS = {
     ("src/pokezero/deep_line_audit.py", "audit_protocol_cut_fixture", "from_events"):
         "a hand-written protocol fixture, written by no simulator",
+    ("src/pokezero/deep_line_audit.py", "audit_protocol_cut_fixture", "parse_showdown_replay"):
+        "the same hand-written protocol fixture, parsed before its ledger is built; an offline audit",
+    ("scripts/foulplay_choice_rank_probe.py", "_build_states_from_captures", "parse_showdown_replay"):
+        "captured decisions from a remote server that does not report its simulator revision; an offline probe",
+    ("scripts/public_projection_census.py", "evaluate_ready", "render_projection_mismatch"):
+        "an offline census over recorded decisions whose simulator revision is not recorded",
     ("gpu_engine/g3rb_views.py", "replay_rows", "build_policy_opponent_view"):
         "explicit None for public server replays, whose simulator revision is not recorded; off every counted path "
         "(call-site gate on the candidate)",
