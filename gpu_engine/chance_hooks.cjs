@@ -488,6 +488,15 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       }
       // The guarded v4 Update rule above covers Transform's own-holder cures.
       // Residual Truant and Speed Boost use the guarded rules below.
+      if(matchMagnetPullTie(battle,c,comparator,group,fromRunSwitch,fromDrag)){
+        // In singles the holder is not adjacent to itself; only the foe can
+        // set the target's trapped/maybeTrapped flag. Neither handler clears it.
+        group.sort((a,b)=>a.effectHolder.side.n-b.effectHolder.side.n);
+        items.splice(start,2,...group);
+        audit({kind:'INERT_MAGNET_PULL_TIE',nonce:c?.nonce,phase:c?'turn':'initial',event:runEventId,
+          holders:group.map(h=>({side:h.effectHolder.side.n,species:h.effectHolder.species?.id,ability:h.effectHolder.ability}))});
+        return;
+      }
       if(!c)return shuffle.call(battle.prng,items,start,end);
       if(group.length===2&&group.every(x=>x.choice==='move')&&new Set(group.map(x=>x.pokemon.side.n)).size===2){
         const first=take(c,'move_tie',0,c.draws[0][0]);
@@ -530,13 +539,6 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
         &&group.every(h=>['choicelock','encore'].includes(h.effect?.id)&&h.effectHolder===group[0].effectHolder
           &&active(battle,h.effectHolder)&&originalCallback(h,'DisableMove'))){
         audit({kind:'INERT_DISABLE_MOVE_TIE',nonce:c.nonce});return;
-      }
-      if(singles(battle)&&['TrapPokemon','MaybeTrapPokemon'].includes(runEventId)&&group.length===2
-        &&group.every(h=>h.effect?.id==='magnetpull'&&active(battle,h.effectHolder)&&originalCallback(h,'Any'+runEventId))
-        &&group[0].effectHolder.side!==group[1].effectHolder.side){
-        // In singles the holder is not adjacent to itself; only the foe can
-        // set the target's trapped/maybeTrapped flag. Neither handler clears it.
-        audit({kind:'INERT_MAGNET_PULL_TIE',nonce:c.nonce,event:runEventId});return;
       }
       if(singles(battle)&&fieldEventId==='Residual'&&group.length===2
         &&group.every(h=>active(battle,h.effectHolder))&&group[0].effectHolder.side!==group[1].effectHolder.side){
@@ -742,6 +744,34 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
         if(x.originalTarget&&x.originalTarget!==foe)return false;
         if(mv.originalTarget&&mv.originalTarget!==foe)return false;
       }
+    }
+    return true;
+  }
+  function matchMagnetPullTie(battle,c,comparator,group,fromRunSwitch,fromDrag){
+    if(!c){
+      const init=initializing();
+      if(!init||typeof init!=='object'||!Object.prototype.hasOwnProperty.call(init,'initial_tie')
+        ||(init.initial_tie!==0&&init.initial_tie!==1))return false;
+    }
+    if(!singles(battle)||!['TrapPokemon','MaybeTrapPokemon'].includes(runEventId))return false;
+    if(eachEventId||fieldEventId||fromRunSwitch||fromDrag)return false;
+    if((comparator!==undefined&&comparator!==origComparePriority)||battle.comparePriority!==origComparePriority
+      ||Battle.prototype.comparePriority!==origComparePriority||Battle.prototype.speedSort!==wrappedSpeedSort
+      ||Battle.prototype.runEvent!==wrappedRunEvent||battle.runEvent!==wrappedRunEvent)return false;
+    if(group.length!==2)return false;
+    const h0=group[0],h1=group[1];
+    if(!h0||!h1||h0.effectHolder===h1.effectHolder)return false;
+    if(!group.every(h=>active(battle,h.effectHolder)&&h.effectHolder.hp>0&&!h.effectHolder.fainted))return false;
+    if(h0.effectHolder.side===h1.effectHolder.side)return false;
+    const s0=h0.effectHolder.side.n,s1=h1.effectHolder.side.n;
+    if(!((s0===0&&s1===1)||(s0===1&&s1===0)))return false;
+    if(typeof h0.speed!=='number'||typeof h1.speed!=='number'
+      ||!Number.isFinite(h0.speed)||!Number.isFinite(h1.speed)||h0.speed!==h1.speed)return false;
+    const cbKey='onAny'+runEventId;
+    for(const h of group){
+      if(h.effectHolder.ability!=='magnetpull')return false;
+      if(h.state!==h.effectHolder.abilityState||h.state?.id!=='magnetpull'||h.state?.target!==h.effectHolder)return false;
+      if(!authPinnedAbilityCallback(battle,h,'magnetpull',cbKey))return false;
     }
     return true;
   }
