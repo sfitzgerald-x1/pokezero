@@ -37,8 +37,8 @@ READERS = {
     'gpu_engine/engine_sleep_talk_callbacks.py': {PRESSURE: 1, ENCORE: 0},
     'src/pokezero/local_showdown.py': {PRESSURE: 1, ENCORE: 0},
 }
-# belief.py's own knocked-off read moved with its table (the transitional view for three item readers reads it too).
-KNOCKED_READS = {'src/pokezero/belief.py': 2}
+# belief.py's one knocked-off read: _on_switch_in's (the transitional view that read it a second time is gone).
+KNOCKED_READS = {'src/pokezero/belief.py': 1}
 FORMER_RULES = ('_SIMULATOR_RULES', '_SimulatorRules', 'sleep_talk_pressure_charges_caller', '_SLEEP_TALK_CALLER_EXTRA',
                 'PressureLedgerRule', 'sleep_talk_caller_extra', 'pressure_ledger_rule', 'CHAMPION_SHOWDOWN_REVISION')
 REVISION = re.compile(r'f76228a1|24c80eef', re.IGNORECASE)

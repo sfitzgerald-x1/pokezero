@@ -9,8 +9,9 @@ Guards:
 2. Both directions refuse at startup against real Showdown checkouts (no skips; missing checkout fails):
    - ActorContract.champion() (April) refuses a December (24c80eef, POKEZERO_ENGINE_SHOWDOWN_ROOT) checkout
      in _require_source and PythonBackend;
-   - a contract declaring December mechanics (ENGINE_MECHANICS_REVISION) refuses an April (f76228a1,
-     POKEZERO_SHOWDOWN_ROOT) checkout in _require_source and PythonBackend.
+   - a contract declaring December mechanics (ENGINE_MECHANICS_REVISION, with the set source that goes with it,
+     sets-24c80eef: main's actor contract admits 24c80eef only declared) refuses an April (f76228a1,
+     POKEZERO_SHOWDOWN_ROOT) checkout in _require_source and in its declared Python reader's checkout verification.
 3. Missing or unbuilt POKEZERO_ENGINE_SHOWDOWN_ROOT fails closed instead of skipping.
 """
 from __future__ import annotations
@@ -48,6 +49,7 @@ from pokezero.randbat import load_gen3_randbat_source_cached
 REPO_ROOT = Path(__file__).resolve().parents[1]
 EXPECTED_ENGINE_REVISION = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
 EXPECTED_CHAMPION_REVISION = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
+DEC_SETS = 'sets-24c80eef'   # the set source that goes with the engine's December mechanics
 HEX40 = re.compile(r'^[0-9a-f]{40}$')
 
 
@@ -133,11 +135,23 @@ class BothDirectionRefusalTests(unittest.TestCase):
         )
         cls.dec_source = load_gen3_randbat_source_cached(cls.dec_root)
         cls.april_source = load_gen3_randbat_source_cached(cls.april_root)
-        cls.dec_contract = replace(
-            cls.april_contract,
-            showdown_revision=ENGINE_MECHANICS_REVISION,
-            belief_set_source_hash=cls.dec_source.metadata.source_hash,
-        )
+        # December mechanics are declared, with the set source that goes with them (main's actor contract admits
+        # 24c80eef only declared); its reader is a DeclaredSourceConfig over that set source's tables.
+        from pokezero import set_source
+        cls.dec_contract = ActorContract.for_set_source(DEC_SETS, ENGINE_MECHANICS_REVISION)
+        cls.dec_tables = set_source.load(DEC_SETS, set_source_root=cls.dec_root, mechanics_root=cls.dec_root)
+
+    def _dec_config(self, root: Path):
+        from pokezero.local_showdown import DeclaredSourceConfig
+        from pokezero.showdown import V4_REPLAY_OBSERVATION_SPEC
+        from test_set_source_python_reader import _verified   # #2110's verifier on a real checkout
+        masks = self.dec_contract.encoder_masks()
+        masks['opponent_tendency_stats_block'] = masks.pop('stats_block')
+        return DeclaredSourceConfig(showdown_root=str(root), observation_spec=V4_REPLAY_OBSERVATION_SPEC,
+                                    feature_masks=ObservationFeatureMasks(**masks),
+                                    category_vocab=self.dec_tables.category_vocabulary, set_belief_source=True,
+                                    set_source=DEC_SETS, set_source_tables=self.dec_tables,
+                                    mechanics_checkout=_verified(root, self.dec_contract))
 
     def _env_config(self, root: Path) -> LocalShowdownConfig:
         return LocalShowdownConfig(
@@ -175,25 +189,27 @@ class BothDirectionRefusalTests(unittest.TestCase):
             )
 
     def test_december_mechanics_contract_refuses_april_root_at_startup(self):
-        self.assertEqual(self.dec_contract.showdown_revision, ENGINE_MECHANICS_REVISION)
+        self.assertEqual((self.dec_contract.showdown_revision, self.dec_contract.mechanics_revision),
+                         (ENGINE_MECHANICS_REVISION, ENGINE_MECHANICS_REVISION))
         self.assertNotEqual(self.april_source.metadata.source_hash, self.dec_contract.belief_set_source_hash)
         # Positive control: December root accepted by _require_source and PythonBackend.
         _require_source(SimpleNamespace(showdown_root=self.dec_root, node_binary='node'), self.dec_contract)
         ok_backend = PythonBackend(
             self.dec_contract,
-            config=self._env_config(self.dec_root),
+            config=self._dec_config(self.dec_root),
             battle_id='dec-ok',
             owner='p1',
             stream_id=3,
         )
         ok_backend.close()
-        # Refusal: April root rejected by _require_source and PythonBackend.
+        # Refusal: April root rejected by _require_source and by the declared reader's checkout verification, before any
+        # PythonBackend is built (a declared reader is only ever built over a verified checkout).
         with self.assertRaisesRegex(ValueError, 'exact clean pinned Showdown source required'):
             _require_source(SimpleNamespace(showdown_root=self.april_root, node_binary='node'), self.dec_contract)
-        with self.assertRaisesRegex(ValueError, 'fresh process-free bound Python source required'):
+        with self.assertRaisesRegex(ValueError, f"the mechanics checkout is at '{EXPECTED_CHAMPION_REVISION}'"):
             PythonBackend(
                 self.dec_contract,
-                config=self._env_config(self.april_root),
+                config=self._dec_config(self.april_root),
                 battle_id='april-refused',
                 owner='p1',
                 stream_id=4,
