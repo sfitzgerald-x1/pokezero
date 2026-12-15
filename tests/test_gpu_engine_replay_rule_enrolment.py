@@ -4692,10 +4692,17 @@ class AprilGuardedHelperTests(_Isolated):
             self._run(view='bad_view')
 
     def test_correct_rejection_after_restoration_is_refused(self):
-        sha = self._scenario('after.json',
-                             combo_modes={('reference_rest_sleep', 'server_mismatch'): 'restore_before_guard'})
-        with self.assertRaisesRegex(witness.WitnessError, 'executed restoration despite refusal'):
-            self._run(sha=sha, scenario='after.json')
+        # Drive ALL EIGHT (opt, combo) pairs individually as subTests so no pair is skipped by an early raise.
+        for opt in witness.APRIL_GUARDED_OPT_INS:
+            for combo, _, _ in witness.APRIL_GUARDED_COMBINATIONS:
+                name = f'after_{opt}_{combo}.json'
+                sha = self._scenario(name, combo_modes={(opt, combo): 'restore_before_guard'})
+                if combo == 'april_april':
+                    pat = rf'{opt}/{combo} executed restoration before .* completed or outside materialization'
+                else:
+                    pat = rf'{opt}/{combo} executed restoration despite refusal'
+                with self.subTest(opt=opt, combo=combo), self.assertRaisesRegex(witness.WitnessError, pat):
+                    self._run(sha=sha, scenario=name)
 
     def test_mismatched_invocation_receiving_wrong_revision_is_refused(self):
         sha = self._scenario('wrongrev.json', mode='wrong_guard_rev')
@@ -4738,25 +4745,42 @@ class AprilGuardedHelperTests(_Isolated):
             self._run(sha=sha_ref, scenario='f12b_ref_mislab.json')
 
     def test_f12b_pre_guard_or_rogue_restoration_before_legitimate_success_is_refused(self):
-        sha_pre = self._scenario('f12b_pre_apr.json',
-                                 combo_modes={('reference_rest_sleep', 'april_april'): 'restore_before_guard'})
-        with self.assertRaisesRegex(witness.WitnessError, 'executed restoration before .* or outside materialization'):
-            self._run(sha=sha_pre, scenario='f12b_pre_apr.json')
-        sha_rog = self._scenario('f12b_rog_apr.json',
-                                 combo_modes={('reference_rest_sleep', 'april_april'): 'rogue_restore_then_success'})
-        with self.assertRaisesRegex(witness.WitnessError, "executed forbidden restoration command 'restore'"):
-            self._run(sha=sha_rog, scenario='f12b_rog_apr.json')
-        sha_out = self._scenario('f12b_out_apr.json',
-                                 combo_modes={('reference_rest_sleep', 'april_april'): 'rogue_pre_mat_restore_then_success'})
-        with self.assertRaisesRegex(witness.WitnessError, 'executed restoration before .* or outside materialization'):
-            self._run(sha=sha_out, scenario='f12b_out_apr.json')
-        sha_rst = self._scenario('f12b_rst_apr.json',
-                                 combo_modes={('reference_rest_sleep', 'april_april'): 'reset_only_after_guard'})
-        with self.assertRaisesRegex(witness.WitnessError, 'did not execute a guarded materialize command'):
-            self._run(sha=sha_rst, scenario='f12b_rst_apr.json')
+        # Drive ALL EIGHT (opt, combo) pairs for pre-guard restoration as individual subTests, each asserting its own
+        # (opt, combo) refusal, plus rogue restore / outside-mat restore_search / reset-only across both opt-ins and
+        # non-null empty joint list [] on reference_rest_sleep.
+        for opt in witness.APRIL_GUARDED_OPT_INS:
+            for combo, _, _ in witness.APRIL_GUARDED_COMBINATIONS:
+                name = f'f12b_pre_{opt}_{combo}.json'
+                sha_pre = self._scenario(name, combo_modes={(opt, combo): 'restore_before_guard'})
+                if combo == 'april_april':
+                    pat = rf'{opt}/{combo} executed restoration before .* completed or outside materialization'
+                else:
+                    pat = rf'{opt}/{combo} executed restoration despite refusal'
+                with self.subTest(case='pre_guard', opt=opt, combo=combo), \
+                        self.assertRaisesRegex(witness.WitnessError, pat):
+                    self._run(sha=sha_pre, scenario=name)
+            sha_rog = self._scenario(f'f12b_rog_{opt}.json',
+                                     combo_modes={(opt, 'april_april'): 'rogue_restore_then_success'})
+            with self.subTest(case='rogue_restore', opt=opt), \
+                    self.assertRaisesRegex(witness.WitnessError,
+                                           rf"{opt}/april_april executed forbidden restoration command 'restore'"):
+                self._run(sha=sha_rog, scenario=f'f12b_rog_{opt}.json')
+            sha_out = self._scenario(f'f12b_out_{opt}.json',
+                                     combo_modes={(opt, 'april_april'): 'rogue_pre_mat_restore_then_success'})
+            with self.subTest(case='rogue_outside', opt=opt), \
+                    self.assertRaisesRegex(witness.WitnessError,
+                                           rf'{opt}/april_april executed restoration before .* completed or outside materialization'):
+                self._run(sha=sha_out, scenario=f'f12b_out_{opt}.json')
+            sha_rst = self._scenario(f'f12b_rst_{opt}.json',
+                                     combo_modes={(opt, 'april_april'): 'reset_only_after_guard'})
+            with self.subTest(case='reset_only', opt=opt), \
+                    self.assertRaisesRegex(witness.WitnessError,
+                                           rf'{opt}/april_april did not execute a guarded materialize command'):
+                self._run(sha=sha_rst, scenario=f'f12b_rst_{opt}.json')
         sha_ej = self._scenario('f12b_ej_apr.json',
                                 combo_modes={('reference_rest_sleep', 'april_april'): 'non_null_empty_joint'})
-        with self.assertRaisesRegex(witness.WitnessError, 'materialize payload has mismatched opt-in'):
+        with self.assertRaisesRegex(witness.WitnessError,
+                                    'reference_rest_sleep/april_april materialize payload has mismatched opt-in'):
             self._run(sha=sha_ej, scenario='f12b_ej_apr.json')
 
 
