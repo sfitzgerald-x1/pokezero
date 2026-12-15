@@ -42,10 +42,10 @@ function runSequence(turns) {
   const b = new Battle({formatid: 'gen3customgame', seed: [1, 2, 3, 4]});
   b.setPlayer('p1', {team: [
     {species: 'Snorlax', ability: 'Thick Fat', moves: ['rest', 'sleeptalk', 'tackle'], level: 80, gender: 'M'},
-    {species: 'Gardevoir', ability: 'Synchronize', moves: ['splash'], level: 80, gender: 'F'},
+    {species: 'Gardevoir', ability: 'Synchronize', moves: ['tackle'], level: 80, gender: 'F'},
   ]});
   b.setPlayer('p2', {team: [
-    {species: 'Absol', ability: 'Super Luck', moves: ['splash'], level: 80, gender: 'M'},
+    {species: 'Absol', ability: 'Super Luck', moves: ['aerialace'], level: 80, gender: 'M'},
   ]});
   b.p1.active[0].hp -= 1;
   const snorlaxState = () => {
@@ -88,19 +88,19 @@ process.stdout.write(JSON.stringify(out));
 
 SEQUENCES = {
     'projection_main': [
-        {'p1': 'move rest', 'p2': 'move splash'},
-        {'p1': 'move sleeptalk', 'p2': 'move splash'},
-        {'p1': 'switch 2', 'p2': 'move splash', 'label': 'departure'},
-        {'p1': 'switch 2', 'p2': 'move splash', 'label': 'reentry'},
-        {'p1': 'move sleeptalk', 'p2': 'move splash', 'label': 'final'},
+        {'p1': 'move rest', 'p2': 'move aerialace'},
+        {'p1': 'move sleeptalk', 'p2': 'move aerialace'},
+        {'p1': 'switch 2', 'p2': 'move aerialace', 'label': 'departure'},
+        {'p1': 'switch 2', 'p2': 'move aerialace', 'label': 'reentry'},
+        {'p1': 'move sleeptalk', 'p2': 'move aerialace', 'label': 'final'},
     ],
     'projection_control': [
-        {'p1': 'move rest', 'p2': 'move splash'},
-        {'p1': 'move sleeptalk', 'p2': 'move splash'},
-        {'p1': 'move sleeptalk', 'p2': 'move splash'},
-        {'p1': 'switch 2', 'p2': 'move splash', 'label': 'departure'},
-        {'p1': 'switch 2', 'p2': 'move splash', 'label': 'reentry'},
-        {'p1': 'move sleeptalk', 'p2': 'move splash', 'label': 'final'},
+        {'p1': 'move rest', 'p2': 'move aerialace'},
+        {'p1': 'move sleeptalk', 'p2': 'move aerialace'},
+        {'p1': 'move sleeptalk', 'p2': 'move aerialace'},
+        {'p1': 'switch 2', 'p2': 'move aerialace', 'label': 'departure'},
+        {'p1': 'switch 2', 'p2': 'move aerialace', 'label': 'reentry'},
+        {'p1': 'move sleeptalk', 'p2': 'move aerialace', 'label': 'final'},
     ],
 }
 

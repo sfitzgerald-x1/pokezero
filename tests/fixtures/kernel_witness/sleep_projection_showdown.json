@@ -23,8 +23,8 @@
           "|switch|p2a: Absol|Absol, L80, M|218/218",
           "|turn|1",
           "|",
-          "|move|p2a: Absol|Splash|p2a: Absol",
-          "|-nothing",
+          "|move|p2a: Absol|Aerial Ace|p1a: Snorlax",
+          "|-damage|p1a: Snorlax|303/370",
           "|move|p1a: Snorlax|Rest|p1a: Snorlax",
           "|-status|p1a: Snorlax|slp|[from] move: Rest",
           "|-heal|p1a: Snorlax|370/370 slp|[silent]",
@@ -32,8 +32,8 @@
           "|upkeep",
           "|turn|2",
           "|",
-          "|move|p2a: Absol|Splash|p2a: Absol",
-          "|-nothing",
+          "|move|p2a: Absol|Aerial Ace|p1a: Snorlax",
+          "|-damage|p1a: Snorlax|308/370 slp",
           "|cant|p1a: Snorlax|slp",
           "|move|p1a: Snorlax|Sleep Talk|p1a: Snorlax",
           "|move|p1a: Snorlax|Rest|p1a: Snorlax|[from] move: Sleep Talk",
@@ -42,24 +42,27 @@
           "|turn|3",
           "|",
           "|switch|p1a: Gardevoir|Gardevoir, L80, F|223/223",
-          "|move|p2a: Absol|Splash|p2a: Absol",
-          "|-nothing",
+          "|move|p2a: Absol|Aerial Ace|p1a: Gardevoir",
+          "|-damage|p1a: Gardevoir|150/223",
           "|",
           "|upkeep",
           "|turn|4",
           "|",
-          "|switch|p1a: Snorlax|Snorlax, L80, M|370/370 slp",
-          "|move|p2a: Absol|Splash|p2a: Absol",
-          "|-nothing",
+          "|switch|p1a: Snorlax|Snorlax, L80, M|308/370 slp",
+          "|move|p2a: Absol|Aerial Ace|p1a: Snorlax",
+          "|-crit|p1a: Snorlax",
+          "|-damage|p1a: Snorlax|180/370 slp",
           "|",
           "|upkeep",
           "|turn|5",
           "|",
-          "|move|p2a: Absol|Splash|p2a: Absol",
-          "|-nothing",
+          "|move|p2a: Absol|Aerial Ace|p1a: Snorlax",
+          "|-damage|p1a: Snorlax|108/370 slp",
           "|cant|p1a: Snorlax|slp",
           "|move|p1a: Snorlax|Sleep Talk|p1a: Snorlax",
-          "|move|p1a: Snorlax|Rest|p1a: Snorlax|[from] move: Sleep Talk",
+          "|move|p1a: Snorlax|Tackle|p2a: Absol|[from] move: Sleep Talk",
+          "|-crit|p2a: Absol",
+          "|-damage|p2a: Absol|104/218",
           "|",
           "|upkeep",
           "|turn|6"
@@ -98,7 +101,7 @@
           "move",
           "p2a: Absol",
           false,
-          "Splash"
+          "Aerial Ace"
         ],
         [
           "move",
@@ -122,7 +125,7 @@
           "move",
           "p2a: Absol",
           false,
-          "Splash"
+          "Aerial Ace"
         ],
         [
           "cant",
@@ -157,7 +160,7 @@
           "move",
           "p2a: Absol",
           false,
-          "Splash"
+          "Aerial Ace"
         ],
         [
           "upkeep"
@@ -175,7 +178,7 @@
           "move",
           "p2a: Absol",
           false,
-          "Splash"
+          "Aerial Ace"
         ],
         [
           "upkeep"
@@ -188,7 +191,7 @@
           "move",
           "p2a: Absol",
           false,
-          "Splash"
+          "Aerial Ace"
         ],
         [
           "cant",
@@ -240,8 +243,8 @@
           "|switch|p2a: Absol|Absol, L80, M|218/218",
           "|turn|1",
           "|",
-          "|move|p2a: Absol|Splash|p2a: Absol",
-          "|-nothing",
+          "|move|p2a: Absol|Aerial Ace|p1a: Snorlax",
+          "|-damage|p1a: Snorlax|303/370",
           "|move|p1a: Snorlax|Rest|p1a: Snorlax",
           "|-status|p1a: Snorlax|slp|[from] move: Rest",
           "|-heal|p1a: Snorlax|370/370 slp|[silent]",
@@ -249,8 +252,8 @@
           "|upkeep",
           "|turn|2",
           "|",
-          "|move|p2a: Absol|Splash|p2a: Absol",
-          "|-nothing",
+          "|move|p2a: Absol|Aerial Ace|p1a: Snorlax",
+          "|-damage|p1a: Snorlax|308/370 slp",
           "|cant|p1a: Snorlax|slp",
           "|move|p1a: Snorlax|Sleep Talk|p1a: Snorlax",
           "|move|p1a: Snorlax|Rest|p1a: Snorlax|[from] Sleep Talk",
@@ -259,24 +262,27 @@
           "|turn|3",
           "|",
           "|switch|p1a: Gardevoir|Gardevoir, L80, F|223/223",
-          "|move|p2a: Absol|Splash|p2a: Absol",
-          "|-nothing",
+          "|move|p2a: Absol|Aerial Ace|p1a: Gardevoir",
+          "|-damage|p1a: Gardevoir|150/223",
           "|",
           "|upkeep",
           "|turn|4",
           "|",
-          "|switch|p1a: Snorlax|Snorlax, L80, M|370/370 slp",
-          "|move|p2a: Absol|Splash|p2a: Absol",
-          "|-nothing",
+          "|switch|p1a: Snorlax|Snorlax, L80, M|308/370 slp",
+          "|move|p2a: Absol|Aerial Ace|p1a: Snorlax",
+          "|-crit|p1a: Snorlax",
+          "|-damage|p1a: Snorlax|180/370 slp",
           "|",
           "|upkeep",
           "|turn|5",
           "|",
-          "|move|p2a: Absol|Splash|p2a: Absol",
-          "|-nothing",
+          "|move|p2a: Absol|Aerial Ace|p1a: Snorlax",
+          "|-damage|p1a: Snorlax|108/370 slp",
           "|cant|p1a: Snorlax|slp",
           "|move|p1a: Snorlax|Sleep Talk|p1a: Snorlax",
-          "|move|p1a: Snorlax|Rest|p1a: Snorlax|[from] Sleep Talk",
+          "|move|p1a: Snorlax|Tackle|p2a: Absol|[from] Sleep Talk",
+          "|-crit|p2a: Absol",
+          "|-damage|p2a: Absol|104/218",
           "|",
           "|upkeep",
           "|turn|6"
@@ -315,7 +321,7 @@
           "move",
           "p2a: Absol",
           false,
-          "Splash"
+          "Aerial Ace"
         ],
         [
           "move",
@@ -339,7 +345,7 @@
           "move",
           "p2a: Absol",
           false,
-          "Splash"
+          "Aerial Ace"
         ],
         [
           "cant",
@@ -374,7 +380,7 @@
           "move",
           "p2a: Absol",
           false,
-          "Splash"
+          "Aerial Ace"
         ],
         [
           "upkeep"
@@ -392,7 +398,7 @@
           "move",
           "p2a: Absol",
           false,
-          "Splash"
+          "Aerial Ace"
         ],
         [
           "upkeep"
@@ -405,7 +411,7 @@
           "move",
           "p2a: Absol",
           false,
-          "Splash"
+          "Aerial Ace"
         ],
         [
           "cant",
