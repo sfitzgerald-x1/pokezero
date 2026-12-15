@@ -8,7 +8,6 @@ behaviour on a suspended boundary.
 """
 from __future__ import annotations
 
-import ast
 import hashlib
 from pathlib import Path
 import unittest
@@ -16,7 +15,7 @@ import unittest
 from tests.test_gpu_engine_runswitch_speed_transition_delta import undo as undo_stored_speeds
 
 ROOT = Path(__file__).resolve().parents[1]
-PREVIOUS_TRANSITION_AST_SHA256 = '8b213ef34abc3b26644490698edc8e5b98abb56d0ef657b8bf55c310a6f0d705'  # sha256(ast.dump(transition.py)) before request law
+PREVIOUS_TRANSITION_SHA256 = '565b242dfba91176d539d908d7340e8dfc6f6d29fdfc46c6c59748413aa2cb8a'  # sha256 of transition.py source text before request law
 PREVIOUS_STATE_SHA256 = 'a4e8b505c4ee5e1a0df143c392f5a9f2897bc0f71176ee413e4140c6dc0bf33c'
 
 # (current text, previous text): every edit the request law made, in file order.
@@ -69,8 +68,8 @@ class DeclaredDeltaTests(unittest.TestCase):
     def test_transition_differs_from_its_previous_certification_only_by_the_declared_edits(self):
         # the later, separately declared stored-speed delta is undone first (its own test declares it)
         current = undo_stored_speeds((ROOT / 'gpu_engine/transition.py').read_text())
-        restored_ast = ast.dump(ast.parse(undo(current, TRANSITION_DELTA)))
-        self.assertEqual(hashlib.sha256(restored_ast.encode()).hexdigest(), PREVIOUS_TRANSITION_AST_SHA256)
+        restored = undo(current, TRANSITION_DELTA)
+        self.assertEqual(hashlib.sha256(restored.encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
 
     def test_state_differs_from_its_previous_pin_only_by_the_declared_edits(self):
         current = (ROOT / 'gpu_engine/state.py').read_text()
