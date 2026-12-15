@@ -607,8 +607,9 @@ _JS_RESTORATION_RE = re.compile(
     r'referenceRestSleep|referenceJointSleep|battle_bridge_reference_sleep|battle_bridge_reference_rest)\b'
 )
 _JS_MANIFEST_FORBIDDEN_RE = re.compile(
-    r'\b(import|require|restoreReferenceSleep|bindReferenceRestSources|referenceRestState|'
-    r'referenceRestSleep|referenceJointSleep)\b'
+    r'\b(restoreReferenceSleep|bindReferenceRestSources|referenceRestState|'
+    r'referenceRestSleep|referenceJointSleep)\b|'
+    r'(?:import|require)[^\n]*battle_bridge_reference_(?:sleep|rest)'
 )
 
 

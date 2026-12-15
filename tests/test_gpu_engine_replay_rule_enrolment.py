@@ -173,7 +173,8 @@ def landed_site_problem(pair, row, hand, enrolled, read, markers=None, kernel_wi
         return f'a wire fold names {upstream}, whose row is {kind!r}, not one that reads the law with a witness test'
     marker = markers.get(test)
     if marker is None or marker[0] not in ('wire', 'engine_global'):
-        return f'names {test}, which is not a registered wire-fold or engine-global witness'
+        kind_label = 'engine-global' if pair in _engine_global_rows() else 'wire-fold'
+        return f'names {test}, which is not a registered {kind_label} witness'
     if marker[0] == 'engine_global':
         rows = _engine_global_rows()
         if pair not in rows:
@@ -3183,7 +3184,7 @@ def _v12_upstream_compiled(*, compiled_rules):
 
 
 def _v12_upstream_revision(*, simulator_revision):
-    return 1 if simulator_revision == rr.CHAMPION_REVISION else 0
+    return 0 if simulator_revision == rr.CHAMPION_REVISION else 1
 
 
 def _v12_upstream_varkw(**kwargs):
@@ -4627,7 +4628,8 @@ class V12InventoryAndCommonEnforcementTests(_Isolated):
                 setattr(cls, name, lambda self: None)
 
         attrs['setUpClass'] = _setup
-        cls = type('_V12RosterAll', (unittest.TestCase,), attrs)
+        attrs['__module__'] = mod_name
+        cls = type('T', (unittest.TestCase,), attrs)
         mod_name = '_v12_roster_all_fixture'
         mod = types.ModuleType(mod_name)
         mod.T = cls
@@ -4671,7 +4673,7 @@ class V12InventoryAndCommonEnforcementTests(_Isolated):
 # ---- F6: Coupled sleep-refund route, key projections, dynamic rng/base_abilities & diagnostics tests -------
 
 def _f6_sleep_origins(lines, *, simulator_revision):
-    is_dec = rr.described_rules(simulator_revision).sleep_skipped_time_refund == 'refunded_at_departure'
+    is_dec = rr.described_rules(simulator_revision).sleep_skipped_time_refund == 'refund_at_switch_out'
     pending = any(line == '|pending|' for line in lines)
     if is_dec:
         return {('p1', 'snorlax'): {'rest': True, 'attempt_abilities': ['immunity'], 'attempt_refunds': [0],
@@ -4685,7 +4687,7 @@ def _f6_counter_fold(lines, *, simulator_revision, other_slot=0, force_skipped=N
     from types import MappingProxyType
     from gpu_engine.device_public_worlds import Root
     from pokezero.v5_contract import DecisionAddress
-    is_dec = rr.described_rules(simulator_revision).sleep_skipped_time_refund == 'refunded_at_departure'
+    is_dec = rr.described_rules(simulator_revision).sleep_skipped_time_refund == 'refund_at_switch_out'
     count, skipped = (0, 0) if is_dec else (1, 1)
     if force_skipped is not None:
         skipped = force_skipped
@@ -5126,7 +5128,7 @@ def _real_sleep_joint_proposal(hypotheses, accept=True):
     hyps = tuple(
         rsleep.SleepHypothesis(
             label=name, prior_mass=Fraction(1),
-            events=(rsleep.SleepAttempt(sleep_usable=True), rsleep.SleepReentry()),
+            events=(rsleep.SleepAttempt(early_bird=False, sleep_usable=True, stayed_asleep=True), rsleep.SleepReentry()),
         )
         for name in hypotheses
     )

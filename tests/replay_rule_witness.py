@@ -2112,8 +2112,8 @@ def _refusing_frame(error, code):
 
 
 def _wire_end_to_end(site, callable, upstream, upstream_callable, field, decision, view, expected, args, kwargs,
-                     upstream_args, upstream_kwargs, rules_kwarg, binding_kind, decision_view,
-                     scenario, sha256, build):
+                     upstream_args, upstream_kwargs, rules_kwarg, scenario, sha256, build,
+                     binding_kind='record', decision_view=None):
     from tests import replay_rule_enrolment as table
     if (field, site) not in tuple(getattr(table, 'RAISING_WIRE_ROWS', ())):
         raise WitnessError(f'{site}: the end-to-end form is allowed only for a row in RAISING_WIRE_ROWS')
