@@ -244,9 +244,9 @@ def replay_seat(*, player_id: str, showdown_root: Path, tables_json: str) -> Sea
 
 
 def run_replay(*, showdown_root: Path) -> dict[str, Any]:
+    """Run both seats and return only complete source-bound evidence."""
     from pokezero.search_world import require_undeclared_environment  # the crate's world only
     require_undeclared_environment('scripts/force_switch_prior_replay.py', showdown_root=showdown_root)
-    """Run both seats and return only complete source-bound evidence."""
 
     tables_json = json.dumps(
         build_tables(

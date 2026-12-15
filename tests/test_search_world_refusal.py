@@ -755,7 +755,7 @@ class CliVsEnvironmentMatrixTests(unittest.TestCase):
             with self.subTest(cell=label):
                 self.trap.used.clear()
                 with _env_patch(env_root), \
-                        patch.object(mod, '_load_export_module', side_effect=_GuardAdmitted):
+                        patch.object(mod, 'build_tables', side_effect=_GuardAdmitted):
                     if should_refuse:
                         with self.assertRaises(sw.DeclaredWorldSearchRefused) as caught:
                             mod.run_replay(showdown_root=cli_root)
