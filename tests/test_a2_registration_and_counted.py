@@ -66,10 +66,19 @@ def _minimal_manifest_file(path: Path) -> Path:
         for kind, width in M.KINDS.items()
         for col in range(width)
     }
+    for key in ('own|numeric|63', 'own|numeric|79', 'opponent|numeric|63', 'opponent|numeric|79', 'opponent|numeric|120'):
+        writers[key] = {'D': True, 'W': True, 'P': True}
+    cells = [
+        {'role': 'own', 'kind': 'numeric', 'column': 63, 'names': ['OPP_MOVE_PP_OFFSET']},
+        {'role': 'own', 'kind': 'numeric', 'column': 79, 'names': ['OPP_MOVE_PP_VALID_OFFSET']},
+        {'role': 'opponent', 'kind': 'numeric', 'column': 63, 'names': ['OPP_MOVE_PP_OFFSET']},
+        {'role': 'opponent', 'kind': 'numeric', 'column': 79, 'names': ['OPP_MOVE_PP_VALID_OFFSET']},
+        {'role': 'opponent', 'kind': 'numeric', 'column': 120, 'names': ['ITEM_HELD']},
+    ]
     doc = {
         'schema': M.SCHEMA,
         'december_recipe': 'sm_law3',
-        'recipes': {'sm_law3': {'registered_writers': writers}},
+        'recipes': {'sm_law3': {'registered_writers': writers, 'cells': cells}},
     }
     _write_json(path, doc)
     return path
