@@ -1532,8 +1532,8 @@ class ContractSimulatorRevisionReplayTests(unittest.TestCase):
                 PythonBackend(dec, config=plain_cfg, battle_id='b1', owner='p1', stream_id=0)
 
     def test_python_backend_dual_revision_sleep_talk_pressure_parity(self):
-        """Replay N35's Sleep Talk/Pressure fixture through PythonBackend under both April and
-        December contracts and compare against the committed April/December goldens."""
+        """Replay the Sleep Talk/Pressure fixture through PythonBackend under both April and
+        December contracts and verify the belief ledger matches each revision's golden."""
         from pokezero import local_showdown
         from pokezero.live_protocol_actor import PythonBackend
 
@@ -1734,8 +1734,8 @@ class ProtocolPlayNotRefusedTests(unittest.TestCase):
                 env.close()
 
     def test_april_champion_owning_service_factory_requires_no_december_declaration(self):
-        """Captain's Ruling 5(c): loading and serving the April champion's owning-service factory
-        stays free of any December mechanics requirement."""
+        """Verify loading and serving the April champion's owning-service factory stays free
+        of any December mechanics requirement under both jax-owning and python-owning paths."""
         from pokezero.live_protocol_bridge import OwningActorFactory
         champ = ActorContract.champion()
         self.assertIsNone(champ.set_source)
