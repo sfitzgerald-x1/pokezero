@@ -166,7 +166,7 @@ function makeWishHandlers(battle, p1, p2) {
   const {battle, p1, p2} = makeWishBattle();
   const hs = makeWishHandlers(battle, p1, p2);
   const origFindBase = battle.findSideEventHandlers.bind(battle);
-  battle.findSideEventHandlers = (side, cb, gk, active) => (cb === 'onResidual' && active ? [hs[side.n]] : origFindBase(side, cb, gk, active));
+  battle.findSideEventHandlers = (side, cb, gk, active) => (cb === 'onResidual' && active ? [hs[side.n]] : cb === 'onSideResidual' ? [] : origFindBase(side, cb, gk, active));
   events = [];
   control = makeTape('wish:baseline');
   battle.fieldEvent('Residual');
@@ -180,7 +180,7 @@ function runNeg(name, mutator) {
   const {battle, p1, p2} = makeWishBattle();
   const hs = makeWishHandlers(battle, p1, p2);
   const origFind = battle.findSideEventHandlers.bind(battle);
-  battle.findSideEventHandlers = (side, cb, gk, active) => (cb === 'onResidual' && active ? [hs[side.n]] : origFind(side, cb, gk, active));
+  battle.findSideEventHandlers = (side, cb, gk, active) => (cb === 'onResidual' && active ? [hs[side.n]] : cb === 'onSideResidual' ? [] : origFind(side, cb, gk, active));
   let cleanup = null;
   try {
     cleanup = mutator(battle, p1, p2, hs) || null;
