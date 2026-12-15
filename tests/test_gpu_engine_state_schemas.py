@@ -258,9 +258,11 @@ class HistoricalTruantTests(unittest.TestCase):
         return lay
 
     def test_historical_native_truant_binds_volatile_and_loafs_in_step(self):
+        import jax
         import jax.numpy as j
         from gpu_engine import transition
 
+        to_device = lambda state: jax.tree.map(j.asarray, state)
         table = self._truant_table()
         # 1. Ordinary move (Slack Off): restored historical active Slaking with truant_loaf=True, volatile=0 must loaf.
         base = self._live_slaking(move_id=2, ability=1, base_ability=1, truant_loaf=True, volatile=0)
@@ -269,7 +271,7 @@ class HistoricalTruantTests(unittest.TestCase):
                 restored = g.decode_state(self._packet_from(base, fields), self._layout_for(fields))
                 self.assertEqual(int(restored.volatile[0, 0, 0]), TRUANT)
                 self.assertTrue(bool(restored.truant_loaf[0, 0, 0]))
-                after_loaf = transition.step(restored, j.array([[0, 0]]), table).state
+                after_loaf = transition.step(to_device(restored), j.array([[0, 0]]), table).state
                 self.assertEqual((int(after_loaf.hp[0, 0, 0]), int(after_loaf.pp[0, 0, 0, 0]),
                                   bool(after_loaf.truant_loaf[0, 0, 0]),
                                   int(after_loaf.volatile[0, 0, 0]) & TRUANT), (100, 8, False, 0))
@@ -282,7 +284,7 @@ class HistoricalTruantTests(unittest.TestCase):
         raw = {name: np.asarray(getattr(base, name))[0].tolist() for name in g.PRE_SUSPENSION_FIELDS}
         batched = ordinary_panel._batched(raw)
         self.assertEqual(int(batched.volatile[0, 0, 0]), TRUANT)
-        after_panel = transition.step(batched, j.array([[0, 0]]), table).state
+        after_panel = transition.step(to_device(batched), j.array([[0, 0]]), table).state
         self.assertEqual((int(after_panel.hp[0, 0, 0]), int(after_panel.pp[0, 0, 0, 0])), (100, 8))
 
         # 3. Pursuit: restored historical loafing Slaking must NOT intercept a switching foe.
@@ -290,7 +292,7 @@ class HistoricalTruantTests(unittest.TestCase):
         restored_p = g.decode_state(
             self._packet_from(pursuit_base, g.PRE_SUSPENSION_FIELDS), self._layout_for(g.PRE_SUSPENSION_FIELDS))
         self.assertEqual(int(restored_p.volatile[0, 0, 0]), TRUANT)
-        after_p = transition.step(restored_p, j.array([[0, 4]]), table).state
+        after_p = transition.step(to_device(restored_p), j.array([[0, 4]]), table).state
         self.assertEqual(int(after_p.pp[0, 0, 0, 0]), 8)
         self.assertEqual(int(after_p.hp[0, 1, 0]), 1000)
         self.assertFalse(bool(after_p.truant_loaf[0, 0, 0]))
@@ -300,7 +302,7 @@ class HistoricalTruantTests(unittest.TestCase):
         #    decode_state preserves volatile=0 verbatim and the December step ACTS (proving step reads the bit).
         current_split = g.decode_state(self._packet_from(base, g.STATE_FIELDS), self._layout_for(g.STATE_FIELDS))
         self.assertEqual(int(current_split.volatile[0, 0, 0]), 0)
-        after_split = transition.step(current_split, j.array([[0, 0]]), table).state
+        after_split = transition.step(to_device(current_split), j.array([[0, 0]]), table).state
         self.assertEqual((int(after_split.hp[0, 0, 0]), int(after_split.pp[0, 0, 0, 0])), (600, 7))
 
         # 5. Other volatile bits (LEECH_SEED | ATTRACT) are preserved alongside the newly bound TRUANT bit.
