@@ -16,6 +16,9 @@ usage (from the repository root, with both verified simulator checkouts and Node
   rule (hazard_ko_source_cleanup) separates.
 - The two infatuation clean-up sites' invariance record: tests/truant_two_state_witness.cjs on both checkouts, plus
   two controls derived from the December record.
+- The Truant protocol-world wire-fold record: Showdown's BattleStream owning wire for a repeat-copy Truant battle on
+  both checkouts, at the Turn 5 decision where the opposing holder's phase is determined at April and unknown at
+  December.
 - The admitted December set list (data/random-battles/gen3/sets.json), copied byte for byte.
 """
 import argparse
@@ -190,11 +193,133 @@ def invariance(out, node, roots):
         provenance=dict(tool, change='holder hp 0'), inputs=fainted)))
 
 
+WIRE_FOLD_FILE = 'truant_protocol_world.wire_fold.json'
+WIRE_FOLD_TEAMS = (
+    ('tyranitar', 'gardevoir', 'shedinja', 'starmie', 'skarmory', 'swampert'),
+    ('slaking', 'blissey', 'metagross', 'snorlax', 'zapdos', 'gengar'),
+)
+WIRE_FOLD_SCRIPT = (
+    ('switch Gardevoir', 'move earthquake'),
+    ('move calmmind', 'move earthquake'),
+    ('switch Shedinja', 'move earthquake'),
+    ('switch Gardevoir', ''),
+    ('move calmmind', 'switch Blissey'),
+)
+WIRE_FOLD_SEED = [1, 2, 3, 4]
+WIRE_FOLD_JS = r"""
+const path = require("node:path");
+const root = process.argv[1];
+const cfg = JSON.parse(process.argv[2]);
+const {BattleStream, getPlayerStreams} = require(path.join(root, "dist/sim/index.js"));
+(async () => {
+  const bs = new BattleStream();
+  const streams = getPlayerStreams(bs);
+  const p2Lines = [];
+  const p1Reqs = [], p2Reqs = [];
+  let done = false;
+  const waiters = [];
+  const notify = () => { while (waiters.length) waiters.shift()(); };
+  const readStream = async (name, stream) => {
+    for await (const chunk of stream) {
+      for (const line of chunk.split("\n")) {
+        if (!line) continue;
+        if (name === "p2") p2Lines.push(line);
+        if (line.startsWith("|request|")) {
+          const req = JSON.parse(line.slice(9));
+          if (name === "p1") p1Reqs.push(req);
+          if (name === "p2") p2Reqs.push(req);
+          notify();
+        }
+      }
+    }
+    done = true;
+    notify();
+  };
+  readStream("p1", streams.p1);
+  readStream("p2", streams.p2);
+  await streams.omniscient.write(
+    `>start ${JSON.stringify({formatid: "gen3randombattle", seed: cfg.seed, strictChoices: true})}\n` +
+    `>player p1 ${JSON.stringify({name: "p1", team: cfg.p1})}\n` +
+    `>player p2 ${JSON.stringify({name: "p2", team: cfg.p2})}`
+  );
+  const waitFor = async (pred) => {
+    while (!pred() && !done) await new Promise(res => waiters.push(res));
+  };
+  let i1 = 0, i2 = 0;
+  for (const [c1, c2] of cfg.script) {
+    await waitFor(() => p1Reqs.length > i1 && p2Reqs.length > i2);
+    const req1 = p1Reqs[i1++], req2 = p2Reqs[i2++];
+    if (!req1.wait) await streams.p1.write(c1);
+    if (!req2.wait) await streams.p2.write(c2);
+  }
+  await waitFor(() => p2Reqs.length > i2);
+  let count = 0, cut = p2Lines.length;
+  for (let k = 0; k < p2Lines.length; k++) {
+    if (p2Lines[k].startsWith("|request|")) {
+      if (count === i2) { cut = k + 1; break; }
+      count++;
+    }
+  }
+  process.stdout.write(JSON.stringify({turn: bs.battle.turn, lines: p2Lines.slice(0, cut)}) + "\n");
+  process.exit(0);
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+
+
+def _pack_first_variants(raw, species_list):
+    from pokezero.determinization import _fixture_from_variant_payload
+    from pokezero.showdown_fixture import pack_team
+    fixtures = []
+    for sp in species_list:
+        variant = raw.universe_for(sp).variants[0]
+        gender = raw.species_metadata[sp].get('gender') or 'M'
+        fixtures.append(_fixture_from_variant_payload(
+            variant.to_summary(), fallback_species=sp, set_source=raw, gender=gender))
+    return pack_team(fixtures)
+
+
+def wire_fold(out, node, roots):
+    from pokezero.randbat import load_gen3_randbat_source_cached
+    records = {}
+    for revision in (APRIL, DECEMBER):
+        raw = load_gen3_randbat_source_cached(roots[revision])
+        cfg = dict(
+            seed=WIRE_FOLD_SEED,
+            p1=_pack_first_variants(raw, WIRE_FOLD_TEAMS[0]),
+            p2=_pack_first_variants(raw, WIRE_FOLD_TEAMS[1]),
+            script=[list(step) for step in WIRE_FOLD_SCRIPT],
+        )
+        done = subprocess.run([node, '-e', WIRE_FOLD_JS, roots[revision], json.dumps(cfg)], cwd=ROOT,
+                              capture_output=True, text=True, check=True, timeout=600)
+        rec = json.loads(done.stdout)
+        lines = [line for line in rec['lines'] if not line.startswith(MASKED_PREFIXES)]
+        records[revision] = dict(
+            provenance=dict(
+                revision=revision,
+                battle='truant_repeat_residual_faint_randbat',
+                owner='p2',
+                turn=int(rec['turn']),
+                tool=f'Showdown BattleStream (gen3randombattle) at the verified checkout ({SCRIPT})',
+            ),
+            inputs=dict(
+                revision=revision,
+                owner=1,
+                battle_id='truant-wire-fold',
+                stream_id=1,
+                decision_index=4,
+                seed=7,
+                lines=lines,
+            ),
+        )
+    write(out, WIRE_FOLD_FILE, dict(field='truant_state', records=records))
+
+
 def record(out):
     roots = {APRIL: os.environ['POKEZERO_SHOWDOWN_ROOT'], DECEMBER: os.environ['POKEZERO_ENGINE_SHOWDOWN_ROOT']}
     node = os.environ.get('A_NODE') or shutil.which('node') or 'node'
     shutil.copyfile(Path(roots[DECEMBER]) / 'data/random-battles/gen3/sets.json', out / 'gen3-sets-24c80eef.json')
     invariance(out, node, roots)
+    wire_fold(out, node, roots)
     kernel(out, node, roots)
     coincident(out, node, roots)
 
