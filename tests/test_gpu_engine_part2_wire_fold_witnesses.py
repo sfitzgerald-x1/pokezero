@@ -13,7 +13,7 @@ or an unauthenticated record refuses.
 from __future__ import annotations
 
 from dataclasses import fields, is_dataclass, replace
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 import unittest
 
 import numpy as np
@@ -192,7 +192,10 @@ class SwitchEvidenceRulesSignatureTests(unittest.TestCase):
             public_switch_evidence.queues_without_trigger()
         with self.assertRaises(ValueError):
             public_switch_evidence.compile_switch_evidence(source, species, abilities)
-        forged = tuple(rr.described_rules(apr))
+        forged = SimpleNamespace(
+            revision=apr,
+            entry_ability_after_hazard_ko=rr.described_rules(apr).entry_ability_after_hazard_ko,
+        )
         with self.assertRaises(rr.ReplayRuleError):
             public_switch_evidence.queues_without_trigger(rules=forged)
         with self.assertRaises(rr.ReplayRuleError):
