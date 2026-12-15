@@ -5491,6 +5491,7 @@ class F9F10PhaseDTransformRouteTests(_Isolated):
         return spec
 
     def _run(self, spec=None, *, name='f9_ok.json', compile_extra=None, expected_dec=2, **input_flags):
+        from tests import replay_rule_enrolment as table
         inputs = dict(lines=list(self._LINES), **input_flags)
         c_inputs = dict(seed=1, **(compile_extra or {}))
         digest = self.write(name, {'field': 'pressure_extra_pp', 'inputs': inputs, 'compile_inputs': c_inputs})
