@@ -45,6 +45,9 @@ SITE_REF_SLEEP = 'src/pokezero/mcts_eval/reference_sleep.py'
 
 PHASE_D_SCENARIO = 'sleep_wire_phase_d_origin.json'
 PHASE_D_SHA256 = 'd4d13834f9332bafbe5729125ad0e2f7e6501d36b1844a1dd580c24bcc6f1ca6'
+# The fold's sleep column for one counted sleep turn, min(1, count/5) in float32, as an exact Python float: the view
+# reports the observed column unrounded, so only this exact value matches.
+SLEEP_COL_ONE_TURN = 0.20000000298023224
 
 SHOWDOWN_SCENARIO = 'sleep_projection_showdown.json'
 SHOWDOWN_SHA256 = '2490b33f26494cbe09cd953943c1b7c8f4124bdbcdcc0acf86886ffd83796f5a'
@@ -568,7 +571,7 @@ def _fold_recorded_snorlax_sleep_columns(ctx_tables, rev: str) -> dict:
             for slot in range(6):
                 if int(mons.encounter[0, side, slot]) > 0:
                     sp = names[int(mons.species[0, side, slot])].lower()
-                    by_species[f'p{side + 1}:{sp}'] = round(float(num[0, side, slot, col0]), 6)
+                    by_species[f'p{side + 1}:{sp}'] = float(num[0, side, slot, col0])
         return by_species
 
     dep = _run_prefix(dep_lines, snorlax_active=False)
@@ -841,7 +844,7 @@ class Part2SleepWitnessTests(unittest.TestCase):
             APRIL: {
                 'refund_at_departure': False,
                 'simulator_revision': APRIL,
-                'snorlax_sleep_col_at_departure': 0.2,
+                'snorlax_sleep_col_at_departure': SLEEP_COL_ONE_TURN,
                 'gardevoir_sleep_col_at_departure': 0.0,
                 'absol_sleep_col_at_departure': 0.0,
                 'snorlax_sleep_col_after_return': 0.0,
@@ -916,6 +919,55 @@ class Part2SleepWitnessBrokenControlNegatives(unittest.TestCase):
         )
         with self.assertRaises(witness.WitnessError):
             dec(lambda self: None)(self)
+
+    def test_public_context_wire_rejects_a_fractionally_wrong_sleep_column(self):
+        """The view's sleep column is compared exactly: a value one float32 step away, or a rounded-looking 0.25, is
+        refused, so no rounding of the observed column can let a wrong value pass."""
+        import numpy as np
+        self.assertEqual(SLEEP_COL_ONE_TURN, float(np.float32(1) / np.float32(5)))
+        near = float(np.nextafter(np.float32(SLEEP_COL_ONE_TURN), np.float32(1)))
+        for wrong in (near, 0.25, 0.2):
+            with self.subTest(wrong=wrong):
+                dec = witness.wire_fold_witness(
+                    SITE_CONTEXT,
+                    callable='gpu_engine.public_context.compile_context',
+                    upstream=UP_SLEEP,
+                    upstream_callable='gpu_engine.public_sleep.compile_sleep',
+                    field=FIELD,
+                    decision='sleep_tables',
+                    decision_view='sleep_tables_refund_rule',
+                    view='context_sleep_rule',
+                    rules_kwarg='simulator_revision',
+                    binding_kind='revision',
+                    build_static='public_context_sleep_static',
+                    build_binding='public_context_sleep_binding',
+                    scenario=PHASE_D_SCENARIO,
+                    sha256=PHASE_D_SHA256,
+                    expected={
+                        APRIL: {
+                            'refund_at_departure': False,
+                            'simulator_revision': APRIL,
+                            'snorlax_sleep_col_at_departure': wrong,
+                            'gardevoir_sleep_col_at_departure': 0.0,
+                            'absol_sleep_col_at_departure': 0.0,
+                            'snorlax_sleep_col_after_return': 0.0,
+                            'gardevoir_sleep_col_after_return': 0.0,
+                            'absol_sleep_col_after_return': 0.0,
+                        },
+                        DECEMBER: {
+                            'refund_at_departure': True,
+                            'simulator_revision': DECEMBER,
+                            'snorlax_sleep_col_at_departure': 0.0,
+                            'gardevoir_sleep_col_at_departure': 0.0,
+                            'absol_sleep_col_at_departure': 0.0,
+                            'snorlax_sleep_col_after_return': 0.0,
+                            'gardevoir_sleep_col_after_return': 0.0,
+                            'absol_sleep_col_after_return': 0.0,
+                        },
+                    },
+                )
+                with self.assertRaises((witness.WitnessError, AssertionError)):
+                    dec(lambda self: None)(self)
 
     def test_public_context_wire_rejects_broken_static_and_wrong_binding(self):
         # 1) Wrong-revision binding holder must be refused
