@@ -1618,7 +1618,10 @@ class PairObserver:
             consistent.append(same)
             for name in ('numeric_features', 'categorical_ids', 'token_type_ids', 'attention_mask', 'legal_action_mask'):
                 views[seat][name] = np.asarray(out.frames[name][seat])
+        from types import SimpleNamespace
         self.pending = dict(state=_host_state(carry.state), engine_state_sha256=_tree_digest(carry.state),
+            # D's knocked-off mark lives on engine State (state.py item_knocked, by physical slot), for facts_D.
+            knocked_state=SimpleNamespace(item_knocked=np.asarray(carry.state.item_knocked)),
             successor_carry_sha256=successor,
             successor=self.lane.successor_host,
             pre=jax.device_get(carry) if _PERSIST['dir'] is not None else None,
@@ -1846,7 +1849,8 @@ class PairObserver:
         facts_d = tuple(a2_facts.facts_D(pending['trackers'], pending['observations'][o], o, self.physical_species,
                                          self.vocab, rd.catalog, item_held_written=law_on,
                                          legal=lane_identities(pending['observations'][o], request[o], d_name(o)),
-                                         request=request[o], base_moves=self.base_moves[o])
+                                         request=request[o], base_moves=self.base_moves[o],
+                                         state=pending['knocked_state'])
                         for o in (0, 1))
         facts_w = []
         for o in (0, 1):
@@ -1909,7 +1913,8 @@ class PairObserver:
         for o in (0, 1):
             facts_d.append(a2_facts.facts_D(trackers, view_arrays(observations[o]), o, self.physical_species,
                                             self.vocab, rd.catalog, item_held_written=law_on,
-                                            request=self.last_request[o], base_moves=self.base_moves[o]))
+                                            request=self.last_request[o], base_moves=self.base_moves[o],
+                                            state=jax.device_get(carry.state)))
             fed_terminal = project_channel(lines[o], self.removed_kinds)
             refusal = self.streams[o].feed(fed_terminal)
             self.w_lifecycle[o]['events'].append(dict(event='feed_terminal', step=int(step), lines=len(fed_terminal),
