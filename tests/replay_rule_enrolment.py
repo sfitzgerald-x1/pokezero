@@ -929,7 +929,7 @@ HAND = {
 UNVERIFIED = 'P-kernel, unverified'
 KERNEL_WITNESSES = {
     'encore_without_queued_move': ('part1_encore_without_queued_move_witness.json', '37c2415030c86625cfd9fe1f3d764a96ade5aadfd5f37ba5503989f2f41481a8', 'no_extra_turn'),
-    'entry_ability_after_hazard_ko': ('entry_ability_after_hazard_ko.json', 'd07db8bda0ff0aa132fa6b4d1e89b72b9d99611fd7e5d0bef437a1ea08c64562', 'targets_replacement'),
+    'entry_ability_after_hazard_ko': ('entry_ability_after_hazard_ko.json', 'dd1561c26ffb76ced83319687590236095789970f6ca735405f0aaf64a91374e', 'targets_replacement'),
     'forecast_with_suppressor': ('forecast_with_suppressor.json', '8018d70ab3a2299f8b1ee6f47885186ef16e565c8fc0fcb9d9ae27648337cac3', 'reformed_after_entry_hazard'),
     'grudge_source': ('census', 'tests/fixtures/kernel_witness/gen3-sets-24c80eef.json', 'cffa624ce30795754307b805a81ca65736c3de1416cd96dc6ff1c02c1cbfaa19'),
     'hazard_ko_source_cleanup': ('hazard_ko_source_cleanup.json', '14f650cfd65cf892ed5137da093931752aa1b40e61136300878454dd41c69a17', 'next_update'),
