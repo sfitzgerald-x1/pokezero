@@ -197,7 +197,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         result: dict[str, Any] = {"crate_import": False, "native_leaf_model": False}
         try:
             from pokezero.search_world import require_undeclared_environment  # the crate's world only
-            require_undeclared_environment('scripts/run_mcts_depth_eval.py')
+            require_undeclared_environment('scripts/run_mcts_depth_eval.py', showdown_root=args.showdown_root)
             import pokezero_search  # noqa: PLC0415
 
             result["crate_import"] = True

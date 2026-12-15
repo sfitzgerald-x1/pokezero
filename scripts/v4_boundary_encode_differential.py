@@ -112,9 +112,6 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 import numpy  # noqa: E402
-from pokezero.search_world import require_undeclared_environment  # the crate's world only
-require_undeclared_environment('scripts/v4_boundary_encode_differential.py')
-import pokezero_search  # noqa: E402
 
 import engine_build_fingerprint as fingerprint  # noqa: E402
 import golden_encoder_backends as backends  # noqa: E402
@@ -261,6 +258,8 @@ def native_build_identity() -> dict[str, Any]:
     identity has to come from the artifact itself. The extension sha256 does move: it is the
     compiled ``.so``.
     """
+    import pokezero_search  # noqa: PLC0415
+
     identity: dict[str, Any] = {
         "package": getattr(pokezero_search, "__file__", None),
         "version": getattr(pokezero_search, "__version__", None),
@@ -453,6 +452,8 @@ def run_gate(
 ) -> dict[str, Any]:
     if seats not in {"both", "requested"}:
         raise ValueError("seats must be 'both' or 'requested'")
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/v4_boundary_encode_differential.py', showdown_root=showdown_root)
     spec = observation_spec_for_schema(OBSERVATION_SCHEMA_VERSION_V4)
     header = _v4_header(spec)
     tables = exporter.build_tables(
@@ -475,7 +476,9 @@ def run_gate(
         )
 
     python_backend = backends.PythonReferenceBackend(showdown_root=showdown_root, header=header)
-    rust_backend = backends.RustBackend(tables_json=tables_json, header=header)
+    rust_backend = backends.RustBackend(
+        tables_json=tables_json, header=header, showdown_root=showdown_root
+    )
 
     env = LocalShowdownEnv(
         LocalShowdownConfig(
