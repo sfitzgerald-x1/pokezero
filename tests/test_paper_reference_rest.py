@@ -36,7 +36,7 @@ class ReferenceSleepRevisionAdmissionTests(unittest.TestCase):
 
     def materialize(self, server, source, **kwargs):
         from types import SimpleNamespace as NS
-        env = NS(_simulator_revision=server)
+        env = NS(_simulator_revision=server, _reads_declared_source=lambda: False)
         state = NS(belief_engine=NS(simulator_revision=source), observation_format_id="gen9randombattle")
         LocalShowdownEnv.materialize_public_world(env, state=state, start_override=None, seed=1, **kwargs)
 
@@ -58,7 +58,7 @@ class ReferenceSleepRevisionAdmissionTests(unittest.TestCase):
         with self.assertRaisesRegex(LocalShowdownError, "matching source observation format"):
             from types import SimpleNamespace as NS
             LocalShowdownEnv.materialize_public_world(
-                NS(_simulator_revision=DECEMBER),
+                NS(_simulator_revision=DECEMBER, _reads_declared_source=lambda: False),
                 state=NS(belief_engine=NS(simulator_revision=DECEMBER), observation_format_id="a", format_id="b"),
                 start_override=None, seed=1)
 
