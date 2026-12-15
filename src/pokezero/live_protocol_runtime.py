@@ -92,8 +92,10 @@ def catalog_identity(catalog) -> str:
     revision of its move ledger's replay rules (MoveTables.rules, exactly a registry record)."""
     import json
     import numpy as np
-    from gpu_engine.public_moves import require_ledger_rules
-    rules = require_ledger_rules(catalog.moves.device.rules)
+    from gpu_engine.v4_encoder import catalog_rules
+    # The catalog's one admitted rules record: every rule alias the fold, the tendency and the belief features consume
+    # holds it (catalog_rules authenticates the catalog), so the identity names the rules actually replayed.
+    rules = catalog_rules(catalog)
     payload = dict(catalog_binding=np.asarray(catalog.binding).tolist(), replay_rules_sha256=rules.digest,
                    replay_rules_revision=rules.revision)
     return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(',', ':')).encode()).hexdigest()

@@ -158,7 +158,7 @@ def take_declaration(metadata,*,contract,catalog):
     if contract.self_moves==declared and bool(getattr(catalog.masks,'self_moves',False))==declared:return contract,catalog
     v4_encoder.check_catalog(catalog)
     contract=replace(contract,self_moves=declared)
-    catalog=v4_encoder.compile_encoder(catalog.source,catalog.dex,catalog.vocabulary,simulator_revision=catalog.moves.device.rules.revision,checkpoint_sha256=catalog.checkpoint_sha256,
+    catalog=v4_encoder.compile_encoder(catalog.source,catalog.dex,catalog.vocabulary,simulator_revision=v4_encoder.catalog_rules(catalog).revision,checkpoint_sha256=catalog.checkpoint_sha256,
         feature_masks=contract.encoder_masks())
     return contract,catalog
 
@@ -303,7 +303,9 @@ def load_factory(archive,*,catalog,contract,expected_archive_sha256,expected_che
         raise ValueError('same explicit v5 archive/config/source/encoder namespace required')
     # The catalog's move ledger must replay the contract's own world: refuse rules of another revision.
     from .public_moves import require_simulator_revision
-    require_simulator_revision(catalog.moves.device.rules,contract.showdown_revision,world="the serving contract's Showdown checkout")
+    # catalog_rules: the authenticated catalog's one record, held by every rule alias it consumes, not one alias's.
+    from .v4_encoder import catalog_rules
+    require_simulator_revision(catalog_rules(catalog),contract.showdown_revision,world="the serving contract's Showdown checkout")
     adapter=observation.compile_adapter(catalog,model_config=config)
     # JAX arrays are immutable. No mutable NumPy tensor can drift underneath a
     # cached inference closure after the original archive digest check.
