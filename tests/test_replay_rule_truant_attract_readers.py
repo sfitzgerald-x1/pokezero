@@ -723,5 +723,43 @@ def simulator_checkouts_any():
     return next(iter(W.simulator_checkouts().values()))
 
 
+
+class TruantWireFoldTests(unittest.TestCase):
+    """truant_state at the protocol world: it has no Truant rule of its own. Its Truant phase is engine_world's
+    decision (_truant_volatile_decision, which reads the registry), folded into the world's state by map_spec, which
+    the protocol world calls by name. With the phase unknown, the April record keeps the legacy proxy (a holder that
+    loafs) and the December record refuses (truant_phase_unknown); the fold writes the clock and the volatile together
+    for the first and never runs for the second."""
+
+    @W.wire_fold_witness('gpu_engine/phase_d_protocol_world.py', 'gpu_engine.v5_hypothetical_state.map_spec',
+                         'src/pokezero/engine_world.py', 'pokezero.engine_world._truant_volatile_decision', 'truant_state')
+    def test_protocol_world_folds_engine_worlds_truant_decision(self):
+        from dataclasses import replace
+        import numpy as np
+        from pokezero import engine_world
+        from gpu_engine import v5_hypothetical_state as mapping
+        from gpu_engine.state import TRUANT
+        from tests.test_gpu_engine_v5_public_world import TypedMappingTests
+        spec, metadata = TypedMappingTests().fixture()
+        args = dict(metadata=metadata, seed=7, turn=2, active_turns=(1, 1), happiness=((255,), (255,)))
+
+        def decide(up, record):
+            try:
+                return up({'truantPhase': None}, True, holder=True, replay_rules=record, slot='p1')
+            except engine_world.EngineWorldUnsupported as refused:
+                return refused.reason
+
+        def fold(site, decision, fixed):
+            if isinstance(decision, str):
+                return decision                       # the world refuses; the fold never runs
+            held = replace(fixed, side_one=replace(fixed.side_one, volatile_statuses=('truant',) if decision else ()))
+            state = site(held, **args).state
+            return (bool(np.asarray(state.truant_loaf)[0, 0, 0]), bool(int(np.asarray(state.volatile)[0, 0, 0]) & TRUANT))
+
+        return W.WireFoldCase(
+            site_function=mapping.map_spec, upstream_function=engine_world._truant_volatile_decision,
+            decide=decide, fold=fold, fixed=spec,
+            expected={APRIL: (True, True), DECEMBER: 'truant_phase_unknown'})
+
 if __name__ == '__main__':
     unittest.main()
