@@ -35,14 +35,14 @@ V4_SITE = 'gpu_engine/v4_encoder.py'
 ITEMS_UPSTREAM = 'gpu_engine/public_items.py'
 
 SWITCH_IN_SCENARIO = 'part1_knocked_off_item_wire_fold_switch_in.json'
-SWITCH_IN_SHA256 = '00a6a6e20b29d11b7717b346df49e5096f11b1e2f724d8487f71975849ab07c9'
+SWITCH_IN_SHA256 = 'fec4577f6efd2894e6354ca923502729e6501eb426797e015a45de6a6407628d'
 
 _VOCAB_SPECIES = ('_none', 'banette', 'kecleon', 'skarmory', 'snorlax', 'gardevoir')
 _VOCAB_TYPES = ('_none', 'normal', 'ghost', 'steel', 'flying', 'psychic', 'dark', 'electric', 'ground')
 _VOCAB_ABILITIES = ('_none', 'insomnia', 'colorchange', 'keeneye', 'immunity', 'synchronize')
 _VOCAB_ITEMS = ('_none', 'leftovers', 'choiceband', 'lumberry')
 _VOCAB_MOVES = (
-    '_none', 'knockoff', 'thunderwave', 'splash', 'protect', 'trick', 'return', 'shadowball',
+    '_none', 'knockoff', 'thunderwave', 'amnesia', 'agility', 'protect', 'trick', 'return', 'shadowball',
     'whirlwind', 'spikes', 'bodyslam', 'rest', 'calmmind', 'psychic', 'recover', 'struggle',
 )
 _SP_ID = {n: i for i, n in enumerate(_VOCAB_SPECIES)}
@@ -81,7 +81,8 @@ def _build_source_dex_vocab():
     move_defs = {
         'knockoff':    ('Knock Off', 'Dark', 'Special', 'Special', 20, 100, 0, False, False, False, None, {}, 'normal', False, 32),
         'thunderwave': ('Thunder Wave', 'Electric', 'Status', 'Status', 0, 100, 0, False, False, False, 'par', {}, 'normal', False, 32),
-        'splash':      ('Splash', 'Normal', 'Status', 'Status', 0, True, 0, False, False, False, None, {}, 'self', False, 64),
+        'amnesia':     ('Amnesia', 'Psychic', 'Status', 'Status', 0, True, 0, False, False, False, None, {'spd': 2}, 'self', False, 32),
+        'agility':     ('Agility', 'Psychic', 'Status', 'Status', 0, True, 0, False, False, False, None, {'spe': 2}, 'self', False, 48),
         'protect':     ('Protect', 'Normal', 'Status', 'Status', 0, True, 3, False, False, False, None, {}, 'self', False, 16),
         'trick':       ('Trick', 'Psychic', 'Status', 'Status', 0, 100, 0, False, False, False, None, {}, 'normal', False, 16),
         'return':      ('Return', 'Normal', 'Physical', 'Physical', 102, 100, 0, False, False, False, None, {}, 'normal', False, 32),
@@ -100,21 +101,21 @@ def _build_source_dex_vocab():
 
     variants = {
         'banette': Gen3RandbatSpeciesUniverse('Banette', 80, (
-            Gen3RandbatVariant('banette-0', 'src', 'Banette', 'src', 80, ('knockoff', 'thunderwave', 'splash', 'protect'), 'Insomnia', 'Leftovers'),
+            Gen3RandbatVariant('banette-0', 'src', 'Banette', 'src', 80, ('knockoff', 'thunderwave', 'calmmind', 'protect'), 'Insomnia', 'Leftovers'),
         )),
         'kecleon': Gen3RandbatSpeciesUniverse('Kecleon', 80, (
-            Gen3RandbatVariant('kecleon-0', 'src', 'Kecleon', 'src', 80, ('trick', 'splash', 'return', 'shadowball'), 'Color Change', 'Choice Band'),
+            Gen3RandbatVariant('kecleon-0', 'src', 'Kecleon', 'src', 80, ('trick', 'protect', 'return', 'shadowball'), 'Color Change', 'Choice Band'),
         )),
         'skarmory': Gen3RandbatSpeciesUniverse('Skarmory', 80, (
-            Gen3RandbatVariant('skarmory-0', 'src', 'Skarmory', 'src', 80, ('whirlwind', 'splash', 'protect', 'spikes'), 'Keen Eye', 'Leftovers'),
+            Gen3RandbatVariant('skarmory-0', 'src', 'Skarmory', 'src', 80, ('whirlwind', 'agility', 'spikes', 'rest'), 'Keen Eye', 'Leftovers'),
         )),
         'snorlax': Gen3RandbatSpeciesUniverse('Snorlax', 80, (
-            Gen3RandbatVariant('snorlax-0', 'src', 'Snorlax', 'src', 80, ('splash', 'bodyslam', 'protect', 'rest'), 'Immunity', 'Leftovers'),
-            Gen3RandbatVariant('snorlax-1', 'src', 'Snorlax', 'src', 80, ('splash', 'bodyslam', 'protect', 'rest'), 'Immunity', 'Lum Berry'),
-            Gen3RandbatVariant('snorlax-2', 'src', 'Snorlax', 'src', 80, ('splash', 'bodyslam', 'protect', 'rest'), 'Immunity', 'Choice Band'),
+            Gen3RandbatVariant('snorlax-0', 'src', 'Snorlax', 'src', 80, ('amnesia', 'bodyslam', 'protect', 'rest'), 'Immunity', 'Leftovers'),
+            Gen3RandbatVariant('snorlax-1', 'src', 'Snorlax', 'src', 80, ('amnesia', 'bodyslam', 'protect', 'rest'), 'Immunity', 'Lum Berry'),
+            Gen3RandbatVariant('snorlax-2', 'src', 'Snorlax', 'src', 80, ('amnesia', 'bodyslam', 'protect', 'rest'), 'Immunity', 'Choice Band'),
         )),
         'gardevoir': Gen3RandbatSpeciesUniverse('Gardevoir', 80, (
-            Gen3RandbatVariant('gardevoir-0', 'src', 'Gardevoir', 'src', 80, ('splash', 'calmmind', 'psychic', 'recover'), 'Synchronize', 'Leftovers'),
+            Gen3RandbatVariant('gardevoir-0', 'src', 'Gardevoir', 'src', 80, ('calmmind', 'psychic', 'recover', 'protect'), 'Synchronize', 'Leftovers'),
         )),
     }
     raw_source = Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle', 3, None, None, None, 'knocked-wire-fold'), variants)

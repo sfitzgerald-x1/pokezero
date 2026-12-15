@@ -48,9 +48,9 @@
                   "pp": 32
                 },
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 64
+                  "id": "calmmind",
+                  "maxpp": 32,
+                  "pp": 32
                 },
                 {
                   "id": "protect",
@@ -90,9 +90,9 @@
                   "pp": 16
                 },
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 64
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
                 },
                 {
                   "id": "return",
@@ -137,19 +137,19 @@
                   "pp": 32
                 },
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 64
-                },
-                {
-                  "id": "protect",
-                  "maxpp": 16,
-                  "pp": 16
+                  "id": "agility",
+                  "maxpp": 48,
+                  "pp": 48
                 },
                 {
                   "id": "spikes",
                   "maxpp": 32,
                   "pp": 32
+                },
+                {
+                  "id": "rest",
+                  "maxpp": 16,
+                  "pp": 16
                 }
               ],
               "party_index": 2,
@@ -182,9 +182,9 @@
               "max_hp": 370,
               "moves": [
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 63
+                  "id": "amnesia",
+                  "maxpp": 32,
+                  "pp": 31
                 },
                 {
                   "id": "bodyslam",
@@ -229,11 +229,6 @@
               "max_hp": 223,
               "moves": [
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 64
-                },
-                {
                   "id": "calmmind",
                   "maxpp": 32,
                   "pp": 32
@@ -247,6 +242,11 @@
                   "id": "recover",
                   "maxpp": 32,
                   "pp": 32
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
                 }
               ],
               "party_index": 1,
@@ -297,9 +297,9 @@
                   "pp": 32
                 },
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 64
+                  "id": "calmmind",
+                  "maxpp": 32,
+                  "pp": 32
                 },
                 {
                   "id": "protect",
@@ -339,9 +339,9 @@
                   "pp": 16
                 },
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 64
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
                 },
                 {
                   "id": "return",
@@ -386,19 +386,19 @@
                   "pp": 32
                 },
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 64
-                },
-                {
-                  "id": "protect",
-                  "maxpp": 16,
-                  "pp": 16
+                  "id": "agility",
+                  "maxpp": 48,
+                  "pp": 48
                 },
                 {
                   "id": "spikes",
                   "maxpp": 32,
                   "pp": 32
+                },
+                {
+                  "id": "rest",
+                  "maxpp": 16,
+                  "pp": 16
                 }
               ],
               "party_index": 2,
@@ -431,9 +431,9 @@
               "max_hp": 370,
               "moves": [
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 62
+                  "id": "amnesia",
+                  "maxpp": 32,
+                  "pp": 30
                 },
                 {
                   "id": "bodyslam",
@@ -478,11 +478,6 @@
               "max_hp": 223,
               "moves": [
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 64
-                },
-                {
                   "id": "calmmind",
                   "maxpp": 32,
                   "pp": 32
@@ -496,6 +491,11 @@
                   "id": "recover",
                   "maxpp": 32,
                   "pp": 32
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
                 }
               ],
               "party_index": 1,
@@ -546,9 +546,9 @@
                   "pp": 32
                 },
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 64
+                  "id": "calmmind",
+                  "maxpp": 32,
+                  "pp": 32
                 },
                 {
                   "id": "protect",
@@ -588,9 +588,9 @@
                   "pp": 15
                 },
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 64
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
                 },
                 {
                   "id": "return",
@@ -635,19 +635,19 @@
                   "pp": 32
                 },
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 64
-                },
-                {
-                  "id": "protect",
-                  "maxpp": 16,
-                  "pp": 16
+                  "id": "agility",
+                  "maxpp": 48,
+                  "pp": 48
                 },
                 {
                   "id": "spikes",
                   "maxpp": 32,
                   "pp": 32
+                },
+                {
+                  "id": "rest",
+                  "maxpp": 16,
+                  "pp": 16
                 }
               ],
               "party_index": 2,
@@ -680,9 +680,9 @@
               "max_hp": 370,
               "moves": [
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 61
+                  "id": "amnesia",
+                  "maxpp": 32,
+                  "pp": 29
                 },
                 {
                   "id": "bodyslam",
@@ -727,11 +727,6 @@
               "max_hp": 223,
               "moves": [
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 64
-                },
-                {
                   "id": "calmmind",
                   "maxpp": 32,
                   "pp": 32
@@ -745,6 +740,11 @@
                   "id": "recover",
                   "maxpp": 32,
                   "pp": 32
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
                 }
               ],
               "party_index": 1,
@@ -795,9 +795,9 @@
                   "pp": 32
                 },
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 64
+                  "id": "calmmind",
+                  "maxpp": 32,
+                  "pp": 32
                 },
                 {
                   "id": "protect",
@@ -837,9 +837,9 @@
                   "pp": 15
                 },
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 64
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
                 },
                 {
                   "id": "return",
@@ -884,19 +884,19 @@
                   "pp": 32
                 },
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 64
-                },
-                {
-                  "id": "protect",
-                  "maxpp": 16,
-                  "pp": 16
+                  "id": "agility",
+                  "maxpp": 48,
+                  "pp": 48
                 },
                 {
                   "id": "spikes",
                   "maxpp": 32,
                   "pp": 32
+                },
+                {
+                  "id": "rest",
+                  "maxpp": 16,
+                  "pp": 16
                 }
               ],
               "party_index": 2,
@@ -929,9 +929,9 @@
               "max_hp": 370,
               "moves": [
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 61
+                  "id": "amnesia",
+                  "maxpp": 32,
+                  "pp": 29
                 },
                 {
                   "id": "bodyslam",
@@ -976,11 +976,6 @@
               "max_hp": 223,
               "moves": [
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 64
-                },
-                {
                   "id": "calmmind",
                   "maxpp": 32,
                   "pp": 32
@@ -994,6 +989,11 @@
                   "id": "recover",
                   "maxpp": 32,
                   "pp": 32
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
                 }
               ],
               "party_index": 1,
@@ -1034,15 +1034,15 @@
       "|move|p1a: Banette|Knock Off|p2a: Snorlax",
       "|-damage|p2a: Snorlax|360/370",
       "|-enditem|p2a: Snorlax|Leftovers|[from] move: Knock Off|[of] p1a: Banette",
-      "|move|p2a: Snorlax|Splash|p2a: Snorlax",
-      "|-nothing",
+      "|move|p2a: Snorlax|Amnesia|p2a: Snorlax",
+      "|-boost|p2a: Snorlax|spd|2",
       "|",
       "|upkeep",
       "|turn|2",
       "|",
       "|switch|p1a: Kecleon|Kecleon, L80, F|210/210",
-      "|move|p2a: Snorlax|Splash|p2a: Snorlax",
-      "|-nothing",
+      "|move|p2a: Snorlax|Amnesia|p2a: Snorlax",
+      "|-boost|p2a: Snorlax|spd|2",
       "|",
       "|upkeep",
       "|turn|3",
@@ -1051,8 +1051,8 @@
       "|-activate|p1a: Kecleon|move: Trick|[of] p2a: Snorlax",
       "|-item|p2a: Snorlax|Choice Band|[from] move: Trick",
       "|-enditem|p1a: Kecleon|Choice Band|[silent]|[from] move: Trick",
-      "|move|p2a: Snorlax|Splash|p2a: Snorlax",
-      "|-nothing",
+      "|move|p2a: Snorlax|Amnesia|p2a: Snorlax",
+      "|-boost|p2a: Snorlax|spd|2",
       "|",
       "|upkeep",
       "|turn|4",
@@ -1078,18 +1078,10 @@
             },
             {
               "disabled": false,
-              "id": "splash",
-              "maxpp": 64,
-              "move": "Splash",
-              "pp": 64,
-              "target": "self"
-            },
-            {
-              "disabled": false,
-              "id": "protect",
-              "maxpp": 16,
-              "move": "Protect",
-              "pp": 16,
+              "id": "agility",
+              "maxpp": 48,
+              "move": "Agility",
+              "pp": 48,
               "target": "self"
             },
             {
@@ -1099,6 +1091,14 @@
               "move": "Spikes",
               "pp": 32,
               "target": "foeSide"
+            },
+            {
+              "disabled": false,
+              "id": "rest",
+              "maxpp": 16,
+              "move": "Rest",
+              "pp": 16,
+              "target": "self"
             }
           ]
         }
@@ -1116,9 +1116,9 @@
             "item": "leftovers",
             "moves": [
               "whirlwind",
-              "splash",
-              "protect",
-              "spikes"
+              "agility",
+              "spikes",
+              "rest"
             ],
             "pokeball": "pokeball",
             "stats": {
@@ -1139,7 +1139,7 @@
             "moves": [
               "knockoff",
               "thunderwave",
-              "splash",
+              "calmmind",
               "protect"
             ],
             "pokeball": "pokeball",
@@ -1160,7 +1160,7 @@
             "item": "",
             "moves": [
               "trick",
-              "splash",
+              "protect",
               "return102",
               "shadowball"
             ],
@@ -1215,9 +1215,9 @@
                     "pp": 32
                   },
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
+                    "id": "calmmind",
+                    "maxpp": 32,
+                    "pp": 32
                   },
                   {
                     "id": "protect",
@@ -1257,9 +1257,9 @@
                     "pp": 16
                   },
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
                   },
                   {
                     "id": "return",
@@ -1304,19 +1304,19 @@
                     "pp": 32
                   },
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
-                  },
-                  {
-                    "id": "protect",
-                    "maxpp": 16,
-                    "pp": 16
+                    "id": "agility",
+                    "maxpp": 48,
+                    "pp": 48
                   },
                   {
                     "id": "spikes",
                     "maxpp": 32,
                     "pp": 32
+                  },
+                  {
+                    "id": "rest",
+                    "maxpp": 16,
+                    "pp": 16
                   }
                 ],
                 "party_index": 2,
@@ -1349,9 +1349,9 @@
                 "max_hp": 370,
                 "moves": [
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 63
+                    "id": "amnesia",
+                    "maxpp": 32,
+                    "pp": 31
                   },
                   {
                     "id": "bodyslam",
@@ -1396,11 +1396,6 @@
                 "max_hp": 223,
                 "moves": [
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
-                  },
-                  {
                     "id": "calmmind",
                     "maxpp": 32,
                     "pp": 32
@@ -1414,6 +1409,11 @@
                     "id": "recover",
                     "maxpp": 32,
                     "pp": 32
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
                   }
                 ],
                 "party_index": 1,
@@ -1464,9 +1464,9 @@
                     "pp": 32
                   },
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
+                    "id": "calmmind",
+                    "maxpp": 32,
+                    "pp": 32
                   },
                   {
                     "id": "protect",
@@ -1506,9 +1506,9 @@
                     "pp": 16
                   },
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
                   },
                   {
                     "id": "return",
@@ -1553,19 +1553,19 @@
                     "pp": 32
                   },
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
-                  },
-                  {
-                    "id": "protect",
-                    "maxpp": 16,
-                    "pp": 16
+                    "id": "agility",
+                    "maxpp": 48,
+                    "pp": 48
                   },
                   {
                     "id": "spikes",
                     "maxpp": 32,
                     "pp": 32
+                  },
+                  {
+                    "id": "rest",
+                    "maxpp": 16,
+                    "pp": 16
                   }
                 ],
                 "party_index": 2,
@@ -1598,9 +1598,9 @@
                 "max_hp": 370,
                 "moves": [
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 62
+                    "id": "amnesia",
+                    "maxpp": 32,
+                    "pp": 30
                   },
                   {
                     "id": "bodyslam",
@@ -1645,11 +1645,6 @@
                 "max_hp": 223,
                 "moves": [
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
-                  },
-                  {
                     "id": "calmmind",
                     "maxpp": 32,
                     "pp": 32
@@ -1663,6 +1658,11 @@
                     "id": "recover",
                     "maxpp": 32,
                     "pp": 32
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
                   }
                 ],
                 "party_index": 1,
@@ -1713,9 +1713,9 @@
                     "pp": 32
                   },
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
+                    "id": "calmmind",
+                    "maxpp": 32,
+                    "pp": 32
                   },
                   {
                     "id": "protect",
@@ -1755,9 +1755,9 @@
                     "pp": 15
                   },
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
                   },
                   {
                     "id": "return",
@@ -1802,19 +1802,19 @@
                     "pp": 32
                   },
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
-                  },
-                  {
-                    "id": "protect",
-                    "maxpp": 16,
-                    "pp": 16
+                    "id": "agility",
+                    "maxpp": 48,
+                    "pp": 48
                   },
                   {
                     "id": "spikes",
                     "maxpp": 32,
                     "pp": 32
+                  },
+                  {
+                    "id": "rest",
+                    "maxpp": 16,
+                    "pp": 16
                   }
                 ],
                 "party_index": 2,
@@ -1847,9 +1847,9 @@
                 "max_hp": 370,
                 "moves": [
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 61
+                    "id": "amnesia",
+                    "maxpp": 32,
+                    "pp": 29
                   },
                   {
                     "id": "bodyslam",
@@ -1894,11 +1894,6 @@
                 "max_hp": 223,
                 "moves": [
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
-                  },
-                  {
                     "id": "calmmind",
                     "maxpp": 32,
                     "pp": 32
@@ -1912,6 +1907,11 @@
                     "id": "recover",
                     "maxpp": 32,
                     "pp": 32
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
                   }
                 ],
                 "party_index": 1,
@@ -1962,9 +1962,9 @@
                     "pp": 32
                   },
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
+                    "id": "calmmind",
+                    "maxpp": 32,
+                    "pp": 32
                   },
                   {
                     "id": "protect",
@@ -2004,9 +2004,9 @@
                     "pp": 15
                   },
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
                   },
                   {
                     "id": "return",
@@ -2051,19 +2051,19 @@
                     "pp": 32
                   },
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
-                  },
-                  {
-                    "id": "protect",
-                    "maxpp": 16,
-                    "pp": 16
+                    "id": "agility",
+                    "maxpp": 48,
+                    "pp": 48
                   },
                   {
                     "id": "spikes",
                     "maxpp": 32,
                     "pp": 32
+                  },
+                  {
+                    "id": "rest",
+                    "maxpp": 16,
+                    "pp": 16
                   }
                 ],
                 "party_index": 2,
@@ -2096,9 +2096,9 @@
                 "max_hp": 370,
                 "moves": [
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 61
+                    "id": "amnesia",
+                    "maxpp": 32,
+                    "pp": 29
                   },
                   {
                     "id": "bodyslam",
@@ -2143,11 +2143,6 @@
                 "max_hp": 223,
                 "moves": [
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
-                  },
-                  {
                     "id": "calmmind",
                     "maxpp": 32,
                     "pp": 32
@@ -2161,6 +2156,11 @@
                     "id": "recover",
                     "maxpp": 32,
                     "pp": 32
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
                   }
                 ],
                 "party_index": 1,
@@ -2202,15 +2202,15 @@
         "|move|p1a: Banette|Knock Off|p2a: Snorlax",
         "|-damage|p2a: Snorlax|360/370",
         "|-enditem|p2a: Snorlax|Leftovers|[from] move: Knock Off|[of] p1a: Banette",
-        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
-        "|-nothing",
+        "|move|p2a: Snorlax|Amnesia|p2a: Snorlax",
+        "|-boost|p2a: Snorlax|spd|2",
         "|",
         "|upkeep",
         "|turn|2",
         "|",
         "|switch|p1a: Kecleon|Kecleon, L80, F|210/210",
-        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
-        "|-nothing",
+        "|move|p2a: Snorlax|Amnesia|p2a: Snorlax",
+        "|-boost|p2a: Snorlax|spd|2",
         "|",
         "|upkeep",
         "|turn|3",
@@ -2219,8 +2219,8 @@
         "|-activate|p1a: Kecleon|move: Trick|[of] p2a: Snorlax",
         "|-item|p2a: Snorlax|Choice Band|[from] move: Trick",
         "|-enditem|p1a: Kecleon|Choice Band|[silent]|[from] move: Trick",
-        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
-        "|-nothing",
+        "|move|p2a: Snorlax|Amnesia|p2a: Snorlax",
+        "|-boost|p2a: Snorlax|spd|2",
         "|",
         "|upkeep",
         "|turn|4",
@@ -2249,15 +2249,15 @@
         "|move|p1a: Banette|Knock Off|p2a: Snorlax",
         "|-damage|p2a: Snorlax|360/370",
         "|-enditem|p2a: Snorlax|Leftovers|[from] move: Knock Off|[of] p1a: Banette",
-        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
-        "|-nothing",
+        "|move|p2a: Snorlax|Amnesia|p2a: Snorlax",
+        "|-boost|p2a: Snorlax|spd|2",
         "|",
         "|upkeep",
         "|turn|2",
         "|",
         "|switch|p1a: Kecleon|Kecleon, L80, F|210/210",
-        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
-        "|-nothing",
+        "|move|p2a: Snorlax|Amnesia|p2a: Snorlax",
+        "|-boost|p2a: Snorlax|spd|2",
         "|",
         "|upkeep",
         "|turn|3",
@@ -2266,8 +2266,8 @@
         "|-activate|p1a: Kecleon|move: Trick|[of] p2a: Snorlax",
         "|-item|p2a: Snorlax|Choice Band|[from] move: Trick",
         "|-enditem|p1a: Kecleon|Choice Band|[silent]|[from] move: Trick",
-        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
-        "|-nothing",
+        "|move|p2a: Snorlax|Amnesia|p2a: Snorlax",
+        "|-boost|p2a: Snorlax|spd|2",
         "|",
         "|upkeep",
         "|turn|4",
@@ -2296,15 +2296,15 @@
         "|move|p1a: Banette|Knock Off|p2a: Snorlax",
         "|-damage|p2a: Snorlax|360/370",
         "|-enditem|p2a: Snorlax|Leftovers|[from] move: Knock Off|[of] p1a: Banette",
-        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
-        "|-nothing",
+        "|move|p2a: Snorlax|Amnesia|p2a: Snorlax",
+        "|-boost|p2a: Snorlax|spd|2",
         "|",
         "|upkeep",
         "|turn|2",
         "|",
         "|switch|p1a: Kecleon|Kecleon, L80, F|210/210",
-        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
-        "|-nothing",
+        "|move|p2a: Snorlax|Amnesia|p2a: Snorlax",
+        "|-boost|p2a: Snorlax|spd|2",
         "|",
         "|upkeep",
         "|turn|3",
@@ -2313,8 +2313,8 @@
         "|-activate|p1a: Kecleon|move: Trick|[of] p2a: Snorlax",
         "|-item|p2a: Snorlax|Choice Band|[from] move: Trick",
         "|-enditem|p1a: Kecleon|Choice Band|[silent]|[from] move: Trick",
-        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
-        "|-nothing",
+        "|move|p2a: Snorlax|Amnesia|p2a: Snorlax",
+        "|-boost|p2a: Snorlax|spd|2",
         "|",
         "|upkeep",
         "|turn|4",
@@ -2433,9 +2433,9 @@
                   "pp": 32
                 },
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 64
+                  "id": "calmmind",
+                  "maxpp": 32,
+                  "pp": 32
                 },
                 {
                   "id": "protect",
@@ -2475,9 +2475,9 @@
                   "pp": 15
                 },
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 64
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
                 },
                 {
                   "id": "return",
@@ -2522,19 +2522,19 @@
                   "pp": 32
                 },
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 64
-                },
-                {
-                  "id": "protect",
-                  "maxpp": 16,
-                  "pp": 16
+                  "id": "agility",
+                  "maxpp": 48,
+                  "pp": 48
                 },
                 {
                   "id": "spikes",
                   "maxpp": 32,
                   "pp": 32
+                },
+                {
+                  "id": "rest",
+                  "maxpp": 16,
+                  "pp": 16
                 }
               ],
               "party_index": 2,
@@ -2567,9 +2567,9 @@
               "max_hp": 370,
               "moves": [
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 61
+                  "id": "amnesia",
+                  "maxpp": 32,
+                  "pp": 29
                 },
                 {
                   "id": "bodyslam",
@@ -2614,11 +2614,6 @@
               "max_hp": 223,
               "moves": [
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 64
-                },
-                {
                   "id": "calmmind",
                   "maxpp": 32,
                   "pp": 32
@@ -2632,6 +2627,11 @@
                   "id": "recover",
                   "maxpp": 32,
                   "pp": 32
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
                 }
               ],
               "party_index": 1,
@@ -2669,18 +2669,10 @@
                 },
                 {
                   "disabled": false,
-                  "id": "splash",
-                  "maxpp": 64,
-                  "move": "Splash",
-                  "pp": 64,
-                  "target": "self"
-                },
-                {
-                  "disabled": false,
-                  "id": "protect",
-                  "maxpp": 16,
-                  "move": "Protect",
-                  "pp": 16,
+                  "id": "agility",
+                  "maxpp": 48,
+                  "move": "Agility",
+                  "pp": 48,
                   "target": "self"
                 },
                 {
@@ -2690,6 +2682,14 @@
                   "move": "Spikes",
                   "pp": 32,
                   "target": "foeSide"
+                },
+                {
+                  "disabled": false,
+                  "id": "rest",
+                  "maxpp": 16,
+                  "move": "Rest",
+                  "pp": 16,
+                  "target": "self"
                 }
               ]
             }
@@ -2707,9 +2707,9 @@
                 "item": "leftovers",
                 "moves": [
                   "whirlwind",
-                  "splash",
-                  "protect",
-                  "spikes"
+                  "agility",
+                  "spikes",
+                  "rest"
                 ],
                 "pokeball": "pokeball",
                 "stats": {
@@ -2730,7 +2730,7 @@
                 "moves": [
                   "knockoff",
                   "thunderwave",
-                  "splash",
+                  "calmmind",
                   "protect"
                 ],
                 "pokeball": "pokeball",
@@ -2751,7 +2751,7 @@
                 "item": "",
                 "moves": [
                   "trick",
-                  "splash",
+                  "protect",
                   "return102",
                   "shadowball"
                 ],
@@ -2771,14 +2771,6 @@
           "active": [
             {
               "moves": [
-                {
-                  "disabled": false,
-                  "id": "splash",
-                  "maxpp": 64,
-                  "move": "Splash",
-                  "pp": 64,
-                  "target": "self"
-                },
                 {
                   "disabled": false,
                   "id": "calmmind",
@@ -2802,6 +2794,14 @@
                   "move": "Recover",
                   "pp": 32,
                   "target": "self"
+                },
+                {
+                  "disabled": false,
+                  "id": "protect",
+                  "maxpp": 16,
+                  "move": "Protect",
+                  "pp": 16,
+                  "target": "self"
                 }
               ]
             }
@@ -2818,10 +2818,10 @@
                 "ident": "p2: Gardevoir",
                 "item": "leftovers",
                 "moves": [
-                  "splash",
                   "calmmind",
                   "psychic",
-                  "recover"
+                  "recover",
+                  "protect"
                 ],
                 "pokeball": "pokeball",
                 "stats": {
@@ -2840,7 +2840,7 @@
                 "ident": "p2: Snorlax",
                 "item": "choiceband",
                 "moves": [
-                  "splash",
+                  "amnesia",
                   "bodyslam",
                   "protect",
                   "rest"
@@ -2891,9 +2891,9 @@
                     "pp": 32
                   },
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
+                    "id": "calmmind",
+                    "maxpp": 32,
+                    "pp": 32
                   },
                   {
                     "id": "protect",
@@ -2933,9 +2933,9 @@
                     "pp": 16
                   },
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
                   },
                   {
                     "id": "return",
@@ -2980,19 +2980,19 @@
                     "pp": 32
                   },
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
-                  },
-                  {
-                    "id": "protect",
-                    "maxpp": 16,
-                    "pp": 16
+                    "id": "agility",
+                    "maxpp": 48,
+                    "pp": 48
                   },
                   {
                     "id": "spikes",
                     "maxpp": 32,
                     "pp": 32
+                  },
+                  {
+                    "id": "rest",
+                    "maxpp": 16,
+                    "pp": 16
                   }
                 ],
                 "party_index": 2,
@@ -3025,9 +3025,9 @@
                 "max_hp": 370,
                 "moves": [
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 63
+                    "id": "amnesia",
+                    "maxpp": 32,
+                    "pp": 31
                   },
                   {
                     "id": "bodyslam",
@@ -3072,11 +3072,6 @@
                 "max_hp": 223,
                 "moves": [
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
-                  },
-                  {
                     "id": "calmmind",
                     "maxpp": 32,
                     "pp": 32
@@ -3090,6 +3085,11 @@
                     "id": "recover",
                     "maxpp": 32,
                     "pp": 32
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
                   }
                 ],
                 "party_index": 1,
@@ -3140,9 +3140,9 @@
                     "pp": 32
                   },
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
+                    "id": "calmmind",
+                    "maxpp": 32,
+                    "pp": 32
                   },
                   {
                     "id": "protect",
@@ -3182,9 +3182,9 @@
                     "pp": 16
                   },
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
                   },
                   {
                     "id": "return",
@@ -3229,19 +3229,19 @@
                     "pp": 32
                   },
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
-                  },
-                  {
-                    "id": "protect",
-                    "maxpp": 16,
-                    "pp": 16
+                    "id": "agility",
+                    "maxpp": 48,
+                    "pp": 48
                   },
                   {
                     "id": "spikes",
                     "maxpp": 32,
                     "pp": 32
+                  },
+                  {
+                    "id": "rest",
+                    "maxpp": 16,
+                    "pp": 16
                   }
                 ],
                 "party_index": 2,
@@ -3274,9 +3274,9 @@
                 "max_hp": 370,
                 "moves": [
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 62
+                    "id": "amnesia",
+                    "maxpp": 32,
+                    "pp": 30
                   },
                   {
                     "id": "bodyslam",
@@ -3321,11 +3321,6 @@
                 "max_hp": 223,
                 "moves": [
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
-                  },
-                  {
                     "id": "calmmind",
                     "maxpp": 32,
                     "pp": 32
@@ -3339,6 +3334,11 @@
                     "id": "recover",
                     "maxpp": 32,
                     "pp": 32
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
                   }
                 ],
                 "party_index": 1,
@@ -3389,9 +3389,9 @@
                     "pp": 32
                   },
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
+                    "id": "calmmind",
+                    "maxpp": 32,
+                    "pp": 32
                   },
                   {
                     "id": "protect",
@@ -3431,9 +3431,9 @@
                     "pp": 15
                   },
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
                   },
                   {
                     "id": "return",
@@ -3478,19 +3478,19 @@
                     "pp": 32
                   },
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
-                  },
-                  {
-                    "id": "protect",
-                    "maxpp": 16,
-                    "pp": 16
+                    "id": "agility",
+                    "maxpp": 48,
+                    "pp": 48
                   },
                   {
                     "id": "spikes",
                     "maxpp": 32,
                     "pp": 32
+                  },
+                  {
+                    "id": "rest",
+                    "maxpp": 16,
+                    "pp": 16
                   }
                 ],
                 "party_index": 2,
@@ -3523,9 +3523,9 @@
                 "max_hp": 370,
                 "moves": [
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 61
+                    "id": "amnesia",
+                    "maxpp": 32,
+                    "pp": 29
                   },
                   {
                     "id": "bodyslam",
@@ -3570,11 +3570,6 @@
                 "max_hp": 223,
                 "moves": [
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
-                  },
-                  {
                     "id": "calmmind",
                     "maxpp": 32,
                     "pp": 32
@@ -3588,6 +3583,11 @@
                     "id": "recover",
                     "maxpp": 32,
                     "pp": 32
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
                   }
                 ],
                 "party_index": 1,
@@ -3638,9 +3638,9 @@
                     "pp": 32
                   },
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
+                    "id": "calmmind",
+                    "maxpp": 32,
+                    "pp": 32
                   },
                   {
                     "id": "protect",
@@ -3680,9 +3680,9 @@
                     "pp": 15
                   },
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
                   },
                   {
                     "id": "return",
@@ -3727,19 +3727,19 @@
                     "pp": 32
                   },
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
-                  },
-                  {
-                    "id": "protect",
-                    "maxpp": 16,
-                    "pp": 16
+                    "id": "agility",
+                    "maxpp": 48,
+                    "pp": 48
                   },
                   {
                     "id": "spikes",
                     "maxpp": 32,
                     "pp": 32
+                  },
+                  {
+                    "id": "rest",
+                    "maxpp": 16,
+                    "pp": 16
                   }
                 ],
                 "party_index": 2,
@@ -3772,9 +3772,9 @@
                 "max_hp": 370,
                 "moves": [
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 61
+                    "id": "amnesia",
+                    "maxpp": 32,
+                    "pp": 29
                   },
                   {
                     "id": "bodyslam",
@@ -3819,11 +3819,6 @@
                 "max_hp": 223,
                 "moves": [
                   {
-                    "id": "splash",
-                    "maxpp": 64,
-                    "pp": 64
-                  },
-                  {
                     "id": "calmmind",
                     "maxpp": 32,
                     "pp": 32
@@ -3837,6 +3832,11 @@
                     "id": "recover",
                     "maxpp": 32,
                     "pp": 32
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
                   }
                 ],
                 "party_index": 1,
@@ -3879,15 +3879,15 @@
         "|-damage|p2a: Snorlax|360/370",
         "|-enditem|p2a: Snorlax|Leftovers|[from] move: Knock Off|[of] p1a: Banette",
         "|-hint|In Gens 3-4, Knock Off only makes the target's item unusable; it cannot obtain a new item.",
-        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
-        "|-nothing",
+        "|move|p2a: Snorlax|Amnesia|p2a: Snorlax",
+        "|-boost|p2a: Snorlax|spd|2",
         "|",
         "|upkeep",
         "|turn|2",
         "|",
         "|switch|p1a: Kecleon|Kecleon, L80, F|210/210",
-        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
-        "|-nothing",
+        "|move|p2a: Snorlax|Amnesia|p2a: Snorlax",
+        "|-boost|p2a: Snorlax|spd|2",
         "|",
         "|upkeep",
         "|turn|3",
@@ -3895,8 +3895,8 @@
         "|move|p1a: Kecleon|Trick||[still]",
         "|-fail|p1a: Kecleon",
         "|debug|move failed because it did nothing",
-        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
-        "|-nothing",
+        "|move|p2a: Snorlax|Amnesia|p2a: Snorlax",
+        "|-boost|p2a: Snorlax|spd|2",
         "|",
         "|upkeep",
         "|turn|4",
@@ -3926,15 +3926,15 @@
         "|-damage|p2a: Snorlax|360/370",
         "|-enditem|p2a: Snorlax|Leftovers|[from] move: Knock Off|[of] p1a: Banette",
         "|-hint|In Gens 3-4, Knock Off only makes the target's item unusable; it cannot obtain a new item.",
-        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
-        "|-nothing",
+        "|move|p2a: Snorlax|Amnesia|p2a: Snorlax",
+        "|-boost|p2a: Snorlax|spd|2",
         "|",
         "|upkeep",
         "|turn|2",
         "|",
         "|switch|p1a: Kecleon|Kecleon, L80, F|210/210",
-        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
-        "|-nothing",
+        "|move|p2a: Snorlax|Amnesia|p2a: Snorlax",
+        "|-boost|p2a: Snorlax|spd|2",
         "|",
         "|upkeep",
         "|turn|3",
@@ -3942,8 +3942,8 @@
         "|move|p1a: Kecleon|Trick||[still]",
         "|-fail|p1a: Kecleon",
         "|debug|move failed because it did nothing",
-        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
-        "|-nothing",
+        "|move|p2a: Snorlax|Amnesia|p2a: Snorlax",
+        "|-boost|p2a: Snorlax|spd|2",
         "|",
         "|upkeep",
         "|turn|4",
@@ -3973,15 +3973,15 @@
         "|-damage|p2a: Snorlax|360/370",
         "|-enditem|p2a: Snorlax|Leftovers|[from] move: Knock Off|[of] p1a: Banette",
         "|-hint|In Gens 3-4, Knock Off only makes the target's item unusable; it cannot obtain a new item.",
-        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
-        "|-nothing",
+        "|move|p2a: Snorlax|Amnesia|p2a: Snorlax",
+        "|-boost|p2a: Snorlax|spd|2",
         "|",
         "|upkeep",
         "|turn|2",
         "|",
         "|switch|p1a: Kecleon|Kecleon, L80, F|210/210",
-        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
-        "|-nothing",
+        "|move|p2a: Snorlax|Amnesia|p2a: Snorlax",
+        "|-boost|p2a: Snorlax|spd|2",
         "|",
         "|upkeep",
         "|turn|3",
@@ -3989,8 +3989,8 @@
         "|move|p1a: Kecleon|Trick||[still]",
         "|-fail|p1a: Kecleon",
         "|debug|move failed because it did nothing",
-        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
-        "|-nothing",
+        "|move|p2a: Snorlax|Amnesia|p2a: Snorlax",
+        "|-boost|p2a: Snorlax|spd|2",
         "|",
         "|upkeep",
         "|turn|4",
@@ -4109,9 +4109,9 @@
                   "pp": 32
                 },
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 64
+                  "id": "calmmind",
+                  "maxpp": 32,
+                  "pp": 32
                 },
                 {
                   "id": "protect",
@@ -4151,9 +4151,9 @@
                   "pp": 15
                 },
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 64
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
                 },
                 {
                   "id": "return",
@@ -4198,19 +4198,19 @@
                   "pp": 32
                 },
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 64
-                },
-                {
-                  "id": "protect",
-                  "maxpp": 16,
-                  "pp": 16
+                  "id": "agility",
+                  "maxpp": 48,
+                  "pp": 48
                 },
                 {
                   "id": "spikes",
                   "maxpp": 32,
                   "pp": 32
+                },
+                {
+                  "id": "rest",
+                  "maxpp": 16,
+                  "pp": 16
                 }
               ],
               "party_index": 2,
@@ -4243,9 +4243,9 @@
               "max_hp": 370,
               "moves": [
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 61
+                  "id": "amnesia",
+                  "maxpp": 32,
+                  "pp": 29
                 },
                 {
                   "id": "bodyslam",
@@ -4290,11 +4290,6 @@
               "max_hp": 223,
               "moves": [
                 {
-                  "id": "splash",
-                  "maxpp": 64,
-                  "pp": 64
-                },
-                {
                   "id": "calmmind",
                   "maxpp": 32,
                   "pp": 32
@@ -4308,6 +4303,11 @@
                   "id": "recover",
                   "maxpp": 32,
                   "pp": 32
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
                 }
               ],
               "party_index": 1,
@@ -4345,18 +4345,10 @@
                 },
                 {
                   "disabled": false,
-                  "id": "splash",
-                  "maxpp": 64,
-                  "move": "Splash",
-                  "pp": 64,
-                  "target": "self"
-                },
-                {
-                  "disabled": false,
-                  "id": "protect",
-                  "maxpp": 16,
-                  "move": "Protect",
-                  "pp": 16,
+                  "id": "agility",
+                  "maxpp": 48,
+                  "move": "Agility",
+                  "pp": 48,
                   "target": "self"
                 },
                 {
@@ -4366,6 +4358,14 @@
                   "move": "Spikes",
                   "pp": 32,
                   "target": "foeSide"
+                },
+                {
+                  "disabled": false,
+                  "id": "rest",
+                  "maxpp": 16,
+                  "move": "Rest",
+                  "pp": 16,
+                  "target": "self"
                 }
               ]
             }
@@ -4383,9 +4383,9 @@
                 "item": "leftovers",
                 "moves": [
                   "whirlwind",
-                  "splash",
-                  "protect",
-                  "spikes"
+                  "agility",
+                  "spikes",
+                  "rest"
                 ],
                 "pokeball": "pokeball",
                 "stats": {
@@ -4406,7 +4406,7 @@
                 "moves": [
                   "knockoff",
                   "thunderwave",
-                  "splash",
+                  "calmmind",
                   "protect"
                 ],
                 "pokeball": "pokeball",
@@ -4427,7 +4427,7 @@
                 "item": "choiceband",
                 "moves": [
                   "trick",
-                  "splash",
+                  "protect",
                   "return102",
                   "shadowball"
                 ],
@@ -4447,14 +4447,6 @@
           "active": [
             {
               "moves": [
-                {
-                  "disabled": false,
-                  "id": "splash",
-                  "maxpp": 64,
-                  "move": "Splash",
-                  "pp": 64,
-                  "target": "self"
-                },
                 {
                   "disabled": false,
                   "id": "calmmind",
@@ -4478,6 +4470,14 @@
                   "move": "Recover",
                   "pp": 32,
                   "target": "self"
+                },
+                {
+                  "disabled": false,
+                  "id": "protect",
+                  "maxpp": 16,
+                  "move": "Protect",
+                  "pp": 16,
+                  "target": "self"
                 }
               ]
             }
@@ -4494,10 +4494,10 @@
                 "ident": "p2: Gardevoir",
                 "item": "leftovers",
                 "moves": [
-                  "splash",
                   "calmmind",
                   "psychic",
-                  "recover"
+                  "recover",
+                  "protect"
                 ],
                 "pokeball": "pokeball",
                 "stats": {
@@ -4516,7 +4516,7 @@
                 "ident": "p2: Snorlax",
                 "item": "",
                 "moves": [
-                  "splash",
+                  "amnesia",
                   "bodyslam",
                   "protect",
                   "rest"
@@ -4570,7 +4570,7 @@
         "moves": [
           "Knock Off",
           "Thunder Wave",
-          "Splash",
+          "Calm Mind",
           "Protect"
         ],
         "name": "Banette",
@@ -4600,7 +4600,7 @@
         "level": 80,
         "moves": [
           "Trick",
-          "Splash",
+          "Protect",
           "Return",
           "Shadow Ball"
         ],
@@ -4631,9 +4631,9 @@
         "level": 80,
         "moves": [
           "Whirlwind",
-          "Splash",
-          "Protect",
-          "Spikes"
+          "Agility",
+          "Spikes",
+          "Rest"
         ],
         "name": "Skarmory",
         "nature": "Hardy",
@@ -4663,7 +4663,7 @@
         },
         "level": 80,
         "moves": [
-          "Splash",
+          "Amnesia",
           "Body Slam",
           "Protect",
           "Rest"
@@ -4694,10 +4694,10 @@
         },
         "level": 80,
         "moves": [
-          "Splash",
           "Calm Mind",
           "Psychic",
-          "Recover"
+          "Recover",
+          "Protect"
         ],
         "name": "Gardevoir",
         "nature": "Hardy",

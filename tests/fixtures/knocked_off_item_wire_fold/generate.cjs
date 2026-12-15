@@ -33,14 +33,14 @@ const mon = (species, ability, item, moves, gender = 'M', level = 80) => ({
 });
 
 const P1_TEAM = [
-  mon('Banette', 'Insomnia', 'Leftovers', ['Knock Off', 'Thunder Wave', 'Splash', 'Protect'], 'M', 80),
-  mon('Kecleon', 'Color Change', 'Choice Band', ['Trick', 'Splash', 'Return', 'Shadow Ball'], 'F', 80),
-  mon('Skarmory', 'Keen Eye', 'Leftovers', ['Whirlwind', 'Splash', 'Protect', 'Spikes'], 'M', 80),
+  mon('Banette', 'Insomnia', 'Leftovers', ['Knock Off', 'Thunder Wave', 'Calm Mind', 'Protect'], 'M', 80),
+  mon('Kecleon', 'Color Change', 'Choice Band', ['Trick', 'Protect', 'Return', 'Shadow Ball'], 'F', 80),
+  mon('Skarmory', 'Keen Eye', 'Leftovers', ['Whirlwind', 'Agility', 'Spikes', 'Rest'], 'M', 80),
 ];
 
 const p2Team = (snorlaxItem) => [
-  mon('Snorlax', 'Immunity', snorlaxItem, ['Splash', 'Body Slam', 'Protect', 'Rest'], 'M', 80),
-  mon('Gardevoir', 'Synchronize', 'Leftovers', ['Splash', 'Calm Mind', 'Psychic', 'Recover'], 'F', 80),
+  mon('Snorlax', 'Immunity', snorlaxItem, ['Amnesia', 'Body Slam', 'Protect', 'Rest'], 'M', 80),
+  mon('Gardevoir', 'Synchronize', 'Leftovers', ['Calm Mind', 'Psychic', 'Recover', 'Protect'], 'F', 80),
 ];
 
 const CASES = {
@@ -55,7 +55,7 @@ const CASES = {
       ['switch 2', 'move 1'],   // Kecleon enters
       ['move 1', 'move 1'],     // Kecleon Trick -> succeeds at Dec, fails at Apr (Choice-locked)
       ['switch 3', 'switch 2'], // Skarmory enters (legal even when Choice-locked); Snorlax switches out
-      ['move 2', 'switch 2'],   // Skarmory Splash; Snorlax switches back in (stripped at Dec with -hint)
+      ['move 2', 'switch 2'],   // Skarmory Agility; Snorlax switches back in (stripped at Dec with -hint)
     ],
   },
   drag_in: {
@@ -96,21 +96,21 @@ const CASES = {
       ['switch 2', 'move 1'],   // Kecleon enters
       ['move 1', 'move 1'],     // Kecleon Trick -> succeeds at both revisions
       ['switch 3', 'switch 2'], // Skarmory enters; Snorlax switches out
-      ['move 2', 'switch 2'],   // Skarmory Splash; Snorlax switches back in (keeps Choice Band at both revisions)
+      ['move 2', 'switch 2'],   // Skarmory Agility; Snorlax switches back in (keeps Choice Band at both revisions)
     ],
   },
   near_miss_plain_trick: {
     role: 'near_miss_plain_trick',
-    description: 'No Knock Off (Banette uses Splash on turn 1); p1 Kecleon Tricks Choice Band for p2 Snorlax Leftovers; p1 switches to Skarmory while Snorlax switches out and back in keeping Choice Band at both revisions.',
+    description: 'No Knock Off (Banette uses Calm Mind on turn 1); p1 Kecleon Tricks Choice Band for p2 Snorlax Leftovers; p1 switches to Skarmory while Snorlax switches out and back in keeping Choice Band at both revisions.',
     seed: [4, 24, 44, 104],
     p1: P1_TEAM,
     p2: p2Team('Leftovers'),
     turns: [
-      ['move 3', 'move 1'],     // Banette Splash (no removal, no mark)
+      ['move 3', 'move 1'],     // Banette Calm Mind (no removal, no mark)
       ['switch 2', 'move 1'],   // Kecleon enters
       ['move 1', 'move 1'],     // Kecleon Trick -> swaps Choice Band <-> Leftovers at both revisions
       ['switch 3', 'switch 2'], // Skarmory enters; Snorlax switches out
-      ['move 2', 'switch 2'],   // Skarmory Splash; Snorlax switches back in (keeps Choice Band at both revisions)
+      ['move 2', 'switch 2'],   // Skarmory Agility; Snorlax switches back in (keeps Choice Band at both revisions)
     ],
   },
 };
