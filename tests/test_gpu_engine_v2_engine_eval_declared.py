@@ -852,13 +852,13 @@ class InspectionTests(_Counted):
             return entry, entry.admit()
 
     def tree(self):
-        """Every path under the test folder with its kind, mode and bytes."""
+        """Every path under the test folder with its kind, mode and bytes (a link's target, not followed)."""
         found = {}
         for root, folders, files in os.walk(self.dir):
             for name in folders + files:
                 path = Path(root) / name
-                found[str(path)] = (path.is_dir(), path.lstat().st_mode,
-                                    None if path.is_dir() else path.read_bytes())
+                content = (os.readlink(path) if path.is_symlink() else None if path.is_dir() else path.read_bytes())
+                found[str(path)] = (path.is_dir(), path.lstat().st_mode, content)
         return found
 
     def inspected(self, status, **inputs):
