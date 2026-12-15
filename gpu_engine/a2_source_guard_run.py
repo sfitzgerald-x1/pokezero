@@ -1626,8 +1626,6 @@ def source_archive_check(env: Mapping[str, str] | None = None, *, out_dir: Path 
 
     # Optional direct archive verification (checks archive sha256 AND mandatory member bytes against checkout_root).
     arch_file = archive_path
-    if arch_file is None and src.get('V2_ARCHIVE_PATH'):
-        arch_file = Path(src['V2_ARCHIVE_PATH'])
     archive_verified = False
     if arch_file is not None:
         arch_p = Path(arch_file)
