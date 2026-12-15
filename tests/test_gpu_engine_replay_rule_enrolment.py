@@ -262,6 +262,25 @@ def kernel_witness_problems(witnesses, landed, markers=None, digest=None):
     return problems
 
 
+def _freeze_obligations():
+    from tests import replay_rule_enrolment
+    return dict(getattr(replay_rule_enrolment, 'FREEZE_OBLIGATIONS', {}))
+
+
+def freeze_obligation_problems(obligations, landed):
+    """{name: problem}: each obligation is (owning part, what it requires), and is refused once that part has landed."""
+    problems = {}
+    for name, entry in obligations.items():
+        if type(name) is not str or not name.strip():
+            problems[name] = 'an obligation is named'
+        elif not (type(entry) is tuple and len(entry) == 2 and entry[0] in PARTS and type(entry[1]) is str
+                  and len(entry[1].strip()) >= 12):
+            problems[name] = f'malformed obligation {entry!r}: (owning part, what it requires)'
+        elif entry[0] in landed:
+            problems[name] = f'{entry[0]} has landed with this obligation open: {entry[1]}'
+    return problems
+
+
 def _coincident_fields():
     from tests import replay_rule_enrolment
     return tuple(getattr(replay_rule_enrolment, 'COINCIDENT_FIELDS', ()))
@@ -374,6 +393,9 @@ class EnrolmentTests(unittest.TestCase):
 
     def test_every_kernel_field_names_its_witness_or_its_owing_part(self):
         self.assertEqual(kernel_witness_problems(_kernel_witnesses(), _declared_landed()), {})
+
+    def test_freeze_obligations_are_owned_and_cleared_when_their_part_lands(self):
+        self.assertEqual(freeze_obligation_problems(_freeze_obligations(), _declared_landed()), {})
 
     def test_every_registered_witness_executes(self):
         # Listed, discovered and freshly successful ids are equal; any failure, error, skip, expected failure,
@@ -1597,6 +1619,24 @@ def _generated_values():
     for (a, ka), (b, kb) in [(arrays[0], arrays[1]), (arrays[4], arrays[5]), (lists[0], arrays[0])]:
         level2.append(pair(a, ka, b, kb))
     return level1 + level2
+
+
+class FreezeObligationTests(unittest.TestCase):
+    def test_an_open_obligation_is_refused_once_its_part_lands(self):
+        obligations = {'x': ('part 3', 'something the freeze needs done')}
+        self.assertEqual(freeze_obligation_problems(obligations, ('part 1', 'part 2')), {})
+        self.assertIn('has landed', freeze_obligation_problems(obligations, ('part 3',))['x'])
+
+    def test_a_malformed_obligation_is_refused(self):
+        for entry in (('part 9', 'something the freeze needs'), ('part 3', ''), 'part 3', ('part 3',)):
+            with self.subTest(entry=entry):
+                self.assertIn('malformed', freeze_obligation_problems({'x': entry}, ())['x'])
+
+    def test_the_pin_gate_obligations_stay_until_their_part_lands(self):
+        # Until part 3 lands, both pin-gate obligations stay listed; part 3 removes them as it delivers and lands.
+        if 'part 3' not in _declared_landed():
+            self.assertTrue({'pin gate activation detector', 'pin gate receipt-derivation consumer'}
+                            <= set(_freeze_obligations()))
 
 
 class EqualityTests(unittest.TestCase):
