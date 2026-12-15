@@ -998,17 +998,24 @@ def _regular(path):
     return True
 
 
-def _shape_matches(found, expected):
-    """``found`` has the JSON structure of ``expected``: the same keys, each value of the same type (None allowed where
-    the other is None), a sha256 hex str wherever ``expected`` has one, nested alike."""
+_NULLABLE_DIGESTS = frozenset({'opponent_dispatch_sha256'})   # identity fields None by design (a max-damage match)
+
+
+def _shape_matches(found, expected, key=None):
+    """``found`` has the JSON structure of ``expected``: the same keys, each value of the same type, lists of the same
+    length, a sha256 hex str wherever ``expected`` has one, nested alike. Null only where the field is nullable by
+    design (``_NULLABLE_DIGESTS``): there either side may be null, and a non-null value is a sha256 hex str. Null
+    anywhere else, on either side, is not the expected structure."""
+    if key in _NULLABLE_DIGESTS:
+        return found is None or _hex(found)
     if found is None or expected is None:
-        return True
+        return found is None and expected is None
     if type(found) is not type(expected):
         return False
     if type(expected) is dict:
-        return set(found) == set(expected) and all(_shape_matches(found[k], expected[k]) for k in expected)
+        return set(found) == set(expected) and all(_shape_matches(found[k], expected[k], k) for k in expected)
     if type(expected) is list:
-        return all(_shape_matches(a, b) for a, b in zip(found, expected))
+        return len(found) == len(expected) and all(_shape_matches(a, b) for a, b in zip(found, expected))
     if type(expected) is str and _hex(expected):
         return _hex(found)
     return True
@@ -1069,30 +1076,32 @@ def _pod_evidence(pod):
     status, uid = pod['status'], pod['metadata'].get('uid')
     if type(uid) is not str or not _UID.fullmatch(uid) or type(status.get('phase')) is not str:
         return None
-    conditions = status.get('conditions', [])
-    if conditions is None:
-        conditions = []
+    conditions = status.get('conditions', [])   # absent reads as none; an explicit null is malformed
     if type(conditions) is not list or not all(type(c) is dict for c in conditions):
         return None
     disruptions = [c for c in conditions if c.get('type') == 'DisruptionTarget']
     if any(type(c.get('status')) is not str or type(c.get('reason')) is not str for c in disruptions):
         return None
     disruptions = [c for c in disruptions if c['status'] == 'True']
-    reason = disruptions[0]['reason'] if len(disruptions) == 1 else status.get('reason')
-    if not (reason is None or type(reason) is str):
-        return None
+    if len(disruptions) == 1:
+        reason = disruptions[0]['reason']
+    elif 'reason' in status:
+        reason = status['reason']
+        if type(reason) is not str:
+            return None
+    else:
+        reason = None
     containers = status.get('containerStatuses')
     if (type(containers) is not list or len(containers) != 1 or type(containers[0]) is not dict
             or containers[0].get('name') != _EVALUATOR_CONTAINER or type(containers[0].get('state')) is not dict):
         return None
-    terminated = containers[0]['state'].get('terminated', {})
-    if terminated is None:
-        terminated = {}
+    terminated = containers[0]['state'].get('terminated', {})   # absent reads as none; an explicit null is malformed
     if type(terminated) is not dict:
         return None
-    code, container_reason = terminated.get('exitCode'), terminated.get('reason')
-    if not (code is None or type(code) is int) or not (container_reason is None or type(container_reason) is str):
+    if ('exitCode' in terminated and type(terminated['exitCode']) is not int
+            or 'reason' in terminated and type(terminated['reason']) is not str):
         return None
+    code, container_reason = terminated.get('exitCode'), terminated.get('reason')
     return dict(pod_uid=uid, pod_phase=status['phase'], disruption_reason=reason, container_exit_code=code,
                 container_reason=container_reason)
 
@@ -1345,6 +1354,18 @@ def _end_group(pgid, grace_seconds):
     return sent, found
 
 
+def _kill_and_reap(process, wait_seconds=5.0):
+    """KILL the child and wait for it finitely (twice ``wait_seconds`` at most), then refuse: never an unbounded wait."""
+    for _ in range(2):
+        process.kill()
+        try:
+            process.wait(timeout=wait_seconds)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+    raise DeclaredEvaluationError(f'supervise: the child {process.pid} did not end after KILL')
+
+
 def _run_with_deadline(command, env, deadline_seconds, grace_seconds):
     """(raw code, expired, signals, descendants): run ``command`` as the leader of its own new process group, wait at
     most ``deadline_seconds``, then end the whole group (TERM, then KILL after the grace); after the child exits, end
@@ -1356,8 +1377,7 @@ def _run_with_deadline(command, env, deadline_seconds, grace_seconds):
     except ProcessLookupError:
         group = None
     if group != process.pid or group == os.getpgid(0):
-        process.kill()
-        process.wait()
+        _kill_and_reap(process)
         raise DeclaredEvaluationError('supervise: the child is not the leader of a new process group of its own')
     expired, signals = False, []
     try:
@@ -1371,12 +1391,7 @@ def _run_with_deadline(command, env, deadline_seconds, grace_seconds):
             try:   # the leader's own end, bounded whatever the group enumeration showed
                 process.wait(timeout=grace_seconds + 5.0)
             except subprocess.TimeoutExpired:
-                process.kill()
-                try:
-                    process.wait(timeout=5.0)
-                except subprocess.TimeoutExpired:
-                    raise DeclaredEvaluationError(f'supervise: the child {process.pid} did not end after KILL') \
-                        from None
+                _kill_and_reap(process)
         signals.extend(sent)
     survivors = 0
     if _group_members(group):   # descendants still running after the child itself exited
@@ -2125,6 +2140,12 @@ def _classify(match_dir, identity, admitted, expected_match, live):
     receipt = _read(path / 'receipt.json')   # uncertain when unreadable; a parsed receipt is compared exactly
     if type(receipt) is not dict or set(receipt) != set(_RECEIPT_KEYS) or not _receipt_shape(receipt):
         raise _UncertainEvidence(f'{path.name}: its receipt is not of the shape a receipt has')
+    # the identity-bearing objects must have the reconstructed match's own structure before any value is compared:
+    # an empty or partial object names no alternative match, a fully formed one does
+    for key, value in (('identity', identity), ('world', expected_match['world']),
+                       ('candidate', expected_match['sides'][0]), ('opponent', expected_match['sides'][1])):
+        if not _shape_matches(receipt[key], _plain(value)):
+            raise _UncertainEvidence(f'{path.name}: its receipt\'s {key} is not of the expected structure')
     findings = _receipt_findings(receipt, number=number, owner=start['owner'], identity=identity, **expected_match)
     missing, wrong = _release_findings(path, start, number, admitted) if not findings else ([], [])
     if findings:
@@ -2195,6 +2216,8 @@ def inspect_declared(dispatch, config_ref, match_dir, *, expectations, plan_byte
         live, fd = _writer_lock(match_dir)
         try:
             before = _fingerprint(match_dir)
+            if not live and fd is None and any(entry_[0] == _MATCH_LOCK for entry_ in before):
+                continue   # no lock file at the lookup, one now: a writer may have just taken it; look again
             state = _classify(match_dir, entry.identity, match.sha256, expected_match, live)
             if _fingerprint(match_dir) != before:
                 continue

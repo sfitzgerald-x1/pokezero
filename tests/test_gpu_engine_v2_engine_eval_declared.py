@@ -1292,6 +1292,96 @@ class InspectionTests(_Counted):
                                           **entry.expected_match(match))
                 self.assertFalse((self.match / runner._QUARANTINE).exists())
 
+    def test_a_null_or_mistyped_value_in_a_start_identity_is_unavailable(self):
+        def opponent(identity):
+            return dict(identity, opponent_dispatch_sha256='x')
+
+        for label, change in (('a mandatory digest null', lambda identity: dict(identity, config_sha256=None)),
+                              ('a batch size null', lambda identity: dict(identity, batch_size=None)),
+                              ('nested expectations null', lambda identity: dict(identity, expectations=None)),
+                              ('a nested expectation null',
+                               lambda identity: dict(identity, expectations=dict(identity['expectations'],
+                                                                                 ruleset=None))),
+                              ('bindings null', lambda identity: dict(identity, bindings=None)),
+                              ('an opponent digest that is not a digest', opponent)):
+            with self.subTest(label=label):
+                self.setUp()
+                path = self.released() / 'start.json'
+                start = json.loads(path.read_bytes())
+                self.replace(path, dict(start, identity=change(start['identity'])))
+                self.unavailable("identity is not of a match identity's structure")
+
+    def test_a_well_formed_opponent_digest_naming_another_dispatch_is_contradicted(self):
+        path = self.released() / 'start.json'
+        start = json.loads(path.read_bytes())
+        self.replace(path, dict(start, identity=dict(start['identity'], opponent_dispatch_sha256='e' * 64)))
+        self.assertIn('different evaluator', self.inspected('contradicted').reason)
+
+    def test_an_explicit_null_in_a_pod_record_is_unavailable(self):
+        def edit(change):
+            def apply(pod):
+                change(pod)
+                return pod
+            return apply
+
+        for label, change in (
+                ('conditions null', edit(lambda pod: pod['status'].update(conditions=None))),
+                ('terminated null', edit(lambda pod: pod['status']['containerStatuses'][0]['state'].update(
+                    terminated=None))),
+                ('exit code null', edit(lambda pod: pod['status']['containerStatuses'][0]['state'][
+                    'terminated'].update(exitCode=None))),
+                ('container reason null', edit(lambda pod: pod['status']['containerStatuses'][0]['state'][
+                    'terminated'].update(reason=None))),
+                ('pod reason null without a disruption condition',
+                 edit(lambda pod: pod['status'].update(conditions=[], reason=None)))):
+            with self.subTest(label=label):
+                self.setUp()
+                self.interrupted_with(change(_pod()))
+                self.unavailable('not a pod record')
+
+    def test_omitted_termination_information_still_classifies(self):
+        self.interrupted_with(_pod(exit_code=None, reason=None))   # no terminated key at all
+        self.inspected('interrupted_eligible')
+
+    def staged(self, **changes):
+        path = self.released()
+        receipt = json.loads((path / 'receipt.json').read_bytes())
+        for key, value in changes.items():
+            receipt[key] = value(receipt[key]) if callable(value) else value
+        text = json.dumps(receipt)
+        self.replace(path / 'receipt.json', text)
+        decision = json.loads((path / runner._TERMINAL).read_bytes())
+        self.replace(path / runner._TERMINAL, dict(decision, staged_sha256=hashlib.sha256(text.encode()).hexdigest()))
+
+    def test_an_identity_bearing_receipt_object_of_another_structure_is_unavailable(self):
+        for label, changes in (('candidate empty', dict(candidate={})), ('opponent empty', dict(opponent={})),
+                               ('world empty', dict(world={})), ('identity empty', dict(identity={})),
+                               ('candidate missing a field', dict(candidate=lambda c: {
+                                   k: v for k, v in c.items() if k != 'model_sha256'})),
+                               ('world binding null', dict(world=lambda w: dict(w, dex_sha256=None)))):
+            with self.subTest(label=label):
+                self.setUp()
+                self.staged(**changes)
+                self.unavailable('is not of the expected structure')
+
+    def test_a_fully_formed_alternative_candidate_snapshot_is_contradicted(self):
+        self.staged(candidate=lambda c: dict(c, archive_sha256='0' * 64))
+        self.assertIn('candidate', self.inspected('contradicted').reason)
+
+    def test_inspection_looks_again_when_a_lock_appears_after_its_lookup(self):
+        self.opened()
+        self.hold_lock()   # a writer took the lock between the lookup and the first fingerprint
+        real = runner._writer_lock
+        calls = []
+
+        def lookup(match_dir):
+            calls.append(match_dir)
+            return (False, None) if len(calls) == 1 else real(match_dir)
+
+        with mock.patch.object(runner, '_writer_lock', side_effect=lookup):
+            self.assertEqual(self.inspect().status, 'in_progress')
+        self.assertEqual(len(calls), 2)
+
     def test_a_start_time_that_is_not_a_finite_number_is_unavailable(self):
         for value in ('x', True, None):
             with self.subTest(value=value):
@@ -2269,6 +2359,34 @@ class AttemptTests(unittest.TestCase):
 
         with mock.patch.object(Path, 'read_text', read_text):
             self.assertIn(me, runner._group_members(os.getpgid(0) + 10 ** 9))   # counted whatever its group
+
+    def test_a_child_whose_group_cannot_be_established_is_reaped_finitely(self):
+        import sys
+        real = os.getpgid
+        with mock.patch.object(os, 'getpgid', side_effect=lambda pid: real(0)):   # the child seems in our group
+            started = time.monotonic()
+            with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'not the leader of a new process group'):
+                runner.supervise([sys.executable, '-c', 'import time; time.sleep(120)'], self.match, owner='job-1',
+                                 pod_uid=UID, deadline_seconds=30.0, grace_seconds=1.0)
+            self.assertLess(time.monotonic() - started, 15)
+
+    def test_killing_a_child_that_never_ends_refuses_after_a_finite_wait(self):
+        import subprocess
+
+        class Stuck:
+            pid, kills = 4242, 0
+
+            def kill(self):
+                Stuck.kills += 1
+
+            def wait(self, timeout=None):
+                if timeout is None:
+                    raise AssertionError('an unbounded wait')
+                raise subprocess.TimeoutExpired('child', timeout)
+
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'did not end after KILL'):
+            runner._kill_and_reap(Stuck(), wait_seconds=0.01)
+        self.assertEqual(Stuck.kills, 2)
 
     def test_a_deadline_must_be_positive_bounded_seconds(self):
         for deadline, grace in ((0, 1.0), (-1, 1.0), (True, 1.0), (1.0, 0), (1.0, 10 ** 6)):
