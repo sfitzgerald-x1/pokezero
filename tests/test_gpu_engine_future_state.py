@@ -16,7 +16,8 @@ def fixture():
     data = {name: nested(shape) for name, shape in f.SHAPES.items()}
     for name, value in (("level", 100), ("hp", 1000), ("max_hp", 1000),
                         ("happiness", 255), ("hidden_power_power", 70), ("pp", 8),
-                        ("moves", 1), ("species", 1), ("trap_source", -1), ("partial_trap_source", -1)):
+                        ("moves", 1), ("species", 1), ("trap_source", -1), ("partial_trap_source", -1),
+                        ("queued_switch_target", -1)):
         data[name] = nested(f.SHAPES[name], value)
     for side in range(2):
         for p in range(6):
@@ -26,6 +27,7 @@ def fixture():
     data.update(queued_actor=-1, done=False, winner=-1)
     data['last_action_index'] = [-1, -1]
     data['rest_origin'] = nested(f.SHAPES['rest_origin'], False)
+    data['queued_run_switch'] = [False, False]
     metadata = {"vocabulary": {
         "species": ["_none", "ditto"], "types": ["_none", "normal", "fire", "ice"],
         "abilities": ["_none", "truant"], "items": ["_none", "choiceband"],

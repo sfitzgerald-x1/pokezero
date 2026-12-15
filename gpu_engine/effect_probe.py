@@ -193,7 +193,8 @@ def _name(vocab, kind, index):
 def requested_seats(state):
     from types import SimpleNamespace
     from .request_law import seat_requests
-    host = SimpleNamespace(**{name: np.asarray(state[name]) for name in ('hp', 'active', 'forced_switch', 'done')})
+    names = ('hp', 'active', 'forced_switch', 'done', 'queued_switch_target')
+    host = SimpleNamespace(**{name: np.asarray(state[name]) for name in names if name in state})
     return seat_requests(host, done=host.done, xp=np).requested
 
 

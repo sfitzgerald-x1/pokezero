@@ -1,0 +1,53 @@
+{
+  "field": "white_herb_entry_drop",
+  "log": [
+    "|gametype|singles",
+    "|player|p1|p1||",
+    "|player|p2|p2||",
+    "|gen|3",
+    "|tier|[Gen 3] Custom Game",
+    "|rule|HP Percentage Mod: HP is shown in percentages",
+    "|rule|Sleep Clause Mod: Limit one foe put to sleep",
+    "|raw|<div class=\"infobox\"><details class=\"readmore\" open><summary><strong>1 custom rule:</strong></summary> sleepclausemod</details></div>",
+    "|",
+    "|teamsize|p1|6",
+    "|teamsize|p2|6",
+    "|start",
+    "|switch|p1a: Snorlax|Snorlax, L75, M|364/364",
+    "|switch|p2a: Blissey|Blissey, L75, F|506/506",
+    "|turn|1",
+    "|",
+    "|switch|p2a: Gyarados|Gyarados, L75, M|266/266",
+    "|-ability|p2a: Gyarados|Intimidate|boost",
+    "|-unboost|p1a: Snorlax|atk|1",
+    "|move|p1a: Snorlax|Body Slam|p2a: Gyarados",
+    "|-damage|p2a: Gyarados|205/266",
+    "|-enditem|p1a: Snorlax|White Herb",
+    "|-clearnegativeboost|p1a: Snorlax|[silent]",
+    "|",
+    "|upkeep",
+    "|turn|2",
+    "|",
+    "|move|p2a: Gyarados|Protect|p2a: Gyarados",
+    "|-singleturn|p2a: Gyarados|Protect",
+    "|move|p1a: Snorlax|Protect||[still]",
+    "|-fail|p1a: Snorlax",
+    "|",
+    "|upkeep",
+    "|turn|3"
+  ],
+  "outcome": {
+    "target_hp_after_step0": 205
+  },
+  "provenance": {
+    "cases": [
+      "dmg=0"
+    ],
+    "revision": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
+    "source_probe": "gpu_engine/pin_gate_scenarios/pin_whiteherb_intimidate_switch.json",
+    "source_probe_sha256": "98791d92d2d27604c1ea4f26e02ce11ed7f73f1d08dfe85d0d1b45fa2a0883dc",
+    "tool": "gpu_engine/effect_probe.cjs"
+  },
+  "revision": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
+  "value": "restored_after_entry"
+}

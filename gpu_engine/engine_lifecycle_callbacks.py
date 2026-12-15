@@ -18,6 +18,7 @@ import numpy as np
 
 from . import engine_public_events as public
 from . import engine_request_order as request_order
+from . import request_law
 
 SCHEMA='pokezero.engine_lifecycle_callbacks.v1'
 TURN,UPKEEP,SWITCH_INSTALLED,ACTION_END,INITIAL_REVEAL=range(4,9)
@@ -313,7 +314,7 @@ def begin(tape,state,live,invalid):
     ok=_valid(tape.cursor)&tape.cursor.initialized
     ok &= jnp.all(tape.cursor.engine_binding==tape.engine_binding,axis=1)
     hp=state.hp[jnp.arange(state.hp.shape[0])[:,None],jnp.arange(2),state.active]
-    replacing=jnp.any(state.forced_switch|(hp<=0),axis=1)
+    replacing=request_law.seat_requests(state,hp=hp).replacement
     expected=state.turn+(~replacing).astype(jnp.int32)
     ok &= (tape.cursor.turn==expected)&jnp.all(tape.cursor.physical_active==state.active,axis=1)
     ok &= jnp.all(~state.entry_pending,axis=1)

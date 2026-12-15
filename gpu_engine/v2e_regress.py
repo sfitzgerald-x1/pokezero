@@ -524,13 +524,21 @@ def infatuated(p):
     return ((p.s['volatile'] & 128) != 0).any(axis=2)
 
 
+def _raw_forced(p):
+    """[L,2] gpu_engine.request_law.raw_forced: a pending forced switch or a fainted active. A suspended seat is
+    included: its queued switch still installs an active this step, so these may-install predicates stay supersets."""
+    from types import SimpleNamespace
+    from gpu_engine.request_law import raw_forced
+    rows = np.arange(p.lanes)[:, None];sides = np.arange(2)[None, :]
+    return raw_forced(SimpleNamespace(forced_switch=p.s['forced_switch'].astype(bool)),
+                      hp=p.s['hp'][rows, sides, p.s['active']], xp=np)
+
+
 def installs(p):
     """[L,2] a side may install a new active this step (and so its active departs): a switch
     action, Baton Pass, the foe's Roar/Whirlwind, a replacement (forced switch or fainted active)."""
-    rows = np.arange(p.lanes)[:, None];sides = np.arange(2)[None, :]
-    active_hp = p.s['hp'][rows, sides, p.s['active']]
     return ((p.actions >= 4) | p.side_uses('batonpass') | p.side_uses('roar', 'whirlwind')[:, ::-1]
-            | p.s['forced_switch'].astype(bool) | (active_hp <= 0))
+            | _raw_forced(p))
 
 
 def white_herb(p):
@@ -577,8 +585,7 @@ def holder_target(p, *names):
     tracers = np.isin(p.s['ability'], p.ability_ids('trace'))
     active = p.active_ability(*names)
     rows = np.arange(p.lanes)[:, None];sides = np.arange(2)[None, :]
-    active_hp = p.s['hp'][rows, sides, p.s['active']]
-    forced = p.s['forced_switch'].astype(bool) | (active_hp <= 0)
+    forced = _raw_forced(p)
     slot = np.clip(p.actions - 4, 0, 4);target = slot + (slot >= p.s['active'])       # state.bench_indices
     voluntary = (p.actions >= 4) & ~forced
     chosen = holders[rows, sides, target] | (tracers[rows, sides, target] & active[:, ::-1])
@@ -734,8 +741,7 @@ def entering_ability(*names):
     def predicate(p):
         holder = np.isin(p.s['ability'], p.ability_ids(*names))                         # [L,2,6]
         rows = np.arange(p.lanes)[:, None];sides = np.arange(2)[None, :]
-        active_hp = p.s['hp'][rows, sides, p.s['active']]
-        forced = p.s['forced_switch'].astype(bool) | (active_hp <= 0)
+        forced = _raw_forced(p)
         slot = np.clip(p.actions - 4, 0, 4);target = slot + (slot >= p.s['active'])   # state.bench_indices
         voluntary = (p.actions >= 4) & ~forced & holder[rows, sides, target]
         other = forced | p.side_uses('batonpass') | p.side_uses('roar', 'whirlwind')[:, ::-1]
@@ -1077,9 +1083,7 @@ def turn_clock(p):
     replacement step (a pre-step forced switch or fainted active, which prints the TURN its residual turn lacked), or a turn with a
     held or newly set clock (confusion, Encore, a partial trap; a Baton Pass carries confusion) that a residual faint may end with
     a replacement request or that may end the battle. A superset: the clock moves only on such a lane."""
-    rows = np.arange(p.lanes)[:, None];sides = np.arange(2)[None, :]
-    active_hp = p.s['hp'][rows, sides, p.s['active']]
-    replacement = (p.s['forced_switch'].astype(bool) | (active_hp <= 0)).any(-1)
+    replacement = _raw_forced(p).any(-1)
     held = (p.active('confusion_counter') > 0) | (p.active('encore_counter') > 0)
     if 'partial_trap_counter' in p.s:held |= p.active('partial_trap_counter') > 0
     berries = [p.vocab['items'].index(n) for n in CONFUSION_BERRIES if n in p.vocab['items']]

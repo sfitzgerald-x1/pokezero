@@ -134,7 +134,7 @@ class ItemNonprocTests(unittest.TestCase):
 
     def test_static_exclusion_predicates_bind_exact_source_item_and_sleep_namespaces(self):
         from gpu_engine import public_sleep
-        f=self.f;sleep_tables=public_sleep.compile_sleep(f.species_catalog,f.vocab)
+        f=self.f;sleep_tables=public_sleep.compile_sleep(f.species_catalog,f.vocab,simulator_revision=__import__("gpu_engine.mechanics_pin",fromlist=["x"]).ENGINE_MECHANICS_REVISION)
         tables=self.x.compile_nonproc(f.host,f.species_catalog,f.item_catalog,sleep_tables)
         self.assertEqual(tables.predicates.tolist(),[f.host.predicate_id('item',name) for name in self.x.NAMES])
         self.assertEqual(tables.source_binding.tolist(),f.host.device.binding.tolist())

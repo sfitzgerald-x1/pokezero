@@ -10,6 +10,8 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 
+from . import request_law
+
 FLINCH = 1  # volatile bit 0; cleared at the end of each ordinary turn
 LEECH_SEED = 4  # volatile bit 2; opposite singles slot receives the drain
 ROOTED = 8  # represented Ingrain condition; the move itself remains pending
@@ -101,6 +103,8 @@ class BattleState(NamedTuple):
     transform_pp: jax.Array            # [B,2,4], saved base PP, Transform's own cost already paid
     transform_hidden_power: jax.Array  # [B,2,2], saved original Hidden Power type and power
     shed_skin_draws: jax.Array     # [B,2], independent residual cure rolls saved across suspended turns
+    queued_switch_target: jax.Array    # [B,2], suspended instaswitch party slot (-1 none; Gen 3 Spikes-KO replacement)
+    queued_run_switch: jax.Array       # [B,2] bool, installed entrant whose runSwitch awaits a Spikes-KO replacement
 
 
 def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
@@ -149,7 +153,9 @@ def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
         transformed=jnp.zeros((b,2),jnp.bool_),transform_species=side(),
         transform_stats=jnp.zeros((b,2,5),jnp.int32),transform_moves=jnp.zeros((b,2,4),jnp.int32),
         transform_pp=jnp.zeros((b,2,4),jnp.int32),transform_hidden_power=jnp.zeros((b,2,2),jnp.int32),
-        shed_skin_draws=side())
+        shed_skin_draws=side(),
+        queued_switch_target=jnp.full((b,2),-1,jnp.int32),
+        queued_run_switch=jnp.zeros((b,2),jnp.bool_))
 
 
 def bench_indices(active: jax.Array) -> jax.Array:
@@ -211,12 +217,18 @@ def partially_trapped(state: BattleState) -> jax.Array:
     return held & (owner>=0) & (owner==state.active[:,::-1]) & (foe_hp>0)
 
 
+def forced_seats(state: BattleState) -> jax.Array:
+    """[B,2] seats currently requested for a forced switch (gpu_engine.request_law: suspended seats excluded)."""
+    active_hp = jnp.take_along_axis(state.hp, state.active[..., None], axis=2)[..., 0]
+    return request_law.seat_requests(state, hp=active_hp).forced
+
+
 def legal_actions(state: BattleState) -> jax.Array:
     """Canonical move constraints plus Struggle, switches, traps and faint gates."""
     active_hp = jnp.take_along_axis(state.hp, state.active[..., None], axis=2)[..., 0]
     moves=usable_moves(state)
     moves = moves.at[..., 0].set(moves[..., 0] | ~jnp.any(moves, axis=-1))
-    forced = state.forced_switch | (active_hp <= 0)
+    forced = forced_seats(state)
     moves &= ~forced[..., None]
     bench_hp = jnp.take_along_axis(state.hp, bench_indices(state.active), axis=2)
     active_volatile=jnp.take_along_axis(state.volatile,state.active[...,None],axis=2)[...,0]
