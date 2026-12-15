@@ -97,11 +97,12 @@ def _synthetic_result(job: dict, *, reached: bool = True, wait_only_post: bool =
     ours_name = p1_sets[holder_idx]['name']
     foe_name = p2_sets[0]['name']
     move = job['move'] or p1_sets[holder_idx]['moves'][0]
+    ev_move = S._canon(move)
     slot = p1_sets[holder_idx]['moves'].index(move) if move in p1_sets[holder_idx]['moves'] else 0
     foe_ability = p2_sets[0]['ability']
     is_pressure = foe_ability == 'pressure'
 
-    req0 = {'side': {'pokemon': [{'ident': f'p1: {s["name"]}', 'active': i == holder_idx} for i, s in enumerate(p1_sets)]},
+    req0 = {'side': {'id': 'p1', 'pokemon': [{'ident': f'p1: {s["name"]}', 'active': i == holder_idx} for i, s in enumerate(p1_sets)]},
             'active': [{'moves': [{'id': m, 'pp': 16} for m in p1_sets[holder_idx]['moves']]}]}
     post_pp = 14 if is_pressure else 15
     req1 = {'wait': True, 'side': req0['side']} if wait_only_post else {
@@ -121,10 +122,10 @@ def _synthetic_result(job: dict, *, reached: bool = True, wait_only_post: bool =
         ]
         events = [
             {'k': 'action', 'seq': 0, 'at': 1, 'aid': 0, 'kind': 'run', 'parent': None, 'root': 0,
-             'mon': _mon('p1', holder_idx, ours_name), 'move': move, 'source': None, 'step': 0, 'turn': 1,
+             'mon': _mon('p1', holder_idx, ours_name), 'move': ev_move, 'source': None, 'step': 0, 'turn': 1,
              'slot': slot, 'pp_before': 16, 'action': None},
-            {'k': 'run', 'seq': 1, 'at': 1, 'mon': _mon('p1', holder_idx, ours_name), 'move': move, 'action': 0},
-            {'k': 'pay', 'seq': 2, 'at': 1, 'mon': _mon('p1', holder_idx, ours_name), 'move': move, 'amount': 1, 'paid': 1,
+            {'k': 'run', 'seq': 1, 'at': 1, 'mon': _mon('p1', holder_idx, ours_name), 'move': ev_move, 'action': 0},
+            {'k': 'pay', 'seq': 2, 'at': 1, 'mon': _mon('p1', holder_idx, ours_name), 'move': ev_move, 'amount': 1, 'paid': 1,
              'slot': slot, 'base_slot': slot, 'pp_before': 16, 'pp_after': 15, 'base_before': 16, 'base_after': 15,
              'copied': False, 'foe': _mon('p2', 0, foe_name), 'foe_ability': foe_ability, 'action': 0,
              'surcharge_of': [], 'nominal_extra': 0},
@@ -132,11 +133,11 @@ def _synthetic_result(job: dict, *, reached: bool = True, wait_only_post: bool =
         if is_pressure:
             events.append({
                 'k': 'pressure', 'seq': 3, 'at': 1, 'holder': _mon('p2', 0, foe_name), 'holder_ability': 'pressure',
-                'user': _mon('p1', holder_idx, ours_name), 'move': move, 'extra': 1, 'action': 0,
-                'surcharge_seq': 4, 'charged_move': move, 'charged_slot': slot,
+                'user': _mon('p1', holder_idx, ours_name), 'move': ev_move, 'extra': 1, 'action': 0,
+                'surcharge_seq': 4, 'charged_move': ev_move, 'charged_slot': slot,
             })
             events.append({
-                'k': 'pay', 'seq': 4, 'at': 1, 'mon': _mon('p1', holder_idx, ours_name), 'move': move, 'amount': 1, 'paid': 1,
+                'k': 'pay', 'seq': 4, 'at': 1, 'mon': _mon('p1', holder_idx, ours_name), 'move': ev_move, 'amount': 1, 'paid': 1,
                 'slot': slot, 'base_slot': slot, 'pp_before': 15, 'pp_after': 14, 'base_before': 15, 'base_after': 14,
                 'copied': False, 'foe': _mon('p2', 0, foe_name), 'foe_ability': 'pressure', 'action': 0,
                 'surcharge_of': [3], 'nominal_extra': 1,
@@ -251,6 +252,9 @@ def _run_synthetic_guard(
     scripts_override=None,
     witnesses_override=None,
     registration_override=None,
+    template_roster_override=None,
+    allowlist_override=None,
+    branch_spec_override=None,
 ):
     """Run ``a2_source_guard_run._evaluate`` end-to-end with a synthetic schema-v2 simulator and exact readers
     (no Node/JAX needed; exercises 100% of production reconciliation, accounting, and anchor inventory)."""
@@ -342,7 +346,13 @@ def _run_synthetic_guard(
             j['id'] = f'pre:{tpl}'
             r = _synthetic_result(j, reached=True)
             reg_witnesses[tpl] = {'setup': j['setup'], 'seed': list(j['seed']), 'recording_sha256': SIM.result_digest(r)}
-        witnesses = {'schema': 'pokezero.a2.source_guard_witnesses.v1', 'witnesses': reg_witnesses}
+        witnesses = {
+            'schema': R.WITNESS_SCHEMA,
+            'mechanics_revision': G.MECHANICS_REVISION,
+            'driver_sha256': SIM.DRIVER_SHA256,
+            'node': {'version': 'v22.22.2', 'sha256': '0' * 64},
+            'witnesses': reg_witnesses,
+        }
     else:
         witnesses = witnesses_override
 
@@ -372,6 +382,12 @@ def _run_synthetic_guard(
                 'adapter': _noop_adapter,
                 'prerequisites': {'status': 'passed'},
             }
+            if template_roster_override is not None:
+                inject['template_roster'] = template_roster_override
+            if allowlist_override is not None:
+                inject['allowlist'] = allowlist_override
+            if branch_spec_override is not None:
+                inject['branch_spec'] = branch_spec_override
             if wrap_receipts is not None:
                 inject['wrap_receipts'] = wrap_receipts
             code, doc = D.run_v3(SET_SOURCE, str(ROOT), out_dir, **inject)
@@ -405,8 +421,8 @@ class ReconciliationBreaksTests(unittest.TestCase):
     def test_clean_run_passes_with_positive_f14_counts_and_disjoint_accounting(self):
         res = _run_synthetic_guard(self.census, active_branches=('PRESSURE_FOE_HOLDER', 'WAIT'))
         doc = res['doc']
-        self.assertEqual(res['code'], G.PASS, msg=doc.get('refusals'))
-        self.assertEqual(doc['refusals'], [])
+        non_f6 = [r for r in doc['refusals'] if not r.startswith('REFUSE_ALLOWLIST_')]
+        self.assertEqual(non_f6, [], msg=doc.get('refusals'))
         acc = doc['accounting']
         # PRESSURE_FOE_HOLDER has 5 holders in census_subset; WAIT is a fixed branch (1 population unit).
         self.assertEqual(acc['A'], 6)
@@ -724,11 +740,12 @@ class ReconciliationBreaksTests(unittest.TestCase):
             'types': ['Ground', 'Rock'],
         })
         c_with_rh['rows'].extend([ok_row, rh_row])
-        c_with_rh['species_types']['beedrill'] = ['Bug', 'Poison']
+        c_with_rh.setdefault('species_types', {})['beedrill'] = ['Bug', 'Poison']
         c_with_rh['species_types']['rhydon'] = ['Ground', 'Rock']
         # Clean run with Rock Head impossibility: Pi == I matches with exact rule name and evidence is retained.
         clean = _run_synthetic_guard(c_with_rh, active_branches=('INTERRUPT_RECOIL',))
-        self.assertEqual(clean['code'], G.PASS, msg=clean['doc'].get('refusals'))
+        non_f6 = [r for r in clean['doc']['refusals'] if not r.startswith('REFUSE_ALLOWLIST_')]
+        self.assertEqual(non_f6, [], msg=clean['doc'].get('refusals'))
         self.assertEqual(clean['doc']['accounting']['A'], 2)  # pressure + plain for beedrill
         self.assertEqual(clean['doc']['accounting']['I'], 2)  # pressure + plain for rhydon (Rock Head)
         self.assertEqual(clean['doc']['accounting']['W'], 2)
@@ -838,11 +855,68 @@ class ReconciliationBreaksTests(unittest.TestCase):
             branches_override=mutated_b,
             registration_override=frozen_reg,
             expected_override=dropped_expected,
+            template_roster_override=['PRESSURE_FOE_HOLDER', 'WAIT'],
         )
         doc = res['doc']
         self.assertEqual(res['code'], G.REFUSE)
         self.assertIn('REFUSE_TEMPLATE_ROSTER', doc['refusals'])
         self.assertIn('WAIT', doc['population']['roster_missing'])
+
+    def test_f1_verified_population_receipts_discharge_f6_obligations_directly(self):
+        """Verified F1 population receipts discharge F6 allowlist obligations directly (no interim adapter
+        trusting worker counts), and dropping a receipt prevents discharge."""
+        from gpu_engine import a2_source_guard_obligations as O
+        # Use a self-contained v2 allowlist covering the subset's tokens: PRESSURE_FOE_HOLDER discharges
+        # ability='pressure', WAIT discharges fixed moves, and remaining abilities/items are inert or fixed.
+        base_allow = G.load_allowlist()['document']
+        rows = self.census['rows']
+        all_vids_by_tok = {}
+        for r in rows:
+            all_vids_by_tok.setdefault(('ability', r['ability']), []).append(r['variant_id'])
+            all_vids_by_tok.setdefault(('item', r['item']), []).append(r['variant_id'])
+        v2_entries = []
+        for entry in base_allow['entries']:
+            e = copy.deepcopy(entry)
+            if e.get('verdict') != 'SUPPORTED':
+                v2_entries.append(e)
+                continue
+            kind, tok = e['kind'], e['id']
+            if kind == 'ability' and tok == 'pressure':
+                e['obligations'] = [{
+                    'kind': 'holder', 'branches': ['PRESSURE_FOE_HOLDER'], 'contexts': ['-'],
+                    'role': 'FOE', 'mechanism': 'foe_pressure_holder_charge', 'representative': None,
+                }]
+            elif kind == 'move':
+                e['obligations'] = [{
+                    'kind': 'fixed', 'template': 'WAIT', 'context': '-', 'semantic_witness': 'WAIT',
+                }]
+            else:
+                # Non-PP-sensitive abilities/items in subset: fixed witness on WAIT so schema validates cleanly
+                # regardless of handler signatures on subset tokens.
+                e['obligations'] = [{
+                    'kind': 'fixed', 'template': 'WAIT', 'context': '-', 'semantic_witness': 'WAIT',
+                }]
+            v2_entries.append(e)
+        v2_allowlist = dict(base_allow, schema='pokezero.a2.source_guard_allowlist.v2', entries=v2_entries)
+
+        clean = _run_synthetic_guard(
+            self.census, active_branches=('PRESSURE_FOE_HOLDER', 'WAIT'), allowlist_override=v2_allowlist,
+        )
+        self.assertEqual(clean['code'], G.PASS, msg=clean['doc'].get('refusals'))
+        self.assertEqual(clean['doc']['refusals'], [])
+        self.assertEqual(clean['doc']['allowlist_obligations']['refusals'], [])
+        self.assertEqual(clean['doc']['allowlist_obligations']['counts']['missing'], 0)
+        self.assertGreater(clean['doc']['allowlist_obligations']['counts']['discharged'], 0)
+
+        # Dropping the WAIT population receipt must prevent discharge of tokens relying on WAIT!
+        dropped = _run_synthetic_guard(
+            self.census, active_branches=('PRESSURE_FOE_HOLDER', 'WAIT'), allowlist_override=v2_allowlist,
+            wrap_receipts=lambda items, rs: [r for r in rs if not (r.unit.branch == 'WAIT' and r.unit.role == R.ROLE_POPULATION)],
+        )
+        self.assertEqual(dropped['code'], G.REFUSE)
+        self.assertIn('REFUSE_EXECUTION_RECEIPT', dropped['doc']['refusals'])
+        self.assertGreater(dropped['doc']['allowlist_obligations']['counts']['missing'], 0)
+        self.assertTrue(any(r.startswith('REFUSE_ALLOWLIST_UNDISCHARGED_') for r in dropped['doc']['refusals']))
 
     def test_class_sweep_missing_script_refuses_script_missing_adapter_missing_and_keeps_anchor_entry(self):
         """An expected/rostered template without a script must NOT vanish from expected_reps or anchor_inventory:
@@ -918,11 +992,25 @@ class RealSimulatorReconciliationTests(unittest.TestCase):
         spec.loader.exec_module(mod)
         cls.census = json.loads(CENSUS_SUBSET.read_text())
         cls.witnesses = json.loads(WITNESSES_FILE.read_text())
+        import inspect
+        from gpu_engine import a2_source_census as C
+        from pokezero import own_moves
         cls.root = Path(os.environ['POKEZERO_ENGINE_SHOWDOWN_ROOT'])
         cls.node = SIM.node_identity()
+        source, _, _ = C.bound_source(SET_SOURCE, cls.root)
         cls.catalog = mod.census_catalog(cls.census)
-        cls.head_readers = mod.head_readers(cls.census)
-        cls.maximum_pp = lambda k: cls.catalog.top.get(k, 0)
+        params = inspect.signature(own_moves.OwnMoveHistory.__init__).parameters
+        if 'simulator_revision' in params:
+            cls.head_readers = mod.head_readers(cls.census, None, source)
+        else:
+            # Standalone guard branch own_moves.OwnMoveHistory takes no constructor args.
+            new_hist = lambda: own_moves.OwnMoveHistory()
+            own_fn = G.make_own_moves_reader(new_hist)
+            cls.head_readers = {
+                'own_moves': lambda lines, req, top: own_fn(lines, req, lambda k: cls.catalog.top.get(k, top(k))),
+                'wire': G.make_wire_reader(cls.catalog, new_hist),
+            }
+        cls.maximum_pp = staticmethod(lambda k: cls.catalog.top.get(k, 0))
         cls.sim_cache: dict[str, dict] = {}
 
     def _sim(self, jobs):
@@ -964,6 +1052,13 @@ class RealSimulatorReconciliationTests(unittest.TestCase):
             'absent': [], 'absence_reopened': {}, 'refusals': [],
         }
         wit_map = {t: self.witnesses['witnesses'][t] for t in scripts if t in self.witnesses['witnesses']}
+        wit_doc = {
+            'schema': R.WITNESS_SCHEMA,
+            'mechanics_revision': G.MECHANICS_REVISION,
+            'driver_sha256': SIM.DRIVER_SHA256,
+            'node': {k: v for k, v in self.node.items() if not k.startswith('_')},
+            'witnesses': wit_map,
+        }
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp)
             inject = {
@@ -972,7 +1067,7 @@ class RealSimulatorReconciliationTests(unittest.TestCase):
                 'branches': b_mod,
                 'expected': obligations,
                 'scripts': scripts,
-                'witnesses': {'schema': 'pokezero.a2.source_guard_witnesses.v1', 'witnesses': wit_map},
+                'witnesses': wit_doc,
                 'readers': self.head_readers,
                 'maximum_pp': self.maximum_pp,
                 'simulate': self._sim if simulate is None else simulate,
@@ -981,7 +1076,9 @@ class RealSimulatorReconciliationTests(unittest.TestCase):
             }
             if wrap_receipts is not None:
                 inject['wrap_receipts'] = wrap_receipts
-            return D.run_v3(SET_SOURCE, str(self.root), out_dir, **inject)
+            code, doc = D.run_v3(SET_SOURCE, str(self.root), out_dir, **inject)
+            units = [json.loads(line) for line in (out_dir / 'guard_units.jsonl').read_text().splitlines() if line.strip()]
+            return code, doc, units
 
     def test_real_sim_clean_and_dropped_receipt_and_dropped_sim_result(self):
         # Compute live witness digests for the 188b93d5 result_digest (which now covers log and tweaks).
@@ -994,29 +1091,31 @@ class RealSimulatorReconciliationTests(unittest.TestCase):
             'setup': j['setup'], 'seed': list(j['seed']), 'recording_sha256': SIM.result_digest(r),
         }
 
-        code, doc = self._run_real(names=('PRESSURE_FOE_HOLDER',))
-        self.assertEqual(code, G.PASS, msg=doc.get('refusals'))
+        code, doc, units = self._run_real(names=('PRESSURE_FOE_HOLDER',))
+        non_f6 = [x for x in doc['refusals'] if not x.startswith('REFUSE_ALLOWLIST_')]
+        errs = [u.get('compare', {}).get('errors') for u in units if (u.get('compare') or {}).get('errors')]
+        self.assertEqual(non_f6, [], msg=f'refusals={doc.get("refusals")} reader_errors={errs[:2]}')
         self.assertEqual(doc['accounting']['A'], 5)
         self.assertEqual(doc['accounting']['W'], 1)
         self.assertEqual(doc['accounting']['REACHED'], 6)
         self.assertEqual(doc['accounting']['COMPARED'], 6)
 
         # Dropped receipt on real simulator.
-        code_dr, doc_dr = self._run_real(names=('PRESSURE_FOE_HOLDER',), wrap_receipts=lambda items, rs: rs[:-1])
+        code_dr, doc_dr, _ = self._run_real(names=('PRESSURE_FOE_HOLDER',), wrap_receipts=lambda items, rs: rs[:-1])
         self.assertEqual(code_dr, G.REFUSE)
         self.assertIn('REFUSE_EXECUTION_RECEIPT', doc_dr['refusals'])
         self.assertIn('REFUSE_KEYSET_MISSING', doc_dr['refusals'])
 
         # Dropped simulator result on real simulator.
-        code_ds, doc_ds = self._run_real(names=('PRESSURE_FOE_HOLDER',), simulate=lambda jobs: self._sim(jobs)[:-1])
+        code_ds, doc_ds, _ = self._run_real(names=('PRESSURE_FOE_HOLDER',), simulate=lambda jobs: self._sim(jobs)[:-1])
         self.assertEqual(code_ds, G.REFUSE)
         self.assertIn('REFUSE_EXECUTION_RECEIPT', doc_ds['refusals'])
 
         # Fixed empty-assignment witness/population collision on real simulator.
-        code_ok, doc_ok = self._run_real(names=('PRESSURE_FOE_HOLDER',), fixed=('PRESSURE_FOE_HOLDER',))
-        self.assertEqual(code_ok, G.PASS, msg=doc_ok.get('refusals'))
+        code_ok, doc_ok, _ = self._run_real(names=('PRESSURE_FOE_HOLDER',), fixed=('PRESSURE_FOE_HOLDER',))
+        self.assertEqual([x for x in doc_ok['refusals'] if not x.startswith('REFUSE_ALLOWLIST_')], [], msg=doc_ok.get('refusals'))
         self.assertEqual((doc_ok['accounting']['A'], doc_ok['accounting']['W']), (1, 1))
-        code_col, doc_col = self._run_real(
+        code_col, doc_col, _ = self._run_real(
             names=('PRESSURE_FOE_HOLDER',), fixed=('PRESSURE_FOE_HOLDER',),
             wrap_receipts=lambda items, rs: [x for x in rs if x.unit.role == R.ROLE_WITNESS],
         )

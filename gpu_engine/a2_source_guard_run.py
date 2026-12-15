@@ -1190,14 +1190,44 @@ def adapter_leg(units: Sequence[tuple], results: Mapping, encoder_catalog, reade
 
 
 # ------------------------------------------------------------------------------------------------ population
-def required_template_roster(B, registration: Mapping | None, registered_witnesses: Mapping | None = None) -> list[str]:
-    """The independently frozen required-template roster: every registered branch/context in
+def _branch_template_name(B, branch, context: str) -> str:
+    tpl = B.template_name(branch, context) if hasattr(B, 'template_name') else None
+    return tpl if isinstance(tpl, str) else template_of(branch.name, context)
+
+
+def required_template_roster(
+    B,
+    registration: Mapping | None,
+    registered_witnesses: Mapping | None = None,
+    *,
+    census: Mapping | None = None,
+    subset_branches: bool = False,
+) -> list[str]:
+    """The independently frozen required-template roster.
+
+    In qualifying / full runs (``subset_branches=False``), this is every registered branch/context in
     ``B.BRANCHES`` not registered absent in ``registration['absent']``, unioned with any registered
-    witness templates."""
+    witness templates (independent of ``B.required``, ``B.fillers``, ``expected`` and ``production``).
+    In diagnostic subset runs where ``inject['branches']`` restricts active branches while retaining
+    all branch names for allowlist validation, restricts to branches active under that injected table
+    unioned with registered witness templates."""
     absent = set((registration or {}).get('absent') or ())
-    roster = {B.template_name(b, ctx) for b in B.BRANCHES if b.name not in absent for ctx in b.contexts}
+    if subset_branches and census is not None:
+        roster = {
+            _branch_template_name(B, b, ctx)
+            for b in B.BRANCHES
+            if b.name not in absent and B.required(b, census)
+            for ctx in b.contexts
+        }
+    else:
+        roster = {
+            _branch_template_name(B, b, ctx)
+            for b in B.BRANCHES
+            if b.name not in absent
+            for ctx in b.contexts
+        }
     if isinstance(registered_witnesses, Mapping):
-        roster |= set((registered_witnesses.get('witnesses') or {}).keys())
+        roster |= {t for t in (registered_witnesses.get('witnesses') or ()) if isinstance(t, str)}
     return sorted(roster)
 
 
@@ -2148,20 +2178,6 @@ def _compare_impossibilities(
     }
 
 
-def _invoke_witness_check(outcomes: Mapping[UnitIdentity, Mapping], units: Sequence[UnitIdentity],
-                          registered: Mapping | None) -> tuple[list, dict]:
-    """Call ``witness_check`` strictly on ``ROLE_WITNESS`` units (never inferring witness role from
-    ``assignment == ()``), staying compatible with both UnitIdentity-aware and legacy tuple signatures."""
-    w_units = [u for u in units if u.role == ROLE_WITNESS]
-    w_outcomes_by_unit = {u: outcomes[u] for u in w_units if u in outcomes}
-    try:
-        return witness_check(w_outcomes_by_unit, w_units, registered)
-    except (TypeError, ValueError):
-        w_outcomes_by_idx = {idx: outcomes[u] for idx, u in enumerate(w_units) if u in outcomes}
-        w_pairs = [(u.template, u.assignment) for u in w_units]
-        return witness_check(w_outcomes_by_idx, w_pairs, registered)
-
-
 def run(set_source: str, root: str, out_dir: Path, *, identity_sha256: str | None, workers: int | None = None,
         record_witnesses: Path | None = None, source_commit: str | None = None,
         archive_sha256: str | None = None, log: Callable = print) -> tuple[int, dict]:
@@ -2245,12 +2261,18 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
     from gpu_engine import a2_source_guard_branches as _B_MOD
     from gpu_engine import a2_source_guard_expected as E
     registered = inject['witnesses'] if 'witnesses' in inject else (json.loads(WITNESSES.read_text()) if WITNESSES.is_file() else None)
-    template_roster = required_template_roster(B, registration, registered)
+    if inject and 'template_roster' in inject:
+        template_roster = sorted(set(inject['template_roster']))
+    else:
+        template_roster = required_template_roster(
+            B, registration, registered,
+            census=census, subset_branches=('branches' in inject),
+        )
     template_to_branch_ctx: dict[str, tuple[str, str]] = {}
     branch_by_tpl: dict[str, tuple[Any, str]] = {}
     for _b in B.BRANCHES:
         for _ctx in _b.contexts:
-            _tpl = B.template_name(_b, _ctx)
+            _tpl = _branch_template_name(B, _b, _ctx)
             template_to_branch_ctx[_tpl] = (_b.name, _ctx)
             branch_by_tpl[_tpl] = (_b, _ctx)
 
@@ -2633,13 +2655,38 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
     w_refusals, witness_detail = witness_check(outcomes, units, registered, runtime=witness_runtime)
     refusals += w_refusals
 
-    # F6: independent allowlist-to-evidence obligation discharge (consumes by_token and verified population receipts).
+    # F6: independent allowlist-to-evidence obligation discharge (consumes by_token and parent-verified
+    # population receipts directly — never trusts worker counts).
     from gpu_engine import a2_source_guard_obligations as O
     ob_spec = inject['branch_spec'] if 'branch_spec' in inject else json.loads((HERE / 'a2_source_guard_branch_spec.json').read_text())
     ob_allowlist = inject['allowlist'] if 'allowlist' in inject else allowlist['document']
-    ob_receipts = inject['obligation_receipts'] if 'obligation_receipts' in inject else O.receipts_from_outcomes(
-        units, outcomes, ob_spec, production_templates=production, scripts=scripts,
-    )
+    if 'obligation_receipts' in inject:
+        ob_receipts = inject['obligation_receipts']
+    else:
+        ob_receipts = []
+        for u in compared_units:
+            if u.role != ROLE_POPULATION:
+                continue
+            o_rec = outcomes.get(u) or {}
+            c_rec = o_rec.get('compare') or {}
+            c_cnt = c_rec.get('counts') or {}
+            if (c_cnt.get('expected', 0) <= 0
+                    or c_cnt.get('observed', 0) != c_cnt.get('expected', 0)
+                    or any(c_cnt.get(k, 0) for k in ('missing', 'extra', 'duplicate', 'mismatches', 'roster', 'errors', 'effective', 'receipt_errors'))
+                    or c_rec.get('observed_values_sha256') != c_rec.get('expected_values_sha256')):
+                continue
+            script_obj = scripts.get(u.template)
+            covers = tuple(getattr(script_obj, 'covers', ()) or ())
+            ob_receipts.append({
+                'unit': u,
+                'job_sha256': o_rec['job_sha256'],
+                'recording_sha256': o_rec['recording_sha256'],
+                'worker_receipt': c_rec.get('worker_receipt'),
+                'observed': (c_rec['observed_values_sha256'],),
+                'semantic_witness': u.template,
+                'predicates': covers if covers else None,
+                'verified': True,
+            })
     ob_impossible = obligations.get('impossible') if expected is not None and isinstance(obligations, Mapping) else None
     ob_verified_witnesses = None
     if isinstance(registered, Mapping) and isinstance(registered.get('witnesses'), Mapping):
@@ -2716,15 +2763,15 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
     # template roster (never filtered by `if t in scripts`), with registered branch, context, actual
     # affected role, real move/slot consequence and restoration/interruption category, bound to the
     # source and mechanics identities.
-    _affected_role = getattr(B, 'affected_role', _B_MOD.affected_role)
-    _branch_consequence = getattr(B, 'branch_consequence', _B_MOD.branch_consequence)
-    _branch_schema = getattr(B, 'SCHEMA', _B_MOD.SCHEMA)
+    _affected_role = B.affected_role if isinstance(getattr(B, 'AFFECTED_ROLE', None), Mapping) else _B_MOD.affected_role
+    _branch_consequence = B.branch_consequence if isinstance(getattr(B, 'BRANCH_CATEGORY', None), Mapping) else _B_MOD.branch_consequence
+    _branch_schema = B.SCHEMA if isinstance(getattr(B, 'SCHEMA', None), str) else _B_MOD.SCHEMA
     anchor_templates = sorted(set(template_roster) | set(production) | (set(expected) if expected is not None else set()))
     anchor_entries = []
     for t in anchor_templates:
         script_obj = scripts.get(t)
         b_obj, b_ctx = branch_by_tpl.get(t, (None, None))
-        if b_obj is not None:
+        if isinstance(b_obj, _B_MOD.Branch):
             cons = _branch_consequence(b_obj, b_ctx)
             role = _affected_role(b_obj.name)
             anchor_entries.append({
@@ -2775,7 +2822,7 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
         'branch_table_schema': _branch_schema,
         'entries': anchor_entries,
     }
-    (out_dir / 'anchor_inventory.json').write_text(json.dumps(anchor_inventory_doc, indent=1, sort_keys=True) + '\n')
+    (out_dir / 'anchor_inventory.json').write_text(json.dumps(anchor_inventory_doc, indent=1, sort_keys=True, default=str) + '\n')
 
     # R8: the registered prerequisites (bound to this run's verified mechanics root).
     try:
