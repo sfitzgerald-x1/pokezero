@@ -26,7 +26,7 @@ import re
 import time
 from collections import Counter
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Mapping, NamedTuple, Sequence
 
 from gpu_engine import a2_source_guard_scripts as S
 from gpu_engine import a2_source_guard_sim as SIM
@@ -134,26 +134,84 @@ def execute(units: Sequence[tuple], rows_by_vid: Mapping, facts: Mapping, simula
 
 
 # ------------------------------------------------------------------------------------------------ R5: real slots
+_RECHARGE_MOVES = frozenset(('hyperbeam', 'blastburn', 'frenzyplant', 'hydrocannon'))
+_LOCKED_OR_CHARGING_MOVES = frozenset((
+    'solarbeam', 'skyattack', 'razorwind', 'skullbash', 'dig', 'fly', 'dive', 'bounce',
+    'bide', 'outrage', 'thrash', 'petaldance', 'rollout', 'iceball', 'uproar',
+))
+
+
+def _is_eligible_ppless_request(moves: Sequence[Mapping], truth_current: Sequence) -> bool:
+    """Positive eligibility check for the explicit Gen 3 simulator-supported PP-less active request shapes:
+    Struggle (every effective slot at 0 PP or disabled), Recharge (a recharge move in effective slots), or a
+    locked/charging continuation (that move in effective slots)."""
+    if len(moves) != 1 or not isinstance(moves[0], Mapping) or 'pp' in moves[0]:
+        return False
+    move_id = S._canon(canonical_label(moves[0].get('id', '')))
+    if move_id == 'struggle':
+        return bool(truth_current) and all(pp == 0 or bool(disabled) for _, pp, _, disabled in truth_current)
+    if move_id == 'recharge':
+        return any(S._canon(m) in _RECHARGE_MOVES for m, _, _, _ in truth_current)
+    if move_id in _LOCKED_OR_CHARGING_MOVES:
+        return any(S._canon(m) == move_id for m, _, _, _ in truth_current)
+    return False
+
+
 def effective_request_problems(result: Mapping) -> list:
     """The simulator's own active request against its effective (current) slot truth: ids and PP in slot order.
-    Independent of the readers; a disagreement refuses (REFUSE_EFFECTIVE_REQUEST)."""
+    Independent of the readers; a disagreement, missing active/truth, wrong slot count, missing PP on a normal
+    request, or an ineligible PP-less request refuses (REFUSE_EFFECTIVE_REQUEST)."""
     problems = []
     for index, b in enumerate(result['boundaries']):
-        req = b['request']
-        if req.get('wait') or req.get('forceSwitch') or not req.get('active'):
+        req = b.get('request')
+        if not isinstance(req, Mapping):
+            problems.append({'boundary': index, 'reason': 'malformed_request'})
             continue
-        active = next((p for p in req['side']['pokemon'] if p.get('active')), None)
-        if active is None:
+        fs = req.get('forceSwitch')
+        has_force_switch = any(fs) if isinstance(fs, (list, tuple)) else bool(fs)
+        is_non_active = bool(req.get('wait')) or has_force_switch or bool(req.get('teamPreview'))
+        if is_non_active:
+            if req.get('active'):
+                problems.append({'boundary': index, 'reason': 'non_active_request_carries_active'})
             continue
-        name = active['ident'].split(':', 1)[-1].strip()
-        truth = b['truth']['p1'].get(name)
-        moves = req['active'][0].get('moves') or []
-        if truth is None or any('pp' not in m for m in moves) or len(moves) != len(truth['current']):
-            continue          # a locked or charging request lists no PP: nothing to compare
-        got = [(S._canon(canonical_label(m['id'])), m['pp']) for m in moves]
-        want = [(S._canon(m), pp) for m, pp, _, _ in truth['current']]
+        active_list = req.get('active')
+        if not isinstance(active_list, list) or len(active_list) != 1 or not isinstance(active_list[0], Mapping):
+            problems.append({'boundary': index, 'reason': 'missing_active_request'})
+            continue
+        moves = active_list[0].get('moves')
+        if not isinstance(moves, list) or not moves:
+            problems.append({'boundary': index, 'reason': 'empty_active_moves'})
+            continue
+        side_pokemon = (req.get('side') or {}).get('pokemon') or []
+        actives = [p for p in side_pokemon if isinstance(p, Mapping) and p.get('active')]
+        if len(actives) != 1:
+            problems.append({'boundary': index, 'reason': 'missing_active_member' if not actives else 'multiple_active_members'})
+            continue
+        name = str(actives[0].get('ident', '')).split(':', 1)[-1].strip()
+        truth = ((b.get('truth') or {}).get('p1') or {}).get(name)
+        if not isinstance(truth, Mapping) or not isinstance(truth.get('current'), list) or not truth['current']:
+            problems.append({'boundary': index, 'member': name, 'reason': 'missing_effective_truth'})
+            continue
+        truth_current = truth['current']
+        if any(not isinstance(m, Mapping) or 'pp' not in m for m in moves):
+            if _is_eligible_ppless_request(moves, truth_current):
+                continue
+            problems.append({'boundary': index, 'member': name, 'reason': 'missing_or_ineligible_pp',
+                             'request_moves': [m.get('id') if isinstance(m, Mapping) else None for m in moves],
+                             'truth': [(S._canon(m), pp, bool(d)) for m, pp, _, d in truth_current]})
+            continue
+        if any(type(m.get('pp')) is not int for m in moves):
+            problems.append({'boundary': index, 'member': name, 'reason': 'malformed_pp_value'})
+            continue
+        if len(moves) != len(truth_current):
+            problems.append({'boundary': index, 'member': name, 'reason': 'slot_count_mismatch',
+                             'request_slots': len(moves), 'truth_slots': len(truth_current)})
+            continue
+        got = [(S._canon(canonical_label(m.get('id', ''))), m['pp']) for m in moves]
+        want = [(S._canon(m), pp) for m, pp, _, _ in truth_current]
         if got != want:
-            problems.append({'boundary': index, 'member': name, 'request': got, 'truth': want})
+            problems.append({'boundary': index, 'member': name, 'reason': 'effective_slot_mismatch',
+                             'request': got, 'truth': want})
     return problems
 
 
@@ -170,10 +228,18 @@ def expected_unit_keys(job: Mapping, result: Mapping, rows_by_vid: Mapping) -> s
             for member, moves in members.items() for move in moves}
 
 
+class SlotValue(NamedTuple):
+    """Expected or observed real-slot value for one reader key."""
+    move: str
+    pp: int | None
+    valid: bool
+
+
 def compare_readers(job: Mapping, result: Mapping, readers: Mapping[str, Callable], maximum_pp: Callable) -> dict:
     """Both real readers against the base (real-slot) oracle on every boundary and own member: an order-free bijection
-    of canonical real move ids, then PP and validity per real slot."""
-    observed, mismatches, roster, errors = [], [], [], []
+    of canonical real move ids (no oracle fill for untyped Hidden Power), then PP and validity per real slot. Rejects
+    extra reader members and malformed state or PP vectors by name."""
+    observed, observed_values, mismatches, roster, errors = [], [], [], [], []
     for reader_name, reader in readers.items():
         for index, b in enumerate(result['boundaries']):
             prefix = tuple(result['lines'][:b['line'] + 1])
@@ -184,6 +250,16 @@ def compare_readers(job: Mapping, result: Mapping, readers: Mapping[str, Callabl
             except Exception as error:   # noqa: BLE001 - a raising reader is a reader error, never a mechanics refusal
                 errors.append({'reader': reader_name, 'boundary': index, 'type': type(error).__name__, 'message': str(error)[:300]})
                 continue
+            expected_members = {name.casefold() for name in b['truth']['p1']}
+            for raw_key in sorted(states, key=lambda x: str(x).casefold()):
+                norm_key = str(raw_key).casefold()
+                if norm_key not in expected_members:
+                    extra_state = states[raw_key]
+                    extra_labels = (list(extra_state[0])
+                                    if isinstance(extra_state, (tuple, list)) and len(extra_state) == 2
+                                    and isinstance(extra_state[0], (tuple, list)) else None)
+                    roster.append({'reader': reader_name, 'boundary': index, 'member': norm_key,
+                                   'kind': 'extra_member', 'expected_ids': [], 'observed_ids': extra_labels})
             for name, truth in b['truth']['p1'].items():
                 member = name.casefold()
                 state = states.get(member)
@@ -192,24 +268,48 @@ def compare_readers(job: Mapping, result: Mapping, readers: Mapping[str, Callabl
                     roster.append({'reader': reader_name, 'boundary': index, 'member': member, 'kind': 'missing',
                                    'expected_ids': sorted(want), 'observed_ids': None})
                     continue
+                if not isinstance(state, (tuple, list)) or len(state) != 2:
+                    errors.append({'reader': reader_name, 'boundary': index, 'member': member,
+                                   'type': 'MalformedState',
+                                   'message': f'expected (labels, pps) pair, got {type(state).__name__}'})
+                    continue
                 labels, pps = state
+                if not isinstance(labels, (tuple, list)):
+                    errors.append({'reader': reader_name, 'boundary': index, 'member': member,
+                                   'type': 'MalformedLabels',
+                                   'message': f'labels must be a list or tuple, got {type(labels).__name__}'})
+                    continue
                 got_ids = [canonical_label(x) for x in labels]
-                # an untyped 'hiddenpower' label binds to the member's single typed Hidden Power slot
-                typed = [m for m in want if m.startswith('hiddenpower')]
-                got_ids = [typed[0] if g == 'hiddenpower' and len(typed) == 1 else g for g in got_ids]
+                if pps is not None:
+                    if (not isinstance(pps, (tuple, list)) or len(pps) != len(got_ids)
+                            or any(type(p) is not int for p in pps)):
+                        errors.append({'reader': reader_name, 'boundary': index, 'member': member,
+                                       'type': 'MalformedPP',
+                                       'message': f'pp vector invalid for {len(got_ids)} labels: {pps!r}'[:300]})
+                        continue
                 if Counter(got_ids) != Counter(list(want)):
-                    kind = 'duplicate' if len(set(got_ids)) < len(got_ids) else ('wrong' if len(got_ids) == len(want) else 'missing')
+                    if len(set(got_ids)) < len(got_ids):
+                        kind = 'duplicate'
+                    elif len(got_ids) == len(want):
+                        kind = 'wrong'
+                    elif len(got_ids) > len(want):
+                        kind = 'extra'
+                    else:
+                        kind = 'missing'
                     roster.append({'reader': reader_name, 'boundary': index, 'member': member, 'kind': kind,
                                    'expected_ids': sorted(want), 'observed_ids': got_ids})
                 for slot, move in enumerate(got_ids):
-                    observed.append((index, reader_name, member, move))
+                    key = (index, reader_name, member, move)
+                    observed.append(key)
                     expected_pp = want.get(move)
                     got = None if pps is None else pps[slot]
+                    observed_values.append((key, SlotValue(move=move, pp=got, valid=(got is not None))))
                     if expected_pp is None or got != expected_pp:
                         mismatches.append({'reader': reader_name, 'boundary': index, 'member': member, 'move': move,
                                            'expected': expected_pp, 'observed': got,
                                            'kind': 'invalid' if got is None else 'value'})
-    return {'observed': observed, 'mismatches': mismatches, 'roster': roster, 'errors': errors}
+    return {'observed': observed, 'observed_values': observed_values,
+            'mismatches': mismatches, 'roster': roster, 'errors': errors}
 
 
 # ------------------------------------------------------------------------------------------------ R6: adapter leg
@@ -225,12 +325,132 @@ def adapter_units(templates: Sequence[str], expected: Mapping[str, Sequence[tupl
     return out
 
 
+def _expected_unit_members(result: Mapping) -> list[str]:
+    """Own member identities for one battle, derived from simulator sets/oracle independently of the consumed request
+    whenever present."""
+    sets_p1 = (result.get('sets') or {}).get('p1')
+    if isinstance(sets_p1, Sequence) and sets_p1:
+        return [str(m['name']).casefold() for m in sets_p1]
+    boundaries = result.get('boundaries') or []
+    if boundaries:
+        truth_p1 = ((boundaries[0].get('truth') or {}).get('p1'))
+        if isinstance(truth_p1, Mapping) and truth_p1:
+            return [str(name).casefold() for name in truth_p1]
+        pokemon = ((boundaries[0].get('request') or {}).get('side') or {}).get('pokemon') or []
+        return [str(p.get('ident', '')).split(':', 1)[-1].strip().casefold() for p in pokemon]
+    return []
+
+
+def adapter_obligations(units: Sequence[tuple], results: Mapping,
+                        actionable: Callable[[Mapping], bool]) -> tuple[set, list, dict]:
+    """Independently derive the adapter leg's expected key set ``(unit, decision_boundary, reader, member)`` and
+    validate full raw-request reconciliation (including trailing raw requests), explicit WAIT non-decisions, non-empty
+    decision counts per representative, and member-identity consistency."""
+    expected: set = set()
+    errors: list = []
+    decisions_by_unit: dict = {}
+    members_by_unit: dict = {}
+    wait_total = 0
+    for template, assignment in units:
+        name = assignment_key(template, assignment)
+        result = results.get(name)
+        if result is None:
+            errors.append({'unit': name, 'adapter_error': 'no REACHED battle for the representative'})
+            continue
+        boundaries = result.get('boundaries') or []
+        if not boundaries:
+            errors.append({'unit': name, 'adapter_error': 'representative battle has no boundaries'})
+            continue
+        raw = result.get('raw_lines')
+        if not isinstance(raw, Sequence):
+            errors.append({'unit': name, 'adapter_error': 'representative battle has no raw_lines'})
+            continue
+        raw_req_indices = [idx for idx, line in enumerate(raw) if isinstance(line, str) and line.startswith('|request|')]
+        recorded_req_indices = [b.get('raw_line') for b in boundaries]
+        if raw_req_indices != recorded_req_indices:
+            errors.append({
+                'unit': name,
+                'adapter_error': (f'raw request indices {raw_req_indices} differ from recorded boundary raw_lines '
+                                  f'{recorded_req_indices}'),
+            })
+            continue
+        members = _expected_unit_members(result)
+        if not members:
+            errors.append({'unit': name, 'adapter_error': 'representative battle has no own member identities'})
+            continue
+        decisions = []
+        unit_bad = False
+        for i, b in enumerate(boundaries):
+            raw_idx = recorded_req_indices[i]
+            req = b['request']
+            if not raw[raw_idx].startswith('|request|') or json.loads(raw[raw_idx][len('|request|'):]) != req:
+                errors.append({'unit': name, 'adapter_error': f'the raw request at {raw_idx} differs from boundary {i}'})
+                unit_bad = True
+                break
+            req_members = [str(p.get('ident', '')).split(':', 1)[-1].strip().casefold()
+                           for p in (req.get('side') or {}).get('pokemon') or []]
+            if set(req_members) != set(members):
+                errors.append({'unit': name, 'adapter_error': f'boundary {i} request members {req_members} differ from {members}'})
+                unit_bad = True
+                break
+            is_wait = bool(req.get('wait'))
+            is_decision = bool(actionable(req))
+            if is_wait and is_decision:
+                errors.append({'unit': name, 'adapter_error': f'WAIT boundary {i} was classified as actionable'})
+                unit_bad = True
+                break
+            if not is_wait and not is_decision:
+                errors.append({'unit': name, 'adapter_error': f'non-WAIT boundary {i} was skipped as non-decision'})
+                unit_bad = True
+                break
+            if is_decision:
+                decisions.append(i)
+            else:
+                wait_total += 1
+        if unit_bad:
+            continue
+        if not decisions:
+            errors.append({'unit': name, 'adapter_error': 'representative has zero actionable decision boundaries'})
+            continue
+        decisions_by_unit[name] = decisions
+        members_by_unit[name] = members
+        expected |= {(name, i, r, m) for i in decisions for r in READERS for m in members}
+    return expected, errors, {'decisions': decisions_by_unit, 'members': members_by_unit, 'wait_boundaries': wait_total}
+
+
+def check_adapter_observations(expected: set, observed: Sequence[tuple], differences: Sequence[dict], *,
+                               units_count: int, rows: Sequence[dict], wait_boundaries: int = 0) -> dict:
+    """Production adapter keyset and equivalence checker over independently derived ``expected`` obligations and
+    actual ``observed`` comparison receipts."""
+    counts = Counter(observed)
+    missing, extra = sorted(expected - set(counts)), sorted(set(counts) - expected)
+    duplicate = sorted(k for k, n in counts.items() if n > 1)
+    diff_list = list(differences)
+    refusals = []
+    if not expected or missing:
+        refusals.append('REFUSE_ADAPTER_KEYSET_MISSING')
+    if extra:
+        refusals.append('REFUSE_ADAPTER_KEYSET_EXTRA')
+    if duplicate:
+        refusals.append('REFUSE_ADAPTER_KEYSET_DUPLICATE')
+    if any('adapter_error' in d for d in diff_list):
+        refusals.append('REFUSE_ADAPTER_ERROR')
+    if any('adapter_error' not in d for d in diff_list):
+        refusals.append('REFUSE_ADAPTER_EQUIVALENCE')
+    return {'units': units_count, 'expected_keys': len(expected), 'observed_keys': len(observed),
+            'wait_boundaries': wait_boundaries,
+            'missing': missing[:50], 'extra': extra[:50], 'duplicate': duplicate[:50],
+            'differences': diff_list[:100], 'difference_count': len(diff_list), 'rows_sha256': _sha(list(rows)),
+            'refusals': refusals}
+
+
 def adapter_leg(units: Sequence[tuple], results: Mapping, encoder_catalog, readers: Mapping[str, Callable],
-                maximum_pp: Callable, actionable: Callable[[Mapping], bool]) -> dict:
+                maximum_pp: Callable, actionable: Callable[[Mapping], bool], *,
+                observe_hook: Callable[[list, list], None] | None = None) -> dict:
     """Each representative battle through the production JaxRecordedAdapter exactly as the live backend ingests it:
     the raw owner channel split at its requests, every non-request segment fed, and an encode only at an actionable
-    request (WAIT requests are parsed and not encoded, and so never enter the adapter's own history). The encoded own
-    columns are compared with both readers' outputs; the expected key set is (unit, decision boundary, reader, member)."""
+    request (WAIT requests are explicitly parsed as non-decisions and never enter the adapter's own history). The
+    encoded own columns are compared with both readers' outputs against independently derived obligations."""
     import numpy as np
     from pokezero import showdown as SD
     from pokezero.recorded_encoder_runner import JaxRecordedAdapter
@@ -241,24 +461,19 @@ def adapter_leg(units: Sequence[tuple], results: Mapping, encoder_catalog, reade
     moves_catalog = encoder_catalog.self_moves.moves
     top = np.asarray(encoder_catalog.self_moves.device.max_pp)
     category = np.asarray(encoder_catalog.self_moves.device.category)
-    expected, observed, differences, rows = set(), [], [], []
+    expected, obl_errors, meta = adapter_obligations(units, results, actionable)
+    observed, differences, rows = [], list(obl_errors), []
     adapter = JaxRecordedAdapter(encoder_catalog, owner_side=0)
     for n, (template, assignment) in enumerate(units, 1):
         name = assignment_key(template, assignment)
-        result = results.get(name)
-        if result is None:
-            differences.append({'unit': name, 'adapter_error': 'no REACHED battle for the representative'})
+        if name not in meta['decisions']:
             continue
-        decisions = [i for i, b in enumerate(result['boundaries']) if actionable(b['request'])]
-        members = [p['ident'].split(':', 1)[-1].strip().casefold() for p in result['boundaries'][0]['request']['side']['pokemon']]
-        expected |= {(name, i, r, m) for i in decisions for r in READERS for m in members}
+        result = results[name]
+        decisions = meta['decisions'][name]
         try:
             adapter.reset(stream_id=n, battle_id=f'source-guard-adapter-{n}')
             raw = result['raw_lines']
             requests = [b['raw_line'] for b in result['boundaries']]
-            for i, b in zip(requests, result['boundaries']):
-                if not raw[i].startswith('|request|') or json.loads(raw[i][len('|request|'):]) != b['request']:
-                    raise ValueError(f'the raw request at {i} differs from the request delivered at its boundary')
             fed = 0
             for index, b in enumerate(result['boundaries']):
                 segment = tuple(raw[fed:requests[index]])
@@ -295,28 +510,17 @@ def adapter_leg(units: Sequence[tuple], results: Mapping, encoder_catalog, reade
                         if got != want:
                             differences.append({'unit': name, 'boundary': index, 'reader': reader_name, 'member': member,
                                                 'observed': got, 'expected': want})
+            trailing = raw[fed:]
+            if any(isinstance(x, str) and x.startswith('|request|') for x in trailing):
+                raise ValueError('trailing raw request after the final recorded boundary')
         except Exception as error:   # noqa: BLE001 - an adapter refusal is a difference by name, with its cause
             cause = error.__cause__ or error.__context__
             differences.append({'unit': name, 'adapter_error': f'{type(error).__name__}: {error}',
                                 'cause': None if cause is None else f'{type(cause).__name__}: {cause}'})
-    counts = Counter(observed)
-    missing, extra = sorted(expected - set(counts)), sorted(set(counts) - expected)
-    duplicate = sorted(k for k, n in counts.items() if n > 1)
-    refusals = []
-    if missing:
-        refusals.append('REFUSE_ADAPTER_KEYSET_MISSING')
-    if extra:
-        refusals.append('REFUSE_ADAPTER_KEYSET_EXTRA')
-    if duplicate:
-        refusals.append('REFUSE_ADAPTER_KEYSET_DUPLICATE')
-    if any('adapter_error' in d for d in differences):
-        refusals.append('REFUSE_ADAPTER_ERROR')
-    if any('adapter_error' not in d for d in differences):
-        refusals.append('REFUSE_ADAPTER_EQUIVALENCE')
-    return {'units': len(units), 'expected_keys': len(expected), 'observed_keys': len(observed),
-            'missing': missing[:50], 'extra': extra[:50], 'duplicate': duplicate[:50],
-            'differences': differences[:100], 'difference_count': len(differences), 'rows_sha256': _sha(rows),
-            'refusals': refusals}
+    if observe_hook is not None:
+        observe_hook(observed, rows)
+    return check_adapter_observations(expected, observed, differences, units_count=len(units), rows=rows,
+                                      wait_boundaries=meta['wait_boundaries'])
 
 
 # ------------------------------------------------------------------------------------------------ population
@@ -635,17 +839,35 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
     refusals += w_refusals
 
     # R6: the adapter leg on unmodified recordings with production input handling.
+    expected_reps = (
+        sorted(adapter_units([t for t in expected if t in scripts], expected))
+        if expected is not None else sorted(representatives)
+    )
+    prod_reps = sorted(representatives)
+    if expected is not None:
+        if set(expected_reps) - set(prod_reps):
+            refusals.append('REFUSE_ADAPTER_KEYSET_MISSING')
+        if set(prod_reps) - set(expected_reps):
+            refusals.append('REFUSE_ADAPTER_KEYSET_EXTRA')
     try:
         from pokezero.live_protocol_actor import _actionable
-    except ImportError:
-        _actionable = lambda request: not request.get('wait')
-    try:
         if 'adapter' in inject:
-            leg = inject['adapter'](sorted(representatives), rep_results, _READERS, maximum_pp, _actionable)
+            leg = inject['adapter'](expected_reps, rep_results, _READERS, maximum_pp, _actionable)
         else:
-            leg = adapter_leg(sorted(representatives), rep_results, G.compile_self_moves_catalog(source, root_path, root_path),
+            leg = adapter_leg(expected_reps, rep_results, G.compile_self_moves_catalog(source, root_path, root_path),
                               _READERS, maximum_pp, _actionable)
-    except Exception as error:   # noqa: BLE001 - the leg must run
+        gate_expected, gate_errors, _ = adapter_obligations(expected_reps, rep_results, _actionable)
+        gate_refusals = list(leg.get('refusals') or [])
+        if gate_errors and 'REFUSE_ADAPTER_ERROR' not in gate_refusals:
+            gate_refusals.append('REFUSE_ADAPTER_ERROR')
+        if (not expected_reps or not gate_expected
+                or leg.get('units') != len(expected_reps)
+                or leg.get('expected_keys') != len(gate_expected)
+                or int(leg.get('observed_keys') or 0) < len(gate_expected)):
+            if 'REFUSE_ADAPTER_KEYSET_MISSING' not in gate_refusals:
+                gate_refusals.append('REFUSE_ADAPTER_KEYSET_MISSING')
+        leg = dict(leg, refusals=sorted(set(gate_refusals)))
+    except Exception as error:   # noqa: BLE001 - import failure or adapter failure refuses, never falls back
         leg = {'refusals': ['REFUSE_ADAPTER_ERROR'], 'error': f'{type(error).__name__}: {error}'}
     refusals += leg['refusals']
     (out_dir / 'adapter_leg.json').write_text(json.dumps(leg, sort_keys=True, default=str) + '\n')

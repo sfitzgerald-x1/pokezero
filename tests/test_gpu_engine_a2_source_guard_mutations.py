@@ -62,6 +62,14 @@ NEGATIVES = (
     ('repeated Transform', 'OWN_TRANSFORM_RECOPY'),
     ('repeated Transform restoration', 'OWN_TRANSFORM_RECOPY_RESTORE'),
 )
+MANDATORY_NEGATIVE_BRANCH_CONTEXTS = frozenset((
+    ('ACQUIRED_PRESSURE_GAIN_TRANSFORM', '-'),
+    ('ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT', '-'),
+    ('PURSUIT_SWITCH', 'plain'),
+    ('PURSUIT_SWITCH', 'pressure'),
+    ('OWN_TRANSFORM_RECOPY', '-'),
+    ('OWN_TRANSFORM_RECOPY_RESTORE', '-'),
+))
 MUTATION_EXTRA_BRANCHES = ('MOVE_COST_TARGET',)
 
 REQUIRED_MUTATION_FIELDS = frozenset(('row', 'kind', 'inject', 'expect_code', 'forbid_codes'))
@@ -157,6 +165,10 @@ def validate_roster(document: dict, B) -> dict:
         extra = sorted(have_contexts - mandatory)
         if extra:
             raise Missing(f'historical negative {branch!r} names unregistered context(s): {extra}')
+    present_pairs = {(branch, ctx) for branch, ctxs in contexts_by_branch.items() for ctx in ctxs}
+    missing_mandatory = sorted(MANDATORY_NEGATIVE_BRANCH_CONTEXTS - present_pairs)
+    if missing_mandatory:
+        raise Missing(f'historical negative roster omits mandatory branch/context(s): {missing_mandatory}')
     return document
 
 
@@ -246,26 +258,40 @@ class Inputs:
         return {n: self.S.SCRIPTS[n] for n in names}
 
     def witnesses_for(self, *template_names) -> dict:
-        """Subset of the registered witness document (gpu_engine/a2_source_guard_witnesses.json) for these scripts."""
+        """Subset of the registered witness document (gpu_engine/a2_source_guard_witnesses.json) for these scripts,
+        preserving runtime identity metadata (schema, mechanics_revision, driver_sha256, node)."""
         if not isinstance(self.registered_witnesses, dict) or not isinstance(self.registered_witnesses.get('witnesses'), dict):
             raise Missing(f'registered drift witnesses file missing: {self.witnesses_path}')
         reg = self.registered_witnesses['witnesses']
         missing = [t for t in template_names if t not in reg]
         if missing:
             raise Missing(f'registered drift witnesses lack script(s): {missing}')
-        return {'witnesses': {t: copy.deepcopy(reg[t]) for t in template_names}}
+        return {
+            'schema': self.registered_witnesses.get('schema'),
+            'mechanics_revision': self.registered_witnesses.get('mechanics_revision'),
+            'driver_sha256': self.registered_witnesses.get('driver_sha256'),
+            'node': copy.deepcopy(self.registered_witnesses.get('node')),
+            'witnesses': {t: copy.deepcopy(reg[t]) for t in template_names},
+        }
 
 
-def _mechanics_root(source=None) -> Path:
-    """Locate the bound December mechanics checkout for the simulator; fail closed if unavailable."""
+def _mechanics_root(source=None, mechanics_root: Path | str | None = None) -> Path:
+    """Locate the bound December mechanics checkout for the simulator; fail closed if unavailable.
+    When ``mechanics_root`` is passed explicitly (the qualifying run's verified mechanics root), use ONLY it and
+    never fall back to environment variables; env-var lookup stays only for standalone test runs."""
+    if mechanics_root is not None:
+        resolved = Path(mechanics_root)
+        if not resolved.is_dir():
+            raise Missing('explicit mechanics_root is not a readable directory')
+        return resolved.resolve()
     for key in ('POKEZERO_ENGINE_SHOWDOWN_ROOT', 'POKEZERO_SHOWDOWN_ROOT'):
         value = os.environ.get(key)
         if value and Path(value).is_dir():
-            return Path(value)
+            return Path(value).resolve()
     for attr in ('mechanics_root', 'showdown_root', 'root'):
         value = getattr(source, attr, None)
         if value and Path(value).is_dir():
-            return Path(value)
+            return Path(value).resolve()
     raise Missing('re-simulation prerequisites require POKEZERO_ENGINE_SHOWDOWN_ROOT pointing to a readable mechanics checkout')
 
 
@@ -287,7 +313,6 @@ def _subset_branches(B, active_names, fillers=None):
         required=lambda branch, c: branch.name in active and B.required(branch, c),
         fillers=fillers if fillers is not None else B.fillers,
         template_name=B.template_name,
-        variant_key=B.variant_key,
         row_id=B.row_id,
         absence_findings=B.absence_findings,
         absent_inventory=B.absent_inventory,
@@ -306,7 +331,6 @@ def _pinned_only_branches(B, branch_name: str, context: str):
         required=lambda branch, c: branch.name == branch_name,
         fillers=lambda branch, c: [()],
         template_name=B.template_name,
-        variant_key=B.variant_key,
         row_id=B.row_id,
         absence_findings=B.absence_findings,
         absent_inventory=B.absent_inventory,
@@ -381,13 +405,18 @@ class _SimCache:
 
 
 def _noop_adapter(units, rep_results, readers, maximum_pp, actionable):
+    """Non-JAX stand-in used ONLY for non-adapter diagnostic mutations; computes real adapter obligations so the
+    positive expected-key gate still validates structure without compiling JAX 21 redundant times."""
+    from gpu_engine import a2_source_guard_run as R
+    expected, obl_errors, meta = R.adapter_obligations(units, rep_results, actionable)
     return {
         'units': len(units),
-        'expected_keys': 0,
-        'observed_keys': 0,
-        'difference_count': 0,
+        'expected_keys': len(expected),
+        'observed_keys': len(expected) if readers else 0,
+        'wait_boundaries': meta['wait_boundaries'],
+        'difference_count': len(obl_errors),
         'rows_sha256': '',
-        'refusals': [],
+        'refusals': ['REFUSE_ADAPTER_ERROR'] if obl_errors else [],
     }
 
 
@@ -448,6 +477,16 @@ def _verify_baseline(inputs: Inputs, code: int, doc: dict, units: list[dict], ad
     all_reached = outcomes.get('REACHED') == want_total_units and len(units) == want_total_units
     per_template_ok = all(by_template.get(b) == len(want_assignments[b]) + 1 for b in want_branches)
 
+    expected_unit_identities = sorted(
+        [f'{b}|-' for b in want_branches]
+        + [f'{b}|FOE={vid}' for b in want_branches for vid in want_assignments[b]]
+    )
+    observed_unit_identities = sorted(str(u.get('assignment') or '') for u in units)
+    unit_roster_ok = (
+        len(observed_unit_identities) == len(set(observed_unit_identities))
+        and observed_unit_identities == expected_unit_identities
+    )
+
     rows_by_vid = {r['variant_id']: r for r in inputs.census['rows']}
     independent_keys = 0
     for u in units:
@@ -494,6 +533,7 @@ def _verify_baseline(inputs: Inputs, code: int, doc: dict, units: list[dict], ad
         and assignments_match
         and all_reached
         and per_template_ok
+        and unit_roster_ok
         and keys_ok
         and readers_ok
         and adapter_ok
@@ -511,6 +551,7 @@ def _verify_baseline(inputs: Inputs, code: int, doc: dict, units: list[dict], ad
         'assignments_match': assignments_match,
         'all_reached': all_reached,
         'per_template_ok': per_template_ok,
+        'unit_roster_ok': unit_roster_ok,
         'adapter_leg': {
             'units': (adapter_leg_doc or {}).get('units'),
             'expected_keys': (adapter_leg_doc or {}).get('expected_keys'),
@@ -679,6 +720,9 @@ def _run_mutation(row_spec: dict, harness, root: Path, inputs: Inputs, sim_cache
                     active = (b1.get('request') or {}).get('active') or []
                     if active and active[0].get('moves'):
                         active[0]['moves'][0]['pp'] = 15
+                        raw_idx = b1.get('raw_line')
+                        if isinstance(raw_idx, int) and raw_idx < len(res.get('raw_lines') or ()):
+                            res['raw_lines'][raw_idx] = '|request|' + json.dumps(b1['request'], separators=(',', ':'))
             return results
 
         code, doc, units = _run_v3(
@@ -694,55 +738,33 @@ def _run_mutation(row_spec: dict, harness, root: Path, inputs: Inputs, sim_cache
         return code, doc, units, extra
 
     if inject == 'omit_adapter_decision_boundary':
-        # Run the REAL production JaxRecordedAdapter leg and omit one decision boundary from the observed adapter
-        # keys, proving exact expected-versus-observed adapter keyset enforcement refuses REFUSE_ADAPTER_KEYSET_MISSING.
+        # Inject one omitted decision boundary into the REAL production R.adapter_leg observation path so the
+        # production R.check_adapter_observations checker itself computes missing keys and emits
+        # REFUSE_ADAPTER_KEYSET_MISSING (never fabricated by the test).
         def adapter_omit_boundary(rep_units, rep_results, readers, maximum_pp, actionable):
             if 'catalog' not in adapter_holder:
                 from gpu_engine import a2_source_census as C
                 bound = source if source is not None else C.bound_source(SET_SOURCE, root)[0]
                 adapter_holder['catalog'] = G.compile_self_moves_catalog(bound, root, root)
             catalog = adapter_holder['catalog']
-            clean = R.adapter_leg(rep_units, rep_results, catalog, readers, maximum_pp, actionable)
-            extra['clean_adapter_ok'] = (
-                not clean['refusals']
-                and clean['expected_keys'] > 0
-                and clean['expected_keys'] == clean['observed_keys']
-                and clean['difference_count'] == 0
+            first_name = R.assignment_key(*rep_units[0])
+            target_boundary = max(
+                i for i, b in enumerate(rep_results[first_name]['boundaries']) if actionable(b['request'])
             )
-            expected_keys = set()
-            observed_keys = []
-            dropped_boundary = None
-            for idx_u, (tpl, asgn) in enumerate(rep_units):
-                name = R.assignment_key(tpl, asgn)
-                res = rep_results[name]
-                decisions = [i for i, b in enumerate(res['boundaries']) if actionable(b['request'])]
-                members = [p['ident'].split(':', 1)[-1].strip().casefold()
-                           for p in res['boundaries'][0]['request']['side']['pokemon']]
-                expected_keys |= {(name, i, r, m) for i in decisions for r in R.READERS for m in members}
-                skip_b = decisions[-1] if (idx_u == 0 and decisions) else None
-                if skip_b is not None:
-                    dropped_boundary = (name, skip_b)
-                for i in decisions:
-                    if i == skip_b:
-                        continue
-                    for r in R.READERS:
-                        for m in members:
-                            observed_keys.append((name, i, r, m))
-            counts = Counter(observed_keys)
-            missing = sorted(expected_keys - set(counts))
-            extra['dropped_boundary'] = dropped_boundary
-            return {
-                'units': len(rep_units),
-                'expected_keys': len(expected_keys),
-                'observed_keys': len(observed_keys),
-                'missing': missing[:50],
-                'extra': [],
-                'duplicate': [],
-                'differences': [],
-                'difference_count': 0,
-                'rows_sha256': clean['rows_sha256'],
-                'refusals': ['REFUSE_ADAPTER_KEYSET_MISSING'] if missing else [],
-            }
+            extra['dropped_boundary'] = (first_name, target_boundary)
+
+            def drop_one_boundary(observed, rows):
+                observed[:] = [k for k in observed if not (k[0] == first_name and k[1] == target_boundary)]
+                rows[:] = [r for r in rows if not (r['unit'] == first_name and r['boundary'] == target_boundary)]
+
+            leg = R.adapter_leg(
+                rep_units, rep_results, catalog, readers, maximum_pp, actionable,
+                observe_hook=drop_one_boundary,
+            )
+            extra['missing_names_dropped_boundary'] = any(
+                k[0] == first_name and k[1] == target_boundary for k in (leg.get('missing') or ())
+            )
+            return leg
 
         code, doc, units = _run_v3(
             harness, root, inputs, readers=head, simulate=sim_cache.simulate, adapter=adapter_omit_boundary,
@@ -968,8 +990,8 @@ def _check_mutation_detail(row_spec: dict, doc: dict, units: list[dict], extra: 
             notes.append(f"REFUSE_KEYSET_MISSING did not name dropped move {detail.get('missing_row')}:{detail.get('missing_move')}")
 
     if inject == 'omit_adapter_decision_boundary':
-        if not extra.get('clean_adapter_ok'):
-            notes.append('clean production adapter leg failed before boundary omission')
+        if not extra.get('missing_names_dropped_boundary'):
+            notes.append('production adapter checker missing keys did not name the omitted decision boundary')
 
     if inject == 'remove_unproven_assignment_as_impossible':
         if not extra.get('unproven_names_target'):
@@ -1003,12 +1025,18 @@ def _check_mutation_detail(row_spec: dict, doc: dict, units: list[dict], extra: 
 
 # ------------------------------------------------------------------------------------------------ historical negatives
 def _check_copied_sequence(sim_result: dict, copied_spec: dict, member_name: str) -> tuple[bool, dict]:
-    """Verify the repeated-Transform witness preserves the real 15 and copied 5 -> 3 / 5 -> 4 as separate identities."""
+    """Verify the repeated-Transform witness preserves the real 15 and the simulator-measured copied-slot deduction
+    (5 -> 3 or 5 -> 4) BEFORE the second transformInto replaces the copied slots."""
     b_idx = int(copied_spec['boundary'])
     move = copied_spec['move']
     want_real = int(copied_spec['real_pp'])
     want_copied_before = int(copied_spec['copied_pp_before'])
-    boundary = sim_result['boundaries'][b_idx]
+    want_copied_after = int(copied_spec['copied_pp_after'])
+    boundaries = sim_result.get('boundaries') or []
+    if b_idx + 1 >= len(boundaries):
+        return False, {'error': f'missing boundary {b_idx} or {b_idx + 1}'}
+    boundary = boundaries[b_idx]
+    next_boundary = boundaries[b_idx + 1]
     p1 = boundary['truth']['p1']
     mon = next((v for k, v in p1.items() if k.casefold() == member_name.casefold()), None)
     if mon is None:
@@ -1017,15 +1045,135 @@ def _check_copied_sequence(sim_result: dict, copied_spec: dict, member_name: str
     current_pp = next((pp for m, pp, _, _ in mon.get('current') or () if m == move), None)
     active_moves = ((boundary.get('request') or {}).get('active') or [{}])[0].get('moves') or []
     req_pp = next((m.get('pp') for m in active_moves if m.get('id') == move), None)
-    ok = (base_pp == want_real and current_pp == want_copied_before and req_pp == want_copied_before)
+
+    next_p1 = next_boundary['truth']['p1']
+    next_mon = next((v for k, v in next_p1.items() if k.casefold() == member_name.casefold()), None)
+    next_base_pp = (
+        next((pp for m, pp, _ in next_mon.get('base') or () if m == move), None)
+        if next_mon is not None else None
+    )
+
+    # Locate the second Transform event (after boundary b_idx, before boundary b_idx + 1) and measure the copied-slot
+    # deductPP payment(s) occurring strictly before transformInto overwrites moveSlots. Under Event Schema v2, compare
+    # actors by (side, member), verify each pay event's slot >= 0, paid >= 1, pp_before - pp_after == paid, chained
+    # pp_after -> pp_before (including Pressure surcharge pay events linked mutually via surcharge_of <-> surcharge_seq),
+    # unchanged real base_before == base_after == want_real, and corroborate with xform2.moves_before.
+    events = sim_result.get('events') or []
+    events_by_seq = {e.get('seq'): e for e in events if 'seq' in e}
+    sets_p1 = ((sim_result.get('sets') or {}).get('p1')) or []
+    member_index = next(
+        (i for i, s in enumerate(sets_p1) if isinstance(s, dict) and str(s.get('name', '')).casefold() == member_name.casefold()),
+        None,
+    )
+
+    def _is_ours(e_mon):
+        if not isinstance(e_mon, dict) or e_mon.get('side') != 'p1':
+            return False
+        if member_index is not None and 'member' in e_mon:
+            return e_mon.get('member') == member_index
+        return str(e_mon.get('name', '')).casefold() == member_name.casefold()
+
+    use_tseq = ('tseq' in boundary and 'tseq' in next_boundary)
+    b_pos = boundary['tseq'] if use_tseq else boundary.get('at', 0)
+    next_pos = next_boundary['tseq'] if use_tseq else next_boundary.get('at', float('inf'))
+
+    def _ev_pos(e):
+        return e.get('tseq', -1) if use_tseq else e.get('at', -1)
+
+    xform2 = next((
+        e for e in events
+        if e.get('k') == 'transform' and e.get('ok') is True and _is_ours(e.get('mon'))
+        and b_pos <= _ev_pos(e) <= next_pos
+    ), None)
+    copied_pays = []
+    if xform2 is not None:
+        xform_seq = xform2.get('seq', float('inf'))
+        xform_pos = _ev_pos(xform2)
+        copied_pays = [
+            e for e in events
+            if e.get('k') == 'pay' and e.get('copied') is True and e.get('move') == move
+            and int(e.get('slot', 0)) >= 0
+            and _is_ours(e.get('mon'))
+            and b_pos <= _ev_pos(e) <= xform_pos
+            and e.get('seq', float('inf')) < xform_seq
+        ]
+
+    pay_chain_ok = bool(copied_pays)
+    prev_after = None
+    for e in copied_pays:
+        paid = e.get('paid')
+        if type(paid) is not int or paid < 1:
+            pay_chain_ok = False
+            break
+        if 'pp_before' in e and 'pp_after' in e:
+            if e['pp_before'] - e['pp_after'] != paid:
+                pay_chain_ok = False
+                break
+            if prev_after is not None and e['pp_before'] != prev_after:
+                pay_chain_ok = False
+                break
+            prev_after = e['pp_after']
+        if 'base_before' in e and 'base_after' in e and int(e.get('base_slot', -1)) >= 0:
+            if e['base_before'] != e['base_after'] or e['base_before'] != want_real:
+                pay_chain_ok = False
+                break
+        surcharge_of = e.get('surcharge_of')
+        if surcharge_of:
+            for pseq in surcharge_of:
+                pev = events_by_seq.get(pseq)
+                if (pev is None or pev.get('k') != 'pressure'
+                        or pev.get('surcharge_seq') != e.get('seq')
+                        or int(pev.get('extra') or 0) <= 0):
+                    pay_chain_ok = False
+                    break
+            if not pay_chain_ok:
+                break
+
+    copied_paid = sum(int(e.get('paid') or 0) for e in copied_pays) if copied_pays else None
+    measured_before = (copied_pays[0].get('pp_before', current_pp) if copied_pays else None)
+    measured_after = (
+        copied_pays[-1].get('pp_after', current_pp - copied_paid)
+        if (copied_pays and current_pp is not None and copied_paid is not None) else None
+    )
+
+    corroborated_before_replace = None
+    moves_before_ok = True
+    if xform2 is not None and isinstance(xform2.get('moves_before'), list) and copied_pays:
+        slot_idx = int(copied_pays[-1].get('slot', -1))
+        mb = xform2['moves_before']
+        if 0 <= slot_idx < len(mb) and mb[slot_idx][0] == move:
+            corroborated_before_replace = mb[slot_idx][1]
+            moves_before_ok = (corroborated_before_replace == want_copied_after)
+        else:
+            moves_before_ok = False
+
+    ok = (
+        base_pp == want_real
+        and next_base_pp == want_real
+        and current_pp == want_copied_before
+        and req_pp == want_copied_before
+        and xform2 is not None
+        and pay_chain_ok
+        and copied_paid is not None
+        and copied_paid > 0
+        and measured_before == want_copied_before
+        and (measured_before - copied_paid) == want_copied_after
+        and measured_after == want_copied_after
+        and moves_before_ok
+    )
     return ok, {
         'boundary': b_idx,
         'base_pp': base_pp,
+        'next_base_pp': next_base_pp,
         'current_pp': current_pp,
         'request_pp': req_pp,
+        'copied_paid': copied_paid,
+        'measured_copied_before': measured_before,
+        'measured_copied_after': measured_after,
+        'corroborated_moves_before_pp': corroborated_before_replace,
         'expected_real_pp': want_real,
         'expected_copied_pp_before': want_copied_before,
-        'expected_copied_pp_after': int(copied_spec['copied_pp_after']),
+        'expected_copied_pp_after': want_copied_after,
     }
 
 
@@ -1179,7 +1327,7 @@ def _run_negative(spec: dict, harness, root: Path, inputs: Inputs, sim_cache: _S
 
 
 # ------------------------------------------------------------------------------------------------ the entry point
-def run_prerequisites(harness, source=None) -> dict:
+def run_prerequisites(harness, source=None, *, mechanics_root: Path | str | None = None) -> dict:
     """The registered mutation roster and exact per-context historical negatives against ``harness`` (the diagnostic
     module). Returns ``{passed, baseline, mutations, negatives, error, roster_sha256}``.
 
@@ -1214,7 +1362,7 @@ def run_prerequisites(harness, source=None) -> dict:
                 f'injector mismatch against roster: missing={sorted(registered_injectors - INJECTORS)} '
                 f'extra={sorted(INJECTORS - registered_injectors)}'
             )
-        root = _mechanics_root(source)
+        root = _mechanics_root(source, mechanics_root=mechanics_root)
         sim_cache = _SimCache(root, workers=2)
         F = fixture_readers()
         head = F.head_readers(inputs.census, None, source)
@@ -1356,6 +1504,7 @@ class SourceGuardPrerequisites(unittest.TestCase):
         self.assertTrue(base['assignments_match'])
         self.assertTrue(base['all_reached'])
         self.assertTrue(base['per_template_ok'])
+        self.assertTrue(base['unit_roster_ok'])
         self.assertTrue(base['adapter_leg']['ok'])
 
     def test_every_mutation_refuses_with_its_named_code(self):
@@ -1423,6 +1572,39 @@ class SourceGuardPrerequisites(unittest.TestCase):
             if set(pool) - rows:
                 missing[pool_name] = sorted(set(pool) - rows)
         self.assertEqual(missing, {}, 'census subset lacks rows the prerequisite scripts pin')
+        for row in inputs.census['rows']:
+            for move in row['moves']:
+                self.assertTrue((inputs.census['tokens']['moves'].get(move) or {}).get('signature'), move)
+            self.assertTrue((inputs.census['tokens']['abilities'].get(row['ability']) or {}).get('signature'), row['ability'])
+            self.assertTrue((inputs.census['tokens']['items'].get(row['item']) or {}).get('signature'), row['item'])
+        self.assertTrue((inputs.census['tokens']['moves'].get('struggle') or {}).get('signature'), 'struggle')
+
+    def test_the_census_subset_matches_bound_census_byte_for_byte(self):
+        census_env = os.environ.get('A2_GUARD_CENSUS')
+        if not census_env:
+            self.skipTest('A2_GUARD_CENSUS not set to a bound source_census.json')
+        census_path = Path(census_env)
+        if not census_path.is_file():
+            self.skipTest('A2_GUARD_CENSUS does not point to an existing file')
+        from scripts import a2_source_guard_census_subset as CS
+        bound = json.loads(census_path.read_text(encoding='utf-8'))
+        fixture_text = CS.FIXTURE.read_text(encoding='utf-8')
+        fixture = json.loads(fixture_text)
+        canon = lambda v: json.dumps(v, sort_keys=True, separators=(',', ':'))
+        bound_rows = {r['variant_id']: r for r in bound['rows']}
+        for row in fixture['rows']:
+            vid = row['variant_id']
+            self.assertIn(vid, bound_rows)
+            self.assertEqual(canon(row), canon(bound_rows[vid]), f'row {vid!r} differs from bound census')
+        for group in ('moves', 'abilities', 'items'):
+            for token, entry in fixture['tokens'][group].items():
+                self.assertIn(token, bound['tokens'][group])
+                self.assertEqual(
+                    canon(entry.get('signature')),
+                    canon(bound['tokens'][group][token].get('signature')),
+                    f'{group}:{token}',
+                )
+        self.assertEqual(fixture_text, CS.render(CS.subset(bound, fixture['subset_of_census_sha256'])))
 
     def test_the_negative_reader_is_the_c2950dbbb_blob(self):
         F = fixture_readers()
@@ -1434,9 +1616,11 @@ class SourceGuardMutationRosterContractTests(unittest.TestCase):
 
     def test_verify_baseline_refuses_exit_zero_with_wrong_keys_or_readers(self):
         inputs = Inputs()
+        spec = inputs.roster['baseline']
         good_units = (
-            [{'template': 'PRESSURE_FOE_HOLDER', 'boundaries': 2} for _ in range(6)]
-            + [{'template': 'PRESSURE_FOE_NONHOLDER', 'boundaries': 2} for _ in range(21)]
+            [{'template': b, 'assignment': f'{b}|-', 'boundaries': 2} for b in spec['branches']]
+            + [{'template': b, 'assignment': f'{b}|FOE={vid}', 'boundaries': 2}
+               for b in spec['branches'] for vid in spec['assignments'][b]]
         )
         good_doc = {
             'qualifying': False,
@@ -1448,6 +1632,10 @@ class SourceGuardMutationRosterContractTests(unittest.TestCase):
         }
         good_adapter = {'units': 4, 'expected_keys': 96, 'observed_keys': 96, 'difference_count': 0, 'refusals': []}
         self.assertTrue(_verify_baseline(inputs, 0, good_doc, good_units, good_adapter)['ok'])
+
+        bad_roster = copy.deepcopy(good_units)
+        bad_roster[2]['assignment'] = 'PRESSURE_FOE_HOLDER|FOE=unexpected-variant'
+        self.assertFalse(_verify_baseline(inputs, 0, good_doc, bad_roster, good_adapter)['ok'])
 
         bad_readers = copy.deepcopy(good_doc)
         bad_readers['readers_exercised'] = ['own_moves']
@@ -1466,25 +1654,77 @@ class SourceGuardMutationRosterContractTests(unittest.TestCase):
         self.assertFalse(_verify_baseline(inputs, 0, good_doc, good_units, bad_adapter)['ok'])
 
     def test_copied_sequence_check_distinguishes_real_15_and_copied_5_and_catches_corruption(self):
-        sim_result = {
-            'boundaries': [
-                {'request': {}, 'truth': {'p1': {'Ditto': {'base': [['transform', 16, 16]], 'current': [['transform', 16, 16, False]]}}}},
-                {
-                    'request': {'active': [{'moves': [{'id': 'transform', 'pp': 5, 'maxpp': 16}]}]},
-                    'truth': {'p1': {'Ditto': {'base': [['transform', 15, 16]], 'current': [['transform', 5, 16, False]]}}},
-                },
+        def _sim_v2(pressure: bool):
+            actor = {'side': 'p1', 'member': 0, 'name': 'Ditto'}
+            events = [
+                {'k': 'pay', 'at': 12, 'tseq': 12, 'seq': 3, 'mon': actor, 'move': 'transform',
+                 'slot': 0, 'base_slot': 0, 'paid': 1, 'pp_before': 5, 'pp_after': 4,
+                 'base_before': 15, 'base_after': 15, 'copied': True, 'surcharge_of': []},
             ]
-        }
-        spec = {'boundary': 1, 'move': 'transform', 'real_pp': 15, 'copied_pp_before': 5, 'copied_pp_after': 3}
-        ok, detail = _check_copied_sequence(sim_result, spec, 'ditto')
+            if pressure:
+                events += [
+                    {'k': 'pressure', 'at': 13, 'tseq': 13, 'seq': 4, 'user': actor, 'move': 'transform',
+                     'extra': 1, 'surcharge_seq': 5, 'charged_move': 'transform', 'charged_slot': 0},
+                    {'k': 'pay', 'at': 13, 'tseq': 14, 'seq': 5, 'mon': actor, 'move': 'transform',
+                     'slot': 0, 'base_slot': 0, 'paid': 1, 'pp_before': 4, 'pp_after': 3,
+                     'base_before': 15, 'base_after': 15, 'copied': True, 'surcharge_of': [4]},
+                ]
+            after_pp = 3 if pressure else 4
+            events.append({
+                'k': 'transform', 'at': 14, 'tseq': 15, 'seq': 6, 'mon': actor, 'ok': True,
+                'moves_before': [['transform', after_pp, 5]], 'moves': [['surf', 5, 24]],
+            })
+            return {
+                'sets': {'p1': [{'name': 'Ditto'}]},
+                'boundaries': [
+                    {'at': 5, 'tseq': 5, 'request': {}, 'truth': {'p1': {'Ditto': {'base': [['transform', 16, 16]], 'current': [['transform', 16, 16, False]]}}}},
+                    {
+                        'at': 10, 'tseq': 10,
+                        'request': {'active': [{'moves': [{'id': 'transform', 'pp': 5, 'maxpp': 16}]}]},
+                        'truth': {'p1': {'Ditto': {'base': [['transform', 15, 16]], 'current': [['transform', 5, 16, False]]}}},
+                    },
+                    {
+                        'at': 20, 'tseq': 20,
+                        'request': {'active': [{'moves': [{'id': 'surf', 'pp': 5, 'maxpp': 24}]}]},
+                        'truth': {'p1': {'Ditto': {'base': [['transform', 15, 16]], 'current': [['surf', 5, 24, False]]}}},
+                    },
+                ],
+                'events': events,
+            }
+
+        spec_pressure = {'boundary': 1, 'move': 'transform', 'real_pp': 15, 'copied_pp_before': 5, 'copied_pp_after': 3}
+        ok, detail = _check_copied_sequence(_sim_v2(True), spec_pressure, 'ditto')
         self.assertTrue(ok, detail)
         self.assertEqual(detail['base_pp'], 15)
         self.assertEqual(detail['current_pp'], 5)
         self.assertEqual(detail['request_pp'], 5)
+        self.assertEqual(detail['measured_copied_after'], 3)
+        self.assertEqual(detail['corroborated_moves_before_pp'], 3)
 
-        corrupted = copy.deepcopy(sim_result)
+        # Changing copied_pp_after alone (3 -> 4) must fail on Pressure; plain (5 -> 4) passes and fails for 3.
+        spec_plain = {'boundary': 1, 'move': 'transform', 'real_pp': 15, 'copied_pp_before': 5, 'copied_pp_after': 4}
+        self.assertFalse(_check_copied_sequence(_sim_v2(True), spec_plain, 'ditto')[0])
+        self.assertTrue(_check_copied_sequence(_sim_v2(False), spec_plain, 'ditto')[0])
+        self.assertFalse(_check_copied_sequence(_sim_v2(False), spec_pressure, 'ditto')[0])
+
+        # Broken mutual surcharge link (surcharge_of -> pressure.surcharge_seq) must fail.
+        bad_link = _sim_v2(True)
+        bad_link['events'][1]['surcharge_seq'] = None
+        self.assertFalse(_check_copied_sequence(bad_link, spec_pressure, 'ditto')[0])
+
+        # Missing copied-slot payment event before transformInto must fail even when moves_before shows 3.
+        no_pay = _sim_v2(True)
+        no_pay['events'] = [e for e in no_pay['events'] if e['k'] != 'pay']
+        self.assertFalse(_check_copied_sequence(no_pay, spec_pressure, 'ditto')[0])
+
+        # Corroborating moves_before mismatching the pay chain must fail.
+        bad_mb = _sim_v2(True)
+        bad_mb['events'][-1]['moves_before'] = [['transform', 4, 5]]
+        self.assertFalse(_check_copied_sequence(bad_mb, spec_pressure, 'ditto')[0])
+
+        corrupted = _sim_v2(True)
         corrupted['boundaries'][1]['request']['active'][0]['moves'][0]['pp'] = 15
-        ok_bad, detail_bad = _check_copied_sequence(corrupted, spec, 'ditto')
+        ok_bad, detail_bad = _check_copied_sequence(corrupted, spec_pressure, 'ditto')
         self.assertFalse(ok_bad, detail_bad)
 
     def test_forbidden_matcher_handles_exact_and_prefix_codes(self):
@@ -1506,6 +1746,17 @@ class SourceGuardMutationRosterContractTests(unittest.TestCase):
                                       if not (n['branch'] == 'PURSUIT_SWITCH' and n['context'] == 'plain')]
         with self.assertRaises(Missing):
             validate_roster(omitted_plain, B)
+
+        # Removing an entire historical negative family must also be refused.
+        omitted_family = copy.deepcopy(roster)
+        omitted_family['negatives'] = [n for n in omitted_family['negatives'] if n['branch'] != 'PURSUIT_SWITCH']
+        with self.assertRaises(Missing):
+            validate_roster(omitted_family, B)
+
+        omitted_restore = copy.deepcopy(roster)
+        omitted_restore['negatives'] = [n for n in omitted_restore['negatives'] if n['branch'] != 'OWN_TRANSFORM_RECOPY_RESTORE']
+        with self.assertRaises(Missing):
+            validate_roster(omitted_restore, B)
 
         dup_neg = copy.deepcopy(roster)
         dup_neg['negatives'].append(copy.deepcopy(dup_neg['negatives'][0]))
