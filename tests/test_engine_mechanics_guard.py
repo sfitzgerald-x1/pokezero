@@ -1093,14 +1093,54 @@ class ContractSimulatorRevisionReplayTests(unittest.TestCase):
     admitted; April-on-December, December-on-April, and missing/unregistered revisions refused
     with SimulatorRevisionError; dual-revision Sleep Talk/Pressure parity through PythonBackend)."""
 
-    @staticmethod
-    def _build_python_backend_config(contract: ActorContract, *, root: str, vocab):
-        from pokezero.local_showdown import LocalShowdownConfig
+    _declared_dec_cache = None
+
+    @classmethod
+    def _declared_dec_inputs(cls, contract: ActorContract):
+        """Real (SetSourceTables, VerifiedCheckout, root) for a declared December reader when
+        DeclaredSourceConfig is present on this tree, cached across the class."""
+        if cls._declared_dec_cache is None:
+            import hashlib
+            import shutil
+            import subprocess
+            from pokezero.declared_binding import verify_mechanics_checkout
+            root = (os.environ.get('POKEZERO_ENGINE_SHOWDOWN_ROOT')
+                    or os.environ.get('POKEZERO_SEARCH_TABLES_ROOT_24C80EEF'))
+            if not root or not Path(root).is_dir():
+                raise unittest.SkipTest('needs the verified December checkout (POKEZERO_ENGINE_SHOWDOWN_ROOT)')
+            tables = ss.load(DEC_SOURCE, set_source_root=root, mechanics_root=root)
+            node = str(Path(shutil.which('node')).resolve(strict=True))
+            script = REPO / 'gpu_engine' / 'gender_policy.cjs'
+            code = "const p=require(process.argv[1]); console.log(JSON.stringify(p.compiledTree(process.argv[2])));"
+            tree = json.loads(subprocess.check_output([node, '-e', code, str(script), str(Path(root) / 'dist')],
+                                                      text=True))
+            runtime = dict(showdown=dict(root=str(Path(root).resolve()), commit=contract.showdown_revision,
+                                         compiled_tree_sha256=tree['sha256'],
+                                         node=dict(path=node, sha256=hashlib.sha256(Path(node).read_bytes()).hexdigest())))
+            checkout = verify_mechanics_checkout(runtime, contract, context='test_engine_mechanics_guard')
+            cls._declared_dec_cache = (tables, checkout, root)
+        return cls._declared_dec_cache
+
+    @classmethod
+    def _build_python_backend_config(cls, contract: ActorContract, *, root: str, vocab):
+        from pokezero import local_showdown
         from pokezero.observation import ObservationFeatureMasks
         from pokezero.showdown import V4_REPLAY_OBSERVATION_SPEC
         masks = contract.encoder_masks()
         masks['opponent_tendency_stats_block'] = masks.pop('stats_block')
-        return LocalShowdownConfig(
+        if contract.set_source is not None and hasattr(local_showdown, 'DeclaredSourceConfig'):
+            tables, checkout, dec_root = cls._declared_dec_inputs(contract)
+            return local_showdown.DeclaredSourceConfig(
+                showdown_root=dec_root,
+                observation_spec=V4_REPLAY_OBSERVATION_SPEC,
+                category_vocab=tables.category_vocabulary,
+                feature_masks=ObservationFeatureMasks(**masks),
+                set_belief_source=True,
+                set_source=contract.set_source,
+                set_source_tables=tables,
+                mechanics_checkout=checkout,
+            )
+        return local_showdown.LocalShowdownConfig(
             showdown_root=root,
             observation_spec=V4_REPLAY_OBSERVATION_SPEC,
             category_vocab=vocab,
@@ -1160,6 +1200,9 @@ class ContractSimulatorRevisionReplayTests(unittest.TestCase):
 
         def _make(contract, vocab, src, checkout_rev):
             cfg = self._build_python_backend_config(contract, root='/sim', vocab=vocab)
+            if hasattr(local_showdown, 'DeclaredSourceConfig') and isinstance(cfg, local_showdown.DeclaredSourceConfig):
+                with mock.patch.object(local_showdown, 'checkout_simulator_revision', return_value=checkout_rev):
+                    return PythonBackend(contract, config=cfg, battle_id='b1', owner='p1', stream_id=0)
             with (mock.patch('pokezero.live_protocol_actor._vocab_sha', return_value=contract.category_vocab_sha256),
                   mock.patch.object(local_showdown, 'load_gen3_randbat_source_cached', return_value=src),
                   mock.patch.object(local_showdown, 'checkout_simulator_revision', return_value=checkout_rev)):
@@ -1173,13 +1216,33 @@ class ContractSimulatorRevisionReplayTests(unittest.TestCase):
         self.assertEqual(pb_dec.env._simulator_revision, DEC_REV)
         self.assertEqual(pb_dec.env._belief_engine.simulator_revision, DEC_REV)
 
-        # Cross-revision pairs refused with SimulatorRevisionError
+        # Cross-revision pairs refused
         with self.assertRaises(SimulatorRevisionError):
             _make(april, april_vocab, april_src, DEC_REV)
-        with self.assertRaises(SimulatorRevisionError):
-            _make(dec, dec_vocab, dec_src, APRIL_REV)
+        if hasattr(local_showdown, 'DeclaredSourceConfig'):
+            # DeclaredSourceConfig refuses a checkout revision mismatch inside LocalShowdownEnv
+            # before PythonBackend reaches require_contract_simulator_revision.
+            with self.assertRaises(ss.SetSourceError) as caught:
+                _make(dec, dec_vocab, dec_src, APRIL_REV)
+            self.assertIn(APRIL_REV, str(caught.exception))
+            self.assertIn(DEC_REV, str(caught.exception))
+        else:
+            with self.assertRaises(SimulatorRevisionError):
+                _make(dec, dec_vocab, dec_src, APRIL_REV)
         with self.assertRaises(SimulatorRevisionError):
             _make(april, april_vocab, april_src, None)
+        if hasattr(local_showdown, 'DeclaredSourceConfig'):
+            from pokezero.observation import ObservationFeatureMasks
+            from pokezero.showdown import V4_REPLAY_OBSERVATION_SPEC
+            masks = dec.encoder_masks()
+            masks['opponent_tendency_stats_block'] = masks.pop('stats_block')
+            plain_cfg = local_showdown.LocalShowdownConfig(
+                showdown_root='/sim', observation_spec=V4_REPLAY_OBSERVATION_SPEC,
+                category_vocab=dec_vocab, feature_masks=ObservationFeatureMasks(**masks),
+                set_belief_source=True,
+            )
+            with self.assertRaises(ss.SetSourceError):
+                PythonBackend(dec, config=plain_cfg, battle_id='b1', owner='p1', stream_id=0)
 
     def test_python_backend_dual_revision_sleep_talk_pressure_parity(self):
         """Replay N35's Sleep Talk/Pressure fixture through PythonBackend under both April and
@@ -1199,6 +1262,12 @@ class ContractSimulatorRevisionReplayTests(unittest.TestCase):
             vocab = NS(tokens=('pad',), oov_buckets=0, aliases={}, size=contract.categorical_vocab_size)
             src = NS(metadata=NS(source_hash=contract.belief_set_source_hash), summarize=lambda **kw: None)
             cfg = self._build_python_backend_config(contract, root=f'/sim-{revision[:8]}', vocab=vocab)
+            if hasattr(local_showdown, 'DeclaredSourceConfig') and isinstance(cfg, local_showdown.DeclaredSourceConfig):
+                pb = PythonBackend(contract, config=cfg, battle_id='st-pressure', owner='p1', stream_id=0)
+                self.assertEqual(pb.env._simulator_revision, revision)
+                self.assertEqual(pb.env._belief_engine.simulator_revision, revision)
+                pb.ingest(transcript)
+                return pb.env._belief_engine.snapshot()
             with (mock.patch('pokezero.live_protocol_actor._vocab_sha', return_value=contract.category_vocab_sha256),
                   mock.patch.object(local_showdown, 'load_gen3_randbat_source_cached', return_value=src),
                   mock.patch.object(local_showdown, 'checkout_simulator_revision', return_value=revision)):
