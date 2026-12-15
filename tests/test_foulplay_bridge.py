@@ -17,6 +17,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 import pokezero.foulplay_bridge as foulplay_bridge
+from pokezero.local_showdown import LocalShowdownConfig
 from pokezero.actions import ACTION_COUNT
 from pokezero.collection import read_rollout_records
 from pokezero.foulplay_bridge import (
@@ -1590,7 +1591,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
                 result=fake_result,
                 value_model=object(),
                 value_result=fake_result,
-                env_config=object(),
+                env_config=LocalShowdownConfig(showdown_root=config.showdown_root),
                 rollout_config=object(),
                 policy_id="fake-base",
             )
@@ -1635,7 +1636,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
                     result=fake_result,
                     value_model=object(),
                     value_result=fake_result,
-                    env_config=object(),
+                    env_config=LocalShowdownConfig(showdown_root=config.showdown_root),
                     rollout_config=object(),
                     policy_id="fake-base",
                 )
@@ -1674,7 +1675,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
                 result=fake_result,
                 value_model=value_model,
                 value_result=fake_result,
-                env_config=object(),
+                env_config=LocalShowdownConfig(showdown_root=config.showdown_root),
                 rollout_config=object(),
                 policy_id="fake-base",
             )
@@ -1731,7 +1732,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
                 result=fake_result,
                 value_model=object(),
                 value_result=fake_result,
-                env_config=object(),
+                env_config=LocalShowdownConfig(showdown_root=config.showdown_root),
                 rollout_config=object(),
                 policy_id="fake-base",
             )
@@ -1785,7 +1786,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
                 result=fake_result,
                 value_model=object(),
                 value_result=fake_result,
-                env_config=object(),
+                env_config=LocalShowdownConfig(showdown_root=config.showdown_root),
                 rollout_config=object(),
                 policy_id="fake-base",
             )
@@ -1830,7 +1831,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
                 result=fake_result,
                 value_model=object(),
                 value_result=fake_result,
-                env_config=object(),
+                env_config=LocalShowdownConfig(showdown_root=config.showdown_root),
                 rollout_config=object(),
                 policy_id="fake-base",
             )
@@ -1875,7 +1876,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
                 result=fake_result,
                 value_model=object(),
                 value_result=fake_result,
-                env_config=object(),
+                env_config=LocalShowdownConfig(showdown_root=config.showdown_root),
                 rollout_config=object(),
                 policy_id="fake-base",
             )
@@ -1916,7 +1917,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
                     _build_policy(
                         config=config, model=object(), result=fake_result,
                         value_model=object(), value_result=fake_result,
-                        env_config=object(), rollout_config=object(), policy_id="fake-base",
+                        env_config=LocalShowdownConfig(showdown_root=config.showdown_root), rollout_config=object(), policy_id="fake-base",
                     )
                 self.assertFalse(captured["config"].root_selector_shadow)
                 self.assertEqual(captured["config"].strict_fallbacks, not allow_fallback)
