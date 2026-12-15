@@ -4156,6 +4156,7 @@ def normalize_for_player(
     belief_engine: "PublicBattleBeliefEngine | None" = None,
     include_turn_merged: bool = False,
     set_posterior_law_rows: Mapping[str, Any] | None = None,
+    simulator_revision: str | None = None,
 ) -> PlayerRelativeBattleState:
     """Build a player-relative state view from raw Showdown transport state.
 
@@ -4181,10 +4182,13 @@ def normalize_for_player(
     self_team = _self_team_from_request(request, showdown_slot)
     opponent_team = _opponent_team_from_public_state(replay, opponent_slot)
     if belief_engine is None:
+        # ``simulator_revision``: the revision of the simulator that wrote ``replay``; the ledger
+        # replays its rules and refuses, never guesses, where they differ and none was given.
         belief_engine = PublicBattleBeliefEngine.from_events(
             replay.public_events,
             format_id=format_id,
             set_source=set_source,
+            simulator_revision=simulator_revision,
         )
         belief_engine.resolve_pending_switches_at_boundary()
         belief_view = belief_engine.snapshot().for_player(showdown_slot)

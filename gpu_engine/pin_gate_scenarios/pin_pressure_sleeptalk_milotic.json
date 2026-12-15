@@ -1,0 +1,194 @@
+{
+  "schema": "pokezero.effect_probe.scenario.v1",
+  "move": "pin_pressure_sleeptalk_milotic",
+  "pin_cause": "pressure_sleep_talk",
+  "note": "Cause 1: Sleeping Milotic uses Sleep Talk (calling Surf / Ice Beam) into Raikou (Pressure); Dec deducts +1 extra PP.",
+  "teams": [
+    [
+      {
+        "species": "Milotic",
+        "level": 75,
+        "ability": "Marvel Scale",
+        "item": "Leftovers",
+        "moves": [
+          "sleeptalk",
+          "surf",
+          "icebeam",
+          "rest"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Blissey",
+        "level": 75,
+        "ability": "Serene Grace",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "softboiled",
+          "protect",
+          "seismictoss"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "peck"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ]
+      },
+      {
+        "species": "Metagross",
+        "level": 75,
+        "ability": "Clear Body",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "meteormash",
+          "earthquake"
+        ]
+      }
+    ],
+    [
+      {
+        "species": "Raikou",
+        "level": 75,
+        "ability": "Pressure",
+        "item": "Leftovers",
+        "moves": [
+          "thunderbolt",
+          "splash",
+          "protect",
+          "calmmind"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Blissey",
+        "level": 75,
+        "ability": "Serene Grace",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "softboiled",
+          "protect",
+          "seismictoss"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "peck"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ]
+      },
+      {
+        "species": "Metagross",
+        "level": 75,
+        "ability": "Clear Body",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "meteormash",
+          "earthquake"
+        ]
+      }
+    ]
+  ],
+  "script": [
+    [
+      "move 2",
+      "move 1"
+    ],
+    [
+      "move 4",
+      "move 2"
+    ],
+    [
+      "move 1",
+      "move 2"
+    ],
+    [
+      "move 1",
+      "move 2"
+    ]
+  ],
+  "axes": [
+    {
+      "name": "st",
+      "field": "sleep_talk.0",
+      "values": [
+        0,
+        1
+      ]
+    },
+    {
+      "name": "dmg",
+      "field": "draws.0.5",
+      "values": [
+        0,
+        5,
+        10,
+        15
+      ]
+    }
+  ]
+}

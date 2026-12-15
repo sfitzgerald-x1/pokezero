@@ -6,6 +6,7 @@ import numpy as np
 
 from gpu_engine import v4_encoder as E,set_posterior_features as F,v5_observation as V5
 from tests import test_gpu_engine_v4_encoder as fixtures
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 class JointFeatures(unittest.TestCase):
@@ -15,7 +16,7 @@ class JointFeatures(unittest.TestCase):
         cls.base=fixtures.V4EncoderTests();cls.base.shared_jit=True
         cls.on=fixtures.V4EncoderTests();cls.on.shared_jit=True
         cls.on.catalog=E.compile_encoder(cls.base.source,cls.base.inputdex,cls.base.vocab,
-            checkpoint_sha256='a'*64,feature_masks=dict(cls.base.masks,set_posterior_narrowing=True))
+            checkpoint_sha256='a'*64,feature_masks=dict(cls.base.masks,set_posterior_narrowing=True), simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.off_state=cls.base.ingest([*cls.base.public.prefix,'|turn|1'])
         cls.on_state=cls.on.ingest([*cls.base.public.prefix,'|turn|1'])
         cls.owner=0;cls.game='1'*64
@@ -45,7 +46,7 @@ class JointFeatures(unittest.TestCase):
         for a,b in zip(self.base.jax.tree.leaves(plain),self.base.jax.tree.leaves(supplied)):
             np.testing.assert_array_equal(a,b)
         explicit=E.compile_encoder(self.base.source,self.base.inputdex,self.base.vocab,
-            checkpoint_sha256='a'*64,feature_masks=dict(self.base.masks,set_posterior_narrowing=False))
+            checkpoint_sha256='a'*64,feature_masks=dict(self.base.masks,set_posterior_narrowing=False), simulator_revision=ENGINE_MECHANICS_REVISION)
         np.testing.assert_array_equal(explicit.binding,self.base.catalog.binding)
 
     def test_flag_on_uses_weights_and_requires_bound_inputs(self):

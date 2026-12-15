@@ -1,0 +1,182 @@
+{
+  "schema": "pokezero.effect_probe.scenario.v1",
+  "move": "pin_eqspeed_lead_weather",
+  "pin_cause": "equal_speed_switch_in",
+  "note": "Cause 8: Turn-0 equal-Speed leads L75 Kyogre (Drizzle) vs L75 Groudon (Drought) across both initial_tie orders (0 and 1).",
+  "teams": [
+    [
+      {
+        "species": "Kyogre",
+        "level": 75,
+        "ability": "Drizzle",
+        "item": "",
+        "moves": [
+          "surf",
+          "splash",
+          "protect",
+          "calmmind"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Blissey",
+        "level": 75,
+        "ability": "Serene Grace",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "softboiled",
+          "protect",
+          "seismictoss"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "peck"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ]
+      },
+      {
+        "species": "Metagross",
+        "level": 75,
+        "ability": "Clear Body",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "meteormash",
+          "earthquake"
+        ]
+      }
+    ],
+    [
+      {
+        "species": "Groudon",
+        "level": 75,
+        "ability": "Drought",
+        "item": "",
+        "moves": [
+          "flamethrower",
+          "splash",
+          "protect",
+          "earthquake"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Blissey",
+        "level": 75,
+        "ability": "Serene Grace",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "softboiled",
+          "protect",
+          "seismictoss"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "peck"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ]
+      },
+      {
+        "species": "Metagross",
+        "level": 75,
+        "ability": "Clear Body",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "meteormash",
+          "earthquake"
+        ]
+      }
+    ]
+  ],
+  "script": [
+    [
+      "move 1",
+      "move 1"
+    ]
+  ],
+  "axes": [
+    {
+      "name": "tie",
+      "field": "initial_tie",
+      "values": [
+        0,
+        1
+      ]
+    },
+    {
+      "name": "dmg",
+      "field": "draws.0.5",
+      "values": [
+        0,
+        5,
+        10,
+        15
+      ]
+    }
+  ]
+}

@@ -8,7 +8,7 @@ import subprocess
 import unittest
 
 NODE = os.environ.get("NODE") or shutil.which("node")
-SHOWDOWN = os.environ.get("POKEZERO_SHOWDOWN_ROOT")
+from _showdown_root import engine_showdown_root_str
 
 
 @unittest.skipUnless(importlib.util.find_spec("jax"),"requires isolated spike JAX")
@@ -281,10 +281,10 @@ class ItemTests(unittest.TestCase):
         for x,y in zip(self.jax.tree.leaves(a),self.jax.tree.leaves(b)):
             self.assertTrue(bool(self.j.array_equal(x,y)))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,"requires pinned Gen 3 item source")
+    @unittest.skipUnless(NODE,"requires pinned Gen 3 item source")
     def test_item_rules_match_pinned_source_handlers(self):
         helper = Path(__file__).with_name("gpu_item_oracle.cjs")
-        rows = json.loads(subprocess.run([NODE,str(helper),SHOWDOWN],text=True,capture_output=True,check=True).stdout)
+        rows = json.loads(subprocess.run([NODE,str(helper),engine_showdown_root_str()],text=True,capture_output=True,check=True).stdout)
         self.assertEqual(rows["multipliers"],{"band":1.5,"club_cubone":2,"club_marowak":2,"club_other":1,
             "ball_pikachu_spa":2,"ball_other_spa":1,"ball_atk_handler":False})
         self.assertEqual(rows["residual_order"],{"leftovers":[10,4],"psn":[10,6]})

@@ -97,7 +97,9 @@ def _scan(adapter,request,public,source,metadata,*,lines,checks=None):
     if np.any(w._host(state.context.abilities.transformed)[0,owner]):
         from .phase_d_constructor_rules import own_pp_carry
         maximum_pp={w._source_move(n):int(m['pp'])*8//5 for n,m in zip(source.vocabulary['moves'],metadata['moves']) if m and m.get('pp')}
-        try:_,transform_base=own_pp_carry(lines,request,maximum_pp,transform_base=True)
+        from pokezero.own_moves import pressure_species
+        try:_,transform_base=own_pp_carry(lines,request,maximum_pp,transform_base=True,
+                simulator_revision=getattr(adapter,'simulator_revision',None),pressure_species=pressure_species(source.original))
         except (ValueError,KeyError,TypeError,IndexError) as error:
             transform_unavailable=True;c.add(str(error),True)
     for slot,mon in enumerate(party):
@@ -223,7 +225,9 @@ def _scan(adapter,request,public,source,metadata,*,lines,checks=None):
         c.add(getattr(error,'kind',None) or str(error).split(':',1)[0],True,original_refusal=str(error))
         c.add('PROTOCOL_INPUTS_DEPENDENT_CHECKS',None,reason='Original from_b2 refused; no detached surrogate made')
     else:
-        for check in protocol.diagnostic_inputs(public,detached,lines=lines,metadata=metadata):
+        from pokezero.own_moves import pressure_species
+        for check in protocol.diagnostic_inputs(public,detached,lines=lines,metadata=metadata,
+                                                pressure_species=pressure_species(source.original)):
             c.rows.append({**check,'details':{k:v for k,v in check.items() if k not in ('kind','status','fatal')}})
     return dict(checks=c.rows,all_refusals=sorted({r['kind']for r in c.rows if r['status']=='TRIGGERED' and r.get('fatal',True)}),
                 not_evaluable=sorted({r['kind']for r in c.rows if r['status']=='NOT_EVALUABLE'}),coverage_claim=False)

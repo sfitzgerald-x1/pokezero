@@ -122,9 +122,9 @@ const li=d.abilities.get('limber'),P=require(path.join(root,'dist/sim/pokemon.js
 const dormantWaterAbsorb=e=>e.id==='waterabsorb'&&e.exists&&e.gen<=3&&typeof e.onTryHit==='function'&&!other.some(k=>e[k]!==undefined);
 process.stdout.write(JSON.stringify({limber:{id:li.id,gen:li.gen,exists:li.exists,onSetStatus:h(li.onSetStatus),onUpdate:h(li.onUpdate),hooks:Object.keys(li).filter(k=>k.startsWith('on')).sort(),index:meta.vocabulary.abilities.indexOf('limber')},setStatus:h(P.prototype.setStatus),trySetStatus:h(P.prototype.trySetStatus),runMoveEffects:h(A.prototype.runMoveEffects),sub:h(s.onTryPrimaryHit),getDamage:h(require(path.join(root,'dist/sim/battle-actions.js')).BattleActions.prototype.getDamage),runImmunity:h(require(path.join(root,'dist/sim/pokemon.js')).Pokemon.prototype.runImmunity),ground:{type:m.type,ignoreImmunity:m.ignoreImmunity,abilities:meta.vocabulary.abilities.map(n=>{const e=d.abilities.get(n);return quiet(e)||dormantWaterAbsorb(e)}),dormantWaterAbsorb:{id:wa.id,exists:wa.exists,gen:wa.gen,onTryHit:h(wa.onTryHit),otherHooks:other.map(k=>typeof wa[k])},items:meta.vocabulary.items.map((n,i)=>!i||quiet(d.items.get(n)))},priority:s.onTryPrimaryHitPriority,tryMoveHit:h(require(path.join(root,'dist/data/mods/gen3/scripts.js')).Scripts.actions.tryMoveHit),move:{id:m.id,category:m.category,target:m.target,status:m.status,accuracy:m.accuracy,bypass:!!m.flags.bypasssub},source_tree:verified.source_tree,compiled_tree:verified.compiled_tree}));"""
         descriptor=json.loads(subprocess.run([origin.node,'-e',script,origin.root,str(Path(request.__file__).with_name('request_source_rules.cjs'))],input=json.dumps(metadata,allow_nan=False),capture_output=True,text=True,check=True,timeout=30).stdout)
-        if (descriptor['sub']!='050e1c1fbdb80ea3ab7bc63909eb72433cb45e9c49ff7889e16ec2c207528a24'
+        if (descriptor['sub']!='61cfe4bc954e41070843738c4cf0ab9cc999df9ca5c0ef47adca05158eda31b8'
                 or descriptor['getDamage']!='dfd031900da8c77e5e1a2721858d8d4a7804bc7def1b7a1d486220521a6a7f12'
-                or descriptor['priority']!=-1 or descriptor['tryMoveHit']!='af529997d52b6d856301bc8f958ead5963f68abc58d9568c82df24f212b0a97f'
+                or descriptor['priority']!=-1 or descriptor['tryMoveHit']!='6a569a811b6a572db24b87fbd6e15017e9111ad665c5d43e07f1ed2c9ea33493'
                 or descriptor['move']!=dict(id='thunderwave',category='Status',target='normal',status='par',accuracy=100,bypass=False)):
             raise ValueError('original Gen3 Thunder Wave/Substitute source changed')
         if json.dumps(descriptor['source_tree'],sort_keys=True)!=origin.source_tree_json or json.dumps(descriptor['compiled_tree'],sort_keys=True)!=origin.compiled_tree_json:raise ValueError('original Thunder Wave source tree changed')
@@ -133,7 +133,7 @@ process.stdout.write(JSON.stringify({limber:{id:li.id,gen:li.gen,exists:li.exist
                 or wa['onTryHit']!=WATER_ABSORB_TRY_HIT_SHA256 or wa['otherHooks']!=['undefined']*12):
             raise ValueError('canonical dormant Water Absorb on Electric source required')
         electric=metadata['vocabulary']['types'].index('electric');ground_type=metadata['vocabulary']['types'].index('ground')
-        if (descriptor['runImmunity']!='4c7cbdb0b36ed635276037455e9ee78593e79268c4c97c70a1a892d6651c198d'
+        if (descriptor['runImmunity']!='a38963c2d0ddf6993fe99a9f6259e320d8b155d825ddaff05f923a140b2b540b'
                 or g['type']!='Electric' or g['ignoreImmunity']is not False or int(table.type[move])!=electric
                 or int(table.effects.ground_type)!=ground_type or int(table.type_num[electric,ground_type])!=0):raise ValueError('canonical Thunder Wave natural Ground immunity required')
         ground=GroundData(j.array(electric,j.int32),j.array(ground_type,j.int32),j.array(g['abilities'],j.bool_),j.array(g['items'],j.bool_))
@@ -142,9 +142,9 @@ process.stdout.write(JSON.stringify({limber:{id:li.id,gen:li.gen,exists:li.exist
                 or li['onSetStatus']!='60da459401ee4a61664e9e02b30d4e3f6694151655c5e63f2aad5c64a33f5bc4'
                 or li['onUpdate']!='087c0d1cbf7a25ef68b740a4f53bfdb778edd7319dd717c9a78136fb0e4bc6e9'
                 or li['hooks']!=['onSetStatus','onUpdate']
-                or descriptor['setStatus']!='1078d45febffb2ca663eca5c04d18d154304aaa467b57bf22535d90715172ef0'
+                or descriptor['setStatus']!='ac0830dec4d96064ff1a822cd7632f7d4447098baa89610852f7ceb0fbf8978c'
                 or descriptor['trySetStatus']!='11c0204459e16765256cfcb741932358f443878d4cd11aac4847e34ec527e850'
-                or descriptor['runMoveEffects']!='bb75053d0bc1c666f41ea43143e8440ec1d415194e979d79eb007ae7ed3ea2b5'):
+                or descriptor['runMoveEffects']!='83cc98dbad653f2122fd84563112d50e0b72c2d4d52bb6a7076ac5114972122c'):
             raise ValueError('canonical original Limber no-write status source required')
         limber=max(0,li['index'])
         if limber and (table.secondary is None or not bool(table.secondary.ability_immunity[limber,m.PAR])):

@@ -1,0 +1,54 @@
+{
+ "champion": {
+  "compile_keys": {
+   "environment": {
+    "backend": "cpu",
+    "jax": "0.12.0",
+    "jaxlib": "0.12.0",
+    "machine": "x86_64",
+    "xla_flags": "--xla_cpu_parallel_codegen_split_count=1 --xla_backend_optimization_level=3"
+   },
+   "keys": {
+    "encode": [
+     "jit__lambda-8a0fd90f4aa440ebc99b42a5886f7cf5f0a1b745138a29add2bb7f9a22fb6b82-cache"
+    ],
+    "fold": [
+     "jit__lambda-f5e907464eb085c5ac73d597dbb73fe2135f00c6142981c7763f3cb731f2b576-cache"
+    ]
+   }
+  },
+  "digests": {
+   "encode": "bf40d25429b24dfaa6f749497a44b84bffd72f19ce6c4e3614f3802763d93f78",
+   "fold": "641e37280f561970b25e6bccc9e3bcb419ff9d56d8d7012d5283e81c1e212836"
+  },
+  "jax": "0.12.0",
+  "simulator_revision": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
+  "source_commit": "0c8cc9fa3ed20a89fe7d5f9c2fd101b880b5bbf6"
+ },
+ "engine": {
+  "compile_keys": {
+   "environment": {
+    "backend": "cpu",
+    "jax": "0.12.0",
+    "jaxlib": "0.12.0",
+    "machine": "x86_64",
+    "xla_flags": "--xla_cpu_parallel_codegen_split_count=1 --xla_backend_optimization_level=3"
+   },
+   "keys": {
+    "encode": [
+     "jit__lambda-8a0fd90f4aa440ebc99b42a5886f7cf5f0a1b745138a29add2bb7f9a22fb6b82-cache"
+    ],
+    "fold": [
+     "jit__lambda-df53fc29bd272eea3f83eaca840f1a723d6050cbb383174f27365d2e096c3b84-cache"
+    ]
+   }
+  },
+  "digests": {
+   "encode": "bf40d25429b24dfaa6f749497a44b84bffd72f19ce6c4e3614f3802763d93f78",
+   "fold": "b9d401b21c56a58763f1e220c253bc032f88c333919ccad216b1da149b5453fb"
+  },
+  "jax": "0.12.0",
+  "simulator_revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+  "source_commit": "15c095d7a42aac78994069ee01381df6d3cf7f9e"
+ }
+}

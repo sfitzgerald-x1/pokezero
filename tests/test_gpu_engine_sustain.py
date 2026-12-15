@@ -7,8 +7,8 @@ import shutil
 import subprocess
 import unittest
 
+from _showdown_root import engine_showdown_root_str
 NODE=os.environ.get("NODE") or shutil.which("node")
-SHOWDOWN=os.environ.get("POKEZERO_SHOWDOWN_ROOT")
 
 
 @unittest.skipUnless(importlib.util.find_spec("jax"),"requires isolated spike JAX")
@@ -154,10 +154,10 @@ class SustainTests(unittest.TestCase):
             self.assertTrue(bool(j.array_equal(a[:2],b)))
         for a,b in zip(s,compiled.state):self.assertTrue(bool(j.array_equal(a[2:],b[2:])))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,"requires pinned Showdown and Node")
+    @unittest.skipUnless(NODE,"requires Node")
     def test_pinned_seed_and_wish_events(self):
         result=subprocess.run([NODE,str(Path(__file__).with_name("gpu_sustain_oracle.cjs")),
-            str(Path(SHOWDOWN).resolve())],text=True,capture_output=True)
+            engine_showdown_root_str()],text=True,capture_output=True)
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(json.loads(result.stdout),dict(seed=dict(full=[101,68],dead=80,
             switched=[50,22,68],ko=[53,0,True],blocked=dict(grass=False,substitute=False,protect=False,miss=False),

@@ -300,9 +300,10 @@ def prepare(plan):
     if (vocab_doc['category_vocab_sha256'] != CHAMPION_CONTRACT['category_vocab_sha256']
             or belief.metadata.source_hash != CHAMPION_CONTRACT['belief_set_source_hash']):
         raise ValueError('original category/source namespace differs')
+    from .mechanics_pin import ENGINE_MECHANICS_REVISION
     catalog = v4_encoder.compile_encoder(public_belief.compile_source(belief),
         load_showdown_dex_cached(plan['showdown_root']), vocabulary,
-        checkpoint_sha256=CHAMPION_CONTRACT['checkpoint_sha256'],
+        simulator_revision=ENGINE_MECHANICS_REVISION,checkpoint_sha256=CHAMPION_CONTRACT['checkpoint_sha256'],
         # V2 self_moves, declared by the plan (absent = off): the catalog, the device tables and the Python masks follow it.
         feature_masks=dict(CHAMPION_CONTRACT['feature_masks'], self_moves=bool(plan.get('self_moves', False))))
     model_config = V5ModelConfig(category_vocab_size=vocabulary.size,

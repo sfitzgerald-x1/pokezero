@@ -105,6 +105,7 @@ def make_policy_opponent_callback(
     battle_id: str, battle_seed: int, format_id: str, set_source: Any,
     model: Any, result: Any, category_vocab: CategoryVocabulary, dex: ShowdownDex,
     device: Any = None, timing: Any = None, inference_lock: Any = None,
+    simulator_revision: str | None = None,
 ) -> Callable[[str], tuple[float, ...]]:
     """Native search callback using ONLY this seat's canonical own policy.
 
@@ -137,6 +138,7 @@ def make_policy_opponent_callback(
             public_lines=(*root_prefix, *suffix), hp_visibility={"p1": "percentage", "p2": "percentage"},
             opponent_slot=opponent_slot, battle_id=battle_id, battle_seed=battle_seed,
             format_id=format_id, set_source=set_source, spec=spec, feature_masks=masks,
+            simulator_revision=simulator_revision,
         )
         return policy_opponent_distribution(
             view, native_action_indices=view.native_action_indices or (),

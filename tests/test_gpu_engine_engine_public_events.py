@@ -4,6 +4,7 @@ from copy import deepcopy
 from types import SimpleNamespace
 import unittest
 import numpy as np
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 class EnginePublicEventsTests(unittest.TestCase):
@@ -67,7 +68,7 @@ class EnginePublicEventsTests(unittest.TestCase):
         dex=ShowdownDex(dict(self.dex.moves,**{name:replace(self.dex.moves['surf'],id=name,
             name=label,type=typ,target='normal') for name,label,typ in zip(names,
                 ['Hidden Power','Hidden Power Ice','Hidden Power Fire'],['Normal','Ice','Fire'])}),{}, {})
-        public=self.p.compile_moves(self.host,dex,self.vocab)
+        public=self.p.compile_moves(self.host,dex,self.vocab, simulator_revision=ENGINE_MECHANICS_REVISION)
         metadata=deepcopy(self.metadata)
         metadata['vocabulary']['types']=['_none','normal','fighting','flying','poison','ground','rock','bug','ghost',
             'steel','fire','water','grass','electric','psychic','ice','dragon','dark']
@@ -101,7 +102,7 @@ class EnginePublicEventsTests(unittest.TestCase):
             self.engine_table._replace(power=readonly),public_moves=self.catalog,dex=self.dex,exposure=self.exposure)
 
     def test_hot_jit_cannot_launder_replaced_public_edges_under_copied_binding(self):
-        public=self.p.compile_moves(self.host,self.dex,self.vocab)
+        public=self.p.compile_moves(self.host,self.dex,self.vocab, simulator_revision=ENGINE_MECHANICS_REVISION)
         catalog=self.e.compile_catalog(self.metadata,self.engine_table,public_moves=public,dex=self.dex,exposure=self.exposure)
         expected=np.array(catalog.engine_binding,np.uint32)
         compiled=self.jax.jit(lambda s,a,c:self.e.trace_step(s,a,self.engine_table,catalog=catalog,
@@ -130,7 +131,7 @@ class EnginePublicEventsTests(unittest.TestCase):
         from pokezero.dex import ShowdownDex
         metadata,table,dex,public,_=self.hp_fixture()
         no_base=ShowdownDex({k:v for k,v in dex.moves.items() if k!='hiddenpower'}, {}, {})
-        public_no_base=self.p.compile_moves(self.host,no_base,self.vocab)
+        public_no_base=self.p.compile_moves(self.host,no_base,self.vocab, simulator_revision=ENGINE_MECHANICS_REVISION)
         for source,labels in ((no_base,public),(dex,public_no_base)):
             catalog=self.e.compile_catalog(metadata,table,public_moves=labels,dex=source,exposure=self.exposure)
             self.assertEqual(catalog.ids[-3:],(0,0,0))
@@ -321,7 +322,7 @@ class EnginePublicEventsTests(unittest.TestCase):
         targets=['normal','normal','self','normal','self','foeSide','scripted']
         dex=ShowdownDex(dict(self.dex.moves,**{name:replace(self.dex.moves['surf'],id=name,name=name,target=target)
             for name,target in zip(names,targets)}),{}, {})
-        public=self.p.compile_moves(self.host,dex,self.vocab)
+        public=self.p.compile_moves(self.host,dex,self.vocab, simulator_revision=ENGINE_MECHANICS_REVISION)
         metadata=deepcopy(self.metadata)
         metadata['vocabulary']['moves'].extend(names)
         metadata['moves'].extend(dict(id=name,base_power=50,type=1,category='Physical') for name in names)

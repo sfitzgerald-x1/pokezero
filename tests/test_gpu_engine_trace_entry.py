@@ -8,7 +8,7 @@ import subprocess
 import unittest
 
 NODE=os.environ.get('NODE') or shutil.which('node')
-SHOWDOWN=os.environ.get('POKEZERO_SHOWDOWN_ROOT')
+from _showdown_root import engine_showdown_root_str
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'), 'requires isolated JAX')
@@ -129,9 +129,9 @@ class TraceEntryTests(unittest.TestCase):
                     retired=self.e.depart(r,side,self.et,eligible=self.j.array([True]))
                     self.assertEqual((int(retired.status[0,side,1]),int(retired.ability[0,side,1])),(0,1))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,'requires pinned simulator source')
+    @unittest.skipUnless(NODE,'requires pinned simulator source')
     def test_pinned_simulator_trace_handlers_and_passive_updates(self):
-        result=subprocess.run([NODE,str(Path(__file__).with_name('gpu_trace_oracle.cjs')),SHOWDOWN],
+        result=subprocess.run([NODE,str(Path(__file__).with_name('gpu_trace_oracle.cjs')),engine_showdown_root_str()],
             text=True,capture_output=True,check=True)
         data=json.loads(result.stdout)
         for row in data['copies']:

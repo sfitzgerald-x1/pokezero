@@ -8,7 +8,7 @@ import subprocess
 import unittest
 
 NODE=os.environ.get('NODE') or shutil.which('node')
-SHOWDOWN=os.environ.get('POKEZERO_SHOWDOWN_ROOT')
+from _showdown_root import engine_showdown_root_str
 MOVES=('silverwind','ancientpower','mudshot','sacredfire')
 EXTRAS=({}, {'sub':999}, {'sub':1}, {'ko':True}, {'endure':True}, {'protect':True},
         {'miss':True}, {'target':'shielddust'}, {'target':'clearbody'}, {'target':'whitesmoke'},
@@ -129,9 +129,9 @@ class SecondaryMoveEffectsTests(unittest.TestCase):
             for x,y in zip(self.jax.tree.leaves(out),self.jax.tree.leaves(one)):
                 self.assertTrue(bool(j.array_equal(x[i:i+1],y)))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,'requires pinned Showdown and Node')
+    @unittest.skipUnless(NODE,'requires pinned Showdown and Node')
     def test_pinned_source_catalog_and_both_seat_boundaries(self):
-        run=subprocess.run([NODE,str(Path(__file__).with_name('gpu_secondary_move_effects_oracle.cjs')),SHOWDOWN],input=json.dumps(CASES),text=True,capture_output=True)
+        run=subprocess.run([NODE,str(Path(__file__).with_name('gpu_secondary_move_effects_oracle.cjs')),engine_showdown_root_str()],input=json.dumps(CASES),text=True,capture_output=True)
         self.assertEqual(run.returncode,0,run.stderr);data=json.loads(run.stdout);self.assertEqual(len(data['cases']),len(CASES))
         omni={'atk':1,'def':1,'spa':1,'spd':1,'spe':1}
         self.assertEqual(data['catalog'],[

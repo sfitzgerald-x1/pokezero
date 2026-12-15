@@ -7,8 +7,8 @@ import shutil
 import subprocess
 import unittest
 
+from _showdown_root import engine_showdown_root_str
 NODE=os.environ.get('NODE') or shutil.which('node')
-SHOWDOWN=os.environ.get('POKEZERO_SHOWDOWN_ROOT')
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated spike JAX')
@@ -86,9 +86,9 @@ class HealBellTests(unittest.TestCase):
         for x,y in zip(self.jax.tree.leaves(s),self.jax.tree.leaves(r.state)):
             self.assertTrue(bool(j.array_equal(x,y)))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,'requires pinned Showdown')
+    @unittest.skipUnless(NODE,'requires Node')
     def test_pinned_gen3_party_status_and_soundproof(self):
-        cases=json.loads(subprocess.check_output([NODE,str(Path(__file__).with_name('gpu_heal_bell_oracle.cjs')),SHOWDOWN],text=True))
+        cases=json.loads(subprocess.check_output([NODE,str(Path(__file__).with_name('gpu_heal_bell_oracle.cjs')),engine_showdown_root_str()],text=True))
         for name,c in cases.items():
             self.assertEqual(c['status'],['brn' if name=='user_sound' else '','','tox','','','psn'],name)
             self.assertEqual((c['foe'],c['confused'],c['pp']),('psn',True,7),name)

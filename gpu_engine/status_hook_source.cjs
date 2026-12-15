@@ -63,13 +63,17 @@ function scan(value) {
 function row(effect,requested,index,kind,toID) {
   if (index===0 && requested==='_none') return {requested,id:'',index,kind,
     effect_type:'Absent',exists:true,absent:true,known:true,flags:0,entries:[],carriers:[]};
+  const rawAlias=kind==='moves'
+    ? (effect.placeholderFor!==undefined ? effect.placeholderFor : effect.realMove)
+    : undefined;
+  const aliasTarget=typeof rawAlias==='string' && rawAlias ? rawAlias : null;
   const identity=toID(effect.id)===requested || (kind==='moves' &&
-    typeof effect.realMove==='string' && toID(effect.realMove)===effect.id &&
+    aliasTarget!==null && toID(aliasTarget)===effect.id &&
     toID(effect.name)===requested);
   const found=!!effect?.exists && effect.gen<=3 && identity;
   const callbacks=scan(effect);
   return {requested,id:effect.id,index,kind,effect_type:effect.effectType,
-    source_name:effect.name,real_move:effect.realMove||null,
+    source_name:effect.name,real_move:aliasTarget,
     exists:found,absent:false,...callbacks,known:found&&callbacks.known};
 }
 

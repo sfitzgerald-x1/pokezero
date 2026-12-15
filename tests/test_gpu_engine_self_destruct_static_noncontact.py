@@ -1,7 +1,8 @@
 """Original conditional Static callback; noncontact input capability only."""
 import ast,hashlib,json,re,subprocess,unittest
 from pathlib import Path
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 BASE='6103ebdf195da8f61b4bcb0329386417b78a6207'
 
 class StaticNoncontactSourceTests(unittest.TestCase):
@@ -15,7 +16,7 @@ for(const id of['explosion','selfdestruct'])a.onDamagingHit.call({randomChance:(
 a.onDamagingHit.call({randomChance:(n,z)=>{logs.push(['chance',n,z]);return true;}},100,target,source,d.moves.get('bodyslam'));
 const names=['static','runaway','rockhead','roughskin','poisonpoint'];
 console.log(JSON.stringify({allowed:Object.fromEntries(names.map(n=>[n,PREDICATE(d.abilities.get(n))])),focusband:quiet(d.items.get('focusband')),callback:crypto.createHash('sha256').update(a.onDamagingHit.toString()).digest('hex'),contact:['explosion','selfdestruct'].map(n=>!!d.moves.get(n).flags.contact),logs,unexpectedHook:PREDICATE({...a,onDamage(){}})}));""".replace('PREDICATE',actual)
-  value=json.loads(subprocess.check_output(['node','-e',node,str(showdown_root())],text=True))
+  value=json.loads(subprocess.check_output(['node','-e',node,str(engine_showdown_root())],text=True))
   self.assertEqual(value['callback'],'26759547257248edbbf4ba3a036f3aecff3dacc794bf5193286fcf29870d1b07');self.assertEqual(value['contact'],[False,False]);self.assertEqual(value['logs'][0],['chance',1,3]);self.assertEqual(value['logs'][1][0:2],['status','par']);self.assertEqual(len(value['logs']),2)
   self.assertTrue(value['allowed']['static']);self.assertTrue(value['allowed']['runaway'])
   self.assertTrue(value['allowed']['poisonpoint'])
@@ -61,7 +62,7 @@ from gpu_engine import engine_lifecycle_callbacks as life, engine_public_events 
 from gpu_engine import engine_full_v4_event_device as full, engine_leftovers_callbacks as leftovers, engine_source_frame_witness as witness
 from gpu_engine import transition as tr, public_belief, v4_encoder as v4, public_wire, state
 from gpu_engine_default_observer_ast import dump_default_program, assert_hp_rng_mutations_detected
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_self_boost_input as fixtures
 import test_gpu_engine_transition_observer_wiring as static
 
@@ -72,10 +73,10 @@ class SelfDestructStaticNoncontactTests(unittest.TestCase):
         fixtures.SelfBoostInputTests.setUpClass()
         f = fixtures.SelfBoostInputTests
         cls.metadata = deepcopy(f.metadata)
-        dex = load_showdown_dex_cached(showdown_root())
+        dex = load_showdown_dex_cached(engine_showdown_root())
         moves = dict(f.dex.moves)
         cls.names = ('explosion', 'selfdestruct', 'surf', 'agility')
-        flags = json.loads(subprocess.check_output(['node', '-e', "const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3');console.log(JSON.stringify(JSON.parse(process.argv[2]).map(n=>d.moves.get(n).flags)))", str(showdown_root()), json.dumps(cls.names)], text=True))
+        flags = json.loads(subprocess.check_output(['node', '-e', "const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3');console.log(JSON.stringify(JSON.parse(process.argv[2]).map(n=>d.moves.get(n).flags)))", str(engine_showdown_root()), json.dumps(cls.names)], text=True))
         for (name, flag) in zip(cls.names, flags):
             info = dex.move_info(name)
             moves[name] = info
@@ -96,10 +97,10 @@ class SelfDestructStaticNoncontactTests(unittest.TestCase):
             labels |= {'ability:'+n, 'belief:possible_ability:'+n}
         for n in cls.names:
             labels |= {'move:' + n, 'belief:possible_move:' + n}
-        cls.catalog = v4.compile_encoder(public_belief.compile_source(source), cls.dex, CategoryVocabulary(tuple(sorted(labels))), checkpoint_sha256='a' * 64, feature_masks=f.catalog.masks.__dict__)
+        cls.catalog = v4.compile_encoder(public_belief.compile_source(source), cls.dex, CategoryVocabulary(tuple(sorted(labels))), checkpoint_sha256='a' * 64, feature_masks=f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.table = tr.tables_from_metadata(cls.metadata)
         cls.producer = public.compile_catalog(cls.metadata, cls.table, public_moves=cls.catalog.moves, dex=cls.dex, exposure=public.HealthExposure(public.SHOWDOWN, 'gen3randombattle', True, False))
-        cls.rules = request.load_source_rules(showdown_root(), cls.metadata)
+        cls.rules = request.load_source_rules(engine_showdown_root(), cls.metadata)
         req = request.compile_request_source(cls.metadata, vocabulary=cls.catalog.vocabulary, dex=cls.dex, checkpoint_sha256='a' * 64, rules=cls.rules, lifecycle_catalog=cls.producer)
         facts = own.compile_own_facts(req, cls.catalog)
         cls.helper = direct.compile_direct_hit_controls(engine_catalog=cls.producer, metadata=cls.metadata, source_rules=cls.rules)

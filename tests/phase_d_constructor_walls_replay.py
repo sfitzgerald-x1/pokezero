@@ -3,6 +3,7 @@
 Run on remote compute, once on main with --baseline and once on the PR. No
 model forward, new games, hidden opponent state, or source-limit overrides.
 """
+from test_own_moves import APRIL_PRESSURE_SPECIES
 import argparse
 import hashlib
 import json
@@ -45,7 +46,7 @@ class ConstructorWallReplay(unittest.TestCase):
         self.assertEqual(refusals, [], outcome)
         if 'own_pp_carry' in data:
             carry = data['own_pp_carry']
-            rows = own_pp_carry(request['lines'], _packet(request['own_request_line'], request['owner']), carry['maximum_pp'])
+            rows = own_pp_carry(request['lines'], _packet(request['own_request_line'], request['owner']), carry['maximum_pp'], pressure_species=APRIL_PRESSURE_SPECIES)
             self.assertEqual(rows, carry['rows'])
             outcome['pp_rows'] = rows
         owner = int(request['owner'][1]) - 1

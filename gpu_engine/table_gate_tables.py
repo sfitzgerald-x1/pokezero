@@ -109,8 +109,9 @@ def build_production(showdown_root, folder):
     dex = load_showdown_dex_cached(showdown_root)
     vocabulary = gen3_category_vocabulary(showdown_root, include_feature_pack_v4=True)
     contract = replace(ActorContract.champion(), self_moves=True, set_posterior_law=3)
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
     catalog = v4_encoder.compile_encoder(public_belief.compile_source(source), dex, vocabulary,
-                                         checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
+                                         simulator_revision=ENGINE_MECHANICS_REVISION,checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
     prepared = v5_device_backend.prepare(catalog, source, pool, source_commit='0' * 40)
     table = load_generator_weights(source)
     k1 = T.build(source, dex, T.k1_prior(source, table=table), table=table)

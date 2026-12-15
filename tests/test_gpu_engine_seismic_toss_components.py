@@ -5,7 +5,7 @@ folds and the full consumers are compiled once each (at B=2 and B=8; every input
 module's) instead of running eagerly, and each birth is built once per batch and reused read-only. The
 instrumented steps and their plain references stay eager, as before.
 """
-from _showdown_root import showdown_root_str
+from _showdown_root import engine_showdown_root
 import ast,json,subprocess,shutil,unittest,os
 from copy import deepcopy
 from dataclasses import replace
@@ -22,6 +22,7 @@ from pokezero.dex import ShowdownDex
 import test_gpu_engine_pressure_entry_owning as fixtures
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
 from gpu_engine_transition_certification import CURRENT_TRANSITION
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 class SeismicTossComponentTests(unittest.TestCase):
@@ -38,7 +39,7 @@ class SeismicTossComponentTests(unittest.TestCase):
    labels|={'move:'+name,'belief:possible_move:'+name}
   chart=np.ones((17,17));chart[1,0]=2;chart[1,2]=.5;chart[1,7]=0
   cls.metadata['type_chart']=chart.tolist();dex=ShowdownDex(moves,old.dex.species,old.dex.type_chart)
-  cls.catalog=v4.compile_encoder(old.source,dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=old.masks.__dict__)
+  cls.catalog=v4.compile_encoder(old.source,dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=old.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=events.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.catalog.dex,exposure=fixtures.engine_fixture.EnginePublicEventsTests.exposure)
   projector=base.compile_projector(cls.producer,expected_binding=cls.producer.binding,expected_engine_binding=np.array(cls.producer.engine_binding,np.uint32))
   cls.adapter=full.compile_adapter(cls.metadata,projector,catalog=cls.catalog);cls.account=ex.compile_accounting(cls.adapter);cls.hit=direct.compile_direct_hit_controls(engine_catalog=cls.producer)
@@ -167,7 +168,7 @@ class SeismicTossComponentTests(unittest.TestCase):
   node=shutil.which('node')
   if not node:self.skipTest('node unavailable')
   script="const root=process.argv[1];const {Dex}=require(root+'/dist/sim/dex.js');const {BattleActions}=require(root+'/dist/sim/battle-actions.js');const move=Dex.mod('gen3').moves.get('seismictoss');const self=new Proxy({},{get:()=>{throw Error('unused damage/critical/annotation hook read')}});const source=new Proxy({level:73},{get:(x,k)=>{if(k!=='level')throw Error('unexpected source read');return x[k]}});const target={runImmunity:()=>true};const amount=BattleActions.prototype.getDamage.call(self,source,target,move);process.stdout.write(JSON.stringify([move.id,move.basePower,move.damage,move.type,move.category,amount]));"
-  root=Path(os.environ.get('POKEZERO_SHOWDOWN_ROOT',showdown_root_str()))
+  root=engine_showdown_root()
   self.assertEqual(subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip(),events.SHOWDOWN);self.assertTrue((root/'dist/sim/dex.js').is_file())
   result=json.loads(subprocess.check_output([node,'-e',script,str(root)],text=True));self.assertEqual(result,['seismictoss',0,'level','Fighting','Physical',73])
 

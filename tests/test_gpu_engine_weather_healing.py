@@ -8,7 +8,7 @@ import subprocess
 import unittest
 
 NODE=os.environ.get('NODE') or shutil.which('node')
-SHOWDOWN=os.environ.get('POKEZERO_SHOWDOWN_ROOT')
+from _showdown_root import engine_showdown_root_str
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated spike JAX')
@@ -96,9 +96,9 @@ class WeatherHealingTests(unittest.TestCase):
         for x,y in zip(self.jax.tree.leaves(s),self.jax.tree.leaves(r.state)):
             self.assertTrue(bool(j.array_equal(x,y)))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,'requires pinned Showdown')
+    @unittest.skipUnless(NODE,'requires pinned Showdown')
     def test_pinned_gen3_oracle(self):
-        cases=json.loads(subprocess.check_output([NODE,str(Path(__file__).with_name('gpu_weather_healing_oracle.cjs')),SHOWDOWN],text=True))
+        cases=json.loads(subprocess.check_output([NODE,str(Path(__file__).with_name('gpu_weather_healing_oracle.cjs')),engine_showdown_root_str()],text=True))
         ids={'':0,'raindance':1,'sunnyday':2,'sandstorm':3,'hail':4}
         for c in cases:
             weather=ids[c['weather']] if c['ability']=='Run Away' else 0

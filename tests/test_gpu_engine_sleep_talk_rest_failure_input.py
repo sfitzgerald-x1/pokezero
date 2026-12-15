@@ -7,7 +7,7 @@ from gpu_engine import engine_self_move_callbacks as sm,engine_sleep_talk_callba
 from gpu_engine import engine_lifecycle_callbacks as life,engine_full_v4_event_device as full,engine_source_frame_witness as witness,engine_kernel_frame_risk as risk
 from gpu_engine import public_wire,v4_encoder as v4
 import test_gpu_engine_sleep_talk_toxic_child as fixture
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 
 class SleepTalkRestFailureTests(unittest.TestCase):
  @classmethod
@@ -25,7 +25,7 @@ class SleepTalkRestFailureTests(unittest.TestCase):
   return s,after,t,cap,c,consumers,cursor
  def test_original_ontry_and_guard_join(self):
   script="const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3');let touched=0;console.log(JSON.stringify({result:d.moves.get('rest').onTry.call({add:()=>touched++},{status:'slp',hasAbility:()=>false,hp:65,maxhp:100}),touched}));"
-  self.assertEqual(json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True)),dict(result=False,touched=0))
+  self.assertEqual(json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True)),dict(result=False,touched=0))
   s,after,t,c,parent,_,_=self.rest();self.assertTrue(bool(sm.captured_matches(t,c).all()));self.assertTrue(bool(sm.owned(t,3).all()));self.assertTrue(bool(witness._raw_complete(t,self.runtime['frame_witness_compiled'].device).all()))
   self.assertEqual(t.count.tolist(),[4]*8);self.assertEqual(t.execution.ledger.refusal.tolist(),[0]*8);self.assertEqual(t.execution.risks.carry.risk.tolist(),[0]*8)
   np.testing.assert_array_equal(c.raw[:,8:10],np.full((8,2),2));np.testing.assert_array_equal(after.pp[j.arange(8),parent.pending.side,parent.pending.physical],parent.pending.pp.at[j.arange(8),parent.pending.slot].add(-1))
