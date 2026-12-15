@@ -192,20 +192,20 @@ def _lum_update(state,table,eligible,_status_trace=None,*,_device_public=None,_i
 
 
 def _white_herb(state,table,side,eligible,*,_device_public=None):
-    """Fidelity WH: one White Herb trigger on `side`'s active (items.white_herb; data/items.ts:7653-7707, Gen 3 = base).
+    """Fidelity WH: one White Herb trigger on `side`'s active (items.white_herb; data/items.ts whiteherb, Gen 3 = base).
 
-    Showdown f76228a1's Gen 3 triggers, each calling the item's onStart on its holder:
-    - onAnyAfterMove: runMove's runEvent('AfterMove') (sim/battle-actions.ts:311-312) after every move that passed
-      BeforeMove and PP (caller_acts; a miss, a failure or a charge turn included), for BOTH actives, before that
-      runMove's faintMessages (347): a holder KO'd by Destiny Bond still uses it first, one already at 0 HP cannot
-      (useItem, sim/pokemon.ts:1812). Gen 3 Pursuit on a switch runs useMove, not runMove (data/mods/gen4/moves.ts:
-      1053-1080): no AfterMove there.
-    - onAnySwitchIn (priority -2): each entrant's runSwitch (data/mods/gen4/scripts.ts:18-52, inherited by Gen 3) runs
-      runEvent('SwitchIn') after hazards and BEFORE its Ability Start, then the entrant's item Start: an entrant's
-      Intimidate drop on the other active is NOT restored at that switch-in (Gen 5+ runs Intimidate's onStart inside
-      the SwitchIn field event, so there it is); it waits for the next AfterMove, SwitchIn or residual.
-    - onResidual, order 29: needed in Gen 3 because of that Intimidate timing (a turn whose only drop is an
-      Intimidate switch-in and in which no move reaches AfterMove ends with it restored here).
+    Showdown 24c80eef's Gen 3 triggers, each calling the item's onStart on its holder:
+    - onAnyAfterMove: runMove's runEvent('AfterMove') after every move that passed BeforeMove and PP (caller_acts; a
+      miss, a failure or a charge turn included), for BOTH actives, before that runMove's faintMessages: a holder KO'd
+      by Destiny Bond still uses it first, one already at 0 HP cannot (useItem). Gen 3 Pursuit on a switch runs
+      useMove, not runMove: no AfterMove there.
+    - onAnySwitchIn: Gen 4's override (inherited by Gen 3) removes the base priority -2, so at 24c80eef it runs at
+      priority 0 inside the batched runSwitch's field SwitchIn event (sim/battle-actions.ts runSwitch), after the
+      priority-2 Intimidate and priority-1 Trace handlers, on BOTH actives (_run_switch_phase): an entrant's
+      Intimidate drop on a White Herb holder is restored at that same switch-in.
+    - onResidual, order 29.
+    (Showdown f76228a1 ran the entrant's SwitchIn before its Ability Start, so an Intimidate drop waited for the next
+    AfterMove, SwitchIn or residual; that timing is not this engine's.)
     Returns (state, used)."""
     if table.items is None:
         return state,jnp.zeros(state.hp.shape[0],bool)
@@ -299,7 +299,7 @@ def _forecast(state,table,eligible,*,entered=None,departed=None,weather_since=No
     return state,_public_trace
 
 
-def _run_switch_phase(state,table,entering,*,active_battle,startup=False,include_weather=False,tie_coin=0,
+def _run_switch_phase(state,table,entering,*,active_battle,startup=False,include_weather=False,tie_coin=0,speed=None,
                       _public_trace=None,_lifecycle=False,_device_public=None):
     """Gen 3 batched runSwitch (Showdown 24c80eef sim/battle-actions.ts:228-249, sim/battle.ts:499-585,1035-1057).
 
@@ -310,9 +310,14 @@ def _run_switch_phase(state,table,entering,*,active_battle,startup=False,include
       - priority 1: Trace (copies foe's current ability; Gen 3 setAbility does not run copied onStart);
       - priority 0: Truant clock, status SwitchIn (Toxic stage reset), and White Herb onAnySwitchIn on BOTH actives;
       - Update: post-Trace status-curing abilities and Own Tempo.
+
+    `speed` is each active's STORED speed (sim/pokemon.ts updateSpeed): refreshed for all actives when the
+    request's choices are committed (sim/battle.ts commitChoices) and for an entrant when its runSwitch is
+    inserted (sim/battle-queue.ts insertChoice, after its EntryHazard and AfterEntryHazard), never by a later
+    entrant's weather. None: the installed state's speeds (turn 0, where both leads insert before any weather).
     """
     rows = jnp.arange(state.hp.shape[0])
-    speed = _speeds(state,table)
+    if speed is None:speed = _speeds(state,table)
     first = jnp.where(speed[:,0] != speed[:,1],speed[:,1] > speed[:,0],tie_coin == 1).astype(jnp.int32)
     if include_weather:
         for order in range(2):
@@ -886,6 +891,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     switch_faint = jnp.zeros_like(state.done)
     next_queued_switch_target = jnp.full_like(state.queued_switch_target,-1)
     run_switch_ready = state.queued_run_switch & (live & replacement)[:,None]
+    # Each active's stored speed for runSwitch's speedSort: every active's at commitChoices (the frozen action
+    # speeds above), then an entrant's own when its runSwitch is inserted, after its hazards and weather.
+    stored_speed = speed
     for order in range(2):
         side = jnp.where(order == 0,active_first,1-active_first)
         old_active = work.active[rows,side]
@@ -982,6 +990,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 work = arrival.after_entry_hazard(work,side,table.entry,eligible=survived)
             if _device_public is not None:
                 device_public.entry_weather(_device_public,_device_weather_before,work,side,table.entry,survived)
+            stored_speed = stored_speed.at[rows,side].set(jnp.where(survived,_speeds(work,table)[rows,side],stored_speed[rows,side]))
             # Forecast: this switchIn's own Forecast AfterEntryHazard, a weather its AfterEntryHazard set,
             # or a suppressor entrant's hazard faint End — BEFORE any second replacement installs.
             work,_public_trace=_forecast(work,table,do_switch,entered=(_forecast_before,side),
@@ -992,7 +1001,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             ord_entering = jnp.zeros_like(switches).at[rows,side].set(ord_survived)
             ord_coin = jnp.where(ord_ran,entry_ties[:,0],entry_coin)
             work,_public_trace = _run_switch_phase(work,table,ord_entering,active_battle=ord_survived,
-                startup=False,include_weather=False,tie_coin=ord_coin,
+                startup=False,include_weather=False,tie_coin=ord_coin,speed=stored_speed,
                 _public_trace=_public_trace,_lifecycle=_lifecycle_trace,_device_public=_device_public)
             ord_ran = ord_ran | ord_survived
             if _lifecycle_trace:work,_public_trace=_lum_update(work,table,ord_survived,_public_trace,_device_public=_device_public)
@@ -1008,7 +1017,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         run_now = replacement & continues & ~switch_faint & jnp.any(run_switch_ready,axis=1)
         batch_entering = run_switch_ready & run_now[:,None]
         work,_public_trace = _run_switch_phase(work,table,batch_entering,active_battle=run_now,
-            startup=False,include_weather=False,tie_coin=entry_coin,
+            startup=False,include_weather=False,tie_coin=entry_coin,speed=stored_speed,
             _public_trace=_public_trace,_lifecycle=_lifecycle_trace,_device_public=_device_public)
         next_queued_run_switch = jnp.where((replacement & continues & switch_faint)[:,None],run_switch_ready,False)
     else:
