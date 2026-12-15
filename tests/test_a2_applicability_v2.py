@@ -88,7 +88,7 @@ def _enrich_real_boundary(raw_b, *, kinds, seen_by_side, status_override=None, t
     """Take a REAL bound boundary dict and populate typed 1.4 view/carry facts derived from its own simulator battle
     (with targeted per-test mutations applied ONLY where requested)."""
     b = anchors.boundary_from(copy.deepcopy(raw_b))
-    battle_mons = app_v1.battle_mons(b)
+    battle_mons = app_v1.map_mons(b.battle, b.physical_species)
     mons_by_side = [{m.physical: m.raw for m in battle_mons[s]} for s in (0, 1)]
 
     new_facts = {}
@@ -726,10 +726,15 @@ class FactsDKnockedMarkTests(unittest.TestCase):
                                          effect=j.zeros((1, 2, 4), j.int32))
 
         with jax.disable_jit():
-            trackers = hooks.initialize(initial)
+            init = transition.initialize_with_public(initial, table)
+            st0, tr0 = init.state, init.trackers
             # Step 1: side 0 uses Splash (slot 1), side 1 switches physical 2 (snorlax) into PUBLIC slot 1!
             # Engine switch action for target physical 2 when active is 0: 4 + (2 - 1) = 5.
-            st1, tr1 = transition.step_with_public(initial, trackers, j.asarray([[1, 5]], j.int32), table, chance=chance)
+            res1 = transition.step_with_public(st0, j.asarray([[1, 5]], j.int32), table, tr0, chance_inputs=chance)
+            self.assertFalse(bool(np.asarray(res1.step.invalid_actions).any()))
+            st1, tr1 = res1.step.state, res1.trackers
+            # Verify snorlax (physical 2) is at public encounter slot 1 (distinct from physical slot 2).
+            self.assertEqual(int(np.asarray(tr1.physical_to_public)[0, 1, 2]), 1)
             # BEFORE Knock Off: snorlax (physical 2, public slot 1) has knocked_mark == False!
             pf_before = F.facts_D(jax.device_get(tr1), None, 0, phys_species, vocab, None,
                                   item_held_written=True, state=jax.device_get(st1))
@@ -740,7 +745,9 @@ class FactsDKnockedMarkTests(unittest.TestCase):
             self.assertIs(pf_before.opponent[0].knocked_mark, False)
 
             # Step 2: side 0 uses Knock Off (slot 0) on side 1's active snorlax (physical 2, public slot 1)!
-            st2, tr2 = transition.step_with_public(st1, tr1, j.asarray([[0, 0]], j.int32), table, chance=chance)
+            res2 = transition.step_with_public(st1, j.asarray([[0, 0]], j.int32), table, tr1, chance_inputs=chance)
+            self.assertFalse(bool(np.asarray(res2.step.invalid_actions).any()))
+            st2, tr2 = res2.step.state, res2.trackers
             pf_after = F.facts_D(jax.device_get(tr2), None, 0, phys_species, vocab, None,
                                  item_held_written=True, state=jax.device_get(st2))
             # AFTER Knock Off: physical 2 (snorlax, public slot 1) MUST be True, physical 0 stays False,
