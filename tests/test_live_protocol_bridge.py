@@ -3,6 +3,7 @@ import asyncio
 from dataclasses import replace
 import json
 from pathlib import Path
+import tempfile
 import time
 from types import SimpleNamespace
 import unittest
@@ -10,10 +11,10 @@ from unittest.mock import AsyncMock, patch
 
 import pokezero.foulplay_bridge as bridge_module
 from pokezero.foulplay_bridge import ControlledFoulPlayConfig, _ProcessLogBuffer, _run_single_game
-from pokezero.live_protocol_actor import ActorContract, JaxBackend, MASK_NAMES, PythonBackend, RawPolicy, _vocab_sha
+from pokezero.live_protocol_actor import ActorContract, JaxBackend, PythonBackend, RawPolicy, _vocab_sha
 from pokezero.live_protocol_bridge import OwningActorFactory, OwningWireSession, encoder_provenance, require_actor_factory
 from pokezero.policy import PolicyDecision
-from test_live_protocol_actor import FixtureBackend, request
+from test_live_protocol_actor import FixtureBackend, _authored_jax_fixture, request
 
 
 class FixturePythonBackend(PythonBackend, FixtureBackend):
@@ -59,6 +60,12 @@ class OwningBridgeTests(unittest.TestCase):
         self.backends=[]; self.observations=[]; self.trajectories=[]; self.resets=[]
         self.action=0; self.fail_line=None
         self.addCleanup(patch.stopall)
+        temp=tempfile.TemporaryDirectory(prefix='authored-sim-')
+        self.addCleanup(temp.cleanup)
+        self.authored_root=Path(temp.name)
+        git_dir=self.authored_root/'.git'
+        git_dir.mkdir(); (git_dir/'objects').mkdir(); (git_dir/'refs').mkdir()
+        (git_dir/'HEAD').write_text(self.contract.showdown_revision+'\n')
         patch('subprocess.Popen',side_effect=AssertionError('no external process')).start()
         patch('subprocess.run',side_effect=AssertionError('no external runtime')).start()
         patch('pokezero.foulplay_bridge._resolved_belief_set_source',return_value=None).start()
@@ -75,7 +82,7 @@ class OwningBridgeTests(unittest.TestCase):
         self.fp.return_value=('move 1',PolicyDecision(0,'external-foulplay'))
 
     def config(self, *, owner='p1',kind='python-owning',**updates):
-        values=dict(checkpoint=Path('/authored-champion'),showdown_root=Path('/authored-source'),
+        values=dict(checkpoint=Path('/authored-champion'),showdown_root=self.authored_root,
             policy_mode='raw',device='cpu',belief_set_source=True,allow_search_fallback=False,
             opponent_crash_retries=0,encoder_kind=kind,pokezero_player=owner,
             seed_start=7,games=2)
@@ -448,21 +455,16 @@ class OwningBridgeTests(unittest.TestCase):
 
     def test_real_jax_route_and_canonical_host_terminal_controls_no_device_event(self):
         import jax
-        from test_gpu_engine_v4_encoder import V4EncoderTests
         precision=jax.config.jax_default_matmul_precision
         x64=jax.config.jax_enable_x64
         jax.config.update('jax_default_matmul_precision','highest')
         jax.config.update('jax_enable_x64',False)
         self.addCleanup(jax.config.update,'jax_default_matmul_precision',precision)
         self.addCleanup(jax.config.update,'jax_enable_x64',x64)
-        V4EncoderTests.setUpClass(); f=V4EncoderTests()
-        self.contract=ActorContract('a'*64,_vocab_sha(f.catalog.vocabulary),f.catalog.source.source_hash,
-            'd'*64,tuple((k,f.masks[k]) for k in MASK_NAMES),
-            f.catalog.moves.device.rules.revision,   # the revision the fixture catalog replays
-            categorical_vocab_size=f.catalog.vocabulary.size)
+        f,catalog,self.contract=_authored_jax_fixture()
         config=self.config(kind='jax-owning')
         def backend(c,env_config,**kw):
-            b=JaxBackend(c,catalog=f.catalog,**kw)
+            b=JaxBackend(c,catalog=catalog,**kw)
             b.delivered_frames=[]
             feed=b.adapter.feed
             def recorded(lines):b.delivered_frames.append(lines); return feed(lines)
