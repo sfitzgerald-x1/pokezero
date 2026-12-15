@@ -1,14 +1,19 @@
 // Plays short Gen 3 custom-game battles on one Showdown checkout and prints each side's channel and requests.
 // The full log keeps |split| blocks; the reader takes each side's channel from it.
-// Usage: node replay_rule_part1_battles.cjs <showdown root> <scenario> <count>
+// Usage: node replay_rule_part1_battles.cjs <showdown root> <scenario> <count> [seeded]
 // Scenarios: sleep_talk_pressure, encore_target_acted, encore_target_queued, retransform_switch, retransform_faint.
-// Every battle uses a fresh default seed. Each recorded request also carries the simulator's own state of p1's team
+// Every battle uses a fresh default seed, or with `seeded` the seed [n+1, 7n+3, 13n+5, 101+n] for battle n, and the simulator's
+// clock fixed at 0, which makes the output (and the part1_retransform fixtures it records) byte-reproducible: `seeded`
+// also writes the fixture's root_head and recorded_by. Each recorded request also carries the simulator's own state of p1's team
 // (`internal`: each member's move slots and base move slots), for checks no request can show.
 'use strict';
 const path = require('node:path');
 const {Battle} = require(path.join(process.argv[2], 'dist/sim/battle.js'));
 const scenario = process.argv[3];
 const count = Number(process.argv[4]);
+const seeded = process.argv[5] === 'seeded';
+// A seeded recording also fixes the simulator's wall clock (its |t:| lines) at 0, so two runs are byte-identical.
+if (seeded) Date.now = () => 0;
 
 const mon = (species, ability, moves) => ({species, name: species, ability, moves, level: 100, evs: {}, gender: 'M',
   ivs: {hp: 31, atk: 31, def: 31, spa: 31, spd: 31, spe: 31}, nature: 'Serious', item: ''});
@@ -62,7 +67,8 @@ const spec = SCENARIOS[scenario];
 if (!spec || !(count > 0)) throw new Error(`unknown scenario ${scenario} or count ${process.argv[4]}`);
 const battles = [];
 for (let n = 0; n < count; n++) {
-  const battle = new Battle({formatid: 'gen3customgame'});
+  const battle = new Battle(seeded ? {formatid: 'gen3customgame', seed: [n + 1, 7 * n + 3, 13 * n + 5, 101 + n]}
+    : {formatid: 'gen3customgame'});
   battle.setPlayer('p1', {name: 'A', team: spec.p1});
   battle.setPlayer('p2', {name: 'B', team: spec.p2});
   const requests = {p1: [], p2: []};
@@ -84,4 +90,10 @@ for (let n = 0; n < count; n++) {
   battles.push({log: battle.log.slice(), requests});
   battle.destroy();
 }
-process.stdout.write(JSON.stringify({scenario, battles}));
+if (seeded) {
+  const head = require('node:child_process').execFileSync('git', ['-C', process.argv[2], 'rev-parse', 'HEAD'], {encoding: 'utf8'}).trim();
+  process.stdout.write(JSON.stringify({scenario, root_head: head,
+    recorded_by: `tests/replay_rule_part1_battles.cjs <root> ${scenario} ${count} seeded (verified December checkout)`, battles}) + '\n');
+} else {
+  process.stdout.write(JSON.stringify({scenario, battles}));
+}
