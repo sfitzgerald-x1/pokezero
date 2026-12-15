@@ -487,6 +487,194 @@ class RouteBindingTests(unittest.TestCase):
         self.assertEqual(self.keywords(calls[0]).get('simulator_revision'), 'state.belief_engine.simulator_revision')
 
 
+@_skip_without_checkouts()
+class LocalReplayTruantBindingTests(unittest.TestCase):
+    """Behavioural checks of LocalShowdownEnv on truant_repeat_residual_faint across reset, incremental replay,
+    snapshot restoration and synthetic scenario materialization at both simulator revisions."""
+
+    @staticmethod
+    def _scenario():
+        rows = json.loads(SCENARIOS.read_text())
+        return next(row for row in rows if row['name'] == 'truant_repeat_residual_faint')
+
+    @classmethod
+    def _override(cls):
+        from pokezero.env import BattleStartOverride
+        from pokezero.showdown_fixture import FixturePokemon, pack_team
+
+        row = cls._scenario()
+        teams = {}
+        for slot, team in zip(('p1', 'p2'), row['teams']):
+            mons = tuple(
+                FixturePokemon(
+                    species=m['species'],
+                    moves=tuple(m['moves']),
+                    ability=m['ability'],
+                    item=m['item'],
+                    level=int(m['level']),
+                )
+                for m in team
+            )
+            teams[slot] = pack_team(mons)
+        return BattleStartOverride(format_id='gen3customgame', player_teams=teams), row['script']
+
+    @staticmethod
+    def _action_for_choice(env, player, choice):
+        from pokezero.showdown import showdown_choice_for_action
+
+        state = env._state_for_player(player)
+        for idx, legal in enumerate(state.legal_action_mask):
+            if legal and showdown_choice_for_action(state, idx) == choice:
+                return idx
+        raise AssertionError(f'choice {choice!r} not legal for {player}')
+
+    @classmethod
+    def _step_pair(cls, env, pair):
+        actions = {}
+        requested = env.requested_players()
+        for slot, choice in zip(('p1', 'p2'), pair):
+            if choice:
+                assert slot in requested, f'{slot} expected to be requested before {choice!r} (got {requested})'
+                actions[slot] = cls._action_for_choice(env, slot, choice)
+        return env.step(actions)
+
+    def _assert_turn4_boundary(self, env, revision, override, dex):
+        from pokezero.engine_world import EngineWorldUnsupported, world_battle_spec
+        from pokezero.local_showdown import _public_materialization_payload
+
+        env._sync_incremental_state()
+        snap = env._parser.snapshot()
+        self.assertEqual(env._parser.simulator_revision, revision)
+        self.assertEqual(snap.simulator_revision, revision)
+        self.assertEqual(snap.traced_ability.get('p1'), 'truant')
+
+        mat = env.public_materialization_state('p1')
+        payload = _public_materialization_payload(mat)
+        phase = payload['sides']['p1']['truantPhase']
+        self.assertEqual(phase, snap.truant_phase.get('p1'))
+
+        if revision == DECEMBER:
+            # Post-upkeep Trace act on turn 3 must not anchor the clock: no false loaf assertion at turn 4.
+            self.assertIsNone(phase)
+            with self.assertRaises(EngineWorldUnsupported) as caught:
+                world_battle_spec(mat, override, dex=dex)
+            self.assertEqual(caught.exception.reason, 'truant_phase_unknown')
+        else:
+            # Under April the old behaviour stands: turn 3 move anchors False and flips to True (loaf) at turn 4.
+            self.assertIs(phase, True)
+            world = world_battle_spec(mat, override, dex=dex)
+            self.assertIn('truant', world.spec.side_one.volatile_statuses)
+
+    def test_reset_and_incremental_replay_bind_truant_phase_by_revision(self):
+        from pokezero.dex import load_showdown_dex_cached
+        from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv
+
+        override, script = self._override()
+        for revision in REVISIONS:
+            root = _root(revision)
+            dex = load_showdown_dex_cached(root)
+            config = LocalShowdownConfig(showdown_root=root, set_belief_source=False)
+            with self.subTest(revision=revision[:8]), LocalShowdownEnv(config) as env:
+                self.assertEqual(env._parser.simulator_revision, revision)
+                # Run twice on the same env to exercise both initial and warm-reset _ReplayParser constructions.
+                for run_index in range(2):
+                    env.reset_with_start_override(seed=17 + run_index, start_override=override)
+                    self.assertEqual(env._parser.simulator_revision, revision)
+                    for step_idx in range(4):
+                        self._step_pair(env, script[step_idx])
+                    self._assert_turn4_boundary(env, revision, override, dex)
+                    before = len(env.protocol_lines)
+                    self._step_pair(env, script[4])
+                    turn4_lines = env.protocol_lines[before:]
+                    loafed = any(
+                        line.startswith('|cant|p1a: Gardevoir|') and 'ability: Truant' in line
+                        for line in turn4_lines
+                    )
+                    moved = any(
+                        line.startswith('|move|p1a: Gardevoir|Psychic|')
+                        for line in turn4_lines
+                    )
+                    if revision == DECEMBER:
+                        self.assertFalse(loafed)
+                        self.assertTrue(moved)
+                    else:
+                        self.assertTrue(loafed)
+                        self.assertFalse(moved)
+
+    def test_snapshot_restoration_preserves_truant_unsynced_across_turn_3(self):
+        from pokezero.dex import load_showdown_dex_cached
+        from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv
+
+        override, script = self._override()
+        for revision in REVISIONS:
+            root = _root(revision)
+            dex = load_showdown_dex_cached(root)
+            config = LocalShowdownConfig(showdown_root=root, set_belief_source=False)
+            with (
+                self.subTest(revision=revision[:8]),
+                LocalShowdownEnv(config) as source,
+                LocalShowdownEnv(config) as restored,
+            ):
+                source.reset_with_start_override(seed=29, start_override=override)
+                for step_idx in range(3):
+                    self._step_pair(source, script[step_idx])
+                # Snapshot right at turn 3, after Gardevoir's post-upkeep Trace copy.
+                turn3_snapshot = source.snapshot()
+                self.assertEqual(turn3_snapshot.replay.simulator_revision, revision)
+                if revision == DECEMBER:
+                    self.assertIn('p1', turn3_snapshot.replay.truant_unsynced)
+                else:
+                    self.assertNotIn('p1', turn3_snapshot.replay.truant_unsynced)
+
+                restored.restore_snapshot(turn3_snapshot)
+                self.assertEqual(restored._parser.simulator_revision, revision)
+                self._step_pair(restored, script[3])
+                self._assert_turn4_boundary(restored, revision, override, dex)
+
+                # Turn-4 snapshot restoration also preserves the bound revision and phase.
+                turn4_snapshot = restored.snapshot()
+                with LocalShowdownEnv(config) as restored_turn4:
+                    restored_turn4.restore_snapshot(turn4_snapshot)
+                    self._assert_turn4_boundary(restored_turn4, revision, override, dex)
+
+    def test_synthetic_scenario_parser_binds_env_revision(self):
+        from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv
+
+        override, _ = self._override()
+        for revision in REVISIONS:
+            root = _root(revision)
+            config = LocalShowdownConfig(showdown_root=root, set_belief_source=False)
+            with self.subTest(revision=revision[:8]), LocalShowdownEnv(config) as env:
+                env.reset_with_start_override(seed=41, start_override=override)
+                initial = env.snapshot().bridge_snapshot['battle']
+                scenario_state = {
+                    'sides': {
+                        side_id: {
+                            'activeSlot': 0,
+                            'pokemon': [
+                                {
+                                    'slot': slot,
+                                    'hp': mon['maxhp'],
+                                    'moves': [{'id': m['id'], 'pp': m['pp']} for m in mon['moveSlots']],
+                                }
+                                for slot, mon in enumerate(initial['sides'][side_index]['pokemon'])
+                            ],
+                        }
+                        for side_index, side_id in enumerate(('p1', 'p2'))
+                    }
+                }
+                env.materialize_scenario_state(scenario_state=scenario_state)
+                self.assertEqual(env._parser.simulator_revision, revision)
+                # Replay the simulator-recorded repeat-Trace sequence through the scenario-materialized parser.
+                run = witness(revision)['truant_repeat_residual_faint']
+                env._parser.feed(run['spectator'][:run['boundaries'][4]['lines']])
+                phase = env._parser.snapshot().truant_phase.get('p1')
+                if revision == DECEMBER:
+                    self.assertIsNone(phase)
+                else:
+                    self.assertIs(phase, True)
+
+
 class EngineSearchProxyTests(unittest.TestCase):
     """engine_search._truant_loaf_slots: the acted-last-round proxy is the world's Truant only under clock_only."""
 
