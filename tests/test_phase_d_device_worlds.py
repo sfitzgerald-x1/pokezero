@@ -141,8 +141,13 @@ class WorldsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'all requested'):search.completed_q(legal,reports[:-1],requested_worlds=16)
 
     def test_cpu_model_search_is_rejected_before_load(self):
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero.live_protocol_actor import ActorContract
+        from tests.test_gpu_engine_v2_collector import admitted_tables
+        eng_tables, obs_tables = admitted_tables()
+        contract = ActorContract.for_set_source('sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION)
         with patch.object(search.jax,'devices',return_value=[SimpleNamespace(platform='cpu')]),patch.object(search.champion,'load',side_effect=AssertionError('no model')):
-            with self.assertRaisesRegex(ValueError,'ONE visible GPU'):search.Search(None,expected_archive_sha256=None,catalog=None,source=None,metadata=None,engine_tables=None,observation_tables=None)
+            with self.assertRaisesRegex(ValueError,'ONE visible GPU'):search.Search(None,expected_archive_sha256=None,catalog=None,source=None,metadata=None,engine_tables=eng_tables,observation_tables=obs_tables,contract=contract)
 
 
 if __name__=='__main__':unittest.main()

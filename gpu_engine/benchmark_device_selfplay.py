@@ -12,7 +12,7 @@ import jax
 import jax.numpy as j
 import numpy as np
 
-from . import champion, transition
+from . import champion, request_law, transition
 
 
 class Carry(NamedTuple):
@@ -71,9 +71,8 @@ def select_rows(mask, new, old):
 
 
 def request_seats(state):
-    hp = j.take_along_axis(state.hp, state.active[..., None], axis=2)[..., 0]
-    forced = state.forced_switch | (hp <= 0)
-    return (~state.done[:, None]) & (~j.any(forced, axis=1)[:, None] | forced)
+    """The seats this boundary requests (gpu_engine.request_law), for callers that take no other field."""
+    return request_law.seat_requests(state, done=state.done, xp=j).requested
 
 
 def physical_actions(actions, targets, active):

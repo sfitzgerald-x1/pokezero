@@ -41,6 +41,14 @@ class V5ClientTests(unittest.TestCase):
             set_source="sets-24c80eef", mechanics_revision=ENGINE_MECHANICS_REVISION,
             showdown_revision=ENGINE_MECHANICS_REVISION,
         )
+        from gpu_engine import public_moves
+        dec_source = replace(cls.fixture.catalog.source, source_hash=record_lin.source_hash)
+        dec_moves = replace(
+            cls.fixture.catalog.moves,
+            device=replace(cls.fixture.catalog.moves.device,
+                           rules=public_moves.ledger_rules(ENGINE_MECHANICS_REVISION)),
+        )
+        dec_catalog = replace(cls.fixture.catalog, source=dec_source, moves=dec_moves)
         meta = {"weights_archive_sha256": "b" * 64}
         set_source.write_declaration(meta, "sets-24c80eef")
         mechanics_revision.write_declaration(meta, ENGINE_MECHANICS_REVISION)
@@ -48,7 +56,7 @@ class V5ClientTests(unittest.TestCase):
             with patch.object(p.model, "load", return_value=({}, cls.fixture.config, meta)), \
                     patch.object(p, "_issued_catalog"):
                 cls.raw = p.load_factory(
-                    "/synthetic-only", catalog=cls.fixture.catalog, contract=dec_contract,
+                    "/synthetic-only", catalog=dec_catalog, contract=dec_contract,
                     expected_archive_sha256="b" * 64, expected_checkpoint_sha256="a" * 64,
                     expected_category_vocabulary_sha256=cls.fixture.config.category_vocabulary_sha256,
                     expected_label_vocabulary_sha256=cls.fixture.config.label_vocabulary.sha256,

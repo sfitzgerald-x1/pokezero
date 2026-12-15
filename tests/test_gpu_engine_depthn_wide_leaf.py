@@ -283,7 +283,7 @@ class LiveLayoutTests(unittest.TestCase):
         from test_engine_mechanics_guard import _real_december_sources
         S=TS.S;base=['--showdown-root','s','--node-binary','n','--metadata','m','--expected-metadata-sha256','a'*64,'--vocabulary','v',
             '--expected-vocabulary-sha256','b'*64,'--port','9000','--warmup-requests','w.jsonl','--champion-archive','c.npz','--champion-archive-sha256','c'*64,
-            '--champion-checkpoint-sha256','d'*64]
+            '--champion-checkpoint-sha256','d'*64,'--tree-commit','t'*40]
         _,compiled_src=_real_december_sources()
         cat=NS(source=compiled_src);meta=dict(source_commit_label=ENGINE_MECHANICS_REVISION)
         made={}

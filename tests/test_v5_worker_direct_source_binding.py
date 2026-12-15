@@ -45,14 +45,22 @@ class WorkerDirectSourceBindingTests(unittest.TestCase):
         altered=json.loads(json.dumps(self.f.metadata));altered['vocabulary']['moves'][index]='foreign'
         with self.assertRaises(ValueError):self.actual(metadata=altered)
 
-    def test_worker_entire_ast_delta_only_original_metadata_and_rules_arguments(self):
+    def test_worker_compiler_binding_non_evolved_asts_and_mechanics_guard_calls(self):
         tree,call=self.compiler_call()
         self.assertEqual({k.arg:ast.unparse(k.value)for k in call.keywords},
             dict(engine_catalog='lifecycle',metadata='metadata',source_rules='rules'))
-        call.keywords=[k for k in call.keywords if k.arg=='engine_catalog']
         baseline=ast.parse(subprocess.check_output(['git','show',
             '40204d5254ac08427b138c29aea1ba15fcd2dbe7:src/pokezero/v5_worker.py'],text=True))
-        self.assertEqual(ast.dump(tree,include_attributes=False),ast.dump(baseline,include_attributes=False))
+        funcs=lambda t:{n.name:n for n in t.body if isinstance(n,(ast.FunctionDef,ast.ClassDef))}
+        old,new=funcs(baseline),funcs(tree)
+        evolved={'load_inputs','prepare_runtime','execute','main','_plan','_probe'}
+        for name in old.keys()-evolved:
+            self.assertEqual(ast.dump(old[name],include_attributes=False),
+                             ast.dump(new[name],include_attributes=False),name)
+        called={n.func.id if isinstance(n.func,ast.Name) else n.func.attr
+                for n in ast.walk(new['_prepare_runtime'])
+                if isinstance(n,ast.Call) and isinstance(n.func,(ast.Name,ast.Attribute))}
+        self.assertTrue({'refuse_regression_fixture_world','require_metadata_engine_mechanics'}<=called)
 
 
 if __name__=='__main__':unittest.main()

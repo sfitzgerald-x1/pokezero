@@ -88,13 +88,12 @@ def requested_actions(state, table, *, salt):
     import jax
     import jax.numpy as jnp
     from .benchmark_games import sample_actions
+    from .request_law import seat_requests
     from .transition import action_mask
     legal = action_mask(state, table)
     keys = jax.vmap(lambda key: jax.random.split(jax.random.fold_in(key, salt), 2))(state.keys)
     drawn = sample_actions(jnp.zeros(legal.shape), legal, keys)
-    hp = jnp.take_along_axis(state.hp, state.active[..., None], axis=2)[..., 0]
-    forced = state.forced_switch | (hp <= 0)
-    requested = jnp.where(jnp.any(forced, axis=1)[:, None], forced, True) & ~state.done[:, None]
+    requested = seat_requests(state, done=state.done, xp=jnp).requested
     # Ignored seats have canonical zero; they never acquire a sampled decision.
     actions = jnp.where(requested, drawn, 0).astype(jnp.int32)
     missing = jnp.any(requested & (drawn < 0), axis=1)

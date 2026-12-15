@@ -121,11 +121,11 @@ def run_fixture(root, out, *, distribution=None, evaluation=None, limit=None, wr
 
     real_save, load, real_export = trainer.save_checkpoint, trainer.load_checkpoint, v5_model.export
     real_write, real_link = v2_fused.write_json, trainer.os.link
-    def save(path, runtime):
+    def save(path, runtime, **options):
         phases['saves'].append(path.name)
         if evaluation is not None and rank == 0:
             time.sleep(.08)
-        return real_save(path, runtime)
+        return real_save(path, runtime, **options)
 
     def export(checkpoint, archive, **options):
         phases['exports'].append(archive.name)

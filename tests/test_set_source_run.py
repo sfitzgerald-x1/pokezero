@@ -2623,8 +2623,13 @@ class FusedCalculatorFlagTests(unittest.TestCase):
 
     def test_a_config_carrying_an_uncarried_declaration_key_is_refused_by_presence(self):
         from gpu_engine import v2_fused
-        for key in v2_fused.CONFIG_UNCARRIED_KEYS:
-            for value in (None, '', 0, False, 'not-a-digest', 'a' * 64):
+        from pokezero import v5_run
+        expected = ('set_source_sha256', 'set_posterior_law_sha256', 'v5_calc', 'v5_calc_sha256', 'learner_token_backward')
+        for key in expected:   # the written list, not the module's tuple: removing a key fails its own refusal below
+            values = (None, '', 0, False, 'not-a-digest', 'a' * 64)
+            if key == 'learner_token_backward':   # the valid mode itself is refused too, as well as malformed and null
+                values = (v5_run.LEARNER_TOKEN_BACKWARD, None, '', 'fixed-role-fp32-v2', 1, True)
+            for value in values:
                 with self.subTest(key=key, value=value), tempfile.TemporaryDirectory() as directory:
                     config = Path(directory) / 'config.json'
                     config.write_text(json.dumps({key: value, 'runtime': {}, 'labels': {}, 'bank': {}}))
@@ -2633,8 +2638,7 @@ class FusedCalculatorFlagTests(unittest.TestCase):
                         v2_fused.prepare(NS(config=str(config), arm='B', iterations=1))
                     self.assertIn(f'training launch: the config carries {key}, which a --config launch cannot carry',
                                   str(caught.exception))
-        self.assertEqual(set(v2_fused.CONFIG_UNCARRIED_KEYS),
-                         {'set_source_sha256', 'set_posterior_law_sha256', 'v5_calc', 'v5_calc_sha256'})
+        self.assertEqual(set(v2_fused.CONFIG_UNCARRIED_KEYS), set(expected))
         with tempfile.TemporaryDirectory() as directory:   # without them: as before, on to the runtime
             config = Path(directory) / 'config.json'
             config.write_text(json.dumps({'runtime': {}, 'labels': {}, 'bank': {}}))

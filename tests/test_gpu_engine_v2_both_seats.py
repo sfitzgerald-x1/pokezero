@@ -68,7 +68,7 @@ def collect(*, both=False, flip=False):
 
     with (fixture.seams(), patch.object(v5_model, 'forward', seat_values),
           patch.object(transition, 'action_mask', seat_masks)):
-        refill = collector.RefillCollector(SimpleNamespace(struggle=jnp.int32(2)), SimpleNamespace(belief=None),
+        refill = collector.RefillCollector(*fixture.admitted_tables(),
             model, labels, roster, lanes=6, min_lanes=2, max_requests=fixture.MAX_REQUESTS,
             chunk_steps=fixture.CHUNK, rows_per_game=16 if both else 8)
         result = refill.run(fixture.params_for(roster.actor_archives))

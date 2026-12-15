@@ -22,8 +22,11 @@ except ImportError:
 
 
 def exercise_resume(root, distribution=None):
+    from pokezero import mechanics_revision as mr, set_source as ss
     model, loss, train = configurations()
     declaration = {'fixture': 'fused-resume', 'self_moves': False}
+    ss.write_declaration(declaration, DECLARED_SET_SOURCE)
+    mr.write_declaration(declaration, ENGINE_MECHANICS_REVISION)
     # Declared as every run on the December engine is: its set source and the engine's mechanics revision (an
     # undeclared contract means the champion's April mechanics, which Distribution.bind refuses).
     plan = SimpleNamespace(model=model, loss=loss, train=train, self_moves=False, evaluation=None, iterations=(), games=(),
