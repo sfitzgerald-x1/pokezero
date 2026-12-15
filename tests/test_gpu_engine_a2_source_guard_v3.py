@@ -355,12 +355,43 @@ class GrudgeSourceTests(unittest.TestCase):
         self.assertEqual(B.ABSENT_EFFECTS['GRUDGE_SOURCE'](self.census(surf=10)), [])
 
     def test_a_grudge_row_or_a_random_caller_reopens_it_by_name(self):
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
         from gpu_engine import a2_source_guard_branches as B
+        from gpu_engine import a2_source_guard_diagnostic as D
+        from gpu_engine import a2_source_guard_expected as E
+        spec = E.load_branch_spec()
+        empty_branches = SimpleNamespace(
+            BRANCHES=(),
+            BY_NAME={},
+            required=lambda branch, c: False,
+            fillers=lambda branch, c: [],
+            template_name=B.template_name,
+            row_id=B.row_id,
+            absence_findings=B.absence_findings,
+            absent_inventory=B.absent_inventory,
+        )
+        empty_expected = {'assignments': [], 'impossible': [], 'absent': [], 'absence_reopened': {}, 'refusals': []}
         for census in (self.census(grudge=1), self.census(metronome=1)):
-            routes = B.ABSENT_EFFECTS['GRUDGE_SOURCE'](census)
-            self.assertTrue(routes)
-            name = f'REFUSE_ABSENT_BRANCH_REACHABLE_{"GRUDGE_SOURCE".replace("/", "_")}'
-            self.assertEqual(name, 'REFUSE_ABSENT_BRANCH_REACHABLE_GRUDGE_SOURCE')
+            self.assertIn('GRUDGE_SOURCE', B.absence_findings(census))
+            # Independent production obligation checker produces the refusal.
+            ob = E.expected_obligations(census, None, spec)
+            self.assertIn('REFUSE_ABSENT_BRANCH_REACHABLE_GRUDGE_SOURCE', ob['refusals'])
+            # Production v3 evaluator (a2_source_guard_run._evaluate) also produces the refusal from B.absence_findings.
+            with tempfile.TemporaryDirectory() as tmp:
+                code, doc = D.run_v3(
+                    'sets-24c80eef', tmp, Path(tmp),
+                    census=census,
+                    registration={'census_identity_sha256': None, 'absent': B.absent_inventory(census)},
+                    branches=empty_branches, expected=empty_expected, scripts={},
+                    witnesses={'witnesses': {}}, readers={}, maximum_pp=lambda k: 0,
+                    simulate=lambda jobs: [],
+                    adapter=lambda u, r, rd, mp, act: R.check_adapter_observations(set(), [], [], units_count=0, rows=[]),
+                    prerequisites={'status': 'passed'}, workers=1,
+                )
+            self.assertEqual(code, 2)
+            self.assertIn('REFUSE_ABSENT_BRANCH_REACHABLE_GRUDGE_SOURCE', doc['refusals'])
 
     def test_registered_absent_in_the_registration_and_the_declarative_spec(self):
         import json

@@ -405,19 +405,15 @@ class _SimCache:
 
 
 def _noop_adapter(units, rep_results, readers, maximum_pp, actionable):
-    """Non-JAX stand-in used ONLY for non-adapter diagnostic mutations; computes real adapter obligations so the
-    positive expected-key gate still validates structure without compiling JAX 21 redundant times."""
+    """Non-JAX stand-in used ONLY for non-adapter diagnostic mutations; delegates keyset and error checking to
+    production R.adapter_obligations and R.check_adapter_observations without compiling JAX."""
     from gpu_engine import a2_source_guard_run as R
     expected, obl_errors, meta = R.adapter_obligations(units, rep_results, actionable)
-    return {
-        'units': len(units),
-        'expected_keys': len(expected),
-        'observed_keys': len(expected) if readers else 0,
-        'wait_boundaries': meta['wait_boundaries'],
-        'difference_count': len(obl_errors),
-        'rows_sha256': '',
-        'refusals': ['REFUSE_ADAPTER_ERROR'] if obl_errors else [],
-    }
+    observed = sorted(expected) if readers else []
+    return R.check_adapter_observations(
+        expected, observed, obl_errors,
+        units_count=len(units), rows=[], wait_boundaries=meta['wait_boundaries'],
+    )
 
 
 def _run_v3(harness, root: Path, inputs: Inputs, *, names=BASELINE_BRANCHES, census=None, readers=None,
@@ -846,6 +842,14 @@ def _run_mutation(row_spec: dict, harness, root: Path, inputs: Inputs, sim_cache
         target_vid = 'zapdos-1-variant-1'
         by_setup: dict[int, dict] = {}
 
+        def _clear_events(res):
+            res['events'] = []
+            if isinstance(res.get('trace'), list):
+                kept = [dict(e) for e in res['trace'] if e.get('kind') != 'event']
+                for seq, e in enumerate(kept):
+                    e['seq'] = seq
+                res['trace'] = kept
+
         def sim_not_reached(jobs):
             to_run, out = [], [None] * len(jobs)
             for idx, job in enumerate(jobs):
@@ -855,7 +859,7 @@ def _run_mutation(row_spec: dict, harness, root: Path, inputs: Inputs, sim_cache
                     res = copy.deepcopy(by_setup[job['setup']])
                     res['id'] = job['id']
                     res['seed'] = job['seed']
-                    res['events'] = []
+                    _clear_events(res)
                     out[idx] = res
                 else:
                     to_run.append((idx, job, is_target))
@@ -864,7 +868,7 @@ def _run_mutation(row_spec: dict, harness, root: Path, inputs: Inputs, sim_cache
                 for (idx, job, is_target), res in zip(to_run, fresh):
                     if is_target:
                         by_setup[job['setup']] = copy.deepcopy(res)
-                        res['events'] = []
+                        _clear_events(res)
                     out[idx] = res
             return out
 
