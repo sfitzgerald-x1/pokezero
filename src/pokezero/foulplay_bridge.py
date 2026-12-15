@@ -50,6 +50,7 @@ from .local_showdown import (
     PublicBattleMaterializationState,
     actor_move_states_from_request_history,
     belief_set_source_env_enabled,
+    checkout_simulator_revision,
     requested_players_from_requests,
     require_checkout_simulator_revision,
     showdown_seed_from_int,
