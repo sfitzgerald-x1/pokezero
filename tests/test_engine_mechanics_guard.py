@@ -1409,7 +1409,7 @@ class ContractSimulatorRevisionReplayTests(unittest.TestCase):
         from pokezero.showdown import V4_REPLAY_OBSERVATION_SPEC
         masks = contract.encoder_masks()
         masks['opponent_tendency_stats_block'] = masks.pop('stats_block')
-        if contract.set_source is not None and hasattr(local_showdown, 'DeclaredSourceConfig'):
+        if contract.set_source is not None:
             tables, checkout, dec_root = cls._declared_dec_inputs(contract)
             return local_showdown.DeclaredSourceConfig(
                 showdown_root=dec_root,
@@ -1481,7 +1481,7 @@ class ContractSimulatorRevisionReplayTests(unittest.TestCase):
 
         def _make(contract, vocab, src, checkout_rev):
             cfg = self._build_python_backend_config(contract, root='/sim', vocab=vocab)
-            if hasattr(local_showdown, 'DeclaredSourceConfig') and isinstance(cfg, local_showdown.DeclaredSourceConfig):
+            if isinstance(cfg, local_showdown.DeclaredSourceConfig):
                 with mock.patch.object(local_showdown, 'checkout_simulator_revision', return_value=checkout_rev):
                     return PythonBackend(contract, config=cfg, battle_id='b1', owner='p1', stream_id=0)
             with (mock.patch('pokezero.live_protocol_actor._vocab_sha', return_value=contract.category_vocab_sha256),
@@ -1490,29 +1490,35 @@ class ContractSimulatorRevisionReplayTests(unittest.TestCase):
                 return PythonBackend(contract, config=cfg, battle_id='b1', owner='p1', stream_id=0)
 
         # Matching pairs admitted and ledger bound to exact revision
-        pb_april = _make(april, april_vocab, april_src, APRIL_REV)
-        self.assertEqual(pb_april.env._simulator_revision, APRIL_REV)
-        self.assertEqual(pb_april.env._belief_engine.simulator_revision, APRIL_REV)
-        pb_dec = _make(dec, dec_vocab, dec_src, DEC_REV)
-        self.assertEqual(pb_dec.env._simulator_revision, DEC_REV)
-        self.assertEqual(pb_dec.env._belief_engine.simulator_revision, DEC_REV)
+        with self.subTest(case='matching_april'):
+            pb_april = _make(april, april_vocab, april_src, APRIL_REV)
+            self.assertEqual(pb_april.env._simulator_revision, APRIL_REV)
+            self.assertEqual(pb_april.env._belief_engine.simulator_revision, APRIL_REV)
+        with self.subTest(case='matching_december'):
+            pb_dec = _make(dec, dec_vocab, dec_src, DEC_REV)
+            self.assertEqual(pb_dec.env._simulator_revision, DEC_REV)
+            self.assertEqual(pb_dec.env._belief_engine.simulator_revision, DEC_REV)
 
-        # Cross-revision pairs refused
-        with self.assertRaises(SimulatorRevisionError):
-            _make(april, april_vocab, april_src, DEC_REV)
-        if hasattr(local_showdown, 'DeclaredSourceConfig'):
-            # DeclaredSourceConfig refuses a checkout revision mismatch inside LocalShowdownEnv
-            # before PythonBackend reaches require_contract_simulator_revision.
-            with self.assertRaises(ss.SetSourceError) as caught:
-                _make(dec, dec_vocab, dec_src, APRIL_REV)
+        # Cross-revision & missing-revision pairs refused (isolated with subTest so no case can mask another)
+        with self.subTest(case='april_contract_dec_checkout'):
+            with self.assertRaises(SimulatorRevisionError) as caught:
+                _make(april, april_vocab, april_src, DEC_REV)
             self.assertIn(APRIL_REV, str(caught.exception))
             self.assertIn(DEC_REV, str(caught.exception))
-        else:
-            with self.assertRaises(SimulatorRevisionError):
+
+        with self.subTest(case='dec_contract_april_checkout'):
+            with self.assertRaises(local_showdown.LocalShowdownError) as caught:
                 _make(dec, dec_vocab, dec_src, APRIL_REV)
-        with self.assertRaises(SimulatorRevisionError):
-            _make(april, april_vocab, april_src, None)
-        if hasattr(local_showdown, 'DeclaredSourceConfig'):
+            self.assertIn('SIMULATOR_REVISION_UNVERIFIED', str(caught.exception))
+            self.assertIn(APRIL_REV, str(caught.exception))
+            self.assertIn(DEC_REV, str(caught.exception))
+
+        with self.subTest(case='april_contract_missing_revision'):
+            with self.assertRaises(local_showdown.LocalShowdownError) as caught:
+                _make(april, april_vocab, april_src, None)
+            self.assertIn('SIMULATOR_REVISION_UNREADABLE', str(caught.exception))
+
+        with self.subTest(case='dec_contract_plain_local_config'):
             from pokezero.observation import ObservationFeatureMasks
             from pokezero.showdown import V4_REPLAY_OBSERVATION_SPEC
             masks = dec.encoder_masks()
@@ -1526,8 +1532,8 @@ class ContractSimulatorRevisionReplayTests(unittest.TestCase):
                 PythonBackend(dec, config=plain_cfg, battle_id='b1', owner='p1', stream_id=0)
 
     def test_python_backend_dual_revision_sleep_talk_pressure_parity(self):
-        """Replay N35's Sleep Talk/Pressure fixture through PythonBackend under both April and
-        December contracts and compare against the committed April/December goldens."""
+        """Replay the Sleep Talk/Pressure fixture through PythonBackend under both April and
+        December contracts and verify the belief ledger matches each revision's golden."""
         from pokezero import local_showdown
         from pokezero.live_protocol_actor import PythonBackend
 
@@ -1543,7 +1549,7 @@ class ContractSimulatorRevisionReplayTests(unittest.TestCase):
             vocab = NS(tokens=('pad',), oov_buckets=0, aliases={}, size=contract.categorical_vocab_size)
             src = NS(metadata=NS(source_hash=contract.belief_set_source_hash), summarize=lambda **kw: None)
             cfg = self._build_python_backend_config(contract, root=f'/sim-{revision[:8]}', vocab=vocab)
-            if hasattr(local_showdown, 'DeclaredSourceConfig') and isinstance(cfg, local_showdown.DeclaredSourceConfig):
+            if isinstance(cfg, local_showdown.DeclaredSourceConfig):
                 pb = PythonBackend(contract, config=cfg, battle_id='st-pressure', owner='p1', stream_id=0)
                 self.assertEqual(pb.env._simulator_revision, revision)
                 self.assertEqual(pb.env._belief_engine.simulator_revision, revision)
@@ -1714,9 +1720,9 @@ class ProtocolPlayNotRefusedTests(unittest.TestCase):
         if HAS_JAX:
             from gpu_engine import public_belief, v4_encoder
             cat = v4_encoder.compile_encoder(public_belief.compile_source(source), dex, vocab,
-                                             simulator_revision=champion.showdown_revision,
                                              checkpoint_sha256=champion.checkpoint_sha256,
-                                             feature_masks=champion.encoder_masks())
+                                             feature_masks=champion.encoder_masks(),
+                                             simulator_revision=champion.showdown_revision)
             self.assertEqual(cat.source.source_hash, champion.belief_set_source_hash)
         if (REPO / 'scripts' / 'battle_bridge.mjs').is_file():
             from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv
@@ -1728,8 +1734,8 @@ class ProtocolPlayNotRefusedTests(unittest.TestCase):
                 env.close()
 
     def test_april_champion_owning_service_factory_requires_no_december_declaration(self):
-        """Captain's Ruling 5(c): loading and serving the April champion's owning-service factory
-        stays free of any December mechanics requirement."""
+        """Verify loading and serving the April champion's owning-service factory stays free
+        of any December mechanics requirement under both jax-owning and python-owning paths."""
         from pokezero.live_protocol_bridge import OwningActorFactory
         champ = ActorContract.champion()
         self.assertIsNone(champ.set_source)
