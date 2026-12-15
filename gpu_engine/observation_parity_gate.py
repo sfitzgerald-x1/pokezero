@@ -2440,6 +2440,8 @@ def write_unit_v2(stream, unit, unit_kind, unit_row, rows, shard, *, seeds=None,
     """units.jsonl: one a2_schema unit record per pair or witness case, after its shard is sealed."""
     from . import a2_schema
     harness = unit_row.get('harness_error')
+    if mismatch is None and unit_row.get('first_divergence_step') is not None:
+        mismatch = dict(step=int(unit_row['first_divergence_step']), phase=str(unit_row.get('eligibility_reason')))
     a2_schema.write(stream, 'unit', dict(
         schema='pokezero.a2.unit.v2', exec_id=RUN_IDENTITY['exec_id'], route=RUN_IDENTITY['route'], unit=unit,
         unit_kind=unit_kind, status=str(unit_row['status']), request_steps=int(unit_row.get('request_steps') or 0),
