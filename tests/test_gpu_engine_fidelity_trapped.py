@@ -1237,7 +1237,9 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
                         game=99001, seed_offset=1, turn_cap=2, request_cap=4,
                     )
                 self.assertEqual(row['status'], 'HARNESS_ERROR')
-                self.assertIn('rejected', str(row.get('error', '')).lower())
+                err_text = str(row.get('error', '')).lower()
+                self.assertIn('unavailable choice', err_text)
+                self.assertIn('trapped', err_text)
 
 
 if __name__ == '__main__':
