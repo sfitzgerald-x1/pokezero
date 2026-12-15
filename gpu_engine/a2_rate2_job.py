@@ -121,6 +121,8 @@ def main():
     left = lambda: int(t0 + hard_end - time.monotonic())
     for name in ('POKEZERO_ENGINE_SHOWDOWN_ROOT', 'POKEZERO_SHOWDOWN_ROOT', 'SHOWDOWN_ROOT'):
         os.environ[name] = str(Path(root).resolve())
+    # The dex loaders and generator builds call `node` from PATH: the registered binary goes first.
+    os.environ['PATH'] = str(Path(node).parent) + os.pathsep + os.environ.get('PATH', '')
     from gpu_engine import a2_concurrency_job as J, a2_rate_job as base, a2_scripts_shim
     out = J.out_dir()
     base.out_dir = J.out_dir
