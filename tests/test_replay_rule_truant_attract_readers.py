@@ -475,7 +475,12 @@ class RouteBindingTests(unittest.TestCase):
 
     def test_search_routes_build_worlds_with_the_belief_engines_revision(self):
         source = (ROOT / 'src/pokezero/engine_world.py').read_text()
-        self.assertIn('simulator_revision=getattr(getattr(state, "belief_engine", None), "simulator_revision", None)', source)
+        # world_battle_spec reads the belief engine's revision once, checks the replay's against it, and passes that one
+        # revision with its record: no second read, no permissive default.
+        self.assertEqual(source.count('belief_rev = getattr(getattr(state, "belief_engine", None), "simulator_revision", None)'), 1)
+        self.assertEqual(source.count('simulator_revision=belief_rev,'), 1)
+        self.assertEqual(source.count('replay_rules=_world_replay_rules(belief_rev),'), 1)
+        self.assertIn('STATE_SIMULATOR_REVISION_MISMATCH', source)
         self.assertEqual(source.count('return described_rules(simulator_revision)'), 1)
         # informed_policy takes the adapter's proxy and world_battle_spec; it has no Truant decision of its own.
         policy = (ROOT / 'src/pokezero/informed_policy.py').read_text()
