@@ -412,5 +412,195 @@ class SpikesKoReplacementQueue(unittest.TestCase):
         self.assertTrue(any('Intimidate' in line for line in lines[lines.index('|turn|5'):]))
         self.assertEqual(tail.replacement_phase(request,payload,lines,simulator_revision=APRIL)['queued_run_switch'],(False,False))
 
+    @staticmethod
+    def _residual_after_double_replacement(owner,*,foe_first,intimidate=True,post_upkeep_spikes_ko=False):
+        """Explosion double faint -> both sides replace and survive entry (runSwitch drains) -> poison kills
+        owner's entrant during residuals -> |upkeep| -> owner gets a replacement request (optionally followed
+        by owner's next entrant fainting to Spikes after |upkeep| while foe stayed alive across |upkeep|)."""
+        foe='p2' if owner=='p1' else 'p1'
+        dead_count=3 if post_upkeep_spikes_ko else 2
+        party=[dict(ident=owner+': '+n,details=n+', L100',condition='0 fnt' if i<dead_count else '100/100',
+                    active=i==dead_count-1,moves=['tackle']) for i,n in enumerate('abcdef')]
+        request=dict(forceSwitch=[True],side=dict(id=owner,pokemon=party))
+        own_mons=[dict(species='a',active=False,condition='0 fnt'),
+                  dict(species='b',active=not post_upkeep_spikes_ko,condition='0 fnt')]
+        if post_upkeep_spikes_ko:own_mons.append(dict(species='c',active=True,condition='0 fnt'))
+        payload=dict(turn=4,selfPlayer=owner,selfRequestKind='force-switch',pendingBatonPassSides=[],wishSetTurns={},
+            sides={owner:dict(pokemon=own_mons,volatiles=[]),
+                   foe:dict(pokemon=[dict(species='g',active=False,condition='0 fnt'),
+                                     dict(species='h',active=True,condition='100/100')],volatiles=[])})
+        foe_sw=f'|switch|{foe}a: h|h, L100|100/100'
+        own_sw=f'|switch|{owner}a: b|b, L100|10/100 psn'
+        pair=(foe_sw,own_sw) if foe_first else (own_sw,foe_sw)
+        ability=(f'|-ability|{foe}a: h|Intimidate|boost',f'|-unboost|{owner}a: b|atk|1') if intimidate else ()
+        lines=('|start',f'|switch|{owner}a: a|a, L100|100/100',f'|switch|{foe}a: g|g, L100|100/100',
+            '|turn|3','|upkeep','|turn|4',
+            f'|move|{owner}a: a|Tackle|{foe}a: g',f'|move|{foe}a: g|Explosion|{owner}a: a',
+            f'|-damage|{owner}a: a|0 fnt',f'|faint|{owner}a: a',f'|faint|{foe}a: g','|',
+            *pair,*ability,'|',
+            f'|-damage|{owner}a: b|0 fnt|[from] psn',f'|faint|{owner}a: b','|upkeep')
+        if post_upkeep_spikes_ko:
+            lines+=(f'|switch|{owner}a: c|c, L100|10/100',f'|-damage|{owner}a: c|0 fnt|[from] Spikes',f'|faint|{owner}a: c')
+        return request,payload,lines
+
+    def test_residual_faint_after_completed_double_replacement_foe_first_has_no_queued_run_switch(self):
+        for owner,expected_forced in (('p1',(True,False)),('p2',(False,True))):
+            for intimidate in (True,False):
+                for post_ko in (False,True):
+                    request,payload,lines=self._residual_after_double_replacement(
+                        owner,foe_first=True,intimidate=intimidate,post_upkeep_spikes_ko=post_ko)
+                    for revision in (None,APRIL,DECEMBER):
+                        with self.subTest(owner=owner,intimidate=intimidate,post_ko=post_ko,revision=revision):
+                            phase=tail.replacement_phase(request,payload,lines,simulator_revision=revision)
+                            self.assertEqual(phase['queued_run_switch'],(False,False))
+                            self.assertFalse(phase['pending_residual'])
+                            self.assertEqual(phase['forced_seats'],expected_forced)
+                            checks,result=tail.inspect_facts(request,payload,lines,simulator_revision=revision)
+                            self.assertIsNotNone(result['replacement'])
+                            self.assertFalse(any(row['status']=='TRIGGERED' for row in checks),checks)
+
+    def test_residual_faint_after_completed_double_replacement_owner_first_is_not_refused(self):
+        for owner,expected_forced in (('p1',(True,False)),('p2',(False,True))):
+            for intimidate in (True,False):
+                for post_ko in (False,True):
+                    request,payload,lines=self._residual_after_double_replacement(
+                        owner,foe_first=False,intimidate=intimidate,post_upkeep_spikes_ko=post_ko)
+                    for revision in (None,APRIL,DECEMBER):
+                        with self.subTest(owner=owner,intimidate=intimidate,post_ko=post_ko,revision=revision):
+                            phase=tail.replacement_phase(request,payload,lines,simulator_revision=revision)
+                            self.assertEqual(phase['queued_run_switch'],(False,False))
+                            self.assertFalse(phase['pending_residual'])
+                            self.assertEqual(phase['forced_seats'],expected_forced)
+                            checks,result=tail.inspect_facts(request,payload,lines,simulator_revision=revision)
+                            self.assertIsNotNone(result['replacement'])
+                            self.assertFalse(any(row['status']=='TRIGGERED' for row in checks),checks)
+
+    def test_chained_post_upkeep_spikes_ko_keeps_peer_run_switch_queued(self):
+        for owner,expected_queued,expected_forced in (('p1',(False,True),(True,False)),('p2',(True,False),(False,True))):
+            foe='p2' if owner=='p1' else 'p1'
+            # Direct residual double faint -> |upkeep| -> peer installs -> owner suffers two consecutive Spikes KOs.
+            party=[dict(ident=owner+': '+n,details=n+', L100',condition='0 fnt' if i<3 else '100/100',
+                        active=i==2,moves=['tackle']) for i,n in enumerate('abcdef')]
+            request=dict(forceSwitch=[True],side=dict(id=owner,pokemon=party))
+            payload=dict(turn=4,selfPlayer=owner,selfRequestKind='force-switch',pendingBatonPassSides=[],wishSetTurns={},
+                sides={owner:dict(pokemon=[dict(species='a',active=False,condition='0 fnt'),
+                                           dict(species='b',active=False,condition='0 fnt'),
+                                           dict(species='c',active=True,condition='0 fnt')],volatiles=[]),
+                       foe:dict(pokemon=[dict(species='g',active=False,condition='0 fnt'),
+                                         dict(species='h',active=True,condition='100/100')],volatiles=[])})
+            lines=('|start',f'|switch|{owner}a: a|a, L100|100/100',f'|switch|{foe}a: g|g, L100|100/100',
+                '|turn|3','|upkeep','|turn|4',
+                f'|move|{owner}a: a|Tackle|{foe}a: g',f'|move|{foe}a: g|Tackle|{owner}a: a','|',
+                f'|-damage|{owner}a: a|0 fnt|[from] psn',f'|faint|{owner}a: a',
+                f'|-damage|{foe}a: g|0 fnt|[from] Sandstorm',f'|faint|{foe}a: g','|upkeep',
+                f'|switch|{foe}a: h|h, L100|100/100',
+                f'|switch|{owner}a: b|b, L100|10/100',f'|-damage|{owner}a: b|0 fnt|[from] Spikes',f'|faint|{owner}a: b',
+                f'|switch|{owner}a: c|c, L100|10/100',f'|-damage|{owner}a: c|0 fnt|[from] Spikes',f'|faint|{owner}a: c')
+            with self.subTest(case='residual_double_faint_chain',owner=owner):
+                phase=tail.replacement_phase(request,payload,lines,simulator_revision=DECEMBER)
+                self.assertEqual(phase['queued_run_switch'],expected_queued)
+                self.assertFalse(phase['pending_residual'])
+                self.assertEqual(phase['forced_seats'],expected_forced)
+                self.assertEqual(tail.replacement_phase(request,payload,lines,simulator_revision=APRIL)['queued_run_switch'],(False,False))
+                with self.assertRaisesRegex(ValueError,'^PUBLIC_REPLACEMENT_SIMULATOR_REVISION_REQUIRED$'):
+                    tail.replacement_phase(request,payload,lines)
+
+            # Completed pre-upkeep double replacement -> residual kills BOTH entrants -> |upkeep| -> post-upkeep chain.
+            party2=[dict(ident=owner+': '+n,details=n+', L100',condition='0 fnt' if i<4 else '100/100',
+                         active=i==3,moves=['tackle']) for i,n in enumerate('abcdef')]
+            request2=dict(forceSwitch=[True],side=dict(id=owner,pokemon=party2))
+            payload2=dict(turn=4,selfPlayer=owner,selfRequestKind='force-switch',pendingBatonPassSides=[],wishSetTurns={},
+                sides={owner:dict(pokemon=[dict(species='a',active=False,condition='0 fnt'),
+                                           dict(species='b',active=False,condition='0 fnt'),
+                                           dict(species='c',active=False,condition='0 fnt'),
+                                           dict(species='d',active=True,condition='0 fnt')],volatiles=[]),
+                       foe:dict(pokemon=[dict(species='g',active=False,condition='0 fnt'),
+                                         dict(species='h',active=False,condition='0 fnt'),
+                                         dict(species='i',active=True,condition='100/100')],volatiles=[])})
+            lines2=('|start',f'|switch|{owner}a: a|a, L100|100/100',f'|switch|{foe}a: g|g, L100|100/100',
+                '|turn|3','|upkeep','|turn|4',
+                f'|move|{owner}a: a|Tackle|{foe}a: g',f'|move|{foe}a: g|Explosion|{owner}a: a',
+                f'|-damage|{owner}a: a|0 fnt',f'|faint|{owner}a: a',f'|faint|{foe}a: g','|',
+                f'|switch|{foe}a: h|h, L100|10/100 psn',f'|switch|{owner}a: b|b, L100|10/100 psn',
+                f'|-ability|{foe}a: h|Intimidate|boost',f'|-unboost|{owner}a: b|atk|1','|',
+                f'|-damage|{foe}a: h|0 fnt|[from] psn',f'|faint|{foe}a: h',
+                f'|-damage|{owner}a: b|0 fnt|[from] psn',f'|faint|{owner}a: b','|upkeep',
+                f'|switch|{foe}a: i|i, L100|100/100',
+                f'|switch|{owner}a: c|c, L100|10/100',f'|-damage|{owner}a: c|0 fnt|[from] Spikes',f'|faint|{owner}a: c',
+                f'|switch|{owner}a: d|d, L100|10/100',f'|-damage|{owner}a: d|0 fnt|[from] Spikes',f'|faint|{owner}a: d')
+            with self.subTest(case='pre_upkeep_then_residual_double_faint_chain',owner=owner):
+                phase=tail.replacement_phase(request2,payload2,lines2,simulator_revision=DECEMBER)
+                self.assertEqual(phase['queued_run_switch'],expected_queued)
+                self.assertFalse(phase['pending_residual'])
+                self.assertEqual(phase['forced_seats'],expected_forced)
+                self.assertEqual(tail.replacement_phase(request2,payload2,lines2,simulator_revision=APRIL)['queued_run_switch'],(False,False))
+
+            # Chained post-upkeep Spikes KOs while foe's replacement stays suspended: still refused at December.
+            payload_susp=copy.deepcopy(payload)
+            payload_susp['sides'][foe]['pokemon']=[dict(species='g',active=True,condition='0 fnt')]
+            lines_susp=tuple(line for line in lines if line!=f'|switch|{foe}a: h|h, L100|100/100')
+            with self.subTest(case='residual_double_faint_chain_suspended',owner=owner):
+                with self.assertRaisesRegex(ValueError,'^PUBLIC_REPLACEMENT_SUSPENDED_SWITCH_UNAVAILABLE$'):
+                    tail.replacement_phase(request,payload_susp,lines_susp,simulator_revision=DECEMBER)
+                self.assertEqual(tail.replacement_phase(request,payload_susp,lines_susp,simulator_revision=APRIL)['queued_run_switch'],(False,False))
+
+    def test_suspended_peer_switches_unchanged_in_both_mirrors(self):
+        # Both mirrors (owner='p1' and owner='p2'), both pre-upkeep (Explosion) and post-upkeep (residual double faint).
+        for owner in ('p1','p2'):
+            foe='p2' if owner=='p1' else 'p1'
+            for paid in (False,True):
+                request,payload,lines=spikes_ko(owner,peer_installed=False)
+                if not paid:
+                    t4=lines.index('|turn|4')
+                    lines=lines[:t4]+tuple(line for line in lines[t4:] if line!='|upkeep')
+                with self.subTest(owner=owner,paid=paid):
+                    with self.assertRaisesRegex(ValueError,'^PUBLIC_REPLACEMENT_SUSPENDED_SWITCH_UNAVAILABLE$'):
+                        tail.replacement_phase(request,payload,lines,simulator_revision=DECEMBER)
+                    checks,result=tail.inspect_facts(request,payload,lines,simulator_revision=DECEMBER)
+                    self.assertIsNone(result['replacement'])
+                    self.assertIn(dict(kind='PUBLIC_REPLACEMENT_SUSPENDED_SWITCH_UNAVAILABLE',status='TRIGGERED',fatal=True),checks)
+                    with self.assertRaisesRegex(ValueError,'^PUBLIC_REPLACEMENT_SIMULATOR_REVISION_REQUIRED$'):
+                        tail.replacement_phase(request,payload,lines)
+                    self.assertEqual(tail.replacement_phase(request,payload,lines,simulator_revision=APRIL)['queued_run_switch'],(False,False))
+        # Captured December suspended fixture mirrored from p1-owned to p2-owned.
+        request,payload,lines,_=self.captured('pin_n28_spikes_ko_suspended_request',DECEMBER)
+        swap=lambda s:s.replace('p1','__P__').replace('p2','p1').replace('__P__','p2')
+        m_lines=tuple(swap(line) for line in lines)
+        m_request=copy.deepcopy(request);m_request['side']['id']='p2';m_request['side']['name']='p2'
+        for mon in m_request['side']['pokemon']:mon['ident']=swap(mon['ident'])
+        m_payload=dict(payload,selfPlayer='p2',sides=dict(p1=payload['sides']['p2'],p2=payload['sides']['p1']))
+        with self.assertRaisesRegex(ValueError,'^PUBLIC_REPLACEMENT_SUSPENDED_SWITCH_UNAVAILABLE$'):
+            tail.replacement_phase(m_request,m_payload,m_lines,simulator_revision=DECEMBER)
+        with self.assertRaisesRegex(ValueError,'^PUBLIC_REPLACEMENT_SIMULATOR_REVISION_REQUIRED$'):
+            tail.replacement_phase(m_request,m_payload,m_lines)
+        self.assertEqual(tail.replacement_phase(m_request,m_payload,m_lines,simulator_revision=APRIL)['queued_run_switch'],(False,False))
+
+    def test_completed_midturn_single_replacement_before_move_is_not_resurrected(self):
+        # Pre-upkeep: foe voluntarily switches into a Spikes KO and finishes replacing before owner's move KOs
+        # owner alone, then owner's replacement faints to Spikes. No simultaneous episode existed.
+        for owner,expected_forced in (('p1',(True,False)),('p2',(False,True))):
+            foe='p2' if owner=='p1' else 'p1'
+            party=[dict(ident=owner+': '+n,details=n+', L100',condition='0 fnt' if i<2 else '100/100',
+                        active=i==1,moves=['tackle']) for i,n in enumerate('abcdef')]
+            request=dict(forceSwitch=[True],side=dict(id=owner,pokemon=party))
+            payload=dict(turn=4,selfPlayer=owner,selfRequestKind='force-switch',pendingBatonPassSides=[],wishSetTurns={},
+                sides={owner:dict(pokemon=[dict(species='a',active=False,condition='0 fnt'),
+                                           dict(species='b',active=True,condition='0 fnt')],volatiles=[]),
+                       foe:dict(pokemon=[dict(species='g',active=False,condition='100/100'),
+                                         dict(species='h',active=False,condition='0 fnt'),
+                                         dict(species='i',active=True,condition='100/100')],volatiles=[])})
+            lines=('|start',f'|switch|{owner}a: a|a, L100|100/100',f'|switch|{foe}a: g|g, L100|100/100',
+                '|turn|3','|upkeep','|turn|4',
+                f'|switch|{foe}a: h|h, L100|10/100',f'|-damage|{foe}a: h|0 fnt|[from] Spikes',f'|faint|{foe}a: h',
+                f'|switch|{foe}a: i|i, L100|100/100',
+                f'|move|{owner}a: a|Explosion|{foe}a: i',f'|-immune|{foe}a: i',f'|faint|{owner}a: a',
+                f'|switch|{owner}a: b|b, L100|10/100',f'|-damage|{owner}a: b|0 fnt|[from] Spikes',f'|faint|{owner}a: b')
+            for revision in (None,APRIL,DECEMBER):
+                with self.subTest(owner=owner,revision=revision):
+                    phase=tail.replacement_phase(request,payload,lines,simulator_revision=revision)
+                    self.assertEqual(phase['queued_run_switch'],(False,False))
+                    self.assertTrue(phase['pending_residual'])
+                    self.assertEqual(phase['forced_seats'],expected_forced)
+
 
 if __name__=='__main__':unittest.main()
