@@ -128,8 +128,13 @@ PHAZING_CONTROLS = (
     ('phazing_control.pin_attract_drag_spikes_ko_source_returns_first_seat.1.json', '378070f7bb1e82cda00b94fb31f0ef70df038fcaec2afc0687a9f9e096cf1038'),
 )
 W.register_runner('phazing_switch_in', 'part3.phazing_switch_in.run_probe_case', run_probe_case)
+# The observation's control: one December recording of a drag case (natcure_drag, case 0), with its own outcome on
+# every phazing key; the runner and extractor must reproduce it, and it differs from the first coincident case.
+PHAZING_OBSERVATION_CONTROL = ('phazing_switch_in.control.json',
+                               '92acc480e67e7f9ffeb37c1966f90a3f341baa714e87aac86898b8c4ddb8e9a3')
 W.register_observation('phazing_switch_in', 'part3.phazing_switch_in.consequences', observe_consequences,
-                       keys=PHAZING_KEYS, control=PHAZING_CASES[0][0], control_sha256=PHAZING_CASES[0][1])
+                       keys=PHAZING_KEYS, control=PHAZING_OBSERVATION_CONTROL[0],
+                       control_sha256=PHAZING_OBSERVATION_CONTROL[1])
 PHAZING_PROOF = 'tests/fixtures/kernel_witness/phazing_switch_in.coincident.md'
 
 
@@ -149,6 +154,26 @@ class PhazingCoincident(unittest.TestCase):
                                           'sha256': '91cc9fa1236bcb6fe0d98942d7b4db7af86bdaaa87f41c5449f91fcd5092d9e9'})
     def test_phazing_switch_in(self):
         pass
+
+
+class PhazingObservationControlTests(unittest.TestCase):
+    """The phazing observation's control is a December recording of this rule with all three phazing keys, and it is
+    not vacuous: on those keys it differs from at least one coincident case (the first), so a constant runner or
+    extractor cannot pass both the cases and the control."""
+
+    def test_the_control_is_a_december_phazing_recording_with_every_key(self):
+        control = W.load_scenario(*PHAZING_OBSERVATION_CONTROL)
+        self.assertEqual(control['field'], 'phazing_switch_in')
+        self.assertEqual(control['revision'], '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7')
+        self.assertEqual(control['provenance']['probe_status_at_recording'], 'EXACT')
+        self.assertTrue(set(PHAZING_KEYS) <= set(control['outcome']))
+        self.assertTrue(control['log'])
+
+    def test_the_control_discriminates_from_a_coincident_case(self):
+        control = W.load_scenario(*PHAZING_OBSERVATION_CONTROL)
+        first = W.load_scenario(*PHAZING_CASES[0])
+        december = first['records']['24c80eefdadc02bbcac1d3a3e69c9f89dad244f7']['outcome']
+        self.assertNotEqual(control['outcome']['trajectory_active'], december['trajectory_active'])
 
 
 # ---- grudge_source: the admitted December set list cannot carry Grudge ---------------------------------------------
