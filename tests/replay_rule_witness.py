@@ -991,7 +991,7 @@ def _get_path(obj, path, where):
     cur = obj
     for step in path:
         kind = type(cur)
-        if kind is dict:
+        if kind is dict or kind is MappingProxyType:
             if step not in cur:
                 raise WitnessError(f'{where}: missing key {step!r} along path {path!r}')
             cur = cur[step]
@@ -1809,6 +1809,78 @@ def _check_copied_pp_used_delta(apr_raw, dec_raw, owner, site):
                            f'with all other slots fixed, got delta {peer_diffs!r}')
 
 
+def _check_root_sleep_projection_linkage(apr_root, dec_root, site, label='revisions'):
+    """F12-a projection linkage on Root: verify both sleep_turns and sleep_skipped_turns in Root.view project the
+    exact same targeted sleeper from Root.public through readout()'s opponent selection (pub[:, foe, :]) and owner
+    own_order -> physical_to_public mapping, and that no wrong-slot, wrong-side or stale projection passes."""
+    np = _np()
+    owner = apr_root['address']['owner']
+    if type(owner) is not int or owner not in (0, 1):
+        raise WitnessError(f'{site}: Root.address.owner must be exact int 0 or 1, got {owner!r}')
+    foe = 1 - owner
+
+    def _check_one(root, tag):
+        pub = root['public']
+        view = root['view']
+        pub_mf = pub.get('mon_features') if isinstance(pub, dict) else None
+        view_mf = view.get('mon_features') if isinstance(view, dict) else None
+        view_own = view.get('own_mon_features') if isinstance(view, dict) else None
+        if not (isinstance(pub_mf, dict) and isinstance(view_mf, dict) and isinstance(view_own, dict)):
+            raise WitnessError(f'{site}: {tag} Root must carry public.mon_features, view.mon_features and view.own_mon_features')
+        pub_st = np.asarray(pub_mf['sleep_turns'])
+        pub_sk = np.asarray(pub_mf['sleep_skipped_turns'])
+        if pub_st.ndim != 3 or pub_st.shape[1:] != (2, 6) or pub_sk.shape != pub_st.shape:
+            raise WitnessError(f'{site}: {tag} Root.public sleep counters must have shape (B, 2, 6), got {pub_st.shape}/{pub_sk.shape}')
+        own_order = np.asarray(pub['own_order'])
+        phys_to_pub = np.asarray(pub['physical_to_public'])
+        if own_order.shape != pub_st.shape or phys_to_pub.shape != pub_st.shape:
+            raise WitnessError(f'{site}: {tag} Root.public own_order/physical_to_public must match shape {pub_st.shape}')
+        # Exact engine_device_trackers.readout formulas:
+        exp_foe_st = pub_st[:, foe, :]
+        exp_foe_sk = pub_sk[:, foe, :]
+        physical = np.clip(own_order[:, owner, :], 0, 5)
+        slots = np.take_along_axis(phys_to_pub[:, owner, :], physical, axis=-1)
+        clipped = np.clip(slots, 0, 5)
+        exp_own_st = np.where(slots >= 0, np.take_along_axis(pub_st[:, owner, :], clipped, axis=-1), 0)
+        exp_own_sk = np.where(slots >= 0, np.take_along_axis(pub_sk[:, owner, :], clipped, axis=-1), 0)
+        act_foe_st = np.asarray(view_mf['sleep_turns'])
+        act_foe_sk = np.asarray(view_mf['sleep_skipped_turns'])
+        act_own_st = np.asarray(view_own['sleep_turns'])
+        act_own_sk = np.asarray(view_own['sleep_skipped_turns'])
+        if not same(act_foe_st, exp_foe_st, f'{site}: {tag} view.mon_features.sleep_turns projection'):
+            raise WitnessError(f'{site}: {tag} projection linkage mismatch on view.mon_features.sleep_turns')
+        if not same(act_foe_sk, exp_foe_sk, f'{site}: {tag} view.mon_features.sleep_skipped_turns projection'):
+            raise WitnessError(f'{site}: {tag} projection linkage mismatch on view.mon_features.sleep_skipped_turns')
+        if not same(act_own_st, exp_own_st, f'{site}: {tag} view.own_mon_features.sleep_turns projection'):
+            raise WitnessError(f'{site}: {tag} projection linkage mismatch on view.own_mon_features.sleep_turns')
+        if not same(act_own_sk, exp_own_sk, f'{site}: {tag} view.own_mon_features.sleep_skipped_turns projection'):
+            raise WitnessError(f'{site}: {tag} projection linkage mismatch on view.own_mon_features.sleep_skipped_turns')
+        return pub_st, pub_sk, act_foe_st, act_foe_sk, act_own_st, act_own_sk, slots
+
+    a_pst, a_psk, a_fst, a_fsk, a_ost, a_osk, a_slots = _check_one(apr_root, f'{label}:april')
+    d_pst, d_psk, d_fst, d_fsk, d_ost, d_osk, d_slots = _check_one(dec_root, f'{label}:december')
+    if not same(a_slots, d_slots, f'{site}: {label} owner physical_to_public mapping'):
+        raise WitnessError(f'{site}: {label} owner own_order -> physical_to_public mapping changed between revisions')
+    st_changed = [tuple(int(i) for i in idx) for idx in np.argwhere(a_pst != d_pst)]
+    sk_changed = [tuple(int(i) for i in idx) for idx in np.argwhere(a_psk != d_psk)]
+    if len(st_changed) != 1:
+        raise WitnessError(f'{site}: {label} expected exactly one targeted sleeper slot to change in sleep_turns, got {st_changed!r}')
+    if sk_changed != st_changed:
+        raise WitnessError(f'{site}: {label} sleep_turns ({st_changed!r}) and sleep_skipped_turns ({sk_changed!r}) changed at different sleeper slots')
+    tb, tside, tslot = st_changed[0]
+    foe_st_chg = [tuple(int(i) for i in idx) for idx in np.argwhere(a_fst != d_fst)]
+    foe_sk_chg = [tuple(int(i) for i in idx) for idx in np.argwhere(a_fsk != d_fsk)]
+    own_st_chg = [tuple(int(i) for i in idx) for idx in np.argwhere(a_ost != d_ost)]
+    own_sk_chg = [tuple(int(i) for i in idx) for idx in np.argwhere(a_osk != d_osk)]
+    if tside == foe:
+        if foe_st_chg != [(tb, tslot)] or foe_sk_chg != [(tb, tslot)] or own_st_chg or own_sk_chg:
+            raise WitnessError(f'{site}: {label} foe sleeper projection mismatch (foe={foe_st_chg}/{foe_sk_chg}, own={own_st_chg}/{own_sk_chg})')
+    else:
+        mapped = [(tb, j) for j in range(6) if int(a_slots[tb, j]) == tslot]
+        if not mapped or own_st_chg != mapped or own_sk_chg != mapped or foe_st_chg or foe_sk_chg:
+            raise WitnessError(f'{site}: {label} owner sleeper projection mismatch (mapped={mapped}, own={own_st_chg}/{own_sk_chg}, foe={foe_st_chg}/{foe_sk_chg})')
+
+
 def _check_sleep_support_linkage(site, r_label, origins, cons_entries, cons_rets, expected_support):
     """Verify sleep_support was observed inside _restore_sleep for a settled (pending=False) sleeper matching
     origins's (attempts, refunded, skipped) and returned the expected pre-normalization support."""
@@ -2214,17 +2286,18 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
     if consequence_key == 'copied_charges' and rev_extractor is not None:
         _check_copied_pp_used_delta(raw_outs[rev_a], raw_outs[rev_b], observed[rev_a][3].arguments['owner'], site)
     if consequence_key == 'sleep_support':
-        # On the coupled sleep_turns / sleep_skipped_turns arrays, at most the targeted sleeper slot may differ
-        # between April and December; any unrelated slot changing in those arrays is refused.
-        for cpath in spec['decision_paths']:
-            if len(cpath) >= 2 and cpath[-1] in ('sleep_turns', 'sleep_skipped_turns'):
-                ca = _np().asarray(_get_path(observed[rev_a][2], cpath, site))
-                cb = _np().asarray(_get_path(observed[rev_b][2], cpath, site))
-                if ca.shape != cb.shape:
-                    raise WitnessError(f'{site}: {cpath!r} shape changed between revisions')
-                changed = int(_np().sum(ca != cb))
-                if changed > 1:
-                    raise WitnessError(f'{site}: an unrelated dynamic input or slot changed in {cpath!r}')
+        if fresh_root_param is not None:
+            _check_root_sleep_projection_linkage(root_snaps[rev_a], root_snaps[rev_b], site, 'revisions')
+        else:
+            for cpath in spec['decision_paths']:
+                if len(cpath) >= 2 and cpath[-1] in ('sleep_turns', 'sleep_skipped_turns'):
+                    ca = _np().asarray(_get_path(observed[rev_a][2], cpath, site))
+                    cb = _np().asarray(_get_path(observed[rev_b][2], cpath, site))
+                    if ca.shape != cb.shape:
+                        raise WitnessError(f'{site}: {cpath!r} shape changed between revisions')
+                    changed = int(_np().sum(ca != cb))
+                    if changed > 1:
+                        raise WitnessError(f'{site}: an unrelated dynamic input or slot changed in {cpath!r}')
     # Non-decision dynamic parameters must match exactly outside decision_paths, binding_paths, optional_absent_paths.
     dyn_a, dyn_b = copy.deepcopy(observed[rev_a][2]), copy.deepcopy(observed[rev_b][2])
     for opt_path in spec['optional_absent_paths']:
@@ -2276,6 +2349,8 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
             if not same({'root': cm_sw, 'tag': 'root'}, {'root': cm_apr, 'tag': 'root'},
                         f'{site}: swap Root non-decision fields'):
                 raise WitnessError(f'{site}: swap Root differs from April Root outside registered decision leaves')
+            if consequence_key == 'sleep_support':
+                _check_root_sleep_projection_linkage(root_snaps[rev_a], swap_root_pre, site, 'swap')
         for p, role in enc_roles.items():
             if role == 'dynamic':
                 if p in rng_params:
@@ -2815,28 +2890,71 @@ APRIL_GUARDED_TARGETS = {
     ),
 }
 
+APRIL_GUARDED_SAMPLER_TARGETS = {
+    ('sleep_skipped_time_refund', 'src/pokezero/mcts_eval/reference_sleep.py'): (
+        'pokezero.mcts_eval.paper_reference_sampling.PaperHiddenTeamSampler.draw',
+        (
+            'pokezero.local_showdown.LocalShowdownEnv.generate_reference_set',
+            'pokezero.local_showdown.LocalShowdownEnv.generate_scenario_team',
+        ),
+    ),
+}
+
+_DEFAULT_SAMPLER_CALLABLE = 'pokezero.mcts_eval.paper_reference_sampling.PaperHiddenTeamSampler.draw'
+_DEFAULT_SAMPLING_GENERATORS = (
+    'pokezero.local_showdown.LocalShowdownEnv.generate_reference_set',
+    'pokezero.local_showdown.LocalShowdownEnv.generate_scenario_team',
+)
+_FORBIDDEN_RESTORE_TYPES = frozenset(('restore', 'restore_search', 'restore_search_choices', 'scenario_materialize'))
+
 
 def april_only_guarded_witness(site, *, field, site_callable, route_callable, materialization_callable,
                                guard_callable, restoration_callables, proposal_callable,
                                opt_ins, scenario, sha256, build, view, april_expected, refusals,
                                server_rev_arg='server_revision', source_rev_arg='source_revision',
-                               episode_arg='hypotheses'):
+                               episode_arg='hypotheses',
+                               sampler_callable=_DEFAULT_SAMPLER_CALLABLE,
+                               sampling_generator_callables=_DEFAULT_SAMPLING_GENERATORS):
     data = dict(site=site, field=field, site_callable=site_callable, route_callable=route_callable,
                 materialization_callable=materialization_callable, guard_callable=guard_callable,
                 restoration_callables=tuple(restoration_callables), proposal_callable=proposal_callable,
                 opt_ins=tuple(opt_ins), scenario=scenario, sha256=sha256, build=build, view=view,
                 april_expected=april_expected, refusals=refusals,
-                server_rev_arg=server_rev_arg, source_rev_arg=source_rev_arg, episode_arg=episode_arg)
+                server_rev_arg=server_rev_arg, source_rev_arg=source_rev_arg, episode_arg=episode_arg,
+                sampler_callable=sampler_callable,
+                sampling_generator_callables=tuple(sampling_generator_callables))
     _data_only(data, f'{site} april-only guarded witness')
     return _witness('april_guarded', data)
 
 
+def _is_exempt_sampling_payload(gen_kind, payload, event_type):
+    """F12-b positive sampling exception: ONLY exact reference_generate_set / scenario_generate_team payloads
+    with zero extra keys and zero reference flags."""
+    if not isinstance(payload, dict):
+        return False
+    keys = set(payload.keys())
+    if gen_kind == 'scenario_generate_team':
+        return (keys == {'type', 'seed'} and payload.get('type') == 'scenario_generate_team'
+                and type(payload.get('seed')) is int and event_type == 'scenario_team_generated')
+    if gen_kind == 'reference_generate_set':
+        sp = payload.get('species')
+        return (keys == {'type', 'seed', 'species'} and payload.get('type') == 'reference_generate_set'
+                and type(payload.get('seed')) is int and type(sp) is str and bool(sp.strip())
+                and event_type == 'reference_set_generated')
+    return False
+
+
 def _trace_april_guarded(route_code, mat_code, guard_code, restore_codes, proposal_code, site_code,
+                         sampler_code, ref_gen_code, scen_gen_code,
                          server_rev_arg, source_rev_arg, episode_arg, call):
     """Trace one factory invocation: proposals (distinguishing rejected vs accepted), site computation on nonempty
-    episodes inside each proposal, materialization opt-in args, guard revision args & frame, and restoration calls."""
+    episodes inside each proposal, materialization opt-in args, guard revision args & frame, and every restoration
+    entry (with the narrow F12-b positive exception for pre-materialization PaperHiddenTeamSampler.draw calls
+    through generate_reference_set / generate_scenario_team with exact payloads)."""
     route_active = []
     mat_active = []
+    sampler_active = []
+    gen_stack = []
     proposal_stack = []
     accepted_proposals = []
     mat_calls = []
@@ -2850,6 +2968,12 @@ def _trace_april_guarded(route_code, mat_code, guard_code, restore_codes, propos
             if code is route_code:
                 route_active.append(frame)
             if route_active:
+                if code is sampler_code:
+                    sampler_active.append(frame)
+                if code is ref_gen_code:
+                    gen_stack.append(('reference_generate_set', frame))
+                elif code is scen_gen_code:
+                    gen_stack.append(('scenario_generate_team', frame))
                 if code is proposal_code:
                     proposal_stack.append([frame, []])
                 if code is site_code and proposal_stack:
@@ -2875,7 +2999,13 @@ def _trace_april_guarded(route_code, mat_code, guard_code, restore_codes, propos
                         frame.f_locals.get(source_rev_arg),
                     ))
                 if code in restore_codes:
-                    restore_calls.append((frame, guard_returned[0]))
+                    raw_payload = frame.f_locals.get('payload')
+                    ev_type = frame.f_locals.get('event_type')
+                    exempt = (not mat_active and bool(sampler_active) and bool(gen_stack)
+                              and _is_exempt_sampling_payload(gen_stack[-1][0], raw_payload, ev_type))
+                    if not exempt:
+                        restore_calls.append((frame, bool(mat_active), guard_returned[0],
+                                              copy.deepcopy(raw_payload), ev_type))
         elif event == 'return':
             if proposal_stack and proposal_stack[-1][0] is frame:
                 _, site_nonempty = proposal_stack.pop()
@@ -2884,6 +3014,10 @@ def _trace_april_guarded(route_code, mat_code, guard_code, restore_codes, propos
                     accepted_proposals.append((copy.deepcopy(assignments), list(site_nonempty)))
             if mat_active and mat_active[-1] is frame:
                 mat_active.pop()
+            if gen_stack and gen_stack[-1][1] is frame:
+                gen_stack.pop()
+            if sampler_active and sampler_active[-1] is frame:
+                sampler_active.pop()
             if code is guard_code and any(f is frame for f, _, _ in guard_calls):
                 guard_returned[0] = True
             if route_active and route_active[-1] is frame:
@@ -2904,7 +3038,9 @@ def _trace_april_guarded(route_code, mat_code, guard_code, restore_codes, propos
 
 def _april_guarded(site, field, site_callable, route_callable, materialization_callable, guard_callable,
                    restoration_callables, proposal_callable, opt_ins, scenario, sha256, build, view,
-                   april_expected, refusals, server_rev_arg, source_rev_arg, episode_arg):
+                   april_expected, refusals, server_rev_arg, source_rev_arg, episode_arg,
+                   sampler_callable=_DEFAULT_SAMPLER_CALLABLE,
+                   sampling_generator_callables=_DEFAULT_SAMPLING_GENERATORS):
     from tests import replay_rule_enrolment as table
     if (field, site) not in tuple(getattr(table, 'APRIL_ONLY_GUARDED_ROWS', ())):
         raise WitnessError(f'{site}: april-only guarded reconstruction is only for a row in APRIL_ONLY_GUARDED_ROWS')
@@ -2913,6 +3049,12 @@ def _april_guarded(site, field, site_callable, route_callable, materialization_c
         if (route_callable, materialization_callable, guard_callable) != expected_targets:
             raise WitnessError(f'{site}: guarded route must bind {expected_targets}, not '
                                f'{(route_callable, materialization_callable, guard_callable)}')
+    if (field, site) in APRIL_GUARDED_SAMPLER_TARGETS:
+        expected_sampler = APRIL_GUARDED_SAMPLER_TARGETS[(field, site)]
+        if (sampler_callable, tuple(sampling_generator_callables)) != expected_sampler:
+            raise WitnessError(f'{site}: sampler/generators must bind {expected_sampler}')
+    if len(tuple(sampling_generator_callables)) != 2:
+        raise WitnessError(f'{site}: sampling_generator_callables must name exactly (generate_reference_set, generate_scenario_team)')
     site_fn = production(site_callable)
     if _module_path(site_fn) != site:
         raise WitnessError(f'{site_callable} is defined in {_module_path(site_fn)}, not in the site {site}')
@@ -2920,6 +3062,8 @@ def _april_guarded(site, field, site_callable, route_callable, materialization_c
     mat_fn = production(materialization_callable)
     guard_fn = production(guard_callable)
     proposal_fn = production(proposal_callable)
+    sampler_fn = production(sampler_callable)
+    ref_gen_fn, scen_gen_fn = production(sampling_generator_callables[0]), production(sampling_generator_callables[1])
     if not restoration_callables:
         raise WitnessError(f'{site}: restoration_callables must name the reset/materialization bridge entries')
     restore_fns = tuple(production(c) for c in restoration_callables)
@@ -2971,7 +3115,9 @@ def _april_guarded(site, field, site_callable, route_callable, materialization_c
             a, kw = tuple(built.get('args', ())), dict(built.get('kwargs', {}))
             output, raised, accepted_proposals, mat_calls, guard_calls, restore_calls = _trace_april_guarded(
                 route_fn.__code__, mat_fn.__code__, guard_fn.__code__, restore_codes,
-                proposal_fn.__code__, site_fn.__code__, server_rev_arg, source_rev_arg, episode_arg,
+                proposal_fn.__code__, site_fn.__code__,
+                sampler_fn.__code__, ref_gen_fn.__code__, scen_gen_fn.__code__,
+                server_rev_arg, source_rev_arg, episode_arg,
                 lambda args_=a, kwargs_=kw: route_fn(*args_, **kwargs_))
             if not mat_calls:
                 raise WitnessError(f'{site}: {opt}/{combo} did not enter {materialization_callable} through the route')
@@ -2996,8 +3142,17 @@ def _april_guarded(site, field, site_callable, route_callable, materialization_c
             if combo == 'april_april':
                 if raised is not None:
                     raise WitnessError(f'{site}: {opt}/april_april raised {type(raised).__name__}: {raised}') from raised
-                if not restore_calls or not any(after_guard for _, after_guard in restore_calls):
+                if not restore_calls:
                     raise WitnessError(f'{site}: {opt}/april_april did not execute restoration after the guard')
+                # Reject ANY pre-guard or outside-materialization restoration even on April success.
+                if any((not in_mat) or (not after_guard) for _, in_mat, after_guard, _, _ in restore_calls):
+                    raise WitnessError(f'{site}: {opt}/april_april executed restoration before {guard_callable} completed or outside materialization')
+                # Reject any forbidden restoration command (restore, restore_search, scenario_materialize) even if
+                # followed by a legitimate materialize.
+                for _, _, _, pay, _ in restore_calls:
+                    if isinstance(pay, dict) and pay.get('type') in _FORBIDDEN_RESTORE_TYPES:
+                        raise WitnessError(f'{site}: {opt}/april_april executed forbidden restoration command {pay.get("type")!r}')
+                accepted_assignment = None
                 if opt == 'reference_joint_sleep':
                     if not accepted_proposals:
                         raise WitnessError(f'{site}: {opt}/april_april had no accepted joint proposal on this route')
@@ -3009,6 +3164,25 @@ def _april_guarded(site, field, site_callable, route_callable, materialization_c
                     if not same(joint_arg, accepted_assignment, f'{site}: materialized vs accepted joint assignment'):
                         raise WitnessError(f'{site}: {opt}/april_april passed a substituted assignment to '
                                            f'{materialization_callable}')
+                # Require the actual guarded materialize command with matching opt-in and assignment (never merely a
+                # reset/start after the guard).
+                mat_payloads = [
+                    pay for _, in_mat, after_guard, pay, ev in restore_calls
+                    if in_mat and after_guard and isinstance(pay, dict)
+                    and pay.get('type') == 'materialize' and ev == 'materialized'
+                ]
+                if not mat_payloads:
+                    raise WitnessError(f'{site}: {opt}/april_april did not execute a guarded materialize command')
+                mpay = mat_payloads[-1]
+                if opt == 'reference_rest_sleep':
+                    if mpay.get('referenceRestSleep') is not True or mpay.get('referenceJointSleep') is not None:
+                        raise WitnessError(f'{site}: {opt}/april_april materialize payload has mismatched opt-in '
+                                           f'(rest={mpay.get("referenceRestSleep")!r}, joint={mpay.get("referenceJointSleep")!r})')
+                else:
+                    if (mpay.get('referenceRestSleep') is not False or mpay.get('referenceJointSleep') is None
+                            or not same(mpay.get('referenceJointSleep'), accepted_assignment,
+                                        f'{site}: materialize payload joint assignment')):
+                        raise WitnessError(f'{site}: {opt}/april_april materialize payload joint assignment mismatch')
                 try:
                     got = viewer(output)
                 except Exception as error:               # noqa: BLE001 - view error is never a refusal
