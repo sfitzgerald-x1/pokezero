@@ -31,8 +31,10 @@ def _token_status_label(view, catalog, tokens_range, species, carry_species, voc
     if tok is None:
         return '<no-token>'
     cat_id = int(np.asarray(view['categorical_ids'])[tok, 1])
-    if 0 <= cat_id < len(vocab_tokens):
-        return vocab_tokens[cat_id]
+    if cat_id == 0:
+        return '<PAD>'
+    if 1 <= cat_id <= len(vocab_tokens):
+        return vocab_tokens[cat_id - 1]
     return f'<id:{cat_id}>'
 
 

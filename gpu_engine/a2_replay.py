@@ -700,6 +700,11 @@ def replay_gate_run(online_dir: Path, out: Path, *, readers, online_meta: dict, 
                     p_views = [None, None]
                     for seat in (0, 1):
                         raw_chunks = (chunks_map.get((step, seat)) if has_captured else None) or [list(owner_lines[seat])]
+                        # Preserve the literal captured |request| JSON key order when present, so PythonOwner's
+                        # request_sha256 matches the online stream byte for byte.
+                        raw_req_lines = [x for chunk in raw_chunks for x in chunk if x.startswith('|request|')]
+                        lit_request = (json.loads(raw_req_lines[-1][len('|request|'):])
+                                       if raw_req_lines and requests[seat] is not None else requests[seat])
                         projected_chunks = [
                             opg.project_channel([x for x in chunk if not x.startswith('|request|')], removed_kinds)
                             for chunk in raw_chunks
@@ -713,7 +718,7 @@ def replay_gate_run(online_dir: Path, out: Path, *, readers, online_meta: dict, 
                                     for pub in projected_chunks:
                                         p_owners[seat].feed(list(pub), step=step)
                                     if sim[seat]['requested']:
-                                        pv_arr = p_owners[seat].view(requests[seat], step=step)
+                                        pv_arr = p_owners[seat].view(lit_request, step=step)
                                         if opg._P_CONSTRUCTED['record'] is None:
                                             try:
                                                 from .a2_python_constructed import p_constructed
