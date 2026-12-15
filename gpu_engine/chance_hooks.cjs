@@ -627,6 +627,8 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
   };
   const pursuitPreparations=new Set(['pursuit','focuspunch','counter','mirrorcoat']);
   const queueSortFrames=new WeakMap();
+  const observerWrappers=new WeakMap();
+  const observedTargets=new WeakMap();
   const origComparePriority=Battle.prototype.comparePriority;
   const wrappedSpeedSort=Battle.prototype.speedSort;
   const wrappedRunEvent=Battle.prototype.runEvent;
@@ -834,9 +836,10 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     if(!singles(battle)||!pinnedOriginals?.moves||battle.dex!==gen3Dex)return false;
     if(eachEventId||fieldEventId||runEventId||fromRunSwitch||fromDrag)return false;
     if(!queueSortFrames.get(battle)||list!==battle.queue?.list)return false;
-    if(!wrappedQueueSort||battle.queue.sort!==wrappedQueueSort||BattleQueueRef.prototype.sort!==wrappedQueueSort)return false;
+    if(!wrappedQueueSort||!matchMethod(battle.queue.sort,wrappedQueueSort,battle.queue,'sort')||BattleQueueRef.prototype.sort!==wrappedQueueSort)return false;
     if((comparator!==undefined&&comparator!==origComparePriority)||battle.comparePriority!==origComparePriority
-      ||Battle.prototype.comparePriority!==origComparePriority||Battle.prototype.speedSort!==wrappedSpeedSort)return false;
+      ||Battle.prototype.comparePriority!==origComparePriority||Battle.prototype.speedSort!==wrappedSpeedSort
+      ||!matchMethod(battle.speedSort,wrappedSpeedSort,battle,'speedSort'))return false;
     if(group.length!==2||!group.some(x=>x?.move?.id==='pursuit'))return false;
     if(!group.every(x=>x&&x.choice==='beforeTurnMove'&&x.order===5
       &&(x.priority===undefined||x.priority===0)&&(x.fractionalPriority===undefined||x.fractionalPriority===0)
@@ -878,7 +881,8 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     if(eachEventId||fieldEventId||fromRunSwitch||fromDrag)return false;
     if((comparator!==undefined&&comparator!==origComparePriority)||battle.comparePriority!==origComparePriority
       ||Battle.prototype.comparePriority!==origComparePriority||Battle.prototype.speedSort!==wrappedSpeedSort
-      ||Battle.prototype.runEvent!==wrappedRunEvent||battle.runEvent!==wrappedRunEvent)return false;
+      ||!matchMethod(battle.speedSort,wrappedSpeedSort,battle,'speedSort')
+      ||Battle.prototype.runEvent!==wrappedRunEvent||!matchMethod(battle.runEvent,wrappedRunEvent,battle,'runEvent'))return false;
     if(group.length!==2)return false;
     const h0=group[0],h1=group[1];
     if(!h0||!h1||h0.effectHolder===h1.effectHolder)return false;
@@ -900,9 +904,11 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     const pin=pinnedOriginals?.wish;
     if(!pin||battle.dex!==gen3Dex)return false;
     if((comparator!==undefined&&comparator!==origComparePriority)||battle.comparePriority!==origComparePriority
-      ||Battle.prototype.comparePriority!==origComparePriority||Battle.prototype.speedSort!==wrappedSpeedSort)return false;
+      ||Battle.prototype.comparePriority!==origComparePriority||Battle.prototype.speedSort!==wrappedSpeedSort
+      ||!matchMethod(battle.speedSort,wrappedSpeedSort,battle,'speedSort'))return false;
     if(battle.heal!==pin.battleHeal||Battle.prototype.heal!==pin.battleHeal)return false;
-    if(SideRef.prototype.removeSlotCondition!==pin.removeSlotCondition)return false;
+    const liveRemoveSlot=SideRef.prototype.removeSlotCondition;
+    if(!matchMethod(liveRemoveSlot,pin.removeSlotCondition,SideRef.prototype,'removeSlotCondition'))return false;
     if(group.length!==2)return false;
     if(typeof group[0].speed!=='number'||typeof group[1].speed!=='number'
       ||!Number.isFinite(group[0].speed)||!Number.isFinite(group[1].speed)||group[0].speed!==group[1].speed)return false;
@@ -911,11 +917,50 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     for(const h of group){
       if(!localWish(battle,h))return false;
       if(h.effect?.onEnd!==pin.onEnd||!sameProps(h.effect,pin.condition))return false;
-      if(h.end!==pin.removeSlotCondition||h.effectHolder.side.removeSlotCondition!==pin.removeSlotCondition)return false;
+      if(h.end!==liveRemoveSlot||h.effectHolder.side.removeSlotCondition!==liveRemoveSlot)return false;
     }
     return true;
   }
-  return Object.freeze({pinnedRevision:()=>pinnedOriginals?.revision??null});
+  function expectedObservedOriginal(target,name){
+    if(!target||(typeof target!=='object'&&typeof target!=='function'))return null;
+    if(name==='runEvent'&&target instanceof Battle)return wrappedRunEvent;
+    if(name==='speedSort'&&target instanceof Battle)return wrappedSpeedSort;
+    if(name==='sort'&&BattleQueueRef&&target instanceof BattleQueueRef)return wrappedQueueSort;
+    if(name==='removeSlotCondition'&&SideRef&&target===SideRef.prototype&&pinnedOriginals?.wish)return pinnedOriginals.wish.removeSlotCondition;
+    return null;
+  }
+  function installObservedMethod(target,name,buildWrapper){
+    const expected=expectedObservedOriginal(target,name);
+    if(!expected)return null;
+    if(typeof buildWrapper!=='function')throw Error('OBSERVER_WRAPPER_BUILDER_REQUIRED');
+    let seen=observedTargets.get(target);
+    if(seen&&seen.has(name))throw Error('DUPLICATE_OBSERVER_WRAPPER_REGISTRATION:'+name);
+    const descriptor=Object.getOwnPropertyDescriptor(target,name);
+    if(!descriptor||!Object.prototype.hasOwnProperty.call(descriptor,'value')||typeof descriptor.value!=='function'){
+      throw Error('OBSERVER_WRAPPER_DESCRIPTOR_REQUIRED:'+name);
+    }
+    if(observerWrappers.has(descriptor.value))throw Error('DUPLICATE_OBSERVER_WRAPPER_REGISTRATION:'+name);
+    if(descriptor.value!==expected)throw Error('OBSERVER_WRAPPER_INNER_MISMATCH:'+name);
+    const original=descriptor.value;
+    const wrapped=buildWrapper(original);
+    if(typeof wrapped!=='function'||wrapped===original||observerWrappers.has(wrapped)){
+      throw Error('INVALID_OBSERVER_WRAPPER:'+name);
+    }
+    Object.defineProperty(target,name,{...descriptor,value:wrapped});
+    if(Object.getOwnPropertyDescriptor(target,name)?.value!==wrapped){
+      throw Error('OBSERVER_WRAPPER_INSTALL_FAILED:'+name);
+    }
+    if(!seen){seen=new Set();observedTargets.set(target,seen);}
+    seen.add(name);
+    observerWrappers.set(wrapped,Object.freeze({target,name,original}));
+    return {original,wrapped};
+  }
+  function matchMethod(liveFn,expectedFn,target,name){
+    if(liveFn===expectedFn)return true;
+    const rec=observerWrappers.get(liveFn);
+    return Boolean(rec&&rec.original===expectedFn&&rec.target===target&&rec.name===name);
+  }
+  return Object.freeze({pinnedRevision:()=>pinnedOriginals?.revision??null,installObservedMethod});
 }
 const INTRINSIC_FN_TO_STRING=Function.prototype.toString;
 const INTRINSIC_APPLY=Reflect.apply;

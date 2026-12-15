@@ -59,9 +59,9 @@ function wireValue(value, array = false, seen = new Set()) {
 }
 
 function createObserver({Battle,loadControl,appendAudit,appendReceipt,sourceRegistryHash,nativeFactory=null,registrationEvidence=false,
-    transport=null,loadTransportControl=null,appendTransportReceipt=null}) {
+    transport=null,loadTransportControl=null,appendTransportReceipt=null,observerMethodInstaller=null}) {
   if(transport&&(typeof loadTransportControl!=='function'||typeof appendTransportReceipt!=='function'))throw Error('EXPLICIT_TRANSPORT_CONTROL_AND_RECEIPT_REQUIRED');
-  const core=new WitnessCore({appendAudit,sourceRegistryHash,registrationEvidence});
+  const core=new WitnessCore({appendAudit,sourceRegistryHash,registrationEvidence,observerMethodInstaller});
   const native=nativeFactory===null?null:nativeFactory(core);
   const ended=new WeakSet(),battles=new WeakMap(),snapshotHashes=new WeakMap();
   let transportCompletion=null;
