@@ -98,10 +98,19 @@ class LogTests(unittest.TestCase):
 class RequestTests(unittest.TestCase):
     """request() with a fake dex and generator tables."""
     def tables(self):
-        info = NS(base_stats=dict(hp=60, atk=60, **{'def': 60}, spa=60, spd=60, spe=60))
+        def info(species):
+            types, abilities, maybe = {
+                'aerodactyl': (('Rock','Flying'), ('pressure','rockhead'), ()),
+                'snorlax': (('Normal',), ('thickfat','immunity'), ()),
+                'dugtrio': (('Ground',), ('arenatrap','sandveil'), ('arenatrap',)),
+                'magneton': (('Electric','Steel'), ('magnetpull','sturdy'), ()),
+                'wobbuffet': (('Psychic',), ('shadowtag',), ('shadowtag',)),
+            }.get(species, (('Ghost','Poison'), ('levitate',), ()))
+            return NS(base_stats=dict(hp=60, atk=60, **{'def':60}, spa=60, spd=60, spe=60),
+                types=types, abilities=abilities, maybe_trap_abilities=maybe)
         moves = {'thunderbolt': ('Special', 24), 'icepunch': ('Physical', 24), 'hypnosis': ('Status', 32), 'explosion': ('Physical', 8),
                  'hiddenpower': ('Special', 24)}
-        dex = NS(species_info=lambda s: info, move_info=lambda m: NS(name=m.title(), gen3_category=moves[m][0], max_pp=moves[m][1], target='normal') if m in moves else None)
+        dex = NS(species_info=info, type_chart={}, move_info=lambda m: NS(name=m.title(), gen3_category=moves[m][0], max_pp=moves[m][1], target='normal') if m in moves else None)
         from gpu_engine import fp_reply_reweight as rw
         return NS(rw=rw, dex=dex, gen=dict(fixed_damage=frozenset(), hp_ivs={}))
 
@@ -162,8 +171,8 @@ class TeamTests(unittest.TestCase):
             def filter_variants(self, revealed_moves=(), revealed_ability=None, revealed_item=None):
                 return [v for v in variants if set(revealed_moves) <= set(v.moves)]
         req = RequestTests.tables(RequestTests())
-        dex = NS(species_info=lambda s: NS(name=s.title(), base_stats=dict(hp=60, atk=60, **{'def': 60}, spa=60, spd=60, spe=60)),
-                 move_info=req.dex.move_info)
+        dex = NS(species_info=lambda s: NS(name=s.title(), **vars(req.dex.species_info(s))),
+                 type_chart={}, move_info=req.dex.move_info)
         fixed = dict(magneton='N', tauros='M', chansey='F', jynx='F', starmie='N')
         gender = {s: dict(gender=fixed.get(s, ''), base=(base or {}).get(s, s)) for s in species}
         return NS(universes={s: Universe() for s in species}, dex=dex, gender=gender, rw=req.rw, gen=req.gen)
