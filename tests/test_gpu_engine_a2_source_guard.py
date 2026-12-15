@@ -126,6 +126,7 @@ def synthetic_v3_battle(holder=True):
     result = {'sets': {'p1': sets_p1, 'p2': [{'name': 'Foe', 'species': foe[0], 'level': 80, 'ability': foe[1],
                                               'item': 'leftovers', 'gender': 'N', 'moves': ['surf']}]},
               'lines': lines, 'raw_lines': lines, 'errors': [], 'events': [], 'log': lines, 'choices': [],
+              'seed': [1, 2, 3, 4], 'trace': [], 'tweaks': {},
               'boundaries': [{'line': 4, 'raw_line': 4, 'request': r1, 'truth': truth(0)},
                              {'line': 9, 'raw_line': 9, 'request': r2, 'truth': truth(charge)}]}
     return job, result, rows_by_vid
@@ -173,11 +174,15 @@ def _max_pp(key: str) -> int:
     return MOVES[key][1] * 8 // 5 if key in MOVES else 0
 
 
-def _compare_v3(job, result, rows_by_vid, readers):
+def _compare_v3(job, result, rows_by_vid, readers, *, holder=True):
+    branch = 'PRESSURE_FOE_HOLDER' if holder else 'PRESSURE_FOE_NONHOLDER'
+    unit = R.UnitIdentity(role='obligation', branch=branch, context='-', assignment=())
+    expectation = R.derive_unit_expectation(unit, job, result, rows_by_vid)
     with mock.patch.object(R, '_ROWS', rows_by_vid), \
          mock.patch.object(R, '_READERS', readers), \
          mock.patch.object(R, '_MAXPP', _max_pp):
-        return R._compare_one((job, result))
+        receipt = R._compare_one((unit, job, result))
+    return R.reconcile_unit_receipt(expectation, receipt)
 
 
 class SourceGuardV3SharedChecksTests(unittest.TestCase):
@@ -185,23 +190,23 @@ class SourceGuardV3SharedChecksTests(unittest.TestCase):
         readers = {'own_moves': stub_reader(), 'wire': stub_reader()}
         for holder in (True, False):
             job, result, rows_by_vid = synthetic_v3_battle(holder=holder)
-            comp = _compare_v3(job, result, rows_by_vid, readers)
+            comp = _compare_v3(job, result, rows_by_vid, readers, holder=holder)
             self.assertEqual(sorted(comp['readers']), ['own_moves', 'wire'])
             self.assertEqual(comp['counts']['expected'], comp['counts']['observed'])
             self.assertGreater(comp['counts']['expected'], 0)
-            for zero_field in ('missing', 'extra', 'duplicate', 'mismatches', 'roster', 'errors', 'effective'):
+            for zero_field in ('missing', 'extra', 'duplicate', 'mismatches', 'roster', 'errors', 'effective', 'receipt_errors'):
                 self.assertEqual(comp['counts'][zero_field], 0, f'holder={holder} {zero_field}: {comp}')
 
     def test_a_reader_that_misses_pressure_is_refused_by_branch(self):
         readers = {'own_moves': stub_reader(wrong=True), 'wire': stub_reader()}
         holder_job, holder_res, holder_rows = synthetic_v3_battle(holder=True)
-        holder_comp = _compare_v3(holder_job, holder_res, holder_rows, readers)
+        holder_comp = _compare_v3(holder_job, holder_res, holder_rows, readers, holder=True)
         self.assertEqual(holder_comp['counts']['mismatches'], 1)
         self.assertEqual(holder_comp['mismatches'][0]['reader'], 'own_moves')
         self.assertEqual((holder_comp['mismatches'][0]['expected'], holder_comp['mismatches'][0]['observed']), (22, 23))
 
         nonholder_job, nonholder_res, nonholder_rows = synthetic_v3_battle(holder=False)
-        nonholder_comp = _compare_v3(nonholder_job, nonholder_res, nonholder_rows, readers)
+        nonholder_comp = _compare_v3(nonholder_job, nonholder_res, nonholder_rows, readers, holder=False)
         self.assertEqual(nonholder_comp['counts']['mismatches'], 0)
 
     def test_an_unknown_signature_refuses(self):
