@@ -1708,6 +1708,152 @@ class ForecastRootTypeTests(unittest.TestCase):
                     ("Normal",),
                 )
 
+    def test_observed_forme_wins_only_under_authenticated_december_rule(self) -> None:
+        # After a double faint into weather a December Castform can stay Rainy beside an Air Lock
+        # that has just entered; under the authenticated December rule the observed forme is its
+        # type, whereas April and callers with no rules keep main's weather-derived calculation.
+        from types import SimpleNamespace
+        from pokezero import replay_rules as rr
+
+        april = rr.described_rules(rr.CHAMPION_REVISION)
+        december = rr.described_rules(rr.SUCCESSOR_REVISION)
+        castform = self._mon("castform", "forecast", ("Normal",))
+        suppressor = self._mon("rayquaza", "airlock", ("Dragon", "Flying"))
+        sides = {"p1": SideSpec((castform,)), "p2": SideSpec((suppressor,))}
+        for forme, expected in (("Castform-Rainy", "Water"), ("Castform-Sunny", "Fire"), ("Castform-Snowy", "Ice")):
+            with self.subTest(forme=forme):
+                payload = {"sides": {"p1": {"liveTypeOverride": f"forme:{forme}"}, "p2": {}}}
+                built = _apply_forecast_types(sides, weather="rain", payload=payload, rules=december)
+                self.assertEqual(built["p1"].pokemon[0].types, (expected,))
+                for legacy_rules in (None, april):
+                    self.assertEqual(
+                        _apply_forecast_types(sides, weather="rain", payload=payload, rules=legacy_rules)["p1"].pokemon[0].types,
+                        ("Normal",),
+                    )
+        # No observed forme: Normal under the suppressor for every rule.
+        for rules in (None, april, december):
+            self.assertEqual(
+                _apply_forecast_types(sides, weather="rain", payload={"sides": {"p1": {}, "p2": {}}}, rules=rules)["p1"].pokemon[0].types,
+                ("Normal",),
+            )
+        # Unauthenticated / forged rule objects are refused even when they mimic the December attribute.
+        for forged in (
+            SimpleNamespace(forecast_with_suppressor="reformed_after_entry_hazard"),
+            tuple.__new__(rr.ReplayRules, tuple(tuple.__iter__(december))),
+        ):
+            with self.subTest(forged=type(forged).__name__), self.assertRaises(rr.ReplayRuleError):
+                _apply_forecast_types(sides, weather="rain", payload={"sides": {"p1": {"liveTypeOverride": "forme:Castform-Rainy"}}}, rules=forged)
+
+    def test_without_an_observed_forme_the_derivation_is_unchanged(self) -> None:
+        castform = self._mon("castform", "forecast", ("Normal",))
+        other = self._mon("snorlax", "immunity", ("Normal",))
+        sides = {"p1": SideSpec((castform,)), "p2": SideSpec((other,))}
+        for payload in (None, {"sides": {}}, {"sides": {"p1": {"liveTypeOverride": None}}},
+                        {"sides": {"p1": {"liveTypeOverride": "type:Fire"}}}):
+            with self.subTest(payload=payload):
+                self.assertEqual(
+                    _apply_forecast_types(sides, weather="rain", payload=payload)["p1"].pokemon[0].types, ("Water",)
+                )
+
+    def test_unrecognised_observed_forme_refuses_under_december_and_is_ignored_without_it(self) -> None:
+        from pokezero import replay_rules as rr
+
+        april = rr.described_rules(rr.CHAMPION_REVISION)
+        december = rr.described_rules(rr.SUCCESSOR_REVISION)
+        castform = self._mon("castform", "forecast", ("Normal",))
+        other = self._mon("snorlax", "immunity", ("Normal",))
+        sides = {"p1": SideSpec((castform,)), "p2": SideSpec((other,))}
+        for bad in ("forme:Castform-Sandy", "forme:Castform"):
+            payload = {"sides": {"p1": {"liveTypeOverride": bad}}}
+            with self.subTest(bad=bad):
+                with self.assertRaisesRegex(ValueError, "Castform forme"):
+                    _apply_forecast_types(sides, weather="rain", payload=payload, rules=december)
+                # April and callers with no rules do not consume the forme: override at all (main's calculation).
+                for legacy_rules in (None, april):
+                    self.assertEqual(
+                        _apply_forecast_types(sides, weather="rain", payload=payload, rules=legacy_rules)["p1"].pokemon[0].types,
+                        ("Water",),
+                    )
+
+    def test_observed_forme_under_cloud_nine_in_sun_and_on_either_seat(self) -> None:
+        # The second December probe shape (Cloud Nine entering after Castform into sun), and the
+        # observation read from the seat Castform is on, never from the other seat.
+        from pokezero import replay_rules as rr
+
+        april = rr.described_rules(rr.CHAMPION_REVISION)
+        december = rr.described_rules(rr.SUCCESSOR_REVISION)
+        castform = self._mon("castform", "forecast", ("Normal",))
+        suppressor = self._mon("golduck", "cloudnine", ("Water",))
+        for seat, other in (("p1", "p2"), ("p2", "p1")):
+            with self.subTest(seat=seat):
+                sides = {seat: SideSpec((castform,)), other: SideSpec((suppressor,))}
+                payload = {"sides": {seat: {"liveTypeOverride": "forme:Castform-Sunny"}, other: {}}}
+                self.assertEqual(_apply_forecast_types(sides, weather="sun", payload=payload, rules=december)[seat].pokemon[0].types, ("Fire",))
+                for legacy_rules in (None, april):
+                    self.assertEqual(_apply_forecast_types(sides, weather="sun", payload=payload, rules=legacy_rules)[seat].pokemon[0].types, ("Normal",))
+                crossed = {"sides": {seat: {}, other: {"liveTypeOverride": "forme:Castform-Sunny"}}}
+                self.assertEqual(_apply_forecast_types(sides, weather="sun", payload=crossed, rules=december)[seat].pokemon[0].types, ("Normal",))
+
+    def test_observed_forme_does_not_retype_a_transformed_or_benched_castform(self) -> None:
+        from pokezero import replay_rules as rr
+
+        december = rr.described_rules(rr.SUCCESSOR_REVISION)
+        castform = self._mon("castform", "forecast", ("Normal",))
+        other = self._mon("snorlax", "immunity", ("Normal",))
+        payload = {"sides": {"p1": {"liveTypeOverride": "forme:Castform-Rainy"}, "p2": {}}}
+        benched = {"p1": SideSpec((other, castform)), "p2": SideSpec((other,))}
+        built = _apply_forecast_types(benched, weather="sun", payload=payload, rules=december)
+        self.assertEqual(built["p1"].pokemon[1].types, ("Normal",))
+        self.assertEqual(built["p1"].pokemon[0].types, ("Normal",))
+
+    def test_battle_spec_from_payload_hands_the_payload_to_the_forecast_reader(self) -> None:
+        import pokezero.engine_world as engine_world
+
+        seen = []
+        original = engine_world._apply_forecast_types
+
+        def spy(sides, *, weather, payload=None, rules=None):
+            seen.append((payload, rules))
+            return original(sides, weather=weather, payload=payload, rules=rules)
+
+        from pokezero import replay_rules as rr
+        payload = _payload(_dex())
+        record = rr.described_rules(rr.SUCCESSOR_REVISION)
+        with patch.object(engine_world, "_apply_forecast_types", spy):
+            battle_spec_from_payload(payload, _override(), dex=_dex())
+            battle_spec_from_payload(payload, _override(), dex=_dex(), replay_rules=record)
+        self.assertEqual(len(seen), 2)
+        self.assertIs(seen[0][0], payload)
+        self.assertIsNone(seen[0][1])
+        self.assertIs(seen[1][1], record)
+
+    def test_the_forme_rule_is_read_from_the_world_replay_rules(self) -> None:
+        # forecast_with_suppressor: April re-formes Castform on switch-in (main's weather derivation verbatim,
+        # ignoring observed forme: overrides); December re-formes only after entry hazards (observed forme wins
+        # and an unobserved Castform keeps its base Normal type).
+        from pokezero import replay_rules as rr
+        april = rr.described_rules(rr.CHAMPION_REVISION)
+        december = rr.described_rules(rr.SUCCESSOR_REVISION)
+        self.assertEqual(april.forecast_with_suppressor, "reformed_on_switch_in")
+        self.assertEqual(december.forecast_with_suppressor, "reformed_after_entry_hazard")
+        castform = self._mon("castform", "forecast", ("Normal",))
+        other = self._mon("snorlax", "immunity", ("Normal",))
+        sides = {"p1": SideSpec((castform,)), "p2": SideSpec((other,))}
+        unseen = {"sides": {"p1": {"liveTypeOverride": None}}}
+        rainy = {"sides": {"p1": {"liveTypeOverride": "forme:Castform-Rainy"}}}
+        for weather, derived in (("rain", "Water"), ("sun", "Fire"), ("hail", "Ice")):
+            with self.subTest(weather=weather):
+                for rules in (None, april):
+                    self.assertEqual(_apply_forecast_types(sides, weather=weather, payload=unseen, rules=rules)
+                                     ["p1"].pokemon[0].types, (derived,))
+                self.assertEqual(_apply_forecast_types(sides, weather=weather, payload=unseen, rules=december)
+                                 ["p1"].pokemon[0].types, ("Normal",))
+        for rules in (None, april):
+            self.assertEqual(_apply_forecast_types(sides, weather="sun", payload=rainy, rules=rules)
+                             ["p1"].pokemon[0].types, ("Fire",))
+        self.assertEqual(_apply_forecast_types(sides, weather="sun", payload=rainy, rules=december)
+                         ["p1"].pokemon[0].types, ("Water",))
+
 
 class BatonPassBoundaryTests(unittest.TestCase):
     def setUp(self) -> None:

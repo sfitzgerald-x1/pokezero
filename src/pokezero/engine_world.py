@@ -32,6 +32,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import asdict, dataclass, replace
+from types import MappingProxyType
 import warnings
 from typing import Any, Mapping, Sequence
 
@@ -403,6 +404,7 @@ def battle_spec_from_payload(
     transformed_slots: Mapping[str, str] | None = None,
     rng: Any | None = None,
     construction_observer: Any | None = None,
+    replay_rules: Any | None = None,
 ) -> EngineWorld:
     """Pure construction: public materialization payload + sampled teams -> spec.
 
@@ -601,7 +603,7 @@ def battle_spec_from_payload(
         _require_world_reproduces_trap(built_sides, dex=dex, self_player=self_player)
 
     weather, weather_turns = _weather_fields(payload)
-    built_sides = _apply_forecast_types(built_sides, weather=weather)
+    built_sides = _apply_forecast_types(built_sides, weather=weather, payload=payload, rules=replay_rules)
     # LAST of the three retype arms, deliberately. Precedence, from sim source:
     #
     #   * `_apply_transform` (above) mirrors Transform, which copies the donor's types.
@@ -616,11 +618,11 @@ def battle_spec_from_payload(
     # mutate `pokemon.types` in event order; applying the observation last reproduces that
     # without having to model the ordering.
     #
-    # Only the `type:` form is consumed. `forme:` (Castform Forecast) is deliberately left
-    # to `_apply_forecast_types`: that arm already derives the same answer from the same
-    # public weather, and Forecast is `onUpdate`, so it cannot lag the observation. Handling
-    # it here too would give Castform two writers that must agree -- the shape that made the
-    # encoder-vocabulary bug survive for months.
+    # Only the `type:` form is consumed here. `forme:` (Castform Forecast) is read only by
+    # `_apply_forecast_types`, the one writer of Castform's type: under the authenticated
+    # `reformed_after_entry_hazard` rule it uses the observed forme (base Normal when none
+    # was observed); under April's `reformed_on_switch_in` rule or with no rules it retains
+    # main's weather derivation verbatim.
     built_sides = _apply_live_typechange(built_sides, payload)
     spec = BattleSpec(
         side_one=built_sides["p1"],
@@ -1050,14 +1052,42 @@ def _apply_live_typechange(
     return result
 
 
-def _apply_forecast_types(sides: Mapping[str, SideSpec], *, weather: str) -> dict[str, SideSpec]:
+_CASTFORM_FORME_TYPES = MappingProxyType({
+    "castformrainy": "Water",
+    "castformsunny": "Fire",
+    "castformsnowy": "Ice",
+})
+
+
+def _forme_waits_for_entry_hazards(rules: Any | None) -> bool:
+    """The one reader of replay rule ``forecast_with_suppressor`` for the root's Castform type: True where Forecast
+    takes its forme only after entry hazards ('reformed_after_entry_hazard', 24c80eef), so an observed ``|-formechange|``
+    sets Castform's type and a Castform shown no forme since it entered keeps its base Normal type. ``rules`` must be
+    ``None`` or an authenticated replay-rule registry record (``pokezero.replay_rules.validated``); with ``None`` or
+    April's ``'reformed_on_switch_in'`` rule, main's weather derivation stays unchanged."""
+    if rules is None:
+        return False
+    from .replay_rules import validated
+
+    return validated(rules).forecast_with_suppressor == "reformed_after_entry_hazard"
+
+
+def _apply_forecast_types(
+    sides: Mapping[str, SideSpec], *, weather: str, payload: Mapping[str, Any] | None = None, rules: Any | None = None
+) -> dict[str, SideSpec]:
     """Latch Castform's current type into the engine root state.
 
-    Apply public weather to untransformed Castform so root and leaf agree.
-    Transformed holders retain their copied types. Forecast does not update
-    them when weather changes inside a searched line.
+    Under April's ``reformed_on_switch_in`` rule or with no rules, retain main's weather
+    derivation verbatim: derive untransformed Castform's type from public weather (Normal under
+    a live Air Lock or Cloud Nine) and ignore ``liveTypeOverride: "forme:<Forme>"``. Under the
+    authenticated December ``reformed_after_entry_hazard`` rule (``_forme_waits_for_entry_hazards``),
+    an untransformed active Castform takes the type of the forme the protocol last showed it in
+    (``|-formechange|``, carried as ``liveTypeOverride: "forme:<Forme>"``), and stays base Normal
+    when no forme was observed since it entered. Transformed holders retain their copied types.
+    Forecast does not update them when weather changes inside a searched line.
     """
 
+    after_entry_hazard = _forme_waits_for_entry_hazards(rules)
     result = dict(sides)
     active = tuple(side.pokemon[side.active_index] for side in result.values())
     weather_suppressed = any(
@@ -1068,15 +1098,24 @@ def _apply_forecast_types(sides: Mapping[str, SideSpec], *, weather: str) -> dic
         "sun": "Fire",
         "hail": "Ice",
     }.get(weather, "Normal")
-    if weather_suppressed:
+    if weather_suppressed or after_entry_hazard:
         forecast_type = "Normal"
 
     for slot, side in tuple(result.items()):
         mon = side.pokemon[side.active_index]
         if mon.pre_transform is not None or mon.id != "castform" or mon.ability != "forecast":
             continue
+        live_type = forecast_type
+        if after_entry_hazard:
+            raw = ((payload or {}).get("sides") or {}).get(slot, {}) or {}
+            raw = raw.get("liveTypeOverride") if isinstance(raw, Mapping) else None
+            if raw and str(raw).startswith("forme:"):
+                forme = normalize_id(str(raw).split(":", 1)[1])
+                if forme not in _CASTFORM_FORME_TYPES:
+                    raise ValueError(f"unrecognised observed Castform forme {raw!r}")
+                live_type = _CASTFORM_FORME_TYPES[forme]
         party = list(side.pokemon)
-        party[side.active_index] = replace(mon, types=(forecast_type,))
+        party[side.active_index] = replace(mon, types=(live_type,))
         result[slot] = replace(side, pokemon=tuple(party))
     return result
 
@@ -1133,6 +1172,21 @@ def pending_baton_opponent_action(public_lines: Sequence[str], *, turn: int, pas
     return proof
 
 
+def _world_replay_rules(state: Any) -> Any | None:
+    """The replay-rule registry's record for the public world's simulator revision, or ``None`` when unbound.
+
+    Reads ``state.belief_engine.simulator_revision`` without defaulting: ``None`` stays ``None`` so callers with no
+    bound revision keep main's calculation, while an unregistered non-``None`` revision refuses through the registry.
+    """
+    belief = getattr(state, "belief_engine", None)
+    revision = getattr(belief, "simulator_revision", None)
+    if revision is None:
+        return None
+    from .replay_rules import described_rules
+
+    return described_rules(revision)
+
+
 @boundary("world.public_payload", arguments=("override",))
 def world_battle_spec(
     state: Any,
@@ -1169,6 +1223,7 @@ def world_battle_spec(
     if payload.get("pendingBatonPassSides"):
         payload["pendingBatonPassOpponentAction"] = pending_baton_opponent_action(
             state.replay.public_lines, turn=payload["turn"], passer=state.player_id)
+    replay_rules = _world_replay_rules(state)
     return battle_spec_from_payload(
         payload,
         override,
@@ -1185,7 +1240,8 @@ def world_battle_spec(
         truant_slots=truant_slots,
         transformed_slots=transformed_slots,
         rng=rng,
-        **({"construction_observer":construction_observer} if construction_observer is not None else {}),
+        **({"construction_observer": construction_observer} if construction_observer is not None else {}),
+        **({"replay_rules": replay_rules} if replay_rules is not None else {}),
     )
 
 

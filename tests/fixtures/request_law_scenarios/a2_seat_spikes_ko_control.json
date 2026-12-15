@@ -1,0 +1,175 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_seat_spikes_ko_control",
+ "note": "No-trigger control for pin_n28_spikes_ko_suspended_request (the same sets): the same Spikes and double faint, but p1 replaces with Starmie, which survives one layer of Spikes (1/8, data/mods/gen4/moves.ts:1263-1276), so no second replacement is needed: both queued replacements install and the next boundary requests both seats with ordinary move requests.",
+ "teams": [
+  [
+   {
+    "species": "Electrode",
+    "moves": [
+     "splash",
+     "protect",
+     "thunderbolt",
+     "explosion"
+    ],
+    "ability": "Soundproof",
+    "item": "",
+    "level": 85
+   },
+   {
+    "species": "Shedinja",
+    "moves": [
+     "splash",
+     "protect",
+     "shadowball",
+     "swordsdance"
+    ],
+    "ability": "Wonder Guard",
+    "item": "",
+    "level": 85
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "surf",
+     "splash",
+     "recover",
+     "protect"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "level": 80
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   }
+  ],
+  [
+   {
+    "species": "Forretress",
+    "moves": [
+     "spikes",
+     "explosion",
+     "splash",
+     "protect"
+    ],
+    "ability": "Sturdy",
+    "item": "",
+    "level": 70
+   },
+   {
+    "species": "Snorlax",
+    "moves": [
+     "splash",
+     "protect",
+     "bodyslam",
+     "earthquake"
+    ],
+    "ability": "Thick Fat",
+    "item": "Leftovers",
+    "level": 80
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 2"
+  ],
+  [
+   "switch 3",
+   "switch 2"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ]
+ ],
+ "axes": [],
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond",
+  "effect"
+ ]
+}

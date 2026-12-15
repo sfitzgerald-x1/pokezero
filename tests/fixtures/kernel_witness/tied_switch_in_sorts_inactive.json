@@ -1,0 +1,68 @@
+{
+  "field": "tied_switch_in_sorts",
+  "log": [
+    "|gametype|singles",
+    "|player|p1|p1||",
+    "|player|p2|p2||",
+    "|gen|3",
+    "|tier|[Gen 3] Custom Game",
+    "|rule|HP Percentage Mod: HP is shown in percentages",
+    "|rule|Sleep Clause Mod: Limit one foe put to sleep",
+    "|raw|<div class=\"infobox\"><details class=\"readmore\" open><summary><strong>1 custom rule:</strong></summary> sleepclausemod</details></div>",
+    "|",
+    "|teamsize|p1|6",
+    "|teamsize|p2|6",
+    "|start",
+    "|switch|p1a: Forretress|Forretress, L75, M|236/236",
+    "|switch|p2a: Pineco|Pineco, L15, M|47/47",
+    "|turn|1",
+    "|",
+    "|move|p1a: Forretress|Spikes|p2a: Pineco",
+    "|-sidestart|p2: p2|Spikes",
+    "|move|p2a: Pineco|Spikes|p1a: Forretress",
+    "|-sidestart|p1: p1|Spikes",
+    "|",
+    "|upkeep",
+    "|turn|2",
+    "|",
+    "|move|p1a: Forretress|Explosion|p2a: Pineco",
+    "|-damage|p2a: Pineco|0 fnt",
+    "|faint|p1a: Forretress",
+    "|faint|p2a: Pineco",
+    "|",
+    "|switch|p1a: Kyogre|Kyogre, L75|274/274",
+    "|switch|p2a: Groudon|Groudon, L75|274/274",
+    "|-damage|p2a: Groudon|240/274|[from] Spikes",
+    "|-weather|SunnyDay|[from] ability: Drought|[of] p2a: Groudon",
+    "|-damage|p1a: Kyogre|240/274|[from] Spikes",
+    "|-weather|RainDance|[from] ability: Drizzle|[of] p1a: Kyogre",
+    "|",
+    "|-weather|RainDance|[upkeep]",
+    "|upkeep",
+    "|turn|3",
+    "|",
+    "|move|p1a: Kyogre|Surf|p2a: Groudon",
+    "|debug|rain water boost",
+    "|-supereffective|p2a: Groudon",
+    "|-damage|p2a: Groudon|0 fnt",
+    "|faint|p2a: Groudon"
+  ],
+  "outcome": {
+    "hp_after_exchange_tie1": [
+      240,
+      0
+    ],
+    "weather_after_entry_tie1": "raindance"
+  },
+  "provenance": {
+    "cases": [
+      "entry=1,dmg=0"
+    ],
+    "revision": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
+    "source_probe": "gpu_engine/pin_gate_scenarios/pin_eqspeed_df_weather.json",
+    "source_probe_sha256": "626e27fdf412a679e4332de0aefe5fd2f85de985b92c818ac975e22fd7cffd0b",
+    "tool": "gpu_engine/effect_probe.cjs"
+  },
+  "revision": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
+  "value": "per_switcher_update"
+}

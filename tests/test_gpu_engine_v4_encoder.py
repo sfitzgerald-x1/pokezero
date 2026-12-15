@@ -130,7 +130,8 @@ class V4EncoderTests(unittest.TestCase):
             self.assertEqual(actual.admitted.tolist(),[True]);self.assertEqual(actual.numeric_features.shape,(1,23,132))
             replay=source.parse_showdown_replay([*lines,'|request|'+json.dumps(raw)],battle_id='encoder-fixture')
             normalized=source.normalize_for_player(replay,player_id=f'p{owner+1}',configured_showdown_slot=f'p{owner+1}',
-                format_id='gen3randombattle',set_source=self.public.source, simulator_revision=None)
+                format_id='gen3randombattle',set_source=self.public.source,
+                simulator_revision=getattr(self,'belief_revision',None))
             masks=replace(source.DEFAULT_OBSERVATION_FEATURE_MASKS,exact_state=True,opponent_tendency_stats_block=True,
                 feature_pack_last_move=True,transition_token_budget=0)
             expected=source.observation_from_player_state(normalized,category_vocab=self.vocab,

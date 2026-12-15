@@ -17,6 +17,8 @@ from typing import Any, Mapping, Optional, Protocol, Sequence
 
 from . import replay_rules as _replay_rules
 
+from . import replay_rules as _replay_rules
+
 
 class SimulatorRevisionError(ValueError):
     """The ledger was given an unregistered simulator revision, or needs one it was not given."""
@@ -53,6 +55,42 @@ def replay_rules_of(revision: Any, *, needed_for: str) -> "_replay_rules.ReplayR
             "engine with the simulator_revision of the world it replays"
         )
     return _replay_rules.described_rules(_registered_simulator_revision(revision))
+
+
+def _entry_ability_waits_for_replacement(revision: Any) -> bool:
+    """The one reader of replay rule ``entry_ability_after_hazard_ko`` for this ledger: True where a faster entrant's
+    Intimidate targets the replacement of a foe entrant that an entry hazard knocked out, so it prints only after that
+    replacement (24c80eef), False where it targets the doomed entrant at once (f76228a1). Read from the registry record
+    of the revision this ledger replays; a missing or unregistered revision refuses."""
+
+    from .replay_rules import ReplayRuleError, described_rules
+
+    if revision is None:
+        raise SimulatorRevisionError(
+            "Intimidate's switch-in timing differs between the registered simulator revisions; construct the belief "
+            "engine with the simulator_revision of the world it replays"
+        )
+    try:
+        rules = described_rules(revision)
+    except ReplayRuleError as error:
+        raise SimulatorRevisionError(str(error)) from None
+    return rules.entry_ability_after_hazard_ko == "targets_replacement"
+
+
+def sleep_refund_at_departure(revision: Any) -> bool:
+    """The replay-rule registry's ``sleep_skipped_time_refund`` for the world at ``revision``: True when
+    a sleeper's trailing Sleep Talk/Snore run (slp ``skippedTime``) is given back to its timer as it
+    departs (``refund_at_switch_out``, 24c80eef data/mods/gen3/conditions.ts:20-23), False when it next
+    enters (``refund_at_switch_in``, f76228a1). The ledger's one read of the rule; refuses a missing or
+    unregistered revision."""
+
+    if revision is None:
+        raise SimulatorRevisionError(
+            "The sleep skippedTime refund differs between the registered simulator revisions; construct the "
+            "belief engine with the simulator_revision of the world it replays"
+        )
+    rules = _replay_rules.described_rules(_registered_simulator_revision(revision))
+    return rules.sleep_skipped_time_refund == "refund_at_switch_out"
 
 
 @dataclass(frozen=True)
@@ -134,10 +172,11 @@ class RevealedPokemonBelief:
     sleep_turns: int = 0
     rest_sleep: bool = False
     # gen3 sleep ``skippedTime``: the count of TRAILING contiguous Sleep-Talk/Snore (``sleepUsable``)
-    # turns immediately before this mon last switched out. Those turns did not advance the wake
-    # timer once the mon returns — gen3 refunds them on switch-in (``time += skippedTime``) — so
-    # ``_on_switch_in`` subtracts this from ``sleep_turns``. Resets to 0 on a non-sleepUsable sleep
-    # turn (matching the sim) and on switch-in (once consumed).
+    # attempts. Gen 3 gives them back to the wake timer (``time += skippedTime``), so they are
+    # subtracted from ``sleep_turns`` when the refund happens: on the sleeper's next switch-in at
+    # f76228a1 (``_on_switch_in``), on its departure at 24c80eef (``_record_switch_out_state``);
+    # ``sleep_refund_at_departure`` selects the rule from the ledger's simulator revision. Resets
+    # to 0 on a non-sleepUsable sleep turn (matching the sim) and once refunded.
     sleep_skipped_turns: int = 0
     # Turns this mon has been active in its current stint (reset on entry).
     turns_active: int = 0
@@ -1715,11 +1754,30 @@ class PublicBattleBeliefEngine:
         outgoing = self._active_belief(showdown_slot)
         if outgoing is None or outgoing.condition == "0 fnt":
             return
+        # A living sleeper departs (a fainted mon runs no SwitchOut).
+        changes = self._refund_skipped_on_departure(outgoing)
         self._replace_belief(
             outgoing,
             status_on_exit=outgoing.status,
             cure_all_count_on_exit=self._cure_all_count.get(showdown_slot, 0),
+            **changes,
         )
+
+    def _refund_skipped_on_departure(self, outgoing: RevealedPokemonBelief) -> dict[str, Any]:
+        """The belief changes of 24c80eef slp.onSwitchOut for a living departing mon: its trailing
+        Sleep Talk/Snore run goes back to the timer now, one attempt each. A |cant|...|slp still
+        pending here saw no sleepUsable move, so the simulator already cleared skippedTime: nothing
+        to refund (upkeep retires the stale count, as at f76228a1). No change at f76228a1."""
+
+        skipped = 0 if outgoing.key in self._sleep_cant_pending else outgoing.sleep_skipped_turns
+        if outgoing.status != "slp" or not skipped or not self._sleep_refund_at_departure():
+            return {}
+        return {"sleep_turns": max(0, outgoing.sleep_turns - skipped), "sleep_skipped_turns": 0}
+
+    def _sleep_refund_at_departure(self) -> bool:
+        """This ledger's sleep-refund rule, from the revision of the world it replays."""
+
+        return sleep_refund_at_departure(self._simulator_revision)
 
     def _on_switch_in(
         self,
@@ -1756,10 +1814,15 @@ class PublicBattleBeliefEngine:
             changes["rest_sleep"] = False
         elif condition_status is not None:
             changes["status"] = condition_status
-            if condition_status == "slp":
-                # gen3 refunds the sleep turns spent on Sleep Talk / Snore before this pivot
+            if (
+                condition_status == "slp"
+                and belief.sleep_skipped_turns
+                and not self._sleep_refund_at_departure()
+            ):
+                # f76228a1 refunds the sleep turns spent on Sleep Talk / Snore before this pivot
                 # (``time += skippedTime`` in ``slp.onSwitchIn``): those turns did not advance the
                 # wake timer, so subtract them from the observed sleep count on re-entry.
+                # (24c80eef refunded them at departure, so the count is already net.)
                 changes["sleep_turns"] = max(0, belief.sleep_turns - belief.sleep_skipped_turns)
         if belief.key in self._knocked_off and not belief.item_removed:
             # A knocked-off Pokemon holding an item again (Trick, Thief or Covet gave it one).
@@ -1770,7 +1833,8 @@ class PublicBattleBeliefEngine:
             if rules.knocked_off_item == "stripped_on_switch_in":
                 changes["item_removed"] = True
                 changes["current_public_item"] = None
-        # skippedTime is consumed on switch-in in the sim; clear it regardless of the return status.
+        # skippedTime is consumed by the refund (on switch-in, or already at departure); clear it
+        # regardless of the return status.
         changes["sleep_skipped_turns"] = 0
         changes["status_on_exit"] = None
         changes["cure_all_count_on_exit"] = -1
@@ -2210,7 +2274,12 @@ class PublicBattleBeliefEngine:
 
     def _can_queue_intimidate_non_trigger(self, belief: RevealedPokemonBelief) -> bool:
         abilities = {_normalize_identifier(ability) for ability in belief.possible_abilities}
-        return "intimidate" in abilities and any(ability != "intimidate" for ability in abilities)
+        if "intimidate" not in abilities or not any(ability != "intimidate" for ability in abilities):
+            return False
+        # Only a species with Intimidate plus another possible ability reaches here; no admitted source has one
+        # (tests/test_december_rule_reachability.py). Where an entrant's Intimidate can wait for the replacement of a
+        # foe entrant knocked out by an entry hazard, the next boundary does not prove it absent: nothing is queued.
+        return not _entry_ability_waits_for_replacement(self._simulator_revision)
 
     def _can_rule_out_intimidate(self, belief: RevealedPokemonBelief) -> bool:
         abilities = {_normalize_identifier(ability) for ability in belief.possible_abilities}

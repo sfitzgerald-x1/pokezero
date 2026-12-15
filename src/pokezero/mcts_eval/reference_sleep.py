@@ -7,6 +7,12 @@ one skipped unit, an ordinary sleeping attempt clears that run, and reentry
 refunds it. Filter EVERY observation, not just the final net decrement: a
 later refund cannot resurrect a timer that would already have woken.
 
+The re-entry refund is the f76228a1 rule (data/mods/gen3/conditions.ts:20-23,
+slp.onSwitchIn); 24c80eef refunds at departure instead, so a benched sleeper's
+(time, skippedTime) here is that revision's. The only consumer that restores it
+into a simulator, LocalShowdownEnv.materialize_public_world, refuses every other
+revision by name (local_showdown._require_reference_sleep_revisions).
+
 The caller supplies complete public-history evidence and ability hypotheses
 with explicit prior masses. Do not assign equal posterior ability weights,
 or sample a timer conditional on each ability while ignoring its evidence

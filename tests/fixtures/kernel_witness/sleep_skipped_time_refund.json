@@ -1,0 +1,485 @@
+{
+  "field": "sleep_skipped_time_refund",
+  "inputs": {
+    "args": [],
+    "kwargs": {
+      "cases": [
+        {
+          "assignment": {
+            "dmg": 0,
+            "st": 1
+          },
+          "case_id": "st=1,dmg=0",
+          "initial_tie": 0,
+          "steps": [
+            {
+              "aux": {
+                "entry_ties": [
+                  0,
+                  0
+                ],
+                "initial_tie": 0
+              },
+              "choices": [
+                "move 3",
+                "move 1"
+              ],
+              "step": 0,
+              "tape": {
+                "draws": [
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                ],
+                "effect": [
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ],
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ]
+                ],
+                "phazing": [
+                  0,
+                  0
+                ],
+                "secondary": [
+                  99,
+                  99
+                ],
+                "shed_skin": [
+                  99,
+                  99
+                ],
+                "sleep_talk": [
+                  1,
+                  0
+                ]
+              }
+            },
+            {
+              "aux": {
+                "entry_ties": [
+                  0,
+                  0
+                ],
+                "initial_tie": 0
+              },
+              "choices": [
+                "move 1",
+                "move 2"
+              ],
+              "step": 1,
+              "tape": {
+                "draws": [
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                ],
+                "effect": [
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ],
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ]
+                ],
+                "phazing": [
+                  0,
+                  0
+                ],
+                "secondary": [
+                  99,
+                  99
+                ],
+                "shed_skin": [
+                  99,
+                  99
+                ],
+                "sleep_talk": [
+                  1,
+                  0
+                ]
+              }
+            },
+            {
+              "aux": {
+                "entry_ties": [
+                  0,
+                  0
+                ],
+                "initial_tie": 0
+              },
+              "choices": [
+                "move 2",
+                "move 2"
+              ],
+              "step": 2,
+              "tape": {
+                "draws": [
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                ],
+                "effect": [
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ],
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ]
+                ],
+                "phazing": [
+                  0,
+                  0
+                ],
+                "secondary": [
+                  99,
+                  99
+                ],
+                "shed_skin": [
+                  99,
+                  99
+                ],
+                "sleep_talk": [
+                  1,
+                  0
+                ]
+              }
+            },
+            {
+              "aux": {
+                "entry_ties": [
+                  0,
+                  0
+                ],
+                "initial_tie": 0
+              },
+              "choices": [
+                "switch 2",
+                "move 2"
+              ],
+              "step": 3,
+              "tape": {
+                "draws": [
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                ],
+                "effect": [
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ],
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ]
+                ],
+                "phazing": [
+                  0,
+                  0
+                ],
+                "secondary": [
+                  99,
+                  99
+                ],
+                "shed_skin": [
+                  99,
+                  99
+                ],
+                "sleep_talk": [
+                  1,
+                  0
+                ]
+              }
+            },
+            {
+              "aux": {
+                "entry_ties": [
+                  0,
+                  0
+                ],
+                "initial_tie": 0
+              },
+              "choices": [
+                "switch 1",
+                "move 2"
+              ],
+              "step": 4,
+              "tape": {
+                "draws": [
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                ],
+                "effect": [
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ],
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ]
+                ],
+                "phazing": [
+                  0,
+                  0
+                ],
+                "secondary": [
+                  99,
+                  99
+                ],
+                "shed_skin": [
+                  99,
+                  99
+                ],
+                "sleep_talk": [
+                  1,
+                  0
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "source_probe": "gpu_engine/pin_gate_scenarios/pin_slp_skipped_time_snorlax_rest.json",
+      "source_probe_sha256": "910036c79aecd8dddddee5d3fb6516d282f5e8b656b228ef4fc52958425b48f5"
+    }
+  },
+  "log": [
+    "|gametype|singles",
+    "|player|p1|p1||",
+    "|player|p2|p2||",
+    "|gen|3",
+    "|tier|[Gen 3] Custom Game",
+    "|rule|HP Percentage Mod: HP is shown in percentages",
+    "|rule|Sleep Clause Mod: Limit one foe put to sleep",
+    "|raw|<div class=\"infobox\"><details class=\"readmore\" open><summary><strong>1 custom rule:</strong></summary> sleepclausemod</details></div>",
+    "|",
+    "|teamsize|p1|6",
+    "|teamsize|p2|6",
+    "|start",
+    "|switch|p1a: Snorlax|Snorlax, L75, M|364/364",
+    "|switch|p2a: Blissey|Blissey, L75, F|506/506",
+    "|turn|1",
+    "|",
+    "|move|p2a: Blissey|Seismic Toss|p1a: Snorlax",
+    "|-damage|p1a: Snorlax|289/364",
+    "|move|p1a: Snorlax|Splash|p1a: Snorlax",
+    "|-nothing",
+    "|",
+    "|-heal|p1a: Snorlax|311/364|[from] item: Leftovers",
+    "|upkeep",
+    "|turn|2",
+    "|",
+    "|move|p2a: Blissey|Splash|p2a: Blissey",
+    "|-nothing",
+    "|move|p1a: Snorlax|Rest|p1a: Snorlax",
+    "|-status|p1a: Snorlax|slp|[from] move: Rest",
+    "|-heal|p1a: Snorlax|364/364 slp|[silent]",
+    "|",
+    "|upkeep",
+    "|turn|3",
+    "|",
+    "|move|p2a: Blissey|Splash|p2a: Blissey",
+    "|-nothing",
+    "|cant|p1a: Snorlax|slp",
+    "|move|p1a: Snorlax|Sleep Talk|p1a: Snorlax",
+    "|move|p1a: Snorlax|Splash|p1a: Snorlax|[from] move: Sleep Talk",
+    "|-nothing",
+    "|",
+    "|upkeep",
+    "|turn|4",
+    "|",
+    "|switch|p1a: Starmie|Starmie, L75|214/214",
+    "|move|p2a: Blissey|Splash|p2a: Blissey",
+    "|-nothing",
+    "|",
+    "|upkeep",
+    "|turn|5",
+    "|",
+    "|switch|p1a: Snorlax|Snorlax, L75, M|364/364 slp",
+    "|move|p2a: Blissey|Splash|p2a: Blissey",
+    "|-nothing",
+    "|",
+    "|upkeep",
+    "|turn|6"
+  ],
+  "outcome": {
+    "bench_sleep_time_after_switch_out": 3
+  },
+  "provenance": {
+    "cases": [
+      "st=1,dmg=0"
+    ],
+    "revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+    "source_probe": "gpu_engine/pin_gate_scenarios/pin_slp_skipped_time_snorlax_rest.json",
+    "source_probe_sha256": "910036c79aecd8dddddee5d3fb6516d282f5e8b656b228ef4fc52958425b48f5",
+    "tool": "gpu_engine/effect_probe.cjs"
+  },
+  "revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+  "value": "refund_at_switch_out"
+}

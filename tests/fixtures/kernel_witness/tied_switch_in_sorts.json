@@ -1,0 +1,406 @@
+{
+  "field": "tied_switch_in_sorts",
+  "inputs": {
+    "args": [],
+    "kwargs": {
+      "cases": [
+        {
+          "assignment": {
+            "dmg": 0,
+            "entry": 1
+          },
+          "case_id": "entry=1,dmg=0",
+          "initial_tie": 0,
+          "steps": [
+            {
+              "aux": {
+                "entry_ties": [
+                  0,
+                  1
+                ],
+                "initial_tie": 0
+              },
+              "choices": [
+                "move 1",
+                "move 1"
+              ],
+              "step": 0,
+              "tape": {
+                "draws": [
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                ],
+                "effect": [
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ],
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ]
+                ],
+                "phazing": [
+                  0,
+                  0
+                ],
+                "secondary": [
+                  99,
+                  99
+                ],
+                "shed_skin": [
+                  99,
+                  99
+                ],
+                "sleep_talk": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "aux": {
+                "entry_ties": [
+                  0,
+                  1
+                ],
+                "initial_tie": 0
+              },
+              "choices": [
+                "move 2",
+                "move 3"
+              ],
+              "step": 1,
+              "tape": {
+                "draws": [
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                ],
+                "effect": [
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ],
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ]
+                ],
+                "phazing": [
+                  0,
+                  0
+                ],
+                "secondary": [
+                  99,
+                  99
+                ],
+                "shed_skin": [
+                  99,
+                  99
+                ],
+                "sleep_talk": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "aux": {
+                "entry_ties": [
+                  0,
+                  1
+                ],
+                "initial_tie": 0
+              },
+              "choices": [
+                "switch 2",
+                "switch 2"
+              ],
+              "step": 2,
+              "tape": {
+                "draws": [
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                ],
+                "effect": [
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ],
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ]
+                ],
+                "phazing": [
+                  0,
+                  0
+                ],
+                "secondary": [
+                  99,
+                  99
+                ],
+                "shed_skin": [
+                  99,
+                  99
+                ],
+                "sleep_talk": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "aux": {
+                "entry_ties": [
+                  0,
+                  1
+                ],
+                "initial_tie": 0
+              },
+              "choices": [
+                "move 1",
+                "move 1"
+              ],
+              "step": 3,
+              "tape": {
+                "draws": [
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                ],
+                "effect": [
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ],
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ]
+                ],
+                "phazing": [
+                  0,
+                  0
+                ],
+                "secondary": [
+                  99,
+                  99
+                ],
+                "shed_skin": [
+                  99,
+                  99
+                ],
+                "sleep_talk": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "source_probe": "gpu_engine/pin_gate_scenarios/pin_eqspeed_df_weather.json",
+      "source_probe_sha256": "626e27fdf412a679e4332de0aefe5fd2f85de985b92c818ac975e22fd7cffd0b"
+    }
+  },
+  "log": [
+    "|gametype|singles",
+    "|player|p1|p1||",
+    "|player|p2|p2||",
+    "|gen|3",
+    "|tier|[Gen 3] Custom Game",
+    "|rule|HP Percentage Mod: HP is shown in percentages",
+    "|rule|Sleep Clause Mod: Limit one foe put to sleep",
+    "|raw|<div class=\"infobox\"><details class=\"readmore\" open><summary><strong>1 custom rule:</strong></summary> sleepclausemod</details></div>",
+    "|",
+    "|teamsize|p1|6",
+    "|teamsize|p2|6",
+    "|start",
+    "|switch|p1a: Forretress|Forretress, L75, M|236/236",
+    "|switch|p2a: Pineco|Pineco, L15, M|47/47",
+    "|turn|1",
+    "|",
+    "|move|p1a: Forretress|Spikes|p2a: Pineco",
+    "|-sidestart|p2: p2|Spikes",
+    "|move|p2a: Pineco|Spikes|p1a: Forretress",
+    "|-sidestart|p1: p1|Spikes",
+    "|",
+    "|upkeep",
+    "|turn|2",
+    "|",
+    "|move|p1a: Forretress|Explosion|p2a: Pineco",
+    "|-damage|p2a: Pineco|0 fnt",
+    "|faint|p1a: Forretress",
+    "|faint|p2a: Pineco",
+    "|",
+    "|switch|p1a: Kyogre|Kyogre, L75|274/274",
+    "|-damage|p1a: Kyogre|240/274|[from] Spikes",
+    "|-weather|RainDance|[from] ability: Drizzle|[of] p1a: Kyogre",
+    "|switch|p2a: Groudon|Groudon, L75|274/274",
+    "|-damage|p2a: Groudon|240/274|[from] Spikes",
+    "|-weather|SunnyDay|[from] ability: Drought|[of] p2a: Groudon",
+    "|",
+    "|-weather|SunnyDay|[upkeep]",
+    "|upkeep",
+    "|turn|3",
+    "|",
+    "|move|p1a: Kyogre|Surf|p2a: Groudon",
+    "|debug|Sunny Day water suppress",
+    "|-supereffective|p2a: Groudon",
+    "|-damage|p2a: Groudon|121/274",
+    "|move|p2a: Groudon|Flamethrower|p1a: Kyogre",
+    "|debug|Sunny Day fire boost",
+    "|-resisted|p1a: Kyogre",
+    "|-damage|p1a: Kyogre|211/274",
+    "|",
+    "|-weather|SunnyDay|[upkeep]",
+    "|upkeep",
+    "|turn|4"
+  ],
+  "outcome": {
+    "hp_after_exchange_tie1": [
+      211,
+      121
+    ],
+    "weather_after_entry_tie1": "sunnyday"
+  },
+  "provenance": {
+    "cases": [
+      "entry=1,dmg=0"
+    ],
+    "revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+    "source_probe": "gpu_engine/pin_gate_scenarios/pin_eqspeed_df_weather.json",
+    "source_probe_sha256": "626e27fdf412a679e4332de0aefe5fd2f85de985b92c818ac975e22fd7cffd0b",
+    "tool": "gpu_engine/effect_probe.cjs"
+  },
+  "revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+  "value": "grouped_run_switch"
+}

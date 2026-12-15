@@ -245,7 +245,30 @@ def strip_knocked_on_arrival(t,state,side,use):
     return _write(t,'item_removed',side,p,j.ones_like(use),use&knocked&holding)
 
 
+def _sleep_refund_at_departure():
+    """These hooks' sleep-refund rule, the registry's sleep_skipped_time_refund for the ENGINE's own battle (they
+    mirror only the engine): True refunds skippedTime when the sleeper departs (entry.depart), False at its next
+    arrival."""
+    return engine_rules().sleep_skipped_time_refund=='refund_at_switch_out'
+
+
+def _refund_skipped_on_departure(c,state,side,use):
+    """24c80eef slp.onSwitchOut, as entry.depart applies it: the living sleeper this install replaces gives its
+    trailing Sleep Talk/Snore attempts back, one per attempt (Early Bird included), before it reaches the bench. A
+    pending cant saw no sleepUsable move, so its run is already cleared: refund nothing (upkeep retires the count).
+    `state` is the arrival's: the departing mon is the trackers' active, its engine status and HP are unchanged."""
+    t=c.trackers;b=len(t.error);use=_mask(use,b);r=j.arange(b);old=_li.take(t.active_physical,r,side);at=j.clip(old,0,5)
+    slot=j.clip(_li.take(t.physical_to_public,r,side,at),0,5);facts=t.mon_features
+    count=_li.take(facts['sleep_turns'],r,side,slot);skipped=_li.take(facts['sleep_skipped_turns'],r,side,slot)
+    refund=(use&(old>=0)&(old<6)&(old!=_li.take(state.active,r,side))&(_li.take(state.hp,r,side,at)>0)
+            &(_li.take(state.status,r,side,at)==5)&(_li.take(facts['sleep_cant_pending'],r,side,slot)==0)&(skipped>0))
+    c=feature(c,side,old,'sleep_turns',j.maximum(0,count-skipped),refund)
+    return feature(c,side,old,'sleep_skipped_turns',j.zeros(b,j.int32),refund)
+
+
 def install(c,state,side,use,*,initial=False):
+    departure_refund=_sleep_refund_at_departure()
+    if departure_refund and not initial:c=_refund_skipped_on_departure(c,state,side,use)
     t=c.trackers;b=len(t.error);use=_mask(use,b);r=j.arange(b);p=_li.take(state.active,r,side)
     history=j.zeros((b,2),bool) if t.type_changed is None else t.type_changed
     t=t._replace(type_changed=_li.put(history,r,(side,),j.where(use,False,_li.take(history,r,side))))
@@ -293,9 +316,11 @@ def install(c,state,side,use,*,initial=False):
             c=c._replace(trackers=_write(c.trackers,'shown_types',side,p,j.where(known[:,None],types,0),use))
     # switch resets public volatiles, not cumulative shown move/PP knowledge.
     t=c.trackers;at=j.clip(_li.take(t.active_slot,r,side),0,5)
-    count=_li.take(t.mon_features['sleep_turns'],r,side,at)
-    skipped=_li.take(t.mon_features['sleep_skipped_turns'],r,side,at)
-    c=feature(c,side,p,'sleep_turns',j.maximum(0,count-skipped),use&(_get(state,'status',side)==5))
+    if not departure_refund:
+        # f76228a1 slp.onSwitchIn: the arriving sleeper's stored run goes back to its timer now.
+        count=_li.take(t.mon_features['sleep_turns'],r,side,at)
+        skipped=_li.take(t.mon_features['sleep_skipped_turns'],r,side,at)
+        c=feature(c,side,p,'sleep_turns',j.maximum(0,count-skipped),use&(_get(state,'status',side)==5))
     for name in ('turns_active','confusion_turns','encore_turns','stall_counter','sub_present','meanlook_trap',
                  'sleep_skipped_turns','sleep_cant_pending','sleep_usable_pending','toxic_stage'):
         c=feature(c,side,p,name,j.zeros(b,j.int32),use)
@@ -439,45 +464,84 @@ def reveal_item(c,state,side,item,use,*,original=True):
     return _refresh(c,side,p,use&mutated)
 
 
-def entry(c,before,after,side,table,use):
+def entry_spikes(c,before,after,side,use):
+    """Per-entrant EntryHazard (Spikes) public update, matching Showdown 24c80eef sim/battle-actions.ts:197."""
     # Bug K (and J's drag): every install (switch, replacement, drag) precedes this entry, so the install's HP_ACTION
     # non-proc snapshot is the entrant's pre-Spikes HP. B2 updates the snapshot from the entry's |-damage|X|...|[from]
     # Spikes (an action-phase line: belief._hp_snapshot_action UPDATE, "Spikes chip on entry"), so the upkeep's
     # Leftovers and pinch rules read the post-Spikes HP; the entrant's HP drop here is that line.
-    dropped=_mask(use,len(c.trackers.error))&(_get(after,'hp',side)<_get(before,'hp',side))
+    use=_mask(use,len(c.trackers.error))
+    dropped=use&(_get(after,'hp',side)<_get(before,'hp',side))
     c=negative_hp_line(c,after,side,dropped,source_class=HP_ACTION)
     c=observe(c,after,use)
+    return c._replace(trackers=port.spikes(c.trackers,before,after,side,use,tr._percent))
+
+
+def entry_weather(c,before,after,side,table,use):
+    """AfterEntryHazard (or Turn-0 SwitchIn priority 3) weather-ability public reveal and field update."""
     if table is None:return c
+    use=_mask(use,len(c.trackers.error))
     ability=_get(before,'ability',side);starts=use&(_get(after,'hp',side)>0)
-    # Only an actual shared line reveals. Gen3 Intimidate prints -ability only
-    # with a living foe that has no Substitute (otherwise an owner-only hint);
-    # a weather ability prints -weather only when setWeather changes the field
-    # (the same permanent weather is a silent no-op): entry.py's change test.
     requested=table.weather_ability[ability]
-    foe_open=(_get(before,'hp',1-side)>0)&(_get(before,'substitute_hp',1-side)==0)
     sets_weather=(requested!=0)&((before.weather!=requested)|(before.weather_counter>0))
-    reveal=starts&(sets_weather|(table.intimidate[ability]&foe_open))
+    c=reveal_ability(c,after,side,starts&sets_weather,ability=ability)
+    changed=starts&(requested!=0)&((before.weather!=after.weather)|(before.weather_counter!=after.weather_counter))
+    return weather(c,before,after,changed,permanent=True,side=side)
+
+
+def entry_intimidate(c,before,after,side,table,use):
+    """SwitchIn priority 2 Intimidate public reveal and foe stage observation, before Trace and White Herb."""
+    if table is None:return c
+    use=_mask(use,len(c.trackers.error))
+    ability=_get(before,'ability',side);starts=use&(_get(after,'hp',side)>0)
+    foe_open=(_get(before,'hp',1-side)>0)&(_get(before,'substitute_hp',1-side)==0)
+    reveal=starts&table.intimidate[ability]&foe_open
     c=reveal_ability(c,after,side,reveal,ability=ability)
-    blocked=starts&table.intimidate[ability]&foe_open&table.attack_drop_immune[_get(before,'ability',1-side)]
+    blocked=reveal&table.attack_drop_immune[_get(before,'ability',1-side)]
     c=reveal_ability(c,before,1-side,blocked)
-    changed=starts&(table.weather_ability[ability]!=0)&((before.weather!=after.weather)|(before.weather_counter!=after.weather_counter))
-    c=c._replace(trackers=port.spikes(c.trackers,before,after,side,use,tr._percent))
-    c=weather(c,before,after,changed,permanent=True,side=side)
-    if table.trace is not None:
-        copied=starts&table.trace[ability]&(_get(before,'hp',1-side)>0)
-        # Trace confirms the donor's ability and the tracer's running copy.
-        # B2/Python leave the tracer's original-ability observation untouched.
-        c=reveal_ability(c,before,1-side,copied)
-        p=_li.take(after.active,_r(after),side)
-        c=c._replace(trackers=_write(c.trackers,'borrowed_ability',side,p,_get(after,'ability',side),copied))
-        c=reveal_ability(c,after,side,copied,original=False)
+    foe_p=_li.take(after.active,_r(after),1-side)
+    return c._replace(trackers=_write(c.trackers,'boosts',1-side,foe_p,_get(after,'boosts',1-side),reveal&~blocked))
+
+
+def entry_trace(c,before,after,side,table,use):
+    """SwitchIn priority 1 Trace public reveal (donor + borrowed copy), after Intimidate and before White Herb."""
+    if table is None or table.trace is None:return c
+    use=_mask(use,len(c.trackers.error))
+    ability=_get(before,'ability',side);starts=use&(_get(after,'hp',side)>0)
+    copied=starts&table.trace[ability]&(_get(before,'hp',1-side)>0)
+    # Trace confirms the donor's ability and the tracer's running copy.
+    # B2/Python leave the tracer's original-ability observation untouched.
+    c=reveal_ability(c,before,1-side,copied)
+    p=_li.take(after.active,_r(after),side)
+    c=c._replace(trackers=_write(c.trackers,'borrowed_ability',side,p,_get(after,'ability',side),copied))
+    return reveal_ability(c,after,side,copied,original=False)
+
+
+def entry_cures(c,before,after,side,table,use):
+    """Post-SwitchIn Update status-curing ability and Own Tempo public reveals."""
+    if table is None:return c
+    use=_mask(use,len(c.trackers.error))
+    starts=use&(_get(after,'hp',side)>0)
     current=_get(after,'ability',side)
-    cure=starts&(_get(before,'status',side)!=0)&(_get(after,'status',side)==0)
+    status_cured=starts&(_get(before,'status',side)!=0)&(_get(after,'status',side)==0)
+    cure=status_cured
     if table.own_tempo is not None:
-        cure |= starts&table.own_tempo[current]&(_get(before,'confusion_counter',side)>0)
+        unconf=starts&table.own_tempo[current]&(_get(before,'confusion_counter',side)>0)
+        cure=cure|unconf
         # Fidelity patch B: Own Tempo's onUpdate removes a Baton-passed confusion (-end|X|confusion).
-        c=confusion_end(c,after,side,starts&table.own_tempo[current]&(_get(before,'confusion_counter',side)>0))
+        c=confusion_end(c,after,side,unconf)
     c=reveal_ability(c,after,side,cure)
+    return observe(c,after,status_cured)
+
+
+def entry(c,before,after,side,table,use):
+    """Combined single-entrant entry public hook (used by drag and direct unit callers)."""
+    c=entry_spikes(c,before,after,side,use)
+    if table is None:return c
+    c=entry_weather(c,before,after,side,table,use)
+    c=entry_intimidate(c,before,after,side,table,use)
+    c=entry_trace(c,before,after,side,table,use)
+    c=entry_cures(c,before,after,side,table,use)
     # Pressure's Gen3 start line is owner-only; never shared with the foe here.
     return c
 
