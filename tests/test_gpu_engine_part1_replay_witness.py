@@ -310,9 +310,6 @@ class PressureSpeciesWitness(unittest.TestCase):
         self.assertEqual(april, APRIL_PRESSURE_SPECIES)
         report = dict(april=sorted(april), december=sorted(december), only_april=sorted(april - december),
                       only_december=sorted(december - april))
-        out = os.environ.get('HELD_OUT')
-        if out:
-            Path(out, 'pressure_species.json').write_text(json.dumps(report, indent=1))
         print('PRESSURE_SPECIES', json.dumps(report))
         self.assertIn('dusclops', december)
 

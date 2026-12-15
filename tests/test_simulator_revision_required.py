@@ -108,7 +108,7 @@ class CountedPathRevisionTests(unittest.TestCase):
             (Path(root) / '.git' / 'HEAD').write_text(DECEMBER + '\n')
             self.assertEqual(require_checkout_simulator_revision(root, context='unit'), DECEMBER)
 
-    def test_the_held_simulator_roots_name_their_revision_without_a_git_program(self):
+    def test_the_configured_simulator_roots_name_their_revision_without_a_git_program(self):
         # The env's simulator roots, read as a machine with no git program reads them: the standard-library reader only.
         # April's root is a plain checkout; December's is a linked worktree (a gitdir file naming the shared repo).
         import os
