@@ -1818,8 +1818,9 @@ class PairObserver:
             # stream cache (boundaryRequests).
             source = (independent or {}).get('source') or 'absent'
             given = list((independent or {}).get('requests') or (None, None))
-            reconcile = ledger_record(self.w_ledgers, given, request_source=source,
-                                      reader_ingests=dict(P=self.p_captured))
+            # P is reconciled only when the run has P owners (--no-p runs have none; absence is not a missing ingest).
+            readers_in = {} if all(x is None for x in self.p_captured) else dict(P=self.p_captured)
+            reconcile = ledger_record(self.w_ledgers, given, request_source=source, reader_ingests=readers_in)
             self.ledger_records.append(dict(step=index, **reconcile))
         for seat in (0, 1):
             dev = None
