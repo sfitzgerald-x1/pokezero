@@ -3741,10 +3741,15 @@ class LocalShowdownSimulatorRevisionTest(unittest.TestCase):
                 self.assertEqual(dict(zip(rows["snorlax"].moves, rows["snorlax"].pp))["sleeptalk"], sleep_talk)
 
     def test_unregistered_checkout_revision_refuses(self) -> None:
-        from pokezero.belief import SimulatorRevisionError
+        # The replay parser reads its revision's replay-rule record when it is built, so an unregistered revision
+        # refuses there, by name, before the belief ledger is reached.
+        from pokezero.replay_rules import DESCRIBED_REVISIONS, ReplayRuleError
 
-        with self.assertRaises(SimulatorRevisionError):
+        with self.assertRaises(ReplayRuleError) as caught:
             self._env("0" * 40)
+        self.assertIs(type(caught.exception), ReplayRuleError)
+        self.assertEqual(str(caught.exception),
+                         f"unregistered simulator revision {'0' * 40!r}; described: {DESCRIBED_REVISIONS}")
 
     def test_unreadable_checkout_revision_refuses_to_start(self) -> None:
         # The env drives a simulator, so it must name the simulator's revision: an unreadable one refuses by name.
