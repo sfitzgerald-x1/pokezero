@@ -1,0 +1,961 @@
+{
+ "driver_sha256": "36a989adce8f10509208def7fb77e86d5d352eeb3e506c1a547bff9c64942c3f",
+ "mechanics_revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+ "node": {
+  "sha256": "81925c0995b5c1427b5d538e6a90ca2fdc4daffb786b09af749beaf7369d4e90",
+  "version": "v22.22.2"
+ },
+ "schema": "pokezero.a2.source_guard_witnesses.v1",
+ "witnesses": {
+  "ACQUIRED_PRESSURE_GAIN_TRANSFORM": {
+   "recording_sha256": "8486d6997041b3498fb19136050b21dfeab5787a72106597399d149a67c98e91",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT": {
+   "recording_sha256": "b90683c913e6bf38b6c36c316367e072a5af99b1d6101b00003d468f633c50dd",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "ACQUISITION_RESET": {
+   "recording_sha256": "ad56b6711c2d8def5673739db88e303d19a82c4d74bd99e80481ff6d87c9986f",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "CALLER_SLEEPTALK_FOE_CALL_PLAIN": {
+   "recording_sha256": "5b89d856990a0cd15d13822e66474920124e3bda066faaa980de0a08947f1fdc",
+   "seed": [
+    39825,
+    44524,
+    45686,
+    44711
+   ],
+   "setup": 0
+  },
+  "CALLER_SLEEPTALK_FOE_CALL_PRESSURE": {
+   "recording_sha256": "c18b44bca32c9d3e5b169c97e3966a8f6395387cf1491c1c55ed611f9f3e680c",
+   "seed": [
+    35058,
+    63042,
+    27479,
+    61070
+   ],
+   "setup": 0
+  },
+  "CALLER_SLEEPTALK_NONFOE_CALL_PLAIN": {
+   "recording_sha256": "7b228c046178347e2a0f0ac3829bea746774ac6399cc487bbbb311f87efa4b4f",
+   "seed": [
+    8624,
+    37098,
+    43428,
+    4807
+   ],
+   "setup": 0
+  },
+  "CALLER_SLEEPTALK_NONFOE_CALL_PRESSURE": {
+   "recording_sha256": "044069c5fca6c67d60e78edbde6b6ca6e8f3d8893e963ff1580009dc445c3f41",
+   "seed": [
+    8624,
+    37098,
+    43428,
+    4807
+   ],
+   "setup": 0
+  },
+  "CALLER_SLEEPTALK_ZERO_PP_PLAIN": {
+   "recording_sha256": "c9a06ba6d920fcf38c752e517effe8ea3ff789b0ea490e9172917497ccaab66b",
+   "seed": [
+    39825,
+    44524,
+    45686,
+    44711
+   ],
+   "setup": 0
+  },
+  "CALLER_SLEEPTALK_ZERO_PP_PRESSURE": {
+   "recording_sha256": "f54f28d14442343e517511f5cfc3597e1077202184846430c437438160492662",
+   "seed": [
+    35058,
+    63042,
+    27479,
+    61070
+   ],
+   "setup": 0
+  },
+  "CURSE_NONGHOST_PLAIN": {
+   "recording_sha256": "6550285e340df299076f3f50559ab2852a97bb491f9ffe61c05eac1650d342b0",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "CURSE_NONGHOST_PRESSURE": {
+   "recording_sha256": "8c0a6a91ced2d2c5c8f1d8515e4ef3009c5b6b2fcfdffbb78ebd0631a3dfc10f",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "DRAG_ORDINARY": {
+   "recording_sha256": "76721c5eb04729bb241d4428d3e125a4ee2f37f91464a28cb000ee7f0dd2098a",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "ENCORED": {
+   "recording_sha256": "dc02c8fa757303ae2c9ad99000e14362e0c3f412c08c5488227662eaf4f9ee52",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "ENCORED_CHOICEBAND": {
+   "recording_sha256": "00c58ae7f9c0a4ff5d44a602fe59a357c68bec064c5568997c8b06a57378e693",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "ENCORED_TRICK": {
+   "recording_sha256": "9717439b95052530712897af1434e2cc9f2588e54d96fb72675b0f92551fc1a4",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "FAILED_BEFORE_PAYMENT_ATTRACT": {
+   "recording_sha256": "8cacddfad78e6ffdc1b716d81a1f789df4d94ad0cff481d1b5c7457807f620fa",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "FAILED_BEFORE_PAYMENT_CONFUSION": {
+   "recording_sha256": "4223e664aee6d2fa443f6713dac179ac6f161e88c735c6e58309eb61d46a5092",
+   "seed": [
+    8624,
+    37098,
+    43428,
+    4807
+   ],
+   "setup": 0
+  },
+  "FAILED_BEFORE_PAYMENT_FLINCH": {
+   "recording_sha256": "2f0e3cbaca980c0fc0d0611ff38a1636c63199d027401480576318be8632b7f2",
+   "seed": [
+    20449,
+    47282,
+    14777,
+    19472
+   ],
+   "setup": 0
+  },
+  "FAILED_BEFORE_PAYMENT_FREEZE": {
+   "recording_sha256": "c3ae803a854982cb326dfc64fcf23156b3f1bc38777c86f0d17da79441778e05",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "FAILED_BEFORE_PAYMENT_PLAIN": {
+   "recording_sha256": "07d4c66ae2d58fdd3e068954f3c6b39b40c1c833a84bb24c35c7b0fab65294ae",
+   "seed": [
+    8624,
+    37098,
+    43428,
+    4807
+   ],
+   "setup": 0
+  },
+  "FAILED_BEFORE_PAYMENT_PRESSURE": {
+   "recording_sha256": "dc3cd04e64339cbbea3933df30b80790d7ade4c87829d6536a85410e885ba680",
+   "seed": [
+    8624,
+    37098,
+    43428,
+    4807
+   ],
+   "setup": 0
+  },
+  "FAILED_BEFORE_PAYMENT_TRUANT": {
+   "recording_sha256": "fabbcbd8ffd3e95540821194960ba1747ba233c15bbe1b1aedca49cce0f43353",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "FORCE_SWITCH": {
+   "recording_sha256": "ebb1ba129f637489e6086f9a19288a1c66dec5a949a16ba9918213a1755a78d8",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "HYPERBEAM_RECHARGE_PLAIN": {
+   "recording_sha256": "32ca3aedc1b0f3d372a26ca787bdc4611e9c3847b29ddfea2292e67fc1bdd881",
+   "seed": [
+    39825,
+    44524,
+    45686,
+    44711
+   ],
+   "setup": 0
+  },
+  "HYPERBEAM_RECHARGE_PRESSURE": {
+   "recording_sha256": "f44de9f6cc6d922dfaa596ce55f7894993cff0b53fd4851f99522cd5b79c4d96",
+   "seed": [
+    39825,
+    44524,
+    45686,
+    44711
+   ],
+   "setup": 0
+  },
+  "INTERRUPT_CONTACT": {
+   "recording_sha256": "5e6061d6f0c39a97c9e538f526e44db627fb1b3a7780001e321659abe0c8a5d9",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "INTERRUPT_CONTACT_LIQUIDOOZE": {
+   "recording_sha256": "dc00026427b773efc7425d33108def43dea3ff54f3435892a0d64d77e8b9af65",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "INTERRUPT_RECOIL_DESTINYBOND": {
+   "recording_sha256": "ee6092008c7625cb1ba61e578ac37710d9f54431a081d96a4bc85a1d40cbe442",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "INTERRUPT_RECOIL_EXPLOSION": {
+   "recording_sha256": "dd69a8d909e78eadab0245ef877cebed13fdd1c6e1998807aaa94a50ce14bfd4",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "INTERRUPT_RECOIL_PLAIN": {
+   "recording_sha256": "ed635d8980cc376c8efb11be4a7b051d459b2b62ca2e8f413cfeb18e72fc871b",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "INTERRUPT_RECOIL_PRESSURE": {
+   "recording_sha256": "5838410156b5b4bd5a2a87c7461a080a0f8a1b37ca6e44db812b247ec5fa57ba",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "INTERRUPT_RECOIL_SELFDESTRUCT": {
+   "recording_sha256": "ea901040980938f234acba71646ffc327379cc030bf4e859e7ab4c6db696a96b",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "INTERRUPT_RESIDUAL_POISON_BURN": {
+   "recording_sha256": "e342757edc7ef976c7c895e1883d8f519d856c69bc4c1dcc1564084fabe82213",
+   "seed": [
+    267,
+    47311,
+    49979,
+    26803
+   ],
+   "setup": 2
+  },
+  "INTERRUPT_RESIDUAL_POISON_LEECHSEED": {
+   "recording_sha256": "53546d4c49fff8aa8d20279d6a125c064eba77621667651aa0f56b7c3d4f9370",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "INTERRUPT_RESIDUAL_POISON_PERISHSONG": {
+   "recording_sha256": "339aba2e758b0c18fae49e738de613224578e04481ba3b0882971d3c1451cff9",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "INTERRUPT_RESIDUAL_POISON_PLAIN": {
+   "recording_sha256": "e4b54e0d23208ed903cbf0376c33f95cef55450e9760ed2d9d9e063ebde633b7",
+   "seed": [
+    267,
+    47311,
+    49979,
+    26803
+   ],
+   "setup": 2
+  },
+  "INTERRUPT_RESIDUAL_POISON_PRESSURE": {
+   "recording_sha256": "2d350e728093e8900f3fd9966a24f2df0dc6427e5bb270051f8f9eec192a7a60",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "INTERRUPT_RESIDUAL_POISON_WRAP": {
+   "recording_sha256": "dce5a695c22e969e6e1cca0f367e338b3b2132bf7a86ba030b294e8da8568ab8",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "INTERRUPT_RESIDUAL_WEATHER_PLAIN": {
+   "recording_sha256": "38f9d8afaedba2d07be6b9c2038b0283dc07370edc99849eb07a452cd9286aa5",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "INTERRUPT_RESIDUAL_WEATHER_PRESSURE": {
+   "recording_sha256": "e0103f751f6594af8de603d2e3680528bb0858b71d62a72663c8671c6c9e4249",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "MOVE_COST_ALLYTEAM_PLAIN": {
+   "recording_sha256": "3cc9f4b2ddec7736dd89be800af8df804fc400d33a6ae871fea75608d9528bf9",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "MOVE_COST_ALLYTEAM_PRESSURE": {
+   "recording_sha256": "6e7c1fbff0375e8010096b360b7abe0b3f71d22db0d91a89c30174599ded27e9",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "MOVE_COST_HIDDENPOWER_PLAIN": {
+   "recording_sha256": "62bfda588522ccf39fbfc59b94b87a3b78d91cf59f1c9e63b2ab05e5cdb0d88a",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "MOVE_COST_HIDDENPOWER_PRESSURE": {
+   "recording_sha256": "c692724e04e62e4b99be54ca701ff575894424b467d759d56dc1521362039331",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "MOVE_COST_MUSTPRESSURE_PLAIN": {
+   "recording_sha256": "b625a1f61e2dab69e68ce8da6ad0a2f07d6764939e3f1f03b511bfcfa361a594",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "MOVE_COST_MUSTPRESSURE_PRESSURE": {
+   "recording_sha256": "10d0efceaaa428e0f1f5f54d0f89e9500f51f8f23440c04e574e1c12c1f620a1",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "MOVE_COST_RETURN_PLAIN": {
+   "recording_sha256": "e986cf305090e1eff8c728d99f1c88353624c34db237563a994e01cc7276caa2",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "MOVE_COST_RETURN_PRESSURE": {
+   "recording_sha256": "68a654fd5e800c5520c1e8e0263f2d92316900fe531a3bc216c0bc9451ad759e",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "MOVE_COST_SELF_PLAIN": {
+   "recording_sha256": "7d8931390ca8baf3fac4af6f7fa344db46cb009bf8a152bd6c1c39ff33a82b35",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "MOVE_COST_SELF_PRESSURE": {
+   "recording_sha256": "c9b6f7aecdbe3af40c6cbc0af0a980fee3b054f04778567c3c6f5667131c7fd6",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "MOVE_COST_TARGET_PLAIN": {
+   "recording_sha256": "6529b99b467c0eaa6fbd052b496f87f5267bee95e5ad7beea250c0bfd49b055c",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "MOVE_COST_TARGET_PRESSURE": {
+   "recording_sha256": "2d350e728093e8900f3fd9966a24f2df0dc6427e5bb270051f8f9eec192a7a60",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "OWN_TRACE_THEN_FOE_TRANSFORM": {
+   "recording_sha256": "dacfc48e5c31572c675f258b9b34ab1d885bd9fa68f4e16a3a2a530e3abad2ac",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "OWN_TRANSFORM_DRAGGED_PLAIN": {
+   "recording_sha256": "4c034e8326a4e745371c342c2fdcca94c7effa27c5b85590e6329f150b34d9cb",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "OWN_TRANSFORM_DRAGGED_PRESSURE": {
+   "recording_sha256": "45a208f9cedb1d4d766635bc9927aab34f7772520324c20dcd29e0650c40dedd",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "OWN_TRANSFORM_ONCE_PLAIN": {
+   "recording_sha256": "d2f7273a234ff7c9ce8cab27fb57c5e26ee6338b860988a6fed19d7f69fd3e6d",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "OWN_TRANSFORM_ONCE_PRESSURE": {
+   "recording_sha256": "ae41432d15ff25bf608e2202e3a448b4ffa8699f9f43bb43cbb96ac855c04f73",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "OWN_TRANSFORM_RECOPY": {
+   "recording_sha256": "04e7a740682989a3f093482cf56a6fa92305f9752b47e257a0d81c7634e71f24",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "OWN_TRANSFORM_RECOPY_RESTORE": {
+   "recording_sha256": "b61853e8abf4ef03338c6e4262de4465b8de7d9cd8e2bee92afce015e5fcc4ac",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "PAID_BUT_FAILED_FLASHFIRE": {
+   "recording_sha256": "5334ec2862de95a5e8ed0b089413ed9f961e6808cc3b92acb87c040387add9c8",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "PAID_BUT_FAILED_FOCUSPUNCH": {
+   "recording_sha256": "ee890cd8beb40797ad4b7cbe03b1a7149570a1f39ea6d3cd3ae612643e9a3a2f",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "PAID_BUT_FAILED_IMMUNITY": {
+   "recording_sha256": "5403e8c6d91db69ee7b9f1857aca5e551ca0be50354fd325df994cb4169eb2e2",
+   "seed": [
+    39825,
+    44524,
+    45686,
+    44711
+   ],
+   "setup": 0
+  },
+  "PAID_BUT_FAILED_INSOMNIA": {
+   "recording_sha256": "a55b512a187ac4d4d3176fee3ede19e6f5d5434c0627aec3347bae56a6a97fed",
+   "seed": [
+    39825,
+    44524,
+    45686,
+    44711
+   ],
+   "setup": 0
+  },
+  "PAID_BUT_FAILED_LEVITATE": {
+   "recording_sha256": "7c3cb7e6a7542e3ac9217bc0d53c33c10e857526dfa9973d2300edd11572bd0d",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "PAID_BUT_FAILED_LIMBER": {
+   "recording_sha256": "293659f01baef65c76d1300f072c2251f9224d1f407a49825e31e825663e325b",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "PAID_BUT_FAILED_PLAIN": {
+   "recording_sha256": "36062055010da8bc0f2f106377739f68bc132dd90877d64b476b8e8e78fc5af2",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "PAID_BUT_FAILED_PRESSURE": {
+   "recording_sha256": "db95bffeee0258bd0f38a1c5e06c002d6f819c951d16fbe5bf8397fc281d899d",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "PAID_BUT_FAILED_SOUNDPROOF": {
+   "recording_sha256": "8fbb6e3d05353c5d1080a9045576cafd0e1a79b3a7348576266eb888596f9b3f",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "PAID_BUT_FAILED_STICKYHOLD": {
+   "recording_sha256": "cb42a0d79435e420c18b37f6c5bbd93c40b78735423182c1d1946f717f501abe",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "PAID_BUT_FAILED_SUCTIONCUPS": {
+   "recording_sha256": "578576bbedaeb5d8469abff16b39bbeb12853527f7157763ab2999eb3a6acae4",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "PAID_BUT_FAILED_VITALSPIRIT": {
+   "recording_sha256": "3a82eaca03d5038261a6a5584a80dafd31df0bbe6837dfbcf7cb588990aa2e1f",
+   "seed": [
+    39825,
+    44524,
+    45686,
+    44711
+   ],
+   "setup": 0
+  },
+  "PAID_BUT_FAILED_VOLTABSORB": {
+   "recording_sha256": "d60196ebec1d4db25dd1c706e7f82e3fdf4f86571d9303c47aa71eb2908c91c0",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "PAID_BUT_FAILED_WATERABSORB": {
+   "recording_sha256": "94e3eb47c6b33e50faa5fe3372dc5d9ba30a5dd7a5795320a5ec0edcf727c083",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "PAID_BUT_FAILED_WATERVEIL": {
+   "recording_sha256": "4cbe1d6c9eaaffae54aac25952c51e1cdeed15e597162248dad085a54fe73b0f",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "PAID_BUT_FAILED_WONDERGUARD": {
+   "recording_sha256": "c9c0e72a92dc19f25cd8b14e9ffb16187060712d0b42a30f8764a165ae430dfb",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "PRESSURE_ACROSS_OWNER_SWAP": {
+   "recording_sha256": "c62ac63c9e2032c05f2ce112a0f2a6b3478672d1f60a173ad5f812ab8f9cfcf5",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "PRESSURE_FOE_HOLDER": {
+   "recording_sha256": "2d350e728093e8900f3fd9966a24f2df0dc6427e5bb270051f8f9eec192a7a60",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "PRESSURE_FOE_NONHOLDER": {
+   "recording_sha256": "6529b99b467c0eaa6fbd052b496f87f5267bee95e5ad7beea250c0bfd49b055c",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "PURSUIT_SWITCH_PLAIN": {
+   "recording_sha256": "29e7f1bddc0b75dac7209a28bd99f100c24a35eb755112fc3587169238b8865b",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "PURSUIT_SWITCH_PRESSURE": {
+   "recording_sha256": "e1a27523a61a1165c4634b1fc474f27ff727248048b7d4423d84a1a409576ccc",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "REENTRY_PLAIN": {
+   "recording_sha256": "c9da6e63a6980a95e7873aef89d953fa6c6a20219cfdb6db2c25a90af2432ed1",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "REENTRY_PRESSURE": {
+   "recording_sha256": "6b0a8f23d1e03f7bcb6c7f13b083dd1fea626e0ee6cdabd1c148b74b93c65b5a",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "SELF_EXIT_BATONPASS_PLAIN": {
+   "recording_sha256": "6a46e03fda5071ecf641c905b6f6020f5aa691ec6e21bbc7e366e672d5df5809",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "SELF_EXIT_BATONPASS_PRESSURE": {
+   "recording_sha256": "9999b9741f2acdf446099c8a76f411c3f53c15c4708f1476bf88d1d362111b4b",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "SOLARBEAM_CHARGE_INTERRUPTED_PLAIN": {
+   "recording_sha256": "7d2b108cfeafe7bba183754f838a02cd36fc7bc10bb55231e6c70bd385422344",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "SOLARBEAM_CHARGE_INTERRUPTED_PRESSURE": {
+   "recording_sha256": "de6112d49b33d83c1f50add289f026873a1b57e691efae2ffd1a3a77ff25e824",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "SOLARBEAM_CHARGE_PLAIN": {
+   "recording_sha256": "0170d5ff6f277b6556223386652c5347108f8d85cbdb30b3e8c9fc3f92879bb1",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "SOLARBEAM_CHARGE_PRESSURE": {
+   "recording_sha256": "a8205de0ec158bce8caea6ab902b59afa1638b42fd7f3e24ce4c457e8c91c8e7",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "SOLARBEAM_SUN_PLAIN": {
+   "recording_sha256": "6166f9d0f469cb8fa74665b810147801edcde1f1327ee4953f55bb6f26809272",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "SOLARBEAM_SUN_PRESSURE": {
+   "recording_sha256": "d3ec661b7f081824bfdf408fd7446d16c3c07e7ab0fc591bb8b8c35e2f1b352e",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "STRUGGLE_CHOICEBAND": {
+   "recording_sha256": "7bcb99ef01d839f231100a8a9bc612f5db2f60f0a8fd5c50d9c36251c9dcf265",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "STRUGGLE_PLAIN": {
+   "recording_sha256": "19df09d030ae8b2c64ea9a9dd6b0598f651988c50c5806b2732b3fbbe20f5b24",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "STRUGGLE_PRESSURE": {
+   "recording_sha256": "b9fd99787cad8aa453ecee6d2f5df0ff22b465c7ad6190ad3ca5aed195c7af3e",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "TRACE_PRESSURE": {
+   "recording_sha256": "4dd1cbd911c7b71d445ceea4cf7ded7dabc027068d080e2b22883c59f06301c2",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  },
+  "WAIT": {
+   "recording_sha256": "05f139802ff5c28c0bf3ba58690f1dd60ff20163e24625298e6149c868addcaf",
+   "seed": [
+    44919,
+    48858,
+    24724,
+    26723
+   ],
+   "setup": 0
+  }
+ }
+}
