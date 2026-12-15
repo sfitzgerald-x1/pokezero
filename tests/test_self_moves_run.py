@@ -308,8 +308,10 @@ class ServingEndpointTests(unittest.TestCase):
                 return dict(path=str(root / name), sha256=hashlib.sha256(blob).hexdigest())
             category = artifact('vocabulary.json', dict(tokens=list(vocabulary.tokens), oov_buckets=vocabulary.oov_buckets,
                                                         aliases=dict(vocabulary.aliases)))
-            runtime = artifact('runtime.json', dict(showdown=dict(root='/unit/showdown', node=dict(path='/unit/node'),
-                compiled_tree_sha256='d' * 64), category_vocabulary=category))
+            from pokezero import rulesets
+            pinned_tree = rulesets.of(None, None).simulator_compiled_tree_sha256
+            runtime = artifact('runtime.json', dict(showdown=dict(root='/unit/showdown', commit=champion.showdown_revision,
+                node=dict(path='/unit/node'), compiled_tree_sha256=pinned_tree), category_vocabulary=category))
             protocol = dict(runtime=runtime, label_vocabulary_sha256='e' * 64, deterministic=True,
                             model_sha256=run._sha({'model': model_sha}))
             request = SimpleNamespace(archive_path=str(root / 'actor.npz'), snapshot=SimpleNamespace(archive_sha256='w' * 64,
@@ -328,7 +330,7 @@ class ServingEndpointTests(unittest.TestCase):
                       # the unit root stands at the champion contract's simulator revision (no git process)
                       mock.patch('pokezero.local_showdown.checkout_simulator_revision',
                                  return_value=champion.showdown_revision),
-                      mock.patch.object(evaluation.subprocess, 'check_output', return_value=json.dumps({'sha256': 'd' * 64})),
+                      mock.patch.object(evaluation.subprocess, 'check_output', return_value=json.dumps({'sha256': pinned_tree})),
                       mock.patch('pokezero.randbat.load_gen3_randbat_source_cached', return_value=f.source),
                       mock.patch('pokezero.dex.load_showdown_dex_cached', return_value=f.catalog.dex),
                       # The inert '/unit/showdown' root has no checkout: name the revision its HEAD would carry.
