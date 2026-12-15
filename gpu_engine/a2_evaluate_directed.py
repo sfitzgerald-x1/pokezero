@@ -965,6 +965,21 @@ def _check_ingest_monotonicity(unit_name: str, ordered_rows: list[dict[str, Any]
             prev[key] = ing
 
 
+def _valid_request_sha256s(req_obj) -> tuple[str | None, ...]:
+    """The exact cryptographic sha256(s) of a simulator request object: canonical JSON sha256
+    (`a2_lower_w.canonical_request_sha256`) and the runner's `row_v2` canonical-line digest."""
+    from .a2_lower_w import canonical_request_sha256
+    from . import a2_records as R
+    import hashlib
+    if req_obj is None:
+        return (None,)
+    canon = canonical_request_sha256(req_obj)
+    runner_sha = hashlib.sha256(
+        R.canonical_line(json.dumps(req_obj, sort_keys=True, separators=(',', ':'))).encode('utf-8')
+    ).hexdigest()
+    return (canon, runner_sha)
+
+
 def _check_row_stage1(
     row: dict[str, Any],
     boundary: dict[str, Any] | None,
@@ -977,7 +992,6 @@ def _check_row_stage1(
 ) -> None:
     """Independently check Stage 1 on one row: sim vs boundary request, Frames disposition, errors,
     advancement, book disposition, prepass consistency, and action mappings."""
-    from .a2_lower_w import canonical_request_sha256
     from .a2_records import sim_seat
 
     where = f"{row['unit']}/{row['step']}/{row['seat']}"
@@ -990,12 +1004,12 @@ def _check_row_stage1(
         reqs = boundary.get('requests') or (None, None)
         req_obj = reqs[seat]
         s_req, s_wait, s_fs, s_kind = sim_seat(req_obj)
-        s_sha = canonical_request_sha256(req_obj)
+        valid_shas = _valid_request_sha256s(req_obj)
         if (sim['requested'] != s_req or sim['wait'] != s_wait
                 or sim['force_switch'] != s_fs or sim['kind'] != s_kind
-                or sim['request_sha256'] != s_sha):
+                or sim['request_sha256'] not in valid_shas):
             f.fail('STAGE1_SIM_MISMATCH', where,
-                   f"row sim ({sim['requested']},{sim['wait']},{sim['force_switch']},{sim['kind']}) "
+                   f"row sim ({sim['requested']},{sim['wait']},{sim['force_switch']},{sim['kind']},sha={sim['request_sha256']}) "
                    f"!= boundary ({s_req},{s_wait},{s_fs},{s_kind})")
 
     # 2. Check ledger-prefixed stage1_diffs on a COMPARED row even if ledgers.jsonl wasn't present.
