@@ -123,12 +123,19 @@ def synthetic_v3_battle(holder=True):
     lines = ['|start', '|switch|p1a: Ours|Ours, L80|100/100', f'|switch|p2a: Foe|{foe[0]}, L80|100/100', '|turn|1',
              '|request|' + json.dumps(r1, sort_keys=True), '|move|p1a: Ours|Body Slam|p2a: Foe', '|-damage|p2a: Foe|50/100',
              '|-damage|p1a: Ours|0 fnt', '|faint|p1a: Ours', '|request|' + json.dumps(r2, sort_keys=True)]
+    trace = []
+    for idx, _ in enumerate(lines):
+        trace.append({'seq': len(trace), 'kind': 'line', 'at': idx})
+        if idx == 4:
+            trace.append({'seq': len(trace), 'kind': 'request', 'side': 'p1', 'boundary': 0})
+        elif idx == 9:
+            trace.append({'seq': len(trace), 'kind': 'request', 'side': 'p1', 'boundary': 1})
     result = {'sets': {'p1': sets_p1, 'p2': [{'name': 'Foe', 'species': foe[0], 'level': 80, 'ability': foe[1],
                                               'item': 'leftovers', 'gender': 'N', 'moves': ['surf']}]},
               'lines': lines, 'raw_lines': lines, 'errors': [], 'events': [], 'log': lines, 'choices': [],
-              'seed': [1, 2, 3, 4], 'trace': [], 'tweaks': {},
-              'boundaries': [{'line': 4, 'raw_line': 4, 'request': r1, 'truth': truth(0)},
-                             {'line': 9, 'raw_line': 9, 'request': r2, 'truth': truth(charge)}]}
+              'seed': [1, 2, 3, 4], 'trace': trace, 'tweaks': {},
+              'boundaries': [{'line': 4, 'raw_line': 4, 'at': 4, 'request': r1, 'truth': truth(0)},
+                             {'line': 9, 'raw_line': 9, 'at': 9, 'request': r2, 'truth': truth(charge)}]}
     return job, result, rows_by_vid
 
 
