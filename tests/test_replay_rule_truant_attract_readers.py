@@ -22,6 +22,7 @@ import subprocess
 import unittest
 
 from pokezero import replay_rules as rr
+from tests import replay_rule_witness as W
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -608,92 +609,119 @@ class InfatuationSourceTests(unittest.TestCase):
             self.assertNotIn('hazard_ko_source_cleanup', source, path)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 @functools.lru_cache(maxsize=None)
-def invariance_inputs():
-    """One fixed set of module inputs, the same at both checkouts: every recorded Attract boundary from BOTH simulators
-    (active slots, hp, and the infatuated holders), deduplicated and sorted."""
-    rows = set()
-    for revision in REVISIONS:
-        for run in family(revision, 'attract'):
-            for boundary in run['boundaries']:
-                act = tuple(int(boundary['sides'][s]['active']) for s in (0, 1))
-                hp = tuple(tuple(int(m['hp']) for m in boundary['sides'][s]['mons'])
-                           + (0,) * (6 - len(boundary['sides'][s]['mons'])) for s in (0, 1))
-                holders = tuple(sorted((s, k) for s in (0, 1) for k, m in enumerate(boundary['sides'][s]['mons'])
-                                       if m['attract_source'] is not None))
-                rows.add((act, hp, holders))
-    return tuple(sorted(rows))
+def runs_at(checkout):
+    """{scenario name: run} from the witness driver at this checkout (whatever its revision)."""
+    out = subprocess.run(['node', str(WITNESS), str(checkout), str(SCENARIOS)], capture_output=True, text=True,
+                         check=True, timeout=600)
+    return {run['name']: run for run in json.loads(out.stdout)['scenarios']}
 
 
-def _attract_state(act, hp, holders):
+DISCRIMINATING = 'attract_switch_spikes_ko_source_returns'   # Skarmory infatuated by Clefable, which later returns
+HOLDER, SOURCE = (1, 0), (0, 0)                             # (side, original slot): Skarmory and Clefable
+
+
+def _raw_attract(run):
+    """The simulator's own record over the whole run: every infatuation and its recorded source, per boundary."""
+    return tuple(tuple((s, k, tuple(m['attract_source'])) for s in (0, 1)
+                       for k, m in enumerate(b['sides'][s]['mons']) if m['attract_source'] is not None)
+                 for b in run['boundaries'])
+
+
+def _infatuated_boundary(run):
+    """The first boundary where the holder is infatuated by the opposing active: the public bag shows the bit there."""
+    for b in run['boundaries']:
+        if tuple(b['sides'][HOLDER[0]]['mons'][HOLDER[1]]['attract_source'] or ()) == SOURCE:
+            return b
+    raise AssertionError('the discriminating scenario never infatuates the holder')
+
+
+def _bag_state(boundary, *, source_hp=None):
+    """The engine state a world builder writes from that boundary's public bag: actives, hp, and the ATTRACT bit."""
     import jax.numpy as jnp
-    from tests.test_gpu_engine_device_public_hooks import state
     from gpu_engine.state import ATTRACT
+    from tests.test_gpu_engine_device_public_hooks import state
     s = state(1)
-    volatile = jnp.zeros((1, 2, 6), jnp.uint32)
-    for side, slot in holders:
-        volatile = volatile.at[0, side, slot].set(jnp.uint32(ATTRACT))
+    act = [int(boundary['sides'][side]['active']) for side in (0, 1)]
+    hp = [[int(m['hp']) for m in boundary['sides'][side]['mons']] + [0] * (6 - len(boundary['sides'][side]['mons']))
+          for side in (0, 1)]
+    if source_hp is not None:
+        hp[SOURCE[0]][SOURCE[1]] = source_hp
     hp = jnp.asarray([hp], jnp.int32)
+    volatile = jnp.zeros((1, 2, 6), jnp.uint32).at[0, HOLDER[0], HOLDER[1]].set(jnp.uint32(ATTRACT))
     return s._replace(active=jnp.asarray([act], jnp.int32), hp=hp, max_hp=jnp.maximum(hp, 1), volatile=volatile)
 
 
-def _at_checkout(checkout, function):
-    """Run `function` with both simulator-root variables naming this checkout."""
-    from unittest.mock import patch
-    with patch.dict(os.environ, {'POKEZERO_SHOWDOWN_ROOT': str(checkout), 'POKEZERO_ENGINE_SHOWDOWN_ROOT': str(checkout)}):
-        return function()
+def _record(checkout):
+    run = runs_at(checkout)[DISCRIMINATING]
+    return _raw_attract(run), _infatuated_boundary(run)
 
 
-@unittest.skipUnless(_have(APRIL) and _have(DECEMBER), 'needs the April and December simulator checkouts')
+def _no_source():
+    return [[-1] * 6 for _ in range(2)]
+
+
 class RevisionInvarianceTests(unittest.TestCase):
-    """hazard_ko_source_cleanup's two registered revision-invariant sites: the same inputs give identical outputs
-    against the April and the December simulator checkout (the clean-up timing itself is the simulators' and the engine
-    step's; these sites only fold the engine's bit)."""
+    """hazard_ko_source_cleanup's two registered revision-invariant sites, on a case where the simulators differ: at
+    April the infatuation ends at the Update after Clefable's switch; at December it survives Shedinja's Spikes
+    knock-out into the following turns (the raw records differ). Each site reads the same public bag at both
+    checkouts and gives the same output, which equals the independently expected one; a genuine change of input
+    (the source fainted, or the holder fainted) changes it."""
 
+    @W.revision_invariant_witness('gpu_engine/phase_d_protocol_world.py', 'gpu_engine.attract_world_source.bind_state')
     def test_protocol_world_binding_is_identical_at_both_revisions(self):
         import numpy as np
         from gpu_engine import attract_world_source
-        from tests.replay_rule_invariance import assert_identical_at_both_revisions
-        # The site: the protocol world's last state change binds every ATTRACT bit's source with bind_state.
-        source = (ROOT / 'gpu_engine/phase_d_protocol_world.py').read_text()
-        self.assertEqual(source.count('attract_world_source.bind_state(physical)'), 1)
 
-        def produce(revision, checkout):
-            def run():
-                out = []
-                for row in invariance_inputs():
-                    try:
-                        out.append(np.asarray(attract_world_source.bind_state(_attract_state(*row)).attract_source).tolist())
-                    except ValueError as error:
-                        out.append(str(error))
-                return out
-            return _at_checkout(checkout, run)
+        def call(fn, state):
+            try:
+                return fn(state)
+            except ValueError as error:      # the site refuses by name
+                return str(error)
 
-        outputs = assert_identical_at_both_revisions(self, produce)
-        self.assertIn(attract_world_source.AMBIGUOUS, outputs)            # the inputs reach both outcomes
-        self.assertTrue(any(not isinstance(o, str) and max(map(max, o[0])) >= 0 for o in outputs))
+        def record(revision, checkout):
+            raw, boundary = _record(checkout)
+            return raw, _bag_state(boundary)
 
+        expected = _no_source(); expected[HOLDER[0]][HOLDER[1]] = SOURCE[1]   # Skarmory's source: Clefable, slot 0
+        _, boundary = _record(simulator_checkouts_any())
+        return W.RevisionInvariantCase(
+            function=attract_world_source.bind_state, record=record, expected=[expected],
+            control_input=_bag_state(boundary, source_hp=0),
+            control_expected=attract_world_source.AMBIGUOUS,
+            call=call, view=lambda out: out if isinstance(out, str) else np.asarray(out.attract_source).tolist())
+
+    @W.revision_invariant_witness('gpu_engine/engine_device_public_hooks.py',
+                                  'gpu_engine.engine_device_public_hooks.derived_volatiles')
     def test_device_public_attract_bag_is_identical_at_both_revisions(self):
         import jax.numpy as jnp
         import numpy as np
         from gpu_engine import engine_device_public_hooks as hooks
-        from tests.replay_rule_invariance import assert_identical_at_both_revisions
         from tests.test_gpu_engine_device_public_hooks import tables
         column = hooks.VOLATILE_NAMES.index('attract')
 
-        def produce(revision, checkout):
-            def run():
-                out = []
-                for row in invariance_inputs():
-                    s = _attract_state(*row)
-                    c = hooks.derived_volatiles(hooks.initialize(s, tables()), s, jnp.ones(1, bool))
-                    out.append(np.asarray(c.trackers.public_volatiles)[0, :, :, column].tolist())
-                return out
-            return _at_checkout(checkout, run)
+        def site_input(state):
+            return hooks.initialize(state, tables()), state, jnp.ones(1, bool)
 
-        outputs = assert_identical_at_both_revisions(self, produce)
-        self.assertTrue(any(any(any(side) for side in o) for o in outputs))   # some bag shows the bit
+        def record(revision, checkout):
+            raw, boundary = _record(checkout)
+            return raw, site_input(_bag_state(boundary))
+
+        expected = [[False] * 6, [False] * 6]; expected[HOLDER[0]][HOLDER[1]] = True
+        _, boundary = _record(simulator_checkouts_any())
+        holder_fainted = _bag_state(boundary)
+        holder_fainted = holder_fainted._replace(hp=holder_fainted.hp.at[0, HOLDER[0], HOLDER[1]].set(0))
+        return W.RevisionInvariantCase(
+            function=hooks.derived_volatiles, record=record, expected=expected,
+            control_input=site_input(holder_fainted), control_expected=[[False] * 6, [False] * 6],
+            call=lambda fn, x: fn(*x),
+            view=lambda c: np.asarray(c.trackers.public_volatiles)[0, :, :, column].tolist())
+
+
+def simulator_checkouts_any():
+    """One described checkout (the controls are built from the same boundary, which both simulators record alike)."""
+    return next(iter(W.simulator_checkouts().values()))
+
+
+if __name__ == '__main__':
+    unittest.main()
