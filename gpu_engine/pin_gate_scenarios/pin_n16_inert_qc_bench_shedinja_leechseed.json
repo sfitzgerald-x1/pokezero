@@ -1,0 +1,398 @@
+{
+  "schema": "pokezero.effect_probe.scenario.v1",
+  "move": "pin_n16_inert_qc_bench_shedinja_leechseed",
+  "pin_cause": "inert_quick_claw_bench",
+  "note": "Group C (BROKEN INERT_QUICK_CLAW_ROLL): Bench Shedinja (1 HP, Spe 90, Quick Claw) is NEVER active on any endTurn; enters T5 vs 57-HP Leech-Seeded Snorlax (Spe 96) who uses Leech Seed -> T5 Residual flips Snorlax FAINTED(0 HP)/Shedinja ALIVE(1 HP) [quickClawRoll=false] vs Snorlax ALIVE(58 HP)/Shedinja FAINTED(0 HP) [quickClawRoll=true], while chance_hooks audits INERT_QUICK_CLAW_ROLL and effect_probe reports EXACT.",
+  "teams": [
+    [
+      {
+        "species": "Snorlax",
+        "level": 100,
+        "ability": "Immunity",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "leechseed",
+          "splash",
+          "tackle",
+          "protect"
+        ]
+      },
+      {
+        "species": "Snorlax",
+        "level": 100,
+        "ability": "Immunity",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "roar",
+          "whirlwind",
+          "bodyslam"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "",
+        "nature": "Serious",
+        "gender": "N",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "spikes",
+          "peck",
+          "protect"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "surf",
+          "earthquake",
+          "protect"
+        ]
+      },
+      {
+        "species": "Metagross",
+        "level": 75,
+        "ability": "Clear Body",
+        "item": "",
+        "nature": "Serious",
+        "gender": "N",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "meteormash",
+          "earthquake",
+          "protect"
+        ]
+      }
+    ],
+    [
+      {
+        "species": "Alakazam",
+        "level": 88,
+        "ability": "Synchronize",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "leechseed",
+          "seismictoss",
+          "splash",
+          "protect"
+        ]
+      },
+      {
+        "species": "Shedinja",
+        "level": 100,
+        "ability": "Wonder Guard",
+        "item": "Quick Claw",
+        "nature": "Serious",
+        "gender": "N",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 5
+        },
+        "moves": [
+          "splash",
+          "tackle",
+          "protect",
+          "scratch"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "",
+        "nature": "Serious",
+        "gender": "N",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "spikes",
+          "peck",
+          "protect"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "surf",
+          "earthquake",
+          "protect"
+        ]
+      },
+      {
+        "species": "Metagross",
+        "level": 75,
+        "ability": "Clear Body",
+        "item": "",
+        "nature": "Serious",
+        "gender": "N",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "meteormash",
+          "earthquake",
+          "protect"
+        ]
+      }
+    ]
+  ],
+  "script": [
+    [
+      "move 2",
+      "move 1"
+    ],
+    [
+      "move 2",
+      "move 2"
+    ],
+    [
+      "move 2",
+      "move 2"
+    ],
+    [
+      "move 2",
+      "move 3"
+    ],
+    [
+      "move 1",
+      "switch 2"
+    ]
+  ],
+  "axes": [],
+  "expect": {
+    "exact": true
+  }
+}

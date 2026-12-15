@@ -1,0 +1,395 @@
+{
+  "schema": "pokezero.effect_probe.scenario.v1",
+  "move": "pin_n16_inert_update_cure_lum",
+  "pin_cause": "inert_update_speed_cure",
+  "note": "Group H (Lead INERT #3b): Equal-Speed Snorlax (96, Immunity, Lum Berry) vs Snorlax (96, Immunity, Lum Berry): p1 Thunder Wave paralyzes p2 -> U(move) ties [p1(96), p2(96)] while Lum cures paralysis!",
+  "teams": [
+    [
+      {
+        "species": "Snorlax",
+        "level": 100,
+        "ability": "Immunity",
+        "item": "Lum Berry",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "thunderwave",
+          "bodyslam",
+          "protect"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "",
+        "nature": "Serious",
+        "gender": "N",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "spikes",
+          "peck",
+          "protect"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "surf",
+          "earthquake",
+          "protect"
+        ]
+      },
+      {
+        "species": "Metagross",
+        "level": 75,
+        "ability": "Clear Body",
+        "item": "",
+        "nature": "Serious",
+        "gender": "N",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "meteormash",
+          "earthquake",
+          "protect"
+        ]
+      },
+      {
+        "species": "Blissey",
+        "level": 75,
+        "ability": "Serene Grace",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "seismictoss",
+          "softboiled",
+          "protect"
+        ]
+      }
+    ],
+    [
+      {
+        "species": "Snorlax",
+        "level": 100,
+        "ability": "Immunity",
+        "item": "Lum Berry",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "thunderwave",
+          "bodyslam",
+          "protect"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "",
+        "nature": "Serious",
+        "gender": "N",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "spikes",
+          "peck",
+          "protect"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "surf",
+          "earthquake",
+          "protect"
+        ]
+      },
+      {
+        "species": "Metagross",
+        "level": 75,
+        "ability": "Clear Body",
+        "item": "",
+        "nature": "Serious",
+        "gender": "N",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "meteormash",
+          "earthquake",
+          "protect"
+        ]
+      },
+      {
+        "species": "Blissey",
+        "level": 75,
+        "ability": "Serene Grace",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "seismictoss",
+          "softboiled",
+          "protect"
+        ]
+      }
+    ]
+  ],
+  "script": [
+    [
+      "move 2",
+      "move 1"
+    ],
+    [
+      "move 3",
+      "move 3"
+    ]
+  ],
+  "axes": [
+    {
+      "name": "move_tie",
+      "field": "draws.0.0",
+      "values": [
+        0,
+        1
+      ]
+    }
+  ],
+  "expect": {
+    "exact": true
+  }
+}

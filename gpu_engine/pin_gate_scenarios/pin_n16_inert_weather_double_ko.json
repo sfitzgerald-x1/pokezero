@@ -1,0 +1,419 @@
+{
+  "schema": "pokezero.effect_probe.scenario.v1",
+  "move": "pin_n16_inert_weather_double_ko",
+  "pin_cause": "inert_weather_tie",
+  "note": "Group H (INERT attack): Equal-Speed L50 Abras (both 96 Spe, both 1 HP) simultaneously KO'd by Sandstorm in eachEvent('Weather') -> tests INERT_EACH_EVENT_TIE (Weather) faint order and winner.",
+  "teams": [
+    [
+      {
+        "species": "Linoone",
+        "level": 84,
+        "ability": "Pickup",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "seismictoss",
+          "protect",
+          "recover"
+        ]
+      },
+      {
+        "species": "Abra",
+        "level": 50,
+        "ability": "Synchronize",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 0,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 2
+        },
+        "moves": [
+          "splash",
+          "tackle",
+          "protect",
+          "seismictoss"
+        ]
+      },
+      {
+        "species": "Tyranitar",
+        "level": 1,
+        "ability": "Sand Stream",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "tackle",
+          "protect",
+          "rockslide"
+        ]
+      },
+      {
+        "species": "Snorlax",
+        "level": 100,
+        "ability": "Immunity",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "bodyslam",
+          "protect",
+          "tackle"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "",
+        "nature": "Serious",
+        "gender": "N",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "spikes",
+          "peck",
+          "protect"
+        ]
+      }
+    ],
+    [
+      {
+        "species": "Abra",
+        "level": 50,
+        "ability": "Synchronize",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 0,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 2
+        },
+        "moves": [
+          "splash",
+          "tackle",
+          "protect",
+          "seismictoss"
+        ]
+      },
+      {
+        "species": "Alakazam",
+        "level": 84,
+        "ability": "Synchronize",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "seismictoss",
+          "protect",
+          "recover"
+        ]
+      },
+      {
+        "species": "Weezing",
+        "level": 100,
+        "ability": "Levitate",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "explosion",
+          "splash",
+          "spikes",
+          "protect"
+        ]
+      },
+      {
+        "species": "Snorlax",
+        "level": 100,
+        "ability": "Immunity",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "bodyslam",
+          "protect",
+          "tackle"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "",
+        "nature": "Serious",
+        "gender": "N",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "spikes",
+          "peck",
+          "protect"
+        ]
+      }
+    ]
+  ],
+  "script": [
+    [
+      "move 2",
+      "move 1"
+    ],
+    [
+      "switch 2",
+      "switch 2"
+    ],
+    [
+      "move 1",
+      "move 2"
+    ],
+    [
+      "switch 3",
+      "switch 3"
+    ],
+    [
+      "move 1",
+      "move 1"
+    ],
+    [
+      "switch 2",
+      "switch 1"
+    ],
+    [
+      "switch 4",
+      "switch 4"
+    ],
+    [
+      "move 2",
+      "move 2"
+    ]
+  ],
+  "axes": [
+    {
+      "name": "entry_tie",
+      "field": "entry_ties.1",
+      "values": [
+        0,
+        1
+      ]
+    }
+  ],
+  "expect": {
+    "exact": true
+  }
+}
