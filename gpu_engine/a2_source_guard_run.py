@@ -30,8 +30,9 @@ import tarfile
 import tempfile
 import time
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Mapping, NamedTuple, Sequence
+from typing import Any, Callable, Iterable, Mapping, NamedTuple, Sequence
 
 from gpu_engine import a2_source_guard_scripts as S
 from gpu_engine import a2_source_guard_sim as SIM
@@ -69,76 +70,738 @@ def assignment_key(template: str, assignment: Sequence[tuple]) -> str:
     return template + '|' + ('-' if not assignment else ','.join(f'{r}={v}' + (f':{m}' if m else '') for r, v, m in assignment))
 
 
-# ------------------------------------------------------------------------------------------------ execution
-def execute(units: Sequence[tuple], rows_by_vid: Mapping, facts: Mapping, simulate: Callable, on_reached: Callable,
-            log: Callable = lambda *a: None, scripts: Mapping | None = None) -> dict:
-    """Play every unit (template, assignment) until REACHED or the script's attempts are spent.
+# ------------------------------------------------------------------------------------------------ F1: receipt interface
+ROLE_POPULATION = 'population'
+ROLE_WITNESS = 'witness'
+UNIT_ROLES = (ROLE_POPULATION, ROLE_WITNESS)
 
-    ``on_reached([(index, job, result), ...])`` is called once per chunk with that chunk's REACHED units (the reader
-    comparison) and returns one record per unit, stored as the unit's ``compare``. Returns {index: outcome record}."""
+Assignment = tuple[tuple[str, str, str | None], ...]
+MemberId = tuple[str, int]           # Event Schema v2 stable team member: (side, team_index)
+ReaderKey = tuple[int, str, str, str]  # (boundary, reader, member_casefold, canonical_move)
+
+
+class DenominatorError(ValueError):
+    """The parent cannot derive a valid, complete comparison denominator from the simulator result."""
+
+
+def _assignment_sort_key(assignment: Assignment) -> tuple:
+    return tuple((r, v, '' if m is None else m) for r, v, m in assignment)
+
+
+@dataclass(frozen=True)
+class UnitIdentity:
+    """Unambiguous obligation identity: ``(role, branch, context, assignment)``.
+
+    ``role`` is ``'population'`` or ``'witness'`` (never a battle role such as OURS/FOE, and never
+    inferred from ``assignment == ()``). A fixed branch with ``assignment == ()`` has distinct
+    population and witness identities.
+    """
+    role: str
+    branch: str
+    context: str
+    assignment: Assignment = ()
+
+    def __post_init__(self) -> None:
+        if self.role not in UNIT_ROLES:
+            raise ValueError(f'invalid unit role {self.role!r}; expected one of {UNIT_ROLES}')
+        if not isinstance(self.branch, str) or not self.branch:
+            raise ValueError(f'invalid unit branch {self.branch!r}')
+        if not isinstance(self.context, str) or not self.context:
+            raise ValueError(f'invalid unit context {self.context!r}')
+        norm = tuple((str(r), str(v), None if m is None else str(m)) for r, v, m in self.assignment)
+        object.__setattr__(self, 'assignment', norm)
+
+    @property
+    def template(self) -> str:
+        return template_of(self.branch, self.context)
+
+    def as_tuple(self) -> tuple[str, str, str, Assignment]:
+        return (self.role, self.branch, self.context, self.assignment)
+
+    def sort_key(self) -> tuple:
+        return (self.role, self.branch, self.context, _assignment_sort_key(self.assignment))
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            'role': self.role,
+            'branch': self.branch,
+            'context': self.context,
+            'template': self.template,
+            'assignment': [list(item) for item in self.assignment],
+        }
+
+
+class SlotValue(NamedTuple):
+    """Expected or observed real-slot value for one ``ReaderKey``."""
+    move: str
+    pp: int | None
+    valid: bool
+
+
+@dataclass(frozen=True)
+class UnitExpectation:
+    """Parent-derived expectation for one REACHED unit, computed from retained ``(job, result)``
+    and assigned census rows BEFORE worker dispatch."""
+    unit: UnitIdentity
+    job_sha256: str
+    recording_sha256: str
+    attempts: int
+    seed: tuple[int, ...]
+    boundaries: int
+    members: Mapping[MemberId, tuple[str, ...]]
+    member_names: Mapping[MemberId, str]
+    values: Mapping[ReaderKey, SlotValue]
+    values_sha256: str
+
+
+@dataclass(frozen=True)
+class ComparisonReceipt:
+    """Worker-returned receipt for one REACHED unit, collected strictly by ``unit`` (never zip).
+
+    ``observed`` is a duplicate-preserving tuple of ``(ReaderKey, SlotValue)`` pairs so duplicate
+    reader emissions cannot collapse before parent reconciliation. ``worker_receipt`` (and optional
+    ``worker_closure_sha256``) are placeholder fields populated by F12 worker initialization.
+    """
+    unit: UnitIdentity
+    job_sha256: str
+    recording_sha256: str
+    attempts: int
+    seed: tuple[int, ...]
+    worker_receipt: str | None = None
+    worker_closure_sha256: str | None = None
+    observed: tuple[tuple[ReaderKey, SlotValue], ...] = ()
+    observed_sha256: str | None = None
+    roster: tuple[dict[str, Any], ...] = ()
+    errors: tuple[dict[str, Any], ...] = ()
+    effective: tuple[dict[str, Any], ...] = ()
+
+
+def job_digest(job: Mapping[str, Any]) -> str:
+    """Deterministic SHA-256 of the scheduled simulator job (excluding the per-attempt transport ``id``)."""
+    return _sha({k: v for k, v in job.items() if k != 'id'})
+
+
+def canonical_values_digest(items: Iterable[tuple[ReaderKey, SlotValue]]) -> str:
+    """Duplicate-preserving SHA-256 over the sorted ``(ReaderKey, SlotValue)`` sequence."""
+    canonical = [
+        [list(k), [v.move, v.pp, v.valid]]
+        for k, v in sorted(
+            items,
+            key=lambda kv: (kv[0], kv[1].move, -1 if kv[1].pp is None else kv[1].pp, int(kv[1].valid)),
+        )
+    ]
+    return _sha(canonical)
+
+
+def _is_strict_int(value: Any) -> bool:
+    return type(value) is int
+
+
+def _verify_post_consequence_boundary(
+    result: Mapping[str, Any],
+    boundaries: Sequence[Mapping[str, Any]],
+    verdict: Mapping[str, Any] | None,
+) -> None:
+    """Verify the simulator's owner-boundary inventory includes a non-WAIT reconstruction decision
+    request after any p1 payment (and that every request matched by ``reach()`` exists in
+    ``boundaries``). A WAIT request alone never satisfies reconstruction."""
+    if not any(not (b.get('request') or {}).get('wait') for b in boundaries):
+        raise DenominatorError('simulator boundaries contain no non-WAIT p1 decision request')
+
+    trace = result.get('trace')
+    has_trace = isinstance(trace, list)
+    last_pay_pos: int | None = None
+    req_positions: list[tuple[int, int]] = []
+
+    if has_trace:
+        try:
+            items = SIM.stream(result)
+        except SIM.TraceError as error:
+            raise DenominatorError(f'invalid simulator trace: {error}') from None
+        for idx, (kind, data) in enumerate(items):
+            if kind == 'request':
+                if not _is_strict_int(data) or not (0 <= data < len(boundaries)):
+                    raise DenominatorError(f'trace references out-of-range boundary {data!r}')
+                req_positions.append((idx, data))
+        if verdict is not None and verdict.get('positions'):
+            matched_positions = list(verdict['positions'])
+            for pos in matched_positions:
+                if not _is_strict_int(pos) or not (0 <= pos < len(items)):
+                    raise DenominatorError(f'reach verdict references out-of-range stream position {pos!r}')
+                kind, data = items[pos]
+                if kind == 'event' and isinstance(data, Mapping) and data.get('k') == 'pay':
+                    mon = data.get('mon') or {}
+                    if mon.get('side') == 'p1' and (data.get('paid') or 0) > 0:
+                        last_pay_pos = pos
+                elif kind == 'request':
+                    if not (0 <= data < len(boundaries)):
+                        raise DenominatorError(f'reach verdict references missing boundary {data!r}')
+        if last_pay_pos is None:
+            for idx, (kind, data) in enumerate(items):
+                if kind == 'event' and isinstance(data, Mapping) and data.get('k') == 'pay':
+                    mon = data.get('mon') or {}
+                    if mon.get('side') == 'p1' and (data.get('paid') or 0) > 0:
+                        last_pay_pos = idx
+        if last_pay_pos is not None:
+            post_decision = [
+                b_idx for pos, b_idx in req_positions
+                if pos > last_pay_pos and not (boundaries[b_idx].get('request') or {}).get('wait')
+            ]
+            if not post_decision:
+                raise DenominatorError('missing non-WAIT post-consequence reconstruction boundary after p1 payment')
+    else:
+        p1_pays = [
+            e for e in (result.get('events') or ())
+            if isinstance(e, Mapping) and e.get('k') == 'pay'
+            and (e.get('mon') or {}).get('side') == 'p1' and (e.get('paid') or 0) > 0
+        ]
+        if p1_pays:
+            last_pay_at = max(int(e.get('at', 0)) for e in p1_pays)
+            post_decision = [
+                i for i, b in enumerate(boundaries)
+                if int(b.get('at', -1)) >= last_pay_at and not (b.get('request') or {}).get('wait')
+            ]
+            if not post_decision:
+                raise DenominatorError('missing non-WAIT post-consequence reconstruction boundary after p1 payment')
+
+
+def derive_unit_expectation(
+    unit: UnitIdentity,
+    job: Mapping[str, Any],
+    result: Mapping[str, Any],
+    rows_by_vid: Mapping[str, Mapping[str, Any]],
+    *,
+    verdict: Mapping[str, Any] | None = None,
+    readers: Sequence[str] = READERS,
+) -> UnitExpectation:
+    """Derive the complete expected keys AND expected real-slot values in the parent BEFORE
+    dispatching to reader workers, using only the assigned census rows and the retained simulator
+    result (never reader states or worker-reported boundaries)."""
+    active_readers = tuple(readers)
+    if not active_readers or len(set(active_readers)) != len(active_readers):
+        raise DenominatorError(f'invalid reader roster {active_readers!r}')
+    boundaries = result.get('boundaries')
+    if not isinstance(boundaries, Sequence) or isinstance(boundaries, (str, bytes)) or not boundaries:
+        raise DenominatorError('simulator result has empty boundaries')
+    p1_sets = (result.get('sets') or {}).get('p1')
+    if not isinstance(p1_sets, Sequence) or isinstance(p1_sets, (str, bytes)) or not p1_sets:
+        raise DenominatorError('simulator result has empty p1 sets')
+
+    p1_specs = [
+        spec for spec in (list((job.get('roles') or {}).values()) + list(job.get('bench') or ()))
+        if isinstance(spec, Mapping) and spec.get('side') == 'p1'
+    ]
+    if not p1_specs:
+        raise DenominatorError('job has no p1 members')
+    if len(p1_specs) != len(p1_sets):
+        raise DenominatorError(f'p1 member count mismatch: job {len(p1_specs)} vs simulator sets {len(p1_sets)}')
+
+    # Internal member identity is Event Schema v2 stable (side, team_index); casefold name is for ReaderKey only.
+    members: dict[MemberId, tuple[str, ...]] = {}
+    member_names: dict[MemberId, str] = {}
+    reader_members: dict[MemberId, str] = {}
+    seen_reader_names: set[str] = set()
+    for spec in p1_specs:
+        idx = spec.get('index')
+        if not _is_strict_int(idx) or not (0 <= idx < len(p1_sets)):
+            raise DenominatorError(f'invalid p1 team index {idx!r}')
+        mid: MemberId = ('p1', idx)
+        if mid in members:
+            raise DenominatorError(f'duplicate p1 team member {mid!r}')
+        vid = spec.get('variant_id')
+        if vid not in rows_by_vid:
+            raise DenominatorError(f'unknown census variant_id {vid!r} for {mid!r}')
+        sim_set = p1_sets[idx]
+        sim_name = str(sim_set.get('name') or '')
+        rmember = sim_name.casefold()
+        if not rmember:
+            raise DenominatorError(f'empty simulator name for {mid!r}')
+        if rmember in seen_reader_names:
+            raise DenominatorError(f'duplicate p1 reader member name {rmember!r}')
+        seen_reader_names.add(rmember)
+        raw_census_moves = rows_by_vid[vid].get('moves') or ()
+        if not raw_census_moves:
+            raise DenominatorError(f'empty census move roster for {mid!r} ({vid})')
+        census_moves = tuple(canonical_label(m) for m in raw_census_moves)
+        if any(not m for m in census_moves):
+            raise DenominatorError(f'empty canonical move id in census roster for {mid!r} ({vid})')
+        if len(set(census_moves)) != len(census_moves):
+            raise DenominatorError(f'member {mid!r} ({sim_name}) repeats canonical real move in census roster: {census_moves!r}')
+        sim_moves = tuple(canonical_label(m) for m in (sim_set.get('moves') or ()))
+        if sim_moves != census_moves:
+            raise DenominatorError(
+                f'census-to-simulator move mismatch for {mid!r} ({sim_name}): census {census_moves!r} vs simulator {sim_moves!r}'
+            )
+        members[mid] = census_moves
+        member_names[mid] = sim_name
+        reader_members[mid] = rmember
+
+    _verify_post_consequence_boundary(result, boundaries, verdict)
+
+    values: dict[ReaderKey, SlotValue] = {}
+    for b_idx, b in enumerate(boundaries):
+        if not isinstance(b, Mapping):
+            raise DenominatorError(f'boundary {b_idx} is not a mapping')
+        truth_p1 = (b.get('truth') or {}).get('p1')
+        if not isinstance(truth_p1, Mapping) or not truth_p1:
+            raise DenominatorError(f'boundary {b_idx} missing p1 truth')
+        expected_sim_names = set(member_names.values())
+        actual_sim_names = set(truth_p1.keys())
+        if actual_sim_names != expected_sim_names:
+            raise DenominatorError(
+                f'boundary {b_idx} truth member mismatch: expected {sorted(expected_sim_names)!r}, got {sorted(actual_sim_names)!r}'
+            )
+        for mid, census_moves in members.items():
+            sim_name = member_names[mid]
+            rmember = reader_members[mid]
+            entry = truth_p1[sim_name]
+            base = entry.get('base') if isinstance(entry, Mapping) else None
+            if not isinstance(base, Sequence) or isinstance(base, (str, bytes)) or not base:
+                raise DenominatorError(f'boundary {b_idx} member {mid!r} ({sim_name}) missing base slot truth')
+            base_moves: list[str] = []
+            base_pp: dict[str, int] = {}
+            for slot in base:
+                if not isinstance(slot, Sequence) or isinstance(slot, (str, bytes)) or len(slot) < 2:
+                    raise DenominatorError(f'boundary {b_idx} member {mid!r} malformed base slot {slot!r}')
+                move = canonical_label(slot[0])
+                pp = slot[1]
+                if not move:
+                    raise DenominatorError(f'boundary {b_idx} member {mid!r} empty canonical move in base truth')
+                if not _is_strict_int(pp) or pp < 0:
+                    raise DenominatorError(f'boundary {b_idx} member {mid!r} move {move!r} non-integer PP {pp!r}')
+                base_moves.append(move)
+                base_pp[move] = pp
+            if len(set(base_moves)) != len(base_moves):
+                raise DenominatorError(f'boundary {b_idx} member {mid!r} ({sim_name}) repeats canonical move in base truth: {base_moves!r}')
+            if Counter(base_moves) != Counter(census_moves):
+                raise DenominatorError(
+                    f'boundary {b_idx} member {mid!r} ({sim_name}) base truth moves {base_moves!r} != census moves {list(census_moves)!r}'
+                )
+            for reader in active_readers:
+                for move in census_moves:
+                    key: ReaderKey = (b_idx, reader, rmember, move)
+                    values[key] = SlotValue(move=move, pp=base_pp[move], valid=True)
+
+    if not values:
+        raise DenominatorError('derived empty expected reader key/value map')
+
+    seed = result.get('seed')
+    if not isinstance(seed, Sequence) or isinstance(seed, (str, bytes)) or not seed:
+        raise DenominatorError('simulator result missing seed')
+    attempt_idx = job.get('attempt')
+    if not _is_strict_int(attempt_idx) or attempt_idx < 0:
+        raise DenominatorError(f'invalid job attempt {attempt_idx!r}')
+
+    return UnitExpectation(
+        unit=unit,
+        job_sha256=job_digest(job),
+        recording_sha256=SIM.result_digest(result),
+        attempts=attempt_idx + 1,
+        seed=tuple(seed),
+        boundaries=len(boundaries),
+        members=members,
+        member_names=member_names,
+        values=values,
+        values_sha256=canonical_values_digest(values.items()),
+    )
+
+
+def reconcile_unit_receipt(expectation: UnitExpectation, receipt: ComparisonReceipt) -> dict[str, Any]:
+    """Reconcile one worker-returned ``ComparisonReceipt`` against its parent-derived
+    ``UnitExpectation``. Authoritative for receipt binding, duplicate-aware keyset equality,
+    and exact per-key ``(move, pp, valid)`` value equality (never trusts worker counts or an
+    empty worker mismatch list)."""
+    receipt_errors: list[dict[str, Any]] = []
+    if not isinstance(receipt, ComparisonReceipt):
+        return {
+            'unit': expectation.unit.to_dict(),
+            'readers': [],
+            'counts': {'expected': len(expectation.values), 'observed': 0, 'missing': len(expectation.values),
+                       'extra': 0, 'duplicate': 0, 'mismatches': 0, 'roster': 0, 'errors': 0, 'effective': 0,
+                       'receipt_errors': 1},
+            'mismatches': [], 'roster': [], 'errors': [], 'effective': [], 'missing': [], 'extra': [], 'duplicate': [],
+            'receipt_errors': [{'kind': 'malformed_receipt', 'type': type(receipt).__name__}],
+            'keys_sha256': _sha([]),
+            'expected_values_sha256': expectation.values_sha256,
+            'observed_values_sha256': None,
+            'worker_receipt': None,
+            'worker_closure_sha256': None,
+        }
+
+    if receipt.unit != expectation.unit:
+        receipt_errors.append({'kind': 'unit_mismatch', 'expected': expectation.unit.to_dict(),
+                               'observed': receipt.unit.to_dict() if isinstance(receipt.unit, UnitIdentity) else repr(receipt.unit)})
+    if receipt.job_sha256 != expectation.job_sha256:
+        receipt_errors.append({'kind': 'job_digest_mismatch', 'unit': expectation.unit.to_dict(),
+                               'expected': expectation.job_sha256, 'observed': receipt.job_sha256})
+    if receipt.recording_sha256 != expectation.recording_sha256:
+        receipt_errors.append({'kind': 'recording_digest_mismatch', 'unit': expectation.unit.to_dict(),
+                               'expected': expectation.recording_sha256, 'observed': receipt.recording_sha256})
+    if not _is_strict_int(receipt.attempts) or receipt.attempts != expectation.attempts:
+        receipt_errors.append({'kind': 'attempts_mismatch', 'unit': expectation.unit.to_dict(),
+                               'expected': expectation.attempts, 'observed': receipt.attempts})
+    obs_seed = tuple(receipt.seed) if isinstance(receipt.seed, Sequence) and not isinstance(receipt.seed, (str, bytes)) else None
+    if obs_seed != expectation.seed:
+        receipt_errors.append({'kind': 'seed_mismatch', 'unit': expectation.unit.to_dict(),
+                               'expected': list(expectation.seed), 'observed': receipt.seed})
+
+    valid_observed: list[tuple[ReaderKey, SlotValue]] = []
+    raw_obs = receipt.observed
+    if not isinstance(raw_obs, Sequence) or isinstance(raw_obs, (str, bytes)):
+        receipt_errors.append({'kind': 'malformed_observed_container', 'unit': expectation.unit.to_dict(),
+                               'type': type(raw_obs).__name__})
+    else:
+        for idx, item in enumerate(raw_obs):
+            if not isinstance(item, Sequence) or isinstance(item, (str, bytes)) or len(item) != 2:
+                receipt_errors.append({'kind': 'malformed_observed_entry', 'unit': expectation.unit.to_dict(), 'index': idx})
+                continue
+            key, val = item[0], item[1]
+            if (not isinstance(key, tuple) or len(key) != 4
+                    or not _is_strict_int(key[0]) or not isinstance(key[1], str)
+                    or not isinstance(key[2], str) or not isinstance(key[3], str)):
+                receipt_errors.append({'kind': 'malformed_observed_key', 'unit': expectation.unit.to_dict(), 'index': idx})
+                continue
+            if isinstance(val, SlotValue):
+                sv = val
+            elif isinstance(val, tuple) and len(val) == 3:
+                sv = SlotValue(val[0], val[1], val[2])
+            else:
+                receipt_errors.append({'kind': 'malformed_observed_value', 'unit': expectation.unit.to_dict(), 'index': idx})
+                continue
+            if not isinstance(sv.move, str) or not isinstance(sv.valid, bool) or (sv.pp is not None and not _is_strict_int(sv.pp)):
+                receipt_errors.append({'kind': 'malformed_observed_value', 'unit': expectation.unit.to_dict(), 'index': idx})
+                continue
+            valid_observed.append((key, sv))
+
+    observed_values_sha256 = canonical_values_digest(valid_observed)
+    if receipt.observed_sha256 is not None and receipt.observed_sha256 != observed_values_sha256:
+        receipt_errors.append({'kind': 'observed_digest_mismatch', 'unit': expectation.unit.to_dict(),
+                               'declared': receipt.observed_sha256, 'computed': observed_values_sha256})
+
+    obs_keys = [k for k, _ in valid_observed]
+    key_counts = Counter(obs_keys)
+    obs_key_set = set(key_counts)
+    exp_key_set = set(expectation.values)
+    missing = sorted(exp_key_set - obs_key_set)
+    extra = sorted(obs_key_set - exp_key_set)
+    duplicate = sorted(k for k, n in key_counts.items() if n > 1)
+
+    mismatches: list[dict[str, Any]] = []
+    for key, obs in valid_observed:
+        b_idx, reader_name, member, move = key
+        exp = expectation.values.get(key)
+        if exp is None:
+            mismatches.append({
+                'reader': reader_name, 'boundary': b_idx, 'member': member, 'move': move,
+                'expected': None, 'observed': obs.pp,
+                'expected_valid': False, 'observed_valid': obs.valid, 'kind': 'extra',
+            })
+            continue
+        if not (obs.move == exp.move and obs.valid is True and _is_strict_int(obs.pp) and obs.pp == exp.pp):
+            kind = 'invalid' if (not obs.valid or obs.pp is None) else ('move' if obs.move != exp.move else 'value')
+            mismatches.append({
+                'reader': reader_name, 'boundary': b_idx, 'member': member, 'move': move,
+                'expected': exp.pp, 'observed': obs.pp,
+                'expected_valid': exp.valid, 'observed_valid': obs.valid, 'kind': kind,
+            })
+
+    if not missing and not extra and not duplicate and not mismatches and observed_values_sha256 != expectation.values_sha256:
+        receipt_errors.append({'kind': 'values_digest_mismatch', 'unit': expectation.unit.to_dict(),
+                               'expected': expectation.values_sha256, 'observed': observed_values_sha256})
+
+    def _seq_field(name: str, value: Any) -> list[dict[str, Any]]:
+        if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
+            receipt_errors.append({'kind': f'malformed_{name}', 'unit': expectation.unit.to_dict()})
+            return []
+        return list(value)
+
+    roster = _seq_field('roster', receipt.roster)
+    errors = _seq_field('errors', receipt.errors)
+    effective = _seq_field('effective', receipt.effective)
+
+    return {
+        'unit': expectation.unit.to_dict(),
+        'job_sha256': expectation.job_sha256,
+        'recording_sha256': expectation.recording_sha256,
+        'attempts': expectation.attempts,
+        'seed': list(expectation.seed),
+        'worker_receipt': receipt.worker_receipt,
+        'worker_closure_sha256': receipt.worker_closure_sha256,
+        'readers': sorted({k[1] for k in obs_key_set}),
+        'counts': {
+            'expected': len(exp_key_set),
+            'observed': len(valid_observed),
+            'missing': len(missing),
+            'extra': len(extra),
+            'duplicate': len(duplicate),
+            'mismatches': len(mismatches),
+            'roster': len(roster),
+            'errors': len(errors),
+            'effective': len(effective),
+            'receipt_errors': len(receipt_errors),
+        },
+        'mismatches': mismatches[:20],
+        'roster': roster[:5],
+        'errors': errors[:5],
+        'effective': effective[:3],
+        'missing': missing[:10],
+        'extra': extra[:10],
+        'duplicate': duplicate[:10],
+        'receipt_errors': receipt_errors[:10],
+        'keys_sha256': _sha(sorted(obs_key_set)),
+        'expected_values_sha256': expectation.values_sha256,
+        'observed_values_sha256': observed_values_sha256,
+    }
+
+
+def reconcile_chunk_receipts(
+    expectations: Mapping[UnitIdentity, UnitExpectation],
+    receipts: Sequence[ComparisonReceipt],
+) -> tuple[dict[UnitIdentity, dict[str, Any]], list[dict[str, Any]]]:
+    """Collect a chunk's ``ComparisonReceipt`` objects strictly by ``receipt.unit`` (never by zip
+    order), enforce duplicate-aware ``COMPARED == REACHED`` within the chunk, and verify every
+    receipt against its parent-derived ``UnitExpectation``."""
+    errors: list[dict[str, Any]] = []
+    if not isinstance(receipts, Sequence) or isinstance(receipts, (str, bytes)):
+        return {}, [{'kind': 'invalid_receipts_container', 'type': type(receipts).__name__}]
+
+    by_unit: dict[UnitIdentity, list[ComparisonReceipt]] = {}
+    for idx, receipt in enumerate(receipts):
+        if not isinstance(receipt, ComparisonReceipt) or not isinstance(receipt.unit, UnitIdentity):
+            errors.append({'kind': 'malformed_receipt', 'index': idx, 'type': type(receipt).__name__})
+            continue
+        by_unit.setdefault(receipt.unit, []).append(receipt)
+
+    for unit, lst in sorted(by_unit.items(), key=lambda kv: kv[0].sort_key()):
+        if unit not in expectations:
+            errors.append({'kind': 'unexpected_receipt', 'unit': unit.to_dict(), 'count': len(lst)})
+        elif len(lst) > 1:
+            errors.append({'kind': 'duplicate_receipt', 'unit': unit.to_dict(), 'count': len(lst)})
+
+    verified_by_unit: dict[UnitIdentity, dict[str, Any]] = {}
+    for unit in sorted(expectations, key=lambda u: u.sort_key()):
+        lst = by_unit.get(unit)
+        if not lst:
+            errors.append({'kind': 'missing_receipt', 'unit': unit.to_dict()})
+            continue
+        verified = reconcile_unit_receipt(expectations[unit], lst[0])
+        unit_errs = list(verified.get('receipt_errors') or ())
+        if len(lst) > 1:
+            dup_err = {'kind': 'duplicate_receipt', 'unit': unit.to_dict(), 'count': len(lst)}
+            verified['receipt_errors'] = (unit_errs + [dup_err])[:10]
+            verified['counts']['receipt_errors'] += 1
+        errors.extend(unit_errs)
+        verified_by_unit[unit] = verified
+
+    return verified_by_unit, errors
+
+
+# ------------------------------------------------------------------------------------------------ execution
+def execute(units: Sequence[UnitIdentity], rows_by_vid: Mapping, facts: Mapping, simulate: Callable, on_reached: Callable,
+            log: Callable = lambda *a: None, scripts: Mapping | None = None,
+            readers: Sequence[str] = READERS, receipt_errors: list[dict[str, Any]] | None = None) -> dict[UnitIdentity, dict]:
+    """Play every ``UnitIdentity`` until REACHED or the script's attempts are spent.
+
+    Enforces exact simulator-return cardinality, job identity, attempts and seed, derives each
+    REACHED unit's ``UnitExpectation`` (keys AND values) in the parent before dispatching to
+    ``on_reached([(unit, job, result), ...])``, and collects returned ``ComparisonReceipt``s
+    strictly by ``UnitIdentity`` (never by zip order). Any simulator-return or comparison-receipt
+    violation is recorded in ``receipt_errors`` (and on affected unit outcomes) to drive
+    ``REFUSE_EXECUTION_RECEIPT``. Returns ``{UnitIdentity: outcome record}``."""
     scripts = S.SCRIPTS if scripts is None else scripts
+    all_receipt_errors = receipt_errors if receipt_errors is not None else []
+    for u in units:
+        if not isinstance(u, UnitIdentity):
+            raise TypeError(f'execute() requires UnitIdentity items, got {type(u).__name__}: {u!r}')
+    unit_counts = Counter(units)
+    unique_units: list[UnitIdentity] = []
+    seen_units: set[UnitIdentity] = set()
+    for u in units:
+        if u in seen_units:
+            continue
+        seen_units.add(u)
+        unique_units.append(u)
+        if unit_counts[u] > 1:
+            all_receipt_errors.append({'kind': 'duplicate_unit_identity', 'unit': u.to_dict(), 'count': unit_counts[u]})
+
+    unit_index = {u: idx for idx, u in enumerate(unique_units)}
     started = time.time()
-    outcomes, attempt = {}, {i: 0 for i in range(len(units))}
-    pending = list(range(len(units)))
+    outcomes: dict[UnitIdentity, dict[str, Any]] = {}
+    attempt = {u: 0 for u in unique_units}
+    pending = list(unique_units)
     budget = S.SETUPS * SIM.SEED_BUDGET
     round_ = 0
     while pending:
         round_ += 1
         for start in range(0, len(pending), CHUNK):
             chunk = pending[start:start + CHUNK]
-            jobs, index = [], []
-            for i in chunk:
-                template, assignment = units[i]
+            jobs: list[dict[str, Any]] = []
+            dispatched: list[tuple[UnitIdentity, dict[str, Any], int]] = []
+            for u in chunk:
+                att = attempt[u]
                 try:
-                    job = S.instantiate(scripts[template], assignment, rows_by_vid, facts, attempt=attempt[i])
+                    job = S.instantiate(scripts[u.template], u.assignment, rows_by_vid, facts, attempt=att)
                 except (S.ScriptError, KeyError) as error:
-                    outcomes[i] = {'outcome': 'ERROR', 'reason': f'script: {error}', 'attempts': attempt[i]}
+                    outcomes[u] = {'outcome': 'ERROR', 'reason': f'script: {error}', 'attempts': att}
                     continue
-                job['id'] = f'{i}:{attempt[i]}'
+                job['id'] = f'{unit_index[u]}:{att}'
+                job['unit'] = u.to_dict()
                 jobs.append(job)
-                index.append(i)
-            try:
-                results = simulate(jobs) if jobs else []
-            except Exception as error:   # noqa: BLE001 - a driver failure is an execution error for every job in it
-                for i in index:
-                    outcomes[i] = {'outcome': 'ERROR', 'reason': f'driver: {type(error).__name__}: {error}'[:500], 'attempts': attempt[i]}
+                dispatched.append((u, job, att))
+            if not jobs:
                 continue
-            reached = []
-            for i, job, result in zip(index, jobs, results):
-                template = units[i][0]
+            try:
+                results = simulate(jobs)
+            except Exception as error:   # noqa: BLE001 - a driver failure is an execution error for every job in it
+                for u, _, att in dispatched:
+                    outcomes[u] = {'outcome': 'ERROR', 'reason': f'driver: {type(error).__name__}: {error}'[:500], 'attempts': att}
+                continue
+
+            # Exact simulator-return cardinality, identity, attempts and seed -> REFUSE_EXECUTION_RECEIPT.
+            if not isinstance(results, Sequence) or isinstance(results, (str, bytes)):
+                err = {'kind': 'sim_invalid_container', 'type': type(results).__name__}
+                all_receipt_errors.append(err)
+                for u, job, att in dispatched:
+                    outcomes[u] = {'outcome': 'ERROR', 'reason': 'execution_receipt: invalid simulator return',
+                                   'attempts': att + 1, 'seed': list(job['seed']), 'receipt_errors': [err]}
+                continue
+
+            dispatched_ids = [job['id'] for _, job, _ in dispatched]
+            dispatched_set = set(dispatched_ids)
+            returned_by_id: dict[str, list[Mapping[str, Any]]] = {}
+            chunk_sim_errors: list[dict[str, Any]] = []
+            for r_idx, res in enumerate(results):
+                if not isinstance(res, Mapping) or not isinstance(res.get('id'), str):
+                    chunk_sim_errors.append({'kind': 'sim_malformed_result', 'index': r_idx})
+                    continue
+                returned_by_id.setdefault(res['id'], []).append(res)
+
+            missing_ids = [jid for jid in dispatched_ids if jid not in returned_by_id]
+            extra_ids = sorted(set(returned_by_id) - dispatched_set)
+            dup_ids = sorted(jid for jid, lst in returned_by_id.items() if len(lst) > 1)
+            if len(results) != len(jobs):
+                chunk_sim_errors.append({'kind': 'sim_cardinality', 'expected': len(jobs), 'observed': len(results)})
+            if missing_ids:
+                chunk_sim_errors.append({'kind': 'sim_missing_id', 'ids': missing_ids[:20], 'count': len(missing_ids)})
+            if extra_ids:
+                chunk_sim_errors.append({'kind': 'sim_extra_id', 'ids': extra_ids[:20], 'count': len(extra_ids)})
+            if dup_ids:
+                chunk_sim_errors.append({'kind': 'sim_duplicate_id', 'ids': dup_ids[:20], 'count': len(dup_ids)})
+            all_receipt_errors.extend(chunk_sim_errors)
+
+            reached: list[tuple[UnitIdentity, dict[str, Any], Mapping[str, Any]]] = []
+            chunk_expectations: dict[UnitIdentity, UnitExpectation] = {}
+            for u, job, att in dispatched:
+                jid = job['id']
+                lst = returned_by_id.get(jid)
+                if not lst:
+                    err = {'kind': 'sim_missing_result', 'unit': u.to_dict(), 'job_id': jid}
+                    outcomes[u] = {'outcome': 'ERROR', 'reason': 'execution_receipt: missing simulator result',
+                                   'attempts': att + 1, 'seed': list(job['seed']), 'receipt_errors': [err]}
+                    continue
+                if len(lst) > 1:
+                    err = {'kind': 'sim_duplicate_result', 'unit': u.to_dict(), 'job_id': jid, 'count': len(lst)}
+                    outcomes[u] = {'outcome': 'ERROR', 'reason': 'execution_receipt: duplicate simulator result',
+                                   'attempts': att + 1, 'seed': list(job['seed']), 'receipt_errors': [err]}
+                    continue
+                result = lst[0]
+                expected_seed = SIM.seed(att)
+                res_seed = result.get('seed')
+                res_seed_list = list(res_seed) if isinstance(res_seed, Sequence) and not isinstance(res_seed, (str, bytes)) else None
+                id_errs: list[dict[str, Any]] = []
+                if result.get('id') != jid:
+                    id_errs.append({'kind': 'sim_id_mismatch', 'unit': u.to_dict(), 'expected': jid, 'observed': result.get('id')})
+                if job.get('attempt') != att or list(job.get('seed') or ()) != expected_seed:
+                    id_errs.append({'kind': 'sim_job_attempt_seed_mismatch', 'unit': u.to_dict(),
+                                    'expected_attempt': att, 'job_attempt': job.get('attempt')})
+                if res_seed_list != list(job['seed']):
+                    id_errs.append({'kind': 'sim_seed_mismatch', 'unit': u.to_dict(),
+                                    'expected': list(job['seed']), 'observed': res_seed})
+                if 'attempt' in result and result['attempt'] != att:
+                    id_errs.append({'kind': 'sim_attempt_mismatch', 'unit': u.to_dict(),
+                                    'expected': att, 'observed': result['attempt']})
+                if 'attempts' in result and result['attempts'] != att + 1:
+                    id_errs.append({'kind': 'sim_attempts_mismatch', 'unit': u.to_dict(),
+                                    'expected': att + 1, 'observed': result['attempts']})
+                if id_errs:
+                    all_receipt_errors.extend(id_errs)
+                    outcomes[u] = {'outcome': 'ERROR', 'reason': 'execution_receipt: simulator identity/attempt/seed mismatch',
+                                   'attempts': att + 1, 'seed': list(job['seed']), 'receipt_errors': id_errs}
+                    continue
+
                 if result.get('exception') or result.get('errors'):
-                    outcomes[i] = {'outcome': 'ERROR', 'reason': 'simulator: ' + json.dumps(
-                        result.get('exception') or result.get('errors'))[:500], 'attempts': attempt[i] + 1, 'seed': job['seed']}
+                    outcomes[u] = {'outcome': 'ERROR', 'reason': 'simulator: ' + json.dumps(
+                        result.get('exception') or result.get('errors'))[:500], 'attempts': att + 1, 'seed': list(job['seed'])}
                     continue
                 if not result.get('boundaries') or any('truth' not in b for b in result['boundaries']):
-                    outcomes[i] = {'outcome': 'ERROR', 'reason': 'missing oracle', 'attempts': attempt[i] + 1}
+                    outcomes[u] = {'outcome': 'ERROR', 'reason': 'missing oracle', 'attempts': att + 1, 'seed': list(job['seed'])}
                     continue
                 problems = S.binding(job, result, rows_by_vid)
                 if problems:
-                    outcomes[i] = {'outcome': 'ERROR', 'reason': 'binding', 'binding': problems[:10], 'attempts': attempt[i] + 1}
+                    outcomes[u] = {'outcome': 'ERROR', 'reason': 'binding', 'binding': problems[:10],
+                                   'attempts': att + 1, 'seed': list(job['seed'])}
                     continue
                 try:
-                    verdict = S.reach(scripts[template], job, result, rows_by_vid)
+                    verdict = S.reach(scripts[u.template], job, result, rows_by_vid)
                 except SIM.TraceError as error:   # a driver result without a consistent ordered trace
-                    outcomes[i] = {'outcome': 'ERROR', 'reason': f'trace: {error}', 'attempts': attempt[i] + 1}
+                    outcomes[u] = {'outcome': 'ERROR', 'reason': f'trace: {error}', 'attempts': att + 1, 'seed': list(job['seed'])}
                     continue
                 if verdict['reached']:
-                    outcomes[i] = {'outcome': 'REACHED', 'attempts': attempt[i] + 1, 'setup': job['setup'],
-                                   'seed': job['seed'], 'boundaries': len(result['boundaries']),
-                                   'job_sha256': _sha({k: v for k, v in job.items() if k != 'id'}),
-                                   'tweaks': result.get('tweaks'), 'recording_sha256': SIM.result_digest(result)}
-                    reached.append((i, job, result))
+                    try:
+                        expectation = derive_unit_expectation(
+                            u, job, result, rows_by_vid, verdict=verdict, readers=readers,
+                        )
+                    except DenominatorError as error:
+                        err = {'kind': 'denominator_error', 'unit': u.to_dict(), 'message': str(error)}
+                        all_receipt_errors.append(err)
+                        outcomes[u] = {'outcome': 'ERROR', 'reason': f'execution_receipt: {error}',
+                                       'attempts': att + 1, 'seed': list(job['seed']), 'receipt_errors': [err]}
+                        continue
+                    outcomes[u] = {'outcome': 'REACHED', 'attempts': expectation.attempts, 'setup': job['setup'],
+                                   'seed': list(expectation.seed), 'boundaries': expectation.boundaries,
+                                   'job_sha256': expectation.job_sha256, 'tweaks': result.get('tweaks'),
+                                   'recording_sha256': expectation.recording_sha256,
+                                   'expected_values_sha256': expectation.values_sha256, 'compare': None}
+                    reached.append((u, job, result))
+                    chunk_expectations[u] = expectation
                     continue
-                attempt[i] += 1
-                if attempt[i] >= budget:
-                    outcomes[i] = {'outcome': 'NOT_REACHED', 'attempts': attempt[i], 'failed_step': verdict.get('failed_step'),
-                                   'step': verdict.get('step'), 'seed': job['seed'], 'setup': job['setup']}
+                attempt[u] += 1
+                if attempt[u] >= budget:
+                    outcomes[u] = {'outcome': 'NOT_REACHED', 'attempts': attempt[u], 'failed_step': verdict.get('failed_step'),
+                                   'step': verdict.get('step'), 'seed': list(job['seed']), 'setup': job['setup']}
+
+            # Attach any chunk-level simulator anomalies (e.g. extra/malformed simulator results) to settled outcomes too.
+            if chunk_sim_errors:
+                for u, _, _ in dispatched:
+                    if u in outcomes and not outcomes[u].get('receipt_errors'):
+                        outcomes[u]['receipt_errors'] = list(chunk_sim_errors)
+                        break
+
             if reached:
-                for (i, _, _), record in zip(reached, on_reached(reached)):
-                    outcomes[i]['compare'] = record
+                try:
+                    receipts = on_reached(reached)
+                except Exception as error:   # noqa: BLE001 - comparison dispatch failure must refuse receipt reconciliation
+                    err = {'kind': 'on_reached_exception', 'type': type(error).__name__, 'message': str(error)[:300]}
+                    all_receipt_errors.append(err)
+                    for u, _, _ in reached:
+                        outcomes[u].setdefault('receipt_errors', []).append(err)
+                else:
+                    verified_by_unit, chunk_errors = reconcile_chunk_receipts(chunk_expectations, receipts)
+                    all_receipt_errors.extend(chunk_errors)
+                    for u, verified in verified_by_unit.items():
+                        outcomes[u]['compare'] = verified
+                        if verified.get('receipt_errors'):
+                            outcomes[u].setdefault('receipt_errors', []).extend(verified['receipt_errors'])
+                    for u in chunk_expectations:
+                        if u not in verified_by_unit:
+                            outcomes[u]['compare'] = None
+                            outcomes[u].setdefault('receipt_errors', []).append({'kind': 'missing_receipt', 'unit': u.to_dict()})
+                    orphan_errors = [e for e in chunk_errors if e.get('kind') in ('unexpected_receipt', 'malformed_receipt', 'invalid_receipts_container')]
+                    if orphan_errors:
+                        outcomes[reached[0][0]].setdefault('receipt_errors', []).extend(orphan_errors)
             log(f'round {round_} chunk {start // CHUNK}: {len(jobs)} simulated, {len(reached)} reached '
                 f'({time.time() - started:.0f} s)')
-        pending = [i for i in pending if i not in outcomes]
+        pending = [u for u in pending if u not in outcomes]
         log(f'round {round_}: {len(outcomes)} settled, {len(pending)} pending')
     return outcomes
 
@@ -236,13 +899,6 @@ def expected_unit_keys(job: Mapping, result: Mapping, rows_by_vid: Mapping) -> s
             members[name.casefold()] = rows_by_vid[spec['variant_id']]['moves']
     return {(b, reader, member, move) for b in range(len(result['boundaries'])) for reader in READERS
             for member, moves in members.items() for move in moves}
-
-
-class SlotValue(NamedTuple):
-    """Expected or observed real-slot value for one reader key."""
-    move: str
-    pp: int | None
-    valid: bool
 
 
 def compare_readers(job: Mapping, result: Mapping, readers: Mapping[str, Callable], maximum_pp: Callable) -> dict:
@@ -1399,12 +2055,16 @@ def template_of(branch: str, context: str) -> str:
     return base if context == '-' else f'{base}_{context.upper()}'
 
 
-def production_population(census: Mapping, B, impossible_predicates: Mapping, impossible_names) -> tuple[dict, dict]:
-    """{template: [assignment]} from the production branch table, with the registered impossibilities removed by
-    exact identity ({template: [(name, assignment)]})."""
+def production_population_obligations(
+    census: Mapping, B, impossible_predicates: Mapping, impossible_names,
+) -> tuple[dict, dict, list[tuple[str, str, Assignment]], list[tuple[str, str, Assignment, str]]]:
+    """Derive production reachable and impossible obligations with full ``(branch, context, assignment)``
+    and impossibility rule-name identity, alongside the template-keyed views."""
     rid = {f"{r['species']}#{r['index']}": r['variant_id'] for r in census['rows']}
     by_vid = {r['variant_id']: r for r in census['rows']}
     out, removed = {}, {}
+    reachable_triples: list[tuple[str, str, Assignment]] = []
+    removed_quads: list[tuple[str, str, Assignment, str]] = []
     for branch in B.BRANCHES:
         if not B.required(branch, census):
             continue
@@ -1416,9 +2076,64 @@ def production_population(census: Mapping, B, impossible_predicates: Mapping, im
                 hit = next((n for n in impossible_names if impossible_predicates[n](branch.name, rows, census, a)), None)
                 if hit is None:
                     out.setdefault(template, []).append(a)
+                    reachable_triples.append((branch.name, context, a))
                 else:
                     removed.setdefault(template, []).append((hit, a))
+                    removed_quads.append((branch.name, context, a, hit))
+    return out, removed, reachable_triples, removed_quads
+
+
+def production_population(census: Mapping, B, impossible_predicates: Mapping, impossible_names) -> tuple[dict, dict]:
+    """{template: [assignment]} from the production branch table, with the registered impossibilities removed by
+    exact identity ({template: [(name, assignment)]})."""
+    out, removed, _, _ = production_population_obligations(census, B, impossible_predicates, impossible_names)
     return out, removed
+
+
+def _compare_impossibilities(
+    prod_removed: Sequence[tuple[str, str, Assignment, str]],
+    expected_impossible: Sequence[tuple[str, str, Assignment, str]],
+) -> dict[str, Any]:
+    """Exact duplicate-aware ``Pi == I`` comparison including impossibility rule names."""
+    prod_counts = Counter(prod_removed)
+    exp_counts = Counter(expected_impossible)
+    sort_q = lambda q: (q[0], q[1], _assignment_sort_key(q[2]), str(q[3] or ''))
+    unproven = sorted(set(prod_counts) - set(exp_counts), key=sort_q)
+    missing = sorted(set(exp_counts) - set(prod_counts), key=sort_q)
+    duplicate = sorted(
+        (q for q in (set(prod_counts) | set(exp_counts)) if prod_counts[q] > 1 or exp_counts[q] > 1),
+        key=sort_q,
+    )
+    unproven_by_tpl: dict[str, list[dict[str, Any]]] = {}
+    for b, c, a, rule in unproven:
+        unproven_by_tpl.setdefault(template_of(b, c), []).append({'branch': b, 'context': c, 'assignment': a, 'rule': rule})
+    missing_by_tpl: dict[str, list[dict[str, Any]]] = {}
+    for b, c, a, rule in missing:
+        missing_by_tpl.setdefault(template_of(b, c), []).append({'branch': b, 'context': c, 'assignment': a, 'rule': rule})
+    exact = not (unproven or missing or duplicate)
+    return {
+        'exact': exact,
+        'refusals': [] if exact else ['REFUSE_IMPOSSIBLE_UNPROVEN'],
+        'unproven_by_tpl': unproven_by_tpl,
+        'missing_by_tpl': missing_by_tpl,
+        'duplicate_count': len(duplicate),
+        'production_count': len(prod_removed),
+        'expected_count': len(expected_impossible),
+    }
+
+
+def _invoke_witness_check(outcomes: Mapping[UnitIdentity, Mapping], units: Sequence[UnitIdentity],
+                          registered: Mapping | None) -> tuple[list, dict]:
+    """Call ``witness_check`` strictly on ``ROLE_WITNESS`` units (never inferring witness role from
+    ``assignment == ()``), staying compatible with both UnitIdentity-aware and legacy tuple signatures."""
+    w_units = [u for u in units if u.role == ROLE_WITNESS]
+    w_outcomes_by_unit = {u: outcomes[u] for u in w_units if u in outcomes}
+    try:
+        return witness_check(w_outcomes_by_unit, w_units, registered)
+    except (TypeError, ValueError):
+        w_outcomes_by_idx = {idx: outcomes[u] for idx, u in enumerate(w_units) if u in outcomes}
+        w_pairs = [(u.template, u.assignment) for u in w_units]
+        return witness_check(w_outcomes_by_idx, w_pairs, registered)
 
 
 def run(set_source: str, root: str, out_dir: Path, *, identity_sha256: str | None, workers: int | None = None,
@@ -1499,13 +2214,30 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
                     allowlist_findings=findings, species_uniformity=uniformity, absence_findings=absence,
                     registration=registration_detail)
 
-    # R4: the expected population, derived independently and before execution.
-    production, removed = production_population(census, B, G.IMPOSSIBLE_PREDICATES, impossible['by_name'])
+    # R4 / F1 / F14: independent expected population, exact P == A and Pi == I (with rule names),
+    # retained impossibility evidence, disjointness, receipt-keyed execution and positive accounting.
+    from gpu_engine import a2_source_guard_branches as _B_MOD
+    from gpu_engine import a2_source_guard_expected as E
+    template_to_branch_ctx: dict[str, tuple[str, str]] = {}
+    branch_by_tpl: dict[str, tuple[Any, str]] = {}
+    for _b in B.BRANCHES:
+        for _ctx in _b.contexts:
+            _tpl = B.template_name(_b, _ctx)
+            template_to_branch_ctx[_tpl] = (_b.name, _ctx)
+            branch_by_tpl[_tpl] = (_b, _ctx)
+
+    production, removed, prod_reachable, prod_removed_quads = production_population_obligations(
+        census, B, G.IMPOSSIBLE_PREDICATES, impossible['by_name'],
+    )
+    obligations = None
+    expected, expected_impossible = None, None
+    expected_reachable_triples: list[tuple[str, str, Assignment]] = []
+    expected_impossible_quads: list[tuple[str, str, Assignment, str]] = []
+    expected_impossible_entries: list[dict[str, Any]] = []
     try:
         if 'expected' in inject:
             obligations = inject['expected']
         else:
-            from gpu_engine import a2_source_guard_expected as E
             spec = json.loads((HERE / 'a2_source_guard_branch_spec.json').read_text())
             obligations = E.expected_obligations(census, registration, spec)
         expected, expected_impossible = {}, {}
@@ -1514,40 +2246,107 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
         document['absent'] = obligations.get('absent')
         document['absence_reopened'] = obligations.get('absence_reopened')
         for branch, context, assignment in obligations['assignments']:
-            expected.setdefault(template_of(branch, context), []).append(tuple(map(tuple, assignment)))
+            norm_a = tuple(map(tuple, assignment))
+            expected.setdefault(template_of(branch, context), []).append(norm_a)
+            expected_reachable_triples.append((branch, context, norm_a))
         for entry in obligations['impossible']:
-            for branch, context, assignment in entry.get('assignments') or ():
-                expected_impossible.setdefault(template_of(branch, context), []).append(tuple(map(tuple, assignment)))
+            expected_impossible_entries.append(entry)
+            rule_name = entry.get('rule')
+            removed_items = entry.get('assignments') or ((entry['key'],) if 'key' in entry else ())
+            for branch, context, assignment in removed_items:
+                norm_a = tuple(map(tuple, assignment))
+                expected_impossible.setdefault(template_of(branch, context), []).append(norm_a)
+                expected_impossible_quads.append((branch, context, norm_a, rule_name))
     except Exception as error:   # noqa: BLE001 - no independent population: nothing qualifies
+        obligations = None
         expected, expected_impossible = None, None
+        expected_reachable_triples, expected_impossible_quads, expected_impossible_entries = [], [], []
         refusals.append('REFUSE_EXPECTED_POPULATION')
         document['expected_error'] = f'{type(error).__name__}: {error}'
+
+    prod_reachable_set = set(prod_reachable)
+    prod_removed_set = {(b, c, a) for b, c, a, _ in prod_removed_quads}
+    expected_reachable_set = set(expected_reachable_triples)
+    expected_impossible_set = {(b, c, a) for b, c, a, _ in expected_impossible_quads}
+
     if expected is not None:
-        accounted = {t: list(production.get(t, [])) + [a for _, a in removed.get(t, [])] for t in set(production) | set(removed)}
-        derived = {t: list(expected.get(t, [])) + list(expected_impossible.get(t, [])) for t in set(expected) | set(expected_impossible)}
-        pop = population(derived, accounted)
+        # Exact P == A (duplicate-aware reachable comparison).
+        pop = population(expected, production)
         refusals += pop['refusals']
-        unproven = {t: [a for n, a in v if a not in set(expected_impossible.get(t, []))] for t, v in removed.items()}
-        unproven = {t: v for t, v in unproven.items() if v}
-        if unproven or any(set(v) - {a for _, a in removed.get(t, [])} for t, v in expected_impossible.items()):
-            refusals.append('REFUSE_IMPOSSIBLE_UNPROVEN')
-        document['population'] = dict(pop, impossible_unproven={t: v[:10] for t, v in unproven.items()})
+        # Also verify exact (branch, context, assignment) triple equality for P == A.
+        p_counts, a_counts = Counter(prod_reachable), Counter(expected_reachable_triples)
+        if set(a_counts) - set(p_counts):
+            refusals.append('REFUSE_KEYSET_MISSING')
+        if set(p_counts) - set(a_counts):
+            refusals.append('REFUSE_KEYSET_EXTRA')
+        if any(n > 1 for n in p_counts.values()) or any(n > 1 for n in a_counts.values()):
+            refusals.append('REFUSE_KEYSET_DUPLICATE')
+        # Exact Pi == I compared WITH rule names.
+        imp_cmp = _compare_impossibilities(prod_removed_quads, expected_impossible_quads)
+        refusals += imp_cmp['refusals']
+        # Disjointness of reachable and impossible accounting.
+        if (prod_reachable_set & prod_removed_set) or (expected_reachable_set & expected_impossible_set):
+            refusals.append('REFUSE_IMPOSSIBLE_REACHED')
+        document['population'] = dict(
+            pop,
+            impossible_unproven={t: v[:10] for t, v in imp_cmp['unproven_by_tpl'].items()},
+            impossible_missing={t: v[:10] for t, v in imp_cmp['missing_by_tpl'].items()},
+            impossible_exact=imp_cmp['exact'],
+            impossible_expected=imp_cmp['expected_count'],
+            impossible_production=imp_cmp['production_count'],
+            impossible_proofs=expected_impossible_entries,
+        )
+
+    # Retain full impossibility evidence in a digest-bound sidecar (independently inspectable).
+    imp_evidence_doc = {
+        'schema': 'pokezero.a2.source_guard_impossibility_evidence.v1',
+        'set_source': set_source,
+        'source_hash': census.get('source_hash'),
+        'mechanics_revision': G.MECHANICS_REVISION,
+        'expected_impossible': expected_impossible_entries,
+        'production_removed': [
+            {'branch': b, 'context': c, 'template': template_of(b, c),
+             'assignment': [list(x) for x in a], 'rule': r}
+            for b, c, a, r in sorted(prod_removed_quads, key=lambda q: (q[0], q[1], _assignment_sort_key(q[2]), str(q[3] or '')))
+        ],
+        'absent': obligations.get('absent') if obligations is not None else None,
+        'counts': {'expected_impossible': len(expected_impossible_quads), 'production_removed': len(prod_removed_quads)},
+    }
+    imp_evidence_path = out_dir / 'impossibility_evidence.json'
+    imp_evidence_path.write_text(json.dumps(imp_evidence_doc, indent=1, sort_keys=True, default=str) + '\n')
+    impossibility_evidence_sha256 = hashlib.sha256(imp_evidence_path.read_bytes()).hexdigest()
+
     missing_scripts = sorted(t for t in production if t not in scripts)
     if missing_scripts:
         refusals.append('REFUSE_SCRIPT_MISSING')
     document['scripts_missing'] = missing_scripts
 
-    # Execution: every production assignment, plus each script's recorded example (its drift witness).
-    units = []
+    # Execution: distinct UnitIdentity(role, branch, context, assignment) obligations for witnesses W and population P.
+    # Fixed branches with assignment == () carry distinct witness and population UnitIdentity obligations (never collapsed).
+    witness_units: list[UnitIdentity] = []
     for template in sorted(scripts):
-        units.append((template, ()))
-    for template in sorted(production):
-        if template in scripts:
-            units += [(template, a) for a in sorted(production[template]) if a != ()]
-    consumed = {t for t, _ in units}
-    unconsumed = sorted(t for t in production if t not in consumed)
-    if unconsumed:
+        b_name, b_ctx = template_to_branch_ctx.get(template, (scripts[template].family, scripts[template].ctx or '-'))
+        witness_units.append(UnitIdentity(ROLE_WITNESS, b_name, b_ctx, ()))
+    population_units: list[UnitIdentity] = []
+    for b_name, b_ctx, a in sorted(prod_reachable, key=lambda item: (template_of(item[0], item[1]), _assignment_sort_key(item[2]))):
+        if template_of(b_name, b_ctx) in scripts:
+            population_units.append(UnitIdentity(ROLE_POPULATION, b_name, b_ctx, a))
+
+    raw_units = witness_units + population_units
+    raw_unit_counts = Counter(raw_units)
+    if any(n > 1 for n in raw_unit_counts.values()):
+        refusals.append('REFUSE_KEYSET_DUPLICATE')
+    units: list[UnitIdentity] = []
+    _seen_u: set[UnitIdentity] = set()
+    for _u in raw_units:
+        if _u not in _seen_u:
+            _seen_u.add(_u)
+            units.append(_u)
+
+    scheduled_templates = {u.template for u in population_units}
+    if any(t not in scheduled_templates for t in production):
         refusals.append('REFUSE_SCRIPT_UNCONSUMED')
+
     representatives = set(adapter_units([t for t in production if t in scripts],
                                         {t: production[t] for t in production}))
     rep_results = {}
@@ -1575,17 +2374,25 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
                                   expected_compiled_tree=reg_tree, expected_non_dist=reg_non_dist,
                                   build_receipt=driver_build)
     )
+    wrap_receipts = inject.get('wrap_receipts') if inject else None
+    exec_receipt_errors: list[dict[str, Any]] = []
+
     def keep(items):
-        for i, job, result in items:
-            if units[i] in representatives:
-                rep_results[assignment_key(*units[i])] = result
+        for u, _job, result in items:
+            pair = (u.template, u.assignment)
+            if pair in representatives:
+                k = assignment_key(*pair)
+                if u.role == ROLE_POPULATION or k not in rep_results:
+                    rep_results[k] = result
     worker_summary = None
     if 'readers' in inject:
         # injected readers are compared in this process (the diagnostic harness)
         def on_reached(items):
             keep(items)
-            return [_compare_one((job, result)) for _, job, result in items]
-        outcomes = execute(units, rows_by_vid, facts, simulate, on_reached, log=log, scripts=scripts)
+            receipts = [_compare_one((u, job, result)) for u, job, result in items]
+            return wrap_receipts(items, receipts) if wrap_receipts is not None else receipts
+        outcomes = execute(units, rows_by_vid, facts, simulate, on_reached, log=log, scripts=scripts,
+                           receipt_errors=exec_receipt_errors)
     else:
         # the real readers in spawned workers, each verifying manifest/origins/fresh-dex/runtime before any unit
         # (never forked from a process that has started JAX threads)
@@ -1620,7 +2427,7 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
                 def on_reached(items):
                     keep(items)
                     try:
-                        records = list(pool.map(_compare_one, [(job, result) for _, job, result in items], chunksize=8))
+                        records = list(pool.map(_compare_one, [(u, job, result) for u, job, result in items], chunksize=8))
                     except Exception as error:   # noqa: BLE001 - worker provenance or pool failure refuses the run
                         registry.ingest_init_dir()
                         if not registry.worker_errors:
@@ -1628,10 +2435,12 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
                                                            'detail': f'{type(error).__name__}: {error}'[:300]})
                         return []
                     registry.ingest_init_dir()
+                    records = wrap_receipts(items, records) if wrap_receipts is not None else records
                     for rec in records:
                         refusals.extend(registry.verify_comparison_receipt(rec))
                     return records
-                outcomes = execute(units, rows_by_vid, facts, simulate, on_reached, log=log, scripts=scripts)
+                outcomes = execute(units, rows_by_vid, facts, simulate, on_reached, log=log, scripts=scripts,
+                                   receipt_errors=exec_receipt_errors)
             registry.ingest_init_dir()
             refusals += registry.refusals()
             worker_summary = registry.summary()
@@ -1648,21 +2457,86 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
     document['executed_build'] = build_detail
     document['workers'] = worker_summary
 
-    # Outcomes and the per-unit exact reader key sets.
+    # Outcomes, duplicate-aware COMPARED == REACHED, REACHED == A via expected.compare_assignments,
+    # REACHED_W == W, positive consumption and F14 accounting.
     per_unit, counts = [], Counter()
     mismatch_branches, totals = set(), Counter()
-    for i, (template, assignment) in enumerate(units):
-        o = outcomes.get(i, {'outcome': 'ERROR', 'reason': 'unsettled'})
+    reached_units: list[UnitIdentity] = []
+    compared_units: list[UnitIdentity] = []
+    not_reached_pop: list[tuple[str, str, Assignment]] = []
+    error_pop: list[tuple[str, str, Assignment]] = []
+    worker_receipts_observed: set[str] = set()
+
+    for u in units:
+        template, assignment = u.template, u.assignment
+        o = outcomes.get(u, {'outcome': 'ERROR', 'reason': 'unsettled'})
         counts[o['outcome']] += 1
-        record = {'template': template, 'assignment': assignment_key(template, assignment), **{k: v for k, v in o.items() if k != 'compare'}}
+        record = {
+            'role': u.role, 'branch': u.branch, 'context': u.context, 'unit': u.to_dict(),
+            'template': template, 'assignment': assignment_key(template, assignment),
+            **{k: v for k, v in o.items() if k != 'compare'},
+        }
         c = o.get('compare')
+        has_receipt_err = bool(o.get('receipt_errors')) or bool((c or {}).get('receipt_errors'))
+        if o['outcome'] == 'REACHED':
+            reached_units.append(u)
+            if c is not None and not has_receipt_err:
+                compared_units.append(u)
+        elif u.role == ROLE_POPULATION:
+            if o['outcome'] == 'NOT_REACHED':
+                not_reached_pop.append((u.branch, u.context, u.assignment))
+            elif o['outcome'] == 'ERROR':
+                error_pop.append((u.branch, u.context, u.assignment))
         if c is not None:
             for k in ('expected', 'observed', 'missing', 'extra', 'duplicate', 'mismatches', 'roster', 'errors', 'effective'):
                 totals[k] += c['counts'][k]
+            totals['receipt_errors'] += c['counts'].get('receipt_errors', 0)
             record['compare'] = c
             if c['counts']['mismatches']:
                 mismatch_branches.add(scripts[template].family)
+            if isinstance(c.get('worker_receipt'), str):
+                worker_receipts_observed.add(c['worker_receipt'])
         per_unit.append(record)
+
+    reached_pop_triples = [(u.branch, u.context, u.assignment) for u in reached_units if u.role == ROLE_POPULATION]
+    compared_pop_triples = [(u.branch, u.context, u.assignment) for u in compared_units if u.role == ROLE_POPULATION]
+    reached_witness_units = [u for u in reached_units if u.role == ROLE_WITNESS]
+    compared_witness_units = [u for u in compared_units if u.role == ROLE_WITNESS]
+
+    # Duplicate-aware COMPARED == REACHED (never set conversion).
+    compared_equals_reached = (
+        Counter(compared_units) == Counter(reached_units)
+        and not exec_receipt_errors
+        and totals.get('receipt_errors', 0) == 0
+    )
+    if not compared_equals_reached:
+        refusals.append('REFUSE_EXECUTION_RECEIPT')
+
+    # Spec v3: COMPARED == REACHED always comes WITH REACHED == A via expected.compare_assignments.
+    assign_reached_cmp = None
+    assign_compared_cmp = None
+    if obligations is not None and expected is not None:
+        norm_obligations = {
+            'assignments': expected_reachable_triples,
+            'impossible': expected_impossible_entries,
+        }
+        assign_reached_cmp = E.compare_assignments(
+            norm_obligations, reached_pop_triples, not_reached=not_reached_pop, errors=error_pop,
+        )
+        assign_compared_cmp = E.compare_assignments(
+            norm_obligations, compared_pop_triples, not_reached=not_reached_pop, errors=error_pop,
+        )
+        refusals += assign_reached_cmp['refusals']
+        refusals += assign_compared_cmp['refusals']
+    else:
+        if (set(reached_pop_triples) & prod_removed_set) or (set(compared_pop_triples) & prod_removed_set):
+            refusals.append('REFUSE_IMPOSSIBLE_REACHED')
+
+    # Positive consumption from actually REACHED-and-compared population receipts (not just scheduled list).
+    consumed_after = {u.template for u in compared_units if u.role == ROLE_POPULATION}
+    if any(t not in consumed_after for t in production):
+        refusals.append('REFUSE_SCRIPT_UNCONSUMED')
+
     if counts['NOT_REACHED']:
         refusals.append('REFUSE_NOT_REACHED')
     if counts['ERROR']:
@@ -1678,6 +2552,43 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
         refusals.append('REFUSE_READER_COVERAGE')
     results_path = out_dir / 'guard_units.jsonl'
     results_path.write_text(''.join(json.dumps(u, sort_keys=True, default=str) + '\n' for u in per_unit))
+
+    # F14 positive counts and full reconciliation accounting.
+    imp_set_for_disjoint = expected_impossible_set if expected is not None else prod_removed_set
+    disjoint_ok = (
+        not (prod_reachable_set & prod_removed_set)
+        and (not (expected_reachable_set & expected_impossible_set) if expected is not None else True)
+        and not (set(reached_pop_triples) & imp_set_for_disjoint)
+        and not (set(compared_pop_triples) & imp_set_for_disjoint)
+    )
+    document['accounting'] = {
+        'A': len(expected_reachable_triples) if expected is not None else None,
+        'I': len(expected_impossible_quads) if expected is not None else None,
+        'P': len(prod_reachable),
+        'Pi': len(prod_removed_quads),
+        'W': len(witness_units),
+        'REACHED': len(reached_units),
+        'REACHED_A': len(reached_pop_triples),
+        'REACHED_W': len(reached_witness_units),
+        'COMPARED': len(compared_units),
+        'COMPARED_A': len(compared_pop_triples),
+        'COMPARED_W': len(compared_witness_units),
+        'expected_reachable': len(expected_reachable_triples) if expected is not None else None,
+        'expected_impossible': len(expected_impossible_quads) if expected is not None else None,
+        'expected_witnesses': len(witness_units),
+        'compared_equals_reached': compared_equals_reached,
+        'reached_equals_A': bool(assign_reached_cmp and assign_reached_cmp['exact']),
+        'compared_equals_A': bool(assign_compared_cmp and assign_compared_cmp['exact']),
+        'reached_equals_W': Counter(reached_witness_units) == Counter(witness_units),
+        'compared_equals_W': Counter(compared_witness_units) == Counter(witness_units),
+        'disjoint_reachable_impossible': disjoint_ok,
+        'shared_witness_population_executions': 0,
+        'witness_population_execution_mode': 'separate',
+        'receipt_error_count': len(exec_receipt_errors),
+        'receipt_errors': exec_receipt_errors[:20],
+        'compare_assignments_reached': assign_reached_cmp,
+        'compare_assignments_compared': assign_compared_cmp,
+    }
 
     # Drift witnesses: the recorded examples reproduce their registered recordings and runtime metadata in this run.
     witness_runtime = {'schema': WITNESS_SCHEMA, 'mechanics_revision': G.MECHANICS_REVISION,
@@ -1764,11 +2675,63 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
     refusals += leg['refusals']
     (out_dir / 'adapter_leg.json').write_text(json.dumps(leg, sort_keys=True, default=str) + '\n')
 
-    # R10: the device-anchor inventory the acceptance gate must cover.
-    inventory = [{'template': t, 'family': scripts[t].family, 'context': scripts[t].ctx,
-                  'move_role': scripts[t].move_holder, 'consequence': 'own real-slot PP (S-PP.effective own)'}
-                 for t in sorted(production) if t in scripts]
-    (out_dir / 'anchor_inventory.json').write_text(json.dumps(inventory, indent=1, sort_keys=True) + '\n')
+    # R10 / F15: the device-anchor inventory the acceptance gate must cover, with registered branch,
+    # context, actual affected role, real move/slot consequence and restoration/interruption category,
+    # bound to the source and mechanics identities.
+    _affected_role = getattr(B, 'affected_role', _B_MOD.affected_role)
+    _branch_consequence = getattr(B, 'branch_consequence', _B_MOD.branch_consequence)
+    _branch_schema = getattr(B, 'SCHEMA', _B_MOD.SCHEMA)
+    anchor_entries = []
+    for t in sorted(production):
+        if t not in scripts:
+            continue
+        b_obj, b_ctx = branch_by_tpl.get(t, (None, None))
+        if b_obj is not None:
+            cons = _branch_consequence(b_obj, b_ctx)
+            anchor_entries.append({
+                'branch': b_obj.name,
+                'context': b_ctx,
+                'template': t,
+                'family': scripts[t].family,
+                'effective_pressure_context': scripts[t].ctx,
+                'affected_role': _affected_role(b_obj.name),
+                'move_role': scripts[t].move_holder,
+                'consequence': cons,
+                'category': cons['category'],
+                'anchors': b_obj.anchors,
+                'summary': b_obj.summary,
+                'population_units': len(production.get(t, ())),
+            })
+        else:
+            b_name, b_ctx = template_to_branch_ctx.get(t, (scripts[t].family, scripts[t].ctx or '-'))
+            anchor_entries.append({
+                'branch': b_name,
+                'context': b_ctx,
+                'template': t,
+                'family': scripts[t].family,
+                'effective_pressure_context': scripts[t].ctx,
+                'affected_role': scripts[t].move_holder or 'OURS',
+                'move_role': scripts[t].move_holder,
+                'consequence': {'role': scripts[t].move_holder or 'OURS', 'move': scripts[t].move,
+                                'slot_kind': 'custom_script', 'category': 'custom_script',
+                                'effect': None, 'description': scripts[t].note or b_name},
+                'category': 'custom_script',
+                'anchors': '',
+                'summary': scripts[t].note or b_name,
+                'population_units': len(production.get(t, ())),
+            })
+    anchor_entries.sort(key=lambda e: (e['branch'], e['context']))
+    anchor_inventory_doc = {
+        'schema': 'pokezero.a2.source_guard_anchor_inventory.v2',
+        'set_source': set_source,
+        'source_hash': census.get('source_hash'),
+        'census_identity_sha256': (census.get('identity') or {}).get('sha256'),
+        'mechanics_revision': G.MECHANICS_REVISION,
+        'driver_sha256': SIM.DRIVER_SHA256,
+        'branch_table_schema': _branch_schema,
+        'entries': anchor_entries,
+    }
+    (out_dir / 'anchor_inventory.json').write_text(json.dumps(anchor_inventory_doc, indent=1, sort_keys=True) + '\n')
 
     # R8: the registered prerequisites (bound to this run's verified mechanics root).
     try:
@@ -1794,6 +2757,8 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
 
     document.update(outcomes=dict(counts), reader_keys=dict(totals), readers_exercised=exercised,
                     results_sha256=hashlib.sha256(results_path.read_bytes()).hexdigest(),
+                    impossibility_evidence_sha256=impossibility_evidence_sha256,
+                    worker_receipts_observed=sorted(worker_receipts_observed),
                     witnesses=witness_detail, adapter_leg={k: leg.get(k) for k in ('units', 'expected_keys', 'observed_keys',
                                                                                     'difference_count', 'rows_sha256', 'refusals', 'error')},
                     adapter_leg_sha256=hashlib.sha256((out_dir / 'adapter_leg.json').read_bytes()).hexdigest(),
@@ -1808,6 +2773,7 @@ _WORKER_RECEIPT: str | None = None
 _WORKER_CHECKOUT_ROOT: Path = REPO_ROOT
 _WORKER_MANIFEST: Mapping | None = None
 _WORKER_VERIFIED_CLOSURE: dict[str, str] = {}
+_ROWS: Mapping = {}
 
 
 def _verify_worker_post_closure() -> str | None:
@@ -1829,30 +2795,29 @@ def _verify_worker_post_closure() -> str | None:
     return closure['sha256']
 
 
-def _compare_one(args) -> dict:
-    """One REACHED unit, in a worker: the effective-request check, both readers, the exact per-unit key set, and
-    the worker provenance receipt bound to this run."""
-    job, result = args
-    by_vid = _ROWS
-    expected = expected_unit_keys(job, result, by_vid)
+def _compare_one(args: tuple[UnitIdentity, Mapping[str, Any], Mapping[str, Any]]) -> ComparisonReceipt:
+    """One REACHED unit, in a worker: run both readers and effective-request checks, verify any lazily
+    imported repository modules (F12 4.3), compute the job and recording digests from the received inputs,
+    and return a bound ``ComparisonReceipt``."""
+    unit, job, result = args
     c = compare_readers(job, result, _READERS, _MAXPP)
-    counts_ = Counter(c['observed'])
-    observed = set(counts_)
     effective = effective_request_problems(result)
     post_closure_sha = _verify_worker_post_closure()
-    return {'readers': sorted({k[1] for k in observed}),
-            'counts': {'expected': len(expected), 'observed': len(c['observed']), 'missing': len(expected - observed),
-                       'extra': len(observed - expected), 'duplicate': sum(1 for n in counts_.values() if n > 1),
-                       'mismatches': len(c['mismatches']), 'roster': len(c['roster']), 'errors': len(c['errors']),
-                       'effective': len(effective)},
-            'mismatches': c['mismatches'][:10], 'roster': c['roster'][:5], 'errors': c['errors'][:5],
-            'effective': effective[:3], 'missing': sorted(expected - observed)[:10], 'extra': sorted(observed - expected)[:10],
-            'keys_sha256': _sha(sorted(observed)),
-            'worker_receipt': _WORKER_RECEIPT,
-            'worker_closure_sha256': post_closure_sha}
-
-
-_ROWS: Mapping = {}
+    obs = tuple(c['observed_values'])
+    return ComparisonReceipt(
+        unit=unit,
+        job_sha256=job_digest(job),
+        recording_sha256=SIM.result_digest(result),
+        attempts=int(job['attempt']) + 1,
+        seed=tuple(result['seed']),
+        worker_receipt=_WORKER_RECEIPT,
+        worker_closure_sha256=post_closure_sha,
+        observed=obs,
+        observed_sha256=canonical_values_digest(obs),
+        roster=tuple(c['roster']),
+        errors=tuple(c['errors']),
+        effective=tuple(effective),
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:

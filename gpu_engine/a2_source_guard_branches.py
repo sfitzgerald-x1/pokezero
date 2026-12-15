@@ -450,14 +450,149 @@ SLOT_RULE = {
 
 # Where each branch's PP consequence lands, for the device-side anchor check: the own role whose slot changes, and the
 # move when the branch fixes it (None: the template's recorded move, or the substituted slot's move for slot-wise roles).
+AFFECTED_ROLE: Mapping[str, str] = {
+    'PRESSURE_ACROSS_OWNER_SWAP': 'OURS2',
+}
+
+
+def affected_role(branch_name: str) -> str:
+    """The own battle role whose real slot carries the branch's PP consequence (never hardcoded to OURS)."""
+    return AFFECTED_ROLE.get(branch_name, 'OURS')
+
+
 CONSEQUENCE = {
     'SOLARBEAM_CHARGE': 'solarbeam', 'SOLARBEAM_CHARGE_INTERRUPTED': 'solarbeam', 'SOLARBEAM_SUN': 'solarbeam',
     'HYPERBEAM_RECHARGE': 'hyperbeam', 'SELF_EXIT_BATONPASS': 'batonpass', 'PURSUIT_SWITCH': 'pursuit',
     'CALLER_SLEEPTALK_FOE_CALL': 'sleeptalk', 'CALLER_SLEEPTALK_NONFOE_CALL': 'sleeptalk',
     'CALLER_SLEEPTALK_ZERO_PP': 'sleeptalk', 'CURSE_GHOST': 'curse', 'CURSE_NONGHOST': 'curse',
-    'OWN_TRANSFORM_RECOPY': 'transform', 'OWN_TRANSFORM_RECOPY_RESTORE': 'transform', 'OWN_TRANSFORM_ONCE': 'transform', 'OWN_TRANSFORM_DRAGGED': 'transform',
-    'STRUGGLE': None,
+    'OWN_TRANSFORM_RECOPY': 'transform', 'OWN_TRANSFORM_RECOPY_RESTORE': 'transform',
+    'OWN_TRANSFORM_ONCE': 'transform', 'OWN_TRANSFORM_DRAGGED': 'transform',
+    'INTERRUPT_RECOIL/EXPLOSION': 'explosion', 'INTERRUPT_RECOIL/SELFDESTRUCT': 'selfdestruct',
+    'PAID_BUT_FAILED/FOCUSPUNCH': 'focuspunch',
+    'STRUGGLE': None, 'STRUGGLE/CHOICEBAND': None,
 }
+
+# Explicit restoration / interruption category per registered branch family (no generic fallback).
+BRANCH_CATEGORY: Mapping[str, str] = {
+    'PRESSURE_FOE_HOLDER': 'faint_interruption',
+    'PRESSURE_FOE_NONHOLDER': 'faint_interruption',
+    'MOVE_COST_TARGET': 'faint_interruption',
+    'MOVE_COST_SELF': 'faint_interruption',
+    'MOVE_COST_ALLYTEAM': 'faint_interruption',
+    'MOVE_COST_MUSTPRESSURE': 'faint_interruption',
+    'MOVE_COST_FOESIDE': 'faint_interruption',
+    'MOVE_COST_HIDDENPOWER': 'faint_interruption',
+    'MOVE_COST_RETURN': 'faint_interruption',
+    'CURSE_GHOST': 'faint_interruption',
+    'CURSE_NONGHOST': 'faint_interruption',
+    'ACQUIRED_PRESSURE_GAIN_TRANSFORM': 'faint_interruption',
+    'ACQUIRED_PRESSURE_LOSS_TRANSFORM': 'faint_interruption',
+    'ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT': 'same_turn_acquisition_interruption',
+    'OWN_TRANSFORM_ONCE': 'transform_copied_slot_faint',
+    'OWN_TRANSFORM_RECOPY': 'transform_copied_slot_faint',
+    'OWN_TRANSFORM_RECOPY_RESTORE': 'transform_restoration_switch',
+    'OWN_TRANSFORM_DRAGGED': 'transform_restoration_drag',
+    'OWN_TRACE_THEN_FOE_TRANSFORM': 'faint_interruption',
+    'TRACE_PRESSURE': 'faint_interruption',
+    'ACQUISITION_RESET': 'faint_interruption',
+    'PRESSURE_ACROSS_OWNER_SWAP': 'faint_interruption',
+    'ACQUIRED_PRESSURE_FORCED_EXIT': 'forced_exit_bench_preservation',
+    'SOLARBEAM_CHARGE': 'charge_continuation_interruption',
+    'SOLARBEAM_CHARGE_INTERRUPTED': 'charge_continuation_interruption',
+    'SOLARBEAM_SUN': 'faint_interruption',
+    'HYPERBEAM_RECHARGE': 'recharge_continuation_interruption',
+    'SELF_EXIT_BATONPASS': 'self_exit_bench_preservation',
+    'DRAG_ORDINARY': 'forced_exit_bench_preservation',
+    'REENTRY': 'reentry_preservation',
+    'FORCE_SWITCH': 'force_switch_replacement',
+    'WAIT': 'wait_request_transition',
+    'STRUGGLE': 'struggle_exhaustion_interruption',
+    'FAILED_BEFORE_PAYMENT': 'failed_before_payment_interruption',
+    'PAID_BUT_FAILED': 'paid_but_failed_post_payment',
+    'CALLER_SLEEPTALK_FOE_CALL': 'faint_interruption',
+    'CALLER_SLEEPTALK_NONFOE_CALL': 'faint_interruption',
+    'CALLER_SLEEPTALK_ZERO_PP': 'faint_interruption',
+    'PURSUIT_SWITCH': 'faint_interruption',
+    'ENCORED': 'locked_move_interruption',
+    'INTERRUPT_RECOIL': 'self_ko_recoil_interruption',
+    'INTERRUPT_CONTACT': 'contact_drain_interruption',
+    'INTERRUPT_RESIDUAL_POISON': 'residual_end_of_turn_interruption',
+    'INTERRUPT_RESIDUAL_WEATHER': 'residual_end_of_turn_interruption',
+}
+
+BRANCH_SLOT_KIND: Mapping[str, str] = {
+    'PRESSURE_FOE_HOLDER': 'real_slot_base_plus_pressure',
+    'PRESSURE_FOE_NONHOLDER': 'real_slot_base_only',
+    'MOVE_COST_TARGET': 'real_slot_context_pressure',
+    'MOVE_COST_SELF': 'real_slot_base_only',
+    'MOVE_COST_ALLYTEAM': 'real_slot_base_only',
+    'MOVE_COST_MUSTPRESSURE': 'real_slot_context_pressure',
+    'MOVE_COST_FOESIDE': 'real_slot_base_only',
+    'MOVE_COST_HIDDENPOWER': 'real_slot_typed_hiddenpower_context_pressure',
+    'MOVE_COST_RETURN': 'real_slot_canonical_power_suffix_context_pressure',
+    'CURSE_GHOST': 'real_slot_context_pressure',
+    'CURSE_NONGHOST': 'real_slot_base_only',
+    'ACQUIRED_PRESSURE_GAIN_TRANSFORM': 'real_slot_acquired_pressure',
+    'ACQUIRED_PRESSURE_LOSS_TRANSFORM': 'real_slot_base_only',
+    'ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT': 'real_slot_same_turn_acquired_pressure',
+    'OWN_TRANSFORM_ONCE': 'real_slot_transform_context_pressure',
+    'OWN_TRANSFORM_RECOPY': 'real_slot_once_then_copied_slot_only',
+    'OWN_TRANSFORM_RECOPY_RESTORE': 'real_slot_once_copied_only_restored_on_switch',
+    'OWN_TRANSFORM_DRAGGED': 'real_slot_transform_restored_on_drag',
+    'OWN_TRACE_THEN_FOE_TRANSFORM': 'real_slot_acquired_pressure',
+    'TRACE_PRESSURE': 'real_slot_traced_pressure',
+    'ACQUISITION_RESET': 'real_slot_base_only',
+    'PRESSURE_ACROSS_OWNER_SWAP': 'real_slot_acquired_pressure_after_owner_swap',
+    'ACQUIRED_PRESSURE_FORCED_EXIT': 'real_slot_preserved_on_forced_exit',
+    'SOLARBEAM_CHARGE': 'real_slot_charge_pays_continuation_zero',
+    'SOLARBEAM_CHARGE_INTERRUPTED': 'real_slot_charge_pays_before_faint',
+    'SOLARBEAM_SUN': 'real_slot_context_pressure_no_charge',
+    'HYPERBEAM_RECHARGE': 'real_slot_use_pays_recharge_zero',
+    'SELF_EXIT_BATONPASS': 'real_slot_base_preserved_on_self_exit',
+    'DRAG_ORDINARY': 'real_slot_base_preserved_on_forced_exit',
+    'REENTRY': 'real_slot_context_pressure_across_reentry',
+    'FORCE_SWITCH': 'real_slot_base_preserved_on_force_switch',
+    'WAIT': 'real_slot_base_across_wait_request',
+    'STRUGGLE': 'struggle_no_real_slot_charge',
+    'FAILED_BEFORE_PAYMENT': 'real_slot_no_charge',
+    'PAID_BUT_FAILED': 'real_slot_charge_despite_failure',
+    'CALLER_SLEEPTALK_FOE_CALL': 'caller_pays_context_pressure_called_zero',
+    'CALLER_SLEEPTALK_NONFOE_CALL': 'caller_pays_base_only_called_zero',
+    'CALLER_SLEEPTALK_ZERO_PP': 'caller_pays_base_only_zero_pp_called_zero',
+    'PURSUIT_SWITCH': 'real_slot_pursuit_interception_context_pressure',
+    'ENCORED': 'real_slot_charge_under_move_lock',
+    'INTERRUPT_RECOIL': 'real_slot_charge_before_self_ko',
+    'INTERRUPT_CONTACT': 'real_slot_charge_before_contact_ko',
+    'INTERRUPT_RESIDUAL_POISON': 'real_slot_charge_before_residual_ko',
+    'INTERRUPT_RESIDUAL_WEATHER': 'real_slot_context_pressure_before_residual_ko',
+}
+
+
+def branch_consequence(branch: Branch, context: str | None = None) -> dict:
+    """Registered real move/slot consequence and restoration/interruption category for a branch (and optional context)."""
+    base, effect = (branch.name.split('/', 1) if '/' in branch.name else (branch.name, None))
+    role = affected_role(branch.name)
+    move = CONSEQUENCE.get(branch.name)
+    if move is None and branch.name not in CONSEQUENCE:
+        if any(r.slot_wise or r.pick for r in branch.varying if r.role == role):
+            move = 'ASSIGNED_SLOT'
+        else:
+            move = 'TEMPLATE_MOVE'
+    slot_kind = BRANCH_SLOT_KIND[base]
+    category = BRANCH_CATEGORY[base]
+    if effect is not None and base == 'PAID_BUT_FAILED':
+        category = 'paid_but_failed_interruption'
+    ctx_tag = context if context is not None else (branch.contexts[0] if len(branch.contexts) == 1 else '|'.join(branch.contexts))
+    effect_note = f' via {effect.lower()}' if effect else ''
+    description = f'{role} {slot_kind} ({branch.name} [{ctx_tag}]{effect_note}): {branch.summary}'
+    return {
+        'role': role,
+        'move': move,
+        'slot_kind': slot_kind,
+        'category': category,
+        'effect': effect.lower() if effect else None,
+        'description': description,
+    }
 
 
 def row_id(row) -> str:
@@ -539,4 +674,4 @@ def table_document() -> dict:
     return {'schema': SCHEMA, 'branches': [
         {'name': b.name, 'templates': [template_name(b, c) for c in b.contexts], 'contexts': list(b.contexts),
          'varying': [r._asdict() for r in b.varying], 'summary': b.summary, 'anchors': b.anchors,
-         'consequence': {'role': 'OURS', 'move': CONSEQUENCE.get(b.name)}} for b in BRANCHES]}
+         'consequence': branch_consequence(b)} for b in BRANCHES]}
