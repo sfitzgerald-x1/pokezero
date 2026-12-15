@@ -93,6 +93,8 @@ FIELD_POLICY = {
     "transform_moves": "saved original move ids for the revert; refuses with the flag",
     "transform_pp": "saved base PP for the revert; refuses with the flag",
     "transform_hidden_power": "saved original Hidden Power type and power for the revert; refuses with the flag",
+    "queued_switch_target": "suspended Gen 3 instaswitch party slot (-1 none) awaiting a Spikes-KO replacement; refuses while active",
+    "queued_run_switch": "installed Gen 3 entrant whose runSwitch awaits a Spikes-KO replacement; refuses while active",
 }
 NATIVE_PATHS = {
     "species": ("side[].pokemon[].id",), "level": ("side[].pokemon[].level",),
@@ -157,6 +159,8 @@ NATIVE_PATHS = {
     **{name: ("UNRESOLVED: side[].pokemon[].pre_transform + base stats/moves (refused while transformed)",)
        for name in ("transformed", "transform_species", "transform_stats", "transform_moves", "transform_pp",
                     "transform_hidden_power")},
+    "queued_switch_target": ("UNRESOLVED: Gen 3 suspended instaswitch target in BattleQueue (refused unless -1)",),
+    "queued_run_switch": ("UNRESOLVED: Gen 3 suspended runSwitch in BattleQueue (refused unless False)",),
 }
 SIDE_NAMES = ("side_one", "side_two")
 BOOST_NAMES = ("attack", "defense", "special_attack", "special_defense", "speed", "accuracy", "evasion")
@@ -185,7 +189,8 @@ SHAPES = {name: (2, 6) for name in ("species", "level", "hidden_power_type", "hi
 SHAPES.update({name: (2,) for name in ("active", "entry_pending", "active_turns", "trapped", "forced_switch",
     "last_action_kind", "last_action_index",
     "baton_pass", "queued_actions", "queued_stall", "phazing_draws", "secondary_draws", "sleep_talk_draws",
-    "spikes", "wish_counter", "wish_amount", "keys", "transformed", "transform_species")})
+    "spikes", "wish_counter", "wish_amount", "keys", "transformed", "transform_species",
+    "queued_switch_target", "queued_run_switch")})
 SHAPES.update({name: () for name in ("queued_actor", "pending_residual", "replacement_count", "weather",
     "weather_counter", "turn", "done", "winner")})
 SHAPES.update(types=(2, 6, 2), base_types=(2, 6, 2), stats=(2, 6, 6), moves=(2, 6, 4), pp=(2, 6, 4), disabled=(2, 6, 4),
@@ -365,6 +370,7 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
             return None, gaps, (), False, False
     expected = set(FIELD_POLICY) - {"truant_loaf", "gender", "item_knocked", "effect_draws", "shed_skin_draws", "recharge_counter",
         "perish_counter", "yawn_counter", "partial_trap_counter", "partial_trap_source",
+        "queued_switch_target", "queued_run_switch",
         *TRANSFORM_FIELDS}  # legacy fields remain explicitly unknown
     if set(data) - set(FIELD_POLICY) or expected - set(data):
         add("schema", "UNCLASSIFIED_JAX_FIELD", repr(sorted(set(data) ^ expected)))
@@ -408,6 +414,8 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
             add("metadata", "SUSPENSION_PROVENANCE_REQUIRED", "The original construction certificate retains native-only static fields")
     if any(data["entry_pending"]):
         add("entry_pending", "UNRESOLVED_ENTRY", "Initial entry events must be resolved by the bound caller, never silently by this mapper")
+    if any(x != -1 for x in data.get("queued_switch_target", (-1, -1))) or any(data.get("queued_run_switch", (False, False))):
+        add("queued_switch_target", "SWITCH_QUEUE_UNREPRESENTED", "A suspended Gen 3 Spikes-KO switch/runSwitch queue has no native representation")
     inventory = {_move(metadata, data, side, p, move) for side in range(2) for p in range(6)
                  for move in data["moves"][side][p]}
     # The engine's own record (the carry is an engine state): whether a knocked-off Pokemon can receive an item again.
@@ -667,6 +675,8 @@ def _native_input_from_data(data, metadata, *, module=None,
         "residual_draws", "phazing_draws", "secondary_draws", "sleep_talk_draws", "replacement_count"))
     if "effect_draws" in data:inactive += (("effect_draws", data["effect_draws"]),)
     if "shed_skin_draws" in data:inactive += (("shed_skin_draws", data["shed_skin_draws"]),)
+    if "queued_switch_target" in data:inactive += (("queued_switch_target", data["queued_switch_target"]),)
+    if "queued_run_switch" in data:inactive += (("queued_run_switch", data["queued_run_switch"]),)
     certificate = Certificate(tuple((k, FIELD_POLICY[k]) for k in sorted(data)),
         tuple((k, NATIVE_PATHS[k]) for k in sorted(data)), raw, static, _metadata_sha(metadata), last, damage, inactive)
     module = import_module("poke_engine") if module is None else module
@@ -765,6 +775,24 @@ def _native_wire(raw):
     return result
 
 
+def _engine_refunds_sleep_at_departure():
+    """The JAX engine's sleep-refund rule (canonical futures are compared against that engine)."""
+    from pokezero.replay_rules import engine_rules
+    return engine_rules().sleep_skipped_time_refund == "refund_at_switch_out"
+
+
+def _fold_bench_rest_refund(mon):
+    """Native credits a Rest sleeper's pending Sleep Talk/Snore refund when it next enters; an engine that refunds
+    at departure (entry.depart) has already credited a benched sleeper and stores no refund. No attempt can happen on
+    the bench, so the two agree before every attempt: the canonical (engine-convention) bench member carries the
+    refund in its timer, capped at 3 as entry.depart caps it. The raw native wire is kept unchanged."""
+    if (_engine_refunds_sleep_at_departure() and mon["status"] == "sleep"
+            and 1 <= mon["rest_turns"] <= 3 and mon["sleep_turns"] == 0
+            and 1 <= mon["rest_sleep_pending_refund"] <= 3):
+        mon["rest_turns"] = min(3, mon["rest_turns"] + mon["rest_sleep_pending_refund"])
+        mon["rest_sleep_pending_refund"] = 0
+
+
 def canonical_native_future(native_state, certificate):
     """Parse complete bound wire state; unknown live native-only fields refuse."""
     return _canonical_native_future(native_state, certificate)
@@ -823,6 +851,7 @@ def _canonical_native_future(native_state, certificate, *, boundary="ordinary"):
                     gaps.append(Gap(name+"."+field, "NATIVE_LIVE_FUTURE_FIELD", repr(value)))
             if boundary == "ordinary" and side["switch_out_move_second_saved_move"] != "none":
                 gaps.append(Gap(name+".switch_out_move_second_saved_move", "LIVE_SUSPENSION_INTERFACE", "Saved action must not be erased"))
+            active_index = int(side["active_index"])
             for p, mon in enumerate(side["pokemon"]):
                 original = dict(certificate.static_native)[f"{name}.pokemon[{p}]"]
                 expected_gender = original[2]
@@ -838,6 +867,8 @@ def _canonical_native_future(native_state, certificate, *, boundary="ordinary"):
                 if mon["status"] == "sleep" and rest > 0:
                     if not 1 <= rest <= 3 or elapsed != 0 or not 0 <= refund <= 3:
                         gaps.append(Gap(f"{name}.pokemon[{p}].rest_turns", "INVALID_NATIVE_REST_SLEEP_STATE", "Rest requires remaining1..3, elapsed0 and refund0..3"))
+                    elif p != active_index:
+                        _fold_bench_rest_refund(mon)
                 else:
                     for field in ("rest_sleep_pending_refund", "rest_turns", "sleep_turns"):
                         if mon[field]:

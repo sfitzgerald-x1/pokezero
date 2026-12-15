@@ -523,9 +523,12 @@ def lane_features(state, actions, table, columns, mask, usable):
     from gpu_engine.state import LEECH_SEED
     s = SimpleNamespace(**{k: np.asarray(v) for k, v in state._asdict().items()});actions = np.asarray(actions)
     B = s.hp.shape[0];rows = np.arange(B)[:, None];sides = np.arange(2)[None, :];at = lambda x: x[rows, sides, s.active]
-    forced = s.forced_switch.astype(bool) | (at(s.hp) <= 0);replacement = forced.any(1);requested = ~replacement[:, None] | forced
+    from gpu_engine.request_law import seat_requests
+    requests = seat_requests(s, hp=at(s.hp), xp=np)                      # the step's own request law
+    forced, replacement, requested = requests.forced, requests.replacement, requests.requested
+    refused = np.zeros(B, bool) if requests.refused is None else requests.refused
     valid = np.take_along_axis(np.asarray(mask), np.clip(actions, 0, 8)[..., None], axis=2)[..., 0];done = s.done.astype(bool)
-    invalid = ~done & (requested & (~valid | (actions < 0) | (actions > 8))).any(1);live = ~done & ~invalid
+    invalid = ~done & ((requested & (~valid | (actions < 0) | (actions > 8))).any(1) | refused);live = ~done & ~invalid
     resuming = live & s.pending_residual.astype(bool);ordinary = live & ~replacement
     kinds = dict(done=done, invalid=invalid, resuming=resuming & ~invalid, replacement=live & replacement & ~resuming, ordinary=ordinary & ~resuming)
     kind = {f'kind:{k}': v for k, v in kinds.items()}

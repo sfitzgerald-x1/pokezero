@@ -75,6 +75,20 @@ def request_seats(state):
     return request_law.seat_requests(state, done=state.done, xp=j).requested
 
 
+def refused_boundaries(state):
+    """[B] live boundaries the request law refuses: every forced seat is suspended, so no seat is requested."""
+    refused = request_law.seat_requests(state, done=state.done, xp=j).refused
+    return j.zeros(state.done.shape, bool) if refused is None else refused
+
+
+def raise_refused_boundaries(count, where):
+    """The named failure for any refused boundary: the batch is not trained on."""
+    count = int(count)
+    if count:
+        raise request_law.RequestBoundaryError(
+            f'{where}: request_law_refused_boundaries={count}: a live boundary whose only forced seats are suspended')
+
+
 def physical_actions(actions, targets, active):
     """Map the encoder's five request-order switches to engine bench lanes."""
     target = j.take_along_axis(targets, j.clip(actions - 4, 0, 4)[..., None], axis=-1)[..., 0]

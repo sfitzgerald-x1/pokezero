@@ -80,6 +80,9 @@ class ContextState(NamedTuple):
 
 
 def compile_context(source, abilities, moves, *, items=None, item_belief_narrowing=False, field_catalog=None, active_catalog=None, damage_tables=None, type_catalog=None, sleep_tables=None, toxic_tables=None, tendency_tables=None, refresh_tables=None, lifecycle_tables=None, clause_tables=None, switch_tables=None, nonproc_tables=None,mudshot_tables=None,mudshot_move_id=0):
+    if sleep_tables is not None and sleep_api._rules(sleep_tables.rules) is not move.require_ledger_rules(moves.device.rules):
+        # One world: the sleep fold and the move ledger replay the same registered revision's rules.
+        raise ValueError('sleep tables and the move ledger bind different replay rules')
     if lifecycle_tables is not None:
         if (lifecycle_tables.absorb_heal.shape!=(len(abilities.names),)
                 or lifecycle_tables.absorb_heal.dtype!=jnp.bool_):

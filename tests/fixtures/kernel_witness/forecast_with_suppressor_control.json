@@ -1,0 +1,400 @@
+{
+  "field": "forecast_with_suppressor",
+  "inputs": {
+    "args": [],
+    "kwargs": {
+      "cases": [
+        {
+          "assignment": {
+            "dmg": 0
+          },
+          "case_id": "dmg=0",
+          "initial_tie": 0,
+          "steps": [
+            {
+              "aux": {
+                "entry_ties": [
+                  0,
+                  0
+                ],
+                "initial_tie": 0
+              },
+              "choices": [
+                "move 1",
+                "move 1"
+              ],
+              "step": 0,
+              "tape": {
+                "draws": [
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                ],
+                "effect": [
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ],
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ]
+                ],
+                "phazing": [
+                  0,
+                  0
+                ],
+                "secondary": [
+                  99,
+                  99
+                ],
+                "shed_skin": [
+                  99,
+                  99
+                ],
+                "sleep_talk": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "aux": {
+                "entry_ties": [
+                  0,
+                  0
+                ],
+                "initial_tie": 0
+              },
+              "choices": [
+                "move 2",
+                "move 3"
+              ],
+              "step": 1,
+              "tape": {
+                "draws": [
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                ],
+                "effect": [
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ],
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ]
+                ],
+                "phazing": [
+                  0,
+                  0
+                ],
+                "secondary": [
+                  99,
+                  99
+                ],
+                "shed_skin": [
+                  99,
+                  99
+                ],
+                "sleep_talk": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "aux": {
+                "entry_ties": [
+                  0,
+                  0
+                ],
+                "initial_tie": 0
+              },
+              "choices": [
+                "switch 2",
+                "switch 2"
+              ],
+              "step": 2,
+              "tape": {
+                "draws": [
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                ],
+                "effect": [
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ],
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ]
+                ],
+                "phazing": [
+                  0,
+                  0
+                ],
+                "secondary": [
+                  99,
+                  99
+                ],
+                "shed_skin": [
+                  99,
+                  99
+                ],
+                "sleep_talk": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "aux": {
+                "entry_ties": [
+                  0,
+                  0
+                ],
+                "initial_tie": 0
+              },
+              "choices": [
+                "move 1",
+                "move 3"
+              ],
+              "step": 3,
+              "tape": {
+                "draws": [
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                ],
+                "effect": [
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ],
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ]
+                ],
+                "phazing": [
+                  0,
+                  0
+                ],
+                "secondary": [
+                  99,
+                  99
+                ],
+                "shed_skin": [
+                  99,
+                  99
+                ],
+                "sleep_talk": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "source_probe": "gpu_engine/pin_gate_scenarios/pin_forecast_df_cloudnine_sun.json",
+      "source_probe_sha256": "eacd81c3634ce2947726663f51f5923ffc19db2439beddafca54596f3ab85cfd"
+    }
+  },
+  "log": [
+    "|gametype|singles",
+    "|player|p1|p1||",
+    "|player|p2|p2||",
+    "|gen|3",
+    "|tier|[Gen 3] Custom Game",
+    "|rule|HP Percentage Mod: HP is shown in percentages",
+    "|rule|Sleep Clause Mod: Limit one foe put to sleep",
+    "|raw|<div class=\"infobox\"><details class=\"readmore\" open><summary><strong>1 custom rule:</strong></summary> sleepclausemod</details></div>",
+    "|",
+    "|teamsize|p1|6",
+    "|teamsize|p2|6",
+    "|start",
+    "|switch|p1a: Forretress|Forretress, L75, M|236/236",
+    "|switch|p2a: Pineco|Pineco, L15, F|47/47",
+    "|turn|1",
+    "|",
+    "|move|p1a: Forretress|Sunny Day|p1a: Forretress",
+    "|-weather|SunnyDay",
+    "|move|p2a: Pineco|Spikes|p1a: Forretress",
+    "|-sidestart|p1: p1|Spikes",
+    "|",
+    "|-weather|SunnyDay|[upkeep]",
+    "|upkeep",
+    "|turn|2",
+    "|",
+    "|move|p1a: Forretress|Explosion|p2a: Pineco",
+    "|-damage|p2a: Pineco|0 fnt",
+    "|faint|p1a: Forretress",
+    "|faint|p2a: Pineco",
+    "|",
+    "|switch|p1a: Castform|Castform, L85, F|258/258",
+    "|-damage|p1a: Castform|226/258|[from] Spikes",
+    "|-formechange|p1a: Castform|Castform-Sunny|[msg]|[from] ability: Forecast",
+    "|switch|p2a: Golduck|Golduck, L65, F|212/212",
+    "|",
+    "|-weather|SunnyDay|[upkeep]",
+    "|upkeep",
+    "|turn|3",
+    "|",
+    "|move|p1a: Castform|Weather Ball|p2a: Golduck",
+    "|debug|WeatherModifyDamage handler suppressed by Air Lock",
+    "|-damage|p2a: Golduck|174/212",
+    "|move|p2a: Golduck|Splash|p2a: Golduck",
+    "|-nothing",
+    "|",
+    "|-weather|SunnyDay|[upkeep]",
+    "|upkeep",
+    "|turn|4"
+  ],
+  "outcome": {
+    "castform_types_after_entry": [
+      "fire"
+    ],
+    "target_hp_after_weatherball": 174
+  },
+  "provenance": {
+    "cases": [
+      "dmg=0"
+    ],
+    "revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+    "source_probe": "gpu_engine/pin_gate_scenarios/pin_forecast_df_cloudnine_sun.json",
+    "source_probe_sha256": "eacd81c3634ce2947726663f51f5923ffc19db2439beddafca54596f3ab85cfd",
+    "tool": "gpu_engine/effect_probe.cjs"
+  },
+  "revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+  "value": "reformed_after_entry_hazard"
+}

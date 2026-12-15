@@ -16,6 +16,7 @@ import numpy as np
 
 from pokezero import showdown as reference
 from pokezero.belief import _called_move_source
+from . import public_moves, replay_rules_device
 from .private_team import vocabulary_binding
 from .public_mon_state import _int32, NONE, SLEEP, TOXIC
 from .public_abilities import _bool
@@ -26,14 +27,46 @@ CORE=('SLEEP_TURNS','REST_SLEEP','TURNS_ACTIVE')
 COLUMNS=tuple(reference.v4_numeric_index(getattr(reference,'NUMERIC_'+n)) for n in CORE)
 
 
+def sleep_rules(simulator_revision):
+    """The sleep tables' rules: the replay-rule registry's compiled record (replay_rules_device.CompiledRules, a static
+    node with no leaves) for an exact str naming one registered simulator revision. It is the same interned record the
+    move ledger holds for that revision (public_moves.ledger_rules), so the catalog's admission can require one record
+    for both (v4_encoder.catalog_rules)."""
+    return public_moves.ledger_rules(simulator_revision)
+
+
+def _rules(value):
+    try:
+        return replay_rules_device.require_compiled(value)
+    except replay_rules_device.ReplayRuleError:
+        raise ValueError('sleep tables require the registry\'s compiled rules for the world simulator revision') from None
+
+
+def refund_at_departure(tables):
+    """The fold's sleep-refund rule (True: at the sleeper's departure, 24c80eef; False: at its next arrival,
+    f76228a1): the compiled registry record's sleep_skipped_time_refund, bound in tables.rules."""
+    return _rules(tables.rules).sleep_skipped_time_refund=='refund_at_switch_out'
+
+
+def is_refund_rule(value):
+    """For immutable-holder checks: True only for exactly one of the registry's compiled records."""
+    try:_rules(value)
+    except ValueError:return False
+    return True
+
+
 class SleepTables(NamedTuple):
     species_binding: jax.Array
     vocabulary_binding: jax.Array
     binding: jax.Array
     species_count: jax.Array
+    # The replayed world's rules (sleep_rules): a static node, not a leaf, and outside `binding`.
+    rules: object
 
 
-def compile_sleep(species_catalog,vocabulary):
+def compile_sleep(species_catalog,vocabulary,*,simulator_revision):
+    # simulator_revision: the revision of the world the fold replays (as public_moves.compile_moves).
+    rules=sleep_rules(simulator_revision)
     vb=vocabulary_binding(vocabulary)
     if not np.array_equal(np.asarray(vb),np.asarray(species_catalog.device.vocabulary_binding)):
         raise ValueError('sleep inputs and public species require the same frozen vocabulary')
@@ -41,7 +74,7 @@ def compile_sleep(species_catalog,vocabulary):
         vocabulary=np.asarray(vb).tolist(),columns=COLUMNS,sleep_divisor=5,age_divisor=64)
     digest=hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(',',':')).encode()).digest()
     return SleepTables(species_catalog.device.binding,vb,jnp.asarray(np.frombuffer(digest,dtype='>u4').astype(np.uint32)),
-        jnp.asarray(len(species_catalog.names),jnp.int32))
+        jnp.asarray(len(species_catalog.names),jnp.int32),rules)
 
 
 class SleepState(NamedTuple):
@@ -126,6 +159,17 @@ def _coherent(state,tables,mons):
     return ok
 
 
+def _refund_skipped_on_departure(state,leaving,old_address):
+    """24c80eef slp.onSwitchOut: a living sleeper's trailing Sleep Talk/Snore attempts go back to its
+    timer as it departs, one unit each (the count is of attempts, so one per skipped attempt, Early
+    Bird included). A pending cant saw no sleepUsable move, so the simulator already cleared its run:
+    refund nothing and leave the stale count to UPKEEP, as an arrival does."""
+    refund=leaving&(state.status[old_address]==SLEEP)&~state.pending[old_address]&(state.skipped[old_address]>0)
+    return state._replace(count=state.count.at[old_address].set(jnp.where(refund,
+            jnp.maximum(0,state.count[old_address]-state.skipped[old_address]),state.count[old_address])),
+        skipped=state.skipped.at[old_address].set(jnp.where(refund,0,state.skipped[old_address])))
+
+
 def apply(state,tables,mons,*,operation,side=-1,slot=-1,encounter=0,first=0,second=0,
           producer_binding,valid=True):
     """Apply resolved public facts; literal_faint means the exact source `0 fnt`.
@@ -164,16 +208,20 @@ def apply(state,tables,mons,*,operation,side=-1,slot=-1,encounter=0,first=0,seco
         jnp.where(arrive|(op==CURE),bo&(y==0),(x==0)&(y==0))))
     ok &= ~turn|jnp.all(~state.live|(state.age[row[:,None],jnp.arange(2)[None,:],jnp.clip(state.active,0,5)]<2**31-1),axis=-1)
     ok &= ~((op==CANT_SLEEP)|((op==USABLE_MOVE)&state.pending[address]))|jnp.where(op==CANT_SLEEP,state.count[address],state.skipped[address])<2**31-1
-    out=state._asdict();put=lambda arr,val:arr.at[address].set(val)
     # The outgoing explicit status is saved before the incoming stint resets.
     old_slot=jnp.clip(state.active[row,seat],0,5);old_address=(row,seat,old_slot)
     leaving=arrive&state.live[row,seat]&~state.literal_faint[old_address]
+    original=state;departure_refund=refund_at_departure(tables)
+    if departure_refund:state=_refund_skipped_on_departure(state,leaving,old_address)
+    out=state._asdict();put=lambda arr,val:arr.at[address].set(val)
     exits=state.status_on_exit.at[old_address].set(jnp.where(leaving,state.status[old_address]!=NONE,state.status_on_exit[old_address]))
     incoming=mons.status[address]
     clear_arrival=arrive&exits[address]&(incoming==NONE)
     status=jnp.where(arrive&((incoming!=NONE)|clear_arrival),incoming,state.status[address])
     status=jnp.where(op==STATUS,x,status)
-    count=jnp.where(arrive&(incoming==SLEEP),jnp.maximum(0,state.count[address]-state.skipped[address]),state.count[address])
+    # f76228a1 slp.onSwitchIn: the arriving sleeper's stored run goes back to its timer now.
+    count=state.count[address] if departure_refund else jnp.where(arrive&(incoming==SLEEP),
+        jnp.maximum(0,state.count[address]-state.skipped[address]),state.count[address])
     count=jnp.where((op==STATUS)&(x==SLEEP),0,jnp.where(op==CANT_SLEEP,count+1,count))
     rest=jnp.where((op==STATUS)&(x==SLEEP),y==1,state.rest[address])
     skipped=jnp.where(arrive|((op==STATUS)&(x==SLEEP)),0,state.skipped[address])
@@ -206,7 +254,7 @@ def apply(state,tables,mons,*,operation,side=-1,slot=-1,encounter=0,first=0,seco
     out['age']=jnp.where(turn[:,None,None],age_next,out['age']);out['turn']=jnp.where(turn,x,state.turn)
     use=ok&valid
     output=SleepState(**out)
-    output=jax.tree.map(lambda new,old:jnp.where(use.reshape((b,)+(1,)*(old.ndim-1)),new,old),output,state)
+    output=jax.tree.map(lambda new,old:jnp.where(use.reshape((b,)+(1,)*(old.ndim-1)),new,old),output,original)
     return output,ok|~valid
 
 

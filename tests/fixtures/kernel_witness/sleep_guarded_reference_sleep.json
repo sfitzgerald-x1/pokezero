@@ -1,0 +1,1266 @@
+{
+  "cases": {
+    "reference_joint_sleep": {
+      "april_april": {
+        "combo": "april_april",
+        "factory_rng_seed": 7,
+        "opt_in": "reference_joint_sleep",
+        "seed": 17,
+        "teams": {
+          "p1": [
+            {
+              "ability": "Thick Fat",
+              "item": "Leftovers",
+              "level": 71,
+              "moves": [
+                "bodyslam",
+                "curse",
+                "rest",
+                "sleeptalk"
+              ],
+              "species": "Snorlax"
+            },
+            {
+              "ability": "Pressure",
+              "item": "Choice Band",
+              "level": 87,
+              "moves": [
+                "batonpass",
+                "doubleedge",
+                "hiddenpowerfighting",
+                "shadowball"
+              ],
+              "species": "Absol"
+            },
+            {
+              "ability": "Rock Head",
+              "item": "Choice Band",
+              "level": 73,
+              "moves": [
+                "doubleedge",
+                "earthquake",
+                "hiddenpowerflying",
+                "rockslide"
+              ],
+              "species": "Aerodactyl"
+            },
+            {
+              "ability": "Rock Head",
+              "item": "Choice Band",
+              "level": 85,
+              "moves": [
+                "doubleedge",
+                "earthquake",
+                "irontail",
+                "rockslide"
+              ],
+              "species": "Aggron"
+            },
+            {
+              "ability": "Synchronize",
+              "item": "Leftovers",
+              "level": 76,
+              "moves": [
+                "calmmind",
+                "encore",
+                "firepunch",
+                "psychic"
+              ],
+              "species": "Alakazam"
+            },
+            {
+              "ability": "Natural Cure",
+              "item": "Leftovers",
+              "level": 85,
+              "moves": [
+                "dragonclaw",
+                "earthquake",
+                "flamethrower",
+                "haze"
+              ],
+              "species": "Altaria"
+            }
+          ],
+          "p2": [
+            {
+              "ability": "Pickup",
+              "item": "Leftovers",
+              "level": 93,
+              "moves": [
+                "brickbreak",
+                "return",
+                "shadowball",
+                "thunderwave"
+              ],
+              "species": "Aipom"
+            },
+            {
+              "ability": "Static",
+              "item": "Leftovers",
+              "level": 82,
+              "moves": [
+                "firepunch",
+                "healbell",
+                "hiddenpowerice",
+                "thunderbolt"
+              ],
+              "species": "Ampharos"
+            },
+            {
+              "ability": "Intimidate",
+              "item": "Choice Band",
+              "level": 85,
+              "moves": [
+                "earthquake",
+                "hiddenpowerghost",
+                "rockslide",
+                "sludgebomb"
+              ],
+              "species": "Arbok"
+            },
+            {
+              "ability": "Intimidate",
+              "item": "Leftovers",
+              "level": 78,
+              "moves": [
+                "flamethrower",
+                "hiddenpowergrass",
+                "rest",
+                "sleeptalk"
+              ],
+              "species": "Arcanine"
+            },
+            {
+              "ability": "Insomnia",
+              "item": "Leftovers",
+              "level": 98,
+              "moves": [
+                "agility",
+                "batonpass",
+                "signalbeam",
+                "sludgebomb"
+              ],
+              "species": "Ariados"
+            },
+            {
+              "ability": "Battle Armor",
+              "item": "Choice Band",
+              "level": 83,
+              "moves": [
+                "doubleedge",
+                "earthquake",
+                "hiddenpowerbug",
+                "rockslide"
+              ],
+              "species": "Armaldo"
+            }
+          ]
+        }
+      },
+      "both_mismatch": {
+        "combo": "both_mismatch",
+        "factory_rng_seed": 7,
+        "opt_in": "reference_joint_sleep",
+        "seed": 17,
+        "teams": {
+          "p1": [
+            {
+              "ability": "Thick Fat",
+              "item": "Leftovers",
+              "level": 71,
+              "moves": [
+                "bodyslam",
+                "curse",
+                "rest",
+                "sleeptalk"
+              ],
+              "species": "Snorlax"
+            },
+            {
+              "ability": "Pressure",
+              "item": "Choice Band",
+              "level": 87,
+              "moves": [
+                "batonpass",
+                "doubleedge",
+                "hiddenpowerfighting",
+                "shadowball"
+              ],
+              "species": "Absol"
+            },
+            {
+              "ability": "Rock Head",
+              "item": "Choice Band",
+              "level": 73,
+              "moves": [
+                "doubleedge",
+                "earthquake",
+                "hiddenpowerflying",
+                "rockslide"
+              ],
+              "species": "Aerodactyl"
+            },
+            {
+              "ability": "Rock Head",
+              "item": "Choice Band",
+              "level": 85,
+              "moves": [
+                "doubleedge",
+                "earthquake",
+                "irontail",
+                "rockslide"
+              ],
+              "species": "Aggron"
+            },
+            {
+              "ability": "Synchronize",
+              "item": "Leftovers",
+              "level": 76,
+              "moves": [
+                "calmmind",
+                "encore",
+                "firepunch",
+                "psychic"
+              ],
+              "species": "Alakazam"
+            },
+            {
+              "ability": "Natural Cure",
+              "item": "Leftovers",
+              "level": 85,
+              "moves": [
+                "dragonclaw",
+                "earthquake",
+                "flamethrower",
+                "haze"
+              ],
+              "species": "Altaria"
+            }
+          ],
+          "p2": [
+            {
+              "ability": "Pickup",
+              "item": "Leftovers",
+              "level": 93,
+              "moves": [
+                "brickbreak",
+                "return",
+                "shadowball",
+                "thunderwave"
+              ],
+              "species": "Aipom"
+            },
+            {
+              "ability": "Static",
+              "item": "Leftovers",
+              "level": 82,
+              "moves": [
+                "firepunch",
+                "healbell",
+                "hiddenpowerice",
+                "thunderbolt"
+              ],
+              "species": "Ampharos"
+            },
+            {
+              "ability": "Intimidate",
+              "item": "Choice Band",
+              "level": 85,
+              "moves": [
+                "earthquake",
+                "hiddenpowerghost",
+                "rockslide",
+                "sludgebomb"
+              ],
+              "species": "Arbok"
+            },
+            {
+              "ability": "Intimidate",
+              "item": "Leftovers",
+              "level": 78,
+              "moves": [
+                "flamethrower",
+                "hiddenpowergrass",
+                "rest",
+                "sleeptalk"
+              ],
+              "species": "Arcanine"
+            },
+            {
+              "ability": "Insomnia",
+              "item": "Leftovers",
+              "level": 98,
+              "moves": [
+                "agility",
+                "batonpass",
+                "signalbeam",
+                "sludgebomb"
+              ],
+              "species": "Ariados"
+            },
+            {
+              "ability": "Battle Armor",
+              "item": "Choice Band",
+              "level": 83,
+              "moves": [
+                "doubleedge",
+                "earthquake",
+                "hiddenpowerbug",
+                "rockslide"
+              ],
+              "species": "Armaldo"
+            }
+          ]
+        }
+      },
+      "server_mismatch": {
+        "combo": "server_mismatch",
+        "factory_rng_seed": 7,
+        "opt_in": "reference_joint_sleep",
+        "seed": 17,
+        "teams": {
+          "p1": [
+            {
+              "ability": "Thick Fat",
+              "item": "Leftovers",
+              "level": 71,
+              "moves": [
+                "bodyslam",
+                "curse",
+                "rest",
+                "sleeptalk"
+              ],
+              "species": "Snorlax"
+            },
+            {
+              "ability": "Pressure",
+              "item": "Choice Band",
+              "level": 87,
+              "moves": [
+                "batonpass",
+                "doubleedge",
+                "hiddenpowerfighting",
+                "shadowball"
+              ],
+              "species": "Absol"
+            },
+            {
+              "ability": "Rock Head",
+              "item": "Choice Band",
+              "level": 73,
+              "moves": [
+                "doubleedge",
+                "earthquake",
+                "hiddenpowerflying",
+                "rockslide"
+              ],
+              "species": "Aerodactyl"
+            },
+            {
+              "ability": "Rock Head",
+              "item": "Choice Band",
+              "level": 85,
+              "moves": [
+                "doubleedge",
+                "earthquake",
+                "irontail",
+                "rockslide"
+              ],
+              "species": "Aggron"
+            },
+            {
+              "ability": "Synchronize",
+              "item": "Leftovers",
+              "level": 76,
+              "moves": [
+                "calmmind",
+                "encore",
+                "firepunch",
+                "psychic"
+              ],
+              "species": "Alakazam"
+            },
+            {
+              "ability": "Natural Cure",
+              "item": "Leftovers",
+              "level": 85,
+              "moves": [
+                "dragonclaw",
+                "earthquake",
+                "flamethrower",
+                "haze"
+              ],
+              "species": "Altaria"
+            }
+          ],
+          "p2": [
+            {
+              "ability": "Pickup",
+              "item": "Leftovers",
+              "level": 93,
+              "moves": [
+                "brickbreak",
+                "return",
+                "shadowball",
+                "thunderwave"
+              ],
+              "species": "Aipom"
+            },
+            {
+              "ability": "Static",
+              "item": "Leftovers",
+              "level": 82,
+              "moves": [
+                "firepunch",
+                "healbell",
+                "hiddenpowerice",
+                "thunderbolt"
+              ],
+              "species": "Ampharos"
+            },
+            {
+              "ability": "Intimidate",
+              "item": "Choice Band",
+              "level": 85,
+              "moves": [
+                "earthquake",
+                "hiddenpowerghost",
+                "rockslide",
+                "sludgebomb"
+              ],
+              "species": "Arbok"
+            },
+            {
+              "ability": "Intimidate",
+              "item": "Leftovers",
+              "level": 78,
+              "moves": [
+                "flamethrower",
+                "hiddenpowergrass",
+                "rest",
+                "sleeptalk"
+              ],
+              "species": "Arcanine"
+            },
+            {
+              "ability": "Insomnia",
+              "item": "Leftovers",
+              "level": 98,
+              "moves": [
+                "agility",
+                "batonpass",
+                "signalbeam",
+                "sludgebomb"
+              ],
+              "species": "Ariados"
+            },
+            {
+              "ability": "Battle Armor",
+              "item": "Choice Band",
+              "level": 83,
+              "moves": [
+                "doubleedge",
+                "earthquake",
+                "hiddenpowerbug",
+                "rockslide"
+              ],
+              "species": "Armaldo"
+            }
+          ]
+        }
+      },
+      "source_mismatch": {
+        "combo": "source_mismatch",
+        "factory_rng_seed": 7,
+        "opt_in": "reference_joint_sleep",
+        "seed": 17,
+        "teams": {
+          "p1": [
+            {
+              "ability": "Thick Fat",
+              "item": "Leftovers",
+              "level": 71,
+              "moves": [
+                "bodyslam",
+                "curse",
+                "rest",
+                "sleeptalk"
+              ],
+              "species": "Snorlax"
+            },
+            {
+              "ability": "Pressure",
+              "item": "Choice Band",
+              "level": 87,
+              "moves": [
+                "batonpass",
+                "doubleedge",
+                "hiddenpowerfighting",
+                "shadowball"
+              ],
+              "species": "Absol"
+            },
+            {
+              "ability": "Rock Head",
+              "item": "Choice Band",
+              "level": 73,
+              "moves": [
+                "doubleedge",
+                "earthquake",
+                "hiddenpowerflying",
+                "rockslide"
+              ],
+              "species": "Aerodactyl"
+            },
+            {
+              "ability": "Rock Head",
+              "item": "Choice Band",
+              "level": 85,
+              "moves": [
+                "doubleedge",
+                "earthquake",
+                "irontail",
+                "rockslide"
+              ],
+              "species": "Aggron"
+            },
+            {
+              "ability": "Synchronize",
+              "item": "Leftovers",
+              "level": 76,
+              "moves": [
+                "calmmind",
+                "encore",
+                "firepunch",
+                "psychic"
+              ],
+              "species": "Alakazam"
+            },
+            {
+              "ability": "Natural Cure",
+              "item": "Leftovers",
+              "level": 85,
+              "moves": [
+                "dragonclaw",
+                "earthquake",
+                "flamethrower",
+                "haze"
+              ],
+              "species": "Altaria"
+            }
+          ],
+          "p2": [
+            {
+              "ability": "Pickup",
+              "item": "Leftovers",
+              "level": 93,
+              "moves": [
+                "brickbreak",
+                "return",
+                "shadowball",
+                "thunderwave"
+              ],
+              "species": "Aipom"
+            },
+            {
+              "ability": "Static",
+              "item": "Leftovers",
+              "level": 82,
+              "moves": [
+                "firepunch",
+                "healbell",
+                "hiddenpowerice",
+                "thunderbolt"
+              ],
+              "species": "Ampharos"
+            },
+            {
+              "ability": "Intimidate",
+              "item": "Choice Band",
+              "level": 85,
+              "moves": [
+                "earthquake",
+                "hiddenpowerghost",
+                "rockslide",
+                "sludgebomb"
+              ],
+              "species": "Arbok"
+            },
+            {
+              "ability": "Intimidate",
+              "item": "Leftovers",
+              "level": 78,
+              "moves": [
+                "flamethrower",
+                "hiddenpowergrass",
+                "rest",
+                "sleeptalk"
+              ],
+              "species": "Arcanine"
+            },
+            {
+              "ability": "Insomnia",
+              "item": "Leftovers",
+              "level": 98,
+              "moves": [
+                "agility",
+                "batonpass",
+                "signalbeam",
+                "sludgebomb"
+              ],
+              "species": "Ariados"
+            },
+            {
+              "ability": "Battle Armor",
+              "item": "Choice Band",
+              "level": 83,
+              "moves": [
+                "doubleedge",
+                "earthquake",
+                "hiddenpowerbug",
+                "rockslide"
+              ],
+              "species": "Armaldo"
+            }
+          ]
+        }
+      }
+    },
+    "reference_rest_sleep": {
+      "april_april": {
+        "combo": "april_april",
+        "factory_rng_seed": 7,
+        "opt_in": "reference_rest_sleep",
+        "seed": 17,
+        "teams": {
+          "p1": [
+            {
+              "ability": "Thick Fat",
+              "item": "Leftovers",
+              "level": 71,
+              "moves": [
+                "bodyslam",
+                "curse",
+                "rest",
+                "sleeptalk"
+              ],
+              "species": "Snorlax"
+            },
+            {
+              "ability": "Pressure",
+              "item": "Choice Band",
+              "level": 87,
+              "moves": [
+                "batonpass",
+                "doubleedge",
+                "hiddenpowerfighting",
+                "shadowball"
+              ],
+              "species": "Absol"
+            },
+            {
+              "ability": "Rock Head",
+              "item": "Choice Band",
+              "level": 73,
+              "moves": [
+                "doubleedge",
+                "earthquake",
+                "hiddenpowerflying",
+                "rockslide"
+              ],
+              "species": "Aerodactyl"
+            },
+            {
+              "ability": "Rock Head",
+              "item": "Choice Band",
+              "level": 85,
+              "moves": [
+                "doubleedge",
+                "earthquake",
+                "irontail",
+                "rockslide"
+              ],
+              "species": "Aggron"
+            },
+            {
+              "ability": "Synchronize",
+              "item": "Leftovers",
+              "level": 76,
+              "moves": [
+                "calmmind",
+                "encore",
+                "firepunch",
+                "psychic"
+              ],
+              "species": "Alakazam"
+            },
+            {
+              "ability": "Natural Cure",
+              "item": "Leftovers",
+              "level": 85,
+              "moves": [
+                "dragonclaw",
+                "earthquake",
+                "flamethrower",
+                "haze"
+              ],
+              "species": "Altaria"
+            }
+          ],
+          "p2": [
+            {
+              "ability": "Pickup",
+              "item": "Leftovers",
+              "level": 93,
+              "moves": [
+                "brickbreak",
+                "return",
+                "shadowball",
+                "thunderwave"
+              ],
+              "species": "Aipom"
+            },
+            {
+              "ability": "Static",
+              "item": "Leftovers",
+              "level": 82,
+              "moves": [
+                "firepunch",
+                "healbell",
+                "hiddenpowerice",
+                "thunderbolt"
+              ],
+              "species": "Ampharos"
+            },
+            {
+              "ability": "Intimidate",
+              "item": "Choice Band",
+              "level": 85,
+              "moves": [
+                "earthquake",
+                "hiddenpowerghost",
+                "rockslide",
+                "sludgebomb"
+              ],
+              "species": "Arbok"
+            },
+            {
+              "ability": "Intimidate",
+              "item": "Leftovers",
+              "level": 78,
+              "moves": [
+                "flamethrower",
+                "hiddenpowergrass",
+                "rest",
+                "sleeptalk"
+              ],
+              "species": "Arcanine"
+            },
+            {
+              "ability": "Insomnia",
+              "item": "Leftovers",
+              "level": 98,
+              "moves": [
+                "agility",
+                "batonpass",
+                "signalbeam",
+                "sludgebomb"
+              ],
+              "species": "Ariados"
+            },
+            {
+              "ability": "Battle Armor",
+              "item": "Choice Band",
+              "level": 83,
+              "moves": [
+                "doubleedge",
+                "earthquake",
+                "hiddenpowerbug",
+                "rockslide"
+              ],
+              "species": "Armaldo"
+            }
+          ]
+        }
+      },
+      "both_mismatch": {
+        "combo": "both_mismatch",
+        "factory_rng_seed": 7,
+        "opt_in": "reference_rest_sleep",
+        "seed": 17,
+        "teams": {
+          "p1": [
+            {
+              "ability": "Thick Fat",
+              "item": "Leftovers",
+              "level": 71,
+              "moves": [
+                "bodyslam",
+                "curse",
+                "rest",
+                "sleeptalk"
+              ],
+              "species": "Snorlax"
+            },
+            {
+              "ability": "Pressure",
+              "item": "Choice Band",
+              "level": 87,
+              "moves": [
+                "batonpass",
+                "doubleedge",
+                "hiddenpowerfighting",
+                "shadowball"
+              ],
+              "species": "Absol"
+            },
+            {
+              "ability": "Rock Head",
+              "item": "Choice Band",
+              "level": 73,
+              "moves": [
+                "doubleedge",
+                "earthquake",
+                "hiddenpowerflying",
+                "rockslide"
+              ],
+              "species": "Aerodactyl"
+            },
+            {
+              "ability": "Rock Head",
+              "item": "Choice Band",
+              "level": 85,
+              "moves": [
+                "doubleedge",
+                "earthquake",
+                "irontail",
+                "rockslide"
+              ],
+              "species": "Aggron"
+            },
+            {
+              "ability": "Synchronize",
+              "item": "Leftovers",
+              "level": 76,
+              "moves": [
+                "calmmind",
+                "encore",
+                "firepunch",
+                "psychic"
+              ],
+              "species": "Alakazam"
+            },
+            {
+              "ability": "Natural Cure",
+              "item": "Leftovers",
+              "level": 85,
+              "moves": [
+                "dragonclaw",
+                "earthquake",
+                "flamethrower",
+                "haze"
+              ],
+              "species": "Altaria"
+            }
+          ],
+          "p2": [
+            {
+              "ability": "Pickup",
+              "item": "Leftovers",
+              "level": 93,
+              "moves": [
+                "brickbreak",
+                "return",
+                "shadowball",
+                "thunderwave"
+              ],
+              "species": "Aipom"
+            },
+            {
+              "ability": "Static",
+              "item": "Leftovers",
+              "level": 82,
+              "moves": [
+                "firepunch",
+                "healbell",
+                "hiddenpowerice",
+                "thunderbolt"
+              ],
+              "species": "Ampharos"
+            },
+            {
+              "ability": "Intimidate",
+              "item": "Choice Band",
+              "level": 85,
+              "moves": [
+                "earthquake",
+                "hiddenpowerghost",
+                "rockslide",
+                "sludgebomb"
+              ],
+              "species": "Arbok"
+            },
+            {
+              "ability": "Intimidate",
+              "item": "Leftovers",
+              "level": 78,
+              "moves": [
+                "flamethrower",
+                "hiddenpowergrass",
+                "rest",
+                "sleeptalk"
+              ],
+              "species": "Arcanine"
+            },
+            {
+              "ability": "Insomnia",
+              "item": "Leftovers",
+              "level": 98,
+              "moves": [
+                "agility",
+                "batonpass",
+                "signalbeam",
+                "sludgebomb"
+              ],
+              "species": "Ariados"
+            },
+            {
+              "ability": "Battle Armor",
+              "item": "Choice Band",
+              "level": 83,
+              "moves": [
+                "doubleedge",
+                "earthquake",
+                "hiddenpowerbug",
+                "rockslide"
+              ],
+              "species": "Armaldo"
+            }
+          ]
+        }
+      },
+      "server_mismatch": {
+        "combo": "server_mismatch",
+        "factory_rng_seed": 7,
+        "opt_in": "reference_rest_sleep",
+        "seed": 17,
+        "teams": {
+          "p1": [
+            {
+              "ability": "Thick Fat",
+              "item": "Leftovers",
+              "level": 71,
+              "moves": [
+                "bodyslam",
+                "curse",
+                "rest",
+                "sleeptalk"
+              ],
+              "species": "Snorlax"
+            },
+            {
+              "ability": "Pressure",
+              "item": "Choice Band",
+              "level": 87,
+              "moves": [
+                "batonpass",
+                "doubleedge",
+                "hiddenpowerfighting",
+                "shadowball"
+              ],
+              "species": "Absol"
+            },
+            {
+              "ability": "Rock Head",
+              "item": "Choice Band",
+              "level": 73,
+              "moves": [
+                "doubleedge",
+                "earthquake",
+                "hiddenpowerflying",
+                "rockslide"
+              ],
+              "species": "Aerodactyl"
+            },
+            {
+              "ability": "Rock Head",
+              "item": "Choice Band",
+              "level": 85,
+              "moves": [
+                "doubleedge",
+                "earthquake",
+                "irontail",
+                "rockslide"
+              ],
+              "species": "Aggron"
+            },
+            {
+              "ability": "Synchronize",
+              "item": "Leftovers",
+              "level": 76,
+              "moves": [
+                "calmmind",
+                "encore",
+                "firepunch",
+                "psychic"
+              ],
+              "species": "Alakazam"
+            },
+            {
+              "ability": "Natural Cure",
+              "item": "Leftovers",
+              "level": 85,
+              "moves": [
+                "dragonclaw",
+                "earthquake",
+                "flamethrower",
+                "haze"
+              ],
+              "species": "Altaria"
+            }
+          ],
+          "p2": [
+            {
+              "ability": "Pickup",
+              "item": "Leftovers",
+              "level": 93,
+              "moves": [
+                "brickbreak",
+                "return",
+                "shadowball",
+                "thunderwave"
+              ],
+              "species": "Aipom"
+            },
+            {
+              "ability": "Static",
+              "item": "Leftovers",
+              "level": 82,
+              "moves": [
+                "firepunch",
+                "healbell",
+                "hiddenpowerice",
+                "thunderbolt"
+              ],
+              "species": "Ampharos"
+            },
+            {
+              "ability": "Intimidate",
+              "item": "Choice Band",
+              "level": 85,
+              "moves": [
+                "earthquake",
+                "hiddenpowerghost",
+                "rockslide",
+                "sludgebomb"
+              ],
+              "species": "Arbok"
+            },
+            {
+              "ability": "Intimidate",
+              "item": "Leftovers",
+              "level": 78,
+              "moves": [
+                "flamethrower",
+                "hiddenpowergrass",
+                "rest",
+                "sleeptalk"
+              ],
+              "species": "Arcanine"
+            },
+            {
+              "ability": "Insomnia",
+              "item": "Leftovers",
+              "level": 98,
+              "moves": [
+                "agility",
+                "batonpass",
+                "signalbeam",
+                "sludgebomb"
+              ],
+              "species": "Ariados"
+            },
+            {
+              "ability": "Battle Armor",
+              "item": "Choice Band",
+              "level": 83,
+              "moves": [
+                "doubleedge",
+                "earthquake",
+                "hiddenpowerbug",
+                "rockslide"
+              ],
+              "species": "Armaldo"
+            }
+          ]
+        }
+      },
+      "source_mismatch": {
+        "combo": "source_mismatch",
+        "factory_rng_seed": 7,
+        "opt_in": "reference_rest_sleep",
+        "seed": 17,
+        "teams": {
+          "p1": [
+            {
+              "ability": "Thick Fat",
+              "item": "Leftovers",
+              "level": 71,
+              "moves": [
+                "bodyslam",
+                "curse",
+                "rest",
+                "sleeptalk"
+              ],
+              "species": "Snorlax"
+            },
+            {
+              "ability": "Pressure",
+              "item": "Choice Band",
+              "level": 87,
+              "moves": [
+                "batonpass",
+                "doubleedge",
+                "hiddenpowerfighting",
+                "shadowball"
+              ],
+              "species": "Absol"
+            },
+            {
+              "ability": "Rock Head",
+              "item": "Choice Band",
+              "level": 73,
+              "moves": [
+                "doubleedge",
+                "earthquake",
+                "hiddenpowerflying",
+                "rockslide"
+              ],
+              "species": "Aerodactyl"
+            },
+            {
+              "ability": "Rock Head",
+              "item": "Choice Band",
+              "level": 85,
+              "moves": [
+                "doubleedge",
+                "earthquake",
+                "irontail",
+                "rockslide"
+              ],
+              "species": "Aggron"
+            },
+            {
+              "ability": "Synchronize",
+              "item": "Leftovers",
+              "level": 76,
+              "moves": [
+                "calmmind",
+                "encore",
+                "firepunch",
+                "psychic"
+              ],
+              "species": "Alakazam"
+            },
+            {
+              "ability": "Natural Cure",
+              "item": "Leftovers",
+              "level": 85,
+              "moves": [
+                "dragonclaw",
+                "earthquake",
+                "flamethrower",
+                "haze"
+              ],
+              "species": "Altaria"
+            }
+          ],
+          "p2": [
+            {
+              "ability": "Pickup",
+              "item": "Leftovers",
+              "level": 93,
+              "moves": [
+                "brickbreak",
+                "return",
+                "shadowball",
+                "thunderwave"
+              ],
+              "species": "Aipom"
+            },
+            {
+              "ability": "Static",
+              "item": "Leftovers",
+              "level": 82,
+              "moves": [
+                "firepunch",
+                "healbell",
+                "hiddenpowerice",
+                "thunderbolt"
+              ],
+              "species": "Ampharos"
+            },
+            {
+              "ability": "Intimidate",
+              "item": "Choice Band",
+              "level": 85,
+              "moves": [
+                "earthquake",
+                "hiddenpowerghost",
+                "rockslide",
+                "sludgebomb"
+              ],
+              "species": "Arbok"
+            },
+            {
+              "ability": "Intimidate",
+              "item": "Leftovers",
+              "level": 78,
+              "moves": [
+                "flamethrower",
+                "hiddenpowergrass",
+                "rest",
+                "sleeptalk"
+              ],
+              "species": "Arcanine"
+            },
+            {
+              "ability": "Insomnia",
+              "item": "Leftovers",
+              "level": 98,
+              "moves": [
+                "agility",
+                "batonpass",
+                "signalbeam",
+                "sludgebomb"
+              ],
+              "species": "Ariados"
+            },
+            {
+              "ability": "Battle Armor",
+              "item": "Choice Band",
+              "level": 83,
+              "moves": [
+                "doubleedge",
+                "earthquake",
+                "hiddenpowerbug",
+                "rockslide"
+              ],
+              "species": "Armaldo"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "field": "sleep_skipped_time_refund",
+  "provenance": {
+    "format": "gen3randombattle",
+    "revisions": [
+      "f76228a1354b5d0f307ca2d16101294ad3a2308b",
+      "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7"
+    ],
+    "simulator": "pokemon-showdown",
+    "tool": "tests/record_part2_sleep_v12_fixtures.py"
+  }
+}

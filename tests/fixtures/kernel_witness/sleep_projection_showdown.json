@@ -1,0 +1,445 @@
+{
+  "field": "sleep_skipped_time_refund",
+  "records": {
+    "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7": {
+      "departure": true,
+      "hidden": {
+        "skippedTime": 0,
+        "time": 3
+      },
+      "inputs": {
+        "lines": [
+          "|gametype|singles",
+          "|player|p1|Player 1||",
+          "|player|p2|Player 2||",
+          "|gen|3",
+          "|tier|[Gen 3] Custom Game",
+          "|rule|HP Percentage Mod: HP is shown in percentages",
+          "|",
+          "|teamsize|p1|2",
+          "|teamsize|p2|1",
+          "|start",
+          "|switch|p1a: Snorlax|Snorlax, L80, M|370/370",
+          "|switch|p2a: Absol|Absol, L80, M|218/218",
+          "|turn|1",
+          "|",
+          "|move|p2a: Absol|Aerial Ace|p1a: Snorlax",
+          "|-damage|p1a: Snorlax|303/370",
+          "|move|p1a: Snorlax|Rest|p1a: Snorlax",
+          "|-status|p1a: Snorlax|slp|[from] move: Rest",
+          "|-heal|p1a: Snorlax|370/370 slp|[silent]",
+          "|",
+          "|upkeep",
+          "|turn|2",
+          "|",
+          "|move|p2a: Absol|Aerial Ace|p1a: Snorlax",
+          "|-damage|p1a: Snorlax|308/370 slp",
+          "|cant|p1a: Snorlax|slp",
+          "|move|p1a: Snorlax|Sleep Talk|p1a: Snorlax",
+          "|move|p1a: Snorlax|Rest|p1a: Snorlax|[from] move: Sleep Talk",
+          "|",
+          "|upkeep",
+          "|turn|3",
+          "|",
+          "|switch|p1a: Gardevoir|Gardevoir, L80, F|223/223",
+          "|move|p2a: Absol|Aerial Ace|p1a: Gardevoir",
+          "|-damage|p1a: Gardevoir|150/223",
+          "|",
+          "|upkeep",
+          "|turn|4",
+          "|",
+          "|switch|p1a: Snorlax|Snorlax, L80, M|308/370 slp",
+          "|move|p2a: Absol|Aerial Ace|p1a: Snorlax",
+          "|-crit|p1a: Snorlax",
+          "|-damage|p1a: Snorlax|180/370 slp",
+          "|",
+          "|upkeep",
+          "|turn|5",
+          "|",
+          "|move|p2a: Absol|Aerial Ace|p1a: Snorlax",
+          "|-damage|p1a: Snorlax|108/370 slp",
+          "|cant|p1a: Snorlax|slp",
+          "|move|p1a: Snorlax|Sleep Talk|p1a: Snorlax",
+          "|move|p1a: Snorlax|Tackle|p2a: Absol|[from] move: Sleep Talk",
+          "|-crit|p2a: Absol",
+          "|-damage|p2a: Absol|104/218",
+          "|",
+          "|upkeep",
+          "|turn|6"
+        ],
+        "simulator_revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7"
+      },
+      "provenance": {
+        "format": "gen3customgame",
+        "revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+        "seed": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "sequence": "projection_main",
+        "simulator": "pokemon-showdown",
+        "tool": "tests/record_part2_sleep_v12_fixtures.py"
+      },
+      "public_chronology": [
+        [
+          "switch",
+          "p1a: Snorlax",
+          "Snorlax"
+        ],
+        [
+          "switch",
+          "p2a: Absol",
+          "Absol"
+        ],
+        [
+          "turn",
+          "1"
+        ],
+        [
+          "move",
+          "p2a: Absol",
+          false,
+          "Aerial Ace"
+        ],
+        [
+          "move",
+          "p1a: Snorlax",
+          false,
+          "Rest"
+        ],
+        [
+          "-status",
+          "p1a: Snorlax",
+          "slp"
+        ],
+        [
+          "upkeep"
+        ],
+        [
+          "turn",
+          "2"
+        ],
+        [
+          "move",
+          "p2a: Absol",
+          false,
+          "Aerial Ace"
+        ],
+        [
+          "cant",
+          "p1a: Snorlax",
+          "slp"
+        ],
+        [
+          "move",
+          "p1a: Snorlax",
+          false,
+          "Sleep Talk"
+        ],
+        [
+          "move",
+          "p1a: Snorlax",
+          true,
+          ""
+        ],
+        [
+          "upkeep"
+        ],
+        [
+          "turn",
+          "3"
+        ],
+        [
+          "switch",
+          "p1a: Gardevoir",
+          "Gardevoir"
+        ],
+        [
+          "move",
+          "p2a: Absol",
+          false,
+          "Aerial Ace"
+        ],
+        [
+          "upkeep"
+        ],
+        [
+          "turn",
+          "4"
+        ],
+        [
+          "switch",
+          "p1a: Snorlax",
+          "Snorlax"
+        ],
+        [
+          "move",
+          "p2a: Absol",
+          false,
+          "Aerial Ace"
+        ],
+        [
+          "upkeep"
+        ],
+        [
+          "turn",
+          "5"
+        ],
+        [
+          "move",
+          "p2a: Absol",
+          false,
+          "Aerial Ace"
+        ],
+        [
+          "cant",
+          "p1a: Snorlax",
+          "slp"
+        ],
+        [
+          "move",
+          "p1a: Snorlax",
+          false,
+          "Sleep Talk"
+        ],
+        [
+          "move",
+          "p1a: Snorlax",
+          true,
+          ""
+        ],
+        [
+          "upkeep"
+        ],
+        [
+          "turn",
+          "6"
+        ]
+      ],
+      "reentry": true,
+      "sleeper": "p1:snorlax"
+    },
+    "f76228a1354b5d0f307ca2d16101294ad3a2308b": {
+      "departure": true,
+      "hidden": {
+        "skippedTime": 1,
+        "time": 2
+      },
+      "inputs": {
+        "lines": [
+          "|gametype|singles",
+          "|player|p1|Player 1||",
+          "|player|p2|Player 2||",
+          "|gen|3",
+          "|tier|[Gen 3] Custom Game",
+          "|rule|HP Percentage Mod: HP is shown in percentages",
+          "|",
+          "|teamsize|p1|2",
+          "|teamsize|p2|1",
+          "|start",
+          "|switch|p1a: Snorlax|Snorlax, L80, M|370/370",
+          "|switch|p2a: Absol|Absol, L80, M|218/218",
+          "|turn|1",
+          "|",
+          "|move|p2a: Absol|Aerial Ace|p1a: Snorlax",
+          "|-damage|p1a: Snorlax|303/370",
+          "|move|p1a: Snorlax|Rest|p1a: Snorlax",
+          "|-status|p1a: Snorlax|slp|[from] move: Rest",
+          "|-heal|p1a: Snorlax|370/370 slp|[silent]",
+          "|",
+          "|upkeep",
+          "|turn|2",
+          "|",
+          "|move|p2a: Absol|Aerial Ace|p1a: Snorlax",
+          "|-damage|p1a: Snorlax|308/370 slp",
+          "|cant|p1a: Snorlax|slp",
+          "|move|p1a: Snorlax|Sleep Talk|p1a: Snorlax",
+          "|move|p1a: Snorlax|Rest|p1a: Snorlax|[from] Sleep Talk",
+          "|",
+          "|upkeep",
+          "|turn|3",
+          "|",
+          "|switch|p1a: Gardevoir|Gardevoir, L80, F|223/223",
+          "|move|p2a: Absol|Aerial Ace|p1a: Gardevoir",
+          "|-damage|p1a: Gardevoir|150/223",
+          "|",
+          "|upkeep",
+          "|turn|4",
+          "|",
+          "|switch|p1a: Snorlax|Snorlax, L80, M|308/370 slp",
+          "|move|p2a: Absol|Aerial Ace|p1a: Snorlax",
+          "|-crit|p1a: Snorlax",
+          "|-damage|p1a: Snorlax|180/370 slp",
+          "|",
+          "|upkeep",
+          "|turn|5",
+          "|",
+          "|move|p2a: Absol|Aerial Ace|p1a: Snorlax",
+          "|-damage|p1a: Snorlax|108/370 slp",
+          "|cant|p1a: Snorlax|slp",
+          "|move|p1a: Snorlax|Sleep Talk|p1a: Snorlax",
+          "|move|p1a: Snorlax|Tackle|p2a: Absol|[from] Sleep Talk",
+          "|-crit|p2a: Absol",
+          "|-damage|p2a: Absol|104/218",
+          "|",
+          "|upkeep",
+          "|turn|6"
+        ],
+        "simulator_revision": "f76228a1354b5d0f307ca2d16101294ad3a2308b"
+      },
+      "provenance": {
+        "format": "gen3customgame",
+        "revision": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
+        "seed": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "sequence": "projection_main",
+        "simulator": "pokemon-showdown",
+        "tool": "tests/record_part2_sleep_v12_fixtures.py"
+      },
+      "public_chronology": [
+        [
+          "switch",
+          "p1a: Snorlax",
+          "Snorlax"
+        ],
+        [
+          "switch",
+          "p2a: Absol",
+          "Absol"
+        ],
+        [
+          "turn",
+          "1"
+        ],
+        [
+          "move",
+          "p2a: Absol",
+          false,
+          "Aerial Ace"
+        ],
+        [
+          "move",
+          "p1a: Snorlax",
+          false,
+          "Rest"
+        ],
+        [
+          "-status",
+          "p1a: Snorlax",
+          "slp"
+        ],
+        [
+          "upkeep"
+        ],
+        [
+          "turn",
+          "2"
+        ],
+        [
+          "move",
+          "p2a: Absol",
+          false,
+          "Aerial Ace"
+        ],
+        [
+          "cant",
+          "p1a: Snorlax",
+          "slp"
+        ],
+        [
+          "move",
+          "p1a: Snorlax",
+          false,
+          "Sleep Talk"
+        ],
+        [
+          "move",
+          "p1a: Snorlax",
+          true,
+          ""
+        ],
+        [
+          "upkeep"
+        ],
+        [
+          "turn",
+          "3"
+        ],
+        [
+          "switch",
+          "p1a: Gardevoir",
+          "Gardevoir"
+        ],
+        [
+          "move",
+          "p2a: Absol",
+          false,
+          "Aerial Ace"
+        ],
+        [
+          "upkeep"
+        ],
+        [
+          "turn",
+          "4"
+        ],
+        [
+          "switch",
+          "p1a: Snorlax",
+          "Snorlax"
+        ],
+        [
+          "move",
+          "p2a: Absol",
+          false,
+          "Aerial Ace"
+        ],
+        [
+          "upkeep"
+        ],
+        [
+          "turn",
+          "5"
+        ],
+        [
+          "move",
+          "p2a: Absol",
+          false,
+          "Aerial Ace"
+        ],
+        [
+          "cant",
+          "p1a: Snorlax",
+          "slp"
+        ],
+        [
+          "move",
+          "p1a: Snorlax",
+          false,
+          "Sleep Talk"
+        ],
+        [
+          "move",
+          "p1a: Snorlax",
+          true,
+          ""
+        ],
+        [
+          "upkeep"
+        ],
+        [
+          "turn",
+          "6"
+        ]
+      ],
+      "reentry": true,
+      "sleeper": "p1:snorlax"
+    }
+  }
+}

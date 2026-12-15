@@ -1,0 +1,201 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "runswitch_stored_speed_swiftswim_drizzle",
+ "note": "Forced double replacement with no weather: Selfdestruct knocks out both leads; p1's faster fainted lead installs first: Omastar (Swift Swim, raw Speed 146), then Kyogre (Drizzle, raw Speed 216) sets rain at its AfterEntryHazard. runSwitch sorts by each active's stored speed (Omastar's taken when its runSwitch was queued, before the rain): Kyogre first. Recomputing on the installed state would double Omastar's to 292 and order it first.",
+ "teams": [
+  [
+   {
+    "species": "Snorlax",
+    "level": 100,
+    "nature": "Serious",
+    "ability": "Immunity",
+    "item": "",
+    "moves": [
+     "splash",
+     "selfdestruct",
+     "curse",
+     "bodyslam"
+    ],
+    "evs": {
+     "spe": 0
+    }
+   },
+   {
+    "species": "Omastar",
+    "level": 100,
+    "nature": "Serious",
+    "ability": "Swift Swim",
+    "item": "",
+    "moves": [
+     "splash",
+     "surf",
+     "protect",
+     "icebeam"
+    ],
+    "evs": {
+     "spe": 0
+    }
+   },
+   {
+    "species": "Starmie",
+    "level": 75,
+    "nature": "Serious",
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "nature": "Serious",
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   },
+   {
+    "species": "Swampert",
+    "level": 75,
+    "nature": "Serious",
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Metagross",
+    "level": 75,
+    "nature": "Serious",
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ]
+   }
+  ],
+  [
+   {
+    "species": "Shuckle",
+    "level": 5,
+    "nature": "Serious",
+    "ability": "Sturdy",
+    "item": "",
+    "moves": [
+     "splash",
+     "protect",
+     "rest",
+     "encore"
+    ],
+    "evs": {
+     "spe": 0
+    }
+   },
+   {
+    "species": "Kyogre",
+    "level": 100,
+    "nature": "Serious",
+    "ability": "Drizzle",
+    "item": "",
+    "moves": [
+     "splash",
+     "surf",
+     "protect",
+     "calmmind"
+    ],
+    "evs": {
+     "spe": 0
+    }
+   },
+   {
+    "species": "Starmie",
+    "level": 75,
+    "nature": "Serious",
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "nature": "Serious",
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   },
+   {
+    "species": "Swampert",
+    "level": 75,
+    "nature": "Serious",
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Metagross",
+    "level": 75,
+    "nature": "Serious",
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ]
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "switch 2",
+   "switch 2"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ]
+ ],
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond",
+  "effect"
+ ]
+}

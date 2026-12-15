@@ -192,8 +192,10 @@ class SleepTalkTests(unittest.TestCase):
         paused=self.play(s).state
         self.assertTrue(bool(paused.baton_pass[0,0]))
         self.assertEqual((int(paused.pp[0,0,0,0]),int(paused.pp[0,0,0,1]),int(paused.pp[0,1,0,0])),(9,10,10))
+        self.assertEqual((int(paused.status_counter[0,0,0]),int(paused.sleep_skipped[0,0,0])),(4,1))
         r=self.play(paused,self.j.array([[4,3]])).state
-        self.assertEqual((int(r.status[0,0,1]),int(r.sleep_skipped[0,0,1]),int(r.sleep_skipped[0,0,0])),(0,0,1))
+        # Showdown 24c80eef (data/mods/gen3/conditions.ts:20-23): slp refunds skippedTime on switch-out.
+        self.assertEqual((int(r.status[0,0,1]),int(r.sleep_skipped[0,0,1]),int(r.sleep_skipped[0,0,0]),int(r.status_counter[0,0,0])),(0,0,0,5))
         self.assertLess(int(r.hp[0,0,1]),1000)
         self.assertEqual(int(r.pp[0,1,0,0]),9)
         self.assertTrue(bool(self.j.array_equal(r.keys,paused.keys)))

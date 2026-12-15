@@ -1,11 +1,14 @@
-"""Decision-share census over the GPU regression's capture shards (numpy + json only, no engine import).
+"""Decision-share census over the GPU regression's capture shards (numpy + json, and the engine's request law only).
 
 Each lane-step (one engine decision of the capture: 964 shards, 1,124,864 lane-steps) is tested for whether a cause can
 fire at that decision. Speeds are the actives' Speed stat with stat stages and paralysis (x1/4); weather speed abilities
 and items are ignored (an approximation, stated in the report).
 usage: scripts/fidelity_census.py CAPTURE_DIR POOL.npz OUT.json"""
 import json, sys, glob, os, collections
+from types import SimpleNamespace
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from gpu_engine.request_law import seat_requests
 cap = sys.argv[1]; meta = json.loads(np.load(sys.argv[2])['metadata_utf8'].tobytes()); V = meta['vocabulary']
 paths = json.load(open(os.path.join(cap, 'capture.json')))['paths']; leaf = {p: f'l{i:03d}' for i, p in enumerate(paths)}
 idx = lambda kind, names: np.isin(np.arange(len(V[kind])), [V[kind].index(n) for n in names if n in V[kind]])
@@ -43,7 +46,9 @@ for f in sorted(glob.glob(os.path.join(cap, 'shards', 'shard-*.npz'))):
     hpt = g('[0].hidden_power_type')[r, s, act]
     ctype = np.where(HIDDEN[chosen], np.where(hpt > 0, hpt, V['types'].index('dark')), MOVE_TYPE[chosen])
     boost_item = mv & (BOOST_ITEM_TYPE[a_item] > 0) & (ctype == BOOST_ITEM_TYPE[a_item]) & (chosen > 0)
-    forced = g('[0].forced_switch').astype(bool)
+    queued = {'queued_switch_target': g('[0].queued_switch_target')} if '[0].queued_switch_target' in leaf else {}
+    forced = seat_requests(SimpleNamespace(hp=hp, active=act, forced_switch=g('[0].forced_switch').astype(bool), **queued),
+                           xp=np).forced
     turn = g('[0].turn')
     c = {
         'residual heal tie (Leftovers / pinch berries, equal Speed)': base & tie & HEAL[a_item].all(1),

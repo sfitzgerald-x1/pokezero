@@ -20,7 +20,7 @@ class PublicBeliefLifecycleTests(unittest.TestCase):
         cls.abilities=cls.a.compile_abilities(cls.host,cls.vocab,
             ability_names=('Pressure','Trace','Immunity','Natural Cure','Early Bird','Shed Skin'))
         cls.species_catalog=public_team.compile_species(cls.host,cls.dex,cls.vocab,cls.abilities)
-        cls.sleep_tables=public_sleep.compile_sleep(cls.species_catalog,cls.vocab)
+        cls.sleep_tables=public_sleep.compile_sleep(cls.species_catalog,cls.vocab,simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.field_catalog=public_field.compile_field(cls.vocab)
         cls.contexts={n:cls.c.compile_context(cls.host,cls.abilities,cls.catalog,items=cls.item_catalog,
             item_belief_narrowing=n,field_catalog=cls.field_catalog,sleep_tables=cls.sleep_tables) for n in (False,True)}

@@ -176,8 +176,12 @@ def audit_evidence(payload,plan,entry):
 def _batched(raw):
     import numpy as np
     from .state import BattleState
-    return BattleState(**{name:np.asarray([raw[name]],dtype=np.uint32 if name in ('keys','volatile')
-        else None) for name in BattleState._fields})
+    # A saved root from before PR 2 has no switch-queue suspension fields: neutral defaults (-1, False).
+    # Every other field is still required.
+    raw = {**{'queued_switch_target': [-1, -1], 'queued_run_switch': [False, False]}, **raw}
+    return BattleState(**{name: np.asarray([raw[name]], dtype=np.uint32 if name in ('keys', 'volatile')
+        else np.int32 if name == 'queued_switch_target' else np.bool_ if name == 'queued_run_switch' else None)
+        for name in BattleState._fields})
 
 
 def audit_dispatch(root,context,entry):
