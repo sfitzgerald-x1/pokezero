@@ -2305,6 +2305,7 @@ class BridgeWorker:
         obs.fill_missing(row.get('request_steps'))
         record = dict(game_id=pair, status=row['status'], ordinary_turns=row.get('gpu_ordinary_turns'),
                       request_steps=row.get('request_steps'), first_divergence=row.get('first_divergence'),
+                      error=row.get('error'), close_error=row.get('close_error'),
                       **({} if row['status'] == 'STEP_LIMIT' else obs.game_record(row)))
         compared = {k: (record.get(k), None if bound is None else bound.get(k))
                     for k in BRIDGE_COMPARED_KEYS if k in record}
