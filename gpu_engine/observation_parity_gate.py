@@ -1442,9 +1442,16 @@ class PairObserver:
         self.p_owners = [None, None] if self.python_owner is None else [self.python_owner(self.readers, s, case)
                                                                           for s in (0, 1)]
         if self.consumed_seal is not None:
+            # The consumed-object check binds each unit's live owners: the simulator child, both W owners and both P
+            # owners (a2_consumed_check.Seal; refuses REFUSE_CONSUMED_* by name).
+            proc = getattr(env, '_process', None) or getattr(env, '_proc', None)
+            if proc is not None and getattr(proc, 'pid', None) is not None:
+                self.consumed_seal.register_simulator_child(proc.pid, role='simulator', unit=case)
+            for s, stream in enumerate(self.streams):
+                self.consumed_seal.check_w_owner(stream, unit=case, owner=f'p{s + 1}')
             for owner in self.p_owners:
                 if owner is not None:
-                    self.consumed_seal.check_p_owner(owner, case=case)   # refuses REFUSE_CONSUMED_* by name
+                    self.consumed_seal.check_p_owner(owner, unit=case)
         self.p_refusal = [None, None]
         # Item 4 (design v2 section 7): W and P read each seat's CAPTURED client stream, in order, request lines as
         # received; the simulator's snapshot request is only checked against it (a2_lower_w.ledger_record).
@@ -1568,7 +1575,10 @@ class PairObserver:
 
     def advance(self, state, actions, chance=None):
         try:
-            return self._advance(state, actions, chance)
+            out = self._advance(state, actions, chance)
+            if self.consumed_seal is not None:
+                self.consumed_seal.record_d_use(self.case, steps=self.boundaries + 1)
+            return out
         except Exception:
             import traceback
             traceback.print_exc(file=sys.stderr)
@@ -3374,7 +3384,7 @@ def main(argv=None):
         anchors_out.flush()
     # The independent consumed-object check (a2_consumed_check): after W is built, per P owner, after every unit and
     # at the end. A refusal stops the run; run.json always records the count of checked items against the stated list.
-    consumed = dict(seals={}, done={}, refusal=None, record=None, registration=None)
+    consumed = dict(seals={}, done={}, units=[], refusal=None, record=None, registration=None)
     if not a.no_consumed_check:
         from . import a2_consumed_check as CC
         if not a.consumed_registration:
@@ -3387,7 +3397,9 @@ def main(argv=None):
         node_paths = dict(runner=node_identity['path'], python_config=readers.python_config.node_binary,
                           worker=getattr(worker, 'node', None) or a.node)
         try:
-            seal = CC.check_consumed(CC.consumed_from_readers(readers, node_paths=node_paths),
+            seal = CC.check_consumed(CC.consumed_from_readers(readers, node_paths=node_paths,
+                                                              route=RUN_IDENTITY['route'],
+                                                              exec_id=RUN_IDENTITY['exec_id']),
                                      consumed['registration'])
         except CC.ConsumedRefusal as refusal:
             consumed['refusal'] = dict(segment=segment, code=refusal.code, item=refusal.item, detail=refusal.detail)
@@ -3395,14 +3407,14 @@ def main(argv=None):
                 consumed['seals'][segment] = refusal.seal
             header['refusal'] = dict(code=refusal.code, gate='consumed-object-check', reason=str(refusal)[:2000])
             raise
-        consumed['seals'][segment], consumed['done'][segment] = seal, 0
+        consumed['seals'][segment], consumed['done'][segment] = seal, []
         worker.observer.consumed_seal = seal
 
     def consumed_unit(segment, unit):
         seal = consumed['seals'].get(segment)
         if seal is not None:
-            consumed['done'][segment] += 1
-            seal.recheck(unit)
+            consumed['units'].append(seal.recheck(unit))
+            consumed['done'][segment].append(unit)
 
     def consumed_final():
         if consumed['record'] is not None:
@@ -3410,20 +3422,15 @@ def main(argv=None):
         if a.no_consumed_check:
             record = dict(complete=False, development_only=True, reasons=['NOT_RUN'])
         else:
-            segments = {name: seal.final(p_owners_expected=2 * consumed['done'].get(name, 0) if p_factory else 0,
-                                         runner_node_children=NODE_CHILDREN['record'])
-                        for name, seal in sorted(consumed['seals'].items())}
-            reasons = sorted({r for rec in segments.values() for r in rec['reasons']}
-                             | ({consumed['refusal']['code']} if consumed['refusal'] else set())
-                             | (set() if segments else {'NO_SEGMENT_CHECKED'}))
-            # The K1 prior the declared segment's readers actually consumed (W's fold; D's law tables equal its tables).
-            declared = [rec for rec in segments.values() if rec['mode'] == 'declared']
-            prior = (declared[0]['items'].get('prior.w_fold') or {}).get('sha256') if declared else None
-            modes = sorted({rec['mode'] for rec in segments.values()})
-            record = dict(schema=CC.SCHEMA, registration_sha256=consumed['registration'].sha256, segments=segments,
-                          mode=modes[0] if len(modes) == 1 else ('mixed' if modes else None),
-                          law_prior_consumed_sha256=prior, refusal=consumed['refusal'], reasons=reasons,
-                          complete=not reasons)
+            if len(consumed['seals']) > 1:
+                raise SystemExit('refused: one consumed-object route per run (bridge and witness segments together)')
+            if not consumed['seals']:
+                record = dict(refusal=consumed['refusal'], reasons=['NO_SEGMENT_CHECKED'])
+            else:
+                (name, seal), = consumed['seals'].items()
+                record = seal.final(expected_units=list(consumed['done'].get(name, [])),
+                                    runner_node_children=NODE_CHILDREN['record'])
+                CC.write_consumed(out, record, consumed['units'])
         consumed['record'] = record
         return record
 
@@ -3673,7 +3680,10 @@ def main(argv=None):
     # absence of a failure); otherwise the run exits non-zero.
     consumed = consumed_final()
     header['consumed_check'] = consumed
-    if status == 0 and not consumed['complete']:
+    # The record carries no self-reported verdict: the runner exits non-zero on any stated reason, missing item,
+    # refusal or development-only run; the evaluator recomputes the check from consumed.json/.jsonl.
+    if status == 0 and (consumed.get('development_only') or consumed.get('reasons') or consumed.get('missing')
+                        or consumed.get('refusal')):
         status = 6
     if a.expect_w_refusals is not None:
         header['witness_w_refusals'] = dict(expected=a.expect_w_refusals, observed=witness_w_refusals,

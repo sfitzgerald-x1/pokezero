@@ -34,8 +34,8 @@ EXIT = dict(PASS_QUALIFYING=0, FAIL=1, NON_QUALIFYING=3)
 REQUIRED_FILES = ('rows.jsonl', 'units.jsonl', 'anchors.jsonl', 'run.json')
 UNSEALED_LOGS = ('timing.jsonl', 'memory.jsonl', 'p_lifecycle.jsonl', 'seal.json')
 # The evaluator's own inventory: every sealed file must match one of these (anything else is refused).
-ALLOWED_FILES = re.compile(r'^(rows|units|pairs|cases|anchors|facts|replay|a1_source|ledgers)\.jsonl$|^(games|boundaries)\.jsonl(\.gz)?$'
-                           r'|^(coverage|run|receipt|p_runtime_identity)\.json$|^w_constructed\.[a-z]+\.schema\.json$'
+ALLOWED_FILES = re.compile(r'^(rows|units|pairs|cases|anchors|facts|replay|a1_source|ledgers|consumed)\.jsonl$|^(games|boundaries)\.jsonl(\.gz)?$'
+                           r'|^(coverage|run|receipt|p_runtime_identity|consumed)\.json$|^w_constructed\.[a-z]+\.schema\.json$'
                            r'|^d_shards/[A-Za-z0-9_.-]+\.npz$')
 
 
