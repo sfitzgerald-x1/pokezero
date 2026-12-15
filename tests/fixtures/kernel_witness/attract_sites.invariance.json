@@ -1,0 +1,145 @@
+{
+ "field": "hazard_ko_source_cleanup",
+ "records": {
+  "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7": {
+   "inputs": {
+    "active": [
+     0,
+     0
+    ],
+    "holder": [
+     1,
+     0
+    ],
+    "hp": [
+     [
+      266,
+      1,
+      506,
+      0,
+      0,
+      0
+     ],
+     [
+      221,
+      364,
+      0,
+      0,
+      0,
+      0
+     ]
+    ]
+   },
+   "provenance": {
+    "revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+    "scenario": "attract_switch_spikes_ko_source_returns",
+    "tool": "tests/truant_two_state_witness.cjs at the verified checkout (tools: record_part3.py)"
+   },
+   "raw": [
+    [],
+    [
+     [
+      1,
+      0,
+      [
+       0,
+       0
+      ]
+     ]
+    ],
+    [
+     [
+      1,
+      0,
+      [
+       0,
+       0
+      ]
+     ]
+    ],
+    [
+     [
+      1,
+      0,
+      [
+       0,
+       0
+      ]
+     ]
+    ],
+    [
+     [
+      1,
+      0,
+      [
+       0,
+       0
+      ]
+     ]
+    ],
+    [
+     [
+      1,
+      0,
+      [
+       0,
+       0
+      ]
+     ]
+    ]
+   ]
+  },
+  "f76228a1354b5d0f307ca2d16101294ad3a2308b": {
+   "inputs": {
+    "active": [
+     0,
+     0
+    ],
+    "holder": [
+     1,
+     0
+    ],
+    "hp": [
+     [
+      266,
+      1,
+      506,
+      0,
+      0,
+      0
+     ],
+     [
+      221,
+      364,
+      0,
+      0,
+      0,
+      0
+     ]
+    ]
+   },
+   "provenance": {
+    "revision": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
+    "scenario": "attract_switch_spikes_ko_source_returns",
+    "tool": "tests/truant_two_state_witness.cjs at the verified checkout (tools: record_part3.py)"
+   },
+   "raw": [
+    [],
+    [
+     [
+      1,
+      0,
+      [
+       0,
+       0
+      ]
+     ]
+    ],
+    [],
+    [],
+    [],
+    []
+   ]
+  }
+ }
+}

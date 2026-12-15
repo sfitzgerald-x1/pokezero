@@ -1112,6 +1112,12 @@ def _project_effects(payload, tail_facts, lines, detached, owner):
     return projected, sleepers, yawns, own_rooted, own_meanlook, wrapped, foe_meanlook
 
 
+def bind_attract_sources(physical):
+    """The world's last state change: the source of every ATTRACT bit, bound by attract_world_source to the opposing
+    active (it refuses by name where an infatuation faces a fainted opposing active). The same at both revisions."""
+    return attract_world_source.bind_state(physical)
+
+
 def materialize_protocol(root,start,*,inputs,seed,key=None):
     """Typed mapping of the owning root and either a sampled start or an explicit oracle roster."""
     if type(root)is not PublicRoot or type(start)is not BattleStartOverride or type(inputs)is not ProtocolInputs:
@@ -1330,7 +1336,7 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
             oracle.check_materialized(inputs.condition.action,physical,foe,metadata['vocabulary'],mask[0,foe],struggling[0,foe])
         # After every repair: the own update writes our volatile, and tail.restore puts a fainted cursor back over the
         # mapper's storage cursor. An infatuation facing a fainted active refuses (source unknown until full history).
-        physical=attract_world_source.bind_state(physical)
+        physical=bind_attract_sources(physical)
         diagnostics.append(dict(kind='FINAL_PUBLIC_CARRY',status='CLEAR',fatal=True))
         body=dict(schema=SCHEMA,prefix=root.owner_lines_sha256,address=vars(root.address),seed=seed,
             public_source=catalog.source.source_hash,sampled_teams=dict(start.player_teams))
