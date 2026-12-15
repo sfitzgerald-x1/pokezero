@@ -159,12 +159,22 @@ class TrueStartTests(unittest.TestCase):
         def true_start(*arguments):
             seen['start_arguments'] = arguments
             return start, dict(reason=None)
-        with patch.object(pw, '_carried_root', lambda r, d, lines, metadata: ('carried', r, d, tuple(lines), metadata)), \
+        def carried_root(r, d, lines, metadata, *, pressure_species):
+            return ('carried', r, d, tuple(lines), metadata, pressure_species)
+        # The stand-in keeps the real carry's signature, so a call the real one would refuse is refused here too.
+        import inspect
+        self.assertEqual(inspect.signature(carried_root).parameters.keys(), inspect.signature(pw._carried_root).parameters.keys())
+        species = frozenset({'absol'})
+        def pressure_species(value):
+            seen['species_source'] = value
+            return species
+        with patch.object(pw, '_carried_root', carried_root), patch('pokezero.own_moves.pressure_species', pressure_species), \
                 patch.object(vw, 'materialize', side_effect=materialize), patch.object(P, 'true_start', side_effect=true_start):
             world, info = P.build_true_world(P.SampleCall(named), 'team', 'request0')
+        self.assertEqual(seen['species_source'], 'original-source')   # the world's bound source, as the sampler's carry
         self.assertEqual(seen['start_arguments'], (root, 'team', 'request0', 'original-source', 1))
         self.assertEqual(seen['arguments'], (root, start))
-        self.assertEqual(seen['keywords'], dict(prepared=pw.ProtocolInputs(('carried', root, detached, ('a', 'b'), 'metadata'), ('a', 'b'), 'catalog', 'metadata',
+        self.assertEqual(seen['keywords'], dict(prepared=pw.ProtocolInputs(('carried', root, detached, ('a', 'b'), 'metadata', species), ('a', 'b'), 'catalog', 'metadata',
             source), history=None, own_static=None, seed=P.kernel_seed(root, detached, ['a', 'b'], 11, 0)))
         self.assertEqual((info['constructed'], info['refusals'], info['triggered'], info['kernel_seed']), (False, ['refused'], ['K'], P.kernel_seed(root, detached, ['a', 'b'], 11, 0)))
 
