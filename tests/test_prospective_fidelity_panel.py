@@ -13,6 +13,11 @@ import tempfile
 import unittest
 from unittest import mock
 
+from tests.native_oracle_revision_helper import (
+    assert_native_oracle_refused,
+    native_oracle_matches_engine,
+)
+
 AVAILABLE=all(importlib.util.find_spec(n) for n in ('jax','numpy','poke_engine','pokezero_search'))
 if AVAILABLE:
     import pokezero_search
@@ -98,6 +103,14 @@ class ProspectivePanelTests(unittest.TestCase):
             self.assertTrue(bool(root.pending_residual[0]))
             actions=(4,0) if side==0 else (0,4)
             record=self.record(root,initial,source,sources,actions)
+            if not native_oracle_matches_engine():
+                with mock.patch('gpu_engine.conditioned_future.native_successors',
+                        side_effect=AssertionError('native_successors reached after revision refusal')), \
+                     mock.patch('gpu_engine.fidelity_panel.compare_slot',
+                        side_effect=AssertionError('compare_slot reached after revision refusal')):
+                    plan=self.plan(root,initial,source,sources,entry,table,record)
+                assert_native_oracle_refused(self,plan)
+                continue
             plan=self.plan(root,initial,source,sources,entry,table,record)
             self.assertIsInstance(plan,ConditionalConsumerPlan,plan)
             self.assertEqual(len(plan.native_evidence()),4)
@@ -146,6 +159,10 @@ class ProspectivePanelTests(unittest.TestCase):
         with mock.patch.object(conditioned,'native_successors',side_effect=evaluate), \
              mock.patch('gpu_engine.fidelity_panel.JaxCaseExecutor',side_effect=AssertionError('JAX before native admission')):
             plan=self.plan(root,initial,source,sources,entry,table,record)
+        if not native_oracle_matches_engine():
+            assert_native_oracle_refused(self,plan)
+            self.assertEqual(calls,[])
+            return
         self.assertIsInstance(plan,self.f.Refused,plan)
         self.assertEqual(len(calls),4)
         self.assertIn('"completed_native_cases": 3',repr(plan.gaps))
