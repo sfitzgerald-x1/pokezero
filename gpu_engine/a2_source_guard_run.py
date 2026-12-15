@@ -634,6 +634,45 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
     w_refusals, witness_detail = witness_check(outcomes, units, registered)
     refusals += w_refusals
 
+    # F6: independent allowlist-to-evidence obligation discharge (consumes by_token and verified population receipts).
+    from gpu_engine import a2_source_guard_obligations as O
+    ob_spec = inject['branch_spec'] if 'branch_spec' in inject else json.loads((HERE / 'a2_source_guard_branch_spec.json').read_text())
+    ob_allowlist = inject['allowlist'] if 'allowlist' in inject else allowlist['document']
+    ob_receipts = inject['obligation_receipts'] if 'obligation_receipts' in inject else O.receipts_from_outcomes(
+        units, outcomes, ob_spec, production_templates=production, scripts=scripts,
+    )
+    ob_impossible = obligations.get('impossible') if expected is not None and isinstance(obligations, Mapping) else None
+    ob_verified_witnesses = None
+    if isinstance(registered, Mapping) and isinstance(registered.get('witnesses'), Mapping):
+        drifted = set((witness_detail.get('drift') or {}).keys())
+        ob_verified_witnesses = set(registered['witnesses'].keys()) - drifted
+    ob_report = O.evaluate_allowlist_obligations(
+        census,
+        ob_spec,
+        ob_allowlist,
+        ob_receipts,
+        registration=registration,
+        impossible=ob_impossible,
+        verified_witnesses=ob_verified_witnesses,
+        by_token=by_token,
+        registered_witnesses=registered,
+    )
+    refusals += ob_report['refusals']
+    (out_dir / 'allowlist_obligations.json').write_text(json.dumps(ob_report, indent=1, sort_keys=True, default=str) + '\n')
+    document['allowlist_obligations'] = {
+        'schema': ob_report['schema'],
+        'counts': ob_report['counts'],
+        'representatives': ob_report['representatives'],
+        'expected': ob_report['expected'],
+        'discharged': ob_report['discharged'],
+        'impossible': ob_report['impossible'],
+        'closed': ob_report['closed'],
+        'inert': ob_report['inert'],
+        'missing': ob_report['missing'],
+        'refusals': ob_report['refusals'],
+        'sha256': hashlib.sha256((out_dir / 'allowlist_obligations.json').read_bytes()).hexdigest(),
+    }
+
     # R6: the adapter leg on unmodified recordings with production input handling.
     try:
         from pokezero.live_protocol_actor import _actionable
