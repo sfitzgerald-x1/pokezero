@@ -134,6 +134,10 @@ def compile_source(source, metadata, *, expected_source_hash,
     if set_posterior_law is not None:
         from pokezero import posterior_law_flag, set_posterior_law as LAW, set_posterior_tables as T
         version = posterior_law_flag.check(set_posterior_law, context='device public worlds')
+        from .declared_device_source import declared, refuse_prior_override
+        name = declared(expected_source_hash)
+        if name is not None and law_prior is not None:   # a declared source draws under its lineage's K1 prior only
+            refuse_prior_override(name, context='device public worlds')
         prior = T.k1_prior(copied) if law_prior is None else {k: tuple(v) for k, v in law_prior.items()}
         rows = {}
         for key, universe in copied.universes.items():
