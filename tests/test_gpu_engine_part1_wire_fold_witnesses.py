@@ -159,22 +159,28 @@ def _uniform_prior(compiled_source):
     return prior
 
 
+_V4_CATALOG_CACHE = {}
+
+
 def _compile_v4_catalog(compile_inputs, compiled_binding):
-    from gpu_engine import v4_encoder
-    source, dex, vocab = _build_source_dex_vocab()
-    masks = dict(
-        exact_state=True, feature_pack_last_move=True, investment_belief_narrowing=False,
-        item_belief_narrowing=False, stats_block=True, tier2_investment=True, tier2_residuals=True,
-        transition_token_budget=0,
-    )
-    if compile_inputs.get('with_law', True):
-        masks['set_posterior_law'] = 3
-    return v4_encoder.compile_encoder(
-        source, dex, vocab,
-        checkpoint_sha256=compile_inputs['checkpoint_sha256'],
-        feature_masks=masks,
-        simulator_revision=compiled_binding.revision,
-    )
+    key = (compile_inputs['checkpoint_sha256'], bool(compile_inputs.get('with_law', True)), compiled_binding.revision)
+    if key not in _V4_CATALOG_CACHE:
+        from gpu_engine import v4_encoder
+        source, dex, vocab = _build_source_dex_vocab()
+        masks = dict(
+            exact_state=True, feature_pack_last_move=True, investment_belief_narrowing=False,
+            item_belief_narrowing=False, stats_block=True, tier2_investment=True, tier2_residuals=True,
+            transition_token_budget=0,
+        )
+        if key[1]:
+            masks['set_posterior_law'] = 3
+        _V4_CATALOG_CACHE[key] = v4_encoder.compile_encoder(
+            source, dex, vocab,
+            checkpoint_sha256=key[0],
+            feature_masks=masks,
+            simulator_revision=key[2],
+        )
+    return _V4_CATALOG_CACHE[key]
 
 
 def _device_tables_and_vocab():
@@ -317,6 +323,7 @@ def view_device_item_held(obs):
 def _build_fold_spec(inputs, catalog):
     import jax.numpy as j
     from gpu_engine import public_inputs, public_wire, v4_encoder
+    from tests import gpu_engine_shared_public_jits as shared_jits
     projs = public_wire.project_lines(public_wire.WireState(), inputs['lines_p1'], **v4_encoder.wire_kwargs(catalog))[1]
     p = projs[0]
     bindings = {n: np.asarray(getattr(p, n), np.uint32) for n in (
@@ -328,8 +335,14 @@ def _build_fold_spec(inputs, catalog):
         np.array([1], np.int32), [[e for x in projs for e in x.events]],
         source_binding=catalog.source.device.binding, **bindings,
     ))
-    initial_state = v4_encoder.initialize(catalog, stream_ids=j.array([1], j.int32))
-    return {'initial_state': initial_state, 'chunks': chunks}
+    state = v4_encoder.initialize(catalog, stream_ids=j.array([1], j.int32))
+    if len(chunks) > 1:
+        fold = shared_jits.fold(catalog)
+        for prefix_chunk in chunks[:-1]:
+            state, err = fold(state, prefix_chunk)
+            if int(np.asarray(err)[0]) != 0:
+                raise AssertionError(f'prefix fold error {int(np.asarray(err)[0])}')
+    return {'initial_state': state, 'chunks': chunks[-1:]}
 
 
 def _build_encode_kwargs(inputs, catalog):

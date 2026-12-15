@@ -100,26 +100,33 @@ def _build_source_dex_vocab():
     return source, dex, vocab
 
 
+_TF_CATALOG_CACHE = {}
+
+
 def build_transform_binding(compile_inputs, binding):
-    from gpu_engine import v4_encoder
     revision = binding if type(binding) is str else binding.revision
-    source, dex, vocab = _build_source_dex_vocab()
-    masks = dict(
-        exact_state=True, feature_pack_last_move=True, investment_belief_narrowing=False,
-        item_belief_narrowing=False, stats_block=True, tier2_investment=True, tier2_residuals=True,
-        transition_token_budget=0,
-    )
-    return v4_encoder.compile_encoder(
-        source, dex, vocab,
-        checkpoint_sha256=compile_inputs['checkpoint_sha256'],
-        feature_masks=masks,
-        simulator_revision=revision,
-    )
+    key = (compile_inputs['checkpoint_sha256'], revision)
+    if key not in _TF_CATALOG_CACHE:
+        from gpu_engine import v4_encoder
+        source, dex, vocab = _build_source_dex_vocab()
+        masks = dict(
+            exact_state=True, feature_pack_last_move=True, investment_belief_narrowing=False,
+            item_belief_narrowing=False, stats_block=True, tier2_investment=True, tier2_residuals=True,
+            transition_token_budget=0,
+        )
+        _TF_CATALOG_CACHE[key] = v4_encoder.compile_encoder(
+            source, dex, vocab,
+            checkpoint_sha256=key[0],
+            feature_masks=masks,
+            simulator_revision=key[1],
+        )
+    return _TF_CATALOG_CACHE[key]
 
 
 def build_transform_encode(inputs, catalog):
     import jax.numpy as j
     from gpu_engine import phase_d_transform, public_inputs, public_wire, v4_encoder
+    from tests import gpu_engine_shared_public_jits as shared_jits
 
     lines = list(inputs['lines_p1'])
     projs = public_wire.project_lines(public_wire.WireState(), lines, **v4_encoder.wire_kwargs(catalog))[1]
@@ -130,11 +137,12 @@ def build_transform_encode(inputs, catalog):
         'toxic_binding', 'tendency_binding',
     )}
     state = v4_encoder.initialize(catalog, stream_ids=j.array([1], j.int32))
+    fold = shared_jits.fold(catalog)
     for chunk in public_inputs.pack_chunks(
         np.array([1], np.int32), [[e for x in projs for e in x.events]],
         source_binding=catalog.source.device.binding, **bindings,
     ):
-        state, err = v4_encoder.fold_chunk(state, chunk, catalog)
+        state, err = fold(state, chunk)
         if int(np.asarray(err)[0]) != 0:
             raise AssertionError(f'B2 fold error {int(np.asarray(err)[0])} on recorded transform lines')
 
