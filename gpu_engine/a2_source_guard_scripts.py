@@ -168,6 +168,18 @@ def req(**cond):
 
 NOREQ = ('noreq',)   # no p1 request from here until the next request step matches (one contiguous window)
 
+# Extension points for the branch predicates (spec v2, F2/F3). Registered by name:
+# PREDICATES[op](item, step, job, result, roles) -> bool       a matcher for a step ('op', ...) over one stream item
+# CHECKS[name](items, positions, at, step, job, result, roles) -> str | None
+#     an assertion over the stream evaluated when a step ('check', name, ...) is reached: positions are the matched
+#     item indices so far, at the current index; returns a failure reason or None. It consumes no item.
+PREDICATES: dict = {}
+CHECKS: dict = {}
+
+
+def check(name, *args):
+    return ('check', name) + args
+
 
 @dataclass
 class Script:
@@ -184,6 +196,7 @@ class Script:
     note: str = ''
     move_alts: tuple = ()             # alternative MOVEs by setup when the assignment does not vary MOVE
     alts: dict = field(default_factory=dict)   # role -> alternative pinned rows by setup when the role is not assigned
+    covers: tuple = ()                # the branch's required predicate classes (the coverage inventory, spec v2)
 
 
 SCRIPTS: dict = {}
@@ -714,6 +727,13 @@ def _match(item, step, job, result, roles):
     return False
 
 
+def _match_any(item, step, job, result, roles):
+    fn = PREDICATES.get(step[0])
+    if fn is not None:
+        return fn(item, step, job, result, roles)
+    return _match(item, step, job, result, roles)
+
+
 def reach(script: Script, job: Mapping, result: Mapping, rows_by_vid: Mapping) -> dict:
     """{'reached': bool, 'failed_step': int|None, 'positions': [...]} from the simulator's trace alone."""
     if result.get('exception') or result.get('errors'):
@@ -723,7 +743,7 @@ def reach(script: Script, job: Mapping, result: Mapping, rows_by_vid: Mapping) -
     roles = named_roles(job, result)
     steps = script.reach(r)
     items = SIM.stream(result)
-    real = [s for s in steps if s != NOREQ and s[0] != 'nopay']
+    real = [s for s in steps if s != NOREQ and s[0] not in ('nopay', 'check')]
     if any(s[0] == 'pay' for s in real) and real[-1][0] != 'request':
         # a payment counts only with a later owner observation at which it must be reconstructed
         return {'reached': False, 'failed_step': len(steps) - 1, 'step': 'no reconstruction request after the payment',
@@ -736,8 +756,14 @@ def reach(script: Script, job: Mapping, result: Mapping, rows_by_vid: Mapping) -
         if step[0] == 'nopay':
             guard_nopay.append(step)
             continue
+        if step[0] == 'check':
+            fn = CHECKS.get(step[1])
+            why = 'unknown check' if fn is None else fn(items, positions, at, step, job, result, roles)
+            if why:
+                return {'reached': False, 'failed_step': n, 'step': f'{step[1]}: {why}', 'positions': positions}
+            continue
         start = at
-        while at < len(items) and not _match(items[at], step, job, result, roles):
+        while at < len(items) and not _match_any(items[at], step, job, result, roles):
             at += 1
         if at >= len(items):
             return {'reached': False, 'failed_step': n, 'step': repr(step), 'positions': positions}
