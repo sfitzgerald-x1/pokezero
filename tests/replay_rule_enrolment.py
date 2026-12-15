@@ -877,17 +877,25 @@ KERNEL_WITNESSES = {
     'entry_ability_after_hazard_ko': (UNVERIFIED, 'part 2'),
     'tied_switch_in_sorts': (UNVERIFIED, 'part 2'),
     'sleep_skipped_time_refund': (UNVERIFIED, 'part 2'),
-    'phazing_switch_in': (UNVERIFIED, 'part 3'),
-    'pursuit_faint_order': 'tests.test_replay_rule_kernel_witnesses.PursuitFaintOrderKernelWitness',
-    'truant_state': (UNVERIFIED, 'part 3'),
-    'grudge_source': 'tests.test_replay_rule_kernel_witnesses.GrudgeSourceCensusWitness',
-    'hazard_ko_source_cleanup': (UNVERIFIED, 'part 3'),
+    'phazing_switch_in': ('phazing_switch_in.json', '377bbc2c5f8141129ec7d88c734def4cb20b72636692c5b56a178ae36fbe5568', 'phazed_at_once_on_retained_speed'),
+    'pursuit_faint_order': ('pursuit_faint_order.json', '7eabbc893f1fb7f1011eda849835794da33e53b48b13110c1a0eed4814f76611', 'bench_entry_first'),
+    'truant_state': ('truant_state.json', 'adc3b8336ee056df1583affbd51cfe87110a35e84f46936f3f1669ced3fe8f3e', 'clock_and_volatile'),
+    'grudge_source': ('census', 'data/random-battles/gen3/sets.json at the verified December checkout', 'cffa624ce30795754307b805a81ca65736c3de1416cd96dc6ff1c02c1cbfaa19'),
+    'hazard_ko_source_cleanup': ('hazard_ko_source_cleanup.json', '5df1183118846433e1cb313e510cd8de13e92f076007ac7aa5a9f4bc83bafbb1', 'next_update'),
 }
 
 # Every witness test the enrolment relies on (kernel witnesses, the census, revision-invariant and wire-fold
 # witnesses), by unittest id. The enrolment test runs them with the standard runner: each must be a decorated
 # witness and must succeed without a skip.
-WITNESS_TESTS = ()
+WITNESS_TESTS = (
+    'tests.test_replay_rule_kernel_witnesses.KernelWitnessTests.test_pursuit_faint_order',
+    'tests.test_replay_rule_kernel_witnesses.KernelWitnessTests.test_phazing_switch_in',
+    'tests.test_replay_rule_kernel_witnesses.KernelWitnessTests.test_truant_state',
+    'tests.test_replay_rule_kernel_witnesses.KernelWitnessTests.test_hazard_ko_source_cleanup',
+    'tests.test_replay_rule_kernel_witnesses.GrudgeSourceCensus.test_grudge_source',
+    'tests.test_replay_rule_truant_attract_readers.RevisionInvarianceTests.test_protocol_world_binding_is_identical_at_both_revisions',
+    'tests.test_replay_rule_truant_attract_readers.RevisionInvarianceTests.test_device_public_attract_bag_is_identical_at_both_revisions',
+)
 
 # Required sites accepted as identical at both simulator revisions: exactly these, a reviewed list. Each row names
 # a registered revision_invariant_witness test (tests/replay_rule_witness.py).

@@ -1,0 +1,1431 @@
+{
+ "field": "hazard_ko_source_cleanup",
+ "inputs": {
+  "case": {
+   "assignment": {
+    "cant": 0
+   },
+   "case_id": "cant=0"
+  },
+  "genders": [
+   [
+    -1,
+    -1,
+    -1,
+    -1,
+    2,
+    -1
+   ],
+   [
+    1,
+    1,
+    -1,
+    -1,
+    1,
+    -1
+   ]
+  ],
+  "pp_lengths": [
+   4,
+   4
+  ],
+  "probe": {
+   "axes": [
+    {
+     "field": "effect.1.4",
+     "name": "cant",
+     "steps": [
+      15,
+      16
+     ],
+     "values": [
+      0
+     ]
+    }
+   ],
+   "expect": {
+    "exact": true
+   },
+   "format": "gen3customgame@@@sleepclausemod",
+   "move": "pin_attract_switch_spikes_ko_source_returns",
+   "note": "Skarmory lays three layers of Spikes while four exploders faint (it Protects from each Explosion). A level-100 Cute Charm Clefable comes in and Skarmory's Drill Peck makes contact: Skarmory is infatuated. Clefable switches out to Shedinja, which faints to Spikes inside switchIn: no Update before p1's replacement request, and the replacement is Clefable itself, so at 24c80eef the infatuation survives into the next turns. The engine records the source (attract_source) and ends the relation only at an Update that actually runs: exact on 24c80eef through the return and the following turns; f76228a1 ended it at the Update after the instaswitch.",
+   "require_fields": [
+    "item_knocked",
+    "destiny_bond",
+    "effect"
+   ],
+   "schema": "pokezero.effect_probe.scenario.v1",
+   "script": [
+    [
+     "move 2",
+     "move 1"
+    ],
+    [
+     "move 1",
+     "move 4"
+    ],
+    [
+     "switch 2",
+     ""
+    ],
+    [
+     "move 2",
+     "move 1"
+    ],
+    [
+     "move 1",
+     "move 4"
+    ],
+    [
+     "switch 3",
+     ""
+    ],
+    [
+     "move 2",
+     "move 1"
+    ],
+    [
+     "move 1",
+     "move 4"
+    ],
+    [
+     "switch 4",
+     ""
+    ],
+    [
+     "move 2",
+     "move 1"
+    ],
+    [
+     "move 1",
+     "move 4"
+    ],
+    [
+     "switch 5",
+     ""
+    ],
+    [
+     "move 1",
+     "move 3"
+    ],
+    [
+     "switch 6",
+     "move 4"
+    ],
+    [
+     "switch 5",
+     ""
+    ],
+    [
+     "move 1",
+     "move 3"
+    ],
+    [
+     "move 1",
+     "move 3"
+    ]
+   ],
+   "seed": [
+    1,
+    2,
+    3,
+    4
+   ],
+   "tape": {
+    "phazing.1": 0
+   },
+   "teams": [
+    [
+     {
+      "ability": "Soundproof",
+      "item": "",
+      "level": 85,
+      "moves": [
+       "explosion",
+       "splash",
+       "protect",
+       "thunderbolt"
+      ],
+      "species": "Electrode"
+     },
+     {
+      "ability": "Levitate",
+      "item": "",
+      "level": 85,
+      "moves": [
+       "explosion",
+       "splash",
+       "protect",
+       "earthquake"
+      ],
+      "species": "Claydol"
+     },
+     {
+      "ability": "Levitate",
+      "item": "",
+      "level": 85,
+      "moves": [
+       "explosion",
+       "splash",
+       "protect",
+       "rockslide"
+      ],
+      "species": "Solrock"
+     },
+     {
+      "ability": "Soundproof",
+      "item": "",
+      "level": 1,
+      "moves": [
+       "explosion",
+       "splash",
+       "protect",
+       "thunderbolt"
+      ],
+      "species": "Voltorb"
+     },
+     {
+      "ability": "Cute Charm",
+      "gender": "F",
+      "item": "",
+      "level": 100,
+      "moves": [
+       "splash",
+       "seismictoss",
+       "protect",
+       "batonpass"
+      ],
+      "species": "Clefable"
+     },
+     {
+      "ability": "Wonder Guard",
+      "item": "",
+      "level": 75,
+      "moves": [
+       "splash",
+       "protect",
+       "shadowball",
+       "toxic"
+      ],
+      "species": "Shedinja"
+     }
+    ],
+    [
+     {
+      "ability": "Keen Eye",
+      "gender": "M",
+      "item": "Leftovers",
+      "moves": [
+       "spikes",
+       "whirlwind",
+       "drillpeck",
+       "protect"
+      ],
+      "species": "Skarmory"
+     },
+     {
+      "ability": "Guts",
+      "gender": "M",
+      "item": "",
+      "level": 100,
+      "moves": [
+       "machpunch",
+       "splash",
+       "protect",
+       "rest"
+      ],
+      "species": "Machamp"
+     },
+     {
+      "ability": "Illuminate",
+      "item": "Leftovers",
+      "level": 75,
+      "moves": [
+       "splash",
+       "surf",
+       "recover",
+       "protect"
+      ],
+      "species": "Starmie"
+     },
+     {
+      "ability": "Clear Body",
+      "item": "Leftovers",
+      "level": 75,
+      "moves": [
+       "splash",
+       "protect",
+       "meteormash",
+       "earthquake"
+      ],
+      "species": "Metagross"
+     },
+     {
+      "ability": "Natural Cure",
+      "gender": "M",
+      "item": "Leftovers",
+      "level": 100,
+      "moves": [
+       "splash",
+       "protect",
+       "psychic",
+       "recover"
+      ],
+      "species": "Celebi"
+     },
+     {
+      "ability": "Serene Grace",
+      "item": "Leftovers",
+      "moves": [
+       "splash",
+       "softboiled",
+       "protect",
+       "seismictoss"
+      ],
+      "species": "Blissey"
+     }
+    ]
+   ]
+  },
+  "rows": [
+   [
+    {
+     "ability": 61,
+     "evs": [
+      85,
+      85,
+      85,
+      85,
+      85,
+      85
+     ],
+     "hidden_power_power": 70,
+     "hidden_power_type": 17,
+     "item": 0,
+     "ivs": [
+      31,
+      31,
+      31,
+      31,
+      31,
+      31
+     ],
+     "level": 85,
+     "moves": [
+      85,
+      308,
+      232,
+      341
+     ],
+     "nature": 24,
+     "pp": [
+      8,
+      64,
+      16,
+      24
+     ],
+     "species": 92,
+     "stats": [
+      241,
+      134,
+      168,
+      185,
+      185,
+      287
+     ],
+     "types": [
+      13,
+      0
+     ]
+    },
+    {
+     "ability": 29,
+     "evs": [
+      85,
+      85,
+      85,
+      85,
+      85,
+      85
+     ],
+     "hidden_power_power": 70,
+     "hidden_power_type": 17,
+     "item": 0,
+     "ivs": [
+      31,
+      31,
+      31,
+      31,
+      31,
+      31
+     ],
+     "level": 85,
+     "moves": [
+      85,
+      308,
+      232,
+      78
+     ],
+     "nature": 24,
+     "pp": [
+      8,
+      64,
+      16,
+      16
+     ],
+     "species": 53,
+     "stats": [
+      241,
+      168,
+      227,
+      168,
+      253,
+      176
+     ],
+     "types": [
+      5,
+      14
+     ]
+    },
+    {
+     "ability": 29,
+     "evs": [
+      85,
+      85,
+      85,
+      85,
+      85,
+      85
+     ],
+     "hidden_power_power": 70,
+     "hidden_power_type": 17,
+     "item": 0,
+     "ivs": [
+      31,
+      31,
+      31,
+      31,
+      31,
+      31
+     ],
+     "level": 85,
+     "moves": [
+      85,
+      308,
+      232,
+      255
+     ],
+     "nature": 24,
+     "pp": [
+      8,
+      64,
+      16,
+      16
+     ],
+     "species": 321,
+     "stats": [
+      258,
+      210,
+      193,
+      142,
+      159,
+      168
+     ],
+     "types": [
+      6,
+      14
+     ]
+    },
+    {
+     "ability": 61,
+     "evs": [
+      85,
+      85,
+      85,
+      85,
+      85,
+      85
+     ],
+     "hidden_power_power": 70,
+     "hidden_power_type": 17,
+     "item": 0,
+     "ivs": [
+      31,
+      31,
+      31,
+      31,
+      31,
+      31
+     ],
+     "level": 1,
+     "moves": [
+      85,
+      308,
+      232,
+      341
+     ],
+     "nature": 24,
+     "pp": [
+      8,
+      64,
+      16,
+      24
+     ],
+     "species": 398,
+     "stats": [
+      12,
+      6,
+      6,
+      6,
+      6,
+      7
+     ],
+     "types": [
+      13,
+      0
+     ]
+    },
+    {
+     "ability": 10,
+     "evs": [
+      85,
+      85,
+      85,
+      85,
+      85,
+      85
+     ],
+     "hidden_power_power": 70,
+     "hidden_power_type": 17,
+     "item": 0,
+     "ivs": [
+      31,
+      31,
+      31,
+      31,
+      31,
+      31
+     ],
+     "level": 100,
+     "moves": [
+      308,
+      271,
+      232,
+      18
+     ],
+     "nature": 24,
+     "pp": [
+      64,
+      32,
+      16,
+      64
+     ],
+     "species": 54,
+     "stats": [
+      352,
+      197,
+      203,
+      227,
+      237,
+      177
+     ],
+     "types": [
+      1,
+      0
+     ]
+    },
+    {
+     "ability": 80,
+     "evs": [
+      85,
+      85,
+      85,
+      85,
+      85,
+      85
+     ],
+     "hidden_power_power": 70,
+     "hidden_power_type": 17,
+     "item": 0,
+     "ivs": [
+      31,
+      31,
+      31,
+      31,
+      31,
+      31
+     ],
+     "level": 75,
+     "moves": [
+      308,
+      232,
+      273,
+      347
+     ],
+     "nature": 24,
+     "pp": [
+      64,
+      16,
+      24,
+      16
+     ],
+     "species": 298,
+     "stats": [
+      1,
+      179,
+      111,
+      89,
+      89,
+      104
+     ],
+     "types": [
+      7,
+      8
+     ]
+    }
+   ],
+   [
+    {
+     "ability": 28,
+     "evs": [
+      85,
+      85,
+      85,
+      85,
+      85,
+      85
+     ],
+     "hidden_power_power": 70,
+     "hidden_power_type": 17,
+     "item": 48,
+     "ivs": [
+      31,
+      31,
+      31,
+      31,
+      31,
+      31
+     ],
+     "level": 71,
+     "moves": [
+      305,
+      366,
+      76,
+      232
+     ],
+     "nature": 24,
+     "pp": [
+      32,
+      32,
+      32,
+      16
+     ],
+     "species": 306,
+     "stats": [
+      210,
+      155,
+      240,
+      98,
+      141,
+      141
+     ],
+     "types": [
+      9,
+      3
+     ]
+    },
+    {
+     "ability": 19,
+     "evs": [
+      85,
+      85,
+      85,
+      85,
+      85,
+      85
+     ],
+     "hidden_power_power": 70,
+     "hidden_power_type": 17,
+     "item": 0,
+     "ivs": [
+      31,
+      31,
+      31,
+      31,
+      31,
+      31
+     ],
+     "level": 100,
+     "moves": [
+      179,
+      308,
+      232,
+      249
+     ],
+     "nature": 24,
+     "pp": [
+      48,
+      64,
+      16,
+      16
+     ],
+     "species": 182,
+     "stats": [
+      342,
+      317,
+      217,
+      187,
+      227,
+      167
+     ],
+     "types": [
+      2,
+      0
+     ]
+    },
+    {
+     "ability": 23,
+     "evs": [
+      85,
+      85,
+      85,
+      85,
+      85,
+      85
+     ],
+     "hidden_power_power": 70,
+     "hidden_power_type": 17,
+     "item": 48,
+     "ivs": [
+      31,
+      31,
+      31,
+      31,
+      31,
+      31
+     ],
+     "level": 75,
+     "moves": [
+      308,
+      323,
+      245,
+      232
+     ],
+     "nature": 24,
+     "pp": [
+      64,
+      24,
+      32,
+      16
+     ],
+     "species": 329,
+     "stats": [
+      214,
+      156,
+      171,
+      194,
+      171,
+      216
+     ],
+     "types": [
+      11,
+      14
+     ]
+    },
+    {
+     "ability": 6,
+     "evs": [
+      85,
+      85,
+      85,
+      85,
+      85,
+      85
+     ],
+     "hidden_power_power": 70,
+     "hidden_power_type": 17,
+     "item": 48,
+     "ivs": [
+      31,
+      31,
+      31,
+      31,
+      31,
+      31
+     ],
+     "level": 75,
+     "moves": [
+      308,
+      232,
+      192,
+      78
+     ],
+     "nature": 24,
+     "pp": [
+      64,
+      16,
+      16,
+      16
+     ],
+     "species": 205,
+     "stats": [
+      244,
+      246,
+      239,
+      186,
+      179,
+      149
+     ],
+     "types": [
+      9,
+      14
+     ]
+    },
+    {
+     "ability": 38,
+     "evs": [
+      85,
+      85,
+      85,
+      85,
+      85,
+      85
+     ],
+     "hidden_power_power": 70,
+     "hidden_power_type": 17,
+     "item": 48,
+     "ivs": [
+      31,
+      31,
+      31,
+      31,
+      31,
+      31
+     ],
+     "level": 100,
+     "moves": [
+      308,
+      232,
+      234,
+      245
+     ],
+     "nature": 24,
+     "pp": [
+      64,
+      16,
+      16,
+      32
+     ],
+     "species": 44,
+     "stats": [
+      362,
+      257,
+      257,
+      257,
+      257,
+      257
+     ],
+     "types": [
+      14,
+      12
+     ]
+    },
+    {
+     "ability": 56,
+     "evs": [
+      85,
+      85,
+      85,
+      85,
+      85,
+      85
+     ],
+     "hidden_power_power": 70,
+     "hidden_power_type": 17,
+     "item": 48,
+     "ivs": [
+      31,
+      31,
+      31,
+      31,
+      31,
+      31
+     ],
+     "level": 74,
+     "moves": [
+      308,
+      299,
+      232,
+      271
+     ],
+     "nature": 24,
+     "pp": [
+      64,
+      16,
+      16,
+      32
+     ],
+     "species": 30,
+     "stats": [
+      499,
+      58,
+      58,
+      154,
+      243,
+      124
+     ],
+     "types": [
+      1,
+      0
+     ]
+    }
+   ]
+  ],
+  "vocabulary_sha256": "0dae8ed8cbd6c1f25bf27b4a152f23fc6ab6db90e1e120f06833d97cbe78dffc"
+ },
+ "log": [
+  "|t:|1797295568",
+  "|gametype|singles",
+  "|player|p1|p1||",
+  "|player|p2|p2||",
+  "|gen|3",
+  "|tier|[Gen 3] Custom Game",
+  "|rule|HP Percentage Mod: HP is shown in percentages",
+  "|rule|Sleep Clause Mod: Limit one foe put to sleep",
+  "|raw|<div class=\"infobox\"><details class=\"readmore\" open><summary><strong>1 custom rule:</strong></summary> sleepclausemod</details></div>",
+  "|",
+  "|t:|1797295568",
+  "|teamsize|p1|6",
+  "|teamsize|p2|6",
+  "|start",
+  "|split|p1",
+  "|switch|p1a: Electrode|Electrode, L85|241/241",
+  "|switch|p1a: Electrode|Electrode, L85|241/241",
+  "|split|p2",
+  "|switch|p2a: Skarmory|Skarmory, L71, M|210/210",
+  "|switch|p2a: Skarmory|Skarmory, L71, M|210/210",
+  "|turn|1",
+  "|",
+  "|t:|1797295568",
+  "|move|p1a: Electrode|Splash|p1a: Electrode",
+  "|-nothing",
+  "|move|p2a: Skarmory|Spikes|p1a: Electrode",
+  "|-sidestart|p1: p1|Spikes",
+  "|",
+  "|upkeep",
+  "|turn|2",
+  "|",
+  "|t:|1797295568",
+  "|move|p2a: Skarmory|Protect|p2a: Skarmory",
+  "|-singleturn|p2a: Skarmory|Protect",
+  "|move|p1a: Electrode|Explosion|p2a: Skarmory",
+  "|-activate|p2a: Skarmory|Protect",
+  "|faint|p1a: Electrode",
+  "|",
+  "|t:|1797295568",
+  "|split|p1",
+  "|switch|p1a: Claydol|Claydol, L85|241/241",
+  "|switch|p1a: Claydol|Claydol, L85|241/241",
+  "|",
+  "|upkeep",
+  "|turn|3",
+  "|",
+  "|t:|1797295568",
+  "|move|p1a: Claydol|Splash|p1a: Claydol",
+  "|-nothing",
+  "|move|p2a: Skarmory|Spikes|p1a: Claydol",
+  "|-sidestart|p1: p1|Spikes",
+  "|",
+  "|upkeep",
+  "|turn|4",
+  "|",
+  "|t:|1797295568",
+  "|move|p2a: Skarmory|Protect|p2a: Skarmory",
+  "|-singleturn|p2a: Skarmory|Protect",
+  "|move|p1a: Claydol|Explosion|p2a: Skarmory",
+  "|-activate|p2a: Skarmory|Protect",
+  "|faint|p1a: Claydol",
+  "|",
+  "|t:|1797295568",
+  "|split|p1",
+  "|switch|p1a: Solrock|Solrock, L85|258/258",
+  "|switch|p1a: Solrock|Solrock, L85|258/258",
+  "|",
+  "|upkeep",
+  "|turn|5",
+  "|",
+  "|t:|1797295568",
+  "|move|p1a: Solrock|Splash|p1a: Solrock",
+  "|-nothing",
+  "|move|p2a: Skarmory|Spikes|p1a: Solrock",
+  "|-sidestart|p1: p1|Spikes",
+  "|",
+  "|upkeep",
+  "|turn|6",
+  "|",
+  "|t:|1797295568",
+  "|move|p2a: Skarmory|Protect|p2a: Skarmory",
+  "|-singleturn|p2a: Skarmory|Protect",
+  "|move|p1a: Solrock|Explosion|p2a: Skarmory",
+  "|-activate|p2a: Skarmory|Protect",
+  "|faint|p1a: Solrock",
+  "|",
+  "|t:|1797295568",
+  "|split|p1",
+  "|switch|p1a: Voltorb|Voltorb, L1|12/12",
+  "|switch|p1a: Voltorb|Voltorb, L1|12/12",
+  "|split|p1",
+  "|-damage|p1a: Voltorb|9/12|[from] Spikes",
+  "|-damage|p1a: Voltorb|9/12|[from] Spikes",
+  "|",
+  "|upkeep",
+  "|turn|7",
+  "|",
+  "|t:|1797295569",
+  "|move|p2a: Skarmory|Spikes||[still]",
+  "|-fail|p2a: Skarmory",
+  "|debug|move failed because it did nothing",
+  "|move|p1a: Voltorb|Splash|p1a: Voltorb",
+  "|-nothing",
+  "|",
+  "|upkeep",
+  "|turn|8",
+  "|",
+  "|t:|1797295569",
+  "|move|p2a: Skarmory|Protect|p2a: Skarmory",
+  "|-singleturn|p2a: Skarmory|Protect",
+  "|move|p1a: Voltorb|Explosion|p2a: Skarmory",
+  "|-activate|p2a: Skarmory|Protect",
+  "|faint|p1a: Voltorb",
+  "|",
+  "|t:|1797295569",
+  "|split|p1",
+  "|switch|p1a: Clefable|Clefable, F|352/352",
+  "|switch|p1a: Clefable|Clefable, F|352/352",
+  "|split|p1",
+  "|-damage|p1a: Clefable|264/352|[from] Spikes",
+  "|-damage|p1a: Clefable|264/352|[from] Spikes",
+  "|",
+  "|upkeep",
+  "|turn|9",
+  "|",
+  "|t:|1797295569",
+  "|move|p1a: Clefable|Splash|p1a: Clefable",
+  "|-nothing",
+  "|move|p2a: Skarmory|Drill Peck|p1a: Clefable",
+  "|split|p1",
+  "|-damage|p1a: Clefable|216/352",
+  "|-damage|p1a: Clefable|216/352",
+  "|-start|p2a: Skarmory|Attract|[from] ability: Cute Charm|[of] p1a: Clefable",
+  "|",
+  "|upkeep",
+  "|turn|10",
+  "|",
+  "|t:|1797295569",
+  "|split|p1",
+  "|switch|p1a: Shedinja|Shedinja, L75|1/1",
+  "|switch|p1a: Shedinja|Shedinja, L75|1/1",
+  "|split|p1",
+  "|-damage|p1a: Shedinja|0 fnt|[from] Spikes",
+  "|-damage|p1a: Shedinja|0 fnt|[from] Spikes",
+  "|faint|p1a: Shedinja",
+  "|",
+  "|t:|1797295569",
+  "|split|p1",
+  "|switch|p1a: Clefable|Clefable, F|216/352",
+  "|switch|p1a: Clefable|Clefable, F|216/352",
+  "|split|p1",
+  "|-damage|p1a: Clefable|128/352|[from] Spikes",
+  "|-damage|p1a: Clefable|128/352|[from] Spikes",
+  "|",
+  "|upkeep",
+  "|turn|11",
+  "|",
+  "|t:|1797295569",
+  "|move|p1a: Clefable|Splash|p1a: Clefable",
+  "|-nothing",
+  "|-activate|p2a: Skarmory|move: Attract|[of] p1a: Clefable",
+  "|cant|p2a: Skarmory|Attract",
+  "|",
+  "|upkeep",
+  "|turn|12",
+  "|",
+  "|t:|1797295569",
+  "|move|p1a: Clefable|Splash|p1a: Clefable",
+  "|-nothing",
+  "|-activate|p2a: Skarmory|move: Attract|[of] p1a: Clefable",
+  "|cant|p2a: Skarmory|Attract",
+  "|",
+  "|upkeep",
+  "|turn|13"
+ ],
+ "outcome": {
+  "final_active": [
+   4,
+   0
+  ],
+  "final_ended": false,
+  "trajectory_active": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    3,
+    0
+   ],
+   [
+    3,
+    0
+   ],
+   [
+    3,
+    0
+   ],
+   [
+    4,
+    0
+   ],
+   [
+    4,
+    0
+   ],
+   [
+    5,
+    0
+   ],
+   [
+    4,
+    0
+   ],
+   [
+    4,
+    0
+   ],
+   [
+    4,
+    0
+   ]
+  ],
+  "trajectory_attract": [
+   [
+    [
+     false,
+     null
+    ],
+    [
+     false,
+     null
+    ]
+   ],
+   [
+    [
+     false,
+     null
+    ],
+    [
+     false,
+     null
+    ]
+   ],
+   [
+    [
+     false,
+     null
+    ],
+    [
+     false,
+     null
+    ]
+   ],
+   [
+    [
+     false,
+     null
+    ],
+    [
+     false,
+     null
+    ]
+   ],
+   [
+    [
+     false,
+     null
+    ],
+    [
+     false,
+     null
+    ]
+   ],
+   [
+    [
+     false,
+     null
+    ],
+    [
+     false,
+     null
+    ]
+   ],
+   [
+    [
+     false,
+     null
+    ],
+    [
+     false,
+     null
+    ]
+   ],
+   [
+    [
+     false,
+     null
+    ],
+    [
+     false,
+     null
+    ]
+   ],
+   [
+    [
+     false,
+     null
+    ],
+    [
+     false,
+     null
+    ]
+   ],
+   [
+    [
+     false,
+     null
+    ],
+    [
+     false,
+     null
+    ]
+   ],
+   [
+    [
+     false,
+     null
+    ],
+    [
+     false,
+     null
+    ]
+   ],
+   [
+    [
+     false,
+     null
+    ],
+    [
+     false,
+     null
+    ]
+   ],
+   [
+    [
+     false,
+     null
+    ],
+    [
+     true,
+     4
+    ]
+   ],
+   [
+    [
+     false,
+     null
+    ],
+    [
+     true,
+     4
+    ]
+   ],
+   [
+    [
+     false,
+     null
+    ],
+    [
+     true,
+     4
+    ]
+   ],
+   [
+    [
+     false,
+     null
+    ],
+    [
+     true,
+     4
+    ]
+   ],
+   [
+    [
+     false,
+     null
+    ],
+    [
+     true,
+     4
+    ]
+   ]
+  ],
+  "trajectory_p1_pp": [
+   [
+    8,
+    63,
+    16,
+    24
+   ],
+   [
+    7,
+    63,
+    16,
+    24
+   ],
+   [
+    8,
+    64,
+    16,
+    16
+   ],
+   [
+    8,
+    63,
+    16,
+    16
+   ],
+   [
+    7,
+    63,
+    16,
+    16
+   ],
+   [
+    8,
+    64,
+    16,
+    16
+   ],
+   [
+    8,
+    63,
+    16,
+    16
+   ],
+   [
+    7,
+    63,
+    16,
+    16
+   ],
+   [
+    8,
+    64,
+    16,
+    24
+   ],
+   [
+    8,
+    63,
+    16,
+    24
+   ],
+   [
+    7,
+    63,
+    16,
+    24
+   ],
+   [
+    64,
+    32,
+    16,
+    64
+   ],
+   [
+    63,
+    32,
+    16,
+    64
+   ],
+   [
+    64,
+    16,
+    24,
+    16
+   ],
+   [
+    63,
+    32,
+    16,
+    64
+   ],
+   [
+    62,
+    32,
+    16,
+    64
+   ],
+   [
+    61,
+    32,
+    16,
+    64
+   ]
+  ]
+ },
+ "provenance": {
+  "case": {
+   "assignment": {
+    "cant": 0
+   },
+   "case_id": "cant=0"
+  },
+  "probe_status_at_recording": "EXACT",
+  "recorded_against": "verified December simulator checkout",
+  "simulator_commit": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+  "source_probe": "gpu_engine/effect_probes/pin_attract_switch_spikes_ko_source_returns.json",
+  "source_probe_sha256": "f941b06a9b0d83922636df7eaad2394063345118f67470d4c458078f741b5440"
+ },
+ "revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+ "schema": "pokezero.kernel_witness.scenario.v1",
+ "value": "next_update"
+}
