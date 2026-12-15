@@ -4,7 +4,7 @@
   "conclusion": "NO_SET_CARRIES_GRUDGE",
   "generated_at": "2026-12-13T23:31:40Z",
   "grudge_sets": 0,
-  "job_name": "v2e-0f5006-cpu",
+  "job_name": null,
   "roles_count": 396,
   "schema": "pokezero.grudge_census_receipt.v1",
   "sets_json_sha256": "cffa624ce30795754307b805a81ca65736c3de1416cd96dc6ff1c02c1cbfaa19",
