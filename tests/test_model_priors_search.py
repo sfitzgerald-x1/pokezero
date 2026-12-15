@@ -103,6 +103,7 @@ COMMITTED_SAMPLE_DIR = Path(__file__).parent / "data" / "golden_corpus_sample"
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 SEARCH_TEST_TRANSITION_TOKEN_BUDGET = 32
 
+from pokezero import replay_rules as _rr  # poke-engine / pokezero_search tests are April (champion) by construction
 from pokezero.golden_corpus import (  # noqa: E402
     GOLDEN_CORPUS_SCHEMA_VERSION,
     load_golden_corpus,
@@ -258,6 +259,7 @@ class _EncodedSearchFixture:
                     dex=dex,
                     approximate_sleep_turns=True,
                     approximate_substitute_health=True,
+                    simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
                 )
                 state = build_poke_engine_state(world.spec)
             except EngineWorldUnsupported:

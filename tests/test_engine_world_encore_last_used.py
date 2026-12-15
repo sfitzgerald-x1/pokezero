@@ -34,6 +34,7 @@ from pathlib import Path
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
+from pokezero import replay_rules as _rr  # poke-engine / pokezero_search tests are April (champion) by construction
 from pokezero.engine_world import (  # noqa: E402
     EngineWorldUnsupported,
     _resolve_encored_move_index,
@@ -72,7 +73,8 @@ class OpponentEncoreFromPublicLastUsedMoveTests(unittest.TestCase):
         """
 
         world = battle_spec_from_payload(
-            self._payload_with("shadowball"), _override(), dex=self.dex
+            self._payload_with("shadowball"), _override(), dex=self.dex,
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         side = world.spec.side_two
         active = side.pokemon[side.active_index]
@@ -82,7 +84,8 @@ class OpponentEncoreFromPublicLastUsedMoveTests(unittest.TestCase):
 
     def test_the_lock_still_reaches_the_engine_for_the_first_slot_too(self) -> None:
         world = battle_spec_from_payload(
-            self._payload_with("bodyslam"), _override(), dex=self.dex
+            self._payload_with("bodyslam"), _override(), dex=self.dex,
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         self.assertEqual(world.spec.side_two.last_used_move, "move:0")
 
@@ -101,7 +104,7 @@ class OpponentEncoreFromPublicLastUsedMoveTests(unittest.TestCase):
             {"id": "icebeam", "pp": 16, "maxpp": 16, "disabled": False},
         ]
         payload["sides"]["p1"]["lastUsedMove"] = "icebeam"
-        side = battle_spec_from_payload(payload, _override(), dex=self.dex).spec.side_one
+        side = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION)).spec.side_one
         self.assertEqual(side.last_used_move, "move:1")
         self.assertEqual(side.pokemon[side.active_index].moves[1].id, "icebeam")
 
@@ -114,7 +117,7 @@ class TheLatchCannotLieTests(unittest.TestCase):
 
     def _assert_refuses(self, payload: dict, **kwargs) -> None:
         with self.assertRaises(EngineWorldUnsupported) as caught:
-            battle_spec_from_payload(payload, _override(), dex=self.dex, **kwargs)
+            battle_spec_from_payload(payload, _override(), dex=self.dex, **kwargs, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertEqual(caught.exception.reason, "encore_move_unknown")
 
     def test_the_event_scan_still_wins_when_both_sources_speak(self) -> None:
@@ -130,7 +133,8 @@ class TheLatchCannotLieTests(unittest.TestCase):
         payload["sides"]["p2"]["volatiles"] = ["Encore"]
         payload["sides"]["p2"]["lastUsedMove"] = "shadowball"
         world = battle_spec_from_payload(
-            payload, _override(), dex=self.dex, encored_moves={"p2": "bodyslam"}
+            payload, _override(), dex=self.dex, encored_moves={"p2": "bodyslam"},
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         self.assertEqual(world.spec.side_two.last_used_move, "move:0")
 
@@ -144,7 +148,7 @@ class TheLatchCannotLieTests(unittest.TestCase):
             {"id": "icebeam", "pp": 16, "maxpp": 16, "disabled": True},
         ]
         payload["sides"]["p1"]["lastUsedMove"] = "icebeam"
-        side = battle_spec_from_payload(payload, _override(), dex=self.dex).spec.side_one
+        side = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION)).spec.side_one
         self.assertEqual(side.last_used_move, "move:0")
 
     def test_the_switch_sentinel_is_not_a_lock(self) -> None:
@@ -205,7 +209,7 @@ class TheLatchCannotLieTests(unittest.TestCase):
 
         payload = _payload(self.dex)
         payload["sides"]["p2"]["lastUsedMove"] = "shadowball"
-        side = battle_spec_from_payload(payload, _override(), dex=self.dex).spec.side_two
+        side = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION)).spec.side_two
         self.assertEqual(side.last_used_move, "move:1")
         self.assertNotIn("encore", side.volatile_statuses)
         self.assertNotIn("encore", dict(side.volatile_status_durations))
@@ -245,7 +249,7 @@ class TheSwitchSentinelSeedsTheEnginesOwnVariantTests(unittest.TestCase):
     def test_a_fresh_switch_in_seeds_the_engines_switch_variant(self) -> None:
         payload = _payload(self.dex)
         payload["sides"]["p2"]["lastUsedMove"] = "switch"
-        side = battle_spec_from_payload(payload, _override(), dex=self.dex).spec.side_two
+        side = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION)).spec.side_two
         self.assertEqual(side.last_used_move, "switch:0")
         # Not the encore branch: the sentinel must not create a lock either.
         self.assertNotIn("encore", side.volatile_statuses)
@@ -253,7 +257,7 @@ class TheSwitchSentinelSeedsTheEnginesOwnVariantTests(unittest.TestCase):
         # Control, so the assertion above cannot pass on a fixture that seeds
         # nothing at all: the same payload with a real id still resolves a slot.
         payload["sides"]["p2"]["lastUsedMove"] = "shadowball"
-        control = battle_spec_from_payload(payload, _override(), dex=self.dex).spec.side_two
+        control = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION)).spec.side_two
         self.assertEqual(control.last_used_move, "move:1")
 
     def test_the_sentinel_is_seeded_on_the_SELF_seat_too(self) -> None:
@@ -267,7 +271,7 @@ class TheSwitchSentinelSeedsTheEnginesOwnVariantTests(unittest.TestCase):
 
         payload = _payload(self.dex)
         payload["sides"]["p1"]["lastUsedMove"] = "switch"
-        side = battle_spec_from_payload(payload, _override(), dex=self.dex).spec.side_one
+        side = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION)).spec.side_one
         self.assertEqual(side.last_used_move, "switch:0")
 
 

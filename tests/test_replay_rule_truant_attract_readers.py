@@ -346,58 +346,56 @@ class BattleSpecCanonicalRecordTests(unittest.TestCase):
         )
         return dex, payload, override
 
-    def test_record_only_december_castform_in_rain_stays_normal(self):
+    def test_consistent_revision_and_record_bind_castform_by_revision(self):
         from pokezero.engine_world import battle_spec_from_payload
         dex, payload, override = self._fixture('Castform', 'Forecast', weather='rain')
         dec_rules = rr.described_rules(DECEMBER)
         apr_rules = rr.described_rules(APRIL)
 
-        # Record-only December keeps Normal (does not get overwritten by simulator_revision=None).
-        world_dec_record = battle_spec_from_payload(payload, override, dex=dex, replay_rules=dec_rules)
-        self.assertEqual(world_dec_record.spec.side_one.pokemon[0].types, ('Normal',))
-
-        # Revision-only December derives the same record.
-        world_dec_rev = battle_spec_from_payload(payload, override, dex=dex, simulator_revision=DECEMBER)
-        self.assertEqual(world_dec_rev.spec.side_one.pokemon[0].types, ('Normal',))
-
-        # Both given and consistent works for each revision.
-        world_dec_both = battle_spec_from_payload(
+        world_dec = battle_spec_from_payload(
             payload, override, dex=dex, simulator_revision=DECEMBER, replay_rules=dec_rules
         )
-        self.assertEqual(world_dec_both.spec.side_one.pokemon[0].types, ('Normal',))
+        self.assertEqual(world_dec.spec.side_one.pokemon[0].types, ('Normal',))
 
-        world_apr_record = battle_spec_from_payload(payload, override, dex=dex, replay_rules=apr_rules)
-        self.assertEqual(world_apr_record.spec.side_one.pokemon[0].types, ('Water',))
-        world_apr_both = battle_spec_from_payload(
+        world_apr = battle_spec_from_payload(
             payload, override, dex=dex, simulator_revision=APRIL, replay_rules=apr_rules
         )
-        self.assertEqual(world_apr_both.spec.side_one.pokemon[0].types, ('Water',))
+        self.assertEqual(world_apr.spec.side_one.pokemon[0].types, ('Water',))
 
-        # Neither given keeps the legacy fallback.
-        world_none = battle_spec_from_payload(payload, override, dex=dex)
-        self.assertEqual(world_none.spec.side_one.pokemon[0].types, ('Water',))
-
-    def test_record_only_december_unknown_truant_holder_refuses_instead_of_fallback(self):
+    def test_consistent_revision_and_record_bind_or_refuse_unknown_truant_holder(self):
         from pokezero.engine_world import EngineWorldUnsupported, battle_spec_from_payload
         dex, payload, override = self._fixture('Slaking', 'Truant', truant_phase=None)
         dec_rules = rr.described_rules(DECEMBER)
         apr_rules = rr.described_rules(APRIL)
 
-        for kwargs in (
-            {'replay_rules': dec_rules},
-            {'simulator_revision': DECEMBER},
-            {'simulator_revision': DECEMBER, 'replay_rules': dec_rules},
-        ):
-            with self.subTest(kwargs=sorted(kwargs)):
-                with self.assertRaises(EngineWorldUnsupported) as caught:
-                    battle_spec_from_payload(payload, override, dex=dex, truant_slots=('p1',), **kwargs)
-                self.assertEqual(caught.exception.reason, 'truant_phase_unknown')
+        with self.assertRaises(EngineWorldUnsupported) as caught:
+            battle_spec_from_payload(
+                payload, override, dex=dex, truant_slots=('p1',),
+                simulator_revision=DECEMBER, replay_rules=dec_rules,
+            )
+        self.assertEqual(caught.exception.reason, 'truant_phase_unknown')
 
-        # April record-only and neither given keep the legacy proxy.
-        for kwargs in ({'replay_rules': apr_rules}, {'simulator_revision': APRIL}, {}):
-            with self.subTest(fallback=sorted(kwargs)):
-                world = battle_spec_from_payload(payload, override, dex=dex, truant_slots=('p1',), **kwargs)
-                self.assertIn('truant', world.spec.side_one.volatile_statuses)
+        world_apr = battle_spec_from_payload(
+            payload, override, dex=dex, truant_slots=('p1',),
+            simulator_revision=APRIL, replay_rules=apr_rules,
+        )
+        self.assertIn('truant', world_apr.spec.side_one.volatile_statuses)
+
+    def test_missing_or_none_revision_or_rules_refuses_by_name(self):
+        from pokezero.engine_world import battle_spec_from_payload
+        dex, payload, override = self._fixture('Castform', 'Forecast', weather='rain')
+        dec_rules = rr.described_rules(DECEMBER)
+        missing = None
+        for kwargs in ({}, {'simulator_revision': DECEMBER}, {'replay_rules': dec_rules}):
+            with self.subTest(omitted=sorted(kwargs)):
+                with self.assertRaises(TypeError):
+                    battle_spec_from_payload(payload, override, dex=dex, **kwargs)
+        for rev, rules in ((missing, dec_rules), (DECEMBER, missing), (missing, missing)):
+            with self.subTest(rev=rev, rules=rules):
+                with self.assertRaisesRegex(rr.ReplayRuleError, 'REPLAY_RULES_REQUIRED'):
+                    battle_spec_from_payload(
+                        payload, override, dex=dex, simulator_revision=rev, replay_rules=rules
+                    )
 
     def test_contradictory_aliases_refuse_by_name(self):
         from pokezero.engine_world import battle_spec_from_payload
@@ -425,10 +423,14 @@ class BattleSpecCanonicalRecordTests(unittest.TestCase):
             forecast_with_suppressor=apr.forecast_with_suppressor,
         )
         with self.assertRaises(rr.ReplayRuleError):
-            battle_spec_from_payload(payload, override, dex=dex, replay_rules=forged)
+            battle_spec_from_payload(
+                payload, override, dex=dex, simulator_revision=DECEMBER, replay_rules=forged
+            )
         with self.assertRaises(rr.ReplayRuleError):
             _truant_volatile_decision({'truantPhase': None}, True, holder=True, replay_rules=forged, slot='p1')
-        world = battle_spec_from_payload(payload, override, dex=dex)
+        world = battle_spec_from_payload(
+            payload, override, dex=dex, simulator_revision=APRIL, replay_rules=apr
+        )
         sides = {'p1': world.spec.side_one, 'p2': world.spec.side_two}
         with self.assertRaises(rr.ReplayRuleError):
             _apply_forecast_types(sides, weather='rain', payload=payload, rules=forged)

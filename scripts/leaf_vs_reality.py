@@ -77,6 +77,7 @@ import pokezero_search  # noqa: E402
 
 from pokezero.dex import load_showdown_dex, normalize_id  # noqa: E402
 from pokezero.env import BattleStartOverride  # noqa: E402
+from pokezero import replay_rules as rr  # noqa: E402
 from pokezero.engine_world import (  # noqa: E402
     EngineWorldUnsupported,
     battle_spec_from_payload,
@@ -455,6 +456,7 @@ def drive_pair(
 
     override = BattleStartOverride(player_teams={"p1": packed["p1"], "p2": packed["p2"]})
     try:
+        # poke-engine / pokezero_search leaf-vs-reality is April (champion) by construction.
         world = battle_spec_from_payload(
             payload,
             override,
@@ -463,6 +465,8 @@ def drive_pair(
             approximate_substitute_health=True,
             recharging_slots=tuple(recharging),
             truant_slots=tuple(truant),
+            simulator_revision=rr.CHAMPION_REVISION,
+            replay_rules=rr.described_rules(rr.CHAMPION_REVISION),
         )
         state = build_poke_engine_state(world.spec)
     except EngineWorldUnsupported as error:

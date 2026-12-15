@@ -33,6 +33,7 @@ from test_leaf_encoder import (  # noqa: E402
     _sample_rows_with_folds,
     _tables_json,
 )
+from pokezero import replay_rules as _rr  # poke-engine / pokezero_search tests are April (champion) by construction
 
 
 @unittest.skipUnless(pokezero_search is not None, "pokezero_search wheel not installed")
@@ -82,12 +83,14 @@ class LeafDerivesTheSelfRechargeFlagTest(unittest.TestCase):
                     row.public_materialization,
                     BattleStartOverride(player_teams=packed),
                     **kwargs,
+                    simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
                 )
                 locked = battle_spec_from_payload(
                     row.public_materialization,
                     BattleStartOverride(player_teams=packed),
                     recharging_slots=("p1",),
                     **kwargs,
+                    simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
                 )
             except EngineWorldUnsupported:
                 # A world this corpus row cannot express. Legitimately skippable -- but ONLY

@@ -404,8 +404,8 @@ def battle_spec_from_payload(
     transformed_slots: Mapping[str, str] | None = None,
     rng: Any | None = None,
     construction_observer: Any | None = None,
-    simulator_revision: str | None = None,
-    replay_rules: Any | None = None,
+    simulator_revision: str,
+    replay_rules: Any,
 ) -> EngineWorld:
     """Pure construction: public materialization payload + sampled teams -> spec.
 
@@ -1017,26 +1017,26 @@ def _world_replay_rules(simulator_revision: Any) -> Any:
 
 
 def _resolve_replay_rules(simulator_revision: Any, replay_rules: Any) -> Any:
-    """Resolve one canonical replay-rule record from ``simulator_revision`` and/or ``replay_rules``.
+    """Resolve one canonical replay-rule record from required ``simulator_revision`` and ``replay_rules``.
 
-    - Neither given: ``None`` (legacy fallback).
-    - ``replay_rules`` only: the validated registry record.
-    - ``simulator_revision`` only: the record derived from the registry.
-    - Both given and identical: that single validated record.
-    - Both given and contradictory, or forged/unregistered: refuses by name (:class:`ReplayRuleError`).
+    Both arguments are required: missing/None, unregistered, forged, or contradictory values
+    refuse by name (:class:`ReplayRuleError`).
     """
     from .replay_rules import ReplayRuleError, validated
 
-    checked_rules = None if replay_rules is None else validated(replay_rules)
+    if simulator_revision is None or replay_rules is None:
+        raise ReplayRuleError(
+            "REPLAY_RULES_REQUIRED: battle_spec_from_payload requires both "
+            f"simulator_revision and replay_rules (got {simulator_revision!r}, {replay_rules!r})"
+        )
+    checked_rules = validated(replay_rules)
     from_revision = _world_replay_rules(simulator_revision)
-    if checked_rules is not None and from_revision is not None:
-        if checked_rules is not from_revision:
-            raise ReplayRuleError(
-                f"REPLAY_RULES_CONFLICT: simulator_revision {simulator_revision!r} "
-                f"disagrees with replay_rules ({checked_rules.revision!r})"
-            )
-        return checked_rules
-    return checked_rules if checked_rules is not None else from_revision
+    if checked_rules is not from_revision:
+        raise ReplayRuleError(
+            f"REPLAY_RULES_CONFLICT: simulator_revision {simulator_revision!r} "
+            f"disagrees with replay_rules ({checked_rules.revision!r})"
+        )
+    return checked_rules
 
 
 def _truant_volatile_decision(
@@ -1288,6 +1288,7 @@ def world_battle_spec(
         rng=rng,
         **({"construction_observer":construction_observer} if construction_observer is not None else {}),
         simulator_revision=getattr(getattr(state, "belief_engine", None), "simulator_revision", None),
+        replay_rules=_world_replay_rules(belief_rev),
     )
 
 

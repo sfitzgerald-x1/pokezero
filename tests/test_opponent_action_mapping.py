@@ -42,6 +42,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 COMMITTED_SAMPLE_DIR = Path(__file__).parent / "data" / "golden_corpus_sample"
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 
+from pokezero import replay_rules as _rr  # poke-engine / pokezero_search tests are April (champion) by construction
 from pokezero.golden_corpus import load_golden_corpus  # noqa: E402
 
 
@@ -148,6 +149,7 @@ class OpponentActionMappingTest(unittest.TestCase):
                     dex=dex,
                     approximate_sleep_turns=True,
                     approximate_substitute_health=True,
+                    simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
                 )
                 state = build_poke_engine_state(world.spec)
             except EngineWorldUnsupported:
@@ -260,6 +262,7 @@ class OpponentActionMappingTest(unittest.TestCase):
                 dex=dex,
                 approximate_sleep_turns=True,
                 approximate_substitute_health=True,
+                simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
             )
             state = build_poke_engine_state(world.spec)
         except EngineWorldUnsupported:
@@ -354,6 +357,7 @@ class OpponentActionMappingTest(unittest.TestCase):
             row.public_materialization, BattleStartOverride(player_teams=packed),
             dex=load_showdown_dex_cached(DEFAULT_SHOWDOWN_ROOT),
             approximate_sleep_turns=True, approximate_substitute_health=True,
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         return list(world.party_species["p2"])
 
@@ -369,6 +373,7 @@ class OpponentActionMappingTest(unittest.TestCase):
             row.public_materialization, BattleStartOverride(player_teams=packed),
             dex=load_showdown_dex_cached(DEFAULT_SHOWDOWN_ROOT),
             approximate_sleep_turns=True, approximate_substitute_health=True,
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         ctx = json.dumps({
             "p1": list(world.party_species["p1"]),
