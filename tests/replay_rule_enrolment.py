@@ -889,9 +889,12 @@ HAND = {
 # remains at the freeze (tests/replay_rule_witness.py).
 UNVERIFIED = 'P-kernel, unverified'
 KERNEL_WITNESSES = {
-    'pressure_extra_pp': (UNVERIFIED, 'part 1'),
-    'encore_without_queued_move': (UNVERIFIED, 'part 1'),
-    'knocked_off_item': (UNVERIFIED, 'part 1'),
+    'pressure_extra_pp': ('part1_pressure_extra_pp_witness.json',
+        '911731b0bcad912cf2faebe5490d22f631667161fe172cec957f70fc5071281e', 'charged_to_pp_bearing_caller'),
+    'encore_without_queued_move': ('part1_encore_without_queued_move_witness.json',
+        'fcceb882c71fab647a2296b5ca28011dea895981dcc1afc9a6c76dab4ef34e02', 'no_extra_turn'),
+    'knocked_off_item': ('part1_knocked_off_item_witness.json',
+        '8b614eb15a85a25c0d94e4e7ba6c6b769e9baf8f98b4f33023b8a83b65672d33', 'stripped_on_switch_in'),
     'white_herb_entry_drop': (UNVERIFIED, 'part 2'),
     'simultaneous_weather': (UNVERIFIED, 'part 2'),
     'forecast_with_suppressor': (UNVERIFIED, 'part 2'),
@@ -909,7 +912,11 @@ KERNEL_WITNESSES = {
 # Every witness test the enrolment relies on (kernel witnesses, the census, revision-invariant and wire-fold
 # witnesses), by unittest id. The enrolment test runs them afresh with the standard runner: listed, discovered and
 # successful ids must be equal, with no failure, error, skip, expected failure, unexpected success or duplicate.
-WITNESS_TESTS = ()
+WITNESS_TESTS = (
+    'tests.test_gpu_engine_part1_kernel_witness.Part1KernelWitnessTests.test_encore_without_queued_move_engine_step_equals_the_december_simulator',
+    'tests.test_gpu_engine_part1_kernel_witness.Part1KernelWitnessTests.test_knocked_off_item_engine_step_equals_the_december_simulator',
+    'tests.test_gpu_engine_part1_kernel_witness.Part1KernelWitnessTests.test_pressure_extra_pp_engine_step_equals_the_december_simulator',
+)
 
 # Required sites accepted as identical at both simulator revisions: exactly these, a reviewed list. Each row names
 # a registered revision_invariant_witness test (tests/replay_rule_witness.py).
