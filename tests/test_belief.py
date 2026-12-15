@@ -1823,9 +1823,13 @@ _REVISIONLESS_LEDGER_CALLS = {
     ("src/pokezero/deep_line_audit.py", "audit_protocol_cut_fixture", "from_events"):
         "a hand-written protocol fixture, written by no simulator",
     ("gpu_engine/g3rb_views.py", "replay_rows", "build_policy_opponent_view"):
-        "public server replays, whose simulator revision is not recorded",
+        "explicit None for public server replays, whose simulator revision is not recorded; off every counted path "
+        "(call-site gate on the candidate)",
     ("src/pokezero/policy_opponent_view.py", "build_policy_opponent_view_from_native_bundle", "build_policy_opponent_view"):
         "forwards its caller's keyword arguments, simulator_revision included",
+    ("gpu_engine/v4_encoder.py", "parse_own_requests", "parse_own_moves"):
+        "forwards the authenticated catalog's own-PP world (its admitted rules' revision and its bound source's "
+        "Pressure species) as keyword arguments",
     ("src/pokezero/online_client.py", "build_agent", "OnlineBattleAgent"):
         "a remote server, which does not report its simulator revision; the operator sets it on the agent",
     ("src/pokezero/online_client.py", "build_agent_remote", "OnlineBattleAgent"):
@@ -1835,8 +1839,8 @@ _REVISIONLESS_LEDGER_CALLS = {
         "revision-dependent PP rule",
 }
 # Wrappers are found, not listed: every function, method or class in the scanned folders that takes
-# a ``simulator_revision`` with a default (a parameter, or a dataclass field) can build a ledger
-# without one, so every call to it must pass one. Fixed entries cover the constructors themselves.
+# a ``simulator_revision`` by keyword (a defaulted parameter, a keyword-only one, or a dataclass field) can build a
+# ledger for an unnamed revision, so every call to it must pass one, an explicit None included. Fixed entries cover the constructors themselves.
 # The value is a keyword that hands a ledger in already built (normalize_for_player builds one only
 # when it is not given a belief_engine).
 _LEDGER_CALLEES_FIXED = {"PublicBattleBeliefEngine": None, "from_events": None}
@@ -1845,13 +1849,15 @@ _SCANNED_FOLDERS = ("src/pokezero", "gpu_engine", "scripts")
 
 
 def _has_defaulted_revision(function) -> bool:
+    """Whether the callable takes a ``simulator_revision`` a call must name by keyword: a defaulted one (positional or
+    keyword), or a keyword-only one, required or not. A required positional revision is passed by position, which this
+    scan does not read; a call cannot omit it."""
     arguments = function.args
     positional = arguments.posonlyargs + arguments.args
     first_default = len(positional) - len(arguments.defaults)
     if any(arg.arg == "simulator_revision" and index >= first_default for index, arg in enumerate(positional)):
         return True
-    return any(arg.arg == "simulator_revision" and default is not None
-               for arg, default in zip(arguments.kwonlyargs, arguments.kw_defaults))
+    return any(arg.arg == "simulator_revision" for arg in arguments.kwonlyargs)
 
 
 def _parsed(repo_root: Path):
@@ -1864,7 +1870,7 @@ def _parsed(repo_root: Path):
 
 
 def _ledger_wrappers(repo_root: Path) -> dict:
-    """{name: (defining files)} for every callable that takes a defaulted simulator_revision."""
+    """{name: (defining files)} for every callable whose simulator_revision a call names by keyword (defaulted, or keyword-only)."""
     import ast
 
     found: dict = {}
