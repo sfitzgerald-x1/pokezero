@@ -437,6 +437,7 @@ class BranchObservationTimingTest(unittest.TestCase):
         env.config = SimpleNamespace(observation_spec=V2_1_REPLAY_OBSERVATION_SPEC)
         env._observation_format_id = "gen3randombattle"
         env._belief_engine = belief_engine
+        env._simulator_revision = "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7"
         env._root_puct_branch_observation_incremental_sync_seconds = 0.0
         env._root_puct_branch_observation_incremental_sync_count = 0
         env._root_puct_branch_observation_replay_snapshot_seconds = 0.0
@@ -481,6 +482,7 @@ class BranchObservationTimingTest(unittest.TestCase):
             format_id="gen3randombattle",
             belief_engine=belief_engine,
             include_turn_merged=False,
+            simulator_revision="24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
         )
         self.assertEqual(env._root_puct_branch_observation_incremental_sync_seconds, 2.0)
         self.assertEqual(env._root_puct_branch_observation_replay_snapshot_seconds, 2.0)
