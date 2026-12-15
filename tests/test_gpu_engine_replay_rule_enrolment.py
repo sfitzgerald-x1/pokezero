@@ -6335,24 +6335,24 @@ class ClosedInventoryPreflightTests(_Isolated):
                     build_static='e_static', build_binding='e_bind', scenario='e_mm.json', sha256=d_mm,
                     expected={rr.CHAMPION_REVISION: {'entry_code': 3}, rr.SUCCESSOR_REVISION: {'entry_code': 5}},
                 )(lambda self: None)(self)
-            # Preflight mixed-revision negative & misclassified-as-static negative.
-            samples = self._real_samples()
-            row = ('WIRE_DIRECT_SPECS', 'entry_ability_after_hazard_ko', 'gpu_engine/public_context.py')
-            rev_a, rev_b = rr.DESCRIBED_REVISIONS
-            sleep_b = samples[row]['revisions'][rev_b]['binding']['sleep_tables']
-            samples[row]['revisions'][rev_a]['binding']['sleep_tables'] = sleep_b
-            failures = witness.preflight_closed_inventories(samples)
-            self.assertIn((row, f'binding:{rev_a[:8]}', 'sleep_tables', ()), failures)
-            samples2 = self._real_samples()
-            samples2[row]['revisions'][rev_a]['static']['sleep_tables'] = sleep_b[1]
-            samples2[row]['revisions'][rev_b]['static']['sleep_tables'] = sleep_b[1]
-            failures2 = witness.preflight_closed_inventories(samples2)
-            self.assertIn((row, f'static:{rev_a[:8]}', 'sleep_tables', ()), failures2)
-            self.assertIn('revision-bearing holder cannot be classified as static',
-                          failures2[(row, f'static:{rev_a[:8]}', 'sleep_tables', ())])
         finally:
             table.WIRE_DIRECT_SPECS.clear()
             table.WIRE_DIRECT_SPECS.update(saved)
+        # Preflight mixed-revision negative & misclassified-as-static negative (run against the restored closed roster).
+        samples = self._real_samples()
+        row = ('WIRE_DIRECT_SPECS', 'entry_ability_after_hazard_ko', 'gpu_engine/public_context.py')
+        rev_a, rev_b = rr.DESCRIBED_REVISIONS
+        sleep_b = samples[row]['revisions'][rev_b]['binding']['sleep_tables']
+        samples[row]['revisions'][rev_a]['binding']['sleep_tables'] = sleep_b
+        failures = witness.preflight_closed_inventories(samples)
+        self.assertIn((row, f'binding:{rev_a[:8]}', 'sleep_tables', ()), failures)
+        samples2 = self._real_samples()
+        samples2[row]['revisions'][rev_a]['static']['sleep_tables'] = sleep_b[1]
+        samples2[row]['revisions'][rev_b]['static']['sleep_tables'] = sleep_b[1]
+        failures2 = witness.preflight_closed_inventories(samples2)
+        self.assertIn((row, f'static:{rev_a[:8]}', 'sleep_tables', ()), failures2)
+        self.assertIn('revision-bearing holder cannot be classified as static',
+                      failures2[(row, f'static:{rev_a[:8]}', 'sleep_tables', ())])
 
 
 def report(path):
