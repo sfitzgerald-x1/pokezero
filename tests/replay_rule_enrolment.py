@@ -893,6 +893,10 @@ RAISING_WIRE_ROWS = (
 # kernel_coincident witness (tests/replay_rule_witness.py).
 COINCIDENT_FIELDS = ('phazing_switch_in',)
 
+# The admitted format's identity, as the simulator names it. A coincident witness binds its format definition to this
+# id; the enrolment test checks it against the engine's own format constant.
+ADMITTED_FORMAT = 'gen3randombattle'
+
 # Test modules that state each revision's expected values by name; the structural guard admits their revision branches.
 TEST_ORACLES = ()
 
