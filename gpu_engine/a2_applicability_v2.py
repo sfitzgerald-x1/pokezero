@@ -1,4 +1,4 @@
-"""A2 applicability, amendment v1 (2026-12-15): the registered rule text is A2-APPLICABILITY-AMENDMENT-v1.md.
+"""A2 applicability, amendment v2 (2026-12-15): amends A2-APPLICABILITY-AMENDMENT-v1.md §D.
 
 It amends `a2_applicability` (registered 0364a3f8, kept unchanged for the record); everything not restated here is
 that module's rule (history model, classifications copied_slot, undetermined_possession, wake_known_candidate_set and
@@ -18,9 +18,16 @@ C. Model fields (emitted columns) apply only at PR: S-PP.effective fraction/vali
    nothing scored. Mixed anchors are split at field level: every cell names its fields exactly.
 D. S-STATUS.token (model, PR): the emitted secondary categorical status; expected simulator truth, a fainted own member
    cleared, a fainted opponent its pre-faint status; OOV, absent or a non-status label fails. S-STATUS.carry (carry;
-   PR, PW, NT): each reader's retained status, from the simulator history (opponent: last publicly shown, retained
-   through the faint; own: the registered own-role clearing rule); per-reader support is the capability manifest's
-   `status_carry` key, required (a manifest without it refuses).
+   PR, PW, NT): each reader's retained public status carry, gated on `(side, m.physical) in history.seen` for BOTH roles
+   (own and opponent) and compared against the last publicly shown status retained through the faint for BOTH roles
+   (amending v1 §D, which wrote "own: registered own-role clearing rule"). All three readers' status carries are public
+   encounter carries that hold only publicly seen members and retain pre-faint status through a faint on both sides:
+   D `Trackers.status` (`gpu_engine/engine_device_trackers.py:95,195-199`),
+   W `SleepState.status` (`gpu_engine/public_sleep.py:86,216-230`),
+   P `RevealedPokemonBelief.status` (`src/pokezero/belief.py:137,861-995`).
+   The gate comes purely from simulator history (`history.seen`) and the capability manifest (`status_carry`, required;
+   a manifest without it refuses), never from whether a reader returned the member. S-STATUS.carry is never compared
+   against a request-completed value.
 E. Own-role carry cells exist only where the capability manifest says the reader retains that own quantity; an expected
    carry the reader dropped fails.
 F. At NT: opponent PP and possession contribute carry fields only; their model fields, own S-PP.effective,
@@ -29,6 +36,7 @@ F. At NT: opponent PP and possession contribute carry fields only; their model f
 from . import a2_applicability as base
 
 KINDS = ('PR', 'PW', 'NT', 'NS', 'PD')
+ANCHORS = base.ANCHORS + ('S-STATUS.carry',)
 MODEL_FIELDS = {
     ('S-PP.effective', 'opponent'): ('fraction', 'valid'),
     ('S-PP.effective', 'own'): ('fraction', 'valid'),
@@ -49,6 +57,13 @@ CARRY_FIELDS = {
     ('S-SLEEP.raw', 'own'): ('counters',),
     ('S-SLEEP.raw', 'opponent'): ('counters',),
 }
+
+
+def status_of(classification):
+    """The anchor row status of a classified cell (including amendment v2's no_view_<kind> omissions)."""
+    if isinstance(classification, str) and classification.startswith('no_view_'):
+        return 'omitted'
+    return base.status_of(classification)
 
 
 def status_carry_readers(capabilities, readers):
@@ -101,7 +116,7 @@ def cells(history, b, capabilities, own_pp_readers, kinds, route_readers):
         for side in (0, 1):
             role = 'own' if side == observer else 'opponent'
             for m in history.mons[side]:
-                if role == 'opponent' and (side, m.physical) not in history.seen:
+                if (side, m.physical) not in history.seen:
                     continue
                 out.append(dict(observer=observer, side=side, physical=m.physical, role=role, anchor='S-STATUS.carry',
                                 key='status', fields=('status',), classification=base.ANCHORED, readers=readers))

@@ -1,0 +1,436 @@
+{
+ "schema": "pokezero.a2.reader_capabilities.v2",
+ "status": "PROPOSED_FOR_REGISTRATION",
+ "tree": "8f8f77900b91bbc556695687d1e03548aeb5aa8b",
+ "values": {
+  "REPRESENTED": "the reader keeps this fact as its own state field",
+  "NOT_REPRESENTED": "the reader keeps no such field (A2 extension 3 item 2): a capability classification, never an unknown model value; another field is never substituted for it",
+  "HIDDEN": "a private simulator fact that no public reader may represent; any reader that represents it is a leak"
+ },
+ "flat_reading": "readers[R][key] is true iff facts[key][R].cap == 'REPRESENTED' (HIDDEN and NOT_REPRESENTED are false)",
+ "readers": {
+  "D": {
+   "description": "device training path: carry advanced by transition.step_with_public (writers gpu_engine/engine_device_public_hooks.py, engine_device_public_port.py; carry layout gpu_engine/engine_device_trackers.py Trackers; knocked mark on engine State gpu_engine/state.py), read out by engine_device_trackers.readout and encoded by engine_device_observation.encode",
+   "knocked_mark": true,
+   "item_removed": true,
+   "shown_item": true,
+   "item_original": true,
+   "item_mutated": true,
+   "item_current": false,
+   "item_swapped_choice": true,
+   "sleep_count": true,
+   "sleep_skipped": true,
+   "sleep_pending": true,
+   "sleep_rest": true,
+   "sleep_private_timer": false,
+   "pp_real_set": true,
+   "pp_copied_slots": true,
+   "transform": true,
+   "law_held_source": true,
+   "law_prior": true,
+   "status_carry": true
+  },
+  "W": {
+   "description": "wire owning fold: gpu_engine/v4_encoder.fold_chunk over public_inputs and the public_* consumers (state gpu_engine/public_context.py ContextState), encoded by v4_encoder.encode and v5_observation._append_device",
+   "knocked_mark": true,
+   "item_removed": true,
+   "shown_item": true,
+   "item_original": true,
+   "item_mutated": true,
+   "item_current": true,
+   "item_swapped_choice": true,
+   "sleep_count": true,
+   "sleep_skipped": true,
+   "sleep_pending": true,
+   "sleep_rest": true,
+   "sleep_private_timer": false,
+   "pp_real_set": true,
+   "pp_copied_slots": false,
+   "transform": true,
+   "law_held_source": true,
+   "law_prior": true,
+   "status_carry": true
+  },
+  "P": {
+   "description": "Python ledger: src/pokezero/belief.py PublicBattleBeliefEngine (RevealedPokemonBelief) read by src/pokezero/showdown.py observation_from_player_state (tokens 0-22 only)",
+   "knocked_mark": true,
+   "item_removed": true,
+   "shown_item": true,
+   "item_original": true,
+   "item_mutated": true,
+   "item_current": true,
+   "item_swapped_choice": true,
+   "sleep_count": true,
+   "sleep_skipped": true,
+   "sleep_pending": false,
+   "sleep_rest": true,
+   "sleep_private_timer": false,
+   "pp_real_set": true,
+   "pp_copied_slots": false,
+   "transform": true,
+   "law_held_source": true,
+   "law_prior": false,
+   "status_carry": true
+  }
+ },
+ "facts": [
+  {
+   "key": "knocked_mark",
+   "fact": "item.knocked_off_mark",
+   "meaning": "simulator itemKnockedOff: the mon lost its item to Knock Off (a Tricked holder can be marked AND hold an item)",
+   "D": {
+    "cap": "REPRESENTED",
+    "field": "State.item_knocked (physical slot [B,2,6]), set on Knock Off and read by strip_knocked_on_arrival",
+    "cite": "gpu_engine/state.py:93,158; gpu_engine/transition.py:2380; gpu_engine/engine_device_public_hooks.py:235-245,286-287"
+   },
+   "W": {
+    "cap": "REPRESENTED",
+    "field": "ItemState.knocked, set only by KNOCK_OFF and read by strip_knocked_on_arrival",
+    "cite": "gpu_engine/public_items.py:35-37,97,152,164,176"
+   },
+   "P": {
+    "cap": "REPRESENTED",
+    "field": "PublicBattleBeliefEngine._knocked_off",
+    "cite": "src/pokezero/belief.py:599,1292,1445"
+   }
+  },
+  {
+   "key": "item_removed",
+   "fact": "item.holds_nothing",
+   "meaning": "current public possession: the mon publicly holds no item (Knock Off, an empty Trick, a consumed item)",
+   "D": {
+    "cap": "REPRESENTED",
+    "field": "Trackers.item_removed",
+    "cite": "gpu_engine/engine_device_trackers.py:118; gpu_engine/engine_device_public_hooks.py:245,846"
+   },
+   "W": {
+    "cap": "REPRESENTED",
+    "field": "ItemState.removed",
+    "cite": "gpu_engine/public_items.py:95,162"
+   },
+   "P": {
+    "cap": "REPRESENTED",
+    "field": "RevealedPokemonBelief.item_removed",
+    "cite": "src/pokezero/belief.py:188"
+   }
+  },
+  {
+   "key": "shown_item",
+   "fact": "item.shown_identity",
+   "meaning": "the latest publicly named item: historical evidence, possibly already gone",
+   "D": {
+    "cap": "REPRESENTED",
+    "field": "Trackers.shown_item",
+    "cite": "gpu_engine/engine_device_trackers.py:109; gpu_engine/engine_device_public_hooks.py:845"
+   },
+   "W": {
+    "cap": "REPRESENTED",
+    "field": "ItemState.revealed",
+    "cite": "gpu_engine/public_items.py:92"
+   },
+   "P": {
+    "cap": "REPRESENTED",
+    "field": "RevealedPokemonBelief.revealed_item",
+    "cite": "src/pokezero/belief.py:142"
+   }
+  },
+  {
+   "key": "item_original",
+   "fact": "item.original_assignment",
+   "meaning": "the generator's assignment, once named with certainty after a mutation",
+   "D": {
+    "cap": "REPRESENTED",
+    "field": "mon_features['item_original']",
+    "cite": "gpu_engine/engine_device_public_hooks.py:34,852-856"
+   },
+   "W": {
+    "cap": "REPRESENTED",
+    "field": "ItemState.original",
+    "cite": "gpu_engine/public_items.py:93,157-160"
+   },
+   "P": {
+    "cap": "REPRESENTED",
+    "field": "RevealedPokemonBelief.original_public_item",
+    "cite": "src/pokezero/belief.py:216"
+   }
+  },
+  {
+   "key": "item_mutated",
+   "fact": "item.mutated",
+   "meaning": "the held item is no longer the original assignment (Trick or Knock Off)",
+   "D": {
+    "cap": "REPRESENTED",
+    "field": "mon_features['item_mutated']",
+    "cite": "gpu_engine/engine_device_public_hooks.py:34,852-856"
+   },
+   "W": {
+    "cap": "REPRESENTED",
+    "field": "ItemState.mutated",
+    "cite": "gpu_engine/public_items.py:94,161"
+   },
+   "P": {
+    "cap": "REPRESENTED",
+    "field": "RevealedPokemonBelief.item_mutated",
+    "cite": "src/pokezero/belief.py:180"
+   }
+  },
+  {
+   "key": "item_current",
+   "fact": "item.received_current",
+   "meaning": "the current item named by Trick's -item line (positively held, somebody else's assignment)",
+   "D": {
+    "cap": "NOT_REPRESENTED",
+    "cite": "gpu_engine/engine_device_public_hooks.py:866-900",
+    "note": "the received item is written into shown_item; no separate current-item field"
+   },
+   "W": {
+    "cap": "REPRESENTED",
+    "field": "ItemState.current",
+    "cite": "gpu_engine/public_items.py:96"
+   },
+   "P": {
+    "cap": "REPRESENTED",
+    "field": "RevealedPokemonBelief.current_public_item",
+    "cite": "src/pokezero/belief.py:198"
+   }
+  },
+  {
+   "key": "item_swapped_choice",
+   "fact": "item.swapped_and_choice",
+   "meaning": "active-stint Trick provenance, publicly announced Choice item, choice lock",
+   "D": {
+    "cap": "REPRESENTED",
+    "field": "mon_features['item_swapped','choice_public','choice_locked']",
+    "cite": "gpu_engine/engine_device_public_hooks.py:29,34,39,866-905"
+   },
+   "W": {
+    "cap": "REPRESENTED",
+    "field": "ActiveState.item_swapped, choice_public, choice_locked",
+    "cite": "gpu_engine/public_active.py:100-102,250-253,276-277"
+   },
+   "P": {
+    "cap": "REPRESENTED",
+    "field": "choice_locked / ITEM_SWAPPED ledger",
+    "cite": "src/pokezero/showdown.py:736-753,6639"
+   }
+  },
+  {
+   "key": "sleep_count",
+   "fact": "sleep.observed_count",
+   "meaning": "raw count of observed |cant|X|slp attempts since the status landed (net of the departure refund)",
+   "D": {
+    "cap": "REPRESENTED",
+    "field": "mon_features['sleep_turns']",
+    "cite": "gpu_engine/engine_device_public_hooks.py:25"
+   },
+   "W": {
+    "cap": "REPRESENTED",
+    "field": "SleepState.count",
+    "cite": "gpu_engine/public_sleep.py:91,222-224"
+   },
+   "P": {
+    "cap": "REPRESENTED",
+    "field": "RevealedPokemonBelief.sleep_turns",
+    "cite": "src/pokezero/belief.py:163"
+   }
+  },
+  {
+   "key": "sleep_skipped",
+   "fact": "sleep.skipped_time",
+   "meaning": "trailing sleepUsable (Sleep Talk/Snore) attempts before departure, refunded at return",
+   "D": {
+    "cap": "REPRESENTED",
+    "field": "mon_features['sleep_skipped_turns'] (+ staging sleep_usable_pending)",
+    "cite": "gpu_engine/engine_device_public_hooks.py:26"
+   },
+   "W": {
+    "cap": "REPRESENTED",
+    "field": "SleepState.skipped",
+    "cite": "gpu_engine/public_sleep.py:93,226-227"
+   },
+   "P": {
+    "cap": "REPRESENTED",
+    "field": "RevealedPokemonBelief.sleep_skipped_turns",
+    "cite": "src/pokezero/belief.py:171"
+   }
+  },
+  {
+   "key": "sleep_pending",
+   "fact": "sleep.cant_pending",
+   "meaning": "a cant(slp) awaiting its sleepUsable classification",
+   "D": {
+    "cap": "REPRESENTED",
+    "field": "mon_features['sleep_cant_pending']",
+    "cite": "gpu_engine/engine_device_public_hooks.py:26"
+   },
+   "W": {
+    "cap": "REPRESENTED",
+    "field": "SleepState.pending",
+    "cite": "gpu_engine/public_sleep.py:94,228"
+   },
+   "P": {
+    "cap": "NOT_REPRESENTED",
+    "cite": "src/pokezero/belief.py:163-171",
+    "note": "the belief snapshot exposes no pending field; pending cants are transient in _sleep_cant_pending"
+   }
+  },
+  {
+   "key": "sleep_rest",
+   "fact": "sleep.rest",
+   "meaning": "the sleep came from Rest",
+   "D": {
+    "cap": "REPRESENTED",
+    "field": "mon_features['rest_sleep']",
+    "cite": "gpu_engine/engine_device_public_hooks.py:25"
+   },
+   "W": {
+    "cap": "REPRESENTED",
+    "field": "SleepState.rest",
+    "cite": "gpu_engine/public_sleep.py:92,225"
+   },
+   "P": {
+    "cap": "REPRESENTED",
+    "field": "RevealedPokemonBelief.rest_sleep",
+    "cite": "src/pokezero/belief.py:164"
+   }
+  },
+  {
+   "key": "sleep_private_timer",
+   "fact": "sleep.private_timer",
+   "meaning": "the simulator's remaining sleep time / statusState.time, its initial roll and Early Bird's double decrement",
+   "D": {
+    "cap": "HIDDEN",
+    "cite": "gpu_engine/engine_device_features.py:14-16",
+    "note": "elapsed counters only, never remaining engine clocks"
+   },
+   "W": {
+    "cap": "HIDDEN",
+    "cite": "gpu_engine/public_sleep.py:1-10"
+   },
+   "P": {
+    "cap": "HIDDEN",
+    "cite": "src/pokezero/belief.py:161-164"
+   }
+  },
+  {
+   "key": "pp_real_set",
+   "fact": "pp.real_set_charges",
+   "meaning": "per revealed move id, the PP the observer has seen charged (Pressure doubles, the Sleep Talk caller's charge)",
+   "D": {
+    "cap": "REPRESENTED",
+    "field": "Trackers.observed_moves, Trackers.pp_used (reveal order)",
+    "cite": "gpu_engine/engine_device_trackers.py:103-104"
+   },
+   "W": {
+    "cap": "REPRESENTED",
+    "field": "MoveState.move_ids, MoveState.uses",
+    "cite": "gpu_engine/public_moves.py:221-224"
+   },
+   "P": {
+    "cap": "REPRESENTED",
+    "field": "RevealedPokemonBelief.move_uses",
+    "cite": "src/pokezero/belief.py:160"
+   }
+  },
+  {
+   "key": "pp_copied_slots",
+   "fact": "pp.copied_slot_charges",
+   "meaning": "uses of Transform-copied (or Mimic) slots, which are not the real set",
+   "D": {
+    "cap": "REPRESENTED",
+    "field": "Trackers.copied_pp_used (not read out; never encoded)",
+    "cite": "gpu_engine/engine_device_trackers.py:135"
+   },
+   "W": {
+    "cap": "NOT_REPRESENTED",
+    "cite": "gpu_engine/public_moves.py:221-224",
+    "note": "a transformed or called move never reveals into the real set; no copied-slot ledger"
+   },
+   "P": {
+    "cap": "NOT_REPRESENTED",
+    "cite": "src/pokezero/belief.py:155-160",
+    "note": "moves used while transformed charge nothing"
+   }
+  },
+  {
+   "key": "transform",
+   "fact": "transform.state",
+   "meaning": "transformed flag and donor species",
+   "D": {
+    "cap": "REPRESENTED",
+    "field": "Trackers.transformed, Trackers.transform_species",
+    "cite": "gpu_engine/engine_device_trackers.py:133-134"
+   },
+   "W": {
+    "cap": "REPRESENTED",
+    "field": "ctx.abilities.transformed, transform_species",
+    "cite": "gpu_engine/v4_encoder.py:595; gpu_engine/public_abilities.py:170-171"
+   },
+   "P": {
+    "cap": "REPRESENTED",
+    "field": "RevealedPokemonBelief.transformed, transform_species",
+    "cite": "src/pokezero/belief.py:155-156"
+   }
+  },
+  {
+   "key": "law_held_source",
+   "fact": "law.held_bit_source",
+   "meaning": "the source of the law's ITEM_HELD column (opponent tokens, set_posterior_law only)",
+   "D": {
+    "cap": "REPRESENTED",
+    "field": "PublicView.item_removed",
+    "cite": "gpu_engine/engine_device_observation.py:475-476"
+   },
+   "W": {
+    "cap": "REPRESENTED",
+    "field": "ctx.items.removed",
+    "cite": "gpu_engine/v4_encoder.py:664-665"
+   },
+   "P": {
+    "cap": "REPRESENTED",
+    "field": "item_removed",
+    "cite": "src/pokezero/showdown.py:6724,6746"
+   }
+  },
+  {
+   "key": "law_prior",
+   "fact": "law.prior",
+   "meaning": "set-posterior law 3 prior and 29-token posterior tail",
+   "D": {
+    "cap": "REPRESENTED",
+    "field": "engine_device_belief.project (law 3 posterior tail tokens 23-28)",
+    "cite": "gpu_engine/engine_device_belief.py:294"
+   },
+   "W": {
+    "cap": "REPRESENTED",
+    "field": "v4_encoder.encode + set_posterior_features.apply_law (tail tokens 23-28)",
+    "cite": "gpu_engine/v4_encoder.py:565-572"
+   },
+   "P": {
+    "cap": "NOT_REPRESENTED",
+    "cite": "src/pokezero/showdown.py:4244-4251; gpu_engine/a2_python_view.py:25-28",
+    "note": "P emits 23 tokens and no posterior tail; set_posterior_law_rows is not threaded"
+   }
+  },
+  {
+   "key": "status_carry",
+   "fact": "status.retained_carry",
+   "meaning": "per-encounter retained public status carry for both sides (publicly seen members only, pre-faint status retained through faint; separate from emitted CATEGORY_SECONDARY token S-STATUS.token)",
+   "D": {
+    "cap": "REPRESENTED",
+    "field": "Trackers.status ([B,2,6] public encounter slots, pre-faint status kept at hp==0)",
+    "cite": "gpu_engine/engine_device_trackers.py:95,195-199; gpu_engine/effect_probe_device.py:438"
+   },
+   "W": {
+    "cap": "REPRESENTED",
+    "field": "SleepState.status ([B,2,6] public encounter slots, retained through faint)",
+    "cite": "gpu_engine/public_sleep.py:86,216-230; gpu_engine/effect_probe_device.py:516"
+   },
+   "P": {
+    "cap": "REPRESENTED",
+    "field": "RevealedPokemonBelief.status (public encounter ledger, retained through faint)",
+    "cite": "src/pokezero/belief.py:137,861-995; gpu_engine/a2_python_view.py:363"
+   }
+  }
+ ]
+}

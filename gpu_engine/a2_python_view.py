@@ -357,6 +357,8 @@ def _mon_dict(belief, *, transform_key):
     return dict(species=_toid(belief.transform_species) if transform_key and belief.transformed and belief.transform_species
                 else _toid(belief.species),
                 ledger_species=_toid(belief.species),
+                transformed=bool(belief.transformed),
+                transform_species=_toid(belief.transform_species) if belief.transform_species else '',
                 moves=tuple((canonical_move(m), uses.get(_toid(m), 0)) for m in belief.revealed_moves),
                 shown_item=_toid(belief.revealed_item), item_removed=bool(belief.item_removed),
                 sleep_turns=int(belief.sleep_turns), sleep_skipped_turns=int(belief.sleep_skipped_turns),
@@ -383,23 +385,31 @@ def _copied(belief, moves, side, by_side, observer, request):
     return tuple(m for m, _ in moves if m != 'transform' and m in known)
 
 
-def facts_P(owner, view, physical_species, catalog, *, item_held_written, refusal=None, legal=(), request=None,
+def facts_P(owner, view, physical_species, catalog, *, item_held_written, refusal=None, legal=None, request=None,
             base_moves=None):
     """P's PublicFacts for the owner's seat at one boundary: carry facts from the production belief ledger P encodes
     from (`PublicBattleBeliefEngine.resolved_player_view`, the parser's volatiles, Encore count and Sleep Clause
-    victims), model columns from P's own view, read by the same column readers as D and W (a2_facts). Pokemon map to
-    the stable authored index by species identity. knocked_mark is the ledger's Knock Off mark where the ledger keeps
-    one (`_knocked_off`), else None.
-    With the seat's `request`, the OWN side is completed exactly as D and W complete it (a2_facts._own_from_request):
-    all six own Pokemon, the real moveset (`base_moves`, from a2_facts.first_request_moves), P's charge ledger (0 for a
-    move it has not charged) and the self_moves PP and PP-valid columns on the own token."""
+    victims), model columns and legal action identities from P's own 23-token view (never a posterior tail; refuses
+    any view with != 23 tokens).
+    - When `view is None` (e.g. a PW waiting seat) and P is not refused, emits `kind='carry'` from P's retained state
+      without fabricating a NO_VIEW refusal.
+    - When `view is not None`, emits `kind='view'` with all 16 raw move buckets, emitted CATEGORY_SECONDARY status
+      token, unique token-to-physical mapping, and per-reader decoded legal action identities. Own retained carry
+      status is never overwritten from the request."""
     from . import a2_facts as F
     observer = owner.owner_side
+    kind = 'view' if view is not None else 'carry'
     if refusal is None and owner.refusal is not None:
         refusal = dict(reason=owner.refusal['reason'], first_step=owner.refusal['first_step'])
-    if refusal is not None or view is None:
-        return a2_records.PublicFacts('P', observer, (None,) * 6, (None,) * 6, F.own_move_pp_fraction(view),
-                                      refusal or dict(reason='NO_VIEW', first_step=owner.step))
+    if refusal is not None:
+        return a2_records.PublicFacts('P', observer, (None,) * 6, (None,) * 6, F.own_move_pp_fraction(None),
+                                      refusal, kind=kind)
+    if owner.backend is None:
+        return a2_records.PublicFacts('P', observer, (None,) * 6, (None,) * 6, F.own_move_pp_fraction(None),
+                                      dict(reason='NO_BACKEND', first_step=owner.step), kind=kind)
+    if view is not None and np.asarray(view['numeric_features']).shape[0] != TOKENS:
+        raise ValueError(f'P emits exactly {TOKENS} tokens and no posterior tail, got '
+                         f"{np.asarray(view['numeric_features']).shape[0]}")
     env = owner.backend.env
     parser = env._parser
     beliefs = env._belief_engine.resolved_player_view(owner.owner)
@@ -420,11 +430,10 @@ def facts_P(owner, view, physical_species, catalog, *, item_held_written, refusa
             if belief.active:
                 active_slot = k
             physical = F.physical_index(physical_species, side, carry['species'])
-            shown = _toid(belief.transform_species) if belief.transformed and belief.transform_species else carry['species']
-            token = F.token_of(view, catalog, tokens, shown)
+            token, ambiguous = F.resolve_token(view, catalog, tokens, carry['species'], carry)
             moves = tuple((m, n) for m, n in carry['moves'])
-            pp, valid, held, sleep = F._columns_for(view, catalog, token, moves, opponent=opponent,
-                                                    item_held_written=item_held_written)
+            pp, valid, held, sleep, buckets, status_token = F._view_columns_for(
+                view, catalog, token, moves, opponent=opponent, item_held_written=item_held_written)
             copied = _copied(belief, moves, side, by_side, observer, request)
             if not opponent and 0 <= physical < 6:
                 own_carries[physical] = dict(transformed=bool(belief.transformed),
@@ -433,8 +442,11 @@ def facts_P(owner, view, physical_species, catalog, *, item_held_written, refusa
                 out[physical] = a2_records.MonFacts(
                     physical, carry['species'], moves, pp, valid, copied, held, carry['shown_item'],
                     carry['item_removed'], None if knocked is None else belief.key in knocked,
-                    (carry['sleep_turns'], carry['sleep_skipped_turns'], carry['rest_sleep'], 0), sleep, carry['status'])
-        sides.append(tuple(out))
+                    (carry['sleep_turns'], carry['sleep_skipped_turns'], carry['rest_sleep'], 0), sleep, carry['status'],
+                    move_buckets=buckets, status_token=status_token, token=token, token_ambiguous=ambiguous,
+                    carry_present=True,
+                )
+        sides.append(tuple(F._check_unique_tokens(out)))
         slot = slots[side]
         victims = parser.induced_sleep_victims.get(slots[1 - side], set())   # victims the OTHER side induced
         holder_key = env._belief_engine.sleep_clause_holders.get(slots[1 - side])
@@ -457,13 +469,13 @@ def facts_P(owner, view, physical_species, catalog, *, item_held_written, refusa
     clause_views = [dict(v, side=dict(v['side'])) for v in side_views]
     for x in (0, 1):
         clause_views[x]['side']['sleep_clause_holder'] = side_views[1 - x]['side']['sleep_clause_holder']
-    if request is not None:
-        import inspect
-        extra = dict(carries=own_carries) if 'carries' in inspect.signature(F._own_from_request).parameters else {}
+    if view is not None and request is not None:
         sides[observer] = tuple(F._own_from_request(sides[observer], request, observer, physical_species, view, catalog,
-                                                    item_held_written, base_moves, **extra))
+                                                    item_held_written, base_moves, carries=own_carries))
+    own_legal = (F.decode_legal_actions(view, catalog, switch_target_species=F.own_token_species(view, catalog))
+                 if view is not None else ())
     actives = tuple(F.active_facts(side_views[side], view, catalog,
                                    F.OWN_TOKENS if side == observer else F.OPP_TOKENS,
-                                   legal if side == observer else ()) for side in (0, 1))
+                                   own_legal if side == observer else ()) for side in (0, 1))
     return a2_records.PublicFacts('P', observer, sides[1 - observer], sides[observer], F.own_move_pp_fraction(view),
-                                  None, actives, F.sleep_clause(clause_views, physical_species))
+                                  None, actives, F.sleep_clause(clause_views, physical_species), kind=kind)
