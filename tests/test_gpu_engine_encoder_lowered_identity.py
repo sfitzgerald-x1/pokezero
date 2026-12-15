@@ -4,9 +4,19 @@ The fold and encode programs the champion's jax-owning backend compiles (live_pr
 CompiledEncoderFunctions; the recorded and projected comparison runners jit the same two closures) are lowered on
 one small fixed fixture and shape. Under the champion's simulator revision the program must stay byte-identical to
 the revision-unconditional encoder that preceded the December rules; under the engine's revision it must stay
-byte-identical to the December fold, which differs from April's by two rules: the Sleep Talk caller's Pressure charge and
-the knocked-off item strip on switch-in. The encode program is the same at both revisions. So any new unconditional
-change on the champion's path, and any unrecorded change on the engine's, fails here.
+byte-identical to the December fold, which differs from April's by three rules: the Sleep Talk caller's Pressure
+charge, the knocked-off item strip on switch-in, and the sleep refund at departure. The encode program is the same
+at both revisions. So any new unconditional change on the champion's path, and any unrecorded change on the
+engine's, fails here.
+
+The sleep refund at departure: at Showdown 24c80eef a sleeper's trailing Sleep Talk/Snore attempts go back to its
+timer when it leaves alive (data/mods/gen3/conditions.ts:20-23, slp onSwitchOut: time += skippedTime; a switch, a
+drag or Baton Pass, never a faint, sim/battle-actions.ts:100). At f76228a1 they go back when it next switches in.
+gpu_engine/public_sleep.py traces the departure refund only when the compiled rule says refund_at_switch_out, so
+it moves only the engine record's fold. A plain pending sleep attempt is refunded nothing. The recorded case is
+tests/fixtures/kernel_witness/sleep_projection_showdown.json: at departure 24c80eef holds skippedTime 0, time 3
+and f76228a1 holds skippedTime 1, time 2, so the benched sleeper's sleep column is 0.0 under December rules and
+0.2 under April's until it returns.
 
 The digests in gpu_engine_encoder_lowered_identity.json were produced by running this file as a script
 (`python tests/test_gpu_engine_encoder_lowered_identity.py`, JAX_PLATFORMS=cpu, the jax version recorded there) in a
