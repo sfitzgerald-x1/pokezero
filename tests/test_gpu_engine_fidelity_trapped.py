@@ -22,6 +22,27 @@ sys.path.insert(0, str(ROOT / 'src'))
 NODE = os.environ.get('NODE') or shutil.which('node')
 
 
+def _require_both_pin_roots() -> list[tuple[str, Path]]:
+    """Return both distinct simulator pin roots or fail by name if either is missing or duplicated."""
+    april_val = os.environ.get('POKEZERO_SHOWDOWN_ROOT')
+    dec_val = os.environ.get('POKEZERO_ENGINE_SHOWDOWN_ROOT')
+    if not april_val:
+        raise AssertionError('both-pins test requires POKEZERO_SHOWDOWN_ROOT to be set')
+    if not dec_val:
+        raise AssertionError('both-pins test requires POKEZERO_ENGINE_SHOWDOWN_ROOT to be set')
+    april_path = Path(april_val).resolve()
+    dec_path = Path(dec_val).resolve()
+    if not april_path.exists():
+        raise AssertionError(f'POKEZERO_SHOWDOWN_ROOT does not exist: {april_path}')
+    if not dec_path.exists():
+        raise AssertionError(f'POKEZERO_ENGINE_SHOWDOWN_ROOT does not exist: {dec_path}')
+    if april_path == dec_path:
+        raise AssertionError(
+            f'both-pins test requires distinct POKEZERO_SHOWDOWN_ROOT and POKEZERO_ENGINE_SHOWDOWN_ROOT (both resolved to {april_path})'
+        )
+    return [('april', april_path), ('december', dec_path)]
+
+
 def _pin_roots() -> list[tuple[str, Path]]:
     roots: list[tuple[str, Path]] = []
     seen: set[str] = set()
@@ -144,6 +165,27 @@ class TrappedMaskUnitTests(unittest.TestCase):
         if maybe_trapped is not None:
             active['maybeTrapped'] = maybe_trapped
         return {'active': [active], 'side': {'id': 'p1', 'pokemon': side_pokemon}}
+
+    def test_require_both_pin_roots_refuses_single_or_duplicate_root(self):
+        with tempfile.TemporaryDirectory(prefix='pokezero-pin-check-') as td:
+            d1 = Path(td) / 'pin1'
+            d2 = Path(td) / 'pin2'
+            d1.mkdir()
+            d2.mkdir()
+            with patch.dict(os.environ, {'POKEZERO_SHOWDOWN_ROOT': str(d1)}, clear=False):
+                os.environ.pop('POKEZERO_ENGINE_SHOWDOWN_ROOT', None)
+                with self.assertRaisesRegex(AssertionError, r'POKEZERO_ENGINE_SHOWDOWN_ROOT'):
+                    _require_both_pin_roots()
+            with patch.dict(os.environ, {'POKEZERO_ENGINE_SHOWDOWN_ROOT': str(d2)}, clear=False):
+                os.environ.pop('POKEZERO_SHOWDOWN_ROOT', None)
+                with self.assertRaisesRegex(AssertionError, r'POKEZERO_SHOWDOWN_ROOT'):
+                    _require_both_pin_roots()
+            with patch.dict(os.environ, {'POKEZERO_SHOWDOWN_ROOT': str(d1), 'POKEZERO_ENGINE_SHOWDOWN_ROOT': str(d1)}, clear=False):
+                with self.assertRaisesRegex(AssertionError, r'distinct'):
+                    _require_both_pin_roots()
+            with patch.dict(os.environ, {'POKEZERO_SHOWDOWN_ROOT': str(d1), 'POKEZERO_ENGINE_SHOWDOWN_ROOT': str(d2)}, clear=False):
+                roots = _require_both_pin_roots()
+                self.assertEqual([label for label, _ in roots], ['april', 'december'])
 
     def test_validated_trapped_strict_types_and_missing_refuse_by_name(self):
         from gpu_engine.fidelity import _validated_trapped
@@ -406,7 +448,7 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
     def test_all_eleven_trapping_scenarios_and_independent_switch_acceptance_at_both_pins(self):
         from gpu_engine.fidelity import native_view, reference_actions, toid
 
-        for pin_label, showdown in _pin_roots():
+        for pin_label, showdown in _require_both_pin_roots():
             # Scenarios 1-4: Ditto & Mew transformed into non-Steel and Steel vs Magnet Pull,
             # both unrevealed and revealed (via Turn-0 Trace) for BOTH Ditto and Mew.
             for sc_name, p1_team, p2_team, setup_steps, expect_raw, expect_switch, expect_ability in (
@@ -434,10 +476,10 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
                         dict(species='Magneton', ability='Magnet Pull', moves=['protect'], level=100, gender='N'),
                         dict(species='Blissey', ability='Natural Cure', moves=['softboiled'], level=100, gender='F'),
                     ),
-                    # Turn 0: Gardevoir Traces Magnet Pull (revealing it) and switches to Snorlax (freeing Magneton);
-                    # Turn 1: Snorlax switches to Ditto while Magneton switches to Blissey;
+                    # Turn 0: Gardevoir Traces Magnet Pull (revealing it) and switches to Snorlax (slot 2 -> action 5, freeing Magneton);
+                    # Turn 1: Snorlax switches to Ditto (still at slot 1 -> action 4) while Magneton switches to Blissey;
                     # Turn 2: Ditto transforms into Blissey; Turn 3: Blissey switches back to Magneton.
-                    [{'p1': 5, 'p2': 0}, {'p1': 5, 'p2': 4}, {'p1': 0, 'p2': 0}, {'p1': 0, 'p2': 4}],
+                    [{'p1': 5, 'p2': 0}, {'p1': 4, 'p2': 4}, {'p1': 0, 'p2': 0}, {'p1': 0, 'p2': 4}],
                     False, True, 'naturalcure',
                 ),
                 (
@@ -473,8 +515,8 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
                         dict(species='Snorlax', ability='Thick Fat', moves=['rest'], level=100, gender='M'),
                     ),
                     _make_filler_team(
-                        dict(species='Skarmory', ability='Keen Eye', moves=['protect'], level=100, gender='M'),
-                        dict(species='Magneton', ability='Magnet Pull', moves=['protect', 'thunderbolt'], level=100, gender='N'),
+                        dict(species='Skarmory', ability='Keen Eye', moves=['splash'], level=100, gender='M'),
+                        dict(species='Magneton', ability='Magnet Pull', moves=['splash', 'thunderbolt'], level=100, gender='N'),
                     ),
                     [{'p1': 0, 'p2': 0}, {'p1': 0, 'p2': 4}],
                     'hidden', False, 'keeneye',
@@ -482,12 +524,12 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
                 (
                     '3b_ditto_steel_vs_magnetpull_revealed',
                     _make_filler_team(
-                        dict(species='Gardevoir', ability='Trace', moves=['protect'], level=100, gender='F'),
+                        dict(species='Gardevoir', ability='Trace', moves=['splash'], level=100, gender='F'),
                         dict(species='Ditto', ability='Limber', moves=['transform'], level=100, gender='N'),
                     ),
                     _make_filler_team(
-                        dict(species='Magneton', ability='Magnet Pull', moves=['protect'], level=100, gender='N'),
-                        dict(species='Skarmory', ability='Keen Eye', moves=['protect'], level=100, gender='M'),
+                        dict(species='Magneton', ability='Magnet Pull', moves=['splash'], level=100, gender='N'),
+                        dict(species='Skarmory', ability='Keen Eye', moves=['splash'], level=100, gender='M'),
                     ),
                     # Turn 0: Gardevoir Traces Magnet Pull (revealing it) and switches to Ditto;
                     # Turn 1: Ditto transforms directly into revealed Magnet Pull Magneton (Steel).
@@ -497,12 +539,12 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
                 (
                     '4a_mew_steel_vs_magnetpull_unrevealed',
                     _make_filler_team(
-                        dict(species='Mew', ability='Synchronize', moves=['transform', 'protect'], level=100, gender='N'),
+                        dict(species='Mew', ability='Synchronize', moves=['transform', 'splash'], level=100, gender='N'),
                         dict(species='Snorlax', ability='Thick Fat', moves=['rest'], level=100, gender='M'),
                     ),
                     _make_filler_team(
-                        dict(species='Skarmory', ability='Keen Eye', moves=['protect'], level=100, gender='M'),
-                        dict(species='Magneton', ability='Magnet Pull', moves=['protect', 'thunderbolt'], level=100, gender='N'),
+                        dict(species='Skarmory', ability='Keen Eye', moves=['splash'], level=100, gender='M'),
+                        dict(species='Magneton', ability='Magnet Pull', moves=['splash', 'thunderbolt'], level=100, gender='N'),
                     ),
                     [{'p1': 0, 'p2': 0}, {'p1': 0, 'p2': 4}],
                     'hidden', False, 'keeneye',
@@ -510,12 +552,12 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
                 (
                     '4b_mew_steel_vs_magnetpull_revealed',
                     _make_filler_team(
-                        dict(species='Gardevoir', ability='Trace', moves=['protect'], level=100, gender='F'),
-                        dict(species='Mew', ability='Synchronize', moves=['transform', 'protect'], level=100, gender='N'),
+                        dict(species='Gardevoir', ability='Trace', moves=['splash'], level=100, gender='F'),
+                        dict(species='Mew', ability='Synchronize', moves=['transform', 'splash'], level=100, gender='N'),
                     ),
                     _make_filler_team(
-                        dict(species='Magneton', ability='Magnet Pull', moves=['protect'], level=100, gender='N'),
-                        dict(species='Skarmory', ability='Keen Eye', moves=['protect'], level=100, gender='M'),
+                        dict(species='Magneton', ability='Magnet Pull', moves=['splash'], level=100, gender='N'),
+                        dict(species='Skarmory', ability='Keen Eye', moves=['splash'], level=100, gender='M'),
                     ),
                     [{'p1': 4, 'p2': 0}, {'p1': 1, 'p2': 4}, {'p1': 0, 'p2': 0}, {'p1': 0, 'p2': 4}],
                     'hidden', False, 'keeneye',
@@ -581,13 +623,13 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
                 ),
                 (
                     '6_arenatrap_vs_transformed_flying',
-                    dict(species='Pidgeot', ability='Keen Eye', moves=['protect'], level=100, gender='M'),
+                    dict(species='Pidgeot', ability='Keen Eye', moves=['splash'], level=100, gender='M'),
                     [{'p1': 0, 'p2': 0}, {'p1': 0, 'p2': 4}],
                     False, True, 'Flying', 'keeneye',
                 ),
                 (
                     '7_arenatrap_vs_transformed_levitate',
-                    dict(species='Gengar', ability='Levitate', moves=['protect'], level=100, gender='M'),
+                    dict(species='Gengar', ability='Levitate', moves=['splash'], level=100, gender='M'),
                     [{'p1': 0, 'p2': 0}, {'p1': 0, 'p2': 4}],
                     False, True, 'Ghost', 'levitate',
                 ),
@@ -779,7 +821,7 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
         """Reordered party, dead bench, no living bench, visible partial trap/Ingrain, hard-locked move."""
         from gpu_engine.fidelity import native_view, reference_actions, toid
 
-        for pin_label, showdown in _pin_roots():
+        for pin_label, showdown in _require_both_pin_roots():
             # Reordered party + dead bench + simultaneous exceptional switch vs move.
             with self.subTest(pin=pin_label, control='reordered_party_dead_bench_and_simultaneous'):
                 p1_team = _make_filler_team(
@@ -967,7 +1009,7 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
                 maps[player] = mapping
             return native, j.array([[gpu.get(0, 0), gpu.get(1, 0)]], j.int32), differences, maps
 
-        for pin_label, showdown in _pin_roots():
+        for pin_label, showdown in _require_both_pin_roots():
             with self.subTest(pin=pin_label):
                 # Real gen3customgame maybeTrapped=True, trapped=False boundary: Ditto transformed into Blissey vs Magneton.
                 p1_team = _make_filler_team(
@@ -1023,7 +1065,8 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
                     gpu_a = j.array([[out[3]['p1'][act['p1']], out[3]['p2'][act['p2']]]], j.int32)
                     return act, gpu_a, out[2], out[3]
 
-                with patch('gpu_engine.fidelity.reference_actions', side_effect=spy_ref):
+                with patch('gpu_engine.fidelity.reference_actions', side_effect=spy_ref) as mock_ref:
+                    mock_ref.table = tbl_tc
                     row_tc = run_one_game(
                         st_tc, p1_packed, p2_packed, meta_tc, showdown, NODE, 'gen3customgame', advance,
                         game=99010, seed_offset=10, turn_cap=2, request_cap=5,
