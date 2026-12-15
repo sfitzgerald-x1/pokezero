@@ -3,8 +3,10 @@
 The fold and encode programs the champion's jax-owning backend compiles (live_protocol_runtime's
 CompiledEncoderFunctions; the recorded and projected comparison runners jit the same two closures) are lowered on
 one small fixed fixture and shape. Under the champion's simulator revision the program must stay byte-identical to
-the revision-unconditional encoder that preceded the Sleep Talk + Pressure change; under the engine's revision it
-must stay byte-identical to that change. So any new unconditional change on the champion's path fails here.
+the revision-unconditional encoder that preceded the December rules; under the engine's revision it must stay
+byte-identical to the December fold, which differs from April's by two rules: the Sleep Talk caller's Pressure charge and
+the knocked-off item strip on switch-in. The encode program is the same at both revisions. So any new unconditional
+change on the champion's path, and any unrecorded change on the engine's, fails here.
 
 The digests in gpu_engine_encoder_lowered_identity.json were produced by running this file as a script
 (`python tests/test_gpu_engine_encoder_lowered_identity.py`, JAX_PLATFORMS=cpu, the jax version recorded there) in a
@@ -164,7 +166,7 @@ class EncoderLoweredIdentityTests(unittest.TestCase):
     def test_champion_revision_program_is_the_unconditional_predecessor(self):
         self.check('champion', APRIL)
 
-    def test_engine_revision_program_is_the_sleep_talk_pressure_change(self):
+    def test_engine_revision_program_is_the_december_fold_and_the_shared_encode(self):
         self.check('engine', DECEMBER)
 
     def test_golden_reader_refuses_inexact_records(self):
