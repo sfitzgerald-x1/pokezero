@@ -31,6 +31,10 @@ sys.modules[SPEC.name] = runner
 SPEC.loader.exec_module(runner)
 
 
+# The matrix records the commit of the checkout it plays on; these tests fix it so a resumed run's identity is known.
+_REVISION = "f76228a1354b5d0f307ca2d16101294ad3a2308b"
+
+
 def _contract() -> CheckpointContract:
     return CheckpointContract(
         checkpoint_path="/checkpoint.pt",
@@ -102,6 +106,7 @@ class TimingRunnerDurabilityTest(unittest.TestCase):
             worlds=4,
             seed_band="default",
             corpus_decisions=256,
+            showdown_revision=_REVISION,
         )
         return manifest.experiment_id, manifest.execution_id
 
@@ -115,6 +120,7 @@ class TimingRunnerDurabilityTest(unittest.TestCase):
 
             with (
                 mock.patch.object(runner, "resolve_checkpoint_contract", return_value=_contract()),
+                mock.patch.object(runner, "_showdown_revision", return_value=_REVISION),
                 mock.patch.dict(sys.modules, {"pokezero_search": fake_search}),
             ):
                 exit_code = runner.main(
@@ -158,7 +164,8 @@ class TimingRunnerDurabilityTest(unittest.TestCase):
                 artifacts=(str(corpus_path),),
             )
 
-            with mock.patch.object(runner, "resolve_checkpoint_contract", return_value=_contract()):
+            with mock.patch.object(runner, "resolve_checkpoint_contract", return_value=_contract()), \
+                    mock.patch.object(runner, "_showdown_revision", return_value=_REVISION):
                 exit_code = runner.main(
                     [
                         "--checkpoint", "/checkpoint.pt",

@@ -72,7 +72,7 @@ class JointProtocol(ProtocolRoute):
 
     def test_original_named_item_conditions_joint_evidence(self):
         data,root=self.root('refusal_item_changed')
-        session=JointSession(self.src,producer='shared-battle')
+        session=JointSession(self.src,producer='shared-battle',simulator_revision=None)
         view=D.player_belief_view_from_payload(root.context.observation.metadata['belief_view'])
         posts=SP.posterior(data['request']['lines'],None,source=self.src,owner=view.self_slot,
             beliefs=view.opponent_pokemon,format_id=root.context.format_id,dex=self.dex)
@@ -103,7 +103,7 @@ class JointProtocol(ProtocolRoute):
 
     def test_original_team_mapping_and_explicit_fallback(self):
         data,root=self.root('cb_collapse')
-        session=JointSession(self.src,producer='shared-battle')
+        session=JointSession(self.src,producer='shared-battle',simulator_revision=None)
         own=session._own_initial(data['request']['lines'])
         self.assertEqual(len(own),6)
         session._own_initial=lambda lines: (_ for _ in ()).throw(ValueError('custom own team'))
@@ -119,7 +119,7 @@ class JointProtocol(ProtocolRoute):
 
     def test_original_own_stats_must_match_the_generator_recipe(self):
         data=fixture('cb_collapse');lines=list(data['request']['lines'])
-        session=JointSession(self.src,producer='shared-battle')
+        session=JointSession(self.src,producer='shared-battle',simulator_revision=None)
         self.assertEqual(len(session._own_initial(lines)),6)
         i=next(i for i,line in enumerate(lines)if line.startswith('|request|'))
         request=json.loads(lines[i][len('|request|'):]);request['side']['pokemon'][0]['stats']['atk']+=1

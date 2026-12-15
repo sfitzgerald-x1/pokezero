@@ -21,6 +21,7 @@ except (ImportError, OSError):  # pragma: no cover - optional native gate
     numpy = None
     pokezero_search = None
 
+from pokezero import replay_rules as _rr  # poke-engine / pokezero_search tests are April (champion) by construction
 from pokezero.golden_corpus import load_golden_corpus
 from pokezero.observation import OBSERVATION_SCHEMA_VERSION_V3, OBSERVATION_SCHEMA_VERSION_V4
 from pokezero.showdown import observation_from_player_state
@@ -862,6 +863,7 @@ class V4LeafMatchupPairTracksTheFoldTest(unittest.TestCase):
                     dex=dex,
                     approximate_sleep_turns=True,
                     approximate_substitute_health=True,
+                    simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
                 )
                 state_str = build_poke_engine_state(world.spec).to_string()
             except EngineWorldUnsupported:

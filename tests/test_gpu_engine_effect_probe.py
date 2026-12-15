@@ -139,6 +139,19 @@ class PureTests(unittest.TestCase):
         engine = type('E', (), dict(fields=set(), lanes=16))()
         result = probe.run_scenario(dict(loaded, expect=dict(exact=True)), engine, None, None)
         self.assertEqual(result['status_counts'], {'MISSING_ENGINE_FIELDS': 1});self.assertFalse(result['expectation_met'])
+        self.assertEqual(result['cases'], 1)
+        self.assertEqual([r['case_id'] for r in result['results']], ['base'])
+        self.assertEqual([r['status'] for r in result['results']], ['MISSING_ENGINE_FIELDS'])
+        # Multi-case scenario emits one MISSING_ENGINE_FIELDS record per enumerated case (never an empty list).
+        multi = probe.load_scenario(self.write(scenario(
+            require_fields=['perish_counter'],
+            axes=[dict(name='roll', field='draws.0.5', values=[0, 7, 15])],
+        )))
+        mres = probe.run_scenario(multi, engine, None, None)
+        self.assertEqual(mres['cases'], 3)
+        self.assertEqual(mres['status_counts'], {'MISSING_ENGINE_FIELDS': 3})
+        self.assertEqual([r['case_id'] for r in mres['results']], ['roll=0', 'roll=7', 'roll=15'])
+        self.assertEqual({r['status'] for r in mres['results']}, {'MISSING_ENGINE_FIELDS'})
 
     def test_showdown_lines_are_validated_and_matched_as_one_ordered_run(self):
         steps = len(scenario()['script'])
@@ -443,6 +456,38 @@ class ShowdownSideTests(unittest.TestCase):
             self.assertIn('secondary', [e['role'] for e in first['audit'] if e['kind'] == 'COUPLED'])
             bad = sd.ask(cmd='step', tapes=tapes, choices=[['move 1', None]] * 2, live=[True, False])
             self.assertIn('SCRIPT_MISSING_CHOICE', bad['results'][0]['error']);self.assertIsNone(bad['results'][1])
+        finally:
+            sd.close()
+
+    def test_detector_evidence_is_kept_for_every_step(self):
+        sd = probe.Showdown(NODE, showdown_root())
+        try:
+            data = probe.load_scenario(ROOT / 'gpu_engine/effect_probes/thunderbolt.json')
+            prepared = sd.ask(cmd='prepare', teams=data['teams'])
+            started = sd.ask(cmd='start', format=data['format'], seed=data['seed'], cases=1, sets=prepared['sets'])
+            (initial,) = started['detectors']
+            self.assertEqual(set(initial), {'battle', 'log'})
+            self.assertTrue(any(line.startswith('|switch|') for line in initial['log']))
+            self.assertEqual(initial['battle']['sides'][0]['team'], '123456')
+            mon = initial['battle']['sides'][0]['pokemon'][0]
+            self.assertEqual(set(mon), {'set', 'ability', 'item', 'itemKnockedOff', 'truantTurn', 'status', 'statusState',
+                                        'moveSlots', 'volatiles', 'hp', 'fainted'})
+            self.assertIs(mon['truantTurn'], False)
+            self.assertEqual(mon['moveSlots'][0]['id'], 'thunderbolt')
+            tape, aux = probe.step_inputs(data, dict(assignment=dict(par=0, full_para=99)), 0)
+            tapes = [dict(schema=probe.TAPE_SCHEMA, nonce='test:0', entry_ties=aux['entry_ties'], resuming=False, **tape)]
+            (first,) = sd.ask(cmd='step', tapes=tapes, choices=[['move 1', 'move 1']], live=[True])['results']
+            d = first['detector']
+            self.assertEqual(set(d), {'pre', 'post', 'log', 'requests', 'actions'})
+            self.assertEqual(d['post']['sides'][1]['pokemon'][0]['status'], 'par')
+            self.assertEqual(d['pre']['sides'][1]['pokemon'][0]['status'], '')
+            self.assertLess(d['post']['sides'][0]['pokemon'][0]['moveSlots'][0]['pp'],
+                            d['pre']['sides'][0]['pokemon'][0]['moveSlots'][0]['pp'])
+            self.assertTrue(any(line.startswith('|move|p1a: ') for line in d['log']))
+            self.assertIn('|gametype|singles', initial['log'])
+            self.assertNotIn('|gametype|singles', d['log'])   # the step's own lines only
+            self.assertEqual(set(d['requests']), {'p1', 'p2'})
+            self.assertEqual(set(d['actions']), {'p1', 'p2'})
         finally:
             sd.close()
 

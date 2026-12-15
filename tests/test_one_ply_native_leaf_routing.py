@@ -12,6 +12,7 @@ from unittest.mock import patch
 import zlib
 
 from tests import test_leaf_encoder as fixture
+from pokezero import replay_rules as _rr  # poke-engine / pokezero_search tests are April (champion) by construction
 from pokezero.one_ply_exact import exact_one_ply, sample_equilibrium
 from pokezero.shallow_exact_native import NativeExactBackend, NativePosition, validate_encoder_frame
 
@@ -50,7 +51,7 @@ class NativeOnePlyLeafRoutingTests(unittest.TestCase):
             packed = {s:game.record.true_teams[s]['packed'] for s in ('p1','p2')}
             world = battle_spec_from_payload(row.public_materialization,
                 BattleStartOverride(player_teams=packed), dex=dex,
-                approximate_sleep_turns=True, approximate_substitute_health=True)
+                approximate_sleep_turns=True, approximate_substitute_health=True, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
             state = build_poke_engine_state(world.spec).to_string()
             ctx = dict(p1=list(world.party_species['p1']), p2=list(world.party_species['p2']),
                        turn=int(row.public_materialization.get('turn') or 0))

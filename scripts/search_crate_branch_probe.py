@@ -7,6 +7,8 @@ import json
 import sys
 from pathlib import Path
 
+from pokezero.search_world import require_undeclared_environment  # the crate's world only
+require_undeclared_environment('scripts/search_crate_branch_probe.py')
 import pokezero_search
 
 from engine_build_fingerprint import STAMP_SCHEMA, _installed_artifacts, compute_fingerprint

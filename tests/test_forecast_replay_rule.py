@@ -500,8 +500,9 @@ class ForecastReplayRuleTests(unittest.TestCase):
 
     def test_december_world_battle_spec_binds_december_rule_with_no_default(self):
         """Named test 3: a December `world_battle_spec` world binds the authenticated December rule
-        from `state.belief_engine.simulator_revision`; an unbound world gets no default (keeps main's
-        calculation); an unregistered revision is refused."""
+        from `state.belief_engine.simulator_revision`; an April world binds April's; an unbound world
+        (no belief-engine revision) is refused by name (REPLAY_RULES_REQUIRED), never given a default;
+        an unregistered revision is refused."""
         lines, _, p1_names, p2_names = self._active_rainy_then_suppressor_lines(
             castform_seat='p1', suppressor_species='golduck', owner=0
         )
@@ -531,22 +532,18 @@ class ForecastReplayRuleTests(unittest.TestCase):
         self.assertIs(seen_rules[0], rr.described_rules(rr.CHAMPION_REVISION))
         self.assertEqual(apr_world.spec.side_one.pokemon[apr_world.spec.side_one.active_index].types, ('Normal',))
 
-        # 3. Unbound world (simulator_revision=None) does NOT default to December: replay_rules is omitted/None
-        #    and main's Normal derivation is preserved.
-        unbound_public = self._capture(lines, 0, revision=None)
-        seen_kwargs = []
-
-        def spy_kwargs(*args, **kwargs):
-            seen_kwargs.append(dict(kwargs))
-            return real_from_payload(*args, **kwargs)
-
-        with patch('pokezero.engine_world.battle_spec_from_payload', side_effect=spy_kwargs):
-            unbound_world = world_battle_spec(
-                unbound_public.context.public_materialization_state, override, dex=self.dex
-            )
-        self.assertEqual(len(seen_kwargs), 1)
-        self.assertNotIn('replay_rules', seen_kwargs[0])
-        self.assertEqual(unbound_world.spec.side_one.pokemon[unbound_world.spec.side_one.active_index].types, ('Normal',))
+        # 3. Unbound world (no belief-engine revision): refused by name, never a default to either revision.
+        unbound_state = replace(
+            apr_public.context.public_materialization_state,
+            belief_engine=SimpleNamespace(
+                simulator_revision=None,
+                snapshot=apr_public.context.public_materialization_state.belief_engine.snapshot,
+                knocked_off_keys=apr_public.context.public_materialization_state.belief_engine.knocked_off_keys,
+            ),
+        )
+        with self.assertRaises(rr.ReplayRuleError) as refused:
+            world_battle_spec(unbound_state, override, dex=self.dex)
+        self.assertIn('REPLAY_RULES_REQUIRED', str(refused.exception))
 
         # 4. Also check the unobserved-forme half of the December rule on world_battle_spec:
         #    Castform in rain with no |-formechange| is Normal under December, Water under April and unbound.
@@ -576,20 +573,32 @@ class ForecastReplayRuleTests(unittest.TestCase):
         for revision, expected in (
             (rr.SUCCESSOR_REVISION, 'Normal'),
             (rr.CHAMPION_REVISION, 'Water'),
-            (None, 'Water'),
         ):
             with self.subTest(unseen_revision=revision):
                 pub = self._capture(unseen_lines, 0, revision=revision)
                 w = world_battle_spec(pub.context.public_materialization_state, unseen_override, dex=self.dex)
                 self.assertEqual(w.spec.side_one.pokemon[w.spec.side_one.active_index].types, (expected,))
+        # The same world with no belief-engine revision is refused by name, not derived either way.
+        pub = self._capture(unseen_lines, 0, revision=rr.CHAMPION_REVISION)
+        unseen_unbound = replace(
+            pub.context.public_materialization_state,
+            belief_engine=SimpleNamespace(
+                simulator_revision=None,
+                snapshot=pub.context.public_materialization_state.belief_engine.snapshot,
+                knocked_off_keys=pub.context.public_materialization_state.belief_engine.knocked_off_keys,
+            ),
+        )
+        with self.assertRaises(rr.ReplayRuleError) as refused:
+            world_battle_spec(unseen_unbound, unseen_override, dex=self.dex)
+        self.assertIn('REPLAY_RULES_REQUIRED', str(refused.exception))
 
         # 5. Unregistered non-None revision on state.belief_engine is refused, never defaulted.
         bad_state = replace(
-            unbound_public.context.public_materialization_state,
+            apr_public.context.public_materialization_state,
             belief_engine=SimpleNamespace(
                 simulator_revision='0' * 40,
-                snapshot=unbound_public.context.public_materialization_state.belief_engine.snapshot,
-                knocked_off_keys=unbound_public.context.public_materialization_state.belief_engine.knocked_off_keys,
+                snapshot=apr_public.context.public_materialization_state.belief_engine.snapshot,
+                knocked_off_keys=apr_public.context.public_materialization_state.belief_engine.knocked_off_keys,
             ),
         )
         with self.assertRaises(rr.ReplayRuleError):

@@ -49,11 +49,10 @@ from typing import Any, Mapping
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-import pokezero_search  # noqa: E402
-
 from pokezero.dex import load_showdown_dex, normalize_id  # noqa: E402
 from differential_denominator import check_denominator, gate as denominator_gate
 from pokezero.env import BattleStartOverride  # noqa: E402
+from pokezero import replay_rules as rr  # noqa: E402
 from pokezero.engine_world import (  # noqa: E402
     EngineWorldUnsupported,
     battle_spec_from_payload,
@@ -520,7 +519,11 @@ def drive_boundary(
     dex,
     history_lines: list[str],
     verbose: bool = False,
+    showdown_root: Path | str | None = None,
 ) -> BoundaryResult:
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/fidelity_gate_events.py', showdown_root=showdown_root)
+    import pokezero_search  # noqa: PLC0415
     games = corpus["games"]
     decisions = corpus["decisions"]
     game = games[battle_id]
@@ -557,6 +560,7 @@ def drive_boundary(
 
     override = BattleStartOverride(player_teams={"p1": packed["p1"], "p2": packed["p2"]})
     try:
+        # poke-engine native fidelity gate is April (champion) by construction.
         world = battle_spec_from_payload(
             payload,
             override,
@@ -565,6 +569,8 @@ def drive_boundary(
             approximate_substitute_health=True,
             recharging_slots=tuple(recharging),
             truant_slots=tuple(truant),
+            simulator_revision=rr.CHAMPION_REVISION,
+            replay_rules=rr.described_rules(rr.CHAMPION_REVISION),
         )
         state = build_poke_engine_state(world.spec)
     except EngineWorldUnsupported as error:
@@ -738,9 +744,10 @@ def assert_status_vocabulary(stats: "Counter[str] | dict[str, int]") -> None:
 
 def run_corpus(corpus_dir: Path, verbose: bool) -> dict[str, Any]:
     corpus = load_corpus(corpus_dir)
-    from pokezero.local_showdown import DEFAULT_SHOWDOWN_ROOT
+    from pokezero.local_showdown import default_showdown_root
 
-    dex = load_showdown_dex(DEFAULT_SHOWDOWN_ROOT)
+    showdown_root = default_showdown_root()
+    dex = load_showdown_dex(showdown_root)
     stats: Counter[str] = Counter()
     details: list[dict[str, Any]] = []
     for (battle_id, seat), chain in sorted(corpus["fold_chains"].items()):
@@ -755,6 +762,7 @@ def run_corpus(corpus_dir: Path, verbose: bool) -> dict[str, Any]:
                 dex=dex,
                 history_lines=list(history),
                 verbose=verbose,
+                showdown_root=showdown_root,
             )
             history.extend(row_next.get("event_slice") or ())
             stats[result.status] += 1

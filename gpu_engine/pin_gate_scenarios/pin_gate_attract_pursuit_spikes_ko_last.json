@@ -1,0 +1,230 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "pin_gate_attract_pursuit_spikes_ko_last",
+ "note": "Skarmory sets three layers of Spikes while four exploders faint (it Protects from each Explosion); Houndoom comes in and a level-1 Voltorb explodes. Pursuit path: the level-1 Cute Charm Clefable switches out, Houndoom's Pursuit KOs it and is infatuated; the requeued switch installs p1's last Pokemon, Shedinja, which faints to Spikes inside switchIn. Showdown 24c80eef ends the battle with no Update, so the infatuation by the departed Clefable stays (f76228a1 removed it at the Update before the switch). Gate copy: the contact hit's damage roll is an axis (HP only, never the outcome).",
+ "teams": [
+  [
+   {
+    "species": "Electrode",
+    "moves": [
+     "explosion",
+     "splash",
+     "protect",
+     "thunderbolt"
+    ],
+    "ability": "Soundproof",
+    "item": "",
+    "level": 85
+   },
+   {
+    "species": "Claydol",
+    "moves": [
+     "explosion",
+     "splash",
+     "protect",
+     "earthquake"
+    ],
+    "ability": "Levitate",
+    "item": "",
+    "level": 85
+   },
+   {
+    "species": "Solrock",
+    "moves": [
+     "explosion",
+     "splash",
+     "protect",
+     "rockslide"
+    ],
+    "ability": "Levitate",
+    "item": "",
+    "level": 85
+   },
+   {
+    "species": "Voltorb",
+    "moves": [
+     "explosion",
+     "splash",
+     "protect",
+     "thunderbolt"
+    ],
+    "ability": "Soundproof",
+    "item": "",
+    "level": 1
+   },
+   {
+    "species": "Clefable",
+    "moves": [
+     "splash",
+     "substitute",
+     "protect",
+     "batonpass"
+    ],
+    "ability": "Cute Charm",
+    "item": "",
+    "level": 1,
+    "gender": "F"
+   },
+   {
+    "species": "Shedinja",
+    "moves": [
+     "splash",
+     "protect",
+     "shadowball",
+     "toxic"
+    ],
+    "ability": "Wonder Guard",
+    "item": "",
+    "level": 75
+   }
+  ],
+  [
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "peck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "level": 100,
+    "gender": "M"
+   },
+   {
+    "species": "Houndoom",
+    "moves": [
+     "pursuit",
+     "splash",
+     "crunch",
+     "protect"
+    ],
+    "ability": "Flash Fire",
+    "item": "",
+    "level": 90,
+    "gender": "M"
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "level": 75
+   },
+   {
+    "species": "Metagross",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ],
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "level": 75
+   },
+   {
+    "species": "Celebi",
+    "moves": [
+     "splash",
+     "protect",
+     "psychic",
+     "recover"
+    ],
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "level": 100,
+    "gender": "M"
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 2",
+   "move 3"
+  ],
+  [
+   "move 1",
+   "move 2"
+  ],
+  [
+   "switch 2",
+   ""
+  ],
+  [
+   "move 2",
+   "move 3"
+  ],
+  [
+   "move 1",
+   "move 2"
+  ],
+  [
+   "switch 3",
+   ""
+  ],
+  [
+   "move 2",
+   "move 3"
+  ],
+  [
+   "move 1",
+   "move 2"
+  ],
+  [
+   "switch 4",
+   ""
+  ],
+  [
+   "move 2",
+   "switch 2"
+  ],
+  [
+   "move 1",
+   "move 2"
+  ],
+  [
+   "switch 5",
+   ""
+  ],
+  [
+   "switch 6",
+   "move 1"
+  ]
+ ],
+ "tape": {
+  "phazing.1": 0
+ },
+ "axes": [
+  {
+   "name": "roll",
+   "field": "draws.1.5",
+   "values": [
+    0,
+    7,
+    15
+   ],
+   "steps": [
+    12
+   ]
+  }
+ ],
+ "pin_cause": "attract_survives_entry_hazard_ko"
+}

@@ -497,6 +497,9 @@ def realign(world, sigma, move_maps, owner):
     active = int(sig[int(st.active[0, foe])]);arrays['active'][0, foe] = active
     trap = arrays['trap_source'][0, owner]
     arrays['trap_source'][0, owner] = np.where(trap >= 0, sig[np.clip(trap, 0, 5)], trap)
+    # Our infatuation's source is a foe physical index too (bound by the materializer to its opposing active).
+    infatuation = arrays['attract_source'][0, owner]
+    arrays['attract_source'][0, owner] = np.where(infatuation >= 0, sig[np.clip(infatuation, 0, 5)], infatuation)
     kind, index = int(st.last_action_kind[0, foe]), int(st.last_action_index[0, foe])
     if kind == 1 and index >= 0:arrays['last_action_index'][0, foe] = sig[index]
     elif kind == 2 and index >= 0:arrays['last_action_index'][0, foe] = move_maps[active].get(index, index)

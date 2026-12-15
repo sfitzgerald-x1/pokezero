@@ -42,6 +42,7 @@ from pokezero.local_showdown import (  # noqa: E402
     LocalShowdownConfig,
     LocalShowdownEnv,
     _public_materialization_payload,
+    default_showdown_root,
 )
 from pokezero.poke_engine_adapter import build_poke_engine_state  # noqa: E402
 from pokezero.showdown import V2_2_REPLAY_OBSERVATION_SPEC  # noqa: E402
@@ -182,6 +183,8 @@ def replay_seat(*, player_id: str, showdown_root: Path, tables_json: str) -> Sea
             f"{player_id}: forced replacement was not switch-only: {live_legal}"
         )
 
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/force_switch_prior_replay.py', showdown_root=showdown_root)
     import pokezero_search
 
     state = build_poke_engine_state(world.spec)
@@ -242,6 +245,8 @@ def replay_seat(*, player_id: str, showdown_root: Path, tables_json: str) -> Sea
 
 def run_replay(*, showdown_root: Path) -> dict[str, Any]:
     """Run both seats and return only complete source-bound evidence."""
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/force_switch_prior_replay.py', showdown_root=showdown_root)
 
     tables_json = json.dumps(
         build_tables(
@@ -281,7 +286,7 @@ def _atomic_write_json(path: Path, payload: Mapping[str, Any]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--showdown-root", type=Path, default=Path(DEFAULT_SHOWDOWN_ROOT))
+    parser.add_argument("--showdown-root", type=Path, default=default_showdown_root())
     parser.add_argument("--out", type=Path, help="Directory to receive complete terminal JSON.")
     args = parser.parse_args(argv)
 

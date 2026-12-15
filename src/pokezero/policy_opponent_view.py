@@ -264,6 +264,7 @@ def build_policy_opponent_view(
     replay = parse_showdown_replay(
         clean_lines, battle_id=battle_id, complete_prefix=True,
         hp_visibility={"p1": "percentage", "p2": "percentage"},
+        simulator_revision=simulator_revision,
     )
     if replay.winner is not None or any(line.split("|")[1] == "tie" for line in clean_lines if "|" in line):
         raise PolicyOpponentViewError("public policy cannot infer at a terminal root")

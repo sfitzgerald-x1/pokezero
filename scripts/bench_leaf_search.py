@@ -35,11 +35,15 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 import numpy  # noqa: E402
+from pokezero.local_showdown import default_showdown_root  # noqa: E402
+from pokezero.search_world import require_undeclared_environment  # the crate's world only
+require_undeclared_environment('scripts/bench_leaf_search.py', showdown_root=default_showdown_root())
 import pokezero_search  # noqa: E402
 import torch  # noqa: E402
 
 from pokezero.dex import load_showdown_dex_cached  # noqa: E402
 from pokezero.env import BattleStartOverride  # noqa: E402
+from pokezero import replay_rules as rr  # noqa: E402
 from pokezero.engine_world import (  # noqa: E402
     EngineWorldUnsupported,
     battle_spec_from_payload,
@@ -126,12 +130,15 @@ def drivable_positions(corpus_dir: Path, count: int) -> list[dict[str, Any]]:
         if not packed["p1"] or not packed["p2"]:
             continue
         try:
+            # poke-engine / pokezero_search leaf benchmark is April (champion) by construction.
             world = battle_spec_from_payload(
                 row.public_materialization,
                 BattleStartOverride(player_teams=packed),
                 dex=dex,
                 approximate_sleep_turns=True,
                 approximate_substitute_health=True,
+                simulator_revision=rr.CHAMPION_REVISION,
+                replay_rules=rr.described_rules(rr.CHAMPION_REVISION),
             )
             state = build_poke_engine_state(world.spec)
         except EngineWorldUnsupported:

@@ -44,6 +44,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
+from pokezero import replay_rules as _rr  # poke-engine / pokezero_search tests are April (champion) by construction
 from pokezero.dex import MoveInfo, ShowdownDex, SpeciesInfo  # noqa: E402
 from pokezero.engine_world import (  # noqa: E402
     _TRANSFORM_MOVE_PP,
@@ -326,6 +327,7 @@ class EncoreOnATransformedActiveTests(unittest.TestCase):
             dex=self.dex,
             transformed_slots={"p1": donor.species},
             **kwargs,
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
 
     def test_the_fixture_really_is_the_spurious_one_move_snapshot(self) -> None:
@@ -435,7 +437,7 @@ class EncoreOnATransformedActiveTests(unittest.TestCase):
         """
 
         payload = _payload(self.dex)
-        world = battle_spec_from_payload(payload, _override(), dex=self.dex)
+        world = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         side = world.spec.side_one
         active = side.pokemon[side.active_index]
         self.assertEqual(
@@ -496,6 +498,7 @@ class EncoreOnATransformedOpponentTests(unittest.TestCase):
             dex=self.dex,
             transformed_slots={"p2": "Delcatty"},
             **kwargs,
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
 
     def test_transformed_opponent_encore_locks_the_post_transform_slot(self) -> None:
@@ -673,7 +676,8 @@ class LockIndexToResidualBlockTests(unittest.TestCase):
         """
 
         world = battle_spec_from_payload(
-            payload, _override(), dex=self.dex, transformed_slots={"p1": _DELCATTY.species}
+            payload, _override(), dex=self.dex, transformed_slots={"p1": _DELCATTY.species},
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         side_one, side_two = world.spec.side_one, world.spec.side_two
         state = build_poke_engine_state(world.spec, module=poke_engine)
@@ -713,7 +717,8 @@ class LockIndexToResidualBlockTests(unittest.TestCase):
 
         payload = self._payload_with_a_lethal_switch_in()
         world = battle_spec_from_payload(
-            payload, _override(), dex=self.dex, transformed_slots={"p1": _DELCATTY.species}
+            payload, _override(), dex=self.dex, transformed_slots={"p1": _DELCATTY.species},
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         active = world.spec.side_one.pokemon[world.spec.side_one.active_index]
         self.assertEqual(active.item, "leftovers")
@@ -859,6 +864,7 @@ class CopiedMovesetLivePpTests(unittest.TestCase):
         return battle_spec_from_payload(
             payload, _override(), dex=self.dex,
             transformed_slots={"p1": _DELCATTY.species},
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
 
     def _copied(self, payload):
@@ -1013,6 +1019,7 @@ class CopiedMovesetLivePpTests(unittest.TestCase):
             payload, _override_opponent_transformed(), dex=self.dex,
             transformed_slots={"p2": _DELCATTY.species},
             encored_moves={"p2": "protect"},
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         side = world.spec.side_two
         active = side.pokemon[side.active_index]

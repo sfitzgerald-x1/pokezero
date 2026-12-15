@@ -133,6 +133,9 @@ function snapshot(battle) {
           mustrecharge:v.mustrecharge ? v.mustrecharge.duration : null,
           destinybond:!!v.destinybond,
           attract:!!v.attract,
+          // the relation's recorded source (effectState.source) as its side's original party index, compared with the
+          // engine's attract_source: two engines must not agree on the bit while disagreeing on when it ends
+          attract_source:v.attract && v.attract.source ? originalIndex(v.attract.source) : null,
           substitute:v.substitute ? v.substitute.hp : null,
           // move_proof's comparison contract: Protect/Detect/Endure's stall counter and the linked trap volatiles
           stall:v.stall ? (v.stall.counter ?? null) : null, stall_duration:v.stall ? (v.stall.duration ?? null) : null,
@@ -167,6 +170,69 @@ function snapshot(battle) {
   return {turn:battle.turn, ended:!!battle.ended, winner, sides, log_tail:battle.log.slice(-40),
     residual_pending:battle.queue.list.some(a => a.choice === 'residual'),
     weather:field.weather || '', weather_duration:field.weather ? (field.weatherState.duration ?? null) : null};
+}
+
+// The gate's trigger detector (pin_gate.py detect_initial_triggers / detect_step_triggers) reads the same fields
+// random play reads from State.serializeBattle: each side's pokemon in side order (active first), its original-to-current
+// team permutation, the field's weather, truantTurn, and attract's recorded source. This is that projection of the live
+// Battle; it changes no state and draws nothing.
+function detectorBattle(battle) {
+  return {
+    field:{weather:battle.field.weather || ''},
+    sides:battle.sides.map((side, sideIndex) => {
+      const order = Array(side.pokemon.length);
+      side.pokemon.forEach((p, pos) => {
+        const orig = Number.isInteger(p.pzIndex) ? p.pzIndex : pos;
+        order[orig] = pos + 1;
+      });
+      if (order.some(x => x === undefined)) {
+        throw new Error(`detectorBattle: side ${sideIndex} has incomplete original-slot permutation`);
+      }
+      const team = order.join(order.length > 9 ? ',' : '');
+      return {
+        team,
+        pokemon:side.pokemon.map(p => {
+          if (typeof p.truantTurn !== 'boolean') {
+            throw new Error(`detectorBattle: pokemon ${p.set.species} missing boolean truantTurn`);
+          }
+          return {
+            set:{species:p.set.species}, ability:p.ability || '', item:p.item || '', itemKnockedOff:!!p.itemKnockedOff,
+            truantTurn:p.truantTurn,
+            status:p.status || '', statusState:{time:p.statusState.time ?? null, skippedTime:p.statusState.skippedTime ?? null},
+            moveSlots:p.moveSlots.map(m => ({id:m.id, pp:m.pp})),
+            volatiles:Object.fromEntries(Object.keys(p.volatiles).sort().map(k => {
+              const v = p.volatiles[k];
+              if (k === 'attract') {
+                if (!v || !v.source) throw new Error(`detectorBattle: attract volatile on ${p.set.species} missing source`);
+                const s = battle.sides.indexOf(v.source.side);
+                const pos = s >= 0 ? battle.sides[s].pokemon.indexOf(v.source) : -1;
+                if (pos < 0) throw new Error(`detectorBattle: attract source on ${p.set.species} not found on any side`);
+                return [k, {source:`[Pokemon:p${s + 1}${String.fromCharCode(97 + pos)}]`}];
+              }
+              return [k, {}];
+            })),
+            hp:p.hp, fainted:!!p.fainted,
+          };
+        }),
+      };
+    }),
+  };
+}
+
+// The protocol lines since the previous call (the detector's per-step log), and the requests standing before a step.
+function freshLog(battle) {
+  const fresh = battle.log.slice(battle.pzDetectorCursor || 0);
+  battle.pzDetectorCursor = battle.log.length;
+  return fresh;
+}
+
+function standingRequests(battle) {
+  const out = {};
+  battle.sides.forEach((side, s) => {
+    const req = side.activeRequest;
+    out[`p${s + 1}`] = req ? {forceSwitch:req.forceSwitch ?? null, wait:!!req.wait} : null;
+  });
+  return out;
 }
 
 // Device mode (effect_probe.py --device): each player's own protocol channel since the previous call, as
@@ -231,7 +297,8 @@ function main() {
           return b;
         });
       } finally {env.setInitializing(null);}
-      const out = {snapshots:battles.map(snapshot), audit:env.takeAudit()};
+      const out = {snapshots:battles.map(snapshot), audit:env.takeAudit(),
+        detectors:battles.map(b => ({battle:detectorBattle(b), log:freshLog(b)}))};
       if (device) out.channels = battles.map(b => playerChannels(env, b));
       return out;
     },
@@ -241,6 +308,8 @@ function main() {
         env.setTape(cmd.tapes[i]); env.takeAudit();
         let error = null;
         const ignored = [];
+        const pre = detectorBattle(b), requests = standingRequests(b);
+        let made = ['', ''];
         try {
           // A side Showdown is not asking (wait) gets no choice; a requested side
           // without a scripted choice is a script error, never an automatic one.
@@ -250,10 +319,12 @@ function main() {
             if (!text) throw new Error(`SCRIPT_MISSING_CHOICE: side ${s} is requested`);
             return choice(b, s, text);
           });
+          made = choices;
           b.makeChoices(...choices);
         } catch (e) {error = String(e && e.message || e);}
         env.setTape(null);
-        const out = {snapshot:snapshot(b), audit:env.takeAudit(), error, ignored};
+        const out = {snapshot:snapshot(b), audit:env.takeAudit(), error, ignored,
+          detector:{pre, post:detectorBattle(b), log:freshLog(b), requests, actions:{p1:made[0], p2:made[1]}}};
         if (device) out.channels = playerChannels(env, b);
         return out;
       });
@@ -273,5 +344,5 @@ function main() {
   });
 }
 
-module.exports = {fill, requestMask, snapshot, choice, playerChannels, nicknamed};
+module.exports = {fill, requestMask, snapshot, choice, playerChannels, nicknamed, detectorBattle, freshLog, standingRequests};
 if (require.main === module) main();
