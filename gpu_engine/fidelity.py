@@ -5,6 +5,8 @@ roles stop a trajectory as unresolved and stay in the fixed denominator.
 """
 import argparse
 from collections import Counter
+from collections.abc import Mapping
+import dataclasses
 import hashlib
 import io
 import json
@@ -25,9 +27,9 @@ from . import transition
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'src'))
 from pokezero.env import BattleStartOverride
-from pokezero.local_showdown import LocalShowdownEnv,LocalShowdownConfig
+from pokezero.local_showdown import LocalShowdownEnv,LocalShowdownConfig,LocalShowdownError
 from pokezero.observation import ObservationFeatureMasks
-from pokezero.showdown import showdown_choice_for_action
+from pokezero.showdown import _legal_action_mask,showdown_choice_for_action
 
 STATUS=['','par','brn','psn','tox','slp','frz']
 # Comparator formats. Sleep Clause Mod (design 3.A1.5) is the default; the plain
@@ -307,6 +309,110 @@ def boundary_projection(state,snapshot,original,vocab):
     except Exception as error:return dict(capture_error=str(error))
 
 
+_MISSING_TRAPPED=object()
+
+
+def _validated_trapped(mon,player):
+    """Strictly validate the serialized simulator active-Pokemon trapped field."""
+    raw=mon.get('trapped',_MISSING_TRAPPED) if isinstance(mon,Mapping) else _MISSING_TRAPPED
+    if raw is _MISSING_TRAPPED:
+        raise ValueError(f'{player}: missing simulator trapped state')
+    if type(raw) is bool:
+        return raw
+    if type(raw) is str and raw=='hidden':
+        return raw
+    raise ValueError(f'{player}: invalid simulator trapped state: {raw!r}')
+
+
+def _simulator_truth_mask(env,player,request,active_mon):
+    """Return the simulator's executable legal mask and any newly-legal voluntary switches.
+
+    Privileged active_mon['trapped'] governs only the trap component of an ordinary
+    voluntary move request. Forced replacements, waiting, suspended, unrequested,
+    and terminal boundaries preserve the request mask unchanged.
+    """
+    env_mask=tuple(bool(x) for x in env.legal_actions(player))
+    is_wait=not isinstance(request,Mapping) or bool(request.get('wait'))
+    force_switch=request.get('forceSwitch') if isinstance(request,Mapping) else None
+    is_force_switch=isinstance(force_switch,list) and any(bool(slot) for slot in force_switch)
+    active_rows=request.get('active') if isinstance(request,Mapping) else None
+    active_req=active_rows[0] if isinstance(active_rows,list) and active_rows and isinstance(active_rows[0],Mapping) else None
+    if is_wait or is_force_switch or active_req is None:
+        return env_mask,frozenset()
+    raw=_validated_trapped(active_mon,player)
+    req_trapped=active_req.get('trapped') is True
+    req_maybe=active_req.get('maybeTrapped') is True
+    hp=active_mon.get('hp') if isinstance(active_mon,Mapping) else None
+    active_fainted=bool(active_mon.get('fainted')) or (
+        isinstance(hp,(int,float)) and not isinstance(hp,bool) and hp<=0)
+    if raw is False and req_trapped:
+        raise ValueError(f'{player}: contradictory trapped boundary: request trapped=True with simulator trapped=False')
+    allow_maybe=(raw is False) and (not active_fainted)
+    sim_mask=tuple(bool(x) for x in _legal_action_mask(request,allow_maybe_trapped=allow_maybe))
+    if raw is True or raw=='hidden' or active_fainted:
+        sim_mask=sim_mask[:4]+(False,)*(len(sim_mask)-4)
+    exceptional=frozenset(a for a in range(len(sim_mask)) if sim_mask[a] and not env_mask[a])
+    if exceptional:
+        if (not allow_maybe) or (not req_maybe) or req_trapped or any(a<4 for a in exceptional):
+            raise ValueError(f'{player}: invalid exceptional action expansion: {sorted(exceptional)}')
+    return sim_mask,exceptional
+
+
+def _step_reference(env,native,snapshot,original,vocab):
+    """Submit chosen reference actions, using env.step on every default path.
+
+    Calls env._submit_step_choices directly only when a requested seat chose a
+    voluntary switch newly legal because simulator trapped is False while the
+    player-facing request carried maybeTrapped without a visible trap.
+    """
+    requested=tuple(env.requested_players())
+    needs_bypass=False
+    for player in requested:
+        if player in native:
+            action=native[player]
+            env_mask=env.legal_actions(player)
+            if type(action) is int and 0<=action<len(env_mask) and not env_mask[action]:
+                needs_bypass=True
+                break
+    if not needs_bypass:
+        return env.step(native)
+    if not requested:
+        raise LocalShowdownError('Cannot step without requested players.')
+    missing=[player for player in requested if player not in native]
+    if missing:
+        raise LocalShowdownError(f"Missing actions for requested players: {', '.join(missing)}.")
+    extra=[player for player in native if player not in requested]
+    if extra:
+        raise LocalShowdownError(f"Unexpected actions for unrequested players: {', '.join(extra)}.")
+    if env._battle_token is None:
+        raise LocalShowdownError('Cannot step without an active battle token.')
+    _,parties,active=native_view(snapshot,original,vocab)
+    requests=snapshot.bridge_snapshot['boundaryRequests']
+    choices={}
+    for player in requested:
+        side=0 if player=='p1' else 1
+        action=native[player]
+        if type(action) is not int:
+            raise ValueError(f'{player}: action_index must be an int.')
+        local=env._state_for_player(player)
+        env_mask=tuple(bool(x) for x in local.legal_action_mask)
+        if 0<=action<len(env_mask) and env_mask[action]:
+            try:
+                choices[player]=showdown_choice_for_action(local,action)
+            except ValueError as exc:
+                raise ValueError(f'{player}: {exc}') from exc
+            continue
+        sim_mask,exceptional=_simulator_truth_mask(env,player,requests[player],parties[side][active[side]])
+        if action not in exceptional:
+            raise ValueError(f'{player}: action_index {action} is not an eligible exceptional voluntary switch.')
+        try:
+            choices[player]=showdown_choice_for_action(dataclasses.replace(local,legal_action_mask=sim_mask),action)
+        except ValueError as exc:
+            raise ValueError(f'{player}: {exc}') from exc
+    payload={'type':'choices','battleId':env._battle_token,'choices':choices}
+    return env._submit_step_choices(choices=choices,payload=payload)
+
+
 def reference_actions(env,state,snapshot,original,vocab,rng,*,choose=True):
     """Map full reference legal sets to original-party/canonical-move identities."""
     battle,parties,active=native_view(snapshot,original,vocab)
@@ -322,9 +428,12 @@ def reference_actions(env,state,snapshot,original,vocab,rng,*,choose=True):
         if player in env.requested_players():
             local=env._state_for_player(player)
             request=snapshot.bridge_snapshot['boundaryRequests'][player]
-            for a,legal in enumerate(env.legal_actions(player)):
+            sim_mask,_=_simulator_truth_mask(env,player,request,parties[side][active[side]])
+            local_mask=tuple(bool(x) for x in local.legal_action_mask)
+            local_for_choice=local if sim_mask==local_mask else dataclasses.replace(local,legal_action_mask=sim_mask)
+            for a,legal in enumerate(sim_mask):
                 if not legal:continue
-                choice=showdown_choice_for_action(local,a);kind,number=choice.split();number=int(number)-1
+                choice=showdown_choice_for_action(local_for_choice,a);kind,number=choice.split();number=int(number)-1
                 if kind=='switch':
                     identity=toid(battle['sides'][side]['pokemon'][number]['set']['species'])
                     target=original[side].index(identity)
@@ -421,7 +530,7 @@ def run_one_game(state,packed_p1,packed_p2,metadata,showdown,node,format_id,adva
                     if not bool(np.asarray(state.pending_residual)[0]):saved_effect=tape['effect']
                     step=dict(index=index,showdown_actions=native,gpu_actions=actions.tolist(),identity_maps=maps,chance=tape)
                     failure=None
-                    try:env.step(native)
+                    try:_step_reference(env,native,pre_snapshot,original,metadata['vocabulary'])
                     except Exception as error:failure=str(error)
                     finally:control.unlink(missing_ok=True)
                     events=[json.loads(line) for line in audit.read_text().splitlines()] if audit.exists() else []
