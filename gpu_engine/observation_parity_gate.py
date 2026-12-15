@@ -1544,7 +1544,11 @@ class PairObserver:
             routes=routes, routing=routing, policy=policy, gate_actions=gate.tolist(), lane=out,
             turn=int(np.asarray(carry.state.turn)[0]))
         _timing(dict(case=self.case, step=self.boundaries, advance_s=round(time.monotonic() - started, 3),
-                     execution='eager' if _ENGINE.get('eager') else 'compiled'))
+                     execution='eager' if _ENGINE.get('eager') else 'compiled',
+                     **_take_phases(getattr(self, '_last_advance_end', None) if self.boundaries else None),
+                     started_after_last_s=None if not self.boundaries or getattr(self, '_last_advance_end', None) is None
+                     else round(started - self._last_advance_end, 4)))
+        self._last_advance_end = time.monotonic()
         return _Advance(out.state, out.invalid_actions)
 
     # ---- the Python owner view (P) ----------------------------------------------------------------------------------
@@ -2013,6 +2017,41 @@ def cited_cells(manifest, case, step, views, seat=None):
         value = np.asarray(view[field])[token, column]
         out.setdefault(reader, {})[f'{token}:{kind}:{column}'] = float(value) if kind == 'numeric' else int(value)
     return out   # the loaded readout manifest (--manifest), for the unregistered-writer check
+
+
+# Per-phase wall time of the observer between two D advances (development telemetry; nested phases overlap, so
+# e.g. decide includes _p_step and _boundary). Read and reset at each advance into its timing record.
+_PHASES = {}
+_PHASED = ('on_initial', 'on_step', 'on_compared', 'decide', '_p_step', '_boundary', 'push_channels', '_absorb',
+           'check_transcript', 'run_hooks', 'terminal_boundary')
+
+
+def _phase_timed(name, fn):
+    import functools
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        started = time.perf_counter()
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            entry = _PHASES.setdefault(name, [0.0, 0])
+            entry[0] += time.perf_counter() - started
+            entry[1] += 1
+    return wrapper
+
+
+for _name in _PHASED:
+    if hasattr(PairObserver, _name):
+        setattr(PairObserver, _name, _phase_timed(_name, getattr(PairObserver, _name)))
+
+
+def _take_phases(since):
+    """The phases accumulated since the previous advance, plus the wall time since it (the rest of that interval is
+    the gate driver and the simulator); resets the accumulator."""
+    out = {name: [round(v[0], 4), v[1]] for name, v in _PHASES.items()}
+    _PHASES.clear()
+    return dict(phases=out, since_last_advance_s=None if since is None else round(time.monotonic() - since, 4))
 
 
 def _timing(record):
