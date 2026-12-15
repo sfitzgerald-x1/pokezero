@@ -874,7 +874,8 @@ class RosterTests(_Isolated):
     def setUp(self):
         super().setUp()
         import types
-        self.module = types.ModuleType('tests._witness_roster_fixture')
+        # A top-level module, so the loader reaches it by name without an attribute on the tests package.
+        self.module = types.ModuleType('_witness_roster_fixture')
         sys.modules[self.module.__name__] = self.module
         self.addCleanup(sys.modules.pop, self.module.__name__, None)
 
