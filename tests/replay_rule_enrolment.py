@@ -879,7 +879,7 @@ KERNEL_WITNESSES = {
     'entry_ability_after_hazard_ko': (UNVERIFIED, 'part 2'),
     'tied_switch_in_sorts': (UNVERIFIED, 'part 2'),
     'sleep_skipped_time_refund': (UNVERIFIED, 'part 2'),
-    'phazing_switch_in': (UNVERIFIED, 'part 3'),
+    'phazing_switch_in': ('coincident', 'tests/fixtures/kernel_witness/phazing_switch_in.coincident.md', 'c14023c6cd4e65881ab432dc58032f242bdb32cca2f8fc487a1a10bcc57e0af9'),
     'pursuit_faint_order': ('pursuit_faint_order.json', '16fc5ef737168fcd8f1649b60521cca0c1b55617b400c77467a7912ffcd99243', 'bench_entry_first'),
     'truant_state': ('truant_state.json', '15debe48f4bcd05e704f2c2c637ec5b9cf547fb7a786a451a925c18dafd0a16b', 'clock_and_volatile'),
     'grudge_source': ('census', 'tests/fixtures/kernel_witness/gen3-sets-24c80eef.json', 'cffa624ce30795754307b805a81ca65736c3de1416cd96dc6ff1c02c1cbfaa19'),
@@ -896,6 +896,7 @@ WITNESS_TESTS = (
     'tests.test_replay_rule_kernel_witnesses.GrudgeSourceCensus.test_grudge_source',
     'tests.test_replay_rule_truant_attract_readers.RevisionInvarianceTests.test_protocol_world_binding_is_identical_at_both_revisions',
     'tests.test_replay_rule_truant_attract_readers.RevisionInvarianceTests.test_device_public_attract_bag_is_identical_at_both_revisions',
+    'tests.test_replay_rule_kernel_witnesses.PhazingCoincident.test_phazing_switch_in',
 )
 
 # Required sites accepted as identical at both simulator revisions: exactly these, a reviewed list. Each row names
