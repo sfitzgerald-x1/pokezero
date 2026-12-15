@@ -1935,8 +1935,9 @@ def _check_sleep_support_linkage(site, r_label, origins, cons_entries, cons_rets
             matched_returns.append(ret)
     if not matched_returns:
         raise WitnessError(f'{site}: {r_label} observed sleep_support call does not match the targeted sleeper\'s origins')
-    if not same(matched_returns[-1], expected_support, f'{site}: {r_label} observed sleep_support'):
-        raise WitnessError(f'{site}: {r_label} observed sleep_support {matched_returns[-1]!r}, expected {expected_support!r}')
+    for ret in matched_returns:
+        if not same(ret, expected_support, f'{site}: {r_label} observed sleep_support'):
+            raise WitnessError(f'{site}: {r_label} observed sleep_support {ret!r}, expected {expected_support!r}')
 
 
 def _view_safe(viewer, view_name, output, where):
@@ -3185,34 +3186,42 @@ def _april_guarded(site, field, site_callable, route_callable, materialization_c
                 # Reject ANY pre-guard or outside-materialization restoration even on April success (bound per mat frame).
                 if any((not in_mat) or (not after_guard) for _, in_mat, after_guard, _, _ in restore_calls):
                     raise WitnessError(f'{site}: {opt}/april_april executed restoration before {guard_callable} completed or outside materialization')
-                # Reject any forbidden restoration command (restore, restore_search, scenario_materialize) even if
-                # followed by a legitimate materialize.
+                # Reject any forbidden restoration command (restore, restore_search, scenario_materialize) and any
+                # non-materialize command carrying reference-sleep restoration flags, even if followed by a valid
+                # materialize.
                 for _, _, _, pay, _ in restore_calls:
                     if isinstance(pay, dict) and pay.get('type') in _FORBIDDEN_RESTORE_TYPES:
                         raise WitnessError(f'{site}: {opt}/april_april executed forbidden restoration command {pay.get("type")!r}')
+                    if isinstance(pay, dict) and pay.get('type') != 'materialize':
+                        if any(k in pay for k in ('referenceRestSleep', 'referenceJointSleep', 'referenceTrace')):
+                            raise WitnessError(f'{site}: {opt}/april_april non-materialize command {pay.get("type")!r} '
+                                               f'carried reference sleep flags')
                 accepted_assignment = None
                 if opt == 'reference_joint_sleep':
                     if not accepted_proposals:
                         raise WitnessError(f'{site}: {opt}/april_april had no accepted joint proposal on this route')
-                    accepted_assignment, site_nonempty = accepted_proposals[-1]
-                    if not site_nonempty or not any(site_nonempty):
-                        raise WitnessError(f'{site}: {opt}/april_april accepted a proposal without {site_callable} '
-                                           f'executing on a nonempty episode')
+                    for _, sn in accepted_proposals:
+                        if not sn or not any(sn):
+                            raise WitnessError(f'{site}: {opt}/april_april accepted a proposal without {site_callable} '
+                                               f'executing on a nonempty episode')
+                    accepted_assignment, _ = accepted_proposals[-1]
                     _nonempty(accepted_assignment, f'{site}: accepted joint assignment')
                     for _, _, j_arg in mat_calls:
                         if not same(j_arg, accepted_assignment, f'{site}: materialized vs accepted joint assignment'):
                             raise WitnessError(f'{site}: {opt}/april_april passed a substituted assignment to '
                                                f'{materialization_callable}')
-                # Require EVERY guarded materialize command to match opt-in and assignment (never only the last one;
-                # an earlier rogue materialize carrying referenceJointSleep=[] followed by a valid one must refuse).
+                # Collect EVERY materialize payload strictly by command type (never pre-filtering on expected event),
+                # then require the exact 'materialized' event and validate every opt-in and joint assignment.
                 mat_payloads = [
-                    pay for _, in_mat, after_guard, pay, ev in restore_calls
-                    if in_mat and after_guard and isinstance(pay, dict)
-                    and pay.get('type') == 'materialize' and ev == 'materialized'
+                    (pay, ev) for _, _, _, pay, ev in restore_calls
+                    if isinstance(pay, dict) and pay.get('type') == 'materialize'
                 ]
                 if not mat_payloads:
                     raise WitnessError(f'{site}: {opt}/april_april did not execute a guarded materialize command')
-                for mpay in mat_payloads:
+                for mpay, mev in mat_payloads:
+                    if mev != 'materialized':
+                        raise WitnessError(f'{site}: {opt}/april_april materialize payload expected event {mev!r}, '
+                                           f"expected 'materialized'")
                     if opt == 'reference_rest_sleep':
                         if mpay.get('referenceRestSleep') is not True or mpay.get('referenceJointSleep') is not None:
                             raise WitnessError(f'{site}: {opt}/april_april materialize payload has mismatched opt-in '
