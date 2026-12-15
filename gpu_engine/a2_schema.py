@@ -153,7 +153,11 @@ _FRAMES = {'requested': 'bool', 'policy_valid': 'bool', 'actor_finite': 'bool', 
            'turn': 'int', 'semantic_mask': 'bool', 'hidden_mask_any': 'bool', 'rows_emitted': 'nat'}
 _BOOK = {'status': 'str', 'bad': 'bool', 'refused_boundaries': ('opt', 'nat')}
 _READER = {'present': 'bool', 'sha256': ('opt', 'sha256'), 'refusal': ('opt', 'any'),
-           'ingest': ('opt', {'prefix_sha256': 'sha256', 'requests': 'nat', 'lines': 'nat'})}
+           # The reader's own ingestion ledger up to this boundary (cumulative, per owner): the digest of the
+           # ordered owner-channel prefix it consumed, its line count, its request count and the line positions of
+           # those requests in the prefix, and where the prefix came from (the captured client stream only).
+           'ingest': ('opt', {'prefix_sha256': 'sha256', 'lines': 'nat', 'requests': 'nat',
+                              'request_positions': ('list', 'nat'), 'source': ('enum', ('captured_stream',))})}
 _CMP = {'n_diffs': 'nat', 'excluded': 'nat', 'diffs': ('list', 'any')}
 
 SPECS = {
