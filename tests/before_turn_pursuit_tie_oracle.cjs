@@ -43,7 +43,11 @@ function makeTape(nonce, overrides = {}) {
 }
 
 function cleanLog(log) {
-  return log.filter(l => !l.startsWith('|t:|'));
+  return log.filter(l => !l.startsWith('|t:|') && !l.startsWith('|debug|'));
+}
+
+function debugBeforeTurn(log) {
+  return log.filter(l => l.startsWith('|debug|before turn callback:'));
 }
 
 function snapshotBattle(battle) {
@@ -63,7 +67,7 @@ function snapshotBattle(battle) {
       moves: side.activeRequest.active?.[0]?.moves?.map(m => [m.id, m.pp, Boolean(m.disabled)]) || null,
     } : null,
   }));
-  return {turn: battle.turn, ended: battle.ended, log: cleanLog(battle.log), sides};
+  return {turn: battle.turn, ended: battle.ended, log: cleanLog(battle.log), debugOrder: debugBeforeTurn(battle.log), sides};
 }
 
 /**
@@ -155,14 +159,19 @@ for (const [m1, m2] of pairs) {
   for (const atk of attackOrders) {
     const o0 = runPairForcedPrepOrder(m1, m2, 0, atk, {useHooks: false});
     const o1 = runPairForcedPrepOrder(m1, m2, 1, atk, {useHooks: false});
+    if (m1 !== m2) {
+      assert.equal(o0.afterTurn1.debugOrder.length, 2);
+      assert.deepEqual(o0.afterTurn1.debugOrder, [...o1.afterTurn1.debugOrder].reverse(), `${m1}+${m2} forced prep order must actually flip callbacks`);
+    }
+    const pub = s => ({turn: s.turn, ended: s.ended, log: s.log, sides: s.sides});
     if (bothFP) {
       // Focus Punch vs Focus Punch: public |-singleturn| line order differs, everything else identical
       assert.notDeepEqual(o0.afterTurn1.log, o1.afterTurn1.log, 'FP vs FP log order must differ');
       assert.deepEqual(o0.afterTurn1.sides, o1.afterTurn1.sides);
       assert.deepEqual(o0.afterTurn2.sides, o1.afterTurn2.sides);
     } else {
-      assert.deepEqual(o0.afterTurn1, o1.afterTurn1, `${m1}+${m2} atk=${atk} turn1 differed across prep orders`);
-      assert.deepEqual(o0.afterTurn2, o1.afterTurn2, `${m1}+${m2} atk=${atk} turn2 differed across prep orders`);
+      assert.deepEqual(pub(o0.afterTurn1), pub(o1.afterTurn1), `${m1}+${m2} atk=${atk} turn1 differed across prep orders`);
+      assert.deepEqual(pub(o0.afterTurn2), pub(o1.afterTurn2), `${m1}+${m2} atk=${atk} turn2 differed across prep orders`);
     }
     // Volatiles must all have expired before turn 2
     assert.deepEqual(o0.afterTurn1.sides[0].volatiles, []);
@@ -280,8 +289,9 @@ for (const xf of ['Ditto', 'Mew']) {
   for (const atk of [0, 1]) {
     const o0 = runTransformCase(xf, 'pursuit', atk, {useHooks: false, prepOrder: 0});
     const o1 = runTransformCase(xf, 'pursuit', atk, {useHooks: false, prepOrder: 1});
-    assert.deepEqual(o0.afterT2, o1.afterT2, `${xf}->Murkrow Pursuit atk=${atk} turn2 differed`);
-    assert.deepEqual(o0.afterT3, o1.afterT3, `${xf}->Murkrow Pursuit atk=${atk} turn3 differed`);
+    const pub = s => ({turn: s.turn, ended: s.ended, log: s.log, sides: s.sides});
+    assert.deepEqual(pub(o0.afterT2), pub(o1.afterT2), `${xf}->Murkrow Pursuit atk=${atk} turn2 differed`);
+    assert.deepEqual(pub(o0.afterT3), pub(o1.afterT3), `${xf}->Murkrow Pursuit atk=${atk} turn3 differed`);
   }
   const h0 = runTransformCase(xf, 'pursuit', 0, {useHooks: true});
   const h1 = runTransformCase(xf, 'pursuit', 1, {useHooks: true});
@@ -393,69 +403,69 @@ function runNeg(name, expectedRole, mutator, {tapeOverrides = {}, callMode = 'qu
   battle.destroy();
 }
 
-// N1: move outside closed set
+// NEG-1: move outside closed set
 runNeg('outside_closed_set', 'TIE_ORDER', (b, p1, p2) => {
   const tk = b.dex.getActiveMove('tackle');
   tk.beforeTurnCallback = () => {};
   b.queue.list[1].move = tk;
   b.queue.list[3].move = tk;
 });
-// N2: three-action beforeTurnMove group
+// NEG-2: three-action beforeTurnMove group
 runNeg('three_action_group', 'TIE_ORDER', (b, p1, p2) => {
   b.queue.list.splice(2, 0, {...b.queue.list[0]});
 });
-// N3: mixed beforeTurnMove + non-beforeTurnMove tied group
+// NEG-3: mixed beforeTurnMove + non-beforeTurnMove tied group
 runNeg('mixed_choice_group', 'TIE_ORDER', (b) => {
   b.queue.list[1].choice = 'event';
 });
-// N4: missing matching choice:'move' action
+// NEG-4: missing matching choice:'move' action
 runNeg('missing_move_action', 'TIE_ORDER', (b) => {
   b.queue.list.pop();
 });
-// N5: duplicate matching choice:'move' action
+// NEG-5: duplicate matching choice:'move' action
 runNeg('duplicate_move_action', 'TIE_ORDER', (b) => {
   b.queue.list.push({...b.queue.list[2]});
 });
-// N6: mismatched choice:'move' move id
+// NEG-6: mismatched choice:'move' move id
 runNeg('mismatched_move_action', 'TIE_ORDER', (b) => {
   b.queue.list[3].move = b.dex.getActiveMove('splash');
 });
-// N7: invalid/non-opposing Pursuit target (self-target targetLoc -1)
+// NEG-7: invalid/non-opposing Pursuit target (self-target targetLoc -1)
 runNeg('invalid_pursuit_target', 'TIE_ORDER', (b, p1) => {
   b.queue.list[0].targetLoc = -1;
   b.queue.list[0].originalTarget = p1;
   b.queue.list[2].targetLoc = -1;
   b.queue.list[2].originalTarget = p1;
 });
-// N8: non-zero effective priority
+// NEG-8: non-zero effective priority
 runNeg('nonzero_priority', 'TIE_ORDER', (b) => {
   b.queue.list[0].priority = 1;
   b.queue.list[1].priority = 1;
 });
-// N9a: unequal queued speeds (forced tie via NaN comparator would fail; test NaN and unequal via custom speed)
+// NEG-9a: unequal queued speeds (forced tie via NaN comparator would fail; test NaN and unequal via custom speed)
 runNeg('nan_speed', 'TIE_ORDER', (b) => {
   b.queue.list[0].speed = Number.NaN;
   b.queue.list[1].speed = Number.NaN;
 });
-// N9b: Infinity speed
+// NEG-9b: Infinity speed
 runNeg('inf_speed', 'TIE_ORDER', (b) => {
   b.queue.list[0].speed = Number.POSITIVE_INFINITY;
   b.queue.list[1].speed = Number.POSITIVE_INFINITY;
 });
-// N10: same-side group
+// NEG-10: same-side group
 runNeg('same_side_group', 'TIE_ORDER', (b, p1) => {
   b.queue.list[1].pokemon = p1;
   b.queue.list[1].side = p1.side;
 });
-// N11a: direct speedSort bypassing BattleQueue.prototype.sort
+// NEG-11a: direct speedSort bypassing BattleQueue.prototype.sort
 runNeg('direct_speedsort_bypass', 'TIE_ORDER', () => {}, {callMode: 'directSpeedSort'});
-// N11b: custom comparator
+// NEG-11b: custom comparator
 runNeg('custom_comparator', 'TIE_ORDER', () => {}, {callMode: 'customComparator'});
-// N12a: injected callback on action move object
+// NEG-12a: injected callback on action move object
 runNeg('injected_action_callback', 'TIE_ORDER', (b) => {
   b.queue.list[0].move.beforeTurnCallback = () => {};
 });
-// N12b: mutated callback IN PLACE on mutable gen3Dex.moves.get('pursuit') (must fail against PINNED original!)
+// NEG-12b: mutated callback IN PLACE on mutable gen3Dex.moves.get('pursuit') (must fail against PINNED original!)
 runNeg('mutated_dex_move_callback', 'TIE_ORDER', (b) => {
   const dexMove = Dex.mod('gen3').moves.get('pursuit');
   const origDesc = Object.getOwnPropertyDescriptor(dexMove, 'beforeTurnCallback');
@@ -472,7 +482,7 @@ runNeg('mutated_dex_move_callback', 'TIE_ORDER', (b) => {
   b.queue.list[0].move.beforeTurnCallback = fake;
   return () => { b.dex.moves.get = origGet; };
 });
-// N13: injected condition handlers for ALL FOUR moves (pursuit, focuspunch, counter, mirrorcoat)
+// NEG-13: injected condition handlers for ALL FOUR moves (pursuit, focuspunch, counter, mirrorcoat)
 for (const cid of CLOSED_MOVES) {
   runNeg(`injected_condition_${cid}`, 'TIE_ORDER', (b, p1, p2) => {
     buildValidQueue(b, p1, p2, 'pursuit', cid);
@@ -483,11 +493,11 @@ for (const cid of CLOSED_MOVES) {
     return () => { b.dex.conditions.get = origGet; };
   });
 }
-// N14: duplicate preparation attribution within one nonce
+// NEG-14: duplicate preparation attribution within one nonce
 runNeg('duplicate_prep_same_nonce', 'REPEATED_ROLE', () => {}, {callMode: 'doubleSortSameNonce'});
-// N15: resumed negative (named refusal BEFORE_TURN_RESUMED)
+// NEG-15: resumed negative (named refusal BEFORE_TURN_RESUMED)
 runNeg('resumed_before_turn_tie', 'BEFORE_TURN_RESUMED', () => {}, {tapeOverrides: {resuming: true}});
-// N16: legacy tape lacking explicit resuming boolean (TAPE_V3)
+// NEG-16: legacy tape lacking explicit resuming boolean (TAPE_V3)
 runNeg('legacy_tape_v3_no_resuming', 'TIE_ORDER', () => {}, {
   tapeOverrides: {schema: TAPE_V3, effect: [Array(4).fill(0), Array(4).fill(0)], entry_ties: undefined, resuming: undefined},
 });

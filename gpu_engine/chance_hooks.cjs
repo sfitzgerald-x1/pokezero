@@ -627,7 +627,8 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
   const queueSortFrames=new WeakMap();
   const origComparePriority=Battle.prototype.comparePriority;
   const wrappedSpeedSort=Battle.prototype.speedSort;
-  let BattleQueueRef=null,origQueueSort=null,wrappedQueueSort=null,pinnedBeforeTurn=null;
+  const wrappedRunEvent=Battle.prototype.runEvent;
+  let BattleQueueRef=null,origQueueSort=null,wrappedQueueSort=null,pinnedOriginals=null;
   function snapshotProps(obj){
     if(obj===null||obj===undefined)return null;
     if(typeof obj!=='object')return obj;
@@ -661,21 +662,54 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       }
     };
     BattleQueueRef.prototype.sort=wrappedQueueSort;
-    const pins={};
+    const movePins={};
     for(const id of pursuitPreparations){
       const mv=gen3Dex.moves.get(id),cond=gen3Dex.conditions.get(id);
       if(!mv||typeof mv.beforeTurnCallback!=='function'||!cond)continue;
-      pins[id]=Object.freeze({
+      movePins[id]=Object.freeze({
         beforeTurnCallback:mv.beforeTurnCallback,
         moveCondition:snapshotProps(mv.condition),
         dexCondition:snapshotProps(cond),
       });
     }
-    if(Object.keys(pins).length===pursuitPreparations.size)pinnedBeforeTurn=Object.freeze(pins);
+    const abilityPins={};
+    const mp=gen3Dex.abilities.get('magnetpull');
+    if(mp&&typeof mp.onAnyTrapPokemon==='function'&&typeof mp.onAnyMaybeTrapPokemon==='function'){
+      abilityPins.magnetpull=Object.freeze({
+        ability:snapshotProps(mp),
+        onAnyTrapPokemon:mp.onAnyTrapPokemon,
+        onAnyMaybeTrapPokemon:mp.onAnyMaybeTrapPokemon,
+      });
+    }
+    pinnedOriginals=Object.freeze({
+      moves:Object.keys(movePins).length===pursuitPreparations.size?Object.freeze(movePins):null,
+      abilities:Object.freeze(abilityPins),
+    });
+  }
+  function authPinnedMove(x){
+    const id=x?.move?.id,pin=pinnedOriginals?.moves?.[id];
+    if(!pin||typeof pin.beforeTurnCallback!=='function')return false;
+    if(x.move.beforeTurnCallback!==pin.beforeTurnCallback)return false;
+    const liveMove=gen3Dex.moves.get(id);
+    if(!liveMove||liveMove.beforeTurnCallback!==pin.beforeTurnCallback)return false;
+    if(!sameProps(gen3Dex.conditions.get(id),pin.dexCondition))return false;
+    if(!sameProps(liveMove.condition,pin.moveCondition))return false;
+    if(!sameProps(x.move.condition,pin.moveCondition))return false;
+    return true;
+  }
+  function authPinnedAbilityCallback(battle,h,abilityId,cbKey){
+    const pin=pinnedOriginals?.abilities?.[abilityId];
+    if(!pin||battle.dex!==gen3Dex||typeof pin[cbKey]!=='function')return false;
+    if(h?.effect?.effectType!=='Ability'||h.effect.id!==abilityId)return false;
+    if(h.callback!==pin[cbKey])return false;
+    const liveAb=gen3Dex.abilities.get(abilityId);
+    if(!liveAb||liveAb[cbKey]!==pin[cbKey])return false;
+    if(!sameProps(h.effect,pin.ability)||!sameProps(liveAb,pin.ability))return false;
+    return true;
   }
   function matchPursuitBeforeTurnTie(battle,c,list,comparator,group,fromRunSwitch,fromDrag){
     if(!c||!hasEntryTies(c)||c.resuming!==false)return false;
-    if(!singles(battle)||!pinnedBeforeTurn||battle.dex!==gen3Dex)return false;
+    if(!singles(battle)||!pinnedOriginals?.moves||battle.dex!==gen3Dex)return false;
     if(eachEventId||fieldEventId||runEventId||fromRunSwitch||fromDrag)return false;
     if(!queueSortFrames.get(battle)||list!==battle.queue?.list)return false;
     if(!wrappedQueueSort||battle.queue.sort!==wrappedQueueSort||BattleQueueRef.prototype.sort!==wrappedQueueSort)return false;
@@ -692,14 +726,8 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     if(typeof group[0].speed!=='number'||typeof group[1].speed!=='number'
       ||!Number.isFinite(group[0].speed)||!Number.isFinite(group[1].speed)||group[0].speed!==group[1].speed)return false;
     for(const x of group){
-      const id=x.move.id,pin=pinnedBeforeTurn[id];
-      if(!pin||typeof pin.beforeTurnCallback!=='function')return false;
-      if(x.move.beforeTurnCallback!==pin.beforeTurnCallback)return false;
-      const liveMove=gen3Dex.moves.get(id);
-      if(!liveMove||liveMove.beforeTurnCallback!==pin.beforeTurnCallback)return false;
-      if(!sameProps(gen3Dex.conditions.get(id),pin.dexCondition))return false;
-      if(!sameProps(liveMove.condition,pin.moveCondition))return false;
-      if(!sameProps(x.move.condition,pin.moveCondition))return false;
+      const id=x.move.id;
+      if(!authPinnedMove(x))return false;
       const btMatches=list.filter(a=>a&&a.choice==='beforeTurnMove'&&a.pokemon===x.pokemon);
       if(btMatches.length!==1||btMatches[0]!==x)return false;
       const mvMatches=list.filter(a=>a&&a.choice==='move'&&a.pokemon===x.pokemon);
