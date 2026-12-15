@@ -307,7 +307,7 @@ class TrappedMaskUnitTests(unittest.TestCase):
     'requires node, JAX, and pinned Showdown checkout(s)',
 )
 class SimulatorTrappedOracleTests(unittest.TestCase):
-    def _open_coupled_env(self, showdown: Path, state, p1_packed: str, p2_packed: str, format_id: str = 'gen3customgame'):
+    def _open_coupled_env(self, showdown: Path, state, p1_packed: str, p2_packed: str, format_id: str = 'gen3customgame@@@obtainableabilities'):
         from gpu_engine.fidelity import gender_initialization, initial_chance
         from pokezero.env import BattleStartOverride
         from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv
@@ -364,7 +364,7 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
         if audit.exists():
             audit.unlink()
         self.assertFalse(any(e['kind'] == 'UNRESOLVED' for e in events), events)
-        res = jax.block_until_ready(transition.advance(state, j.array([gpu_act], j.int32), table))
+        res = jax.block_until_ready(transition.step(state, j.array([gpu_act], j.int32), table))
         self.assertFalse(bool(np.asarray(res.invalid_actions)[0]))
         new_state = res.state
         new_snap = env.snapshot()
@@ -988,7 +988,7 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
 
                 # Turn-cap choose=False check (fidelity.py:472) through run_one_game ending on maybeTrapped=True, raw=False.
                 reference_actions.table = table
-                advance = jax.jit(lambda s, a: transition.advance(s, a, table))
+                advance = jax.jit(lambda s, a: transition.step(s, a, table))
                 # Pick a game seed whose first step chooses moves so Turn 1 ends cleanly at the maybeTrapped boundary.
                 turn_cap_calls = []
                 orig_ref = reference_actions
@@ -1004,7 +1004,7 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
 
                 with patch('gpu_engine.fidelity.reference_actions', side_effect=spy_ref):
                     row_tc = run_one_game(
-                        state, p1_packed, p2_packed, metadata, showdown, NODE, 'gen3customgame', advance,
+                        state, p1_packed, p2_packed, metadata, showdown, NODE, 'gen3customgame@@@obtainableabilities', advance,
                         game=99010, seed_offset=10, turn_cap=1, request_cap=5,
                     )
                 self.assertEqual(row_tc['status'], 'MATCHED_THROUGH_TURN1')
@@ -1109,7 +1109,7 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
                                 evs = [json.loads(line) for line in aud.read_text().splitlines()] if aud.exists() else []
                                 if aud.exists():
                                     aud.unlink()
-                                next_st = jax.block_until_ready(transition.advance(cur, gpu_a, tbl_c)).state
+                                next_st = jax.block_until_ready(transition.step(cur, gpu_a, tbl_c)).state
                                 next_snap = e.snapshot()
                                 checked_p = []
                                 post_diff = compare(next_st, next_snap, orig_c, meta_c['vocabulary'], full_state=True, checked=checked_p)
@@ -1157,7 +1157,7 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
                 meta_t, tbl_t, st_t = _build_metadata_and_state(showdown, p1_team, p2_trapper)
                 p1_pk, p2_pk = _pack_teams(showdown, [p1_team, p2_trapper])
                 reference_actions.table = tbl_t
-                adv_t = jax.jit(lambda s, a: transition.advance(s, a, tbl_t))
+                adv_t = jax.jit(lambda s, a: transition.step(s, a, tbl_t))
 
                 def force_bad_exceptional(env_, st_, snap_, orig_, vocab_, rng_, *, choose=True):
                     snap_.bridge_snapshot['battle']['sides'][0]['pokemon'][0]['trapped'] = False

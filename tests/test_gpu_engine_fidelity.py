@@ -107,8 +107,11 @@ class TraceTests(unittest.TestCase):
             done=j.array([False]),
         )
         metadata = {'vocabulary': {'species': ['_none', 'mew'], 'moves': ['_none'], 'abilities': ['_none'], 'items': ['_none']}}
-        fake_mon = {'species': 'Mew', 'ability': 'synchronize', 'hp': 100, 'fainted': False, 'set': {'species': 'Mew'}}
-        fake_snap = SimpleNamespace(bridge_snapshot={'battle': {'log': ['|start'], 'sides': [{'pokemon': [fake_mon]}, {'pokemon': [fake_mon]}]}})
+        from tests.test_gpu_engine_pin_gate import _battle, _mon
+
+        fake_battle = _battle([_mon('Mew', ability='synchronize')], [_mon('Mew', ability='synchronize')])
+        fake_battle['log'] = ['|start']
+        fake_snap = SimpleNamespace(bridge_snapshot={'battle': fake_battle})
 
         for branch, init_events, diff_val, expect_status in (
             ('unresolved_initial', [dict(kind='INITIAL_RANDOM', args=[2], raw=1)], [], 'UNRESOLVED_INITIAL_CHANCE'),
