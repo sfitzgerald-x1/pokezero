@@ -526,6 +526,23 @@ class WitnessHelperTests(unittest.TestCase):
         with self.assertRaisesRegex(witness.WitnessError, 'not the registered production callable'):
             self._wire(upstream_function=_bind)
 
+    def test_activation_is_registered_once_per_field_from_a_witness_module(self):
+        saved = dict(witness.ACTIVATION), dict(witness.ACTIVATION_OWNER)
+        try:
+            witness.ACTIVATION.pop('grudge_source', None)
+            witness.ACTIVATION_OWNER.pop('grudge_source', None)
+            witness.register_activation('grudge_source', lambda log: True, ('charged',))
+            self.assertEqual(witness.ACTIVATION_OWNER['grudge_source'], __name__)
+            with self.assertRaisesRegex(witness.WitnessError, 'already registered'):
+                witness.register_activation('grudge_source', lambda log: True, ('charged',))
+            with self.assertRaisesRegex(witness.WitnessError, 'not a registry field'):
+                witness.register_activation('not_a_field', lambda log: True, ('x',))
+            with self.assertRaisesRegex(witness.WitnessError, 'non-empty tuple'):
+                witness.register_activation('truant_state', lambda log: True, [])
+        finally:
+            witness.ACTIVATION.clear(); witness.ACTIVATION.update(saved[0])
+            witness.ACTIVATION_OWNER.clear(); witness.ACTIVATION_OWNER.update(saved[1])
+
     def test_kernel_and_census_helpers_refuse_unbound_entries(self):
         with self.assertRaisesRegex(witness.WitnessError, 'does not bind'):
             _helper('kernel', ('truant_state', 'no_such_scenario.json'), {})

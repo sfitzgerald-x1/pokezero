@@ -55,13 +55,34 @@ REGISTERED: dict[str, tuple[str, Any]] = {}
 EXECUTED: set[str] = set()
 
 # field -> (activation predicate over the recorded simulator log, consequence keys compared with the engine).
-# A field's predicate states, from the simulator's own protocol lines, that the rule really fired; it is
-# reviewed with the witness that first needs it. A field without one cannot be witnessed.
+# A field's predicate states, from the simulator's own protocol lines, that the rule really fired. Each part
+# registers its fields' predicates from its own witness module with register_activation, never by editing this
+# file; a field without one cannot be witnessed, and a second registration is refused.
 ACTIVATION: dict[str, tuple[Callable[[list[str]], bool], tuple[str, ...]]] = {}
+ACTIVATION_OWNER: dict[str, str] = {}    # field -> the module that registered its predicate (register_activation)
 
 
 class WitnessError(AssertionError):
     pass
+
+
+def register_activation(field, predicate, consequence_keys):
+    """Register a rule's activation predicate and consequence keys, once, from the part's own witness module.
+
+    The predicate takes the recorded simulator log (a list of protocol lines) and states that the rule really
+    fired; the keys name the engine consequences compared with the recorded truth. A second registration for the
+    same field is refused, so exactly one module owns each field's predicate."""
+    if field not in rr.FIELD_NAMES:
+        raise WitnessError(f'{field!r} is not a registry field')
+    if field in ACTIVATION:
+        raise WitnessError(f'{field}: an activation predicate is already registered by {ACTIVATION_OWNER[field]}')
+    if not callable(predicate) or type(consequence_keys) is not tuple or not consequence_keys \
+            or any(type(k) is not str for k in consequence_keys):
+        raise WitnessError(f'{field}: register a callable predicate and a non-empty tuple of consequence keys')
+    import inspect
+    caller = inspect.stack()[1].frame.f_globals.get('__name__', '?')
+    ACTIVATION[field] = (predicate, consequence_keys)
+    ACTIVATION_OWNER[field] = caller
 
 
 def _test_id(case) -> str:
