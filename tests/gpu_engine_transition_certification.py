@@ -29,7 +29,7 @@ The pin move's switch-in rework (White Herb, weather and Forecast on entry, the 
 The pin move's PR 2 request law (the step's forced, replacement and requested seats from gpu_engine.request_law, and a refused boundary invalid); the reviewed delta from 4b4f2b94 is declared in tests/test_gpu_engine_request_law_transition_delta.py.
 runSwitch's speedSort on each active's stored speed (and the White Herb docstring at the engine's revision) at c2990912; the reviewed delta from 23dc6d8d is declared in tests/test_gpu_engine_runswitch_speed_transition_delta.py.
 """
-CURRENT_TRANSITION = '627a5eaaf6e34817e3960662a3d9d325c5ee2a94'
+CURRENT_TRANSITION = 'f43fd36908eca482961a1de285322479ad96e1e1'
 
 # #2046's reveal-only Focus Punch preparation row changes the FULL writer separately.
 CURRENT_FULL_EVENT_DEVICE = '447dc07351c02613005b53f4d56fea85274cc2b9'
