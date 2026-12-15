@@ -1084,6 +1084,12 @@ def removal_key(line):
     return None
 
 
+def _canonical_request_sha256(request):
+    """One request digest across the tooling: the canonical sorted-key JSON (a2_lower_w.canonical_request_sha256)."""
+    from .a2_lower_w import canonical_request_sha256
+    return canonical_request_sha256(request)
+
+
 def _bridge_independent(snapshot):
     """The gate bridge's per-side active requests, read directly at the boundary (key `sideActiveRequests`, from its
     reviewed evidence-only patch), or None when the bridge emits none."""
@@ -2332,7 +2338,7 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
                                    dict(legal_engine=sim.get('legal_engine')),
                                dev=dev),
                    routing=routing, owner_lines_sha256=_sha(item['lines']),
-                   request_sha256=None if item['request'] is None else _sha(item['request']),
+                   request_sha256=_canonical_request_sha256(item['request']),
                    diffs=diffs, sim_requested=sim['requested'], sim_wait=sim['wait'],
                    sim_force_switch=sim['force_switch'], sim_kind=sim['kind'], sim_legal=sim.get('legal_engine') or [],
                    sim_legal_raw=sim['legal'], dev_row=None if dev is None else dev['requested'],
