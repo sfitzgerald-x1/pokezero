@@ -411,6 +411,9 @@ class Watchdog:
             raise ValueError('several-longest-game stall window and distant backstop required')
 
 
+LEARNER_TOKEN_BACKWARD = 'fixed-role-fp32-v1'   # the declarable learner token-backward mode (Plan.learner_token_backward)
+
+
 @dataclass(frozen=True)
 class Plan:
     run_id:str
@@ -447,6 +450,11 @@ class Plan:
     # compares, and every later reader compares with this value, never an artifact's own. Declared runs only; recorded
     # only when present, so no undeclared manifest changes.
     v5_calc_sha256:str|None=None
+    # A declared learner token-backward method (pokezero.v2_fused_state.FIXED_ROLE_FP32), the gradient method the run
+    # trains with from its FIRST update: every launch of the run, fresh or resumed, must use it from the scratch
+    # initializer (v2_fused.check_declared_token_backward). None = unspecified (an undeclared run may still adopt it at a
+    # committed cut). Compact plans only, since the fused route alone enforces it; recorded only when declared.
+    learner_token_backward:str|None=None
 
     def __post_init__(self):
         if type(self.self_moves) is not bool:raise ValueError('explicit bool self_moves required')
@@ -515,6 +523,13 @@ class Plan:
         if self.evaluation is not None:
             if type(self.evaluation) is not EvaluationProtocol:raise ValueError('typed evaluation protocol required')
             self.evaluation_milestones()
+        if self.learner_token_backward is not None:
+            # The one declarable mode, v2_fused_state.FIXED_ROLE_FP32, spelled here so this module imports nothing new
+            # (tests/test_v5_run_token_backward pins the two spellings equal).
+            if type(self.learner_token_backward) is not str or self.learner_token_backward!=LEARNER_TOKEN_BACKWARD:
+                raise ValueError(f'plan: learner_token_backward is exactly {LEARNER_TOKEN_BACKWARD!r} when declared')
+            if not self.compact:
+                raise ValueError('plan: a declared learner token backward requires a compact plan (the fused route)')
 
     def evaluation_milestones(self):
         if self.evaluation is None:
@@ -556,6 +571,7 @@ class Plan:
             from .mechanics_revision import write_declaration as write_mechanics
             write_mechanics(value,self.mechanics_revision)
         if self.v5_calc_sha256 is not None:value['v5_calc_sha256']=self.v5_calc_sha256   # declared runs only
+        if self.learner_token_backward is not None:value['learner_token_backward']=self.learner_token_backward   # declared only
         if self.train_both_seats:value['train_both_seats']=True
         if self.historical_anchor_slots:
             rule = ('UNIFORM_24_RECENT_8_EXACT_LOG_AGE_SLOTS_ELSE_CURRENT_AFTER_WARMUP'
