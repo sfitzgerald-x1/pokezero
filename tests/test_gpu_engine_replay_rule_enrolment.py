@@ -5566,9 +5566,17 @@ class F9F10PhaseDTransformRouteTests(_Isolated):
                 rr.CHAMPION_REVISION, 'revision', SELF)
 
     def test_f10_nested_key_projection_boundaries_and_facts_provenance(self):
-        with self.assertRaisesRegex(witness.WitnessError, 'not an admitted mapping key'):
+        with self.assertRaisesRegex(
+            witness.WitnessError,
+            r"^builtins\.tuple \('p1', 'snorlax'\) is not an admitted mapping key \(str, int or bool\) "
+            r"\(see the admission and equality grammar in replay_rule_witness\)$",
+        ):
             self._run(name='f10_unpin.json', unpinned_tuple_key=True)
-        with self.assertRaisesRegex(witness.WitnessError, "side must be 'p1' or 'p2'"):
+        with self.assertRaisesRegex(
+            witness.WitnessError,
+            r'^tests/test_gpu_engine_replay_rule_enrolment\.py:facts_actual:\(\'facts\', \'borrowed\'\): '
+            r'invalid side 0 in key \(0, \'snorlax\'\) \(expected "p1" or "p2"\)$',
+        ):
             self._run(name='f10_badk.json', bad_borrowed_key=True)
         with self.assertRaisesRegex(witness.WitnessError, 'an unrelated dynamic input or slot changed'):
             self._run(name='f10_diff.json', unrelated_facts_diff=True)
@@ -5812,6 +5820,7 @@ class ClosedInventoryPreflightTests(_Isolated):
     checks across both revisions, zero execution credit, and all required negative controls."""
 
     def _real_samples(self):
+        import copy
         from types import MappingProxyType
         import jax.numpy as jnp
         import numpy as np
