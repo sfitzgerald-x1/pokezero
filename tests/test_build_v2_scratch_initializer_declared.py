@@ -40,6 +40,7 @@ CALC = '9' * 64
 SEED = 2_000_000_000
 COMMIT = 'c' * 40
 DECLARED = dict(set_source=DEC, mechanics_revision=REV)
+LAW = 3
 
 
 def accepts(test, call):
@@ -80,6 +81,8 @@ class DeclaredInitializerTests(unittest.TestCase):
                                 sets_only=cls.runtime_record('sets-only'))
             cls.plans = dict(declared=cls.plan_record('declared', **DECLARED),
                              calculator=cls.plan_record('calculator', **DECLARED, v5_calc_sha256=CALC),
+                             law_calculator=cls.plan_record('law-calculator', **DECLARED, set_posterior_law=LAW,
+                                                            v5_calc_sha256=CALC),
                              sets_only=cls.plan_record('sets-only', set_source=DEC))
         cls.built = {}
 
@@ -261,8 +264,11 @@ class DeclaredInitializerTests(unittest.TestCase):
         no proof (the byte comparison with the previous builder is in the evidence receipt)."""
         from gpu_engine import v5_model
         from pokezero import v2_trainer
-        seen = dict(create=[], export=[])
-        create, export = v2_trainer.create, v5_model.export
+        seen = dict(create=[], export=[], save=[])
+        create, export, save = v2_trainer.create, v5_model.export, v2_trainer.save_checkpoint
+
+        def record_save(*args, **kwargs):
+            seen['save'].append(sorted(kwargs)); return save(*args, **kwargs)
 
         def record_create(*args, **kwargs):
             seen['create'].append(sorted(kwargs)); return create(*args, **kwargs)
@@ -274,8 +280,10 @@ class DeclaredInitializerTests(unittest.TestCase):
                          declaration=self.base_declaration['path'], declaration_sha256=self.base_declaration['sha256'],
                          runtime=self.base_runtime['path'], runtime_sha256=self.base_runtime['sha256'])
         with self.patched(lineage=False), patch.object(v2_trainer, 'create', side_effect=record_create), \
-                patch.object(v5_model, 'export', side_effect=record_export):
+                patch.object(v5_model, 'export', side_effect=record_export), \
+                patch.object(v2_trainer, 'save_checkpoint', side_effect=record_save):
             self.tool.build(**arguments)
+        self.assertEqual(seen['save'], [[]])
         self.assertEqual(seen['create'], [['device', 'enable_v5', 'self_moves']])
         self.assertEqual(seen['export'], [['enable_v5', 'expected_checkpoint_sha256', 'off_provenance', 'self_moves']])
 
@@ -379,6 +387,79 @@ class DeclaredInitializerTests(unittest.TestCase):
                 layer_provenance.of_initializer_checkpoint(out, dict(record, iteration=0),
                                                            expected_declaration_sha256=run._sha(plan.manifest()))
             self.assertIn('the checkpoint record is the iteration -1 CHECKPOINT dict', str(caught.exception))
+
+    # -- the declared save: derived from the plan, the initializer's explicit pre-layer state ------------------------
+    def test_a_plan_declaring_law_and_calculator_builds_saves_exports_and_admits_its_initializer(self):
+        """The checkpoint declares the source and revision and NEITHER addition; the manifest keeps both; the archive
+        is admitted under the plan's full declaration only with the reference run's proof."""
+        from gpu_engine import layer_provenance, v5_model
+        from pokezero import mechanics_revision, posterior_law_flag, set_source, v5_calc_model as v5_layer
+        result = self.result('law_calculator'); out = self.root / 'build-law_calculator'; plan = self.plan('law_calculator')
+        with self.patched():
+            payload = torch.load(out / self.tool.CHECKPOINT, map_location='cpu', weights_only=False)
+            metadata = payload['metadata']
+            self.assertEqual(set_source.read_declaration(metadata), set_source.run_declaration(DEC))
+            self.assertEqual(mechanics_revision.read_declaration(metadata, context='unit'), REV)
+            self.assertEqual(posterior_law_flag.read_declaration(metadata, context='unit'), (None, None))
+            self.assertNotIn(v5_layer.METADATA_KEY, metadata)
+            self.assertNotIn(v5_layer.TABLES_KEY, payload)
+            manifest = json.loads((out / 'declaration.json').read_bytes())
+            self.assertEqual((manifest['set_posterior_law'], manifest['v5_calc_sha256']), (LAW, CALC))
+            v5_model.load(out / result['snapshot']['archive'], expected_archive_sha256=result['archive_sha256'],
+                expected_checkpoint_sha256=result['checkpoint_sha256'],
+                expected_category_vocabulary_sha256=plan.model.category_vocabulary_sha256,
+                expected_label_vocabulary_sha256=plan.model.label_vocabulary.sha256, enable_v5=True,
+                expected_set_source=DEC, expected_mechanics_revision=REV, expected_set_posterior_law=LAW,
+                expected_v5_calc_sha256=CALC,
+                pre_layer=layer_provenance.of_reference_run(out, self.first_snapshot(out)))
+
+    def test_the_builders_save_derives_its_declaration_from_the_plan(self):
+        """The actual save call: run_declaration = (plan.set_source, plan.mechanics_revision, None, None), whatever the
+        plan's law and commitment."""
+        from pokezero import v2_trainer
+        save, seen = v2_trainer.save_checkpoint, []
+
+        def record(*args, **kwargs):
+            seen.append(kwargs.get('run_declaration', 'absent')); return save(*args, **kwargs)
+        with self.patched(), patch.object(v2_trainer, 'save_checkpoint', side_effect=record):
+            self.tool.build(**self.arguments(self.root / 'observed-save', 'law_calculator', 'declared'))
+        plan = self.plan('law_calculator')
+        self.assertEqual(seen, [(plan.set_source, plan.mechanics_revision, None, None)])
+        self.assertEqual(seen, [(DEC, REV, None, None)])
+
+    def runtime(self, plan, **declared):
+        from pokezero import v2_trainer
+        return v2_trainer.create(plan.model, plan.loss, plan.train, enable_v5=True, device='cpu',
+                                 self_moves=plan.self_moves, **declared)
+
+    def test_the_save_refuses_another_source_revision_or_an_addition_for_the_initializer(self):
+        """A runtime created as the initializer (source and revision only) saves only with exactly that pre-layer
+        declaration: another revision, another source, the plan's law or its commitment, or none at all refuse."""
+        from pokezero import v2_trainer
+        plan = self.plan('law_calculator'); saves = self.root / 'saves-initializer'; saves.mkdir()
+        with self.patched():
+            trainer = self.runtime(plan, **DECLARED)
+            for index, declaration in enumerate(((DEC, '0' * 40, None, None), ('sets-other', REV, None, None),
+                                                 (DEC, REV, LAW, None), (DEC, REV, None, CALC), (DEC, REV, LAW, CALC),
+                                                 None)):
+                with self.subTest(declaration=declaration), self.assertRaises(ValueError) as caught:
+                    v2_trainer.save_checkpoint(saves / f'{index}.pt', trainer, run_declaration=declaration)
+                self.assertIn('checkpoint save', str(caught.exception))
+                self.assertFalse((saves / f'{index}.pt').exists())
+
+    def test_a_declared_runtime_carrying_the_law_cannot_be_saved_as_the_initializer(self):
+        """A December runtime created with the plan's law (as the training run creates it) refuses the pre-layer
+        declaration and refuses to be saved without a declaration: a trained declared save cannot take the
+        initializer's path."""
+        from pokezero import v2_trainer
+        plan = self.plan('law_calculator'); saves = self.root / 'saves-trained'; saves.mkdir()
+        with self.patched():
+            trainer = self.runtime(plan, **DECLARED, set_posterior_law=LAW)
+            for index, declaration in enumerate(((DEC, REV, None, None), None)):
+                with self.subTest(declaration=declaration), self.assertRaises(ValueError) as caught:
+                    v2_trainer.save_checkpoint(saves / f'{index}.pt', trainer, run_declaration=declaration)
+                self.assertIn('checkpoint save', str(caught.exception))
+                self.assertFalse((saves / f'{index}.pt').exists())
 
 
 if __name__ == '__main__':

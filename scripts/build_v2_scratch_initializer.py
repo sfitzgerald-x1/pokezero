@@ -241,7 +241,12 @@ def build(*, declaration, declaration_sha256, runtime, runtime_sha256, arm=None,
     store = v5_run.Store(out, plan)   # refuses a non-empty run root (FileExistsError) before anything is written
     path = store.path / CHECKPOINT
     path.parent.mkdir()
-    receipt = v2_trainer.save_checkpoint(path, trainer)
+    # A declared initializer is saved against the ADMITTED PLAN's set source and mechanics revision and its explicit
+    # pre-layer state (no law, no calculator), derived here from the plan, never read back from the runtime. The
+    # plan's full declaration (law and commitment) stays in the run's manifest and journal; the export below admits
+    # the missing layers only through the store's own proof.
+    saved = {} if not declared else dict(run_declaration=(plan.set_source, plan.mechanics_revision, None, None))
+    receipt = v2_trainer.save_checkpoint(path, trainer, **saved)
     del trainer
     path.chmod(0o444)
     checkpoint = dict(iteration=-1, path=CHECKPOINT, sha256=receipt['sha256'], steps=0, rows=0,
