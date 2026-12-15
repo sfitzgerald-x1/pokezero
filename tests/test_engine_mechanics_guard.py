@@ -1409,7 +1409,7 @@ class ContractSimulatorRevisionReplayTests(unittest.TestCase):
         from pokezero.showdown import V4_REPLAY_OBSERVATION_SPEC
         masks = contract.encoder_masks()
         masks['opponent_tendency_stats_block'] = masks.pop('stats_block')
-        if contract.set_source is not None and hasattr(local_showdown, 'DeclaredSourceConfig'):
+        if contract.set_source is not None:
             tables, checkout, dec_root = cls._declared_dec_inputs(contract)
             return local_showdown.DeclaredSourceConfig(
                 showdown_root=dec_root,
@@ -1481,7 +1481,7 @@ class ContractSimulatorRevisionReplayTests(unittest.TestCase):
 
         def _make(contract, vocab, src, checkout_rev):
             cfg = self._build_python_backend_config(contract, root='/sim', vocab=vocab)
-            if hasattr(local_showdown, 'DeclaredSourceConfig') and isinstance(cfg, local_showdown.DeclaredSourceConfig):
+            if isinstance(cfg, local_showdown.DeclaredSourceConfig):
                 with mock.patch.object(local_showdown, 'checkout_simulator_revision', return_value=checkout_rev):
                     return PythonBackend(contract, config=cfg, battle_id='b1', owner='p1', stream_id=0)
             with (mock.patch('pokezero.live_protocol_actor._vocab_sha', return_value=contract.category_vocab_sha256),
@@ -1518,19 +1518,18 @@ class ContractSimulatorRevisionReplayTests(unittest.TestCase):
                 _make(april, april_vocab, april_src, None)
             self.assertIn('SIMULATOR_REVISION_UNREADABLE', str(caught.exception))
 
-        if hasattr(local_showdown, 'DeclaredSourceConfig'):
-            with self.subTest(case='dec_contract_plain_local_config'):
-                from pokezero.observation import ObservationFeatureMasks
-                from pokezero.showdown import V4_REPLAY_OBSERVATION_SPEC
-                masks = dec.encoder_masks()
-                masks['opponent_tendency_stats_block'] = masks.pop('stats_block')
-                plain_cfg = local_showdown.LocalShowdownConfig(
-                    showdown_root='/sim', observation_spec=V4_REPLAY_OBSERVATION_SPEC,
-                    category_vocab=dec_vocab, feature_masks=ObservationFeatureMasks(**masks),
-                    set_belief_source=True,
-                )
-                with self.assertRaises(ss.SetSourceError):
-                    PythonBackend(dec, config=plain_cfg, battle_id='b1', owner='p1', stream_id=0)
+        with self.subTest(case='dec_contract_plain_local_config'):
+            from pokezero.observation import ObservationFeatureMasks
+            from pokezero.showdown import V4_REPLAY_OBSERVATION_SPEC
+            masks = dec.encoder_masks()
+            masks['opponent_tendency_stats_block'] = masks.pop('stats_block')
+            plain_cfg = local_showdown.LocalShowdownConfig(
+                showdown_root='/sim', observation_spec=V4_REPLAY_OBSERVATION_SPEC,
+                category_vocab=dec_vocab, feature_masks=ObservationFeatureMasks(**masks),
+                set_belief_source=True,
+            )
+            with self.assertRaises(ss.SetSourceError):
+                PythonBackend(dec, config=plain_cfg, battle_id='b1', owner='p1', stream_id=0)
 
     def test_python_backend_dual_revision_sleep_talk_pressure_parity(self):
         """Replay N35's Sleep Talk/Pressure fixture through PythonBackend under both April and
@@ -1550,7 +1549,7 @@ class ContractSimulatorRevisionReplayTests(unittest.TestCase):
             vocab = NS(tokens=('pad',), oov_buckets=0, aliases={}, size=contract.categorical_vocab_size)
             src = NS(metadata=NS(source_hash=contract.belief_set_source_hash), summarize=lambda **kw: None)
             cfg = self._build_python_backend_config(contract, root=f'/sim-{revision[:8]}', vocab=vocab)
-            if hasattr(local_showdown, 'DeclaredSourceConfig') and isinstance(cfg, local_showdown.DeclaredSourceConfig):
+            if isinstance(cfg, local_showdown.DeclaredSourceConfig):
                 pb = PythonBackend(contract, config=cfg, battle_id='st-pressure', owner='p1', stream_id=0)
                 self.assertEqual(pb.env._simulator_revision, revision)
                 self.assertEqual(pb.env._belief_engine.simulator_revision, revision)
