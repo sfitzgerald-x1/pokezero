@@ -1507,29 +1507,16 @@ class ContractSimulatorRevisionReplayTests(unittest.TestCase):
             self.assertIn(DEC_REV, str(caught.exception))
 
         with self.subTest(case='dec_contract_april_checkout'):
-            if hasattr(local_showdown, '_require_verified_revision'):
-                with self.assertRaises(local_showdown.LocalShowdownError) as caught:
-                    _make(dec, dec_vocab, dec_src, APRIL_REV)
-                self.assertIn('SIMULATOR_REVISION_UNVERIFIED', str(caught.exception))
-                self.assertIn(APRIL_REV, str(caught.exception))
-                self.assertIn(DEC_REV, str(caught.exception))
-            elif hasattr(local_showdown, 'DeclaredSourceConfig'):
-                with self.assertRaises(ss.SetSourceError) as caught:
-                    _make(dec, dec_vocab, dec_src, APRIL_REV)
-                self.assertIn(APRIL_REV, str(caught.exception))
-                self.assertIn(DEC_REV, str(caught.exception))
-            else:
-                with self.assertRaises(SimulatorRevisionError):
-                    _make(dec, dec_vocab, dec_src, APRIL_REV)
+            with self.assertRaises(local_showdown.LocalShowdownError) as caught:
+                _make(dec, dec_vocab, dec_src, APRIL_REV)
+            self.assertIn('SIMULATOR_REVISION_UNVERIFIED', str(caught.exception))
+            self.assertIn(APRIL_REV, str(caught.exception))
+            self.assertIn(DEC_REV, str(caught.exception))
 
         with self.subTest(case='april_contract_missing_revision'):
-            if hasattr(local_showdown, 'require_checkout_simulator_revision'):
-                with self.assertRaises(local_showdown.LocalShowdownError) as caught:
-                    _make(april, april_vocab, april_src, None)
-                self.assertIn('SIMULATOR_REVISION_UNREADABLE', str(caught.exception))
-            else:
-                with self.assertRaises(SimulatorRevisionError):
-                    _make(april, april_vocab, april_src, None)
+            with self.assertRaises(local_showdown.LocalShowdownError) as caught:
+                _make(april, april_vocab, april_src, None)
+            self.assertIn('SIMULATOR_REVISION_UNREADABLE', str(caught.exception))
 
         if hasattr(local_showdown, 'DeclaredSourceConfig'):
             with self.subTest(case='dec_contract_plain_local_config'):
