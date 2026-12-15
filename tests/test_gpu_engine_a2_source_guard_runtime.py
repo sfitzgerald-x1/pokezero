@@ -102,8 +102,10 @@ class WitnessRuntimeTests(unittest.TestCase):
                 self.assertTrue(detail['runtime_diff'])
 
     def test_unit_identity_selects_witnesses_strictly_by_role(self):
-        pop_unit = SimpleNamespace(role='population', branch='FORCE_SWITCH', context='-', assignment=())
-        wit_unit = SimpleNamespace(role='witness', branch='FORCE_SWITCH', context='-', assignment=())
+        from collections import namedtuple
+        UnitId = namedtuple('UnitId', ('role', 'branch', 'context', 'assignment'))
+        pop_unit = UnitId('population', 'FORCE_SWITCH', '-', ())
+        wit_unit = UnitId('witness', 'FORCE_SWITCH', '-', ())
         outcomes = {
             pop_unit: {'outcome': 'REACHED', 'setup': 0, 'seed': [9], 'recording_sha256': 'b' * 64},
             wit_unit: {'outcome': 'REACHED', 'setup': 0, 'seed': [1, 2, 3, 4], 'recording_sha256': 'a' * 64},
