@@ -706,8 +706,12 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
         checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks(), **extra)
     v4_encoder.check_catalog(catalog)
     if source is real:
-        labels_vocab = LabelVocabulary.from_public_source(real, move_ids=tuple(catalog.moves.names[1:]),
-                                                          expected_source_hash=real.metadata.source_hash)
+        # The lineage's own label vocabulary (set_source.label_vocabulary; registered sets-24c80eef b655b397…), the
+        # one a production model configuration carries, never one rebuilt over the catalog's whole move axis.
+        from pokezero import set_source as _set_source
+        labels_vocab = _set_source.label_vocabulary(real, expected_source_hash=real.metadata.source_hash)
+        if _set_source.name_of_label_vocabulary(labels_vocab.sha256) is None:
+            raise ValueError(f'label vocabulary {labels_vocab.sha256} is no registered lineage\'s')
     else:
         # A witness run's label namespace is its literal source's (the v5 adapter binds labels to the catalog's own
         # source); the same census the public-source constructor reads, without its 16-hex public-hash check.
