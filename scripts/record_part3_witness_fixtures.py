@@ -203,9 +203,16 @@ HAND_WRITTEN = ('gen3-sets-grudge-positive.json',)   # the census query's positi
 
 
 def generated(folder):
-    """The files this script owns in ``folder``: every JSON file except the hand-written ones."""
+    """Every JSON file in ``folder`` except the hand-written ones (the generator's own output folder)."""
     return sorted(p.name for p in Path(folder).iterdir()
                   if p.is_file() and p.suffix == '.json' and p.name not in HAND_WRITTEN)
+
+
+def owned(folder, made):
+    """The files this script owns in the shared fixture folder: the ones it produces, and any other that names it
+    (a stale output of this script). Other parts' witness fixtures in the same folder are never touched or checked."""
+    return sorted(name for name in generated(folder)
+                  if name in made or SCRIPT in (Path(folder) / name).read_text(encoding='utf-8', errors='replace'))
 
 
 def main(argv=None):
@@ -217,14 +224,15 @@ def main(argv=None):
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
         record(out)
+        made = generated(out)
         if args.write:
-            for name in generated(FIXTURES):
+            for name in owned(FIXTURES, made):
                 (FIXTURES / name).unlink()
-            for name in generated(out):
+            for name in made:
                 shutil.copyfile(out / name, FIXTURES / name)
-            print(json.dumps({name: _sha(FIXTURES / name) for name in generated(FIXTURES)}, indent=1))
+            print(json.dumps({name: _sha(FIXTURES / name) for name in made}, indent=1))
             return 0
-        made, kept = generated(out), generated(FIXTURES)
+        kept = owned(FIXTURES, made)
         problems = [f'missing from the tree: {n}' for n in sorted(set(made) - set(kept))]
         problems += [f'not produced by the generator: {n}' for n in sorted(set(kept) - set(made))]
         problems += [f'bytes differ: {n}' for n in sorted(set(made) & set(kept))
