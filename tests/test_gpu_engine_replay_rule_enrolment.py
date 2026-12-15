@@ -491,6 +491,26 @@ def _empty_extras_site(charge, view):
     return {'pp': view['caller_pp'] - charge, 'extras': np.empty((0, 4))}
 
 
+def _empty_rows_site(charge, view):
+    """A counterexample: an output of shape (2 + charge, 0); the revisions differ in shape but no element exists."""
+    import numpy as np
+    return np.zeros((2 + charge, 0), dtype=np.int32)
+
+
+def _masked_site(charge, view):
+    """A counterexample: a masked output, whose mask conversion would silently drop."""
+    import numpy as np
+    return np.ma.array([view['caller_pp'] - charge], mask=[True])
+
+
+def _raw_observe(result):
+    return {'queued': result['queued']}
+
+
+def _empty_runner(count):
+    return {'queued': [], 'count': count}
+
+
 def _constant_array_site(charge, view):
     """A counterexample: an independent constant numeric output."""
     import numpy as np
@@ -1100,6 +1120,18 @@ class WireFoldHelperTests(_Isolated):
         with self.assertRaisesRegex(witness.WitnessError, 'site gives'):
             self.wire(callable=SELF_MODULE + '._constant_array_site', expected=expected)
 
+    def test_empty_or_masked_outputs_earn_no_credit(self):
+        # Counterexamples, through the wire-fold helper: an output with no element, matched by expected outputs of
+        # the same shapes; and a masked output against the unmasked expected values.
+        import numpy as np
+        expected = {r: np.zeros((2 + _upstream_charge(rr.described_rules(r)), 0), dtype=np.int32)
+                    for r in rr.DESCRIBED_REVISIONS}
+        with self.assertRaisesRegex(witness.WitnessError, 'empty evidence'):
+            self.wire(callable=SELF_MODULE + '._empty_rows_site', expected=expected)
+        expected = {r: [10 - _upstream_charge(rr.described_rules(r))] for r in rr.DESCRIBED_REVISIONS}
+        with self.assertRaisesRegex(witness.WitnessError, 'not an admitted'):
+            self.wire(callable=SELF_MODULE + '._masked_site', expected=expected)
+
     def test_a_bool_key_is_not_an_int_key(self):
         # A counterexample, through the wire-fold helper: expected {True: n}, the site gives {1: n}.
         expected = {r: {True: 10 - _upstream_charge(rr.described_rules(r))} for r in rr.DESCRIBED_REVISIONS}
@@ -1397,59 +1429,84 @@ class RosterTests(_KernelFixture):
         self.assertEqual(succeeded, set())
         self.assertIn('expected_failures', problems)
 
+    def test_empty_evidence_earns_no_roster_credit(self):
+        # Through the roster: a kernel witness whose recorded and observed consequences are both empty.
+        from unittest import mock
+        from tests import replay_rule_enrolment as table
+        sha = self.kernel_scenario('empty_outcome.json', 2, [], ['|replace|p2a'])
+        witness.register_runner(FIELD, 'empty', _empty_runner)
+        witness.register_observation(FIELD, 'raw', _raw_observe, keys=('queued',), control='control.json',
+                                     control_sha256=self.control)
+        value = getattr(rr.engine_rules(), FIELD)
+        patcher = mock.patch.dict(table.KERNEL_WITNESSES, {FIELD: ('empty_outcome.json', sha, value)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        test_id = self._kernel_case(scenario='empty_outcome.json', sha256=sha, observe='raw', runner='empty')
+        _, succeeded, problems = witness.run_roster([test_id])
+        self.assertEqual(succeeded, set())
+        self.assertIn('empty evidence', problems['failures'][test_id])
+
     def test_duplicates_are_refused(self):
         test_id = self._kernel_case()
         _, _, problems = witness.run_roster([test_id, test_id])
         self.assertIn('duplicates', problems)
 
 
+def _category(scalar_type):
+    """The canonical tag of an admitted numpy scalar type, from numpy's own type hierarchy."""
+    import numpy as np
+    if scalar_type is np.bool_:
+        return 'bool'
+    if scalar_type is np.str_:
+        return 'str'
+    if issubclass(scalar_type, (np.integer, np.floating)):
+        return 'num'
+    raise AssertionError(f'no category for {scalar_type}')
+
+
 def _generated_values():
-    """Values covering every production of the equality grammar, nested two levels deep, each with a type-tagged
-    canonical key built alongside it from how it was made (not read back from the value)."""
+    """Values covering every production of the admission grammar, derived from its whitelist and nested two levels
+    deep, each with a type-tagged canonical key built alongside it from how it was made (never read back from the
+    value). Every admitted numpy scalar type appears as a scalar, a 0-d array and arrays of positive and zero size."""
     import numpy as np
 
     def num(v):
         return ('num', v)
-    scalars = [
-        (None, ('none',)),
-        (True, ('bool', True)), (False, ('bool', False)), (np.bool_(True), ('bool', True)),
-        (np.bool_(False), ('bool', False)), (np.array(True), ('bool', True)),
-        (0, num(0)), (1, num(1)), (2, num(2)), (np.int64(1), num(1)), (np.int32(0), num(0)), (np.uint8(2), num(2)),
-        (0.0, num(0)), (1.0, num(1)), (2.5, num(2.5)), (np.float64(1.0), num(1)), (np.float32(2.5), num(2.5)),
-        (np.array(1), num(1)), (np.array(2.5), num(2.5)),
-        ('', ('str', '')), ('1', ('str', '1')), ('a', ('str', 'a')), (np.str_('a'), ('str', 'a')),
-    ]
-    kind_of = {'none': None, 'bool': 'bool', 'num': 'num', 'str': 'str'}
-
-    shapes = [(0,), (3,), (0, 3), (3, 0), (2, 0), (2, 3), (0, 2, 3), (2, 0, 3), (2, 3, 0)]
+    sample = {'bool': (True, ('bool', True)), 'num': (1, num(1)), 'str': ('a', ('str', 'a'))}
+    scalars = [(None, ('none',)), (True, ('bool', True)), (False, ('bool', False)), (0, num(0)), (1, num(1)),
+               (2, num(2)), (0.0, num(0)), (1.0, num(1)), (2.5, num(2.5)), ('', ('str', '')), ('1', ('str', '1')),
+               ('a', ('str', 'a'))]
     arrays, lists = [], []
-    for shape in shapes:
-        size = int(np.prod(shape))
-        made = {
-            'bool': ([i % 2 == 0 for i in range(size)], np.bool_, 'bool', lambda x: ('bool', x)),
-            'int': (list(range(size)), np.int64, 'num', lambda x: num(x)),
-            'float': ([float(i) for i in range(size)], np.float64, 'num', lambda x: num(x)),
-            'half': ([i + 0.5 for i in range(size)], np.float64, 'num', lambda x: num(x)),
-            'str': ([str(i) for i in range(size)], np.str_, 'str', lambda x: ('str', x)),
-        }
-        for name, (flat, dtype, kind, tag) in made.items():
-            array = np.array(flat, dtype=dtype).reshape(shape)
-            key = ('nd', shape, kind, tuple(tag(x) for x in flat))
-            arrays.append((array, key))
-            # The same content as nested lists: shapes with a zero dimension lose what follows it, and an empty
-            # list has no kind.
+    shapes = [(3,), (2, 3), (0,), (2, 0)]
+    for scalar_type in sorted(witness.numpy_scalar_types(), key=lambda t: t.__name__):
+        category = _category(scalar_type)
+        raw, key = sample[category]
+        scalars.append((scalar_type(raw), key))
+        scalars.append((np.array(raw, dtype=scalar_type), key))               # a 0-d array is its scalar
+        for shape in shapes:
+            size = int(np.prod(shape))
+            flat = ([i % 2 == 0 for i in range(size)] if category == 'bool' else
+                    [str(i) for i in range(size)] if category == 'str' else list(range(size)))
+            tag = {'bool': lambda x: ('bool', x), 'str': lambda x: ('str', x), 'num': num}[category]
+            arrays.append((np.array(flat, dtype=scalar_type).reshape(shape),
+                           ('nd', shape, category, tuple(tag(x) for x in flat))))
+    for category, tag in (('bool', lambda x: ('bool', x)), ('num', num), ('str', lambda x: ('str', x))):
+        for shape in shapes:
+            size = int(np.prod(shape))
+            flat = ([i % 2 == 0 for i in range(size)] if category == 'bool' else
+                    [str(i) for i in range(size)] if category == 'str' else list(range(size)))
             if size:
-                lists.append((array.tolist(), key))
-                lists.append((tuple(array.tolist()), key))
+                nested = flat if len(shape) == 1 else [flat[i * shape[1]:(i + 1) * shape[1]] for i in range(shape[0])]
+                key = ('nd', shape, category, tuple(tag(x) for x in flat))
+                lists.append((nested, key))
+                lists.append((tuple(nested), key))
             else:
-                cut = shape[:shape.index(0) + 1]
-                lists.append((array.tolist(), ('nd', cut, None, ())))
-    lists.append(([], ('nd', (0,), None, ())))
-    lists.append(((), ('nd', (0,), None, ())))
+                nested = [] if shape[0] == 0 else [[] for _ in range(shape[0])]
+                lists.append((nested, ('nd', shape[:shape.index(0) + 1], None, ())))
+    kind_of = {'bool': 'bool', 'num': 'num', 'str': 'str'}
 
     def wrap(value, key):
-        """[value]: rectangular when value is a scalar of a kind or itself rectangular, else a plain sequence."""
-        if key[0] in ('bool', 'num', 'str'):
+        if key[0] in kind_of:
             return [value], ('nd', (1,), kind_of[key[0]], (key,))
         if key[0] == 'nd':
             return [value], ('nd', (1,) + key[1], key[2], key[3])
@@ -1458,42 +1515,50 @@ def _generated_values():
     def pair(a, ka, b, kb):
         parts = []
         for k in (ka, kb):
-            if k[0] in ('bool', 'num', 'str'):
+            if k[0] in kind_of:
                 parts.append(((), kind_of[k[0]], (k,)))
             elif k[0] == 'nd':
                 parts.append(k[1:])
             else:
-                parts = None
-                break
-        if parts and parts[0][0] == parts[1][0] and parts[0][1] == parts[1][1]:
+                return [a, b], ('seq', (ka, kb))
+        if parts[0][0] == parts[1][0] and parts[0][1] == parts[1][1]:
             return [a, b], ('nd', (2,) + parts[0][0], parts[0][1], parts[0][2] + parts[1][2])
         return [a, b], ('seq', (ka, kb))
 
-    key_domain = [('a', ('str', 'a')), (1, ('num', 1)), (np.int64(1), ('num', 1)), (0, ('num', 0)),
-                  (True, ('bool', True)), (False, ('bool', False))]
+    key_domain = [('a', ('str', 'a')), (np.str_('a'), ('str', 'a')), (1, num(1)), (np.int64(1), num(1)),
+                  (np.uint8(1), num(1)), (0, num(0)), (True, ('bool', True)), (np.bool_(True), ('bool', True)),
+                  (False, ('bool', False))]
 
-    def mapping(k, kk, value, key):
-        return {k: value}, ('map', frozenset({(kk, key)}))
+    def mapping(*items):
+        return {k: v for k, _, v, _ in items}, ('map', frozenset((kk, key) for _, kk, _, key in items))
 
-    level1 = list(scalars) + arrays + lists
-    for value, key in scalars:
+    level1 = scalars + arrays + lists
+    for value, key in scalars[::2]:
         level1.append(wrap(value, key))
         level1.append(((value,), wrap(value, key)[1]))
         for k, kk in key_domain:
-            level1.append(mapping(k, kk, value, key))
-    for (a, ka), (b, kb) in [(scalars[1], scalars[6]), (scalars[7], scalars[13]), (scalars[0], scalars[7]),
-                             (scalars[20], scalars[21]), (scalars[7], scalars[20])]:
+            level1.append(mapping((k, kk, value, key)))
+    # Mappings with several keys, across key domains.
+    # (1 and True are one Python dict key, so they never share a mapping here.)
+    for (k1, kk1), (k2, kk2) in [(key_domain[0], key_domain[2]), (key_domain[0], key_domain[6]),
+                                 (key_domain[1], key_domain[4]), (key_domain[6], key_domain[5])]:
+        for (v1, c1), (v2, c2) in [(scalars[1], scalars[4]), (scalars[4], scalars[1]), (arrays[0], scalars[11])]:
+            level1.append(mapping((k1, kk1, v1, c1), (k2, kk2, v2, c2)))
+    for (a, ka), (b, kb) in [(scalars[1], scalars[4]), (scalars[4], scalars[7]), (scalars[0], scalars[4]),
+                             (scalars[10], scalars[11]), (scalars[4], scalars[10])]:
         level1.append(pair(a, ka, b, kb))
     level1.append(({}, ('map', frozenset())))
 
     level2 = []
-    seeds = [v for v in level1 if v[1][0] in ('nd', 'seq', 'map')][::3] + arrays
+    seeds = [v for v in level1 if v[1][0] in ('nd', 'seq', 'map')][::4]
     for value, key in seeds:
         level2.append(wrap(value, key))
-        for k, kk in key_domain[:2] + key_domain[4:5]:
-            level2.append(mapping(k, kk, value, key))
-    for (a, ka), (b, kb) in [(arrays[0], arrays[1]), (arrays[5], arrays[6]), (lists[0], arrays[5]),
-                             (arrays[10], arrays[11])]:
+        for k, kk in (key_domain[0], key_domain[2], key_domain[6]):
+            level2.append(mapping((k, kk, value, key)))
+    # A shaped empty extra inside an otherwise substantive record.
+    level2.append(mapping(('pp', ('str', 'pp'), 9, num(9)),
+                          ('extras', ('str', 'extras'), np.empty((0, 3)), ('nd', (0, 3), 'num', ()))))
+    for (a, ka), (b, kb) in [(arrays[0], arrays[1]), (arrays[4], arrays[5]), (lists[0], arrays[0])]:
         level2.append(pair(a, ka, b, kb))
     return level1 + level2
 
@@ -1522,6 +1587,74 @@ class EqualityTests(unittest.TestCase):
         self.assertFalse(witness._same(np.empty((2, 0)), [[], []]))
         self.assertTrue(witness._same(np.empty((2, 0)), np.zeros((2, 0), dtype=np.int64)))
 
+    def test_every_admitted_type_has_representatives(self):
+        # The generator is derived from the whitelist: every admitted numpy scalar type appears as a scalar and as
+        # an array dtype, including unsigned arrays of positive dimension and 0-d str arrays; mappings with several
+        # keys appear too.
+        import numpy as np
+        values = [v for v, _ in _generated_values()]
+        admitted = witness.numpy_scalar_types()
+        as_scalar = {type(v) for v in values if type(v) in admitted}
+        as_array = {v.dtype.type for v in values if type(v) is np.ndarray and v.ndim >= 1 and v.size}
+        as_zero_d = {v.dtype.type for v in values if type(v) is np.ndarray and v.ndim == 0}
+        self.assertEqual((as_scalar, as_array, as_zero_d), (set(admitted), set(admitted), set(admitted)))
+        self.assertTrue({bool, int, float, str, list, tuple, dict, type(None)} <= {type(v) for v in values})
+        self.assertTrue(any(type(v) is dict and len(v) >= 2 for v in values))
+
+    def test_every_numpy_scalar_type_is_admitted_or_refused_by_name(self):
+        # numpy's own registry: each concrete scalar type is admitted (and compares) or refused by name, as a scalar
+        # and as an array dtype.
+        import numpy as np
+        admitted = witness.numpy_scalar_types()
+        registry = set(np.sctypeDict.values())
+        for code in np.typecodes['All']:
+            try:
+                registry.add(np.dtype(code).type)
+            except TypeError:
+                pass
+        self.assertTrue(admitted <= registry)
+        for scalar_type in sorted(registry, key=lambda t: t.__name__):
+            try:
+                array = np.zeros(2, dtype=scalar_type)
+            except (TypeError, ValueError):
+                self.assertNotIn(scalar_type, admitted)     # not constructible as an array: never admitted
+                continue
+            with self.subTest(type=scalar_type.__name__):
+                if scalar_type in admitted:
+                    self.assertTrue(witness._same(array, array.copy()))
+                    self.assertTrue(witness._same(array[0], array[1]))
+                else:
+                    with self.assertRaisesRegex(witness.WitnessError, 'not admitted|not an admitted'):
+                        witness._same(array, array)
+                    if type(array[0]) is scalar_type:
+                        with self.assertRaisesRegex(witness.WitnessError, 'not an admitted'):
+                            witness._same(array[0], array[0])
+
+    def test_every_dtype_kind_is_admitted_or_refused_by_name(self):
+        import numpy as np
+        admitted = witness.numpy_scalar_types()
+        for code in np.typecodes['All']:
+            try:
+                array = np.zeros(1, dtype=code)
+            except (TypeError, ValueError):
+                continue
+            with self.subTest(code=code, kind=array.dtype.kind):
+                if array.dtype.type in admitted:
+                    self.assertTrue(witness._same(array, array.copy()))
+                else:
+                    with self.assertRaisesRegex(witness.WitnessError, 'not admitted'):
+                        witness._same(array, array)
+
+    def test_subclasses_and_extended_floats_are_refused_before_conversion(self):
+        # Counterexamples: a masked array or masked scalar would lose its mask in conversion; long double recursed.
+        import numpy as np
+        for value in (np.ma.array([9], mask=[True]), np.ma.masked, np.ma.array([9]), np.matrix([[1]]),
+                      np.rec.array([(1,)], dtype=[('a', 'i8')]), np.longdouble(1), np.array([1], dtype=np.longdouble),
+                      np.clongdouble(1)):
+            with self.subTest(value=type(value).__name__), \
+                    self.assertRaisesRegex(witness.WitnessError, 'not admitted|not an admitted'):
+                witness._same(value, 0)
+
     def test_values_outside_the_grammar_are_refused_by_name(self):
         import numpy as np
         for value in ({1.5: 1}, {None: 1}, {(1,): 1}, set(), frozenset(), b'x', 1j, float('nan'),
@@ -1548,6 +1681,15 @@ class EmptyEvidenceTests(_KernelFixture):
             with self.subTest(row=row), self.assertRaisesRegex(witness.WitnessError, 'empty'):
                 witness.register_census_query('grudge_source', 'empty', _empty_rows, positive='positive.json',
                                               positive_sha256=sha, expected_row=row)
+
+    def test_evidence_must_hold_a_scalar(self):
+        import numpy as np
+        for value in (np.zeros((2, 0), dtype=np.int32), np.zeros((0,)), [[], []], [], {}, {'a': []}, None,
+                      {'a': np.zeros((0, 3))}, [None]):
+            with self.subTest(value=repr(value)), self.assertRaisesRegex(witness.WitnessError, 'empty'):
+                witness._nonempty(value, 'evidence')
+        # A shaped empty extra inside an otherwise substantive record stays allowed.
+        self.assertIsNone(witness._nonempty({'pp': 9, 'extras': np.empty((0, 3))}, 'evidence'))
 
     def test_empty_expected_outputs_are_refused(self):
         with self.assertRaisesRegex(witness.WitnessError, 'empty'):

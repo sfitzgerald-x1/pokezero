@@ -144,96 +144,130 @@ def _provenance(record, revision, where):
         raise WitnessError(f'{where}: the record is not provenanced as recorded from the {revision[:8]} simulator')
 
 
-def _plain(value):
-    """An array or array scalar as nested Python values (bools stay bools); anything else unchanged."""
-    if isinstance(value, (str, bytes, dict, list, tuple)) or value is None:
-        return value
-    if hasattr(value, '__array__') or type(value).__module__.split('.')[0] in ('numpy', 'jax', 'jaxlib'):
-        import numpy as np
-        return np.asarray(value).tolist()
-    return value
-
-
-# ---- equality ----------------------------------------------------------------------------------------------------
+# ---- admission and equality --------------------------------------------------------------------------------------
 #
-# The values a witness compares, as a grammar. Anything outside it is refused by name; there is no fallback to ==.
+# Evidence (expected and observed outputs, recorded outcomes, rows and keys) is admitted by EXACT TYPE, before any
+# conversion. The admitted types are:
+#   None, bool, int, float, str, list, tuple, dict;
+#   numpy.ndarray of exactly that type (no subclass: a masked array, matrix or record array is refused), of one of
+#     the admitted dtypes below;
+#   the numpy scalar types in NUMPY_SCALAR_TYPES (bool, the signed and unsigned integers, float16/32/64, str).
+# Every other type is refused by name, at any depth. The admitted array dtypes are those whose scalar type is in
+# NUMPY_SCALAR_TYPES; so long double, complex, bytes, void, object, datetime and timedelta arrays are refused.
 #
-#   value   := None | bool | number | str | sequence | mapping | array
-#   bool    := bool, a numpy bool scalar, or a 0-d bool array
-#   number  := int (not bool) or float (not NaN), a numpy integer or float scalar, or a 0-d integer or float array
-#   str     := str, a numpy str scalar, or a 0-d str array
-#   sequence:= list or tuple of values
-#   mapping := dict whose keys are in the key domain, with values
-#   key     := str | int (not bool) | bool, each a distinct domain: the key True never equals the key 1
-#   array   := a numpy (or array-protocol) array of one or more dimensions with dtype kind bool, integer, unsigned,
-#              float or str. It carries its shape and kind.
+# The grammar of admitted values, and their canonical forms (two values are equal exactly when their forms are):
+#   value    := None | bool | number | str | sequence | mapping | array
+#   None     -> ('none',)
+#   bool     -> ('bool', b)          bool, numpy.bool_, or a 0-d bool array
+#   number   -> ('num', n)           int (not bool) or float (not NaN), a numpy integer or float scalar, or a 0-d
+#                                    integer or float array; an int and a float are equal by value
+#   str      -> ('str', s)           str, numpy.str_, or a 0-d str array
+#   mapping  -> ('map', {(key form, value form)})   keys: str, int or bool (or their numpy scalars), three distinct
+#                                    domains, so the key True never equals the key 1
+#   array    -> ('nd', shape, kind, elements)       one or more dimensions; kind 'bool', 'num' or 'str'; elements
+#                                    in row-major order
+#   sequence -> ('nd', shape, kind, elements) when rectangular (every element a scalar of one kind, or every
+#                                    element rectangular with one shape and kind); an empty sequence is
+#                                    ('nd', (0,), None, ()); otherwise ('seq', element forms)
 #
-# Each value has a canonical form, and two values are equal exactly when their canonical forms are:
-#   None -> ('none',); bool -> ('bool', b); number -> ('num', n), so an int and a float are equal by value;
-#   str -> ('str', s); mapping -> ('map', {(key form, value form)}), with key forms ('str', s), ('num', n), ('bool', b);
-#   array -> ('nd', shape, kind, elements), with kind 'bool', 'num' or 'str' and the elements' forms in row-major order.
-#   A sequence is ('nd', shape, kind, elements) when it is rectangular: every element is a scalar of one kind, or
-#   every element is rectangular with one shape and one kind. An empty sequence is ('nd', (0,), None, ()), and its
-#   kind None matches only sequences with no elements at any depth. Otherwise a sequence is ('seq', element forms).
-#   So np.array([1, 2]) equals [1, 2] and (1.0, 2.0); np.empty((0, 3)) equals neither np.empty((0, 4)) nor [];
-#   np.empty((2, 0)) equals neither np.empty((0,)) nor [[], []] (the lists have no kind).
+# Evidence must also be SUBSTANTIVE: its canonical form contains at least one bool, number or str. A top-level
+# array of size 0, an empty or all-empty sequence, an empty mapping and None are not evidence; a shaped empty
+# array inside an otherwise substantive record is.
 
-_ARRAY_KINDS = {'b': 'bool', 'i': 'num', 'u': 'num', 'f': 'num', 'U': 'str'}
+_NUMPY = None
 
 
-def _unsupported(value, why='is not a supported value'):
-    return WitnessError(f'{type(value).__name__} {value!r:.80} {why} (see the equality grammar in replay_rule_witness)')
+def _np():
+    global _NUMPY
+    if _NUMPY is None:
+        import numpy
+        _NUMPY = numpy
+    return _NUMPY
 
 
-def _is_array(value):
-    return (not isinstance(value, (str, bytes, dict, list, tuple)) and value is not None
-            and (hasattr(value, '__array__') or type(value).__module__.split('.')[0] in ('numpy', 'jax', 'jaxlib')))
+def _numpy_scalar_types():
+    np = _np()
+    return frozenset({np.bool_, np.int8, np.int16, np.int32, np.int64, np.longlong, np.intc, np.intp,
+                      np.uint8, np.uint16, np.uint32, np.uint64, np.ulonglong, np.uintc, np.uintp,
+                      np.float16, np.float32, np.float64, np.str_})
+
+
+NUMPY_SCALAR_TYPES = None           # filled on first use (numpy is imported lazily)
+PY_TYPES = (type(None), bool, int, float, str, list, tuple, dict)
+
+
+def numpy_scalar_types():
+    global NUMPY_SCALAR_TYPES
+    if NUMPY_SCALAR_TYPES is None:
+        NUMPY_SCALAR_TYPES = _numpy_scalar_types()
+    return NUMPY_SCALAR_TYPES
+
+
+def _unsupported(value, why='is not an admitted evidence type'):
+    return WitnessError(f'{type(value).__module__}.{type(value).__name__} {value!r:.80} {why} '
+                        f'(see the admission and equality grammar in replay_rule_witness)')
+
+
+def _scalar_form(value):
+    """The form of an admitted numpy scalar, converted by its exact type (never through .item())."""
+    np = _np()
+    if type(value) is np.bool_:
+        return ('bool', bool(value))
+    if issubclass(type(value), np.integer):
+        return ('num', int(value))
+    if issubclass(type(value), np.floating):
+        number = float(value)
+        if number != number:
+            raise _unsupported(value, 'is NaN, which no recording can match')
+        return ('num', number)
+    return ('str', str(value))
 
 
 def _canon(value):
-    """The canonical form of a value in the grammar above; anything else is refused."""
+    """The canonical form of an admitted value; anything else is refused by name, before any conversion."""
+    kind = type(value)
     if value is None:
         return ('none',)
-    if isinstance(value, bool):
+    if kind is bool:
         return ('bool', value)
-    if isinstance(value, str):
-        return ('str', str(value))
-    if isinstance(value, int):
-        return ('num', int(value))
-    if isinstance(value, float):
+    if kind is int:
+        return ('num', value)
+    if kind is float:
         if value != value:
             raise _unsupported(value, 'is NaN, which no recording can match')
-        return ('num', float(value))
-    if isinstance(value, dict):
+        return ('num', value)
+    if kind is str:
+        return ('str', value)
+    if kind is dict:
         return ('map', frozenset((_key_form(k), _canon(v)) for k, v in value.items()))
-    if isinstance(value, (list, tuple)):
+    if kind is list or kind is tuple:
         nd = _sequence_nd(value)
         return ('nd',) + nd if nd is not None else ('seq', tuple(_canon(x) for x in value))
-    if _is_array(value):
-        import numpy as np
-        array = np.asarray(value)
-        kind = _ARRAY_KINDS.get(array.dtype.kind)
-        if kind is None:
-            raise _unsupported(value, f'has dtype {array.dtype}, outside bool, integer, float and str')
-        if array.ndim == 0:
-            return _canon(array.item())
-        return ('nd', tuple(array.shape), kind, tuple(_canon(x) for x in array.reshape(-1).tolist()))
+    np = _np()
+    if kind is np.ndarray:
+        scalar = value.dtype.type
+        if scalar not in numpy_scalar_types():
+            raise _unsupported(value, f'has dtype {value.dtype}, which is not admitted')
+        form = 'bool' if scalar is np.bool_ else 'str' if scalar is np.str_ else 'num'
+        if value.ndim == 0:
+            return _scalar_form(value[()])
+        return ('nd', tuple(value.shape), form, tuple(_scalar_form(x) for x in value.reshape(-1)))
+    if kind in numpy_scalar_types():
+        return _scalar_form(value)
     raise _unsupported(value)
 
 
 def _key_form(key):
-    if isinstance(key, bool):
+    kind = type(key)
+    if kind is bool:
         return ('bool', key)
-    if isinstance(key, str):
-        return ('str', str(key))
-    if isinstance(key, int):
-        return ('num', int(key))
-    if _is_array(key):
-        import numpy as np
-        array = np.asarray(key)
-        if array.ndim == 0 and array.dtype.kind in 'biuU':
-            return _key_form(array.item())
-    raise _unsupported(key, 'is not a supported mapping key (str, int or bool)')
+    if kind is str:
+        return ('str', key)
+    if kind is int:
+        return ('num', key)
+    if kind in numpy_scalar_types():
+        return _scalar_form(key)
+    raise _unsupported(key, 'is not an admitted mapping key (str, int or bool)')
 
 
 def _sequence_nd(value):
@@ -255,29 +289,45 @@ def _sequence_nd(value):
 
 
 def _same(a, b):
-    """Equality over the grammar above: the two canonical forms are equal. A value outside the grammar is refused."""
+    """Equality over the grammar above: the two canonical forms are equal. A value outside it is refused by name."""
     return _canon(a) == _canon(b)
 
 
+def _has_scalar(form):
+    tag = form[0]
+    if tag in ('bool', 'num', 'str'):
+        return True
+    if tag == 'nd':
+        return len(form[3]) > 0
+    if tag == 'seq':
+        return any(_has_scalar(f) for f in form[1])
+    if tag == 'map':
+        return any(_has_scalar(f) for _, f in form[1])
+    return False
+
+
 def _nonempty(value, where, identifying=False):
-    """Refuse None, an empty string and an empty container; with identifying, anywhere inside as well."""
-    def empty(v):
-        return v is None or (isinstance(v, (str, bytes, dict, list, tuple, set, frozenset)) and len(v) == 0)
-    if empty(_plain(value)):
-        raise WitnessError(f'{where} is empty')
+    """Admit the value and require it to be substantive (a bool, number or str somewhere in its canonical form).
+    With identifying, no part of it may be None, an empty string or empty (a row that identifies something)."""
+    form = _canon(value)
+    if not _has_scalar(form):
+        raise WitnessError(f'{where} is empty evidence: no bool, number or str in it ({value!r:.80})')
     if identifying:
-        def walk(v):
-            v = _plain(v)
-            if empty(v):
+        def walk(f):
+            tag = f[0]
+            if tag == 'none' or f == ('str', '') or (tag == 'nd' and not f[3]) or (tag in ('seq', 'map') and not f[1]):
                 raise WitnessError(f'{where} has an empty part and does not identify anything: {value!r}')
-            if isinstance(v, dict):
-                for k, x in v.items():
+            if tag == 'nd':
+                for e in f[3]:
+                    walk(e)
+            elif tag == 'seq':
+                for e in f[1]:
+                    walk(e)
+            elif tag == 'map':
+                for k, e in f[1]:
                     walk(k)
-                    walk(x)
-            elif isinstance(v, (list, tuple)):
-                for x in v:
-                    walk(x)
-        walk(value)
+                    walk(e)
+        walk(form)
 
 
 def _call(function, inputs):
@@ -432,6 +482,8 @@ def _kernel(field, scenario, sha256, runner, observe, activation):
         if key not in observed or key not in truth or not _same(observed[key], truth[key]):
             raise WitnessError(f'{field}: the engine gives {key}={observed.get(key)!r}, the simulator recorded '
                                f'{truth.get(key)!r}')
+    _nonempty({key: truth[key] for key in keys}, f'{field}: the recorded consequences')
+    _nonempty({key: observed[key] for key in keys}, f'{field}: the observed consequences')
     _observation_control(field, run, observation, [truth], [observed])
 
 
@@ -450,6 +502,8 @@ def _observation_control(field, run, observation, outcomes, observed_outcomes):
             raise WitnessError(f'{field}: the observation control lacks {key} on one side')
         if not _same(control_observed[key], control_truth[key]):
             raise WitnessError(f'{field}: the observation does not reproduce its control scenario\'s recorded outcome')
+    _nonempty({key: control_truth[key] for key in keys}, f'{field}: the control\'s recorded consequences')
+    _nonempty({key: control_observed[key] for key in keys}, f'{field}: the control\'s observed consequences')
     if not any(any(not _same(control_truth[key], outcome[key]) for key in keys)
                and any(not _same(control_observed[key], seen[key]) for key in keys)
                for outcome, seen in zip(outcomes, observed_outcomes)):
@@ -574,11 +628,13 @@ def _coincident(field, cases, controls, runner, observe, proof, proof_sha256, so
             if key not in observed or key not in outcomes[successor] or not _same(observed[key], outcomes[successor][key]):
                 raise WitnessError(f'{field}: on {name} the engine gives {key}={observed.get(key)!r}, the '
                                    f'{successor[:8]} simulator recorded {outcomes[successor].get(key)!r}')
+        _nonempty({key: observed[key] for key in keys}, f'{field}: the observed consequences on {name}')
         # (ii) both simulators' recordings coincide on the rule's consequences.
         for key in keys:
             if key not in outcomes[rr.CHAMPION_REVISION] or not _same(outcomes[rr.CHAMPION_REVISION][key],
                                                                        outcomes[successor][key]):
                 raise WitnessError(f'{field}: on {name} the two simulators differ on {key}')
+        _nonempty({key: outcomes[successor][key] for key in keys}, f'{field}: the recorded consequences on {name}')
     # The observation's own control runs as for any kernel witness.
     _observation_control(field, run, observation, successor_outcomes, observed_outcomes)
     # (iii) the same comparison sees a difference on cases that differ for other rules: every key on both sides,
@@ -640,6 +696,8 @@ def _invariant(site, callable, scenario, sha256, build, view, expected, control,
     if _same(raws[0], raws[1]):
         raise WitnessError(f'{site}: the recorded simulator outcomes do not discriminate the revisions')
     outputs = [viewer(_call(fn, builder(copy.deepcopy(records[r]['inputs'])))) for r in rr.DESCRIBED_REVISIONS]
+    for r, output in zip(rr.DESCRIBED_REVISIONS, outputs):
+        _nonempty(output, f'{site}: the site\'s output at {r[:8]}')
     if not _same(outputs[0], outputs[1]):
         raise WitnessError(f'{site}: the site differs between the revisions')
     if not _same(outputs[0], expected):
@@ -653,6 +711,7 @@ def _invariant(site, callable, scenario, sha256, build, view, expected, control,
     if _same(control_expected, expected):
         raise WitnessError(f'{site}: the positive control expects no change')
     got = viewer(_call(fn, builder(copy.deepcopy(control_record['inputs']))))
+    _nonempty(got, f'{site}: the positive control\'s output')
     if not _same(got, control_expected):
         raise WitnessError(f'{site}: the positive control gives {got!r}, expected {control_expected!r}')
 
@@ -765,6 +824,7 @@ def _wire_end_to_end(site, callable, upstream, upstream_callable, field, decisio
                                f'value is expected') from raised
         else:
             got = viewer(output)                         # the view runs outside the production call
+            _nonempty(got, f'{site}: the site\'s output at {r[:8]}')
             if not _same(got, expected[r]):
                 raise WitnessError(f'{site}: at {r[:8]} the site gives {got!r}, expected {expected[r]!r}')
 
@@ -847,7 +907,9 @@ def _wire(site, callable, upstream, upstream_callable, field, decision, view, ex
             a.insert(decision, made)
         else:
             kw[decision] = made
-        observed[r] = ('value', made, viewer(fn(*a, **kw)))
+        got = viewer(fn(*a, **kw))
+        _nonempty(got, f'{site}: the site\'s output at {r[:8]}')
+        observed[r] = ('value', made, got)
     values = [observed[r][1] for r in rr.DESCRIBED_REVISIONS if observed[r][0] == 'value']
     if len(values) == 2 and _same(*values):
         raise WitnessError(f'{upstream}: the upstream decision does not change with the rule')
