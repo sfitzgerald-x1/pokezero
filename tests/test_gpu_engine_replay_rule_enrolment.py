@@ -317,25 +317,25 @@ EXPECTED_WIRE_ROUTE_ROWS = {
 EXPECTED_WIRE_DIRECT_SPECS = {
     ('sleep_skipped_time_refund', 'gpu_engine/public_context.py'): {
         'upstream_static_params': ('species_catalog', 'vocabulary'),
-        'site_static_params': ('source', 'abilities', 'field_catalog', 'active_catalog',
+        'site_static_params': ('source', 'abilities', 'items', 'field_catalog', 'active_catalog',
                                'type_catalog', 'source_tables', 'species_catalog',
                                'refresh_tables', 'lifecycle_tables'),
-        'site_binding_params': ('moves', 'items'),
+        'site_binding_params': ('moves',),
         'proxy_paths': (),
         'key_projections': {},
     },
     ('entry_ability_after_hazard_ko', 'gpu_engine/public_context.py'): {
         'upstream_static_params': ('source', 'species', 'abilities'),
-        'site_static_params': ('source', 'abilities', 'field_catalog', 'active_catalog',
+        'site_static_params': ('source', 'abilities', 'items', 'field_catalog', 'active_catalog',
                                'type_catalog', 'source_tables', 'refresh_tables',
-                               'lifecycle_tables', 'sleep_tables', 'tendency_tables'),
-        'site_binding_params': ('moves', 'items'),
+                               'lifecycle_tables', 'tendency_tables'),
+        'site_binding_params': ('moves', 'sleep_tables'),
         'proxy_paths': (),
         'key_projections': {},
     },
     ('knocked_off_item', 'gpu_engine/public_context.py'): {
         'upstream_static_params': ('source', 'abilities', 'vocabulary'),
-        'site_static_params': ('source', 'abilities', 'field_catalog', 'active_catalog',
+        'site_static_params': ('source', 'abilities', 'items', 'field_catalog', 'active_catalog',
                                'type_catalog', 'source_tables', 'refresh_tables',
                                'lifecycle_tables'),
         'site_binding_params': ('moves',),
@@ -5814,6 +5814,56 @@ def _direct_build_binding(inputs, compiled_binding):
     return {'moves': {'rules': compiled_binding}}
 
 
+def _direct_entry_upstream(source, species, abilities, *, rules):
+    return int(species.ids['snorlax']) + (1 if rules.entry_ability_after_hazard_ko != rr.described_rules(rr.CHAMPION_REVISION).entry_ability_after_hazard_ko else 0)
+
+
+def _direct_entry_site(source, abilities, items, moves, sleep_tables, *, switch_tables):
+    if sleep_tables['rules'] is not moves['rules']:
+        raise ValueError('sleep_tables.rules must match moves.device.rules')
+    return {'entry_code': int(switch_tables) + int(items.ids['leftovers'])
+            + int(sleep_tables['rules'].revision != rr.CHAMPION_REVISION)}
+
+
+def _direct_entry_build_static(inputs):
+    from types import MappingProxyType
+    import jax.numpy as jnp
+    from gpu_engine import public_belief, public_items, public_team
+    from pokezero.category_vocab import CategoryVocabulary
+    if 'entry_static' not in _DIRECT_STATIC_HOLD:
+        src = public_belief.SourceTables(
+            source_hash='a' * 64, species_names=('', 'Snorlax'),
+            species_ids=MappingProxyType({'snorlax': 1}),
+            predicate_ids=MappingProxyType({('item', 'leftovers'): 1, ('item', 'choiceband'): 2}),
+            variants=((),),
+            device=public_belief.DeviceTables(
+                jnp.zeros((2, 2), jnp.uint32), jnp.zeros((3, 2, 2), jnp.uint32),
+                jnp.ones((2, 1), bool), jnp.arange(1, 9, dtype=jnp.uint32)),
+        )
+        cat_vocab = CategoryVocabulary(tokens=('belief:possible_item:leftovers', 'belief:possible_item:choiceband'))
+        item_cat = public_items.compile_items(src, cat_vocab, item_names=('leftovers', 'choiceband'))
+        sp_cat = public_team.PublicSpeciesCatalog(
+            names=('', 'Snorlax'), ids=MappingProxyType({'snorlax': 1}), device=None)
+        _DIRECT_STATIC_HOLD['entry_static'] = (src, sp_cat, {'pressure': 1}, item_cat)
+    src, sp_cat, ab_cat, item_cat = _DIRECT_STATIC_HOLD['entry_static']
+    return {'upstream': {'source': src, 'species': sp_cat, 'abilities': ab_cat},
+            'site': {'source': src, 'abilities': ab_cat, 'items': item_cat}}
+
+
+def _direct_entry_build_binding(inputs, compiled_binding):
+    import jax.numpy as jnp
+    from gpu_engine import public_sleep, replay_rules_device as rd
+    st = public_sleep.SleepTables(
+        jnp.arange(1, 9, dtype=jnp.uint32), jnp.arange(1, 9, dtype=jnp.uint32),
+        jnp.arange(1, 9, dtype=jnp.uint32), jnp.asarray(2, jnp.int32),
+    )
+    other_rev = rr.SUCCESSOR_REVISION if compiled_binding.revision == rr.CHAMPION_REVISION else rr.CHAMPION_REVISION
+    other_compiled = rd.compiled(rr.described_rules(other_rev))
+    sleep_rules = other_compiled if inputs.get('mix_sleep_rules') else compiled_binding
+    moves_rules = other_compiled if inputs.get('mix_moves_rules') else compiled_binding
+    return {'moves': {'rules': moves_rules}, 'sleep_tables': {'tables': st, 'rules': sleep_rules}}
+
+
 class ClosedInventoryPreflightTests(_Isolated):
     """Required mechanical preflight over EVERY row of EVERY closed witness inventory on real production inputs:
     exact roster coverage, decorator-time freezing + execution-time copy/canonicalisation/static/binding/proxy/swap
@@ -5827,9 +5877,11 @@ class ClosedInventoryPreflightTests(_Isolated):
         from gpu_engine import (
             device_public_worlds, engine_device_public_hooks as hooks,
             engine_device_trackers as trackers_mod, phase_d_transform as pdt,
-            public_abilities, public_team, replay_rules_device as rd, v4_encoder,
+            public_abilities, public_belief, public_items, public_sleep, public_team,
+            replay_rules_device as rd, v4_encoder,
         )
         from pokezero import showdown as sd
+        from pokezero.category_vocab import CategoryVocabulary
         from pokezero.v5_contract import DecisionAddress
         rev_a, rev_b = rr.DESCRIBED_REVISIONS
         comp_a = rd.compiled(rr.described_rules(rev_a))
@@ -5838,7 +5890,7 @@ class ClosedInventoryPreflightTests(_Isolated):
         word_b = jnp.asarray([9, 2, 3, 4, 5, 6, 7, 8], dtype=jnp.uint32)
         cat_a = {'rules': comp_a, 'binding': word_a, 'config': {'v': 4}}
         cat_b = {'rules': comp_b, 'binding': word_b, 'config': {'v': 4}}
-        # Real PublicSpeciesCatalog and AbilityCatalog carrying MappingProxyType (revision-free -> STATIC).
+        # Real PublicSpeciesCatalog, AbilityCatalog, SourceTables and ItemCatalog carrying MappingProxyType (STATIC).
         species_cat = public_team.PublicSpeciesCatalog(
             names=('', 'Snorlax', 'Ditto'),
             ids=MappingProxyType({'snorlax': 1, 'ditto': 2}),
@@ -5849,8 +5901,23 @@ class ClosedInventoryPreflightTests(_Isolated):
             ids=MappingProxyType({'pressure': 1, 'immunity': 2}),
             device=None,
         )
-        compiled_source = public_team.PublicSpeciesCatalog(
-            names=('', 'Snorlax'), ids=MappingProxyType({'snorlax': 1}), device=None)
+        compiled_source = public_belief.SourceTables(
+            source_hash='a' * 64,
+            species_names=('', 'Snorlax', 'Ditto'),
+            species_ids=MappingProxyType({'snorlax': 1, 'ditto': 2}),
+            predicate_ids=MappingProxyType({('item', 'leftovers'): 1, ('item', 'choiceband'): 2}),
+            variants=((),),
+            device=public_belief.DeviceTables(
+                jnp.zeros((3, 2), jnp.uint32), jnp.zeros((3, 3, 2), jnp.uint32),
+                jnp.ones((3, 1), bool), word_a,
+            ),
+        )
+        cat_vocab = CategoryVocabulary(tokens=('belief:possible_item:leftovers', 'belief:possible_item:choiceband'))
+        item_cat = public_items.compile_items(compiled_source, cat_vocab, item_names=('leftovers', 'choiceband'))
+        # Real SleepTables carrying CompiledRules (BINDING on entry_ability_after_hazard_ko).
+        real_sleep_tables = public_sleep.SleepTables(word_a, word_a, word_a, jnp.asarray(3, jnp.int32))
+        sleep_bind_a = {'tables': real_sleep_tables, 'rules': comp_a}
+        sleep_bind_b = {'tables': real_sleep_tables, 'rules': comp_b}
         vocab = {'species': ('Snorlax', 'Ditto'), 'moves': ('sleeptalk', 'bodyslam'), 'abilities': ('pressure', 'immunity')}
         # Real v4_encoder.State with batched (2, 8) JAX binding and April-only knocked=None.
         st_a = v4_encoder.State(
@@ -5944,10 +6011,10 @@ class ClosedInventoryPreflightTests(_Isolated):
                                'scenario': 's.json', 'sha256': '0' * 64, 'binding_kind': 'revision'},
             'revisions': {
                 rev_a: {'static': {'species_catalog': species_cat, 'source': compiled_source, 'abilities': ability_cat,
-                                   'vocabulary': vocab},
+                                   'items': item_cat, 'vocabulary': vocab},
                         'binding': {'moves': ('compiled', cat_a)}, 'dynamic': {'args': ()}},
                 rev_b: {'static': {'species_catalog': species_cat, 'source': compiled_source, 'abilities': ability_cat,
-                                   'vocabulary': vocab},
+                                   'items': item_cat, 'vocabulary': vocab},
                         'binding': {'moves': ('compiled', cat_b)}, 'dynamic': {'args': ()}},
             },
         }
@@ -5955,19 +6022,25 @@ class ClosedInventoryPreflightTests(_Isolated):
             'decorator_data': {'site': 'gpu_engine/public_context.py', 'build_static': 's', 'build_binding': 'b',
                                'scenario': 's.json', 'sha256': '0' * 64, 'binding_kind': 'record'},
             'revisions': {
-                rev_a: {'static': {'source': compiled_source, 'species': species_cat, 'abilities': ability_cat},
-                        'binding': {'moves': ('compiled', cat_a)}, 'dynamic': {'args': ()}},
-                rev_b: {'static': {'source': compiled_source, 'species': species_cat, 'abilities': ability_cat},
-                        'binding': {'moves': ('compiled', cat_b)}, 'dynamic': {'args': ()}},
+                rev_a: {'static': {'source': compiled_source, 'species': species_cat, 'abilities': ability_cat,
+                                   'items': item_cat},
+                        'binding': {'moves': ('compiled', cat_a), 'sleep_tables': ('compiled', sleep_bind_a)},
+                        'dynamic': {'args': ()}},
+                rev_b: {'static': {'source': compiled_source, 'species': species_cat, 'abilities': ability_cat,
+                                   'items': item_cat},
+                        'binding': {'moves': ('compiled', cat_b), 'sleep_tables': ('compiled', sleep_bind_b)},
+                        'dynamic': {'args': ()}},
             },
         }
         pc_direct_knock = {
             'decorator_data': {'site': 'gpu_engine/public_context.py', 'build_static': 's', 'build_binding': 'b',
                                'scenario': 's.json', 'sha256': '0' * 64, 'binding_kind': 'record'},
             'revisions': {
-                rev_a: {'static': {'source': compiled_source, 'abilities': ability_cat, 'vocabulary': vocab},
+                rev_a: {'static': {'source': compiled_source, 'abilities': ability_cat, 'items': item_cat,
+                                   'vocabulary': vocab},
                         'binding': {'moves': ('compiled', cat_a)}, 'dynamic': {'args': ()}},
-                rev_b: {'static': {'source': compiled_source, 'abilities': ability_cat, 'vocabulary': vocab},
+                rev_b: {'static': {'source': compiled_source, 'abilities': ability_cat, 'items': item_cat,
+                                   'vocabulary': vocab},
                         'binding': {'moves': ('compiled', cat_b)}, 'dynamic': {'args': ()}},
             },
         }
@@ -6174,6 +6247,109 @@ class ClosedInventoryPreflightTests(_Isolated):
                     build_static='d_static', build_binding='d_bind', scenario='dir_ok.json', sha256=digest,
                     expected={rr.CHAMPION_REVISION: {'context_code': 3}, rr.SUCCESSOR_REVISION: {'context_code': 5}},
                 )(lambda self: None)(self)
+        finally:
+            table.WIRE_DIRECT_SPECS.clear()
+            table.WIRE_DIRECT_SPECS.update(saved)
+
+    def test_item_catalog_static_regression_guard_across_revisions(self):
+        # Regression guard: ItemCatalog built from identical non-rule inputs under April vs December has an identical
+        # complete structural snapshot and holds zero rule aliases; same-object and mutation checks are retained.
+        from types import MappingProxyType
+        import jax.numpy as jnp
+        from gpu_engine import public_belief, public_items
+        from pokezero.category_vocab import CategoryVocabulary
+        src = public_belief.SourceTables(
+            source_hash='a' * 64, species_names=('', 'Snorlax'),
+            species_ids=MappingProxyType({'snorlax': 1}),
+            predicate_ids=MappingProxyType({('item', 'leftovers'): 1, ('item', 'choiceband'): 2}),
+            variants=((),),
+            device=public_belief.DeviceTables(
+                jnp.zeros((2, 2), jnp.uint32), jnp.zeros((3, 2, 2), jnp.uint32),
+                jnp.ones((2, 1), bool), jnp.arange(1, 9, dtype=jnp.uint32)),
+        )
+        cat_vocab = CategoryVocabulary(tokens=('belief:possible_item:leftovers', 'belief:possible_item:choiceband'))
+        # Build under both described revisions' contexts from identical non-rule inputs.
+        built = {}
+        for r in rr.DESCRIBED_REVISIONS:
+            _ = rr.described_rules(r)
+            built[r] = public_items.compile_items(src, cat_vocab, item_names=('leftovers', 'choiceband'))
+        rev_a, rev_b = rr.DESCRIBED_REVISIONS
+        snap_a = witness._validate_static_object(built[rev_a], 'ItemCatalog:april')
+        snap_b = witness._validate_static_object(built[rev_b], 'ItemCatalog:december')
+        self.assertEqual(snap_a, snap_b)
+        self.assertEqual(witness._collect_rule_aliases(built[rev_a]), [])
+        self.assertEqual(witness._collect_rule_aliases(built[rev_b]), [])
+        # Same-object check still refuses substituting a second ItemCatalog instance across revisions.
+        samples = self._real_samples()
+        row = ('WIRE_DIRECT_SPECS', 'sleep_skipped_time_refund', 'gpu_engine/public_context.py')
+        samples[row]['revisions'][rev_a]['static']['items'] = built[rev_a]
+        samples[row]['revisions'][rev_b]['static']['items'] = built[rev_b]
+        failures = witness.preflight_closed_inventories(samples)
+        self.assertIn((row, 'static:cross_revision', 'items', ()), failures)
+
+    def test_sleep_tables_binding_and_mixed_revision_with_moves_refused(self):
+        # sleep_tables on entry_ability_after_hazard_ko is BINDING: matched April/April & December/December pass;
+        # mixing sleep_tables of one revision with moves of the other refuses by name in both @wire_fold_witness
+        # and preflight_closed_inventories; misclassifying SleepTables(rules=...) as STATIC refuses by name.
+        from tests import replay_rule_enrolment as table
+        _DIRECT_STATIC_HOLD.clear()
+        witness.register_view(SELF, 'same', _same_value)
+        witness.register_builder(SELF, 'e_static', _direct_entry_build_static)
+        witness.register_builder(SELF, 'e_bind', _direct_entry_build_binding)
+        saved = dict(table.WIRE_DIRECT_SPECS)
+        table.WIRE_DIRECT_SPECS[('entry_ability_after_hazard_ko', SELF)] = {
+            'upstream_static_params': ('source', 'species', 'abilities'),
+            'site_static_params': ('source', 'abilities', 'items'),
+            'site_binding_params': ('moves', 'sleep_tables'),
+            'proxy_paths': (), 'key_projections': {},
+        }
+        try:
+            d_ok = self.write('e_ok.json', {'field': 'entry_ability_after_hazard_ko', 'inputs': {'x': 1}})
+            witness.wire_fold_witness(
+                SELF, callable=SELF_MODULE + '._direct_entry_site',
+                upstream=SELF, upstream_callable=SELF_MODULE + '._direct_entry_upstream',
+                field='entry_ability_after_hazard_ko', decision='switch_tables', view='same',
+                rules_kwarg='rules', binding_kind='record',
+                build_static='e_static', build_binding='e_bind', scenario='e_ok.json', sha256=d_ok,
+                expected={rr.CHAMPION_REVISION: {'entry_code': 3}, rr.SUCCESSOR_REVISION: {'entry_code': 5}},
+            )(lambda self: None)(self)
+            # Mixed-revision negative 1: sleep_tables from the opposite revision with moves from the current revision.
+            d_ms = self.write('e_ms.json', {'field': 'entry_ability_after_hazard_ko', 'inputs': {'mix_sleep_rules': True}})
+            with self.assertRaisesRegex(witness.WitnessError, 'mixed or wrong-revision rule alias on binding object'):
+                witness.wire_fold_witness(
+                    SELF, callable=SELF_MODULE + '._direct_entry_site',
+                    upstream=SELF, upstream_callable=SELF_MODULE + '._direct_entry_upstream',
+                    field='entry_ability_after_hazard_ko', decision='switch_tables', view='same',
+                    rules_kwarg='rules', binding_kind='record',
+                    build_static='e_static', build_binding='e_bind', scenario='e_ms.json', sha256=d_ms,
+                    expected={rr.CHAMPION_REVISION: {'entry_code': 3}, rr.SUCCESSOR_REVISION: {'entry_code': 5}},
+                )(lambda self: None)(self)
+            # Mixed-revision negative 2: moves from the opposite revision with sleep_tables from the current revision.
+            d_mm = self.write('e_mm.json', {'field': 'entry_ability_after_hazard_ko', 'inputs': {'mix_moves_rules': True}})
+            with self.assertRaisesRegex(witness.WitnessError, 'mixed or wrong-revision rule alias on binding object'):
+                witness.wire_fold_witness(
+                    SELF, callable=SELF_MODULE + '._direct_entry_site',
+                    upstream=SELF, upstream_callable=SELF_MODULE + '._direct_entry_upstream',
+                    field='entry_ability_after_hazard_ko', decision='switch_tables', view='same',
+                    rules_kwarg='rules', binding_kind='record',
+                    build_static='e_static', build_binding='e_bind', scenario='e_mm.json', sha256=d_mm,
+                    expected={rr.CHAMPION_REVISION: {'entry_code': 3}, rr.SUCCESSOR_REVISION: {'entry_code': 5}},
+                )(lambda self: None)(self)
+            # Preflight mixed-revision negative & misclassified-as-static negative.
+            samples = self._real_samples()
+            row = ('WIRE_DIRECT_SPECS', 'entry_ability_after_hazard_ko', 'gpu_engine/public_context.py')
+            rev_a, rev_b = rr.DESCRIBED_REVISIONS
+            sleep_b = samples[row]['revisions'][rev_b]['binding']['sleep_tables']
+            samples[row]['revisions'][rev_a]['binding']['sleep_tables'] = sleep_b
+            failures = witness.preflight_closed_inventories(samples)
+            self.assertIn((row, f'binding:{rev_a[:8]}', 'sleep_tables', ()), failures)
+            samples2 = self._real_samples()
+            samples2[row]['revisions'][rev_a]['static']['sleep_tables'] = sleep_b[1]
+            samples2[row]['revisions'][rev_b]['static']['sleep_tables'] = sleep_b[1]
+            failures2 = witness.preflight_closed_inventories(samples2)
+            self.assertIn((row, f'static:{rev_a[:8]}', 'sleep_tables', ()), failures2)
+            self.assertIn('revision-bearing holder cannot be classified as static',
+                          failures2[(row, f'static:{rev_a[:8]}', 'sleep_tables', ())])
         finally:
             table.WIRE_DIRECT_SPECS.clear()
             table.WIRE_DIRECT_SPECS.update(saved)
