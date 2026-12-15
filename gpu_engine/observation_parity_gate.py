@@ -2840,6 +2840,9 @@ def main(argv=None):
     p.add_argument('--recipe', required=True)
     p.add_argument('--manifest', default=None)
     p.add_argument('--fault', default=None)
+    p.add_argument('--literal-source-file', default=None,
+                   help='a literal witness source built in a separate process (a2_literal_source_build), pickled')
+    p.add_argument('--literal-source-sha256', default=None)
     p.add_argument('--d-only', action='store_true',
                    help='test-scoped: D only (no W reader, no P owner) for the registered D compiled-vs-eager '
                         'cross-check; requires --trial; recorded in run.json')
@@ -3200,7 +3203,18 @@ def main(argv=None):
                 else:
                     isolate_process('literal')       # from empty registries, before the literal source fills them
                     _PROCESS['pre_isolated'] = 'literal'
-                    source = witness_catalog_source(scenarios, showdown, a.showdown_root)
+                    if a.literal_source_file:
+                        # The alternative: the literal source was built in a SEPARATE process
+                        # (gpu_engine.a2_literal_source_build) and is read back here, sha-checked.
+                        import pickle
+                        blob = Path(a.literal_source_file).read_bytes()
+                        if hashlib.sha256(blob).hexdigest() != a.literal_source_sha256:
+                            raise SystemExit('REFUSE_LITERAL_SOURCE: the file differs from --literal-source-sha256')
+                        source = pickle.loads(blob)
+                        header['literal_source_file'] = dict(path=str(a.literal_source_file),
+                                                             sha256=a.literal_source_sha256)
+                    else:
+                        source = witness_catalog_source(scenarios, showdown, a.showdown_root)
                     readers = prepare_readers(a.showdown_root, a.node, metadata, recipe, source=source)
                     source_hashes['witness_literal'] = readers.source.metadata.source_hash
                 run_constructors['witness'] = readers.constructors
