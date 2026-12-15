@@ -36,8 +36,15 @@ def out_dir():
     existing output folder, so every attempt writes under attempt-<UTC start>)."""
     if 'dir' not in _ATTEMPT:
         base_dir = Path(os.environ.get('V2_OUT', '.'))
-        _ATTEMPT['dir'] = base_dir / ('attempt-' + time.strftime('%Y%m%dT%H%M%SZ', time.gmtime()))
-        _ATTEMPT['dir'].mkdir(parents=True, exist_ok=False)
+        stamp = 'attempt-' + time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
+        for n in range(100):   # two attempts started in the same second get distinct folders, never a shared one
+            folder = base_dir / (stamp if n == 0 else f'{stamp}-{n}')
+            try:
+                folder.mkdir(parents=True, exist_ok=False)
+                break
+            except FileExistsError:
+                continue
+        _ATTEMPT['dir'] = folder
     return _ATTEMPT['dir']
 
 

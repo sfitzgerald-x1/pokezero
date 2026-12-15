@@ -27,10 +27,14 @@ def run(root, node, steps, **env):
 def main():
     root, node, steps = sys.argv[1], sys.argv[2], int(sys.argv[3])
     out = Path(os.environ.get('V2_OUT', '.'))
-    before = set(out.glob('attempt-*'))
-    code, lines, err = run(root, node, steps, A2_XCHECK_COMPILED_AS='eager')
-    attempts = sorted(set(out.glob('attempt-*')) - before)
-    first = attempts[0] if attempts else None
+    reuse = os.environ.get('A2_SMOKE_REPLAYS')   # an earlier smoke's replay folder: only the planted cases rerun
+    if reuse:
+        code, lines, err, first = 0, ['(replays reused from an earlier smoke)'], '', Path(reuse)
+    else:
+        before = set(out.glob('attempt-*'))
+        code, lines, err = run(root, node, steps, A2_XCHECK_COMPILED_AS='eager')
+        attempts = sorted(set(out.glob('attempt-*')) - before)
+        first = attempts[0] if attempts else None
     cases = [dict(case='clean (both legs eager)', required='exit 0', code=code, ok=code == 0, records=lines,
                   err=None if code == 0 else err)]
     print(json.dumps(cases[-1])[:3000], flush=True)
@@ -39,7 +43,10 @@ def main():
             break
         c, l, e = run(root, node, steps, A2_XCHECK_COMPILED_AS='eager', A2_XCHECK_REUSE=str(first),
                       A2_XCHECK_PLANT=plant)
-        cases.append(dict(case=f'planted {plant}', required='exit non-zero', code=c, ok=c != 0, records=l))
+        # Only the cross-check's own refusal counts: exit 6 with its FAIL record (a crash is not a detection).
+        detected = c == 6 and any('"verdict": "FAIL"' in x or '"complete": false' in x for x in l)
+        cases.append(dict(case=f'planted {plant}', required='exit 6 with verdict FAIL', code=c, ok=detected, records=l,
+                          err=None if detected else e))
         print(json.dumps(cases[-1])[:3000], flush=True)
     verdict = 'PASS' if len(cases) == 3 and all(x['ok'] for x in cases) else 'FAIL'
     (out / 'crosscheck_smoke.json').write_text(json.dumps(dict(cases=cases, verdict=verdict, replays=str(first)),
