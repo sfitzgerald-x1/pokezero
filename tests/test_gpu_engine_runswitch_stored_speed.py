@@ -98,12 +98,12 @@ class RunSwitchStoredSpeedTests(unittest.TestCase):
 
     def test_the_engine_runs_the_simulators_first_active_first(self):
         import jax
-        from gpu_engine import arrival, effect_probe as probe, team_pool
+        from gpu_engine import entry as arrival, effect_probe as probe, team_pool
         calls = []
         original = arrival.run_switch_intimidate
 
         def recording(state, side, entry, *args, eligible=None, **kwargs):
-            jax.debug.callback(lambda s, e: calls.append((int(s[0]), bool(e[0]))), side, eligible)
+            jax.debug.callback(lambda s, e: calls.append((int(s[0]), bool(e[0]))), side, eligible, ordered=True)
             return original(state, side, entry, *args, eligible=eligible, **kwargs)
 
         root = _root()
