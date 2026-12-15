@@ -110,6 +110,8 @@ def gpu_window(out, window):
 
 
 def main():
+    from gpu_engine import a2_scripts_shim as _shim
+    _shim.take_staged(sys.argv)          # --staged-scripts=PATH (untracked launcher config) or A2_STAGED_SCRIPTS
     root, node, hard_end = sys.argv[1], sys.argv[2], int(sys.argv[3])
     spec = sys.argv[4] if len(sys.argv) > 4 else '1:8:240,4:8:540,4:16:540'
     configs = [tuple(int(v) for v in x.split(':')) for x in spec.split(',')]
@@ -140,7 +142,7 @@ def main():
             J.FAILURES.append(dict(stage=name, error=f'{type(error).__name__}: {error}'[:1500]))
             return None
 
-    staged = os.environ.get('A2_STAGED_SCRIPTS', '/shared/scott/v2p/v2e-3c4a1d156-gpu/scripts')
+    staged = os.environ.get('A2_STAGED_SCRIPTS')
     J.record('bridge_modules.json', stage('scripts', lambda: a2_scripts_shim.prepare(
         SRC, staged if not (SRC / 'scripts' / 'battle_bridge.mjs').exists() else None)))
     cores = sorted(os.sched_getaffinity(0))

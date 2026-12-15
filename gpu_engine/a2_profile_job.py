@@ -39,13 +39,15 @@ def group(path):
 
 
 def main():
+    from gpu_engine import a2_scripts_shim as _shim
+    _shim.take_staged(sys.argv)          # --staged-scripts=PATH (untracked launcher config) or A2_STAGED_SCRIPTS
     root, node, steps = sys.argv[1], sys.argv[2], int(sys.argv[3])
     for name in ('POKEZERO_ENGINE_SHOWDOWN_ROOT', 'POKEZERO_SHOWDOWN_ROOT', 'SHOWDOWN_ROOT'):
         os.environ[name] = str(Path(root).resolve())
     from gpu_engine import a2_concurrency_job as J, a2_rate_job as base, a2_scripts_shim
     out = J.out_dir()
     base.out_dir = J.out_dir
-    staged = os.environ.get('A2_STAGED_SCRIPTS', '/shared/scott/v2p/v2e-3c4a1d156-gpu/scripts')
+    staged = os.environ.get('A2_STAGED_SCRIPTS')
     J.record('bridge_modules.json', a2_scripts_shim.prepare(
         SRC, staged if not (SRC / 'scripts' / 'battle_bridge.mjs').exists() else None))
     print('NPROC', os.cpu_count(), 'AFFINITY', len(os.sched_getaffinity(0)), flush=True)

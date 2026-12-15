@@ -19,6 +19,8 @@ SRC = Path(__file__).resolve().parents[1]
 
 
 def main():
+    from gpu_engine import a2_scripts_shim as _shim
+    _shim.take_staged(sys.argv)          # --staged-scripts=PATH (untracked launcher config) or A2_STAGED_SCRIPTS
     root, node, pairs, steps, hard_end = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
     t0 = time.monotonic()
     for name in ('POKEZERO_ENGINE_SHOWDOWN_ROOT', 'POKEZERO_SHOWDOWN_ROOT', 'SHOWDOWN_ROOT'):
@@ -26,7 +28,7 @@ def main():
     from gpu_engine import a2_concurrency_job as J, a2_rate_job as base, a2_scripts_shim
     out = J.out_dir()
     base.out_dir = J.out_dir
-    staged = os.environ.get('A2_STAGED_SCRIPTS', '/shared/scott/v2p/v2e-3c4a1d156-gpu/scripts')
+    staged = os.environ.get('A2_STAGED_SCRIPTS')
     J.record('bridge_modules.json', a2_scripts_shim.prepare(
         SRC, staged if not (SRC / 'scripts' / 'battle_bridge.mjs').exists() else None))
     reuse = os.environ.get('A2_XCHECK_REUSE')          # development smoke: compare a prior attempt's replays again

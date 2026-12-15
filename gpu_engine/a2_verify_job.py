@@ -49,6 +49,8 @@ def sampler(out, stop):
 
 
 def main():
+    from gpu_engine import a2_scripts_shim as _shim
+    _shim.take_staged(sys.argv)          # --staged-scripts=PATH (untracked launcher config) or A2_STAGED_SCRIPTS
     root, node, hard_end, config_s = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
     n_cfg = len((sys.argv[5] if len(sys.argv) > 5 else '8:8,8:16,16:16').split(','))
     t0 = time.monotonic()
@@ -70,7 +72,7 @@ def main():
             (out / name).unlink(missing_ok=True)
         sys.exit(6 if J.FAILURES else 0)
 
-    staged = os.environ.get('A2_STAGED_SCRIPTS', '/shared/scott/v2p/v2e-3c4a1d156-gpu/scripts')
+    staged = os.environ.get('A2_STAGED_SCRIPTS')
     J.record('bridge_modules.json', a2_scripts_shim.prepare(
         SRC, staged if not (SRC / 'scripts' / 'battle_bridge.mjs').exists() else None))
     cores = sorted(os.sched_getaffinity(0))

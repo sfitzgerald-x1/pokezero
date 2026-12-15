@@ -108,12 +108,14 @@ def development_only_consumed(args):
 
 
 def main():
+    from gpu_engine import a2_scripts_shim as _shim
+    _shim.take_staged(sys.argv)          # --staged-scripts=PATH (untracked launcher config) or A2_STAGED_SCRIPTS
     root, node, hard_end, pairs, concurrency = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), \
         int(sys.argv[5])
     # DEVELOPMENT-ONLY: launcher pods ship src/gpu_engine/schemas/tests only; restore the gate bridge's tracked
     # scripts/battle_bridge*.mjs (sha-checked byte copies) before anything spawns the bridge, and record it.
     from gpu_engine import a2_scripts_shim
-    staged = os.environ.get('A2_STAGED_SCRIPTS', '/shared/scott/v2p/v2e-3c4a1d156-gpu/scripts')
+    staged = os.environ.get('A2_STAGED_SCRIPTS')
     record('bridge_modules.json', a2_scripts_shim.prepare(SRC, staged if not (SRC / 'scripts' / 'battle_bridge.mjs').exists()
                                                           else None))
     # The shared input builders (a2_rate_job.build_inputs, recipe) write into THIS attempt's folder too: a resubmitted
@@ -141,26 +143,10 @@ def main():
                 'lanes=1, chunk_steps=1; the REAL-SOURCE program only (declared sets-24c80eef, law 3, rehearsal tree)'))
     stop = threading.Event()
     threading.Thread(target=gpu_sampler, args=(out / 'gpu.jsonl', stop), daemon=True).start()
-    # The earlier development jobs' records (136, 150), read here because only GPU nodes mount the shared volume.
-    with open(out / 'earlier_records.txt', 'w') as log:
-        subprocess.run([sys.executable, '-B', '-m', 'gpu_engine.a2_read_records', '/shared/scott/v2p/v2e-3c4a1d136-gpu',
-                        '/shared/scott/v2p/v2e-3c4a1d150-gpu'], stdout=log, stderr=subprocess.STDOUT, timeout=300, cwd=SRC)
-    print((out / 'earlier_records.txt').read_text()[-30000:], flush=True)
     print('ENVIRONMENT', json.dumps(dict(node=node_record), default=str), flush=True)
     pre, passed = base.preflight(root, node)
     record('preflight.json', pre)
     print(json.dumps(pre, indent=1, default=str)[-6000:], flush=True)
-    # The Potomac half of the consumed-check registration (read-only), merged into the jokla candidate.
-    base_reg = SRC / 'gpu_engine' / 'a2_registration' / 'consumed_registration.candidate.json'
-    if base_reg.exists() and (SRC / 'gpu_engine' / 'a2_consumed_check.py').exists():
-        p = subprocess.run([sys.executable, '-B', '-m', 'gpu_engine.a2_consumed_check', '--root', str(root), '--node', node,
-                            '--cluster', 'potomac', '--base', str(base_reg), '--out', str(out / 'registration.merged.json')],
-                           capture_output=True, text=True, timeout=900, cwd=SRC)
-        record('consumed_registration.json', dict(code=p.returncode, out=p.stdout[-3000:], err=p.stderr[-3000:]))
-        print('CONSUMED_REGISTRATION', p.returncode, p.stdout[-1500:], p.stderr[-1500:], flush=True)
-        if (out / 'registration.merged.json').exists():
-            print('MERGED_REGISTRATION_BEGIN', (out / 'registration.merged.json').read_text(), 'MERGED_REGISTRATION_END',
-                  flush=True)
     if not passed:
         FAILURES.append(dict(stage='preflight'))
         return finish(stop)

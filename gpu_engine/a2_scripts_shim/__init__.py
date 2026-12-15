@@ -2,7 +2,7 @@
 src/gpu_engine/schemas/tests (gpu_engine/fidelity_bridge.mjs imports ../scripts/battle_bridge.mjs and its siblings).
 
 The launch owner's staging pattern:
-  * the tracked scripts/battle_bridge*.mjs are staged, hashed, under the job's /shared/scott/v2p/<job>/scripts/;
+  * the tracked scripts/battle_bridge*.mjs are staged, hashed, under a staging folder on the job's shared volume;
   * restore(src, staged) copies them into the pod's source tree before anything spawns the bridge, checking every
     sha256 against MANIFEST.json (the tracked files' digests; tests keep it equal to scripts/);
   * check(src) is the start-up check: every module fidelity_bridge.mjs imports (transitively, relative imports) must
@@ -95,3 +95,17 @@ def prepare(src, staged=None):
     out = dict(restore=None if staged is None else restore(src, staged))
     out['check'] = check(src)
     return out
+
+
+def take_staged(argv):
+    """The staging folder of a job's entry: a `--staged-scripts=PATH` argument (removed from argv) or the
+    A2_STAGED_SCRIPTS environment variable. The value lives only in the untracked launcher configuration."""
+    import os
+    rest = []
+    for arg in argv:
+        if arg.startswith('--staged-scripts='):
+            os.environ['A2_STAGED_SCRIPTS'] = arg.split('=', 1)[1]
+        else:
+            rest.append(arg)
+    argv[:] = rest
+    return os.environ.get('A2_STAGED_SCRIPTS')

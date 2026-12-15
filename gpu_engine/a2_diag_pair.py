@@ -16,13 +16,15 @@ SRC = Path(__file__).resolve().parents[1]
 
 
 def main():
+    from gpu_engine import a2_scripts_shim as _shim
+    _shim.take_staged(sys.argv)          # --staged-scripts=PATH (untracked launcher config) or A2_STAGED_SCRIPTS
     root, node = sys.argv[1], sys.argv[2]
     for name in ('POKEZERO_ENGINE_SHOWDOWN_ROOT', 'POKEZERO_SHOWDOWN_ROOT', 'SHOWDOWN_ROOT'):
         os.environ[name] = str(Path(root).resolve())
     out = Path(os.environ.get('V2_OUT', '.')) / ('diag-' + time.strftime('%Y%m%dT%H%M%SZ', time.gmtime()))
     out.mkdir(parents=True, exist_ok=False)
     from gpu_engine import a2_scripts_shim
-    staged = os.environ.get('A2_STAGED_SCRIPTS', '/shared/scott/v2p/v2e-3c4a1d156-gpu/scripts')
+    staged = os.environ.get('A2_STAGED_SCRIPTS')
     print('BRIDGE_MODULES', json.dumps(a2_scripts_shim.prepare(
         SRC, staged if not (SRC / 'scripts' / 'battle_bridge.mjs').exists() else None)), flush=True)
     from gpu_engine import a2_concurrency_job as J

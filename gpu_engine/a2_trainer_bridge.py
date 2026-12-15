@@ -1,4 +1,4 @@
-"""DEVELOPMENT HARNESS, never in a launch: legs (i) and (ii) of the three-way compiled-reader bridge (lead, 19:04Z).
+"""DEVELOPMENT HARNESS, never in a launch: legs (i) and (ii) of the three-way compiled-reader bridge.
 
 The construction is the launch owner's item (a), `trainer_collector.capture(argv)` (bridge-leg1/trainer_collector.v1.py,
 sha256 8a502803…): the trainer's OWN RefillCollector instance, the exact (args, kwargs) it was built from, and the
@@ -12,7 +12,7 @@ parameter tree it compiles with. This module builds on it:
       run by the same readout copy, which also keeps each chunk's frames.
   (d) `compare_chunks(b, c)`, leg (i): (b) against (c) on every chunk-boundary carry leaf, book field and compacted row
       prefix, plus the final rows, book and the non-timing stats. Bit-exact; the first difference is reported by name.
-  `check_args(record, argv)`: the Captain's condition: FAILS if any collector argument the readout was built from
+  `check_args(record, argv)`: the registered condition: FAILS if any collector argument the readout was built from
       differs from the registered launch command's.
 
 Leg (ii) (per-tick frames of (c) against the A2 runner's lanes=1 forced replay) consumes (c)'s frames from the sink.
@@ -188,7 +188,7 @@ def compare_chunks(b_chunks, c_chunks, b_final, c_final):
     return out
 
 
-# ---- the Captain's condition: the collector arguments equal the registered launch command's ------------------------
+# ---- the registered condition: the collector arguments equal the registered launch command's ------------------------
 
 def _flag(argv, name, default=None, cast=str):
     if name in argv:

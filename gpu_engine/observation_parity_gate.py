@@ -277,7 +277,7 @@ def game_record(key, unit_row, observer, identity):
 
 
 NODE_CHILDREN = dict(checked=False, record=None)
-# The hazard field cells the reviewer requires on every counted decision (token 0 numeric 117 / 118), with activation.
+# The hazard field cells required on every counted decision (token 0 numeric 117 / 118), with activation.
 HAZARD_CELLS = {'SELF_HAZARD_EXPECTED': 117, 'OPP_HAZARD_EXPECTED': 118}
 HAZARD = dict(compared=0, readers={r: {name: 0 for name in HAZARD_CELLS} for r in ('D', 'W', 'P')},
               p_compared=0, first_difference=None, discriminating={}, disc_decisions=0, disc_dw=0)
@@ -2479,7 +2479,7 @@ def dex_digest(dex):
 
 def check_literal_checkout(showdown_root, dex):
     """The literal source and the readers come from the SAME verified checkout and the same dex content
-    (reviewer, 0445Z): refuses on any mismatch, or when no literal source was built in this process."""
+    (registered ruling): refuses on any mismatch, or when no literal source was built in this process."""
     built = dict(_LITERAL_SOURCE_BUILD)
     here = dict(root=str(Path(showdown_root).resolve()), dex_sha256=dex_digest(dex))
     if built['root'] is None:
@@ -2494,7 +2494,7 @@ def witness_catalog_source(scenarios, showdown, showdown_root):
     literal_source, the effect-probe device mode's construction). The universe is the run's registered witness set,
     so a belief field depends on that fixed set only. (The effect-probe device mode's universe of every committed
     scenario exceeds the 64-variant source axis for some species at this tree.)"""
-    # The UNCACHED loader (reviewer, 0445Z): building the source never populates the process-wide dex cache, so
+    # The UNCACHED loader (registered ruling): building the source never populates the process-wide dex cache, so
     # prepare_readers' unconditional isolation check still sees empty registries.
     from pokezero.dex import load_showdown_dex
     from . import effect_probe_device as dev

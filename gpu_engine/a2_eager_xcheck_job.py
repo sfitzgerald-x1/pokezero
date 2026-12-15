@@ -30,6 +30,8 @@ def sha(path):
 
 
 def main():
+    from gpu_engine import a2_scripts_shim as _shim
+    _shim.take_staged(sys.argv)          # --staged-scripts=PATH (untracked launcher config) or A2_STAGED_SCRIPTS
     root, node, manifest_path, steps, hard_end = (sys.argv[1], sys.argv[2], Path(sys.argv[3]), int(sys.argv[4]),
                                                    int(sys.argv[5]))
     t0 = time.monotonic()
@@ -58,7 +60,7 @@ def main():
 
     manifest = json.loads(manifest_path.read_text())
     J.record('manifest.json', dict(manifest, manifest_sha256=sha(manifest_path)))
-    staged = os.environ.get('A2_STAGED_SCRIPTS', '/shared/scott/v2p/v2e-3c4a1d156-gpu/scripts')
+    staged = os.environ.get('A2_STAGED_SCRIPTS')
     J.record('bridge_modules.json', stage('scripts', lambda: a2_scripts_shim.prepare(
         SRC, staged if not (SRC / 'scripts' / 'battle_bridge.mjs').exists() else None)))
     pre = stage('preflight', lambda: base.preflight(root, node))

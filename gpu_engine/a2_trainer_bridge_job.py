@@ -4,7 +4,7 @@ usage (cwd = the source tree, PYTHONPATH=src:.; in a release-launcher pod on the
   python -m gpu_engine.a2_trainer_bridge_job INPUTS_DIR MAX_CHUNKS HARD_END_SECONDS
 
 INPUTS_DIR holds the launch owner's capture-dev-argv.json and trainer_collector.v1.py
-(/shared/scott/v2p/dec-rehearsal-inputs-20261214). Steps, each recorded as it happens (RECORD lines in the log and
+(a folder given on the command line). Steps, each recorded as it happens (RECORD lines in the log and
 files under $V2_OUT/attempt-<UTC>/):
   1. capture(argv) with --out replaced by a fresh folder: the trainer's own collector (b), its init args, its tree.
      The record is checked against the probe's shape (levels [2048, 512, 128], games 5000, groups 65 for rank 0 of
@@ -54,7 +54,6 @@ def main():
     t0 = time.monotonic()
     deadline = lambda: t0 + hard_end - 600
     os.environ.setdefault('JAX_ENABLE_COMPILATION_CACHE', 'true')
-    os.environ.setdefault('JAX_COMPILATION_CACHE_DIR', '/shared/scott/v2p/jax-cache')
     os.environ.setdefault('JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS', '0')
     doc_bytes = (inputs / 'capture-dev-argv.json').read_bytes()
     doc = json.loads(doc_bytes)
