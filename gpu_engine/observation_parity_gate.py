@@ -1073,6 +1073,17 @@ def removal_key(line):
     return None
 
 
+def _bridge_independent(snapshot):
+    """The gate bridge's per-side active requests, read directly at the boundary (key `sideActiveRequests`, from its
+    reviewed evidence-only patch), or None when the bridge emits none."""
+    value = (snapshot or {}).get('sideActiveRequests')
+    if value is None:
+        return None
+    if isinstance(value, dict):
+        value = [value.get('p1'), value.get('p2')]
+    return dict(source='side.activeRequest', requests=list(value))
+
+
 def project_channel(lines, removed):
     """The byte-preserving ordered projection of one owner channel: the input with only whole lines under a frozen
     removal taken out, order kept, every other line byte-identical. Counts removals by key into `removed`."""
@@ -1485,7 +1496,8 @@ class PairObserver:
             self.pending = None
             snap = self.last_snapshot
             self.decide(self.boundaries, {} if snap is None else (snap.bridge_snapshot.get('boundaryRequests') or {}),
-                        None if snap is None else snap.bridge_snapshot.get('battle'))
+                        None if snap is None else snap.bridge_snapshot.get('battle'),
+                        independent=None if snap is None else _bridge_independent(snap.bridge_snapshot))
 
     def on_compared(self, game, index, state, maps, events, checked):
         self.gate.on_compared(game, index, state, maps, events, checked)
@@ -1722,9 +1734,10 @@ class PairObserver:
     # ---- one decided boundary -----------------------------------------------------------------------------------------
     def _decide(self, index, pre_snapshot):
         self.decide(index, pre_snapshot.bridge_snapshot.get('boundaryRequests') or {},
-                    pre_snapshot.bridge_snapshot.get('battle'))
+                    pre_snapshot.bridge_snapshot.get('battle'),
+                    independent=_bridge_independent(pre_snapshot.bridge_snapshot))
 
-    def decide(self, index, requests, battle=None):
+    def decide(self, index, requests, battle=None, independent=None):
         """Build boundary `index` (the request decided there) from the stashed D advance and the simulator's requests
         at that boundary ({'p1': request|None, 'p2': request|None})."""
         from .engine_device_observation import ERROR_KINDS
@@ -1776,13 +1789,12 @@ class PairObserver:
         reconcile = None
         if self.captured_mode:
             from .a2_lower_w import ledger_record
-            sides = ((battle or {}).get('sides') or [{}, {}]) if isinstance(battle, dict) else [{}, {}]
-            carried = all(isinstance(x, dict) and 'activeRequest' in x for x in sides[:2])
-            independent = [x.get('activeRequest') if isinstance(x, dict) else None for x in sides[:2]]
-            # The simulator's own per-side active request is the independent source; a boundary record without it
-            # (the bridge's serialized battle carries none) is named as such, never filled from the stream cache.
-            reconcile = ledger_record(self.w_ledgers, independent,
-                                      request_source='side.activeRequest' if carried else 'absent',
+            # The simulator's own per-side active request, read at the boundary, is the independent source; without it
+            # (the gate bridge emits none before its reviewed patch) the source is named absent, never filled from the
+            # stream cache (boundaryRequests).
+            source = (independent or {}).get('source') or 'absent'
+            given = list((independent or {}).get('requests') or (None, None))
+            reconcile = ledger_record(self.w_ledgers, given, request_source=source,
                                       reader_ingests=dict(P=self.p_captured))
             self.ledger_records.append(dict(step=index, **reconcile))
         for seat in (0, 1):
@@ -2983,7 +2995,10 @@ class WitnessWorker:
             clock = time.monotonic()
             obs.advance(state, np.asarray([actions], np.int32), chance)
             advanced = time.monotonic()
-            obs.decide(step, {'p1': requests[0], 'p2': requests[1]}, battle)
+            # The witness bridge's per-seat requests are the simulator's own side.activeRequest (a2 mode): the
+            # independent source the captured stream is reconciled against.
+            obs.decide(step, {'p1': requests[0], 'p2': requests[1]}, battle,
+                       independent=dict(source='side.activeRequest', requests=list(requests)) if a2_bridge else None)
             print(json.dumps(dict(case=case_name, step=step, advance_s=round(advanced - clock, 1),
                                   decide_s=round(time.monotonic() - advanced, 1))), file=sys.stderr, flush=True)
             reply = self.showdown.ask(cmd='step', tapes=[tape], choices=[list(script)], live=[True])['results'][0]
