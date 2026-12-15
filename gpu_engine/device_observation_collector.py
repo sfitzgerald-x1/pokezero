@@ -252,6 +252,14 @@ class Runtime:
 
 def prepare(plan):
     """One startup compiler/factory, no battle/model construction here."""
+    from .mechanics_guard import (compile_admitted_tables, refuse_regression_fixture_world,
+        require_contract_engine_mechanics, require_metadata_engine_mechanics)
+    from pokezero.live_protocol_actor import ActorContract
+    refuse_regression_fixture_world(plan, context='device_observation_collector.prepare')
+    require_metadata_engine_mechanics(plan, context='device_observation_collector.prepare')
+    # This parity collector binds the April champion contract (CHAMPION_CONTRACT below); refuse
+    # pairing that undeclared April contract with the December GPU engine before touching git or JAX.
+    require_contract_engine_mechanics(ActorContract.champion(), context='device_observation_collector.prepare')
     validate_plan(plan)
     actual = subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip()
     if actual != plan['source_commit']: raise ValueError('collection source commit differs')
@@ -311,8 +319,7 @@ def prepare(plan):
             or model_config.label_vocabulary.moves != tuple(catalog.moves.names[1:])):
         raise ValueError('actual original ordered category/label namespace differs')
     adapter = v5_observation.compile_adapter(catalog, model_config=model_config)
-    tables = encoder.compile_tables(metadata, catalog=catalog)
-    engine = transition.tables_from_metadata(metadata)
+    engine, tables = compile_admitted_tables(metadata, catalog, context='device_observation_collector.prepare')
     masks = dict(catalog.masks.__dict__); masks['opponent_tendency_stats_block'] = masks.pop('stats_block')
     config = LocalShowdownConfig(showdown_root=plan['showdown_root'], node_binary=plan['node'],
         observation_spec=V4_REPLAY_OBSERVATION_SPEC, feature_masks=ObservationFeatureMasks(**masks),
