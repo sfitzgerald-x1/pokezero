@@ -6,11 +6,11 @@
  "simulator": "24c80eef",
  "randbat_variants": [
   [
-   "breloom-1-variant-13",
+   "breloom-1-variant-1",
    "raichu-1-variant-2",
-   "venomoth-1-variant-1",
+   "venomoth-1-variant-4",
    "jolteon-1-variant-1",
-   "yanma-1-variant-3",
+   "yanma-2-variant-5",
    "swampert-1-variant-2"
   ],
   [
@@ -32,10 +32,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -47,10 +47,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -94,8 +94,8 @@
    "value": {
     "batonpass": 64,
     "hiddenpowerfire": 24,
-    "psychic": 16,
-    "sludgebomb": 16
+    "sludgebomb": 16,
+    "substitute": 16
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -109,8 +109,8 @@
    "value": {
     "batonpass": 64,
     "hiddenpowerfire": 24,
-    "psychic": 16,
-    "sludgebomb": 16
+    "sludgebomb": 16,
+    "substitute": 16
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -152,10 +152,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 32,
-    "shadowball": 24,
-    "substitute": 16
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 32
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -167,10 +167,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 32,
-    "shadowball": 24,
-    "substitute": 16
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 32
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -212,10 +212,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 23,
-    "substitute": 16
+    "spore": 23
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -227,10 +227,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -274,8 +274,8 @@
    "value": {
     "batonpass": 64,
     "hiddenpowerfire": 24,
-    "psychic": 16,
-    "sludgebomb": 16
+    "sludgebomb": 16,
+    "substitute": 16
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -289,8 +289,8 @@
    "value": {
     "batonpass": 64,
     "hiddenpowerfire": 24,
-    "psychic": 16,
-    "sludgebomb": 16
+    "sludgebomb": 16,
+    "substitute": 16
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -332,10 +332,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 32,
-    "shadowball": 24,
-    "substitute": 16
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 32
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -347,10 +347,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 32,
-    "shadowball": 24,
-    "substitute": 16
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 32
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -392,10 +392,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 23,
-    "substitute": 16
+    "spore": 23
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -407,10 +407,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -454,8 +454,8 @@
    "value": {
     "batonpass": 64,
     "hiddenpowerfire": 24,
-    "psychic": 16,
-    "sludgebomb": 16
+    "sludgebomb": 16,
+    "substitute": 16
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -469,8 +469,8 @@
    "value": {
     "batonpass": 64,
     "hiddenpowerfire": 24,
-    "psychic": 16,
-    "sludgebomb": 16
+    "sludgebomb": 16,
+    "substitute": 16
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -512,10 +512,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 32,
-    "shadowball": 24,
-    "substitute": 16
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 32
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -527,10 +527,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 32,
-    "shadowball": 24,
-    "substitute": 16
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 32
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -572,10 +572,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 23,
-    "substitute": 16
+    "spore": 23
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -587,195 +587,15 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
   {
    "step": 3,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": 1,
-   "family": "pp",
-   "field": "pp.remaining",
-   "value": {
-    "encore": 7,
-    "hiddenpowerice": 24,
-    "thunderbolt": 24,
-    "thunderwave": 31
-   },
-   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
-  },
-  {
-   "step": 3,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": 1,
-   "family": "pp",
-   "field": "pp.max",
-   "value": {
-    "encore": 8,
-    "hiddenpowerice": 24,
-    "thunderbolt": 24,
-    "thunderwave": 32
-   },
-   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
-  },
-  {
-   "step": 3,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": 2,
-   "family": "pp",
-   "field": "pp.remaining",
-   "value": {
-    "batonpass": 64,
-    "hiddenpowerfire": 24,
-    "psychic": 16,
-    "sludgebomb": 16
-   },
-   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
-  },
-  {
-   "step": 3,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": 2,
-   "family": "pp",
-   "field": "pp.max",
-   "value": {
-    "batonpass": 64,
-    "hiddenpowerfire": 24,
-    "psychic": 16,
-    "sludgebomb": 16
-   },
-   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
-  },
-  {
-   "step": 3,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": 3,
-   "family": "pp",
-   "field": "pp.remaining",
-   "value": {
-    "hiddenpowerice": 24,
-    "protect": 16,
-    "thunderbolt": 24,
-    "toxic": 16
-   },
-   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
-  },
-  {
-   "step": 3,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": 3,
-   "family": "pp",
-   "field": "pp.max",
-   "value": {
-    "hiddenpowerice": 24,
-    "protect": 16,
-    "thunderbolt": 24,
-    "toxic": 16
-   },
-   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
-  },
-  {
-   "step": 3,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": 4,
-   "family": "pp",
-   "field": "pp.remaining",
-   "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 32,
-    "shadowball": 24,
-    "substitute": 16
-   },
-   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
-  },
-  {
-   "step": 3,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": 4,
-   "family": "pp",
-   "field": "pp.max",
-   "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 32,
-    "shadowball": 24,
-    "substitute": 16
-   },
-   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
-  },
-  {
-   "step": 3,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": 5,
-   "family": "pp",
-   "field": "pp.remaining",
-   "value": {
-    "earthquake": 16,
-    "protect": 16,
-    "surf": 24,
-    "toxic": 16
-   },
-   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
-  },
-  {
-   "step": 3,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": 5,
-   "family": "pp",
-   "field": "pp.max",
-   "value": {
-    "earthquake": 16,
-    "protect": 16,
-    "surf": 24,
-    "toxic": 16
-   },
-   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
-  },
-  {
-   "step": 4,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": 0,
-   "family": "pp",
-   "field": "pp.remaining",
-   "value": {
-    "machpunch": 48,
-    "skyuppercut": 24,
-    "spore": 23,
-    "substitute": 16
-   },
-   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
-  },
-  {
-   "step": 4,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": 0,
-   "family": "pp",
-   "field": "pp.max",
-   "value": {
-    "machpunch": 48,
-    "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
-   },
-   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
-  },
-  {
-   "step": 4,
    "seat_observer": 0,
    "side": 0,
    "physical": 1,
@@ -790,6 +610,186 @@
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
   {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "encore": 8,
+    "hiddenpowerice": 24,
+    "thunderbolt": 24,
+    "thunderwave": 32
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "batonpass": 64,
+    "hiddenpowerfire": 24,
+    "sludgebomb": 16,
+    "substitute": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "batonpass": 64,
+    "hiddenpowerfire": 24,
+    "sludgebomb": 16,
+    "substitute": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hiddenpowerice": 24,
+    "protect": 16,
+    "thunderbolt": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "hiddenpowerice": 24,
+    "protect": 16,
+    "thunderbolt": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 32
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 32
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hiddenpowerghost": 24,
+    "machpunch": 48,
+    "skyuppercut": 24,
+    "spore": 23
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "hiddenpowerghost": 24,
+    "machpunch": 48,
+    "skyuppercut": 24,
+    "spore": 24
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "encore": 7,
+    "hiddenpowerice": 24,
+    "thunderbolt": 24,
+    "thunderwave": 31
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
    "step": 4,
    "seat_observer": 0,
    "side": 0,
@@ -814,8 +814,8 @@
    "value": {
     "batonpass": 64,
     "hiddenpowerfire": 24,
-    "psychic": 16,
-    "sludgebomb": 16
+    "sludgebomb": 16,
+    "substitute": 16
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -829,8 +829,8 @@
    "value": {
     "batonpass": 64,
     "hiddenpowerfire": 24,
-    "psychic": 16,
-    "sludgebomb": 16
+    "sludgebomb": 16,
+    "substitute": 16
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -872,10 +872,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 32,
-    "shadowball": 24,
-    "substitute": 16
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 32
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -887,10 +887,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 32,
-    "shadowball": 24,
-    "substitute": 16
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 32
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -932,10 +932,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 23,
-    "substitute": 16
+    "spore": 23
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -947,10 +947,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -994,8 +994,8 @@
    "value": {
     "batonpass": 64,
     "hiddenpowerfire": 24,
-    "psychic": 16,
-    "sludgebomb": 15
+    "sludgebomb": 15,
+    "substitute": 16
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -1009,8 +1009,8 @@
    "value": {
     "batonpass": 64,
     "hiddenpowerfire": 24,
-    "psychic": 16,
-    "sludgebomb": 16
+    "sludgebomb": 16,
+    "substitute": 16
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -1052,10 +1052,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 32,
-    "shadowball": 24,
-    "substitute": 16
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 32
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -1067,10 +1067,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 32,
-    "shadowball": 24,
-    "substitute": 16
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 32
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -1112,10 +1112,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 23,
-    "substitute": 16
+    "spore": 23
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -1127,10 +1127,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -1174,8 +1174,8 @@
    "value": {
     "batonpass": 64,
     "hiddenpowerfire": 23,
-    "psychic": 16,
-    "sludgebomb": 15
+    "sludgebomb": 15,
+    "substitute": 16
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -1189,8 +1189,8 @@
    "value": {
     "batonpass": 64,
     "hiddenpowerfire": 24,
-    "psychic": 16,
-    "sludgebomb": 16
+    "sludgebomb": 16,
+    "substitute": 16
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -1232,10 +1232,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 32,
-    "shadowball": 24,
-    "substitute": 16
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 32
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -1247,10 +1247,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 32,
-    "shadowball": 24,
-    "substitute": 16
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 32
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -1292,10 +1292,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 23,
-    "substitute": 16
+    "spore": 23
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -1307,10 +1307,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -1354,8 +1354,8 @@
    "value": {
     "batonpass": 64,
     "hiddenpowerfire": 23,
-    "psychic": 16,
-    "sludgebomb": 15
+    "sludgebomb": 15,
+    "substitute": 16
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -1369,8 +1369,8 @@
    "value": {
     "batonpass": 64,
     "hiddenpowerfire": 24,
-    "psychic": 16,
-    "sludgebomb": 16
+    "sludgebomb": 16,
+    "substitute": 16
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -1412,10 +1412,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 32,
-    "shadowball": 24,
-    "substitute": 16
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 32
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -1427,10 +1427,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 32,
-    "shadowball": 24,
-    "substitute": 16
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 32
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -1472,10 +1472,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 23,
-    "substitute": 16
+    "spore": 23
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -1487,10 +1487,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -1534,8 +1534,8 @@
    "value": {
     "batonpass": 64,
     "hiddenpowerfire": 23,
-    "psychic": 16,
-    "sludgebomb": 15
+    "sludgebomb": 15,
+    "substitute": 16
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -1549,8 +1549,8 @@
    "value": {
     "batonpass": 64,
     "hiddenpowerfire": 24,
-    "psychic": 16,
-    "sludgebomb": 16
+    "sludgebomb": 16,
+    "substitute": 16
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -1592,10 +1592,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 32,
-    "shadowball": 24,
-    "substitute": 16
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 32
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -1607,10 +1607,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 32,
-    "shadowball": 24,
-    "substitute": 16
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 32
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -1652,10 +1652,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 23,
-    "substitute": 16
+    "spore": 23
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -1667,10 +1667,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -1714,8 +1714,8 @@
    "value": {
     "batonpass": 64,
     "hiddenpowerfire": 23,
-    "psychic": 16,
-    "sludgebomb": 15
+    "sludgebomb": 15,
+    "substitute": 16
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -1729,193 +1729,13 @@
    "value": {
     "batonpass": 64,
     "hiddenpowerfire": 24,
-    "psychic": 16,
-    "sludgebomb": 16
-   },
-   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
-  },
-  {
-   "step": 9,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": 3,
-   "family": "pp",
-   "field": "pp.remaining",
-   "value": {
-    "hiddenpowerice": 24,
-    "protect": 15,
-    "thunderbolt": 24,
-    "toxic": 15
-   },
-   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
-  },
-  {
-   "step": 9,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": 3,
-   "family": "pp",
-   "field": "pp.max",
-   "value": {
-    "hiddenpowerice": 24,
-    "protect": 16,
-    "thunderbolt": 24,
-    "toxic": 16
-   },
-   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
-  },
-  {
-   "step": 9,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": 4,
-   "family": "pp",
-   "field": "pp.remaining",
-   "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 32,
-    "shadowball": 24,
-    "substitute": 16
-   },
-   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
-  },
-  {
-   "step": 9,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": 4,
-   "family": "pp",
-   "field": "pp.max",
-   "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 32,
-    "shadowball": 24,
+    "sludgebomb": 16,
     "substitute": 16
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
   {
    "step": 9,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": 5,
-   "family": "pp",
-   "field": "pp.remaining",
-   "value": {
-    "earthquake": 16,
-    "protect": 16,
-    "surf": 24,
-    "toxic": 16
-   },
-   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
-  },
-  {
-   "step": 9,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": 5,
-   "family": "pp",
-   "field": "pp.max",
-   "value": {
-    "earthquake": 16,
-    "protect": 16,
-    "surf": 24,
-    "toxic": 16
-   },
-   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
-  },
-  {
-   "step": 10,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": 0,
-   "family": "pp",
-   "field": "pp.remaining",
-   "value": {
-    "machpunch": 48,
-    "skyuppercut": 24,
-    "spore": 23,
-    "substitute": 16
-   },
-   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
-  },
-  {
-   "step": 10,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": 0,
-   "family": "pp",
-   "field": "pp.max",
-   "value": {
-    "machpunch": 48,
-    "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
-   },
-   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
-  },
-  {
-   "step": 10,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": 1,
-   "family": "pp",
-   "field": "pp.remaining",
-   "value": {
-    "encore": 7,
-    "hiddenpowerice": 24,
-    "thunderbolt": 24,
-    "thunderwave": 31
-   },
-   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
-  },
-  {
-   "step": 10,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": 1,
-   "family": "pp",
-   "field": "pp.max",
-   "value": {
-    "encore": 8,
-    "hiddenpowerice": 24,
-    "thunderbolt": 24,
-    "thunderwave": 32
-   },
-   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
-  },
-  {
-   "step": 10,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": 2,
-   "family": "pp",
-   "field": "pp.remaining",
-   "value": {
-    "batonpass": 64,
-    "hiddenpowerfire": 23,
-    "psychic": 16,
-    "sludgebomb": 15
-   },
-   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
-  },
-  {
-   "step": 10,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": 2,
-   "family": "pp",
-   "field": "pp.max",
-   "value": {
-    "batonpass": 64,
-    "hiddenpowerfire": 24,
-    "psychic": 16,
-    "sludgebomb": 16
-   },
-   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
-  },
-  {
-   "step": 10,
    "seat_observer": 0,
    "side": 0,
    "physical": 3,
@@ -1930,6 +1750,186 @@
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
   {
+   "step": 9,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "hiddenpowerice": 24,
+    "protect": 16,
+    "thunderbolt": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 9,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 32
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 9,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 32
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 9,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 9,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 10,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hiddenpowerghost": 24,
+    "machpunch": 48,
+    "skyuppercut": 24,
+    "spore": 23
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 10,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "hiddenpowerghost": 24,
+    "machpunch": 48,
+    "skyuppercut": 24,
+    "spore": 24
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 10,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "encore": 7,
+    "hiddenpowerice": 24,
+    "thunderbolt": 24,
+    "thunderwave": 31
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 10,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "encore": 8,
+    "hiddenpowerice": 24,
+    "thunderbolt": 24,
+    "thunderwave": 32
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 10,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "batonpass": 64,
+    "hiddenpowerfire": 23,
+    "sludgebomb": 15,
+    "substitute": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 10,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "batonpass": 64,
+    "hiddenpowerfire": 24,
+    "sludgebomb": 16,
+    "substitute": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 10,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hiddenpowerice": 24,
+    "protect": 15,
+    "thunderbolt": 24,
+    "toxic": 15
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
    "step": 10,
    "seat_observer": 0,
    "side": 0,
@@ -1952,10 +1952,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 32,
-    "shadowball": 24,
-    "substitute": 16
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 32
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -1967,10 +1967,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 32,
-    "shadowball": 24,
-    "substitute": 16
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 32
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -2012,10 +2012,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 23,
-    "substitute": 16
+    "spore": 23
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -2027,10 +2027,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -2074,8 +2074,8 @@
    "value": {
     "batonpass": 64,
     "hiddenpowerfire": 23,
-    "psychic": 16,
-    "sludgebomb": 15
+    "sludgebomb": 15,
+    "substitute": 16
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -2089,8 +2089,8 @@
    "value": {
     "batonpass": 64,
     "hiddenpowerfire": 24,
-    "psychic": 16,
-    "sludgebomb": 16
+    "sludgebomb": 16,
+    "substitute": 16
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -2132,10 +2132,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 31,
-    "shadowball": 24,
-    "substitute": 16
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 31
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -2147,10 +2147,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 32,
-    "shadowball": 24,
-    "substitute": 16
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 32
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -2192,10 +2192,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 23,
-    "substitute": 16
+    "spore": 23
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -2207,10 +2207,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -2254,8 +2254,8 @@
    "value": {
     "batonpass": 64,
     "hiddenpowerfire": 23,
-    "psychic": 16,
-    "sludgebomb": 15
+    "sludgebomb": 15,
+    "substitute": 16
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -2269,8 +2269,8 @@
    "value": {
     "batonpass": 64,
     "hiddenpowerfire": 24,
-    "psychic": 16,
-    "sludgebomb": 16
+    "sludgebomb": 16,
+    "substitute": 16
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -2312,10 +2312,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 31,
-    "shadowball": 24,
-    "substitute": 16
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 31
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -2327,10 +2327,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
-    "hiddenpowerflying": 24,
-    "hypnosis": 32,
-    "shadowball": 24,
-    "substitute": 16
+    "aerialace": 32,
+    "doubleedge": 24,
+    "hiddenpowerground": 24,
+    "hypnosis": 32
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },

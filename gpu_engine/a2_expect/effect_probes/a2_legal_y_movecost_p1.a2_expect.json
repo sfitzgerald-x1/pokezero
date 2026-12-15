@@ -8,9 +8,9 @@
  "randbat_variants": [
   [
    "machamp-1-variant-2",
-   "miltank-1-variant-8",
+   "miltank-1-variant-7",
    "cloyster-1-variant-6",
-   "celebi-2-variant-7",
+   "celebi-1-variant-2",
    "regirock-1-variant-3",
    "skarmory-3-variant-3"
   ],
@@ -65,7 +65,7 @@
     "bodyslam": 18,
     "earthquake": 16,
     "healbell": 8,
-    "toxic": 16
+    "milkdrink": 16
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP); data/mods/gen3/scripts.ts:196-209 (useMove: the Pressure extra from each pressure target), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target, a self-targeted move only the user, mustpressure uses all foes)"
   },
@@ -80,7 +80,7 @@
     "bodyslam": 18,
     "earthquake": 16,
     "healbell": 7,
-    "toxic": 16
+    "milkdrink": 16
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP); data/mods/gen3/scripts.ts:196-209 (useMove: the Pressure extra from each pressure target), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target, a self-targeted move only the user, mustpressure uses all foes)"
   },
@@ -122,7 +122,7 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "healbell": 8,
+    "calmmind": 32,
     "hiddenpower": 14,
     "psychic": 16,
     "recover": 32
@@ -137,7 +137,7 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "healbell": 8,
+    "calmmind": 32,
     "hiddenpower": 12,
     "psychic": 16,
     "recover": 32

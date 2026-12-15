@@ -11,7 +11,7 @@
    "claydol-1-variant-5",
    "mightyena-1-variant-1",
    "snorlax-1-variant-1",
-   "electrode-1-variant-3",
+   "electrode-1-variant-1",
    "skarmory-1-variant-1"
   ],
   [
@@ -153,9 +153,9 @@
    "field": "pp.remaining",
    "value": {
     "explosion": 8,
+    "hiddenpower": 24,
     "substitute": 16,
-    "thunderbolt": 24,
-    "toxic": 16
+    "thunderbolt": 24
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -168,9 +168,9 @@
    "field": "pp.remaining",
    "value": {
     "explosion": 7,
+    "hiddenpower": 24,
     "substitute": 16,
-    "thunderbolt": 24,
-    "toxic": 16
+    "thunderbolt": 24
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   }
