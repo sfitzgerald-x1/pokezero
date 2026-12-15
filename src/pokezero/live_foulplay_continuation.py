@@ -190,6 +190,7 @@ def reconstruct_live_foulplay_boundary(
         battle_id=source_battle_id,
         complete_prefix=True,
         hp_visibility={"p1": "exact", "p2": "exact"},
+        simulator_revision=simulator_revision,
     )
     if replay.winner is not None:
         raise LiveFoulPlayContinuationError("cannot continue a terminal live FoulPlay state")

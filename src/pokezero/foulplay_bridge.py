@@ -9459,6 +9459,7 @@ def _player_state(
         battle_id=state.battle_id,
         complete_prefix=True,
         hp_visibility={"p1": "exact", "p2": "exact"},
+        simulator_revision=state.simulator_revision,
     )
     return normalize_for_player(
         replay,
@@ -9505,6 +9506,7 @@ def _public_materialization_state(
         battle_id=state.battle_id,
         complete_prefix=True,
         hp_visibility={"p1": "exact", "p2": "exact"},
+        simulator_revision=state.simulator_revision,
     )
     belief_engine = PublicBattleBeliefEngine.from_events(
         public_replay.public_events,

@@ -240,7 +240,8 @@ def make_owning_wire_env(config):
             self.public_observers = {s: LocalShowdownEnv(config) for s in ("p1", "p2")}
             for seat, observer in self.public_observers.items():
                 observer._parser = _ReplayParser("mirror-owning-wire", complete_prefix=True,
-                    hp_visibility={s: "exact" if s == seat else "percentage" for s in ("p1", "p2")})
+                    hp_visibility={s: "exact" if s == seat else "percentage" for s in ("p1", "p2")},
+                    simulator_revision=observer._simulator_revision)
                 observer._belief_engine = owning_wire_belief_engine(observer, seat)
 
         def _apply_event(self, event):
