@@ -576,7 +576,13 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     """Compile the catalog the production device runtime compiles (v5_worker.prepare_device_runtime: the champion
     contract with the recipe's self_moves and set_posterior_law), the device tables from that catalog
     (v5_device_backend.prepare), the W factory and P configuration from the SAME catalog, and the D view function."""
-    isolate_process('literal' if source is not None else 'declared' if recipe.get('set_source_root') else 'default')
+    kind = 'literal' if source is not None else 'declared' if recipe.get('set_source_root') else 'default'
+    if _PROCESS.get('pre_isolated') == kind:
+        # The literal witness path isolates BEFORE it builds the witness catalog source (that build itself fills the
+        # dex cache); readers are still built once, here.
+        _PROCESS['pre_isolated'] = None
+    else:
+        isolate_process(kind)
     production_precision()
     from dataclasses import replace
     import jax
@@ -3192,6 +3198,8 @@ def main(argv=None):
                         raise SystemExit(f'refused: witness sets outside the declared source: {outside[:5]}')
                     source_hashes['witness_declared'] = readers.source.metadata.source_hash
                 else:
+                    isolate_process('literal')       # from empty registries, before the literal source fills them
+                    _PROCESS['pre_isolated'] = 'literal'
                     source = witness_catalog_source(scenarios, showdown, a.showdown_root)
                     readers = prepare_readers(a.showdown_root, a.node, metadata, recipe, source=source)
                     source_hashes['witness_literal'] = readers.source.metadata.source_hash
