@@ -932,6 +932,12 @@ class _UncertainEvidence(DeclaredEvaluationError):
     contradiction)."""
 
 
+class _DemonstratedMismatch(DeclaredEvaluationError):
+    """Well-formed records that positively disagree (another identity, another owner, an exit that disagrees with its
+    decision, retained evidence of another digest): the writing paths refuse it, and inspection reports the match as
+    contradicted. The ONLY raised error inspection maps to contradicted."""
+
+
 def _read(path):
     """A chain record's JSON; one that is not JSON (or has a repeated member or a non-finite number) is uncertain."""
     blob = Path(path).read_bytes()
@@ -972,7 +978,7 @@ def _start(path, number, identity):
             or type(start['pod_uid']) is not str or not _UID.fullmatch(start['pod_uid'])):
         raise _UncertainEvidence(f'{path.name}: its start record is malformed')
     if not _same(start['identity'], _plain(identity)):
-        raise DeclaredEvaluationError(f'{path.name}: belongs to a different evaluator or milestone')
+        raise _DemonstratedMismatch(f'{path.name}: belongs to a different evaluator or milestone')
     return start
 
 
@@ -1005,6 +1011,9 @@ def _pod_evidence(pod):
         return None
 
 
+_SHAPE_FINDING = 'the pod record does not have the expected shape'
+
+
 def _interruption_findings(path, start, pod):
     """Every reason the retained pod record does NOT establish an interruption of this attempt; [] when it does. The
     record must be the ORIGINAL pod's (the UID in the start record), terminal (phase Failed) with a Kubernetes disruption
@@ -1014,7 +1023,7 @@ def _interruption_findings(path, start, pod):
     from pokezero import v2_gate_refusal
     e = _pod_evidence(pod)
     if e is None:
-        return ['the pod record does not have the expected shape']
+        return [_SHAPE_FINDING]
     findings = []
     if type(e['pod_uid']) is not str or e['pod_uid'] != start['pod_uid']:
         findings.append("the pod record is not the attempt's original pod")
@@ -1043,8 +1052,12 @@ def _exit_record(path, start):
         record = v2_gate_refusal.read_exit_record(path)
     except ValueError as error:
         raise _UncertainEvidence(f'{path.name}: its exit record is malformed ({error})') from None
-    if record['attempt'] != start['owner'] or record['world_size'] != 1 or set(record['codes']) != {'0'}:
-        raise DeclaredEvaluationError(f'{path.name}: its exit record is not its own supervisor\'s')
+    codes = record['codes']
+    if (record['world_size'] != 1 or set(codes) - {'deadline'} != {'0'} or codes['0'] != record['coordinator_exit']
+            or codes.get('deadline', _DEADLINE_CODE) != _DEADLINE_CODE):
+        raise _UncertainEvidence(f'{path.name}: its exit record is not of the shape its supervisor writes')
+    if record['attempt'] != start['owner']:
+        raise _DemonstratedMismatch(f'{path.name}: its exit record names another owner than its start record')
     return record
 
 
@@ -1055,8 +1068,9 @@ def _decision(path, start):
     exit_record = _exit_record(path, start)
     if not (path / _TERMINAL).exists():
         if exit_record is not None:
-            raise DeclaredEvaluationError(f'{path.name}: its process exited with code {exit_record["coordinator_exit"]} '
-                                          f'and committed no decision; it stops for investigation')
+            # the process ended; which decision (if any) was lost is not shown by the exit
+            raise _UncertainEvidence(f'{path.name}: its process exited with code {exit_record["coordinator_exit"]} '
+                                     f'and no terminal decision is recorded; it stops for investigation')
         return None
     decision = _read(path / _TERMINAL)
     if (type(decision) is not dict or decision.get('schema') != _ATTEMPT_SCHEMA
@@ -1070,10 +1084,15 @@ def _decision(path, start):
         if not (path / _EVIDENCE_FILE).is_file():
             raise _UncertainEvidence(f'{path.name}: its interruption decision has no retained evidence')
         if _file_sha(path / _EVIDENCE_FILE) != decision['evidence_sha256']:
-            raise DeclaredEvaluationError(f'{path.name}: its interruption decision has no retained evidence of that '
-                                          f'digest')
-        if staged or _interruption_findings(path, start, _read(path / _EVIDENCE_FILE)):
-            return 'contradicted'   # a late outcome, an exit record, or evidence that no longer classifies
+            raise _DemonstratedMismatch(f'{path.name}: its interruption decision has no retained evidence of that '
+                                        f'digest')
+        if staged:
+            return 'contradicted'   # a late outcome
+        findings = _interruption_findings(path, start, _read(path / _EVIDENCE_FILE))
+        if _SHAPE_FINDING in findings:
+            raise _UncertainEvidence(f'{path.name}: its retained interruption evidence is not a pod record')
+        if findings:
+            return 'contradicted'   # an exit record, or a retained record that does not establish the interruption
         return kind
     name = 'receipt.json' if kind == 'complete' else 'failure.json'
     if set(decision) != {'schema', 'attempt', 'decision', 'staged_sha256'} or not _hex(decision['staged_sha256']):
@@ -1083,8 +1102,8 @@ def _decision(path, start):
     if staged != {name} or decision['staged_sha256'] != _file_sha(path / name):
         return 'contradicted'
     if exit_record is not None and (exit_record['coordinator_exit'] == 0) != (kind == 'complete'):
-        raise DeclaredEvaluationError(f'{path.name}: it is {kind} but its process exited with code '
-                                      f'{exit_record["coordinator_exit"]}; it stops for investigation')
+        raise _DemonstratedMismatch(f'{path.name}: it is {kind} but its process exited with code '
+                                    f'{exit_record["coordinator_exit"]}; it stops for investigation')
     return kind
 
 
@@ -1106,7 +1125,8 @@ def _read_chain(match_dir, identity):
         if index < len(chain) - 1 and decision != 'interrupted':
             if decision in ('complete', 'failed'):
                 return chain, f'{path.name} is {decision} but a later attempt exists'
-            raise DeclaredEvaluationError(f'{path.name}: a later attempt exists but it has no committed interruption')
+            # no decision recorded for an earlier attempt: a lost record, not a contradiction
+            raise _UncertainEvidence(f'{path.name}: a later attempt exists but it has no committed interruption')
     return chain, None
 
 
@@ -1184,18 +1204,110 @@ def fail_attempt(attempt, error):
                 dict(schema=_ATTEMPT_SCHEMA, attempt=attempt.number, error=type(error).__name__))
 
 
-def supervise(command, match_dir, *, owner, pod_uid, env=None):
+_DEADLINE_CODE = 124   # the trainer's deadline outcome code (v2_distributed: codes['deadline'])
+
+
+def _group_members(pgid):
+    """Pids of the live (not exited) processes in process group ``pgid``. From /proc where it exists (exited processes
+    awaiting collection are not members); elsewhere, whether a signal can still reach the group."""
+    proc = Path('/proc')
+    if proc.is_dir():
+        members = []
+        for entry in proc.iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                fields = (entry / 'stat').read_text().rsplit(')', 1)[1].split()
+            except (OSError, IndexError):
+                continue   # it exited while being read
+            if fields[0] != 'Z' and int(fields[2]) == pgid:
+                members.append(int(entry.name))
+        return members
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return []
+    return [pgid]
+
+
+def _end_group(pgid, grace_seconds):
+    """Terminate every live process of the group: TERM, then KILL whatever is left after ``grace_seconds``. Returns
+    (signals sent, live processes found at the start), confirming the group is empty."""
+    import signal
+    sent, found = [], len(_group_members(pgid))
+    for signum, wait in ((signal.SIGTERM, grace_seconds), (signal.SIGKILL, 5.0)):
+        if not _group_members(pgid):
+            break
+        try:
+            os.killpg(pgid, signum)
+        except ProcessLookupError:
+            break
+        sent.append(signal.Signals(signum).name)
+        end = time.monotonic() + wait
+        while _group_members(pgid) and time.monotonic() < end:
+            time.sleep(0.05)
+    if _group_members(pgid):
+        raise DeclaredEvaluationError(f'supervise: process group {pgid} still has live processes after KILL')
+    return sent, found
+
+
+def _run_with_deadline(command, env, deadline_seconds, grace_seconds):
+    """(raw code, expired, signals, descendants): run ``command`` as the leader of its own new process group, wait at
+    most ``deadline_seconds``, then end the whole group (TERM, then KILL after the grace); after the child exits, end
+    any surviving descendant in its group too. Fails closed (the child is killed) when the child is not the leader of
+    a new group of its own."""
+    process = subprocess.Popen(command, env=env, start_new_session=True)   # setsid in the child; a failure raises
+    try:
+        group = os.getpgid(process.pid)
+    except ProcessLookupError:
+        group = None
+    if group != process.pid or group == os.getpgid(0):
+        process.kill()
+        process.wait()
+        raise DeclaredEvaluationError('supervise: the child is not the leader of a new process group of its own')
+    expired, signals = False, []
+    try:
+        process.wait(timeout=deadline_seconds)
+    except subprocess.TimeoutExpired:
+        expired = True
+        sent, _ = _end_group(group, grace_seconds)
+        signals.extend(sent)
+        process.wait()
+    survivors = 0
+    if _group_members(group):   # descendants still running after the child itself exited
+        sent, survivors = _end_group(group, grace_seconds)
+        signals.extend(name for name in sent if name not in signals)
+    return process.returncode, expired, signals, survivors
+
+
+def supervise(command, match_dir, *, owner, pod_uid, env=None, deadline_seconds=None, grace_seconds=10.0):
     """Run one declared match in a child process and, after it ends, record its RAW exit in the attempt THIS child
     opened, create-once, in v2_gate_refusal's exit-record shape (world size 1, the child's code as both the rank and
     coordinator exit), checked by read_exit_record. The child's attempt is the one attempt that did not exist when the
     child started and whose start record names this owner and pod UID. A child that opened no attempt (a cache hit, or
     a refusal before opening one) supplies no exit and touches no earlier attempt. Returns the child's code. The
-    terminal decision stays the child's or the classifier's; this record is the raw fact beside it."""
+    terminal decision stays the child's or the classifier's; this record is the raw fact beside it.
+
+    ``deadline_seconds`` (optional; None runs the child exactly as before): the child is launched as the leader of a
+    new process group of its own (refused, and the child killed, if it is not), the supervisor waits at most that long,
+    then ends the whole group itself (TERM, then KILL after ``grace_seconds``) without the child's cooperation; after
+    the child exits, any surviving process of its group is ended the same way. The raw exit (a signal as Popen's
+    negative code) is recorded as before, with the trainer's deadline outcome (codes['deadline'] = 124) when the
+    deadline expired; a deadline record (deadline.json) beside it names the signals sent and the descendants ended."""
     from pokezero import v2_gate_refusal
     match_dir = Path(match_dir)
     before = {path.name for _, path in _attempts(match_dir)} if match_dir.is_dir() else set()
     started = time.monotonic()
-    code = subprocess.run(command, env=env, check=False).returncode
+    deadline = None
+    if deadline_seconds is None:
+        code = subprocess.run(command, env=env, check=False).returncode
+    else:
+        if (type(deadline_seconds) not in (int, float) or not 0 < deadline_seconds < 7 * 86400
+                or type(grace_seconds) not in (int, float) or not 0 < grace_seconds <= 600):
+            raise DeclaredEvaluationError('supervise: the deadline and grace are positive bounded seconds')
+        code, expired, signals, survivors = _run_with_deadline(command, env, deadline_seconds, grace_seconds)
+        deadline = dict(schema=_ATTEMPT_SCHEMA, deadline_seconds=deadline_seconds, grace_seconds=grace_seconds,
+                        expired=expired, signals=signals, descendants_ended=survivors)
     elapsed = round(time.monotonic() - started, 3)
     if not match_dir.is_dir():
         return code
@@ -1207,8 +1319,13 @@ def supervise(command, match_dir, *, owner, pod_uid, env=None):
         raise DeclaredEvaluationError(f'match {match_dir.name}: the attempts opened while this child ran are not '
                                       f'exactly its one attempt; it stops for investigation')
     if mine:
+        codes = {'0': code}
+        if deadline is not None and deadline['expired']:
+            codes['deadline'] = _DEADLINE_CODE
+        if deadline is not None:
+            _write_once(mine[0] / 'deadline.json', deadline)
         _write_once(mine[0] / v2_gate_refusal.EXIT_RECORD,
-                    dict(attempt=owner, world_size=1, codes={'0': code}, coordinator_exit=code, wall_seconds=elapsed))
+                    dict(attempt=owner, world_size=1, codes=codes, coordinator_exit=code, wall_seconds=elapsed))
         v2_gate_refusal.read_exit_record(mine[0])   # the record reads back in the trainer's strict shape
         if code != 0 or not (mine[0] / _TERMINAL).exists():
             # an unsuccessful exit, or a clean exit with no committed decision: the match stops for a person
@@ -1386,9 +1503,14 @@ def _release_findings(path, start, number, admitted_sha256):
     missing, wrong = [], []
     if not (path / 'admission.json').exists():
         missing.append('admission')
-    elif not _same(_read(path / 'admission.json'),
-                   dict(schema=_ATTEMPT_SCHEMA, attempt=number, admitted_sha256=admitted_sha256)):
-        wrong.append('admission')
+    else:
+        record = _read(path / 'admission.json')
+        if (type(record) is not dict or set(record) != {'schema', 'attempt', 'admitted_sha256'}
+                or record['schema'] != _ATTEMPT_SCHEMA or type(record['attempt']) is not int
+                or not _hex(record['admitted_sha256'])):
+            raise _UncertainEvidence(f'{path.name}: its admission record is not of the shape an admission writes')
+        if not _same(record, dict(schema=_ATTEMPT_SCHEMA, attempt=number, admitted_sha256=admitted_sha256)):
+            wrong.append('admission')
     exit_record = _exit_record(path, start)
     if exit_record is None:
         missing.append('exit')
@@ -1806,11 +1928,8 @@ def _classify(match_dir, identity, admitted, expected_match, live):
         return _match_state('quarantined', count, admitted, evidence=_evidence(quarantine), reason=record['reason'])
     try:
         chain, contradiction = _read_chain(match_dir, identity)
-    except _UncertainEvidence:
-        raise
-    except ValueError as error:
-        # a demonstrated mismatch the writing paths refuse: another identity, an exit that disagrees with its decision,
-        # retained interruption evidence of another digest
+    except _DemonstratedMismatch as error:
+        # well-formed records that positively disagree; every other error is uncertain
         files = [path / name for _, path in attempts
                  for name in ('start.json', 'admission.json', 'receipt.json', 'failure.json', _TERMINAL,
                               _EVIDENCE_FILE, v2_gate_refusal.EXIT_RECORD)]
@@ -1823,7 +1942,11 @@ def _classify(match_dir, identity, admitted, expected_match, live):
         return _match_state('contradicted', count, admitted, attempt=count, evidence=_evidence(*files),
                             reason=contradiction)
     if not chain:
-        if v2_gate_refusal.uncleared_entries(match_dir) or (match_dir / 'readmissions').exists():
+        try:
+            refusals = v2_gate_refusal.uncleared_entries(match_dir)
+        except ValueError as error:
+            raise _UncertainEvidence(f'match {match_dir.name}: its refusals cannot be listed ({error})') from None
+        if refusals or (match_dir / 'readmissions').exists():
             # records that only an attempt leaves, with no attempt: evidence has been lost, nothing is demonstrated
             raise _UncertainEvidence(f'match {match_dir.name}: refusal or readmission records but no attempt')
         return _match_state('untouched', 0, admitted)
@@ -1842,6 +1965,8 @@ def _classify(match_dir, identity, admitted, expected_match, live):
                                                path / v2_gate_refusal.EXIT_RECORD),
                             reason=f'attempt {number} failed')
     receipt = _read(path / 'receipt.json')   # uncertain when unreadable; a parsed receipt is compared exactly
+    if type(receipt) is not dict or set(receipt) != set(_RECEIPT_KEYS):
+        raise _UncertainEvidence(f'{path.name}: its receipt is not of the shape a receipt has')
     findings = _receipt_findings(receipt, number=number, owner=start['owner'], identity=identity, **expected_match)
     missing, wrong = _release_findings(path, start, number, admitted) if not findings else ([], [])
     if findings:
@@ -1913,15 +2038,20 @@ def inspect_declared(dispatch, config_ref, match_dir, *, expectations, plan_byte
             state = _classify(match_dir, entry.identity, match.sha256, expected_match, live)
             if _fingerprint(match_dir) != before:
                 continue
-            if state.status == 'released':
-                # the final live-side recheck before a release is reported, as on the cached evaluation path
-                _final_recheck(entry.request, match)
-            return state
         except _UncertainEvidence as error:
             raise EvidenceUnavailable(f'inspection: match {match_dir.name} has a missing, unreadable or malformed '
                                       f'record ({error})') from error
+        except ValueError as error:   # anything not positively demonstrated holds
+            raise EvidenceUnavailable(f'inspection: match {match_dir.name} could not be established ({error})') \
+                from error
         except OSError as error:
             raise EvidenceUnavailable(f'inspection: match {match_dir.name} cannot be read ({error})') from error
+        else:
+            if state.status == 'released':
+                # the final live-side recheck before a release is reported, as on the cached evaluation path, with
+                # the shared lock still held; its refusals (a VOID, a changed snapshot) propagate as refusals
+                _final_recheck(entry.request, match)
+            return state
         finally:
             if fd is not None:
                 os.close(fd)

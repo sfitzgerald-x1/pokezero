@@ -17,6 +17,7 @@ import os
 from pathlib import Path
 import stat
 import tempfile
+import time
 from types import SimpleNamespace as NS
 import unittest
 from unittest import mock
@@ -1075,6 +1076,194 @@ class InspectionTests(_Counted):
             with self.assertRaises(runner.DeclaredEvaluationError):
                 self.inspect()
 
+    # ---- missing, unreadable or malformed records hold; well-formed records that positively disagree contradict ----
+
+    def released(self):
+        self.evaluate()
+        _exit(self.attempt_path(), 'job-1', 0)
+        self.assertEqual(self.inspect().status, 'released')
+        return self.attempt_path()
+
+    def replace(self, path, document):
+        """Overwrite a create-once record with ``document`` (a str is written as is, anything else as JSON)."""
+        path = Path(path)
+        if path.exists():
+            path.chmod(0o644)
+        path.write_text(document if type(document) is str else json.dumps(document))
+
+    def test_a_match_whose_lookup_fails_is_unavailable(self):
+        self.match = self.dir / ('m' * 300)   # the lookup itself fails (the name is too long), so absence is unknown
+        self.unavailable('cannot be looked up')
+
+    def test_attempts_that_cannot_be_listed_are_unavailable(self):
+        self.released()
+        real = Path.iterdir
+
+        def iterdir(path):
+            if path == self.match:
+                raise PermissionError(13, 'Permission denied')
+            return real(path)
+
+        with mock.patch.object(Path, 'iterdir', iterdir):
+            self.unavailable('cannot be read')
+
+    def test_misnumbered_attempts_are_unavailable(self):
+        for label, name in (('a gap', 'attempt-0003'), ('another name', 'attempt-x')):
+            with self.subTest(label=label):
+                self.setUp()
+                self.released()
+                (self.match / name).mkdir()
+                self.unavailable('numbered consecutively')
+
+    def test_a_match_lock_that_cannot_be_opened_is_unavailable(self):
+        self.released()
+        (self.match / '.resume.lock').symlink_to(self.match / 'nowhere')
+        self.unavailable('lock cannot be opened')
+
+    def test_a_quarantine_record_that_is_not_json_is_unavailable(self):
+        self.released()
+        self.replace(self.match / runner._QUARANTINE, '{')
+        self.unavailable('missing, unreadable or malformed')
+
+    def test_readmission_records_with_no_attempt_are_unavailable(self):
+        self.match.mkdir()
+        (self.match / 'readmissions').mkdir()
+        self.unavailable('no attempt')
+
+    def test_a_refusals_path_that_is_not_a_folder_is_unavailable(self):
+        self.match.mkdir()
+        (self.match / 'refusals').write_text('x')
+        self.unavailable('refusals cannot be listed')
+
+    def test_start_records_of_the_wrong_shape_or_attempt_are_unavailable(self):
+        for label, change in (('another shape', lambda start: dict(start, extra=1)),
+                              ('another attempt number', lambda start: dict(start, attempt=2)),
+                              ('an owner that is not a run name', lambda start: dict(start, owner='a b'))):
+            with self.subTest(label=label):
+                self.setUp()
+                path = self.released() / 'start.json'
+                self.replace(path, change(json.loads(path.read_bytes())))
+                self.unavailable('start record is malformed')
+
+    def test_a_missing_terminal_decision_with_an_exit_is_unavailable(self):
+        path = self.released()
+        (path / runner._TERMINAL).unlink()
+        self.unavailable('no terminal decision is recorded')
+        entry, match = self.entry()   # the writing path refuses it without quarantining
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'no terminal decision is recorded'):
+            runner.scored_attempt(self.match, entry.identity, admitted_sha256=match.sha256,
+                                  **entry.expected_match(match))
+        self.assertFalse((self.match / runner._QUARANTINE).exists())
+
+    def test_a_missing_earlier_interruption_decision_is_unavailable(self):
+        first = self.opened()
+        runner.classify_interruption(self.match, 1, _pod())
+        self.opened()
+        (first.path / runner._TERMINAL).unlink()
+        self.unavailable('no committed interruption')
+
+    def test_a_terminal_decision_naming_another_attempt_is_unavailable(self):
+        path = self.released() / runner._TERMINAL
+        self.replace(path, dict(json.loads(path.read_bytes()), attempt=2))
+        self.unavailable('terminal decision is malformed')
+
+    def test_a_receipt_of_the_wrong_shape_is_unavailable(self):
+        path = self.released()
+        text = json.dumps(dict(shape='other'))
+        self.replace(path / 'receipt.json', text)
+        decision = json.loads((path / runner._TERMINAL).read_bytes())
+        self.replace(path / runner._TERMINAL, dict(decision, staged_sha256=hashlib.sha256(text.encode()).hexdigest()))
+        self.unavailable('receipt is not of the shape')
+
+    def test_an_admission_record_of_the_wrong_shape_is_unavailable(self):
+        for label, record in (('an empty record', {}), ('another schema', 'schema'), ('a digest that is not one', 'x')):
+            with self.subTest(label=label):
+                self.setUp()
+                path = self.released() / 'admission.json'
+                good = json.loads(path.read_bytes())
+                if record == 'schema':
+                    record = dict(good, schema='other')
+                elif record == 'x':
+                    record = dict(good, admitted_sha256='x')
+                self.replace(path, record)
+                self.unavailable('admission record is not of the shape')
+
+    def test_an_exit_record_of_a_shape_its_supervisor_never_writes_is_unavailable(self):
+        for label, change in (('two ranks', dict(world_size=2, codes={'0': 0, '1': 0})),
+                              ('a rank code that is not the exit', dict(codes={'0': 3})),
+                              ('another deadline code', dict(codes={'0': 0, 'deadline': 1}))):
+            with self.subTest(label=label):
+                self.setUp()
+                path = self.released() / 'rank-exit.json'
+                self.replace(path, dict(json.loads(path.read_bytes()), **change))
+                self.unavailable('exit record is not of the shape')
+
+    def test_retained_interruption_evidence_that_is_missing_or_not_a_pod_record_is_unavailable(self):
+        for label in ('missing', 'not JSON', 'not a pod record'):
+            with self.subTest(label=label):
+                self.setUp()
+                attempt = self.opened()
+                runner.classify_interruption(self.match, 1, _pod())
+                evidence = attempt.path / runner._EVIDENCE_FILE
+                if label == 'missing':
+                    evidence.unlink()
+                else:
+                    text = '{' if label == 'not JSON' else json.dumps(dict(metadata={}, status={}))
+                    self.replace(evidence, text)
+                    decision = json.loads((attempt.path / runner._TERMINAL).read_bytes())
+                    self.replace(attempt.path / runner._TERMINAL, dict(
+                        decision, evidence_sha256=hashlib.sha256(text.encode()).hexdigest()))
+                self.unavailable('missing, unreadable or malformed')
+
+    def test_demonstrated_mismatches_stay_contradicted(self):
+        def other_identity(path):
+            start = json.loads((path / 'start.json').read_bytes())
+            self.replace(path / 'start.json', dict(start, identity=dict(start['identity'], panel='P-OTHER')))
+
+        def other_owner(path):
+            self.replace(path / 'rank-exit.json', dict(json.loads((path / 'rank-exit.json').read_bytes()),
+                                                       attempt='job-9'))
+
+        def failed_exit(path):
+            self.replace(path / 'rank-exit.json', dict(json.loads((path / 'rank-exit.json').read_bytes()),
+                                                       codes={'0': 3}, coordinator_exit=3))
+
+        def deadline_exit(path):
+            self.replace(path / 'rank-exit.json', dict(json.loads((path / 'rank-exit.json').read_bytes()),
+                                                       codes={'0': 0, 'deadline': 124}))
+
+        def later_attempt(path):
+            later = self.match / 'attempt-0002'
+            later.mkdir()
+            runner._write_once(later / 'start.json', dict(json.loads((path / 'start.json').read_bytes()), attempt=2))
+
+        for label, change, reason in (('another match identity', other_identity, 'different evaluator'),
+                                      ('an exit naming another owner', other_owner, 'another owner'),
+                                      ('complete with a failed exit', failed_exit, 'exited with code 3'),
+                                      ('complete with a deadline outcome', deadline_exit, 'release evidence'),
+                                      ('complete, then another attempt', later_attempt, 'later attempt exists')):
+            with self.subTest(label=label):
+                self.setUp()
+                change(self.released())
+                self.assertIn(reason, self.inspected('contradicted').reason)
+                self.assertFalse((self.match / runner._QUARANTINE).exists())
+
+    def test_retained_evidence_of_another_digest_is_contradicted(self):
+        attempt = self.opened()
+        runner.classify_interruption(self.match, 1, _pod())
+        self.replace(attempt.path / runner._EVIDENCE_FILE, _pod(exit_code=143))
+        self.assertIn('retained evidence of that digest', self.inspected('contradicted').reason)
+
+    def test_retained_evidence_that_no_longer_establishes_the_interruption_is_contradicted(self):
+        attempt = self.opened()
+        runner.classify_interruption(self.match, 1, _pod())
+        text = json.dumps(_pod(uid='00000000-0000-0000-0000-000000000000'))
+        self.replace(attempt.path / runner._EVIDENCE_FILE, text)
+        decision = json.loads((attempt.path / runner._TERMINAL).read_bytes())
+        self.replace(attempt.path / runner._TERMINAL, dict(decision,
+                                                           evidence_sha256=hashlib.sha256(text.encode()).hexdigest()))
+        self.inspected('contradicted')
+
     def test_inspection_applies_the_law_prior_guard(self):
         with mock.patch.object(runner, '_refuse_law_prior_override',
                                side_effect=runner.DeclaredEvaluationError('a law prior override is held')):
@@ -1625,7 +1814,7 @@ class AttemptTests(unittest.TestCase):
         _exit(attempt.path, 'job-1', 0)
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'not eligible.*exited under its supervisor'):
             runner.classify_interruption(self.match, 1, _pod(exit_code=None, reason=None))
-        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'committed no decision; it stops'):
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'no terminal decision is recorded; it stops'):
             self.open('job-2')
 
     def test_an_exit_recorded_after_an_interruption_quarantines(self):
@@ -1818,6 +2007,82 @@ class AttemptTests(unittest.TestCase):
         self.assertEqual(self.supervise_nothing(), 0)   # no FileExistsError
         self.assertEqual((earlier.path / v2_gate_refusal.EXIT_RECORD).read_bytes(), before)
         self.assertEqual(v2_gate_refusal.uncleared_entries(self.match), [])
+
+    # ---- supervise with a deadline: the supervisor owns the child's process group from launch ----
+
+    def supervised(self, script, *args, deadline=2.0, grace=1.0):
+        import sys
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join([os.getcwd(), os.path.join(os.getcwd(), 'src')]))
+        started = time.monotonic()
+        code = runner.supervise([sys.executable, '-c', script, str(self.match), UID, *args], self.match,
+                                owner='job-1', pod_uid=UID, env=env, deadline_seconds=deadline, grace_seconds=grace)
+        return code, time.monotonic() - started
+
+    OPEN = ('import sys; from pathlib import Path; from gpu_engine import v2_engine_eval_runner as r; '
+            'r.open_attempt(Path(sys.argv[1]), {"dispatch_sha256": "a" * 64, "config": "unit", "batch_size": 1}, '
+            'owner="job-1", pod_uid=sys.argv[2]); ')
+
+    @staticmethod
+    def alive(pid):
+        """The process exists and has not exited (an exited process awaiting collection is not alive)."""
+        try:
+            fields = Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()
+        except FileNotFoundError:
+            return False
+        return fields[0] != 'Z'
+
+    def test_a_child_stalled_before_its_own_initialisation_is_ended_at_the_deadline(self):
+        import signal
+        code, elapsed = self.supervised('import time; time.sleep(120)', deadline=1.0, grace=2.0)
+        self.assertEqual(code, -signal.SIGTERM)
+        self.assertLess(elapsed, 10)
+        self.assertFalse(self.match.exists())   # it opened nothing, so nothing is recorded
+
+    def test_a_child_that_ignores_term_is_killed_and_its_deadline_recorded(self):
+        import signal
+        from pokezero import v2_gate_refusal
+        script = self.OPEN + 'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(120)'
+        code, elapsed = self.supervised(script, deadline=10.0, grace=1.0)
+        self.assertEqual(code, -signal.SIGKILL)
+        self.assertLess(elapsed, 30)
+        attempt = self.match / 'attempt-0001'
+        record = v2_gate_refusal.read_exit_record(attempt)
+        self.assertEqual((record['codes'], record['coordinator_exit']), ({'0': -9, 'deadline': 124}, -9))
+        deadline = json.loads((attempt / 'deadline.json').read_bytes())
+        self.assertEqual((deadline['expired'], deadline['signals']), (True, ['SIGTERM', 'SIGKILL']))
+        self.assertEqual(v2_gate_refusal.uncleared_entries(self.match), ['attempt-0001-exit--9.json'])
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'no terminal decision is recorded'):
+            runner._read_chain(self.match, self.identity)   # the chain stops for investigation
+
+    def test_a_descendant_surviving_the_child_is_ended(self):
+        script = ('import subprocess, sys; child = subprocess.Popen(["sleep", "120"]); '
+                  'open(sys.argv[3], "w").write(str(child.pid)); ' + self.OPEN.replace('; ', '; ', 1) +
+                  'sys.exit(0)')
+        marker = self.match.parent / 'descendant.pid'
+        code, _ = self.supervised(script, str(marker), deadline=30.0, grace=2.0)
+        self.assertEqual(code, 0)
+        descendant = int(marker.read_text())
+        self.assertFalse(self.alive(descendant))
+        deadline = json.loads((self.match / 'attempt-0001' / 'deadline.json').read_bytes())
+        self.assertEqual((deadline['expired'], deadline['descendants_ended'], deadline['signals']),
+                         (False, 1, ['SIGTERM']))
+
+    def test_without_a_deadline_supervise_is_unchanged(self):
+        import sys
+        from pokezero import v2_gate_refusal
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join([os.getcwd(), os.path.join(os.getcwd(), 'src')]))
+        code = runner.supervise([sys.executable, '-c', self.OPEN + 'raise SystemExit(0)', str(self.match), UID],
+                                self.match, owner='job-1', pod_uid=UID, env=env)
+        self.assertEqual(code, 0)
+        attempt = self.match / 'attempt-0001'
+        self.assertEqual(v2_gate_refusal.read_exit_record(attempt)['codes'], {'0': 0})
+        self.assertFalse((attempt / 'deadline.json').exists())
+
+    def test_a_deadline_must_be_positive_bounded_seconds(self):
+        for deadline, grace in ((0, 1.0), (-1, 1.0), (True, 1.0), (1.0, 0), (1.0, 10 ** 6)):
+            with self.subTest(deadline=deadline, grace=grace), self.assertRaises(runner.DeclaredEvaluationError):
+                runner.supervise(['true'], self.match, owner='job-1', pod_uid=UID, deadline_seconds=deadline,
+                                 grace_seconds=grace)
 
     def test_attempts_are_numbered_consecutively(self):
         self.match.mkdir()
