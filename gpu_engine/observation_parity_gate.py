@@ -259,11 +259,19 @@ def game_record(key, unit_row, observer, identity):
     """games.jsonl.gz: per game, its address and seeds, the action (and witness chance) sequence the driver used,
     the gate's comparison digest, first divergence and eligibility, and the physical identity map."""
     actions = []
+    by_step = {}
     for item in observer.rows:
-        if item['seat'] == 0 and item['pending'] is not None:
-            actions.append(dict(step=int(item['index']), gate_actions=item['pending'].get('gate_actions'),
-                                policy=None if item['pending'].get('policy') is None
-                                else np.asarray(item['pending']['policy']).tolist()))
+        by_step.setdefault(int(item['index']), {})[int(item['seat'])] = item
+    for step_idx in sorted(by_step):
+        s0 = by_step[step_idx].get(0)
+        s1 = by_step[step_idx].get(1)
+        if s0 is not None and s0['pending'] is not None:
+            sub0 = s0.get('submitted_action')
+            sub1 = None if s1 is None else s1.get('submitted_action')
+            actions.append(dict(step=step_idx, gate_actions=s0['pending'].get('gate_actions'),
+                                policy=None if s0['pending'].get('policy') is None
+                                else np.asarray(s0['pending']['policy']).tolist(),
+                                submitted_choices=[sub0, sub1]))
     return dict(schema='pokezero.a2.game.v1', unit=key, **identity, actions=actions, inputs=observer.game_inputs,
                 comparison_digest=unit_row.get('comparison_digest'),
                 bridge_comparison_digest=unit_row.get('bridge_comparison_digest'),
@@ -276,7 +284,8 @@ def game_record(key, unit_row, observer, identity):
                              for x in getattr(observer, 'w_lifecycle', [])])
 
 
-NODE_CHILDREN = dict(checked=False, record=None)
+NODE_CHILDREN = dict(checked=False, record=None, verified=[], seen_pids=set())
+_WARM_CACHE = dict(events=None, compiled=False, allow_cold=False)
 # The hazard field cells required on every counted decision (token 0 numeric 117 / 118), with activation.
 HAZARD_CELLS = {'SELF_HAZARD_EXPECTED': 117, 'OPP_HAZARD_EXPECTED': 118}
 HAZARD = dict(compared=0, readers={r: {name: 0 for name in HAZARD_CELLS} for r in ('D', 'W', 'P')},
@@ -355,6 +364,25 @@ def note_hazard(row, views, diffs_dw):
                 HAZARD['first_difference'] = dict(case=row.get('case'), step=row.get('step'), seat=row.get('seat'), **d)
                 break
 _P_CONSTRUCTED = dict(record=None, root=None)
+
+
+def _verify_live_simulator_pid(pid, *, role='simulator', event='launch', unit=None):
+    """Verify one designated live Node simulator child on launch or reset (RR §5)."""
+    node_id = NODE_CHILDREN.get('identity')
+    if node_id is None or pid is None:
+        return None
+    if pid in NODE_CHILDREN['seen_pids'] and event == 'launch':
+        return None
+    from . import a2_runtime_identity as RI
+    try:
+        rec = RI.verify_designated_node_child(
+            int(pid), node_id, NODE_CHILDREN.get('roots') or (), role=role, event=event, unit=unit,
+        )
+    except RI.RuntimeIdentityError as exc:
+        raise SystemExit(f'REFUSE_NODE_CHILD: {exc}') from None
+    NODE_CHILDREN['seen_pids'].add(int(pid))
+    NODE_CHILDREN['verified'].append(rec)
+    return rec
 
 
 def verify_node_children(node_identity, roots):
@@ -1034,6 +1062,15 @@ class CollectorLane:
             with forced_actor(), engine_scope():
                 self.compile_seconds = self.collector.compile(self.params(policy_actions, chance), threads=COMPILE_THREADS)
             cache_events = cache_events.finish()
+            self.cache_events = cache_events
+            _WARM_CACHE.update(events=cache_events, compiled=True)
+            from . import a2_runtime_identity as RI
+            if not _WARM_CACHE.get('allow_cold'):
+                wc = RI.warm_cache_record(execution='compiled', cache_events=cache_events, claimed_warm=True)
+                try:
+                    RI.assert_warm_cache(wc, execution='compiled')
+                except RI.RuntimeIdentityError as exc:
+                    raise SystemExit(f'{exc.code}: {exc.detail}') from None
             self.compiled = True
             self.lowering_id = lowering_id(self.collector, self.lanes, self.book, self.rows, self.roster.device,
                                            self.params(policy_actions, chance))
@@ -1310,27 +1347,28 @@ def stage1(sim, dev, seat, opponent_sim_requested):
 # --------------------------------------------------------------------------------------------------------------------
 # Eligibility from the bound game record, independently of this runner's comparator.
 
-def eligible_steps(bound):
-    """(first ineligible request step, reason) from a bound gate row: every request step before it is eligible.
+def eligible_steps(bound, *, played_steps=None):
+    """(first ineligible request step, reason) from a bound gate row, via the ONE closed eligibility table
+    (`a2_runtime_identity.resolve_unit_eligibility`).
 
-    MATCHED_* and REQUEST_CAP: all steps. STATE_MISMATCH and TERMINAL_MISMATCH at step m: the divergence is in the
-    state AFTER request m, so steps 0..m are eligible (m was decided at an agreeing boundary). Any other stop at m
-    (LEGAL_ACTION_MISMATCH, UNRESOLVED_CHANCE_ROLE, HARNESS_ERROR, GPU_INVALID_ACTION, NO_REFERENCE_REQUEST): the
-    boundary of m itself is not cleanly played, so steps 0..m-1. INITIAL_*: none."""
-    status = bound['status']
-    if bound.get('request_steps') is None:
-        return 0, status + ':NO_REQUEST_STEPS'      # e.g. a harness error before any request: nothing eligible
-    steps = int(bound['request_steps'])
-    m = bound.get('mismatch_step')
-    if status.startswith('MATCHED') or status == 'REQUEST_CAP':
-        return steps, None
-    if status.startswith('INITIAL') or status == 'UNRESOLVED_INITIAL_CHANCE':
-        return 0, status
-    if type(m) is not int:
-        return 0, status + ':NO_MISMATCH_STEP'
-    if status in ('STATE_MISMATCH', 'TERMINAL_MISMATCH'):
-        return m + 1, status
-    return m, status
+    - Unknown statuses fail closed (`UnknownUnitStatusError`, code `UNKNOWN_UNIT_STATUS`).
+    - Fatal statuses (`SHOWDOWN_ERROR`, `UNRESOLVED`, `HARNESS_ERROR`, `UNRESOLVED_CHANCE_ROLE`) never shorten
+      the scored prefix (`first_ineligible = request_steps`, `reason = None`).
+    - `STATE_MISMATCH`, `TERMINAL_MISMATCH`, and turn-cap successor `LEGAL_ACTION_MISMATCH` at step `m` keep
+      step `m` eligible (`m + 1`). Pre-action `LEGAL_ACTION_MISMATCH` and `GPU_INVALID_ACTION` cut at `m`.
+    - `NO_REFERENCE_REQUEST` without `mismatch_step` keeps the played prefix (`played_steps` or `steps - 1`).
+    """
+    from . import a2_runtime_identity as RI
+    res = RI.resolve_unit_eligibility(
+        'bridge',
+        bound.get('status'),
+        bound.get('request_steps'),
+        mismatch_step=bound.get('mismatch_step'),
+        mismatch_phase=bound.get('mismatch_phase'),
+        played_steps=played_steps,
+        last_step=bound.get('last_step'),
+    )
+    return res.first_ineligible, res.mismatch_phase
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -1492,6 +1530,10 @@ class PairObserver:
 
     def on_initial(self, game, snapshot, initial_events, original, vocab):
         self.gate.on_initial(game, snapshot, initial_events, original, vocab)
+        proc = getattr(self.env, '_process', None) or getattr(self.env, '_proc', None)
+        if proc is not None and getattr(proc, 'pid', None) is not None:
+            ev = 'reset' if (NODE_CHILDREN['seen_pids'] and int(proc.pid) not in NODE_CHILDREN['seen_pids']) else 'launch'
+            _verify_live_simulator_pid(proc.pid, role='bridge_simulator', event=ev, unit=self.case)
         self.original, self.vocab = original, vocab
         battle = snapshot.bridge_snapshot['battle']
         if battle.get('reportPercentages') is not True:
@@ -1762,12 +1804,23 @@ class PairObserver:
         return value._replace(beliefs=b)
 
     # ---- one decided boundary -----------------------------------------------------------------------------------------
+    def _take_submitted_choices(self):
+        env = getattr(self, 'env', None)
+        if env is None or not hasattr(env, 'last_submitted_choices'):
+            return None
+        raw = env.last_submitted_choices
+        env.last_submitted_choices = None
+        if not isinstance(raw, dict):
+            return None
+        return (raw.get('p1'), raw.get('p2'))
+
     def _decide(self, index, pre_snapshot):
         self.decide(index, pre_snapshot.bridge_snapshot.get('boundaryRequests') or {},
                     pre_snapshot.bridge_snapshot.get('battle'),
-                    independent=_bridge_independent(pre_snapshot.bridge_snapshot))
+                    independent=_bridge_independent(pre_snapshot.bridge_snapshot),
+                    submitted_actions=self._take_submitted_choices())
 
-    def decide(self, index, requests, battle=None, independent=None):
+    def decide(self, index, requests, battle=None, independent=None, submitted_actions=None):
         """Build boundary `index` (the request decided there) from the stashed D advance and the simulator's requests
         at that boundary ({'p1': request|None, 'p2': request|None})."""
         from .engine_device_observation import ERROR_KINDS
@@ -1851,8 +1904,12 @@ class PairObserver:
                 W=self.w_ledgers[seat].row_ingest(),
                 P=None if self.p_captured[seat] is None else self.p_captured[seat].row_ingest(),
                 codes=[] if reconcile is None else list(reconcile['seats'][seat]['codes']) + list(reconcile['codes']))
+            sub_act = None
+            if submitted_actions is not None and sim[seat]['requested']:
+                val = submitted_actions[seat]
+                sub_act = str(val) if val else None
             self.rows.append(dict(index=index, seat=seat, sim=sim[seat], dev=dev, request=request[seat], discr=discr[seat],
-                                  ingest=ingest,
+                                  ingest=ingest, submitted_action=sub_act, battle=battle,
                                   stream_request_sha256=None if stream_line is None else _sha(stream_line),
                                   lines=lines[seat], w=w_views[seat], p=p_views[seat], pending=pending))
         if pending is not None:
@@ -2319,6 +2376,25 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
         if item['pending'] is not None and not item['pending']['view_consistent'][seat]:
             diffs.append('d_view_differs_from_collector')
         diffs.extend(f'ingest:{c}' for c in ((item.get('ingest') or {}).get('codes') or []) if f'ingest:{c}' not in diffs)
+        if item.get('submitted_action') is not None and sim['requested'] and item['pending'] is not None:
+            from . import a2_runtime_identity as RI
+            sub_kind, sub_eng, _, sub_err = RI.translate_submitted_action(
+                item['submitted_action'], item.get('battle'), item.get('request'), seat, observer.physical_species[seat]
+                if observer.physical_species is not None else None,
+            )
+            rec_f = item['pending']['lane'].frames
+            pol_v = _seat_value(rec_f, 'actions', seat)
+            eng_v = _seat_value(rec_f, 'engine_actions', seat)
+            if sub_err is not None:
+                if 'submitted_action_map_mismatch' not in diffs:
+                    diffs.append('submitted_action_map_mismatch')
+            elif sub_eng is not None and pol_v is not None and eng_v is not None:
+                pol_act = int(np.asarray(pol_v).reshape(-1)[0])
+                eng_act = int(np.asarray(eng_v).reshape(-1)[0])
+                mapped_act = int(item['pending']['routes'][seat][pol_act])
+                if (sub_kind == 'move' and pol_act >= 4) or (sub_kind == 'switch' and pol_act < 4) or sub_eng != mapped_act or sub_eng != eng_act:
+                    if 'submitted_action_map_mismatch' not in diffs:
+                        diffs.append('submitted_action_map_mismatch')
         eligible = index < first_ineligible
         cls = classify(identity_ok=identity_ok, eligible=eligible, stage1_diffs=diffs, sim_requested=sim['requested'],
                        dev=dev, w=w, p_refused=item.get('p') is not None and item['p'][0] is None)
@@ -2484,7 +2560,7 @@ def row_v2(observer, item, row, *, boundary_kind, first_ineligible):
                     routing=json.loads(json.dumps(pending['routing'][seat], default=str)),
                     view_consistent=bool(pending['view_consistent'][seat]), d_kind=str(dev['kind']),
                     d_legal=list(dev['legal'])),
-                submitted_action=None,
+                submitted_action=item.get('submitted_action'),
                 stage1_diffs=list(row['diffs']),
                 readers=dict(D=_reader_entry(d_view, None, 29),
                              W=_reader_entry(None if w is None else w[0], None if w is None else w[1], 29,
@@ -2555,8 +2631,8 @@ def write_unit_v2(stream, unit, unit_kind, unit_row, rows, shard, *, seeds=None,
     """units.jsonl: one a2_schema unit record per pair or witness case, after its shard is sealed."""
     from . import a2_schema
     harness = unit_row.get('harness_error')
-    if mismatch is None and unit_row.get('first_divergence_step') is not None:
-        mismatch = dict(step=int(unit_row['first_divergence_step']), phase=str(unit_row.get('eligibility_reason')))
+    if mismatch is None and unit_row.get('first_divergence_step') is not None and unit_row.get('eligibility_reason') is not None:
+        mismatch = dict(step=int(unit_row['first_divergence_step']), phase=str(unit_row['eligibility_reason']))
     a2_schema.write(stream, 'unit', dict(
         schema='pokezero.a2.unit.v2', exec_id=RUN_IDENTITY['exec_id'], route=RUN_IDENTITY['route'], unit=unit,
         unit_kind=unit_kind, status=str(unit_row['status']), request_steps=int(unit_row.get('request_steps') or 0),
@@ -2619,17 +2695,27 @@ def percent_hp_prelude():
 def open_env(folder, showdown, node, *, percent_hp=True):
     """The gate's warm simulator (pin_gate._worker_run_slice open_warm) through a launcher that, when percent_hp is
     set, makes every battle report HP as the Gen 3 Random Battle wire does (Battle.reportExactHP false: display only,
-    the rule the effect-probe device mode applies), and that keeps each seat's own player stream
-    (finite_stream_comparison.OwningShowdownEnv)."""
+    the rule the effect-probe device mode applies), keeps each seat's own player stream
+    (finite_stream_comparison.OwningShowdownEnv), and records the exact choices dict actually sent to the simulator."""
     from .finite_stream_comparison import OwningShowdownEnv
     from pokezero.local_showdown import LocalShowdownConfig
     from pokezero.observation import ObservationFeatureMasks
+
+    class _RecordingOwningShowdownEnv(OwningShowdownEnv):
+        def __init__(self, config):
+            self.last_submitted_choices = None
+            super().__init__(config)
+
+        def _submit_step_choices(self, *, choices, payload, **kwargs):
+            self.last_submitted_choices = {str(k): str(v) for k, v in dict(choices).items()}
+            return super()._submit_step_choices(choices=choices, payload=payload, **kwargs)
+
     folder = Path(folder)
     bridge = folder / 'bridge.mjs'
     bridge.write_text((percent_hp_prelude() if percent_hp else '')
                       + 'await import(' + json.dumps((ROOT / 'gpu_engine/fidelity_bridge.mjs').as_uri()) + ');\n')
     control, audit, initializing = folder / 'chance.json', folder / 'chance-audit.jsonl', folder / 'initializing.json'
-    env = OwningShowdownEnv(LocalShowdownConfig(showdown_root=showdown, node_binary=node, bridge_path=bridge,
+    env = _RecordingOwningShowdownEnv(LocalShowdownConfig(showdown_root=showdown, node_binary=node, bridge_path=bridge,
         feature_masks=ObservationFeatureMasks(transition_token_budget=0)))
     return (folder, control, audit, initializing, env)
 
@@ -2693,10 +2779,12 @@ class BridgeWorker:
             # Stage 1 facts are still computed and recorded).
             row, needs_reset = dict(status='STEP_LIMIT', request_steps=obs.boundaries), True
         obs.step_limit = None
+        played_before_fill = obs.boundaries
         obs.fill_missing(row.get('request_steps'))
         record = dict(game_id=pair, status=row['status'], ordinary_turns=row.get('gpu_ordinary_turns'),
                       request_steps=row.get('request_steps'), first_divergence=row.get('first_divergence'),
                       error=row.get('error'), close_error=row.get('close_error'),
+                      last_step=row.get('last_step'),
                       **({} if row['status'] == 'STEP_LIMIT' else obs.game_record(row)))
         compared = {k: (record.get(k), None if bound is None else bound.get(k))
                     for k in BRIDGE_COMPARED_KEYS if k in record}
@@ -2704,7 +2792,22 @@ class BridgeWorker:
         adapted_outside = sorted(set(obs.removed_kinds) - BRIDGE_REMOVAL_KINDS)
         identity_ok = (bound is not None and not mismatched and not obs.channel_mismatch and not obs.display_violations
                        and not adapted_outside)
-        first_ineligible, reason = eligible_steps(bound if bound is not None else record)
+        from . import a2_runtime_identity as RI
+        elig_src = bound if bound is not None else record
+        elig = RI.resolve_unit_eligibility(
+            'bridge',
+            elig_src.get('status'),
+            elig_src.get('request_steps'),
+            mismatch_step=elig_src.get('mismatch_step'),
+            mismatch_phase=elig_src.get('mismatch_phase'),
+            played_steps=played_before_fill,
+            last_step=elig_src.get('last_step'),
+        )
+        first_ineligible, reason = elig.first_ineligible, elig.mismatch_phase
+        if elig.fatal:
+            # Fatal statuses (SHOWDOWN_ERROR, UNRESOLVED, HARNESS_ERROR, UNRESOLVED_CHANCE_ROLE) never shorten the
+            # scored prefix; the unit fails cleanly instead.
+            identity_ok = False
         game_identity = 'ok' if identity_ok else 'refused'
         if record['status'] == 'STEP_LIMIT':
             # DEVELOPMENT ONLY: a step-limited prefix has no complete comparison digest to bind; its views, Stage 1
@@ -2956,6 +3059,10 @@ class WitnessWorker:
         import jax.numpy as j
         from . import effect_probe as EP, v5_device_rollout as rollout
         vocab = self.metadata['vocabulary']
+        sproc = getattr(self.showdown, 'process', None)
+        if sproc is not None and getattr(sproc, 'pid', None) is not None:
+            _verify_live_simulator_pid(sproc.pid, role='witness_simulator', event='launch',
+                                       unit=witness_key(group, scenario, case))
         prepared = self.showdown.ask(cmd='prepare', teams=scenario['teams'])
         if prepared['vocabulary'] != vocab:
             raise ValueError('probe vocabulary differs from the pool metadata')
@@ -3003,12 +3110,14 @@ class WitnessWorker:
             arrays, mask = engine.views(state)
         first_divergence = None
         diffs = EP.compare_lane(EP.lane_view(arrays, 0), snapshot, vocab, mask=mask[0], destiny_bond=engine.destiny_bond)
-        if initial_random or diffs:
-            first_divergence = 0
         last_tape = last_aux = None
         steps = 0
-        status = 'SCRIPT_END'
+        status = 'INITIAL_RANDOM' if initial_random else 'SCRIPT_END'
+        if not initial_random and diffs:
+            first_divergence = 0
         for step, script in enumerate(scenario['script']):
+            if initial_random:
+                break
             if snapshot['ended'] or bool(np.asarray(state.done)[0]):
                 status = 'TERMINAL';break
             if self.step_limit is not None and step >= self.step_limit:
@@ -3024,7 +3133,7 @@ class WitnessWorker:
             active = np.asarray(state.active)[0]
             actions = [EP.engine_action(script[s], int(active[s])) for s in range(2)]
             if min(actions) < 0:
-                status = 'SCRIPT_INVALID_FOR_ENGINE';first_divergence = step if first_divergence is None else first_divergence
+                status = 'SCRIPT_INVALID_FOR_ENGINE'
                 actions = [max(0, a) for a in actions]
             chance = engine.chance([tape], [aux])
             obs.game_inputs.append(dict(step=step, choices=list(script), engine_actions=list(actions), tape=tape,
@@ -3039,6 +3148,15 @@ class WitnessWorker:
             print(json.dumps(dict(case=case_name, step=step, advance_s=round(advanced - clock, 1),
                                   decide_s=round(time.monotonic() - advanced, 1))), file=sys.stderr, flush=True)
             reply = self.showdown.ask(cmd='step', tapes=[tape], choices=[list(script)], live=[True])['results'][0]
+            # Record the literal choice actually sent to b.makeChoices(...) on each requested seat (effect_probe.cjs
+            # a2 mode emits submitted_choices; legacy bridge falls back to the script choice).
+            made = reply.get('submitted_choices')
+            submitted_step = list(made) if (isinstance(made, list) and len(made) == 2) else list(script)
+            obs.game_inputs[-1]['submitted_choices'] = list(submitted_step)
+            for row_item in obs.rows[-2:]:
+                if row_item['index'] == step and row_item['sim']['requested']:
+                    choice_text = submitted_step[row_item['seat']]
+                    row_item['submitted_action'] = str(choice_text) if choice_text else None
             steps = step + 1
             state = self.lane.carry.state
             obs.push_channels(reply['channels'])
@@ -3049,11 +3167,13 @@ class WitnessWorker:
                 requests = reply['requests']
                 battle = reply['battle']
             snapshot = reply['snapshot']
-            obs.last_snapshot = _Snapshot({'boundaryRequests': {'p1': requests[0], 'p2': requests[1]}})
+            obs.last_snapshot = _Snapshot({'boundaryRequests': {'p1': requests[0], 'p2': requests[1]}, 'battle': battle})
             unresolved = [e for e in reply['audit'] if e['kind'] == 'UNRESOLVED']
             if reply['error'] or unresolved:
+                # Fatal statuses (SHOWDOWN_ERROR, UNRESOLVED) NEVER shorten the scored prefix.
                 status = 'SHOWDOWN_ERROR' if reply['error'] else 'UNRESOLVED'
-                first_divergence = step if first_divergence is None else first_divergence
+                break
+            if status == 'SCRIPT_INVALID_FOR_ENGINE':
                 break
             with engine_scope():
                 arrays, mask = engine.views(state)
@@ -3061,9 +3181,18 @@ class WitnessWorker:
                                     destiny_bond=engine.destiny_bond)
             if diffs and first_divergence is None:
                 first_divergence = step + 1
-        obs.last_snapshot = _Snapshot({'boundaryRequests': {'p1': requests[0], 'p2': requests[1]}})
-        first_ineligible = steps if first_divergence is None else min(first_divergence, steps)
-        display_ok = not obs.display_violations
+        if status == 'SCRIPT_END' and (snapshot['ended'] or bool(np.asarray(state.done)[0])):
+            status = 'TERMINAL'
+        obs.last_snapshot = _Snapshot({'boundaryRequests': {'p1': requests[0], 'p2': requests[1]}, 'battle': battle})
+        from . import a2_runtime_identity as RI
+        elig = RI.resolve_unit_eligibility(
+            'witness', status, steps, script_len=len(scenario['script']), ended=bool(snapshot['ended']),
+        )
+        # Fatal statuses and early script end NEVER shorten the scored prefix.
+        first_ineligible = elig.first_ineligible
+        if elig.fatal or elig.early_script_end:
+            first_divergence = None
+        display_ok = (not obs.display_violations) and (not elig.fatal)
         obs.terminal_boundary(steps, battle, {'p1': requests[0], 'p2': requests[1]})
         if display_ok:
             obs.run_hooks(first_ineligible if first_divergence is not None else steps + 1)
@@ -3072,7 +3201,7 @@ class WitnessWorker:
         rows += terminal_rows(obs, identity_ok=display_ok, request_steps=steps, fault=self.fault,
                               source_tree=self.source_tree)
         case_row = dict(schema=R.SCHEMA_PAIR, case=case_name, request_steps=steps, status=status,
-                        game_identity='ok' if not obs.display_violations else 'refused',
+                        game_identity='ok' if display_ok else 'refused',
                         display_violations=obs.display_violations, removed_line_kinds=dict(obs.removed_kinds),
                         channel_mismatch=obs.channel_mismatch, transcript_check=transcript_status(obs),
                         request_law_refused_boundaries=self.lane.request_law_refused_boundaries(), pre_tick=obs.pre_tick_log,
@@ -3220,6 +3349,8 @@ def main(argv=None):
                    'one per process, names in a2_anchors.CORRUPTIONS)')
     p.add_argument('--execution', default='eager', choices=('eager', 'compiled'),
                    help='eager (default; CPU): every jitted function op by op; compiled: on an accelerator')
+    p.add_argument('--allow-cold-cache', action='store_true',
+                   help='DEVELOPMENT ONLY: allow a compiled run to miss the persistent compilation cache')
     p.add_argument('--memory-stop', type=float, default=0.85, help='stop at this fraction of the container limit')
     p.add_argument('--expect-w-refusals', type=int, default=None,
                    help='the W refusal count on the witnesses stated before the run; the run fails unless it is met exactly')
@@ -3266,6 +3397,8 @@ def main(argv=None):
     # step_with_public does not fit in 80 GiB): they run op by op, the same program, as the effect-probe light tier
     # does (engine_scope). The owner readers' fold, encode and append stay compiled.
     _ENGINE['eager'] = a.execution == 'eager'
+    _WARM_CACHE.update(events=None, compiled=False, allow_cold=bool(a.allow_cold_cache))
+    NODE_CHILDREN.update(checked=False, record=None, verified=[], seen_pids=set())
     fault_record = None
     pre_tick_hook = None
     p_factory = None
@@ -3649,6 +3782,31 @@ def main(argv=None):
                  kind=k.split('|')[1].split(':')[1], column=int(k.split('|')[1].split(':')[2]),
                  **({} if len(v) < 3 else {'seat': v[2]}))
             for k, v in sorted(_ACTIVATION.items())]), indent=1, sort_keys=True) + '\n')
+        p_rt = p_runtime_record(out, p_factory, p_lifecycle)
+        from . import a2_runtime_identity as RI
+        rt_record = RI.build_runtime_record(
+            exec_id=RUN_IDENTITY['exec_id'],
+            route=RUN_IDENTITY['route'],
+            execution=a.execution,
+            node_identity=node_identity,
+            simulator=dex_root,
+            process_info=dict(_PROCESS['identity'] or {}, isolated=_PROCESS['kind'] is not None),
+            warm_cache=RI.warm_cache_record(
+                execution=a.execution,
+                cache_events=_WARM_CACHE['events'],
+                claimed_warm=(a.execution == 'compiled' and not a.allow_cold_cache),
+            ),
+            code_identity=(
+                None if not isinstance(p_rt, dict) or 'modules_sha256' not in p_rt
+                else dict(modules_sha256=p_rt['modules_sha256'], module_count=p_rt['module_count'],
+                          callables_sha256=p_rt['callables_sha256'],
+                          callable_errors=list(p_rt.get('callable_errors') or ()))
+            ),
+            verified_children=list(NODE_CHILDREN.get('verified') or ()),
+            lowering_id=_LOWERING['id'],
+            compile_threads=COMPILE_THREADS,
+        )
+        rt_ref = RI.write_runtime_record(out, rt_record)
         (out / 'run.json').write_text(json.dumps(dict(schema='pokezero.a2.run.v1', name=a.run_name or out.name,
             kind=a.run_kind, fault=a.fault, family=a.family, witnesses=witnesses_run, source_tree=source_tree,
             corrupt=a.anchor_corrupt, set_source=recipe['set_source'], set_source_root=recipe['set_source_root'],
@@ -3679,7 +3837,8 @@ def main(argv=None):
             mechanics_revision=recipe['mechanics_revision'], source_hashes=source_hashes,
             source_binding=run_binding, qualifying=QUALIFYING, constructors=run_constructors,
             w_constructed=run_constructed or None,
-            p_runtime=p_runtime_record(out, p_factory, p_lifecycle),
+            p_runtime=p_rt,
+            runtime_identity=rt_ref,
             pw_skipped_cells=[],
             pw_law_skip_applied=_LAWDEP['active'],
             pw_law_skipped_cells=None if not _LAWDEP['active'] else _LAWDEP['record'],   # P/W skips apply only to custom-set witnesses once P is integrated

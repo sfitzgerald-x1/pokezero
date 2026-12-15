@@ -35,7 +35,7 @@ REQUIRED_FILES = ('rows.jsonl', 'units.jsonl', 'anchors.jsonl', 'run.json')
 UNSEALED_LOGS = ('timing.jsonl', 'memory.jsonl', 'p_lifecycle.jsonl', 'seal.json')
 # The evaluator's own inventory: every sealed file must match one of these (anything else is refused).
 ALLOWED_FILES = re.compile(r'^(rows|units|pairs|cases|anchors|facts|replay|a1_source|ledgers|consumed)\.jsonl$|^(games|boundaries)\.jsonl(\.gz)?$'
-                           r'|^(coverage|run|receipt|p_runtime_identity|consumed)\.json$|^w_constructed\.[a-z]+\.schema\.json$'
+                           r'|^(coverage|run|receipt|p_runtime_identity|runtime_identity|consumed)\.json$|^w_constructed\.[a-z]+\.schema\.json$'
                            r'|^d_shards/[A-Za-z0-9_.-]+\.npz$')
 
 
@@ -305,6 +305,19 @@ def evaluate_run_evidence(
     if not allow_qualifying_flag and run_doc.get('qualifying') is True:
         f.fail('QUALIFYING_CLAIM_WITHOUT_ENTRY', 'run.json',
                'run.json claims qualifying=true without invoking the counted entry (a2_counted --qualifying)')
+
+    # Sealed runtime & process identity + warm-cache assertion.
+    from . import a2_runtime_identity as RI
+    runtime_doc = RI.verify_runtime_identity(
+        run,
+        run_doc=run_doc,
+        seal_rec=seal_rec,
+        sealed_files=files,
+        findings=f,
+        expected_exec_id=expected_exec_id,
+        expected_route=expected_route,
+        require_record=False,
+    )
     lawdep = load_cells(lawdep_cells)
     by_unit = {}
     for r in rows:
@@ -436,7 +449,7 @@ def evaluate_run_evidence(
         )
 
     parsed = dict(
-        seal=seal_rec, files=files, run_doc=run_doc, rows=rows, units=units, boundaries=boundaries,
+        seal=seal_rec, files=files, run_doc=run_doc, runtime_doc=runtime_doc, rows=rows, units=units, boundaries=boundaries,
         games=games_by_unit, ledgers_by_coord=ledgers_by_coord, recomputed_anchors=recomputed_anchors,
         derived=derived, directed_floors=floor_results,
     )

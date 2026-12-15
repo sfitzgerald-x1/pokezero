@@ -44,7 +44,16 @@ class EligibilityTests(unittest.TestCase):
                          (11, 'LEGAL_ACTION_MISMATCH'))
         self.assertEqual(G.eligible_steps(dict(status='INITIAL_CONTRACT_MISMATCH', request_steps=0)),
                          (0, 'INITIAL_CONTRACT_MISMATCH'))
-        self.assertEqual(G.eligible_steps(dict(status='UNRESOLVED_CHANCE_ROLE', request_steps=5))[0], 0)
+        # Turn-cap successor LEGAL_ACTION_MISMATCH keeps step m eligible (m + 1).
+        self.assertEqual(G.eligible_steps(dict(status='LEGAL_ACTION_MISMATCH', request_steps=12, mismatch_step=11,
+                                               last_step=dict(index=11))), (12, 'LEGAL_ACTION_MISMATCH'))
+        # Fatal statuses never shorten the scored prefix.
+        for fatal in ('UNRESOLVED_CHANCE_ROLE', 'SHOWDOWN_ERROR', 'UNRESOLVED', 'HARNESS_ERROR'):
+            self.assertEqual(G.eligible_steps(dict(status=fatal, request_steps=5, mismatch_step=2)), (5, None))
+        # Unknown status fails closed.
+        from gpu_engine import a2_runtime_identity as RI
+        with self.assertRaises(RI.UnknownUnitStatusError):
+            G.eligible_steps(dict(status='MATCHED_BOGUS', request_steps=5))
 
 
 class Stage1Tests(unittest.TestCase):

@@ -390,6 +390,7 @@ def evaluate_counted(
     check_floors: bool = True,
     check_consumed: bool = True,
     check_manifest_file_digests: bool = True,
+    check_runtime_identity: bool = False,
 ) -> dict[str, Any]:
     """Fail-closed counted evaluation entry point (returns a canonical pokezero.a2.counted_verdict.v1 dict)."""
     from . import a2_evaluate as E
@@ -559,6 +560,25 @@ def evaluate_counted(
         if run_doc.get('route') != route:
             f.fail('ROUTE_MISMATCH', f'{run_name}/run.json',
                    f"run.json route {run_doc.get('route')!r} != expected {route!r}")
+
+        # Sealed runtime identity bound to CampaignFreeze route entry & exec_id.
+        route_freeze = freeze.routes.get(route)
+        has_rt = ((run_dir / 'runtime_identity.json').is_file()
+                  or run_doc.get('runtime_identity') is not None
+                  or (route_freeze is not None and route_freeze.get('runtime_identity_sha256') is not None))
+        if check_runtime_identity or has_rt:
+            from . import a2_runtime_identity as RI
+            RI.verify_runtime_identity(
+                run_dir,
+                run_doc=run_doc,
+                seal_rec=seal_rec,
+                sealed_files=parsed['files'],
+                findings=f,
+                expected_exec_id=expected_exec,
+                expected_route=route,
+                route_freeze_entry=route_freeze,
+                require_record=True,
+            )
 
         # Completeness and refusal checks.
         comp = run_doc.get('completeness')
@@ -778,6 +798,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--run', action='append', default=[], metavar='NAME=DIR')
     p.add_argument('--verdict-out', default=None)
     p.add_argument('--findings-out', default=None)
+    p.add_argument('--require-runtime-identity', action='store_true')
     a = p.parse_args(argv)
     runs = _parse_run_args(a.run)
     doc = evaluate_counted(
@@ -797,6 +818,7 @@ def main(argv: list[str] | None = None) -> int:
         receipts_dir=a.receipts_dir,
         qualifying=a.qualifying,
         source_json=a.source_json,
+        check_runtime_identity=a.require_runtime_identity,
     )
     if a.findings_out:
         with open(a.findings_out, 'w', encoding='utf-8') as fh:

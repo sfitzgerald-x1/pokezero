@@ -1242,7 +1242,7 @@ def _validate_route_entry(route: str, entry: Any, manifest: RegistrationManifest
     if not isinstance(entry, dict):
         raise RegistrationError('FREEZE_ROUTE_INVALID', path, 'route entry must be a mapping')
     required = ('route', 'stack_base', 'runner_overlay', 'archive_sha256', 'instrumentation', 'toolchain', 'runtime')
-    optional = ('bridge_exception',)
+    optional = ('bridge_exception', 'runtime_identity_sha256')
     missing = [k for k in required if k not in entry]
     if missing:
         raise RegistrationError('FREEZE_MISSING_FIELD', f'{path}.{missing[0]}', f'missing field(s): {missing}')
@@ -1290,12 +1290,16 @@ def _validate_route_entry(route: str, entry: Any, manifest: RegistrationManifest
                                 'runtime dex or consumed_registration digests do not match frozen lineage')
     if entry.get('bridge_exception') is not None:
         _validate_bridge_exception(entry['bridge_exception'], f'{path}.bridge_exception', manifest=manifest)
+    if entry.get('runtime_identity_sha256') is not None and not _is_sha256(entry['runtime_identity_sha256']):
+        raise RegistrationError('FREEZE_ROUTE_INVALID', f'{path}.runtime_identity_sha256', '64-hex sha256 required')
     return entry
 
 
 def compute_exec_id(route_entry: dict[str, Any]) -> str:
-    """Deterministic route-specific execution identity: sha256 of canonical route entry (including bridge_exception)."""
-    canonical = {k: route_entry[k] for k in sorted(route_entry) if k != 'bridge_exception' or route_entry[k] is not None}
+    """Deterministic route-specific execution identity: sha256 of canonical route entry (including bridge_exception
+    and runtime_identity_sha256 when bound)."""
+    optional_keys = ('bridge_exception', 'runtime_identity_sha256')
+    canonical = {k: route_entry[k] for k in sorted(route_entry) if k not in optional_keys or route_entry[k] is not None}
     return sha256_bytes(canonical_bytes(canonical))
 
 

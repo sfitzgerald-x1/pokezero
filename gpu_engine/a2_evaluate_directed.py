@@ -33,65 +33,28 @@ from typing import Any
 import numpy as np
 
 from . import a2_registration as REG
+from . import a2_runtime_identity as RI
 from . import a2_schema as S
 
 # ---------------------------------------------------------------------------------------------------------------
-# Closed status tables (ER §3). Never match statuses by broad prefix such as MATCHED_* or INITIAL_*.
+# Closed status tables (ER §3). Imported from the single canonical table in `a2_runtime_identity`.
 
-BRIDGE_TERMINAL_STATUSES = frozenset({'MATCHED_TERMINAL', 'MATCHED_WIN', 'MATCHED_TIE'})
-BRIDGE_TURN_CAP_STATUSES = MappingProxyType({
-    'MATCHED_THROUGH_TURN20': 20,
-    'MATCHED_THROUGH_TURN200': 200,
-})
-BRIDGE_CLEAN_STATUSES = frozenset(
-    set(BRIDGE_TERMINAL_STATUSES) | set(BRIDGE_TURN_CAP_STATUSES) | {'REQUEST_CAP'}
-)
-BRIDGE_DIVERGENCE_STATUSES = frozenset({
-    'STATE_MISMATCH',
-    'TERMINAL_MISMATCH',
-    'LEGAL_ACTION_MISMATCH',
-    'GPU_INVALID_ACTION',
-    'NO_REFERENCE_REQUEST',
-    'INITIAL_CONTRACT_MISMATCH',
-    'UNRESOLVED_INITIAL_CHANCE',
-})
-BRIDGE_FATAL_STATUSES = frozenset({
-    'HARNESS_ERROR',
-    'UNRESOLVED_CHANCE_ROLE',
-    'SHOWDOWN_ERROR',
-    'UNRESOLVED',
-})
-BRIDGE_DEV_ONLY_STATUSES = frozenset({'STEP_LIMIT'})
-BRIDGE_STATUSES = frozenset(
-    BRIDGE_CLEAN_STATUSES | BRIDGE_DIVERGENCE_STATUSES | BRIDGE_FATAL_STATUSES | BRIDGE_DEV_ONLY_STATUSES
-)
+BRIDGE_TERMINAL_STATUSES = RI.BRIDGE_TERMINAL_STATUSES
+BRIDGE_TURN_CAP_STATUSES = RI.BRIDGE_TURN_CAP_STATUSES
+BRIDGE_CLEAN_STATUSES = RI.BRIDGE_CLEAN_STATUSES
+BRIDGE_DIVERGENCE_STATUSES = RI.BRIDGE_DIVERGENCE_STATUSES
+BRIDGE_FATAL_STATUSES = RI.BRIDGE_FATAL_STATUSES
+BRIDGE_DEV_ONLY_STATUSES = RI.BRIDGE_DEV_ONLY_STATUSES
+BRIDGE_STATUSES = RI.BRIDGE_STATUSES
 
-WITNESS_CLEAN_STATUSES = frozenset({'TERMINAL', 'SCRIPT_END'})
-WITNESS_FATAL_STATUSES = frozenset({
-    'SHOWDOWN_ERROR',
-    'UNRESOLVED',
-    'INITIAL_RANDOM',
-    'SCRIPT_INVALID_FOR_ENGINE',
-    'HARNESS_ERROR',
-})
-WITNESS_DEV_ONLY_STATUSES = frozenset({'STEP_LIMIT'})
-WITNESS_STATUSES = frozenset(WITNESS_CLEAN_STATUSES | WITNESS_FATAL_STATUSES | WITNESS_DEV_ONLY_STATUSES)
+WITNESS_CLEAN_STATUSES = RI.WITNESS_CLEAN_STATUSES
+WITNESS_FATAL_STATUSES = RI.WITNESS_FATAL_STATUSES
+WITNESS_DEV_ONLY_STATUSES = RI.WITNESS_DEV_ONLY_STATUSES
+WITNESS_STATUSES = RI.WITNESS_STATUSES
 
-# Statuses that must NEVER shorten the scored prefix (ER §3).
-PREFIX_SHORTENING_FORBIDDEN_STATUSES = frozenset({
-    'SHOWDOWN_ERROR',
-    'UNRESOLVED',
-    'HARNESS_ERROR',
-    'UNRESOLVED_CHANCE_ROLE',
-    'INITIAL_RANDOM',
-    'SCRIPT_INVALID_FOR_ENGINE',
-})
-
-BRIDGE_UNIT_KINDS = frozenset({'a2_bridge', 'a2_slice'})
-WITNESS_UNIT_KINDS = frozenset({
-    'witness', 'legal_witness', 'custom_witness', 'guard_d_only',
-    'fault', 'overlay', 'nseat', 'companion', 'before_fix', 'after_fix', 'counterpart',
-})
+PREFIX_SHORTENING_FORBIDDEN_STATUSES = RI.PREFIX_SHORTENING_FORBIDDEN_STATUSES
+BRIDGE_UNIT_KINDS = RI.BRIDGE_UNIT_KINDS
+WITNESS_UNIT_KINDS = RI.WITNESS_UNIT_KINDS
 
 # ---------------------------------------------------------------------------------------------------------------
 # Deterministic dense view shapes and cell counts (ER §6).
@@ -116,7 +79,7 @@ DW_COMPARED_CELLS = 29 * 132 + 29 * 41 + 29 + 29 + 9   # switch_targets compared
 PW_TOTAL_CELLS = 23 * 132 + 23 * 41 + 23 + 23 + 9 + 5
 
 HAZARD_CELLS = MappingProxyType({'SELF_HAZARD_EXPECTED': 117, 'OPP_HAZARD_EXPECTED': 118})
-SUBMITTED_ACTION_RE = re.compile(r'^(move [1-4]|switch [1-6]|pass|default|team [1-6]+)$')
+SUBMITTED_ACTION_RE = RI.SUBMITTED_ACTION_RE
 TERMINAL_LOG_RE = re.compile(r'^\|(win|tie)\|')
 
 # Complete closed list of finding codes introduced by this module.
@@ -192,8 +155,10 @@ FINDING_CODES = (
     'STAGE1_REQUEST_KIND_MISMATCH',
     'STAGE1_ACTION_RANGE',
     'STAGE1_ACTION_ILLEGAL',
+    'STAGE1_SUBMITTED_ACTION_MISSING',
     'STAGE1_SUBMITTED_ACTION_INVALID',
     'STAGE1_SUBMITTED_ACTION_MISMATCH',
+    'SUBMITTED_ACTION_MAP_MISMATCH',
     # Dense comparison coverage & strict anchors (Requirements 5 & 6)
     'COMPARISON_CELL_OMITTED',
     'VIEW_DTYPE_INVALID',
@@ -989,6 +954,7 @@ def _check_row_stage1(
     f,
     *,
     already_flagged_ledger: bool = False,
+    require_submitted: bool = False,
 ) -> None:
     """Independently check Stage 1 on one row: sim vs boundary request, Frames disposition, errors,
     advancement, book disposition, prepass consistency, and action mappings."""
@@ -1099,17 +1065,25 @@ def _check_row_stage1(
         if not frames['advanced']:
             f.fail('NOT_ADVANCED', where, 'PW row has frames.advanced=False')
 
-    # 6. Submitted simulator action format & witness choice reconciliation.
+    # 6. Submitted simulator action format, D map_actions check, & witness/bridge choice reconciliation.
+    RI.check_submitted_action_against_map(row, boundary, d_view, f, require_submitted=require_submitted)
     sub = row.get('submitted_action')
-    if sub is not None:
-        if not SUBMITTED_ACTION_RE.match(sub):
-            f.fail('STAGE1_SUBMITTED_ACTION_INVALID', where, f'malformed submitted_action={sub!r}')
-        if game is not None and isinstance(game.get('inputs'), list) and row['step'] < len(game['inputs']):
+    if sub is not None and game is not None:
+        if isinstance(game.get('inputs'), list) and row['step'] < len(game['inputs']):
             entry = game['inputs'][row['step']]
-            choices = entry.get('choices') if isinstance(entry, dict) else None
-            if isinstance(choices, list) and len(choices) == 2 and choices[seat] != sub:
-                f.fail('STAGE1_SUBMITTED_ACTION_MISMATCH', where,
-                       f'submitted_action {sub!r} != witness script choice {choices[seat]!r}')
+            if isinstance(entry, dict):
+                submitted_choices = entry.get('submitted_choices')
+                choices = submitted_choices if isinstance(submitted_choices, list) and len(submitted_choices) == 2 else entry.get('choices')
+                if isinstance(choices, list) and len(choices) == 2 and choices[seat] and choices[seat] != sub:
+                    f.fail('STAGE1_SUBMITTED_ACTION_MISMATCH', where,
+                           f'submitted_action {sub!r} != witness simulator choice {choices[seat]!r}')
+        elif isinstance(game.get('actions'), list) and row['step'] < len(game['actions']):
+            act_entry = game['actions'][row['step']]
+            if isinstance(act_entry, dict):
+                bchoices = act_entry.get('submitted_choices')
+                if isinstance(bchoices, list) and len(bchoices) == 2 and bchoices[seat] is not None and bchoices[seat] != sub:
+                    f.fail('STAGE1_SUBMITTED_ACTION_MISMATCH', where,
+                           f'submitted_action {sub!r} != bridge submitted choice {bchoices[seat]!r}')
 
 
 def check_stage1_and_ledgers(
@@ -1168,6 +1142,7 @@ def check_stage1_and_ledgers(
                     ledgers_by_coord[(uname, step, seat)] = codes
 
     has_games = bool(games_by_unit)
+    require_submitted = (run_dir / RI.RUNTIME_IDENTITY_FILE).is_file()
     for u in units:
         uname = u['unit']
         urows = sorted(rows_by_unit.get(uname, ()), key=lambda r: (r['step'], r['seat']))
@@ -1188,6 +1163,7 @@ def check_stage1_and_ledgers(
                 _check_row_stage1(
                     r, bounds.get((uname, r['step'])), d_view, game, has_games, findings,
                     already_flagged_ledger=bool(ledgers_by_coord.get((uname, r['step'], r['seat']))),
+                    require_submitted=require_submitted,
                 )
         finally:
             if shard is not None:
