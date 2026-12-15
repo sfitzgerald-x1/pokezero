@@ -55,6 +55,14 @@ DECLARED = {
          b'all(type(k)is str for k in dict.keys(value)) and value.keys()==expected.keys() and '
          b'all(_exact_decoded(dict.__getitem__(value,k),expected[k])for k in expected)\n', 1),
     ),
+    'gpu_engine/benchmark_capture_gap_census.py': (
+        # The census's requested seats come from the request law (gpu_engine.request_law.seat_requests) on a host view of
+        # the engine state, which sees a suspended replacement through queued_switch_target when the state carries it.
+        (b'from dataclasses import dataclass\nimport time\n',
+         b'from dataclasses import dataclass\nfrom types import SimpleNamespace\nimport time\n', 1),
+        (b'    def requested(self):\n        state=self.engine;rows=np.arange(len(state.done))[:,None];sides=np.arange(2)[None,:]\n        hp=np.asarray(state.hp)[rows,sides,np.asarray(state.active)]\n        forced=np.asarray(state.forced_switch)|(hp<=0)\n        return ~forced.any(axis=1)[:,None]|forced\n',
+         b"    def requested(self):\n        from .request_law import seat_requests\n        state=self.engine;rows=np.arange(len(state.done))[:,None];sides=np.arange(2)[None,:]\n        hp=np.asarray(state.hp)[rows,sides,np.asarray(state.active)]\n        host=SimpleNamespace(forced_switch=np.asarray(state.forced_switch),\n            **({} if getattr(state,'queued_switch_target',None) is None else dict(queued_switch_target=np.asarray(state.queued_switch_target))))\n        return seat_requests(host,hp=hp,xp=np).requested\n", 1),
+    ),
     'gpu_engine/engine_lifecycle_event_device.py': (
         # The device's immutable-table holder check admits the move ledger's registered simulator-revision rule
         # (an exact registered record, validated by public_moves), so revision-bound move tables pass it.
