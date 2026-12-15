@@ -91,7 +91,9 @@ def run_probe_case(*, probe, case, rows, genders, vocabulary_sha256, pp_lengths)
     metadata = december_metadata()
     if hashlib.sha256(json.dumps(metadata['vocabulary'], sort_keys=True).encode()).hexdigest() != vocabulary_sha256:
         raise AssertionError('the pool vocabulary is not the one the scenario was recorded with')
-    engine = P.Engine(metadata, lanes=1)
+    if 'engine' not in _POOL:                     # one compiled step for every scenario (same tables, one lane)
+        _POOL['engine'] = P.Engine(metadata, lanes=1)
+    engine = _POOL['engine']
     engine.explicit_genders = genders
     state = engine.start(rows, initial_ties=[P.step_inputs(probe, case, 0)[1]['initial_tie']])
     steps, last = [], None
