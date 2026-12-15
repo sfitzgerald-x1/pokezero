@@ -463,7 +463,7 @@ def run_one_game(state,packed_p1,packed_p2,metadata,showdown,node,format_id,adva
                  step_observer=None,warm=None):
     """Run one coupled game between Showdown and the GPU engine; never repairs state."""
     original=[[metadata['vocabulary']['species'][int(x)] for x in state.species[0,s]] for s in range(2)]
-    row=dict(game_id=game,team_ids=[2*game,2*game+1],steps=[],status='REQUEST_CAP',first_divergence=None)
+    row=dict(game_id=game,team_ids=[2*game,2*game+1],steps=[],request_steps=0,status='REQUEST_CAP',first_divergence=None)
     rng=random.Random(f'gpu-fidelity-actions-v1:{game}')
     own_temp=warm is None
     temp_ctx=tempfile.TemporaryDirectory(prefix='pokezero-fidelity-') if own_temp else None
