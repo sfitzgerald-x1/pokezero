@@ -53,16 +53,16 @@ def _lines(path):
         return fh.read().splitlines()
 
 
-def check_seal(run, f):
-    """The seal's files, after checking each against the bytes on disk; None if the seal itself is unusable."""
+def _check_seal_record(run, f):
+    """(seal_record, files) after checking each file against disk; (None, None) if the seal itself is unusable."""
     try:
         seal = S.read(_lines(run / 'seal.json'), 'seal')
     except (OSError, S.SchemaError, ValueError) as error:
         f.fail('SEAL_UNREADABLE', 'seal.json', error)
-        return None
+        return None, None
     if len(seal) != 1:
         f.fail('SEAL_UNREADABLE', 'seal.json', f'{len(seal)} records')
-        return None
+        return None, None
     files = seal[0]['files']
     for name in REQUIRED_FILES:
         if name not in files:
@@ -83,6 +83,12 @@ def check_seal(run, f):
     on_disk = {str(p.relative_to(run)) for p in run.rglob('*') if p.is_file()}
     for extra in sorted(on_disk - set(files) - set(UNSEALED_LOGS)):
         f.fail('SEAL_UNLISTED_FILE', extra)
+    return seal[0], files
+
+
+def check_seal(run, f):
+    """The seal's files, after checking each against the bytes on disk; None if the seal itself is unusable."""
+    _, files = _check_seal_record(run, f)
     return files
 
 
@@ -116,9 +122,11 @@ def expected_class(row, kind, route):
         return 'WAITING'
     if frames is None or frames['errors']:
         return 'D_ERROR'
+    if route == 'guard_d_only':
+        return 'COMPARED'
     if not row['readers']['W']['present']:
         return 'W_REFUSED'
-    if route == 'declared' and not row['readers']['P']['present']:
+    if route in ('declared', 'custom_P') and not row['readers']['P']['present']:
         return 'P_REFUSED'
     return 'COMPARED'
 
@@ -131,9 +139,12 @@ def _npz_views(shard, step, seat):
 
 
 def compare_row(row, shard, lawdep, f):
-    """Re-run D/W and P/W on the rebuilt views; require zero differences and the row's counts."""
+    """Re-run D/W (no exclusion) and P/W (route-specific exclusion) on the rebuilt views."""
     from .a2_python_view import compare_PW
     from .observation_parity_gate import first_diffs
+    route = row['route']
+    if route == 'guard_d_only':
+        return
     where = f"{row['unit']}/{row['step']}/{row['seat']}"
     d, w_delta, p_delta = _npz_views(shard, row['step'], row['seat'])
     if not d:
@@ -147,12 +158,14 @@ def compare_row(row, shard, lawdep, f):
     except (KeyError, S.SchemaError) as error:
         f.fail('VIEW_MISSING' if isinstance(error, KeyError) else error.code, where, f'W {error}')
         return
-    _, n_dw = first_diffs(d, w)
-    if row['dw'] is None or row['dw']['n_diffs'] != n_dw:
-        f.fail('DW_COUNT_MISMATCH', where, f"row {None if row['dw'] is None else row['dw']['n_diffs']}, recomputed {n_dw}")
-    if n_dw:
-        f.fail('DW_DIFFERENCE', where, n_dw)
-    if row['route'] != 'declared':
+    if route in ('declared', 'literal_L3'):
+        _, n_dw = first_diffs(d, w)
+        if row['dw'] is None or row['dw']['n_diffs'] != n_dw:
+            f.fail('DW_COUNT_MISMATCH', where,
+                   f"row {None if row['dw'] is None else row['dw']['n_diffs']}, recomputed {n_dw}")
+        if n_dw:
+            f.fail('DW_DIFFERENCE', where, n_dw)
+    if route not in ('declared', 'custom_P'):
         return
     try:
         p = S.decode_delta(d, p_delta, 23, row['readers']['P']['sha256'])
@@ -181,13 +194,14 @@ def _excluded(diff, lawdep):
 
 
 def load_cells(path):
-    """The registered law-dependent cell set {(role, kind, column)} of a cell file."""
-    doc = json.loads(Path(path).read_text())
-    out = set()
-    for c in doc['cells']:
-        lo, hi = c['columns']
-        out.update((c['role'], c['kind'], col) for col in range(lo, hi + 1))
-    return out
+    """The registered exclusion cell set {(role, kind, column)} from a file path or pre-loaded set/None."""
+    if path is None:
+        return None
+    if isinstance(path, (set, frozenset)):
+        return frozenset(path)
+    from . import a2_registration as REG
+    doc = S.loads(Path(path).read_text(encoding='utf-8'))
+    return REG.parse_exclusion_cells(doc)
 
 
 def check_anchors(run, boundaries, manifest_path, capabilities_path, f):
@@ -218,20 +232,30 @@ def check_anchors(run, boundaries, manifest_path, capabilities_path, f):
     return len(recomputed)
 
 
-def evaluate(run, *, lawdep_cells, manifest, capabilities, development_subset):
+def evaluate_run_evidence(run, *, lawdep_cells, manifest, capabilities, f=None, allow_qualifying_flag=False):
+    """Run every per-run evidence check (seal, strict schema, accounting, comparisons, anchors) into `f`.
+
+    Returns (stats, parsed_dict_or_None). Never grants PASS_QUALIFYING; verdict resolution goes through `a2_counted`.
+    """
     run = Path(run)
-    f = Findings()
-    files = check_seal(run, f)
+    f = Findings() if f is None else f
+    seal_rec, files = _check_seal_record(run, f)
     if files is None:
-        return 'FAIL', f.items, {}
+        return {}, None
     try:
+        run_doc = S.loads((run / 'run.json').read_text(encoding='utf-8'))
+        if not isinstance(run_doc, dict):
+            raise S.SchemaError('TYPE', 'run.json', 'object required')
         rows = S.read(_lines(run / 'rows.jsonl'), 'row')
         units = S.read(_lines(run / 'units.jsonl'), 'unit')
         bname = 'boundaries.jsonl.gz' if (run / 'boundaries.jsonl.gz').exists() else 'boundaries.jsonl'
         boundaries = [S.loads(line) for line in _lines(run / bname) if line.strip()]
     except (OSError, S.SchemaError, ValueError) as error:
         f.fail(getattr(error, 'code', 'RECORD_UNREADABLE'), getattr(error, 'path', 'records'), error)
-        return 'FAIL', f.items, {}
+        return {}, None
+    if not allow_qualifying_flag and run_doc.get('qualifying') is True:
+        f.fail('QUALIFYING_CLAIM_WITHOUT_ENTRY', 'run.json',
+               'run.json claims qualifying=true without invoking the counted entry (a2_counted --qualifying)')
     lawdep = load_cells(lawdep_cells)
     by_unit = {}
     for r in rows:
@@ -283,12 +307,20 @@ def evaluate(run, *, lawdep_cells, manifest, capabilities, development_subset):
     for name in by_unit:
         f.fail('ROWS_WITHOUT_UNIT', name)
     stats['anchors'] = check_anchors(run, boundaries, manifest, capabilities, f)
-    if f.items:
+    parsed = dict(seal=seal_rec, files=files, run_doc=run_doc, rows=rows, units=units, boundaries=boundaries)
+    return stats, parsed
+
+
+def evaluate(run, *, lawdep_cells, manifest, capabilities, development_subset):
+    from . import a2_counted
+    f = Findings()
+    stats, parsed = evaluate_run_evidence(
+        run, lawdep_cells=lawdep_cells, manifest=manifest, capabilities=capabilities,
+        f=f, allow_qualifying_flag=False,
+    )
+    if parsed is None:
         return 'FAIL', f.items, stats
-    if development_subset:
-        return 'NON_QUALIFYING', [], stats
-    f.fail('NOT_COUNTED_ENTRY', 'run', 'only the counted entry with the frozen run specification can qualify')
-    return 'FAIL', f.items, stats
+    return a2_counted.resolve_dev_verdict(f, development_subset=development_subset, stats=stats)
 
 
 def main(argv=None):
