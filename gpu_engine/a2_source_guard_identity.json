@@ -1,0 +1,33 @@
+{
+ "checker": {
+  "gpu_engine.a2_source_census": "a2025204988370f6dc7ffebb8504a25e3c9ad6e432431af6f46c22815e7e385f",
+  "gpu_engine.a2_source_guard": "a06bff557a1da7f9adf8f92d59da30233006b29b884ef1d4fc1f84775b106d11",
+  "gpu_engine.a2_source_guard_branches": "4fb932c8e93a5d6fb612c86e97ba80eaf5bb2bfcbc3b8f2b82d4cc1429d0e312",
+  "gpu_engine.a2_source_guard_diagnostic": "ef2bafeeab26bfb6732ab8c879c6fcf936c24d923324600d873b4010299c6daf",
+  "gpu_engine.a2_source_guard_expected": "d419e6dd95472b61522e640230c928b022ee719a4df9f5ce2dfaffd819faf0a8",
+  "gpu_engine.a2_source_guard_run": "288918e3d3b13764aae5b86e11821e64afa3c272f4ce0c1ef4f74cab80a00773",
+  "gpu_engine.a2_source_guard_scripts": "d1c34c11ef3b4a1ff1bda09febaf15c818644422d560bde498e8e5b7a28bc3cd",
+  "gpu_engine.a2_source_guard_sim": "3fce59747811f8f4180cd41eda9f8dc4cf9f6266acd04db22b8110d12d35f018"
+ },
+ "inputs": {
+  "gpu_engine/a2_source_guard_allowlist.json": "5ef3caf9ad40bd33701757c96b1f65e0244a25dd1f32cfb7b41f5b4d9ba4342d",
+  "gpu_engine/a2_source_guard_branch_spec.json": "0a944c6412ce27da9c72877f935aa94a6b8df714f9305a6829cff8d2e30925bd",
+  "gpu_engine/a2_source_guard_impossible.json": "88a418d785cd9bc98e782a14b27c9a3aec58182699ed253eadbfcbcc5a38b38c",
+  "gpu_engine/a2_source_guard_mutation_roster.json": "31b0ce9c5a2b751d10f9123ff57d356a797add6cfe155a526f18b8f8312e1cdd",
+  "gpu_engine/a2_source_guard_registration.json": "78293cb81b4d1e80f7b9be7ac94c0ab14b9cdcb15cd3e3276f05830ed5f219d7",
+  "gpu_engine/a2_source_guard_witnesses.json": "e83d066554bc6b716690d2c627f824fb6c094a0177d9587771a4b472fc26cc1d",
+  "tests/fixtures/a2_guard_negative_readers/belief_c2950dbbb.py": "2e2513f0f53d0d73ab9a95929348d89f78c6b35ccfa197e09dcf7b2134c42a52",
+  "tests/fixtures/a2_guard_negative_readers/census_subset.json": "8293d025d01fb48de7f4ede2cbc95fb6c567caa42dd1d1a24bb5ebae7cfec076",
+  "tests/fixtures/a2_guard_negative_readers/own_moves_c2950dbbb.py": "f00152a189ba28c1a60e3b4149ca365d13a9151b96515818e9ded0ddb1927346",
+  "tests/fixtures/a2_guard_negative_readers/readers.py": "2a505a394d8220ffc3b1990eb6bd268f30f08dccc4ef4c33de8b09d06cfe7d3d",
+  "tests/test_gpu_engine_a2_source_guard_mutations.py": "093dfb473be181702e7b7131f8d7c0c321091a927b09179f090a2d7366103530"
+ },
+ "readers": {
+  "gpu_engine.private_self_moves": "c6d90e3b8fd5a9a8eeb3c10a3904c7ae2d1c3f67bb974b40326898117a696eb1",
+  "gpu_engine.public_wire": "0726f9f02ac44664b5b659af1de4d51777a319c083f1fabe80d4d9e6f38beb09",
+  "pokezero.belief": "fa16c3a557a68f90e100ea79e89395836e441fecdb347a37fc3dc0fe5c7177bd",
+  "pokezero.own_moves": "7b55370c546ecf8085c57289e16d350889ba5b3d36f5ae9238be85961b463437",
+  "pokezero.recorded_encoder_runner": "6b3ffd255000b05acc327134d4aeab5b6aabd794f7fa8a21c79cea81ae587df5"
+ },
+ "schema": "pokezero.a2.source_guard_identity.v1"
+}
