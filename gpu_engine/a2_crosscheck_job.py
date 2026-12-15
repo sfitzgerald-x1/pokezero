@@ -29,6 +29,14 @@ def main():
     staged = os.environ.get('A2_STAGED_SCRIPTS', '/shared/scott/v2p/v2e-3c4a1d156-gpu/scripts')
     J.record('bridge_modules.json', a2_scripts_shim.prepare(
         SRC, staged if not (SRC / 'scripts' / 'battle_bridge.mjs').exists() else None))
+    reuse = os.environ.get('A2_XCHECK_REUSE')          # development smoke: compare a prior attempt's replays again
+    compiled_as = os.environ.get('A2_XCHECK_COMPILED_AS', 'compiled')   # 'eager' only on a CPU smoke
+    plant = os.environ.get('A2_XCHECK_PLANT')          # development smoke: 'digest' or 'missing'
+    J.record('mode.json', dict(reuse=reuse, compiled_as=compiled_as, plant=plant,
+                               development=bool(reuse or plant or compiled_as != 'compiled')))
+    if reuse:
+        return compare_all(J, Path(reuse), json.loads((Path(reuse) / 'sample' / 'receipt.json').read_text())['pairs'],
+                           steps, compiled_as, plant, lambda execution, pair: read_rows(Path(reuse) / f'{execution}_{pair}'))
     pre, passed = base.preflight(root, node)
     J.record('preflight.json', pre)
     if not passed:
@@ -49,8 +57,14 @@ def main():
     rows = sample / 'gate_rows.jsonl'
     chosen = json.loads((sample / 'receipt.json').read_text())['pairs']
 
+    used = set()
+
     def replay(execution, pair):
-        folder = out / f'{execution}_{pair}'
+        name = f'{execution}_{pair}'
+        if name in used:
+            name = f'{execution}_b_{pair}'
+        used.add(name)
+        folder = out / name
         # A step-limited replay is incomplete by design (non-zero exit); only its rows and its error text count here.
         started = time.monotonic()
         p = subprocess.run([sys.executable, '-B', '-m', 'gpu_engine.observation_parity_gate', '--pool',
@@ -60,31 +74,64 @@ def main():
                            text=True, timeout=max(120, int(t0 + hard_end - 300 - time.monotonic())), cwd=SRC)
         r = dict(code=p.returncode, seconds=round(time.monotonic() - started, 1), out=p.stdout[-3000:],
                  err=J.clean_err(p.stderr, 3000))
-        path = folder / 'rows.jsonl'
-        got = [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
-        digests = [(x.get('step'), x.get('seat'), x.get('engine_state_sha256'), x.get('d_row_sha256'))
-                   for x in got if x.get('class') != 'TERMINAL_BOUNDARY' and x.get('step') is not None]
-        summary = next((json.loads(x) for x in r['out'].splitlines() if x.startswith('{"pair"')), None)
+        digests, summary = read_rows(folder)
         return digests, summary, r
 
+    compare_all(J, out, chosen, steps, compiled_as, plant, None, replay)
+
+
+def read_rows(folder, r=None):
+    """The per-row digests of one replay folder (non-terminal rows) and the runner's pair summary line."""
+    path = folder / 'rows.jsonl'
+    got = [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
+    digests = [(x.get('step'), x.get('seat'), x.get('engine_state_sha256'), x.get('d_row_sha256'))
+               for x in got if x.get('class') != 'TERMINAL_BOUNDARY' and x.get('step') is not None]
+    pairs = folder / 'pairs.jsonl'
+    summary = json.loads(pairs.read_text().splitlines()[0]) if pairs.exists() and pairs.read_text().strip() else None
+    return digests, summary
+
+
+def compare(compiled, eager, summaries, plant=None):
+    """One pair's verdict. plant (development smoke only) alters the compiled leg first: 'digest' flips the last
+    row's D digest, 'missing' drops the last row; either must fail."""
+    compiled = list(compiled)
+    if plant == 'digest' and compiled:
+        step, seat, engine, d = compiled[-1]
+        compiled[-1] = (step, seat, engine, 'planted-' + str(d))
+    elif plant == 'missing' and compiled:
+        compiled = compiled[:-1]
+    harness = [s for s in summaries if s is None or s.get('harness_error') or s.get('status') == 'HARNESS_ERROR']
+    same = bool(compiled) and compiled == eager
+    first = next((dict(compiled=a, eager=b) for a, b in zip(compiled, eager) if a != b), None)
+    ok = same and not harness and len(compiled) == len(eager)
+    return ok, dict(identical=same, rows=dict(compiled=len(compiled), eager=len(eager)),
+                    rows_compared=min(len(compiled), len(eager)), first_difference=first,
+                    harness_errors=[s and s.get('harness_error') for s in harness], planted=plant)
+
+
+def compare_all(J, out, chosen, steps, compiled_as, plant, reader, replay=None):
     results = {}
     for pair in chosen:
-        compiled, cs, cr = replay('compiled', pair)
-        eager, es, er = replay('eager', pair)
-        harness = [s for s in (cs, es) if s is None or s.get('harness_error') or s.get('status') == 'HARNESS_ERROR']
-        if harness:
+        if replay is not None:
+            (compiled, cs, cr), (eager, es, er) = replay(compiled_as, pair), replay('eager', pair)
+            # with compiled_as == 'eager' (CPU smoke) both legs share one folder name; keep them apart
+        else:
+            (compiled, cs), (eager, es) = reader(compiled_as, pair), reader('eager_b' if compiled_as == 'eager'
+                                                                             else 'eager', pair)
+            cr = er = dict(seconds=None, err='')
+        ok, row = compare(compiled, eager, (cs, es), plant)
+        row.update(compiled_seconds=cr['seconds'], eager_seconds=er['seconds'])
+        results[str(pair)] = row
+        J.record(f'crosscheck_{pair}.json', row)
+        if row['harness_errors']:
             J.record(f'errors_{pair}.json', dict(compiled=cr['err'], eager=er['err']))
-        same = bool(compiled) and compiled == eager
-        first = next((dict(compiled=a, eager=b) for a, b in zip(compiled, eager) if a != b), None)
-        results[str(pair)] = dict(identical=same, rows_compared=min(len(compiled), len(eager)),
-                                  rows=dict(compiled=len(compiled), eager=len(eager)), first_difference=first,
-                                  compiled_seconds=cr['seconds'], eager_seconds=er['seconds'],
-                                  harness_errors=[s and s.get('harness_error') for s in harness])
-        J.record(f'crosscheck_{pair}.json', results[str(pair)])
-        if not same or harness or len(compiled) != len(eager):
-            J.FAILURES.append(dict(stage=f'crosscheck_{pair}', identical=same, harness=bool(harness)))
+        if not ok:
+            J.FAILURES.append(dict(stage=f'crosscheck_{pair}', identical=row['identical'],
+                                   harness=bool(row['harness_errors'])))
     J.record('crosscheck.json', dict(schema='pokezero.a2.compiled_eager_crosscheck.v1', pairs=chosen, steps=steps,
-                                     results=results, verdict='PASS' if not J.FAILURES else 'FAIL', development=True))
+                                     compiled_as=compiled_as, planted=plant, results=results,
+                                     verdict='PASS' if not J.FAILURES else 'FAIL',
+                                     development=bool(plant or compiled_as != 'compiled')))
     finish()
 
 
