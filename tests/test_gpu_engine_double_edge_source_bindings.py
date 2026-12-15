@@ -29,13 +29,13 @@ class DoubleEdgeSourceBindingTests(unittest.TestCase):
   # reasons worded neutrally) at b43ece52.
   # Its request law then joins the domain (DOMAIN_MODULES and every pinned-file inventory gain request_law.py) and the
   # host oracles' requested seats read it, changing chance_consumers.py's, phase_d_chance.py's and conditional_law.py's
-  # bodies; all six files are certified at that commit, 23dc6d8d.
-  certified={'chance_consumers.py':'23dc6d8d53adb72743241bf6308d295cf1485977',
-             'chance_consumers_pins.py':'23dc6d8d53adb72743241bf6308d295cf1485977',
-             'phase_d_chance.py':'23dc6d8d53adb72743241bf6308d295cf1485977',
-             'conditional_law.py':'23dc6d8d53adb72743241bf6308d295cf1485977',
-             'engine_source_frame_witness.py':'23dc6d8d53adb72743241bf6308d295cf1485977',
-             'ordinary_law.py':'23dc6d8d53adb72743241bf6308d295cf1485977'}
+  # bodies; all six files are certified at that commit, f9b86c7b.
+  certified={'chance_consumers.py':'f9b86c7b1ff0adacf822135cbdd3dc464327185b',
+             'chance_consumers_pins.py':'f9b86c7b1ff0adacf822135cbdd3dc464327185b',
+             'phase_d_chance.py':'f9b86c7b1ff0adacf822135cbdd3dc464327185b',
+             'conditional_law.py':'f9b86c7b1ff0adacf822135cbdd3dc464327185b',
+             'engine_source_frame_witness.py':'f9b86c7b1ff0adacf822135cbdd3dc464327185b',
+             'ordinary_law.py':'f9b86c7b1ff0adacf822135cbdd3dc464327185b'}
   constants={'SOURCE_PINS','MAPPING_PINS','DOMAIN_PINS','KERNEL_PINS','DOMAIN_SHA256','KERNEL_SHA256'}
   for file in ('chance_consumers.py','chance_consumers_pins.py','ordinary_law.py','conditional_law.py',
                'engine_source_frame_witness.py','phase_d_chance.py'):
