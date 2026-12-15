@@ -186,6 +186,40 @@ class ScratchInitializerTests(unittest.TestCase):
         self.assertEqual(sorted(saved), sorted(loaded))
         self.assertTrue(all(torch.equal(saved[k], loaded[k]) for k in saved))
 
+    def test_the_checkpoint_runtime_carries_the_plans_declarations(self):
+        """A plan and matching runtime that declare a set source and mechanics revision build the initializer runtime
+        with both, so the checkpoint records the declarations the run's store records."""
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import v2_trainer as v2t
+
+        class Stop(Exception):
+            pass
+
+        seen = {}
+        declared_plan = v5_worker._declared_plan
+
+        def december(*args, **kwargs):
+            return replace(declared_plan(*args, **kwargs), set_source='sets-24c80eef',
+                           mechanics_revision=ENGINE_MECHANICS_REVISION)
+
+        def create(*args, **kwargs):
+            seen.update(kwargs)
+            raise Stop
+
+        dec_runtime = dict(self.runtime_document,
+                           set_source=dict(name='sets-24c80eef', root='/unit/december'),
+                           mechanics_revision=ENGINE_MECHANICS_REVISION)
+        rt_path = self.fresh('december-runtime.json')
+        rt_bytes = json.dumps(dec_runtime, sort_keys=True).encode('utf-8')
+        rt_path.write_bytes(rt_bytes)
+        with patch.object(v5_worker, '_declared_plan', december), patch.object(v2t, 'create', create):
+            with self.assertRaises(Stop):
+                self.build(self.fresh('december-declared'), runtime=str(rt_path),
+                           runtime_sha256=hashlib.sha256(rt_bytes).hexdigest())
+        self.assertEqual(seen['set_source'], 'sets-24c80eef')
+        self.assertEqual(seen['mechanics_revision'], ENGINE_MECHANICS_REVISION)
+        self.assertFalse(self.fresh('december-declared').exists())
+
     def test_the_seed_decides_the_weights(self):
         other = self.build(self.fresh('other-seed'), seed=SEED + 1)
         self.assertNotEqual(other['checkpoint_sha256'], self.results[0]['checkpoint_sha256'])
