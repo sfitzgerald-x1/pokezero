@@ -636,7 +636,7 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
   const origBattleHeal=Battle.prototype.heal;
   function fnDigest(fn){
     if(typeof fn!=='function')return '';
-    return crypto.createHash('sha256').update(INTRINSIC_APPLY(INTRINSIC_FN_TO_STRING,fn,[])).digest('hex');
+    return NODE_CRYPTO.createHash('sha256').update(INTRINSIC_APPLY(INTRINSIC_FN_TO_STRING,fn,[])).digest('hex');
   }
   function canonValue(v,seen){
     if(v===null)return ['null'];
@@ -671,7 +671,7 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     if(obj===null||obj===undefined)return 'null';
     const c=canonValue(obj,new Set());
     if(c===null)return '';
-    return crypto.createHash('sha256').update(JSON.stringify(c)).digest('hex');
+    return NODE_CRYPTO.createHash('sha256').update(JSON.stringify(c)).digest('hex');
   }
   function snapshotProps(obj){
     if(obj===null||obj===undefined)return null;
@@ -962,6 +962,7 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
   }
   return Object.freeze({pinnedRevision:()=>pinnedOriginals?.revision??null,installObservedMethod});
 }
+const NODE_CRYPTO=require('node:crypto');
 const INTRINSIC_FN_TO_STRING=Function.prototype.toString;
 const INTRINSIC_APPLY=Reflect.apply;
 const PINNED_SHOWDOWN_ORIGINALS=Object.freeze({
