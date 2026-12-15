@@ -2,8 +2,9 @@
 objects, and refusal controls, each refusing BY NAME: a swapped index row, an alias redirection, a wrong dex root, a
 substituted dex cache entry, a wrong Node, a table mutated after the check, a wrong prior, an incomplete count.
 
-Needs the verified December set-source checkout and Node v22.22.2 (the held runner): A2CC_ROOT (default the verified
-root), A2CC_MECHANICS_ROOT (default A2CC_ROOT), A2CC_WRONG_ROOT (default the April root), A_NODE.
+Needs the verified December set-source checkout and Node v22.22.2, located by environment variables only: A2CC_ROOT
+(the verified checkout), A2CC_MECHANICS_ROOT (default A2CC_ROOT), A2CC_WRONG_ROOT (the April checkout, for the
+wrong-root control), A_NODE. Without A2CC_ROOT and a Node the module skips, with that reason.
 """
 import copy
 import hashlib
@@ -19,13 +20,14 @@ import pytest
 
 from gpu_engine import a2_consumed_check as CC
 
-ROOT = os.environ.get('A2CC_ROOT', '/shared/v2p/sd-dec-verified/root-24c80eefdadc02bbcac1d3a3e69c9f89dad244f7')
+ROOT = os.environ.get('A2CC_ROOT', '')
 MECHANICS = os.environ.get('A2CC_MECHANICS_ROOT', ROOT)
-WRONG_ROOT = os.environ.get('A2CC_WRONG_ROOT', '/shared/showdown-play')
+WRONG_ROOT = os.environ.get('A2CC_WRONG_ROOT', '')
 NODE = os.environ.get('A_NODE') or shutil.which('node')
 ARCHIVES = ('a2' * 32, 'a3' * 32)
 
-pytestmark = pytest.mark.skipif(not (Path(ROOT).is_dir() and NODE), reason='needs the verified checkout and Node')
+pytestmark = pytest.mark.skipif(not (ROOT and Path(ROOT).is_dir() and NODE),
+                                reason='needs A2CC_ROOT (the verified checkout) and a Node (A_NODE or on PATH)')
 
 
 @pytest.fixture(scope='module')
@@ -173,8 +175,8 @@ def test_refuses_a_reader_holding_another_vocabulary_object(real, env):
 
 def test_refuses_wrong_dex_root(real, env, monkeypatch):
     from pokezero import dex as D
-    if not Path(WRONG_ROOT).is_dir():
-        pytest.skip('no second checkout')
+    if not WRONG_ROOT or not Path(WRONG_ROOT).is_dir():
+        pytest.skip('needs A2CC_WRONG_ROOT (a second checkout)')
     wrong = str(Path(WRONG_ROOT).resolve())
     for name in CC.ROOT_VARIABLES:
         monkeypatch.setenv(name, wrong)

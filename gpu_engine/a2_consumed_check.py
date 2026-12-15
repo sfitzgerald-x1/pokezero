@@ -68,7 +68,7 @@ REGISTERED_LINEAGE = MappingProxyType(dict(
     label_vocabulary_sha256='b655b3972b2c35b4f6c9d56e2c408f9f425a46f7f89396dfe04392f441043730'))
 OOV_BUCKETS = 16
 # The sha256 of the registered runtime registration file (dex root/HEAD/compiled tree/content, Node path/sha/build,
-# actor pairing): jokla x86-64 and Potomac arm64, registered 14 December 2026. Any other file refuses.
+# actor pairing) for the x86-64 and the arm64 runtime, registered 14 December 2026. Any other file refuses.
 REGISTERED_REGISTRATION_SHA256 = '371eb125d5f44cdb2839d31f348b527e9a3865e0f1e0bb434bc6894249034210'
 
 # The independently stated item lists. ``final`` compares the set of items checked with exactly this list.
