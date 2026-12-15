@@ -556,3 +556,129 @@ def guard_violations(result):
             if v:
                 out[(key, relative)] = v
     return out
+
+
+# ---- closed reference-sleep restoration consumer scan -----------------------------------------------------
+
+# Production sinks allowed to emit or execute reference Rest / joint-sleep restoration (the gate, its guarded
+# factory and the bridge scripts behind the gate). Any other file performing restoration fails the scan.
+GUARDED_RESTORATION_SINKS = frozenset({
+    'src/pokezero/local_showdown.py',
+    'src/pokezero/mcts_eval/paper_reference_factory.py',
+    'scripts/battle_bridge.mjs',
+    'scripts/battle_bridge_reference_rest.mjs',
+    'scripts/battle_bridge_reference_sleep.mjs',
+})
+
+# Modules implementing the sleep math / evidence / proposals themselves (no restoration commands or opt-ins).
+REFERENCE_SLEEP_PRODUCERS = frozenset({
+    'src/pokezero/mcts_eval/reference_sleep.py',
+    'src/pokezero/mcts_eval/reference_sleep_evidence.py',
+    'src/pokezero/mcts_eval/reference_sleep_joint.py',
+    'src/pokezero/mcts_eval/reference_sleep_history.py',
+    'src/pokezero/mcts_eval/reference_trace.py',
+})
+
+# Analysis-only modules permitted to import reference-sleep modules without issuing restoration commands.
+REFERENCE_SLEEP_ANALYSIS_IMPORTS = frozenset({
+    'scripts/reference_materialization_coverage.py',
+})
+
+# Static file-list manifests that name the bridge scripts without importing or invoking them.
+REFERENCE_SLEEP_MANIFESTS = frozenset({
+    'src/pokezero/s0_transfer_harness.py',
+    'gpu_engine/fresh200_source_preflight.cjs',
+})
+
+_RESTORATION_OPTIN_KEYWORDS = frozenset({'reference_rest_sleep', 'reference_joint_sleep'})
+_RESTORATION_COMMAND_TOKENS = frozenset({
+    'referenceRestSleep', 'referenceJointSleep',
+    'restoreReferenceSleep', 'bindReferenceRestSources', 'referenceRestState',
+})
+_RESTORATION_BRIDGE_NAMES = frozenset({
+    'battle_bridge_reference_sleep', 'battle_bridge_reference_rest',
+    'battle_bridge_reference_sleep.mjs', 'battle_bridge_reference_rest.mjs',
+})
+_REFERENCE_SLEEP_MODULES = frozenset({
+    'reference_sleep', 'reference_sleep_evidence', 'reference_sleep_joint',
+})
+_JS_RESTORATION_RE = re.compile(
+    r'\b(restoreReferenceSleep|bindReferenceRestSources|referenceRestState|'
+    r'referenceRestSleep|referenceJointSleep|battle_bridge_reference_sleep|battle_bridge_reference_rest)\b'
+)
+_JS_MANIFEST_FORBIDDEN_RE = re.compile(
+    r'\b(import|require|restoreReferenceSleep|bindReferenceRestSources|referenceRestState|'
+    r'referenceRestSleep|referenceJointSleep)\b'
+)
+
+
+def _python_restoration_problems(relative, text):
+    """Problems in one Python file outside GUARDED_RESTORATION_SINKS, or []."""
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return ['cannot parse Python source for reference-sleep restoration scan']
+    issues = []
+    # Track imported aliases of reference_sleep* and bridge helpers.
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                parts = alias.name.split('.')
+                if any(p in _REFERENCE_SLEEP_MODULES for p in parts):
+                    if relative not in (REFERENCE_SLEEP_PRODUCERS | REFERENCE_SLEEP_ANALYSIS_IMPORTS):
+                        issues.append(f'line {node.lineno}: unreviewed import of {alias.name}')
+        elif isinstance(node, ast.ImportFrom):
+            mod_parts = (node.module or '').split('.')
+            imported_names = {a.name for a in node.names}
+            if (any(p in _REFERENCE_SLEEP_MODULES for p in mod_parts)
+                    or (imported_names & _REFERENCE_SLEEP_MODULES)):
+                if relative not in (REFERENCE_SLEEP_PRODUCERS | REFERENCE_SLEEP_ANALYSIS_IMPORTS):
+                    issues.append(f'line {node.lineno}: unreviewed from-import of {node.module or ""}')
+        elif isinstance(node, ast.Call):
+            for kw in node.keywords:
+                if kw.arg in _RESTORATION_OPTIN_KEYWORDS:
+                    issues.append(f'line {node.lineno}: passes restoration opt-in {kw.arg}= outside guarded sinks')
+        elif isinstance(node, ast.Constant) and type(node.value) is str:
+            val = node.value
+            if val in _RESTORATION_COMMAND_TOKENS or val in _RESTORATION_OPTIN_KEYWORDS:
+                issues.append(f'line {node.lineno}: restoration token {val!r} outside guarded sinks')
+            elif (any(b in val for b in _RESTORATION_BRIDGE_NAMES)
+                  and relative not in REFERENCE_SLEEP_MANIFESTS):
+                issues.append(f'line {node.lineno}: references restoration bridge {val!r} outside guarded sinks')
+    return issues
+
+
+def _js_restoration_problems(relative, text):
+    """Problems in one JS/MJS/CJS file outside GUARDED_RESTORATION_SINKS, or []."""
+    if relative in REFERENCE_SLEEP_MANIFESTS:
+        hit = _JS_MANIFEST_FORBIDDEN_RE.search(text)
+        return [f'manifest file invokes or imports restoration symbol {hit.group(1)!r}'] if hit else []
+    hits_found = sorted({m.group(1) for m in _JS_RESTORATION_RE.finditer(text)})
+    if hits_found:
+        return [f'references restoration symbols {hits_found} outside guarded sinks']
+    return []
+
+
+def reference_sleep_consumer_problems(root=ROOT, extra_files=None):
+    """{relative: [problem, ...]} for every production file that performs or imports ungated reference-sleep
+    restoration. Covers Python opt-ins, direct command construction, imported aliases and JS/MJS/CJS bridges."""
+    files = {}
+    for relative, path in searched_files(root):
+        if relative.startswith('tests/') or relative in SELF:
+            continue
+        files[relative] = path.read_text(errors='replace')
+    if extra_files:
+        files.update(extra_files)
+    problems = {}
+    for relative, text in sorted(files.items()):
+        if relative in GUARDED_RESTORATION_SINKS:
+            continue
+        if relative.endswith('.py'):
+            found = _python_restoration_problems(relative, text)
+        elif relative.endswith(('.js', '.mjs', '.cjs')):
+            found = _js_restoration_problems(relative, text)
+        else:
+            continue
+        if found:
+            problems[relative] = found
+    return problems

@@ -44,7 +44,9 @@ UNRELATED = 'unrelated match'
 PENDING = 'pending migration'
 READS = 'reads the registry or the law'
 WIRE = 'wire fold, no rule of its own'
-HAND_KINDS = (IDENTITY, ENGINE, AUDIT, UNRELATED, PENDING, READS, WIRE)
+PROJECTION = 'revision-invariant projection'
+APRIL_GUARDED = 'april-only guarded reconstruction'
+HAND_KINDS = (IDENTITY, ENGINE, AUDIT, UNRELATED, PENDING, READS, WIRE, PROJECTION, APRIL_GUARDED)
 PARTS = ('part 1', 'part 2', 'part 3')
 
 # The engine's own request copies, left to part 2.
@@ -97,13 +99,16 @@ def hand_problems(row):
         if type(row[2]) is not str or not row[2].startswith('tests.test_'):
             return ['a revision-invariant row names its witness test by id']
     elif kind == WIRE and len(row) == 4:
-        # A wire fold: the upstream module (a path) and its wire-fold witness test (an id).
+        # A wire fold (or engine-global fold): the upstream module (a path) and its witness test (an id).
         if (type(row[2]) is not str or not row[2].endswith(('.py', '.js', '.mjs', '.cjs'))
                 or type(row[3]) is not str or not row[3].startswith('tests.test_')):
             return ['a wire fold names its upstream module by path and its witness test by id']
+    elif kind in (PROJECTION, APRIL_GUARDED):
+        if len(row) != 3 or type(row[2]) is not str or not row[2].startswith('tests.test_'):
+            return [f'a {kind} row names its witness test by id']
     elif len(row) != 2:
         return ['a hand row gives one reason']
-    reason = row[1] if kind in (READS, WIRE) else row[-1]
+    reason = row[1] if kind in (READS, WIRE, PROJECTION, APRIL_GUARDED) else row[-1]
     if type(reason) is not str or len(reason.strip()) < 12:
         return ['a hand row needs a reason']
     return []
@@ -134,21 +139,26 @@ def _rule_of_its_own(path, read):
     return findings[:2] or constants[:2]
 
 
-def landed_site_problem(pair, row, hand, enrolled, read, markers=None):
+def landed_site_problem(pair, row, hand, enrolled, read, markers=None, kernel_witnesses=None):
     """Why a required site whose part has landed is not acceptable, or None.
 
     Accepted: 'reads the registry or the law' naming an existing witness test; a registered revision-invariant row
-    (invariant_site_problem); or a wire fold (WIRE, reason, upstream module, witness test) where
+    (invariant_site_problem); a registered revision-invariant projection row (projection_site_problem); a registered
+    April-only guarded reconstruction row (april_guarded_site_problem); or a wire / engine-global fold
+    (WIRE, reason, upstream module, witness test) where
     (i) the upstream module is enrolled under the same key as reading the law with an existing witness test;
     (ii) the site has no revision branch, no rule comparison and no rule value constant of its own; and
-    (iii) the witness test is a registered wire_fold_witness for this site, upstream and field: it changes the
-         upstream decision through the real registry records while holding the site's other inputs fixed and
-         requires the site's exact expected output (tests/replay_rule_witness.py)."""
+    (iii) the witness test is a registered wire_fold_witness (or, for ENGINE_GLOBAL_ROWS, an
+         engine_global_fold_witness with a verified December kernel witness for the field)."""
     markers = witness_markers() if markers is None else markers
     if row is not None and row[0] == READS:
         return None if (len(row) == 3 and _test_exists(row[2])) else 'reads the law but names no existing witness test'
+    if row is not None and row[0] == PROJECTION:
+        return projection_site_problem(pair, row, read, markers=markers)
+    if row is not None and row[0] == APRIL_GUARDED:
+        return april_guarded_site_problem(pair, row, read, markers=markers)
     if row is None or row[0] != WIRE:
-        return 'the site must read the registry or the law, or be a wire fold of a module that does'
+        return 'the site must read the registry or the law, or use an accepted closed fold/projection/guarded form'
     if len(row) == 3 and type(row[2]) is str and row[2].startswith('tests.'):
         return invariant_site_problem(pair, row, read, markers=markers)
     if len(row) != 4 or type(row[2]) is not str or not row[2]:
@@ -161,8 +171,15 @@ def landed_site_problem(pair, row, hand, enrolled, read, markers=None):
         kind = None if up is None else up[0]
         return f'a wire fold names {upstream}, whose row is {kind!r}, not one that reads the law with a witness test'
     marker = markers.get(test)
-    if marker is None or marker[0] != 'wire':
-        return f'names {test}, which is not a registered wire-fold witness'
+    if marker is None or marker[0] not in ('wire', 'engine_global'):
+        return f'names {test}, which is not a registered wire-fold or engine-global witness'
+    if marker[0] == 'engine_global':
+        if pair not in _engine_global_rows():
+            return 'is not a registered engine-global row (a reviewed change to ENGINE_GLOBAL_ROWS)'
+        kw = _kernel_witnesses() if kernel_witnesses is None else kernel_witnesses
+        entry = kw.get(pair[0])
+        if entry is None or (type(entry) is tuple and len(entry) >= 1 and entry[0] == UNVERIFIED):
+            return f'an engine-global row requires a verified December kernel witness for {pair[0]}'
     site, _, up_site, _, field = marker[1]
     if (site, up_site, field) != (pair[1], upstream, pair[0]):
         return f'names {test}, which witnesses {(field, site, up_site)}, not this site and upstream'
@@ -178,6 +195,71 @@ EXPECTED_REVISION_INVARIANT_ROWS = (
     ('hazard_ko_source_cleanup', 'gpu_engine/engine_device_public_hooks.py'),
     ('hazard_ko_source_cleanup', 'gpu_engine/phase_d_protocol_world.py'),
 )
+
+# Wire-fold rows allowed the non-raising production-route mode. A change to this list is a reviewed change.
+EXPECTED_WIRE_ROUTE_ROWS = (
+    ('knocked_off_item', 'gpu_engine/public_belief_features.py'),
+    ('knocked_off_item', 'gpu_engine/v4_encoder.py'),
+    ('pressure_extra_pp', 'gpu_engine/phase_d_transform.py'),
+    ('sleep_skipped_time_refund', 'gpu_engine/phase_d_constructor_rules.py'),
+)
+
+# Required sites accepted under the engine-global disposition. A change to this list is a reviewed change.
+EXPECTED_ENGINE_GLOBAL_ROWS = (
+    ('knocked_off_item', 'gpu_engine/engine_device_observation.py'),
+)
+
+# Required sites accepted as a reviewed revision-invariant projection. A change to this list is a reviewed change.
+EXPECTED_REVISION_INVARIANT_PROJECTION_ROWS = (
+    ('sleep_skipped_time_refund', 'src/pokezero/showdown.py'),
+)
+
+# Required sites accepted as an April-only guarded reconstruction. A change to this list is a reviewed change.
+EXPECTED_APRIL_ONLY_GUARDED_ROWS = (
+    ('sleep_skipped_time_refund', 'src/pokezero/mcts_eval/reference_sleep.py'),
+)
+
+
+def projection_site_problem(pair, row, read, registered=None, markers=None):
+    """Why a revision-invariant projection required site is not acceptable, or None."""
+    registered = _projection_rows() if registered is None else registered
+    markers = witness_markers() if markers is None else markers
+    if pair not in registered:
+        return 'is not a registered revision-invariant projection row (a reviewed change to REVISION_INVARIANT_PROJECTION_ROWS)'
+    if len(row) != 3 or type(row[2]) is not str or not row[2].startswith('tests.test_'):
+        return 'a revision-invariant projection row names its witness test by id'
+    test = row[2]
+    marker = markers.get(test)
+    if marker is None or marker[0] != 'invariant_projection':
+        return f'names {test}, which is not a registered revision-invariant projection witness'
+    site, _, field = marker[1]
+    if (field, site) != pair:
+        return f'names {test}, which witnesses {(field, site)}, not this site'
+    own = _rule_of_its_own(pair[1], read)
+    if own:
+        return f'a revision-invariant projection site has a rule of its own: {own}'
+    return None
+
+
+def april_guarded_site_problem(pair, row, read, registered=None, markers=None):
+    """Why an April-only guarded reconstruction required site is not acceptable, or None."""
+    registered = _april_guarded_rows() if registered is None else registered
+    markers = witness_markers() if markers is None else markers
+    if pair not in registered:
+        return 'is not a registered April-only guarded row (a reviewed change to APRIL_ONLY_GUARDED_ROWS)'
+    if len(row) != 3 or type(row[2]) is not str or not row[2].startswith('tests.test_'):
+        return 'an April-only guarded row names its witness test by id'
+    test = row[2]
+    marker = markers.get(test)
+    if marker is None or marker[0] != 'april_guarded':
+        return f'names {test}, which is not a registered April-only guarded witness'
+    site, _, field = marker[1]
+    if (field, site) != pair:
+        return f'names {test}, which witnesses {(field, site)}, not this site'
+    own = _rule_of_its_own(pair[1], read)
+    if own:
+        return f'an April-only guarded site has a rule of its own: {own}'
+    return None
 
 
 def invariant_site_problem(pair, row, read, registered=None, markers=None):
@@ -294,6 +376,26 @@ def _kernel_witnesses():
 def _revision_invariant_rows():
     from tests import replay_rule_enrolment
     return tuple(getattr(replay_rule_enrolment, 'REVISION_INVARIANT_ROWS', ()))
+
+
+def _wire_route_rows():
+    from tests import replay_rule_enrolment
+    return tuple(getattr(replay_rule_enrolment, 'WIRE_ROUTE_ROWS', ()))
+
+
+def _engine_global_rows():
+    from tests import replay_rule_enrolment
+    return tuple(getattr(replay_rule_enrolment, 'ENGINE_GLOBAL_ROWS', ()))
+
+
+def _projection_rows():
+    from tests import replay_rule_enrolment
+    return tuple(getattr(replay_rule_enrolment, 'REVISION_INVARIANT_PROJECTION_ROWS', ()))
+
+
+def _april_guarded_rows():
+    from tests import replay_rule_enrolment
+    return tuple(getattr(replay_rule_enrolment, 'APRIL_ONLY_GUARDED_ROWS', ()))
 
 
 def _test_exists(test_id):
@@ -441,6 +543,9 @@ class EnrolmentTests(unittest.TestCase):
                 continue                        # a test oracle that states each revision's expectation by name
             findings[pair] = v
         self.assertEqual(findings, {})
+
+    def test_no_ungated_reference_sleep_restoration_consumers(self):
+        self.assertEqual(rs.reference_sleep_consumer_problems(), {})
 
 
 GUARD_CLEAN = '''
@@ -1651,267 +1756,466 @@ def _generated_values():
 # entries, by line and source, with the reason; any new comparison, or a moved one, fails the test until reviewed here.
 NON_EVIDENCE_COMPARISONS = {
     '_identity': ('identity of a registered function', (
-        (95, "'<' in function.__qualname__"),
-        (98, 'resolve(dotted) is not function'),
+        (98, "'<' in function.__qualname__"),
+        (101, 'resolve(dotted) is not function'),
     )),
     'production': ('identity of a production callable', (
-        (105, 'type(dotted) is not str'),
-        (108, '_identity(obj) != dotted'),
+        (108, 'type(dotted) is not str'),
+        (111, '_identity(obj) != dotted'),
     )),
     'load_scenario': ('argument types and the scenario digest', (
-        (131, 'type(name) is not str'),
-        (131, 'type(sha256) is not str'),
-        (136, 'scenario_digest(name) != sha256'),
+        (134, 'type(name) is not str'),
+        (134, 'type(sha256) is not str'),
+        (139, 'scenario_digest(name) != sha256'),
     )),
     '_provenance': ('the recorded revision id', (
-        (143, "p.get('revision') != revision"),
+        (146, "p.get('revision') != revision"),
     )),
     '_np': ('module cache', (
-        (190, '_NUMPY is None'),
+        (193, '_NUMPY is None'),
     )),
     'numpy_scalar_types': ('module cache', (
-        (209, 'NUMPY_SCALAR_TYPES is None'),
+        (212, 'NUMPY_SCALAR_TYPES is None'),
     )),
     '_scalar_form': ('exact type dispatch and the NaN refusal', (
-        (226, 'type(value) is np.bool_'),
-        (232, 'number != number'),
+        (229, 'type(value) is np.bool_'),
+        (235, 'number != number'),
     )),
     '_canon': ('exact type dispatch and the NaN refusal (building canonical forms)', (
-        (241, 'value is None'),
-        (243, 'kind is bool'),
-        (245, 'kind is int'),
-        (247, 'kind is float'),
-        (248, 'value != value'),
-        (251, 'kind is str'),
-        (253, 'kind is dict'),
-        (255, 'kind is list'),
-        (255, 'kind is tuple'),
-        (257, 'nd is not None'),
-        (265, 'kind is np.ndarray'),
-        (267, 'scalar not in numpy_scalar_types()'),
-        (269, 'scalar is np.bool_'),
-        (269, 'scalar is np.str_'),
-        (270, 'value.ndim == 0'),
-        (273, 'kind in numpy_scalar_types()'),
+        (244, 'value is None'),
+        (246, 'kind is bool'),
+        (248, 'kind is int'),
+        (250, 'kind is float'),
+        (251, 'value != value'),
+        (254, 'kind is str'),
+        (256, 'kind is dict'),
+        (258, 'kind is list'),
+        (258, 'kind is tuple'),
+        (260, 'nd is not None'),
+        (268, 'kind is np.ndarray'),
+        (270, 'scalar not in numpy_scalar_types()'),
+        (272, 'scalar is np.bool_'),
+        (272, 'scalar is np.str_'),
+        (273, 'value.ndim == 0'),
+        (276, 'kind in numpy_scalar_types()'),
     )),
     '_is_named_tuple': ('type structure', (
-        (282, 'kind.__bases__ == (tuple,)'),
-        (282, 'type(fields) is tuple'),
-        (282, 'len(fields) == len(value)'),
-        (283, 'type(name) is str'),
+        (285, 'kind.__bases__ == (tuple,)'),
+        (285, 'type(fields) is tuple'),
+        (285, 'len(fields) == len(value)'),
+        (286, 'type(name) is str'),
     )),
     '_is_jax_array': ('type identity', (
-        (291, 'jax is not None'),
-        (291, "kind.__name__ == 'ArrayImpl'"),
-        (291, "kind.__module__.split('.')[0] in ('jax', 'jaxlib')"),
+        (294, 'jax is not None'),
+        (294, "kind.__name__ == 'ArrayImpl'"),
+        (294, "kind.__module__.split('.')[0] in ('jax', 'jaxlib')"),
     )),
     '_jax_form': ('type and dtype admission', (
-        (301, 'type(array) is not np.ndarray'),
-        (301, 'scalar not in numpy_scalar_types()'),
-        (303, 'scalar is np.bool_'),
-        (303, 'scalar is np.str_'),
+        (304, 'type(array) is not np.ndarray'),
+        (304, 'scalar not in numpy_scalar_types()'),
+        (306, 'scalar is np.bool_'),
+        (306, 'scalar is np.str_'),
     )),
     '_key_form': ('exact key type dispatch', (
-        (320, 'kind not in key_types()'),
-        (322, 'kind is bool'),
-        (324, 'kind is str'),
-        (326, 'kind is int'),
+        (323, 'kind not in key_types()'),
+        (325, 'kind is bool'),
+        (327, 'kind is str'),
+        (329, 'kind is int'),
     )),
     '_sequence_nd': ('rectangularity over canonical forms', (
-        (333, 'len(value) == 0'),
-        (338, "form[0] in ('bool', 'num', 'str')"),
-        (340, "form[0] == 'nd'"),
-        (344, 'len({p[0] for p in parts}) != 1'),
-        (344, 'len({p[1] for p in parts}) != 1'),
+        (336, 'len(value) == 0'),
+        (341, "form[0] in ('bool', 'num', 'str')"),
+        (343, "form[0] == 'nd'"),
+        (347, 'len({p[0] for p in parts}) != 1'),
+        (347, 'len({p[1] for p in parts}) != 1'),
     )),
     '_has_scalar': ('canonical form tags', (
-        (351, "tag in ('bool', 'num', 'str')"),
-        (353, "tag in ('nd', 'jnd')"),
-        (354, 'len(form[3]) > 0'),
-        (355, "tag == 'seq'"),
-        (357, "tag == 'ntuple'"),
-        (359, "tag == 'map'"),
+        (354, "tag in ('bool', 'num', 'str')"),
+        (356, "tag in ('nd', 'jnd')"),
+        (357, 'len(form[3]) > 0'),
+        (358, "tag == 'seq'"),
+        (360, "tag == 'ntuple'"),
+        (362, "tag == 'map'"),
     )),
     'walk': ('canonical form tags for the identifying check', (
-        (404, "tag == 'none'"),
-        (404, "f == ('str', '')"),
-        (404, "tag in ('nd', 'jnd')"),
-        (405, "tag in ('seq', 'map', 'ntuple')"),
+        (407, "tag == 'none'"),
+        (407, "f == ('str', '')"),
         (407, "tag in ('nd', 'jnd')"),
-        (410, "tag == 'ntuple'"),
-        (413, "tag == 'seq'"),
-        (416, "tag == 'map'"),
+        (408, "tag in ('seq', 'map', 'ntuple')"),
+        (410, "tag in ('nd', 'jnd')"),
+        (413, "tag == 'ntuple'"),
+        (416, "tag == 'seq'"),
+        (419, "tag == 'map'"),
     )),
     '_register': ('registration names and kinds', (
-        (434, 'kind not in KINDS'),
-        (434, 'type(owner) is not str'),
-        (434, 'type(name) is not str'),
-        (437, '_NAME_KIND.get(name, kind) != kind'),
-        (439, '(kind, owner, name) in _BINDINGS'),
+        (437, 'kind not in KINDS'),
+        (437, 'type(owner) is not str'),
+        (437, 'type(name) is not str'),
+        (440, '_NAME_KIND.get(name, kind) != kind'),
+        (442, '(kind, owner, name) in _BINDINGS'),
     )),
     '_bound': ('registry lookup', (
-        (447, 'binding is None'),
+        (450, 'binding is None'),
     )),
     '_field': ('registry field names', (
-        (453, 'field not in rr.FIELD_NAMES'),
+        (456, 'field not in rr.FIELD_NAMES'),
     )),
     'register_observation': ('argument types and the control field', (
-        (467, 'type(keys) is not tuple'),
-        (467, 'type(k) is not str'),
-        (470, "control_scenario.get('field') != field"),
+        (470, 'type(keys) is not tuple'),
+        (470, 'type(k) is not str'),
+        (473, "control_scenario.get('field') != field"),
     )),
     'register_activation': ('the scenario field and the predicate verdict on its controls', (
-        (481, "scenario.get('field') != field"),
-        (483, "predicate(list(on['log'])) is not True"),
-        (485, "predicate(list(off['log'])) is not False"),
-        (487, 'predicate([]) is not False'),
+        (484, "scenario.get('field') != field"),
+        (486, "predicate(list(on['log'])) is not True"),
+        (488, "predicate(list(off['log'])) is not False"),
+        (490, 'predicate([]) is not False'),
     )),
     'register_census_query': ('the positive control digest', (
-        (499, 'hashlib.sha256(path.read_bytes()).hexdigest() != positive_sha256'),
+        (502, 'hashlib.sha256(path.read_bytes()).hexdigest() != positive_sha256'),
     )),
     '_witness': ('witness kind and data parameters', (
-        (522, 'kind not in _KINDS'),
-        (528, 'set(data) != parameters'),
+        (525, 'kind not in _KINDS'),
+        (531, 'set(data) != parameters'),
     )),
     '_kernel': ('map entry, scenario field, revision and rule value, and key presence', (
-        (553, 'len(entry) == 3'),
-        (553, 'entry[0] == scenario'),
-        (553, 'entry[1] == sha256'),
-        (556, "record.get('field') != field"),
-        (559, "record.get('revision') != rr.ENGINE_REVISION"),
-        (561, "getattr(rr.engine_rules(), field) == entry[2] == record.get('value')"),
-        (564, "predicate(list(record.get('log') or ())) is not True"),
-        (571, 'key not in observed'),
-        (571, 'key not in truth'),
+        (556, 'len(entry) == 3'),
+        (556, 'entry[0] == scenario'),
+        (556, 'entry[1] == sha256'),
+        (559, "record.get('field') != field"),
+        (562, "record.get('revision') != rr.ENGINE_REVISION"),
+        (564, "getattr(rr.engine_rules(), field) == entry[2] == record.get('value')"),
+        (567, "predicate(list(record.get('log') or ())) is not True"),
+        (574, 'key not in observed'),
+        (574, 'key not in truth'),
     )),
     '_observation_control': ('key presence', (
-        (591, 'key not in control_observed'),
-        (591, 'key not in control_truth'),
+        (594, 'key not in control_observed'),
+        (594, 'key not in control_truth'),
     )),
     '_census': ('map entry and the source digest', (
-        (611, 'len(entry) == 3'),
-        (611, "entry[0] == 'census'"),
-        (611, 'entry[1] == source'),
-        (612, 'entry[2] == sha256'),
-        (617, 'hashlib.sha256(path.read_bytes()).hexdigest() != sha256'),
+        (614, 'len(entry) == 3'),
+        (614, "entry[0] == 'census'"),
+        (614, 'entry[1] == source'),
+        (615, 'entry[2] == sha256'),
+        (620, 'hashlib.sha256(path.read_bytes()).hexdigest() != sha256'),
     )),
     '_checkout': ('checkout revision id', (
-        (650, 'head == revision'),
+        (653, 'head == revision'),
     )),
     '_both_records': ('revision set', (
-        (664, 'set(records) != set(rr.DESCRIBED_REVISIONS)'),
+        (667, 'set(records) != set(rr.DESCRIBED_REVISIONS)'),
     )),
     '_coincident': ('map entry, digests, format id, field names, revision ids and key presence', (
-        (673, "field not in tuple(getattr(table, 'COINCIDENT_FIELDS', ()))"),
-        (676, 'len(entry) == 3'),
-        (676, "entry[0] == 'coincident'"),
-        (676, 'entry[1] == proof'),
-        (677, 'entry[2] == proof_sha256'),
-        (680, '_file_digest(SOURCE_ROOT / proof) != proof_sha256'),
-        (682, 'set(sources) != set(rr.DESCRIBED_REVISIONS)'),
-        (687, '_file_digest(root / path) != digest'),
-        (689, "set(admitted_format) != {'id', 'source', 'sha256'}"),
-        (691, "admitted_format['id'] != getattr(table, 'ADMITTED_FORMAT', None)"),
-        (694, "_file_digest(format_file) != admitted_format['sha256']"),
-        (696, "admitted_format['id'] not in _defined_format_ids(format_file.read_text())"),
-        (703, 'r != rr.CHAMPION_REVISION'),
-        (707, "record.get('field') != field"),
-        (716, 'key not in observed'),
-        (716, 'key not in outcomes[r]'),
-        (733, "record.get('field') in (None, field)"),
-        (733, "record.get('field') not in rr.FIELD_NAMES"),
-        (736, 'key in outcomes[r]'),
+        (676, "field not in tuple(getattr(table, 'COINCIDENT_FIELDS', ()))"),
+        (679, 'len(entry) == 3'),
+        (679, "entry[0] == 'coincident'"),
+        (679, 'entry[1] == proof'),
+        (680, 'entry[2] == proof_sha256'),
+        (683, '_file_digest(SOURCE_ROOT / proof) != proof_sha256'),
+        (685, 'set(sources) != set(rr.DESCRIBED_REVISIONS)'),
+        (690, '_file_digest(root / path) != digest'),
+        (692, "set(admitted_format) != {'id', 'source', 'sha256'}"),
+        (694, "admitted_format['id'] != getattr(table, 'ADMITTED_FORMAT', None)"),
+        (697, "_file_digest(format_file) != admitted_format['sha256']"),
+        (699, "admitted_format['id'] not in _defined_format_ids(format_file.read_text())"),
+        (706, 'r != rr.CHAMPION_REVISION'),
+        (710, "record.get('field') != field"),
+        (719, 'key not in observed'),
+        (719, 'key not in outcomes[r]'),
+        (736, "record.get('field') in (None, field)"),
+        (736, "record.get('field') not in rr.FIELD_NAMES"),
+        (739, 'key in outcomes[r]'),
+    )),
+    '_run_invariant_core': ('projected key presence and control field', (
+        (769, 'keys is not None'),
+        (773, 'keys is not None'),
+        (774, 'k not in output'),
+        (780, 'keys is not None'),
+        (781, 'k not in expected'),
+        (782, 'k not in control_expected'),
+        (792, "control_file.get('field') != field"),
+        (800, 'keys is not None'),
+        (801, 'k not in got'),
     )),
     '_invariant': ('site path, registered row, field names, revision set and raw presence', (
-        (767, '_module_path(fn) != site'),
-        (772, 's == site'),
-        (773, 'len(fields) != 1'),
-        (776, "record.get('field') != fields[0]"),
-        (779, 'set(records) != set(rr.DESCRIBED_REVISIONS)'),
-        (783, "'raw' not in entry"),
-        (783, "entry['raw'] is None"),
-        (796, "control_file.get('field') != fields[0]"),
+        (817, '_module_path(fn) != site'),
+        (822, 's == site'),
+        (823, 'len(fields) != 1'),
+        (826, "record.get('field') != fields[0]"),
+        (829, 'set(records) != set(rr.DESCRIBED_REVISIONS)'),
+        (833, "'raw' not in entry"),
+        (833, "entry['raw'] is None"),
     )),
-    'wire_fold_witness': ('form selection', (
-        (816, 'build is not None'),
+    '_positive_number': ('canonical form tag and sign of the skipped-run count', (
+        (858, "tag == 'num'"),
+        (859, 'form[1] > 0'),
+        (860, "tag in ('nd', 'jnd')"),
+        (861, "e[0] == 'num'"),
+        (861, 'e[1] > 0'),
+        (862, "tag == 'seq'"),
+        (864, "tag == 'map'"),
+        (866, "tag == 'ntuple'"),
     )),
-    'profile': ('frame and code identity, and identity of the registry record', (
-        (833, "event == 'call'"),
-        (833, 'frame.f_code is code'),
-        (834, 'frame.f_locals.get(rules_kwarg) is record'),
+    '_invariant_projection': ('listed row, site path, field name, revision set and hidden-key presence', (
+        (874, "(field, site) not in tuple(getattr(table, 'REVISION_INVARIANT_PROJECTION_ROWS', ()))"),
+        (879, '_module_path(fn) != site'),
+        (884, "record.get('field') != field"),
+        (887, 'set(records) != set(rr.DESCRIBED_REVISIONS)'),
+        (896, 'k not in hidden'),
+        (896, 'hidden[k] is None'),
+    )),
+    '_derive_binding': ('closed binding-kind dispatch and registered revision id', (
+        (920, 'binding_kind not in BINDING_KINDS'),
+        (922, "binding_kind == 'record'"),
+        (924, "binding_kind == 'compiled'"),
+        (927, 'type(revision) is not str'),
+        (927, 'revision not in rr.DESCRIBED_REVISIONS'),
+    )),
+    '_binding_matches': ('binding-kind dispatch, interned record/compiled identity and exact str equality', (
+        (933, "binding_kind in ('record', 'compiled')"),
+        (934, 'value is expected'),
+        (935, 'type(value) is str'),
+        (935, 'value == expected'),
+    )),
+    '_require_explicit_binding_param': ('identifier check and inspect.Parameter kind', (
+        (939, 'type(rules_kwarg) is not str'),
+        (943, 'param is None'),
+        (943, 'param.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD,                                        inspect.Parameter.POSITIONAL_ONLY)'),
+    )),
+    '_bind_with_rule': ('reserved binding keyword check', (
+        (950, 'rules_kwarg in kwargs'),
+    )),
+    '_valid_index': ('array index types and bounds against shape', (
+        (963, 'type(index) is int'),
+        (964, 'len(shape) >= 1'),
+        (964, '0 <= index < shape[0]'),
+        (965, 'type(index) is tuple'),
+        (965, 'len(index) == len(shape)'),
+        (965, 'type(i) is int'),
+        (966, '0 <= i < dim'),
+    )),
+    '_get_path': ('container type dispatch, field/key presence and index bounds', (
+        (974, 'kind is dict'),
+        (975, 'step not in cur'),
+        (978, 'kind is list'),
+        (979, 'type(step) is not int'),
+        (979, '0 <= step < len(cur)'),
+        (982, 'type(step) is str'),
+        (983, 'step not in cur._fields'),
+        (986, 'kind is tuple'),
+        (987, 'type(step) is not int'),
+        (987, '0 <= step < len(cur)'),
+        (992, 'type(step) is not str'),
+        (992, 'step not in names'),
+        (995, 'kind is _np().ndarray'),
+    )),
+    '_set_path': ('container type dispatch, field/key presence and index bounds', (
+        (1009, 'kind is dict'),
+        (1010, 'step not in obj'),
+        (1015, 'kind is list'),
+        (1016, 'type(step) is not int'),
+        (1016, '0 <= step < len(obj)'),
+        (1021, 'type(step) is str'),
+        (1022, 'step not in obj._fields'),
+        (1025, 'kind is tuple'),
+        (1026, 'type(step) is not int'),
+        (1026, '0 <= step < len(obj)'),
+        (1033, 'type(step) is not str'),
+        (1033, 'step not in names'),
+        (1036, 'kind is _np().ndarray'),
+    )),
+    '_mask_leaf': ('array type and dtype dispatch for neutral masking', (
+        (1055, 'type(parent) is _np().ndarray'),
+        (1057, 'scalar is _np().bool_'),
+        (1057, 'scalar is _np().str_'),
+    )),
+    '_normalize_decision_paths': ('path shape and step types', (
+        (1064, 'type(decision) is str'),
+        (1066, 'type(decision) is tuple'),
+        (1067, 'type(p) is tuple'),
+        (1067, 'type(p[0]) is str'),
+        (1068, 'type(s) in (str, int)'),
+        (1070, 'type(decision[0]) is str'),
+        (1070, 'type(s) in (str, int)'),
+    )),
+    '_place_decision': ('decision slot type, bounds and path root presence', (
+        (1077, 'type(decision) is int'),
+        (1078, '0 <= decision <= len(a)'),
+        (1082, 'type(decision) is str'),
+        (1083, 'decision in kw'),
+        (1087, 'type(decision) is tuple'),
+        (1087, 'len(decision) >= 2'),
+        (1087, 'type(decision[0]) in (str, int)'),
+        (1088, 'type(s) in (str, int)'),
+        (1088, 'type(s) is tuple'),
+        (1088, 'type(i) is int'),
+        (1091, 'type(root) is str'),
+        (1092, 'root not in kw'),
+        (1096, '0 <= root < len(a)'),
+    )),
+    'wire_fold_witness': ('mode selection', (
+        (1111, 'route_callable is not None'),
+        (1116, 'build is not None'),
+    )),
+    'profile': ('frame/code identity, active-stack membership and opt-in/revision tracking', (
+        (1132, "event == 'call'"),
+        (1132, 'frame.f_code is code'),
+        (1158, "event == 'call'"),
+        (1159, 'code is route_code'),
+        (1162, 'code is up_code'),
+        (1166, 'code is fn_code'),
+        (1167, 'p in frame.f_locals'),
+        (1170, "event == 'return'"),
+        (1171, 'frame in up_frames'),
+        (1174, 'frame in fn_frames'),
+        (1177, 'route_active[-1] is frame'),
+        (1624, "event == 'call'"),
+        (1625, 'code is route_code'),
+        (1628, 'code is proposal_code'),
+        (1630, 'code is site_code'),
+        (1633, 'ep is not None'),
+        (1635, 'len(ep) > 0'),
+        (1639, 'code is mat_code'),
+        (1646, 'code is guard_code'),
+        (1652, 'code in restore_codes'),
+        (1654, "event == 'return'"),
+        (1655, 'proposal_stack[-1][0] is frame'),
+        (1657, 'len(arg) >= 1'),
+        (1658, 'assignments is not None'),
+        (1660, 'mat_active[-1] is frame'),
+        (1662, 'code is guard_code'),
+        (1662, 'f is frame'),
+        (1664, 'route_active[-1] is frame'),
+    )),
+    '_wire_route': ('listed row, site/upstream paths, revision set, parameter names, mode flags and execution order', (
+        (1196, "(field, site) not in tuple(getattr(table, 'WIRE_ROUTE_ROWS', ()))"),
+        (1201, '_module_path(fn) != site'),
+        (1201, '_module_path(up) != upstream'),
+        (1204, 'decision_view is not None'),
+        (1208, 'set(expected) != set(rr.DESCRIBED_REVISIONS)'),
+        (1212, '_refusal_expected(expected[r]) is not None'),
+        (1215, 'fn is not route'),
+        (1216, 'paths is not None'),
+        (1218, 'p[0] not in fn_sig.parameters'),
+        (1222, 'build is not None'),
+        (1225, "recording.get('field') != field"),
+        (1230, 'route_rules_kwarg is None'),
+        (1236, 'builder is not None'),
+        (1252, 'fn is not route'),
+        (1252, 'up_before > 0'),
+        (1266, 'fn is not route'),
     )),
     '_refusing_frame': ('traceback frames by code identity', (
-        (850, 'tb is not None'),
-        (851, 'tb.tb_frame.f_code is code'),
+        (1288, 'tb is not None'),
+        (1289, 'tb.tb_frame.f_code is code'),
     )),
     '_wire_end_to_end': ('listed rows, site paths, argument shapes, revision set, refusal presence and frame identity', (
-        (860, "(field, site) not in tuple(getattr(table, 'RAISING_WIRE_ROWS', ()))"),
-        (863, '_module_path(fn) != site'),
-        (863, '_module_path(up) != upstream'),
-        (867, 'type(rules_kwarg) is not str'),
-        (869, 'decision is not None'),
-        (872, "recording.get('field') != field"),
-        (875, 'set(records) != set(rr.DESCRIBED_REVISIONS)'),
-        (879, 'set(expected) != set(rr.DESCRIBED_REVISIONS)'),
-        (884, 'refusals[r] is None'),
-        (903, 'refusals[r] is not None'),
-        (906, 'raised is None'),
-        (909, 'frame is None'),
-        (909, 'f is frame'),
-        (913, 'raised is not None'),
+        (1299, "(field, site) not in tuple(getattr(table, 'RAISING_WIRE_ROWS', ()))"),
+        (1302, '_module_path(fn) != site'),
+        (1302, '_module_path(up) != upstream'),
+        (1307, 'decision is not None'),
+        (1307, 'decision_view is not None'),
+        (1310, "recording.get('field') != field"),
+        (1313, 'set(records) != set(rr.DESCRIBED_REVISIONS)'),
+        (1317, 'set(expected) != set(rr.DESCRIBED_REVISIONS)'),
+        (1322, 'refusals[r] is None'),
+        (1341, 'refusals[r] is not None'),
+        (1344, 'raised is None'),
+        (1347, 'frame is None'),
+        (1347, 'f is frame'),
+        (1351, 'raised is not None'),
     )),
     '_refusal_at_successor_only': ('revision ids and refusal presence', (
-        (927, 'r != rr.CHAMPION_REVISION'),
-        (928, 'refusals[successor] is None'),
-        (928, 'refusals[rr.CHAMPION_REVISION] is not None'),
+        (1365, 'r != rr.CHAMPION_REVISION'),
+        (1366, 'refusals[successor] is None'),
+        (1366, 'refusals[rr.CHAMPION_REVISION] is not None'),
     )),
     '_raised_in': ('traceback frames by code identity', (
-        (936, 'tb is not None'),
-        (937, 'tb.tb_frame.f_code is code'),
+        (1374, 'tb is not None'),
+        (1375, 'tb.tb_frame.f_code is code'),
     )),
     '_check_refusal': ('the exception type', (
-        (948, 'type(error) is not error_type'),
+        (1386, 'type(error) is not error_type'),
     )),
-    '_wire': ('site paths, argument shapes and slots, revision set, listed rows and outcome kinds', (
-        (956, '_module_path(fn) != site'),
-        (956, '_module_path(up) != upstream'),
-        (959, 'type(rules_kwarg) is not str'),
-        (961, 'rules_kwarg in upstream_kwargs'),
-        (963, 'type(decision) is str'),
-        (963, 'decision in kwargs'),
-        (963, 'type(decision) is int'),
-        (963, '0 <= decision <= len(args)'),
-        (965, 'type(decision) not in (str, int)'),
-        (967, 'set(expected) != set(rr.DESCRIBED_REVISIONS)'),
-        (972, 'refusals[r] is None'),
-        (976, "(field, site) not in tuple(getattr(table, 'RAISING_WIRE_ROWS', ()))"),
-        (989, 'refusals[r] is None'),
-        (995, 'refusals[r] is not None'),
-        (998, 'type(decision) is int'),
-        (1005, "observed[r][0] == 'value'"),
-        (1006, 'len(values) == 2'),
-        (1010, "kind == 'value'"),
-        (1012, "observed[r][0] == 'value'"),
-        (1013, 'len(outputs) == 2'),
+    '_wire': ('site paths, revision set, listed rows and outcome kinds', (
+        (1394, '_module_path(fn) != site'),
+        (1394, '_module_path(up) != upstream'),
+        (1397, 'decision_view is not None'),
+        (1399, 'set(expected) != set(rr.DESCRIBED_REVISIONS)'),
+        (1404, 'refusals[r] is None'),
+        (1408, "(field, site) not in tuple(getattr(table, 'RAISING_WIRE_ROWS', ()))"),
+        (1424, 'refusals[r] is None'),
+        (1430, 'refusals[r] is not None'),
+        (1442, "observed[r][0] == 'value'"),
+        (1443, 'len(values) == 2'),
+        (1447, "kind == 'value'"),
+        (1449, "observed[r][0] == 'value'"),
+        (1450, 'len(outputs) == 2'),
+    )),
+    '_derive_possession_control': ('exact scalar type dispatch for flipping the possession leaf', (
+        (1475, 'type(current) is bool'),
+        (1476, 'type(current) is _np().bool_'),
+    )),
+    '_engine_global': ('listed row, engine revision, site/upstream paths, arity, scenario field, revision set and key presence', (
+        (1500, "(field, site) not in tuple(getattr(table, 'ENGINE_GLOBAL_ROWS', ()))"),
+        (1502, 'r != rr.CHAMPION_REVISION'),
+        (1503, 'rr.ENGINE_REVISION != successor'),
+        (1506, '_module_path(fn) != site'),
+        (1506, '_module_path(up) != upstream'),
+        (1508, 'len(inspect.signature(up).parameters) == 0'),
+        (1514, "recording.get('field') != field"),
+        (1522, 'set(records) != set(rr.DESCRIBED_REVISIONS)'),
+        (1529, 'key in entry'),
+        (1567, "'revealed_item' in results['december']"),
+        (1568, "'revealed_item' in results['control']"),
+        (1569, "'revealed_item' not in results['december']"),
+        (1569, "'revealed_item' not in results['control']"),
+    )),
+    '_april_guarded': ('listed row, production targets, site path, callable distinctness, opt-ins, refusal keys, revision sets and frame identity', (
+        (1684, "(field, site) not in tuple(getattr(table, 'APRIL_ONLY_GUARDED_ROWS', ()))"),
+        (1686, '(field, site) in APRIL_GUARDED_TARGETS'),
+        (1688, '(route_callable, materialization_callable, guard_callable) != expected_targets'),
+        (1692, '_module_path(site_fn) != site'),
+        (1701, 'len({route_fn.__code__, mat_fn.__code__, guard_fn.__code__}) != 3'),
+        (1703, 'tuple(opt_ins) != APRIL_GUARDED_OPT_INS'),
+        (1705, 'set(april_expected) != set(APRIL_GUARDED_OPT_INS)'),
+        (1709, 'set(refusals) != set(APRIL_GUARDED_OPT_INS)'),
+        (1715, 'set(entry) != refusal_combos'),
+        (1720, 'parsed is None'),
+        (1729, "recording.get('field') != field"),
+        (1740, 'combo not in opt_cases'),
+        (1754, "opt == 'reference_rest_sleep'"),
+        (1755, 'rest_flag is not True'),
+        (1755, 'joint_arg is not None'),
+        (1759, 'rest_flag is not False'),
+        (1759, 'joint_arg is None'),
+        (1769, 'len(matching_guard) != len(guard_calls)'),
+        (1771, "combo == 'april_april'"),
+        (1772, 'raised is not None'),
+        (1776, "opt == 'reference_joint_sleep'"),
+        (1792, 'raised is None'),
+        (1797, 'frame is None'),
+        (1797, 'f is frame'),
+        (1800, "combo == 'source_mismatch'"),
     )),
     '_refusal_expected': ('the refusal spec shape', (
-        (1019, "'raises' in value"),
-        (1021, "set(value) != {'raises', 'match'}"),
-        (1021, "type(value['raises']) is not str"),
-        (1021, "type(value['match']) is not str"),
+        (1806, "'raises' in value"),
+        (1808, "set(value) != {'raises', 'match'}"),
+        (1808, "type(value['raises']) is not str"),
+        (1808, "type(value['match']) is not str"),
     )),
     '_discover': ('wrapper identity', (
-        (1054, 'function is wrapper'),
+        (1841, 'function is wrapper'),
     )),
     'run_roster': ('roster ids and wrapper identity', (
-        (1072, 'len(set(listed)) != len(listed)'),
-        (1073, 'listed.count(t) > 1'),
-        (1076, 'e[0] in found'),
-        (1092, '(t, wrapper) in EXECUTED'),
-        (1092, 't not in bad'),
+        (1859, 'len(set(listed)) != len(listed)'),
+        (1860, 'listed.count(t) > 1'),
+        (1863, 'e[0] in found'),
+        (1879, '(t, wrapper) in EXECUTED'),
+        (1879, 't not in bad'),
     )),
 }
-
 
 class ComparisonChokePointTests(unittest.TestCase):
     """Evidence is compared only by same() and differs(), and each requires substantive evidence on both sides."""
@@ -2446,6 +2750,855 @@ class PredicateTests(unittest.TestCase):
     def test_normalised_names(self):
         for text in ('Knock Off', 'knock_off', 'knockoff', 'KNOCK-OFF'):
             self.assertTrue(rs.hits(text, rs.keys()['knocked_off_item'])[0], text)
+
+
+# ---- v12 witness fixtures & tests (binding kinds, route mode, engine-global, projection, April-only guarded) ---
+
+def _v12_upstream_compiled(*, compiled_rules):
+    return 1 if compiled_rules.pressure_extra_pp == 'charged_to_pp_bearing_caller' else 0
+
+
+def _v12_upstream_revision(*, simulator_revision):
+    return 1 if simulator_revision == rr.CHAMPION_REVISION else 0
+
+
+def _v12_upstream_varkw(**kwargs):
+    return 1 if kwargs['rules'].pressure_extra_pp == 'charged_to_pp_bearing_caller' else 0
+
+
+def _v12_upstream_pos_or_kw(base, rules):
+    return base + (1 if rules.pressure_extra_pp == 'charged_to_pp_bearing_caller' else 0)
+
+
+def _v12_upstream_complex(rules):
+    """Returns a non-grammar wrapper carrying substantive leaves; decision_view extracts the leaf."""
+    charge = 1 if rules.pressure_extra_pp == 'charged_to_pp_bearing_caller' else 0
+    return {('slot', 0): charge, 'charge': charge}
+
+
+def _v12_decision_leaf(made):
+    return {'charge': made['charge']}
+
+
+def _v12_upstream_same_leaf(rules):
+    """Different unprojected noise, identical substantive leaf."""
+    tag = 'a' if rules.pressure_extra_pp == 'charged_to_pp_bearing_caller' else 'b'
+    return {'charge': 1, 'noise': tag}
+
+
+def _v12_fold_nested_context(context, base):
+    return base - context['items']['removed']
+
+
+def _v12_fold_from_complex(decision, base):
+    return base - decision['charge']
+
+
+def _v12_route_internal(base, *, rules):
+    """Consumer that calls the upstream internally (like tracker_leaves -> copied_charges)."""
+    return base - _upstream_charge(rules=rules)
+
+
+def _v12_route_separate(context, base, *, rules):
+    """Production route calling producer then consumer with only the decision path changing."""
+    charge = _upstream_charge(rules=rules)
+    updated = {'items': {'removed': charge, 'revealed': context['items']['revealed']}}
+    return _v12_fold_nested_context(updated, base)
+
+
+def _v12_route_unrelated_carry(context, base, *, rules):
+    """Counterexample: route also alters an unrelated carry field between revisions."""
+    charge = _upstream_charge(rules=rules)
+    updated = {'items': {'removed': charge, 'revealed': 'Leftovers' if charge else 'Choice Band'}}
+    return _v12_fold_nested_context(updated, base)
+
+
+def _v12_consumer_independent(context, base):
+    """Counterexample: consumer ignores the decision leaf and reads an unrelated field."""
+    return base - (1 if context['items']['revealed'] == 'Leftovers' else 0)
+
+
+def _v12_route_independent_consumer(context, base, *, rules):
+    """Route calling producer then an independent consumer that ignores the decision."""
+    charge = _upstream_charge(rules=rules)
+    updated = {'items': {'removed': charge, 'revealed': 'Leftovers'}}
+    return _v12_consumer_independent(updated, base)
+
+
+def _v12_route_no_producer(context, base, *, rules):
+    """Counterexample: route runs consumer without invoking the upstream producer inside the route."""
+    charge = 1 if rules.pressure_extra_pp == 'charged_to_pp_bearing_caller' else 0
+    updated = {'items': {'removed': charge, 'revealed': context['items']['revealed']}}
+    return _v12_fold_nested_context(updated, base)
+
+
+def _v12_route_producer_after_consumer(context, base, *, rules):
+    """Counterexample: consumer runs before producer on the route."""
+    out = _v12_fold_nested_context(context, base)
+    _upstream_charge(rules=rules)
+    return out
+
+
+class WireFoldV12BindingAndRouteTests(_Isolated):
+    """Section (a): closed binding kinds, signature binding, closed decision paths and non-raising route mode."""
+
+    def setUp(self):
+        super().setUp()
+        witness.register_view(SELF, 'same', _same_value)
+        witness.register_view(SELF, 'leaf', _v12_decision_leaf)
+
+    def _run(self, **kw):
+        from unittest import mock
+        from tests import replay_rule_enrolment as table
+        with mock.patch.object(table, 'WIRE_ROUTE_ROWS', (('pressure_extra_pp', SELF),)):
+            base = dict(callable=SELF_MODULE + '._fold_charge', upstream=SELF,
+                        upstream_callable=SELF_MODULE + '._upstream_charge',
+                        field='pressure_extra_pp', decision='charge', view='same',
+                        kwargs={'view': {'caller_pp': 10, 'callee_pp': 10}},
+                        expected={r: 10 - _upstream_charge(rr.described_rules(r)) for r in rr.DESCRIBED_REVISIONS})
+            base.update(kw)
+            witness.wire_fold_witness(SELF, **base)(lambda self: None)(self)
+
+    def test_record_compiled_and_revision_bindings_work(self):
+        self._run(binding_kind='record')
+        self._run(binding_kind='compiled', upstream_callable=SELF_MODULE + '._v12_upstream_compiled',
+                  rules_kwarg='compiled_rules')
+        self._run(binding_kind='revision', upstream_callable=SELF_MODULE + '._v12_upstream_revision',
+                  rules_kwarg='simulator_revision')
+
+    def test_closed_decision_field_path_and_decision_view_work(self):
+        self._run(callable=SELF_MODULE + '._v12_fold_nested_context',
+                  decision=('context', 'items', 'removed'),
+                  kwargs={'context': {'items': {'removed': 0, 'revealed': 'Leftovers'}}, 'base': 10})
+        self._run(callable=SELF_MODULE + '._v12_fold_from_complex',
+                  upstream_callable=SELF_MODULE + '._v12_upstream_complex',
+                  decision='decision', decision_view='leaf', kwargs={'base': 10})
+
+    def test_non_raising_production_route_internal_and_separate_work(self):
+        # Internal upstream (fn is route, like tracker_leaves -> copied_charges).
+        self._run(callable=SELF_MODULE + '._v12_route_internal',
+                  route_callable=SELF_MODULE + '._v12_route_internal',
+                  route_rules_kwarg='rules', decision=None, kwargs={'base': 10})
+        # Separate producer -> consumer on one route with nested decision path.
+        self._run(callable=SELF_MODULE + '._v12_fold_nested_context',
+                  route_callable=SELF_MODULE + '._v12_route_separate',
+                  route_rules_kwarg='rules', decision=('context', 'items', 'removed'),
+                  kwargs={'context': {'items': {'removed': 0, 'revealed': 'Leftovers'}}, 'base': 10})
+
+    def test_unknown_binding_kind_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'unknown binding_kind'):
+            self._run(binding_kind='host')
+
+    def test_substituted_binding_keyword_or_positional_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'reserved'):
+            self._run(upstream_kwargs={'rules': 'substituted'})
+        with self.assertRaisesRegex(witness.WitnessError, 'collides'):
+            self._run(upstream_callable=SELF_MODULE + '._v12_upstream_pos_or_kw',
+                      upstream_args=(1, 'positional_collision'))
+
+    def test_ignored_or_var_kwargs_binding_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'no explicit keyword parameter'):
+            self._run(upstream_callable=SELF_MODULE + '._v12_upstream_varkw')
+        with self.assertRaisesRegex(witness.WitnessError, 'does not change'):
+            self._run(upstream_callable=SELF_MODULE + '._constant_upstream')
+
+    def test_reversed_revisions_are_refused(self):
+        rev_a, rev_b = rr.DESCRIBED_REVISIONS
+        reversed_expected = {rev_a: 10 - _upstream_charge(rr.described_rules(rev_b)),
+                             rev_b: 10 - _upstream_charge(rr.described_rules(rev_a))}
+        with self.assertRaisesRegex(witness.WitnessError, 'expected'):
+            self._run(expected=reversed_expected)
+
+    def test_identical_substantive_upstream_decisions_are_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'does not change'):
+            self._run(callable=SELF_MODULE + '._v12_fold_from_complex',
+                      upstream_callable=SELF_MODULE + '._v12_upstream_same_leaf',
+                      decision='decision', decision_view='leaf', kwargs={'base': 10})
+
+    def test_independently_recomputed_downstream_result_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'expected|same output'):
+            self._run(callable=SELF_MODULE + '._independent_charge')
+        with self.assertRaisesRegex(witness.WitnessError, 'expected|same output'):
+            self._run(callable=SELF_MODULE + '._v12_consumer_independent',
+                      route_callable=SELF_MODULE + '._v12_route_independent_consumer',
+                      route_rules_kwarg='rules', decision=('context', 'items', 'removed'),
+                      kwargs={'context': {'items': {'removed': 0, 'revealed': 'Leftovers'}}, 'base': 10})
+
+    def test_unrelated_changed_carry_on_route_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'unrelated carry'):
+            self._run(callable=SELF_MODULE + '._v12_fold_nested_context',
+                      route_callable=SELF_MODULE + '._v12_route_unrelated_carry',
+                      route_rules_kwarg='rules', decision=('context', 'items', 'removed'),
+                      kwargs={'context': {'items': {'removed': 0, 'revealed': 'Leftovers'}}, 'base': 10})
+
+    def test_producer_called_separately_outside_consumer_route_is_refused(self):
+        # Even if producer ran separately before the witness, the route itself did not run it.
+        _upstream_charge(rules=rr.described_rules(rr.CHAMPION_REVISION))
+        with self.assertRaisesRegex(witness.WitnessError, 'did not execute'):
+            self._run(callable=SELF_MODULE + '._v12_fold_nested_context',
+                      route_callable=SELF_MODULE + '._v12_route_no_producer',
+                      route_rules_kwarg='rules', decision=('context', 'items', 'removed'),
+                      kwargs={'context': {'items': {'removed': 0, 'revealed': 'Leftovers'}}, 'base': 10})
+        with self.assertRaisesRegex(witness.WitnessError, 'did not run before|expected'):
+            self._run(callable=SELF_MODULE + '._v12_fold_nested_context',
+                      route_callable=SELF_MODULE + '._v12_route_producer_after_consumer',
+                      route_rules_kwarg='rules', decision=('context', 'items', 'removed'),
+                      kwargs={'context': {'items': {'removed': 0, 'revealed': 'Leftovers'}}, 'base': 10})
+
+    def test_unlisted_row_or_refusal_in_route_mode_is_refused(self):
+        from unittest import mock
+        from tests import replay_rule_enrolment as table
+        with mock.patch.object(table, 'WIRE_ROUTE_ROWS', ()), \
+                self.assertRaisesRegex(witness.WitnessError, 'WIRE_ROUTE_ROWS'):
+            witness.wire_fold_witness(
+                SELF, callable=SELF_MODULE + '._v12_route_internal', upstream=SELF,
+                upstream_callable=SELF_MODULE + '._upstream_charge', field='pressure_extra_pp',
+                decision=None, view='same', route_callable=SELF_MODULE + '._v12_route_internal',
+                route_rules_kwarg='rules', kwargs={'base': 10},
+                expected={r: 10 - _upstream_charge(rr.described_rules(r)) for r in rr.DESCRIBED_REVISIONS},
+            )(lambda self: None)(self)
+        with self.assertRaisesRegex(witness.WitnessError, 'non-raising'):
+            self._run(callable=SELF_MODULE + '._v12_route_internal',
+                      route_callable=SELF_MODULE + '._v12_route_internal',
+                      route_rules_kwarg='rules', decision=None, kwargs={'base': 10},
+                      expected={rr.CHAMPION_REVISION: 9,
+                                rr.SUCCESSOR_REVISION: {'raises': 'builtins.ValueError', 'match': 'no'}})
+
+
+# ---- Section (b): Engine-global fixtures & tests ----
+
+def _v12_eg_install(inputs):
+    return {
+        'present': list(inputs['present']),
+        'item_removed': list(inputs['item_removed']),
+        'revealed_item': list(inputs['revealed_item']),
+    }
+
+
+def _v12_eg_zero_arg():
+    return {'present': [True, True], 'item_removed': [True, False], 'revealed_item': ['Leftovers', 'Lum Berry']}
+
+
+def _v12_eg_encode(carry, slot):
+    present = bool(carry['present'][slot])
+    removed = bool(carry['item_removed'][slot])
+    return {'item_removed': removed, 'item_held': int(present and not removed),
+            'revealed_item': carry['revealed_item'][slot]}
+
+
+def _v12_eg_constant_encode(carry, slot):
+    return {'item_removed': False, 'item_held': 1, 'revealed_item': carry['revealed_item'][slot]}
+
+
+def _v12_eg_build_up(inputs):
+    return {'args': [inputs]}
+
+
+def _v12_eg_build_site(inputs):
+    return {'kwargs': {'slot': inputs['slot']}}
+
+
+class EngineGlobalHelperTests(_Isolated):
+    """Section (b): engine-global disposition (real December install path -> encode + derived no-strip control)."""
+
+    def setUp(self):
+        super().setUp()
+        witness.register_builder(SELF, 'eg_up', _v12_eg_build_up)
+        witness.register_builder(SELF, 'eg_site', _v12_eg_build_site)
+        witness.register_view(SELF, 'same', _same_value)
+
+    def _scenario(self, name='eg.json', **overrides):
+        inputs = {'present': [True, True], 'item_removed': [True, False],
+                  'revealed_item': ['Leftovers', 'Lum Berry'], 'slot': 0}
+        data = {
+            'field': 'knocked_off_item', 'actor': 'p2', 'member': 'Snorlax', 'decision_boundary': 'turn-4-switch',
+            'inputs': inputs,
+            'records': {
+                rr.CHAMPION_REVISION: {
+                    'provenance': dict(PROVENANCE, revision=rr.CHAMPION_REVISION),
+                    'possession': {'present': True, 'item_removed': False, 'item_held': 1, 'revealed_item': 'Leftovers'},
+                    'metadata': {'turn': 4},
+                },
+                rr.SUCCESSOR_REVISION: {
+                    'provenance': dict(PROVENANCE, revision=rr.SUCCESSOR_REVISION),
+                    'possession': {'present': True, 'item_removed': True, 'item_held': 0, 'revealed_item': 'Leftovers'},
+                    'metadata': {'turn': 4},
+                },
+            },
+        }
+        data.update(overrides)
+        return self.write(name, data)
+
+    def _run(self, sha=None, scenario='eg.json', engine_rev=None, **kw):
+        from unittest import mock
+        from tests import replay_rule_enrolment as table
+        sha = self._scenario(scenario) if sha is None else sha
+        engine_rev = rr.SUCCESSOR_REVISION if engine_rev is None else engine_rev
+        with mock.patch.object(table, 'ENGINE_GLOBAL_ROWS', (('knocked_off_item', SELF),)), \
+                mock.patch.object(rr, 'ENGINE_REVISION', engine_rev):
+            base = dict(
+                field='knocked_off_item', callable=SELF_MODULE + '._v12_eg_encode',
+                upstream=SELF, upstream_callable=SELF_MODULE + '._v12_eg_install',
+                scenario=scenario, sha256=sha, build_upstream='eg_up', build_site_inputs='eg_site',
+                carry_slot='carry', possession_path=('item_removed',), present_path=('present',),
+                member_slot=0, view='same',
+                december_expected={'item_removed': True, 'item_held': 0, 'revealed_item': 'Leftovers'},
+                control_expected={'item_removed': False, 'item_held': 1, 'revealed_item': 'Leftovers'},
+            )
+            base.update(kw)
+            witness.engine_global_fold_witness(SELF, **base)(lambda self: None)(self)
+
+    def test_december_install_through_observation_and_derived_control_pass(self):
+        self._run()
+
+    def test_recordings_differing_only_in_metadata_are_refused(self):
+        same_pos = {'present': True, 'item_removed': True, 'item_held': 0, 'revealed_item': 'Leftovers'}
+        sha = self._scenario('meta.json', records={
+            rr.CHAMPION_REVISION: {'provenance': dict(PROVENANCE, revision=rr.CHAMPION_REVISION),
+                                   'possession': same_pos, 'metadata': {'label': 'april'}},
+            rr.SUCCESSOR_REVISION: {'provenance': dict(PROVENANCE, revision=rr.SUCCESSOR_REVISION),
+                                    'possession': same_pos, 'metadata': {'label': 'dec'}},
+        })
+        with self.assertRaisesRegex(witness.WitnessError, 'possession consequence'):
+            self._run(sha=sha, scenario='meta.json')
+
+    def test_wrong_slot_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'no strip observed|out of range'):
+            self._run(member_slot=1)
+        with self.assertRaisesRegex(witness.WitnessError, 'out of range'):
+            self._run(member_slot=5)
+
+    def test_absent_member_is_refused(self):
+        sha = self._scenario('absent.json', inputs={
+            'present': [False, True], 'item_removed': [True, False],
+            'revealed_item': ['Leftovers', 'Lum Berry'], 'slot': 0,
+        })
+        with self.assertRaisesRegex(witness.WitnessError, 'absent'):
+            self._run(sha=sha, scenario='absent.json')
+
+    def test_no_observed_strip_is_refused(self):
+        sha = self._scenario('nostrip.json', inputs={
+            'present': [True, True], 'item_removed': [False, False],
+            'revealed_item': ['Leftovers', 'Lum Berry'], 'slot': 0,
+        })
+        with self.assertRaisesRegex(witness.WitnessError, 'no strip observed'):
+            self._run(sha=sha, scenario='nostrip.json')
+
+    def test_fabricated_replacement_carry_is_refused(self):
+        observed = {'present': [True, True], 'item_removed': [True, False], 'revealed_item': ['Leftovers', 'Lum Berry']}
+        fabricated = {'present': [True, False], 'item_removed': [False, False], 'revealed_item': ['Choice Band', 'None']}
+        with self.assertRaisesRegex(witness.WitnessError, 'alters leaves outside'):
+            witness._verify_derived_carry(observed, fabricated, ('item_removed',), 0, SELF)
+
+    def test_unrelated_carry_changes_are_refused(self):
+        observed = {'present': [True, True], 'item_removed': [True, False], 'revealed_item': ['Leftovers', 'Lum Berry']}
+        altered = {'present': [True, True], 'item_removed': [False, True], 'revealed_item': ['Leftovers', 'Lum Berry']}
+        with self.assertRaisesRegex(witness.WitnessError, 'alters leaves outside'):
+            witness._verify_derived_carry(observed, altered, ('item_removed',), 0, SELF)
+
+    def test_constant_held_column_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'expected|same output'):
+            self._run(callable=SELF_MODULE + '._v12_eg_constant_encode')
+
+    def test_claiming_april_execution_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'successor engine, never April'):
+            self._run(engine_rev=rr.CHAMPION_REVISION)
+        sha = self._scenario('april.json', april_engine_executed=True)
+        with self.assertRaisesRegex(witness.WitnessError, 'never claim April'):
+            self._run(sha=sha, scenario='april.json')
+
+    def test_zero_argument_upstream_predicate_and_unlisted_row_are_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'zero-argument predicate'):
+            self._run(upstream_callable=SELF_MODULE + '._v12_eg_zero_arg')
+        from unittest import mock
+        from tests import replay_rule_enrolment as table
+        sha = self._scenario('unlisted.json')
+        with mock.patch.object(table, 'ENGINE_GLOBAL_ROWS', ()), \
+                mock.patch.object(rr, 'ENGINE_REVISION', rr.SUCCESSOR_REVISION), \
+                self.assertRaisesRegex(witness.WitnessError, 'ENGINE_GLOBAL_ROWS'):
+            witness.engine_global_fold_witness(
+                SELF, field='knocked_off_item', callable=SELF_MODULE + '._v12_eg_encode',
+                upstream=SELF, upstream_callable=SELF_MODULE + '._v12_eg_install',
+                scenario='unlisted.json', sha256=sha, build_upstream='eg_up', build_site_inputs='eg_site',
+                carry_slot='carry', possession_path=('item_removed',), present_path=('present',),
+                member_slot=0, view='same',
+                december_expected={'item_removed': True, 'item_held': 0, 'revealed_item': 'Leftovers'},
+                control_expected={'item_removed': False, 'item_held': 1, 'revealed_item': 'Leftovers'},
+            )(lambda self: None)(self)
+
+
+# ---- Section (c1): Revision-invariant projection fixtures & tests ----
+
+def _v12_proj_parser(events):
+    return {
+        'counts': events['counts'],
+        'skipped': events['skipped'],
+        'refunded': events['refunded'],
+        'pending': events['pending'],
+        'label': events.get('label', 'a'),
+    }
+
+
+def _v12_proj_constant(events):
+    return {'counts': 2, 'skipped': 1, 'refunded': 1, 'pending': 0}
+
+
+def _v12_proj_build(inputs):
+    return {'args': [inputs]}
+
+
+class RevisionInvariantProjectionHelperTests(_Isolated):
+    """Section (c1): reviewed revision-invariant public Rest projection."""
+
+    def setUp(self):
+        super().setUp()
+        witness.register_builder(SELF, 'proj', _v12_proj_build)
+        witness.register_view(SELF, 'same', _same_value)
+
+    def _pair(self, name='proj.json', **overrides):
+        chron = ['|move|p1a: Snorlax|Rest', '|cant|p1a: Snorlax|slp', '|switch|p1a: Zapdos', '|switch|p1a: Snorlax']
+        inputs = {'counts': 2, 'skipped': 1, 'refunded': 1, 'pending': 0}
+        data = {
+            'field': 'sleep_skipped_time_refund',
+            'records': {
+                rr.CHAMPION_REVISION: {
+                    'provenance': dict(PROVENANCE, revision=rr.CHAMPION_REVISION),
+                    'sleeper': 'p1:Snorlax', 'departure': True, 'reentry': True,
+                    'public_chronology': chron, 'hidden': {'time': 2, 'skippedTime': 1}, 'inputs': inputs,
+                },
+                rr.SUCCESSOR_REVISION: {
+                    'provenance': dict(PROVENANCE, revision=rr.SUCCESSOR_REVISION),
+                    'sleeper': 'p1:Snorlax', 'departure': True, 'reentry': True,
+                    'public_chronology': chron, 'hidden': {'time': 3, 'skippedTime': 0}, 'inputs': inputs,
+                },
+            },
+        }
+        data.update(overrides)
+        return self.write(name, data)
+
+    def _ctrl(self, name='proj_ctrl.json', inputs=None, field='sleep_skipped_time_refund'):
+        inputs = {'counts': 3, 'skipped': 2, 'refunded': 1, 'pending': 1} if inputs is None else inputs
+        return self.write(name, {'field': field, 'control': {'provenance': PROVENANCE, 'inputs': inputs}})
+
+    def _run(self, sha=None, scenario='proj.json', csha=None, control='proj_ctrl.json', **kw):
+        from unittest import mock
+        from tests import replay_rule_enrolment as table
+        sha = self._pair(scenario) if sha is None else sha
+        csha = self._ctrl(control) if csha is None else csha
+        with mock.patch.object(table, 'REVISION_INVARIANT_PROJECTION_ROWS', (('sleep_skipped_time_refund', SELF),)):
+            base = dict(
+                field='sleep_skipped_time_refund', callable=SELF_MODULE + '._v12_proj_parser',
+                scenario=scenario, sha256=sha, build='proj', view='same',
+                expected={'counts': 2, 'skipped': 1, 'refunded': 1, 'pending': 0},
+                control=control, control_sha256=csha,
+                control_expected={'counts': 3, 'skipped': 2, 'refunded': 1, 'pending': 1},
+            )
+            base.update(kw)
+            witness.revision_invariant_projection_witness(SELF, **base)(lambda self: None)(self)
+
+    def test_valid_projection_and_changed_attempt_control_pass(self):
+        self._run()
+
+    def test_wrong_field_is_refused(self):
+        sha = self._pair('wf.json', field='pressure_extra_pp')
+        with self.assertRaisesRegex(witness.WitnessError, 'not recorded for'):
+            self._run(sha=sha, scenario='wf.json')
+
+    def test_missing_or_empty_hidden_evidence_is_refused(self):
+        sha = self._pair('nohid.json', records={
+            rr.CHAMPION_REVISION: {
+                'provenance': dict(PROVENANCE, revision=rr.CHAMPION_REVISION),
+                'sleeper': 'p1:Snorlax', 'departure': True, 'reentry': True,
+                'public_chronology': ['|move|Rest'], 'hidden': {}, 'inputs': {'counts': 2, 'skipped': 1, 'refunded': 1, 'pending': 0},
+            },
+            rr.SUCCESSOR_REVISION: {
+                'provenance': dict(PROVENANCE, revision=rr.SUCCESSOR_REVISION),
+                'sleeper': 'p1:Snorlax', 'departure': True, 'reentry': True,
+                'public_chronology': ['|move|Rest'], 'hidden': {'time': 3, 'skippedTime': 0},
+                'inputs': {'counts': 2, 'skipped': 1, 'refunded': 1, 'pending': 0},
+            },
+        })
+        with self.assertRaisesRegex(witness.WitnessError, 'lacks hidden'):
+            self._run(sha=sha, scenario='nohid.json')
+
+    def test_identical_hidden_consequences_are_refused(self):
+        chron = ['|move|Rest', '|switch|out', '|switch|in']
+        inp = {'counts': 2, 'skipped': 1, 'refunded': 1, 'pending': 0}
+        sha = self._pair('samehid.json', records={
+            r: {'provenance': dict(PROVENANCE, revision=r), 'sleeper': 'p1:Snorlax', 'departure': True,
+                'reentry': True, 'public_chronology': chron, 'hidden': {'time': 2, 'skippedTime': 1}, 'inputs': inp}
+            for r in rr.DESCRIBED_REVISIONS
+        })
+        with self.assertRaisesRegex(witness.WitnessError, 'hidden sleep state does not differ'):
+            self._run(sha=sha, scenario='samehid.json')
+
+    def test_differing_public_histories_are_refused(self):
+        inp = {'counts': 2, 'skipped': 1, 'refunded': 1, 'pending': 0}
+        sha = self._pair('diffpub.json', records={
+            rr.CHAMPION_REVISION: {
+                'provenance': dict(PROVENANCE, revision=rr.CHAMPION_REVISION),
+                'sleeper': 'p1:Snorlax', 'departure': True, 'reentry': True,
+                'public_chronology': ['|move|Rest', '|cant|slp'], 'hidden': {'time': 2, 'skippedTime': 1}, 'inputs': inp,
+            },
+            rr.SUCCESSOR_REVISION: {
+                'provenance': dict(PROVENANCE, revision=rr.SUCCESSOR_REVISION),
+                'sleeper': 'p1:Snorlax', 'departure': True, 'reentry': True,
+                'public_chronology': ['|move|Rest', '|cant|slp', '|cant|slp'], 'hidden': {'time': 3, 'skippedTime': 0}, 'inputs': inp,
+            },
+        })
+        with self.assertRaisesRegex(witness.WitnessError, 'same public chronology'):
+            self._run(sha=sha, scenario='diffpub.json')
+
+    def test_unchanged_control_is_refused(self):
+        # Changing only a non-projected label while keeping the projected ledger identical is refused.
+        csha = self._ctrl('labelonly.json', inputs={'counts': 2, 'skipped': 1, 'refunded': 1, 'pending': 0, 'label': 'b'})
+        with self.assertRaisesRegex(witness.WitnessError, 'expects no change'):
+            self._run(csha=csha, control='labelonly.json',
+                      control_expected={'counts': 2, 'skipped': 1, 'refunded': 1, 'pending': 0, 'label': 'b'})
+
+    def test_constant_projection_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'positive control gives'):
+            self._run(callable=SELF_MODULE + '._v12_proj_constant')
+
+    def test_missing_reentry_and_zero_skipped_run_are_refused(self):
+        chron = ['|move|Rest', '|switch|out']
+        inp = {'counts': 2, 'skipped': 1, 'refunded': 1, 'pending': 0}
+        sha = self._pair('noreentry.json', records={
+            rr.CHAMPION_REVISION: {'provenance': dict(PROVENANCE, revision=rr.CHAMPION_REVISION),
+                                   'sleeper': 'p1:Snorlax', 'departure': True, 'reentry': False,
+                                   'public_chronology': chron, 'hidden': {'time': 2, 'skippedTime': 1}, 'inputs': inp},
+            rr.SUCCESSOR_REVISION: {'provenance': dict(PROVENANCE, revision=rr.SUCCESSOR_REVISION),
+                                    'sleeper': 'p1:Snorlax', 'departure': True, 'reentry': False,
+                                    'public_chronology': chron, 'hidden': {'time': 3, 'skippedTime': 0}, 'inputs': inp},
+        })
+        with self.assertRaisesRegex(witness.WitnessError, 'departure and re-entry'):
+            self._run(sha=sha, scenario='noreentry.json')
+        zero_inp = {'counts': 2, 'skipped': 0, 'refunded': 0, 'pending': 0}
+        zsha = self._pair('zeroskip.json', records={
+            rr.CHAMPION_REVISION: {'provenance': dict(PROVENANCE, revision=rr.CHAMPION_REVISION),
+                                   'sleeper': 'p1:Snorlax', 'departure': True, 'reentry': True,
+                                   'public_chronology': chron, 'hidden': {'time': 2, 'skippedTime': 1}, 'inputs': zero_inp},
+            rr.SUCCESSOR_REVISION: {'provenance': dict(PROVENANCE, revision=rr.SUCCESSOR_REVISION),
+                                    'sleeper': 'p1:Snorlax', 'departure': True, 'reentry': True,
+                                    'public_chronology': chron, 'hidden': {'time': 3, 'skippedTime': 0}, 'inputs': zero_inp},
+        })
+        with self.assertRaisesRegex(witness.WitnessError, 'nonzero skipped run'):
+            self._run(sha=zsha, scenario='zeroskip.json', expected=zero_inp)
+
+
+# ---- Section (c2): April-only guarded reconstruction fixtures & tests ----
+
+def _v12_sleep_site(hypotheses):
+    return [{'sleeper': hypotheses[0], 'time': 2, 'skippedTime': 1}] if hypotheses else []
+
+
+def _v12_joint_proposal(hypotheses, accept=True, run_site=True):
+    if not accept:
+        if run_site:
+            _v12_sleep_site(hypotheses)
+        return None, {'status': 'REJECTED'}
+    rows = _v12_sleep_site(hypotheses) if run_site else [{'sleeper': 'Snorlax', 'time': 2, 'skippedTime': 1}]
+    return rows, {'status': 'ACCEPTED'}
+
+
+def _v12_guard(server_revision, source_revision):
+    if server_revision != rr.CHAMPION_REVISION:
+        raise ValueError('reference sleep server revision mismatch')
+    if source_revision != rr.CHAMPION_REVISION:
+        raise ValueError('reference sleep source revision mismatch')
+
+
+def _v12_restore(payload):
+    return {'restored': payload}
+
+
+def _v12_materialize(*, server_revision, source_revision, reference_rest_sleep=False, reference_joint_sleep=None,
+                     mode='ok'):
+    if mode == 'restore_before_guard':
+        _v12_restore({'early': True})
+    if mode == 'wrong_guard_rev':
+        _v12_guard(rr.CHAMPION_REVISION, rr.CHAMPION_REVISION)
+    else:
+        _v12_guard(server_revision, source_revision)
+    if mode == 'return_none':
+        _v12_restore({'kind': 'none'})
+        return None
+    payload = {'kind': 'rest', 'sleeper': 'Snorlax', 'time': 2} if reference_rest_sleep else {
+        'kind': 'joint', 'assignments': reference_joint_sleep}
+    return _v12_restore(payload)
+
+
+def _v12_factory(opt_in, server_revision, source_revision, *, hypotheses=('Snorlax',), mode='ok'):
+    if mode == 'bare_guard':
+        _v12_guard(server_revision, source_revision)
+        return {'restored': {'kind': 'bare'}}
+    if mode == 'factory_refuses' and (server_revision != rr.CHAMPION_REVISION or source_revision != rr.CHAMPION_REVISION):
+        try:
+            _v12_materialize(server_revision=server_revision, source_revision=source_revision,
+                             reference_rest_sleep=(opt_in == 'reference_rest_sleep'),
+                             reference_joint_sleep=None if opt_in == 'reference_rest_sleep' else [{'sleeper': 'Snorlax', 'time': 2, 'skippedTime': 1}])
+        except ValueError:
+            raise ValueError('reference sleep server revision mismatch') from None
+    if opt_in == 'reference_rest_sleep':
+        if mode == 'wrong_optin':
+            return _v12_materialize(server_revision=server_revision, source_revision=source_revision,
+                                    reference_rest_sleep=False,
+                                    reference_joint_sleep=[{'sleeper': 'Snorlax', 'time': 2, 'skippedTime': 1}])
+        return _v12_materialize(server_revision=server_revision, source_revision=source_revision,
+                                reference_rest_sleep=True, reference_joint_sleep=None, mode=mode)
+    # reference_joint_sleep route: optional rejected proposal, then accepted proposal.
+    if mode == 'rejected_only_sampler':
+        _v12_joint_proposal(hypotheses, accept=False, run_site=True)
+        assignments, _ = _v12_joint_proposal(hypotheses, accept=True, run_site=False)
+    else:
+        _v12_joint_proposal(hypotheses, accept=False, run_site=True)
+        assignments, _ = _v12_joint_proposal(hypotheses, accept=True, run_site=True)
+    if mode == 'substituted_assignment':
+        assignments = [{'sleeper': 'Zapdos', 'time': 1, 'skippedTime': 0}]
+    if mode == 'wrong_optin':
+        return _v12_materialize(server_revision=server_revision, source_revision=source_revision,
+                                reference_rest_sleep=True, reference_joint_sleep=None)
+    return _v12_materialize(server_revision=server_revision, source_revision=source_revision,
+                            reference_rest_sleep=False, reference_joint_sleep=assignments, mode=mode)
+
+
+def _v12_guarded_build(inputs, opt_in, server_rev, source_rev):
+    return {'args': [opt_in, server_rev, source_rev],
+            'kwargs': {'hypotheses': tuple(inputs.get('hypotheses', ('Snorlax',))),
+                       'mode': inputs.get('mode', 'ok')}}
+
+
+def _v12_guarded_raising_view(output):
+    raise ValueError('reference sleep server revision mismatch')
+
+
+class AprilGuardedHelperTests(_Isolated):
+    """Section (c2): April-only guarded reconstruction (two routes, four revision combinations, provenance)."""
+
+    def setUp(self):
+        super().setUp()
+        witness.register_builder(SELF, 'ag', _v12_guarded_build)
+        witness.register_view(SELF, 'same', _same_value)
+        witness.register_view(SELF, 'bad_view', _v12_guarded_raising_view)
+
+    def _scenario(self, name='ag.json', mode='ok', hypotheses=('Snorlax',), combo_modes=None):
+        combo_modes = combo_modes or {}
+        cases = {}
+        for opt in witness.APRIL_GUARDED_OPT_INS:
+            cases[opt] = {
+                combo: {'hypotheses': list(hypotheses), 'mode': combo_modes.get((opt, combo), mode)}
+                for combo, _, _ in witness.APRIL_GUARDED_COMBINATIONS
+            }
+        return self.write(name, {'field': 'sleep_skipped_time_refund', 'provenance': PROVENANCE, 'cases': cases})
+
+    def _refusals(self):
+        per = {
+            'server_mismatch': {'raises': 'builtins.ValueError', 'match': 'reference sleep server revision mismatch'},
+            'source_mismatch': {'raises': 'builtins.ValueError', 'match': 'reference sleep source revision mismatch'},
+            'both_mismatch': {'raises': 'builtins.ValueError', 'match': 'reference sleep server revision mismatch'},
+        }
+        return {opt: dict(per) for opt in witness.APRIL_GUARDED_OPT_INS}
+
+    def _run(self, sha=None, scenario='ag.json', **kw):
+        from unittest import mock
+        from tests import replay_rule_enrolment as table
+        sha = self._scenario(scenario) if sha is None else sha
+        with mock.patch.object(table, 'APRIL_ONLY_GUARDED_ROWS', (('sleep_skipped_time_refund', SELF),)):
+            base = dict(
+                field='sleep_skipped_time_refund',
+                site_callable=SELF_MODULE + '._v12_sleep_site',
+                route_callable=SELF_MODULE + '._v12_factory',
+                materialization_callable=SELF_MODULE + '._v12_materialize',
+                guard_callable=SELF_MODULE + '._v12_guard',
+                restoration_callables=(SELF_MODULE + '._v12_restore',),
+                proposal_callable=SELF_MODULE + '._v12_joint_proposal',
+                opt_ins=witness.APRIL_GUARDED_OPT_INS,
+                scenario=scenario, sha256=sha, build='ag', view='same',
+                april_expected={
+                    'reference_rest_sleep': {'restored': {'kind': 'rest', 'sleeper': 'Snorlax', 'time': 2}},
+                    'reference_joint_sleep': {'restored': {'kind': 'joint', 'assignments': [
+                        {'sleeper': 'Snorlax', 'time': 2, 'skippedTime': 1}]}},
+                },
+                refusals=self._refusals(),
+            )
+            base.update(kw)
+            witness.april_only_guarded_witness(SELF, **base)(lambda self: None)(self)
+
+    def test_both_opt_ins_and_all_four_revision_combinations_pass(self):
+        self._run()
+
+    def test_bare_guard_call_is_refused(self):
+        sha = self._scenario('bare.json', mode='bare_guard')
+        with self.assertRaisesRegex(witness.WitnessError, 'did not enter'):
+            self._run(sha=sha, scenario='bare.json')
+        with self.assertRaisesRegex(witness.WitnessError, 'distinct production entries'):
+            self._run(route_callable=SELF_MODULE + '._v12_guard')
+
+    def test_wrong_opt_in_is_refused(self):
+        sha = self._scenario('wopt.json', mode='wrong_optin')
+        with self.assertRaisesRegex(witness.WitnessError, 'wrong opt-in args'):
+            self._run(sha=sha, scenario='wopt.json')
+        with self.assertRaisesRegex(witness.WitnessError, 'opt_ins must cover'):
+            self._run(opt_ins=('reference_rest_sleep',))
+
+    def test_empty_joint_episode_is_refused(self):
+        sha = self._scenario('empty_ep.json', hypotheses=())
+        with self.assertRaisesRegex(witness.WitnessError, 'nonempty episode|empty evidence'):
+            self._run(sha=sha, scenario='empty_ep.json')
+
+    def test_sampler_execution_only_on_rejected_proposal_is_refused(self):
+        sha = self._scenario('rej.json', mode='rejected_only_sampler')
+        with self.assertRaisesRegex(witness.WitnessError, 'without .* executing on a nonempty episode'):
+            self._run(sha=sha, scenario='rej.json')
+
+    def test_substituted_assignment_is_refused(self):
+        sha = self._scenario('sub.json', mode='substituted_assignment')
+        with self.assertRaisesRegex(witness.WitnessError, 'substituted assignment'):
+            self._run(sha=sha, scenario='sub.json')
+
+    def test_refusal_from_factory_or_view_rather_than_gate_is_refused(self):
+        sha = self._scenario('facref.json', mode='factory_refuses')
+        with self.assertRaisesRegex(witness.WitnessError, 'did not originate'):
+            self._run(sha=sha, scenario='facref.json')
+        with self.assertRaises(ValueError):
+            self._run(view='bad_view')
+
+    def test_correct_rejection_after_restoration_is_refused(self):
+        sha = self._scenario('after.json', mode='restore_before_guard')
+        with self.assertRaisesRegex(witness.WitnessError, 'executed restoration despite refusal'):
+            self._run(sha=sha, scenario='after.json')
+
+    def test_mismatched_invocation_receiving_wrong_revision_is_refused(self):
+        sha = self._scenario('wrongrev.json', mode='wrong_guard_rev')
+        with self.assertRaisesRegex(witness.WitnessError, 'mismatched revisions'):
+            self._run(sha=sha, scenario='wrongrev.json')
+
+    def test_bare_none_april_output_and_identical_refusal_reasons_are_refused(self):
+        sha = self._scenario('none_out.json', combo_modes={('reference_rest_sleep', 'april_april'): 'return_none'})
+        with self.assertRaisesRegex(witness.WitnessError, 'empty evidence'):
+            self._run(sha=sha, scenario='none_out.json')
+        bad_ref = self._refusals()
+        for opt in bad_ref:
+            bad_ref[opt]['source_mismatch'] = dict(bad_ref[opt]['server_mismatch'])
+        with self.assertRaisesRegex(witness.WitnessError, 'role-specific refusal reasons'):
+            self._run(refusals=bad_ref)
+
+
+class ReferenceSleepConsumerScanTests(unittest.TestCase):
+    """Section (c2): closed restoration consumer scan across Python and JS/MJS/CJS."""
+
+    def test_current_tree_has_no_ungated_restoration_consumers(self):
+        self.assertEqual(rs.reference_sleep_consumer_problems(), {})
+
+    def test_planted_ungated_python_and_js_consumers_fail_by_name(self):
+        planted = {
+            'src/pokezero/planted_optin.py': 'def f(env, s):\n    env.materialize_public_world(state=s, reference_rest_sleep=True)\n',
+            'src/pokezero/planted_cmd.py': 'def f():\n    return {"type": "materialize", "referenceRestSleep": True}\n',
+            'src/pokezero/planted_alias.py': 'from pokezero.mcts_eval import reference_sleep as rs_mod\n',
+            'scripts/reference_materialization_coverage.py': 'def f(env):\n    env.x(reference_joint_sleep=[])\n',
+            'scripts/planted_bridge.mjs': 'import {restoreReferenceSleep as rs} from "./battle_bridge_reference_sleep.mjs";\n',
+            'gpu_engine/fresh200_source_preflight.cjs': 'const {bindReferenceRestSources} = require("./battle_bridge_reference_rest.mjs");\n',
+        }
+        problems = rs.reference_sleep_consumer_problems(extra_files=planted)
+        for path in planted:
+            with self.subTest(path=path):
+                self.assertIn(path, problems)
+
+
+class V12InventoryAndCommonEnforcementTests(_Isolated):
+    """Closed inventories, landed-site checks and roster wrapper attribution for all v12 dispatch paths."""
+
+    def test_all_closed_inventories_match_their_reviewed_lists(self):
+        from tests import replay_rule_enrolment as table
+        self.assertEqual(_wire_route_rows(), EXPECTED_WIRE_ROUTE_ROWS)
+        self.assertEqual(_engine_global_rows(), EXPECTED_ENGINE_GLOBAL_ROWS)
+        self.assertEqual(_projection_rows(), EXPECTED_REVISION_INVARIANT_PROJECTION_ROWS)
+        self.assertEqual(_april_guarded_rows(), EXPECTED_APRIL_ONLY_GUARDED_ROWS)
+        self.assertEqual(tuple(getattr(table, 'RAISING_WIRE_ROWS', ())), EXPECTED_RAISING_WIRE_ROWS)
+        self.assertEqual(_revision_invariant_rows(), EXPECTED_REVISION_INVARIANT_ROWS)
+
+    def test_landed_site_refuses_wrong_kind_site_upstream_and_unverified_engine_global_kernel(self):
+        clean = lambda _p: 'def f(x):\n    return x\n'
+        eg_pair = EXPECTED_ENGINE_GLOBAL_ROWS[0]
+        eg_up = ('knocked_off_item', 'gpu_engine/engine_device_public_hooks.py')
+        eg_test = 'tests.test_gpu_engine_replay_rule_enrolment.EngineGlobalHelperTests.test_wrong_slot_is_refused'
+        hand = {eg_up: (READS, 'reads the registry for knocked off', eg_test)}
+        enrolled = {eg_pair, eg_up}
+        eg_row = (WIRE, 'folds engine-global item_removed into ITEM_HELD', eg_up[1], eg_test)
+        good_marker = {eg_test: ('engine_global', (eg_pair[1], 'gpu_engine.x.encode', eg_up[1], 'gpu_engine.y.install', eg_pair[0]))}
+        verified_kw = {'knocked_off_item': ('s.json', 'a' * 64, 'stripped_on_switch_in')}
+        unverified_kw = {'knocked_off_item': (UNVERIFIED, 'part 1')}
+        self.assertIsNone(landed_site_problem(eg_pair, eg_row, hand, enrolled, clean, markers=good_marker, kernel_witnesses=verified_kw))
+        self.assertIn('verified December kernel witness',
+                      landed_site_problem(eg_pair, eg_row, hand, enrolled, clean, markers=good_marker, kernel_witnesses=unverified_kw))
+        wrong_site = {eg_test: ('engine_global', ('gpu_engine/other.py', 'x', eg_up[1], 'y', eg_pair[0]))}
+        self.assertIn('not this site', landed_site_problem(eg_pair, eg_row, hand, enrolled, clean, markers=wrong_site, kernel_witnesses=verified_kw))
+        # Projection & April-guarded landed site checks + wrong-kind markers.
+        proj_pair = EXPECTED_REVISION_INVARIANT_PROJECTION_ROWS[0]
+        proj_row = (PROJECTION, 'same public Rest ledger at both pins', eg_test)
+        proj_good = {eg_test: ('invariant_projection', (proj_pair[1], 'pokezero.showdown.f', proj_pair[0]))}
+        self.assertIsNone(landed_site_problem(proj_pair, proj_row, {}, {proj_pair}, clean, markers=proj_good))
+        self.assertIn('not a registered revision-invariant projection witness',
+                      landed_site_problem(proj_pair, proj_row, {}, {proj_pair}, clean, markers=good_marker))
+        self.assertIn('not a registered revision-invariant projection row',
+                      projection_site_problem(('pressure_extra_pp', proj_pair[1]), proj_row, clean, markers=proj_good))
+        ag_pair = EXPECTED_APRIL_ONLY_GUARDED_ROWS[0]
+        ag_row = (APRIL_GUARDED, 'April-only reconstruction behind materialize_public_world', eg_test)
+        ag_good = {eg_test: ('april_guarded', (ag_pair[1], 'pokezero.mcts_eval.reference_sleep.condition_sleep', ag_pair[0]))}
+        self.assertIsNone(landed_site_problem(ag_pair, ag_row, {}, {ag_pair}, clean, markers=ag_good))
+        self.assertIn('not a registered April-only guarded witness',
+                      landed_site_problem(ag_pair, ag_row, {}, {ag_pair}, clean, markers=proj_good))
+        self.assertIn('not a registered April-only guarded row',
+                      april_guarded_site_problem(('pressure_extra_pp', ag_pair[1]), ag_row, clean, markers=ag_good))
+        self.assertEqual(hand_problems(proj_row), [])
+        self.assertEqual(hand_problems(ag_row), [])
+
+    def test_roster_attribution_refuses_swapped_copied_and_stale_wrappers_for_new_kinds(self):
+        import functools, types
+        from unittest import mock
+        from tests import replay_rule_enrolment as table
+        witness.register_view(SELF, 'same', _same_value)
+        witness.register_builder(SELF, 'proj', _v12_proj_build)
+        expected_wire = {r: 10 - _upstream_charge(rr.described_rules(r)) for r in rr.DESCRIBED_REVISIONS}
+
+        @witness.wire_fold_witness(
+            SELF, callable=SELF_MODULE + '._v12_route_internal', upstream=SELF,
+            upstream_callable=SELF_MODULE + '._upstream_charge', field='pressure_extra_pp',
+            decision=None, view='same', route_callable=SELF_MODULE + '._v12_route_internal',
+            route_rules_kwarg='rules', kwargs={'base': 10}, expected=expected_wire)
+        def _real_route(self):
+            pass
+
+        def _fake(self):
+            pass
+        functools.update_wrapper(_fake, _real_route)
+
+        class _Swap(unittest.TestCase):
+            test_real = _real_route
+            test_fake = _fake
+            test_swapped = _real_route
+
+            @classmethod
+            def setUpClass(cls):
+                cls.test_swapped = lambda self: None
+
+        mod_name = '_v12_roster_fixture'
+        mod = types.ModuleType(mod_name)
+        mod.T = _Swap
+        sys.modules[mod_name] = mod
+        self.addCleanup(sys.modules.pop, mod_name, None)
+        real_id = f'{mod_name}.T.test_real'
+        fake_id = f'{mod_name}.T.test_fake'
+        swap_id = f'{mod_name}.T.test_swapped'
+        # Plant stale credit for real_id and verify run_roster clears it before running.
+        witness.EXECUTED.add((real_id, _real_route))
+        with mock.patch.object(table, 'WIRE_ROUTE_ROWS', (('pressure_extra_pp', SELF),)):
+            discovered, succeeded, problems = witness.run_roster([real_id, fake_id, swap_id])
+        self.assertEqual(problems, {})
+        self.assertIn(real_id, discovered)
+        self.assertNotIn(fake_id, discovered)
+        self.assertIn(swap_id, discovered)
+        self.assertEqual(succeeded, {real_id})
 
 
 def report(path):

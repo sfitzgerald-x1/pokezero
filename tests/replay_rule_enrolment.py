@@ -889,6 +889,35 @@ RAISING_WIRE_ROWS = (
     ('truant_state', 'gpu_engine/phase_d_protocol_world.py'),
 )
 
+# Wire-fold rows allowed to use the non-raising production-route mode (observing the real producer and consumer on
+# one production route when the decision is nested in a carry or invoked internally): exactly these, a reviewed list.
+WIRE_ROUTE_ROWS = (
+    ('knocked_off_item', 'gpu_engine/public_belief_features.py'),
+    ('knocked_off_item', 'gpu_engine/v4_encoder.py'),
+    ('pressure_extra_pp', 'gpu_engine/phase_d_transform.py'),
+    ('sleep_skipped_time_refund', 'gpu_engine/phase_d_constructor_rules.py'),
+)
+
+# Required sites whose upstream is bound globally to the engine's revision rather than a per-call world binding:
+# exactly these, a reviewed list. Each row names a registered engine_global_fold_witness test, and the field's
+# December kernel witness stays independently mandatory (tests/replay_rule_witness.py).
+ENGINE_GLOBAL_ROWS = (
+    ('knocked_off_item', 'gpu_engine/engine_device_observation.py'),
+)
+
+# Required sites accepted as a reviewed revision-invariant projection (identical public ledger at both revisions
+# despite differing recorded hidden state, with a changed-attempt control): exactly these, a reviewed list.
+REVISION_INVARIANT_PROJECTION_ROWS = (
+    ('sleep_skipped_time_refund', 'src/pokezero/showdown.py'),
+)
+
+# Required sites accepted as an April-only guarded reconstruction, bound through the real enclosing production route
+# to LocalShowdownEnv.materialize_public_world with both reference opt-ins and all four revision combinations:
+# exactly these, a reviewed list.
+APRIL_ONLY_GUARDED_ROWS = (
+    ('sleep_skipped_time_refund', 'src/pokezero/mcts_eval/reference_sleep.py'),
+)
+
 # Fields whose consequences coincide at both revisions on the admitted format: exactly these, a reviewed list. Such
 # a field's KERNEL_WITNESSES entry is ('coincident', proof path, proof sha256), bound to one registered
 # kernel_coincident witness (tests/replay_rule_witness.py).
