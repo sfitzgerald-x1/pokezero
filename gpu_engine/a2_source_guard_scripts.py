@@ -1371,7 +1371,14 @@ def both(name, roles, move_holder, move, steps, reach, **kw):
 
 def _dying_turn(r, holder='OURS', move='MOVE', foe='FOE', p2_choice=None, extra=None):
     """Our move, then our faint before the next request: by poison at the residual (even setups), or by a strong foe
-    hit after our move (odd setups: our move may heal or cure)."""
+    hit after our move (odd setups: our move may heal or cure).
+
+    A foe that acts first can stop our move from running at all: Focus Punch loses its focus to any hit, and a faster
+    or higher-priority attacker can faint us first. So for Focus Punch, and on setups 2 and 6 for every move, the foe
+    is put to sleep before the turn and cannot act; our poison faints us at the residual."""
+    name = (r.move if move == 'MOVE' else move)
+    if p2_choice is None and (name == 'focuspunch' or r.setup % 4 == 2):
+        return turn(r.use(holder, move), r.harmless(foe), p1=dict(DYING, **(extra or {})), p2={'setStatus': 'slp'})
     if r.setup % 2 == 0 or p2_choice is not None:
         return turn(r.use(holder, move), p2_choice or r.harmless(foe), p1=dict(DYING, **(extra or {})))
     return turn(r.use(holder, move), r.attack(foe), p1=dict(EXPOSED, **(extra or {})), p2={'stats': STRONG})
