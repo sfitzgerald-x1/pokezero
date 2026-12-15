@@ -208,11 +208,59 @@ function standingRequests(battle) {
 // Device mode (effect_probe.py --device): each player's own protocol channel since the previous call, as
 // sim/battle-stream.ts getPlayerStreams sends it: sim/battle.ts extractChannelMessages gives a |split|pN block's
 // secret line to channel N and its shared line to every other channel (an empty shared line is skipped).
+// In a2 mode this log projection is kept strictly as a check; the captured transport stream is `streams`.
 function playerChannels(env, battle) {
   const fresh = battle.log.slice(battle.pzLogCursor || 0);
   battle.pzLogCursor = battle.log.length;
   const messages = env.extractChannelMessages(fresh.join('\n'), [1, 2]);
   return [messages[1], messages[2]];
+}
+
+// A2 mode: per-battle transport stream capture mirroring sim/battle-stream.ts BattleStream + getPlayerStreams
+// (sim/battle-stream.ts:46,78-82,396-450; scripts/battle_bridge.mjs:168-174). Callbacks, buffers and cursors are
+// strictly scoped to one Battle instance and never mutate battle choices, chance draws or non-transport state.
+function createStreamCapture(env) {
+  const lines = [[], []];
+  const cursors = [0, 0];
+  let ended = false;
+
+  function pushLines(seat, text) {
+    if (!text) return;
+    const parts = String(text).split('\n').filter(line => line.length > 0);
+    if (parts.length > 0) lines[seat].push(...parts);
+  }
+
+  function send(type, data) {
+    const payload = Array.isArray(data) ? data.join('\n') : String(data ?? '');
+    if (type === 'update') {
+      const channelMessages = env.extractChannelMessages(payload, [1, 2]);
+      pushLines(0, channelMessages[1].join('\n'));
+      pushLines(1, channelMessages[2].join('\n'));
+    } else if (type === 'sideupdate') {
+      const nl = payload.indexOf('\n');
+      const side = nl < 0 ? payload : payload.slice(0, nl);
+      const sideData = nl < 0 ? '' : payload.slice(nl + 1);
+      if (side === 'p1') pushLines(0, sideData);
+      else if (side === 'p2') pushLines(1, sideData);
+    } else if (type === 'end') {
+      ended = true;
+    }
+  }
+
+  function drain(battle) {
+    if (battle) battle.sendUpdates();
+    const out = [lines[0].slice(cursors[0]), lines[1].slice(cursors[1])];
+    cursors[0] = lines[0].length;
+    cursors[1] = lines[1].length;
+    return out;
+  }
+
+  return {send, drain, isEnded() {return ended;}};
+}
+
+// Independent boundary request state read directly from Showdown's live side.activeRequest (never the stream cache).
+function boundaryRequests(battle) {
+  return battle.sides.map(s => s.activeRequest ? JSON.parse(JSON.stringify(s.activeRequest)) : null);
 }
 
 // Device mode: Custom Game has no Species Clause, so a side may repeat a species, and two mons with one public ident
@@ -230,7 +278,8 @@ function main() {
   const root = process.argv[2];
   if (!root) throw new Error('usage: effect_probe.cjs SHOWDOWN_ROOT');
   const env = setup(root);
-  let battles = [], device = false, a2 = false;
+  let battles = [], device = false, a2 = false, a2Capture = false;
+  const captures = new WeakMap();
   const reply = value => process.stdout.write(JSON.stringify(value) + '\n');
   const handlers = {
     prepare(cmd) {
@@ -251,23 +300,30 @@ function main() {
       if (cmd.initial_ties !== undefined && (!Array.isArray(cmd.initial_ties) || cmd.initial_ties.length !== cmd.cases
           || cmd.initial_ties.some(x => x !== 0 && x !== 1))) throw Error('one initial tie bit per case required');
       device = !!cmd.device;
-      a2 = device && !!cmd.a2;   // observation-parity runs: also each seat's request and the serialized battle
+      a2 = device && !!cmd.a2;   // observation-parity runs: captured per-seat streams, requests and serialized battle
+      a2Capture = a2 && cmd.capture !== false;
       try {
         battles = Array.from({length:cmd.cases}, (_, i) => {
           const initial = {allow_inert_gender: !genderSensitive};
           // An older caller without the coordinate keeps the audited unresolved fallback.
           if (cmd.initial_ties !== undefined) initial.initial_tie = cmd.initial_ties[i];
           env.setInitializing(initial);
-          const b = new env.Battle({formatid:cmd.format, seed:cmd.seed});
+          const cap = a2Capture ? createStreamCapture(env) : null;
+          const opts = {formatid:cmd.format, seed:cmd.seed};
+          // Pass send into Battle BEFORE either setPlayer so the initial update and requests are captured.
+          if (cap) opts.send = cap.send;
+          const b = new env.Battle(opts);
+          if (cap) captures.set(b, cap);
           // Device mode: the Custom Game format is a debug format, so getHealth shares the exact HP (sim/battle.ts
           // reportExactHP = !!format.debug; sim/pokemon.ts getHealth). Gen 3 Random Battle shares HP Percentage
           // Mod's percent, which is what B2 and the device's public HP read. Display only: no state or PRNG change.
           if (device) b.reportExactHP = false;
           cmd.sets.forEach((team, s) => b.setPlayer(`p${s + 1}`, {name:`p${s + 1}`, team:device ? nicknamed(team) : team.map(x => ({...x}))}));
-          for (const side of b.sides) side.pokemon.forEach((p, i) => {p.pzIndex = i;});
+          for (const side of b.sides) side.pokemon.forEach((p, idx) => {p.pzIndex = idx;});
           return b;
         });
       } finally {env.setInitializing(null);}
+      const drainedStreams = a2Capture ? battles.map(b => captures.get(b).drain(b)) : null;
       const out = {snapshots:battles.map(snapshot), audit:env.takeAudit(),
         detectors:battles.map(b => ({battle:detectorBattle(b), log:freshLog(b)}))};
       if (device) {
@@ -275,7 +331,9 @@ function main() {
         // Each seat's full request at this boundary (null: none), for request-ownership checks, and the simulator's
         // own serialized battle (sim/state.ts serializeBattle) for the independent simulator-side expectations.
         if (a2) {
-          out.requests = battles.map(b => b.sides.map(s => s.activeRequest ? JSON.parse(JSON.stringify(s.activeRequest)) : null));
+          if (drainedStreams !== null) out.streams = drainedStreams;
+          out.requests = battles.map(boundaryRequests);
+          out.request_source = 'side.activeRequest';
           out.battles = battles.map(b => JSON.parse(JSON.stringify(env.State.serializeBattle(b))));
         }
       }
@@ -302,18 +360,57 @@ function main() {
           b.makeChoices(...choices);
         } catch (e) {error = String(e && e.message || e);}
         env.setTape(null);
+        // Drain at each choice boundary, at corrections/choice errors, and at terminal finalisation.
+        const cap = a2Capture ? captures.get(b) : null;
+        const drained = cap ? cap.drain(b) : null;
         const out = {snapshot:snapshot(b), audit:env.takeAudit(), error, ignored,
           detector:{pre, post:detectorBattle(b), log:freshLog(b), requests, actions:{p1:made[0], p2:made[1]}}};
         if (device) {
           out.channels = playerChannels(env, b);
           if (a2) {
-            out.requests = b.sides.map(s => s.activeRequest ? JSON.parse(JSON.stringify(s.activeRequest)) : null);
+            if (drained !== null) out.streams = drained;
+            out.requests = boundaryRequests(b);
+            out.request_source = 'side.activeRequest';
+            out.submitted_choices = made;
+            out.choice_errors = b.sides.map(s => (s.choice && s.choice.error) || null);
             out.battle = JSON.parse(JSON.stringify(env.State.serializeBattle(b)));
           }
         }
         return out;
       });
       return {results};
+    },
+    choose(cmd) {
+      if (!a2) throw new Error('choose is only supported in a2 mode');
+      const idx = cmd.case ?? 0;
+      const b = battles[idx];
+      if (!b) throw new Error(`unknown battle index ${idx}`);
+      const s = cmd.side;
+      if (s !== 0 && s !== 1) throw new Error(`invalid side ${s}`);
+      env.setTape(cmd.tape || null); env.takeAudit();
+      let accepted = false, error = null, made = '';
+      try {
+        made = choice(b, s, cmd.choice);
+        accepted = !!b.choose(`p${s + 1}`, made);
+      } catch (e) {error = String(e && e.message || e);}
+      env.setTape(null);
+      const cap = a2Capture ? captures.get(b) : null;
+      const drained = cap ? cap.drain(b) : null;
+      const out = {accepted, error, submitted_choice:made,
+        choice_error:(b.sides[s].choice && b.sides[s].choice.error) || null,
+        snapshot:snapshot(b), audit:env.takeAudit(), channels:playerChannels(env, b),
+        requests:boundaryRequests(b), request_source:'side.activeRequest',
+        battle:JSON.parse(JSON.stringify(env.State.serializeBattle(b)))};
+      if (drained !== null) out.streams = drained;
+      return out;
+    },
+    finalize() {
+      if (!a2) throw new Error('finalize is only supported in a2 mode');
+      const drained = a2Capture ? battles.map(b => captures.get(b).drain(b)) : null;
+      const out = {ended:battles.map(b => !!b.ended), channels:battles.map(b => playerChannels(env, b)),
+        requests:battles.map(boundaryRequests), request_source:'side.activeRequest'};
+      if (drained !== null) out.streams = drained;
+      return out;
     },
   };
   const lines = readline.createInterface({input:process.stdin});
@@ -329,5 +426,5 @@ function main() {
   });
 }
 
-module.exports = {fill, requestMask, snapshot, choice, playerChannels, nicknamed, detectorBattle, freshLog, standingRequests};
+module.exports = {fill, requestMask, snapshot, choice, playerChannels, createStreamCapture, boundaryRequests, nicknamed, detectorBattle, freshLog, standingRequests};
 if (require.main === module) main();
