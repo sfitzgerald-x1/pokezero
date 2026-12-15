@@ -13,6 +13,14 @@ kind: a replacement, or reuse under another kind, is refused. Each registration 
 registered function means (that a runner really runs the engine step, that a predicate really recognises the rule)
 is reviewed with the part that registers it. The helpers enforce registration and execution.
 
+What these helpers defend against, and what they do not. They catch ordinary mistakes, and tests that are lazy or
+mistaken but written through the interface documented here: data in the decorators, functions registered by name.
+They do not defend against test code that deliberately manipulates the wrappers the decorators return, the
+registries in this module, the import system or the interpreter's state (for example by copying one wrapper's
+attributes onto another, editing this module's tables, or replacing modules at run time). Python offers no
+protection against such code inside one process. Whether a part's witness code does any of that is judged when that
+part is reviewed.
+
 Scenarios live under tests/fixtures/kernel_witness/ and are bound by sha256.
 - A kernel scenario: {"field", "value", "revision", "provenance", "inputs": {"args", "kwargs"}, "log", "outcome"}.
   It is recorded from the simulator at the engine's revision.
@@ -38,10 +46,12 @@ SCENARIO_DIR = ROOT / 'tests' / 'fixtures' / 'kernel_witness'
 SOURCE_ROOT = ROOT          # admitted sources and census controls are repository paths
 KINDS = ('runner', 'observation', 'activation', 'census_query', 'builder', 'view')
 
-# test ids whose kind's helper completed in this process. Only a witness wrapper writes it, after its kind's
-# helper returns; the roster clears its ids before running them.
-EXECUTED: set[str] = set()
-# the wrapper functions the decorators made; the roster discovers only these.
+# (test id, wrapper) pairs whose kind's helper completed in this process. Only a witness wrapper writes it, with
+# itself, after its kind's helper returns; the roster clears its ids before running them, and credits an id only
+# when the very wrapper it discovered for that id completed.
+EXECUTED: set = set()
+# (wrapper, marker) for every wrapper the decorators made, with the marker fixed when the wrapper was made; the
+# roster discovers only these, and reads the marker from here, never from the wrapper's attributes.
 _WRAPPERS: list = []
 
 
@@ -134,26 +144,66 @@ def _provenance(record, revision, where):
         raise WitnessError(f'{where}: the record is not provenanced as recorded from the {revision[:8]} simulator')
 
 
-def _same(a, b):
-    """Exact equality for plain values and array-valued outputs, recursing into containers."""
-    try:
+def _plain(value):
+    """An array or array scalar as nested Python values (bools stay bools); anything else unchanged."""
+    if isinstance(value, (str, bytes, dict, list, tuple)) or value is None:
+        return value
+    if hasattr(value, '__array__') or type(value).__module__.split('.')[0] in ('numpy', 'jax', 'jaxlib'):
         import numpy as np
-    except ImportError:
-        np = None
-    if np is not None and (hasattr(a, '__array__') or hasattr(b, '__array__')):
-        return np.shape(a) == np.shape(b) and bool(np.array_equal(np.asarray(a), np.asarray(b)))
-    if isinstance(a, dict) and isinstance(b, dict):
-        return a.keys() == b.keys() and all(_same(a[k], b[k]) for k in a)
-    if isinstance(a, (tuple, list)) and isinstance(b, (tuple, list)):
-        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b))
+        return np.asarray(value).tolist()
+    return value
+
+
+def _same(a, b):
+    """Exact equality over plain values, array scalars and arrays (as nested lists), recursing into containers.
+
+    A bool equals only a bool, None only None, and a str only a str; an int and a float are equal by value; lists
+    and tuples compare element by element; mappings need the same keys. An array is compared by its elements, so a
+    boolean array never equals a numeric one."""
+    a, b = _plain(a), _plain(b)
+    if isinstance(a, dict) or isinstance(b, dict):
+        return (isinstance(a, dict) and isinstance(b, dict) and a.keys() == b.keys()
+                and all(_same(a[k], b[k]) for k in a))
+    if isinstance(a, (list, tuple)) or isinstance(b, (list, tuple)):
+        return (isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)) and len(a) == len(b)
+                and all(_same(x, y) for x, y in zip(a, b)))
     if isinstance(a, bool) or isinstance(b, bool):
-        return type(a) is type(b) and a == b
-    return a == b
+        return type(a) is bool and type(b) is bool and a == b
+    if a is None or b is None:
+        return a is None and b is None
+    if isinstance(a, str) or isinstance(b, str):
+        return type(a) is str and type(b) is str and a == b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return a == b
+    return type(a) is type(b) and a == b
+
+
+def _nonempty(value, where, identifying=False):
+    """Refuse None, an empty string and an empty container; with identifying, anywhere inside as well."""
+    def empty(v):
+        return v is None or (isinstance(v, (str, bytes, dict, list, tuple, set, frozenset)) and len(v) == 0)
+    if empty(_plain(value)):
+        raise WitnessError(f'{where} is empty')
+    if identifying:
+        def walk(v):
+            v = _plain(v)
+            if empty(v):
+                raise WitnessError(f'{where} has an empty part and does not identify anything: {value!r}')
+            if isinstance(v, dict):
+                for k, x in v.items():
+                    walk(k)
+                    walk(x)
+            elif isinstance(v, (list, tuple)):
+                for x in v:
+                    walk(x)
+        walk(value)
 
 
 def _call(function, inputs):
-    """Invoke with a fresh copy of recorded inputs {"args": [...], "kwargs": {...}}."""
-    inputs = copy.deepcopy(inputs or {})
+    """Invoke with a fresh copy of recorded inputs {"args": [...], "kwargs": {...}}; empty inputs are refused."""
+    if not isinstance(inputs, dict) or set(inputs) - {'args', 'kwargs'} or not (inputs.get('args') or inputs.get('kwargs')):
+        raise WitnessError(f'recorded inputs must be {{"args", "kwargs"}} with something in them, not {inputs!r}')
+    inputs = copy.deepcopy(inputs)
     return function(*inputs.get('args', ()), **inputs.get('kwargs', {}))
 
 
@@ -223,6 +273,7 @@ def register_census_query(field, name, query, *, positive, positive_sha256, expe
     positive control is a source that does reach it, and the query must return the expected row there."""
     _field(field)
     _data_only(expected_row, f'{field} census')
+    _nonempty(expected_row, f'{field}: the census expected row', identifying=True)
     path = SOURCE_ROOT / positive
     if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != positive_sha256:
         raise WitnessError(f'{field}: the census positive control {positive} is missing or does not match its sha256')
@@ -262,9 +313,9 @@ def _witness(kind, data):
         @functools.wraps(method)
         def run(case):
             _KINDS[kind][0](**copy.deepcopy(frozen))
-            EXECUTED.add(case.id())
-        run.__witness__ = marker
-        _WRAPPERS.append(run)
+            EXECUTED.add((case.id(), run))
+        run.__witness__ = marker                     # informative only; the roster reads _WRAPPERS
+        _WRAPPERS.append((run, marker))
         return run
     return decorate
 
@@ -300,13 +351,13 @@ def _kernel(field, scenario, sha256, runner, observe, activation):
         if key not in observed or key not in truth or not _same(observed[key], truth[key]):
             raise WitnessError(f'{field}: the engine gives {key}={observed.get(key)!r}, the simulator recorded '
                                f'{truth.get(key)!r}')
-    _observation_control(field, run, observation, [truth])
+    _observation_control(field, run, observation, [truth], [observed])
 
 
-def _observation_control(field, run, observation, outcomes):
-    """The observation's control: the runner reproduces its recorded outcome on every key, present on both sides,
-    and that outcome differs on some key from at least one of the given recorded outcomes (so a constant runner or
-    extractor fails)."""
+def _observation_control(field, run, observation, outcomes, observed_outcomes):
+    """The observation's control: the runner reproduces its recorded outcome on every key, present on both sides.
+    That recorded outcome must differ on some key from at least one of the given recorded outcomes, and the observed
+    control must differ on some key from that same outcome's observation, so a constant runner or extractor fails."""
     keys, control, control_sha = observation.meta
     control_record = load_scenario(control, control_sha)
     control_observed = observation.function(_call(run, control_record['inputs']))
@@ -318,7 +369,9 @@ def _observation_control(field, run, observation, outcomes):
             raise WitnessError(f'{field}: the observation control lacks {key} on one side')
         if not _same(control_observed[key], control_truth[key]):
             raise WitnessError(f'{field}: the observation does not reproduce its control scenario\'s recorded outcome')
-    if not any(any(not _same(control_truth[key], outcome[key]) for key in keys) for outcome in outcomes):
+    if not any(any(not _same(control_truth[key], outcome[key]) for key in keys)
+               and any(not _same(control_observed[key], seen[key]) for key in keys)
+               for outcome, seen in zip(outcomes, observed_outcomes)):
         raise WitnessError(f'{field}: the observation control does not discriminate from the witness outcome')
 
 
@@ -424,7 +477,7 @@ def _coincident(field, cases, controls, runner, observe, proof, proof_sha256, so
     observation = _bound('observation', field, observe)
     keys = observation.meta[0]
     successor = [r for r in rr.DESCRIBED_REVISIONS if r != rr.CHAMPION_REVISION][0]
-    successor_outcomes = []
+    successor_outcomes, observed_outcomes = [], []
     for name, sha in cases:
         record = _both_records(name, sha, field)
         if record.get('field') != field:
@@ -435,6 +488,7 @@ def _coincident(field, cases, controls, runner, observe, proof, proof_sha256, so
         successor_outcomes.append(outcomes[successor])
         # (i) the engine step reproduces the successor simulator's recording.
         observed = observation.function(_call(run, record['inputs']))
+        observed_outcomes.append(observed)
         for key in keys:
             if key not in observed or key not in outcomes[successor] or not _same(observed[key], outcomes[successor][key]):
                 raise WitnessError(f'{field}: on {name} the engine gives {key}={observed.get(key)!r}, the '
@@ -445,7 +499,7 @@ def _coincident(field, cases, controls, runner, observe, proof, proof_sha256, so
                                                                        outcomes[successor][key]):
                 raise WitnessError(f'{field}: on {name} the two simulators differ on {key}')
     # The observation's own control runs as for any kernel witness.
-    _observation_control(field, run, observation, successor_outcomes)
+    _observation_control(field, run, observation, successor_outcomes, observed_outcomes)
     # (iii) the same comparison sees a difference on cases that differ for other rules: every key on both sides,
     # then a real inequality.
     for name, sha in controls:
@@ -480,6 +534,8 @@ def _module_path(obj):
 
 
 def _invariant(site, callable, scenario, sha256, build, view, expected, control, control_sha256, control_expected):
+    _nonempty(expected, f'{site}: the expected output')
+    _nonempty(control_expected, f'{site}: the positive control\'s expected output')
     fn = production(callable)
     if _module_path(fn) != site:
         raise WitnessError(f'{callable} is defined in {_module_path(fn)}, not in the site {site}')
@@ -538,23 +594,34 @@ def wire_fold_witness(site, *, callable, upstream, upstream_callable, field, dec
 
 
 def _reached(code, rules_kwarg, record, call):
-    """Run call() and report whether a frame of `code` was entered with `record` as its rules keyword."""
+    """Run call() and observe every entry into `code`. Returns (output, entries) or raises with the entries attached:
+    entries is [(frame, received this record)] in entry order."""
     import sys
-    seen = []
+    entries = []
 
     def profile(frame, event, arg):
         if event == 'call' and frame.f_code is code:
-            seen.append(frame.f_locals.get(rules_kwarg) is record)
+            entries.append((frame, frame.f_locals.get(rules_kwarg) is record))
 
     previous = sys.getprofile()
     sys.setprofile(profile)
     try:
-        return call(), any(seen)
+        return call(), entries
     except Exception as error:                           # noqa: BLE001 - the consequence under test
-        error.__witness_reached__ = any(seen)
+        error.__witness_entries__ = entries
         raise
     finally:
         sys.setprofile(previous)
+
+
+def _refusing_frame(error, code):
+    """The innermost traceback frame of `code` the error passed through, or None."""
+    found, tb = None, error.__traceback__
+    while tb is not None:
+        if tb.tb_frame.f_code is code:
+            found = tb.tb_frame
+        tb = tb.tb_next
+    return found
 
 
 def _wire_end_to_end(site, callable, upstream, upstream_callable, field, decision, view, expected, args, kwargs,
@@ -583,22 +650,34 @@ def _wire_end_to_end(site, callable, upstream, upstream_callable, field, decisio
         raise WitnessError(f'{site}: expected outputs must give both revisions, and they must differ')
     refusals = _refusal_at_successor_only(site, expected)
     for r in rr.DESCRIBED_REVISIONS:
+        if refusals[r] is None:
+            _nonempty(expected[r], f'{site}: the expected output at {r[:8]}')
+    for r in rr.DESCRIBED_REVISIONS:
         record = rr.described_rules(r)
+        _nonempty(records[r].get('inputs'), f'{site}: the recorded input at {r[:8]}')
         built = builder(copy.deepcopy(records[r]['inputs']))
+        if not isinstance(built, dict) or not (built.get('args') or built.get('kwargs')):
+            raise WitnessError(f'{site}: the builder gives no input at {r[:8]}')
         a, kw = list(built.get('args', ())), dict(built.get('kwargs', {}))
         raised = None
         try:
             # The upstream must be entered with this revision's registry record itself (the same object).
-            output, reached = _reached(up.__code__, rules_kwarg, record, lambda: fn(*a, **kw))
+            output, entries = _reached(up.__code__, rules_kwarg, record, lambda: fn(*a, **kw))
         except Exception as error:                       # noqa: BLE001 - the consequence under test
-            reached, raised = getattr(error, '__witness_reached__', False), error
-        if not reached:
+            entries, raised = getattr(error, '__witness_entries__', []), error
+        # Every entry into the upstream on this path received this revision's record, and there was at least one.
+        if not entries or not all(ok for _, ok in entries):
             raise WitnessError(f'{site}: at {r[:8]} the site path does not reach {upstream_callable} with that '
-                               f'revision\'s record')
+                               f'revision\'s record on every call')
         if refusals[r] is not None:
-            # Only a refusal raised inside the upstream qualifies; the upstream's refusal ends the site's path here.
+            # Only a refusal raised inside the upstream qualifies, by the very invocation observed entering with this
+            # revision's record; the upstream's refusal ends the site's path here.
             if raised is None:
                 raise WitnessError(f'{site}: at {r[:8]} the path returns, expected the upstream\'s refusal')
+            frame = _refusing_frame(raised, up.__code__)
+            if frame is None or not any(f is frame and ok for f, ok in entries):
+                raise WitnessError(f'{site}: at {r[:8]} the refusal was not raised by an upstream call that received '
+                                   f'this revision\'s record') from raised
             _check_refusal(site, r, raised, refusals[r], up.__code__)
         elif raised is not None:
             raise WitnessError(f'{site}: at {r[:8]} the path raises {type(raised).__name__}: {raised}, where a '
@@ -656,6 +735,9 @@ def _wire(site, callable, upstream, upstream_callable, field, decision, view, ex
     if set(expected) != set(rr.DESCRIBED_REVISIONS) or _same(*(expected[r] for r in rr.DESCRIBED_REVISIONS)):
         raise WitnessError(f'{site}: expected outputs must give both revisions, and they must differ')
     refusals = {r: _refusal_expected(expected[r]) for r in rr.DESCRIBED_REVISIONS}
+    for r in rr.DESCRIBED_REVISIONS:
+        if refusals[r] is None:
+            _nonempty(expected[r], f'{site}: the expected output at {r[:8]}')
     if any(refusals.values()):
         from tests import replay_rule_enrolment as table
         if (field, site) not in tuple(getattr(table, 'RAISING_WIRE_ROWS', ())):
@@ -692,6 +774,9 @@ def _wire(site, callable, upstream, upstream_callable, field, decision, view, ex
         kind, made, got = observed[r]
         if kind == 'value' and not _same(got, expected[r]):
             raise WitnessError(f'{site}: with the {r[:8]} decision the site gives {got!r}, expected {expected[r]!r}')
+    outputs = [observed[r][2] for r in rr.DESCRIBED_REVISIONS if observed[r][0] == 'value']
+    if len(outputs) == 2 and _same(*outputs):
+        raise WitnessError(f'{site}: the site gives the same output at both revisions')
 
 
 def _refusal_expected(value):
@@ -717,8 +802,9 @@ def _flatten(suite):
             yield item
 
 
-def registered_witnesses(test_ids):
-    """{test id: (kind, key)} for the given ids that are decorated witnesses (read from the test objects)."""
+def _discover(test_ids):
+    """{test id: (wrapper, marker)} for the given ids whose method is a wrapper the decorators made, with the marker
+    recorded when that wrapper was made."""
     import unittest
     out = {}
     for test_id in test_ids:
@@ -729,9 +815,17 @@ def registered_witnesses(test_ids):
         for test in _flatten(suite):
             method = getattr(test, test._testMethodName, None)
             function = getattr(method, '__func__', method)
-            if any(function is wrapper for wrapper in _WRAPPERS):
-                out[test.id()] = function.__witness__
+            for wrapper, marker in _WRAPPERS:
+                if function is wrapper:
+                    out[test.id()] = (wrapper, marker)
+                    break
     return out
+
+
+def registered_witnesses(test_ids):
+    """{test id: (kind, key)} for the given ids that are decorated witnesses; the marker is the one recorded when
+    the wrapper was made."""
+    return {test_id: marker for test_id, (_, marker) in _discover(test_ids).items()}
 
 
 def run_roster(test_ids):
@@ -742,9 +836,10 @@ def run_roster(test_ids):
     problems = {}
     if len(set(listed)) != len(listed):
         problems['duplicates'] = sorted({t for t in listed if listed.count(t) > 1})
-    discovered = registered_witnesses(sorted(set(listed)))
-    for test_id in discovered:
-        EXECUTED.discard(test_id)
+    found = _discover(sorted(set(listed)))
+    discovered = {test_id: marker for test_id, (_, marker) in found.items()}
+    for entry in [e for e in EXECUTED if e[0] in found]:
+        EXECUTED.discard(entry)
     suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromName(t) for t in sorted(discovered))
     result = unittest.TestResult()
     suite.run(result)
@@ -758,7 +853,8 @@ def run_roster(test_ids):
     for label in ('failures', 'errors', 'skipped', 'expected_failures'):
         bad |= set(problems.get(label, {}))
     bad |= set(problems.get('unexpected_successes', ()))
-    succeeded = {t for t in discovered if t in EXECUTED and t not in bad}
+    # Credit only when the very wrapper discovered for an id completed for that id in this run.
+    succeeded = {t for t, (wrapper, _) in found.items() if (t, wrapper) in EXECUTED and t not in bad}
     return discovered, succeeded, problems
 
 

@@ -20,6 +20,7 @@ guard findings and counts.
 from __future__ import annotations
 
 import ast
+import functools
 import inspect
 import os
 import json
@@ -468,6 +469,42 @@ def _always(log):
     return True
 
 
+def _empty_rows(source):
+    """A counterexample: a query that returns one empty row on any source with moves."""
+    return [{}] if source['moves'] else []
+
+
+def _array_one_observe(result):
+    """A counterexample: a constant observation as a numeric array."""
+    import numpy as np
+    return {'queued': np.array(1)}
+
+
+def _constant_array_site(charge, view):
+    """A counterexample: an independent constant numeric output."""
+    import numpy as np
+    return np.array([1])
+
+
+def _refuses_on_champion(*, replay_rules):
+    """An upstream that refuses under the champion's rule and returns otherwise."""
+    if replay_rules.pressure_extra_pp == rr.described_rules(rr.CHAMPION_REVISION).pressure_extra_pp:
+        raise ValueError('the source is ambiguous')
+    return 1
+
+
+def _site_two_calls(payload):
+    """A counterexample: at the successor, one call with the successor's record that returns, then one with the
+    champion's record that raises the expected refusal. At the champion it catches the refusal and returns."""
+    if payload['revision'] == rr.CHAMPION_REVISION:
+        try:
+            _refuses_on_champion(replay_rules=rr.described_rules(rr.CHAMPION_REVISION))
+        except ValueError:
+            return payload['value'] - 1
+    _refuses_on_champion(replay_rules=rr.described_rules(payload['revision']))
+    return payload['value'] - _refuses_on_champion(replay_rules=rr.described_rules(rr.CHAMPION_REVISION))
+
+
 def _census_rows(source):
     return [move for move in source['moves'] if move == 'grudge']
 
@@ -759,6 +796,15 @@ class KernelHelperTests(_KernelFixture):
         with self.assertRaisesRegex(witness.WitnessError, 'no runner named'):
             self.kernel(runner='missing')
 
+    def test_a_numeric_array_does_not_equal_a_recorded_bool(self):
+        # A counterexample: a constant runner and a constant numeric-array observation, recorded True against a
+        # control recorded 1.
+        control = self.write('int_control.json', {'field': FIELD, 'inputs': {'args': [0]}, 'outcome': {'queued': 1}})
+        witness.register_observation(FIELD, 'array_one', _array_one_observe, keys=('queued',),
+                                     control='int_control.json', control_sha256=control)
+        with self.assertRaisesRegex(witness.WitnessError, 'the engine gives'):
+            self.kernel(runner='truth', observe='array_one')
+
     def test_an_observation_control_missing_its_keys_on_both_sides_is_refused(self):
         # A counterexample: an empty observed and an empty recorded control outcome compared equal.
         empty = self.write('empty_control.json', {'field': FIELD, 'inputs': {'args': [0]}, 'outcome': {}})
@@ -1037,6 +1083,17 @@ class WireFoldHelperTests(_Isolated):
     def test_a_site_following_the_upstream_decision_exactly_is_accepted(self):
         self.assertIsNone(self.wire())
 
+    def test_a_constant_numeric_array_does_not_match_a_bool_expectation(self):
+        # A counterexample: an independent constant output np.array([1]) with expected [True] and [1].
+        expected = {rr.DESCRIBED_REVISIONS[0]: [True], rr.DESCRIBED_REVISIONS[1]: [1]}
+        with self.assertRaisesRegex(witness.WitnessError, 'site gives'):
+            self.wire(callable=SELF_MODULE + '._constant_array_site', expected=expected)
+
+    def test_the_same_output_at_both_revisions_is_refused(self):
+        expected = {rr.DESCRIBED_REVISIONS[0]: [1], rr.DESCRIBED_REVISIONS[1]: [1.0]}
+        with self.assertRaisesRegex(witness.WitnessError, 'must differ'):
+            self.wire(callable=SELF_MODULE + '._constant_array_site', expected=expected)
+
     def test_an_independent_charge_is_refused(self):
         # A counterexample: a site charging by itself, whatever it declares.
         with self.assertRaisesRegex(witness.WitnessError, 'expected'):
@@ -1156,6 +1213,13 @@ class WireFoldHelperTests(_Isolated):
         with self.assertRaisesRegex(witness.WitnessError, 'does not reach'):
             self.end_to_end(callable=SELF_MODULE + '._site_shortcut')
 
+    def test_end_to_end_a_refusal_from_a_call_with_another_revision_s_record_is_refused(self):
+        # A counterexample: the successor path calls the upstream once with the successor's record, which returns,
+        # then with the champion's record, which raises the expected refusal.
+        with self.assertRaisesRegex(witness.WitnessError, 'every call|received this revision'):
+            self.end_to_end(callable=SELF_MODULE + '._site_two_calls',
+                            upstream_callable=SELF_MODULE + '._refuses_on_champion')
+
     def test_end_to_end_a_builder_setting_the_wrong_revision_is_refused(self):
         with self.assertRaisesRegex(witness.WitnessError, 'does not reach'):
             self.end_to_end(build='wrong')
@@ -1232,15 +1296,49 @@ class RosterTests(_KernelFixture):
             witness._witness('kernel', dict(self.kernel_data(), check='none'))
 
         def forged(case):
-            witness.EXECUTED.add(case.id())
+            witness.EXECUTED.add((case.id(), forged))
         forged.__witness__ = ('kernel', (FIELD, 'witness.json'))
         test_id = self._case(forged)
         discovered, succeeded, _ = witness.run_roster([test_id])
         self.assertEqual((discovered, succeeded), ({}, set()))
 
+    def _invariant_wrapper(self):
+        def body(self):
+            raise RuntimeError('the decorated body must never run')
+        return witness.revision_invariant_witness(
+            SELF, callable=SELF_MODULE + '._bind_source', scenario='missing.json', sha256='0' * 64, build='b',
+            view='v', expected=[1], control='missing.json', control_sha256='0' * 64, control_expected=[2])(body)
+
+    def _kernel_wrapper(self):
+        def body(self):
+            raise RuntimeError('the decorated body must never run')
+        return witness.kernel_witness(**self.kernel_data())(body)
+
+    def test_copied_attributes_do_not_change_what_a_wrapper_witnesses(self):
+        # A counterexample: functools.update_wrapper copies another wrapper's marker onto a succeeding kernel wrapper.
+        kernel, invariant = self._kernel_wrapper(), self._invariant_wrapper()
+        functools.update_wrapper(kernel, invariant)
+        test_id = self._case(kernel)
+        discovered, succeeded, problems = witness.run_roster([test_id])
+        self.assertEqual(discovered, {test_id: ('kernel', (FIELD, 'witness.json'))})
+        self.assertEqual((succeeded, problems), ({test_id}, {}))
+
+    def test_a_wrapper_swapped_in_after_discovery_is_not_credited(self):
+        # A counterexample: setUpClass replaces the discovered invariant wrapper with a succeeding kernel wrapper.
+        kernel, invariant = self._kernel_wrapper(), self._invariant_wrapper()
+
+        def swap(cls):
+            cls.test_witness = kernel
+        test_id = self._case(invariant)
+        self.module.Fixture.setUpClass = classmethod(swap)
+        discovered, succeeded, _ = witness.run_roster([test_id])
+        self.assertEqual(discovered[test_id][0], 'invariant')
+        self.assertEqual(succeeded, set())
+
     def test_an_earlier_execution_is_not_credited_to_a_failing_run(self):
         test_id = self._kernel_case(sha256='0' * 64)
-        witness.EXECUTED.add(test_id)
+        wrapper = witness._discover([test_id])[test_id][0]
+        witness.EXECUTED.add((test_id, wrapper))
         _, succeeded, problems = witness.run_roster([test_id])
         self.assertEqual(succeeded, set())
         self.assertIn('failures', problems)
@@ -1259,6 +1357,61 @@ class RosterTests(_KernelFixture):
         test_id = self._kernel_case()
         _, _, problems = witness.run_roster([test_id, test_id])
         self.assertIn('duplicates', problems)
+
+
+class EqualityTests(unittest.TestCase):
+    """One table over bool, int, float, numpy scalars and arrays, str, None and nested containers, each value against
+    each, on both sides: two values are equal exactly when they share a class."""
+
+    def test_every_pair(self):
+        import numpy as np
+        classes = {
+            'true': (True, np.bool_(True), np.array(True)),
+            'false': (False, np.bool_(False), np.array(False)),
+            'one': (1, 1.0, np.int64(1), np.float64(1.0), np.array(1), np.array(1.0)),
+            'zero': (0, 0.0, np.int32(0), np.array(0)),
+            'str one': ('1',),
+            'none': (None,),
+            'list one': ([1], (1,), np.array([1]), [1.0]),
+            'list true': ([True], (True,), np.array([True])),
+            'list none': ([None],),
+            'empty list': ([], (), np.array([])),
+            'nested one': ([[1]], np.array([[1]])),
+            'map one': ({'a': 1}, {'a': np.int64(1)}),
+            'map true': ({'a': True}, {'a': np.bool_(True)}),
+            'empty map': ({},),
+        }
+        values = [(label, value) for label, members in classes.items() for value in members]
+        for la, a in values:
+            for lb, b in values:
+                with self.subTest(a=repr(a), b=repr(b)):
+                    self.assertIs(witness._same(a, b), la == lb)
+
+
+class EmptyEvidenceTests(_KernelFixture):
+    """Expected values, rows, mappings and evidence refuse empty and non-identifying input."""
+
+    def test_empty_recorded_inputs_are_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'recorded inputs'):
+            witness._call(_witness_runner, {})
+        with self.assertRaisesRegex(witness.WitnessError, 'recorded inputs'):
+            witness._call(_witness_runner, {'args': [], 'kwargs': {}})
+
+    def test_empty_census_rows_are_refused(self):
+        # A counterexample: a query returning [{}] with the expected row {}.
+        sha = self.write('positive.json', {'moves': ['grudge']})
+        for row in ({}, [], '', None, {'move': ''}, [None]):
+            with self.subTest(row=row), self.assertRaisesRegex(witness.WitnessError, 'empty'):
+                witness.register_census_query('grudge_source', 'empty', _empty_rows, positive='positive.json',
+                                              positive_sha256=sha, expected_row=row)
+
+    def test_empty_expected_outputs_are_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'empty'):
+            witness._nonempty([], 'an expected output')
+        with self.assertRaisesRegex(witness.WitnessError, 'empty'):
+            witness._nonempty({}, 'an expected output')
+        self.assertIsNone(witness._nonempty(0, 'an expected output'))
+        self.assertIsNone(witness._nonempty(False, 'an expected output'))
 
 
 class KernelWitnessCheckTests(unittest.TestCase):
