@@ -379,9 +379,14 @@ class GrudgeSourceTests(unittest.TestCase):
             ob = E.expected_obligations(census, None, spec)
             self.assertIn('REFUSE_ABSENT_BRANCH_REACHABLE_GRUDGE_SOURCE', ob['refusals'])
             # Production v3 evaluator (a2_source_guard_run._evaluate) also produces the refusal from B.absence_findings.
+            from tests import test_gpu_engine_a2_source_guard_mutations as M
+            try:
+                mech_root = M._mechanics_root()
+            except M.Missing:
+                continue
             with tempfile.TemporaryDirectory() as tmp:
                 code, doc = D.run_v3(
-                    'sets-24c80eef', tmp, Path(tmp),
+                    'sets-24c80eef', str(mech_root), Path(tmp),
                     census=census,
                     registration={'census_identity_sha256': None, 'absent': B.absent_inventory(census)},
                     branches=empty_branches, expected=empty_expected, scripts={},
