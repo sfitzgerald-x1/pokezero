@@ -1,0 +1,531 @@
+{
+ "baseline": {
+  "assignments": {
+   "PRESSURE_FOE_HOLDER": [
+    "moltres-1-variant-1",
+    "suicune-2-variant-2",
+    "suicune-2-variant-3",
+    "zapdos-1-variant-1",
+    "zapdos-2-variant-8"
+   ],
+   "PRESSURE_FOE_NONHOLDER": [
+    "blastoise-3-variant-13",
+    "charizard-2-variant-5",
+    "ditto-1-variant-1",
+    "golduck-1-variant-12",
+    "golduck-1-variant-2",
+    "houndoom-2-variant-2",
+    "machamp-1-variant-1",
+    "mew-1-variant-5",
+    "murkrow-2-variant-3",
+    "ninetales-1-variant-4",
+    "poliwrath-2-variant-12",
+    "primeape-2-variant-8",
+    "sandslash-1-variant-3",
+    "snorlax-1-variant-1",
+    "snorlax-3-variant-6",
+    "tyranitar-1-variant-1",
+    "venomoth-1-variant-11",
+    "venomoth-1-variant-13",
+    "venusaur-2-variant-5",
+    "venusaur-3-variant-9"
+   ]
+  },
+  "branches": [
+   "PRESSURE_FOE_HOLDER",
+   "PRESSURE_FOE_NONHOLDER"
+  ],
+  "expected_keys_per_unit": {
+   "PRESSURE_FOE_HOLDER": 96,
+   "PRESSURE_FOE_NONHOLDER": 96
+  },
+  "expected_pinned_examples": 2,
+  "expected_total_keys": 2592,
+  "expected_total_units": 27,
+  "readers": [
+   "own_moves",
+   "wire"
+  ]
+ },
+ "mutations": [
+  {
+   "expect_code": "REFUSE_READER_COVERAGE",
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT"
+   ],
+   "inject": "empty_readers",
+   "kind": "reader_coverage",
+   "require_codes": [
+    "REFUSE_READER_COVERAGE"
+   ],
+   "row": "empty_readers"
+  },
+  {
+   "expect_code": "REFUSE_KEYSET_MISSING",
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_READER_MISMATCH_",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT"
+   ],
+   "inject": "drop_nonholder_variant",
+   "kind": "keyset_coverage",
+   "require_codes": [
+    "REFUSE_KEYSET_MISSING"
+   ],
+   "row": "dropped_variant"
+  },
+  {
+   "expect_code": "REFUSE_KEYSET_MISSING",
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_READER_MISMATCH_",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT"
+   ],
+   "inject": "drop_pressure_holder",
+   "kind": "keyset_coverage",
+   "require_codes": [
+    "REFUSE_KEYSET_MISSING"
+   ],
+   "row": "dropped_holder"
+  },
+  {
+   "expect_code": "REFUSE_KEYSET_MISSING",
+   "expect_detail": {
+    "missing_move": "surf",
+    "missing_row": "blastoise-3-variant-13"
+   },
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_READER_MISMATCH_",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT",
+    "REFUSE_EXECUTION_ERROR"
+   ],
+   "inject": "monkeypatch_production_filler_drop_move",
+   "kind": "independent_expected",
+   "require_codes": [
+    "REFUSE_KEYSET_MISSING"
+   ],
+   "row": "common_mode_dropped_move"
+  },
+  {
+   "expect_code": "REFUSE_READER_ROSTER",
+   "expect_detail": {
+    "kind": "duplicate"
+   },
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT",
+    "REFUSE_EXECUTION_ERROR"
+   ],
+   "inject": "reader_duplicate_canonical_label",
+   "kind": "canonical_roster",
+   "require_codes": [
+    "REFUSE_READER_ROSTER"
+   ],
+   "row": "duplicated_canonical_label"
+  },
+  {
+   "expect_code": "REFUSE_READER_ROSTER",
+   "expect_detail": {
+    "expected_move": "hiddenpowerfire",
+    "kind": "wrong",
+    "observed_move": "hiddenpowerice"
+   },
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT",
+    "REFUSE_EXECUTION_ERROR"
+   ],
+   "inject": "reader_swap_hidden_power_type",
+   "kind": "canonical_roster",
+   "require_codes": [
+    "REFUSE_READER_ROSTER"
+   ],
+   "row": "wrong_canonical_label_hidden_power"
+  },
+  {
+   "expect_code": "REFUSE_READER_ROSTER",
+   "expect_detail": {
+    "expected_move": "psychic",
+    "kind": "wrong",
+    "observed_move": "tackle"
+   },
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT",
+    "REFUSE_EXECUTION_ERROR"
+   ],
+   "inject": "reader_same_count_wrong_roster",
+   "kind": "canonical_roster",
+   "require_codes": [
+    "REFUSE_READER_ROSTER"
+   ],
+   "row": "same_count_wrong_canonical_roster"
+  },
+  {
+   "expect_code": "REFUSE_EFFECTIVE_REQUEST",
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_EXECUTION_ERROR"
+   ],
+   "inject": "replace_effective_request_with_base",
+   "kind": "effective_oracle",
+   "require_codes": [
+    "REFUSE_EFFECTIVE_REQUEST"
+   ],
+   "row": "corrupted_copied_request"
+  },
+  {
+   "expect_code": "REFUSE_SCRIPT_UNCONSUMED",
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_EXECUTION_ERROR"
+   ],
+   "inject": "omit_required_script",
+   "kind": "positive_consumption",
+   "require_codes": [
+    "REFUSE_SCRIPT_UNCONSUMED"
+   ],
+   "row": "omitted_template_consumption"
+  },
+  {
+   "expect_code": "REFUSE_ADAPTER_KEYSET_MISSING",
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT",
+    "REFUSE_ADAPTER_ERROR"
+   ],
+   "inject": "omit_adapter_decision_boundary",
+   "kind": "adapter_equivalence",
+   "require_codes": [
+    "REFUSE_ADAPTER_KEYSET_MISSING"
+   ],
+   "row": "omitted_adapter_boundary"
+  },
+  {
+   "expect_code": "REFUSE_ABSENT_BRANCH_REACHABLE_CURSE_GHOST",
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_UNKNOWN_SIGNATURE",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT",
+    "REFUSE_EXECUTION_ERROR"
+   ],
+   "inject": "reopen_curse_ghost_colorchange",
+   "kind": "absence_closure",
+   "require_codes": [
+    "REFUSE_ABSENT_BRANCH_REACHABLE_CURSE_GHOST"
+   ],
+   "row": "reopened_impossibility"
+  },
+  {
+   "expect_code": "REFUSE_IMPOSSIBLE_UNPROVEN",
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT",
+    "REFUSE_EXECUTION_ERROR"
+   ],
+   "inject": "remove_unproven_assignment_as_impossible",
+   "kind": "impossibility_proof",
+   "require_codes": [
+    "REFUSE_IMPOSSIBLE_UNPROVEN"
+   ],
+   "row": "wrongly_removed_impossibility"
+  },
+  {
+   "expect_code": "REFUSE_WITNESS_DRIFT",
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_EXECUTION_ERROR",
+    "REFUSE_NODE_IDENTITY"
+   ],
+   "inject": "one_byte_line_drift_via_production_verifier",
+   "kind": "drift_verifier",
+   "require_codes": [
+    "REFUSE_WITNESS_DRIFT"
+   ],
+   "row": "fixture_drift_production_verifier"
+  },
+  {
+   "expect_code": "REFUSE_NOT_REACHED",
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_EXECUTION_ERROR",
+    "REFUSE_READER_MISMATCH_",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT"
+   ],
+   "inject": "force_reachable_assignment_not_reached",
+   "kind": "reach_fail_closed",
+   "require_codes": [
+    "REFUSE_NOT_REACHED"
+   ],
+   "row": "not_reached_assignment"
+  },
+  {
+   "expect_code": "REFUSE_KEYSET_MISSING",
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_EXECUTION_ERROR",
+    "REFUSE_READER_MISMATCH_",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT"
+   ],
+   "inject": "drop_not_reached_assignment_from_expected",
+   "kind": "reach_fail_closed",
+   "require_codes": [
+    "REFUSE_KEYSET_MISSING"
+   ],
+   "row": "not_reached_omitted_from_expected"
+  },
+  {
+   "expect_code": "REFUSE_UNKNOWN_SIGNATURE",
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT"
+   ],
+   "inject": "corrupt_move_signature_sha256",
+   "kind": "allowlist",
+   "require_codes": [
+    "REFUSE_UNKNOWN_SIGNATURE"
+   ],
+   "row": "unknown_signature"
+  },
+  {
+   "expect_code": "REFUSE_READER_ERROR",
+   "forbid_codes": [
+    "REFUSE_READER_MISMATCH_",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT"
+   ],
+   "inject": "reader_return_none",
+   "kind": "reader_error",
+   "require_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_KEYSET_MISSING"
+   ],
+   "row": "reader_returns_none"
+  },
+  {
+   "expect_code": "REFUSE_READER_MISMATCH_PRESSURE_FOE_HOLDER",
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT"
+   ],
+   "inject": "reader_return_none_pp",
+   "kind": "reader_mismatch",
+   "require_codes": [
+    "REFUSE_READER_MISMATCH_PRESSURE_FOE_HOLDER",
+    "REFUSE_READER_MISMATCH_PRESSURE_FOE_NONHOLDER"
+   ],
+   "row": "reader_returns_none_pp"
+  },
+  {
+   "expect_code": "REFUSE_READER_ERROR",
+   "forbid_codes": [
+    "REFUSE_READER_MISMATCH_",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT"
+   ],
+   "inject": "reader_raise_typeerror",
+   "kind": "reader_error",
+   "require_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_KEYSET_MISSING"
+   ],
+   "row": "reader_raises_typeerror"
+  },
+  {
+   "expect_code": "REFUSE_EXECUTION_ERROR",
+   "forbid_codes": [
+    "REFUSE_READER_MISMATCH_",
+    "REFUSE_NOT_REACHED",
+    "REFUSE_READER_ERROR"
+   ],
+   "inject": "inject_execution_error",
+   "kind": "execution_error",
+   "require_codes": [
+    "REFUSE_EXECUTION_ERROR"
+   ],
+   "row": "execution_error_classification"
+  },
+  {
+   "expect_code": "REFUSE_KEYSET_DUPLICATE",
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_READER_MISMATCH_",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT"
+   ],
+   "inject": "duplicate_assignment_key",
+   "kind": "keyset_coverage",
+   "require_codes": [
+    "REFUSE_KEYSET_DUPLICATE"
+   ],
+   "row": "duplicated_key"
+  },
+  {
+   "expect_code": "REFUSE_KEYSET_EXTRA",
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT"
+   ],
+   "inject": "substitute_assignment_row",
+   "kind": "keyset_coverage",
+   "require_codes": [
+    "REFUSE_KEYSET_EXTRA",
+    "REFUSE_KEYSET_MISSING"
+   ],
+   "row": "substituted_key"
+  }
+ ],
+ "negatives": [
+  {
+   "assignment": "ACQUIRED_PRESSURE_GAIN_TRANSFORM|-",
+   "boundary": 2,
+   "branch": "ACQUIRED_PRESSURE_GAIN_TRANSFORM",
+   "context": "-",
+   "expected_pp": 21,
+   "expected_valid": true,
+   "label": "acquired-Pressure interrupt",
+   "member": "suicune",
+   "move": "surf",
+   "observed_pp": 22,
+   "observed_valid": true,
+   "readers": [
+    "own_moves",
+    "wire"
+   ],
+   "variant_id": "suicune-2-variant-2"
+  },
+  {
+   "assignment": "ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT|-",
+   "boundary": 1,
+   "branch": "ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT",
+   "context": "-",
+   "expected_pp": 22,
+   "expected_valid": true,
+   "label": "acquired-Pressure same-turn interrupt",
+   "member": "suicune",
+   "move": "surf",
+   "observed_pp": 23,
+   "observed_valid": true,
+   "readers": [
+    "own_moves",
+    "wire"
+   ],
+   "variant_id": "suicune-2-variant-2"
+  },
+  {
+   "assignment": "PURSUIT_SWITCH_PLAIN|-",
+   "boundary": 1,
+   "branch": "PURSUIT_SWITCH",
+   "context": "plain",
+   "expected_pp": 31,
+   "expected_valid": true,
+   "label": "Pursuit on a switching foe (plain)",
+   "member": "murkrow",
+   "move": "pursuit",
+   "observed_pp": null,
+   "observed_reason": "OWN_PP_MOVE_COST_UNAVAILABLE",
+   "observed_valid": false,
+   "readers": [
+    "own_moves",
+    "wire"
+   ],
+   "variant_id": "murkrow-2-variant-3"
+  },
+  {
+   "assignment": "PURSUIT_SWITCH_PRESSURE|-",
+   "boundary": 1,
+   "branch": "PURSUIT_SWITCH",
+   "context": "pressure",
+   "expected_pp": 30,
+   "expected_valid": true,
+   "label": "Pursuit on a switching foe (pressure)",
+   "member": "murkrow",
+   "move": "pursuit",
+   "observed_pp": null,
+   "observed_reason": "OWN_PP_MOVE_COST_UNAVAILABLE",
+   "observed_valid": false,
+   "readers": [
+    "own_moves",
+    "wire"
+   ],
+   "variant_id": "murkrow-2-variant-3"
+  },
+  {
+   "also_boundaries": [
+    3
+   ],
+   "assignment": "OWN_TRANSFORM_RECOPY|-",
+   "boundary": 2,
+   "branch": "OWN_TRANSFORM_RECOPY",
+   "copied_sequence": {
+    "boundary": 1,
+    "copied_pp_after": 3,
+    "copied_pp_before": 5,
+    "move": "transform",
+    "real_pp": 15
+   },
+   "context": "-",
+   "expected_pp": 15,
+   "expected_valid": true,
+   "label": "repeated Transform",
+   "member": "ditto",
+   "move": "transform",
+   "observed_pp": 3,
+   "observed_valid": true,
+   "readers": [
+    "own_moves",
+    "wire"
+   ],
+   "variant_id": "ditto-1-variant-1"
+  },
+  {
+   "also_boundaries": [
+    3,
+    4
+   ],
+   "assignment": "OWN_TRANSFORM_RECOPY_RESTORE|-",
+   "boundary": 2,
+   "branch": "OWN_TRANSFORM_RECOPY_RESTORE",
+   "copied_sequence": {
+    "boundary": 1,
+    "copied_pp_after": 4,
+    "copied_pp_before": 5,
+    "move": "transform",
+    "real_pp": 15
+   },
+   "context": "-",
+   "expected_pp": 15,
+   "expected_valid": true,
+   "label": "repeated Transform restoration",
+   "member": "ditto",
+   "move": "transform",
+   "observed_pp": 4,
+   "observed_valid": true,
+   "readers": [
+    "own_moves",
+    "wire"
+   ],
+   "variant_id": "ditto-1-variant-1"
+  }
+ ],
+ "schema": "pokezero.a2.source_guard_mutation_roster.v1"
+}
