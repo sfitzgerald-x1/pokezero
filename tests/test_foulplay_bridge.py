@@ -89,6 +89,17 @@ from pokezero.value_calibration import evaluate_value_calibration
 from _showdown_root import requires_showdown, showdown_root
 
 
+
+def _stand_in_checkout_revision(test):
+    """The policy-builder tests hand _build_policy a stand-in checkout path; its search guard reads the checkout's
+    revision with the refusing reader, so these tests give that reader the champion's revision for the stand-in."""
+    from pokezero.replay_rules import CHAMPION_REVISION
+
+    def read(root, *, context):
+        return CHAMPION_REVISION
+    return patch('pokezero.foulplay_bridge.require_checkout_simulator_revision', new=read)(test)
+
+
 class FoulPlayBridgeTest(unittest.TestCase):
     def test_local_server_disables_transport_keepalive_but_retains_protocol_deadlines(self) -> None:
         """A long valid FoulPlay calculation cannot lose to websockets' 20s default timeout."""
@@ -1572,6 +1583,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
         )
         self.assertIsNone(parsed_time_bounded.root_visit_budget)
 
+    @_stand_in_checkout_revision
     def test_build_policy_uses_full_action_default_opponent_candidate_reserve(self) -> None:
         class FakePolicy:
             def __init__(self, policy_id: str | None = None, **_: object) -> None:
@@ -1606,6 +1618,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
         self.assertEqual(policy.max_opponent_action_scenarios, 1)
         self.assertEqual(policy.start_override_samples_per_scenario, 1)
 
+    @_stand_in_checkout_revision
     def test_build_policy_binds_raw_checkpoint_provenance_not_value_leaf(self) -> None:
         class FakePolicy:
             def __init__(
@@ -1649,6 +1662,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
         self.assertEqual(policy.fallback_policy.checkpoint_path, str(raw_checkpoint.resolve()))
         self.assertEqual(policy.fallback_policy.weights_sha256, policy.weights_sha256)
 
+    @_stand_in_checkout_revision
     def test_build_policy_uses_separate_calibrated_value_model_and_relative_budget(self) -> None:
         class FakePolicy:
             def __init__(self, policy_id: str | None = None, **_: object) -> None:
@@ -1705,6 +1719,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
             {"selector_id": "fixed-extra-visits", "extra_visits": 24},
         )
 
+    @_stand_in_checkout_revision
     def test_build_policy_wires_belief_start_override_samples(self) -> None:
         class FakePolicy:
             def __init__(self, policy_id: str | None = None, **_: object) -> None:
@@ -1743,6 +1758,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
         self.assertEqual(policy.start_override_samples_per_scenario, 3)
         self.assertEqual(policy.max_opponent_action_scenarios, 1)
 
+    @_stand_in_checkout_revision
     def test_build_policy_hands_the_selection_knobs_to_the_search_config(self) -> None:
         """The last bridge-side link of the selection-tuning chain.
 
@@ -1798,6 +1814,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
         self.assertEqual(captured["config"].fpu_reduction, 0.2)
         self.assertEqual(captured["config"].model_world_workers, 2)
 
+    @_stand_in_checkout_revision
     def test_build_policy_leaves_the_selection_knobs_at_their_recorded_defaults(self) -> None:
         # The other half: an untuned cell must reach the crate as the search
         # every banked result was produced under -- flat 0.5 FPU, c_puct 1.4.
@@ -1842,6 +1859,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
         self.assertEqual(captured["config"].c_puct, 1.4)
         self.assertIsNone(captured["config"].fpu_reduction)
 
+    @_stand_in_checkout_revision
     def test_build_policy_makes_selector_shadow_fail_closed(self) -> None:
         """A bridge shadow read must refuse, never bank, a partial native root."""
         import pokezero.engine_search as engine_search
@@ -1887,6 +1905,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
         self.assertTrue(captured["config"].root_selector_shadow)
         self.assertTrue(captured["config"].strict_fallbacks)
 
+    @_stand_in_checkout_revision
     def test_build_policy_honors_no_fallback_for_engine_without_shadow(self) -> None:
         """The public no-fallback switch must reach the incumbent engine too."""
         import pokezero.engine_search as engine_search
