@@ -2031,8 +2031,12 @@ class EvaluatorBindingTests(unittest.TestCase):
         def load_factory(path, **kwargs):
             seen['kwargs'] = kwargs
             raise _Stop()
+        from pokezero import rulesets
         runtime = self.runtime(name=None)
-        verify, check, node = mock.Mock(), mock.Mock(), mock.Mock(return_value=json.dumps(dict(sha256='f' * 64)))
+        pinned_tree = rulesets.of(None, None).simulator_compiled_tree_sha256
+        runtime['showdown'] = dict(runtime['showdown'], commit=champion.showdown_revision,
+                                   compiled_tree_sha256=pinned_tree)
+        verify, check, node = mock.Mock(), mock.Mock(), mock.Mock(return_value=json.dumps(dict(sha256=pinned_tree)))
         source = mock.Mock()
         _preload()
         with contextlib.ExitStack() as stack:

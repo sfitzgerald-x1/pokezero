@@ -57,12 +57,10 @@ class LawFixture(unittest.TestCase):
         patch('pokezero.neural_policy.require_torch', return_value=torch).start()
         patch('pokezero.live_protocol_runtime._checkpoint_sha', return_value=contract.checkpoint_sha256).start()
         patch('pokezero.live_protocol_runtime._require_source').start()
-        from pokezero import live_protocol_actor
-        if hasattr(live_protocol_actor, 'require_contract_simulator_revision'):
-            # a tree that binds the reader to its simulator revision: the authored fixture root has no checkout
-            patch('pokezero.live_protocol_actor.require_contract_simulator_revision').start()
+        from _showdown_root import revision_showdown_root
+        showdown_root = self.enterContext(revision_showdown_root(contract.showdown_revision))
         config = runtime_fixtures.ControlledFoulPlayConfig(
-            checkpoint=Path('/authored-champion'), showdown_root=Path('/authored-source'), policy_mode='raw',
+            checkpoint=Path('/authored-champion'), showdown_root=showdown_root, policy_mode='raw',
             device='cpu', belief_set_source=True, allow_search_fallback=False, opponent_crash_retries=0,
             encoder_kind=kind, games=2)
         env = replace(env, showdown_root=config.showdown_root, node_binary=config.node_binary,
@@ -183,14 +181,15 @@ class ServingRefusalTests(unittest.TestCase):
         _, _, off_contract, off_env = self.fixture.factory(law=None)
         _, _, law_contract, law_env_config = self.fixture.factory(law=3)
         for contract, built_with, swapped in ((off_contract, off_env, 3), (law_contract, law_env_config, None)):
-            def backend(c, built_with=built_with, swapped=swapped, **identity):
-                value = PythonBackend(c, config=replace(built_with, set_belief_source=True), **identity)
-                value.env.config = law_env(value.env.config, swapped)
-                return value
-            actor = LiveProtocolActor(contract, backend_factory=backend,
-                                      policy_factory=lambda c: self.fail('no policy for a refused backend'))
-            with self.assertRaisesRegex(PythonLawNotThreaded, PYTHON_LAW_NOT_THREADED):
-                actor.begin_game(battle_id=f'authored-disagree-{swapped}', owner='p1', seed=0, stream_id=1)
+            with self.subTest(swapped=swapped):
+                def backend(c, built_with=built_with, swapped=swapped, **identity):
+                    value = PythonBackend(c, config=replace(built_with, set_belief_source=True), **identity)
+                    value.env.config = law_env(value.env.config, swapped)
+                    return value
+                actor = LiveProtocolActor(contract, backend_factory=backend,
+                                          policy_factory=lambda c: self.fail('no policy for a refused backend'))
+                with self.assertRaisesRegex(PythonLawNotThreaded, PYTHON_LAW_NOT_THREADED):
+                    actor.begin_game(battle_id=f'authored-disagree-{swapped}', owner='p1', seed=0, stream_id=1)
 
     def test_direct_construction_into_an_actor_refuses_by_name(self):
         _, _, contract, env = self.fixture.factory(law=3)
@@ -203,17 +202,18 @@ class ServingRefusalTests(unittest.TestCase):
 
     def test_handing_the_reference_product_to_an_actor_refuses(self):
         for law in (None, 3):
-            _, _, contract, env = self.fixture.factory(law=law)
-            actor = LiveProtocolActor(
-                contract,
-                backend_factory=lambda c, **identity: PythonReferenceBackend(
-                    c, config=replace(env, set_belief_source=True), **identity),
-                policy_factory=lambda c: self.fail('no policy is built for a refused backend'))
-            with self.assertRaisesRegex(PythonLawNotThreaded, 'reference-only Python view cannot serve'):
-                actor.begin_game(battle_id=f'authored-reference-actor-{law}', owner='p1', seed=0, stream_id=1)
-            with self.assertRaisesRegex(PythonLawNotThreaded, 'reference-only'):
-                require_servable_backend(contract, PythonReferenceBackend.__new__(PythonReferenceBackend),
-                                         context='direct')
+            with self.subTest(law=law):
+                _, _, contract, env = self.fixture.factory(law=law)
+                actor = LiveProtocolActor(
+                    contract,
+                    backend_factory=lambda c, **identity: PythonReferenceBackend(
+                        c, config=replace(env, set_belief_source=True), **identity),
+                    policy_factory=lambda c: self.fail('no policy is built for a refused backend'))
+                with self.assertRaisesRegex(PythonLawNotThreaded, 'reference-only Python view cannot serve'):
+                    actor.begin_game(battle_id=f'authored-reference-actor-{law}', owner='p1', seed=0, stream_id=1)
+                with self.assertRaisesRegex(PythonLawNotThreaded, 'reference-only'):
+                    require_servable_backend(contract, PythonReferenceBackend.__new__(PythonReferenceBackend),
+                                             context='direct')
 
 
 class EncoderChokePointTests(unittest.TestCase):
