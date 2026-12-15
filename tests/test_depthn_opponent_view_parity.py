@@ -110,8 +110,8 @@ class TrueStartTests(unittest.TestCase):
 
     def test_the_kernel_seed_is_the_samplers_own(self):
         root = public_root(());detached = SimpleNamespace(source_binding_sha256='b', address=SimpleNamespace(stream=5, frame=3, owner=0))
-        source = SimpleNamespace(binding_sha256='b', original=None)
-        with patch.object(pw, '_carried_root', lambda root, detached, lines, metadata: detached), \
+        source = SimpleNamespace(binding_sha256='b', original=SimpleNamespace(universes={}))   # a bound source with no sets
+        with patch.object(pw, '_carried_root', lambda public, detached, lines, metadata, *, pressure_species: detached), \
                 patch.object(pw, '_gen3_randbat_belief_start_override_result', return_value=(None, 'test')):
             made = pw.sample(root, detached, lines=('x',), catalog=None, source=source, metadata={}, config=None, battle_id='b', seed=20261103, count=8)
         self.assertEqual([w.kernel_seed for w in made.worlds], [P.kernel_seed(root, detached, ('x',), 20261103, i) for i in range(8)])
@@ -136,9 +136,9 @@ class TrueStartTests(unittest.TestCase):
         moved[at] = moved[at] + '|[miss]'
         self.assertNotEqual(pw.game_lines_sha256(moved), game)
         root = public_root(());detached = SimpleNamespace(source_binding_sha256='b', address=SimpleNamespace(stream=5, frame=3, owner=0))
-        source = SimpleNamespace(binding_sha256='b', original=None)
+        source = SimpleNamespace(binding_sha256='b', original=SimpleNamespace(universes={}))   # a bound source with no sets
         def seeds(xs):
-            with patch.object(pw, '_carried_root', lambda root, detached, lines, metadata: detached), \
+            with patch.object(pw, '_carried_root', lambda public, detached, lines, metadata, *, pressure_species: detached), \
                     patch.object(pw, '_gen3_randbat_belief_start_override_result', return_value=(None, 'test')):
                 made = pw.sample(root, detached, lines=tuple(xs), catalog=None, source=source, metadata={}, config=None,
                     battle_id='b', seed=20261103, count=16)
@@ -159,8 +159,8 @@ class TrueStartTests(unittest.TestCase):
         def true_start(*arguments):
             seen['start_arguments'] = arguments
             return start, dict(reason=None)
-        def carried_root(r, d, lines, metadata, *, pressure_species):
-            return ('carried', r, d, tuple(lines), metadata, pressure_species)
+        def carried_root(public, detached, lines, metadata, *, pressure_species):
+            return ('carried', public, detached, tuple(lines), metadata, pressure_species)
         # The stand-in keeps the real carry's signature, so a call the real one would refuse is refused here too.
         import inspect
         self.assertEqual(inspect.signature(carried_root).parameters.keys(), inspect.signature(pw._carried_root).parameters.keys())
