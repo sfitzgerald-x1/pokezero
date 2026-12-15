@@ -34,6 +34,7 @@ import unittest
 
 from pokezero import replay_rules as rr
 from tests import replay_rule_search as rs
+from tests import replay_rule_guard_exceptions as guard_exceptions
 from tests import replay_rule_witness as witness
 
 ROOT = rs.ROOT
@@ -697,7 +698,9 @@ class EnrolmentTests(unittest.TestCase):
                 continue                        # the pending part removes it; its witness names the case
             if pair[1].startswith('tests/') and ((row is not None and row[0] == AUDIT) or pair[1] in _test_oracles()):
                 continue                        # a test oracle that states each revision's expectation by name
+            if not (v := guard_exceptions.exempt_findings(pair[1], result().texts[pair[1]], v, _declared_landed())): continue
             findings[pair] = v
+        guard_exceptions.require_exact_sites(result().texts, _declared_landed())
         self.assertEqual(findings, {})
 
     def test_no_ungated_reference_sleep_restoration_consumers(self):
