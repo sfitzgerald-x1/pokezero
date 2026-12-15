@@ -140,6 +140,8 @@ def _npz_views(shard, step, seat):
 
 def compare_row(row, shard, lawdep, f):
     """Re-run D/W (no exclusion) and P/W (route-specific exclusion) on the rebuilt views."""
+    from . import a2_anchors
+    from . import a2_evaluate_directed as D
     from .a2_python_view import compare_PW
     from .observation_parity_gate import first_diffs
     route = row['route']
@@ -158,13 +160,16 @@ def compare_row(row, shard, lawdep, f):
     except (KeyError, S.SchemaError) as error:
         f.fail('VIEW_MISSING' if isinstance(error, KeyError) else error.code, where, f'W {error}')
         return
-    if route in ('declared', 'literal_L3'):
-        _, n_dw = first_diffs(d, w)
+    dw_shapes_ok = D.check_view_coverage_and_semantics(row, d, w, None, lawdep, f)
+    if route in ('declared', 'literal_L3') and dw_shapes_ok:
+        diffs_dw, n_dw = first_diffs(d, w)
         if row['dw'] is None or row['dw']['n_diffs'] != n_dw:
             f.fail('DW_COUNT_MISMATCH', where,
                    f"row {None if row['dw'] is None else row['dw']['n_diffs']}, recomputed {n_dw}")
         if n_dw:
-            f.fail('DW_DIFFERENCE', where, n_dw)
+            gaps = a2_anchors.standing_gaps_for_diff(diffs_dw[0], readers=('D', 'W')) if diffs_dw else ()
+            gap_tag = f" [standing_gaps={','.join(gaps)}]" if gaps else ''
+            f.fail('DW_DIFFERENCE', where, f'{n_dw}{gap_tag}')
     if route not in ('declared', 'custom_P'):
         return
     try:
@@ -172,15 +177,24 @@ def compare_row(row, shard, lawdep, f):
     except (KeyError, S.SchemaError) as error:
         f.fail('VIEW_MISSING' if isinstance(error, KeyError) else error.code, where, f'P {error}')
         return
+    p_shapes_ok = D.check_view_coverage_and_semantics(row, None, None, p, lawdep, f)
+    if not (dw_shapes_ok and p_shapes_ok):
+        return
     p['admitted'] = True
     w23 = dict(w, admitted=True)
-    diffs = compare_PW(p, w23)
+    try:
+        diffs = compare_PW(p, w23)
+    except ValueError as error:
+        f.fail('COMPARISON_CELL_OMITTED', where, f'P/W shape mismatch: {error}')
+        return
     kept = [x for x in diffs if not _excluded(x, lawdep)]
     excluded = len(diffs) - len(kept)
     if row['pw'] is None or row['pw']['n_diffs'] != len(kept) or row['pw']['excluded'] != excluded:
         f.fail('PW_COUNT_MISMATCH', where, f"row {row['pw']}, recomputed {len(kept)} kept {excluded} excluded")
     if kept:
-        f.fail('PW_DIFFERENCE', where, kept[0])
+        gaps = a2_anchors.standing_gaps_for_diff(kept[0], readers=('P', 'W'))
+        gap_tag = f" [standing_gaps={','.join(gaps)}]" if gaps else ''
+        f.fail('PW_DIFFERENCE', where, f'{kept[0]}{gap_tag}')
 
 
 def _excluded(diff, lawdep):
@@ -204,9 +218,9 @@ def load_cells(path):
     return REG.parse_exclusion_cells(doc)
 
 
-def check_anchors(run, boundaries, manifest_path, capabilities_path, f):
+def check_anchors(run, boundaries, manifest_path, capabilities_path, f, *, recomputed_out=None):
     """The anchors re-evaluated offline from the bound boundaries must equal the runner's rows, every anchored cell ok."""
-    from . import a2_anchors, a2_manifest
+    from . import a2_anchors, a2_evaluate_directed as D, a2_manifest
     manifest = a2_manifest.load(manifest_path)
     capabilities = json.loads(Path(capabilities_path).read_text())
     by_source = {}
@@ -216,7 +230,11 @@ def check_anchors(run, boundaries, manifest_path, capabilities_path, f):
     for source, items in by_source.items():
         recomputed += a2_anchors.replay(items, manifest, capabilities=capabilities,
                                         own_pp_readers=a2_anchors.app.own_pp_readers_from(manifest), source=source)
+    if recomputed_out is not None:
+        recomputed_out.extend(recomputed)
     written = [S.loads(line) for line in _lines(run / 'anchors.jsonl') if line.strip()]
+
+    D.check_anchors_strict(recomputed, written, f)
 
     def key(r):
         return json.dumps({k: r.get(k) for k in sorted(r) if k not in ('seconds',)}, sort_keys=True, default=str)
@@ -228,15 +246,46 @@ def check_anchors(run, boundaries, manifest_path, capabilities_path, f):
     for r in recomputed:
         if r.get('status') not in ('ok', 'excluded', 'UNANCHORED_SIMULATOR', 'NOT_REPRESENTED', 'omitted') \
                 and r.get('schema') == 'pokezero.a2.anchor.v1':
-            f.fail('ANCHOR_FAILED', f"{r.get('case')}/{r.get('step')}", json.dumps(r, default=str))
+            gaps = a2_anchors.standing_gaps_for_anchor(r)
+            gap_tag = f" [standing_gaps={','.join(gaps)}]" if gaps else ''
+            f.fail('ANCHOR_FAILED', f"{r.get('case')}/{r.get('step')}", f'{json.dumps(r, default=str)}{gap_tag}')
     return len(recomputed)
 
 
-def evaluate_run_evidence(run, *, lawdep_cells, manifest, capabilities, f=None, allow_qualifying_flag=False):
-    """Run every per-run evidence check (seal, strict schema, accounting, comparisons, anchors) into `f`.
+def evaluate_run_evidence(
+    run,
+    *,
+    lawdep_cells,
+    manifest,
+    capabilities,
+    f=None,
+    allow_qualifying_flag=False,
+    reg_manifest=None,
+    expected_units=None,
+    expected_route=None,
+    expected_exec_id=None,
+    consumed_registration=None,
+    require_consumed=False,
+    w_equivalence_dir=None,
+    w_equivalence_seal_sha256=None,
+    require_w_equivalence=False,
+    bound_games=None,
+    expected_scripts=None,
+    require_games=False,
+    require_ledgers=False,
+    directed_floors=None,
+    control_signature=None,
+    control_evidence=None,
+    control_counterpart=None,
+):
+    """Run every per-run evidence check (seal, strict schema, accounting, boundary sequence, Stage 1 / ledgers,
+    comparisons, anchors, recomputed activations & hazards, optional verifier wiring, directed floors, and
+    negative-control signatures) into `f`.
 
     Returns (stats, parsed_dict_or_None). Never grants PASS_QUALIFYING; verdict resolution goes through `a2_counted`.
     """
+    from . import a2_evaluate_directed as D
+
     run = Path(run)
     f = Findings() if f is None else f
     seal_rec, files = _check_seal_record(run, f)
@@ -306,17 +355,145 @@ def evaluate_run_evidence(run, *, lawdep_cells, manifest, capabilities, f=None, 
                 stats['terminal'] += cls == 'TERMINAL'
     for name in by_unit:
         f.fail('ROWS_WITHOUT_UNIT', name)
-    stats['anchors'] = check_anchors(run, boundaries, manifest, capabilities, f)
-    parsed = dict(seal=seal_rec, files=files, run_doc=run_doc, rows=rows, units=units, boundaries=boundaries)
+
+    # Exact ordered boundary sequence, closed status tables, and driver transcript reconciliation (ER §3).
+    games_by_unit = D.check_boundary_sequence_and_transcript(
+        run, units, rows, boundaries, run_doc, f,
+        counted=allow_qualifying_flag,
+        bound_games=bound_games,
+        expected_scripts=expected_scripts,
+        require_games=require_games,
+    )
+
+    # Independent Stage 1 and ingestion/reconciliation ledger checks (ER §3, Design v2 §7).
+    ledgers_by_coord = D.check_stage1_and_ledgers(
+        run, units, rows, boundaries, f,
+        require_ledgers=require_ledgers,
+        games_by_unit=games_by_unit,
+    )
+
+    # Offline simulator anchor replay + strict coordinate-joined value verification.
+    recomputed_anchors = []
+    stats['anchors'] = check_anchors(run, boundaries, manifest, capabilities, f, recomputed_out=recomputed_anchors)
+
+    # Recomputed activations & hazards (cells 117/118) from rebuilt views over eligible clean population only.
+    derived = D.recompute_activations_and_hazards(
+        run, units, rows, boundaries, run_doc, manifest, f,
+        ledgers_by_coord=ledgers_by_coord,
+    )
+    stats['recomputed_activations'] = len(derived['first_activations'])
+    stats['hazard_compared'] = derived['hazards']['compared_decisions']
+
+    # Registration-bound verifier wiring: consumed.json/.jsonl and W-construction equivalence.
+    has_consumed_files = (run / 'consumed.json').exists() or (run / 'consumed.jsonl').exists()
+    if consumed_registration is not None or require_consumed or has_consumed_files:
+        D.verify_consumed_bound(
+            run,
+            expected_units=expected_units,
+            expected_route=expected_route,
+            consumed_registration=consumed_registration,
+            findings=f,
+            reg_manifest=reg_manifest,
+            expected_exec_id=expected_exec_id,
+            sealed_files=files,
+        )
+    if w_equivalence_dir is not None or require_w_equivalence:
+        D.verify_w_equivalence_bound(
+            w_equivalence_dir,
+            run_dir=run,
+            expected_units=expected_units,
+            findings=f,
+            reg_manifest=reg_manifest,
+            expected_seal_sha256=w_equivalence_seal_sha256,
+            expected_exec_id=expected_exec_id,
+        )
+
+    # Directed floors bound to their required discriminating observation.
+    floor_results = None
+    if directed_floors is not None:
+        floor_results = D.check_directed_floors(
+            directed_floors,
+            derived=derived,
+            units=units,
+            rows=rows,
+            recomputed_anchors=recomputed_anchors,
+            run_doc=run_doc,
+            findings=f,
+        )
+
+    # Negative-control exact signature verification.
+    if control_signature is not None:
+        ev = control_evidence if control_evidence is not None else {
+            'kind': run_doc.get('kind'),
+            'route': run_doc.get('route'),
+            'injection': {'name': run_doc.get('fault') or run_doc.get('corrupt'), 'applied': bool(run_doc.get('fault') or run_doc.get('corrupt'))},
+            'units': units,
+            'rows': rows,
+            'events': [],
+        }
+        D.check_control_signature(
+            control_signature, ev, findings=f, reg_manifest=reg_manifest, counterpart=control_counterpart,
+        )
+
+    parsed = dict(
+        seal=seal_rec, files=files, run_doc=run_doc, rows=rows, units=units, boundaries=boundaries,
+        games=games_by_unit, ledgers_by_coord=ledgers_by_coord, recomputed_anchors=recomputed_anchors,
+        derived=derived, directed_floors=floor_results,
+    )
     return stats, parsed
 
 
-def evaluate(run, *, lawdep_cells, manifest, capabilities, development_subset):
+def evaluate(
+    run,
+    *,
+    lawdep_cells,
+    manifest,
+    capabilities,
+    development_subset,
+    reg_manifest=None,
+    expected_units=None,
+    expected_route=None,
+    expected_exec_id=None,
+    consumed_registration=None,
+    require_consumed=False,
+    w_equivalence_dir=None,
+    w_equivalence_seal_sha256=None,
+    require_w_equivalence=False,
+    bound_games=None,
+    expected_scripts=None,
+    require_games=False,
+    require_ledgers=False,
+    directed_floors=None,
+    control_signature=None,
+    control_evidence=None,
+    control_counterpart=None,
+):
     from . import a2_counted
     f = Findings()
     stats, parsed = evaluate_run_evidence(
-        run, lawdep_cells=lawdep_cells, manifest=manifest, capabilities=capabilities,
-        f=f, allow_qualifying_flag=False,
+        run,
+        lawdep_cells=lawdep_cells,
+        manifest=manifest,
+        capabilities=capabilities,
+        f=f,
+        allow_qualifying_flag=False,
+        reg_manifest=reg_manifest,
+        expected_units=expected_units,
+        expected_route=expected_route,
+        expected_exec_id=expected_exec_id,
+        consumed_registration=consumed_registration,
+        require_consumed=require_consumed,
+        w_equivalence_dir=w_equivalence_dir,
+        w_equivalence_seal_sha256=w_equivalence_seal_sha256,
+        require_w_equivalence=require_w_equivalence,
+        bound_games=bound_games,
+        expected_scripts=expected_scripts,
+        require_games=require_games,
+        require_ledgers=require_ledgers,
+        directed_floors=directed_floors,
+        control_signature=control_signature,
+        control_evidence=control_evidence,
+        control_counterpart=control_counterpart,
     )
     if parsed is None:
         return 'FAIL', f.items, stats
@@ -331,9 +508,28 @@ def main(argv=None):
     p.add_argument('--capabilities', required=True)
     p.add_argument('--development-subset', default=None, help='the registered development subset id (dev only)')
     p.add_argument('--findings-out', default=None, help='write EVERY finding here (JSONL), uncut')
+    p.add_argument('--consumed-registration', default=None, help='registered consumed-check JSON (bound by sha256)')
+    p.add_argument('--w-equivalence-dir', default=None, help='sealed W-construction equivalence output directory')
+    p.add_argument('--w-equivalence-seal-sha256', default=None, help='registered W-equivalence seal sha256')
+    p.add_argument('--expected-unit', action='append', default=None, help='expected unit id from registration')
+    p.add_argument('--expected-route', default=None, help='expected route from registration')
+    p.add_argument('--require-games', action='store_true')
+    p.add_argument('--require-ledgers', action='store_true')
     a = p.parse_args(argv)
-    verdict, findings, stats = evaluate(a.run, lawdep_cells=a.lawdep_cells, manifest=a.manifest,
-                                        capabilities=a.capabilities, development_subset=a.development_subset)
+    verdict, findings, stats = evaluate(
+        a.run,
+        lawdep_cells=a.lawdep_cells,
+        manifest=a.manifest,
+        capabilities=a.capabilities,
+        development_subset=a.development_subset,
+        expected_units=a.expected_unit,
+        expected_route=a.expected_route,
+        consumed_registration=a.consumed_registration,
+        w_equivalence_dir=a.w_equivalence_dir,
+        w_equivalence_seal_sha256=a.w_equivalence_seal_sha256,
+        require_games=a.require_games,
+        require_ledgers=a.require_ledgers,
+    )
     if a.findings_out:
         with open(a.findings_out, 'w') as fh:
             for item in findings:
