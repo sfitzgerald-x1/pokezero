@@ -705,6 +705,8 @@ def _match(item, step, job, result, roles):
         _, role, mv, ctx, copied = step
         if e['k'] != 'pay' or not _mon_is(e['mon'], roles, role) or e['move'] != _canon(_move_of(mv, job)):
             return False
+        if e.get('surcharge_of'):        # a surcharge deduction is never the ordinary payment (event schema v2)
+            return False
         if bool(e['copied']) != bool(copied):
             return False
         if not e.get('paid') or e['paid'] < 1:

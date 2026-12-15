@@ -32,6 +32,7 @@ def identity(row, name=None):
 def battle(events, log, boundaries, choices=()):
     return {'sets': {'p1': [identity(ROW_OURS)], 'p2': [identity(ROW_FOE)]}, 'events': events, 'log': log,
             'boundaries': boundaries, 'choices': list(choices), 'errors': [], 'lines': [], 'raw_lines': [], 'seed': [1, 2, 3, 4],
+            'tweaks': [],
             'trace': trace(events, log, boundaries)}
 
 
