@@ -446,6 +446,20 @@ EXPECTED_RAISING_WIRE_ROWS = (
     ('truant_state', 'gpu_engine/phase_d_protocol_world.py'),
 )
 
+# The raising wire rows whose successor leg is a closed upstream refusal: exactly this reviewed pair and record.
+EXPECTED_CLOSED_UPSTREAM_REFUSAL_ROWS = {
+    ('truant_state', 'gpu_engine/phase_d_protocol_world.py'): {
+        'origin': 'gpu_engine.phase_d_live_worlds.from_b2',
+        'guard': ('if encoder_pin is not None or (admitted is source) != (world_pin is None) or '
+                  '(world_pin is not None and bind_joint_root):'),
+        'refusal': 'gpu_engine.phase_d_live_worlds.Refusal',
+        'reason': 'PUBLIC_SOURCE_BINDING_DIFFERS',
+        'set_source': 'sets-24c80eef',
+        'successor_fold': 'not executed',
+        'kernel_evidence': 'tests.test_replay_rule_kernel_witnesses.KernelWitnessTests.test_truant_state',
+    },
+}
+
 # The fields allowed a coincident disposition. A change to this list is a reviewed change.
 EXPECTED_COINCIDENT_FIELDS = ('phazing_switch_in',)
 
@@ -2419,30 +2433,32 @@ NON_EVIDENCE_COMPARISONS = {
         (1766, 'frame.f_code is producer_code'),
         (1768, "event == 'return'"),
         (1768, 'frame in frames'),
-        (2997, "event == 'call'"),
-        (2998, 'code is route_code'),
-        (3001, 'code is sampler_code'),
-        (3003, 'code is ref_gen_code'),
-        (3005, 'code is scen_gen_code'),
-        (3007, 'code is proposal_code'),
-        (3009, 'code is site_code'),
-        (3012, 'ep is not None'),
-        (3014, 'len(ep) > 0'),
-        (3018, 'code is mat_code'),
-        (3025, 'code is guard_code'),
-        (3033, 'code in restore_codes'),
-        (3040, 'cur_mat is not None'),
-        (3040, 'cur_mat in mat_guarded_frames'),
-        (3041, 'cur_mat is not None'),
-        (3043, "event == 'return'"),
-        (3044, 'proposal_stack[-1][0] is frame'),
-        (3046, 'len(arg) >= 1'),
-        (3047, 'assignments is not None'),
-        (3049, 'mat_active[-1] is frame'),
-        (3051, 'gen_stack[-1][1] is frame'),
-        (3053, 'sampler_active[-1] is frame'),
-        (3055, 'frame in guard_owner'),
-        (3057, 'route_active[-1] is frame'),
+        (2533, "event == 'call'"),
+        (2533, 'frame.f_code in watched'),
+        (3063, "event == 'call'"),
+        (3064, 'code is route_code'),
+        (3067, 'code is sampler_code'),
+        (3069, 'code is ref_gen_code'),
+        (3071, 'code is scen_gen_code'),
+        (3073, 'code is proposal_code'),
+        (3075, 'code is site_code'),
+        (3078, 'ep is not None'),
+        (3080, 'len(ep) > 0'),
+        (3084, 'code is mat_code'),
+        (3091, 'code is guard_code'),
+        (3099, 'code in restore_codes'),
+        (3106, 'cur_mat is not None'),
+        (3106, 'cur_mat in mat_guarded_frames'),
+        (3107, 'cur_mat is not None'),
+        (3109, "event == 'return'"),
+        (3110, 'proposal_stack[-1][0] is frame'),
+        (3112, 'len(arg) >= 1'),
+        (3113, 'assignments is not None'),
+        (3115, 'mat_active[-1] is frame'),
+        (3117, 'gen_stack[-1][1] is frame'),
+        (3119, 'sampler_active[-1] is frame'),
+        (3121, 'frame in guard_owner'),
+        (3123, 'route_active[-1] is frame'),
     )),
     'matches': ('catalog presence check for adapter-carried counter producer binding', (
         (1662, 'cat is not None'),
@@ -2637,7 +2653,7 @@ NON_EVIDENCE_COMPARISONS = {
         (2434, 'tb is not None'),
         (2435, 'tb.tb_frame.f_code is code'),
     )),
-    '_wire_end_to_end': ('listed rows, site paths, argument shapes, revision set, refusal presence and frame identity', (
+    '_wire_end_to_end': ('listed rows, site paths, argument shapes, revision set, refusal presence and frame identity, and the closed upstream refusal dispatch', (
         (2445, "(field, site) not in tuple(getattr(table, 'RAISING_WIRE_ROWS', ()))"),
         (2448, '_module_path(fn) != site'),
         (2448, '_module_path(up) != upstream'),
@@ -2647,248 +2663,271 @@ NON_EVIDENCE_COMPARISONS = {
         (2459, 'set(records) != set(rr.DESCRIBED_REVISIONS)'),
         (2463, 'set(expected) != set(rr.DESCRIBED_REVISIONS)'),
         (2468, 'refusals[r] is None'),
-        (2487, 'refusals[r] is not None'),
-        (2490, 'raised is None'),
-        (2493, 'frame is None'),
-        (2493, 'f is frame'),
-        (2494, "binding_kind == 'record'"),
-        (2498, 'raised is not None'),
+        (2474, 'closed is not None'),
+        (2474, 'refusals[r] is not None'),
+        (2492, 'refusals[r] is not None'),
+        (2495, 'raised is None'),
+        (2498, 'frame is None'),
+        (2498, 'f is frame'),
+        (2499, "binding_kind == 'record'"),
+        (2503, 'raised is not None'),
     )),
     '_refusal_at_successor_only': ('revision ids and refusal presence', (
-        (2512, 'r != rr.CHAMPION_REVISION'),
-        (2513, 'refusals[successor] is None'),
-        (2513, 'refusals[rr.CHAMPION_REVISION] is not None'),
+        (2578, 'r != rr.CHAMPION_REVISION'),
+        (2579, 'refusals[successor] is None'),
+        (2579, 'refusals[rr.CHAMPION_REVISION] is not None'),
     )),
     '_raised_in': ('traceback frames by code identity', (
-        (2521, 'tb is not None'),
-        (2522, 'tb.tb_frame.f_code is code'),
+        (2587, 'tb is not None'),
+        (2588, 'tb.tb_frame.f_code is code'),
     )),
     '_check_refusal': ('the exception type', (
-        (2533, 'type(error) is not error_type'),
+        (2599, 'type(error) is not error_type'),
     )),
     '_wire': ('site paths, revision set, listed rows, WIRE_DIRECT_SPECS static/binding parameter pinning and outcome kinds', (
-        (2542, '_module_path(fn) != site'),
-        (2542, '_module_path(up) != upstream'),
-        (2545, 'decision_view is not None'),
-        (2547, 'set(expected) != set(rr.DESCRIBED_REVISIONS)'),
-        (2552, 'refusals[r] is None'),
-        (2556, "(field, site) not in tuple(getattr(table, 'RAISING_WIRE_ROWS', ()))"),
-        (2565, 'build_static is not None'),
-        (2565, 'build_binding is not None'),
-        (2568, '(field, site) not in direct_specs'),
-        (2571, 'scenario is None'),
-        (2571, 'sha256 is None'),
-        (2574, "direct_recording.get('field') != field"),
-        (2577, 'build_static is not None'),
-        (2585, 'pname not in up_allowed'),
-        (2587, 'pname in upstream_kwargs'),
-        (2587, 'pname == rules_kwarg'),
-        (2592, 'pname not in site_allowed'),
-        (2594, 'pname in kwargs'),
-        (2594, 'pname == decision'),
-        (2598, 'build_binding is not None'),
-        (2614, 'refusals[r] is None'),
-        (2620, 'refusals[r] is not None'),
-        (2626, 'site_binding_builder is not None'),
-        (2632, 'bname not in allowed_site_bindings'),
-        (2634, 'bname in kw_base'),
-        (2634, 'bname == decision'),
-        (2647, "_snapshot_static(val, f'{site}:up:{pname}') != static_snaps_before[f'up:{pname}']"),
-        (2650, "_snapshot_static(val, f'{site}:site:{pname}') != static_snaps_before[f'site:{pname}']"),
-        (2652, "observed[r][0] == 'value'"),
-        (2653, 'len(values) == 2'),
-        (2657, "kind == 'value'"),
-        (2659, "observed[r][0] == 'value'"),
-        (2660, 'len(outputs) == 2'),
+        (2608, '_module_path(fn) != site'),
+        (2608, '_module_path(up) != upstream'),
+        (2611, 'decision_view is not None'),
+        (2613, 'set(expected) != set(rr.DESCRIBED_REVISIONS)'),
+        (2618, 'refusals[r] is None'),
+        (2622, "(field, site) not in tuple(getattr(table, 'RAISING_WIRE_ROWS', ()))"),
+        (2631, 'build_static is not None'),
+        (2631, 'build_binding is not None'),
+        (2634, '(field, site) not in direct_specs'),
+        (2637, 'scenario is None'),
+        (2637, 'sha256 is None'),
+        (2640, "direct_recording.get('field') != field"),
+        (2643, 'build_static is not None'),
+        (2651, 'pname not in up_allowed'),
+        (2653, 'pname in upstream_kwargs'),
+        (2653, 'pname == rules_kwarg'),
+        (2658, 'pname not in site_allowed'),
+        (2660, 'pname in kwargs'),
+        (2660, 'pname == decision'),
+        (2664, 'build_binding is not None'),
+        (2680, 'refusals[r] is None'),
+        (2686, 'refusals[r] is not None'),
+        (2692, 'site_binding_builder is not None'),
+        (2698, 'bname not in allowed_site_bindings'),
+        (2700, 'bname in kw_base'),
+        (2700, 'bname == decision'),
+        (2713, "_snapshot_static(val, f'{site}:up:{pname}') != static_snaps_before[f'up:{pname}']"),
+        (2716, "_snapshot_static(val, f'{site}:site:{pname}') != static_snaps_before[f'site:{pname}']"),
+        (2718, "observed[r][0] == 'value'"),
+        (2719, 'len(values) == 2'),
+        (2723, "kind == 'value'"),
+        (2725, "observed[r][0] == 'value'"),
+        (2726, 'len(outputs) == 2'),
     )),
     '_derive_possession_control': ('exact scalar type dispatch for flipping the possession leaf', (
-        (2685, 'type(current) is _np().bool_'),
+        (2751, 'type(current) is _np().bool_'),
     )),
     '_engine_global': ('pinned inventory lookup, engine revision, callable paths, arity, scenario field, observer bounds and static identity/digest revalidation', (
-        (2716, '(field, site) not in rows'),
-        (2719, 'r != rr.CHAMPION_REVISION'),
-        (2720, 'rr.ENGINE_REVISION != successor'),
-        (2725, "_module_path(up) != spec['upstream']"),
-        (2725, '_module_path(fn) != site'),
-        (2727, 'len(inspect.signature(up).parameters) == 0'),
-        (2740, "recording.get('field') != field"),
-        (2748, 'set(records) != set(rr.DESCRIBED_REVISIONS)'),
-        (2755, 'key in entry'),
-        (2774, "up_bound.arguments.get('initial') is True"),
-        (2777, 'use_arg is not None'),
-        (2792, 'type(pre_item) is str'),
-        (2806, 'observed_trackers.error is not None'),
-        (2829, 'obs_sides is not None'),
-        (2831, 'obs_arr.size == 0'),
-        (2831, 'int(x) in (0, 1)'),
-        (2833, 'type(member_slot) is tuple'),
-        (2833, 'len(member_slot) == 3'),
-        (2835, 'int(obs_arr[b_idx]) != 1 - int(side_idx)'),
-        (2846, 'carry_slot in skw'),
-        (2851, 'ebound.arguments[carry_slot] is not pub'),
-        (2854, 'sp in ebound.arguments'),
-        (2859, 'p != carry_slot'),
-        (2859, 'p not in static_params'),
-        (2863, 'sp in ebound.arguments'),
-        (2865, 'after != static_snaps_before[sp][label]'),
-        (2872, "'item_held' not in got"),
-        (2883, "static_objs[sp]['december'] is not static_objs[sp]['control']"),
-        (2885, "static_snaps_before[sp]['december'] != static_snaps_after[sp]['control']"),
-        (2897, "'revealed_item' in results['december']"),
-        (2897, "'revealed_item' in results['control']"),
-        (2898, "'revealed_item' not in results['december']"),
-        (2898, "'revealed_item' not in results['control']"),
+        (2782, '(field, site) not in rows'),
+        (2785, 'r != rr.CHAMPION_REVISION'),
+        (2786, 'rr.ENGINE_REVISION != successor'),
+        (2791, "_module_path(up) != spec['upstream']"),
+        (2791, '_module_path(fn) != site'),
+        (2793, 'len(inspect.signature(up).parameters) == 0'),
+        (2806, "recording.get('field') != field"),
+        (2814, 'set(records) != set(rr.DESCRIBED_REVISIONS)'),
+        (2821, 'key in entry'),
+        (2840, "up_bound.arguments.get('initial') is True"),
+        (2843, 'use_arg is not None'),
+        (2858, 'type(pre_item) is str'),
+        (2872, 'observed_trackers.error is not None'),
+        (2895, 'obs_sides is not None'),
+        (2897, 'obs_arr.size == 0'),
+        (2897, 'int(x) in (0, 1)'),
+        (2899, 'type(member_slot) is tuple'),
+        (2899, 'len(member_slot) == 3'),
+        (2901, 'int(obs_arr[b_idx]) != 1 - int(side_idx)'),
+        (2912, 'carry_slot in skw'),
+        (2917, 'ebound.arguments[carry_slot] is not pub'),
+        (2920, 'sp in ebound.arguments'),
+        (2925, 'p != carry_slot'),
+        (2925, 'p not in static_params'),
+        (2929, 'sp in ebound.arguments'),
+        (2931, 'after != static_snaps_before[sp][label]'),
+        (2938, "'item_held' not in got"),
+        (2949, "static_objs[sp]['december'] is not static_objs[sp]['control']"),
+        (2951, "static_snaps_before[sp]['december'] != static_snaps_after[sp]['control']"),
+        (2963, "'revealed_item' in results['december']"),
+        (2963, "'revealed_item' in results['control']"),
+        (2964, "'revealed_item' not in results['december']"),
+        (2964, "'revealed_item' not in results['control']"),
     )),
     '_is_exempt_sampling_payload': ('exact key-set, type string, int seed and event_type checks for pre-materialization sampling generators', (
-        (2965, "gen_kind == 'scenario_generate_team'"),
-        (2966, "keys == {'type', 'seed'}"),
-        (2966, "payload.get('type') == 'scenario_generate_team'"),
-        (2967, "type(payload.get('seed')) is int"),
-        (2967, "event_type == 'scenario_team_generated'"),
-        (2968, "gen_kind == 'reference_generate_set'"),
-        (2970, "keys == {'type', 'seed', 'species'}"),
-        (2970, "payload.get('type') == 'reference_generate_set'"),
-        (2971, "type(payload.get('seed')) is int"),
-        (2971, 'type(sp) is str'),
-        (2972, "event_type == 'reference_set_generated'"),
+        (3031, "gen_kind == 'scenario_generate_team'"),
+        (3032, "keys == {'type', 'seed'}"),
+        (3032, "payload.get('type') == 'scenario_generate_team'"),
+        (3033, "type(payload.get('seed')) is int"),
+        (3033, "event_type == 'scenario_team_generated'"),
+        (3034, "gen_kind == 'reference_generate_set'"),
+        (3036, "keys == {'type', 'seed', 'species'}"),
+        (3036, "payload.get('type') == 'reference_generate_set'"),
+        (3037, "type(payload.get('seed')) is int"),
+        (3037, 'type(sp) is str'),
+        (3038, "event_type == 'reference_set_generated'"),
     )),
     '_april_guarded': ('listed row, production targets, site path, callable distinctness, opt-ins, refusal keys, revision sets, per-materialization guard and payload checks and frame identity', (
-        (3079, "(field, site) not in tuple(getattr(table, 'APRIL_ONLY_GUARDED_ROWS', ()))"),
-        (3081, '(field, site) in APRIL_GUARDED_TARGETS'),
-        (3083, '(route_callable, materialization_callable, guard_callable) != expected_targets'),
-        (3086, '(field, site) in APRIL_GUARDED_SAMPLER_TARGETS'),
-        (3088, '(sampler_callable, tuple(sampling_generator_callables)) != expected_sampler'),
-        (3090, 'len(tuple(sampling_generator_callables)) != 2'),
-        (3093, '_module_path(site_fn) != site'),
-        (3104, 'len({route_fn.__code__, mat_fn.__code__, guard_fn.__code__}) != 3'),
-        (3106, 'tuple(opt_ins) != APRIL_GUARDED_OPT_INS'),
-        (3108, 'set(april_expected) != set(APRIL_GUARDED_OPT_INS)'),
-        (3112, 'set(refusals) != set(APRIL_GUARDED_OPT_INS)'),
-        (3118, 'set(entry) != refusal_combos'),
-        (3123, 'parsed is None'),
-        (3132, "recording.get('field') != field"),
-        (3143, 'combo not in opt_cases'),
-        (3160, "opt == 'reference_rest_sleep'"),
-        (3161, 'rest_flag is not True'),
-        (3161, 'joint_arg is not None'),
-        (3165, 'rest_flag is not False'),
-        (3165, 'joint_arg is None'),
-        (3175, 'len(matching_guard) != len(guard_calls)'),
-        (3177, "combo == 'april_april'"),
-        (3178, 'raised is not None'),
-        (3182, 'mframe in guarded_mats'),
-        (3193, "pay.get('type') in _FORBIDDEN_RESTORE_TYPES"),
-        (3195, "pay.get('type') != 'materialize'"),
-        (3196, 'k in pay'),
-        (3200, "opt == 'reference_joint_sleep'"),
-        (3217, "pay.get('type') == 'materialize'"),
-        (3222, "mev != 'materialized'"),
-        (3225, "opt == 'reference_rest_sleep'"),
-        (3226, "mpay.get('referenceRestSleep') is not True"),
-        (3226, "mpay.get('referenceJointSleep') is not None"),
-        (3230, "mpay.get('referenceRestSleep') is not False"),
-        (3230, "mpay.get('referenceJointSleep') is None"),
-        (3243, 'raised is None'),
-        (3248, 'frame is None'),
-        (3248, 'f is frame'),
-        (3251, "combo == 'source_mismatch'"),
+        (3145, "(field, site) not in tuple(getattr(table, 'APRIL_ONLY_GUARDED_ROWS', ()))"),
+        (3147, '(field, site) in APRIL_GUARDED_TARGETS'),
+        (3149, '(route_callable, materialization_callable, guard_callable) != expected_targets'),
+        (3152, '(field, site) in APRIL_GUARDED_SAMPLER_TARGETS'),
+        (3154, '(sampler_callable, tuple(sampling_generator_callables)) != expected_sampler'),
+        (3156, 'len(tuple(sampling_generator_callables)) != 2'),
+        (3159, '_module_path(site_fn) != site'),
+        (3170, 'len({route_fn.__code__, mat_fn.__code__, guard_fn.__code__}) != 3'),
+        (3172, 'tuple(opt_ins) != APRIL_GUARDED_OPT_INS'),
+        (3174, 'set(april_expected) != set(APRIL_GUARDED_OPT_INS)'),
+        (3178, 'set(refusals) != set(APRIL_GUARDED_OPT_INS)'),
+        (3184, 'set(entry) != refusal_combos'),
+        (3189, 'parsed is None'),
+        (3198, "recording.get('field') != field"),
+        (3209, 'combo not in opt_cases'),
+        (3226, "opt == 'reference_rest_sleep'"),
+        (3227, 'rest_flag is not True'),
+        (3227, 'joint_arg is not None'),
+        (3231, 'rest_flag is not False'),
+        (3231, 'joint_arg is None'),
+        (3241, 'len(matching_guard) != len(guard_calls)'),
+        (3243, "combo == 'april_april'"),
+        (3244, 'raised is not None'),
+        (3248, 'mframe in guarded_mats'),
+        (3259, "pay.get('type') in _FORBIDDEN_RESTORE_TYPES"),
+        (3261, "pay.get('type') != 'materialize'"),
+        (3262, 'k in pay'),
+        (3266, "opt == 'reference_joint_sleep'"),
+        (3283, "pay.get('type') == 'materialize'"),
+        (3288, "mev != 'materialized'"),
+        (3291, "opt == 'reference_rest_sleep'"),
+        (3292, "mpay.get('referenceRestSleep') is not True"),
+        (3292, "mpay.get('referenceJointSleep') is not None"),
+        (3296, "mpay.get('referenceRestSleep') is not False"),
+        (3296, "mpay.get('referenceJointSleep') is None"),
+        (3309, 'raised is None'),
+        (3314, 'frame is None'),
+        (3314, 'f is frame'),
+        (3317, "combo == 'source_mismatch'"),
     )),
     'closed_inventory_roster': ('default table check', (
-        (3257, 'table is None'),
+        (3323, 'table is None'),
     )),
     'preflight_closed_inventories': ('roster coverage, inventory dispatch, static identity/digest revalidation, fresh Root identity checks and parameter presence checks', (
-        (3285, 'table is None'),
-        (3289, 'given_roster != expected_roster'),
-        (3310, 'set(rev_inputs) != {rev_a, rev_b}'),
-        (3313, "inv == 'WIRE_ROUTE_ROWS'"),
-        (3314, "inv == 'WIRE_DIRECT_SPECS'"),
-        (3315, "inv == 'ENGINE_GLOBAL_ROWS'"),
-        (3338, 'frp is not None'),
-        (3338, "frp in entry.get('fresh_roots', {})"),
-        (3341, 'r1 is r2'),
-        (3360, 'rev_a in by_rev'),
-        (3360, 'rev_b in by_rev'),
-        (3361, 'by_rev[rev_a] is not by_rev[rev_b]'),
-        (3366, 'after_a != static_before[sp][rev_a]'),
-        (3366, 'after_b != static_before[sp][rev_b]'),
-        (3375, 'type(k) is str'),
-        (3392, 'type(va) is dict'),
-        (3394, 'type(vb) is dict'),
-        (3399, 'dp not in da'),
-        (3399, 'dp not in db'),
-        (3408, "spec.get('mode') == 'pair'"),
-        (3412, 'frp is not None'),
-        (3412, 'dpath[0] == frp'),
+        (3353, 'table is None'),
+        (3357, 'given_roster != expected_roster'),
+        (3378, 'set(rev_inputs) != {rev_a, rev_b}'),
+        (3381, "inv == 'WIRE_ROUTE_ROWS'"),
+        (3382, "inv == 'WIRE_DIRECT_SPECS'"),
+        (3383, "inv == 'ENGINE_GLOBAL_ROWS'"),
+        (3385, "inv == 'CLOSED_UPSTREAM_REFUSAL_ROWS'"),
+        (3407, 'frp is not None'),
+        (3407, "frp in entry.get('fresh_roots', {})"),
+        (3410, 'r1 is r2'),
+        (3429, 'rev_a in by_rev'),
+        (3429, 'rev_b in by_rev'),
+        (3430, 'by_rev[rev_a] is not by_rev[rev_b]'),
+        (3435, 'after_a != static_before[sp][rev_a]'),
+        (3435, 'after_b != static_before[sp][rev_b]'),
+        (3444, 'type(k) is str'),
+        (3461, 'type(va) is dict'),
+        (3463, 'type(vb) is dict'),
+        (3468, 'dp not in da'),
+        (3468, 'dp not in db'),
+        (3477, "spec.get('mode') == 'pair'"),
+        (3481, 'frp is not None'),
+        (3481, 'dpath[0] == frp'),
     )),
     '_refusal_expected': ('the refusal spec shape', (
-        (3424, "'raises' in value"),
-        (3426, "set(value) != {'raises', 'match'}"),
-        (3426, "type(value['raises']) is not str"),
-        (3426, "type(value['match']) is not str"),
+        (3493, "'raises' in value"),
+        (3495, "set(value) != {'raises', 'match'}"),
+        (3495, "type(value['raises']) is not str"),
+        (3495, "type(value['match']) is not str"),
     )),
     '_discover': ('wrapper identity', (
-        (3459, 'function is wrapper'),
+        (3528, 'function is wrapper'),
     )),
     'snapshot_before_mutation': ('type dispatch for detached pre-mutation census snapshots', (
-        (3473, 'value is None'),
-        (3473, 'type(value) in (bool, int, float, str)'),
-        (3482, 'type(k) is not str'),
-        (3490, 'type(value) is list'),
-        (3492, 'type(value) is tuple'),
+        (3542, 'value is None'),
+        (3542, 'type(value) in (bool, int, float, str)'),
+        (3551, 'type(k) is not str'),
+        (3559, 'type(value) is list'),
+        (3561, 'type(value) is tuple'),
     )),
     '_v4_showdown_column_name': ('pokezero.showdown V4 column index lookup', (
-        (3500, "kind == 'numeric'"),
-        (3502, 'type(getattr(sd, name)) is int'),
-        (3504, 'int(sd.v4_numeric_index(getattr(sd, name))) == index'),
-        (3508, "kind == 'categorical'"),
-        (3510, 'getattr(sd, name) == index'),
+        (3569, "kind == 'numeric'"),
+        (3571, 'type(getattr(sd, name)) is int'),
+        (3573, 'int(sd.v4_numeric_index(getattr(sd, name))) == index'),
+        (3577, "kind == 'categorical'"),
+        (3579, 'getattr(sd, name) == index'),
     )),
     'diff_structure_snapshots': ('structural type/shape/dtype/tag dispatch and changed-coordinate enumeration for the kept census guard (scalars delegate to same())', (
-        (3519, 'out is None'),
-        (3521, 'snap_a is snap_b'),
-        (3523, 'type(snap_a) is not type(snap_b)'),
-        (3529, 'snap_a.shape != snap_b.shape'),
-        (3529, 'snap_a.dtype != snap_b.dtype'),
-        (3533, 'snap_a.size == 0'),
-        (3535, 'snap_a != snap_b'),
-        (3539, "'_b2_root_inputs' in path"),
-        (3539, "path[-1] == 'numeric_features'"),
-        (3544, 'type(snap_a) is tuple'),
-        (3544, "snap_a[0] in ('__map__', '__nt__', '__dc__')"),
-        (3546, 'tag != snap_b[0]'),
-        (3546, "tag != '__map__'"),
-        (3546, 'snap_a[1] != snap_b[1]'),
-        (3552, 'ka != kb'),
-        (3558, 'type(snap_a) is tuple'),
-        (3558, "snap_a[0] in ('__list__', '__tuple__')"),
-        (3559, 'snap_a[0] != snap_b[0]'),
-        (3563, 'len(sa) != len(sb)'),
-        (3569, 'type(snap_a) is tuple'),
-        (3569, "snap_a[0] in ('__rng__', '__obj__')"),
-        (3570, 'snap_a != snap_b'),
-        (3573, 'type(snap_a) in (bool, int, float, str)'),
+        (3588, 'out is None'),
+        (3590, 'snap_a is snap_b'),
+        (3592, 'type(snap_a) is not type(snap_b)'),
+        (3598, 'snap_a.shape != snap_b.shape'),
+        (3598, 'snap_a.dtype != snap_b.dtype'),
+        (3602, 'snap_a.size == 0'),
+        (3604, 'snap_a != snap_b'),
+        (3608, "'_b2_root_inputs' in path"),
+        (3608, "path[-1] == 'numeric_features'"),
+        (3613, 'type(snap_a) is tuple'),
+        (3613, "snap_a[0] in ('__map__', '__nt__', '__dc__')"),
+        (3615, 'tag != snap_b[0]'),
+        (3615, "tag != '__map__'"),
+        (3615, 'snap_a[1] != snap_b[1]'),
+        (3621, 'ka != kb'),
+        (3627, 'type(snap_a) is tuple'),
+        (3627, "snap_a[0] in ('__list__', '__tuple__')"),
+        (3628, 'snap_a[0] != snap_b[0]'),
+        (3632, 'len(sa) != len(sb)'),
+        (3638, 'type(snap_a) is tuple'),
+        (3638, "snap_a[0] in ('__rng__', '__obj__')"),
+        (3639, 'snap_a != snap_b'),
+        (3642, 'type(snap_a) in (bool, int, float, str)'),
     )),
     'check_difference_census': ('kept census guard checks for site coverage, worker errors, separate sections, explicit projected_view_diffs, class admission, metadata changes and approved coordinates', (
-        (3594, "'error_rc' in entry"),
-        (3597, 'section not in entry'),
-        (3604, 'path not in admitted'),
-        (3608, 'dclass not in CENSUS_DIFF_CLASSES'),
-        (3608, "dclass == 'unrelated'"),
-        (3610, "diff.get('kind') == 'array_meta_diff'"),
-        (3612, "dclass == 'binding_or_schema'"),
-        (3613, "'projected_view_diffs' not in entry"),
-        (3617, "diff.get('kind') == 'array_diff'"),
-        (3619, "'approved_coords' in rule"),
-        (3621, 'c not in approved'),
-        (3624, "'max_changed_coords' in rule"),
-        (3624, "len(coords) > rule['max_changed_coords']"),
+        (3663, "'error_rc' in entry"),
+        (3666, 'section not in entry'),
+        (3673, 'path not in admitted'),
+        (3677, 'dclass not in CENSUS_DIFF_CLASSES'),
+        (3677, "dclass == 'unrelated'"),
+        (3679, "diff.get('kind') == 'array_meta_diff'"),
+        (3681, "dclass == 'binding_or_schema'"),
+        (3682, "'projected_view_diffs' not in entry"),
+        (3686, "diff.get('kind') == 'array_diff'"),
+        (3688, "'approved_coords' in rule"),
+        (3690, 'c not in approved'),
+        (3693, "'max_changed_coords' in rule"),
+        (3693, "len(coords) > rule['max_changed_coords']"),
     )),
     'run_roster': ('roster ids and wrapper identity', (
-        (3640, 'len(set(listed)) != len(listed)'),
-        (3641, 'listed.count(t) > 1'),
-        (3644, 'e[0] in found'),
-        (3660, '(t, wrapper) in EXECUTED'),
-        (3660, 't not in bad'),
+        (3709, 'len(set(listed)) != len(listed)'),
+        (3710, 'listed.count(t) > 1'),
+        (3713, 'e[0] in found'),
+        (3729, '(t, wrapper) in EXECUTED'),
+        (3729, 't not in bad'),
+    )),
+    '_closed_upstream_refusal': ('the closed row shape, the expected refusal against the row, construction success, the refusal type and reason, the raising frame and guard line, the verified pin and the encoder revision', (
+        (2523, 'type(closed) is not dict'),
+        (2523, 'set(closed) != CLOSED_REFUSAL_KEYS'),
+        (2527, 'error_type is not refusal_type'),
+        (2527, "reason != closed['reason']"),
+        (2545, 'raised is None'),
+        (2550, 'type(raised) is not refusal_type'),
+        (2550, "raised.args != (closed['reason'],)"),
+        (2554, 'last is not None'),
+        (2554, 'last.tb_next is not None'),
+        (2556, 'last is None'),
+        (2556, 'last.tb_frame.f_code is not origin.__code__'),
+        (2560, '1 <= index < len(lines)'),
+        (2560, "lines[index - 1].strip() != closed['guard']"),
+        (2566, 'type(pin) is not world_source.WorldPin'),
+        (2566, 'pin.verified is not world_source._SEAL'),
+        (2567, "pin.name != closed['set_source']"),
+        (2571, 'adapter is None'),
+        (2571, 'v4_encoder.catalog_rules(adapter.catalog).revision != revision'),
     )),
 }
 
@@ -4950,6 +4989,105 @@ class ReferenceSleepConsumerScanTests(unittest.TestCase):
                 self.assertIn(path, problems)
 
 
+
+# ---- the closed upstream refusal path: mutation negatives on authored origin/site/upstream callables ---------------
+
+class _ClosedRefusalProbe(Exception):
+    """An authored refusal type for the closed-path negatives."""
+
+
+def _closed_probe_origin(adapter, encoder_pin, mode):
+    """An authored origin with an earlier same-named check and the decisive guard."""
+    if mode == 'earlier':
+        raise _ClosedRefusalProbe('PROBE_KIND')
+    if encoder_pin is not None or mode == 'never':
+        raise _ClosedRefusalProbe('PROBE_KIND')
+    return 'built'
+
+
+def _closed_probe_site(*args, **kwargs):
+    return None
+
+
+def _closed_probe_upstream(*args, **kwargs):
+    return None
+
+
+class ClosedUpstreamRefusalPathTests(_Isolated):
+    """The closed path credits only the row's exact refusal, at its origin's decisive guard, before the site or
+    upstream runs, on a verified pin and this revision's encoder; every other outcome fails the witness."""
+
+    SPEC = {
+        'origin': f'{__name__}._closed_probe_origin',
+        'guard': "if encoder_pin is not None or mode == 'never':",
+        'refusal': f'{__name__}._ClosedRefusalProbe',
+        'reason': 'PROBE_KIND',
+        'set_source': 'sets-24c80eef',
+        'successor_fold': 'not executed',
+        'kernel_evidence': 'tests.test_replay_rule_kernel_witnesses.KernelWitnessTests.test_truant_state',
+    }
+
+    def run_path(self, build, spec=None, refusal=None):
+        from types import SimpleNamespace as NS
+        return witness._closed_upstream_refusal(
+            'probe-site', rr.SUCCESSOR_REVISION, dict(spec or self.SPEC), build, {}, _closed_probe_site,
+            _closed_probe_upstream, refusal or (_ClosedRefusalProbe, 'PROBE_KIND'))
+
+    def pinned(self, name='sets-24c80eef', sealed=True):
+        from gpu_engine import search_world_source as world_source
+        pin = world_source.WorldPin(name, 'a' * 64, 'b' * 64, 'c' * 64, None, 'd' * 64, 'model.json', 'e' * 64)
+        if sealed:
+            object.__setattr__(pin, 'verified', world_source._SEAL)
+        return pin
+
+    def test_unexpected_success_fails(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'construction succeeded'):
+            self.run_path(lambda inputs: _closed_probe_origin(None, None, 'ok'))
+
+    def test_a_refusal_from_an_earlier_same_named_check_fails(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'another guard'):
+            self.run_path(lambda inputs: _closed_probe_origin(None, self.pinned(), 'earlier'))
+
+    def test_a_refusal_raised_outside_the_origin_fails(self):
+        def elsewhere(inputs):
+            raise _ClosedRefusalProbe('PROBE_KIND')
+        with self.assertRaisesRegex(witness.WitnessError, 'was not raised in'):
+            self.run_path(elsewhere)
+
+    def test_another_type_or_reason_fails(self):
+        def other_reason(inputs):
+            raise _ClosedRefusalProbe('OTHER_KIND')
+        with self.assertRaisesRegex(witness.WitnessError, 'not the closed refusal'):
+            self.run_path(other_reason)
+        with self.assertRaisesRegex(witness.WitnessError, 'not the closed row'):
+            self.run_path(lambda inputs: None, refusal=(ValueError, 'PROBE_KIND'))
+
+    def test_entering_the_site_or_upstream_fails(self):
+        def enters(inputs):
+            _closed_probe_site()
+            _closed_probe_origin(None, self.pinned(), 'never')
+        with self.assertRaisesRegex(witness.WitnessError, 'ran before the refusal'):
+            self.run_path(enters)
+
+    def test_an_unverified_or_substituted_source_fails(self):
+        from types import SimpleNamespace as NS
+        for pin in (self.pinned(name='another-pin'), self.pinned(sealed=False), NS(name='sets-24c80eef')):
+            with self.subTest(pin=type(pin).__name__), \
+                    self.assertRaisesRegex(witness.WitnessError, 'not the verified'):
+                self.run_path(lambda inputs, pin=pin: _closed_probe_origin(None, pin, 'x'))
+
+    def test_another_revisions_encoder_fails(self):
+        from types import SimpleNamespace as NS
+        from unittest import mock
+        from gpu_engine import v4_encoder
+        with mock.patch.object(v4_encoder, 'catalog_rules', lambda catalog: NS(revision=rr.CHAMPION_REVISION)):
+            with self.assertRaisesRegex(witness.WitnessError, "not this revision"):
+                self.run_path(lambda inputs: _closed_probe_origin(NS(catalog=None), self.pinned(), 'x'))
+
+    def test_a_malformed_closed_row_fails(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'names exactly'):
+            self.run_path(lambda inputs: None, spec=dict(self.SPEC, extra=1))
+
 class V12InventoryAndCommonEnforcementTests(_Isolated):
     """Pinned closed inventories, landed-site checks and roster wrapper attribution for all four new dispatch paths."""
 
@@ -4961,6 +5099,9 @@ class V12InventoryAndCommonEnforcementTests(_Isolated):
         self.assertEqual(_projection_rows(), EXPECTED_REVISION_INVARIANT_PROJECTION_ROWS)
         self.assertEqual(_april_guarded_rows(), EXPECTED_APRIL_ONLY_GUARDED_ROWS)
         self.assertEqual(tuple(getattr(table, 'RAISING_WIRE_ROWS', ())), EXPECTED_RAISING_WIRE_ROWS)
+        self.assertEqual(dict(getattr(table, 'CLOSED_UPSTREAM_REFUSAL_ROWS', {})), EXPECTED_CLOSED_UPSTREAM_REFUSAL_ROWS)
+        # a closed row is a raising row first; the closed inventory never widens RAISING_WIRE_ROWS
+        self.assertLessEqual(set(EXPECTED_CLOSED_UPSTREAM_REFUSAL_ROWS), set(EXPECTED_RAISING_WIRE_ROWS))
         self.assertEqual(_revision_invariant_rows(), EXPECTED_REVISION_INVARIANT_ROWS)
 
     def test_shared_file_rule_constant_allowed_only_for_enrolled_reads_field(self):
@@ -6538,6 +6679,7 @@ class ClosedInventoryPreflightTests(_Isolated):
             ('REVISION_INVARIANT_PROJECTION_ROWS', 'sleep_skipped_time_refund', 'src/pokezero/showdown.py'): proj_entry,
             ('APRIL_ONLY_GUARDED_ROWS', 'sleep_skipped_time_refund', 'src/pokezero/mcts_eval/reference_sleep.py'): ag_entry,
             ('RAISING_WIRE_ROWS', 'truant_state', 'gpu_engine/phase_d_protocol_world.py'): truant_entry,
+            ('CLOSED_UPSTREAM_REFUSAL_ROWS', 'truant_state', 'gpu_engine/phase_d_protocol_world.py'): truant_entry,
             ('REVISION_INVARIANT_ROWS', 'hazard_ko_source_cleanup', 'gpu_engine/phase_d_protocol_world.py'): inv_pw,
             ('REVISION_INVARIANT_ROWS', 'hazard_ko_source_cleanup', 'gpu_engine/engine_device_public_hooks.py'): inv_hooks,
         }

@@ -2470,6 +2470,11 @@ def _wire_end_to_end(site, callable, upstream, upstream_callable, field, decisio
     for r in rr.DESCRIBED_REVISIONS:
         binding = _derive_binding(r, binding_kind)
         _nonempty(records[r].get('inputs'), f'{site}: the recorded input at {r[:8]}')
+        closed = getattr(table, 'CLOSED_UPSTREAM_REFUSAL_ROWS', {}).get((field, site))
+        if closed is not None and refusals[r] is not None:
+            # Only this row's successor leg: its site is unreachable there, refused at its own admission.
+            _closed_upstream_refusal(site, r, closed, builder, copy.deepcopy(records[r]['inputs']), fn, up, refusals[r])
+            continue
         built = builder(copy.deepcopy(records[r]['inputs']))
         if not isinstance(built, dict) or not (built.get('args') or built.get('kwargs')):
             raise WitnessError(f'{site}: the builder gives no input at {r[:8]}')
@@ -2504,6 +2509,67 @@ def _wire_end_to_end(site, callable, upstream, upstream_callable, field, decisio
             if not same(got, expected[r], f'{site}: the site\'s output at {r[:8]}'):
                 raise WitnessError(f'{site}: at {r[:8]} the site gives {got!r}, expected {expected[r]!r}')
 
+
+
+CLOSED_REFUSAL_KEYS = frozenset({'origin', 'guard', 'refusal', 'reason', 'set_source', 'successor_fold', 'kernel_evidence'})
+
+
+def _closed_upstream_refusal(site, revision, closed, builder, inputs, fn, up, refusal):
+    """The successor leg of a CLOSED_UPSTREAM_REFUSAL_ROWS row, checked: the builder constructs the row's declared
+    successor inputs (a contract at this revision, its verified bound source) and the site's own admission refuses by
+    the row's exact refusal, raised in the row's origin function by the row's guard, before the site or its upstream is
+    entered. A successful construction, any entry into the site or upstream, another type or reason, another origin, a
+    different guard, an unverified or substituted source, or inputs at another revision fail the witness."""
+    if type(closed) is not dict or set(closed) != CLOSED_REFUSAL_KEYS:
+        raise WitnessError(f'{site}: a closed upstream refusal row names exactly {sorted(CLOSED_REFUSAL_KEYS)}')
+    error_type, reason = refusal
+    origin, refusal_type = resolve(closed['origin']), resolve(closed['refusal'])
+    if error_type is not refusal_type or reason != closed['reason']:
+        raise WitnessError(f'{site}: at {revision[:8]} the expected refusal is not the closed row\'s refusal')
+    watched = {fn.__code__: fn.__name__, up.__code__: up.__name__}
+    entered = []
+
+    def profile(frame, event, arg):
+        if event == 'call' and frame.f_code in watched:
+            entered.append(watched[frame.f_code])
+
+    previous = sys.getprofile()
+    sys.setprofile(profile)
+    raised = None
+    try:
+        builder(inputs)
+    except Exception as error:                           # noqa: BLE001 - the consequence under test
+        raised = error
+    finally:
+        sys.setprofile(previous)
+    if raised is None:
+        raise WitnessError(f'{site}: at {revision[:8]} the successor construction succeeded; the closed refusal no '
+                           f'longer holds')
+    if entered:
+        raise WitnessError(f'{site}: at {revision[:8]} {entered} ran before the refusal') from raised
+    if type(raised) is not refusal_type or raised.args != (closed['reason'],):
+        raise WitnessError(f'{site}: at {revision[:8]} the path raises {type(raised).__name__}{raised.args!r}, not '
+                           f'the closed refusal') from raised
+    last = raised.__traceback__
+    while last is not None and last.tb_next is not None:
+        last = last.tb_next
+    if last is None or last.tb_frame.f_code is not origin.__code__:
+        raise WitnessError(f'{site}: at {revision[:8]} the refusal was not raised in {closed["origin"]}') from raised
+    lines, start = inspect.getsourcelines(origin)
+    index = last.tb_lineno - start
+    if not 1 <= index < len(lines) or lines[index - 1].strip() != closed['guard']:
+        raise WitnessError(f'{site}: at {revision[:8]} the refusal was raised by another guard of '
+                           f'{closed["origin"]}') from raised
+    from gpu_engine import search_world_source as world_source, v4_encoder
+    local = last.tb_frame.f_locals
+    pin = local.get('encoder_pin')
+    if (type(pin) is not world_source.WorldPin or pin.verified is not world_source._SEAL
+            or pin.name != closed['set_source']):
+        raise WitnessError(f'{site}: at {revision[:8]} the refused source is not the verified {closed["set_source"]} '
+                           f'pin') from raised
+    adapter = local.get('adapter')
+    if adapter is None or v4_encoder.catalog_rules(adapter.catalog).revision != revision:
+        raise WitnessError(f'{site}: at {revision[:8]} the refused encoder is not this revision\'s') from raised
 
 def _refusal_at_successor_only(site, expected):
     """{revision: (exception type, reason) or None}; a refusal is allowed only at the successor, with a value at the
@@ -3269,6 +3335,8 @@ def closed_inventory_roster(table=None):
         roster.add(('APRIL_ONLY_GUARDED_ROWS', pair[0], pair[1]))
     for pair in getattr(table, 'RAISING_WIRE_ROWS', ()):
         roster.add(('RAISING_WIRE_ROWS', pair[0], pair[1]))
+    for pair in getattr(table, 'CLOSED_UPSTREAM_REFUSAL_ROWS', {}):
+        roster.add(('CLOSED_UPSTREAM_REFUSAL_ROWS', pair[0], pair[1]))
     for pair in getattr(table, 'REVISION_INVARIANT_ROWS', ()):
         roster.add(('REVISION_INVARIANT_ROWS', pair[0], pair[1]))
     return frozenset(roster)
@@ -3313,7 +3381,8 @@ def preflight_closed_inventories(samples, *, table=None):
         spec = (getattr(table, 'WIRE_ROUTE_ROWS', {}).get((field, site)) if inv == 'WIRE_ROUTE_ROWS'
                 else getattr(table, 'WIRE_DIRECT_SPECS', {}).get((field, site)) if inv == 'WIRE_DIRECT_SPECS'
                 else getattr(table, 'ENGINE_GLOBAL_ROWS', {}).get((field, site)) if inv == 'ENGINE_GLOBAL_ROWS'
-                else {})
+                else getattr(table, 'CLOSED_UPSTREAM_REFUSAL_ROWS', {}).get((field, site))
+                if inv == 'CLOSED_UPSTREAM_REFUSAL_ROWS' else {})
         static_objs = {}
         static_before = {}
         dyn_snaps = {rev_a: {}, rev_b: {}}

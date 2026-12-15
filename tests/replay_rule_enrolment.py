@@ -988,6 +988,25 @@ RAISING_WIRE_ROWS = (
     ('truant_state', 'gpu_engine/phase_d_protocol_world.py'),
 )
 
+# Raising wire-fold rows whose successor leg is a CLOSED UPSTREAM REFUSAL: no production route reaches the site at the
+# successor revision, and the site's own admission refuses, by name, before its mapper or upstream runs. Exactly this
+# pair, reviewed: a December contract declares its set source, and B2 (phase_d_live_worlds.from_b2) admits only the
+# default encoder source, so the declared December world is refused at from_b2's encoder-pin admission. The helper
+# dispatches only that leg to its checked refusal path (tests/replay_rule_witness.py, _closed_upstream_refusal); the
+# successor fold is not executed, and the successor's decision is witnessed by the row's kernel evidence.
+CLOSED_UPSTREAM_REFUSAL_ROWS = {
+    ('truant_state', 'gpu_engine/phase_d_protocol_world.py'): {
+        'origin': 'gpu_engine.phase_d_live_worlds.from_b2',
+        'guard': ('if encoder_pin is not None or (admitted is source) != (world_pin is None) or '
+                  '(world_pin is not None and bind_joint_root):'),
+        'refusal': 'gpu_engine.phase_d_live_worlds.Refusal',
+        'reason': 'PUBLIC_SOURCE_BINDING_DIFFERS',
+        'set_source': 'sets-24c80eef',
+        'successor_fold': 'not executed',
+        'kernel_evidence': 'tests.test_replay_rule_kernel_witnesses.KernelWitnessTests.test_truant_state',
+    },
+}
+
 # Wire-fold rows allowed to use the non-raising production-route mode: a closed, reviewed inventory pinning the
 # production fold/encode/consumer callables, reserved handoff slot, parameter roles ('binding', 'static', 'dynamic'),
 # decision leaves, nested binding paths, optional April-absent paths and site-specific consequence key.
