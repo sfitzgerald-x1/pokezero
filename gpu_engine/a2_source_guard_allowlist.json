@@ -15,6 +15,19 @@
    ],
    "id": "aerialace",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "any target: its targets include the foe, so a Pressure foe adds one charge; 'any' in singles: the foe",
    "signature_sha256": "302d4259d7b144ba346718875c14c2513a24952af64e322c08d9ac3fc9410ef0",
    "verdict": "SUPPORTED"
@@ -32,6 +45,19 @@
    ],
    "id": "agility",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_SELF"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
    "signature_sha256": "a4eabd833c1ce8024b2c05d967e98bc102dc314c8db358a736d90931c4eaf926",
    "verdict": "SUPPORTED"
@@ -52,6 +78,19 @@
    ],
    "id": "aromatherapy",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_ALLYTEAM"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "allyTeam target: ally-team: targets are the user and allies only, never a Pressure charge",
    "signature_sha256": "789069a9491bbd765ca039f3d632ed2ee3a0fa966ade4e8cd43e233763646f0d",
    "verdict": "SUPPORTED"
@@ -67,6 +106,23 @@
    ],
    "id": "batonpass",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "SELF_EXIT_BATONPASS"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "closure": "ATTRACT_SOURCE_BATON_PASS",
+     "kind": "closed"
+    }
+   ],
    "reason": "self switch: self-targeted (no Pressure charge), then the replacement with the real row reorder and the [from] Baton Pass switch line",
    "signature_sha256": "7fe7e06e727df46c8288bd02dcaf2bf255d6c754ec65b0593ed0fa50097ed3fb",
    "verdict": "SUPPORTED"
@@ -85,6 +141,31 @@
    ],
    "id": "bellydrum",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_SELF"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_PRESSURE",
+     "template": "PAID_BUT_FAILED"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_PLAIN",
+     "template": "PAID_BUT_FAILED"
+    }
+   ],
    "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge; fails after payment below half HP",
    "signature_sha256": "ff0d6700d6d993d01148e9031e4e0cd3be525ce44eb93e5311140be6b1631f56",
    "verdict": "SUPPORTED"
@@ -106,6 +187,31 @@
    ],
    "id": "bodyslam",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PRESSURE",
+     "template": "FAILED_BEFORE_PAYMENT"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PLAIN",
+     "template": "FAILED_BEFORE_PAYMENT"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; its paralysis secondary can stop our move before payment (cant par)",
    "signature_sha256": "479aad8efca548140713f35cd43707c8846163968463333e52c0fa4d95e2c9b2",
    "verdict": "SUPPORTED"
@@ -125,6 +231,19 @@
    ],
    "id": "bonemerang",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "a2e02a2a17cf81dfbb99e3a3116bcfe9d922bff62f79305fc50ed0e35d96baf2",
    "verdict": "SUPPORTED"
@@ -144,6 +263,19 @@
    ],
    "id": "brickbreak",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "2bdff074062bf222bbafc6bfa6398c66a69a7789dfed2cf34ac056b46d5c3dec",
    "verdict": "SUPPORTED"
@@ -161,6 +293,19 @@
    ],
    "id": "bulkup",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_SELF"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
    "signature_sha256": "8a5e732c3be20f24637c54d484be7b7f01712c5658029d0728a150e647441843",
    "verdict": "SUPPORTED"
@@ -178,6 +323,19 @@
    ],
    "id": "calmmind",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_SELF"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
    "signature_sha256": "c7db4d3dd18bcac69069f55195616ae906edad8a8dc2643a3f6a96e08c897ff3",
    "verdict": "SUPPORTED"
@@ -197,6 +355,19 @@
    ],
    "id": "charm",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "5cdaa8605d97d134457160028fb452fd88edd1f1bf10ecac1a39be8ae596f931",
    "verdict": "SUPPORTED"
@@ -218,6 +389,31 @@
    ],
    "id": "counter",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_PRESSURE",
+     "template": "PAID_BUT_FAILED"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_PLAIN",
+     "template": "PAID_BUT_FAILED"
+    }
+   ],
    "reason": "scripted target: its targets include the foe, so a Pressure foe adds one charge; scripted target is the foe (getRandomTarget in singles), so Pressure charges; fails after payment when no physical damage was taken",
    "signature_sha256": "9812b5f6053942eb5ecddd6ac424c8baf6bdeb4712ea4b5c27d1f15673dfd91e",
    "verdict": "SUPPORTED"
@@ -236,6 +432,19 @@
    ],
    "id": "crosschop",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "d651f09f33768871818dc2f6657cad73460b4e1c1decb459c4727896bc712f5d",
    "verdict": "SUPPORTED"
@@ -255,6 +464,19 @@
    ],
    "id": "crunch",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "0dbd6a26ba2a4e59f4f63b302c5046deb116b9bfddb08656de9ea4ada303a974",
    "verdict": "SUPPORTED"
@@ -274,6 +496,23 @@
    ],
    "id": "curse",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "CURSE_NONGHOST"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "closure": "CURSE_GHOST",
+     "kind": "closed"
+    }
+   ],
    "reason": "Gen 3 Curse retargets by the USER's typing (dynamic target): a non-Ghost targets itself (no Pressure), a Ghost targets the foe (Pressure). No December Curse carrier is a Ghost (dunsparce, miltank, muk, regirock, snorlax), but see the precondition note: census rows carry no types",
    "signature_sha256": "a1f38e6f1173df95bacee31486dd7129f86b3b6f667363c85ac42ad29e313245",
    "verdict": "SUPPORTED"
@@ -305,6 +544,25 @@
    ],
    "id": "destinybond",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_SELF"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "destinybond",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_RECOIL_DESTINYBOND",
+     "template": "INTERRUPT_RECOIL/DESTINYBOND"
+    }
+   ],
    "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge; a foe Destiny Bond faints our Pokemon right after our KO move, after paying; reader-acted lines (|move| then |faint|) are those of the recoil faint (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "2130c3eb7d615c6a62b8aa8bed31553728bb3d3d5b5c1a26e7c0c8f3383713c8",
    "verdict": "SUPPORTED"
@@ -325,6 +583,30 @@
    ],
    "id": "doubleedge",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "branches": [
+      "INTERRUPT_RECOIL"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; recoil can faint the user after paying",
    "signature_sha256": "446c4efd9650defb75654a25a54aac694240ce4d74d373d717de2d107e783e87",
    "verdict": "SUPPORTED"
@@ -343,6 +625,19 @@
    ],
    "id": "dragonclaw",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "60323ec8ec2a394b73bc4af487b6f511ea3626da2a7155045c4654e4142209ed",
    "verdict": "SUPPORTED"
@@ -360,6 +655,19 @@
    ],
    "id": "dragondance",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_SELF"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
    "signature_sha256": "2cd1f030c92c0e863fdb65701b370f0f0553dc223aa7d6bd397128ac29ddb8dd",
    "verdict": "SUPPORTED"
@@ -378,6 +686,19 @@
    ],
    "id": "drillpeck",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "any target: its targets include the foe, so a Pressure foe adds one charge; 'any' in singles: the foe",
    "signature_sha256": "0707998c2377a84ad1de2396e64bd3acfef964c9a41b3c6e1f9c57005bb674ad",
    "verdict": "SUPPORTED"
@@ -397,6 +718,19 @@
    ],
    "id": "earthquake",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "allAdjacent target: its targets include the foe, so a Pressure foe adds one charge; allAdjacent: the adjacent foe is a pressure target",
    "signature_sha256": "766413961f9288db2f309c17a8fe0ccc43bc4af2a344ee29218b004b4796c168",
    "verdict": "SUPPORTED"
@@ -416,6 +750,29 @@
    "dependencies_audited": true,
    "id": "encore",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "branches": [
+      "ENCORED"
+     ],
+     "contexts": [
+      "-"
+     ],
+     "kind": "slot",
+     "role": "FOE"
+    }
+   ],
    "reason": "our Encore pays like a foe-targeted move; a foe Encore locks our request (disabled moves) until it ends; dynamic calls audited: addVolatile/useMove on the encored move (the target's own last move) and the pursuit interplay, no other effect",
    "signature_sha256": "682382a8a907ebd5eca95864eafb431c9b5771a8fa92a0d178643463ea607005",
    "verdict": "SUPPORTED"
@@ -435,6 +792,31 @@
    ],
    "id": "endure",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_SELF"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_PRESSURE",
+     "template": "PAID_BUT_FAILED"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_PLAIN",
+     "template": "PAID_BUT_FAILED"
+    }
+   ],
    "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge; consecutive use fails after payment",
    "signature_sha256": "d4df0c897a31d74f1b124a69c3601cc90061dcd5d2fbf2bfd03cf3af6912a5e6",
    "verdict": "SUPPORTED"
@@ -468,6 +850,31 @@
    ],
    "id": "explosion",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "-",
+     "kind": "fixed",
+     "semantic_witness": "FORCE_SWITCH",
+     "template": "FORCE_SWITCH"
+    },
+    {
+     "context": "explosion",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_RECOIL_EXPLOSION",
+     "template": "INTERRUPT_RECOIL/EXPLOSION"
+    }
+   ],
    "reason": "allAdjacent target: its targets include the foe, so a Pressure foe adds one charge; the user faints in its own move after paying, then a forced replacement; reader-acted lines (|move| then |faint|) are those of the recoil faint (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "06f262b98dbf0ead6c0043acd1fece6c6498f109f201f990f7e989726dc5dcb0",
    "verdict": "SUPPORTED"
@@ -487,6 +894,19 @@
    ],
    "id": "extremespeed",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "62fb540a4a9d241277fc50b43b926d114d2727be4a7503b39e1a85cf43bd0a1f",
    "verdict": "SUPPORTED"
@@ -505,6 +925,19 @@
    ],
    "id": "facade",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "cfc1616ed53d02aa84a3461e03c89a50e6063e0d651b94f66fb71d1d8d05d5d3",
    "verdict": "SUPPORTED"
@@ -541,6 +974,25 @@
    ],
    "id": "fireblast",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "burn",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_RESIDUAL_POISON_BURN",
+     "template": "INTERRUPT_RESIDUAL_POISON/BURN"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; burn secondary: residual faint after paying (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "6a8c2642a325117401db734a2ffed761373f647bf4743bd1198dcbb10d8c0c68",
    "verdict": "SUPPORTED"
@@ -576,6 +1028,25 @@
    ],
    "id": "firepunch",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "burn",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_RESIDUAL_POISON_BURN",
+     "template": "INTERRUPT_RESIDUAL_POISON/BURN"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; burn secondary: residual faint after paying (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "29f787d298adc05b6ddb8a2a40d5d3b09f66886017c0e72d8ebd634a1336d265",
    "verdict": "SUPPORTED"
@@ -596,6 +1067,19 @@
    ],
    "id": "flail",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "8e74d09c37de0ffcc7c100aa4621b3d4feee37dcf3df9cba104496f97e83a99b",
    "verdict": "SUPPORTED"
@@ -632,6 +1116,25 @@
    ],
    "id": "flamethrower",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "burn",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_RESIDUAL_POISON_BURN",
+     "template": "INTERRUPT_RESIDUAL_POISON/BURN"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; burn secondary: residual faint after paying (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "20658a6b71e5050d6b6ef6dd466740863c0a2c9efb7de8690da3bd984c6e2e36",
    "verdict": "SUPPORTED"
@@ -666,6 +1169,25 @@
    ],
    "id": "focuspunch",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "focuspunch",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_FOCUSPUNCH",
+     "template": "PAID_BUT_FAILED/FOCUSPUNCH"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; Gen 3 (gen4 mod onTry) loses focus AFTER payment: |move| [still] then cant; the reader charges on the |move| line",
    "signature_sha256": "012fc667bc565f982add883287b52a027a9a1a3c07a43b0e25e6485efd48878f",
    "verdict": "SUPPORTED"
@@ -687,6 +1209,19 @@
    ],
    "id": "gigadrain",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "bbfba5b30a0889095f5514135b90c406a97b6b6d0d71cea53434013da5462e89",
    "verdict": "SUPPORTED"
@@ -708,6 +1243,19 @@
    ],
    "id": "haze",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "all target: its targets include the foe, so a Pressure foe adds one charge; 'all' targets include the foe, so a Pressure foe charges",
    "signature_sha256": "8636d2e2a27ac2de29e62a3f7b7ac36fa974369e0a3b567c55e5c888061802ae",
    "verdict": "SUPPORTED"
@@ -739,6 +1287,25 @@
    ],
    "id": "headbutt",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "flinch",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_FLINCH",
+     "template": "FAILED_BEFORE_PAYMENT/FLINCH"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; flinch secondary: cant flinch before payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "5028d0e0f45880eba07e7aba8db4d1d1204681ba654108d19ad50cedb341c75e",
    "verdict": "SUPPORTED"
@@ -759,6 +1326,19 @@
    ],
    "id": "healbell",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_ALLYTEAM"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "allyTeam target: ally-team: targets are the user and allies only, never a Pressure charge",
    "signature_sha256": "ef2c66b7679bc306da7c557382b390415dcd434b9d372dd173c4d813242d6220",
    "verdict": "SUPPORTED"
@@ -779,6 +1359,19 @@
    ],
    "id": "hiddenpowerbug",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_HIDDENPOWER"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
    "signature_sha256": "7b54e16928324bd6510c4b9c3c35fff03dd8cfdc2611c6ec4ed3b3f7199a6527",
    "verdict": "SUPPORTED"
@@ -799,6 +1392,19 @@
    ],
    "id": "hiddenpowerdark",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_HIDDENPOWER"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
    "signature_sha256": "13c4e6272abaa0dc04a5da17c0fa88dba8b49791e19a5e9dcf69e12125b544c4",
    "verdict": "SUPPORTED"
@@ -819,6 +1425,19 @@
    ],
    "id": "hiddenpowerelectric",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_HIDDENPOWER"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
    "signature_sha256": "21ed7a91607fd042c2b51b00c42e4f4d15f48d14272e13b1cb1077f99da856e9",
    "verdict": "SUPPORTED"
@@ -839,6 +1458,19 @@
    ],
    "id": "hiddenpowerfighting",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_HIDDENPOWER"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
    "signature_sha256": "68e890c2c90c1d969f1cdcefc0dea6e61a6412b5d6a46f6c79738de00332e99b",
    "verdict": "SUPPORTED"
@@ -859,6 +1491,19 @@
    ],
    "id": "hiddenpowerfire",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_HIDDENPOWER"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
    "signature_sha256": "2531ce333e088f4336522db14947738617b35c15859a645f7395abb75fd5b644",
    "verdict": "SUPPORTED"
@@ -879,6 +1524,19 @@
    ],
    "id": "hiddenpowerflying",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_HIDDENPOWER"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
    "signature_sha256": "c4c0a498ecd96f3e1460349578b9c90477a95fdd5e5be9674625e0827bf1c912",
    "verdict": "SUPPORTED"
@@ -899,6 +1557,19 @@
    ],
    "id": "hiddenpowerghost",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_HIDDENPOWER"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
    "signature_sha256": "ae384c4f76c4a688fd110a6b36d99d8cb667699bc5880a2daacc4990eaec8e50",
    "verdict": "SUPPORTED"
@@ -919,6 +1590,19 @@
    ],
    "id": "hiddenpowergrass",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_HIDDENPOWER"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
    "signature_sha256": "1886d41221c354b26ecccc73ffdd175683e59a3210170235ac4d7c0bf99123e3",
    "verdict": "SUPPORTED"
@@ -939,6 +1623,19 @@
    ],
    "id": "hiddenpowerground",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_HIDDENPOWER"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
    "signature_sha256": "e87c9e884cecd3287334a595584e42435c6a01146c272d04bc10441d511b11de",
    "verdict": "SUPPORTED"
@@ -959,6 +1656,19 @@
    ],
    "id": "hiddenpowerice",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_HIDDENPOWER"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
    "signature_sha256": "e009a33888c6f7cc70f28597b5a9947aab32f5cec122fbb144f7b7223622de88",
    "verdict": "SUPPORTED"
@@ -979,6 +1689,19 @@
    ],
    "id": "hiddenpowerpsychic",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_HIDDENPOWER"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
    "signature_sha256": "5d4bb2240249ff1a461a21453da8fd8c6715f96dcd13b9f030d0649a43c62c58",
    "verdict": "SUPPORTED"
@@ -999,6 +1722,19 @@
    ],
    "id": "hiddenpowerrock",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_HIDDENPOWER"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
    "signature_sha256": "f83ab783556c4ac37b45cc21f39bacc7b5e90e7f177e68a2c1c2336b5bdba7ab",
    "verdict": "SUPPORTED"
@@ -1019,6 +1755,19 @@
    ],
    "id": "hiddenpowersteel",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_HIDDENPOWER"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
    "signature_sha256": "7a3862a7918366543c6d9c390ff1a0eaebbc872a08874549bc853fe79b934e0e",
    "verdict": "SUPPORTED"
@@ -1039,6 +1788,19 @@
    ],
    "id": "hiddenpowerwater",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_HIDDENPOWER"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
    "signature_sha256": "5e6df6e732d91e03aea5f3f2d0f331b258762e144bc7155005b31d0d82555cc0",
    "verdict": "SUPPORTED"
@@ -1058,6 +1820,19 @@
    ],
    "id": "hydropump",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "7a3556443ffeafcb40da7d46f1ae15ab4b372a278cc7aea0e9846a742577ed9a",
    "verdict": "SUPPORTED"
@@ -1074,6 +1849,19 @@
    ],
    "id": "hyperbeam",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "HYPERBEAM_RECHARGE"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "pays like a foe-targeted move, then a recharge request without PP (-mustrecharge, cant recharge); every December Hyper Beam carrier is Truant Slaking, whose truant turns coincide with the recharge turns (Truant entry)",
    "signature_sha256": "52ca2315f0521012fa31606947c601da38a2de3caae1c2693e098082b16993b2",
    "verdict": "SUPPORTED"
@@ -1095,6 +1883,31 @@
    ],
    "id": "hypnosis",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PRESSURE",
+     "template": "FAILED_BEFORE_PAYMENT"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PLAIN",
+     "template": "FAILED_BEFORE_PAYMENT"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; sleep: cant slp before payment (Sleep Talk is its own entry)",
    "signature_sha256": "3ea42638debe9813abfc03297d8f7138ea19415bb6e1c5ffa97c8b360543e981",
    "verdict": "SUPPORTED"
@@ -1127,6 +1940,25 @@
    ],
    "id": "icebeam",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "freeze",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_FREEZE",
+     "template": "FAILED_BEFORE_PAYMENT/FREEZE"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; freeze secondary: cant frz stops our move before payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "a6945e145d84440ce8efa1e53013106faac375853fbef1866f6c56a6398e299b",
    "verdict": "SUPPORTED"
@@ -1158,6 +1990,25 @@
    ],
    "id": "icepunch",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "freeze",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_FREEZE",
+     "template": "FAILED_BEFORE_PAYMENT/FREEZE"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; freeze secondary: cant frz stops our move before payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "34b60d666f72a5830c393c10adb9c60a43f95884b067fc4a33776b95020c5084",
    "verdict": "SUPPORTED"
@@ -1176,6 +2027,19 @@
    ],
    "id": "irontail",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "6383779a8dbdf72cdead18f2b5b0ad1ffa4b21f52881b0f747a41ccb2e27c37c",
    "verdict": "SUPPORTED"
@@ -1196,6 +2060,19 @@
    ],
    "id": "knockoff",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; removes our item (no PP effect)",
    "signature_sha256": "22ab83e27c45f6cf8924f4942414bdacaf22827b3b09af5fd663ddbc09fe7409",
    "verdict": "SUPPORTED"
@@ -1215,6 +2092,19 @@
    ],
    "id": "leafblade",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "fe8fe5a47104d68db3a2623e02830bedc6b222eab763f1ed952dd1cf5ff60106",
    "verdict": "SUPPORTED"
@@ -1251,6 +2141,25 @@
    ],
    "id": "leechseed",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "leechseed",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_RESIDUAL_POISON_LEECHSEED",
+     "template": "INTERRUPT_RESIDUAL_POISON/LEECHSEED"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; Leech Seed drain: residual faint after paying (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "425a161c06df0b889ffc05d618ac5682cd0bd0a3bae27ac9f3eb9116a9924912",
    "verdict": "SUPPORTED"
@@ -1272,6 +2181,31 @@
    ],
    "id": "lovelykiss",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PRESSURE",
+     "template": "FAILED_BEFORE_PAYMENT"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PLAIN",
+     "template": "FAILED_BEFORE_PAYMENT"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; sleep: cant slp before payment",
    "signature_sha256": "a92b972da1e1b6e35ee709f46997710895c92f921d98136b250242df02d69b64",
    "verdict": "SUPPORTED"
@@ -1290,6 +2224,19 @@
    ],
    "id": "machpunch",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "d6880e26cffe7cdd786549fc3d87d3ed750f314c16e84e1742e4d9e9ebe41330",
    "verdict": "SUPPORTED"
@@ -1308,6 +2255,19 @@
    ],
    "id": "magicalleaf",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "b907782d599ab5d3d69a341485e2d8985f88f50f2eaf372f05d847616639bc5b",
    "verdict": "SUPPORTED"
@@ -1327,6 +2287,19 @@
    ],
    "id": "meanlook",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; traps: only the request trapped field changes, which the readers do not read",
    "signature_sha256": "fb9b265de25a3764df8c2fcef468f3dedbc75027d3a9fb52ab715a9536eef3da",
    "verdict": "SUPPORTED"
@@ -1345,6 +2318,19 @@
    ],
    "id": "megahorn",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "1f9ea8723f03522ae8a708077d5f831682e331b123061c26a123c7eb0ea9efc0",
    "verdict": "SUPPORTED"
@@ -1364,6 +2350,19 @@
    ],
    "id": "meteormash",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "7ef52697fe73560be3c38846fb114db843cc0b3e08008558827aba81b7d69197",
    "verdict": "SUPPORTED"
@@ -1382,6 +2381,19 @@
    ],
    "id": "milkdrink",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_SELF"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
    "signature_sha256": "ada203e75274e594ba06d089dc661c3634368365fb2c5c37f870032cb5f01c9b",
    "verdict": "SUPPORTED"
@@ -1404,6 +2416,31 @@
    ],
    "id": "mirrorcoat",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_PRESSURE",
+     "template": "PAID_BUT_FAILED"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_PLAIN",
+     "template": "PAID_BUT_FAILED"
+    }
+   ],
    "reason": "scripted target: its targets include the foe, so a Pressure foe adds one charge; scripted target is the foe (getRandomTarget in singles), so Pressure charges; fails after payment when no special damage was taken",
    "signature_sha256": "8a9cf4de8e24df6b0ba6feca361b2fdfb7f7c549eef30d14e097b36c6b70e3f9",
    "verdict": "SUPPORTED"
@@ -1424,6 +2461,19 @@
    ],
    "id": "moonlight",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_SELF"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
    "signature_sha256": "b2669523ea6590a642248fb6f6dfd5603831fba0928969100a885c6dd1ec5dd1",
    "verdict": "SUPPORTED"
@@ -1443,6 +2493,19 @@
    ],
    "id": "morningsun",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_SELF"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
    "signature_sha256": "cbbb7a1b4d9fdfb84ee27784bebef85ef873aa53cb5127f411a6f646d6ebb0b3",
    "verdict": "SUPPORTED"
@@ -1461,6 +2524,19 @@
    ],
    "id": "mudshot",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "1f11cde6b5922211881cd92be5572a843f7f494ab6b0524a7d7cf7a60bfeb666",
    "verdict": "SUPPORTED"
@@ -1494,6 +2570,25 @@
    ],
    "id": "needlearm",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "flinch",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_FLINCH",
+     "template": "FAILED_BEFORE_PAYMENT/FLINCH"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; flinch secondary: cant flinch before payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "c179035ffa489ee4bfdf409cee9c50763db133d94a8365d05525435df74412ff",
    "verdict": "SUPPORTED"
@@ -1514,6 +2609,19 @@
    ],
    "id": "overheat",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "5fb16f344cc98eb4d54340a4a431266cfd085027861fd8cd17f0e5cc6ed5bf98",
    "verdict": "SUPPORTED"
@@ -1532,6 +2640,19 @@
    ],
    "id": "painsplit",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; normal target",
    "signature_sha256": "b42f38be900e2cf145146eb404457808b9e74b3279a8655a7b748066627469ca",
    "verdict": "SUPPORTED"
@@ -1569,6 +2690,25 @@
    ],
    "id": "perishsong",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "perishsong",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_RESIDUAL_POISON_PERISHSONG",
+     "template": "INTERRUPT_RESIDUAL_POISON/PERISHSONG"
+    }
+   ],
    "reason": "all target: its targets include the foe, so a Pressure foe adds one charge; perish count: our Pokemon faints at residual after paying (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "fbaf58e8d7ad361a5a586a2f34ed6dd38f24fa4a6600dfd297a42856c95de4e9",
    "verdict": "SUPPORTED"
@@ -1588,6 +2728,31 @@
    ],
    "id": "protect",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_SELF"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_PRESSURE",
+     "template": "PAID_BUT_FAILED"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_PLAIN",
+     "template": "PAID_BUT_FAILED"
+    }
+   ],
    "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge; consecutive use fails after payment",
    "signature_sha256": "ce5abef53ea63054d2a98c324d2b0d3ef0df5bc380f2939486c54a85220ac322",
    "verdict": "SUPPORTED"
@@ -1619,6 +2784,25 @@
    ],
    "id": "psybeam",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "confusion",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_CONFUSION",
+     "template": "FAILED_BEFORE_PAYMENT/CONFUSION"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; confusion secondary: a confusion self-hit stops our move before payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "6692a35b66ddf801ce12fe7e48fd5e4f1bf49960af0588ffbd1110da148d0d6d",
    "verdict": "SUPPORTED"
@@ -1637,6 +2821,19 @@
    ],
    "id": "psychic",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "82dd5986ed5c1b0007621fc00924b1b3b0a39ae94ca46c88b37c28d51c59a4bd",
    "verdict": "SUPPORTED"
@@ -1657,6 +2854,19 @@
    ],
    "id": "psychoboost",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "87dc506307c222c968440a132ea3b65057820fe78c3e365022a3b6d8c821bbf7",
    "verdict": "SUPPORTED"
@@ -1679,6 +2889,30 @@
    "dependencies_audited": true,
    "id": "pursuit",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "branches": [
+      "PURSUIT_SWITCH"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "ordinary use pays like a foe-targeted move; on a switching foe the handler deducts one PP itself and useMove runs with Pursuit as the caller, so Pressure charges Pursuit ([from] Pursuit line); dynamic calls audited: useMove(move) is Pursuit itself",
    "signature_sha256": "aab17d122a0a04c90b088c8cd3006eda229f246beeb937a891f262980c59ddc7",
    "verdict": "SUPPORTED"
@@ -1697,6 +2931,19 @@
    ],
    "id": "quickattack",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "4ad11c1c7aebb0c71b611594d4fa72de3372e3f5f77248e575dc7b39cb0c6d8f",
    "verdict": "SUPPORTED"
@@ -1716,6 +2963,19 @@
    ],
    "id": "raindance",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "all target: its targets include the foe, so a Pressure foe adds one charge; 'all' targets include the foe, so a Pressure foe charges",
    "signature_sha256": "1e8a5af8c2409341a3afe07a583a20d0f5262c77036a4339d49574658becf10e",
    "verdict": "SUPPORTED"
@@ -1736,6 +2996,19 @@
    ],
    "id": "rapidspin",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "d7654adba79cb940ff2fb93c80f7c11d70075122ce11152b267abe2020a81a5b",
    "verdict": "SUPPORTED"
@@ -1755,6 +3028,19 @@
    ],
    "id": "razorleaf",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "allAdjacentFoes target: its targets include the foe, so a Pressure foe adds one charge; allAdjacentFoes: the adjacent foe is a pressure target",
    "signature_sha256": "7a1968b8ecd25362b54da16eb09ae6b5466990a4c65e9591bf535738894ae016",
    "verdict": "SUPPORTED"
@@ -1774,6 +3060,19 @@
    ],
    "id": "recover",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_SELF"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
    "signature_sha256": "10c702921309264a43af6fb984600e474bb044be05c2fe6aec96b3c3dc6e534a",
    "verdict": "SUPPORTED"
@@ -1792,6 +3091,19 @@
    ],
    "id": "refresh",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_SELF"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
    "signature_sha256": "34ac7ef82c65e730a65c44d193f5551636d3d43e0a548f0893aeab1fc9d307e7",
    "verdict": "SUPPORTED"
@@ -1813,6 +3125,43 @@
    ],
    "id": "rest",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_SELF"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PRESSURE",
+     "template": "FAILED_BEFORE_PAYMENT"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PLAIN",
+     "template": "FAILED_BEFORE_PAYMENT"
+    },
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_PRESSURE",
+     "template": "PAID_BUT_FAILED"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_PLAIN",
+     "template": "PAID_BUT_FAILED"
+    }
+   ],
    "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge; the user sleeps (cant slp before payment); Rest at full HP fails after payment",
    "signature_sha256": "d02db8b154d5fda9b9c5eb1aee45689cf68b3988a478b8c89eb91f121e413ea1",
    "verdict": "SUPPORTED"
@@ -1832,6 +3181,19 @@
    ],
    "id": "return",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_RETURN"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; request rows label it with its resolved power (e.g. 'return102'), the |move| line says 'Return'",
    "signature_sha256": "ebc562548347225b31e07f1b262e41ddb622d9dbaa4ae9c96d9dd87c89cc3f44",
    "verdict": "SUPPORTED"
@@ -1852,6 +3214,19 @@
    ],
    "id": "reversal",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "4c1785aae642e5a8c479a5d6633337920a4a0ada746188977c8d1532941059e4",
    "verdict": "SUPPORTED"
@@ -1870,6 +3245,33 @@
    ],
    "id": "roar",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "branches": [
+      "DRAG_ORDINARY"
+     ],
+     "contexts": [
+      "-"
+     ],
+     "kind": "slot",
+     "role": "FOE"
+    },
+    {
+     "closure": "ACQUIRED_PRESSURE_FORCED_EXIT",
+     "kind": "closed"
+    }
+   ],
    "reason": "ours pays like a foe-targeted move (its drag of the foe is a foe |drag| line, read like a foe switch); a foe Roar drags our Pokemon out with a real row reorder; a foe that acquired Pressure and drags is its own branch",
    "signature_sha256": "e794cd745d3caa1649ec2e209d8c1d8c4e34edc858024325bddae044b145b025",
    "verdict": "SUPPORTED"
@@ -1901,6 +3303,25 @@
    ],
    "id": "rockslide",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "flinch",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_FLINCH",
+     "template": "FAILED_BEFORE_PAYMENT/FLINCH"
+    }
+   ],
    "reason": "allAdjacentFoes target: its targets include the foe, so a Pressure foe adds one charge; flinch secondary: cant flinch before payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "88f07e899f8800485d033a19380da6018e79263e18e5c41857cd6d1f20d06da7",
    "verdict": "SUPPORTED"
@@ -1936,6 +3357,25 @@
    ],
    "id": "sacredfire",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "burn",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_RESIDUAL_POISON_BURN",
+     "template": "INTERRUPT_RESIDUAL_POISON/BURN"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; burn secondary: residual faint after paying (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "f74de58404da1e54574bea55977a1c6846ecaaadc3c4f1f8592b93a06ca607ab",
    "verdict": "SUPPORTED"
@@ -1954,6 +3394,19 @@
    ],
    "id": "seismictoss",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "cadc0c6e771bf0b69650e38ac0c11402d11da7f988ad53a22947968ac16cc4ad",
    "verdict": "SUPPORTED"
@@ -1987,6 +3440,31 @@
    ],
    "id": "selfdestruct",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "-",
+     "kind": "fixed",
+     "semantic_witness": "FORCE_SWITCH",
+     "template": "FORCE_SWITCH"
+    },
+    {
+     "context": "selfdestruct",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_RECOIL_SELFDESTRUCT",
+     "template": "INTERRUPT_RECOIL/SELFDESTRUCT"
+    }
+   ],
    "reason": "allAdjacent target: its targets include the foe, so a Pressure foe adds one charge; the user faints in its own move after paying, then a forced replacement; reader-acted lines (|move| then |faint|) are those of the recoil faint (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "1c279a196546a2a4d5aaa81131f4af0f0c428a373cc31a7e0a3b76c22bfbd181",
    "verdict": "SUPPORTED"
@@ -2005,6 +3483,19 @@
    ],
    "id": "shadowball",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "c3a15d08a81af36a26b849298accc62924a71193b431a08a0bb81d051c08fe72",
    "verdict": "SUPPORTED"
@@ -2037,6 +3528,25 @@
    ],
    "id": "signalbeam",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "confusion",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_CONFUSION",
+     "template": "FAILED_BEFORE_PAYMENT/CONFUSION"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; confusion secondary: a confusion self-hit stops our move before payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "09af0fc255bf506343d85f8c78e718ce53e18f1d4f5c8e5b8eb5b2c074f22284",
    "verdict": "SUPPORTED"
@@ -2056,6 +3566,19 @@
    ],
    "id": "silverwind",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "b83f4db7a22cdf7234585a247e84c395ebb8c867cc27efd178f94a8a9bd8086a",
    "verdict": "SUPPORTED"
@@ -2075,6 +3598,19 @@
    ],
    "id": "skyuppercut",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "a63e7218eda990a3cd939254be7b116c77f788522840e92ad568e64d37e9e749",
    "verdict": "SUPPORTED"
@@ -2093,6 +3629,19 @@
    ],
    "id": "slackoff",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_SELF"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
    "signature_sha256": "e627e6bafef1a58661e1db7cb490d57232c2c518be0b0c8a5e1ef14afa7e4648",
    "verdict": "SUPPORTED"
@@ -2114,6 +3663,31 @@
    ],
    "id": "sleeppowder",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PRESSURE",
+     "template": "FAILED_BEFORE_PAYMENT"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PLAIN",
+     "template": "FAILED_BEFORE_PAYMENT"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; sleep: cant slp before payment",
    "signature_sha256": "9d6161b936345d54cdcdf302c055b0044b8233f08cb8a0d08b8e726e60d413e0",
    "verdict": "SUPPORTED"
@@ -2139,6 +3713,53 @@
    "dependencies_audited": true,
    "id": "sleeptalk",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "CALLER_SLEEPTALK_FOE_CALL"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "branches": [
+      "CALLER_SLEEPTALK_NONFOE_CALL"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "branches": [
+      "CALLER_SLEEPTALK_ZERO_PP"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_PRESSURE",
+     "template": "PAID_BUT_FAILED"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_PLAIN",
+     "template": "PAID_BUT_FAILED"
+    }
+   ],
    "reason": "Sleep Talk pays itself (self target, no Pressure); the called move pays nothing, and a foe-targeted call charges Pressure to Sleep Talk; a called move with 0 PP prints cant nopp; used awake it fails after payment. Dynamic calls audited: useMove(randomMove.move) over the user's own slots, excluding nosleeptalk and charge moves",
    "signature_sha256": "6375eb760a2e5560d21fe496c01be5a85b9604c9cec5554339f76f022b46a4d6",
    "verdict": "SUPPORTED"
@@ -2158,6 +3779,31 @@
    ],
    "id": "sludgebomb",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_RESIDUAL_POISON_PRESSURE",
+     "template": "INTERRUPT_RESIDUAL_POISON"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_RESIDUAL_POISON_PLAIN",
+     "template": "INTERRUPT_RESIDUAL_POISON"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; poison secondary: residual faint after paying, before the next request",
    "signature_sha256": "d794fdc21af23acbc69d8760493e0eb5103ebfb656b9d64ec7314127b22bed06",
    "verdict": "SUPPORTED"
@@ -2176,6 +3822,19 @@
    ],
    "id": "softboiled",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_SELF"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
    "signature_sha256": "7641bbda35d7838810e066bbbb30e97e0edcf13866c98514a2386c03cd4b55cb",
    "verdict": "SUPPORTED"
@@ -2194,6 +3853,41 @@
    "dependencies_audited": true,
    "id": "solarbeam",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "SOLARBEAM_CHARGE"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "branches": [
+      "SOLARBEAM_CHARGE_INTERRUPTED"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "branches": [
+      "SOLARBEAM_SUN"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "charge turn (pays, -prepare, [still]), then a locked request without PP and the [from] lockedmove continuation that does not pay; in sun no charge turn. Dynamic calls audited: addVolatile(move.id) is the twoturnmove state of Solar Beam itself",
    "signature_sha256": "9b9faf657f0a2bbeb54eeb160730a8f4247133d1e35665faa3567e96bed09dbf",
    "verdict": "SUPPORTED"
@@ -2213,6 +3907,19 @@
    ],
    "id": "spiderweb",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; traps: only the request trapped field changes, which the readers do not read",
    "signature_sha256": "7067752e6e6028f1912009d693ac19e0f99416a2d8cf3a79c995ff8c42c36b8a",
    "verdict": "SUPPORTED"
@@ -2230,6 +3937,23 @@
    ],
    "id": "spikes",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_MUSTPRESSURE"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "closure": "MOVE_COST_FOESIDE",
+     "kind": "closed"
+    }
+   ],
    "reason": "foeSide with mustpressure: pressure targets are the foes",
    "signature_sha256": "d8895496efce95180a311f01362960e343e583418db7bc30725b57fdc3d07ffb",
    "verdict": "SUPPORTED"
@@ -2251,6 +3975,31 @@
    ],
    "id": "spore",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PRESSURE",
+     "template": "FAILED_BEFORE_PAYMENT"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PLAIN",
+     "template": "FAILED_BEFORE_PAYMENT"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; sleep: cant slp before payment",
    "signature_sha256": "252028eec0b6d36c45b0d308548e9e40a42d67161c3d3f62cb2137bf2365513d",
    "verdict": "SUPPORTED"
@@ -2269,6 +4018,19 @@
    ],
    "id": "steelwing",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "7f4234a3e0e9f737207b5be4cd04df85bdf7b4b2672c9206b34d3740a82f7474",
    "verdict": "SUPPORTED"
@@ -2276,7 +4038,7 @@
   {
    "branches": [
     "STRUGGLE",
-    "INTERRUPT_RECOIL"
+    "STRUGGLE/CHOICEBAND"
    ],
    "cites": [
     "24c80eef:data/mods/gen3/moves.ts:611",
@@ -2287,6 +4049,26 @@
    ],
    "id": "struggle",
    "kind": "move",
+   "obligations": [
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "STRUGGLE_PRESSURE",
+     "template": "STRUGGLE"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "STRUGGLE_PLAIN",
+     "template": "STRUGGLE"
+    },
+    {
+     "context": "choiceband",
+     "kind": "fixed",
+     "semantic_witness": "STRUGGLE_CHOICEBAND",
+     "template": "STRUGGLE/CHOICEBAND"
+    }
+   ],
    "reason": "in no set; reachable by rule when no move has PP (the request offers only Struggle); it never deducts PP (runMove exempts it), and its recoil can faint the user",
    "signature_sha256": "6c2f9afbef7672edf4604d9109b997cc9c83f9f3b889c14ff7ddbf90f5a2d112",
    "verdict": "SUPPORTED"
@@ -2308,6 +4090,31 @@
    ],
    "id": "stunspore",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PRESSURE",
+     "template": "FAILED_BEFORE_PAYMENT"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PLAIN",
+     "template": "FAILED_BEFORE_PAYMENT"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; paralysis: full paralysis stops our move before payment",
    "signature_sha256": "9e48df33c402e34f268e1f1c7f28bb703d9846cb2fcaf873b85969fdf8107791",
    "verdict": "SUPPORTED"
@@ -2328,6 +4135,31 @@
    ],
    "id": "substitute",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_SELF"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_PRESSURE",
+     "template": "PAID_BUT_FAILED"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_PLAIN",
+     "template": "PAID_BUT_FAILED"
+    }
+   ],
    "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge; fails after payment with a substitute up or too little HP",
    "signature_sha256": "d9286afa0842e18451f448448b170ee9d96df642e86e6ef3f4c7b2117e7be390",
    "verdict": "SUPPORTED"
@@ -2348,6 +4180,31 @@
    ],
    "id": "sunnyday",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "SOLARBEAM_SUN_PRESSURE",
+     "template": "SOLARBEAM_SUN"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "SOLARBEAM_SUN_PLAIN",
+     "template": "SOLARBEAM_SUN"
+    }
+   ],
    "reason": "all target: its targets include the foe, so a Pressure foe adds one charge; sets sun, in which Solar Beam has no charge turn ('all' targets include the foe)",
    "signature_sha256": "cf44a5b14832987fff6e417fc8f16bfb29666f4d5c68667098952292134c7e06",
    "verdict": "SUPPORTED"
@@ -2366,6 +4223,19 @@
    ],
    "id": "superpower",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
    "signature_sha256": "319e0bf635d8ed82f016e5cc0cb3f3b476af8e74b8703e587f559a95ed5a346c",
    "verdict": "SUPPORTED"
@@ -2387,6 +4257,19 @@
    ],
    "id": "surf",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "allAdjacentFoes target: its targets include the foe, so a Pressure foe adds one charge; allAdjacentFoes: the adjacent foe is a pressure target",
    "signature_sha256": "3d54873e6c3a41002c3a9ad6b421a1e9e97dd3c3ebd7c1f00c499fe5c575c044",
    "verdict": "SUPPORTED"
@@ -2405,6 +4288,19 @@
    ],
    "id": "swordsdance",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_SELF"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
    "signature_sha256": "7835820b4f0549b2d3eb02c9acb025d3e7ba20b942ff98bb3f97855073d3e3e2",
    "verdict": "SUPPORTED"
@@ -2424,6 +4320,19 @@
    ],
    "id": "synthesis",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_SELF"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
    "signature_sha256": "2c1d40eef50b2c6ea5e4b5af898ac4e6b50309c0f93a88d6ef614c7c02b816c9",
    "verdict": "SUPPORTED"
@@ -2445,6 +4354,31 @@
    ],
    "id": "thunder",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PRESSURE",
+     "template": "FAILED_BEFORE_PAYMENT"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PLAIN",
+     "template": "FAILED_BEFORE_PAYMENT"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; paralysis secondary: full paralysis stops our move before payment",
    "signature_sha256": "d4e71942857d61fce0857dd39776617fad35265dd4150ada117a117d4d91a849",
    "verdict": "SUPPORTED"
@@ -2466,6 +4400,31 @@
    ],
    "id": "thunderbolt",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PRESSURE",
+     "template": "FAILED_BEFORE_PAYMENT"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PLAIN",
+     "template": "FAILED_BEFORE_PAYMENT"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; paralysis secondary: full paralysis stops our move before payment",
    "signature_sha256": "484276868ff31599b1987620c33194ac5467e408c2eb239c8386d7e6ff0ea28c",
    "verdict": "SUPPORTED"
@@ -2486,6 +4445,31 @@
    ],
    "id": "thunderpunch",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PRESSURE",
+     "template": "FAILED_BEFORE_PAYMENT"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PLAIN",
+     "template": "FAILED_BEFORE_PAYMENT"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; paralysis secondary: full paralysis stops our move before payment",
    "signature_sha256": "b9cbbea2b01947ca3eb288db5e8a879b2fd8da6f9af3122b3c37223b34daa151",
    "verdict": "SUPPORTED"
@@ -2507,6 +4491,31 @@
    ],
    "id": "thunderwave",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PRESSURE",
+     "template": "FAILED_BEFORE_PAYMENT"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PLAIN",
+     "template": "FAILED_BEFORE_PAYMENT"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; paralysis: full paralysis stops our move before payment",
    "signature_sha256": "bafb26f0b714241a2a7dadd7372bb22b1816e07214bf6df90e7119b6f4227615",
    "verdict": "SUPPORTED"
@@ -2529,6 +4538,31 @@
    ],
    "id": "toxic",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_RESIDUAL_POISON_PRESSURE",
+     "template": "INTERRUPT_RESIDUAL_POISON"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_RESIDUAL_POISON_PLAIN",
+     "template": "INTERRUPT_RESIDUAL_POISON"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; badly poisoned: our Pokemon can faint at residual after paying, before the next request",
    "signature_sha256": "47b0f0ded24e976a69c5f67fe35f2e5e6bfabe6e6fb2d5e5d8cb0fc61b3087bc",
    "verdict": "SUPPORTED"
@@ -2536,11 +4570,15 @@
   {
    "branches": [
     "OWN_TRANSFORM_ONCE",
+    "OWN_TRANSFORM_DRAGGED",
     "OWN_TRANSFORM_RECOPY",
+    "OWN_TRANSFORM_RECOPY_RESTORE",
     "ACQUIRED_PRESSURE_GAIN_TRANSFORM",
-    "ACQUIRED_PRESSURE_LOSS_TRANSFORM",
+    "ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT",
     "ACQUISITION_RESET",
     "PRESSURE_ACROSS_OWNER_SWAP",
+    "OWN_TRACE_THEN_FOE_TRANSFORM",
+    "ACQUIRED_PRESSURE_LOSS_TRANSFORM",
     "ACQUIRED_PRESSURE_FORCED_EXIT"
    ],
    "cites": [
@@ -2553,6 +4591,108 @@
    ],
    "id": "transform",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "OWN_TRANSFORM_ONCE"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "branches": [
+      "OWN_TRANSFORM_DRAGGED"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "branches": [
+      "OWN_TRANSFORM_RECOPY"
+     ],
+     "contexts": [
+      "-"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "branches": [
+      "OWN_TRANSFORM_RECOPY_RESTORE"
+     ],
+     "contexts": [
+      "-"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "branches": [
+      "ACQUIRED_PRESSURE_GAIN_TRANSFORM"
+     ],
+     "contexts": [
+      "-"
+     ],
+     "kind": "slot",
+     "role": "FOE"
+    },
+    {
+     "branches": [
+      "ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT"
+     ],
+     "contexts": [
+      "-"
+     ],
+     "kind": "slot",
+     "role": "FOE"
+    },
+    {
+     "branches": [
+      "ACQUISITION_RESET"
+     ],
+     "contexts": [
+      "-"
+     ],
+     "kind": "slot",
+     "role": "FOE"
+    },
+    {
+     "branches": [
+      "PRESSURE_ACROSS_OWNER_SWAP"
+     ],
+     "contexts": [
+      "-"
+     ],
+     "kind": "slot",
+     "role": "FOE"
+    },
+    {
+     "branches": [
+      "OWN_TRACE_THEN_FOE_TRANSFORM"
+     ],
+     "contexts": [
+      "-"
+     ],
+     "kind": "slot",
+     "role": "FOE2"
+    },
+    {
+     "closure": "ACQUIRED_PRESSURE_LOSS_TRANSFORM",
+     "kind": "closed"
+    },
+    {
+     "closure": "ACQUIRED_PRESSURE_FORCED_EXIT",
+     "kind": "closed"
+    }
+   ],
    "reason": "Transform targets the foe (Pressure charges), copies its moves at 5 PP and, silently in Gen 3, its ability; our real ledger must survive a single copy, re-copies and reversion on switch and faint; a foe Transform user acquires our Pressure silently. LOSS and FORCED_EXIT have no December fillers (no Transform user holds Pressure; no holder carries Roar/Whirlwind) and report absent",
    "signature_sha256": "ef5a15d32e42d5e127d722fc720f906e585c07eca06e1090beff1928b38e5e09",
    "verdict": "SUPPORTED"
@@ -2584,6 +4724,25 @@
    ],
    "id": "trick",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "trick",
+     "kind": "fixed",
+     "semantic_witness": "ENCORED_TRICK",
+     "template": "ENCORED/TRICK"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; a Tricked Choice Band choice-locks our Pokemon: a request with disabled moves, the shape ENCORED records (reader reads pp of every listed move, disabled or not)",
    "signature_sha256": "84566b088178381ba54562115d3211567af267ec6cfe5365ef706ac6c562b665",
    "verdict": "SUPPORTED"
@@ -2605,6 +4764,30 @@
    ],
    "id": "volttackle",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "branches": [
+      "INTERRUPT_RECOIL"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; recoil can faint the user after paying",
    "signature_sha256": "9bed892fa689dbc3016071a06863d1106398743b70a983e82ba6364a76c43d1e",
    "verdict": "SUPPORTED"
@@ -2623,6 +4806,33 @@
    ],
    "id": "whirlwind",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "branches": [
+      "DRAG_ORDINARY"
+     ],
+     "contexts": [
+      "-"
+     ],
+     "kind": "slot",
+     "role": "FOE"
+    },
+    {
+     "closure": "ACQUIRED_PRESSURE_FORCED_EXIT",
+     "kind": "closed"
+    }
+   ],
    "reason": "as Roar",
    "signature_sha256": "38795a4ebbd08b45a30d2c304bf52a3cd0c2b1818fca8a237e24257149d6cc5c",
    "verdict": "SUPPORTED"
@@ -2659,6 +4869,25 @@
    ],
    "id": "willowisp",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "burn",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_RESIDUAL_POISON_BURN",
+     "template": "INTERRUPT_RESIDUAL_POISON/BURN"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; burn: residual faint after paying (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "7ca43e5b7f5cc39bbaf80824e93f4e342277f33878161265cda4682e6f7dfcfa",
    "verdict": "SUPPORTED"
@@ -2677,6 +4906,19 @@
    ],
    "id": "wish",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_SELF"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    }
+   ],
    "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
    "signature_sha256": "44f89a7e943f3de827cb89e4d53798f1b7e69e60d6b667a9d2ca8a6d6e788d92",
    "verdict": "SUPPORTED"
@@ -2713,6 +4955,25 @@
    ],
    "id": "wrap",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "wrap",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_RESIDUAL_POISON_WRAP",
+     "template": "INTERRUPT_RESIDUAL_POISON/WRAP"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; partial trapping damage: residual faint after paying (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical); the trapped request field is not read",
    "signature_sha256": "2e41af2bdf0c9761e4a4245ee4939fdbd7c1671f7940d91fa6057b16456cb200",
    "verdict": "SUPPORTED"
@@ -2734,6 +4995,31 @@
    ],
    "id": "yawn",
    "kind": "move",
+   "obligations": [
+    {
+     "branches": [
+      "MOVE_COST_TARGET"
+     ],
+     "contexts": [
+      "pressure",
+      "plain"
+     ],
+     "kind": "slot",
+     "role": "OURS"
+    },
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PRESSURE",
+     "template": "FAILED_BEFORE_PAYMENT"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PLAIN",
+     "template": "FAILED_BEFORE_PAYMENT"
+    }
+   ],
    "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; drowsiness then sleep: cant slp before payment",
    "signature_sha256": "e5c66ab0646a8ee91b83e4124dd0ef0e4d0d4612cf42a04c246098c76b1c26ac",
    "verdict": "SUPPORTED"
@@ -2748,6 +5034,18 @@
    ],
    "id": "airlock",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 5,
+      "carrier_variant_ids_sha256": "4632223ac21f6dcecb92dc12e6b49678bc247af3277d06a1833555895456d6cd",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handlers onAfterEntryHazard/onEnd/onStart announce non-Pressure ability and suppress weather only; calls none, dependency calls none",
+     "signature_sha256": "72c9de03bb12530e655bbbc8b8c1ff8e9167bcdf83e50d880073a572e13bf682"
+    }
+   ],
    "reason": "announced -ability on entry; weather suppression; no PP effect",
    "signature_sha256": "72c9de03bb12530e655bbbc8b8c1ff8e9167bcdf83e50d880073a572e13bf682",
    "verdict": "SUPPORTED"
@@ -2760,6 +5058,18 @@
    ],
    "id": "arenatrap",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 1,
+      "carrier_variant_ids_sha256": "0656575c9b7945d2083fa97c30bf86e424b1a441db87c92b3921bd7101a46d7b",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handlers onFoeMaybeTrapPokemon/onFoeTrapPokemon alter only request trapped flag (unread by PP readers); calls none, dependency calls none",
+     "signature_sha256": "124edc4b332b79fde356a2500878b7cd9b22a48a1ac83ef810241d9ee28d54f6"
+    }
+   ],
    "reason": "trapping: only the request trapped field changes, which the readers do not read",
    "signature_sha256": "124edc4b332b79fde356a2500878b7cd9b22a48a1ac83ef810241d9ee28d54f6",
    "verdict": "SUPPORTED"
@@ -2772,6 +5082,18 @@
    ],
    "id": "battlearmor",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 6,
+      "carrier_variant_ids_sha256": "e8c67298f177d23cfdd768d300ad8f8e5f63aa3c75781faaf5cba74b2840edf5",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: blocks critical hits only; handlers none, calls none, dependency calls none",
+     "signature_sha256": "785ef7b805315134e06082f1767efa0648ce17a14b7ac397a20e32640ea1213f"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers none audited; calls none, dependency calls none",
    "signature_sha256": "785ef7b805315134e06082f1767efa0648ce17a14b7ac397a20e32640ea1213f",
    "verdict": "SUPPORTED"
@@ -2785,6 +5107,18 @@
    ],
    "id": "blaze",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 30,
+      "carrier_variant_ids_sha256": "46140cdf20d590413744dcb3f1d859a771ccce3a375b21121e4f0f7f8f94e571",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onBasePower scales Fire damage only; calls none, dependency calls none",
+     "signature_sha256": "130585235b361739d5cef7145ba6084a0f66273f2d402d83bbabed66f3977120"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onBasePower audited; calls none, dependency calls none",
    "signature_sha256": "130585235b361739d5cef7145ba6084a0f66273f2d402d83bbabed66f3977120",
    "verdict": "SUPPORTED"
@@ -2797,6 +5131,18 @@
    ],
    "id": "chlorophyll",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 79,
+      "carrier_variant_ids_sha256": "224536e774d9df102a349e7a7dbee6244596f036b13e1fdf82e4b5b9c875d30c",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onModifySpe scales Speed in sun only; calls none, dependency calls none",
+     "signature_sha256": "148430b5b8e6b04d92171fcb6aa11847ce8327f298297b860c0a90750e02ed8c"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onModifySpe audited; calls none, dependency calls none",
    "signature_sha256": "148430b5b8e6b04d92171fcb6aa11847ce8327f298297b860c0a90750e02ed8c",
    "verdict": "SUPPORTED"
@@ -2809,6 +5155,18 @@
    ],
    "id": "clearbody",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 28,
+      "carrier_variant_ids_sha256": "380580991b60561d27cfcbe3986bd40c688af9b22a9c2131053d9974ce08c874",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onTryBoost blocks foe stat drops only; calls none, dependency calls none",
+     "signature_sha256": "38de0c8771f33ee05cae422a2026a56e9b6f982f5ebbedb3e6f84fb3d0f97513"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onTryBoost audited; calls none, dependency calls none",
    "signature_sha256": "38de0c8771f33ee05cae422a2026a56e9b6f982f5ebbedb3e6f84fb3d0f97513",
    "verdict": "SUPPORTED"
@@ -2823,6 +5181,18 @@
    ],
    "id": "cloudnine",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 18,
+      "carrier_variant_ids_sha256": "3e8c5eeac4df8b7daef4d1465290494dddd66faabb2cae83066829ab39f3acd8",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handlers onAfterEntryHazard/onEnd/onStart announce non-Pressure ability and suppress weather only; calls none, dependency calls none",
+     "signature_sha256": "0d3ce172b95f476c4a464eb2a51a1fcb9a6c4dad517367916d4853854a40c83f"
+    }
+   ],
    "reason": "announced -ability on entry; weather suppression; no PP effect",
    "signature_sha256": "0d3ce172b95f476c4a464eb2a51a1fcb9a6c4dad517367916d4853854a40c83f",
    "verdict": "SUPPORTED"
@@ -2836,6 +5206,12 @@
    ],
    "id": "colorchange",
    "kind": "ability",
+   "obligations": [
+    {
+     "closure": "CURSE_GHOST",
+     "kind": "closed"
+    }
+   ],
    "reason": "changes Kecleon's type when hit; Kecleon carries no Curse in December (Curse targeting is by the user's type), so no PP effect here",
    "signature_sha256": "dfb6b2a6e3f8f3e79d87a0bc969f2a0ff13056ae920c6d604d7a59e908841e0d",
    "verdict": "SUPPORTED"
@@ -2849,6 +5225,18 @@
    ],
    "id": "compoundeyes",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 15,
+      "carrier_variant_ids_sha256": "f41c23d627233cc81fcc89d4120b0ac99c55029eddfc1c22c38fafe39db6dda2",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onSourceModifyAccuracy scales accuracy only; calls none, dependency calls none",
+     "signature_sha256": "66e3b18fa8d0a8bd0b77d8b5895ed5132df0efcae27aea2b6a68c2d1b2d6957b"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onSourceModifyAccuracy audited; calls none, dependency calls none",
    "signature_sha256": "66e3b18fa8d0a8bd0b77d8b5895ed5132df0efcae27aea2b6a68c2d1b2d6957b",
    "verdict": "SUPPORTED"
@@ -2876,6 +5264,18 @@
    ],
    "id": "cutecharm",
    "kind": "ability",
+   "obligations": [
+    {
+     "context": "attract",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_ATTRACT",
+     "template": "FAILED_BEFORE_PAYMENT/ATTRACT"
+    },
+    {
+     "closure": "ATTRACT_SOURCE_BATON_PASS",
+     "kind": "closed"
+    }
+   ],
    "reason": "contact infatuation: cant attract before payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "6eee0f14bc1d7b96b6cd37202243c0e9461012f510f36aaf0a1dea51274e582e",
    "verdict": "SUPPORTED"
@@ -2890,6 +5290,18 @@
    ],
    "id": "drizzle",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 4,
+      "carrier_variant_ids_sha256": "bc49a06f530432ffa5fa25bc2934e54b9352215b67589c63183e6db5c700b171",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handlers onAfterEntryHazard/onStart set rain (Solar Beam still charges in rain); calls none, dependency calls none",
+     "signature_sha256": "4fb75d6265d483c840d06cd8ccd521b2b9ac3686070e190afb592e016e2859e8"
+    }
+   ],
    "reason": "rain on entry: no PP effect (Solar Beam still charges in rain)",
    "signature_sha256": "4fb75d6265d483c840d06cd8ccd521b2b9ac3686070e190afb592e016e2859e8",
    "verdict": "SUPPORTED"
@@ -2906,6 +5318,20 @@
    ],
    "id": "drought",
    "kind": "ability",
+   "obligations": [
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "SOLARBEAM_SUN_PRESSURE",
+     "template": "SOLARBEAM_SUN"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "SOLARBEAM_SUN_PLAIN",
+     "template": "SOLARBEAM_SUN"
+    }
+   ],
    "reason": "sun on entry: Solar Beam without a charge turn",
    "signature_sha256": "5ebb05afecf682c151f2246f89ccbb125b5548c0eeb339718c92bc334a0c8efd",
    "verdict": "SUPPORTED"
@@ -2918,6 +5344,18 @@
    ],
    "id": "earlybird",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 31,
+      "carrier_variant_ids_sha256": "fe1221a85cfa0a7f07d9f6e63ee562e43669dbe1612e63f4ecac37b4a8305d32",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: shortens sleep duration (sleep stops remain before-payment either way); handlers none, calls none, dependency calls none",
+     "signature_sha256": "2d11745283242876e3a4b367728944948a278c26fea65b37ff9467c87f3d423c"
+    }
+   ],
    "reason": "shorter sleep: no PP effect (sleep stops are before payment either way)",
    "signature_sha256": "2d11745283242876e3a4b367728944948a278c26fea65b37ff9467c87f3d423c",
    "verdict": "SUPPORTED"
@@ -2938,6 +5376,32 @@
    "dependencies_audited": true,
    "id": "effectspore",
    "kind": "ability",
+   "obligations": [
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PRESSURE",
+     "template": "FAILED_BEFORE_PAYMENT"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PLAIN",
+     "template": "FAILED_BEFORE_PAYMENT"
+    },
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_RESIDUAL_POISON_PRESSURE",
+     "template": "INTERRUPT_RESIDUAL_POISON"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_RESIDUAL_POISON_PLAIN",
+     "template": "INTERRUPT_RESIDUAL_POISON"
+    }
+   ],
    "reason": "contact sleep, paralysis or poison (sample of three literals, audited): before-payment stops and residual poison faint",
    "signature_sha256": "73849ced0e3c4c1f41c4b1ab4462f820c026182a4a3db06b65dfb9fde43b0ed5",
    "verdict": "SUPPORTED"
@@ -2969,6 +5433,14 @@
    ],
    "id": "flamebody",
    "kind": "ability",
+   "obligations": [
+    {
+     "context": "burn",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_RESIDUAL_POISON_BURN",
+     "template": "INTERRUPT_RESIDUAL_POISON/BURN"
+    }
+   ],
    "reason": "contact burn: residual faint after paying (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "07aa020098d3823e3343d8e6af0a2c3bb28ec1460ffdb59f3a65d9e106405c51",
    "verdict": "SUPPORTED"
@@ -2996,6 +5468,14 @@
    ],
    "id": "flashfire",
    "kind": "ability",
+   "obligations": [
+    {
+     "context": "flashfire",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_FLASHFIRE",
+     "template": "PAID_BUT_FAILED/FLASHFIRE"
+    }
+   ],
    "reason": "Fire moves are absorbed after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "fe45725a865d09c0afd605c187efa8f6c25c12ca30d04d9edf7356c66ad8d699",
    "verdict": "SUPPORTED"
@@ -3010,6 +5490,18 @@
    ],
    "id": "forecast",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 4,
+      "carrier_variant_ids_sha256": "70cb577e977b26eb79c071901e097a97ab8062a7cb9accc469505932f0b15625",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handlers onAfterEntryHazard/onStart/onWeatherChange change Castform between Normal/Fire/Water/Ice only (never Ghost; carries no Curse); calls none, dependency calls none",
+     "signature_sha256": "325b8061dbd46590a9aa7a01873ce2dc978fa01fd1f8a822d7ad15e7517c9474"
+    }
+   ],
    "reason": "changes Castform's type with weather; Castform carries no Curse in December",
    "signature_sha256": "325b8061dbd46590a9aa7a01873ce2dc978fa01fd1f8a822d7ad15e7517c9474",
    "verdict": "SUPPORTED"
@@ -3022,6 +5514,18 @@
    ],
    "id": "guts",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 33,
+      "carrier_variant_ids_sha256": "6e236220bbb1b4b2011f23fadfa49ecaf7e14e1395e9a89d4e9f5874d20f0fa7",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onModifyAtk scales Attack under status only; calls none, dependency calls none",
+     "signature_sha256": "a95a1371131c60c223d4598e0e93ed0b9878290da84268eede9d4582d5f6622c"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onModifyAtk audited; calls none, dependency calls none",
    "signature_sha256": "a95a1371131c60c223d4598e0e93ed0b9878290da84268eede9d4582d5f6622c",
    "verdict": "SUPPORTED"
@@ -3034,6 +5538,18 @@
    ],
    "id": "hugepower",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 6,
+      "carrier_variant_ids_sha256": "e63482785d5ccbda462670b40b3c1aeb761e26c80398a89ed1ae97ac15a7ba3a",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onModifyAtk doubles Attack only; calls none, dependency calls none",
+     "signature_sha256": "e43a3f6e17e71d99504383135a572007a89a27a5dd58640eee49fd92782947f3"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onModifyAtk audited; calls none, dependency calls none",
    "signature_sha256": "e43a3f6e17e71d99504383135a572007a89a27a5dd58640eee49fd92782947f3",
    "verdict": "SUPPORTED"
@@ -3048,6 +5564,18 @@
    ],
    "id": "hustle",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 3,
+      "carrier_variant_ids_sha256": "3337c7050877e532d832b3b667026ad4f1c31396b5a3d256273de46255944d57",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handlers onModifyAtk/onSourceModifyAccuracy scale Attack and accuracy only; calls none, dependency calls none",
+     "signature_sha256": "cf528ab544c39f2eb9226d706033fe0ae1c3b0fc6bf0cfe346f6c969f1d68065"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onModifyAtk, onSourceModifyAccuracy audited; calls none, dependency calls none",
    "signature_sha256": "cf528ab544c39f2eb9226d706033fe0ae1c3b0fc6bf0cfe346f6c969f1d68065",
    "verdict": "SUPPORTED"
@@ -3060,6 +5588,18 @@
    ],
    "id": "hypercutter",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 20,
+      "carrier_variant_ids_sha256": "8bd358b37129744f65ff63660451550d31f87bdbeeddf89071495f9296c90075",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onTryBoost prevents Attack drops only; calls none, dependency calls none",
+     "signature_sha256": "59e2c9c9dd1ff397ada159785fe1a1d3fd7dd9c5bdc1a595f499d86deb761d08"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onTryBoost audited; calls none, dependency calls none",
    "signature_sha256": "59e2c9c9dd1ff397ada159785fe1a1d3fd7dd9c5bdc1a595f499d86deb761d08",
    "verdict": "SUPPORTED"
@@ -3085,6 +5625,14 @@
    ],
    "id": "immunity",
    "kind": "ability",
+   "obligations": [
+    {
+     "context": "immunity",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_IMMUNITY",
+     "template": "PAID_BUT_FAILED/IMMUNITY"
+    }
+   ],
    "reason": "poison moves fail after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "897c11916e328658bfa461a0cfbf850c7560ed4edb1e7be1d0b1192082f5c510",
    "verdict": "SUPPORTED"
@@ -3098,6 +5646,18 @@
    ],
    "id": "innerfocus",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 27,
+      "carrier_variant_ids_sha256": "fd6222e94024a7f0581992e51745ad9c8591d7e7957fb224faa134788661a27c",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onTryAddVolatile prevents flinch only (cannot cause a move stop or PP change); calls none, dependency calls none",
+     "signature_sha256": "cf659fb3895761fa4c673101903e7d6645468a5bc5212a1900c23046e987ac50"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onTryAddVolatile audited; calls none, dependency calls none",
    "signature_sha256": "cf659fb3895761fa4c673101903e7d6645468a5bc5212a1900c23046e987ac50",
    "verdict": "SUPPORTED"
@@ -3124,6 +5684,14 @@
    ],
    "id": "insomnia",
    "kind": "ability",
+   "obligations": [
+    {
+     "context": "insomnia",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_INSOMNIA",
+     "template": "PAID_BUT_FAILED/INSOMNIA"
+    }
+   ],
    "reason": "sleep moves fail after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "5c748020bcfc9c6c821a99499c548f5276e92798af8c032d3cf01060174fcc59",
    "verdict": "SUPPORTED"
@@ -3138,6 +5706,18 @@
    ],
    "id": "intimidate",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 60,
+      "carrier_variant_ids_sha256": "999cfd2761f735092e7c6d6f34821e1083def7aaf278f6bf69ea769493086e00",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onStart announces non-Pressure ability and lowers foe Attack only; calls none, dependency calls ['random_move'] from substitute/trapping check only",
+     "signature_sha256": "33dd4ed201ade5d3d3836c8854655817bb3c90545f8461ef8f0ee3eb4cd55922"
+    }
+   ],
    "reason": "announced -ability line on entry: the reader records the announced ability, not Pressure; no PP effect",
    "signature_sha256": "33dd4ed201ade5d3d3836c8854655817bb3c90545f8461ef8f0ee3eb4cd55922",
    "verdict": "SUPPORTED"
@@ -3151,6 +5731,18 @@
    ],
    "id": "keeneye",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 35,
+      "carrier_variant_ids_sha256": "9022f5e0360d44aa9c57d950f0796847ffb1c9fcfde0d96196e7dd7e6f288c62",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onTryBoost prevents accuracy drops only; calls none, dependency calls none",
+     "signature_sha256": "75d4141d3ce12213e867d9ddb2f58ed6adf9aa09820c535bb57728d7beb6c4a5"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onTryBoost audited; calls none, dependency calls none",
    "signature_sha256": "75d4141d3ce12213e867d9ddb2f58ed6adf9aa09820c535bb57728d7beb6c4a5",
    "verdict": "SUPPORTED"
@@ -3176,6 +5768,14 @@
    ],
    "id": "levitate",
    "kind": "ability",
+   "obligations": [
+    {
+     "context": "levitate",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_LEVITATE",
+     "template": "PAID_BUT_FAILED/LEVITATE"
+    }
+   ],
    "reason": "Ground moves fail (-immune) after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "722f95df2d388215facb29bb20a4e9043a3bfd804c163bdcfd2c58c9c9527e1d",
    "verdict": "SUPPORTED"
@@ -3201,6 +5801,14 @@
    ],
    "id": "limber",
    "kind": "ability",
+   "obligations": [
+    {
+     "context": "limber",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_LIMBER",
+     "template": "PAID_BUT_FAILED/LIMBER"
+    }
+   ],
    "reason": "paralysis moves fail after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "9f235d745847904d291f97b1b23a0991e7fb4314e0fcf0e2fea3acf4b9aad618",
    "verdict": "SUPPORTED"
@@ -3228,6 +5836,14 @@
    ],
    "id": "liquidooze",
    "kind": "ability",
+   "obligations": [
+    {
+     "context": "liquidooze",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_CONTACT_LIQUIDOOZE",
+     "template": "INTERRUPT_CONTACT/LIQUIDOOZE"
+    }
+   ],
    "reason": "a drain move's user takes damage instead and can faint after paying (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "b8e8f1e5eec93e701419724340deda2efccf9f7348acb44aa43925d980947c30",
    "verdict": "SUPPORTED"
@@ -3253,6 +5869,12 @@
    ],
    "id": "magmaarmor",
    "kind": "ability",
+   "obligations": [
+    {
+     "closure": "PAID_BUT_FAILED/MAGMAARMOR",
+     "kind": "closed"
+    }
+   ],
    "reason": "freeze prevented (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "01aa866b23949e5f92bd9cc298322adc86f621842f08500845327c0c24ff3406",
    "verdict": "SUPPORTED"
@@ -3266,6 +5888,18 @@
    ],
    "id": "magnetpull",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 4,
+      "carrier_variant_ids_sha256": "cf797150841287d8959047568aa91c24050540a82cef4fd8090854692a957554",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handlers onAnyMaybeTrapPokemon/onAnyTrapPokemon alter only request trapped flag (unread by PP readers); calls none, dependency calls none",
+     "signature_sha256": "bb94b67705e2042527d4a517e9104a67f4dcf7329b2fce6683427a8a4307ef76"
+    }
+   ],
    "reason": "trapping: only the request trapped field changes, which the readers do not read",
    "signature_sha256": "bb94b67705e2042527d4a517e9104a67f4dcf7329b2fce6683427a8a4307ef76",
    "verdict": "SUPPORTED"
@@ -3278,6 +5912,18 @@
    ],
    "id": "marvelscale",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 4,
+      "carrier_variant_ids_sha256": "2af365a39ea205a4948050ac2314e454a1fdbdec499ff8f00bdc8bd8108d3a62",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onModifyDef scales Defense under status only; calls none, dependency calls none",
+     "signature_sha256": "f3afdd0acacc0e3bf4fe15a6d6e95d940c917b19a67d24e16a94c334fa6f5c63"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onModifyDef audited; calls none, dependency calls none",
    "signature_sha256": "f3afdd0acacc0e3bf4fe15a6d6e95d940c917b19a67d24e16a94c334fa6f5c63",
    "verdict": "SUPPORTED"
@@ -3292,6 +5938,18 @@
    ],
    "id": "minus",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 13,
+      "carrier_variant_ids_sha256": "f2e5014a1251243dd2c7b4948c32620938ed9181866083af9a7acecc7a0c55fa",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onModifySpA scales Special Attack with Plus only; calls none, dependency calls none",
+     "signature_sha256": "58f1c4a44250b113bf55c541bc55805617268da44ca7af1cb411d68d2797f537"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onModifySpA audited; calls none, dependency calls none",
    "signature_sha256": "58f1c4a44250b113bf55c541bc55805617268da44ca7af1cb411d68d2797f537",
    "verdict": "SUPPORTED"
@@ -3305,6 +5963,18 @@
    ],
    "id": "naturalcure",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 58,
+      "carrier_variant_ids_sha256": "b8984c997d4fef1b5c93730ba06e382d78fd786e906fdc7d1be21c1d6cf3d34e",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onSwitchOut cures status on switch-out only; calls none, dependency calls none",
+     "signature_sha256": "35aca79b8604f12a65521352ca94f2fd2662035dee5ed8809b0dc788e0701876"
+    }
+   ],
    "reason": "cures status on switch-out: no PP effect",
    "signature_sha256": "35aca79b8604f12a65521352ca94f2fd2662035dee5ed8809b0dc788e0701876",
    "verdict": "SUPPORTED"
@@ -3332,6 +6002,12 @@
    ],
    "id": "oblivious",
    "kind": "ability",
+   "obligations": [
+    {
+     "closure": "PAID_BUT_FAILED/OBLIVIOUS",
+     "kind": "closed"
+    }
+   ],
    "reason": "infatuation fails after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "06aaad47566cc484d86014952988175e0134451ebedfaea5a53700870d6da3dc",
    "verdict": "SUPPORTED"
@@ -3345,6 +6021,18 @@
    ],
    "id": "overgrow",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 32,
+      "carrier_variant_ids_sha256": "aa5291d0dd2b8c6da10af1ccf670c6a9a24614798ece6555586966c1d246d975",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onBasePower scales Grass damage only; calls none, dependency calls none",
+     "signature_sha256": "c71ada76f8a455c5d079f721dc4a14b013fa9c706c14226ec918926162ec6767"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onBasePower audited; calls none, dependency calls none",
    "signature_sha256": "c71ada76f8a455c5d079f721dc4a14b013fa9c706c14226ec918926162ec6767",
    "verdict": "SUPPORTED"
@@ -3371,6 +6059,12 @@
    ],
    "id": "owntempo",
    "kind": "ability",
+   "obligations": [
+    {
+     "closure": "PAID_BUT_FAILED/OWNTEMPO",
+     "kind": "closed"
+    }
+   ],
    "reason": "confusion fails after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "3febf4f973cbfaf4ebb245522bb69b36ef7875f8725445e6651817c97df2dcfe",
    "verdict": "SUPPORTED"
@@ -3384,6 +6078,18 @@
    ],
    "id": "pickup",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 25,
+      "carrier_variant_ids_sha256": "d218d3ad40c048cdd307f95fb3c7278fe6d4e18e9240db39e1b9ef6cc53aa5c5",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: out-of-battle effect only in Gen 3; handlers none, calls none, dependency calls none",
+     "signature_sha256": "cd74aff742d152068ea537c0ac787a12d52a5a8cd04db81e75fc35c54af304c7"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers none audited; calls none, dependency calls none",
    "signature_sha256": "cd74aff742d152068ea537c0ac787a12d52a5a8cd04db81e75fc35c54af304c7",
    "verdict": "SUPPORTED"
@@ -3398,6 +6104,18 @@
    ],
    "id": "plus",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 13,
+      "carrier_variant_ids_sha256": "84551736e587ec5314f4eaeb1cb95a4f0d94aeb8d7c4ffb82e0ffd12b6dbe9d5",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onModifySpA scales Special Attack with Minus only; calls none, dependency calls none",
+     "signature_sha256": "ca2a2b1fd3a283503d5a9418d5d7950dceda698bf99a7598f9b17c554f8bde1a"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onModifySpA audited; calls none, dependency calls none",
    "signature_sha256": "ca2a2b1fd3a283503d5a9418d5d7950dceda698bf99a7598f9b17c554f8bde1a",
    "verdict": "SUPPORTED"
@@ -3414,6 +6132,20 @@
    ],
    "id": "poisonpoint",
    "kind": "ability",
+   "obligations": [
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_RESIDUAL_POISON_PRESSURE",
+     "template": "INTERRUPT_RESIDUAL_POISON"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_RESIDUAL_POISON_PLAIN",
+     "template": "INTERRUPT_RESIDUAL_POISON"
+    }
+   ],
    "reason": "contact poison: residual faint after paying",
    "signature_sha256": "67c844ee4ddad7a9d395d5e4ded85380585e9e7b8e77bb4efedaa8a1455ad07b",
    "verdict": "SUPPORTED"
@@ -3423,6 +6155,7 @@
     "PRESSURE_FOE_HOLDER",
     "PRESSURE_FOE_NONHOLDER",
     "ACQUIRED_PRESSURE_GAIN_TRANSFORM",
+    "ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT",
     "ACQUIRED_PRESSURE_LOSS_TRANSFORM",
     "TRACE_PRESSURE",
     "OWN_TRACE_THEN_FOE_TRANSFORM",
@@ -3442,6 +6175,88 @@
    ],
    "id": "pressure",
    "kind": "ability",
+   "obligations": [
+    {
+     "branches": [
+      "PRESSURE_FOE_HOLDER"
+     ],
+     "contexts": [
+      "-"
+     ],
+     "kind": "holder",
+     "mechanism": "active foe Pressure adds +1 PP surcharge to foe-targeted moves via onDeductPP",
+     "representative": null,
+     "role": "FOE"
+    },
+    {
+     "branches": [
+      "ACQUIRED_PRESSURE_GAIN_TRANSFORM"
+     ],
+     "contexts": [
+      "-"
+     ],
+     "kind": "holder",
+     "mechanism": "foe Transform silently copies Pressure from active OURS holder; subsequent move pays +1 PP surcharge",
+     "representative": null,
+     "role": "OURS"
+    },
+    {
+     "branches": [
+      "ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT"
+     ],
+     "contexts": [
+      "-"
+     ],
+     "kind": "holder",
+     "mechanism": "same-turn foe Transform silently copies Pressure from active OURS holder before our charged move and faint",
+     "representative": null,
+     "role": "OURS"
+    },
+    {
+     "branches": [
+      "TRACE_PRESSURE"
+     ],
+     "contexts": [
+      "-"
+     ],
+     "kind": "holder",
+     "mechanism": "foe Trace copies Pressure from active OURS holder on entry; subsequent move pays +1 PP surcharge",
+     "representative": null,
+     "role": "OURS"
+    },
+    {
+     "context": "-",
+     "kind": "fixed",
+     "semantic_witness": "PRESSURE_FOE_NONHOLDER",
+     "template": "PRESSURE_FOE_NONHOLDER"
+    },
+    {
+     "context": "-",
+     "kind": "fixed",
+     "semantic_witness": "OWN_TRACE_THEN_FOE_TRANSFORM",
+     "template": "OWN_TRACE_THEN_FOE_TRANSFORM"
+    },
+    {
+     "context": "-",
+     "kind": "fixed",
+     "semantic_witness": "ACQUISITION_RESET",
+     "template": "ACQUISITION_RESET"
+    },
+    {
+     "context": "-",
+     "kind": "fixed",
+     "semantic_witness": "PRESSURE_ACROSS_OWNER_SWAP",
+     "template": "PRESSURE_ACROSS_OWNER_SWAP"
+    },
+    {
+     "closure": "ACQUIRED_PRESSURE_LOSS_TRANSFORM",
+     "kind": "closed"
+    },
+    {
+     "closure": "ACQUIRED_PRESSURE_FORCED_EXIT",
+     "kind": "closed"
+    }
+   ],
    "reason": "onDeductPP adds one charge to a non-ally user's move; Gen 3 announces it only to its owner (secret split), so the foe's Pressure is public only by species or by acquisition",
    "signature_sha256": "027b2150d12daef436d762b2c8dc1f362870e2194c57bd68d33b1c8cafd22e6d",
    "verdict": "SUPPORTED"
@@ -3454,6 +6269,18 @@
    ],
    "id": "purepower",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 8,
+      "carrier_variant_ids_sha256": "83a54fb241e2f8cdc28d1b6385e308d28e59507653cfe308a61d53be4e2d3ebf",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onModifyAtk doubles Attack only; calls none, dependency calls none",
+     "signature_sha256": "90b689fe4e0f8ab3aed3b1249bc3128478cbdb482510dac9946cc23924db69d9"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onModifyAtk audited; calls none, dependency calls none",
    "signature_sha256": "90b689fe4e0f8ab3aed3b1249bc3128478cbdb482510dac9946cc23924db69d9",
    "verdict": "SUPPORTED"
@@ -3466,6 +6293,18 @@
    ],
    "id": "rockhead",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 41,
+      "carrier_variant_ids_sha256": "8582089c6c7d764f49a0709919f09358916f13c6342573a14a9b89bdef5dfcc0",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onDamage negates non-Struggle recoil damage only (never alters PP payment or request shape; recoil-faint impossibility registered as IMPOSSIBLE_RECOIL_UNDER_ROCK_HEAD); calls none, dependency calls none",
+     "signature_sha256": "af4d57687ecc13e96a61f66fd5a8949ecf44255086caf303d14aa1b2d007b17e"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onDamage audited; calls none, dependency calls none",
    "signature_sha256": "af4d57687ecc13e96a61f66fd5a8949ecf44255086caf303d14aa1b2d007b17e",
    "verdict": "SUPPORTED"
@@ -3484,6 +6323,20 @@
    ],
    "id": "roughskin",
    "kind": "ability",
+   "obligations": [
+    {
+     "branches": [
+      "INTERRUPT_CONTACT"
+     ],
+     "contexts": [
+      "-"
+     ],
+     "kind": "holder",
+     "mechanism": "active foe Rough Skin deals contact damage via onDamagingHit that can faint attacker after PP payment",
+     "representative": null,
+     "role": "FOE"
+    }
+   ],
    "reason": "contact damage can faint our attacker after it paid",
    "signature_sha256": "1be0c6b0239ee8d4a980db7c811445f833eac883c11d9b3b98c37813702e893f",
    "verdict": "SUPPORTED"
@@ -3496,6 +6349,18 @@
    ],
    "id": "runaway",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 21,
+      "carrier_variant_ids_sha256": "eebb77905662fa77487b550c8ae927f1f6e3c869cb9da01a274ee5f46cddd03c",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: wild-battle flee effect only; handlers none, calls none, dependency calls none",
+     "signature_sha256": "e3fd4fab1c376c7629bba35c7bbd7627cb1cc322529902601fa58fdad088b8c1"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers none audited; calls none, dependency calls none",
    "signature_sha256": "e3fd4fab1c376c7629bba35c7bbd7627cb1cc322529902601fa58fdad088b8c1",
    "verdict": "SUPPORTED"
@@ -3512,6 +6377,20 @@
    ],
    "id": "sandstream",
    "kind": "ability",
+   "obligations": [
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_RESIDUAL_WEATHER_PRESSURE",
+     "template": "INTERRUPT_RESIDUAL_WEATHER"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_RESIDUAL_WEATHER_PLAIN",
+     "template": "INTERRUPT_RESIDUAL_WEATHER"
+    }
+   ],
    "reason": "sandstorm: residual faint after paying",
    "signature_sha256": "f27c7af9c2ef978ce41ce8f6d28bb82c5b3e43b68a72da177990a836cb18af1f",
    "verdict": "SUPPORTED"
@@ -3525,6 +6404,18 @@
    ],
    "id": "sandveil",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 8,
+      "carrier_variant_ids_sha256": "bfc439646a7a711a7af109d0b51abad0c9621c38661e1c1fddb56f0ad6f22445",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handlers onImmunity/onModifyAccuracy grant sandstorm immunity and evasion only; calls none, dependency calls none",
+     "signature_sha256": "db0d6819734a72b4b6acc8c3051d8e7223197a9cc2794528009a30f129efe660"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onImmunity, onModifyAccuracy audited; calls none, dependency calls none",
    "signature_sha256": "db0d6819734a72b4b6acc8c3051d8e7223197a9cc2794528009a30f129efe660",
    "verdict": "SUPPORTED"
@@ -3539,6 +6430,18 @@
    ],
    "id": "serenegrace",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 49,
+      "carrier_variant_ids_sha256": "be0f87b018fd786845768aad3cd95b3a7237e8669b512b36eebdece4ff5004a5",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onModifyMove doubles secondary effect chance only; calls none, dependency calls none",
+     "signature_sha256": "b845f65f7aecc8079e541eed56ee44d13cf0ecb9a9d39072a55a70d4e6e53631"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onModifyMove audited; calls none, dependency calls none",
    "signature_sha256": "b845f65f7aecc8079e541eed56ee44d13cf0ecb9a9d39072a55a70d4e6e53631",
    "verdict": "SUPPORTED"
@@ -3552,6 +6455,18 @@
    ],
    "id": "shadowtag",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 1,
+      "carrier_variant_ids_sha256": "9935910f9f6af63a7a668661b6d35c48a50ee9cd7d409dab06b5fb79414a7dce",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handlers onFoeMaybeTrapPokemon/onFoeTrapPokemon alter only request trapped flag (unread by PP readers); calls none, dependency calls none",
+     "signature_sha256": "216f383f7f2b3ad659982c68b258bc00d8fb85ac179784da0d0e5dc1dead00be"
+    }
+   ],
    "reason": "trapping: only the request trapped field changes, which the readers do not read",
    "signature_sha256": "216f383f7f2b3ad659982c68b258bc00d8fb85ac179784da0d0e5dc1dead00be",
    "verdict": "SUPPORTED"
@@ -3565,6 +6480,18 @@
    ],
    "id": "shedskin",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 3,
+      "carrier_variant_ids_sha256": "0dfe76cf4e2471993047c56b4b74c9079a9809da4e28c7a925223ed3f19842ce",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onResidual cures status at end of turn only; calls none, dependency calls none",
+     "signature_sha256": "abf299922ece0ac9ec957af7d5ae9772728f15597cd5fe877190fee94a60f0f1"
+    }
+   ],
    "reason": "cures status at residual: no PP effect",
    "signature_sha256": "abf299922ece0ac9ec957af7d5ae9772728f15597cd5fe877190fee94a60f0f1",
    "verdict": "SUPPORTED"
@@ -3577,6 +6504,18 @@
    ],
    "id": "shellarmor",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 12,
+      "carrier_variant_ids_sha256": "7e073caa8a3f2d210c290bcc02bec67fa3d3d9782ac8cd33435d40c27b53ed06",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: blocks critical hits only; handlers none, calls none, dependency calls none",
+     "signature_sha256": "50e81f0c74d271631383409d0ef8c0850cfca82f76b1c42a8f5dc9b405cd047d"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers none audited; calls none, dependency calls none",
    "signature_sha256": "50e81f0c74d271631383409d0ef8c0850cfca82f76b1c42a8f5dc9b405cd047d",
    "verdict": "SUPPORTED"
@@ -3589,6 +6528,18 @@
    ],
    "id": "shielddust",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 28,
+      "carrier_variant_ids_sha256": "15ae0bf958814bbf162cd36430e274f821f5b8d5f536bd581fe46da0992adc09",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onModifySecondaries blocks incoming secondary effects only; calls none, dependency calls none",
+     "signature_sha256": "e42ed4ab52cfbc2adeccb29976625d4e49a123449d480270955e145d01350851"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onModifySecondaries audited; calls none, dependency calls none",
    "signature_sha256": "e42ed4ab52cfbc2adeccb29976625d4e49a123449d480270955e145d01350851",
    "verdict": "SUPPORTED"
@@ -3616,6 +6567,14 @@
    ],
    "id": "soundproof",
    "kind": "ability",
+   "obligations": [
+    {
+     "context": "soundproof",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_SOUNDPROOF",
+     "template": "PAID_BUT_FAILED/SOUNDPROOF"
+    }
+   ],
    "reason": "sound moves (Perish Song, Heal Bell) fail on it after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "94eaff4fbee641cb192cc4f3e22593e46fd5236cb5a77f154090fc2666427c3c",
    "verdict": "SUPPORTED"
@@ -3629,6 +6588,18 @@
    ],
    "id": "speedboost",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 7,
+      "carrier_variant_ids_sha256": "d19843147591b086c8acc3c03f328c55896a82c722877bc957082e1650e734a8",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onResidual raises Speed at end of turn only; calls none, dependency calls none",
+     "signature_sha256": "c838fc7be5f29810b4bd8d48ecfae059004cdfc80087ab9373f2603431ba2dd5"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onResidual audited; calls none, dependency calls none",
    "signature_sha256": "c838fc7be5f29810b4bd8d48ecfae059004cdfc80087ab9373f2603431ba2dd5",
    "verdict": "SUPPORTED"
@@ -3646,6 +6617,20 @@
    ],
    "id": "static",
    "kind": "ability",
+   "obligations": [
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PRESSURE",
+     "template": "FAILED_BEFORE_PAYMENT"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PLAIN",
+     "template": "FAILED_BEFORE_PAYMENT"
+    }
+   ],
    "reason": "contact paralysis: full paralysis stops our move before payment",
    "signature_sha256": "2f6efe962fe49318ec015dfc05fc406d02b9a44a8150782b73a25833802153ec",
    "verdict": "SUPPORTED"
@@ -3672,6 +6657,14 @@
    ],
    "id": "stickyhold",
    "kind": "ability",
+   "obligations": [
+    {
+     "context": "stickyhold",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_STICKYHOLD",
+     "template": "PAID_BUT_FAILED/STICKYHOLD"
+    }
+   ],
    "reason": "Trick fails after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "769a0cfd4651a43990c982762ea6559e43d44a60958b8819ea53a316ae320642",
    "verdict": "SUPPORTED"
@@ -3698,6 +6691,12 @@
    ],
    "id": "sturdy",
    "kind": "ability",
+   "obligations": [
+    {
+     "closure": "PAID_BUT_FAILED/STURDY",
+     "kind": "closed"
+    }
+   ],
    "reason": "Gen 3 Sturdy blocks OHKO moves only (none in December) (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "9987104872c2294459339ee6d4214dc30871fb74278f4931230bd44cc313d6cd",
    "verdict": "SUPPORTED"
@@ -3723,6 +6722,14 @@
    ],
    "id": "suctioncups",
    "kind": "ability",
+   "obligations": [
+    {
+     "context": "suctioncups",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_SUCTIONCUPS",
+     "template": "PAID_BUT_FAILED/SUCTIONCUPS"
+    }
+   ],
    "reason": "a Roar/Whirlwind on it fails after payment (no drag) (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "8c80ed87a767544f97396c9f4883e97066133401d04b4a1b73a83d63e5701607",
    "verdict": "SUPPORTED"
@@ -3736,6 +6743,18 @@
    ],
    "id": "swarm",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 21,
+      "carrier_variant_ids_sha256": "599128a7ae6d5aa4d885c760fb76cb0c3ffe8cd8d5acf80d12aff789d81e96b6",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onBasePower scales Bug damage only; calls none, dependency calls none",
+     "signature_sha256": "45e62b9756ffa47f9d5057240b43b98fe1d02265fc0520a48e25a208ed7f282c"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onBasePower audited; calls none, dependency calls none",
    "signature_sha256": "45e62b9756ffa47f9d5057240b43b98fe1d02265fc0520a48e25a208ed7f282c",
    "verdict": "SUPPORTED"
@@ -3748,6 +6767,18 @@
    ],
    "id": "swiftswim",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 53,
+      "carrier_variant_ids_sha256": "4ca2ecc56feabd17ee86dcff018afa192c8b3f1f24d18f32a4544f19ca1cad96",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onModifySpe scales Speed in rain only; calls none, dependency calls none",
+     "signature_sha256": "dbe1d750fd0a2e0370c4aaf19bd517c54f4f81c5d4afecc46286502ea1674960"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onModifySpe audited; calls none, dependency calls none",
    "signature_sha256": "dbe1d750fd0a2e0370c4aaf19bd517c54f4f81c5d4afecc46286502ea1674960",
    "verdict": "SUPPORTED"
@@ -3767,6 +6798,38 @@
    "dependencies_audited": true,
    "id": "synchronize",
    "kind": "ability",
+   "obligations": [
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PRESSURE",
+     "template": "FAILED_BEFORE_PAYMENT"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_PLAIN",
+     "template": "FAILED_BEFORE_PAYMENT"
+    },
+    {
+     "context": "pressure",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_RESIDUAL_POISON_PRESSURE",
+     "template": "INTERRUPT_RESIDUAL_POISON"
+    },
+    {
+     "context": "plain",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_RESIDUAL_POISON_PLAIN",
+     "template": "INTERRUPT_RESIDUAL_POISON"
+    },
+    {
+     "context": "burn",
+     "kind": "fixed",
+     "semantic_witness": "INTERRUPT_RESIDUAL_POISON_BURN",
+     "template": "INTERRUPT_RESIDUAL_POISON/BURN"
+    }
+   ],
    "reason": "passes burn, poison or paralysis back to the inflicter (dynamic call audited: trySetStatus(status) is the status just set)",
    "signature_sha256": "191afd110dc876bd030bbaa1534ca329929213e3e5592affae6de93e73fe35b9",
    "verdict": "SUPPORTED"
@@ -3780,6 +6843,18 @@
    ],
    "id": "thickfat",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 31,
+      "carrier_variant_ids_sha256": "7d8a23b3cf081ca0d3a00308d7a1d19cba8cb84af175b462264db6044c6110b7",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onSourceBasePower halves Fire/Ice incoming power only; calls none, dependency calls none",
+     "signature_sha256": "a833f4a34c36609c1d48334a9be15d571932f9c79401816d56283d3874340592"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onSourceBasePower audited; calls none, dependency calls none",
    "signature_sha256": "a833f4a34c36609c1d48334a9be15d571932f9c79401816d56283d3874340592",
    "verdict": "SUPPORTED"
@@ -3793,6 +6868,18 @@
    ],
    "id": "torrent",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 29,
+      "carrier_variant_ids_sha256": "26e4e88e4ed23ca8bd8237e096567c3da8a1556aab4e8302ee1cfa8f01fae802",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onBasePower scales Water damage only; calls none, dependency calls none",
+     "signature_sha256": "39bcdf71213bbd3716a4154f81acbfde6ecb5814a21165a1231201318f5adcfa"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onBasePower audited; calls none, dependency calls none",
    "signature_sha256": "39bcdf71213bbd3716a4154f81acbfde6ecb5814a21165a1231201318f5adcfa",
    "verdict": "SUPPORTED"
@@ -3813,6 +6900,42 @@
    "dependencies_audited": true,
    "id": "trace",
    "kind": "ability",
+   "obligations": [
+    {
+     "branches": [
+      "TRACE_PRESSURE"
+     ],
+     "contexts": [
+      "-"
+     ],
+     "kind": "holder",
+     "mechanism": "active foe Trace copies Pressure from our holder on entry via onStart setAbility",
+     "representative": null,
+     "role": "FOE"
+    },
+    {
+     "context": "-",
+     "kind": "fixed",
+     "semantic_witness": "OWN_TRACE_THEN_FOE_TRANSFORM",
+     "template": "OWN_TRACE_THEN_FOE_TRANSFORM"
+    },
+    {
+     "closure": "ATTRACT_SOURCE_BATON_PASS",
+     "kind": "closed"
+    },
+    {
+     "closure": "CURSE_GHOST",
+     "kind": "closed"
+    },
+    {
+     "closure": "ACQUIRED_PRESSURE_LOSS_TRANSFORM",
+     "kind": "closed"
+    },
+    {
+     "closure": "ACQUIRED_PRESSURE_FORCED_EXIT",
+     "kind": "closed"
+    }
+   ],
    "reason": "Gen 3 Trace copies the foe's ability (announced) on entry. A foe tracer copying our Pressure is TRACE_PRESSURE. The named chain is reachable across sides: our tracer copies a foe Pressure, then a foe Transform user copies our tracer and with it Pressure, and our attack pays two (OWN_TRACE_THEN_FOE_TRANSFORM). Dynamic call audited: setAbility(ability) is the foe's current ability",
    "signature_sha256": "b7e9ffc95649e6d9041601c07cf1ee15e1a32d54da662c7757b0860e69557d94",
    "verdict": "SUPPORTED"
@@ -3842,6 +6965,14 @@
    ],
    "id": "truant",
    "kind": "ability",
+   "obligations": [
+    {
+     "context": "truant",
+     "kind": "fixed",
+     "semantic_witness": "FAILED_BEFORE_PAYMENT_TRUANT",
+     "template": "FAILED_BEFORE_PAYMENT/TRUANT"
+    }
+   ],
    "reason": "Gen 3 Truant toggles at residual and stops every other move before payment (cant Truant); with Hyper Beam the truant turns are the recharge turns",
    "signature_sha256": "e6f96fabbfd35d4d61a3d453f245ce18d1a6103c158339727d0833db391e0e44",
    "verdict": "SUPPORTED"
@@ -3868,6 +6999,14 @@
    ],
    "id": "vitalspirit",
    "kind": "ability",
+   "obligations": [
+    {
+     "context": "vitalspirit",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_VITALSPIRIT",
+     "template": "PAID_BUT_FAILED/VITALSPIRIT"
+    }
+   ],
    "reason": "sleep moves fail after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "efebf506cbd26a377a6623405d3134f13a08805812068c4efc591aa832ad3296",
    "verdict": "SUPPORTED"
@@ -3894,6 +7033,14 @@
    ],
    "id": "voltabsorb",
    "kind": "ability",
+   "obligations": [
+    {
+     "context": "voltabsorb",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_VOLTABSORB",
+     "template": "PAID_BUT_FAILED/VOLTABSORB"
+    }
+   ],
    "reason": "Electric moves are absorbed after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "8bf04b94c96d0388d818ab9a6a7c4291b474272851ced3b31daebbb456b3632d",
    "verdict": "SUPPORTED"
@@ -3919,6 +7066,14 @@
    ],
    "id": "waterabsorb",
    "kind": "ability",
+   "obligations": [
+    {
+     "context": "waterabsorb",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_WATERABSORB",
+     "template": "PAID_BUT_FAILED/WATERABSORB"
+    }
+   ],
    "reason": "Water moves are absorbed after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "475955d77caf57a0ebee9febd99d10f2c0111448e61582b0c44af579f0ff766c",
    "verdict": "SUPPORTED"
@@ -3944,6 +7099,14 @@
    ],
    "id": "waterveil",
    "kind": "ability",
+   "obligations": [
+    {
+     "context": "waterveil",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_WATERVEIL",
+     "template": "PAID_BUT_FAILED/WATERVEIL"
+    }
+   ],
    "reason": "burn moves fail after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "4098a315d08b7ecb147de347dcb0ee9622832bc66ecb222e2494da418173eea1",
    "verdict": "SUPPORTED"
@@ -3956,6 +7119,18 @@
    ],
    "id": "whitesmoke",
    "kind": "ability",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 2,
+      "carrier_variant_ids_sha256": "87f1651d5467367dfa44b57bdd7a506391845a7dd1d7a109219e4fe286b8b6d5",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onTryBoost blocks foe stat drops only; calls none, dependency calls none",
+     "signature_sha256": "c2020cf3edf6f6e5afd612bd2db4b339178239b3b36e87fccf6400e82715d8f6"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onTryBoost audited; calls none, dependency calls none",
    "signature_sha256": "c2020cf3edf6f6e5afd612bd2db4b339178239b3b36e87fccf6400e82715d8f6",
    "verdict": "SUPPORTED"
@@ -3983,6 +7158,14 @@
    ],
    "id": "wonderguard",
    "kind": "ability",
+   "obligations": [
+    {
+     "context": "wonderguard",
+     "kind": "fixed",
+     "semantic_witness": "PAID_BUT_FAILED_WONDERGUARD",
+     "template": "PAID_BUT_FAILED/WONDERGUARD"
+    }
+   ],
    "reason": "non-super-effective moves fail after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
    "signature_sha256": "6119e473a25ea741e8baf73f141a5904f0d7eb29d6bf73dcd576f8dc41a2866e",
    "verdict": "SUPPORTED"
@@ -4019,6 +7202,20 @@
    ],
    "id": "choiceband",
    "kind": "item",
+   "obligations": [
+    {
+     "context": "choiceband",
+     "kind": "fixed",
+     "semantic_witness": "ENCORED_CHOICEBAND",
+     "template": "ENCORED/CHOICEBAND"
+    },
+    {
+     "context": "choiceband",
+     "kind": "fixed",
+     "semantic_witness": "STRUGGLE_CHOICEBAND",
+     "template": "STRUGGLE/CHOICEBAND"
+    }
+   ],
    "reason": "choice lock: requests list the other moves disabled (the shape ENCORED records; the readers read pp of every listed move); locked into a move with 0 PP the request offers only Struggle",
    "signature_sha256": "9d167d8efa5b143d498d895487d76230d136ba393e162153a37026f08854e11d",
    "verdict": "SUPPORTED"
@@ -4031,6 +7228,18 @@
    ],
    "id": "leftovers",
    "kind": "item",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 1288,
+      "carrier_variant_ids_sha256": "d594ac0f27beef7270d3a2dbb03a8976e3605a0e47966296d18397698381910c",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onResidual heals 1/16 max HP only; calls none, dependency calls none",
+     "signature_sha256": "57100bd2be5302739f08956029a803cbf60e37f5e941fdd117e830557e00b2c1"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onResidual audited; calls none, dependency calls none",
    "signature_sha256": "57100bd2be5302739f08956029a803cbf60e37f5e941fdd117e830557e00b2c1",
    "verdict": "SUPPORTED"
@@ -4044,6 +7253,18 @@
    ],
    "id": "liechiberry",
    "kind": "item",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 18,
+      "carrier_variant_ids_sha256": "ca6fcd5a5a50d008de138a2645a6d854e9d587bd2e82aaffb3f391df73ae9586",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handlers onEat/onResidual boost Attack at low HP only; calls none, dependency calls none",
+     "signature_sha256": "5e0cfdfec46fb826f1c4a2b619a2798e2ecc4c1496c6a284419a161b9ebdc725"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onEat, onResidual audited; calls none, dependency calls none",
    "signature_sha256": "5e0cfdfec46fb826f1c4a2b619a2798e2ecc4c1496c6a284419a161b9ebdc725",
    "verdict": "SUPPORTED"
@@ -4057,6 +7278,18 @@
    ],
    "id": "lightball",
    "kind": "item",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 3,
+      "carrier_variant_ids_sha256": "7b0d66c1c43208a416b592bedcf92790c75fcc4f639933bbd78e363af8495641",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onModifySpA doubles Pikachu Special Attack only; calls none, dependency calls none",
+     "signature_sha256": "28967220aef54ac95361cb63371c7863f776c8664b746eb3aa4446f168793493"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onModifySpA audited; calls none, dependency calls none",
    "signature_sha256": "28967220aef54ac95361cb63371c7863f776c8664b746eb3aa4446f168793493",
    "verdict": "SUPPORTED"
@@ -4067,8 +7300,21 @@
     "24c80eef:data/mods/gen5/items.ts:256",
     "24c80eef:data/items.ts:3557"
    ],
+   "dependencies_audited": true,
    "id": "lumberry",
    "kind": "item",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 23,
+      "carrier_variant_ids_sha256": "b39a8537882930e083946e61e8ff909c418b8a755eae66ed2ed6fc96c1f82bc8",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handlers onAfterSetStatus/onEat/onUpdate cure status and remove confusion only; own calls none; transitive dependency_calls ['lock_move', 'random_move'] audited from condition:confusion volatiles['lockedmove'] check",
+     "signature_sha256": "f16865422ca3aa4b2edb3c658e7032b89f3fa83a87e24da88dcc1bfdb6a4d21f"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onAfterSetStatus, onEat, onUpdate audited; calls none, dependency calls ['lock_move', 'random_move']",
    "signature_sha256": "f16865422ca3aa4b2edb3c658e7032b89f3fa83a87e24da88dcc1bfdb6a4d21f",
    "verdict": "SUPPORTED"
@@ -4082,6 +7328,18 @@
    ],
    "id": "petayaberry",
    "kind": "item",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 43,
+      "carrier_variant_ids_sha256": "15e08699be1f0c6579ea7bdac5632a7f4b3b0f6f4d77dc8958f09e06db3a5c4f",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handlers onEat/onResidual boost Special Attack at low HP only; calls none, dependency calls none",
+     "signature_sha256": "28f00300a448bfd91d9e74b448618603b426d292efa57ab4d4631668931b7149"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onEat, onResidual audited; calls none, dependency calls none",
    "signature_sha256": "28f00300a448bfd91d9e74b448618603b426d292efa57ab4d4631668931b7149",
    "verdict": "SUPPORTED"
@@ -4095,6 +7353,18 @@
    ],
    "id": "salacberry",
    "kind": "item",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 43,
+      "carrier_variant_ids_sha256": "da2c92b47306772e44dae1a4c70e87c704deef6422c5f770ba2cf682d3247bfe",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handlers onEat/onResidual boost Speed at low HP only; calls none, dependency calls none",
+     "signature_sha256": "28253121767bf3345eab418ae73b7d3fd3361803c8e8a45e4f2090d6de47d0a4"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onEat, onResidual audited; calls none, dependency calls none",
    "signature_sha256": "28253121767bf3345eab418ae73b7d3fd3361803c8e8a45e4f2090d6de47d0a4",
    "verdict": "SUPPORTED"
@@ -4107,6 +7377,18 @@
    ],
    "id": "silkscarf",
    "kind": "item",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 1,
+      "carrier_variant_ids_sha256": "a7614a25706bbd4969175ab07139f80c1d194565432325a793a6605be73c8c93",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onModifyAtk boosts Normal moves only; calls none, dependency calls none",
+     "signature_sha256": "8f69fc3a61476f0e5aca7d44cb4e7dae721de392d10392a27c4a6c71941a37d7"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onModifyAtk audited; calls none, dependency calls none",
    "signature_sha256": "8f69fc3a61476f0e5aca7d44cb4e7dae721de392d10392a27c4a6c71941a37d7",
    "verdict": "SUPPORTED"
@@ -4119,6 +7401,18 @@
    ],
    "id": "souldew",
    "kind": "item",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 10,
+      "carrier_variant_ids_sha256": "5833725d59e857a98dd84fd7427d0b044773ce11c0f92574f2773f15157c580e",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handlers onModifySpA/onModifySpD boost Lati@s special stats only; calls none, dependency calls none",
+     "signature_sha256": "21ceac893b06cdde4b6cb343624f301353d3a03e122ae3e0b7ecedc68d9205a9"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onModifySpA, onModifySpD audited; calls none, dependency calls none",
    "signature_sha256": "21ceac893b06cdde4b6cb343624f301353d3a03e122ae3e0b7ecedc68d9205a9",
    "verdict": "SUPPORTED"
@@ -4132,6 +7426,18 @@
    ],
    "id": "stick",
    "kind": "item",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 1,
+      "carrier_variant_ids_sha256": "dda07f1535d99777da2a7931f3009a0935edd98952c6eaf998f262d34fce5584",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onModifyCritRatio boosts Farfetch'd crit stage only; calls none, dependency calls none",
+     "signature_sha256": "a669c0befdd55d701be91e793ca30c665c23c0c776c23edb1ff3ce5c6cae2869"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onModifyCritRatio audited; calls none, dependency calls none",
    "signature_sha256": "a669c0befdd55d701be91e793ca30c665c23c0c776c23edb1ff3ce5c6cae2869",
    "verdict": "SUPPORTED"
@@ -4145,6 +7451,18 @@
    ],
    "id": "thickclub",
    "kind": "item",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 2,
+      "carrier_variant_ids_sha256": "e819bdcfa9bd43ab948c8049e1b0f648dcefdc5133547a0c1f5f6f74d70b02ac",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onModifyAtk doubles Cubone/Marowak Attack only; calls none, dependency calls none",
+     "signature_sha256": "19192db1ad4ba42fd986a9e280b8bbda901268a204d23afaec99868dd8d869e3"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onModifyAtk audited; calls none, dependency calls none",
    "signature_sha256": "19192db1ad4ba42fd986a9e280b8bbda901268a204d23afaec99868dd8d869e3",
    "verdict": "SUPPORTED"
@@ -4157,6 +7475,18 @@
    ],
    "id": "twistedspoon",
    "kind": "item",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 1,
+      "carrier_variant_ids_sha256": "7d6c36825b4d4e37f3afbdafa438b9eeda4aeee9c578c7435300d4e2618d76b8",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handler onModifySpA boosts Psychic moves only; calls none, dependency calls none",
+     "signature_sha256": "6ef7e6cb0b34ebca6eb0c4ac4b392011d8d6411ff87b3a37f829ab95fc7ae15f"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers onModifySpA audited; calls none, dependency calls none",
    "signature_sha256": "6ef7e6cb0b34ebca6eb0c4ac4b392011d8d6411ff87b3a37f829ab95fc7ae15f",
    "verdict": "SUPPORTED"
@@ -4169,6 +7499,18 @@
    ],
    "id": "whiteherb",
    "kind": "item",
+   "obligations": [
+    {
+     "carrier_census": {
+      "carrier_count": 4,
+      "carrier_variant_ids_sha256": "d0e9c81341315511d749214abb15eade743620d78bb6c4822f98935a176c42e6",
+      "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95"
+     },
+     "kind": "inert",
+     "reason": "no PP-sensitive mechanism: handlers fling.effect/onAnyAfterMega/onAnyAfterMove/onAnySwitchIn/onResidual/onStart/onUse restore lowered stat stages only; calls none, dependency calls none",
+     "signature_sha256": "6738d4f3ca483a97e28f229b38893689fcd204afb2fb825bbd1f1f59cf5c9c4b"
+    }
+   ],
    "reason": "no PP-relevant effect: handlers fling.effect, onAnyAfterMega, onAnyAfterMove, onAnySwitchIn, onResidual, onStart, onUse audited; calls none, dependency calls none",
    "signature_sha256": "6738d4f3ca483a97e28f229b38893689fcd204afb2fb825bbd1f1f59cf5c9c4b",
    "verdict": "SUPPORTED"
