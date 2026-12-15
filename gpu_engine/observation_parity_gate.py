@@ -577,7 +577,7 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     contract with the recipe's self_moves and set_posterior_law), the device tables from that catalog
     (v5_device_backend.prepare), the W factory and P configuration from the SAME catalog, and the D view function."""
     kind = 'literal' if source is not None else 'declared' if recipe.get('set_source_root') else 'default'
-    if _PROCESS.get('pre_isolated') == kind:
+    if _PROCESS.get('pre_isolated') == kind and _PROCESS['kind'] == kind:
         # The literal witness path isolates BEFORE it builds the witness catalog source (that build itself fills the
         # dex cache); readers are still built once, here.
         _PROCESS['pre_isolated'] = None

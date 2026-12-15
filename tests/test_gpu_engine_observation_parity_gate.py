@@ -695,3 +695,54 @@ class ScriptsShimTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class IsolationFlagTests(unittest.TestCase):
+    """The literal path's one-shot pre-isolation flag never weakens another path's isolation (nightly)."""
+
+    def setUp(self):
+        from gpu_engine import observation_parity_gate as G
+        self.G = G
+        self.saved = dict(G._PROCESS)
+        self.calls = []
+
+        class Stop(Exception):
+            pass
+        self.Stop = Stop
+        self.orig = (G.isolate_process, G.production_precision)
+        G.isolate_process = lambda kind: self.calls.append(kind)
+        def stop():
+            raise Stop()
+        G.production_precision = stop
+
+    def tearDown(self):
+        G = self.G
+        G.isolate_process, G.production_precision = self.orig
+        G._PROCESS.clear()
+        G._PROCESS.update(self.saved)
+
+    def build(self, *, source=None, recipe=None):
+        with self.assertRaises(self.Stop):
+            self.G.prepare_readers('/root', 'node', {}, recipe or {}, source=source)
+
+    def test_flag_set_by_mistake_on_default_path_still_isolates(self):
+        self.G._PROCESS.update(kind='literal', pre_isolated='literal')
+        self.build()
+        self.assertEqual(self.calls, ['default'])
+
+    def test_flag_set_by_mistake_on_declared_path_still_isolates(self):
+        self.G._PROCESS.update(kind='literal', pre_isolated='literal')
+        self.build(recipe={'set_source_root': '/root'})
+        self.assertEqual(self.calls, ['declared'])
+
+    def test_flag_without_a_prior_literal_isolation_still_isolates(self):
+        self.G._PROCESS.update(kind=None, pre_isolated='literal')
+        self.build(source=object())
+        self.assertEqual(self.calls, ['literal'])
+
+    def test_flag_is_one_shot(self):
+        self.G._PROCESS.update(kind='literal', pre_isolated='literal')
+        self.build(source=object())
+        self.assertEqual(self.calls, [])          # isolated once already, before the literal source was built
+        self.build(source=object())
+        self.assertEqual(self.calls, ['literal'])  # a second construction goes through isolation (which refuses)
