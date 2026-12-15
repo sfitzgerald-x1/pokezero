@@ -433,6 +433,7 @@ class CountedEntryAndNegativesTests(unittest.TestCase):
     def _make_clean_campaign(self, tmp: Path, *, seed_shift: int = 0, seeds_none: bool = False,
                              extra_spec_shard: bool = False, run_exec_override: str | None = None,
                              manifest_mutator=None, dw_diff: bool = False):
+        tmp.mkdir(parents=True, exist_ok=True)
         reg_doc = CM.complete_test_manifest_doc()
         if manifest_mutator:
             manifest_mutator(reg_doc)
