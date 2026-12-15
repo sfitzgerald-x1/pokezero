@@ -24,11 +24,33 @@ HOOKS = ROOT / 'gpu_engine' / 'chance_hooks.cjs'
 NODE = shutil.which('node') or os.environ.get('A_NODE') or 'node'
 
 
+from tests._difference_census_sites import CHECKOUTS as _PINNED_CHECKOUTS, _require_checkouts as _require_pinned_revisions
+
+
+def _require_distinct_pinned_checkouts() -> tuple[Path, Path]:
+    _require_pinned_revisions()
+    dec = Path(os.environ['POKEZERO_ENGINE_SHOWDOWN_ROOT'])
+    apr = Path(os.environ['POKEZERO_SHOWDOWN_ROOT'])
+    if dec.resolve() == apr.resolve():
+        raise AssertionError(
+            f'POKEZERO_ENGINE_SHOWDOWN_ROOT and POKEZERO_SHOWDOWN_ROOT must resolve to distinct checkouts '
+            f'(both resolved to {dec.resolve()})'
+        )
+    for env_name, p in (('POKEZERO_ENGINE_SHOWDOWN_ROOT', dec), ('POKEZERO_SHOWDOWN_ROOT', apr)):
+        if not (p / 'dist' / 'sim' / 'battle.js').is_file():
+            raise AssertionError(
+                f'{env_name} ({_PINNED_CHECKOUTS[env_name][:8]}) must point to a built Showdown checkout (got {str(p)!r})'
+            )
+    return dec, apr
+
+
 def _require_checkout(env_name: str) -> Path:
-    raw = os.environ.get(env_name)
-    if not raw or not (Path(raw) / 'dist' / 'sim' / 'battle.js').is_file():
-        raise AssertionError(f'{env_name} must point to a built Showdown checkout (got {raw!r})')
-    return Path(raw)
+    dec, apr = _require_distinct_pinned_checkouts()
+    if env_name == 'POKEZERO_ENGINE_SHOWDOWN_ROOT':
+        return dec
+    if env_name == 'POKEZERO_SHOWDOWN_ROOT':
+        return apr
+    raise AssertionError(f'unknown Showdown checkout env var: {env_name!r}')
 
 
 class WishTieAuthTests(unittest.TestCase):
