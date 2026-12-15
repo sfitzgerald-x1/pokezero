@@ -576,11 +576,22 @@ class WorkerProvenanceTests(unittest.TestCase):
 class SourceArchiveProvenanceTests(unittest.TestCase):
     """F12 4.5 + Spec v3: verify V2_SOURCE_COMMIT, the source.json archive digest, delivered archive, and runner receipt."""
 
-    def _make_archive_for_repo(self, dest: Path) -> str:
+    def _make_archive_for_repo(self, dest: Path, *, omit: set[str] | None = None,
+                               replace: dict[str, bytes] | None = None) -> str:
+        omit = set(omit or ())
+        replace = dict(replace or {})
         required = sorted(set(R.MANDATORY_READERS.values()) | set(R.MANDATORY_CHECKER.values()) | set(R.MANDATORY_INPUTS))
         with tarfile.open(dest, 'w:gz') as tf:
             for rel in required:
-                tf.add(R.REPO_ROOT / rel, arcname=rel)
+                if rel in omit:
+                    continue
+                if rel in replace:
+                    payload = replace[rel]
+                    info = tarfile.TarInfo(name=rel)
+                    info.size = len(payload)
+                    tf.addfile(info, io.BytesIO(payload))
+                else:
+                    tf.add(R.REPO_ROOT / rel, arcname=rel)
         return _sha_file(dest)
 
     def test_verified_source_record_and_archive_pass(self):
@@ -602,6 +613,79 @@ class SourceArchiveProvenanceTests(unittest.TestCase):
             self.assertEqual(refusals, [])
             self.assertTrue(detail['source_record_verified'])
             self.assertTrue(detail['archive_verified'])
+
+    def test_optional_archive_corrupted_refuses_mismatch(self):
+        commit = 'a' * 40
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            out_dir = run_dir / 'out'
+            out_dir.mkdir()
+            env = {'V2_SOURCE_COMMIT': commit}
+
+            # Corrupted tar bytes whose own digest matches source.json and declaration must still fail tar verification.
+            bad_tar = run_dir / 'corrupted.tgz'
+            bad_tar.write_bytes(b'not a valid gzip or tar archive payload')
+            bad_sha = _sha_file(bad_tar)
+            (run_dir / 'source.json').write_text(json.dumps({'commit': commit, 'archive_sha256': bad_sha}))
+            refusals, detail = R.source_archive_check(
+                env=env, out_dir=out_dir, checkout_root=R.REPO_ROOT,
+                declared_commit=commit, declared_archive_sha256=bad_sha, archive_path=bad_tar,
+            )
+            self.assertIn('REFUSE_SOURCE_ARCHIVE_MISMATCH', refusals)
+            self.assertTrue(detail['source_record_verified'])
+            self.assertFalse(detail['archive_verified'])
+            self.assertEqual(detail['differences'].get('archive_file'), 'unreadable tar archive')
+
+            # Archive altered after recording source.json also refuses with archive_verified=False.
+            altered = run_dir / 'altered.tgz'
+            good_sha = self._make_archive_for_repo(altered)
+            (run_dir / 'source.json').write_text(json.dumps({'commit': commit, 'archive_sha256': good_sha}))
+            altered.write_bytes(altered.read_bytes() + b'corrupt')
+            refusals, detail = R.source_archive_check(
+                env=env, out_dir=out_dir, checkout_root=R.REPO_ROOT,
+                declared_commit=commit, declared_archive_sha256=good_sha, archive_path=altered,
+            )
+            self.assertIn('REFUSE_SOURCE_ARCHIVE_MISMATCH', refusals)
+            self.assertFalse(detail['archive_verified'])
+
+    def test_optional_archive_missing_mandatory_member_refuses_mismatch(self):
+        commit = 'a' * 40
+        omitted = 'gpu_engine/a2_source_guard_obligations.py'
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            out_dir = run_dir / 'out'
+            out_dir.mkdir()
+            arch_path = run_dir / 'missing_member.tgz'
+            arch_sha = self._make_archive_for_repo(arch_path, omit={omitted})
+            (run_dir / 'source.json').write_text(json.dumps({'commit': commit, 'archive_sha256': arch_sha}))
+            refusals, detail = R.source_archive_check(
+                env={'V2_SOURCE_COMMIT': commit}, out_dir=out_dir, checkout_root=R.REPO_ROOT,
+                declared_commit=commit, declared_archive_sha256=arch_sha, archive_path=arch_path,
+            )
+            self.assertIn('REFUSE_SOURCE_ARCHIVE_MISMATCH', refusals)
+            self.assertTrue(detail['source_record_verified'])
+            self.assertFalse(detail['archive_verified'])
+            self.assertIn(omitted, detail['differences'].get('archive_members', []))
+
+    def test_optional_archive_changed_mandatory_member_refuses_mismatch(self):
+        commit = 'a' * 40
+        changed = 'gpu_engine/a2_source_guard_obligations.py'
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            out_dir = run_dir / 'out'
+            out_dir.mkdir()
+            arch_path = run_dir / 'changed_member.tgz'
+            original = (R.REPO_ROOT / changed).read_bytes()
+            arch_sha = self._make_archive_for_repo(arch_path, replace={changed: original + b'\n# altered\n'})
+            (run_dir / 'source.json').write_text(json.dumps({'commit': commit, 'archive_sha256': arch_sha}))
+            refusals, detail = R.source_archive_check(
+                env={'V2_SOURCE_COMMIT': commit}, out_dir=out_dir, checkout_root=R.REPO_ROOT,
+                declared_commit=commit, declared_archive_sha256=arch_sha, archive_path=arch_path,
+            )
+            self.assertIn('REFUSE_SOURCE_ARCHIVE_MISMATCH', refusals)
+            self.assertTrue(detail['source_record_verified'])
+            self.assertFalse(detail['archive_verified'])
+            self.assertIn(changed, detail['differences'].get('archive_members', []))
 
     def test_missing_and_mismatched_source_archive_evidence_refuse(self):
         commit = 'a' * 40
@@ -638,22 +722,34 @@ class SourceArchiveProvenanceTests(unittest.TestCase):
 
     def test_verify_qualifying_receipt_checks_qualifying_mutation_and_identities(self):
         commit, arch, tree = 'a' * 40, 'b' * 64, 'c' * 64
-        guard_doc = {'source_provenance': {
-            'source_commit': commit, 'archive_sha256': arch,
-            'source_tree_sha256_before': tree, 'source_tree_sha256_after': tree,
-        }}
+        guard_doc = {
+            'schema': R.SCHEMA,
+            'qualifying': True,
+            'refusals': [],
+            'error': None,
+            'source_provenance': {
+                'source_commit': commit, 'archive_sha256': arch,
+                'source_record_verified': True, 'archive_verified': False,
+                'source_tree_sha256_before': tree, 'source_tree_sha256_after': tree,
+                'source_mutated': False,
+            },
+        }
         good_receipt = {
             'qualifying': True, 'source_mutated': False, 'commit': commit, 'archive_sha256': arch,
             'source_tree_sha256_before': tree, 'source_tree_sha256_after': tree,
             'status': 'exited', 'exit_status': 0,
         }
         self.assertEqual(R.verify_qualifying_receipt(guard_doc, good_receipt, declared_commit=commit, declared_archive_sha256=arch)[0], [])
-        self.assertIn('REFUSE_SOURCE_ARCHIVE_MISSING', R.verify_qualifying_receipt(guard_doc, dict(good_receipt, qualifying=False))[0])
-        self.assertIn('REFUSE_SOURCE_MUTATED', R.verify_qualifying_receipt(guard_doc, dict(good_receipt, source_mutated=True))[0])
-        self.assertIn('REFUSE_SOURCE_ARCHIVE_MISMATCH', R.verify_qualifying_receipt(guard_doc, dict(good_receipt, archive_sha256='f' * 64))[0])
+        self.assertIn('REFUSE_SOURCE_ARCHIVE_MISSING', R.verify_qualifying_receipt(
+            guard_doc, dict(good_receipt, qualifying=False), declared_commit=commit, declared_archive_sha256=arch)[0])
+        self.assertIn('REFUSE_SOURCE_MUTATED', R.verify_qualifying_receipt(
+            guard_doc, dict(good_receipt, source_mutated=True), declared_commit=commit, declared_archive_sha256=arch)[0])
+        self.assertIn('REFUSE_SOURCE_ARCHIVE_MISMATCH', R.verify_qualifying_receipt(
+            guard_doc, dict(good_receipt, archive_sha256='f' * 64), declared_commit=commit, declared_archive_sha256=arch)[0])
         # the loaded checkout is bound to the runner's extracted source by content: a different tree refuses
         self.assertIn('REFUSE_SOURCE_ARCHIVE_MISMATCH', R.verify_qualifying_receipt(
-            guard_doc, dict(good_receipt, source_tree_sha256_before='e' * 64, source_tree_sha256_after='e' * 64))[0])
+            guard_doc, dict(good_receipt, source_tree_sha256_before='e' * 64, source_tree_sha256_after='e' * 64),
+            declared_commit=commit, declared_archive_sha256=arch)[0])
 
 
 class LiveDecemberRuntimeBindingTests(unittest.TestCase):
