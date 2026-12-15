@@ -213,9 +213,14 @@ class DeclaredInitializerTests(unittest.TestCase):
             return original(*args, **kwargs)
 
         out = self.root / 'undeclared'
-        # The pre-change builder fails at its own iteration -1 export (shown in test_the_unfixed_builder_fails_at_build);
-        # the round-0 refusal is shown on the same undeclared checkpoint exported without the run's expectations.
+        # The pre-change builder fails at its own save (shown in test_the_unfixed_builder_fails_at_build); the round-0
+        # refusal is shown on the same undeclared checkpoint, saved and exported without the run's declarations.
+        save = v2_trainer.save_checkpoint
+
+        def undeclared_save(path, runtime, *, run_declaration=None):
+            return save(path, runtime)
         with self.patched(), patch.object(v2_trainer, 'create', side_effect=undeclared), \
+                patch.object(v2_trainer, 'save_checkpoint', side_effect=undeclared_save), \
                 patch.object(run.Store, 'snapshot', autospec=True, side_effect=self.undeclared_snapshot):
             result = self.tool.build(**self.arguments(out, 'declared', 'declared'))
         with self.patched(), self.assertRaises(ValueError) as caught:
@@ -245,7 +250,8 @@ class DeclaredInitializerTests(unittest.TestCase):
         return value
 
     def test_the_unfixed_builder_fails_at_build(self):
-        """Without the declarations in create, the builder's own iteration -1 export refuses, naming both sources."""
+        """Without the declarations in create, the builder's own save (against the plan's declaration) refuses,
+        naming both sources."""
         from pokezero import v2_trainer
         original = v2_trainer.create
 
@@ -255,7 +261,7 @@ class DeclaredInitializerTests(unittest.TestCase):
         with self.patched(), patch.object(v2_trainer, 'create', side_effect=undeclared), \
                 self.assertRaises(ValueError) as caught:
             self.tool.build(**self.arguments(self.root / 'unfixed', 'declared', 'declared'))
-        self.assertIn(f"v5 checkpoint export: built on set source 'pinned', but this consumer is built on '{DEC}'",
+        self.assertIn(f"checkpoint save: built on set source 'pinned', but this consumer is built on '{DEC}'",
                       str(caught.exception))
 
     # -- (c) an undeclared plan's build is exactly as before ---------------------------------------------------------
