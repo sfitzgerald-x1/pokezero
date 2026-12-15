@@ -2921,6 +2921,8 @@ def make_witness_boundaries(*, group, scenario, case_id, step, battle, requests,
 
 
 class WitnessWorker:
+    step_limit = None      # --max-steps (development only)
+
     def __init__(self, readers, showdown, metadata, *, fault=None, source_tree=None, python_owner=None, hooks=()):
         import jax
         from . import transition
@@ -2991,6 +2993,8 @@ class WitnessWorker:
         for step, script in enumerate(scenario['script']):
             if snapshot['ended'] or bool(np.asarray(state.done)[0]):
                 status = 'TERMINAL';break
+            if self.step_limit is not None and step >= self.step_limit:
+                status = 'STEP_LIMIT';break        # development only (--max-steps); never a counted ending
             pending = bool(np.asarray(state.pending_residual)[0])
             body, aux = EP.step_inputs(scenario, case, step)
             if pending and last_tape is not None:
@@ -3575,6 +3579,7 @@ def main(argv=None):
                                                          'tail is carried by the 40-pair real-source slice')
                 worker = WitnessWorker(readers, showdown, metadata, fault=a.fault, source_tree=source_tree,
                                        python_owner=p_factory)
+                worker.step_limit = a.max_steps
                 worker.observer.pre_tick = pre_tick_hook
                 consumed_begin('witness', readers, worker)  # W built: the independent consumed-object check
                 units['expected'] += sum(len(list(EP.enumerate_cases(sc))) for sc in scenarios)
