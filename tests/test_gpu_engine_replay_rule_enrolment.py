@@ -2384,7 +2384,7 @@ NON_EVIDENCE_COMPARISONS = {
     'wire_fold_witness': ('mode selection', (
         (1586, 'build is not None'),
     )),
-    'profile': ('frame/code identity, active-stack membership and opt-in/revision tracking', (
+    'profile': ('frame/code identity, active-stack membership, per-materialization guard binding and opt-in/revision tracking', (
         (1602, "event == 'call'"),
         (1602, 'frame.f_code is code'),
         (1626, "event == 'call'"),
@@ -2416,28 +2416,30 @@ NON_EVIDENCE_COMPARISONS = {
         (1766, 'frame.f_code is producer_code'),
         (1768, "event == 'return'"),
         (1768, 'frame in frames'),
-        (2995, "event == 'call'"),
-        (2996, 'code is route_code'),
-        (2999, 'code is sampler_code'),
-        (3001, 'code is ref_gen_code'),
-        (3003, 'code is scen_gen_code'),
-        (3005, 'code is proposal_code'),
-        (3007, 'code is site_code'),
-        (3010, 'ep is not None'),
-        (3012, 'len(ep) > 0'),
-        (3016, 'code is mat_code'),
-        (3023, 'code is guard_code'),
-        (3029, 'code in restore_codes'),
-        (3037, "event == 'return'"),
-        (3038, 'proposal_stack[-1][0] is frame'),
-        (3040, 'len(arg) >= 1'),
-        (3041, 'assignments is not None'),
-        (3043, 'mat_active[-1] is frame'),
-        (3045, 'gen_stack[-1][1] is frame'),
-        (3047, 'sampler_active[-1] is frame'),
-        (3049, 'code is guard_code'),
-        (3049, 'f is frame'),
-        (3051, 'route_active[-1] is frame'),
+        (2996, "event == 'call'"),
+        (2997, 'code is route_code'),
+        (3000, 'code is sampler_code'),
+        (3002, 'code is ref_gen_code'),
+        (3004, 'code is scen_gen_code'),
+        (3006, 'code is proposal_code'),
+        (3008, 'code is site_code'),
+        (3011, 'ep is not None'),
+        (3013, 'len(ep) > 0'),
+        (3017, 'code is mat_code'),
+        (3024, 'code is guard_code'),
+        (3032, 'code in restore_codes'),
+        (3039, 'cur_mat is not None'),
+        (3039, 'cur_mat in mat_guarded_frames'),
+        (3040, 'cur_mat is not None'),
+        (3042, "event == 'return'"),
+        (3043, 'proposal_stack[-1][0] is frame'),
+        (3045, 'len(arg) >= 1'),
+        (3046, 'assignments is not None'),
+        (3048, 'mat_active[-1] is frame'),
+        (3050, 'gen_stack[-1][1] is frame'),
+        (3052, 'sampler_active[-1] is frame'),
+        (3054, 'frame in guard_owner'),
+        (3056, 'route_active[-1] is frame'),
     )),
     'matches': ('catalog presence check for adapter-carried counter producer binding', (
         (1662, 'cat is not None'),
@@ -2747,147 +2749,154 @@ NON_EVIDENCE_COMPARISONS = {
         (2970, 'type(sp) is str'),
         (2971, "event_type == 'reference_set_generated'"),
     )),
-    '_april_guarded': ('listed row, production targets, site path, callable distinctness, opt-ins, refusal keys, revision sets, guarded materialize payload checks and frame identity', (
-        (3073, "(field, site) not in tuple(getattr(table, 'APRIL_ONLY_GUARDED_ROWS', ()))"),
-        (3075, '(field, site) in APRIL_GUARDED_TARGETS'),
-        (3077, '(route_callable, materialization_callable, guard_callable) != expected_targets'),
-        (3080, '(field, site) in APRIL_GUARDED_SAMPLER_TARGETS'),
-        (3082, '(sampler_callable, tuple(sampling_generator_callables)) != expected_sampler'),
-        (3084, 'len(tuple(sampling_generator_callables)) != 2'),
-        (3087, '_module_path(site_fn) != site'),
-        (3098, 'len({route_fn.__code__, mat_fn.__code__, guard_fn.__code__}) != 3'),
-        (3100, 'tuple(opt_ins) != APRIL_GUARDED_OPT_INS'),
-        (3102, 'set(april_expected) != set(APRIL_GUARDED_OPT_INS)'),
-        (3106, 'set(refusals) != set(APRIL_GUARDED_OPT_INS)'),
-        (3112, 'set(entry) != refusal_combos'),
-        (3117, 'parsed is None'),
-        (3126, "recording.get('field') != field"),
-        (3137, 'combo not in opt_cases'),
-        (3153, "opt == 'reference_rest_sleep'"),
-        (3154, 'rest_flag is not True'),
-        (3154, 'joint_arg is not None'),
-        (3158, 'rest_flag is not False'),
-        (3158, 'joint_arg is None'),
-        (3168, 'len(matching_guard) != len(guard_calls)'),
-        (3170, "combo == 'april_april'"),
-        (3171, 'raised is not None'),
-        (3181, "pay.get('type') in _FORBIDDEN_RESTORE_TYPES"),
-        (3184, "opt == 'reference_joint_sleep'"),
-        (3200, "pay.get('type') == 'materialize'"),
-        (3200, "ev == 'materialized'"),
-        (3205, "opt == 'reference_rest_sleep'"),
-        (3206, "mpay.get('referenceRestSleep') is not True"),
-        (3206, "mpay.get('referenceJointSleep') is not None"),
-        (3210, "mpay.get('referenceRestSleep') is not False"),
-        (3210, "mpay.get('referenceJointSleep') is None"),
-        (3223, 'raised is None'),
-        (3228, 'frame is None'),
-        (3228, 'f is frame'),
-        (3231, "combo == 'source_mismatch'"),
+    '_april_guarded': ('listed row, production targets, site path, callable distinctness, opt-ins, refusal keys, revision sets, per-materialization guard and payload checks and frame identity', (
+        (3078, "(field, site) not in tuple(getattr(table, 'APRIL_ONLY_GUARDED_ROWS', ()))"),
+        (3080, '(field, site) in APRIL_GUARDED_TARGETS'),
+        (3082, '(route_callable, materialization_callable, guard_callable) != expected_targets'),
+        (3085, '(field, site) in APRIL_GUARDED_SAMPLER_TARGETS'),
+        (3087, '(sampler_callable, tuple(sampling_generator_callables)) != expected_sampler'),
+        (3089, 'len(tuple(sampling_generator_callables)) != 2'),
+        (3092, '_module_path(site_fn) != site'),
+        (3103, 'len({route_fn.__code__, mat_fn.__code__, guard_fn.__code__}) != 3'),
+        (3105, 'tuple(opt_ins) != APRIL_GUARDED_OPT_INS'),
+        (3107, 'set(april_expected) != set(APRIL_GUARDED_OPT_INS)'),
+        (3111, 'set(refusals) != set(APRIL_GUARDED_OPT_INS)'),
+        (3117, 'set(entry) != refusal_combos'),
+        (3122, 'parsed is None'),
+        (3131, "recording.get('field') != field"),
+        (3142, 'combo not in opt_cases'),
+        (3159, "opt == 'reference_rest_sleep'"),
+        (3160, 'rest_flag is not True'),
+        (3160, 'joint_arg is not None'),
+        (3164, 'rest_flag is not False'),
+        (3164, 'joint_arg is None'),
+        (3174, 'len(matching_guard) != len(guard_calls)'),
+        (3176, "combo == 'april_april'"),
+        (3177, 'raised is not None'),
+        (3181, 'mframe in guarded_mats'),
+        (3191, "pay.get('type') in _FORBIDDEN_RESTORE_TYPES"),
+        (3194, "opt == 'reference_joint_sleep'"),
+        (3211, "pay.get('type') == 'materialize'"),
+        (3211, "ev == 'materialized'"),
+        (3216, "opt == 'reference_rest_sleep'"),
+        (3217, "mpay.get('referenceRestSleep') is not True"),
+        (3217, "mpay.get('referenceJointSleep') is not None"),
+        (3221, "mpay.get('referenceRestSleep') is not False"),
+        (3221, "mpay.get('referenceJointSleep') is None"),
+        (3234, 'raised is None'),
+        (3239, 'frame is None'),
+        (3239, 'f is frame'),
+        (3242, "combo == 'source_mismatch'"),
     )),
     'closed_inventory_roster': ('default table check', (
-        (3237, 'table is None'),
+        (3248, 'table is None'),
     )),
     'preflight_closed_inventories': ('roster coverage, inventory dispatch, static identity/digest revalidation, fresh Root identity checks and parameter presence checks', (
-        (3265, 'table is None'),
-        (3269, 'given_roster != expected_roster'),
-        (3290, 'set(rev_inputs) != {rev_a, rev_b}'),
-        (3293, "inv == 'WIRE_ROUTE_ROWS'"),
-        (3294, "inv == 'WIRE_DIRECT_SPECS'"),
-        (3295, "inv == 'ENGINE_GLOBAL_ROWS'"),
-        (3318, 'frp is not None'),
-        (3318, "frp in entry.get('fresh_roots', {})"),
-        (3321, 'r1 is r2'),
-        (3340, 'rev_a in by_rev'),
-        (3340, 'rev_b in by_rev'),
-        (3341, 'by_rev[rev_a] is not by_rev[rev_b]'),
-        (3346, 'after_a != static_before[sp][rev_a]'),
-        (3346, 'after_b != static_before[sp][rev_b]'),
-        (3355, 'type(k) is str'),
-        (3372, 'type(va) is dict'),
-        (3374, 'type(vb) is dict'),
-        (3379, 'dp not in da'),
-        (3379, 'dp not in db'),
-        (3388, "spec.get('mode') == 'pair'"),
-        (3392, 'frp is not None'),
-        (3392, 'dpath[0] == frp'),
+        (3276, 'table is None'),
+        (3280, 'given_roster != expected_roster'),
+        (3301, 'set(rev_inputs) != {rev_a, rev_b}'),
+        (3304, "inv == 'WIRE_ROUTE_ROWS'"),
+        (3305, "inv == 'WIRE_DIRECT_SPECS'"),
+        (3306, "inv == 'ENGINE_GLOBAL_ROWS'"),
+        (3329, 'frp is not None'),
+        (3329, "frp in entry.get('fresh_roots', {})"),
+        (3332, 'r1 is r2'),
+        (3351, 'rev_a in by_rev'),
+        (3351, 'rev_b in by_rev'),
+        (3352, 'by_rev[rev_a] is not by_rev[rev_b]'),
+        (3357, 'after_a != static_before[sp][rev_a]'),
+        (3357, 'after_b != static_before[sp][rev_b]'),
+        (3366, 'type(k) is str'),
+        (3383, 'type(va) is dict'),
+        (3385, 'type(vb) is dict'),
+        (3390, 'dp not in da'),
+        (3390, 'dp not in db'),
+        (3399, "spec.get('mode') == 'pair'"),
+        (3403, 'frp is not None'),
+        (3403, 'dpath[0] == frp'),
     )),
     '_refusal_expected': ('the refusal spec shape', (
-        (3404, "'raises' in value"),
-        (3406, "set(value) != {'raises', 'match'}"),
-        (3406, "type(value['raises']) is not str"),
-        (3406, "type(value['match']) is not str"),
+        (3415, "'raises' in value"),
+        (3417, "set(value) != {'raises', 'match'}"),
+        (3417, "type(value['raises']) is not str"),
+        (3417, "type(value['match']) is not str"),
     )),
     '_discover': ('wrapper identity', (
-        (3439, 'function is wrapper'),
+        (3450, 'function is wrapper'),
     )),
     'snapshot_before_mutation': ('type dispatch for detached pre-mutation census snapshots', (
-        (3453, 'value is None'),
-        (3453, 'type(value) in (bool, int, float, str)'),
-        (3462, 'type(k) is not str'),
-        (3470, 'type(value) is list'),
-        (3472, 'type(value) is tuple'),
+        (3464, 'value is None'),
+        (3464, 'type(value) in (bool, int, float, str)'),
+        (3473, 'type(k) is not str'),
+        (3481, 'type(value) is list'),
+        (3483, 'type(value) is tuple'),
     )),
     '_v4_showdown_column_name': ('pokezero.showdown V4 column index lookup', (
-        (3480, "kind == 'numeric'"),
-        (3482, 'type(getattr(sd, name)) is int'),
-        (3484, 'int(sd.v4_numeric_index(getattr(sd, name))) == index'),
-        (3488, "kind == 'categorical'"),
-        (3490, 'getattr(sd, name) == index'),
+        (3491, "kind == 'numeric'"),
+        (3493, 'type(getattr(sd, name)) is int'),
+        (3495, 'int(sd.v4_numeric_index(getattr(sd, name))) == index'),
+        (3499, "kind == 'categorical'"),
+        (3501, 'getattr(sd, name) == index'),
     )),
     'diff_structure_snapshots': ('structural type/shape/dtype/tag dispatch and changed-coordinate enumeration for the kept census guard (scalars delegate to same())', (
-        (3499, 'out is None'),
-        (3501, 'snap_a is snap_b'),
-        (3503, 'type(snap_a) is not type(snap_b)'),
-        (3509, 'snap_a.shape != snap_b.shape'),
-        (3509, 'snap_a.dtype != snap_b.dtype'),
-        (3513, 'snap_a.size == 0'),
-        (3515, 'snap_a != snap_b'),
-        (3519, "'_b2_root_inputs' in path"),
-        (3519, "path[-1] == 'numeric_features'"),
-        (3523, 'type(snap_a) is tuple'),
-        (3523, "snap_a[0] in ('__map__', '__nt__', '__dc__')"),
-        (3525, 'tag != snap_b[0]'),
-        (3525, "tag != '__map__'"),
-        (3525, 'snap_a[1] != snap_b[1]'),
-        (3531, 'ka != kb'),
-        (3537, 'type(snap_a) is tuple'),
-        (3537, "snap_a[0] in ('__list__', '__tuple__')"),
-        (3538, 'snap_a[0] != snap_b[0]'),
-        (3542, 'len(sa) != len(sb)'),
-        (3548, 'type(snap_a) is tuple'),
-        (3548, "snap_a[0] in ('__rng__', '__obj__')"),
-        (3549, 'snap_a != snap_b'),
-        (3552, 'type(snap_a) in (bool, int, float, str)'),
+        (3510, 'out is None'),
+        (3512, 'snap_a is snap_b'),
+        (3514, 'type(snap_a) is not type(snap_b)'),
+        (3520, 'snap_a.shape != snap_b.shape'),
+        (3520, 'snap_a.dtype != snap_b.dtype'),
+        (3524, 'snap_a.size == 0'),
+        (3526, 'snap_a != snap_b'),
+        (3530, "'_b2_root_inputs' in path"),
+        (3530, "path[-1] == 'numeric_features'"),
+        (3535, 'type(snap_a) is tuple'),
+        (3535, "snap_a[0] in ('__map__', '__nt__', '__dc__')"),
+        (3537, 'tag != snap_b[0]'),
+        (3537, "tag != '__map__'"),
+        (3537, 'snap_a[1] != snap_b[1]'),
+        (3543, 'ka != kb'),
+        (3549, 'type(snap_a) is tuple'),
+        (3549, "snap_a[0] in ('__list__', '__tuple__')"),
+        (3550, 'snap_a[0] != snap_b[0]'),
+        (3554, 'len(sa) != len(sb)'),
+        (3560, 'type(snap_a) is tuple'),
+        (3560, "snap_a[0] in ('__rng__', '__obj__')"),
+        (3561, 'snap_a != snap_b'),
+        (3564, 'type(snap_a) in (bool, int, float, str)'),
     )),
-    'check_difference_census': ('kept census guard checks for site coverage, worker errors, separate sections, class admission, metadata changes and approved coordinates', (
-        (3573, "'error_rc' in entry"),
-        (3576, 'section not in entry'),
-        (3583, 'path not in admitted'),
-        (3587, 'dclass not in CENSUS_DIFF_CLASSES'),
-        (3587, "dclass == 'unrelated'"),
-        (3589, "diff.get('kind') == 'array_meta_diff'"),
-        (3591, "dclass == 'binding_or_schema'"),
-        (3594, "diff.get('kind') == 'array_diff'"),
-        (3596, "'approved_coords' in rule"),
-        (3598, 'c not in approved'),
-        (3601, "'max_changed_coords' in rule"),
-        (3601, "len(coords) > rule['max_changed_coords']"),
+    'check_difference_census': ('kept census guard checks for site coverage, worker errors, separate sections, explicit projected_view_diffs, class admission, metadata changes and approved coordinates', (
+        (3585, "'error_rc' in entry"),
+        (3588, 'section not in entry'),
+        (3595, 'path not in admitted'),
+        (3599, 'dclass not in CENSUS_DIFF_CLASSES'),
+        (3599, "dclass == 'unrelated'"),
+        (3601, "diff.get('kind') == 'array_meta_diff'"),
+        (3603, "dclass == 'binding_or_schema'"),
+        (3604, "'projected_view_diffs' not in entry"),
+        (3608, "diff.get('kind') == 'array_diff'"),
+        (3610, "'approved_coords' in rule"),
+        (3612, 'c not in approved'),
+        (3615, "'max_changed_coords' in rule"),
+        (3615, "len(coords) > rule['max_changed_coords']"),
     )),
     'run_roster': ('roster ids and wrapper identity', (
-        (3617, 'len(set(listed)) != len(listed)'),
-        (3618, 'listed.count(t) > 1'),
-        (3621, 'e[0] in found'),
-        (3637, '(t, wrapper) in EXECUTED'),
-        (3637, 't not in bad'),
+        (3631, 'len(set(listed)) != len(listed)'),
+        (3632, 'listed.count(t) > 1'),
+        (3635, 'e[0] in found'),
+        (3651, '(t, wrapper) in EXECUTED'),
+        (3651, 't not in bad'),
     )),
 }
 
 def _scan_non_exempt_comparisons(source):
-    """Collect {function_name: [(line, text)]} for every ast.Compare outside the two top-level module functions
-    `same` and `differs`. A nested function named `same` or `differs` never inherits the exemption."""
+    """Collect {function_name: [(line, text)]} for every ast.Compare outside the unique top-level module functions
+    `same` and `differs`. Duplicate top-level definitions and nested functions never inherit the exemption."""
     tree = ast.parse(source)
-    exempt = {node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('same', 'differs')}
+    exempt = set()
+    for target in ('same', 'differs'):
+        defs = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == target]
+        if len(defs) != 1:
+            raise AssertionError(f'expected exactly one top-level {target!r} definition, found {len(defs)}')
+        exempt.add(defs[0])
     found = {}
 
     def visit(node, function, in_exempt):
@@ -2943,6 +2952,17 @@ class ComparisonChokePointTests(unittest.TestCase):
         )
         found = _scan_non_exempt_comparisons(nested)
         self.assertEqual(found, {'same': [(6, 'u == v')]})
+
+    def test_duplicate_top_level_same_or_differs_is_refused(self):
+        dup_same = "def same(a, b): return a == b\ndef same(a, b): return a == b\ndef differs(a, b): return a != b\n"
+        with self.assertRaisesRegex(AssertionError, "expected exactly one top-level 'same' definition, found 2"):
+            _scan_non_exempt_comparisons(dup_same)
+        dup_diff = "def same(a, b): return a == b\ndef differs(a, b): return a != b\ndef differs(a, b): return a != b\n"
+        with self.assertRaisesRegex(AssertionError, "expected exactly one top-level 'differs' definition, found 2"):
+            _scan_non_exempt_comparisons(dup_diff)
+        missing_diff = "def same(a, b): return a == b\n"
+        with self.assertRaisesRegex(AssertionError, "expected exactly one top-level 'differs' definition, found 0"):
+            _scan_non_exempt_comparisons(missing_diff)
 
     def test_no_comparison_library_calls_in_witness_helper(self):
         source = Path(witness.__file__).read_text()
@@ -4593,6 +4613,11 @@ def _v12_materialize(*, server_revision, source_revision, reference_rest_sleep=F
     if mode == 'non_null_empty_joint':
         _v12_restore({'type': 'materialize', 'referenceRestSleep': True, 'referenceJointSleep': []}, 'materialized')
         return {'restored': {'kind': 'rest', 'sleeper': 'Snorlax', 'time': 2}}
+    if mode == 'rogue_mat_payload_then_legit':
+        _v12_restore({'type': 'materialize', 'referenceRestSleep': True, 'referenceJointSleep': []}, 'materialized')
+        _v12_restore({'type': 'materialize', 'referenceRestSleep': reference_rest_sleep,
+                      'referenceJointSleep': reference_joint_sleep}, 'materialized')
+        return {'restored': {'kind': 'rest', 'sleeper': 'Snorlax', 'time': 2}}
     if mode == 'return_none':
         _v12_restore({'type': 'materialize', 'referenceRestSleep': reference_rest_sleep,
                       'referenceJointSleep': reference_joint_sleep}, 'materialized')
@@ -4630,6 +4655,16 @@ def _v12_factory(opt_in, server_revision, source_revision, *, hypotheses=('Snorl
             return _v12_materialize(server_revision=server_revision, source_revision=source_revision,
                                     reference_rest_sleep=False,
                                     reference_joint_sleep=[{'sleeper': 'Snorlax', 'time': 2, 'skippedTime': 1}])
+        if mode == 'rogue_mat_call_then_legit':
+            _v12_materialize(server_revision=server_revision, source_revision=source_revision,
+                             reference_rest_sleep=True, reference_joint_sleep=[], mode='ok')
+            return _v12_materialize(server_revision=server_revision, source_revision=source_revision,
+                                    reference_rest_sleep=True, reference_joint_sleep=None, mode='ok')
+        if mode == 'second_mat_restores_before_its_guard':
+            _v12_materialize(server_revision=server_revision, source_revision=source_revision,
+                             reference_rest_sleep=True, reference_joint_sleep=None, mode='ok')
+            return _v12_materialize(server_revision=server_revision, source_revision=source_revision,
+                                    reference_rest_sleep=True, reference_joint_sleep=None, mode='restore_before_guard')
         return _v12_materialize(server_revision=server_revision, source_revision=source_revision,
                                 reference_rest_sleep=True, reference_joint_sleep=None, mode=mode)
     if mode == 'rejected_only_sampler':
@@ -4847,6 +4882,24 @@ class AprilGuardedHelperTests(_Isolated):
         with self.assertRaisesRegex(witness.WitnessError,
                                     'reference_rest_sleep/april_april materialize payload has mismatched opt-in'):
             self._run(sha=sha_ej, scenario='f12b_ej_apr.json')
+
+    def test_f12b_rogue_materialize_before_legitimate_materialize_is_refused(self):
+        # An earlier rogue materialize payload (referenceJointSleep=[]) or rogue materialize_public_world call
+        # followed by a legitimate materialize, or a second materialize restoring before its own guard, must refuse.
+        cases = (
+            ('rogue_mat_payload_then_legit',
+             'reference_rest_sleep/april_april materialize payload has mismatched opt-in'),
+            ('rogue_mat_call_then_legit',
+             'reference_rest_sleep/april_april passed wrong opt-in args'),
+            ('second_mat_restores_before_its_guard',
+             'reference_rest_sleep/april_april executed restoration before .* completed or outside materialization'),
+        )
+        for mode, pat in cases:
+            with self.subTest(mode=mode):
+                name = f'f12b_{mode}.json'
+                sha = self._scenario(name, combo_modes={('reference_rest_sleep', 'april_april'): mode})
+                with self.assertRaisesRegex(witness.WitnessError, pat):
+                    self._run(sha=sha, scenario=name)
 
 
 class ReferenceSleepConsumerScanTests(unittest.TestCase):
@@ -6161,49 +6214,85 @@ def _direct_entry_upstream(source, species, abilities, *, rules):
 
 
 def _direct_entry_site(source, abilities, items, moves, sleep_tables, *, switch_tables):
-    if sleep_tables['rules'] is not moves['rules']:
+    st_rules = sleep_tables.rules if hasattr(sleep_tables, 'rules') else sleep_tables['rules']
+    if st_rules is not moves['rules']:
         raise ValueError('sleep_tables.rules must match moves.device.rules')
     return {'entry_code': int(switch_tables) + int(items.ids['leftovers'])
-            + int(sleep_tables['rules'].revision != rr.CHAMPION_REVISION)}
+            + int(st_rules.revision != rr.CHAMPION_REVISION)}
+
+
+def _build_real_catalog_bundle():
+    """Build real SourceTables, CategoryVocabulary, AbilityCatalog, PublicSpeciesCatalog, and ItemCatalog through
+    production compile_* functions so preflight samples work identically on main and on the integrated stack."""
+    from types import MappingProxyType
+    import jax.numpy as jnp
+    from gpu_engine import public_abilities, public_belief, public_items, public_team
+    from pokezero.category_vocab import CategoryVocabulary
+    from pokezero.dex import ShowdownDex, SpeciesInfo
+    cat_vocab = CategoryVocabulary(tokens=(
+        'species:snorlax', 'species:ditto', 'type:normal', 'status:none', 'status:slp',
+        'belief:possible_item:leftovers', 'belief:possible_item:choiceband',
+        'belief:possible_ability:pressure', 'belief:possible_ability:immunity',
+    ))
+    word_a = jnp.asarray([1, 2, 3, 4, 5, 6, 7, 8], dtype=jnp.uint32)
+    src = public_belief.SourceTables(
+        source_hash='a' * 64,
+        species_names=('', 'Snorlax', 'Ditto'),
+        species_ids=MappingProxyType({'snorlax': 1, 'ditto': 2}),
+        predicate_ids=MappingProxyType({
+            ('item', 'leftovers'): 1, ('item', 'choiceband'): 2,
+            ('ability', 'pressure'): 3, ('ability', 'immunity'): 4,
+        }),
+        variants=((),),
+        device=public_belief.DeviceTables(
+            jnp.zeros((3, 2), jnp.uint32), jnp.zeros((3, 3, 2), jnp.uint32),
+            jnp.ones((3, 1), bool), word_a,
+        ),
+    )
+    dex = ShowdownDex(
+        moves={},
+        species={
+            'snorlax': SpeciesInfo('snorlax', 'Snorlax', ('Normal',), {'hp': 160, 'atk': 110, 'def': 65, 'spa': 65, 'spd': 110, 'spe': 30}),
+            'ditto': SpeciesInfo('ditto', 'Ditto', ('Normal',), {'hp': 48, 'atk': 48, 'def': 48, 'spa': 48, 'spd': 48, 'spe': 48}),
+        },
+        type_chart={},
+    )
+    ab_cat = public_abilities.compile_abilities(src, cat_vocab, ability_names=('pressure', 'immunity'))
+    sp_cat = public_team.compile_species(src, dex, cat_vocab, ab_cat)
+    item_cat = public_items.compile_items(src, cat_vocab, item_names=('leftovers', 'choiceband'))
+    return src, cat_vocab, ab_cat, sp_cat, item_cat
+
+
+def _compile_sleep_tables_for_tree(species_cat, cat_vocab, compiled_binding):
+    """Build SleepTables through production public_sleep.compile_sleep on whichever tree is checked out:
+    on the integrated stack (5-field SleepTables), returns the unmodified production SleepTables carrying
+    .rules=CompiledRules; on main before part 2 lands (4-field SleepTables), pairs it with compiled_binding."""
+    import inspect
+    from gpu_engine import public_sleep
+    if 'simulator_revision' in inspect.signature(public_sleep.compile_sleep).parameters:
+        return public_sleep.compile_sleep(species_cat, cat_vocab, simulator_revision=compiled_binding.revision)
+    return {'tables': public_sleep.compile_sleep(species_cat, cat_vocab), 'rules': compiled_binding}
 
 
 def _direct_entry_build_static(inputs):
-    from types import MappingProxyType
-    import jax.numpy as jnp
-    from gpu_engine import public_belief, public_items, public_team
-    from pokezero.category_vocab import CategoryVocabulary
     if 'entry_static' not in _DIRECT_STATIC_HOLD:
-        src = public_belief.SourceTables(
-            source_hash='a' * 64, species_names=('', 'Snorlax'),
-            species_ids=MappingProxyType({'snorlax': 1}),
-            predicate_ids=MappingProxyType({('item', 'leftovers'): 1, ('item', 'choiceband'): 2}),
-            variants=((),),
-            device=public_belief.DeviceTables(
-                jnp.zeros((2, 2), jnp.uint32), jnp.zeros((3, 2, 2), jnp.uint32),
-                jnp.ones((2, 1), bool), jnp.arange(1, 9, dtype=jnp.uint32)),
-        )
-        cat_vocab = CategoryVocabulary(tokens=('belief:possible_item:leftovers', 'belief:possible_item:choiceband'))
-        item_cat = public_items.compile_items(src, cat_vocab, item_names=('leftovers', 'choiceband'))
-        sp_cat = public_team.PublicSpeciesCatalog(
-            names=('', 'Snorlax'), ids=MappingProxyType({'snorlax': 1}), device=None)
-        _DIRECT_STATIC_HOLD['entry_static'] = (src, sp_cat, {'pressure': 1}, item_cat)
-    src, sp_cat, ab_cat, item_cat = _DIRECT_STATIC_HOLD['entry_static']
+        _DIRECT_STATIC_HOLD['entry_static'] = _build_real_catalog_bundle()
+    src, _, ab_cat, sp_cat, item_cat = _DIRECT_STATIC_HOLD['entry_static']
     return {'upstream': {'source': src, 'species': sp_cat, 'abilities': ab_cat},
             'site': {'source': src, 'abilities': ab_cat, 'items': item_cat}}
 
 
 def _direct_entry_build_binding(inputs, compiled_binding):
-    import jax.numpy as jnp
-    from gpu_engine import public_sleep, replay_rules_device as rd
-    st = public_sleep.SleepTables(
-        jnp.arange(1, 9, dtype=jnp.uint32), jnp.arange(1, 9, dtype=jnp.uint32),
-        jnp.arange(1, 9, dtype=jnp.uint32), jnp.asarray(2, jnp.int32),
-    )
+    from gpu_engine import replay_rules_device as rd
+    if 'entry_static' not in _DIRECT_STATIC_HOLD:
+        _DIRECT_STATIC_HOLD['entry_static'] = _build_real_catalog_bundle()
+    _, cat_vocab, _, sp_cat, _ = _DIRECT_STATIC_HOLD['entry_static']
     other_rev = rr.SUCCESSOR_REVISION if compiled_binding.revision == rr.CHAMPION_REVISION else rr.CHAMPION_REVISION
     other_compiled = rd.compiled(rr.described_rules(other_rev))
     sleep_rules = other_compiled if inputs.get('mix_sleep_rules') else compiled_binding
     moves_rules = other_compiled if inputs.get('mix_moves_rules') else compiled_binding
-    return {'moves': {'rules': moves_rules}, 'sleep_tables': {'tables': st, 'rules': sleep_rules}}
+    st_holder = _compile_sleep_tables_for_tree(sp_cat, cat_vocab, sleep_rules)
+    return {'moves': {'rules': moves_rules}, 'sleep_tables': st_holder}
 
 
 class ClosedInventoryPreflightTests(_Isolated):
@@ -6232,34 +6321,11 @@ class ClosedInventoryPreflightTests(_Isolated):
         word_b = jnp.asarray([9, 2, 3, 4, 5, 6, 7, 8], dtype=jnp.uint32)
         cat_a = {'rules': comp_a, 'binding': word_a, 'config': {'v': 4}}
         cat_b = {'rules': comp_b, 'binding': word_b, 'config': {'v': 4}}
-        # Real PublicSpeciesCatalog, AbilityCatalog, SourceTables and ItemCatalog carrying MappingProxyType (STATIC).
-        species_cat = public_team.PublicSpeciesCatalog(
-            names=('', 'Snorlax', 'Ditto'),
-            ids=MappingProxyType({'snorlax': 1, 'ditto': 2}),
-            device=None,
-        )
-        ability_cat = public_abilities.AbilityCatalog(
-            names=('', 'Pressure', 'Immunity'),
-            ids=MappingProxyType({'pressure': 1, 'immunity': 2}),
-            device=None,
-        )
-        compiled_source = public_belief.SourceTables(
-            source_hash='a' * 64,
-            species_names=('', 'Snorlax', 'Ditto'),
-            species_ids=MappingProxyType({'snorlax': 1, 'ditto': 2}),
-            predicate_ids=MappingProxyType({('item', 'leftovers'): 1, ('item', 'choiceband'): 2}),
-            variants=((),),
-            device=public_belief.DeviceTables(
-                jnp.zeros((3, 2), jnp.uint32), jnp.zeros((3, 3, 2), jnp.uint32),
-                jnp.ones((3, 1), bool), word_a,
-            ),
-        )
-        cat_vocab = CategoryVocabulary(tokens=('belief:possible_item:leftovers', 'belief:possible_item:choiceband'))
-        item_cat = public_items.compile_items(compiled_source, cat_vocab, item_names=('leftovers', 'choiceband'))
-        # Real SleepTables carrying CompiledRules (BINDING on entry_ability_after_hazard_ko).
-        real_sleep_tables = public_sleep.SleepTables(word_a, word_a, word_a, jnp.asarray(3, jnp.int32))
-        sleep_bind_a = {'tables': real_sleep_tables, 'rules': comp_a}
-        sleep_bind_b = {'tables': real_sleep_tables, 'rules': comp_b}
+        # Real SourceTables, AbilityCatalog, PublicSpeciesCatalog, ItemCatalog, and SleepTables built through
+        # production compile_* functions (works on both main and the integrated stack's 5-field SleepTables).
+        compiled_source, cat_vocab, ability_cat, species_cat, item_cat = _build_real_catalog_bundle()
+        sleep_bind_a = _compile_sleep_tables_for_tree(species_cat, cat_vocab, comp_a)
+        sleep_bind_b = _compile_sleep_tables_for_tree(species_cat, cat_vocab, comp_b)
         vocab = {'species': ('Snorlax', 'Ditto'), 'moves': ('sleeptalk', 'bodyslam'), 'abilities': ('pressure', 'immunity')}
         # Real v4_encoder.State with batched (2, 8) JAX binding and April-only knocked=None.
         st_a = v4_encoder.State(
@@ -6645,7 +6711,7 @@ class ClosedInventoryPreflightTests(_Isolated):
                 field='entry_ability_after_hazard_ko', decision='switch_tables', view='same',
                 rules_kwarg='rules', binding_kind='record',
                 build_static='e_static', build_binding='e_bind', scenario='e_ok.json', sha256=d_ok,
-                expected={rr.CHAMPION_REVISION: {'entry_code': 3}, rr.SUCCESSOR_REVISION: {'entry_code': 5}},
+                expected={rr.CHAMPION_REVISION: {'entry_code': 4}, rr.SUCCESSOR_REVISION: {'entry_code': 6}},
             )(lambda self: None)(self)
             # Mixed-revision negative 1: sleep_tables from the opposite revision with moves from the current revision.
             d_ms = self.write('e_ms.json', {'field': 'entry_ability_after_hazard_ko', 'inputs': {'mix_sleep_rules': True}})
@@ -6656,7 +6722,7 @@ class ClosedInventoryPreflightTests(_Isolated):
                     field='entry_ability_after_hazard_ko', decision='switch_tables', view='same',
                     rules_kwarg='rules', binding_kind='record',
                     build_static='e_static', build_binding='e_bind', scenario='e_ms.json', sha256=d_ms,
-                    expected={rr.CHAMPION_REVISION: {'entry_code': 3}, rr.SUCCESSOR_REVISION: {'entry_code': 5}},
+                    expected={rr.CHAMPION_REVISION: {'entry_code': 4}, rr.SUCCESSOR_REVISION: {'entry_code': 6}},
                 )(lambda self: None)(self)
             # Mixed-revision negative 2: moves from the opposite revision with sleep_tables from the current revision.
             d_mm = self.write('e_mm.json', {'field': 'entry_ability_after_hazard_ko', 'inputs': {'mix_moves_rules': True}})
@@ -6667,7 +6733,7 @@ class ClosedInventoryPreflightTests(_Isolated):
                     field='entry_ability_after_hazard_ko', decision='switch_tables', view='same',
                     rules_kwarg='rules', binding_kind='record',
                     build_static='e_static', build_binding='e_bind', scenario='e_mm.json', sha256=d_mm,
-                    expected={rr.CHAMPION_REVISION: {'entry_code': 3}, rr.SUCCESSOR_REVISION: {'entry_code': 5}},
+                    expected={rr.CHAMPION_REVISION: {'entry_code': 4}, rr.SUCCESSOR_REVISION: {'entry_code': 6}},
                 )(lambda self: None)(self)
         finally:
             table.WIRE_DIRECT_SPECS.clear()
@@ -6708,7 +6774,17 @@ class DifferenceCensusGuardTests(unittest.TestCase):
         self.assertEqual(len(diffs), 1)
         self.assertEqual(diffs[0]['path'], ('_b2_root_inputs', 'numeric_features'))
         self.assertEqual(diffs[0]['changed_coords'], [(2, col)])
-        self.assertEqual(diffs[0]['columns'], {(2, col): 'NUMERIC_SLEEP_TURNS'})
+        self.assertEqual(diffs[0]['columns'], {f'2,{col}': 'NUMERIC_SLEEP_TURNS'})
+        # Must serialize cleanly with plain json.dumps (no tuple keys, no default=str).
+        self.assertIn('NUMERIC_SLEEP_TURNS', json.dumps(diffs))
+
+    def test_census_guard_requires_explicit_projected_view_diffs(self):
+        expected_sites = ('site7',)
+        admitted = {'site7': {('public_lines', 27): {'class': 'binding_or_schema', 'requires_zero_projected_diffs': True}}}
+        missing_proj = {'site7': {'input_diffs': [{'path': ('public_lines', 27), 'kind': 'scalar_diff'}],
+                                  'output_diffs': [], 'accumulator_diffs': []}}
+        with self.assertRaisesRegex(witness.WitnessError, 'requires an explicit empty projected_view_diffs list'):
+            witness.check_difference_census(expected_sites, missing_proj, admitted)
 
     def test_census_guard_accepts_valid_four_class_census_and_refuses_all_five_failure_modes(self):
         import copy
@@ -6760,7 +6836,7 @@ class DifferenceCensusGuardTests(unittest.TestCase):
             witness.check_difference_census(expected_sites, c_coord, admitted)
         # 6. Nonsemantic raw spelling refused when projected_view_diffs is non-empty
         c_raw = copy.deepcopy(good); c_raw['site7']['projected_view_diffs'] = [{'path': ('counts',), 'kind': 'scalar_diff'}]
-        with self.assertRaisesRegex(witness.WitnessError, 'requires identical checked projection'):
+        with self.assertRaisesRegex(witness.WitnessError, 'requires an explicit empty projected_view_diffs list'):
             witness.check_difference_census(expected_sites, c_raw, admitted)
         # 7. 'unrelated' class refused even if listed
         bad_adm = copy.deepcopy(admitted); bad_adm['site1'][('item_removed',)]['class'] = 'unrelated'

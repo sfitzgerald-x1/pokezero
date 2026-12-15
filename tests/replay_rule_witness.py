@@ -2987,7 +2987,8 @@ def _trace_april_guarded(route_code, mat_code, guard_code, restore_codes, propos
     accepted_proposals = []
     mat_calls = []
     guard_calls = []
-    guard_returned = [False]
+    guard_owner = {}
+    mat_guarded_frames = set()
     restore_calls = []
 
     def profile(frame, event, arg):
@@ -3021,8 +3022,10 @@ def _trace_april_guarded(route_code, mat_code, guard_code, restore_codes, propos
                         copy.deepcopy(frame.f_locals.get('reference_joint_sleep')),
                     ))
                 if code is guard_code and mat_active:
+                    guard_owner[frame] = mat_active[-1]
                     guard_calls.append((
                         frame,
+                        mat_active[-1],
                         frame.f_locals.get(server_rev_arg),
                         frame.f_locals.get(source_rev_arg),
                     ))
@@ -3032,7 +3035,9 @@ def _trace_april_guarded(route_code, mat_code, guard_code, restore_codes, propos
                     exempt = (not mat_active and bool(sampler_active) and bool(gen_stack)
                               and _is_exempt_sampling_payload(gen_stack[-1][0], raw_payload, ev_type))
                     if not exempt:
-                        restore_calls.append((frame, bool(mat_active), guard_returned[0],
+                        cur_mat = mat_active[-1] if mat_active else None
+                        after_guard = (cur_mat is not None) and (cur_mat in mat_guarded_frames)
+                        restore_calls.append((frame, cur_mat is not None, after_guard,
                                               copy.deepcopy(raw_payload), ev_type))
         elif event == 'return':
             if proposal_stack and proposal_stack[-1][0] is frame:
@@ -3046,8 +3051,8 @@ def _trace_april_guarded(route_code, mat_code, guard_code, restore_codes, propos
                 gen_stack.pop()
             if sampler_active and sampler_active[-1] is frame:
                 sampler_active.pop()
-            if code is guard_code and any(f is frame for f, _, _ in guard_calls):
-                guard_returned[0] = True
+            if frame in guard_owner:
+                mat_guarded_frames.add(guard_owner.pop(frame))
             if route_active and route_active[-1] is frame:
                 route_active.pop()
 
@@ -3149,20 +3154,21 @@ def _april_guarded(site, field, site_callable, route_callable, materialization_c
                 lambda args_=a, kwargs_=kw: route_fn(*args_, **kwargs_))
             if not mat_calls:
                 raise WitnessError(f'{site}: {opt}/{combo} did not enter {materialization_callable} through the route')
-            _, rest_flag, joint_arg = mat_calls[-1]
-            if opt == 'reference_rest_sleep':
-                if rest_flag is not True or joint_arg is not None:
-                    raise WitnessError(f'{site}: {opt}/{combo} passed wrong opt-in args '
-                                       f'(rest={rest_flag!r}, joint={joint_arg!r})')
-            else:
-                if rest_flag is not False or joint_arg is None:
-                    raise WitnessError(f'{site}: {opt}/{combo} passed wrong opt-in args '
-                                       f'(rest={rest_flag!r}, joint={joint_arg!r})')
+            # Check EVERY materialization call's opt-in args (never only the last one).
+            for _, rest_flag, joint_arg in mat_calls:
+                if opt == 'reference_rest_sleep':
+                    if rest_flag is not True or joint_arg is not None:
+                        raise WitnessError(f'{site}: {opt}/{combo} passed wrong opt-in args '
+                                           f'(rest={rest_flag!r}, joint={joint_arg!r})')
+                else:
+                    if rest_flag is not False or joint_arg is None:
+                        raise WitnessError(f'{site}: {opt}/{combo} passed wrong opt-in args '
+                                           f'(rest={rest_flag!r}, joint={joint_arg!r})')
             if not guard_calls:
                 raise WitnessError(f'{site}: {opt}/{combo} did not enter {guard_callable} inside '
                                    f'{materialization_callable}')
             matching_guard = [
-                f for f, srv, src in guard_calls
+                f for f, _, srv, src in guard_calls
                 if _binding_matches(srv, exp_server, 'revision') and _binding_matches(src, exp_source, 'revision')
             ]
             if len(matching_guard) != len(guard_calls):
@@ -3170,9 +3176,13 @@ def _april_guarded(site, field, site_callable, route_callable, materialization_c
             if combo == 'april_april':
                 if raised is not None:
                     raise WitnessError(f'{site}: {opt}/april_april raised {type(raised).__name__}: {raised}') from raised
+                # Every materialization invocation must have entered its own matching guard.
+                guarded_mats = {mf for _, mf, _, _ in guard_calls}
+                if not all(mframe in guarded_mats for mframe, _, _ in mat_calls):
+                    raise WitnessError(f'{site}: {opt}/april_april executed {materialization_callable} without entering {guard_callable}')
                 if not restore_calls:
                     raise WitnessError(f'{site}: {opt}/april_april did not execute restoration after the guard')
-                # Reject ANY pre-guard or outside-materialization restoration even on April success.
+                # Reject ANY pre-guard or outside-materialization restoration even on April success (bound per mat frame).
                 if any((not in_mat) or (not after_guard) for _, in_mat, after_guard, _, _ in restore_calls):
                     raise WitnessError(f'{site}: {opt}/april_april executed restoration before {guard_callable} completed or outside materialization')
                 # Reject any forbidden restoration command (restore, restore_search, scenario_materialize) even if
@@ -3189,11 +3199,12 @@ def _april_guarded(site, field, site_callable, route_callable, materialization_c
                         raise WitnessError(f'{site}: {opt}/april_april accepted a proposal without {site_callable} '
                                            f'executing on a nonempty episode')
                     _nonempty(accepted_assignment, f'{site}: accepted joint assignment')
-                    if not same(joint_arg, accepted_assignment, f'{site}: materialized vs accepted joint assignment'):
-                        raise WitnessError(f'{site}: {opt}/april_april passed a substituted assignment to '
-                                           f'{materialization_callable}')
-                # Require the actual guarded materialize command with matching opt-in and assignment (never merely a
-                # reset/start after the guard).
+                    for _, _, j_arg in mat_calls:
+                        if not same(j_arg, accepted_assignment, f'{site}: materialized vs accepted joint assignment'):
+                            raise WitnessError(f'{site}: {opt}/april_april passed a substituted assignment to '
+                                               f'{materialization_callable}')
+                # Require EVERY guarded materialize command to match opt-in and assignment (never only the last one;
+                # an earlier rogue materialize carrying referenceJointSleep=[] followed by a valid one must refuse).
                 mat_payloads = [
                     pay for _, in_mat, after_guard, pay, ev in restore_calls
                     if in_mat and after_guard and isinstance(pay, dict)
@@ -3201,16 +3212,16 @@ def _april_guarded(site, field, site_callable, route_callable, materialization_c
                 ]
                 if not mat_payloads:
                     raise WitnessError(f'{site}: {opt}/april_april did not execute a guarded materialize command')
-                mpay = mat_payloads[-1]
-                if opt == 'reference_rest_sleep':
-                    if mpay.get('referenceRestSleep') is not True or mpay.get('referenceJointSleep') is not None:
-                        raise WitnessError(f'{site}: {opt}/april_april materialize payload has mismatched opt-in '
-                                           f'(rest={mpay.get("referenceRestSleep")!r}, joint={mpay.get("referenceJointSleep")!r})')
-                else:
-                    if (mpay.get('referenceRestSleep') is not False or mpay.get('referenceJointSleep') is None
-                            or not same(mpay.get('referenceJointSleep'), accepted_assignment,
-                                        f'{site}: materialize payload joint assignment')):
-                        raise WitnessError(f'{site}: {opt}/april_april materialize payload joint assignment mismatch')
+                for mpay in mat_payloads:
+                    if opt == 'reference_rest_sleep':
+                        if mpay.get('referenceRestSleep') is not True or mpay.get('referenceJointSleep') is not None:
+                            raise WitnessError(f'{site}: {opt}/april_april materialize payload has mismatched opt-in '
+                                               f'(rest={mpay.get("referenceRestSleep")!r}, joint={mpay.get("referenceJointSleep")!r})')
+                    else:
+                        if (mpay.get('referenceRestSleep') is not False or mpay.get('referenceJointSleep') is None
+                                or not same(mpay.get('referenceJointSleep'), accepted_assignment,
+                                            f'{site}: materialize payload joint assignment')):
+                            raise WitnessError(f'{site}: {opt}/april_april materialize payload joint assignment mismatch')
                 try:
                     got = viewer(output)
                 except Exception as error:               # noqa: BLE001 - view error is never a refusal
@@ -3517,7 +3528,8 @@ def diff_structure_snapshots(snap_a, snap_b, path=(), out=None):
             rec = {'path': tuple(path), 'kind': 'array_diff', 'dtype': str(snap_a.dtype),
                    'shape': tuple(int(s) for s in snap_a.shape), 'changed_coords': coords}
             if '_b2_root_inputs' in path and path[-1] == 'numeric_features':
-                rec['columns'] = {c: _v4_showdown_column_name('numeric', c[-1]) for c in coords[:16]}
+                rec['columns'] = {','.join(str(x) for x in c): _v4_showdown_column_name('numeric', c[-1])
+                                  for c in coords[:16]}
             out.append(rec)
         return out
     if type(snap_a) is tuple and snap_a and snap_a[0] in ('__map__', '__nt__', '__dc__'):
@@ -3589,8 +3601,10 @@ def check_difference_census(expected_sites, observed_census, admitted_specs):
             if diff.get('kind') == 'array_meta_diff':
                 raise WitnessError(f'census guard: {site} leaf {path!r} changed array metadata ({diff.get("a")} vs {diff.get("b")})')
             if dclass == 'binding_or_schema' and rule.get('requires_zero_projected_diffs'):
-                if entry.get('projected_view_diffs'):
-                    raise WitnessError(f'census guard: {site} nonsemantic raw leaf {path!r} requires identical checked projection')
+                if ('projected_view_diffs' not in entry
+                        or not isinstance(entry['projected_view_diffs'], list)
+                        or entry['projected_view_diffs']):
+                    raise WitnessError(f'census guard: {site} nonsemantic raw leaf {path!r} requires an explicit empty projected_view_diffs list')
             if diff.get('kind') == 'array_diff':
                 coords = [tuple(c) for c in diff.get('changed_coords', ())]
                 if 'approved_coords' in rule:
