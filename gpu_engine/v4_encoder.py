@@ -487,6 +487,13 @@ def parse_own_requests(catalog,requests,*,owner_sides,own_lines=None,move_histor
     if own_lines is not None and len(own_lines)!=len(requests):raise ValueError('one own line history per request required')
     if move_histories is not None and len(move_histories)!=len(requests):raise ValueError('one move history per request required')
     rows=[]
+    # V2 self_moves: the own-PP ledger replays the catalog's own world. Its simulator revision is the catalog's one
+    # admitted rules record (catalog_rules: every rule alias of the authenticated catalog), and its always-Pressure
+    # species are those of the catalog's bound set source; a supplied history must have been built with both.
+    own_world=None
+    if catalog.self_moves is not None and own_lines is not None:
+        from pokezero.own_moves import pressure_species
+        own_world=dict(simulator_revision=catalog_rules(catalog).revision,pressure_species=pressure_species(catalog.source))
     for i,(request,owner) in enumerate(zip(requests,owner_sides)):
         if type(owner) is not int or owner not in (0,1):raise ValueError('absolute owning side required')
         rows.append(OwnFacts(private_actions.parse_action_facts(request,owner_side=owner,
@@ -498,7 +505,7 @@ def parse_own_requests(catalog,requests,*,owner_sides,own_lines=None,move_histor
             catalog.binding,
             None if catalog.self_moves is None or own_lines is None else
                 private_self_moves.parse_own_moves(request,owner_side=owner,catalog=catalog.self_moves,lines=own_lines[i],
-                    history=None if move_histories is None else move_histories[i])))
+                    history=None if move_histories is None else move_histories[i],**own_world)))
     return jax.tree.map(lambda *values:jnp.stack(values),*rows)
 
 
