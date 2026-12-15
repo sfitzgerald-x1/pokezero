@@ -2,6 +2,8 @@
 from contextlib import ExitStack
 from dataclasses import replace
 import json
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -10,6 +12,7 @@ import numpy as np
 from pokezero.belief import CandidateSetSummary
 from pokezero.category_vocab import build_category_vocabulary
 from pokezero.dex import MoveInfo, ShowdownDex, SpeciesInfo
+from pokezero.live_protocol_actor import ActorContract
 from pokezero.local_showdown import LocalShowdownConfig
 from pokezero.observation import ObservationFeatureMasks
 from pokezero.saved_player_projection import (INTIMIDATE_HINT, PINNED_SHOWDOWN_REVISION,

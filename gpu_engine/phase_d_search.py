@@ -80,7 +80,16 @@ class Search:
     """Construct once on the allocated GPU; real champion archive load once."""
     def __init__(self, archive, *, expected_archive_sha256, catalog, source,
                  metadata, engine_tables, observation_tables, count=16, seed=20261103,
-                 chance_cap=262144, lanes=4096, compute_dtype='bfloat16', saved_root_admission=False):
+                 chance_cap=262144, lanes=4096, compute_dtype='bfloat16', saved_root_admission=False,
+                 contract=None):
+        from .mechanics_guard import (refuse_regression_fixture_world, require_admitted_tables,
+            require_contract_engine_mechanics, require_metadata_engine_mechanics)
+        refuse_regression_fixture_world(archive, catalog, source, metadata, engine_tables,
+            observation_tables, contract, context='phase_d_search.Search')
+        actor_contract = ActorContract.champion() if contract is None else contract
+        require_contract_engine_mechanics(actor_contract, context='phase_d_search.Search')
+        require_admitted_tables(engine_tables, observation_tables, context='phase_d_search.Search')
+        self.actor_contract = actor_contract
         devices=jax.devices()
         if len(devices)!=1 or devices[0].platform!='gpu':
             raise ValueError('exactly ONE visible GPU required; no CPU search substitute')
@@ -89,8 +98,9 @@ class Search:
         if compute_dtype not in ('float32','bfloat16'):
             raise ValueError('explicit evaluator precision required')
         params,config,meta=champion.load(archive)
+        require_metadata_engine_mechanics(meta, context='phase_d_search.Search archive')
         if (meta['weights_archive_sha256']!=expected_archive_sha256
-                or meta['checkpoint_sha256']!=ActorContract.champion().checkpoint_sha256
+                or meta['checkpoint_sha256']!=actor_contract.checkpoint_sha256
                 or catalog.checkpoint_sha256!=meta['checkpoint_sha256'] or config.tokens!=23):
             raise ValueError('real original9375 champion and exact archive/catalog binding required')
         self.catalog,self.source,self.metadata=catalog,source,metadata

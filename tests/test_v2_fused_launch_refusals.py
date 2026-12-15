@@ -24,10 +24,13 @@ except ImportError:
     torch = None
 
 from gpu_engine import v2_fused
+from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 from gpu_engine.v2_distributed import Distribution
-from pokezero import checkpoint_self_moves, v2_fused_state, v2_gate_refusal, v2_trainer, v5_run
+from pokezero import checkpoint_self_moves, mechanics_revision as mr, set_source as ss, v2_fused_state, v2_gate_refusal, v2_trainer, v5_run
 
 MODE = 'fixed-role-fp32-v1'
+DECLARED_SET_SOURCE = 'sets-24c80eef'
 
 
 class TouchedLearnerDevice(Exception):
@@ -159,15 +162,24 @@ def reaches_restore(checks, action):
 
 class Fixture:
     """One rank's view of a fixture run: plan, initializer snapshot, a real checkpoint, and a writer for state.json."""
-    def __init__(self, root, rank, distribution, *, layers=3, expert_width=512, compact=False, declared_mode=None):
+    def __init__(self, root, rank, distribution, *, layers=3, expert_width=512, compact=False, declared_mode=None,
+                 set_source=DECLARED_SET_SOURCE, mechanics_revision=ENGINE_MECHANICS_REVISION):
         from test_v2_trainer import configurations
         model, loss, train = configurations(batch_size=2048 if compact else 4)
         self.model = replace(model, width=512, layers=layers, attention_heads=8, expert_width=expert_width,
                              value_hidden=(512, 512))
         self.declaration = {'fixture': 'launch-refusals', 'layers': layers, 'expert_width': expert_width}
+        if set_source is not None:
+            ss.write_declaration(self.declaration, set_source)
+        if mechanics_revision is not None:
+            if mechanics_revision in mr.DECLARABLE:
+                mr.write_declaration(self.declaration, mechanics_revision)
+            else:
+                self.declaration['mechanics_revision'] = mechanics_revision
         self.plan = SimpleNamespace(model=self.model, loss=loss, train=train, self_moves=True, evaluation=None,
                                     iterations=(), games=(), compact=compact, manifest=lambda: self.declaration,
-                                    learner_token_backward=declared_mode)
+                                    learner_token_backward=declared_mode, set_source=set_source,
+                                    mechanics_revision=mechanics_revision)
         self.root, self.rank, self.distribution = root, rank, distribution
 
     def context(self):
@@ -380,6 +392,22 @@ def _rank(rank, root):
         refuses(checks, lambda: fixed.main(out, [*packet[:-2], other, '--fixed-token-startup'], moved_events),
                 'fixed startup requires the original initializer and a fixed first committed round')
         reaches_restore(checks, lambda: fixed.main(out, packet, events))
+
+        # 10. Distinct mechanics-guard negatives: missing or wrong mechanics_revision is refused by Distribution.bind
+        #     with EngineMechanicsMismatch before touching the learner, independent of token-backward declaration.
+        for bad_set_source, bad_rev, pattern in (
+            (None, None, 'undeclared mechanics revision'),
+            (None, 'f76228a1354b5d0f307ca2d16101294ad3a2308b',
+             f'GPU engine implements mechanics revision {ENGINE_MECHANICS_REVISION}.*f76228a1354b5d0f307ca2d16101294ad3a2308b'),
+        ):
+            bad_mech = Fixture(root, rank, distribution, compact=True, declared_mode=MODE,
+                               set_source=bad_set_source, mechanics_revision=bad_rev)
+            try:
+                bad_mech.main(out, packet, events)
+            except EngineMechanicsMismatch as error:
+                checks.assertRegex(str(error), pattern)
+            else:
+                checks.fail(f'expected EngineMechanicsMismatch matching {pattern!r}')
     finally:
         dist.destroy_process_group()
 

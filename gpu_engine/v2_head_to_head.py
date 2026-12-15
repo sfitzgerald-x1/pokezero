@@ -47,20 +47,30 @@ def snapshot(run, iteration):
 
 def load_actor(plan, snapshot, root):
     """Load a run actor for the paired tools' shared encoder and forward."""
+    from gpu_engine.mechanics_guard import (load_engine_v5_model, refuse_regression_fixture_world,
+        require_engine_mechanics_revision)
+    refuse_regression_fixture_world(plan, snapshot, context='v2_head_to_head.load_actor')
+    mechanics = require_engine_mechanics_revision(getattr(plan, 'mechanics_revision', None),
+        context='v2_head_to_head.load_actor')
     from pokezero import v5_run as runs
     from pokezero.checkpoint_self_moves import archive_self_moves
-    from gpu_engine import v5_model
 
-    params, config, meta = v5_model.load(Path(root, snapshot.archive), expected_archive_sha256=snapshot.archive_sha256,
+    params, config, meta = load_engine_v5_model(Path(root, snapshot.archive), expected_archive_sha256=snapshot.archive_sha256,
         expected_checkpoint_sha256=snapshot.checkpoint_sha256, expected_category_vocabulary_sha256=plan.model.category_vocabulary_sha256,
-        expected_label_vocabulary_sha256=plan.model.label_vocabulary.sha256, enable_v5=True)
+        expected_label_vocabulary_sha256=plan.model.label_vocabulary.sha256, enable_v5=True,
+        expected_set_source=getattr(plan, 'set_source', None),
+        expected_mechanics_revision=mechanics,
+        expected_set_posterior_law=getattr(plan, 'set_posterior_law', None),
+        expected_v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None),
+        context='v2_head_to_head.load_actor')
     if archive_self_moves(meta) != plan.self_moves:
         raise ValueError('actor archive self_moves differs from the evaluation plan')
     # The set-posterior law: one collector encodes both actors' observations with the plan's law, so each archive's
     # (version, law hash) must be the plan's run declaration; a law archive on a law-off plan and the reverse refuse.
     from pokezero.posterior_law_flag import read_declaration, require_equal_declaration, run_declaration
     require_equal_declaration(read_declaration(meta, context='actor archive'),
-                              run_declaration(getattr(plan, 'set_posterior_law', None)), context='head-to-head actor')
+                              run_declaration(getattr(plan, 'set_posterior_law', None), getattr(plan, 'set_source', None)),
+                              context='head-to-head actor')
     if snapshot.model_sha256 != runs._sha(config.metadata()):
         raise ValueError('actor snapshot model digest differs from the loaded model')
     # The replicate label may differ between the training runs.

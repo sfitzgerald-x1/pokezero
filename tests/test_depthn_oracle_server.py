@@ -114,8 +114,12 @@ class OracleServer(unittest.TestCase):
         with patch.dict(os.environ, {'JAX_DEFAULT_MATMUL_PRECISION': 'highest'}), \
                 patch('gpu_engine.phase_d_protocol_constructor.load_inputs', return_value=('catalog', 'source', 'metadata', 'config')), \
                 patch('gpu_engine.phase_d_protocol_constructor.ProtocolConstructor', side_effect=lambda **kw: made.append(kw)):
+            from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
             for extra, want in (([], False), (['--allow-oracle'], True)):
-                args = S.options(argv + extra);S.build_constructor(args)
+                args = S.options(argv + extra)
+                args.set_source = 'sets-24c80eef'
+                args.mechanics_revision = ENGINE_MECHANICS_REVISION
+                S.build_constructor(args)
                 self.assertIs(made[-1]['allow_oracle'], want)
                 S.worker_constructor({k: getattr(args, k) for k in S.CONSTRUCTOR_ARGUMENTS})   # a prepare worker's, from the same arguments
                 self.assertEqual((len(made), made[-1]['allow_oracle']), (2 * (1 + want), want))

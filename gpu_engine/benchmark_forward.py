@@ -24,10 +24,14 @@ def root_indices(batch,team_count,*,fixture=False):
 
 
 def measure(pool_path,weights_path,expected_pool_sha,*,batches=(256,1024,2048,8192),warmup=5,repeats=100,fixture=False):
+    from .mechanics_guard import (refuse_regression_fixture_world, require_metadata_engine_mechanics,
+        require_pool_engine_mechanics)
+    refuse_regression_fixture_world(pool_path, weights_path, context='benchmark_forward.measure')
     if (not batches or any(type(b)is not int or b<=0 for b in batches)
             or type(warmup)is not int or warmup<1 or type(repeats)is not int or repeats<2):
         raise ValueError('positive batches/warmup and at least two repeats required')
     device=sole_gpu();pool,metadata,pool_sha=load_bound_pool(pool_path)
+    require_pool_engine_mechanics(metadata, context='benchmark_forward.measure pool')
     if pool_sha!=expected_pool_sha:raise ValueError('accepted pool binding differs')
     root=Path(__file__).resolve().parents[1]
     git=lambda *args:subprocess.check_output(['git','-C',str(root),*args],text=True).strip()
@@ -36,6 +40,7 @@ def measure(pool_path,weights_path,expected_pool_sha,*,batches=(256,1024,2048,81
     source_commit=git('rev-parse','HEAD')
     package_hashes={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted((root/'gpu_engine').glob('*.py'))}
     with jax.default_device(device):params,c,weightmeta=champion.load(weights_path)
+    require_metadata_engine_mechanics(weightmeta, context='benchmark_forward.measure weights')
     params=jax.device_put(params,device)
     if (c.tokens,c.numeric,c.categorical)!=(23,132,41):raise ValueError('placeholder shape differs from weights')
     with jax.default_device(device):table=transition.tables_from_metadata(metadata)

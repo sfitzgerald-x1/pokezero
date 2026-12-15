@@ -171,12 +171,13 @@ class EndToEndMaterialize(unittest.TestCase):
         from unittest.mock import patch
         import os
         from gpu_engine import phase_d_protocol_constructor as pc, prepare_pool
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
         public.context.battle_id = 'host-batch-test'
         constructor = pc.ProtocolConstructor(catalog=inputs.catalog, functions=NS(catalog=inputs.catalog),
-            # the bound world source: each world's own-PP carry reads its always-Pressure species (the fixture's own source)
             source=NS(binding_sha256=inputs.root.source_binding_sha256, original=inputs.source.original),
-            metadata=inputs.metadata, owning_config=None, rung='DN2W32', count=32, seed=17)
+            metadata=inputs.metadata, owning_config=None, rung='DN2W32', count=32, seed=17,
+            actor_contract=pc.ActorContract.for_set_source('sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION))
         prepared = pc.PreparedRoot(public, inputs.root, inputs.lines, (True, False), 32, 17)
         physical = protocol.map_spec.return_value.state
         def map_with_world_key(spec, *, arrays, **kwargs):
@@ -227,9 +228,11 @@ class UnboundWorldSourceRefusal(unittest.TestCase):
         unpack = lambda team: tuple(NS(species=part.split('|')[0], ability='', item='') for part in team.split(']'))
         for original, refused in ((inputs.source.original, 0), (None, 32)):
             with self.subTest(bound=original is not None):
+                from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
                 constructor = pc.ProtocolConstructor(catalog=inputs.catalog, functions=NS(catalog=inputs.catalog),
                     source=NS(binding_sha256=inputs.root.source_binding_sha256, original=original),
-                    metadata=inputs.metadata, owning_config=None, rung='DN2W32', count=32, seed=17)
+                    metadata=inputs.metadata, owning_config=None, rung='DN2W32', count=32, seed=17,
+                    actor_contract=pc.ActorContract.for_set_source('sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION))
                 prepared = pc.PreparedRoot(public, inputs.root, inputs.lines, (True, False), 32, 17)
                 with patch.object(protocol, 'HOST_WORLDS', True), patch.object(protocol, 'battle_spec_from_payload', return_value=world), \
                         patch.object(protocol, 'map_spec', side_effect=lambda spec, *, arrays, **k: NS(state=physical._replace(keys=arrays()['keys']))), \

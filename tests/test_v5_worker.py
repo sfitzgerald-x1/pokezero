@@ -402,66 +402,99 @@ class WorkerTests(unittest.TestCase):
                     else:
                         with self.assertRaisesRegex(ValueError,'POKEZERO_EXPECTED_DEVICE_KIND'):w._probe(runtime)
 
-    def test_actual_compile_wiring_uses_original_driver_and_all_optional_modes_only(self):
-        # Real source functions are IMPORTED but every compiler/loader is mocked.
-        from pokezero import dex,randbat
-        from gpu_engine import source_provenance,public_belief,v4_encoder,transition
-        from gpu_engine import engine_public_events as events,engine_request_source as requests,engine_own_facts as own
-        from gpu_engine import engine_retained_encoder_driver as driver
-        from gpu_engine import engine_leftovers_callbacks as leftovers,engine_status_residual_callbacks as status
-        from gpu_engine import engine_direct_hit_controls as hit,engine_substitute_callbacks as sub,engine_toxic_callbacks as toxic
-        from gpu_engine import engine_recoil_callbacks as recoil,engine_calm_mind_callbacks as calm,engine_swords_dance_callbacks as sword
-        from gpu_engine import engine_spikes_callbacks as spikes,engine_thunder_wave_callbacks as thunder,engine_sleep_powder_callbacks as powder
+    def december_fixture(self,root,*,evaluation=True):
+        from types import MappingProxyType
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import set_source
+        vocab=CategoryVocabulary(tuple('unit'+str(i) for i in range(111)),16,{})
+        labels=vocabulary()
+        record_lin=set_source.LINEAGES['sets-24c80eef']._replace(
+            category_vocabulary_sha256=_vocab_sha(vocab),
+            category_vocabulary_binding=phase.category_binding(vocab),
+            category_vocab_size=vocab.size,
+            label_vocabulary_sha256=labels.sha256,
+        )
+        with patch.object(set_source,'LINEAGES',MappingProxyType({'sets-24c80eef':record_lin})):
+            contract=ActorContract.for_set_source('sets-24c80eef',mechanics_revision=ENGINE_MECHANICS_REVISION)
+            meta=original_metadata();meta['metadata']['model_config']['categorical_vocab_size']=vocab.size
+            inventory=record(root/'inventory.json',meta)
+            profile=phase.ChampionProfile.read(inventory['path'],expected_sha256=inventory['sha256'])
+            pool=record(root/'pool.npz',b'synthetic-placeholder-not-loaded-as-NPZ')
+            with patch.object(phase,'GAMES_PER_ARM',4):
+                recipe=phase.bind_plan(profile,labels,category_vocabulary=vocab,run_id='unit',arm='B',replicate=0,
+                    iterations=tiny_plan().iterations,pool_sha256=pool['sha256'],selection_seed=9,set_source='sets-24c80eef')
+            recipe=replace(recipe,set_source='sets-24c80eef',mechanics_revision=ENGINE_MECHANICS_REVISION)
+            if evaluation:recipe=replace(recipe,evaluation=run.EvaluationProtocol('c'*64))
+            document=record(root/'plan.json',recipe.manifest())
+            vocab_doc=dict(tokens=vocab.tokens,oov_buckets=16,aliases={},
+                category_vocab_sha256=record_lin.category_vocabulary_sha256,source_hash=record_lin.source_hash)
+            set_source.write_declaration(vocab_doc,'sets-24c80eef')
+            category=record(root/'vocabulary.json',vocab_doc)
+            runtime=dict(schema=w.SCHEMA,source_commit='a'*40,control_inventory=inventory,category_vocabulary=category,
+                constructor_pool=pool,gender_policy=None,
+                set_source=dict(name='sets-24c80eef',root='/unit/december'),
+                mechanics_revision=ENGINE_MECHANICS_REVISION,
+                showdown=dict(root='/unit/showdown',commit=ENGINE_MECHANICS_REVISION,
+                    compiled_tree_sha256='d'*64,node=record(root/'node',b'fake-node-never-executed')),
+                versions=dict(python='unit',jax='unit',numpy='unit',torch='unit',torch_cuda='unit'),
+                memory_policy=dict(environment=dict(zip(w.ENV_KEYS,('false',None,None))),torch_fraction=None),
+                precision_policy=dict(training='bfloat16',inference='bfloat16',jax_x64=False,jax_matmul='highest',torch_matmul='highest'))
+            runtime_record=record(root/'runtime.json',runtime)
+        return recipe,contract,record_lin,document,runtime_record,runtime
+
+    def load_december(self,document,runtime,record_lin):
+        from types import MappingProxyType
+        from pokezero import set_source
+        with patch.object(set_source,'LINEAGES',MappingProxyType({'sets-24c80eef':record_lin})),patch.object(phase,'GAMES_PER_ARM',4):
+            return w.load_inputs(declaration=document['path'],expected_declaration_sha256=document['sha256'],
+                runtime=runtime['path'],expected_runtime_sha256=runtime['sha256'],arm='B0',enable_v5=True)
+
+    def test_legacy_prepare_runtime_refuses_and_device_runtime_wires_december_compile(self):
+        """Legacy retained-FULL prepare_runtime is retired on the December GPU tree (refuses April
+        via EngineMechanicsMismatch and December via SET_SOURCE_DEVICE_ONLY); active December
+        compile wiring runs through prepare_device_runtime."""
+        from types import MappingProxyType
+        from pokezero import declared_binding,set_source
+        from gpu_engine import source_provenance,public_belief,v4_encoder,v5_device_backend
+        from gpu_engine import engine_request_source as requests
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         with tempfile.TemporaryDirectory() as directory:
-            _,contract,doc,rt,raw=self.fixture(Path(directory));inputs=self.load(doc,rt,contract)
-            import jax.numpy as j
-            tables=NS(effects=NS(status=j.array([0,5],j.int32)))
-            rules=object()
-            metadata=dict(compiled_tree=dict(sha256=raw['showdown']['compiled_tree_sha256']),vocabulary=dict(moves=['doubleedge','calmmind','swordsdance','spikes','thunderwave','sleeppowder']))
-            pool=NS(metadata=lambda:metadata);v=inputs.vocabulary
-            catalog=NS(moves=object(),vocabulary=CategoryVocabulary(tuple(v['tokens']),v['oov_buckets'],v['aliases']),masks=NS(**dict(contract.feature_masks)))
-            modules=[(leftovers,'compile_leftovers'),(status,'compile_status_residual'),(hit,'compile_direct_hit_controls'),(sub,'compile_substitute'),(toxic,'compile_toxic'),(recoil,'compile_recoil'),(calm,'compile_calm_mind'),(sword,'compile_swords_dance'),(spikes,'compile_spikes'),(thunder,'compile_thunder_wave'),(powder,'compile_primary_sleep')]
+            root=Path(directory);(root/'apr').mkdir();(root/'dec').mkdir()
+            _,apr_contract,apr_doc,apr_rt,_=self.fixture(root/'apr')
+            apr_inputs=self.load(apr_doc,apr_rt,apr_contract)
+            with patch.object(requests,'load_source_rules',side_effect=AssertionError('load_source_rules reached')):
+                with self.assertRaises(ValueError):
+                    w.prepare_runtime(apr_inputs)
+            _,dec_contract,record_lin,dec_doc,dec_rt,dec_raw=self.december_fixture(root/'dec')
+            dec_inputs=self.load_december(dec_doc,dec_rt,record_lin)
+            with patch.object(requests,'load_source_rules',side_effect=AssertionError('load_source_rules reached')):
+                with self.assertRaisesRegex(ValueError,'device route only'):
+                    w.prepare_runtime(dec_inputs)
             with ExitStack() as stack:
-                stack.enter_context(patch.object(ActorContract,'champion',return_value=contract))
-                for module,name,result in [(dex,'load_showdown_dex_cached',object()),(randbat,'load_gen3_randbat_source_cached',NS(metadata=NS(source_hash=contract.belief_set_source_hash))),(source_provenance,'load_constructor_pool',pool),(source_provenance,'_pool',{'pool_sha256':inputs.plan.pool_sha256}),(public_belief,'compile_source',object()),(v4_encoder,'compile_encoder',catalog),(transition,'tables_from_metadata',tables),(events,'compile_catalog',object()),(requests,'load_source_rules',rules),(requests,'compile_request_source',object()),(own,'compile_own_facts',object())]:
-                    stack.enter_context(patch.object(module,name,return_value=result))
-                compilers=[stack.enter_context(patch.object(module,name,return_value=object())) for module,name in modules]
-                prepare=stack.enter_context(patch.object(driver,'prepare',return_value=object()))
-                prepared,got_pool,public,got_contract=w.prepare_runtime(inputs)
-                options=prepare.call_args.kwargs
-                self.assertIs(compilers[2].call_args.kwargs['engine_catalog'],events.compile_catalog.return_value)
-                self.assertIs(compilers[2].call_args.kwargs['metadata'],metadata)
-                self.assertIs(compilers[2].call_args.kwargs['source_rules'],rules)
-                metadata['vocabulary']['moves']=[]
-                tables.effects.status=j.zeros(0,j.int32)
-                w.prepare_runtime(inputs)
-                absent=prepare.call_args.kwargs
-                metadata['vocabulary']['moves']=['hypnosis']
-                tables.effects.status=j.array([5],j.int32)
-                w.prepare_runtime(inputs)
-                family_without_powder=prepare.call_args.kwargs
-                # A refused original compiler is never retried in legacy mode.
-                compilers[2].side_effect=ValueError('original secondary source refuses')
-                with self.assertRaisesRegex(ValueError,'original secondary source refuses'):
-                    w.prepare_runtime(inputs)
-                self.assertEqual(prepare.call_count,3)
-            self.assertIs(prepared,prepare.return_value);self.assertIs(got_pool,pool);self.assertIs(got_contract,contract)
-            self.assertIs(public.category_vocab,catalog.vocabulary);self.assertIs(public.set_belief_source,True)
-            self.assertEqual((options['public_mode'],options['frame_input_mode']),('retained-full','source-witness'))
-            self.assertIs(options['account_source_sites'],True);self.assertIs(options['track_kernel_risks'],True)
-            for name in ('status_residual','direct_hit','substitute','toxic','recoil','calm_mind','swords_dance','spikes','thunder_wave','sleep_powder'):
-                self.assertEqual(options[name+'_mode'],'kernel-event');self.assertIsNotNone(options[name+'_compiled'])
-            self.assertEqual(options['leftovers_mode'],'retained')
-            for compiler in compilers[:3]:self.assertEqual(compiler.call_count,4)
-            for compiler in compilers[3:5]:self.assertEqual(compiler.call_count,3)
-            for compiler in compilers[5:-1]:compiler.assert_called_once()
-            self.assertEqual(compilers[-1].call_count,2)
-            self.assertEqual(family_without_powder['sleep_powder_mode'],'kernel-event')
-            self.assertIs(family_without_powder['sleep_powder_compiled'],compilers[-1].return_value)
-            self.assertIs(compilers[-1].call_args.kwargs['source_rules'],rules)
-            self.assertIs(compilers[-1].call_args.kwargs['metadata'],metadata)
-            for name in ('recoil','calm_mind','swords_dance','spikes','thunder_wave','sleep_powder'):
-                self.assertEqual(absent[name+'_mode'],'closed');self.assertIsNone(absent[name+'_compiled'])
+                stack.enter_context(patch.object(set_source,'LINEAGES',MappingProxyType({'sets-24c80eef':record_lin})))
+                gen=set_source.set_generator('sets-24c80eef')
+                metadata=dict(compiled_tree=dict(sha256=dec_raw['showdown']['compiled_tree_sha256']),
+                    source_commit_label=ENGINE_MECHANICS_REVISION,
+                    set_generator=gen,set_generator_sha256=set_source.set_generator_sha256(gen))
+                pool=NS(metadata=lambda:metadata);v=dec_inputs.vocabulary
+                source=NS(metadata=NS(source_hash=record_lin.source_hash))
+                catalog=NS(moves=object(),vocabulary=CategoryVocabulary(tuple(v['tokens']),v['oov_buckets'],v['aliases']),
+                    masks=NS(**dict(dec_contract.feature_masks)))
+                prepared_sentinel=object()
+                stack.enter_context(patch.object(w,'verify_mechanics_checkout',return_value=NS(dex=object())))
+                stack.enter_context(patch.object(declared_binding,'checked_dex',return_value=object()))
+                stack.enter_context(patch.object(w,'declared_tables',return_value=NS(world=NS(source=source))))
+                stack.enter_context(patch.object(public_belief,'compile_source',return_value=object()))
+                compile_enc=stack.enter_context(patch.object(v4_encoder,'compile_encoder',return_value=catalog))
+                stack.enter_context(patch.object(source_provenance,'load_constructor_pool',return_value=pool))
+                stack.enter_context(patch.object(source_provenance,'_pool',return_value={'pool_sha256':dec_inputs.plan.pool_sha256}))
+                prep=stack.enter_context(patch.object(v5_device_backend,'prepare',return_value=prepared_sentinel))
+                got_prepared,got_pool,got_public,got_contract=w.prepare_device_runtime(dec_inputs)
+            self.assertIs(got_prepared,prepared_sentinel);self.assertIs(got_pool,pool)
+            self.assertIsNone(got_public);self.assertIsNone(got_contract)
+            self.assertEqual(compile_enc.call_args.kwargs['checkpoint_sha256'],dec_contract.checkpoint_sha256)
+            self.assertEqual(prep.call_args.args,(catalog,source,pool))
+            self.assertEqual(prep.call_args.kwargs['source_commit'],dec_raw['source_commit'])
 
 
 if __name__=='__main__':unittest.main()

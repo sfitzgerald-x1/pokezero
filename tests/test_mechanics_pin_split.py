@@ -176,10 +176,15 @@ class BothDirectionRefusalTests(unittest.TestCase):
             stream_id=1,
         )
         ok_backend.close()
-        # Refusal: December root rejected by _require_source and PythonBackend.
-        with self.assertRaisesRegex(ValueError, 'exact clean pinned Showdown source required'):
+        # Refusal: December root rejected by _require_source and PythonBackend (naming both revisions).
+        from pokezero.belief import SimulatorRevisionError
+        april_vs_dec = (
+            f'contract requires simulator revision {self.april_contract.showdown_revision}'
+            f'.*{self.dec_contract.showdown_revision}'
+        )
+        with self.assertRaisesRegex(SimulatorRevisionError, april_vs_dec):
             _require_source(SimpleNamespace(showdown_root=self.dec_root, node_binary='node'), champion)
-        with self.assertRaisesRegex(ValueError, 'fresh process-free bound Python source required'):
+        with self.assertRaisesRegex(SimulatorRevisionError, april_vs_dec):
             PythonBackend(
                 self.april_contract,
                 config=self._env_config(self.dec_root),
@@ -202,9 +207,13 @@ class BothDirectionRefusalTests(unittest.TestCase):
             stream_id=3,
         )
         ok_backend.close()
-        # Refusal: April root rejected by _require_source and by the declared reader's checkout verification, before any
-        # PythonBackend is built (a declared reader is only ever built over a verified checkout).
-        with self.assertRaisesRegex(ValueError, 'exact clean pinned Showdown source required'):
+        # Refusal: April root rejected by _require_source and PythonBackend (naming both revisions).
+        from pokezero.belief import SimulatorRevisionError
+        dec_vs_april = (
+            f'contract requires simulator revision {self.dec_contract.showdown_revision}'
+            f'.*{self.april_contract.showdown_revision}'
+        )
+        with self.assertRaisesRegex(SimulatorRevisionError, dec_vs_april):
             _require_source(SimpleNamespace(showdown_root=self.april_root, node_binary='node'), self.dec_contract)
         with self.assertRaisesRegex(ValueError, f"the mechanics checkout is at '{EXPECTED_CHAMPION_REVISION}'"):
             PythonBackend(

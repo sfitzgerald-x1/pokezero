@@ -762,6 +762,10 @@ def aot_source(args):
 
 def build(args):
     """The DepthNLiveSearch the arguments name, on the one visible GPU (module docstring)."""
+    from gpu_engine.mechanics_guard import (refuse_regression_fixture_world, require_archive_engine_mechanics)
+    refuse_regression_fixture_world(args, context='depthn_live_server.build')
+    if getattr(args,'v2_archive',None):
+        require_archive_engine_mechanics(args.v2_archive, context='depthn_live_server.build v2_archive')
     import jax
     if getattr(args,'warm_only',False):
         from gpu_engine.warm_only import install
@@ -856,6 +860,16 @@ def build(args):
 def build_constructor(args):
     """The ProtocolConstructor the arguments name (Codex's pinned inputs, W from the rung, sessions keyed by the rung): build()'s,
     and every prepare worker's (worker_constructor)."""
+    from gpu_engine.mechanics_guard import (EngineMechanicsMismatch, refuse_regression_fixture_world,
+        require_contract_engine_mechanics)
+    refuse_regression_fixture_world(args, context='depthn_live_server.build_constructor')
+    from pokezero.live_protocol_actor import ActorContract
+    from pokezero.mechanics_revision import MechanicsRevisionError
+    try:
+        actor_contract=ActorContract.for_set_source(getattr(args,'set_source',None),getattr(args,'mechanics_revision',None))
+    except MechanicsRevisionError as exc:
+        raise EngineMechanicsMismatch(f'depthn_live_server.build_constructor: {exc}') from exc
+    require_contract_engine_mechanics(actor_contract, context='depthn_live_server.build_constructor')
     from gpu_engine.phase_d_protocol_constructor import ProtocolConstructor,load_inputs_separated
     catalog,source,encoder,metadata,config=load_inputs_separated(args)
     return ProtocolConstructor(catalog=catalog,source=source,metadata=metadata,owning_config=config,count=live.RUNGS[args.rung],seed=args.seed,rung=args.rung,
@@ -863,11 +877,13 @@ def build_constructor(args):
         saved_root_admission=args.saved_root_admission,incremental_roots=bool(getattr(args,'incremental_roots',False)),
         eager_peer_fold=bool(getattr(args,'eager_peer_fold',False)),allow_oracle=bool(getattr(args,'allow_oracle',False)),
         world_prior=getattr(args,'world_prior','archived'),
-        experimental_public_level_worlds=getattr(args,'experimental_public_level_worlds',False))
+        experimental_public_level_worlds=getattr(args,'experimental_public_level_worlds',False),
+        actor_contract=actor_contract)
 
 
 CONSTRUCTOR_ARGUMENTS=('showdown_root','node_binary','metadata','expected_metadata_sha256','vocabulary','expected_vocabulary_sha256','rung','seed',
-    'saved_root_admission','incremental_roots','eager_peer_fold','set_posterior_law','self_moves','world_prior','allow_oracle','experimental_public_level_worlds')
+    'saved_root_admission','incremental_roots','eager_peer_fold','set_posterior_law','self_moves','world_prior','allow_oracle','experimental_public_level_worlds',
+    'set_source','mechanics_revision')
 SEARCH_TABLE_ARGUMENTS=('search_tables','search_tables_root')   # optional constructor arguments: absent means the default pin   # the served law and self_moves (load_inputs' catalog masks)
 
 

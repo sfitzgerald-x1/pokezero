@@ -167,14 +167,25 @@ def scripted_forward(params, inputs):
 
 def smoke_setup(f, *, games, shard, shards, world_blocks=1, step_cache=None):
     """A parity.Setup over the fixture: real make_step/executor/world code, the scripted step and forward."""
+    from typing import NamedTuple
     from pokezero import v5_gumbel as original
-    from gpu_engine import v2_search_head_to_head as h2h, device_public_teacher as teacher, engine_device_public_hooks as hooks
+    from gpu_engine import (v2_search_head_to_head as h2h, device_public_teacher as teacher,
+                            engine_device_public_hooks as hooks, engine_device_observation as encoder,
+                            mechanics_guard, transition)
     from gpu_engine import v5_device_rollout as rollout
-    engine = SimpleNamespace(combat=None)
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    from test_engine_mechanics_guard import _real_december_sources
+    class _StandInEngine(NamedTuple):
+        combat: object = None
+    _, compiled_src = _real_december_sources()
+    dec_meta = {'source_commit_label': ENGINE_MECHANICS_REVISION, 'mechanics_revision': ENGINE_MECHANICS_REVISION}
+    with patch.object(transition, 'tables_from_metadata', return_value=_StandInEngine()), \
+            patch.object(encoder, 'compile_tables', return_value=f.tables):
+        engine, obs_tables = mechanics_guard.compile_admitted_tables(dec_meta, SimpleNamespace(source=compiled_src), context='offline view parity fixture')
     picked = parity.shard_games(tuple(range(len(games))), shard, shards);n = len(picked)
     rows = [games[g] for g in picked] * 2   # the swapped copy keeps the teams per seat; A moves to seat 1 (a_side)
     if step_cache is None or 'step' not in step_cache:
-        step = h2h.make_step(engine, f.tables, None, sampling_seed=11, max_requests=64, forwards=(scripted_forward, scripted_forward))
+        step = h2h.make_step(engine, obs_tables, None, sampling_seed=11, max_requests=64, forwards=(scripted_forward, scripted_forward))
         if step_cache is not None:step_cache['step'] = step
     else:step = step_cache['step']
     def fresh():
@@ -182,7 +193,7 @@ def smoke_setup(f, *, games, shard, shards, world_blocks=1, step_cache=None):
         initialized = hooks.initialize(state, f.tables.belief)
         streams = np.asarray([100 + g for g in picked] + [500 + g for g in picked], np.int32)
         return rollout.initialize((state, initialized.trackers), streams, truth=truth)
-    executor = (step_cache or {}).get('executor') or teacher.make_executor(engine, f.tables, enable_device_teacher=True)
+    executor = (step_cache or {}).get('executor') or teacher.make_executor(engine, obs_tables, enable_device_teacher=True)
     if step_cache is not None:step_cache['executor'] = executor
     recipes = tuple(original.Recipe(s) for s in h2h.world_block_seeds(2026110500, world_blocks))
     params = {'w': j.zeros((), j.float32)}

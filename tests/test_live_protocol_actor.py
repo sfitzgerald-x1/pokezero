@@ -526,12 +526,25 @@ class RawTransformerBindingTests(unittest.TestCase):
 
 
 class ProductionPythonTests(unittest.TestCase):
+    def _april_config(self, config):
+        import tempfile
+        from pathlib import Path
+        tmp = tempfile.TemporaryDirectory(prefix='champion-april-sim-')
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        git_dir = root / '.git'
+        git_dir.mkdir()
+        (git_dir / 'objects').mkdir()
+        (git_dir / 'refs').mkdir()
+        (git_dir / 'HEAD').write_text(ActorContract.champion().showdown_revision + '\n')
+        return replace(config, showdown_root=root)
+
     def test_real_incremental_python_both_owners_own_request_interleaving(self):
         from _showdown_root import APRIL_SHOWDOWN_REVISION, revision_showdown_root
         from test_saved_player_projection import ProductionHistoryTests, leads, request as own_request
         f=ProductionHistoryTests(); f.setUp(); self.addCleanup(f.doCleanups)
         f.source.metadata=SimpleNamespace(source_hash='b'*16)
-        config=replace(f.config,showdown_root=self.enterContext(revision_showdown_root(APRIL_SHOWDOWN_REVISION)))
+        config=self._april_config(f.config)
         for owner in ('p1','p2'):
             contract=replace(ActorContract.champion(),belief_set_source_hash='b'*16,
                 category_vocab_sha256=_vocab_sha(config.category_vocab),
@@ -564,7 +577,7 @@ class ProductionPythonTests(unittest.TestCase):
         from test_saved_player_projection import ProductionHistoryTests, leads, request as own_request
         f=ProductionHistoryTests(); f.setUp(); self.addCleanup(f.doCleanups)
         f.source.metadata=SimpleNamespace(source_hash='b'*16)
-        config=replace(f.config,showdown_root=self.enterContext(revision_showdown_root(APRIL_SHOWDOWN_REVISION)))
+        config=self._april_config(f.config)
         contract=replace(ActorContract.champion(),belief_set_source_hash='b'*16,
             category_vocab_sha256=_vocab_sha(config.category_vocab),
             categorical_vocab_size=config.category_vocab.size)
@@ -580,26 +593,30 @@ class ProductionPythonTests(unittest.TestCase):
             self.assertEqual(actor.close_game()['status'],'FAILED_CLOSED')
 
 
-class ProductionJaxTests(unittest.TestCase):
-    @classmethod
-    def _champion_fixture(cls):
-        from gpu_engine import v4_encoder
-        from test_gpu_engine_v4_encoder import V4EncoderTests
-        V4EncoderTests.setUpClass(); f=V4EncoderTests()
-        april=ActorContract.champion().showdown_revision
-        catalog=v4_encoder.compile_encoder(f.catalog.source,f.catalog.dex,f.catalog.vocabulary,
-            simulator_revision=april,checkpoint_sha256='a'*64,feature_masks=f.masks)
-        contract=ActorContract('a'*64,_vocab_sha(catalog.vocabulary),catalog.source.source_hash,
-            'd'*64,tuple((k,f.masks[k]) for k in MASK_NAMES),
-            catalog.moves.device.rules.revision,   # the revision the fixture catalog replays: the champion's
-            categorical_vocab_size=catalog.vocabulary.size)
-        return f,catalog,contract
+def _authored_jax_fixture():
+    """Compile V4EncoderTests' small authored catalog for the undeclared champion revision.
 
+    The authored source and vocabulary are not a registered set-source lineage, so an undeclared
+    contract binds to the champion's simulator revision rather than a declarable mechanics revision.
+    """
+    from test_gpu_engine_v4_encoder import V4EncoderTests
+    V4EncoderTests.setUpClass()
+    fixture = V4EncoderTests()
+    revision = ActorContract.champion().showdown_revision
+    catalog = fixture.e.compile_encoder(fixture.source, fixture.inputdex, fixture.vocab,
+        checkpoint_sha256='a'*64, feature_masks=fixture.masks, simulator_revision=revision)
+    contract = ActorContract('a'*64, _vocab_sha(catalog.vocabulary), catalog.source.source_hash,
+        'd'*64, tuple((k, fixture.masks[k]) for k in MASK_NAMES), revision,
+        categorical_vocab_size=catalog.vocabulary.size)
+    return fixture, catalog, contract
+
+
+class ProductionJaxTests(unittest.TestCase):
     def test_held_destiny_bond_activation_never_crosses_request_or_terminal(self):
         # The public wire holds the later-order activation until its user's faint (the next public line).
         # Requests and win/tie are consumed outside the public wire; none may complete or drop the held line.
         import jax
-        f,catalog,contract=self._champion_fixture()
+        f, catalog, contract = _authored_jax_fixture()
         own,foe=(line.split('|')[2] for line in f.public.prefix)
         if own.startswith('p2'):own,foe=foe,own
         head=(*f.public.prefix,'|turn|1',f'|move|{own}|Body Slam|{foe}',f'|-damage|{foe}|0 fnt')
@@ -648,7 +665,7 @@ class ProductionJaxTests(unittest.TestCase):
 
     def test_real_jax_adapter_catalog_namespace_and_action_targets(self):
         import jax
-        f,catalog,contract=self._champion_fixture()
+        f, catalog, contract = _authored_jax_fixture()
         with (patch('subprocess.Popen',side_effect=AssertionError('no simulator')),
               patch('subprocess.run',side_effect=AssertionError('no runtime')),
               jax.default_matmul_precision('highest'), jax.enable_x64(False)):
@@ -674,4 +691,4 @@ class ProductionJaxTests(unittest.TestCase):
             actor.close_game()
             wrong=replace(contract,category_vocab_sha256='f'*64)
             with self.assertRaisesRegex(ValueError,'contract differs'):
-                JaxBackend(wrong,catalog=f.catalog,battle_id='bad',owner='p1',stream_id=2)
+                JaxBackend(wrong,catalog=catalog,battle_id='bad',owner='p1',stream_id=2)

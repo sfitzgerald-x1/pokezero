@@ -13,8 +13,14 @@ import unittest
 from unittest.mock import patch
 
 from gpu_engine import d3_chunk_equal, d3_depth2_gate, d3_depthn_gate
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 from pokezero import checkpoint_self_moves, v5_contract, v5_run
-from test_v5_run import plan
+from test_v5_run import plan as _base_plan
+
+
+def plan(**kw):
+    return replace(_base_plan(**kw), set_source='sets-24c80eef',
+                   mechanics_revision=ENGINE_MECHANICS_REVISION)
 
 
 class ChunkGateAdmissionTests(unittest.TestCase):
@@ -97,7 +103,8 @@ class ChunkGateAdmissionTests(unittest.TestCase):
             stack.enter_context(patch('pokezero.v5_worker._probe'))
             prepared = SimpleNamespace(source_sha256='f' * 64, engine_tables=object(), observation_tables=object())
             prepare = stack.enter_context(patch('pokezero.v5_worker.prepare_device_runtime', return_value=(prepared, None, None, None)))
-            load = stack.enter_context(patch('gpu_engine.v5_model.load', return_value=(params, recipe.model, metadata)))
+            meta_dec = dict(metadata, mechanics_revision=ENGINE_MECHANICS_REVISION)
+            load = stack.enter_context(patch('gpu_engine.v5_model.load', return_value=(params, recipe.model, meta_dec)))
             provider = stack.enter_context(patch('gpu_engine.v5_device_teacher.Provider'))
             backend = stack.enter_context(patch('gpu_engine.v5_device_backend.RuntimeBackend')).return_value
             backend.declaration_sha256 = 'e' * 64

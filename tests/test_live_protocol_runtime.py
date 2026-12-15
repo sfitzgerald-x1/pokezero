@@ -132,7 +132,15 @@ class FactoryTests(unittest.TestCase):
             champion_actor_factory(SimpleNamespace(encoder_kind='legacy-mixed'))
         contract = ActorContract.champion()
         with tempfile.TemporaryDirectory() as root:
+            from pokezero.belief import SimulatorRevisionError
             config = SimpleNamespace(showdown_root=root, node_binary='node')
+            with self.assertRaises(SimulatorRevisionError):
+                _require_source(config, contract)
+            git_dir = Path(root) / '.git'
+            git_dir.mkdir()
+            (git_dir / 'objects').mkdir()
+            (git_dir / 'refs').mkdir()
+            (git_dir / 'HEAD').write_text(contract.showdown_revision + '\n')
             def result(text): return SimpleNamespace(stdout=text)
             for revision, dirty, valid in ((contract.showdown_revision, '', True),
                     ('f'*40, '', False), (contract.showdown_revision, ' M data/moves.ts', False)):

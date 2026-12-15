@@ -49,6 +49,14 @@ def make_batch(engine_tables, candidate_tables, model_config, opponent, *, max_r
     tables for a separately encoded opponent. State-only opponents and policies
     sharing the candidate encoder need only the candidate fold.
     """
+    from .mechanics_guard import refuse_regression_fixture_world, require_admitted_tables
+    refuse_regression_fixture_world(engine_tables, candidate_tables, opponent_tables, model_config,
+        context='v2_engine_evaluation_device.make_batch')
+    require_admitted_tables(engine_tables, candidate_tables,
+        context='v2_engine_evaluation_device.make_batch')
+    if opponent_tables is not None:
+        require_admitted_tables(engine_tables, opponent_tables,
+            context='v2_engine_evaluation_device.make_batch opponent')
     separate_fold = opponent_tables is not None and opponent_tables.belief is not candidate_tables.belief
 
     def evaluate(raw, seats, seeds, enabled, candidate_params, opponent_params):

@@ -15,20 +15,26 @@ def read_bound(path,digest):
 
 
 def build(args):
+    from gpu_engine.mechanics_guard import compile_admitted_tables, refuse_regression_fixture_world
+    refuse_regression_fixture_world(args, context='phase_d_ladder_server.build')
+    from gpu_engine.phase_d_protocol_constructor import load_inputs
+    catalog,bound,metadata,config=load_inputs(args)
     import jax
     jax.config.update('jax_enable_x64',False);jax.config.update('jax_default_matmul_precision','highest')
     if len(jax.devices())!=1 or jax.devices()[0].platform!='gpu':raise ValueError('ONE shared GPU required')
-    from gpu_engine import transition,engine_device_observation
+    from pokezero.live_protocol_actor import ActorContract
     from gpu_engine.phase_d_ladder_search import Search
-    from gpu_engine.phase_d_protocol_constructor import load_inputs
-    catalog,bound,metadata,config=load_inputs(args)
+    contract=ActorContract.for_set_source(getattr(args,'set_source',None),getattr(args,'mechanics_revision',None))
     from gpu_engine.private_self_moves import refuse_search_serving   # V2 self_moves: fail closed until the search threading lands
     refuse_search_serving(catalog=catalog,context='phase_d ladder server')
+    engine_tables,observation_tables=compile_admitted_tables(metadata,catalog,
+        declared=contract.mechanics_revision,context='phase_d_ladder_server.build')
     return Search(args.archive,expected_archive_sha256=args.expected_archive_sha256,catalog=catalog,source=bound,metadata=metadata,
-        engine_tables=transition.tables_from_metadata(metadata),observation_tables=engine_device_observation.compile_tables(metadata,catalog=catalog),
+        engine_tables=engine_tables,observation_tables=observation_tables,
         rung=args.rung,owning_config=config,seed=args.seed,chance_cap=args.branch_cap,lanes=args.lanes,
         compute_dtype=args.compute_dtype,saved_root_admission=args.saved_root_admission,
-        rollout_max_requests=args.rollout_max_requests,constructor_worlds=args.constructor_worlds)
+        rollout_max_requests=args.rollout_max_requests,constructor_worlds=args.constructor_worlds,
+        contract=contract)
 
 
 def parser():

@@ -99,6 +99,9 @@ def load_raw_factory(run_directory, *, runtime, snapshot, expected_archive_sha25
     if show['commit'] != original.showdown_revision or head != original.showdown_revision:
         raise ValueError(f"websocket raw actor: the mechanics checkout is at {head} (runtime says {show['commit']}), but "
                          f"the actor is built on mechanics revision {declared_mechanics.describe(expected_mechanics_revision)}")
+    # The checkout's derived revision binds the Python replay too (after the runtime's own commit check above).
+    from .live_protocol_actor import require_contract_simulator_revision
+    require_contract_simulator_revision(original, showdown_root=show['root'], context='websocket_ladder.load_raw_factory')
     v = CategoryVocabulary(tuple(vocabulary['tokens']), vocabulary['oov_buckets'], vocabulary['aliases'])
     if _vocab_sha(v) != original.category_vocab_sha256 or v.size != original.categorical_vocab_size:
         raise ValueError('original categorical row order required')

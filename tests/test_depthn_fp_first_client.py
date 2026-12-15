@@ -104,8 +104,10 @@ def model_free_search():
 
 
 def fixture_factory(search, client, arm, path, owner, order, trapped=False):
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    contract = owning.ActorContract.for_set_source("sets-24c80eef", mechanics_revision=ENGINE_MECHANICS_REVISION)
     factory = NS(encoder_kind="jax-owning", order=order, allow_maybe_trapped_switches=trapped,
-                 contract=owning.ActorContract.champion(), catalog=NS(vocabulary=None, dex=None),
+                 contract=contract, catalog=NS(vocabulary=None, dex=None),
                  config=NS(category_vocabulary_sha256="c"*64, label_vocabulary=NS(sha256="d"*64)),
                  metadata=json.dumps({"weights_archive_sha256": "b" * 64}))
     if client:

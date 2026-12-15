@@ -69,7 +69,8 @@ def fake_pipeline():
         stack.enter_context(patch.object(b,'run_actor',actor))
         stack.enter_context(patch.object(transition,'action_mask',lambda state,table:j.ones((len(state.done),2,9),bool)))
         stack.enter_context(patch.object(transition,'step_with_public',step))
-        yield SimpleNamespace(belief=j.asarray(42,j.int32))
+        from tests.test_gpu_engine_v2_collector import admitted_tables
+        yield admitted_tables()
 
 
 class CarryDonationTests(unittest.TestCase):
@@ -94,9 +95,9 @@ class CarryDonationTests(unittest.TestCase):
         self.assertEqual(len(pointers),len(set(pointers)))
         original={x.unsafe_buffer_pointer()for x in jax.tree.leaves((initial,public,params,start))}
         self.assertTrue(set(pointers).isdisjoint(original))
-        with fake_pipeline()as tables:
-            regular=b.make_driver(None,None,tables,sampling_seed=81,max_requests=2,chunk_steps=1)
-            donor=b.make_driver(None,None,tables,sampling_seed=81,max_requests=2,chunk_steps=1,donate_carry=True)
+        with fake_pipeline()as (eng_tables,obs_tables):
+            regular=b.make_driver(None,eng_tables,obs_tables,sampling_seed=81,max_requests=2,chunk_steps=1)
+            donor=b.make_driver(None,eng_tables,obs_tables,sampling_seed=81,max_requests=2,chunk_steps=1,donate_carry=True)
             regular_compiled=regular.lower(start,initial,public,roots,params).compile()
             donor_compiled=donor.lower(owned,initial,public,roots,params).compile()
             expected,_=b.run_finite(regular_compiled,start,initial,public,roots,params)
@@ -114,10 +115,10 @@ class CarryDonationTests(unittest.TestCase):
 
     def test_measure_pair_records_optin_and_disjoint_owned_starts(self):
         initial,public,params=fixtures();roots=np.arange(5,dtype=np.uint32)+100
-        with fake_pipeline()as tables:
-            default=b.measure_pair(params,None,None,tables,initial,initial,public,public,
+        with fake_pipeline()as (eng_tables,obs_tables):
+            default=b.measure_pair(params,None,eng_tables,obs_tables,initial,initial,public,public,
                 roots+5,roots,batch=2,sampling_seed=81,max_requests=2,chunk_steps=1)
-            donated=b.measure_pair(params,None,None,tables,initial,initial,public,public,
+            donated=b.measure_pair(params,None,eng_tables,obs_tables,initial,initial,public,public,
                 roots+5,roots,batch=2,sampling_seed=81,max_requests=2,chunk_steps=1,donate_carry=True)
         self.assertIs(default['donate_carry'],False)
         self.assertIsNone(default['carry_ownership_setup_seconds'])

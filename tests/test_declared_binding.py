@@ -22,6 +22,7 @@ from unittest import mock
 
 import numpy as np
 
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 from pokezero import set_source
 from pokezero import set_source as set_source_module
 from pokezero.set_source import SetSourceError, SetSourceLineage
@@ -193,7 +194,7 @@ class CheckoutTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve()
         self.head = _git_repo(self.root)
-        registered = _registered(self.head)
+        registered = _registered(self.head, ENGINE_MECHANICS_REVISION)
         registered.start()
         self.addCleanup(registered.stop)
         self.contract = ActorContract.for_set_source(DEC, self.head)
@@ -559,20 +560,25 @@ class CheckoutTests(unittest.TestCase):
     @unittest.skipUnless(HAS_JAX, 'requires jax (the device route imports gpu_engine)')
     def test_the_device_runtime_compiles_with_a_copy_of_the_verifiers_dex(self):
         from pokezero import declared_binding as B, v5_worker as worker
-        checkout = self.verify()
+        from pokezero.live_protocol_actor import ActorContract
+        dec_show = dict(self.runtime['showdown'], commit=ENGINE_MECHANICS_REVISION)
+        runtime = dict(self.runtime, showdown=dec_show,
+                       set_source=dict(name=DEC, root='/unit/december'),
+                       mechanics_revision=ENGINE_MECHANICS_REVISION)
+        dec_contract = ActorContract.for_set_source(DEC, ENGINE_MECHANICS_REVISION)
+        with mock.patch.object(B, '_git_state', return_value=(ENGINE_MECHANICS_REVISION, False)), \
+                mock.patch('subprocess.check_output', side_effect=[self.tree, self.tree]), \
+                mock.patch('pokezero.dex.load_showdown_dex', return_value=self.dex):
+            checkout = B.verify_mechanics_checkout(runtime, dec_contract, context='unit')
         seen = {}
 
         def compile_encoder(source, dex, vocabulary, **_):
             seen['dex'] = dex
             raise _Stop
-        runtime = dict(self.runtime, mechanics_revision=self.head)
         inputs = NS(runtime=runtime, vocabulary=dict(tokens=['a'], oov_buckets=1, aliases={}),
-                    plan=NS(pool_sha256='p' * 64, set_source=None, mechanics_revision=self.head))
-        # (the mechanics-only pairing is unsupported by registry policy, tested on its own; here it only routes the
-        # device preparation through the verified checkout)
-        with mock.patch('pokezero.mechanics_revision.require_supported'), \
-                mock.patch('pokezero.randbat.load_gen3_randbat_source_cached',
-                        return_value=NS(metadata=NS(source_hash=self.contract.champion().belief_set_source_hash))), \
+                    plan=NS(pool_sha256='p' * 64, set_source=DEC, mechanics_revision=ENGINE_MECHANICS_REVISION))
+        dec_source = NS(metadata=NS(source_hash=set_source.lineage(DEC).source_hash))
+        with mock.patch.object(worker, 'declared_tables', return_value=NS(world=NS(source=dec_source))), \
                 mock.patch('pokezero.dex.load_showdown_dex_cached', side_effect=AssertionError('path-cached dex read')), \
                 mock.patch('gpu_engine.public_belief.compile_source', return_value='COMPILED'), \
                 mock.patch('gpu_engine.v4_encoder.compile_encoder', side_effect=compile_encoder):
@@ -581,7 +587,7 @@ class CheckoutTests(unittest.TestCase):
         self.assertIsNot(seen['dex'], checkout.dex)
         self.assertEqual(B.dex_sha256(seen['dex']), checkout.dex_sha256)
         checkout.dex.type_chart['fire']['water'] = 2
-        with mock.patch('pokezero.mechanics_revision.require_supported'), \
+        with mock.patch.object(worker, 'declared_tables', return_value=NS(world=NS(source=dec_source))), \
                 mock.patch('gpu_engine.v4_encoder.compile_encoder', side_effect=AssertionError('compiled')):
             with self.assertRaises(B.DeclaredBindingError):
                 worker.prepare_device_runtime(inputs, checkout=checkout)
@@ -589,13 +595,21 @@ class CheckoutTests(unittest.TestCase):
     @unittest.skipUnless(HAS_JAX, 'requires jax (the device route imports gpu_engine)')
     def test_the_device_runtime_association_is_checked(self):
         from pokezero import declared_binding as B, v5_worker as worker
-        checkout = self.verify()
-        show = dict(self.runtime['showdown'], node=dict(self.runtime['showdown']['node'], sha256='e' * 64))
-        inputs = NS(runtime=dict(self.runtime, showdown=show, mechanics_revision=self.head),
+        from pokezero.live_protocol_actor import ActorContract
+        dec_show = dict(self.runtime['showdown'], commit=ENGINE_MECHANICS_REVISION)
+        dec_runtime = dict(self.runtime, showdown=dec_show,
+                           set_source=dict(name=DEC, root='/unit/december'),
+                           mechanics_revision=ENGINE_MECHANICS_REVISION)
+        dec_contract = ActorContract.for_set_source(DEC, ENGINE_MECHANICS_REVISION)
+        with mock.patch.object(B, '_git_state', return_value=(ENGINE_MECHANICS_REVISION, False)), \
+                mock.patch('subprocess.check_output', side_effect=[self.tree, self.tree]), \
+                mock.patch('pokezero.dex.load_showdown_dex', return_value=self.dex):
+            checkout = B.verify_mechanics_checkout(dec_runtime, dec_contract, context='unit')
+        show = dict(dec_show, node=dict(dec_show['node'], sha256='e' * 64))
+        inputs = NS(runtime=dict(dec_runtime, showdown=show),
                     vocabulary=dict(tokens=['a'], oov_buckets=1, aliases={}),
-                    plan=NS(pool_sha256='p' * 64, set_source=None, mechanics_revision=self.head))
-        with mock.patch('pokezero.mechanics_revision.require_supported'), \
-                mock.patch('pokezero.randbat.load_gen3_randbat_source_cached', side_effect=AssertionError('source read')), \
+                    plan=NS(pool_sha256='p' * 64, set_source=DEC, mechanics_revision=ENGINE_MECHANICS_REVISION))
+        with mock.patch.object(worker, 'declared_tables', side_effect=AssertionError('source read')), \
                 mock.patch('gpu_engine.v4_encoder.compile_encoder', side_effect=AssertionError('compiled')):
             with self.assertRaises(B.DeclaredBindingError) as caught:
                 worker.prepare_device_runtime(inputs, checkout=checkout)
@@ -1207,22 +1221,29 @@ class _FusedRun:
     """A unit model under a December record carrying its vocabularies, a stand-in calculator, and the artifacts a fused
     run reads: archives exported from real V2 checkpoints, a reference run (declaration and journal) and a parent."""
 
-    def __init__(self, case, directory):
+    def __init__(self, case, directory, *, default_mechanics=None):
         import test_v2_trainer as tt
         from test_set_source_run import _lineage_of
         from test_v5_calc_layer import stand_in
         from pokezero import declared_binding as B
+        self.default_mechanics = default_mechanics
         self.root = Path(directory)
         self.model, self.loss, self.train = tt.configurations()
         case.enterContext(_lineage_of(self.model))
-        case.enterContext(_registered(REV))
+        case.enterContext(_registered(REV, ENGINE_MECHANICS_REVISION))
         self.tables, self.layer = stand_in(self.model.width)
         self._layers = {}
         self.layer = self.layer_for()
         self.commitment = B.calculator_commitment(self.layer)
         self.case = case
 
-    def layer_for(self, law=None, mechanics=None):
+    _DEFAULT_MECH = object()
+
+    def _mech(self, set_source, mechanics):
+        return (self.default_mechanics if set_source is not None else None) if mechanics is self._DEFAULT_MECH else mechanics
+
+    def layer_for(self, law=None, mechanics=_DEFAULT_MECH):
+        mechanics = self.default_mechanics if mechanics is self._DEFAULT_MECH else mechanics
         """The stand-in calculator's layer declaration as BUILT for a run on December's set source under ``law`` and
         ``mechanics`` (its K1 entry and Showdown revision are those inputs', as v5_calc_model.build writes them)."""
         key = (law, mechanics)
@@ -1245,15 +1266,18 @@ class _FusedRun:
             self._layers[key] = (tables, cm.declaration(calc, width=self.model.width))
         return self._layers[key][1]
 
-    def tables_for(self, law=None, mechanics=None):
+    def tables_for(self, law=None, mechanics=_DEFAULT_MECH):
+        mechanics = self.default_mechanics if mechanics is self._DEFAULT_MECH else mechanics
         self.layer_for(law, mechanics)
         return self._layers[(law, mechanics)][0]
 
-    def commitment_for(self, law=None, mechanics=None):
+    def commitment_for(self, law=None, mechanics=_DEFAULT_MECH):
+        mechanics = self.default_mechanics if mechanics is self._DEFAULT_MECH else mechanics
         from pokezero import declared_binding as B
         return B.calculator_commitment(self.layer_for(law, mechanics))
 
-    def runtime(self, *, set_source=DEC, mechanics=None, law=None, calc=False):
+    def runtime(self, *, set_source=DEC, mechanics=_DEFAULT_MECH, law=None, calc=False):
+        mechanics = self._mech(set_source, mechanics)
         from pokezero import v2_trainer as v2
         return v2.create(self.model, self.loss, self.train, enable_v5=True, self_moves=True, set_source=set_source,
                          mechanics_revision=mechanics, set_posterior_law=law,
@@ -1263,7 +1287,8 @@ class _FusedRun:
                          **(dict(v5_calc_sha256=self.commitment_for(law, mechanics))
                             if calc and (set_source is not None or mechanics is not None) else {}))
 
-    def declaration_of(self, *, set_source=DEC, mechanics=None, law=None, calc=False):
+    def declaration_of(self, *, set_source=DEC, mechanics=_DEFAULT_MECH, law=None, calc=False):
+        mechanics = self._mech(set_source, mechanics)
         """The admitted plan's (set source, mechanics revision, law, commitment) a runtime() so made was created with."""
         declared = set_source is not None or mechanics is not None
         return (set_source, mechanics, law, self.commitment_for(law, mechanics) if calc and declared else None)
@@ -1277,11 +1302,12 @@ class _FusedRun:
         with torch.no_grad():   # distinct weights per artifact: the seeded runtimes are otherwise byte-identical
             runtime.model.final_norm.weight.add_(self.made / 64)
         path = self.root / f'{name}.pt'
-        declared = options.get('set_source', DEC) is not None or options.get('mechanics') is not None
+        declared = options.get('set_source', DEC) is not None or self._mech(options.get('set_source', DEC), options.get('mechanics', self._DEFAULT_MECH)) is not None
         return path, v2.save_checkpoint(path, runtime, **(dict(run_declaration=self.declaration_of(**options))
                                                           if declared else {}))
 
-    def archive(self, name, *, iteration=0, set_source=DEC, mechanics=None, law=None, calc=False, steps=0):
+    def archive(self, name, *, iteration=0, set_source=DEC, mechanics=_DEFAULT_MECH, law=None, calc=False, steps=0):
+        mechanics = self._mech(set_source, mechanics)
         import contextlib
         from pokezero import v2_trainer as v2, v5_run
         path, receipt = self.checkpoint(name, set_source=set_source, mechanics=mechanics, law=law, calc=calc, steps=steps)
@@ -1297,7 +1323,8 @@ class _FusedRun:
         return v5_run.Snapshot(iteration, path.name, receipt['sha256'], out.name, metadata['weights_archive_sha256'],
                                v5_run._sha(self.model.metadata()))
 
-    def plan(self, *, set_source=DEC, mechanics=None, law=None, calc=True):
+    def plan(self, *, set_source=DEC, mechanics=_DEFAULT_MECH, law=None, calc=True):
+        mechanics = self._mech(set_source, mechanics)
         return NS(model=self.model, self_moves=True, set_source=set_source, mechanics_revision=mechanics,
                   set_posterior_law=law, v5_calc_sha256=self.commitment_for(law, mechanics)
                   if calc and (set_source is not None or mechanics is not None) else None)
@@ -1362,7 +1389,7 @@ class FusedPreLayerProvenanceTests(unittest.TestCase):
 
     def setUp(self):
         self.directory = self.enterContext(tempfile.TemporaryDirectory())
-        self.run = _FusedRun(self, self.directory)
+        self.run = _FusedRun(self, self.directory, default_mechanics=ENGINE_MECHANICS_REVISION)
 
     def refused(self, message, *args, **kwargs):
         with self.assertRaises(ValueError) as caught:
@@ -1449,7 +1476,8 @@ class FusedPreLayerProvenanceTests(unittest.TestCase):
         history = self.run.archive('parent-0', iteration=0, calc=True)
         proof = layer_provenance.of_parent(self.run.parent([initializer, history],
                                                            v5_calc_sha256=self.run.commitment_for()))   # pre-law only
-        plan = NS(model=self.run.model, self_moves=True, set_source=DEC, mechanics_revision=None, set_posterior_law=3,
+        plan = NS(model=self.run.model, self_moves=True, set_source=DEC,
+                  mechanics_revision=ENGINE_MECHANICS_REVISION, set_posterior_law=3,
                   v5_calc_sha256=self.run.commitment_for())
         self.refused('the calculator was built under set-posterior law None', plan, history, provenance=proof,
                      loads=frozenset({'inherited'}), v5_calc=(self.run.tables_for(), self.run.layer_for()))
@@ -1457,7 +1485,8 @@ class FusedPreLayerProvenanceTests(unittest.TestCase):
         try:
             v5_model.export(self.run.root / history.checkpoint, self.run.root / 'mixed.npz', enable_v5=True,
                             self_moves=True, expected_checkpoint_sha256=history.checkpoint_sha256,
-                            expected_set_source=DEC, expected_v5_calc_sha256=self.run.commitment_for(),
+                            expected_set_source=DEC, expected_mechanics_revision=ENGINE_MECHANICS_REVISION,
+                            expected_v5_calc_sha256=self.run.commitment_for(),
                             expected_set_posterior_law=3, pre_layer=checkpoint_proof)
         except ValueError as error:
             caught = error
@@ -1536,12 +1565,13 @@ class FusedPreLayerProvenanceTests(unittest.TestCase):
         proof = layer_provenance.for_roles(layer_provenance.of_reference_run(self.run.reference(first), first),
                                            frozenset({'first'}))
         with self.assertRaises(ValueError) as caught:
-            v2.load_checkpoint(path, enable_v5=True, set_source=DEC, set_posterior_law=3, law_warm_start=True,
-                               pre_layer=proof)
+            v2.load_checkpoint(path, enable_v5=True, set_source=DEC, mechanics_revision=ENGINE_MECHANICS_REVISION,
+                               set_posterior_law=3, law_warm_start=True, pre_layer=proof)
         self.assertIn('checkpoint resume: set_posterior_law declaration (None, None) differs', str(caught.exception))
         try:
             restored = v2.load_checkpoint(self.run.root / first.checkpoint, enable_v5=True, set_source=DEC,
-                                          set_posterior_law=3, law_warm_start=True, pre_layer=proof)
+                                          mechanics_revision=ENGINE_MECHANICS_REVISION, set_posterior_law=3,
+                                          law_warm_start=True, pre_layer=proof)
         except Exception as error:
             self.fail(f'the proven initializer checkpoint was refused: {error!r}')
         self.assertEqual(restored.set_posterior_law, 3)
@@ -1557,16 +1587,18 @@ class FusedPreLayerProvenanceTests(unittest.TestCase):
             self.run.parent([initializer, history], **self.run.law_keys())), frozenset({'first'}))
         calc = dict(v5_calc=(self.run.tables_for(3), self.run.layer_for(3)), v5_calc_sha256=self.run.commitment_for(3))
         with self.assertRaises(ValueError) as caught:
-            v2.load_checkpoint(self.run.root / history.checkpoint, enable_v5=True, set_source=DEC, set_posterior_law=3,
-                               **calc)
+            v2.load_checkpoint(self.run.root / history.checkpoint, enable_v5=True, set_source=DEC,
+                               mechanics_revision=ENGINE_MECHANICS_REVISION, set_posterior_law=3, **calc)
         self.assertIn('run declares the v5 calculator but the checkpoint has none', str(caught.exception))
         with self.assertRaises(ValueError) as caught:
-            v2.load_checkpoint(self.run.root / history.checkpoint, enable_v5=True, set_source=DEC, set_posterior_law=3,
+            v2.load_checkpoint(self.run.root / history.checkpoint, enable_v5=True, set_source=DEC,
+                               mechanics_revision=ENGINE_MECHANICS_REVISION, set_posterior_law=3,
                                calc_warm_start=True, **calc)
         self.assertIn("a declared run's warm start needs a layer provenance proof", str(caught.exception))
         try:
             runtime = v2.load_checkpoint(self.run.root / history.checkpoint, enable_v5=True, set_source=DEC,
-                                         set_posterior_law=3, calc_warm_start=True, pre_layer=proof, **calc)
+                                         mechanics_revision=ENGINE_MECHANICS_REVISION, set_posterior_law=3,
+                                         calc_warm_start=True, pre_layer=proof, **calc)
         except Exception as error:
             self.fail(f'the proven pre-calculator parent checkpoint was refused: {error!r}')
         self.assertEqual(runtime.v5_calc_sha256, self.run.commitment_for(3))
@@ -1576,15 +1608,19 @@ class FusedPreLayerProvenanceTests(unittest.TestCase):
         self.assertIn('a layer provenance proof is for a declared run only', str(caught.exception))
 
     def test_the_fused_actor_passes_the_mechanics_expectation(self):
-        plain = self.run.archive('plain', iteration=0)
-        self.refused(f'built on mechanics revision', self.run.plan(mechanics=REV, calc=False), plain)
-        revised = self.run.archive('revised', iteration=1, mechanics=REV)
-        self.refused(f'built on mechanics revision', self.run.plan(calc=False), revised)
-        self.run.load(self.run.plan(mechanics=REV, calc=False), revised)
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+        plain = self.run.archive('plain', iteration=0, mechanics=None)
+        self.refused('built on mechanics revision', self.run.plan(mechanics=ENGINE_MECHANICS_REVISION, calc=False), plain)
+        revised = self.run.archive('revised', iteration=1, mechanics=ENGINE_MECHANICS_REVISION)
+        with self.assertRaises(EngineMechanicsMismatch):
+            self.run.load(self.run.plan(mechanics=None, calc=False), revised)
+        with self.assertRaises(EngineMechanicsMismatch):
+            self.run.load(self.run.plan(mechanics=REV, calc=False), revised)
+        self.run.load(self.run.plan(mechanics=ENGINE_MECHANICS_REVISION, calc=False), revised)
 
     def test_an_archive_with_every_declaration_removed_is_refused(self):
         stripped = self.run.archive('stripped', iteration=0, set_source=None)
-        self.refused("built on set source 'pinned', but this consumer is built on", self.run.plan(), stripped)
+        self.refused('undeclared mechanics revision', self.run.plan(), stripped)
 
     def test_only_the_provenance_module_issues_a_proof(self):
         from gpu_engine import layer_provenance, v5_model
@@ -2215,15 +2251,18 @@ class DeclaredLayerMatrixTests(unittest.TestCase):
               'load (initializer)', 'load (trained)', 'persisted evaluation reuse')
 
     def setUp(self):
-        self.run = _FusedRun(self, self.enterContext(tempfile.TemporaryDirectory()))
+        self.run = _FusedRun(self, self.enterContext(tempfile.TemporaryDirectory()),
+                             default_mechanics=ENGINE_MECHANICS_REVISION)
         self.cells = {}
 
     def trainer_options(self, cfg):
         declared = cfg['set_source'] is not None
+        mech = ENGINE_MECHANICS_REVISION if declared else None
         calc = cfg['calc']
-        return dict(enable_v5=True, set_source=cfg['set_source'], set_posterior_law=cfg['law'],
-                    **(dict(v5_calc=(self.run.tables_for(cfg['law']), self.run.layer_for(cfg['law']))) if calc else {}),
-                    **(dict(v5_calc_sha256=self.run.commitment_for(cfg['law'])) if calc and declared else {}))
+        return dict(enable_v5=True, set_source=cfg['set_source'],
+                    mechanics_revision=mech, set_posterior_law=cfg['law'],
+                    **(dict(v5_calc=(self.run.tables_for(cfg['law'], mech), self.run.layer_for(cfg['law'], mech))) if calc else {}),
+                    **(dict(v5_calc_sha256=self.run.commitment_for(cfg['law'], mech)) if calc and declared else {}))
 
     def plan(self, cfg):
         return self.run.plan(set_source=cfg['set_source'], law=cfg['law'], calc=cfg['calc'])
@@ -2261,6 +2300,12 @@ class DeclaredLayerMatrixTests(unittest.TestCase):
             undeclared = cfg['set_source'] is None
             legacy = dict(v5_calc=(self.run.tables_for(cfg['law']), self.run.layer_for(cfg['law']))) \
                 if undeclared and cfg['calc'] else {}
+            if undeclared:
+                from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+                with mock.patch.object(set_source_module, 'LINEAGES', _REAL_LINEAGES), \
+                        self.assertRaises(EngineMechanicsMismatch):
+                    self.run.load(self.plan(cfg), snapshot, **legacy)
+                return 'refused-undeclared'
             with (mock.patch.object(set_source_module, 'LINEAGES', _REAL_LINEAGES) if undeclared
                   else contextlib.nullcontext()):
                 return self.run.load(self.plan(cfg), snapshot, **legacy)
@@ -2269,8 +2314,11 @@ class DeclaredLayerMatrixTests(unittest.TestCase):
             archive = self.run.root / snapshot.archive
             declared = cfg['set_source'] is not None
             run_declaration = {} if not declared else set_source_module.write_declaration({}, cfg['set_source'])
+            if declared:
+                run_declaration['mechanics_revision'] = ENGINE_MECHANICS_REVISION
             law_flag.write_declaration(run_declaration, *law_flag.run_declaration(cfg['law'], cfg['set_source']))
-            runtime = {} if not declared else dict(set_source=dict(name=cfg['set_source'], root='/unit/december'))
+            runtime = {} if not declared else dict(set_source=dict(name=cfg['set_source'], root='/unit/december'),
+                                                   mechanics_revision=ENGINE_MECHANICS_REVISION)
             protocol = {}
             if cfg['calc'] and declared:
                 run_declaration['v5_calc_sha256'] = protocol['v5_calc_sha256'] = self.run.commitment_for(cfg['law'])
