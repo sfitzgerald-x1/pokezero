@@ -1439,6 +1439,10 @@ def _validate_route_roles(spec, fold_fn, encode_fn, site):
         for param in spec.get(group_name, ()):
             if param not in enc_roles or enc_roles[param] != 'dynamic':
                 raise WitnessError(f'{site}: {group_name} entry {param!r} must target a dynamic encode parameter')
+    if key == 'sleep_support':
+        cp = spec.get('counter_producer')
+        if type(cp) is not str or not cp:
+            raise WitnessError(f'{site}: sleep_support route requires a pinned counter_producer')
 
 
 def wire_fold_witness(site, *, upstream, upstream_callable, field, view, expected,
@@ -1510,6 +1514,43 @@ def _trace_pair_stage(enclosing_code, target_code, rules_kwarg, binding, binding
                 returns.append(arg)
             if active and active[-1] is frame:
                 active.pop()
+
+    previous = sys.getprofile()
+    sys.setprofile(profile)
+    try:
+        output = call()
+    finally:
+        sys.setprofile(previous)
+    return output, entries, returns
+
+
+def _trace_counter_producer(code, kwarg, revision, binding, binding_kind, site, call):
+    """Run call() and observe counter_producer entering with this revision's binding (directly or via an adapter's
+    authenticated catalog), returning (output, entries, returns)."""
+    entries = []
+    returns = []
+    frames = set()
+
+    def matches(val):
+        if _binding_matches(val, binding, binding_kind):
+            return True
+        cat = getattr(val, 'catalog', None)
+        if cat is not None:
+            try:
+                expected_compiled = _derive_binding(revision, 'compiled')
+                _authenticate_binding_holder(cat, expected_compiled, 'compiled', site)
+                return True
+            except WitnessError:
+                return False
+        return False
+
+    def profile(frame, event, arg):
+        if event == 'call' and frame.f_code is code:
+            entries.append((frame, matches(frame.f_locals.get(kwarg))))
+            frames.add(frame)
+        elif event == 'return' and frame in frames:
+            frames.discard(frame)
+            returns.append(arg)
 
     previous = sys.getprofile()
     sys.setprofile(profile)
@@ -1693,10 +1734,12 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
                 raise WitnessError(f'{site}: at {r[:8]} fold {spec["fold_callable"]} did not execute '
                                    f'{upstream_callable} with the derived {binding_kind} binding')
             final_state = state
+        counter_rets = []
         if counter_producer is not None:
-            enc_built, cp_entries = _reached(counter_producer.__code__, counter_kwarg, binding, binding_kind,
-                                             lambda: encode_builder(copy.deepcopy(recording['inputs']), holder))
-            if not cp_entries or not all(ok for _, ok in cp_entries):
+            enc_built, cp_entries, counter_rets = _trace_counter_producer(
+                counter_producer.__code__, counter_kwarg, r, binding, binding_kind, site,
+                lambda: encode_builder(copy.deepcopy(recording['inputs']), holder))
+            if not cp_entries or not all(ok for _, ok in cp_entries) or not counter_rets:
                 raise WitnessError(f'{site}: at {r[:8]} encode builder fabricated counters without running '
                                    f'{spec["counter_producer"]} with this revision\'s {binding_kind} binding')
         else:
@@ -1704,6 +1747,15 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
         if not isinstance(enc_built, dict):
             raise WitnessError(f'{site}: encode builder must return a dict of arguments at {r[:8]}')
         ekw = dict(enc_built.get('kwargs', {}))
+        if counter_rets and 'detached' in ekw:
+            produced = counter_rets[-1]
+            for cpath in spec['decision_paths']:
+                if cpath[0] == 'detached':
+                    actual_c = _get_path(ekw['detached'], cpath[1:], site)
+                    prod_c = _get_path(produced, cpath[1:], site)
+                    if not same(actual_c, prod_c, f'{site}: counter provenance {cpath!r}'):
+                        raise WitnessError(f'{site}: at {r[:8]} detached counters at {cpath!r} do not match '
+                                           f'{spec["counter_producer"]} output')
         if mode == 'pair' and spec['state_slot'] in ekw:
             raise WitnessError(f'{site}: encode state_slot {spec["state_slot"]!r} is reserved for the fold\'s returned state')
         for pname, role in enc_roles.items():

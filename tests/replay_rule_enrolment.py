@@ -1019,6 +1019,8 @@ WIRE_ROUTE_ROWS = {
         'key_projections': {'origins': 'side_str_species', 'base_abilities': 'side_int_species'},
         'rng_params': ('rng',),
         'accumulator_params': ('diagnostics',),
+        'counter_producer': 'gpu_engine.phase_d_live_worlds.from_b2',
+        'counter_rules_kwarg': 'adapter',
     },
 }
 
