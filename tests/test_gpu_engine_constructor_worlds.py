@@ -573,7 +573,7 @@ class ConstructorWorldsTests(unittest.TestCase):
         redaction off the root is prepared as ever (the record names the error); with it on the root is refused
         PRIVATE_REVEALS_UNAVAILABLE; lines without a private reveal never read the carry or the tables."""
         W=2;made=self.made(0,0,self.modes(0,W))
-        made=(replace(made[0],public=ctor_public(made[0].public)),*made[1:])   # the fake engine's carry, not Trackers
+        made=(replace(made[0],public=made[1].worlds[0].public),*made[1:])   # the fake engine's CtorPublic carry, not Trackers
         private=['|switch|p1a: Zapdos|Zapdos, L80|100/100','|-ability|p1a: Zapdos|Pressure|[silent]','|switch|p2a: Snorlax|Snorlax, L80|100/100','|turn|1']
         constructor=self.constructor(W);seen=[]
         complete=lambda world,owner,facts=None,root=None,**kw:seen.append(kw)or world
