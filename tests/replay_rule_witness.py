@@ -314,6 +314,109 @@ def _census(field, source, sha256, query):
         raise WitnessError(f'{field}: the admitted source can reach this rule: {rows[:5]}')
 
 
+def kernel_coincident(field, *, cases, controls, runner, observe, proof, proof_sha256, sources, admitted_format):
+    """A rule whose consequences coincide at both revisions on the admitted format (only for COINCIDENT_FIELDS).
+
+    cases and controls are ((scenario, sha256), ...). Each scenario is {"field", "inputs", "records": {revision:
+    {"provenance", "outcome"}}}, recorded from each revision's simulator on the same inputs. sources is
+    {revision: {path in that checkout: sha256}}, the files the proof reasons from. admitted_format is {"id",
+    "source", "sha256"}: the format's definition file in the engine revision's checkout, which names the id."""
+    data = dict(field=field, cases=tuple(tuple(c) for c in cases), controls=tuple(tuple(c) for c in controls),
+                runner=runner, observe=observe, proof=proof, proof_sha256=proof_sha256, sources=sources,
+                admitted_format=admitted_format)
+    _data_only(data, f'{field} coincident witness')
+    return _witness('coincident', (field, proof), lambda: _coincident(**data))
+
+
+def _checkout(revision):
+    """The simulator checkout at this revision, from the two root variables; a missing one fails."""
+    import os
+    import subprocess
+    for variable in ('POKEZERO_SHOWDOWN_ROOT', 'POKEZERO_ENGINE_SHOWDOWN_ROOT'):
+        root = os.environ.get(variable)
+        if root and Path(root).is_dir():
+            try:
+                head = subprocess.run(['git', '-C', root, 'rev-parse', 'HEAD'], check=True, capture_output=True,
+                                      text=True, timeout=60).stdout.strip()
+            except Exception:
+                continue
+            if head == revision:
+                return Path(root)
+    raise WitnessError(f'no simulator checkout at {revision[:8]}: both checkouts are required')
+
+
+def _file_digest(path):
+    if not path.is_file():
+        raise WitnessError(f'{path.name} does not exist')
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _both_records(name, sha256, where):
+    record = load_scenario(name, sha256)
+    records = record.get('records') or {}
+    if set(records) != set(rr.DESCRIBED_REVISIONS):
+        raise WitnessError(f'{where}: {name} must hold one recording per described revision')
+    for revision, entry in records.items():
+        _provenance(entry, revision, f'{where} {name}')
+    return record
+
+
+def _coincident(field, cases, controls, runner, observe, proof, proof_sha256, sources, admitted_format):
+    from tests import replay_rule_enrolment as table
+    if field not in tuple(getattr(table, 'COINCIDENT_FIELDS', ())):
+        raise WitnessError(f'{field}: a coincident disposition is allowed only for COINCIDENT_FIELDS')
+    entry = table.KERNEL_WITNESSES.get(field)
+    if not (isinstance(entry, tuple) and len(entry) == 3 and entry[0] == 'coincident' and entry[1] == proof
+            and entry[2] == proof_sha256):
+        raise WitnessError(f'{field}: KERNEL_WITNESSES does not bind this proof and its sha256')
+    # (iv) the proof, the simulator sources it reasons from in both checkouts, and the admitted format.
+    if _file_digest(SOURCE_ROOT / proof) != proof_sha256:
+        raise WitnessError(f'{field}: the proof changed; it must be reviewed again')
+    if set(sources) != set(rr.DESCRIBED_REVISIONS) or not all(sources[r] for r in rr.DESCRIBED_REVISIONS):
+        raise WitnessError(f'{field}: the proof\'s simulator sources must be bound in both checkouts')
+    for revision in rr.DESCRIBED_REVISIONS:
+        root = _checkout(revision)
+        for path, digest in sources[revision].items():
+            if _file_digest(root / path) != digest:
+                raise WitnessError(f'{field}: {path} changed at {revision[:8]}; the proof must be reviewed again')
+    if set(admitted_format) != {'id', 'source', 'sha256'} or not admitted_format['id']:
+        raise WitnessError(f'{field}: the admitted format is {{"id", "source", "sha256"}}')
+    format_file = _checkout(rr.ENGINE_REVISION) / admitted_format['source']
+    if _file_digest(format_file) != admitted_format['sha256'] or admitted_format['id'] not in format_file.read_text():
+        raise WitnessError(f'{field}: the admitted format {admitted_format["id"]} changed or is not defined there')
+    if not cases or not controls:
+        raise WitnessError(f'{field}: a coincident disposition needs registered cases and controls')
+    run = _bound('runner', field, runner).function
+    observation = _bound('observation', field, observe)
+    keys = observation.meta[0]
+    successor = [r for r in rr.DESCRIBED_REVISIONS if r != rr.CHAMPION_REVISION][0]
+    for name, sha in cases:
+        record = _both_records(name, sha, field)
+        if record.get('field') != field:
+            raise WitnessError(f'{field}: the case {name} was recorded for {record.get("field")!r}')
+        outcomes = {r: record['records'][r]['outcome'] for r in rr.DESCRIBED_REVISIONS}
+        # (i) the engine step reproduces the successor simulator's recording.
+        observed = observation.function(_call(run, record['inputs']))
+        for key in keys:
+            if key not in observed or key not in outcomes[successor] or not _same(observed[key], outcomes[successor][key]):
+                raise WitnessError(f'{field}: on {name} the engine gives {key}={observed.get(key)!r}, the '
+                                   f'{successor[:8]} simulator recorded {outcomes[successor].get(key)!r}')
+        # (ii) both simulators' recordings coincide on the rule's consequences.
+        for key in keys:
+            if key not in outcomes[rr.CHAMPION_REVISION] or not _same(outcomes[rr.CHAMPION_REVISION][key],
+                                                                       outcomes[successor][key]):
+                raise WitnessError(f'{field}: on {name} the two simulators differ on {key}')
+    # (iii) the same comparison sees a difference on cases that differ for other rules.
+    for name, sha in controls:
+        record = _both_records(name, sha, field)
+        if record.get('field') in (None, field) or record.get('field') not in rr.FIELD_NAMES:
+            raise WitnessError(f'{field}: the control {name} must be recorded for another rule')
+        outcomes = {r: record['records'][r]['outcome'] for r in rr.DESCRIBED_REVISIONS}
+        if all(key in outcomes[rr.CHAMPION_REVISION] and key in outcomes[successor]
+               and _same(outcomes[rr.CHAMPION_REVISION][key], outcomes[successor][key]) for key in keys):
+            raise WitnessError(f'{field}: the comparison does not flag the control {name}')
+
+
 def revision_invariant_witness(site, *, callable, scenario, sha256, build, view, expected, control, control_sha256,
                                control_expected):
     data = dict(site=site, callable=callable, scenario=scenario, sha256=sha256, build=build, view=view,

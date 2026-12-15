@@ -205,6 +205,9 @@ EXPECTED_RAISING_WIRE_ROWS = (
     ('truant_state', 'gpu_engine/phase_d_protocol_world.py'),
 )
 
+# The fields allowed a coincident disposition. A change to this list is a reviewed change.
+EXPECTED_COINCIDENT_FIELDS = ('phazing_switch_in',)
+
 
 UNVERIFIED = 'P-kernel, unverified'
 
@@ -234,8 +237,13 @@ def kernel_witness_problems(witnesses, landed, markers=None, digest=None):
                 problems[field] = 'a census is only for a rule the admitted format cannot reach'
             elif len(by_key.get(('census', (field, entry[1])), [])) != 1:
                 problems[field] = f'has no single registered kernel_census test on the source {entry[1]}'
+        elif type(entry) is tuple and len(entry) == 3 and entry[0] == 'coincident':
+            if field not in _coincident_fields():
+                problems[field] = 'a coincident disposition is only for a field in COINCIDENT_FIELDS'
+            elif len(by_key.get(('coincident', (field, entry[1])), [])) != 1:
+                problems[field] = f'has no single registered kernel_coincident test on the proof {entry[1]}'
         elif (type(entry) is tuple and len(entry) == 3 and all(type(x) is str for x in entry[:2])
-              and entry[0] != 'census'):
+              and entry[0] not in ('census', 'coincident')):
             scenario, sha, value = entry
             try:
                 actual = digest(scenario)
@@ -250,6 +258,11 @@ def kernel_witness_problems(witnesses, landed, markers=None, digest=None):
         else:
             problems[field] = f'malformed entry {entry!r}'
     return problems
+
+
+def _coincident_fields():
+    from tests import replay_rule_enrolment
+    return tuple(getattr(replay_rule_enrolment, 'COINCIDENT_FIELDS', ()))
 
 
 def _kernel_witnesses():
@@ -722,6 +735,115 @@ class CensusHelperTests(_Isolated):
             witness._census('grudge_source', 'reaches.json', self.positive, 'moves')
 
 
+PHAZE = 'phazing_switch_in'
+
+
+def _phaze_runner(slot):
+    return {'active': slot, 'pp': 10}
+
+
+def _phaze_observe(result):
+    return {'active': result['active'], 'pp': result['pp']}
+
+
+class CoincidentHelperTests(_Isolated):
+    def setUp(self):
+        super().setUp()
+        from unittest import mock
+        from tests import replay_rule_enrolment as table
+        self.successor = [r for r in rr.DESCRIBED_REVISIONS if r != rr.CHAMPION_REVISION][0]
+        self.roots = {}
+        for r in rr.DESCRIBED_REVISIONS:
+            root = self.dir / r[:8]
+            root.mkdir()
+            (root / 'moves.ts').write_text(f'drag at {r[:8]}')
+            self.roots[r] = root
+        (self.roots[rr.ENGINE_REVISION] / 'formats.ts').write_text("name: '[Gen 3] OU'")
+        self.sources = {r: {'moves.ts': self.digest(self.roots[r] / 'moves.ts')} for r in rr.DESCRIBED_REVISIONS}
+        self.format = {'id': '[Gen 3] OU', 'source': 'formats.ts',
+                       'sha256': self.digest(self.roots[rr.ENGINE_REVISION] / 'formats.ts')}
+        (self.dir / 'proof.md').write_text('the drag path is the same at both revisions')
+        self.proof = self.digest(self.dir / 'proof.md')
+        self.case = self.both('case.json', PHAZE, {'active': 2, 'pp': 10}, {'active': 2, 'pp': 10}, [2])
+        self.control = self.both('control.json', 'knocked_off_item', {'active': 2, 'pp': 9}, {'active': 2, 'pp': 10}, [2])
+        control_scenario = self.kernel_scenario('obs.json', 1, True, ['|drag|'], field=PHAZE)
+        witness.register_runner(PHAZE, 'phaze', _phaze_runner)
+        witness.register_observation(PHAZE, 'phaze_obs', _phaze_observe, keys=('active', 'pp'), control='obs.json',
+                                     control_sha256=control_scenario)
+        for patcher in (mock.patch.dict(table.KERNEL_WITNESSES, {PHAZE: ('coincident', 'proof.md', self.proof)}),
+                        mock.patch.object(witness, '_checkout', lambda revision: self.roots[revision])):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def digest(self, path):
+        import hashlib
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def both(self, name, field, april, december, args):
+        records = {rr.CHAMPION_REVISION: {'provenance': dict(PROVENANCE, revision=rr.CHAMPION_REVISION),
+                                          'outcome': april},
+                   self.successor: {'provenance': dict(PROVENANCE, revision=self.successor), 'outcome': december}}
+        return self.write(name, {'field': field, 'inputs': {'args': args}, 'records': records})
+
+    def coincident(self, **change):
+        data = dict(field=PHAZE, cases=(('case.json', self.case),), controls=(('control.json', self.control),),
+                    runner='phaze', observe='phaze_obs', proof='proof.md', proof_sha256=self.proof,
+                    sources=self.sources, admitted_format=self.format)
+        data.update(change)
+        return witness._coincident(**data)
+
+    def test_coinciding_recordings_reproduced_by_the_engine_with_a_flagged_control_are_accepted(self):
+        self.assertIsNone(self.coincident())
+
+    def test_a_field_outside_the_list_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'COINCIDENT_FIELDS'):
+            self.coincident(field='truant_state')
+
+    def test_the_engine_differing_from_the_successor_recording_is_refused(self):
+        sha = self.both('off.json', PHAZE, {'active': 3, 'pp': 10}, {'active': 3, 'pp': 10}, [2])
+        with self.assertRaisesRegex(witness.WitnessError, 'the engine gives'):
+            self.coincident(cases=(('off.json', sha),))
+
+    def test_recordings_that_differ_are_refused(self):
+        sha = self.both('apart.json', PHAZE, {'active': 1, 'pp': 10}, {'active': 2, 'pp': 10}, [2])
+        with self.assertRaisesRegex(witness.WitnessError, 'two simulators differ'):
+            self.coincident(cases=(('apart.json', sha),))
+
+    def test_a_control_the_comparison_does_not_flag_is_refused(self):
+        sha = self.both('blind.json', 'knocked_off_item', {'active': 2, 'pp': 10}, {'active': 2, 'pp': 10}, [2])
+        with self.assertRaisesRegex(witness.WitnessError, 'does not flag'):
+            self.coincident(controls=(('blind.json', sha),))
+        own = self.both('own.json', PHAZE, {'active': 2, 'pp': 9}, {'active': 2, 'pp': 10}, [2])
+        with self.assertRaisesRegex(witness.WitnessError, 'another rule'):
+            self.coincident(controls=(('own.json', own),))
+        with self.assertRaisesRegex(witness.WitnessError, 'cases and controls'):
+            self.coincident(controls=())
+
+    def test_a_changed_proof_source_or_format_is_refused(self):
+        (self.dir / 'proof.md').write_text('edited')
+        with self.assertRaisesRegex(witness.WitnessError, 'proof changed'):
+            self.coincident()
+        (self.dir / 'proof.md').write_text('the drag path is the same at both revisions')
+        (self.roots[self.successor] / 'moves.ts').write_text('drag changed')
+        with self.assertRaisesRegex(witness.WitnessError, 'moves.ts changed'):
+            self.coincident()
+        (self.roots[self.successor] / 'moves.ts').write_text(f'drag at {self.successor[:8]}')
+        with self.assertRaisesRegex(witness.WitnessError, 'admitted format'):
+            self.coincident(admitted_format=dict(self.format, id='[Gen 9] OU'))
+        with self.assertRaisesRegex(witness.WitnessError, 'both checkouts'):
+            self.coincident(sources={rr.CHAMPION_REVISION: self.sources[rr.CHAMPION_REVISION]})
+
+    def test_a_missing_checkout_fails(self):
+        import os
+        from unittest import mock
+        with mock.patch.dict(os.environ, {'POKEZERO_SHOWDOWN_ROOT': '', 'POKEZERO_ENGINE_SHOWDOWN_ROOT': ''}):
+            with self.assertRaisesRegex(witness.WitnessError, 'both checkouts are required'):
+                _real_checkout(rr.CHAMPION_REVISION)
+
+
+_real_checkout = witness._checkout
+
+
 class RevisionInvariantHelperTests(_Isolated):
     def setUp(self):
         super().setUp()
@@ -958,6 +1080,15 @@ class KernelWitnessCheckTests(unittest.TestCase):
         self.assertEqual(kernel_witness_problems(witnesses, (), markers=markers, digest=digest), {})
         self.assertIn('digest', kernel_witness_problems(witnesses, (), markers=markers, digest=lambda n: 'b' * 64)['truant_state'])
 
+    def test_a_coincident_entry_is_only_for_a_listed_field_with_its_registered_test(self):
+        witnesses = self._all((UNVERIFIED, 'part 1'))
+        witnesses['phazing_switch_in'] = ('coincident', 'docs/proof.md', 'd' * 64)
+        self.assertIn('kernel_coincident', kernel_witness_problems(witnesses, (), markers={})['phazing_switch_in'])
+        markers = {'tests.test_x.T.test_coincident': ('coincident', ('phazing_switch_in', 'docs/proof.md'))}
+        self.assertEqual(kernel_witness_problems(witnesses, (), markers=markers), {})
+        witnesses['truant_state'] = ('coincident', 'docs/proof.md', 'd' * 64)
+        self.assertIn('COINCIDENT_FIELDS', kernel_witness_problems(witnesses, (), markers=markers)['truant_state'])
+
     def test_a_census_is_only_for_an_unreachable_rule_with_its_registered_test(self):
         witnesses = self._all((UNVERIFIED, 'part 1'))
         witnesses['grudge_source'] = ('census', 'data/formats.json', 'c' * 64)
@@ -1039,6 +1170,9 @@ class RevisionInvariantSiteTests(unittest.TestCase):
 
     def test_the_registered_rows_are_exactly_the_reviewed_two(self):
         self.assertEqual(_revision_invariant_rows(), EXPECTED_REVISION_INVARIANT_ROWS)
+
+    def test_the_coincident_fields_are_exactly_the_reviewed_one(self):
+        self.assertEqual(_coincident_fields(), EXPECTED_COINCIDENT_FIELDS)
 
     def test_the_rows_allowed_an_expected_refusal_are_exactly_the_reviewed_one(self):
         from tests import replay_rule_enrolment as table

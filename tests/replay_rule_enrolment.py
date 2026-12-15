@@ -846,7 +846,8 @@ HAND = {
 # The engine step's own implementation of each rule is bound to the engine's revision by the pin, and nothing else
 # checks it. Every registry field has an entry: (scenario, sha256, value), a scenario recorded from the simulator
 # at the engine's revision, which its registered kernel_witness runs through the engine step; ('census', source
-# path, sha256) for a rule the admitted format cannot reach, with a registered kernel_census on that source; or
+# path, sha256) for a rule the admitted format cannot reach, with a registered kernel_census on that source;
+# ('coincident', proof path, proof sha256) for a field in COINCIDENT_FIELDS; or
 # ('P-kernel, unverified', part) against the part that owes the witness, refused once that part has landed, so none
 # remains at the freeze (tests/replay_rule_witness.py).
 UNVERIFIED = 'P-kernel, unverified'
@@ -886,6 +887,11 @@ REVISION_INVARIANT_ROWS = (
 RAISING_WIRE_ROWS = (
     ('truant_state', 'gpu_engine/phase_d_protocol_world.py'),
 )
+
+# Fields whose consequences coincide at both revisions on the admitted format: exactly these, a reviewed list. Such
+# a field's KERNEL_WITNESSES entry is ('coincident', proof path, proof sha256), bound to one registered
+# kernel_coincident witness (tests/replay_rule_witness.py).
+COINCIDENT_FIELDS = ('phazing_switch_in',)
 
 # Test modules that state each revision's expected values by name; the structural guard admits their revision branches.
 TEST_ORACLES = ()
