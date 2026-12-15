@@ -570,10 +570,10 @@ class LocalReplayTruantBindingTests(unittest.TestCase):
                 world_battle_spec(mat, override, dex=dex)
             self.assertEqual(caught.exception.reason, 'truant_phase_unknown')
         else:
-            # Under April the old behaviour stands: turn 3 move anchors False and flips to True (loaf) at turn 4.
-            self.assertIs(phase, True)
+            # Under April, Gardevoir loafed on turn 3 (anchored True) and flips to False (acts) at turn 4.
+            self.assertIs(phase, False)
             world = world_battle_spec(mat, override, dex=dex)
-            self.assertIn('truant', world.spec.side_one.volatile_statuses)
+            self.assertNotIn('truant', world.spec.side_one.volatile_statuses)
 
     def test_reset_and_incremental_replay_bind_truant_phase_by_revision(self):
         from pokezero.dex import load_showdown_dex_cached
@@ -590,26 +590,37 @@ class LocalReplayTruantBindingTests(unittest.TestCase):
                 for run_index in range(2):
                     env.reset_with_start_override(seed=17 + run_index, start_override=override)
                     self.assertEqual(env._parser.simulator_revision, revision)
-                    for step_idx in range(4):
+                    for step_idx in range(3):
                         self._step_pair(env, script[step_idx], authored)
-                    self._assert_turn4_boundary(env, revision, override, dex)
-                    before = len(env.protocol_lines)
-                    self._step_pair(env, script[4], authored)
-                    turn4_lines = env.protocol_lines[before:]
-                    loafed = any(
+                    before_t3 = len(env.protocol_lines)
+                    self._step_pair(env, script[3], authored)
+                    turn3_lines = env.protocol_lines[before_t3:]
+                    t3_loafed = any(
                         line.startswith('|cant|p1a: Gardevoir|') and 'ability: Truant' in line
-                        for line in turn4_lines
+                        for line in turn3_lines
                     )
-                    moved = any(
+                    t3_moved = any(
                         line.startswith('|move|p1a: Gardevoir|Psychic|')
-                        for line in turn4_lines
+                        for line in turn3_lines
                     )
                     if revision == DECEMBER:
-                        self.assertFalse(loafed)
-                        self.assertTrue(moved)
+                        self.assertFalse(t3_loafed)
+                        self.assertTrue(t3_moved)
                     else:
-                        self.assertTrue(loafed)
-                        self.assertFalse(moved)
+                        self.assertTrue(t3_loafed)
+                        self.assertFalse(t3_moved)
+                    self._assert_turn4_boundary(env, revision, override, dex)
+                    before_t4 = len(env.protocol_lines)
+                    self._step_pair(env, script[4], authored)
+                    turn4_lines = env.protocol_lines[before_t4:]
+                    self.assertFalse(any(
+                        line.startswith('|cant|p1a: Gardevoir|') and 'ability: Truant' in line
+                        for line in turn4_lines
+                    ))
+                    self.assertTrue(any(
+                        line.startswith('|move|p1a: Gardevoir|Psychic|')
+                        for line in turn4_lines
+                    ))
 
     def test_snapshot_restoration_preserves_truant_unsynced_across_turn_3(self):
         from pokezero.dex import load_showdown_dex_cached
@@ -725,16 +736,16 @@ class SweepParserRouteBindingTests(unittest.TestCase):
         ])
         p1_line = '|request|' + json.dumps(p1_req, separators=(',', ':'))
         p2_line = '|request|' + json.dumps(p2_req, separators=(',', ':'))
+        dec_run = witness(DECEMBER)['truant_repeat_residual_faint']
+        dec_lines = list(dec_run['spectator'][:dec_run['boundaries'][4]['lines']])
         for revision in REVISIONS:
-            run = witness(revision)['truant_repeat_residual_faint']
-            lines = list(run['spectator'][:run['boundaries'][4]['lines']])
             with self.subTest(revision=revision[:8]):
                 state = fp._ControlledBattleState(
                     battle_id='sweep-fp',
                     seed=1,
                     format_id='gen3customgame',
                     simulator_revision=revision,
-                    public_lines=lines,
+                    public_lines=list(dec_lines),
                     request_lines={'p1': p1_line, 'p2': p2_line},
                     request_history=[('p1', p1_line), ('p2', p2_line)],
                 )
@@ -747,7 +758,7 @@ class SweepParserRouteBindingTests(unittest.TestCase):
                     source_battle_id='sweep-cont',
                     format_id='gen3customgame',
                     bridge_snapshot={'boundaryRequests': {'p1': p1_req, 'p2': p2_req}},
-                    public_protocol_lines=lines,
+                    public_protocol_lines=dec_lines,
                     current_request_lines={'p1': p1_line, 'p2': p2_line},
                     request_history_lines={'p1': [p1_line], 'p2': [p2_line]},
                     belief_set_source=None,
@@ -768,13 +779,13 @@ class SweepParserRouteBindingTests(unittest.TestCase):
         from pokezero.showdown import V4_REPLAY_OBSERVATION_SPEC
 
         req = self._minimal_request('p1')
+        dec_run = witness(DECEMBER)['truant_repeat_residual_faint']
+        dec_lines = list(dec_run['spectator'][:dec_run['boundaries'][4]['lines']])
         for revision in REVISIONS:
-            run = witness(revision)['truant_repeat_residual_faint']
-            lines = list(run['spectator'][:run['boundaries'][4]['lines']])
             source = load_gen3_randbat_source_cached(_root(revision))
             with self.subTest(revision=revision[:8]):
                 view = build_policy_opponent_view(
-                    public_lines=lines,
+                    public_lines=dec_lines,
                     hp_visibility={'p1': 'exact', 'p2': 'exact'},
                     sampled_self_request=req,
                     opponent_slot='p1',
@@ -805,10 +816,10 @@ class SweepParserRouteBindingTests(unittest.TestCase):
         p1_req = self._minimal_request('p1')
         p1_req['side']['name'] = 'p1'
         p1_line = '|request|' + json.dumps(p1_req, separators=(',', ':'))
+        dec_run = witness(DECEMBER)['truant_repeat_residual_faint']
+        dec_lines = list(dec_run['spectator'][:dec_run['boundaries'][4]['lines']])
         for revision in REVISIONS:
             root = _root(revision)
-            run = witness(revision)['truant_repeat_residual_faint']
-            lines = list(run['spectator'][:run['boundaries'][4]['lines']])
             source = load_gen3_randbat_source_cached(root)
             dex = load_showdown_dex_cached(root)
             vocab = gen3_category_vocabulary(root)
@@ -832,7 +843,7 @@ class SweepParserRouteBindingTests(unittest.TestCase):
                     simulator_revision=revision,
                 )
                 with patch.object(online_client, 'parse_showdown_replay', spy_online):
-                    choice = agent.choose(lines + [p1_line], 'battle-sweep-online')
+                    choice = agent.choose(dec_lines + [p1_line], 'battle-sweep-online')
                 self.assertEqual(choice, 'move 1')
                 self.assertEqual(len(seen_online), 1)
                 self.assertEqual(seen_online[0].simulator_revision, revision)
@@ -851,7 +862,7 @@ class SweepParserRouteBindingTests(unittest.TestCase):
                     format_id='gen3customgame',
                     simulator_revision=revision,
                 )
-                room.ingest_lines(lines)
+                room.ingest_lines(dec_lines)
                 with patch.object(sidecar, 'parse_showdown_replay', spy_sidecar):
                     room.payload()
                 self.assertEqual(len(seen_sidecar), 1)
@@ -881,10 +892,10 @@ class SweepParserRouteBindingTests(unittest.TestCase):
 
         opening = self._minimal_request('p1')
         opening_sha = digest(opening)
+        dec_run = witness(DECEMBER)['truant_repeat_residual_faint']
+        dec_lines = dec_run['spectator'][:dec_run['boundaries'][4]['lines']]
         for revision in REVISIONS:
             root = _root(revision)
-            run = witness(revision)['truant_repeat_residual_faint']
-            lines = run['spectator'][:run['boundaries'][4]['lines']]
             vocab = gen3_category_vocabulary(root, include_turn_merged=True, include_feature_pack_v4=True)
             config = LocalShowdownConfig(
                 showdown_root=root,
@@ -921,7 +932,7 @@ class SweepParserRouteBindingTests(unittest.TestCase):
                 ]
                 for parser in parsers:
                     self.assertEqual(parser.simulator_revision, revision)
-                    parser.feed(lines)
+                    parser.feed(dec_lines)
                     phase = parser.snapshot().truant_phase.get('p1')
                     if revision == DECEMBER:
                         self.assertIsNone(phase)
