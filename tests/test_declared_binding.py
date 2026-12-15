@@ -759,7 +759,8 @@ def _calculator(**extra):
     from pokezero import declared_binding as B, v5_calc_classes as vcl
     tables = {'c.a': np.arange(4, dtype=np.int32), 'k.b': np.ones((2, 3), np.float32), 'rung.M': np.zeros(10, np.int32),
               'rung.R': np.zeros(2, np.int32), **extra}
-    layer = dict(version='v5calc', calc=dict(tables_sha256=vcl.tables_sha256(tables), rung=dict(M=10, R=2)), width=512)
+    layer = dict(version='v5calc', calc=dict(tables_sha256=vcl.tables_sha256(tables), rung=dict(M=10, R=2), k1=dict(law=None)),
+                 width=512)
     return tables, layer, B.calculator_commitment(layer)
 
 
@@ -1196,11 +1197,19 @@ class _FusedRun:
             if law is not None:
                 k1.update(law_sha256=run_declaration(law, DEC)[1], held_column=v5.HELD_ITEM_COLUMN)
             from test_v5_calc_layer import stand_in
-            _, layer = stand_in(self.model.width)
-            calc = dict(layer['calc'], k1=k1,
+            from pokezero import v5_calc_classes as vcl
+            tables, layer = stand_in(self.model.width)
+            if law is not None and v5.HELD_ITEM_COLUMN is not None:   # the law's held column, as build carries it
+                import numpy as np
+                tables = dict(tables, **{v5.LAW_HELD_KEY: np.zeros(v5.HELD_ITEM_COLUMN + 1, np.int32)})
+            calc = dict(layer['calc'], k1=k1, tables_sha256=vcl.tables_sha256(tables),
                         source=dict(showdown=mechanics_revision.champion_revision() if mechanics is None else mechanics))
-            self._layers[key] = cm.declaration(calc, width=self.model.width)
-        return self._layers[key]
+            self._layers[key] = (tables, cm.declaration(calc, width=self.model.width))
+        return self._layers[key][1]
+
+    def tables_for(self, law=None, mechanics=None):
+        self.layer_for(law, mechanics)
+        return self._layers[(law, mechanics)][0]
 
     def commitment_for(self, law=None, mechanics=None):
         from pokezero import declared_binding as B
@@ -1210,7 +1219,7 @@ class _FusedRun:
         from pokezero import v2_trainer as v2
         return v2.create(self.model, self.loss, self.train, enable_v5=True, self_moves=True, set_source=set_source,
                          mechanics_revision=mechanics, set_posterior_law=law,
-                         **(dict(v5_calc=(self.tables, self.layer_for(law, mechanics)),
+                         **(dict(v5_calc=(self.tables_for(law, mechanics), self.layer_for(law, mechanics)),
                                  v5_calc_sha256=self.commitment_for(law, mechanics)) if calc else {}))
 
     def declaration_of(self, *, set_source=DEC, mechanics=None, law=None, calc=False):
@@ -1296,7 +1305,8 @@ class _FusedRun:
     def load(self, plan, snapshot, *, provenance=None, loads=frozenset({'first'}), v5_calc=None):
         from gpu_engine import v2_fused
         calc = {} if plan.v5_calc_sha256 is None else dict(v5_calc=v5_calc or (
-            self.tables, self.layer_for(plan.set_posterior_law, plan.mechanics_revision)))
+            self.tables_for(plan.set_posterior_law, plan.mechanics_revision),
+            self.layer_for(plan.set_posterior_law, plan.mechanics_revision)))
         with _host_jax():
             return v2_fused.load_actor(plan, snapshot, self.root, **calc,
                                        **({} if provenance is None else dict(provenance=provenance, loads=loads)))
@@ -1477,7 +1487,7 @@ class FusedPreLayerProvenanceTests(unittest.TestCase):
         history = self.run.archive('parent-0', iteration=0, law=3)
         proof = layer_provenance.for_roles(layer_provenance.of_parent(
             self.run.parent([initializer, history], **self.run.law_keys())), frozenset({'first'}))
-        calc = dict(v5_calc=(self.run.tables, self.run.layer_for(3)), v5_calc_sha256=self.run.commitment_for(3))
+        calc = dict(v5_calc=(self.run.tables_for(3), self.run.layer_for(3)), v5_calc_sha256=self.run.commitment_for(3))
         with self.assertRaises(ValueError) as caught:
             v2.load_checkpoint(self.run.root / history.checkpoint, enable_v5=True, set_source=DEC, set_posterior_law=3,
                                **calc)
@@ -1869,7 +1879,7 @@ class SaveAndResumeAuthorityTests(unittest.TestCase):
         paired = self.run.root / 'paired.pt'
         torch.save(payload, paired)
         with self.assertRaises(ValueError) as caught:
-            v2.load_checkpoint(paired, enable_v5=True, v5_calc=(self.run.tables, self.run.layer_for(3)), set_source=DEC,
+            v2.load_checkpoint(paired, enable_v5=True, v5_calc=(self.run.tables_for(3), self.run.layer_for(3)), set_source=DEC,
                                set_posterior_law=3, v5_calc_sha256=self.run.commitment_for(3))
         self.assertIn("checkpoint resume: the calculator is not the run's committed one", str(caught.exception))
 

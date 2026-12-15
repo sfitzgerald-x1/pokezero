@@ -2064,6 +2064,19 @@ class RunAgreementTests(unittest.TestCase):
             self.check(**sides)
         self.assertIn(needle, str(caught.exception))
 
+    @staticmethod
+    def built_layer(*, law=None, mechanics=REV):
+        """A calculator layer declaration as v5_calc_model.build writes it for a December run under ``law`` and
+        ``mechanics`` (its K1 entry and Showdown revision); its commitment is the test's CALC."""
+        from pokezero import v5_calc as v5
+        from pokezero.posterior_law_flag import run_declaration
+        record = set_source.LINEAGES[DEC]
+        k1 = dict(sha256=record.k1_tables_sha256, prior_sha256=record.k1_prior_sha256, source_hash=record.source_hash,
+                  declared=None, law=law)
+        if law is not None:
+            k1.update(law_sha256=run_declaration(law, DEC)[1], held_column=v5.HELD_ITEM_COLUMN)
+        return dict(version='v5calc', calc=dict(k1=k1, source=dict(showdown=mechanics)), width=512)
+
     def test_undeclared_everywhere_and_declared_consistently_pass(self):
         from pokezero import mechanics_revision
         self.check()
@@ -2073,7 +2086,24 @@ class RunAgreementTests(unittest.TestCase):
             self.check(run=run, runtime=dict(set_source=dict(name=DEC, root='/unit/december'), mechanics_revision=REV),
                        protocol=dict(v5_calc_sha256=self.CALC),
                        archive=dict(mechanics_revision.write_declaration(set_source.write_declaration({}, DEC), REV),
-                                    v5_calc={'layer': 'unit'}))
+                                    v5_calc=self.built_layer()))
+
+    def test_a_layer_committed_to_but_built_under_another_law_is_refused(self):
+        # run, protocol and archive all carry law 3 and the same commitment; the committed layer was built law-off
+        from pokezero import mechanics_revision, posterior_law_flag as law
+        with _registered(REV):
+            base = mechanics_revision.write_declaration(set_source.write_declaration({}, DEC), REV)
+            lawful = law.write_declaration(dict(base), *law.run_declaration(3, DEC))
+            run = dict(lawful, v5_calc_sha256=self.CALC)
+            self.refused('evaluation archive: the calculator was built under set-posterior law None',
+                         run=run, runtime=dict(set_source=dict(name=DEC, root='/unit/december'), mechanics_revision=REV),
+                         protocol=dict(v5_calc_sha256=self.CALC),
+                         archive=dict(lawful, v5_calc=self.built_layer(law=None)))
+            try:
+                self.check(run=run, runtime=dict(set_source=dict(name=DEC, root='/unit/december'), mechanics_revision=REV),
+                           protocol=dict(v5_calc_sha256=self.CALC), archive=dict(lawful, v5_calc=self.built_layer(law=3)))
+            except Exception as error:
+                self.fail(f'a layer built under the run\'s own law was refused: {error!r}')
 
     def test_the_run_alone_declares(self):
         from pokezero import mechanics_revision

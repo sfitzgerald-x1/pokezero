@@ -127,10 +127,9 @@ def _law_expectation(metadata, expected_set_posterior_law, expected_set_source, 
                          f'none was stated')
     expected = run_declaration(expected_set_posterior_law, expected_set_source)
     recorded = read_declaration(metadata, context=context)
-    if pre_law_ok and recorded == (None, None):
-        return
-    require_equal_declaration(recorded, expected, context=context)
-    # A declared artifact's calculator: the law it was BUILT under (its K1 entry) is the run's law too.
+    if not (pre_law_ok and recorded == (None, None)):   # a proven pre-law archive need not carry the run's law...
+        require_equal_declaration(recorded, expected, context=context)
+    # ...but a calculator it DOES carry, on a declared artifact, was built under the run's law and inputs, always.
     from pokezero import v5_calc_model as v5_layer
     layer = metadata.get(v5_layer.METADATA_KEY)
     revision = declared_mechanics.read_declaration(metadata, context=context)

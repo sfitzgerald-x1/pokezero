@@ -360,6 +360,29 @@ def check_calculator(tables: Any, layer_declaration: Any, expected_v5_calc_sha25
         raise _refuse(f'{context}: the calculator tables do not hash to their declaration')
     if calculator_commitment(layer_declaration) != expected_v5_calc_sha256:
         raise _refuse(f'{context}: the calculator is not the run\'s committed one (v5_calc_sha256 differs)')
+    _check_held_column(tables, calc, context=context)
+
+
+def _check_held_column(tables: Any, calc: dict, *, context: str) -> None:
+    """The effective law column of the calculator's tables: a layer built under a law declares the held-item column
+    and its tables carry ``law.held`` of exactly that length (the traced consumer reads the column from the array's
+    shape); a layer built without a law carries neither."""
+    from . import v5_calc as v5
+    k1 = calc.get('k1')
+    if type(k1) is not dict or type(tables) is not dict:
+        raise _refuse(f'{context}: the calculator declaration carries no K1 entry')
+    law = k1.get('law')
+    if law is not None and type(law) is not int:
+        raise _refuse(f"{context}: the calculator's K1 law entry is malformed")
+    carried = tables.get(v5.LAW_HELD_KEY)
+    if law is not None and v5.HELD_ITEM_COLUMN is not None:
+        column = k1.get('held_column')
+        if (type(column) is not int or column != v5.HELD_ITEM_COLUMN or carried is None
+                or tuple(getattr(carried, 'shape', ())) != (v5.HELD_ITEM_COLUMN + 1,)):
+            raise _refuse(f"{context}: a calculator built under set-posterior law {law} carries the held-item column "
+                          f'{v5.HELD_ITEM_COLUMN} in its declaration and its tables')
+    elif carried is not None or 'held_column' in k1:
+        raise _refuse(f'{context}: a calculator built without a set-posterior law carries no held-item column')
 
 
 def check_calculator_inputs(layer_declaration: Any, *, set_posterior_law: Any, set_source: Any, mechanics_revision: Any,

@@ -603,6 +603,11 @@ def _run_agreement(declaration,protocol,runtime,archive_path,archive_sha256):
         for side,recorded in others:
             if recorded!=expected:
                 raise ValueError(f'evaluation: the run declares {key} {expected!r}, but its {side} carries {recorded!r}')
+    if layer is not None:
+        # a declared archive's calculator was built under the run's own law, K1 and mechanics, not only committed to
+        from .declared_binding import check_calculator_inputs
+        check_calculator_inputs(layer,set_posterior_law=run_law[0],set_source=run_source,mechanics_revision=run_mechanics,
+            context='evaluation archive')
     return dict(set_source=run_source,mechanics_revision=run_mechanics,v5_calc_sha256=run_calc,law=run_law)
 
 

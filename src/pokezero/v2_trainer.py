@@ -766,6 +766,9 @@ class Runtime:
     set_source: str | None = None         # a declared set source (pokezero.set_source), recorded in checkpoints
     mechanics_revision: str | None = None  # a declared mechanics revision (pokezero.mechanics_revision), likewise
     v5_calc_sha256: str | None = None      # a declared run's calculator commitment (its plan's), checked at every save
+    # The declaration a DECLARED runtime was created or restored with, as an init field so that copy, deepcopy and
+    # dataclasses.replace carry it: a runtime carrying it is saved only if it is the very object the trainer issued.
+    declared_origin: tuple | None = field(default=None, repr=False)
     _token_backward_parent_sha256: str | None = field(default=None, init=False, repr=False)
 
     @property
@@ -878,7 +881,8 @@ def _create_runtime(model_config, loss_config, train_config, v2_config, *, enabl
         v5_calc=v5_declared, v5_calc_tables=v5_tables, set_source=set_source,
         mechanics_revision=mechanics_revision, v5_calc_sha256=v5_calc_sha256)
     if set_source is not None or mechanics_revision is not None or v5_calc_sha256 is not None:
-        _issue_declared(runtime, (set_source, mechanics_revision, set_posterior_law, v5_calc_sha256))
+        runtime.declared_origin = (set_source, mechanics_revision, set_posterior_law, v5_calc_sha256)
+        _issue_declared(runtime, runtime.declared_origin)
     return runtime
 
 
@@ -886,18 +890,38 @@ def _create_runtime(model_config, loss_config, train_config, v2_config, *, enabl
 # whose fields a caller can change): keyed by the runtime's id with a weak reference to it, so an id is never read for
 # another object, and the entry goes when the runtime does. A declared runtime is saved only against these.
 _DECLARED_RUNTIMES = {}
+# ...and, by the identity of the MODEL and OPTIMIZER objects such a runtime was issued with (keyed to those objects'
+# own lifetimes, so the record outlives the runtime object): a runtime holding either, that is not the issued object
+# itself (a copy or replacement with its declaration changed or removed), is never saved.
+_DECLARED_PARTS = {}
 
 
 def _issue_declared(runtime, declaration):
     import weakref
     key = id(runtime)
-    _DECLARED_RUNTIMES[key] = (weakref.ref(runtime, lambda _, key=key: _DECLARED_RUNTIMES.pop(key, None)), declaration)
+    config = _sha(runtime.model_config.metadata())   # by value: a later change to the config object is seen
+    _DECLARED_RUNTIMES[key] = (weakref.ref(runtime, lambda _, key=key: _DECLARED_RUNTIMES.pop(key, None)),
+                               declaration, config)
+    for part in (runtime.model, runtime.optimizer):
+        part_key = id(part)
+        _DECLARED_PARTS[part_key] = (weakref.ref(part, lambda _, k=part_key: _DECLARED_PARTS.pop(k, None)), declaration)
+
+
+def _issued_entry(runtime):
+    """(declaration, model-config digest) this module created or restored ``runtime`` with, or None."""
+    entry = _DECLARED_RUNTIMES.get(id(runtime))
+    return None if entry is None or entry[0]() is not runtime else entry[1:]
 
 
 def _issued_declaration(runtime):
     """The declarations this module created or restored ``runtime`` with, or None for a runtime it issued undeclared."""
-    entry = _DECLARED_RUNTIMES.get(id(runtime))
-    return None if entry is None or entry[0]() is not runtime else entry[1]
+    entry = _issued_entry(runtime)
+    return None if entry is None else entry[0]
+
+
+def _declared_part(part):
+    entry = _DECLARED_PARTS.get(id(part))
+    return entry is not None and entry[0]() is part
 
 
 def _check_model_vocabularies(model_config, set_source, *, context):
@@ -916,7 +940,8 @@ def _check_model_vocabularies(model_config, set_source, *, context):
         raise ValueError(f"{context}: the model's vocabularies are not set source '{set_source}''s lineage's")
 
 
-def _proven_warm_starts(checkpoint_sha256, calc_warm_start, law_warm_start, pre_layer, set_source, mechanics_revision):
+def _proven_warm_starts(checkpoint_sha256, calc_warm_start, law_warm_start, pre_layer, set_source, mechanics_revision,
+                        *, v5_calc=None, set_posterior_law=None):
     """(calc_warm_start, law_warm_start) for a restore. An undeclared run: the caller's booleans, as before (and no
     proof). A DECLARED run never warm-starts on a caller's boolean: a warm start across a layer needs ``pre_layer``, a
     gpu_engine.layer_provenance proof, restricted to the roles the checkpoint holds, that THIS checkpoint (its digest,
@@ -927,6 +952,10 @@ def _proven_warm_starts(checkpoint_sha256, calc_warm_start, law_warm_start, pre_
         return calc_warm_start, law_warm_start
     if type(calc_warm_start) is not bool or type(law_warm_start) is not bool:
         raise ValueError('checkpoint resume: calc_warm_start and law_warm_start are bools')
+    # only a layer the run actually has can be warm-started into: a run without a calculator (or without a law) adds
+    # none, and needs no proof for it
+    calc_warm_start = calc_warm_start and v5_calc is not None
+    law_warm_start = law_warm_start and set_posterior_law is not None
     if not (calc_warm_start or law_warm_start):
         return False, False
     if pre_layer is None:
@@ -1575,11 +1604,26 @@ def _write_checkpoint(path, runtime, rng_by_rank, run_declaration=None):
     if runtime.v5_calc is not None:
         from . import v5_calc_model as v5_layer
         payload[v5_layer.TABLES_KEY] = v5_layer.payload_tables(runtime.v5_calc_tables)
-    issued = _issued_declaration(runtime)
-    if issued is None and (runtime.set_source is not None or runtime.mechanics_revision is not None
-                           or runtime.v5_calc_sha256 is not None):
-        raise ValueError('checkpoint save: the runtime carries declarations it was not created or restored with')
+    entry = _issued_entry(runtime)
+    issued = None if entry is None else entry[0]
+    if issued is None:
+        if runtime.declared_origin is not None:
+            raise ValueError('checkpoint save: a declared runtime is saved only as the object the trainer issued; this '
+                             'is a copy or replacement of one')
+        if _declared_part(runtime.model) or _declared_part(runtime.optimizer):
+            raise ValueError("checkpoint save: the runtime holds a declared runtime's model or optimizer but is not "
+                             'that runtime (a copy with its declaration changed or removed)')
+        if runtime.set_source is not None or runtime.mechanics_revision is not None or runtime.v5_calc_sha256 is not None:
+            raise ValueError('checkpoint save: the runtime carries declarations it was not created or restored with')
     if issued is not None:
+        origin = runtime.declared_origin
+        if (type(origin) is not tuple or len(origin) != len(issued)
+                or tuple(map(type, origin)) != tuple(map(type, issued)) or origin != issued):
+            raise ValueError('checkpoint save: the runtime\'s declared origin is not the one it was issued with')
+        if _sha(runtime.model_config.metadata()) != entry[1]:
+            raise ValueError('checkpoint save: the runtime\'s model configuration is not the one it was created or '
+                             'restored with')
+        _check_model_vocabularies(runtime.model_config, issued[0], context='checkpoint save')
         # A runtime created or restored declared is saved only against its admitted plan's declaration, which must be
         # the one it was created or restored with (so changing or removing the runtime's fields, together or apart,
         # never reaches the file).
@@ -1683,7 +1727,8 @@ def _restore_checkpoint(path, *, enable_v5, v2_config, expected_model_config, ex
     from .checkpoint_self_moves import checked_checkpoint, resolve_self_moves
     checked = checked_checkpoint(path, expected_checkpoint_sha256=expected_checkpoint_sha256)
     calc_warm_start, law_warm_start = _proven_warm_starts(checked.sha256, calc_warm_start, law_warm_start, pre_layer,
-                                                          set_source, mechanics_revision)
+                                                          set_source, mechanics_revision, v5_calc=v5_calc,
+                                                          set_posterior_law=set_posterior_law)
     self_moves = resolve_self_moves(checked, expected_self_moves=expected_self_moves, off_provenance=off_provenance)
     torch = _torch()
     payload = checked.payload

@@ -234,7 +234,12 @@ def layer_provenance_for(provenance, loads):
 def warm_starts(plan, provenance, snapshot, loads, *, calculator, law):
     """(calc_warm_start, law_warm_start) for a checkpoint load: the requested ones, and for a declared run's committed
     calculator or declared law, only where the checkpoint's snapshot is proven to predate that layer in every role it
-    holds (a branch restart's source shares this run's declaration, so never). Undeclared runs: unchanged."""
+    holds (a branch restart's source shares this run's declaration, so never). A declared run first narrows the
+    requested flags to the layers its declaration actually has (a run without a calculator or without a law adds
+    neither, and needs no proof for it). Undeclared runs: unchanged."""
+    if _declared(plan):
+        calculator = calculator and getattr(plan, 'v5_calc_sha256', None) is not None
+        law = law and getattr(plan, 'set_posterior_law', None) is not None
     if provenance is None:
         return calculator, law
     from gpu_engine import layer_provenance
