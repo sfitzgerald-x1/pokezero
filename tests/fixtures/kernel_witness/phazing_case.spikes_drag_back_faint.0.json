@@ -1489,7 +1489,7 @@
     "revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
     "source_probe": "gpu_engine/effect_probes/spikes_drag_back_faint.json",
     "source_probe_sha256": "e7ae0f20cc278066a9619ab694997814e8239afa24a52bd7120c2f0c81af33a1",
-    "tool": "gpu_engine.effect_probe.run_scenario against the verified simulator checkout (tools: record_coincident.py)"
+    "tool": "gpu_engine.effect_probe.run_scenario against the verified simulator checkout (scripts/record_part3_witness_fixtures.py)"
    }
   },
   "f76228a1354b5d0f307ca2d16101294ad3a2308b": {
@@ -2137,7 +2137,7 @@
     "revision": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
     "source_probe": "gpu_engine/effect_probes/spikes_drag_back_faint.json",
     "source_probe_sha256": "e7ae0f20cc278066a9619ab694997814e8239afa24a52bd7120c2f0c81af33a1",
-    "tool": "gpu_engine.effect_probe.run_scenario against the verified simulator checkout (tools: record_coincident.py)"
+    "tool": "gpu_engine.effect_probe.run_scenario against the verified simulator checkout (scripts/record_part3_witness_fixtures.py)"
    }
   }
  }

@@ -816,7 +816,6 @@
   }
  },
  "log": [
-  "|t:|1797298381",
   "|gametype|singles",
   "|player|p1|p1||",
   "|player|p2|p2||",
@@ -826,7 +825,6 @@
   "|rule|Sleep Clause Mod: Limit one foe put to sleep",
   "|raw|<div class=\"infobox\"><details class=\"readmore\" open><summary><strong>1 custom rule:</strong></summary> sleepclausemod</details></div>",
   "|",
-  "|t:|1797298381",
   "|teamsize|p1|6",
   "|teamsize|p2|6",
   "|start",
@@ -838,7 +836,6 @@
   "|switch|p2a: Slaking|Slaking, L75, F|349/349",
   "|turn|1",
   "|",
-  "|t:|1797298381",
   "|move|p2a: Slaking|Earthquake|p1a: Pineco",
   "|-resisted|p1a: Pineco",
   "|split|p1",
@@ -846,7 +843,6 @@
   "|-damage|p1a: Pineco|0 fnt",
   "|faint|p1a: Pineco",
   "|",
-  "|t:|1797298381",
   "|split|p1",
   "|switch|p1a: Gardevoir|Gardevoir, L79, F|237/237",
   "|switch|p1a: Gardevoir|Gardevoir, L79, F|237/237",
@@ -855,7 +851,6 @@
   "|upkeep",
   "|turn|2",
   "|",
-  "|t:|1797298381",
   "|split|p2",
   "|switch|p2a: Torkoal|Torkoal, L90, F|272/272",
   "|switch|p2a: Torkoal|Torkoal, L90, F|272/272",
@@ -864,7 +859,6 @@
   "|upkeep",
   "|turn|3",
   "|",
-  "|t:|1797298381",
   "|move|p1a: Gardevoir|Psychic|p2a: Torkoal",
   "|split|p2",
   "|-damage|p2a: Torkoal|167/272",
@@ -1095,7 +1089,7 @@
   "role": "control",
   "source_probe": "gpu_engine/effect_probes/pin_n11_truant_first_trace.json",
   "source_probe_sha256": "55f6b871937e6cc51a0a2aae5431ad6189248108a83d14b7ad8301d3cc443dec",
-  "tool": "gpu_engine.effect_probe.run_scenario against the verified simulator checkout (tools: record_part3.py)"
+  "tool": "gpu_engine.effect_probe.run_scenario against the verified simulator checkout (scripts/record_part3_witness_fixtures.py)"
  },
  "revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
  "value": "clock_and_volatile"

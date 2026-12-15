@@ -1001,7 +1001,7 @@
     "revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
     "source_probe": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_previously_active.json",
     "source_probe_sha256": "4bf8f8f233db31830815e3909c126768fa74b7c1911d44d87c4a584dd7315af4",
-    "tool": "gpu_engine.effect_probe.run_scenario against the verified simulator checkout (tools: record_coincident.py)"
+    "tool": "gpu_engine.effect_probe.run_scenario against the verified simulator checkout (scripts/record_part3_witness_fixtures.py)"
    }
   },
   "f76228a1354b5d0f307ca2d16101294ad3a2308b": {
@@ -1169,7 +1169,7 @@
     "revision": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
     "source_probe": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_previously_active.json",
     "source_probe_sha256": "4bf8f8f233db31830815e3909c126768fa74b7c1911d44d87c4a584dd7315af4",
-    "tool": "gpu_engine.effect_probe.run_scenario against the verified simulator checkout (tools: record_coincident.py)"
+    "tool": "gpu_engine.effect_probe.run_scenario against the verified simulator checkout (scripts/record_part3_witness_fixtures.py)"
    }
   }
  }

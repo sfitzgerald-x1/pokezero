@@ -845,6 +845,10 @@ HAND = {
     ('truant_state', 'tests/truant_two_state_witness.cjs'): ('off-model audit', "native witness: records the simulator's truantTurn and volatiles['truant'] at every choice at either checkout"),
     ('hazard_ko_source_cleanup', 'tests/truant_two_state_witness.cjs'): ('off-model audit', "native witness: records the simulator's attract volatile and its recorded source at every choice at either checkout"),
     ('hazard_ko_source_cleanup', 'gpu_engine/attract_world_source.py'): ('wire fold, no rule of its own', "binds an ATTRACT bit's source to the world's opposing active, or refuses where that active fainted; identical at both revisions (the April update has already cleaned a departed source; December's survivor is ambiguous there); tests/test_replay_rule_truant_attract_readers.py InfatuationSourceTests"),
+    ('hazard_ko_source_cleanup', 'scripts/record_part3_witness_fixtures.py'): ('off-model audit', "records part 3's witness fixtures from the verified simulator checkouts (effect_probe.run_scenario and the two-state witness) and byte-compares a regeneration; mentions the rule only to describe what it records; no rule decision of its own"),
+    ('phazing_switch_in', 'scripts/record_part3_witness_fixtures.py'): ('off-model audit', "records part 3's witness fixtures from the verified simulator checkouts (effect_probe.run_scenario and the two-state witness) and byte-compares a regeneration; mentions the rule only to describe what it records; no rule decision of its own"),
+    ('spikes_ko_replacement', 'scripts/record_part3_witness_fixtures.py'): ('off-model audit', "records part 3's witness fixtures from the verified simulator checkouts (effect_probe.run_scenario and the two-state witness) and byte-compares a regeneration; mentions the rule only to describe what it records; no rule decision of its own"),
+    ('truant_state', 'scripts/record_part3_witness_fixtures.py'): ('off-model audit', "records part 3's witness fixtures from the verified simulator checkouts (effect_probe.run_scenario and the two-state witness) and byte-compares a regeneration; mentions the rule only to describe what it records; no rule decision of its own"),
     ('truant_state', 'gpu_engine/effect_probe.cjs'): ('off-model audit', "two-engine probe bridge snapshots the simulator's Truant state for comparison with the engine's"),
     ('hazard_ko_source_cleanup', 'gpu_engine/finite_gameplay_comparison.py'): ('wire fold, no rule of its own', "decodes stamped historical layouts without attract_source and binds their source as attract_world_source does (opposing living active, or refuse); the current layout carries the engine's own leaf"),
     ('hazard_ko_source_cleanup', 'gpu_engine/ordinary_panel.py'): ('off-model audit', 'fidelity panel: a root predating attract_source takes finite_gameplay_comparison.historical_attract_source'),
@@ -880,10 +884,10 @@ KERNEL_WITNESSES = {
     'tied_switch_in_sorts': (UNVERIFIED, 'part 2'),
     'sleep_skipped_time_refund': (UNVERIFIED, 'part 2'),
     'phazing_switch_in': ('coincident', 'tests/fixtures/kernel_witness/phazing_switch_in.coincident.md', '88fc3cf65e7e3c7c1cfd3af42430f617a274897b47444520272f2a9a9253969c'),
-    'pursuit_faint_order': ('pursuit_faint_order.json', '16fc5ef737168fcd8f1649b60521cca0c1b55617b400c77467a7912ffcd99243', 'bench_entry_first'),
-    'truant_state': ('truant_state.json', '15debe48f4bcd05e704f2c2c637ec5b9cf547fb7a786a451a925c18dafd0a16b', 'clock_and_volatile'),
+    'pursuit_faint_order': ('pursuit_faint_order.json', '49737f77e5ffa3199dc0970df585ab56aa05115fcb83e4c90590e36a8a7bf702', 'bench_entry_first'),
+    'truant_state': ('truant_state.json', '705ca4786c31aa56c137108b3ac72565e7f45bc6965d6327da480f27e8105517', 'clock_and_volatile'),
     'grudge_source': ('census', 'tests/fixtures/kernel_witness/gen3-sets-24c80eef.json', 'cffa624ce30795754307b805a81ca65736c3de1416cd96dc6ff1c02c1cbfaa19'),
-    'hazard_ko_source_cleanup': ('hazard_ko_source_cleanup.json', '6eba739ee55fba4a587dbf138f40265faf9924478a8fd9d26fc66404aabc42d4', 'next_update'),
+    'hazard_ko_source_cleanup': ('hazard_ko_source_cleanup.json', '14f650cfd65cf892ed5137da093931752aa1b40e61136300878454dd41c69a17', 'next_update'),
 }
 
 # Every witness test the enrolment relies on (kernel witnesses, the census, revision-invariant and wire-fold

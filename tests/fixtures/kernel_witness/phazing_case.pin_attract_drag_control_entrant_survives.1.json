@@ -1673,7 +1673,7 @@
     "revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
     "source_probe": "gpu_engine/effect_probes/pin_attract_drag_control_entrant_survives.json",
     "source_probe_sha256": "e4ccc866a9d5049fc1eb74da40a83d2d15512c25feead6bedc6cdac2674834df",
-    "tool": "gpu_engine.effect_probe.run_scenario against the verified simulator checkout (tools: record_coincident.py)"
+    "tool": "gpu_engine.effect_probe.run_scenario against the verified simulator checkout (scripts/record_part3_witness_fixtures.py)"
    }
   },
   "f76228a1354b5d0f307ca2d16101294ad3a2308b": {
@@ -2465,7 +2465,7 @@
     "revision": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
     "source_probe": "gpu_engine/effect_probes/pin_attract_drag_control_entrant_survives.json",
     "source_probe_sha256": "e4ccc866a9d5049fc1eb74da40a83d2d15512c25feead6bedc6cdac2674834df",
-    "tool": "gpu_engine.effect_probe.run_scenario against the verified simulator checkout (tools: record_coincident.py)"
+    "tool": "gpu_engine.effect_probe.run_scenario against the verified simulator checkout (scripts/record_part3_witness_fixtures.py)"
    }
   }
  }

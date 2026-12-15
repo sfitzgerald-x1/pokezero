@@ -31,7 +31,7 @@
   "provenance": {
    "change": "holder hp 0",
    "revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
-   "tool": "derived from the December record of attract_switch_spikes_ko_source_returns (tools: record_part3.py)"
+   "tool": "derived from the December record of attract_switch_spikes_ko_source_returns (scripts/record_part3_witness_fixtures.py)"
   }
  },
  "field": "hazard_ko_source_cleanup"

@@ -33,7 +33,7 @@
    "provenance": {
     "revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
     "scenario": "attract_switch_spikes_ko_source_returns",
-    "tool": "tests/truant_two_state_witness.cjs at the verified checkout (tools: record_part3.py)"
+    "tool": "tests/truant_two_state_witness.cjs at the verified checkout (scripts/record_part3_witness_fixtures.py)"
    },
    "raw": [
     [],
@@ -121,7 +121,7 @@
    "provenance": {
     "revision": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
     "scenario": "attract_switch_spikes_ko_source_returns",
-    "tool": "tests/truant_two_state_witness.cjs at the verified checkout (tools: record_part3.py)"
+    "tool": "tests/truant_two_state_witness.cjs at the verified checkout (scripts/record_part3_witness_fixtures.py)"
    },
    "raw": [
     [],

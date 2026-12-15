@@ -820,7 +820,6 @@
   }
  },
  "log": [
-  "|t:|1797298381",
   "|gametype|singles",
   "|player|p1|p1||",
   "|player|p2|p2||",
@@ -830,7 +829,6 @@
   "|rule|Sleep Clause Mod: Limit one foe put to sleep",
   "|raw|<div class=\"infobox\"><details class=\"readmore\" open><summary><strong>1 custom rule:</strong></summary> sleepclausemod</details></div>",
   "|",
-  "|t:|1797298381",
   "|teamsize|p1|6",
   "|teamsize|p2|6",
   "|start",
@@ -843,7 +841,6 @@
   "|-weather|Sandstorm|[from] ability: Sand Stream|[of] p1a: Tyranitar",
   "|turn|1",
   "|",
-  "|t:|1797298381",
   "|split|p1",
   "|switch|p1a: Gardevoir|Gardevoir, L75, F|226/226",
   "|switch|p1a: Gardevoir|Gardevoir, L75, F|226/226",
@@ -861,7 +858,6 @@
   "|upkeep",
   "|turn|2",
   "|",
-  "|t:|1797298381",
   "|split|p1",
   "|switch|p1a: Shedinja|Shedinja, L75|1/1",
   "|switch|p1a: Shedinja|Shedinja, L75|1/1",
@@ -877,14 +873,12 @@
   "|faint|p1a: Shedinja",
   "|upkeep",
   "|",
-  "|t:|1797298381",
   "|split|p1",
   "|switch|p1a: Gardevoir|Gardevoir, L75, F|212/226",
   "|switch|p1a: Gardevoir|Gardevoir, L75, F|212/226",
   "|-ability|p1a: Gardevoir|Truant|Trace|[from] ability: Trace|[of] p2a: Slaking",
   "|turn|3",
   "|",
-  "|t:|1797298381",
   "|move|p2a: Slaking|Splash|p2a: Slaking",
   "|-nothing",
   "|move|p1a: Gardevoir|Psychic|p2a: Slaking",
@@ -902,7 +896,6 @@
   "|upkeep",
   "|turn|4",
   "|",
-  "|t:|1797298381",
   "|cant|p2a: Slaking|ability: Truant",
   "|move|p1a: Gardevoir|Psychic|p2a: Slaking",
   "|split|p2",
@@ -1184,7 +1177,7 @@
   "role": "witness",
   "source_probe": "gpu_engine/effect_probes/pin_n11_truant_repeat_residual_faint.json",
   "source_probe_sha256": "f91fc25c44699defd2f2b5a373b930cd9c5e9b131c5a1bbea1507e9984e8ccff",
-  "tool": "gpu_engine.effect_probe.run_scenario against the verified simulator checkout (tools: record_part3.py)"
+  "tool": "gpu_engine.effect_probe.run_scenario against the verified simulator checkout (scripts/record_part3_witness_fixtures.py)"
  },
  "revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
  "value": "clock_and_volatile"

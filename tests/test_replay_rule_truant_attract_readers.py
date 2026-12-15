@@ -612,11 +612,11 @@ class InfatuationSourceTests(unittest.TestCase):
 # ---- hazard_ko_source_cleanup: the two registered revision-invariant sites (data; tests/replay_rule_witness.py runs them)
 
 INVARIANCE = 'attract_sites.invariance.json'
-INVARIANCE_SHA256 = '172c1664e85deb90fa810ee0416659a607b250b9c0b19485a58d433d65cd9c3d'
+INVARIANCE_SHA256 = '2938f989cc4cd8771bbe88ef28a08da76686afd70bd61050bb165983eff85b46'
 CONTROL_OTHER_ACTIVE = 'attract_sites.control.other_active.json'
-CONTROL_OTHER_ACTIVE_SHA256 = '15f250368b1cd073270003660d272823426e979e988a7f4dd2e1f0c9dc16260a'
+CONTROL_OTHER_ACTIVE_SHA256 = '833604afacd1843c75c00a8c5c74a516066cf5fc4e6575ddc7b5f0a5faf36c93'
 CONTROL_HOLDER_FAINTED = 'attract_sites.control.holder_fainted.json'
-CONTROL_HOLDER_FAINTED_SHA256 = '05d425af1e3fe4024b8ad0aae0690132e596bf20398005ed8f6bcbd9bb202752'
+CONTROL_HOLDER_FAINTED_SHA256 = '4c28a0036ab9512fa8b36e93df3d61f6e850ed3a9d1411f7a660025d8405f6e8'
 
 
 def bag_state(active, hp, holder):

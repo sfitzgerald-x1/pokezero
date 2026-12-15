@@ -1917,7 +1917,7 @@
     "revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
     "source_probe": "gpu_engine/effect_probes/attract_failures_phaze.json",
     "source_probe_sha256": "2ee545ab3de49fff19eca8a5b63167236882c42652e8d981f4f5f7eb033d382e",
-    "tool": "gpu_engine.effect_probe.run_scenario against the verified simulator checkout (tools: record_coincident.py)"
+    "tool": "gpu_engine.effect_probe.run_scenario against the verified simulator checkout (scripts/record_part3_witness_fixtures.py)"
    }
   },
   "f76228a1354b5d0f307ca2d16101294ad3a2308b": {
@@ -2949,7 +2949,7 @@
     "revision": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
     "source_probe": "gpu_engine/effect_probes/attract_failures_phaze.json",
     "source_probe_sha256": "2ee545ab3de49fff19eca8a5b63167236882c42652e8d981f4f5f7eb033d382e",
-    "tool": "gpu_engine.effect_probe.run_scenario against the verified simulator checkout (tools: record_coincident.py)"
+    "tool": "gpu_engine.effect_probe.run_scenario against the verified simulator checkout (scripts/record_part3_witness_fixtures.py)"
    }
   }
  }
