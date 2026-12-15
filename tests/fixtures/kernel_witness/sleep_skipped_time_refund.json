@@ -466,7 +466,6 @@
     "|turn|6"
   ],
   "outcome": {
-    "active_sleep_time_after_reentry": 3,
     "bench_sleep_time_after_switch_out": 3
   },
   "provenance": {

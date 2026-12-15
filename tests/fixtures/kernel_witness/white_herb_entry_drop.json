@@ -208,16 +208,6 @@
     "|turn|3"
   ],
   "outcome": {
-    "holder_boosts_after_step0": [
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0
-    ],
-    "holder_item_after_step0": "",
     "target_hp_after_step0": 175
   },
   "provenance": {

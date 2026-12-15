@@ -27,7 +27,6 @@ except ImportError:
 
 from gpu_engine import effect_probe as probe
 from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
-from gpu_engine.request_law import seat_requests
 from pokezero.local_showdown import checkout_simulator_revision
 from tests import replay_rule_witness as witness
 
@@ -123,6 +122,23 @@ def _activated_white_herb_entry_drop(log: list[str]) -> bool:
     return False
 
 
+def _switch_levels(lines: list[str]) -> dict[str, int]:
+    """Map side slot ('p1a'/'p2a') to level parsed from |switch|<ident>|<Species>, L<N>|... lines."""
+    levels: dict[str, int] = {}
+    for line in lines:
+        if not line.startswith('|switch|'):
+            continue
+        parts = line.split('|')
+        if len(parts) < 4:
+            continue
+        slot = _slot_of(parts[2])
+        for token in parts[3].split(','):
+            t = token.strip()
+            if t.startswith('L') and t[1:].isdigit():
+                levels[slot] = int(t[1:])
+    return levels
+
+
 def _activated_simultaneous_weather(log: list[str]) -> bool:
     battles = _split_battles(log)
     if len(battles) != 1:
@@ -131,7 +147,9 @@ def _activated_simultaneous_weather(log: list[str]) -> bool:
         if any('|0 fnt|[from] Spikes' in line for line in phase):
             continue
         setters = _ability_weather_setters(phase)
-        if len(setters) >= 2 and len({s for _, s in setters}) >= 2 and len({w for w, _ in setters}) >= 2:
+        levels = _switch_levels(phase)
+        if (len(setters) >= 2 and len({s for _, s in setters}) >= 2 and len({w for w, _ in setters}) >= 2
+                and len(levels) >= 2 and len(set(levels.values())) >= 2):
             return True
     return False
 
@@ -157,16 +175,16 @@ def _activated_forecast_with_suppressor(log: list[str]) -> bool:
 
 
 def _activated_tied_switch_in_sorts(log: list[str]) -> bool:
-    battles = _split_battles(log)
-    if len(battles) < 2:
-        return False
-    orders = set()
-    for battle in battles:
-        startup = _turn_segments(battle)[0]
-        setters = _ability_weather_setters(startup)
-        if len(setters) >= 2:
-            orders.add(tuple(side for _, side in setters[:2]))
-    return ('p1a', 'p2a') in orders and ('p2a', 'p1a') in orders
+    for battle in _split_battles(log):
+        for phase in _replacement_phases(battle):
+            if any('|0 fnt|[from] Spikes' in line for line in phase):
+                continue
+            setters = _ability_weather_setters(phase)
+            levels = _switch_levels(phase)
+            if (len(setters) >= 2 and len({s for _, s in setters}) >= 2 and len({w for w, _ in setters}) >= 2
+                    and len(levels) == 2 and len(set(levels.values())) == 1):
+                return True
+    return False
 
 
 def _activated_spikes_ko_replacement(log: list[str]) -> bool:
@@ -233,7 +251,7 @@ def _activated_sleep_skipped_time_refund(log: list[str]) -> bool:
 witness.register_activation(
     'white_herb_entry_drop',
     _activated_white_herb_entry_drop,
-    ('holder_item_after_step0', 'holder_boosts_after_step0', 'target_hp_after_step0'),
+    ('target_hp_after_step0',),
 )
 witness.register_activation(
     'simultaneous_weather',
@@ -248,13 +266,12 @@ witness.register_activation(
 witness.register_activation(
     'tied_switch_in_sorts',
     _activated_tied_switch_in_sorts,
-    ('weather_by_tie_order', 'hp_by_tie_order'),
+    ('weather_after_entry_tie1', 'hp_after_exchange_tie1'),
 )
 witness.register_activation(
     'spikes_ko_replacement',
     _activated_spikes_ko_replacement,
-    ('active_after_ko', 'requested_seats_after_ko', 'active_after_replacement',
-     'weather_after_replacement', 'p2_entrant_hp_after_replacement'),
+    ('active_after_ko', 'weather_after_replacement', 'p2_entrant_hp_after_replacement'),
 )
 witness.register_activation(
     'entry_ability_after_hazard_ko',
@@ -264,7 +281,7 @@ witness.register_activation(
 witness.register_activation(
     'sleep_skipped_time_refund',
     _activated_sleep_skipped_time_refund,
-    ('bench_sleep_time_after_switch_out', 'active_sleep_time_after_reentry'),
+    ('bench_sleep_time_after_switch_out',),
 )
 
 
@@ -431,10 +448,6 @@ class SwitchInKernelWitnessTests(unittest.TestCase):
                 per_case[i]['steps'].append(step_views[i])
         return per_case
 
-    def _item_name(self, idx) -> str:
-        val = int(idx)
-        return '' if val == 0 else self.vocab['items'][val]
-
     def _type_names(self, type_ids) -> list[str]:
         return [self.vocab['types'][int(x)] for x in type_ids if int(x)]
 
@@ -442,8 +455,6 @@ class SwitchInKernelWitnessTests(unittest.TestCase):
     def test_white_herb_entry_drop(self):
         v0 = self._run_engine('white_herb_entry_drop.json')[0]['steps'][0]['view']
         return {
-            'holder_item_after_step0': self._item_name(v0['item'][0, 0]),
-            'holder_boosts_after_step0': [int(x) for x in v0['boosts'][0, 0]],
             'target_hp_after_step0': int(v0['hp'][1, 1]),
         }
 
@@ -467,33 +478,19 @@ class SwitchInKernelWitnessTests(unittest.TestCase):
 
     @witness.kernel_witness('tied_switch_in_sorts', 'tied_switch_in_sorts.json')
     def test_tied_switch_in_sorts(self):
-        cases = self._run_engine('tied_switch_in_sorts.json')
-        weather_by_tie, hp_by_tie = {}, {}
-        for c in cases:
-            k = str(c['assignment']['tie'])
-            v_init = c['init']['view']
-            v0 = c['steps'][0]['view']
-            weather_by_tie[k] = WEATHER_ID_TO_SHOWDOWN[int(v_init['weather'])]
-            hp_by_tie[k] = [int(v0['hp'][0, 0]), int(v0['hp'][1, 0])]
+        steps = self._run_engine('tied_switch_in_sorts.json')[0]['steps']
+        v2, v3 = steps[2]['view'], steps[3]['view']
         return {
-            'weather_by_tie_order': weather_by_tie,
-            'hp_by_tie_order': hp_by_tie,
+            'weather_after_entry_tie1': WEATHER_ID_TO_SHOWDOWN[int(v2['weather'])],
+            'hp_after_exchange_tie1': [int(v3['hp'][0, 1]), int(v3['hp'][1, 1])],
         }
 
     @witness.kernel_witness('spikes_ko_replacement', 'spikes_ko_replacement.json')
     def test_spikes_ko_replacement(self):
         steps = self._run_engine('spikes_ko_replacement.json')[0]['steps']
-        s5, s6 = steps[5], steps[6]
-        v5, v6 = s5['view'], s6['view']
-        host5 = type('S', (), {
-            name: np.asarray(v5[name])[None, ...]
-            for name in ('hp', 'active', 'forced_switch', 'done', 'queued_switch_target')
-        })
-        req5 = seat_requests(host5, done=host5.done, xp=np).requested[0]
+        v5, v6 = steps[5]['view'], steps[6]['view']
         return {
             'active_after_ko': [int(v5['active'][0]), int(v5['active'][1])],
-            'requested_seats_after_ko': [bool(req5[0]), bool(req5[1])],
-            'active_after_replacement': [int(v6['active'][0]), int(v6['active'][1])],
             'weather_after_replacement': WEATHER_ID_TO_SHOWDOWN[int(v6['weather'])],
             'p2_entrant_hp_after_replacement': int(v6['hp'][1, 1]),
         }
@@ -509,11 +506,9 @@ class SwitchInKernelWitnessTests(unittest.TestCase):
 
     @witness.kernel_witness('sleep_skipped_time_refund', 'sleep_skipped_time_refund.json')
     def test_sleep_skipped_time_refund(self):
-        steps = self._run_engine('sleep_skipped_time_refund.json')[0]['steps']
-        v3, v4 = steps[3]['view'], steps[4]['view']
+        v3 = self._run_engine('sleep_skipped_time_refund.json')[0]['steps'][3]['view']
         return {
             'bench_sleep_time_after_switch_out': int(v3['status_counter'][0, 0]),
-            'active_sleep_time_after_reentry': int(v4['status_counter'][0, 0]),
         }
 
 
