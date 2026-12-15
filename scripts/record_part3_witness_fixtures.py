@@ -5,7 +5,7 @@ usage (from the repository root, with both verified simulator checkouts and Node
         python scripts/record_part3_witness_fixtures.py --check      # regenerate into a temporary folder, compare bytes
     ... python scripts/record_part3_witness_fixtures.py --write      # regenerate in place
 
-Every file it writes is listed in FILES below; --check fails on any missing, extra or changed byte.
+--check fails on any missing, extra or changed byte. One field is masked: the wall-clock '|t:|' line (MASKED_PREFIXES).
 
 - Kernel scenarios for pursuit_faint_order, truant_state and hazard_ko_source_cleanup, and one control per rule (a
   recorded December probe of the same rule where it does not fire): gpu_engine.effect_probe.run_scenario of the named
@@ -52,6 +52,9 @@ DRAG_SKIP = {'pin_n4_knockoff_trick_drag_and_baton'}   # differs only in protoco
 SCENARIOS = 'tests/fixtures/truant_two_state/scenarios.json'
 DISCRIMINATING = 'attract_switch_spikes_ko_source_returns'
 HOLDER, SOURCE = [1, 0], [0, 0]
+# The one masked field: the simulator's wall-clock '|t:|<unix seconds>' protocol line, which differs on every run and
+# which no witness reads. Every other line of the recorded log is kept verbatim.
+MASKED_PREFIXES = ('|t:|',)
 
 
 class Recording:
@@ -100,6 +103,7 @@ def _run(one, case, engine, showdown, metadata, vocabulary_sha):
     started = next(r for c, r in rec.replies if c == 'start')
     steps = [r['results'][0] for c, r in rec.replies if c == 'step']
     log = list(started['detectors'][0]['log']) + [line for s in steps for line in (s.get('detector') or {}).get('log', [])]
+    log = [line for line in log if not line.startswith(MASKED_PREFIXES)]
     projected = [K.project_snapshot(s['snapshot']) for s in steps]
     end = next((i for i, p in enumerate(projected) if p['ended']), len(projected) - 1)
     pp_lengths = [len(started['snapshots'][0]['sides'][s]['mons'][0]['pp']) for s in range(2)]
