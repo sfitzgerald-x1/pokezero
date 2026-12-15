@@ -1,175 +1,178 @@
 {
   "field": "white_herb_entry_drop",
   "inputs": {
-    "cases": [
-      {
-        "assignment": {
-          "dmg": 0
-        },
-        "case_id": "dmg=0",
-        "initial_tie": 0,
-        "steps": [
-          {
-            "aux": {
-              "entry_ties": [
-                0,
-                0
-              ],
-              "initial_tie": 0
-            },
-            "choices": [
-              "move 1",
-              "switch 2"
-            ],
-            "step": 0,
-            "tape": {
-              "draws": [
-                [
-                  0,
-                  99,
-                  99,
-                  0,
-                  15,
-                  0,
-                  0,
-                  0,
-                  0,
-                  0,
-                  0,
-                  0
-                ],
-                [
-                  0,
-                  99,
-                  99,
-                  0,
-                  15,
-                  0,
-                  0,
-                  0,
-                  0,
-                  0,
-                  0,
-                  0
-                ]
-              ],
-              "effect": [
-                [
-                  15,
-                  0,
-                  0,
-                  0,
-                  1
-                ],
-                [
-                  15,
-                  0,
-                  0,
-                  0,
-                  1
-                ]
-              ],
-              "phazing": [
-                0,
-                0
-              ],
-              "secondary": [
-                99,
-                99
-              ],
-              "shed_skin": [
-                99,
-                99
-              ],
-              "sleep_talk": [
-                0,
-                0
-              ]
-            }
+    "args": [],
+    "kwargs": {
+      "cases": [
+        {
+          "assignment": {
+            "dmg": 0
           },
-          {
-            "aux": {
-              "entry_ties": [
-                0,
-                0
+          "case_id": "dmg=0",
+          "initial_tie": 0,
+          "steps": [
+            {
+              "aux": {
+                "entry_ties": [
+                  0,
+                  0
+                ],
+                "initial_tie": 0
+              },
+              "choices": [
+                "move 1",
+                "switch 2"
               ],
-              "initial_tie": 0
+              "step": 0,
+              "tape": {
+                "draws": [
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                ],
+                "effect": [
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ],
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ]
+                ],
+                "phazing": [
+                  0,
+                  0
+                ],
+                "secondary": [
+                  99,
+                  99
+                ],
+                "shed_skin": [
+                  99,
+                  99
+                ],
+                "sleep_talk": [
+                  0,
+                  0
+                ]
+              }
             },
-            "choices": [
-              "move 2",
-              "move 2"
-            ],
-            "step": 1,
-            "tape": {
-              "draws": [
-                [
-                  0,
-                  99,
-                  99,
-                  0,
-                  15,
-                  0,
-                  0,
-                  0,
-                  0,
-                  0,
+            {
+              "aux": {
+                "entry_ties": [
                   0,
                   0
                 ],
-                [
+                "initial_tie": 0
+              },
+              "choices": [
+                "move 2",
+                "move 2"
+              ],
+              "step": 1,
+              "tape": {
+                "draws": [
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    99,
+                    99,
+                    0,
+                    15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                ],
+                "effect": [
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ],
+                  [
+                    15,
+                    0,
+                    0,
+                    0,
+                    1
+                  ]
+                ],
+                "phazing": [
                   0,
+                  0
+                ],
+                "secondary": [
                   99,
+                  99
+                ],
+                "shed_skin": [
                   99,
-                  0,
-                  15,
-                  0,
-                  0,
-                  0,
-                  0,
-                  0,
+                  99
+                ],
+                "sleep_talk": [
                   0,
                   0
                 ]
-              ],
-              "effect": [
-                [
-                  15,
-                  0,
-                  0,
-                  0,
-                  1
-                ],
-                [
-                  15,
-                  0,
-                  0,
-                  0,
-                  1
-                ]
-              ],
-              "phazing": [
-                0,
-                0
-              ],
-              "secondary": [
-                99,
-                99
-              ],
-              "shed_skin": [
-                99,
-                99
-              ],
-              "sleep_talk": [
-                0,
-                0
-              ]
+              }
             }
-          }
-        ]
-      }
-    ],
-    "source_probe": "gpu_engine/pin_gate_scenarios/pin_whiteherb_intimidate_switch.json",
-    "source_probe_sha256": "98791d92d2d27604c1ea4f26e02ce11ed7f73f1d08dfe85d0d1b45fa2a0883dc"
+          ]
+        }
+      ],
+      "source_probe": "gpu_engine/pin_gate_scenarios/pin_whiteherb_intimidate_switch.json",
+      "source_probe_sha256": "98791d92d2d27604c1ea4f26e02ce11ed7f73f1d08dfe85d0d1b45fa2a0883dc"
+    }
   },
   "log": [
     "|gametype|singles",
@@ -214,9 +217,10 @@
     "cases": [
       "dmg=0"
     ],
-    "simulator_revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+    "revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
     "source_probe": "gpu_engine/pin_gate_scenarios/pin_whiteherb_intimidate_switch.json",
-    "source_probe_sha256": "98791d92d2d27604c1ea4f26e02ce11ed7f73f1d08dfe85d0d1b45fa2a0883dc"
+    "source_probe_sha256": "98791d92d2d27604c1ea4f26e02ce11ed7f73f1d08dfe85d0d1b45fa2a0883dc",
+    "tool": "gpu_engine/effect_probe.cjs"
   },
   "revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
   "value": "restored_during_entry"
