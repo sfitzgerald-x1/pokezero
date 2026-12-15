@@ -234,6 +234,9 @@ function recordCase(root, head, spec) {
   };
 
   return {
+    actor: 'p2',
+    member: finalSubject.species,
+    decision_boundary: `turn-${checkpoints.length}-${spec.boundarySlug}`,
     provenance: {
       format_id: FORMAT_ID,
       invocation: INVOCATION,
@@ -242,6 +245,7 @@ function recordCase(root, head, spec) {
       simulator_head: head,
       tool: GENERATOR,
     },
+    possession,
     lines_public: linesPublic,
     lines_p1: linesP1,
     lines_p2: linesP2,
@@ -349,22 +353,40 @@ function main(argv) {
   fs.mkdirSync(outDir, {recursive: true});
   const digests = {};
   for (const name of Object.keys(CASES).sort()) {
-    const spec = CASES[name];
+    const spec = {...CASES[name], boundarySlug: name.replace(/_/g, '-')};
     const records = {};
     for (const {root, head} of roots) {
       records[head] = recordCase(root, head, spec);
     }
     verifyCase(name, records, roots[0].head, roots[1].head);
+    const dec = records[roots[1].head];
     const payload = {
       schema: SCHEMA,
       field: FIELD,
       name,
       role: spec.role,
       description: spec.description,
+      actor: 'p2',
+      member: 'Snorlax',
+      decision_boundary: `turn-${spec.turns.length}-${spec.boundarySlug}`,
       format_id: FORMAT_ID,
       seed: spec.seed,
       teams: {p1: spec.p1, p2: spec.p2},
       turns: spec.turns,
+      compile_inputs: {
+        checkpoint_sha256: 'a'.repeat(64),
+        with_law: true,
+        species: ['banette', 'kecleon', 'skarmory', 'snorlax', 'gardevoir'],
+      },
+      inputs: {
+        case: name,
+        lines_p1: dec.lines_p1,
+        request_p1: dec.requests.p1,
+        checkpoints: dec.checkpoints,
+        observer_side: 0,
+        target_side: 1,
+        target_slot: 0,
+      },
       generator: GENERATOR,
       invocation: INVOCATION,
       records,

@@ -1,0 +1,5530 @@
+{
+  "actor": "p2",
+  "compile_inputs": {
+    "checkpoint_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "species": [
+      "banette",
+      "kecleon",
+      "skarmory",
+      "snorlax",
+      "gardevoir"
+    ],
+    "with_law": true
+  },
+  "decision_boundary": "turn-5-switch-in",
+  "description": "p1 Banette knocks off p2 Snorlax Leftovers; p1 Kecleon Tricks Choice Band onto Snorlax; p1 switches to Skarmory while Snorlax switches out and switches back in.",
+  "field": "knocked_off_item",
+  "format_id": "gen3customgame",
+  "generator": "tests/fixtures/knocked_off_item_wire_fold/generate.cjs",
+  "inputs": {
+    "case": "switch_in",
+    "checkpoints": [
+      {
+        "choices": [
+          "move 1",
+          "move 1"
+        ],
+        "sides": {
+          "p1": [
+            {
+              "ability": "insomnia",
+              "active": true,
+              "fainted": false,
+              "gender": "M",
+              "hp": 217,
+              "item": "leftovers",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 217,
+              "moves": [
+                {
+                  "id": "knockoff",
+                  "maxpp": 32,
+                  "pp": 31
+                },
+                {
+                  "id": "thunderwave",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 64
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
+                }
+              ],
+              "party_index": 0,
+              "species": "Banette",
+              "stats": {
+                "atk": 213,
+                "def": 133,
+                "hp": 217,
+                "spa": 162,
+                "spd": 130,
+                "spe": 133
+              },
+              "status": "",
+              "types": [
+                "Ghost"
+              ]
+            },
+            {
+              "ability": "colorchange",
+              "active": false,
+              "fainted": false,
+              "gender": "F",
+              "hp": 210,
+              "item": "choiceband",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 210,
+              "moves": [
+                {
+                  "id": "trick",
+                  "maxpp": 16,
+                  "pp": 16
+                },
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 64
+                },
+                {
+                  "id": "return",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "shadowball",
+                  "maxpp": 24,
+                  "pp": 24
+                }
+              ],
+              "party_index": 1,
+              "species": "Kecleon",
+              "stats": {
+                "atk": 173,
+                "def": 141,
+                "hp": 210,
+                "spa": 125,
+                "spd": 221,
+                "spe": 93
+              },
+              "status": "",
+              "types": [
+                "Normal"
+              ]
+            },
+            {
+              "ability": "keeneye",
+              "active": false,
+              "fainted": false,
+              "gender": "M",
+              "hp": 218,
+              "item": "leftovers",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 218,
+              "moves": [
+                {
+                  "id": "whirlwind",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 64
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
+                },
+                {
+                  "id": "spikes",
+                  "maxpp": 32,
+                  "pp": 32
+                }
+              ],
+              "party_index": 2,
+              "species": "Skarmory",
+              "stats": {
+                "atk": 157,
+                "def": 253,
+                "hp": 218,
+                "spa": 93,
+                "spd": 141,
+                "spe": 141
+              },
+              "status": "",
+              "types": [
+                "Steel",
+                "Flying"
+              ]
+            }
+          ],
+          "p2": [
+            {
+              "ability": "immunity",
+              "active": true,
+              "fainted": false,
+              "gender": "M",
+              "hp": 360,
+              "item": "",
+              "item_knocked": true,
+              "level": 80,
+              "max_hp": 370,
+              "moves": [
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 63
+                },
+                {
+                  "id": "bodyslam",
+                  "maxpp": 24,
+                  "pp": 24
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
+                },
+                {
+                  "id": "rest",
+                  "maxpp": 16,
+                  "pp": 16
+                }
+              ],
+              "party_index": 0,
+              "species": "Snorlax",
+              "stats": {
+                "atk": 205,
+                "def": 133,
+                "hp": 370,
+                "spa": 133,
+                "spd": 205,
+                "spe": 77
+              },
+              "status": "",
+              "types": [
+                "Normal"
+              ]
+            },
+            {
+              "ability": "synchronize",
+              "active": false,
+              "fainted": false,
+              "gender": "F",
+              "hp": 223,
+              "item": "leftovers",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 223,
+              "moves": [
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 64
+                },
+                {
+                  "id": "calmmind",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "psychic",
+                  "maxpp": 16,
+                  "pp": 16
+                },
+                {
+                  "id": "recover",
+                  "maxpp": 32,
+                  "pp": 32
+                }
+              ],
+              "party_index": 1,
+              "species": "Gardevoir",
+              "stats": {
+                "atk": 133,
+                "def": 133,
+                "hp": 223,
+                "spa": 229,
+                "spd": 213,
+                "spe": 157
+              },
+              "status": "",
+              "types": [
+                "Psychic"
+              ]
+            }
+          ]
+        },
+        "turn": 1
+      },
+      {
+        "choices": [
+          "switch 2",
+          "move 1"
+        ],
+        "sides": {
+          "p1": [
+            {
+              "ability": "insomnia",
+              "active": false,
+              "fainted": false,
+              "gender": "M",
+              "hp": 217,
+              "item": "leftovers",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 217,
+              "moves": [
+                {
+                  "id": "knockoff",
+                  "maxpp": 32,
+                  "pp": 31
+                },
+                {
+                  "id": "thunderwave",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 64
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
+                }
+              ],
+              "party_index": 0,
+              "species": "Banette",
+              "stats": {
+                "atk": 213,
+                "def": 133,
+                "hp": 217,
+                "spa": 162,
+                "spd": 130,
+                "spe": 133
+              },
+              "status": "",
+              "types": [
+                "Ghost"
+              ]
+            },
+            {
+              "ability": "colorchange",
+              "active": true,
+              "fainted": false,
+              "gender": "F",
+              "hp": 210,
+              "item": "choiceband",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 210,
+              "moves": [
+                {
+                  "id": "trick",
+                  "maxpp": 16,
+                  "pp": 16
+                },
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 64
+                },
+                {
+                  "id": "return",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "shadowball",
+                  "maxpp": 24,
+                  "pp": 24
+                }
+              ],
+              "party_index": 1,
+              "species": "Kecleon",
+              "stats": {
+                "atk": 173,
+                "def": 141,
+                "hp": 210,
+                "spa": 125,
+                "spd": 221,
+                "spe": 93
+              },
+              "status": "",
+              "types": [
+                "Normal"
+              ]
+            },
+            {
+              "ability": "keeneye",
+              "active": false,
+              "fainted": false,
+              "gender": "M",
+              "hp": 218,
+              "item": "leftovers",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 218,
+              "moves": [
+                {
+                  "id": "whirlwind",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 64
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
+                },
+                {
+                  "id": "spikes",
+                  "maxpp": 32,
+                  "pp": 32
+                }
+              ],
+              "party_index": 2,
+              "species": "Skarmory",
+              "stats": {
+                "atk": 157,
+                "def": 253,
+                "hp": 218,
+                "spa": 93,
+                "spd": 141,
+                "spe": 141
+              },
+              "status": "",
+              "types": [
+                "Steel",
+                "Flying"
+              ]
+            }
+          ],
+          "p2": [
+            {
+              "ability": "immunity",
+              "active": true,
+              "fainted": false,
+              "gender": "M",
+              "hp": 360,
+              "item": "",
+              "item_knocked": true,
+              "level": 80,
+              "max_hp": 370,
+              "moves": [
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 62
+                },
+                {
+                  "id": "bodyslam",
+                  "maxpp": 24,
+                  "pp": 24
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
+                },
+                {
+                  "id": "rest",
+                  "maxpp": 16,
+                  "pp": 16
+                }
+              ],
+              "party_index": 0,
+              "species": "Snorlax",
+              "stats": {
+                "atk": 205,
+                "def": 133,
+                "hp": 370,
+                "spa": 133,
+                "spd": 205,
+                "spe": 77
+              },
+              "status": "",
+              "types": [
+                "Normal"
+              ]
+            },
+            {
+              "ability": "synchronize",
+              "active": false,
+              "fainted": false,
+              "gender": "F",
+              "hp": 223,
+              "item": "leftovers",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 223,
+              "moves": [
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 64
+                },
+                {
+                  "id": "calmmind",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "psychic",
+                  "maxpp": 16,
+                  "pp": 16
+                },
+                {
+                  "id": "recover",
+                  "maxpp": 32,
+                  "pp": 32
+                }
+              ],
+              "party_index": 1,
+              "species": "Gardevoir",
+              "stats": {
+                "atk": 133,
+                "def": 133,
+                "hp": 223,
+                "spa": 229,
+                "spd": 213,
+                "spe": 157
+              },
+              "status": "",
+              "types": [
+                "Psychic"
+              ]
+            }
+          ]
+        },
+        "turn": 2
+      },
+      {
+        "choices": [
+          "move 1",
+          "move 1"
+        ],
+        "sides": {
+          "p1": [
+            {
+              "ability": "insomnia",
+              "active": false,
+              "fainted": false,
+              "gender": "M",
+              "hp": 217,
+              "item": "leftovers",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 217,
+              "moves": [
+                {
+                  "id": "knockoff",
+                  "maxpp": 32,
+                  "pp": 31
+                },
+                {
+                  "id": "thunderwave",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 64
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
+                }
+              ],
+              "party_index": 0,
+              "species": "Banette",
+              "stats": {
+                "atk": 213,
+                "def": 133,
+                "hp": 217,
+                "spa": 162,
+                "spd": 130,
+                "spe": 133
+              },
+              "status": "",
+              "types": [
+                "Ghost"
+              ]
+            },
+            {
+              "ability": "colorchange",
+              "active": true,
+              "fainted": false,
+              "gender": "F",
+              "hp": 210,
+              "item": "",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 210,
+              "moves": [
+                {
+                  "id": "trick",
+                  "maxpp": 16,
+                  "pp": 15
+                },
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 64
+                },
+                {
+                  "id": "return",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "shadowball",
+                  "maxpp": 24,
+                  "pp": 24
+                }
+              ],
+              "party_index": 1,
+              "species": "Kecleon",
+              "stats": {
+                "atk": 173,
+                "def": 141,
+                "hp": 210,
+                "spa": 125,
+                "spd": 221,
+                "spe": 93
+              },
+              "status": "",
+              "types": [
+                "Normal"
+              ]
+            },
+            {
+              "ability": "keeneye",
+              "active": false,
+              "fainted": false,
+              "gender": "M",
+              "hp": 218,
+              "item": "leftovers",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 218,
+              "moves": [
+                {
+                  "id": "whirlwind",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 64
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
+                },
+                {
+                  "id": "spikes",
+                  "maxpp": 32,
+                  "pp": 32
+                }
+              ],
+              "party_index": 2,
+              "species": "Skarmory",
+              "stats": {
+                "atk": 157,
+                "def": 253,
+                "hp": 218,
+                "spa": 93,
+                "spd": 141,
+                "spe": 141
+              },
+              "status": "",
+              "types": [
+                "Steel",
+                "Flying"
+              ]
+            }
+          ],
+          "p2": [
+            {
+              "ability": "immunity",
+              "active": true,
+              "fainted": false,
+              "gender": "M",
+              "hp": 360,
+              "item": "choiceband",
+              "item_knocked": true,
+              "level": 80,
+              "max_hp": 370,
+              "moves": [
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 61
+                },
+                {
+                  "id": "bodyslam",
+                  "maxpp": 24,
+                  "pp": 24
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
+                },
+                {
+                  "id": "rest",
+                  "maxpp": 16,
+                  "pp": 16
+                }
+              ],
+              "party_index": 0,
+              "species": "Snorlax",
+              "stats": {
+                "atk": 205,
+                "def": 133,
+                "hp": 370,
+                "spa": 133,
+                "spd": 205,
+                "spe": 77
+              },
+              "status": "",
+              "types": [
+                "Normal"
+              ]
+            },
+            {
+              "ability": "synchronize",
+              "active": false,
+              "fainted": false,
+              "gender": "F",
+              "hp": 223,
+              "item": "leftovers",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 223,
+              "moves": [
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 64
+                },
+                {
+                  "id": "calmmind",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "psychic",
+                  "maxpp": 16,
+                  "pp": 16
+                },
+                {
+                  "id": "recover",
+                  "maxpp": 32,
+                  "pp": 32
+                }
+              ],
+              "party_index": 1,
+              "species": "Gardevoir",
+              "stats": {
+                "atk": 133,
+                "def": 133,
+                "hp": 223,
+                "spa": 229,
+                "spd": 213,
+                "spe": 157
+              },
+              "status": "",
+              "types": [
+                "Psychic"
+              ]
+            }
+          ]
+        },
+        "turn": 3
+      },
+      {
+        "choices": [
+          "switch 3",
+          "switch 2"
+        ],
+        "sides": {
+          "p1": [
+            {
+              "ability": "insomnia",
+              "active": false,
+              "fainted": false,
+              "gender": "M",
+              "hp": 217,
+              "item": "leftovers",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 217,
+              "moves": [
+                {
+                  "id": "knockoff",
+                  "maxpp": 32,
+                  "pp": 31
+                },
+                {
+                  "id": "thunderwave",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 64
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
+                }
+              ],
+              "party_index": 0,
+              "species": "Banette",
+              "stats": {
+                "atk": 213,
+                "def": 133,
+                "hp": 217,
+                "spa": 162,
+                "spd": 130,
+                "spe": 133
+              },
+              "status": "",
+              "types": [
+                "Ghost"
+              ]
+            },
+            {
+              "ability": "colorchange",
+              "active": false,
+              "fainted": false,
+              "gender": "F",
+              "hp": 210,
+              "item": "",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 210,
+              "moves": [
+                {
+                  "id": "trick",
+                  "maxpp": 16,
+                  "pp": 15
+                },
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 64
+                },
+                {
+                  "id": "return",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "shadowball",
+                  "maxpp": 24,
+                  "pp": 24
+                }
+              ],
+              "party_index": 1,
+              "species": "Kecleon",
+              "stats": {
+                "atk": 173,
+                "def": 141,
+                "hp": 210,
+                "spa": 125,
+                "spd": 221,
+                "spe": 93
+              },
+              "status": "",
+              "types": [
+                "Normal"
+              ]
+            },
+            {
+              "ability": "keeneye",
+              "active": true,
+              "fainted": false,
+              "gender": "M",
+              "hp": 218,
+              "item": "leftovers",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 218,
+              "moves": [
+                {
+                  "id": "whirlwind",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 64
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
+                },
+                {
+                  "id": "spikes",
+                  "maxpp": 32,
+                  "pp": 32
+                }
+              ],
+              "party_index": 2,
+              "species": "Skarmory",
+              "stats": {
+                "atk": 157,
+                "def": 253,
+                "hp": 218,
+                "spa": 93,
+                "spd": 141,
+                "spe": 141
+              },
+              "status": "",
+              "types": [
+                "Steel",
+                "Flying"
+              ]
+            }
+          ],
+          "p2": [
+            {
+              "ability": "immunity",
+              "active": false,
+              "fainted": false,
+              "gender": "M",
+              "hp": 360,
+              "item": "choiceband",
+              "item_knocked": true,
+              "level": 80,
+              "max_hp": 370,
+              "moves": [
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 61
+                },
+                {
+                  "id": "bodyslam",
+                  "maxpp": 24,
+                  "pp": 24
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
+                },
+                {
+                  "id": "rest",
+                  "maxpp": 16,
+                  "pp": 16
+                }
+              ],
+              "party_index": 0,
+              "species": "Snorlax",
+              "stats": {
+                "atk": 205,
+                "def": 133,
+                "hp": 370,
+                "spa": 133,
+                "spd": 205,
+                "spe": 77
+              },
+              "status": "",
+              "types": [
+                "Normal"
+              ]
+            },
+            {
+              "ability": "synchronize",
+              "active": true,
+              "fainted": false,
+              "gender": "F",
+              "hp": 223,
+              "item": "leftovers",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 223,
+              "moves": [
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 64
+                },
+                {
+                  "id": "calmmind",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "psychic",
+                  "maxpp": 16,
+                  "pp": 16
+                },
+                {
+                  "id": "recover",
+                  "maxpp": 32,
+                  "pp": 32
+                }
+              ],
+              "party_index": 1,
+              "species": "Gardevoir",
+              "stats": {
+                "atk": 133,
+                "def": 133,
+                "hp": 223,
+                "spa": 229,
+                "spd": 213,
+                "spe": 157
+              },
+              "status": "",
+              "types": [
+                "Psychic"
+              ]
+            }
+          ]
+        },
+        "turn": 4
+      },
+      {
+        "choices": [
+          "move 2",
+          "switch 2"
+        ],
+        "sides": {
+          "p1": [
+            {
+              "ability": "insomnia",
+              "active": false,
+              "fainted": false,
+              "gender": "M",
+              "hp": 217,
+              "item": "leftovers",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 217,
+              "moves": [
+                {
+                  "id": "knockoff",
+                  "maxpp": 32,
+                  "pp": 31
+                },
+                {
+                  "id": "thunderwave",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 64
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
+                }
+              ],
+              "party_index": 0,
+              "species": "Banette",
+              "stats": {
+                "atk": 213,
+                "def": 133,
+                "hp": 217,
+                "spa": 162,
+                "spd": 130,
+                "spe": 133
+              },
+              "status": "",
+              "types": [
+                "Ghost"
+              ]
+            },
+            {
+              "ability": "colorchange",
+              "active": false,
+              "fainted": false,
+              "gender": "F",
+              "hp": 210,
+              "item": "",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 210,
+              "moves": [
+                {
+                  "id": "trick",
+                  "maxpp": 16,
+                  "pp": 15
+                },
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 64
+                },
+                {
+                  "id": "return",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "shadowball",
+                  "maxpp": 24,
+                  "pp": 24
+                }
+              ],
+              "party_index": 1,
+              "species": "Kecleon",
+              "stats": {
+                "atk": 173,
+                "def": 141,
+                "hp": 210,
+                "spa": 125,
+                "spd": 221,
+                "spe": 93
+              },
+              "status": "",
+              "types": [
+                "Normal"
+              ]
+            },
+            {
+              "ability": "keeneye",
+              "active": true,
+              "fainted": false,
+              "gender": "M",
+              "hp": 218,
+              "item": "leftovers",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 218,
+              "moves": [
+                {
+                  "id": "whirlwind",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 63
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
+                },
+                {
+                  "id": "spikes",
+                  "maxpp": 32,
+                  "pp": 32
+                }
+              ],
+              "party_index": 2,
+              "species": "Skarmory",
+              "stats": {
+                "atk": 157,
+                "def": 253,
+                "hp": 218,
+                "spa": 93,
+                "spd": 141,
+                "spe": 141
+              },
+              "status": "",
+              "types": [
+                "Steel",
+                "Flying"
+              ]
+            }
+          ],
+          "p2": [
+            {
+              "ability": "immunity",
+              "active": true,
+              "fainted": false,
+              "gender": "M",
+              "hp": 360,
+              "item": "",
+              "item_knocked": true,
+              "level": 80,
+              "max_hp": 370,
+              "moves": [
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 61
+                },
+                {
+                  "id": "bodyslam",
+                  "maxpp": 24,
+                  "pp": 24
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
+                },
+                {
+                  "id": "rest",
+                  "maxpp": 16,
+                  "pp": 16
+                }
+              ],
+              "party_index": 0,
+              "species": "Snorlax",
+              "stats": {
+                "atk": 205,
+                "def": 133,
+                "hp": 370,
+                "spa": 133,
+                "spd": 205,
+                "spe": 77
+              },
+              "status": "",
+              "types": [
+                "Normal"
+              ]
+            },
+            {
+              "ability": "synchronize",
+              "active": false,
+              "fainted": false,
+              "gender": "F",
+              "hp": 223,
+              "item": "leftovers",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 223,
+              "moves": [
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 64
+                },
+                {
+                  "id": "calmmind",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "psychic",
+                  "maxpp": 16,
+                  "pp": 16
+                },
+                {
+                  "id": "recover",
+                  "maxpp": 32,
+                  "pp": 32
+                }
+              ],
+              "party_index": 1,
+              "species": "Gardevoir",
+              "stats": {
+                "atk": 133,
+                "def": 133,
+                "hp": 223,
+                "spa": 229,
+                "spd": 213,
+                "spe": 157
+              },
+              "status": "",
+              "types": [
+                "Psychic"
+              ]
+            }
+          ]
+        },
+        "turn": 5
+      }
+    ],
+    "lines_p1": [
+      "|gametype|singles",
+      "|player|p1|p1||",
+      "|player|p2|p2||",
+      "|gen|3",
+      "|tier|[Gen 3] Custom Game",
+      "|rule|HP Percentage Mod: HP is shown in percentages",
+      "|",
+      "|teamsize|p1|3",
+      "|teamsize|p2|2",
+      "|start",
+      "|switch|p1a: Banette|Banette, L80, M|217/217",
+      "|switch|p2a: Snorlax|Snorlax, L80, M|370/370",
+      "|turn|1",
+      "|",
+      "|move|p1a: Banette|Knock Off|p2a: Snorlax",
+      "|-damage|p2a: Snorlax|360/370",
+      "|-enditem|p2a: Snorlax|Leftovers|[from] move: Knock Off|[of] p1a: Banette",
+      "|move|p2a: Snorlax|Splash|p2a: Snorlax",
+      "|-nothing",
+      "|",
+      "|upkeep",
+      "|turn|2",
+      "|",
+      "|switch|p1a: Kecleon|Kecleon, L80, F|210/210",
+      "|move|p2a: Snorlax|Splash|p2a: Snorlax",
+      "|-nothing",
+      "|",
+      "|upkeep",
+      "|turn|3",
+      "|",
+      "|move|p1a: Kecleon|Trick|p2a: Snorlax",
+      "|-activate|p1a: Kecleon|move: Trick|[of] p2a: Snorlax",
+      "|-item|p2a: Snorlax|Choice Band|[from] move: Trick",
+      "|-enditem|p1a: Kecleon|Choice Band|[silent]|[from] move: Trick",
+      "|move|p2a: Snorlax|Splash|p2a: Snorlax",
+      "|-nothing",
+      "|",
+      "|upkeep",
+      "|turn|4",
+      "|",
+      "|switch|p1a: Skarmory|Skarmory, L80, M|218/218",
+      "|switch|p2a: Gardevoir|Gardevoir, L80, F|223/223",
+      "|",
+      "|upkeep",
+      "|turn|5",
+      "|",
+      "|-hint|In Gens 3-4, Knock Off makes a Pokémon lose its held item every time it switches in.",
+      "|switch|p2a: Snorlax|Snorlax, L80, M|360/370",
+      "|move|p1a: Skarmory|Splash|p1a: Skarmory",
+      "|-nothing",
+      "|",
+      "|upkeep",
+      "|turn|6"
+    ],
+    "observer_side": 0,
+    "request_p1": {
+      "active": [
+        {
+          "moves": [
+            {
+              "disabled": false,
+              "id": "whirlwind",
+              "maxpp": 32,
+              "move": "Whirlwind",
+              "pp": 32,
+              "target": "normal"
+            },
+            {
+              "disabled": false,
+              "id": "splash",
+              "maxpp": 64,
+              "move": "Splash",
+              "pp": 63,
+              "target": "self"
+            },
+            {
+              "disabled": false,
+              "id": "protect",
+              "maxpp": 16,
+              "move": "Protect",
+              "pp": 16,
+              "target": "self"
+            },
+            {
+              "disabled": false,
+              "id": "spikes",
+              "maxpp": 32,
+              "move": "Spikes",
+              "pp": 32,
+              "target": "foeSide"
+            }
+          ]
+        }
+      ],
+      "side": {
+        "id": "p1",
+        "name": "p1",
+        "pokemon": [
+          {
+            "active": true,
+            "baseAbility": "keeneye",
+            "condition": "218/218",
+            "details": "Skarmory, L80, M",
+            "ident": "p1: Skarmory",
+            "item": "leftovers",
+            "moves": [
+              "whirlwind",
+              "splash",
+              "protect",
+              "spikes"
+            ],
+            "pokeball": "pokeball",
+            "stats": {
+              "atk": 157,
+              "def": 253,
+              "spa": 93,
+              "spd": 141,
+              "spe": 141
+            }
+          },
+          {
+            "active": false,
+            "baseAbility": "insomnia",
+            "condition": "217/217",
+            "details": "Banette, L80, M",
+            "ident": "p1: Banette",
+            "item": "leftovers",
+            "moves": [
+              "knockoff",
+              "thunderwave",
+              "splash",
+              "protect"
+            ],
+            "pokeball": "pokeball",
+            "stats": {
+              "atk": 213,
+              "def": 133,
+              "spa": 162,
+              "spd": 130,
+              "spe": 133
+            }
+          },
+          {
+            "active": false,
+            "baseAbility": "colorchange",
+            "condition": "210/210",
+            "details": "Kecleon, L80, F",
+            "ident": "p1: Kecleon",
+            "item": "",
+            "moves": [
+              "trick",
+              "splash",
+              "return102",
+              "shadowball"
+            ],
+            "pokeball": "pokeball",
+            "stats": {
+              "atk": 173,
+              "def": 141,
+              "spa": 125,
+              "spd": 221,
+              "spe": 93
+            }
+          }
+        ]
+      }
+    },
+    "target_side": 1,
+    "target_slot": 0
+  },
+  "invocation": "node tests/fixtures/knocked_off_item_wire_fold/generate.cjs <april_showdown_root> <december_showdown_root> <out_dir>",
+  "member": "Snorlax",
+  "name": "switch_in",
+  "records": {
+    "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7": {
+      "actor": "p2",
+      "checkpoints": [
+        {
+          "choices": [
+            "move 1",
+            "move 1"
+          ],
+          "sides": {
+            "p1": [
+              {
+                "ability": "insomnia",
+                "active": true,
+                "fainted": false,
+                "gender": "M",
+                "hp": 217,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 217,
+                "moves": [
+                  {
+                    "id": "knockoff",
+                    "maxpp": 32,
+                    "pp": 31
+                  },
+                  {
+                    "id": "thunderwave",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  }
+                ],
+                "party_index": 0,
+                "species": "Banette",
+                "stats": {
+                  "atk": 213,
+                  "def": 133,
+                  "hp": 217,
+                  "spa": 162,
+                  "spd": 130,
+                  "spe": 133
+                },
+                "status": "",
+                "types": [
+                  "Ghost"
+                ]
+              },
+              {
+                "ability": "colorchange",
+                "active": false,
+                "fainted": false,
+                "gender": "F",
+                "hp": 210,
+                "item": "choiceband",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 210,
+                "moves": [
+                  {
+                    "id": "trick",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "return",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "shadowball",
+                    "maxpp": 24,
+                    "pp": 24
+                  }
+                ],
+                "party_index": 1,
+                "species": "Kecleon",
+                "stats": {
+                  "atk": 173,
+                  "def": 141,
+                  "hp": 210,
+                  "spa": 125,
+                  "spd": 221,
+                  "spe": 93
+                },
+                "status": "",
+                "types": [
+                  "Normal"
+                ]
+              },
+              {
+                "ability": "keeneye",
+                "active": false,
+                "fainted": false,
+                "gender": "M",
+                "hp": 218,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 218,
+                "moves": [
+                  {
+                    "id": "whirlwind",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "spikes",
+                    "maxpp": 32,
+                    "pp": 32
+                  }
+                ],
+                "party_index": 2,
+                "species": "Skarmory",
+                "stats": {
+                  "atk": 157,
+                  "def": 253,
+                  "hp": 218,
+                  "spa": 93,
+                  "spd": 141,
+                  "spe": 141
+                },
+                "status": "",
+                "types": [
+                  "Steel",
+                  "Flying"
+                ]
+              }
+            ],
+            "p2": [
+              {
+                "ability": "immunity",
+                "active": true,
+                "fainted": false,
+                "gender": "M",
+                "hp": 360,
+                "item": "",
+                "item_knocked": true,
+                "level": 80,
+                "max_hp": 370,
+                "moves": [
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 63
+                  },
+                  {
+                    "id": "bodyslam",
+                    "maxpp": 24,
+                    "pp": 24
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "rest",
+                    "maxpp": 16,
+                    "pp": 16
+                  }
+                ],
+                "party_index": 0,
+                "species": "Snorlax",
+                "stats": {
+                  "atk": 205,
+                  "def": 133,
+                  "hp": 370,
+                  "spa": 133,
+                  "spd": 205,
+                  "spe": 77
+                },
+                "status": "",
+                "types": [
+                  "Normal"
+                ]
+              },
+              {
+                "ability": "synchronize",
+                "active": false,
+                "fainted": false,
+                "gender": "F",
+                "hp": 223,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 223,
+                "moves": [
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "calmmind",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "psychic",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "recover",
+                    "maxpp": 32,
+                    "pp": 32
+                  }
+                ],
+                "party_index": 1,
+                "species": "Gardevoir",
+                "stats": {
+                  "atk": 133,
+                  "def": 133,
+                  "hp": 223,
+                  "spa": 229,
+                  "spd": 213,
+                  "spe": 157
+                },
+                "status": "",
+                "types": [
+                  "Psychic"
+                ]
+              }
+            ]
+          },
+          "turn": 1
+        },
+        {
+          "choices": [
+            "switch 2",
+            "move 1"
+          ],
+          "sides": {
+            "p1": [
+              {
+                "ability": "insomnia",
+                "active": false,
+                "fainted": false,
+                "gender": "M",
+                "hp": 217,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 217,
+                "moves": [
+                  {
+                    "id": "knockoff",
+                    "maxpp": 32,
+                    "pp": 31
+                  },
+                  {
+                    "id": "thunderwave",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  }
+                ],
+                "party_index": 0,
+                "species": "Banette",
+                "stats": {
+                  "atk": 213,
+                  "def": 133,
+                  "hp": 217,
+                  "spa": 162,
+                  "spd": 130,
+                  "spe": 133
+                },
+                "status": "",
+                "types": [
+                  "Ghost"
+                ]
+              },
+              {
+                "ability": "colorchange",
+                "active": true,
+                "fainted": false,
+                "gender": "F",
+                "hp": 210,
+                "item": "choiceband",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 210,
+                "moves": [
+                  {
+                    "id": "trick",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "return",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "shadowball",
+                    "maxpp": 24,
+                    "pp": 24
+                  }
+                ],
+                "party_index": 1,
+                "species": "Kecleon",
+                "stats": {
+                  "atk": 173,
+                  "def": 141,
+                  "hp": 210,
+                  "spa": 125,
+                  "spd": 221,
+                  "spe": 93
+                },
+                "status": "",
+                "types": [
+                  "Normal"
+                ]
+              },
+              {
+                "ability": "keeneye",
+                "active": false,
+                "fainted": false,
+                "gender": "M",
+                "hp": 218,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 218,
+                "moves": [
+                  {
+                    "id": "whirlwind",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "spikes",
+                    "maxpp": 32,
+                    "pp": 32
+                  }
+                ],
+                "party_index": 2,
+                "species": "Skarmory",
+                "stats": {
+                  "atk": 157,
+                  "def": 253,
+                  "hp": 218,
+                  "spa": 93,
+                  "spd": 141,
+                  "spe": 141
+                },
+                "status": "",
+                "types": [
+                  "Steel",
+                  "Flying"
+                ]
+              }
+            ],
+            "p2": [
+              {
+                "ability": "immunity",
+                "active": true,
+                "fainted": false,
+                "gender": "M",
+                "hp": 360,
+                "item": "",
+                "item_knocked": true,
+                "level": 80,
+                "max_hp": 370,
+                "moves": [
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 62
+                  },
+                  {
+                    "id": "bodyslam",
+                    "maxpp": 24,
+                    "pp": 24
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "rest",
+                    "maxpp": 16,
+                    "pp": 16
+                  }
+                ],
+                "party_index": 0,
+                "species": "Snorlax",
+                "stats": {
+                  "atk": 205,
+                  "def": 133,
+                  "hp": 370,
+                  "spa": 133,
+                  "spd": 205,
+                  "spe": 77
+                },
+                "status": "",
+                "types": [
+                  "Normal"
+                ]
+              },
+              {
+                "ability": "synchronize",
+                "active": false,
+                "fainted": false,
+                "gender": "F",
+                "hp": 223,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 223,
+                "moves": [
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "calmmind",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "psychic",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "recover",
+                    "maxpp": 32,
+                    "pp": 32
+                  }
+                ],
+                "party_index": 1,
+                "species": "Gardevoir",
+                "stats": {
+                  "atk": 133,
+                  "def": 133,
+                  "hp": 223,
+                  "spa": 229,
+                  "spd": 213,
+                  "spe": 157
+                },
+                "status": "",
+                "types": [
+                  "Psychic"
+                ]
+              }
+            ]
+          },
+          "turn": 2
+        },
+        {
+          "choices": [
+            "move 1",
+            "move 1"
+          ],
+          "sides": {
+            "p1": [
+              {
+                "ability": "insomnia",
+                "active": false,
+                "fainted": false,
+                "gender": "M",
+                "hp": 217,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 217,
+                "moves": [
+                  {
+                    "id": "knockoff",
+                    "maxpp": 32,
+                    "pp": 31
+                  },
+                  {
+                    "id": "thunderwave",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  }
+                ],
+                "party_index": 0,
+                "species": "Banette",
+                "stats": {
+                  "atk": 213,
+                  "def": 133,
+                  "hp": 217,
+                  "spa": 162,
+                  "spd": 130,
+                  "spe": 133
+                },
+                "status": "",
+                "types": [
+                  "Ghost"
+                ]
+              },
+              {
+                "ability": "colorchange",
+                "active": true,
+                "fainted": false,
+                "gender": "F",
+                "hp": 210,
+                "item": "",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 210,
+                "moves": [
+                  {
+                    "id": "trick",
+                    "maxpp": 16,
+                    "pp": 15
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "return",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "shadowball",
+                    "maxpp": 24,
+                    "pp": 24
+                  }
+                ],
+                "party_index": 1,
+                "species": "Kecleon",
+                "stats": {
+                  "atk": 173,
+                  "def": 141,
+                  "hp": 210,
+                  "spa": 125,
+                  "spd": 221,
+                  "spe": 93
+                },
+                "status": "",
+                "types": [
+                  "Normal"
+                ]
+              },
+              {
+                "ability": "keeneye",
+                "active": false,
+                "fainted": false,
+                "gender": "M",
+                "hp": 218,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 218,
+                "moves": [
+                  {
+                    "id": "whirlwind",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "spikes",
+                    "maxpp": 32,
+                    "pp": 32
+                  }
+                ],
+                "party_index": 2,
+                "species": "Skarmory",
+                "stats": {
+                  "atk": 157,
+                  "def": 253,
+                  "hp": 218,
+                  "spa": 93,
+                  "spd": 141,
+                  "spe": 141
+                },
+                "status": "",
+                "types": [
+                  "Steel",
+                  "Flying"
+                ]
+              }
+            ],
+            "p2": [
+              {
+                "ability": "immunity",
+                "active": true,
+                "fainted": false,
+                "gender": "M",
+                "hp": 360,
+                "item": "choiceband",
+                "item_knocked": true,
+                "level": 80,
+                "max_hp": 370,
+                "moves": [
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 61
+                  },
+                  {
+                    "id": "bodyslam",
+                    "maxpp": 24,
+                    "pp": 24
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "rest",
+                    "maxpp": 16,
+                    "pp": 16
+                  }
+                ],
+                "party_index": 0,
+                "species": "Snorlax",
+                "stats": {
+                  "atk": 205,
+                  "def": 133,
+                  "hp": 370,
+                  "spa": 133,
+                  "spd": 205,
+                  "spe": 77
+                },
+                "status": "",
+                "types": [
+                  "Normal"
+                ]
+              },
+              {
+                "ability": "synchronize",
+                "active": false,
+                "fainted": false,
+                "gender": "F",
+                "hp": 223,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 223,
+                "moves": [
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "calmmind",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "psychic",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "recover",
+                    "maxpp": 32,
+                    "pp": 32
+                  }
+                ],
+                "party_index": 1,
+                "species": "Gardevoir",
+                "stats": {
+                  "atk": 133,
+                  "def": 133,
+                  "hp": 223,
+                  "spa": 229,
+                  "spd": 213,
+                  "spe": 157
+                },
+                "status": "",
+                "types": [
+                  "Psychic"
+                ]
+              }
+            ]
+          },
+          "turn": 3
+        },
+        {
+          "choices": [
+            "switch 3",
+            "switch 2"
+          ],
+          "sides": {
+            "p1": [
+              {
+                "ability": "insomnia",
+                "active": false,
+                "fainted": false,
+                "gender": "M",
+                "hp": 217,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 217,
+                "moves": [
+                  {
+                    "id": "knockoff",
+                    "maxpp": 32,
+                    "pp": 31
+                  },
+                  {
+                    "id": "thunderwave",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  }
+                ],
+                "party_index": 0,
+                "species": "Banette",
+                "stats": {
+                  "atk": 213,
+                  "def": 133,
+                  "hp": 217,
+                  "spa": 162,
+                  "spd": 130,
+                  "spe": 133
+                },
+                "status": "",
+                "types": [
+                  "Ghost"
+                ]
+              },
+              {
+                "ability": "colorchange",
+                "active": false,
+                "fainted": false,
+                "gender": "F",
+                "hp": 210,
+                "item": "",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 210,
+                "moves": [
+                  {
+                    "id": "trick",
+                    "maxpp": 16,
+                    "pp": 15
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "return",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "shadowball",
+                    "maxpp": 24,
+                    "pp": 24
+                  }
+                ],
+                "party_index": 1,
+                "species": "Kecleon",
+                "stats": {
+                  "atk": 173,
+                  "def": 141,
+                  "hp": 210,
+                  "spa": 125,
+                  "spd": 221,
+                  "spe": 93
+                },
+                "status": "",
+                "types": [
+                  "Normal"
+                ]
+              },
+              {
+                "ability": "keeneye",
+                "active": true,
+                "fainted": false,
+                "gender": "M",
+                "hp": 218,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 218,
+                "moves": [
+                  {
+                    "id": "whirlwind",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "spikes",
+                    "maxpp": 32,
+                    "pp": 32
+                  }
+                ],
+                "party_index": 2,
+                "species": "Skarmory",
+                "stats": {
+                  "atk": 157,
+                  "def": 253,
+                  "hp": 218,
+                  "spa": 93,
+                  "spd": 141,
+                  "spe": 141
+                },
+                "status": "",
+                "types": [
+                  "Steel",
+                  "Flying"
+                ]
+              }
+            ],
+            "p2": [
+              {
+                "ability": "immunity",
+                "active": false,
+                "fainted": false,
+                "gender": "M",
+                "hp": 360,
+                "item": "choiceband",
+                "item_knocked": true,
+                "level": 80,
+                "max_hp": 370,
+                "moves": [
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 61
+                  },
+                  {
+                    "id": "bodyslam",
+                    "maxpp": 24,
+                    "pp": 24
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "rest",
+                    "maxpp": 16,
+                    "pp": 16
+                  }
+                ],
+                "party_index": 0,
+                "species": "Snorlax",
+                "stats": {
+                  "atk": 205,
+                  "def": 133,
+                  "hp": 370,
+                  "spa": 133,
+                  "spd": 205,
+                  "spe": 77
+                },
+                "status": "",
+                "types": [
+                  "Normal"
+                ]
+              },
+              {
+                "ability": "synchronize",
+                "active": true,
+                "fainted": false,
+                "gender": "F",
+                "hp": 223,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 223,
+                "moves": [
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "calmmind",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "psychic",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "recover",
+                    "maxpp": 32,
+                    "pp": 32
+                  }
+                ],
+                "party_index": 1,
+                "species": "Gardevoir",
+                "stats": {
+                  "atk": 133,
+                  "def": 133,
+                  "hp": 223,
+                  "spa": 229,
+                  "spd": 213,
+                  "spe": 157
+                },
+                "status": "",
+                "types": [
+                  "Psychic"
+                ]
+              }
+            ]
+          },
+          "turn": 4
+        },
+        {
+          "choices": [
+            "move 2",
+            "switch 2"
+          ],
+          "sides": {
+            "p1": [
+              {
+                "ability": "insomnia",
+                "active": false,
+                "fainted": false,
+                "gender": "M",
+                "hp": 217,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 217,
+                "moves": [
+                  {
+                    "id": "knockoff",
+                    "maxpp": 32,
+                    "pp": 31
+                  },
+                  {
+                    "id": "thunderwave",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  }
+                ],
+                "party_index": 0,
+                "species": "Banette",
+                "stats": {
+                  "atk": 213,
+                  "def": 133,
+                  "hp": 217,
+                  "spa": 162,
+                  "spd": 130,
+                  "spe": 133
+                },
+                "status": "",
+                "types": [
+                  "Ghost"
+                ]
+              },
+              {
+                "ability": "colorchange",
+                "active": false,
+                "fainted": false,
+                "gender": "F",
+                "hp": 210,
+                "item": "",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 210,
+                "moves": [
+                  {
+                    "id": "trick",
+                    "maxpp": 16,
+                    "pp": 15
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "return",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "shadowball",
+                    "maxpp": 24,
+                    "pp": 24
+                  }
+                ],
+                "party_index": 1,
+                "species": "Kecleon",
+                "stats": {
+                  "atk": 173,
+                  "def": 141,
+                  "hp": 210,
+                  "spa": 125,
+                  "spd": 221,
+                  "spe": 93
+                },
+                "status": "",
+                "types": [
+                  "Normal"
+                ]
+              },
+              {
+                "ability": "keeneye",
+                "active": true,
+                "fainted": false,
+                "gender": "M",
+                "hp": 218,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 218,
+                "moves": [
+                  {
+                    "id": "whirlwind",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 63
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "spikes",
+                    "maxpp": 32,
+                    "pp": 32
+                  }
+                ],
+                "party_index": 2,
+                "species": "Skarmory",
+                "stats": {
+                  "atk": 157,
+                  "def": 253,
+                  "hp": 218,
+                  "spa": 93,
+                  "spd": 141,
+                  "spe": 141
+                },
+                "status": "",
+                "types": [
+                  "Steel",
+                  "Flying"
+                ]
+              }
+            ],
+            "p2": [
+              {
+                "ability": "immunity",
+                "active": true,
+                "fainted": false,
+                "gender": "M",
+                "hp": 360,
+                "item": "",
+                "item_knocked": true,
+                "level": 80,
+                "max_hp": 370,
+                "moves": [
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 61
+                  },
+                  {
+                    "id": "bodyslam",
+                    "maxpp": 24,
+                    "pp": 24
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "rest",
+                    "maxpp": 16,
+                    "pp": 16
+                  }
+                ],
+                "party_index": 0,
+                "species": "Snorlax",
+                "stats": {
+                  "atk": 205,
+                  "def": 133,
+                  "hp": 370,
+                  "spa": 133,
+                  "spd": 205,
+                  "spe": 77
+                },
+                "status": "",
+                "types": [
+                  "Normal"
+                ]
+              },
+              {
+                "ability": "synchronize",
+                "active": false,
+                "fainted": false,
+                "gender": "F",
+                "hp": 223,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 223,
+                "moves": [
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "calmmind",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "psychic",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "recover",
+                    "maxpp": 32,
+                    "pp": 32
+                  }
+                ],
+                "party_index": 1,
+                "species": "Gardevoir",
+                "stats": {
+                  "atk": 133,
+                  "def": 133,
+                  "hp": 223,
+                  "spa": 229,
+                  "spd": 213,
+                  "spe": 157
+                },
+                "status": "",
+                "types": [
+                  "Psychic"
+                ]
+              }
+            ]
+          },
+          "turn": 5
+        }
+      ],
+      "decision_boundary": "turn-5-switch-in",
+      "lines_p1": [
+        "|gametype|singles",
+        "|player|p1|p1||",
+        "|player|p2|p2||",
+        "|gen|3",
+        "|tier|[Gen 3] Custom Game",
+        "|rule|HP Percentage Mod: HP is shown in percentages",
+        "|",
+        "|teamsize|p1|3",
+        "|teamsize|p2|2",
+        "|start",
+        "|switch|p1a: Banette|Banette, L80, M|217/217",
+        "|switch|p2a: Snorlax|Snorlax, L80, M|370/370",
+        "|turn|1",
+        "|",
+        "|move|p1a: Banette|Knock Off|p2a: Snorlax",
+        "|-damage|p2a: Snorlax|360/370",
+        "|-enditem|p2a: Snorlax|Leftovers|[from] move: Knock Off|[of] p1a: Banette",
+        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
+        "|-nothing",
+        "|",
+        "|upkeep",
+        "|turn|2",
+        "|",
+        "|switch|p1a: Kecleon|Kecleon, L80, F|210/210",
+        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
+        "|-nothing",
+        "|",
+        "|upkeep",
+        "|turn|3",
+        "|",
+        "|move|p1a: Kecleon|Trick|p2a: Snorlax",
+        "|-activate|p1a: Kecleon|move: Trick|[of] p2a: Snorlax",
+        "|-item|p2a: Snorlax|Choice Band|[from] move: Trick",
+        "|-enditem|p1a: Kecleon|Choice Band|[silent]|[from] move: Trick",
+        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
+        "|-nothing",
+        "|",
+        "|upkeep",
+        "|turn|4",
+        "|",
+        "|switch|p1a: Skarmory|Skarmory, L80, M|218/218",
+        "|switch|p2a: Gardevoir|Gardevoir, L80, F|223/223",
+        "|",
+        "|upkeep",
+        "|turn|5",
+        "|",
+        "|-hint|In Gens 3-4, Knock Off makes a Pokémon lose its held item every time it switches in.",
+        "|switch|p2a: Snorlax|Snorlax, L80, M|360/370",
+        "|move|p1a: Skarmory|Splash|p1a: Skarmory",
+        "|-nothing",
+        "|",
+        "|upkeep",
+        "|turn|6"
+      ],
+      "lines_p2": [
+        "|gametype|singles",
+        "|player|p1|p1||",
+        "|player|p2|p2||",
+        "|gen|3",
+        "|tier|[Gen 3] Custom Game",
+        "|rule|HP Percentage Mod: HP is shown in percentages",
+        "|",
+        "|teamsize|p1|3",
+        "|teamsize|p2|2",
+        "|start",
+        "|switch|p1a: Banette|Banette, L80, M|217/217",
+        "|switch|p2a: Snorlax|Snorlax, L80, M|370/370",
+        "|turn|1",
+        "|",
+        "|move|p1a: Banette|Knock Off|p2a: Snorlax",
+        "|-damage|p2a: Snorlax|360/370",
+        "|-enditem|p2a: Snorlax|Leftovers|[from] move: Knock Off|[of] p1a: Banette",
+        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
+        "|-nothing",
+        "|",
+        "|upkeep",
+        "|turn|2",
+        "|",
+        "|switch|p1a: Kecleon|Kecleon, L80, F|210/210",
+        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
+        "|-nothing",
+        "|",
+        "|upkeep",
+        "|turn|3",
+        "|",
+        "|move|p1a: Kecleon|Trick|p2a: Snorlax",
+        "|-activate|p1a: Kecleon|move: Trick|[of] p2a: Snorlax",
+        "|-item|p2a: Snorlax|Choice Band|[from] move: Trick",
+        "|-enditem|p1a: Kecleon|Choice Band|[silent]|[from] move: Trick",
+        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
+        "|-nothing",
+        "|",
+        "|upkeep",
+        "|turn|4",
+        "|",
+        "|switch|p1a: Skarmory|Skarmory, L80, M|218/218",
+        "|switch|p2a: Gardevoir|Gardevoir, L80, F|223/223",
+        "|",
+        "|upkeep",
+        "|turn|5",
+        "|",
+        "|-hint|In Gens 3-4, Knock Off makes a Pokémon lose its held item every time it switches in.",
+        "|switch|p2a: Snorlax|Snorlax, L80, M|360/370",
+        "|move|p1a: Skarmory|Splash|p1a: Skarmory",
+        "|-nothing",
+        "|",
+        "|upkeep",
+        "|turn|6"
+      ],
+      "lines_public": [
+        "|gametype|singles",
+        "|player|p1|p1||",
+        "|player|p2|p2||",
+        "|gen|3",
+        "|tier|[Gen 3] Custom Game",
+        "|rule|HP Percentage Mod: HP is shown in percentages",
+        "|",
+        "|teamsize|p1|3",
+        "|teamsize|p2|2",
+        "|start",
+        "|switch|p1a: Banette|Banette, L80, M|217/217",
+        "|switch|p2a: Snorlax|Snorlax, L80, M|370/370",
+        "|turn|1",
+        "|",
+        "|move|p1a: Banette|Knock Off|p2a: Snorlax",
+        "|-damage|p2a: Snorlax|360/370",
+        "|-enditem|p2a: Snorlax|Leftovers|[from] move: Knock Off|[of] p1a: Banette",
+        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
+        "|-nothing",
+        "|",
+        "|upkeep",
+        "|turn|2",
+        "|",
+        "|switch|p1a: Kecleon|Kecleon, L80, F|210/210",
+        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
+        "|-nothing",
+        "|",
+        "|upkeep",
+        "|turn|3",
+        "|",
+        "|move|p1a: Kecleon|Trick|p2a: Snorlax",
+        "|-activate|p1a: Kecleon|move: Trick|[of] p2a: Snorlax",
+        "|-item|p2a: Snorlax|Choice Band|[from] move: Trick",
+        "|-enditem|p1a: Kecleon|Choice Band|[silent]|[from] move: Trick",
+        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
+        "|-nothing",
+        "|",
+        "|upkeep",
+        "|turn|4",
+        "|",
+        "|switch|p1a: Skarmory|Skarmory, L80, M|218/218",
+        "|switch|p2a: Gardevoir|Gardevoir, L80, F|223/223",
+        "|",
+        "|upkeep",
+        "|turn|5",
+        "|",
+        "|-hint|In Gens 3-4, Knock Off makes a Pokémon lose its held item every time it switches in.",
+        "|switch|p2a: Snorlax|Snorlax, L80, M|360/370",
+        "|move|p1a: Skarmory|Splash|p1a: Skarmory",
+        "|-nothing",
+        "|",
+        "|upkeep",
+        "|turn|6"
+      ],
+      "member": "Snorlax",
+      "possession": {
+        "after_trick": {
+          "giver_item": "",
+          "subject_item": "choiceband",
+          "subject_knocked": true,
+          "trick_failed": false,
+          "trick_succeeded": true
+        },
+        "at_boundary": {
+          "giver_item": "",
+          "stripped_on_reentry": true,
+          "subject_active": true,
+          "subject_item": "",
+          "subject_knocked": true,
+          "trick_failed": false,
+          "trick_succeeded": true
+        },
+        "boundary_turn": 5,
+        "giver": {
+          "party_index": 1,
+          "side": "p1",
+          "species": "Kecleon"
+        },
+        "on_bench": {
+          "subject_active": false,
+          "subject_item": "choiceband",
+          "subject_knocked": true
+        },
+        "subject": {
+          "party_index": 0,
+          "side": "p2",
+          "species": "Snorlax"
+        }
+      },
+      "provenance": {
+        "format_id": "gen3customgame",
+        "invocation": "node tests/fixtures/knocked_off_item_wire_fold/generate.cjs <april_showdown_root> <december_showdown_root> <out_dir>",
+        "revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+        "seed": [
+          1,
+          3,
+          5,
+          101
+        ],
+        "simulator_head": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+        "tool": "tests/fixtures/knocked_off_item_wire_fold/generate.cjs"
+      },
+      "raw": {
+        "hint_stripped": true,
+        "possession": {
+          "after_trick": {
+            "giver_item": "",
+            "subject_item": "choiceband",
+            "subject_knocked": true,
+            "trick_failed": false,
+            "trick_succeeded": true
+          },
+          "at_boundary": {
+            "giver_item": "",
+            "stripped_on_reentry": true,
+            "subject_active": true,
+            "subject_item": "",
+            "subject_knocked": true,
+            "trick_failed": false,
+            "trick_succeeded": true
+          },
+          "boundary_turn": 5,
+          "giver": {
+            "party_index": 1,
+            "side": "p1",
+            "species": "Kecleon"
+          },
+          "on_bench": {
+            "subject_active": false,
+            "subject_item": "choiceband",
+            "subject_knocked": true
+          },
+          "subject": {
+            "party_index": 0,
+            "side": "p2",
+            "species": "Snorlax"
+          }
+        },
+        "sides": {
+          "p1": [
+            {
+              "ability": "insomnia",
+              "active": false,
+              "fainted": false,
+              "gender": "M",
+              "hp": 217,
+              "item": "leftovers",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 217,
+              "moves": [
+                {
+                  "id": "knockoff",
+                  "maxpp": 32,
+                  "pp": 31
+                },
+                {
+                  "id": "thunderwave",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 64
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
+                }
+              ],
+              "party_index": 0,
+              "species": "Banette",
+              "stats": {
+                "atk": 213,
+                "def": 133,
+                "hp": 217,
+                "spa": 162,
+                "spd": 130,
+                "spe": 133
+              },
+              "status": "",
+              "types": [
+                "Ghost"
+              ]
+            },
+            {
+              "ability": "colorchange",
+              "active": false,
+              "fainted": false,
+              "gender": "F",
+              "hp": 210,
+              "item": "",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 210,
+              "moves": [
+                {
+                  "id": "trick",
+                  "maxpp": 16,
+                  "pp": 15
+                },
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 64
+                },
+                {
+                  "id": "return",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "shadowball",
+                  "maxpp": 24,
+                  "pp": 24
+                }
+              ],
+              "party_index": 1,
+              "species": "Kecleon",
+              "stats": {
+                "atk": 173,
+                "def": 141,
+                "hp": 210,
+                "spa": 125,
+                "spd": 221,
+                "spe": 93
+              },
+              "status": "",
+              "types": [
+                "Normal"
+              ]
+            },
+            {
+              "ability": "keeneye",
+              "active": true,
+              "fainted": false,
+              "gender": "M",
+              "hp": 218,
+              "item": "leftovers",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 218,
+              "moves": [
+                {
+                  "id": "whirlwind",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 63
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
+                },
+                {
+                  "id": "spikes",
+                  "maxpp": 32,
+                  "pp": 32
+                }
+              ],
+              "party_index": 2,
+              "species": "Skarmory",
+              "stats": {
+                "atk": 157,
+                "def": 253,
+                "hp": 218,
+                "spa": 93,
+                "spd": 141,
+                "spe": 141
+              },
+              "status": "",
+              "types": [
+                "Steel",
+                "Flying"
+              ]
+            }
+          ],
+          "p2": [
+            {
+              "ability": "immunity",
+              "active": true,
+              "fainted": false,
+              "gender": "M",
+              "hp": 360,
+              "item": "",
+              "item_knocked": true,
+              "level": 80,
+              "max_hp": 370,
+              "moves": [
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 61
+                },
+                {
+                  "id": "bodyslam",
+                  "maxpp": 24,
+                  "pp": 24
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
+                },
+                {
+                  "id": "rest",
+                  "maxpp": 16,
+                  "pp": 16
+                }
+              ],
+              "party_index": 0,
+              "species": "Snorlax",
+              "stats": {
+                "atk": 205,
+                "def": 133,
+                "hp": 370,
+                "spa": 133,
+                "spd": 205,
+                "spe": 77
+              },
+              "status": "",
+              "types": [
+                "Normal"
+              ]
+            },
+            {
+              "ability": "synchronize",
+              "active": false,
+              "fainted": false,
+              "gender": "F",
+              "hp": 223,
+              "item": "leftovers",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 223,
+              "moves": [
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 64
+                },
+                {
+                  "id": "calmmind",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "psychic",
+                  "maxpp": 16,
+                  "pp": 16
+                },
+                {
+                  "id": "recover",
+                  "maxpp": 32,
+                  "pp": 32
+                }
+              ],
+              "party_index": 1,
+              "species": "Gardevoir",
+              "stats": {
+                "atk": 133,
+                "def": 133,
+                "hp": 223,
+                "spa": 229,
+                "spd": 213,
+                "spe": 157
+              },
+              "status": "",
+              "types": [
+                "Psychic"
+              ]
+            }
+          ]
+        },
+        "trick_failed": false,
+        "trick_succeeded": true
+      },
+      "requests": {
+        "p1": {
+          "active": [
+            {
+              "moves": [
+                {
+                  "disabled": false,
+                  "id": "whirlwind",
+                  "maxpp": 32,
+                  "move": "Whirlwind",
+                  "pp": 32,
+                  "target": "normal"
+                },
+                {
+                  "disabled": false,
+                  "id": "splash",
+                  "maxpp": 64,
+                  "move": "Splash",
+                  "pp": 63,
+                  "target": "self"
+                },
+                {
+                  "disabled": false,
+                  "id": "protect",
+                  "maxpp": 16,
+                  "move": "Protect",
+                  "pp": 16,
+                  "target": "self"
+                },
+                {
+                  "disabled": false,
+                  "id": "spikes",
+                  "maxpp": 32,
+                  "move": "Spikes",
+                  "pp": 32,
+                  "target": "foeSide"
+                }
+              ]
+            }
+          ],
+          "side": {
+            "id": "p1",
+            "name": "p1",
+            "pokemon": [
+              {
+                "active": true,
+                "baseAbility": "keeneye",
+                "condition": "218/218",
+                "details": "Skarmory, L80, M",
+                "ident": "p1: Skarmory",
+                "item": "leftovers",
+                "moves": [
+                  "whirlwind",
+                  "splash",
+                  "protect",
+                  "spikes"
+                ],
+                "pokeball": "pokeball",
+                "stats": {
+                  "atk": 157,
+                  "def": 253,
+                  "spa": 93,
+                  "spd": 141,
+                  "spe": 141
+                }
+              },
+              {
+                "active": false,
+                "baseAbility": "insomnia",
+                "condition": "217/217",
+                "details": "Banette, L80, M",
+                "ident": "p1: Banette",
+                "item": "leftovers",
+                "moves": [
+                  "knockoff",
+                  "thunderwave",
+                  "splash",
+                  "protect"
+                ],
+                "pokeball": "pokeball",
+                "stats": {
+                  "atk": 213,
+                  "def": 133,
+                  "spa": 162,
+                  "spd": 130,
+                  "spe": 133
+                }
+              },
+              {
+                "active": false,
+                "baseAbility": "colorchange",
+                "condition": "210/210",
+                "details": "Kecleon, L80, F",
+                "ident": "p1: Kecleon",
+                "item": "",
+                "moves": [
+                  "trick",
+                  "splash",
+                  "return102",
+                  "shadowball"
+                ],
+                "pokeball": "pokeball",
+                "stats": {
+                  "atk": 173,
+                  "def": 141,
+                  "spa": 125,
+                  "spd": 221,
+                  "spe": 93
+                }
+              }
+            ]
+          }
+        },
+        "p2": {
+          "active": [
+            {
+              "moves": [
+                {
+                  "disabled": false,
+                  "id": "splash",
+                  "maxpp": 64,
+                  "move": "Splash",
+                  "pp": 61,
+                  "target": "self"
+                },
+                {
+                  "disabled": false,
+                  "id": "bodyslam",
+                  "maxpp": 24,
+                  "move": "Body Slam",
+                  "pp": 24,
+                  "target": "normal"
+                },
+                {
+                  "disabled": false,
+                  "id": "protect",
+                  "maxpp": 16,
+                  "move": "Protect",
+                  "pp": 16,
+                  "target": "self"
+                },
+                {
+                  "disabled": false,
+                  "id": "rest",
+                  "maxpp": 16,
+                  "move": "Rest",
+                  "pp": 16,
+                  "target": "self"
+                }
+              ]
+            }
+          ],
+          "side": {
+            "id": "p2",
+            "name": "p2",
+            "pokemon": [
+              {
+                "active": true,
+                "baseAbility": "immunity",
+                "condition": "360/370",
+                "details": "Snorlax, L80, M",
+                "ident": "p2: Snorlax",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "bodyslam",
+                  "protect",
+                  "rest"
+                ],
+                "pokeball": "pokeball",
+                "stats": {
+                  "atk": 205,
+                  "def": 133,
+                  "spa": 133,
+                  "spd": 205,
+                  "spe": 77
+                }
+              },
+              {
+                "active": false,
+                "baseAbility": "synchronize",
+                "condition": "223/223",
+                "details": "Gardevoir, L80, F",
+                "ident": "p2: Gardevoir",
+                "item": "leftovers",
+                "moves": [
+                  "splash",
+                  "calmmind",
+                  "psychic",
+                  "recover"
+                ],
+                "pokeball": "pokeball",
+                "stats": {
+                  "atk": 133,
+                  "def": 133,
+                  "spa": 229,
+                  "spd": 213,
+                  "spe": 157
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "f76228a1354b5d0f307ca2d16101294ad3a2308b": {
+      "actor": "p2",
+      "checkpoints": [
+        {
+          "choices": [
+            "move 1",
+            "move 1"
+          ],
+          "sides": {
+            "p1": [
+              {
+                "ability": "insomnia",
+                "active": true,
+                "fainted": false,
+                "gender": "M",
+                "hp": 217,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 217,
+                "moves": [
+                  {
+                    "id": "knockoff",
+                    "maxpp": 32,
+                    "pp": 31
+                  },
+                  {
+                    "id": "thunderwave",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  }
+                ],
+                "party_index": 0,
+                "species": "Banette",
+                "stats": {
+                  "atk": 213,
+                  "def": 133,
+                  "hp": 217,
+                  "spa": 162,
+                  "spd": 130,
+                  "spe": 133
+                },
+                "status": "",
+                "types": [
+                  "Ghost"
+                ]
+              },
+              {
+                "ability": "colorchange",
+                "active": false,
+                "fainted": false,
+                "gender": "F",
+                "hp": 210,
+                "item": "choiceband",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 210,
+                "moves": [
+                  {
+                    "id": "trick",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "return",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "shadowball",
+                    "maxpp": 24,
+                    "pp": 24
+                  }
+                ],
+                "party_index": 1,
+                "species": "Kecleon",
+                "stats": {
+                  "atk": 173,
+                  "def": 141,
+                  "hp": 210,
+                  "spa": 125,
+                  "spd": 221,
+                  "spe": 93
+                },
+                "status": "",
+                "types": [
+                  "Normal"
+                ]
+              },
+              {
+                "ability": "keeneye",
+                "active": false,
+                "fainted": false,
+                "gender": "M",
+                "hp": 218,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 218,
+                "moves": [
+                  {
+                    "id": "whirlwind",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "spikes",
+                    "maxpp": 32,
+                    "pp": 32
+                  }
+                ],
+                "party_index": 2,
+                "species": "Skarmory",
+                "stats": {
+                  "atk": 157,
+                  "def": 253,
+                  "hp": 218,
+                  "spa": 93,
+                  "spd": 141,
+                  "spe": 141
+                },
+                "status": "",
+                "types": [
+                  "Steel",
+                  "Flying"
+                ]
+              }
+            ],
+            "p2": [
+              {
+                "ability": "immunity",
+                "active": true,
+                "fainted": false,
+                "gender": "M",
+                "hp": 360,
+                "item": "",
+                "item_knocked": true,
+                "level": 80,
+                "max_hp": 370,
+                "moves": [
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 63
+                  },
+                  {
+                    "id": "bodyslam",
+                    "maxpp": 24,
+                    "pp": 24
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "rest",
+                    "maxpp": 16,
+                    "pp": 16
+                  }
+                ],
+                "party_index": 0,
+                "species": "Snorlax",
+                "stats": {
+                  "atk": 205,
+                  "def": 133,
+                  "hp": 370,
+                  "spa": 133,
+                  "spd": 205,
+                  "spe": 77
+                },
+                "status": "",
+                "types": [
+                  "Normal"
+                ]
+              },
+              {
+                "ability": "synchronize",
+                "active": false,
+                "fainted": false,
+                "gender": "F",
+                "hp": 223,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 223,
+                "moves": [
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "calmmind",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "psychic",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "recover",
+                    "maxpp": 32,
+                    "pp": 32
+                  }
+                ],
+                "party_index": 1,
+                "species": "Gardevoir",
+                "stats": {
+                  "atk": 133,
+                  "def": 133,
+                  "hp": 223,
+                  "spa": 229,
+                  "spd": 213,
+                  "spe": 157
+                },
+                "status": "",
+                "types": [
+                  "Psychic"
+                ]
+              }
+            ]
+          },
+          "turn": 1
+        },
+        {
+          "choices": [
+            "switch 2",
+            "move 1"
+          ],
+          "sides": {
+            "p1": [
+              {
+                "ability": "insomnia",
+                "active": false,
+                "fainted": false,
+                "gender": "M",
+                "hp": 217,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 217,
+                "moves": [
+                  {
+                    "id": "knockoff",
+                    "maxpp": 32,
+                    "pp": 31
+                  },
+                  {
+                    "id": "thunderwave",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  }
+                ],
+                "party_index": 0,
+                "species": "Banette",
+                "stats": {
+                  "atk": 213,
+                  "def": 133,
+                  "hp": 217,
+                  "spa": 162,
+                  "spd": 130,
+                  "spe": 133
+                },
+                "status": "",
+                "types": [
+                  "Ghost"
+                ]
+              },
+              {
+                "ability": "colorchange",
+                "active": true,
+                "fainted": false,
+                "gender": "F",
+                "hp": 210,
+                "item": "choiceband",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 210,
+                "moves": [
+                  {
+                    "id": "trick",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "return",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "shadowball",
+                    "maxpp": 24,
+                    "pp": 24
+                  }
+                ],
+                "party_index": 1,
+                "species": "Kecleon",
+                "stats": {
+                  "atk": 173,
+                  "def": 141,
+                  "hp": 210,
+                  "spa": 125,
+                  "spd": 221,
+                  "spe": 93
+                },
+                "status": "",
+                "types": [
+                  "Normal"
+                ]
+              },
+              {
+                "ability": "keeneye",
+                "active": false,
+                "fainted": false,
+                "gender": "M",
+                "hp": 218,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 218,
+                "moves": [
+                  {
+                    "id": "whirlwind",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "spikes",
+                    "maxpp": 32,
+                    "pp": 32
+                  }
+                ],
+                "party_index": 2,
+                "species": "Skarmory",
+                "stats": {
+                  "atk": 157,
+                  "def": 253,
+                  "hp": 218,
+                  "spa": 93,
+                  "spd": 141,
+                  "spe": 141
+                },
+                "status": "",
+                "types": [
+                  "Steel",
+                  "Flying"
+                ]
+              }
+            ],
+            "p2": [
+              {
+                "ability": "immunity",
+                "active": true,
+                "fainted": false,
+                "gender": "M",
+                "hp": 360,
+                "item": "",
+                "item_knocked": true,
+                "level": 80,
+                "max_hp": 370,
+                "moves": [
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 62
+                  },
+                  {
+                    "id": "bodyslam",
+                    "maxpp": 24,
+                    "pp": 24
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "rest",
+                    "maxpp": 16,
+                    "pp": 16
+                  }
+                ],
+                "party_index": 0,
+                "species": "Snorlax",
+                "stats": {
+                  "atk": 205,
+                  "def": 133,
+                  "hp": 370,
+                  "spa": 133,
+                  "spd": 205,
+                  "spe": 77
+                },
+                "status": "",
+                "types": [
+                  "Normal"
+                ]
+              },
+              {
+                "ability": "synchronize",
+                "active": false,
+                "fainted": false,
+                "gender": "F",
+                "hp": 223,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 223,
+                "moves": [
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "calmmind",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "psychic",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "recover",
+                    "maxpp": 32,
+                    "pp": 32
+                  }
+                ],
+                "party_index": 1,
+                "species": "Gardevoir",
+                "stats": {
+                  "atk": 133,
+                  "def": 133,
+                  "hp": 223,
+                  "spa": 229,
+                  "spd": 213,
+                  "spe": 157
+                },
+                "status": "",
+                "types": [
+                  "Psychic"
+                ]
+              }
+            ]
+          },
+          "turn": 2
+        },
+        {
+          "choices": [
+            "move 1",
+            "move 1"
+          ],
+          "sides": {
+            "p1": [
+              {
+                "ability": "insomnia",
+                "active": false,
+                "fainted": false,
+                "gender": "M",
+                "hp": 217,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 217,
+                "moves": [
+                  {
+                    "id": "knockoff",
+                    "maxpp": 32,
+                    "pp": 31
+                  },
+                  {
+                    "id": "thunderwave",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  }
+                ],
+                "party_index": 0,
+                "species": "Banette",
+                "stats": {
+                  "atk": 213,
+                  "def": 133,
+                  "hp": 217,
+                  "spa": 162,
+                  "spd": 130,
+                  "spe": 133
+                },
+                "status": "",
+                "types": [
+                  "Ghost"
+                ]
+              },
+              {
+                "ability": "colorchange",
+                "active": true,
+                "fainted": false,
+                "gender": "F",
+                "hp": 210,
+                "item": "choiceband",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 210,
+                "moves": [
+                  {
+                    "id": "trick",
+                    "maxpp": 16,
+                    "pp": 15
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "return",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "shadowball",
+                    "maxpp": 24,
+                    "pp": 24
+                  }
+                ],
+                "party_index": 1,
+                "species": "Kecleon",
+                "stats": {
+                  "atk": 173,
+                  "def": 141,
+                  "hp": 210,
+                  "spa": 125,
+                  "spd": 221,
+                  "spe": 93
+                },
+                "status": "",
+                "types": [
+                  "Normal"
+                ]
+              },
+              {
+                "ability": "keeneye",
+                "active": false,
+                "fainted": false,
+                "gender": "M",
+                "hp": 218,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 218,
+                "moves": [
+                  {
+                    "id": "whirlwind",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "spikes",
+                    "maxpp": 32,
+                    "pp": 32
+                  }
+                ],
+                "party_index": 2,
+                "species": "Skarmory",
+                "stats": {
+                  "atk": 157,
+                  "def": 253,
+                  "hp": 218,
+                  "spa": 93,
+                  "spd": 141,
+                  "spe": 141
+                },
+                "status": "",
+                "types": [
+                  "Steel",
+                  "Flying"
+                ]
+              }
+            ],
+            "p2": [
+              {
+                "ability": "immunity",
+                "active": true,
+                "fainted": false,
+                "gender": "M",
+                "hp": 360,
+                "item": "",
+                "item_knocked": true,
+                "level": 80,
+                "max_hp": 370,
+                "moves": [
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 61
+                  },
+                  {
+                    "id": "bodyslam",
+                    "maxpp": 24,
+                    "pp": 24
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "rest",
+                    "maxpp": 16,
+                    "pp": 16
+                  }
+                ],
+                "party_index": 0,
+                "species": "Snorlax",
+                "stats": {
+                  "atk": 205,
+                  "def": 133,
+                  "hp": 370,
+                  "spa": 133,
+                  "spd": 205,
+                  "spe": 77
+                },
+                "status": "",
+                "types": [
+                  "Normal"
+                ]
+              },
+              {
+                "ability": "synchronize",
+                "active": false,
+                "fainted": false,
+                "gender": "F",
+                "hp": 223,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 223,
+                "moves": [
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "calmmind",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "psychic",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "recover",
+                    "maxpp": 32,
+                    "pp": 32
+                  }
+                ],
+                "party_index": 1,
+                "species": "Gardevoir",
+                "stats": {
+                  "atk": 133,
+                  "def": 133,
+                  "hp": 223,
+                  "spa": 229,
+                  "spd": 213,
+                  "spe": 157
+                },
+                "status": "",
+                "types": [
+                  "Psychic"
+                ]
+              }
+            ]
+          },
+          "turn": 3
+        },
+        {
+          "choices": [
+            "switch 3",
+            "switch 2"
+          ],
+          "sides": {
+            "p1": [
+              {
+                "ability": "insomnia",
+                "active": false,
+                "fainted": false,
+                "gender": "M",
+                "hp": 217,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 217,
+                "moves": [
+                  {
+                    "id": "knockoff",
+                    "maxpp": 32,
+                    "pp": 31
+                  },
+                  {
+                    "id": "thunderwave",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  }
+                ],
+                "party_index": 0,
+                "species": "Banette",
+                "stats": {
+                  "atk": 213,
+                  "def": 133,
+                  "hp": 217,
+                  "spa": 162,
+                  "spd": 130,
+                  "spe": 133
+                },
+                "status": "",
+                "types": [
+                  "Ghost"
+                ]
+              },
+              {
+                "ability": "colorchange",
+                "active": false,
+                "fainted": false,
+                "gender": "F",
+                "hp": 210,
+                "item": "choiceband",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 210,
+                "moves": [
+                  {
+                    "id": "trick",
+                    "maxpp": 16,
+                    "pp": 15
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "return",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "shadowball",
+                    "maxpp": 24,
+                    "pp": 24
+                  }
+                ],
+                "party_index": 1,
+                "species": "Kecleon",
+                "stats": {
+                  "atk": 173,
+                  "def": 141,
+                  "hp": 210,
+                  "spa": 125,
+                  "spd": 221,
+                  "spe": 93
+                },
+                "status": "",
+                "types": [
+                  "Normal"
+                ]
+              },
+              {
+                "ability": "keeneye",
+                "active": true,
+                "fainted": false,
+                "gender": "M",
+                "hp": 218,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 218,
+                "moves": [
+                  {
+                    "id": "whirlwind",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "spikes",
+                    "maxpp": 32,
+                    "pp": 32
+                  }
+                ],
+                "party_index": 2,
+                "species": "Skarmory",
+                "stats": {
+                  "atk": 157,
+                  "def": 253,
+                  "hp": 218,
+                  "spa": 93,
+                  "spd": 141,
+                  "spe": 141
+                },
+                "status": "",
+                "types": [
+                  "Steel",
+                  "Flying"
+                ]
+              }
+            ],
+            "p2": [
+              {
+                "ability": "immunity",
+                "active": false,
+                "fainted": false,
+                "gender": "M",
+                "hp": 360,
+                "item": "",
+                "item_knocked": true,
+                "level": 80,
+                "max_hp": 370,
+                "moves": [
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 61
+                  },
+                  {
+                    "id": "bodyslam",
+                    "maxpp": 24,
+                    "pp": 24
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "rest",
+                    "maxpp": 16,
+                    "pp": 16
+                  }
+                ],
+                "party_index": 0,
+                "species": "Snorlax",
+                "stats": {
+                  "atk": 205,
+                  "def": 133,
+                  "hp": 370,
+                  "spa": 133,
+                  "spd": 205,
+                  "spe": 77
+                },
+                "status": "",
+                "types": [
+                  "Normal"
+                ]
+              },
+              {
+                "ability": "synchronize",
+                "active": true,
+                "fainted": false,
+                "gender": "F",
+                "hp": 223,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 223,
+                "moves": [
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "calmmind",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "psychic",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "recover",
+                    "maxpp": 32,
+                    "pp": 32
+                  }
+                ],
+                "party_index": 1,
+                "species": "Gardevoir",
+                "stats": {
+                  "atk": 133,
+                  "def": 133,
+                  "hp": 223,
+                  "spa": 229,
+                  "spd": 213,
+                  "spe": 157
+                },
+                "status": "",
+                "types": [
+                  "Psychic"
+                ]
+              }
+            ]
+          },
+          "turn": 4
+        },
+        {
+          "choices": [
+            "move 2",
+            "switch 2"
+          ],
+          "sides": {
+            "p1": [
+              {
+                "ability": "insomnia",
+                "active": false,
+                "fainted": false,
+                "gender": "M",
+                "hp": 217,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 217,
+                "moves": [
+                  {
+                    "id": "knockoff",
+                    "maxpp": 32,
+                    "pp": 31
+                  },
+                  {
+                    "id": "thunderwave",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  }
+                ],
+                "party_index": 0,
+                "species": "Banette",
+                "stats": {
+                  "atk": 213,
+                  "def": 133,
+                  "hp": 217,
+                  "spa": 162,
+                  "spd": 130,
+                  "spe": 133
+                },
+                "status": "",
+                "types": [
+                  "Ghost"
+                ]
+              },
+              {
+                "ability": "colorchange",
+                "active": false,
+                "fainted": false,
+                "gender": "F",
+                "hp": 210,
+                "item": "choiceband",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 210,
+                "moves": [
+                  {
+                    "id": "trick",
+                    "maxpp": 16,
+                    "pp": 15
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "return",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "shadowball",
+                    "maxpp": 24,
+                    "pp": 24
+                  }
+                ],
+                "party_index": 1,
+                "species": "Kecleon",
+                "stats": {
+                  "atk": 173,
+                  "def": 141,
+                  "hp": 210,
+                  "spa": 125,
+                  "spd": 221,
+                  "spe": 93
+                },
+                "status": "",
+                "types": [
+                  "Normal"
+                ]
+              },
+              {
+                "ability": "keeneye",
+                "active": true,
+                "fainted": false,
+                "gender": "M",
+                "hp": 218,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 218,
+                "moves": [
+                  {
+                    "id": "whirlwind",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 63
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "spikes",
+                    "maxpp": 32,
+                    "pp": 32
+                  }
+                ],
+                "party_index": 2,
+                "species": "Skarmory",
+                "stats": {
+                  "atk": 157,
+                  "def": 253,
+                  "hp": 218,
+                  "spa": 93,
+                  "spd": 141,
+                  "spe": 141
+                },
+                "status": "",
+                "types": [
+                  "Steel",
+                  "Flying"
+                ]
+              }
+            ],
+            "p2": [
+              {
+                "ability": "immunity",
+                "active": true,
+                "fainted": false,
+                "gender": "M",
+                "hp": 360,
+                "item": "",
+                "item_knocked": true,
+                "level": 80,
+                "max_hp": 370,
+                "moves": [
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 61
+                  },
+                  {
+                    "id": "bodyslam",
+                    "maxpp": 24,
+                    "pp": 24
+                  },
+                  {
+                    "id": "protect",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "rest",
+                    "maxpp": 16,
+                    "pp": 16
+                  }
+                ],
+                "party_index": 0,
+                "species": "Snorlax",
+                "stats": {
+                  "atk": 205,
+                  "def": 133,
+                  "hp": 370,
+                  "spa": 133,
+                  "spd": 205,
+                  "spe": 77
+                },
+                "status": "",
+                "types": [
+                  "Normal"
+                ]
+              },
+              {
+                "ability": "synchronize",
+                "active": false,
+                "fainted": false,
+                "gender": "F",
+                "hp": 223,
+                "item": "leftovers",
+                "item_knocked": false,
+                "level": 80,
+                "max_hp": 223,
+                "moves": [
+                  {
+                    "id": "splash",
+                    "maxpp": 64,
+                    "pp": 64
+                  },
+                  {
+                    "id": "calmmind",
+                    "maxpp": 32,
+                    "pp": 32
+                  },
+                  {
+                    "id": "psychic",
+                    "maxpp": 16,
+                    "pp": 16
+                  },
+                  {
+                    "id": "recover",
+                    "maxpp": 32,
+                    "pp": 32
+                  }
+                ],
+                "party_index": 1,
+                "species": "Gardevoir",
+                "stats": {
+                  "atk": 133,
+                  "def": 133,
+                  "hp": 223,
+                  "spa": 229,
+                  "spd": 213,
+                  "spe": 157
+                },
+                "status": "",
+                "types": [
+                  "Psychic"
+                ]
+              }
+            ]
+          },
+          "turn": 5
+        }
+      ],
+      "decision_boundary": "turn-5-switch-in",
+      "lines_p1": [
+        "|gametype|singles",
+        "|player|p1|p1||",
+        "|player|p2|p2||",
+        "|gen|3",
+        "|tier|[Gen 3] Custom Game",
+        "|rule|HP Percentage Mod: HP is shown in percentages",
+        "|",
+        "|teamsize|p1|3",
+        "|teamsize|p2|2",
+        "|start",
+        "|switch|p1a: Banette|Banette, L80, M|217/217",
+        "|switch|p2a: Snorlax|Snorlax, L80, M|370/370",
+        "|turn|1",
+        "|",
+        "|move|p1a: Banette|Knock Off|p2a: Snorlax",
+        "|-damage|p2a: Snorlax|360/370",
+        "|-enditem|p2a: Snorlax|Leftovers|[from] move: Knock Off|[of] p1a: Banette",
+        "|-hint|In Gens 3-4, Knock Off only makes the target's item unusable; it cannot obtain a new item.",
+        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
+        "|-nothing",
+        "|",
+        "|upkeep",
+        "|turn|2",
+        "|",
+        "|switch|p1a: Kecleon|Kecleon, L80, F|210/210",
+        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
+        "|-nothing",
+        "|",
+        "|upkeep",
+        "|turn|3",
+        "|",
+        "|move|p1a: Kecleon|Trick||[still]",
+        "|-fail|p1a: Kecleon",
+        "|debug|move failed because it did nothing",
+        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
+        "|-nothing",
+        "|",
+        "|upkeep",
+        "|turn|4",
+        "|",
+        "|switch|p1a: Skarmory|Skarmory, L80, M|218/218",
+        "|switch|p2a: Gardevoir|Gardevoir, L80, F|223/223",
+        "|",
+        "|upkeep",
+        "|turn|5",
+        "|",
+        "|switch|p2a: Snorlax|Snorlax, L80, M|360/370",
+        "|move|p1a: Skarmory|Splash|p1a: Skarmory",
+        "|-nothing",
+        "|",
+        "|upkeep",
+        "|turn|6"
+      ],
+      "lines_p2": [
+        "|gametype|singles",
+        "|player|p1|p1||",
+        "|player|p2|p2||",
+        "|gen|3",
+        "|tier|[Gen 3] Custom Game",
+        "|rule|HP Percentage Mod: HP is shown in percentages",
+        "|",
+        "|teamsize|p1|3",
+        "|teamsize|p2|2",
+        "|start",
+        "|switch|p1a: Banette|Banette, L80, M|217/217",
+        "|switch|p2a: Snorlax|Snorlax, L80, M|370/370",
+        "|turn|1",
+        "|",
+        "|move|p1a: Banette|Knock Off|p2a: Snorlax",
+        "|-damage|p2a: Snorlax|360/370",
+        "|-enditem|p2a: Snorlax|Leftovers|[from] move: Knock Off|[of] p1a: Banette",
+        "|-hint|In Gens 3-4, Knock Off only makes the target's item unusable; it cannot obtain a new item.",
+        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
+        "|-nothing",
+        "|",
+        "|upkeep",
+        "|turn|2",
+        "|",
+        "|switch|p1a: Kecleon|Kecleon, L80, F|210/210",
+        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
+        "|-nothing",
+        "|",
+        "|upkeep",
+        "|turn|3",
+        "|",
+        "|move|p1a: Kecleon|Trick||[still]",
+        "|-fail|p1a: Kecleon",
+        "|debug|move failed because it did nothing",
+        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
+        "|-nothing",
+        "|",
+        "|upkeep",
+        "|turn|4",
+        "|",
+        "|switch|p1a: Skarmory|Skarmory, L80, M|218/218",
+        "|switch|p2a: Gardevoir|Gardevoir, L80, F|223/223",
+        "|",
+        "|upkeep",
+        "|turn|5",
+        "|",
+        "|switch|p2a: Snorlax|Snorlax, L80, M|360/370",
+        "|move|p1a: Skarmory|Splash|p1a: Skarmory",
+        "|-nothing",
+        "|",
+        "|upkeep",
+        "|turn|6"
+      ],
+      "lines_public": [
+        "|gametype|singles",
+        "|player|p1|p1||",
+        "|player|p2|p2||",
+        "|gen|3",
+        "|tier|[Gen 3] Custom Game",
+        "|rule|HP Percentage Mod: HP is shown in percentages",
+        "|",
+        "|teamsize|p1|3",
+        "|teamsize|p2|2",
+        "|start",
+        "|switch|p1a: Banette|Banette, L80, M|217/217",
+        "|switch|p2a: Snorlax|Snorlax, L80, M|370/370",
+        "|turn|1",
+        "|",
+        "|move|p1a: Banette|Knock Off|p2a: Snorlax",
+        "|-damage|p2a: Snorlax|360/370",
+        "|-enditem|p2a: Snorlax|Leftovers|[from] move: Knock Off|[of] p1a: Banette",
+        "|-hint|In Gens 3-4, Knock Off only makes the target's item unusable; it cannot obtain a new item.",
+        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
+        "|-nothing",
+        "|",
+        "|upkeep",
+        "|turn|2",
+        "|",
+        "|switch|p1a: Kecleon|Kecleon, L80, F|210/210",
+        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
+        "|-nothing",
+        "|",
+        "|upkeep",
+        "|turn|3",
+        "|",
+        "|move|p1a: Kecleon|Trick||[still]",
+        "|-fail|p1a: Kecleon",
+        "|debug|move failed because it did nothing",
+        "|move|p2a: Snorlax|Splash|p2a: Snorlax",
+        "|-nothing",
+        "|",
+        "|upkeep",
+        "|turn|4",
+        "|",
+        "|switch|p1a: Skarmory|Skarmory, L80, M|218/218",
+        "|switch|p2a: Gardevoir|Gardevoir, L80, F|223/223",
+        "|",
+        "|upkeep",
+        "|turn|5",
+        "|",
+        "|switch|p2a: Snorlax|Snorlax, L80, M|360/370",
+        "|move|p1a: Skarmory|Splash|p1a: Skarmory",
+        "|-nothing",
+        "|",
+        "|upkeep",
+        "|turn|6"
+      ],
+      "member": "Snorlax",
+      "possession": {
+        "after_trick": {
+          "giver_item": "choiceband",
+          "subject_item": "",
+          "subject_knocked": true,
+          "trick_failed": true,
+          "trick_succeeded": false
+        },
+        "at_boundary": {
+          "giver_item": "choiceband",
+          "stripped_on_reentry": false,
+          "subject_active": true,
+          "subject_item": "",
+          "subject_knocked": true,
+          "trick_failed": true,
+          "trick_succeeded": false
+        },
+        "boundary_turn": 5,
+        "giver": {
+          "party_index": 1,
+          "side": "p1",
+          "species": "Kecleon"
+        },
+        "on_bench": {
+          "subject_active": false,
+          "subject_item": "",
+          "subject_knocked": true
+        },
+        "subject": {
+          "party_index": 0,
+          "side": "p2",
+          "species": "Snorlax"
+        }
+      },
+      "provenance": {
+        "format_id": "gen3customgame",
+        "invocation": "node tests/fixtures/knocked_off_item_wire_fold/generate.cjs <april_showdown_root> <december_showdown_root> <out_dir>",
+        "revision": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
+        "seed": [
+          1,
+          3,
+          5,
+          101
+        ],
+        "simulator_head": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
+        "tool": "tests/fixtures/knocked_off_item_wire_fold/generate.cjs"
+      },
+      "raw": {
+        "hint_stripped": false,
+        "possession": {
+          "after_trick": {
+            "giver_item": "choiceband",
+            "subject_item": "",
+            "subject_knocked": true,
+            "trick_failed": true,
+            "trick_succeeded": false
+          },
+          "at_boundary": {
+            "giver_item": "choiceband",
+            "stripped_on_reentry": false,
+            "subject_active": true,
+            "subject_item": "",
+            "subject_knocked": true,
+            "trick_failed": true,
+            "trick_succeeded": false
+          },
+          "boundary_turn": 5,
+          "giver": {
+            "party_index": 1,
+            "side": "p1",
+            "species": "Kecleon"
+          },
+          "on_bench": {
+            "subject_active": false,
+            "subject_item": "",
+            "subject_knocked": true
+          },
+          "subject": {
+            "party_index": 0,
+            "side": "p2",
+            "species": "Snorlax"
+          }
+        },
+        "sides": {
+          "p1": [
+            {
+              "ability": "insomnia",
+              "active": false,
+              "fainted": false,
+              "gender": "M",
+              "hp": 217,
+              "item": "leftovers",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 217,
+              "moves": [
+                {
+                  "id": "knockoff",
+                  "maxpp": 32,
+                  "pp": 31
+                },
+                {
+                  "id": "thunderwave",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 64
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
+                }
+              ],
+              "party_index": 0,
+              "species": "Banette",
+              "stats": {
+                "atk": 213,
+                "def": 133,
+                "hp": 217,
+                "spa": 162,
+                "spd": 130,
+                "spe": 133
+              },
+              "status": "",
+              "types": [
+                "Ghost"
+              ]
+            },
+            {
+              "ability": "colorchange",
+              "active": false,
+              "fainted": false,
+              "gender": "F",
+              "hp": 210,
+              "item": "choiceband",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 210,
+              "moves": [
+                {
+                  "id": "trick",
+                  "maxpp": 16,
+                  "pp": 15
+                },
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 64
+                },
+                {
+                  "id": "return",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "shadowball",
+                  "maxpp": 24,
+                  "pp": 24
+                }
+              ],
+              "party_index": 1,
+              "species": "Kecleon",
+              "stats": {
+                "atk": 173,
+                "def": 141,
+                "hp": 210,
+                "spa": 125,
+                "spd": 221,
+                "spe": 93
+              },
+              "status": "",
+              "types": [
+                "Normal"
+              ]
+            },
+            {
+              "ability": "keeneye",
+              "active": true,
+              "fainted": false,
+              "gender": "M",
+              "hp": 218,
+              "item": "leftovers",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 218,
+              "moves": [
+                {
+                  "id": "whirlwind",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 63
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
+                },
+                {
+                  "id": "spikes",
+                  "maxpp": 32,
+                  "pp": 32
+                }
+              ],
+              "party_index": 2,
+              "species": "Skarmory",
+              "stats": {
+                "atk": 157,
+                "def": 253,
+                "hp": 218,
+                "spa": 93,
+                "spd": 141,
+                "spe": 141
+              },
+              "status": "",
+              "types": [
+                "Steel",
+                "Flying"
+              ]
+            }
+          ],
+          "p2": [
+            {
+              "ability": "immunity",
+              "active": true,
+              "fainted": false,
+              "gender": "M",
+              "hp": 360,
+              "item": "",
+              "item_knocked": true,
+              "level": 80,
+              "max_hp": 370,
+              "moves": [
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 61
+                },
+                {
+                  "id": "bodyslam",
+                  "maxpp": 24,
+                  "pp": 24
+                },
+                {
+                  "id": "protect",
+                  "maxpp": 16,
+                  "pp": 16
+                },
+                {
+                  "id": "rest",
+                  "maxpp": 16,
+                  "pp": 16
+                }
+              ],
+              "party_index": 0,
+              "species": "Snorlax",
+              "stats": {
+                "atk": 205,
+                "def": 133,
+                "hp": 370,
+                "spa": 133,
+                "spd": 205,
+                "spe": 77
+              },
+              "status": "",
+              "types": [
+                "Normal"
+              ]
+            },
+            {
+              "ability": "synchronize",
+              "active": false,
+              "fainted": false,
+              "gender": "F",
+              "hp": 223,
+              "item": "leftovers",
+              "item_knocked": false,
+              "level": 80,
+              "max_hp": 223,
+              "moves": [
+                {
+                  "id": "splash",
+                  "maxpp": 64,
+                  "pp": 64
+                },
+                {
+                  "id": "calmmind",
+                  "maxpp": 32,
+                  "pp": 32
+                },
+                {
+                  "id": "psychic",
+                  "maxpp": 16,
+                  "pp": 16
+                },
+                {
+                  "id": "recover",
+                  "maxpp": 32,
+                  "pp": 32
+                }
+              ],
+              "party_index": 1,
+              "species": "Gardevoir",
+              "stats": {
+                "atk": 133,
+                "def": 133,
+                "hp": 223,
+                "spa": 229,
+                "spd": 213,
+                "spe": 157
+              },
+              "status": "",
+              "types": [
+                "Psychic"
+              ]
+            }
+          ]
+        },
+        "trick_failed": true,
+        "trick_succeeded": false
+      },
+      "requests": {
+        "p1": {
+          "active": [
+            {
+              "moves": [
+                {
+                  "disabled": false,
+                  "id": "whirlwind",
+                  "maxpp": 32,
+                  "move": "Whirlwind",
+                  "pp": 32,
+                  "target": "normal"
+                },
+                {
+                  "disabled": false,
+                  "id": "splash",
+                  "maxpp": 64,
+                  "move": "Splash",
+                  "pp": 63,
+                  "target": "self"
+                },
+                {
+                  "disabled": false,
+                  "id": "protect",
+                  "maxpp": 16,
+                  "move": "Protect",
+                  "pp": 16,
+                  "target": "self"
+                },
+                {
+                  "disabled": false,
+                  "id": "spikes",
+                  "maxpp": 32,
+                  "move": "Spikes",
+                  "pp": 32,
+                  "target": "foeSide"
+                }
+              ]
+            }
+          ],
+          "side": {
+            "id": "p1",
+            "name": "p1",
+            "pokemon": [
+              {
+                "active": true,
+                "baseAbility": "keeneye",
+                "condition": "218/218",
+                "details": "Skarmory, L80, M",
+                "ident": "p1: Skarmory",
+                "item": "leftovers",
+                "moves": [
+                  "whirlwind",
+                  "splash",
+                  "protect",
+                  "spikes"
+                ],
+                "pokeball": "pokeball",
+                "stats": {
+                  "atk": 157,
+                  "def": 253,
+                  "spa": 93,
+                  "spd": 141,
+                  "spe": 141
+                }
+              },
+              {
+                "active": false,
+                "baseAbility": "insomnia",
+                "condition": "217/217",
+                "details": "Banette, L80, M",
+                "ident": "p1: Banette",
+                "item": "leftovers",
+                "moves": [
+                  "knockoff",
+                  "thunderwave",
+                  "splash",
+                  "protect"
+                ],
+                "pokeball": "pokeball",
+                "stats": {
+                  "atk": 213,
+                  "def": 133,
+                  "spa": 162,
+                  "spd": 130,
+                  "spe": 133
+                }
+              },
+              {
+                "active": false,
+                "baseAbility": "colorchange",
+                "condition": "210/210",
+                "details": "Kecleon, L80, F",
+                "ident": "p1: Kecleon",
+                "item": "choiceband",
+                "moves": [
+                  "trick",
+                  "splash",
+                  "return102",
+                  "shadowball"
+                ],
+                "pokeball": "pokeball",
+                "stats": {
+                  "atk": 173,
+                  "def": 141,
+                  "spa": 125,
+                  "spd": 221,
+                  "spe": 93
+                }
+              }
+            ]
+          }
+        },
+        "p2": {
+          "active": [
+            {
+              "moves": [
+                {
+                  "disabled": false,
+                  "id": "splash",
+                  "maxpp": 64,
+                  "move": "Splash",
+                  "pp": 61,
+                  "target": "self"
+                },
+                {
+                  "disabled": false,
+                  "id": "bodyslam",
+                  "maxpp": 24,
+                  "move": "Body Slam",
+                  "pp": 24,
+                  "target": "normal"
+                },
+                {
+                  "disabled": false,
+                  "id": "protect",
+                  "maxpp": 16,
+                  "move": "Protect",
+                  "pp": 16,
+                  "target": "self"
+                },
+                {
+                  "disabled": false,
+                  "id": "rest",
+                  "maxpp": 16,
+                  "move": "Rest",
+                  "pp": 16,
+                  "target": "self"
+                }
+              ]
+            }
+          ],
+          "side": {
+            "id": "p2",
+            "name": "p2",
+            "pokemon": [
+              {
+                "active": true,
+                "baseAbility": "immunity",
+                "condition": "360/370",
+                "details": "Snorlax, L80, M",
+                "ident": "p2: Snorlax",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "bodyslam",
+                  "protect",
+                  "rest"
+                ],
+                "pokeball": "pokeball",
+                "stats": {
+                  "atk": 205,
+                  "def": 133,
+                  "spa": 133,
+                  "spd": 205,
+                  "spe": 77
+                }
+              },
+              {
+                "active": false,
+                "baseAbility": "synchronize",
+                "condition": "223/223",
+                "details": "Gardevoir, L80, F",
+                "ident": "p2: Gardevoir",
+                "item": "leftovers",
+                "moves": [
+                  "splash",
+                  "calmmind",
+                  "psychic",
+                  "recover"
+                ],
+                "pokeball": "pokeball",
+                "stats": {
+                  "atk": 133,
+                  "def": 133,
+                  "spa": 229,
+                  "spd": 213,
+                  "spe": 157
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "role": "witness_switch_in",
+  "schema": "pokezero.knocked_off_item_wire_fold_fixture.v1",
+  "seed": [
+    1,
+    3,
+    5,
+    101
+  ],
+  "teams": {
+    "p1": [
+      {
+        "ability": "Insomnia",
+        "evs": {
+          "atk": 0,
+          "def": 0,
+          "hp": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "gender": "M",
+        "item": "Leftovers",
+        "ivs": {
+          "atk": 31,
+          "def": 31,
+          "hp": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "level": 80,
+        "moves": [
+          "Knock Off",
+          "Thunder Wave",
+          "Splash",
+          "Protect"
+        ],
+        "name": "Banette",
+        "nature": "Hardy",
+        "species": "Banette"
+      },
+      {
+        "ability": "Color Change",
+        "evs": {
+          "atk": 0,
+          "def": 0,
+          "hp": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "gender": "F",
+        "item": "Choice Band",
+        "ivs": {
+          "atk": 31,
+          "def": 31,
+          "hp": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "level": 80,
+        "moves": [
+          "Trick",
+          "Splash",
+          "Return",
+          "Shadow Ball"
+        ],
+        "name": "Kecleon",
+        "nature": "Hardy",
+        "species": "Kecleon"
+      },
+      {
+        "ability": "Keen Eye",
+        "evs": {
+          "atk": 0,
+          "def": 0,
+          "hp": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "gender": "M",
+        "item": "Leftovers",
+        "ivs": {
+          "atk": 31,
+          "def": 31,
+          "hp": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "level": 80,
+        "moves": [
+          "Whirlwind",
+          "Splash",
+          "Protect",
+          "Spikes"
+        ],
+        "name": "Skarmory",
+        "nature": "Hardy",
+        "species": "Skarmory"
+      }
+    ],
+    "p2": [
+      {
+        "ability": "Immunity",
+        "evs": {
+          "atk": 0,
+          "def": 0,
+          "hp": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "gender": "M",
+        "item": "Leftovers",
+        "ivs": {
+          "atk": 31,
+          "def": 31,
+          "hp": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "level": 80,
+        "moves": [
+          "Splash",
+          "Body Slam",
+          "Protect",
+          "Rest"
+        ],
+        "name": "Snorlax",
+        "nature": "Hardy",
+        "species": "Snorlax"
+      },
+      {
+        "ability": "Synchronize",
+        "evs": {
+          "atk": 0,
+          "def": 0,
+          "hp": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "gender": "F",
+        "item": "Leftovers",
+        "ivs": {
+          "atk": 31,
+          "def": 31,
+          "hp": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "level": 80,
+        "moves": [
+          "Splash",
+          "Calm Mind",
+          "Psychic",
+          "Recover"
+        ],
+        "name": "Gardevoir",
+        "nature": "Hardy",
+        "species": "Gardevoir"
+      }
+    ]
+  },
+  "turns": [
+    [
+      "move 1",
+      "move 1"
+    ],
+    [
+      "switch 2",
+      "move 1"
+    ],
+    [
+      "move 1",
+      "move 1"
+    ],
+    [
+      "switch 3",
+      "switch 2"
+    ],
+    [
+      "move 2",
+      "switch 2"
+    ]
+  ]
+}
