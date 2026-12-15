@@ -118,7 +118,17 @@ class JaxRecordedAdapter:
     def _check_catalog_rules(self):
         if self.catalog is not self._bound_catalog:
             raise ValueError('recorded encoder catalog identity drift')
-        rules=self.encoder.catalog_rules(self.catalog)
+        if not getattr(self,'_catalog_checked',False):
+            rules=self.encoder.catalog_rules(self.catalog)
+        else:
+            from gpu_engine import replay_rules_device
+            replay_rules_device._not_tracing()
+            paths=replay_rules_device.rule_paths(self.encoder.Catalog)
+            rules=replay_rules_device.require_compiled(replay_rules_device._resolve(self.catalog,paths[0]))
+            replay_rules_device._require_aliases(self.catalog,paths,rules)
+            if self.catalog.self_moves is not None and self.catalog.self_moves.moves.device.rules is not rules:
+                raise replay_rules_device.ReplayRuleError(
+                    'catalog alias self_moves.moves.device.rules does not hold the admitted rules')
         if rules is not self._admitted_rules or self.simulator_revision != rules.revision:
             raise ValueError('recorded encoder catalog replay-rule drift')
         return rules

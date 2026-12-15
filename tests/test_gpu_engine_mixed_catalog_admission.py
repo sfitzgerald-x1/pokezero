@@ -10,6 +10,8 @@ from collections.abc import Mapping
 from dataclasses import fields, is_dataclass, replace
 import importlib.util
 import json
+import os
+from pathlib import Path
 import random
 import unittest
 
@@ -190,14 +192,14 @@ class MixedCatalogAdmissionTests(unittest.TestCase):
             with self.subTest(kind=kind):
                 self.assertEqual(catalog.moves.device.rules.revision, APRIL)
                 self.assertEqual(catalog.context.moves.rules.revision, DECEMBER)
-                self._assert_refused_everywhere(catalog, contract_revisions=(APRIL, DECEMBER))
+                self._assert_refused_everywhere(catalog, contract_revisions=(APRIL,))
 
     def test_december_catalog_with_april_context_refused_at_actor_adapter_and_compile_tables(self):
         for kind, catalog in self._mixed_variants(DECEMBER, APRIL, 'context'):
             with self.subTest(kind=kind):
                 self.assertEqual(catalog.moves.device.rules.revision, DECEMBER)
                 self.assertEqual(catalog.context.moves.rules.revision, APRIL)
-                self._assert_refused_everywhere(catalog, contract_revisions=(APRIL, DECEMBER))
+                self._assert_refused_everywhere(catalog, contract_revisions=(APRIL,))
 
     def test_mixed_features_tendency_and_self_moves_aliases_refused(self):
         for base, donor, attr, self_moves in (
@@ -212,7 +214,7 @@ class MixedCatalogAdmissionTests(unittest.TestCase):
         ):
             for kind, catalog in self._mixed_variants(base, donor, attr, self_moves=self_moves):
                 with self.subTest(base=base[:8], donor=donor[:8], attr=attr, kind=kind):
-                    self._assert_refused_everywhere(catalog, contract_revisions=(APRIL, DECEMBER))
+                    self._assert_refused_everywhere(catalog, contract_revisions=(APRIL,))
 
         # Nested frozen-dataclass mutations (swapping moves/device on an inner catalog holder) are also refused.
         for base, donor in ((APRIL, DECEMBER), (DECEMBER, APRIL)):
@@ -225,7 +227,7 @@ class MixedCatalogAdmissionTests(unittest.TestCase):
                 with self.subTest(nested=label, base=base[:8], donor=donor[:8]):
                     cat = self._compile(base, self_moves=True)
                     mutate(cat, donor_cat)
-                    self._assert_refused_everywhere(cat, contract_revisions=(APRIL, DECEMBER))
+                    self._assert_refused_everywhere(cat, contract_revisions=(APRIL,))
 
     def test_genuine_april_and_december_catalogs_admitted_at_all_boundaries(self):
         prefix = tuple(self.f.public.prefix) + ('|turn|1',)
@@ -236,7 +238,6 @@ class MixedCatalogAdmissionTests(unittest.TestCase):
             for revision in (APRIL, DECEMBER):
                 with self.subTest(revision=revision[:8]):
                     catalog = self._compile(revision)
-                    contract = self._contract_for(catalog, revision)
 
                     # Direct recorded adapter accepts both revisions and derives its revision from the catalog.
                     adapter = self.JaxRecordedAdapter(catalog, owner_side=0)
@@ -246,10 +247,16 @@ class MixedCatalogAdmissionTests(unittest.TestCase):
                     encoded = adapter.encode(request, owner_side=0)
                     self.assertEqual(encoded['legal_action_mask'].shape, (9,))
 
-                    # Live actor JAX backend admits a genuine catalog matching its contract.
-                    backend = self.JaxBackend(contract, catalog=catalog, battle_id=f'actor-{revision[:8]}', owner='p1', stream_id=1)
-                    backend.ingest(prefix + (request_line,))
-                    self.assertEqual(backend.adapter.simulator_revision, revision)
+            # Live actor JAX backend admits a genuine April catalog matching its April contract and refuses December.
+            april_catalog = self._compile(APRIL)
+            april_contract = self._contract_for(april_catalog, APRIL)
+            backend = self.JaxBackend(april_contract, catalog=april_catalog, battle_id='actor-april', owner='p1', stream_id=1)
+            backend.ingest(prefix + (request_line,))
+            self.assertEqual(backend.adapter.simulator_revision, APRIL)
+            with self.assertRaises(ValueError) as caught:
+                self.JaxBackend(april_contract, catalog=self._compile(DECEMBER), battle_id='actor-mismatch', owner='p1', stream_id=2)
+            self.assertEqual(type(caught.exception).__name__, 'SimulatorRevisionMismatch')
+            self.assertIn(repr(DECEMBER), str(caught.exception))
 
             # Device belief tables admit December (with self_moves off and on) and refuse genuine April by name.
             for self_moves in (False, True):
@@ -348,6 +355,73 @@ class MixedCatalogAdmissionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 actor.decide(snap, rng=random.Random(3))
             self.assertEqual(actor.status, 'POISONED')
+
+
+@unittest.skipUnless(
+    importlib.util.find_spec('jax') and os.environ.get('POKEZERO_ENGINE_SHOWDOWN_ROOT'),
+    'requires isolated JAX and verified December Showdown root',
+)
+class DeclaredDecemberActorAdmissionTests(unittest.TestCase):
+    """Genuine declared December ActorContract (sets-24c80eef + 24c80eef) at JaxBackend."""
+
+    @classmethod
+    def setUpClass(cls):
+        import jax
+        from gpu_engine import public_belief, replay_rules_device, v4_encoder
+        from pokezero import dex as dex_mod, set_source
+        from pokezero.live_protocol_actor import ActorContract, JaxBackend
+
+        root = Path(os.environ['POKEZERO_ENGINE_SHOWDOWN_ROOT']).resolve(strict=True)
+        cls.jax = jax
+        cls.v4_encoder = v4_encoder
+        cls.rd = replay_rules_device
+        cls.JaxBackend = JaxBackend
+        cls.contract = ActorContract.for_set_source('sets-24c80eef', DECEMBER)
+        tables = set_source.load('sets-24c80eef', set_source_root=root, mechanics_root=root)
+        cls.source = public_belief.compile_source(tables.world.source)
+        cls.dex = dex_mod.load_showdown_dex(root)
+        cls.vocab = tables.category_vocabulary
+
+    def _compile(self, revision):
+        return self.v4_encoder.compile_encoder(
+            self.source,
+            self.dex,
+            self.vocab,
+            checkpoint_sha256=self.contract.checkpoint_sha256,
+            feature_masks=self.contract.encoder_masks(),
+            simulator_revision=revision,
+        )
+
+    def test_declared_december_actor_admits_genuine_december_and_refuses_mixed_or_mutated(self):
+        december = self._compile(DECEMBER)
+        april = self._compile(APRIL)
+        with self.jax.default_matmul_precision('highest'), self.jax.enable_x64(False):
+            # Genuine December catalog admitted against declared December contract.
+            backend = self.JaxBackend(self.contract, catalog=december, battle_id='dec-ok', owner='p1', stream_id=1)
+            self.assertEqual(backend.adapter.simulator_revision, DECEMBER)
+
+            # Genuine April catalog refused by name against declared December contract.
+            with self.assertRaises(ValueError) as caught:
+                self.JaxBackend(self.contract, catalog=april, battle_id='dec-wrong', owner='p1', stream_id=2)
+            self.assertEqual(type(caught.exception).__name__, 'SimulatorRevisionMismatch')
+            self.assertIn(repr(APRIL), str(caught.exception))
+
+            # Mixed December+April-context and April+December-context (both swap mechanisms) refused.
+            for base, donor in ((DECEMBER, APRIL), (APRIL, DECEMBER)):
+                donor_cat = self._compile(donor)
+                mutated = self._compile(base)
+                object.__setattr__(mutated, 'context', donor_cat.context)
+                copied = replace(self._compile(base), context=donor_cat.context)
+                for kind, cat in (('object.__setattr__', mutated), ('dataclasses.replace', copied)):
+                    with self.subTest(base=base[:8], donor=donor[:8], kind=kind):
+                        with self.assertRaises(ValueError):
+                            self.JaxBackend(self.contract, catalog=cat, battle_id=f'dec-mix-{base[:4]}-{kind}',
+                                            owner='p1', stream_id=3)
+
+            # Post-admission mutation of a genuine December catalog refuses on the next dispatch.
+            object.__setattr__(december, 'context', april.context)
+            with self.assertRaises(ValueError):
+                backend.ingest(('|turn|1',))
 
 
 if __name__ == '__main__':
