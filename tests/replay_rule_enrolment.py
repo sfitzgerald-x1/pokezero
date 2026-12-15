@@ -949,6 +949,15 @@ TEST_ORACLES = (
 # The stack parts that have landed on this tree, in order; each part adds itself when it lands.
 LANDED_PARTS = ('part 1', 'part 2', 'part 3')   # this branch sits on the provisional integration of parts 1-3
 
+# Obligations the freeze cannot pass with open, each against the part that owes it. An entry is refused once its part
+# has landed, so none remains at the freeze; the owning part removes its entry when it delivers.
+FREEZE_OBLIGATIONS = {
+    'pin gate activation detector': (
+        'part 3', 'authored directed cases are credited only with observed activation of their rule'),
+    'pin gate receipt-derivation consumer': (
+        'part 3', 'receipt aggregates are rederived from their units, never trusted as written'),
+}
+
 REQUIRED_PRESENT = {
     ('encore_without_queued_move', 'gpu_engine/phase_d_protocol_world.py'): {'kind': 'reads the registry or the law'},
     ('entry_ability_after_hazard_ko', 'gpu_engine/public_context.py'): {'kind': 'pending migration', 'part': 'part 2'},

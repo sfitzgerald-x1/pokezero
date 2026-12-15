@@ -13,6 +13,14 @@ kind: a replacement, or reuse under another kind, is refused. Each registration 
 registered function means (that a runner really runs the engine step, that a predicate really recognises the rule)
 is reviewed with the part that registers it. The helpers enforce registration and execution.
 
+What these helpers defend against, and what they do not. They catch ordinary mistakes, and tests that are lazy or
+mistaken but written through the interface documented here: data in the decorators, functions registered by name.
+They do not defend against test code that deliberately manipulates the wrappers the decorators return, the
+registries in this module, the import system or the interpreter's state (for example by copying one wrapper's
+attributes onto another, editing this module's tables, or replacing modules at run time). Python offers no
+protection against such code inside one process. Whether a part's witness code does any of that is judged when that
+part is reviewed.
+
 Scenarios live under tests/fixtures/kernel_witness/ and are bound by sha256.
 - A kernel scenario: {"field", "value", "revision", "provenance", "inputs": {"args", "kwargs"}, "log", "outcome"}.
   It is recorded from the simulator at the engine's revision.
@@ -38,10 +46,12 @@ SCENARIO_DIR = ROOT / 'tests' / 'fixtures' / 'kernel_witness'
 SOURCE_ROOT = ROOT          # admitted sources and census controls are repository paths
 KINDS = ('runner', 'observation', 'activation', 'census_query', 'builder', 'view')
 
-# test ids whose kind's helper completed in this process. Only a witness wrapper writes it, after its kind's
-# helper returns; the roster clears its ids before running them.
-EXECUTED: set[str] = set()
-# the wrapper functions the decorators made; the roster discovers only these.
+# (test id, wrapper) pairs whose kind's helper completed in this process. Only a witness wrapper writes it, with
+# itself, after its kind's helper returns; the roster clears its ids before running them, and credits an id only
+# when the very wrapper it discovered for that id completed.
+EXECUTED: set = set()
+# (wrapper, marker) for every wrapper the decorators made, with the marker fixed when the wrapper was made; the
+# roster discovers only these, and reads the marker from here, never from the wrapper's attributes.
 _WRAPPERS: list = []
 
 
@@ -134,26 +144,287 @@ def _provenance(record, revision, where):
         raise WitnessError(f'{where}: the record is not provenanced as recorded from the {revision[:8]} simulator')
 
 
-def _same(a, b):
-    """Exact equality for plain values and array-valued outputs, recursing into containers."""
+# ---- admission and equality --------------------------------------------------------------------------------------
+#
+# Evidence (expected and observed outputs, recorded outcomes, rows and keys) is admitted by EXACT TYPE, before any
+# conversion. The admitted types are:
+#   None, bool, int, float, str, list, tuple, dict;
+#   numpy.ndarray of exactly that type (no subclass: a masked array, matrix or record array is refused), of one of
+#     the admitted dtypes below;
+#   the numpy scalar types in NUMPY_SCALAR_TYPES (bool, the signed and unsigned integers, float16/32/64, str).
+# Every other type is refused by name, at any depth. The admitted array dtypes are those whose scalar type is in
+# NUMPY_SCALAR_TYPES; so long double, complex, bytes, void, object, datetime and timedelta arrays are refused.
+#
+# The grammar of admitted values, and their canonical forms (two values are equal exactly when their forms are):
+#   value    := None | bool | number | str | sequence | mapping | array
+#   None     -> ('none',)
+#   bool     -> ('bool', b)          bool, numpy.bool_, or a 0-d bool array
+#   number   -> ('num', n)           int (not bool) or float (not NaN), a numpy integer or float scalar, or a 0-d
+#                                    integer or float array; an int and a float are equal by value
+#   str      -> ('str', s)           str, numpy.str_, or a 0-d str array
+#   mapping  -> ('map', {(key form, value form)})   keys: str, int or bool (or their numpy scalars), three distinct
+#                                    domains, so the key True never equals the key 1
+#   array    -> ('nd', shape, kind, elements)       one or more dimensions; kind 'bool', 'num' or 'str'; elements
+#                                    in row-major order
+#   sequence -> ('nd', shape, kind, elements) when rectangular (every element a scalar of one kind, or every
+#                                    element rectangular with one shape and kind); an empty sequence is
+#                                    ('nd', (0,), None, ()); otherwise ('seq', element forms)
+#
+# One extension, for structured upstream decisions (enumerated, fixed here, with no parameter):
+#   named tuple -> ('ntuple', ((field, value form), ...))  a class whose only base is tuple and whose _fields name
+#                                    every element; every field by name, so it never equals a plain tuple or a mapping
+#   JAX array   -> ('jnd', shape, kind, elements)       a concrete jax array (not a tracer), its values as np.asarray
+#                                    gives them, with the admitted dtypes only; its own tag, so it never equals a
+#                                    numpy array, a sequence or a scalar (a JAX output is compared with JAX, and a
+#                                    view converts it before it meets a recorded expectation)
+#
+# Evidence must also be SUBSTANTIVE: its canonical form contains at least one bool, number or str. A top-level
+# array of size 0, an empty or all-empty sequence, an empty mapping and None are not evidence; a shaped empty
+# array inside an otherwise substantive record is.
+
+_NUMPY = None
+
+
+def _np():
+    global _NUMPY
+    if _NUMPY is None:
+        import numpy
+        _NUMPY = numpy
+    return _NUMPY
+
+
+def _numpy_scalar_types():
+    np = _np()
+    return frozenset({np.bool_, np.int8, np.int16, np.int32, np.int64, np.longlong, np.intc, np.intp,
+                      np.uint8, np.uint16, np.uint32, np.uint64, np.ulonglong, np.uintc, np.uintp,
+                      np.float16, np.float32, np.float64, np.str_})
+
+
+NUMPY_SCALAR_TYPES = None           # filled on first use (numpy is imported lazily)
+PY_TYPES = (type(None), bool, int, float, str, list, tuple, dict)
+
+
+def numpy_scalar_types():
+    global NUMPY_SCALAR_TYPES
+    if NUMPY_SCALAR_TYPES is None:
+        NUMPY_SCALAR_TYPES = _numpy_scalar_types()
+    return NUMPY_SCALAR_TYPES
+
+
+def _unsupported(value, why='is not an admitted evidence type'):
     try:
-        import numpy as np
-    except ImportError:
-        np = None
-    if np is not None and (hasattr(a, '__array__') or hasattr(b, '__array__')):
-        return np.shape(a) == np.shape(b) and bool(np.array_equal(np.asarray(a), np.asarray(b)))
-    if isinstance(a, dict) and isinstance(b, dict):
-        return a.keys() == b.keys() and all(_same(a[k], b[k]) for k in a)
-    if isinstance(a, (tuple, list)) and isinstance(b, (tuple, list)):
-        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b))
-    if isinstance(a, bool) or isinstance(b, bool):
-        return type(a) is type(b) and a == b
-    return a == b
+        shown = f'{value!r:.80}'
+    except Exception:                                   # noqa: BLE001 - some refused values cannot even be printed
+        shown = '(unprintable)'
+    return WitnessError(f'{type(value).__module__}.{type(value).__name__} {shown} {why} '
+                        f'(see the admission and equality grammar in replay_rule_witness)')
+
+
+def _scalar_form(value):
+    """The form of an admitted numpy scalar, converted by its exact type (never through .item())."""
+    np = _np()
+    if type(value) is np.bool_:
+        return ('bool', bool(value))
+    if issubclass(type(value), np.integer):
+        return ('num', int(value))
+    if issubclass(type(value), np.floating):
+        number = float(value)
+        if number != number:
+            raise _unsupported(value, 'is NaN, which no recording can match')
+        return ('num', number)
+    return ('str', str(value))
+
+
+def _canon(value):
+    """The canonical form of an admitted value; anything else is refused by name, before any conversion."""
+    kind = type(value)
+    if value is None:
+        return ('none',)
+    if kind is bool:
+        return ('bool', value)
+    if kind is int:
+        return ('num', value)
+    if kind is float:
+        if value != value:
+            raise _unsupported(value, 'is NaN, which no recording can match')
+        return ('num', value)
+    if kind is str:
+        return ('str', value)
+    if kind is dict:
+        return ('map', frozenset((_key_form(k), _canon(v)) for k, v in value.items()))
+    if kind is list or kind is tuple:
+        nd = _sequence_nd(value)
+        return ('nd',) + nd if nd is not None else ('seq', tuple(_canon(x) for x in value))
+    if _is_named_tuple(value):
+        # The one grammar extension for structured decisions: every field by name, tagged, so a named tuple never
+        # equals a plain tuple or a mapping with the same values.
+        return ('ntuple', tuple((name, _canon(getattr(value, name))) for name in kind._fields))
+    if _is_jax_array(value):
+        return _jax_form(value)
+    np = _np()
+    if kind is np.ndarray:
+        scalar = value.dtype.type
+        if scalar not in numpy_scalar_types():
+            raise _unsupported(value, f'has dtype {value.dtype}, which is not admitted')
+        form = 'bool' if scalar is np.bool_ else 'str' if scalar is np.str_ else 'num'
+        if value.ndim == 0:
+            return _scalar_form(value[()])
+        return ('nd', tuple(value.shape), form, tuple(_scalar_form(x) for x in value.reshape(-1)))
+    if kind in numpy_scalar_types():
+        return _scalar_form(value)
+    raise _unsupported(value)
+
+
+def _is_named_tuple(value):
+    """A named tuple: a class whose only base is tuple, with _fields naming every element."""
+    kind = type(value)
+    fields = getattr(kind, '_fields', None)
+    return (kind.__bases__ == (tuple,) and type(fields) is tuple and len(fields) == len(value)
+            and all(type(name) is str for name in fields))
+
+
+def _is_jax_array(value):
+    """A concrete JAX array (jax's ArrayImpl), not a tracer or any other jax object."""
+    import sys
+    jax = sys.modules.get('jax')
+    kind = type(value)
+    return (jax is not None and kind.__name__ == 'ArrayImpl' and kind.__module__.split('.')[0] in ('jax', 'jaxlib')
+            and isinstance(value, jax.Array))
+
+
+def _jax_form(value):
+    """('jnd', shape, kind, elements): the values np.asarray gives, with the same admitted dtypes as numpy arrays,
+    under its own tag, so a JAX array never equals a numpy array, a sequence or a scalar."""
+    np = _np()
+    array = np.asarray(value)
+    scalar = array.dtype.type
+    if type(array) is not np.ndarray or scalar not in numpy_scalar_types():
+        raise _unsupported(value, f'has dtype {array.dtype}, which is not admitted')
+    form = 'bool' if scalar is np.bool_ else 'str' if scalar is np.str_ else 'num'
+    return ('jnd', tuple(array.shape), form, tuple(_scalar_form(x) for x in array.reshape(-1)))
+
+
+def key_types():
+    """The exact types admitted as mapping keys: bool and numpy bool; int and the numpy integer types; str and numpy
+    str. Floats, None, tuples and every other type are refused as keys by name."""
+    np = _np()
+    return frozenset({bool, np.bool_,
+                      int, np.int8, np.int16, np.int32, np.int64, np.longlong, np.intc, np.intp,
+                      np.uint8, np.uint16, np.uint32, np.uint64, np.ulonglong, np.uintc, np.uintp,
+                      str, np.str_})
+
+
+def _key_form(key):
+    """The one key-admission function: the key's form, by exact type; anything outside key_types() is refused."""
+    kind = type(key)
+    if kind not in key_types():
+        raise _unsupported(key, 'is not an admitted mapping key (str, int or bool)')
+    if kind is bool:
+        return ('bool', key)
+    if kind is str:
+        return ('str', key)
+    if kind is int:
+        return ('num', key)
+    return _scalar_form(key)
+
+
+def _sequence_nd(value):
+    """(shape, kind, elements) for a rectangular sequence, or None."""
+    if len(value) == 0:
+        return ((0,), None, ())
+    parts = []
+    for item in value:
+        form = _canon(item)
+        if form[0] in ('bool', 'num', 'str'):
+            parts.append(((), form[0], (form,)))
+        elif form[0] == 'nd':
+            parts.append(form[1:])
+        else:
+            return None
+    if len({p[0] for p in parts}) != 1 or len({p[1] for p in parts}) != 1:
+        return None
+    return ((len(value),) + parts[0][0], parts[0][1], tuple(e for p in parts for e in p[2]))
+
+
+def _has_scalar(form):
+    tag = form[0]
+    if tag in ('bool', 'num', 'str'):
+        return True
+    if tag in ('nd', 'jnd'):
+        return len(form[3]) > 0
+    if tag == 'seq':
+        return any(_has_scalar(f) for f in form[1])
+    if tag == 'ntuple':
+        return any(_has_scalar(f) for _, f in form[1])
+    if tag == 'map':
+        return any(_has_scalar(f) for _, f in form[1])
+    return False
+
+
+def _project(record, keys):
+    """The compared keys of a recorded or observed outcome, as one record."""
+    return {key: record[key] for key in keys}
+
+
+def _evidence(value, where):
+    """The canonical form of an admitted, substantive value; anything else is refused by name."""
+    form = _canon(value)
+    if not _has_scalar(form):
+        raise WitnessError(f'{where} is empty evidence: no bool, number or str in it ({value!r:.80})')
+    return form
+
+
+def substantive(value):
+    """Whether an admitted value holds a bool, number or str (refuses a value outside the grammar)."""
+    return _has_scalar(_canon(value))
+
+
+# The two comparison primitives. Every equality or inequality between evidence values in this module goes through
+# them, and each requires both operands to be admitted and substantive (tests check the module mechanically).
+
+def same(a, b, where='evidence'):
+    """Whether two pieces of evidence are equal over the grammar above."""
+    left, right = _evidence(a, where), _evidence(b, where)
+    return left == right
+
+
+def differs(a, b, where='evidence'):
+    """Whether two pieces of evidence differ over the grammar above."""
+    left, right = _evidence(a, where), _evidence(b, where)
+    return left != right
+
+
+def _nonempty(value, where, identifying=False):
+    """Admit the value and require it to be substantive (a bool, number or str somewhere in its canonical form).
+    With identifying, no part of it may be None, an empty string or empty (a row that identifies something)."""
+    form = _evidence(value, where)
+    if identifying:
+        def walk(f):
+            tag = f[0]
+            if (tag == 'none' or f == ('str', '') or (tag in ('nd', 'jnd') and not f[3])
+                    or (tag in ('seq', 'map', 'ntuple') and not f[1])):
+                raise WitnessError(f'{where} has an empty part and does not identify anything: {value!r}')
+            if tag in ('nd', 'jnd'):
+                for e in f[3]:
+                    walk(e)
+            elif tag == 'ntuple':
+                for _, e in f[1]:
+                    walk(e)
+            elif tag == 'seq':
+                for e in f[1]:
+                    walk(e)
+            elif tag == 'map':
+                for k, e in f[1]:
+                    walk(k)
+                    walk(e)
+        walk(form)
 
 
 def _call(function, inputs):
-    """Invoke with a fresh copy of recorded inputs {"args": [...], "kwargs": {...}}."""
-    inputs = copy.deepcopy(inputs or {})
+    """Invoke with a fresh copy of recorded inputs {"args": [...], "kwargs": {...}}; empty inputs are refused."""
+    if not isinstance(inputs, dict) or set(inputs) - {'args', 'kwargs'} or not (inputs.get('args') or inputs.get('kwargs')):
+        raise WitnessError(f'recorded inputs must be {{"args", "kwargs"}} with something in them, not {inputs!r}')
+    inputs = copy.deepcopy(inputs)
     return function(*inputs.get('args', ()), **inputs.get('kwargs', {}))
 
 
@@ -223,11 +494,12 @@ def register_census_query(field, name, query, *, positive, positive_sha256, expe
     positive control is a source that does reach it, and the query must return the expected row there."""
     _field(field)
     _data_only(expected_row, f'{field} census')
+    _nonempty(expected_row, f'{field}: the census expected row', identifying=True)
     path = SOURCE_ROOT / positive
     if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != positive_sha256:
         raise WitnessError(f'{field}: the census positive control {positive} is missing or does not match its sha256')
     rows = list(query(json.loads(path.read_text())))
-    if not any(_same(row, expected_row) for row in rows):
+    if not any(substantive(row) and same(row, expected_row, f'{field}: a census row') for row in rows):
         raise WitnessError(f'{field}: the census query does not find {expected_row!r} in its positive control')
     _register('census_query', field, name, query, (positive,))
 
@@ -262,9 +534,9 @@ def _witness(kind, data):
         @functools.wraps(method)
         def run(case):
             _KINDS[kind][0](**copy.deepcopy(frozen))
-            EXECUTED.add(case.id())
-        run.__witness__ = marker
-        _WRAPPERS.append(run)
+            EXECUTED.add((case.id(), run))
+        run.__witness__ = marker                     # informative only; the roster reads _WRAPPERS
+        _WRAPPERS.append((run, marker))
         return run
     return decorate
 
@@ -296,17 +568,19 @@ def _kernel(field, scenario, sha256, runner, observe, activation):
     keys, control, control_sha = observation.meta
     observed = observation.function(_call(run, record['inputs']))
     truth = record['outcome']
-    for key in keys:
-        if key not in observed or key not in truth or not _same(observed[key], truth[key]):
-            raise WitnessError(f'{field}: the engine gives {key}={observed.get(key)!r}, the simulator recorded '
-                               f'{truth.get(key)!r}')
-    _observation_control(field, run, observation, [truth])
+    missing = [key for key in keys if key not in observed or key not in truth]
+    if missing:
+        raise WitnessError(f'{field}: the engine gives no {missing} or the simulator recorded none')
+    seen, recorded = _project(observed, keys), _project(truth, keys)
+    if not same(seen, recorded, f'{field}: the consequences'):
+        raise WitnessError(f'{field}: the engine gives {seen!r}, the simulator recorded {recorded!r}')
+    _observation_control(field, run, observation, [truth], [observed])
 
 
-def _observation_control(field, run, observation, outcomes):
-    """The observation's control: the runner reproduces its recorded outcome on every key, present on both sides,
-    and that outcome differs on some key from at least one of the given recorded outcomes (so a constant runner or
-    extractor fails)."""
+def _observation_control(field, run, observation, outcomes, observed_outcomes):
+    """The observation's control: the runner reproduces its recorded outcome on every key, present on both sides.
+    That recorded outcome must differ on some key from at least one of the given recorded outcomes, and the observed
+    control must differ on some key from that same outcome's observation, so a constant runner or extractor fails."""
     keys, control, control_sha = observation.meta
     control_record = load_scenario(control, control_sha)
     control_observed = observation.function(_call(run, control_record['inputs']))
@@ -316,9 +590,12 @@ def _observation_control(field, run, observation, outcomes):
     for key in keys:
         if key not in control_observed or key not in control_truth:
             raise WitnessError(f'{field}: the observation control lacks {key} on one side')
-        if not _same(control_observed[key], control_truth[key]):
-            raise WitnessError(f'{field}: the observation does not reproduce its control scenario\'s recorded outcome')
-    if not any(any(not _same(control_truth[key], outcome[key]) for key in keys) for outcome in outcomes):
+    control_seen, control_recorded = _project(control_observed, keys), _project(control_truth, keys)
+    if not same(control_seen, control_recorded, f'{field}: the control\'s consequences'):
+        raise WitnessError(f'{field}: the observation does not reproduce its control scenario\'s recorded outcome')
+    if not any(differs(control_recorded, _project(outcome, keys), f'{field}: the recorded outcomes')
+               and differs(control_seen, _project(seen, keys), f'{field}: the observed outcomes')
+               for outcome, seen in zip(outcomes, observed_outcomes)):
         raise WitnessError(f'{field}: the observation control does not discriminate from the witness outcome')
 
 
@@ -424,7 +701,7 @@ def _coincident(field, cases, controls, runner, observe, proof, proof_sha256, so
     observation = _bound('observation', field, observe)
     keys = observation.meta[0]
     successor = [r for r in rr.DESCRIBED_REVISIONS if r != rr.CHAMPION_REVISION][0]
-    successor_outcomes = []
+    successor_outcomes, observed_outcomes = [], []
     for name, sha in cases:
         record = _both_records(name, sha, field)
         if record.get('field') != field:
@@ -435,17 +712,20 @@ def _coincident(field, cases, controls, runner, observe, proof, proof_sha256, so
         successor_outcomes.append(outcomes[successor])
         # (i) the engine step reproduces the successor simulator's recording.
         observed = observation.function(_call(run, record['inputs']))
-        for key in keys:
-            if key not in observed or key not in outcomes[successor] or not _same(observed[key], outcomes[successor][key]):
-                raise WitnessError(f'{field}: on {name} the engine gives {key}={observed.get(key)!r}, the '
-                                   f'{successor[:8]} simulator recorded {outcomes[successor].get(key)!r}')
+        observed_outcomes.append(observed)
+        missing = [key for key in keys if key not in observed or any(key not in outcomes[r] for r in outcomes)]
+        if missing:
+            raise WitnessError(f'{field}: on {name} the engine or a recording gives no {missing}')
+        seen = _project(observed, keys)
+        recorded = {r: _project(outcomes[r], keys) for r in rr.DESCRIBED_REVISIONS}
+        if not same(seen, recorded[successor], f'{field}: the consequences on {name}'):
+            raise WitnessError(f'{field}: on {name} the engine gives {seen!r}, the {successor[:8]} simulator '
+                               f'recorded {recorded[successor]!r}')
         # (ii) both simulators' recordings coincide on the rule's consequences.
-        for key in keys:
-            if key not in outcomes[rr.CHAMPION_REVISION] or not _same(outcomes[rr.CHAMPION_REVISION][key],
-                                                                       outcomes[successor][key]):
-                raise WitnessError(f'{field}: on {name} the two simulators differ on {key}')
+        if not same(recorded[rr.CHAMPION_REVISION], recorded[successor], f'{field}: the recordings of {name}'):
+            raise WitnessError(f'{field}: on {name} the two simulators differ')
     # The observation's own control runs as for any kernel witness.
-    _observation_control(field, run, observation, successor_outcomes)
+    _observation_control(field, run, observation, successor_outcomes, observed_outcomes)
     # (iii) the same comparison sees a difference on cases that differ for other rules: every key on both sides,
     # then a real inequality.
     for name, sha in controls:
@@ -456,7 +736,8 @@ def _coincident(field, cases, controls, runner, observe, proof, proof_sha256, so
         if not all(isinstance(outcomes[r], dict) and all(key in outcomes[r] for key in keys)
                    for r in rr.DESCRIBED_REVISIONS):
             raise WitnessError(f'{field}: the control {name} lacks a compared key at one revision')
-        if all(_same(outcomes[rr.CHAMPION_REVISION][key], outcomes[successor][key]) for key in keys):
+        if not differs(_project(outcomes[rr.CHAMPION_REVISION], keys), _project(outcomes[successor], keys),
+                       f'{field}: the control {name}\'s recordings'):
             raise WitnessError(f'{field}: the comparison does not flag the control {name}')
 
 
@@ -480,6 +761,8 @@ def _module_path(obj):
 
 
 def _invariant(site, callable, scenario, sha256, build, view, expected, control, control_sha256, control_expected):
+    _nonempty(expected, f'{site}: the expected output')
+    _nonempty(control_expected, f'{site}: the positive control\'s expected output')
     fn = production(callable)
     if _module_path(fn) != site:
         raise WitnessError(f'{callable} is defined in {_module_path(fn)}, not in the site {site}')
@@ -500,12 +783,14 @@ def _invariant(site, callable, scenario, sha256, build, view, expected, control,
         if 'raw' not in entry or entry['raw'] is None:
             raise WitnessError(f'{site}: the {revision[:8]} record has no raw simulator outcome')
     raws = [records[r]['raw'] for r in rr.DESCRIBED_REVISIONS]
-    if _same(raws[0], raws[1]):
+    if not differs(raws[0], raws[1], f'{site}: the recorded simulator outcomes'):
         raise WitnessError(f'{site}: the recorded simulator outcomes do not discriminate the revisions')
     outputs = [viewer(_call(fn, builder(copy.deepcopy(records[r]['inputs'])))) for r in rr.DESCRIBED_REVISIONS]
-    if not _same(outputs[0], outputs[1]):
+    for r, output in zip(rr.DESCRIBED_REVISIONS, outputs):
+        _nonempty(output, f'{site}: the site\'s output at {r[:8]}')
+    if not same(outputs[0], outputs[1], f'{site}: the site\'s outputs'):
         raise WitnessError(f'{site}: the site differs between the revisions')
-    if not _same(outputs[0], expected):
+    if not same(outputs[0], expected, f'{site}: the site\'s output'):
         raise WitnessError(f'{site}: the site gives {outputs[0]!r}, expected {expected!r}')
     control_file = load_scenario(control, control_sha256)
     if control_file.get('field') != fields[0]:
@@ -513,10 +798,11 @@ def _invariant(site, callable, scenario, sha256, build, view, expected, control,
     control_record = control_file.get('control') or {}
     if not isinstance(control_record.get('provenance'), dict) or not control_record['provenance'].get('tool'):
         raise WitnessError(f'{site}: the control is not bound to recorded evidence')
-    if _same(control_expected, expected):
+    if same(control_expected, expected, f'{site}: the expected outputs'):
         raise WitnessError(f'{site}: the positive control expects no change')
     got = viewer(_call(fn, builder(copy.deepcopy(control_record['inputs']))))
-    if not _same(got, control_expected):
+    _nonempty(got, f'{site}: the positive control\'s output')
+    if not same(got, control_expected, f'{site}: the positive control\'s output'):
         raise WitnessError(f'{site}: the positive control gives {got!r}, expected {control_expected!r}')
 
 
@@ -538,23 +824,34 @@ def wire_fold_witness(site, *, callable, upstream, upstream_callable, field, dec
 
 
 def _reached(code, rules_kwarg, record, call):
-    """Run call() and report whether a frame of `code` was entered with `record` as its rules keyword."""
+    """Run call() and observe every entry into `code`. Returns (output, entries) or raises with the entries attached:
+    entries is [(frame, received this record)] in entry order."""
     import sys
-    seen = []
+    entries = []
 
     def profile(frame, event, arg):
         if event == 'call' and frame.f_code is code:
-            seen.append(frame.f_locals.get(rules_kwarg) is record)
+            entries.append((frame, frame.f_locals.get(rules_kwarg) is record))
 
     previous = sys.getprofile()
     sys.setprofile(profile)
     try:
-        return call(), any(seen)
+        return call(), entries
     except Exception as error:                           # noqa: BLE001 - the consequence under test
-        error.__witness_reached__ = any(seen)
+        error.__witness_entries__ = entries
         raise
     finally:
         sys.setprofile(previous)
+
+
+def _refusing_frame(error, code):
+    """The innermost traceback frame of `code` the error passed through, or None."""
+    found, tb = None, error.__traceback__
+    while tb is not None:
+        if tb.tb_frame.f_code is code:
+            found = tb.tb_frame
+        tb = tb.tb_next
+    return found
 
 
 def _wire_end_to_end(site, callable, upstream, upstream_callable, field, decision, view, expected, args, kwargs,
@@ -579,33 +876,47 @@ def _wire_end_to_end(site, callable, upstream, upstream_callable, field, decisio
         raise WitnessError(f'{site}: the scenario must hold one recorded input per described revision')
     for revision, entry in records.items():
         _provenance(entry, revision, f'{site} record')
-    if set(expected) != set(rr.DESCRIBED_REVISIONS) or _same(*(expected[r] for r in rr.DESCRIBED_REVISIONS)):
+    if set(expected) != set(rr.DESCRIBED_REVISIONS) or same(*(expected[r] for r in rr.DESCRIBED_REVISIONS),
+                                                             where=f'{site}: the expected outputs'):
         raise WitnessError(f'{site}: expected outputs must give both revisions, and they must differ')
     refusals = _refusal_at_successor_only(site, expected)
     for r in rr.DESCRIBED_REVISIONS:
+        if refusals[r] is None:
+            _nonempty(expected[r], f'{site}: the expected output at {r[:8]}')
+    for r in rr.DESCRIBED_REVISIONS:
         record = rr.described_rules(r)
+        _nonempty(records[r].get('inputs'), f'{site}: the recorded input at {r[:8]}')
         built = builder(copy.deepcopy(records[r]['inputs']))
+        if not isinstance(built, dict) or not (built.get('args') or built.get('kwargs')):
+            raise WitnessError(f'{site}: the builder gives no input at {r[:8]}')
         a, kw = list(built.get('args', ())), dict(built.get('kwargs', {}))
         raised = None
         try:
             # The upstream must be entered with this revision's registry record itself (the same object).
-            output, reached = _reached(up.__code__, rules_kwarg, record, lambda: fn(*a, **kw))
+            output, entries = _reached(up.__code__, rules_kwarg, record, lambda: fn(*a, **kw))
         except Exception as error:                       # noqa: BLE001 - the consequence under test
-            reached, raised = getattr(error, '__witness_reached__', False), error
-        if not reached:
+            entries, raised = getattr(error, '__witness_entries__', []), error
+        # Every entry into the upstream on this path received this revision's record, and there was at least one.
+        if not entries or not all(ok for _, ok in entries):
             raise WitnessError(f'{site}: at {r[:8]} the site path does not reach {upstream_callable} with that '
-                               f'revision\'s record')
+                               f'revision\'s record on every call')
         if refusals[r] is not None:
-            # Only a refusal raised inside the upstream qualifies; the upstream's refusal ends the site's path here.
+            # Only a refusal raised inside the upstream qualifies, by the very invocation observed entering with this
+            # revision's record; the upstream's refusal ends the site's path here.
             if raised is None:
                 raise WitnessError(f'{site}: at {r[:8]} the path returns, expected the upstream\'s refusal')
+            frame = _refusing_frame(raised, up.__code__)
+            if frame is None or not any(f is frame and ok for f, ok in entries):
+                raise WitnessError(f'{site}: at {r[:8]} the refusal was not raised by an upstream call that received '
+                                   f'this revision\'s record') from raised
             _check_refusal(site, r, raised, refusals[r], up.__code__)
         elif raised is not None:
             raise WitnessError(f'{site}: at {r[:8]} the path raises {type(raised).__name__}: {raised}, where a '
                                f'value is expected') from raised
         else:
             got = viewer(output)                         # the view runs outside the production call
-            if not _same(got, expected[r]):
+            _nonempty(got, f'{site}: the site\'s output at {r[:8]}')
+            if not same(got, expected[r], f'{site}: the site\'s output at {r[:8]}'):
                 raise WitnessError(f'{site}: at {r[:8]} the site gives {got!r}, expected {expected[r]!r}')
 
 
@@ -634,7 +945,7 @@ def _check_refusal(site, revision, error, refusal, code):
     if not _raised_in(error, code):
         raise WitnessError(f'{site}: at {revision[:8]} the refusal {type(error).__name__}: {error} was not raised by '
                            f'the upstream') from error
-    if type(error) is not error_type or str(error) != reason:
+    if type(error) is not error_type or not same(str(error) or None, reason, f'{site}: the refusal reason'):
         raise WitnessError(f'{site}: at {revision[:8]} the path raises {type(error).__name__}: {error}, expected '
                            f'{error_type.__name__}: {reason}') from error
 
@@ -653,9 +964,13 @@ def _wire(site, callable, upstream, upstream_callable, field, decision, view, ex
         raise WitnessError(f'{site}: the decision slot {decision!r} conflicts with the fixed arguments')
     if type(decision) not in (str, int):
         raise WitnessError(f'{site}: the decision slot is an argument name or index')
-    if set(expected) != set(rr.DESCRIBED_REVISIONS) or _same(*(expected[r] for r in rr.DESCRIBED_REVISIONS)):
+    if set(expected) != set(rr.DESCRIBED_REVISIONS) or same(*(expected[r] for r in rr.DESCRIBED_REVISIONS),
+                                                             where=f'{site}: the expected outputs'):
         raise WitnessError(f'{site}: expected outputs must give both revisions, and they must differ')
     refusals = {r: _refusal_expected(expected[r]) for r in rr.DESCRIBED_REVISIONS}
+    for r in rr.DESCRIBED_REVISIONS:
+        if refusals[r] is None:
+            _nonempty(expected[r], f'{site}: the expected output at {r[:8]}')
     if any(refusals.values()):
         from tests import replay_rule_enrolment as table
         if (field, site) not in tuple(getattr(table, 'RAISING_WIRE_ROWS', ())):
@@ -684,14 +999,19 @@ def _wire(site, callable, upstream, upstream_callable, field, decision, view, ex
             a.insert(decision, made)
         else:
             kw[decision] = made
-        observed[r] = ('value', made, viewer(fn(*a, **kw)))
+        got = viewer(fn(*a, **kw))
+        _nonempty(got, f'{site}: the site\'s output at {r[:8]}')
+        observed[r] = ('value', made, got)
     values = [observed[r][1] for r in rr.DESCRIBED_REVISIONS if observed[r][0] == 'value']
-    if len(values) == 2 and _same(*values):
+    if len(values) == 2 and same(*values, where=f'{upstream}: the upstream decisions'):
         raise WitnessError(f'{upstream}: the upstream decision does not change with the rule')
     for r in rr.DESCRIBED_REVISIONS:
         kind, made, got = observed[r]
-        if kind == 'value' and not _same(got, expected[r]):
+        if kind == 'value' and not same(got, expected[r], f'{site}: the site\'s output at {r[:8]}'):
             raise WitnessError(f'{site}: with the {r[:8]} decision the site gives {got!r}, expected {expected[r]!r}')
+    outputs = [observed[r][2] for r in rr.DESCRIBED_REVISIONS if observed[r][0] == 'value']
+    if len(outputs) == 2 and same(*outputs, where=f'{site}: the site\'s outputs'):
+        raise WitnessError(f'{site}: the site gives the same output at both revisions')
 
 
 def _refusal_expected(value):
@@ -717,8 +1037,9 @@ def _flatten(suite):
             yield item
 
 
-def registered_witnesses(test_ids):
-    """{test id: (kind, key)} for the given ids that are decorated witnesses (read from the test objects)."""
+def _discover(test_ids):
+    """{test id: (wrapper, marker)} for the given ids whose method is a wrapper the decorators made, with the marker
+    recorded when that wrapper was made."""
     import unittest
     out = {}
     for test_id in test_ids:
@@ -729,9 +1050,17 @@ def registered_witnesses(test_ids):
         for test in _flatten(suite):
             method = getattr(test, test._testMethodName, None)
             function = getattr(method, '__func__', method)
-            if any(function is wrapper for wrapper in _WRAPPERS):
-                out[test.id()] = function.__witness__
+            for wrapper, marker in _WRAPPERS:
+                if function is wrapper:
+                    out[test.id()] = (wrapper, marker)
+                    break
     return out
+
+
+def registered_witnesses(test_ids):
+    """{test id: (kind, key)} for the given ids that are decorated witnesses; the marker is the one recorded when
+    the wrapper was made."""
+    return {test_id: marker for test_id, (_, marker) in _discover(test_ids).items()}
 
 
 def run_roster(test_ids):
@@ -742,9 +1071,10 @@ def run_roster(test_ids):
     problems = {}
     if len(set(listed)) != len(listed):
         problems['duplicates'] = sorted({t for t in listed if listed.count(t) > 1})
-    discovered = registered_witnesses(sorted(set(listed)))
-    for test_id in discovered:
-        EXECUTED.discard(test_id)
+    found = _discover(sorted(set(listed)))
+    discovered = {test_id: marker for test_id, (_, marker) in found.items()}
+    for entry in [e for e in EXECUTED if e[0] in found]:
+        EXECUTED.discard(entry)
     suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromName(t) for t in sorted(discovered))
     result = unittest.TestResult()
     suite.run(result)
@@ -758,7 +1088,8 @@ def run_roster(test_ids):
     for label in ('failures', 'errors', 'skipped', 'expected_failures'):
         bad |= set(problems.get(label, {}))
     bad |= set(problems.get('unexpected_successes', ()))
-    succeeded = {t for t in discovered if t in EXECUTED and t not in bad}
+    # Credit only when the very wrapper discovered for an id completed for that id in this run.
+    succeeded = {t for t, (wrapper, _) in found.items() if (t, wrapper) in EXECUTED and t not in bad}
     return discovered, succeeded, problems
 
 
