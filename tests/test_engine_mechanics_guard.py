@@ -301,6 +301,48 @@ class GuardCoreAndRule9bTests(unittest.TestCase):
         d_float = mg._table_content_digest({'nested': {'x': 1.0}}, context='2b')
         self.assertEqual(len({d_int, d_bool, d_float}), 3)
 
+    def test_unregistered_nonempty_source_hash_refused_by_helper_and_both_builders(self):
+        """Finding 2: name_of_source_hash returns None for an unknown non-empty hash;
+        require_engine_belief_source, compile_admitted_tables, and compile_admitted_observation_tables
+        must all refuse it with EngineMechanicsMismatch."""
+        from typing import NamedTuple
+        from gpu_engine import engine_device_observation, transition
+        from gpu_engine.mechanics_guard import (
+            compile_admitted_observation_tables,
+            compile_admitted_tables,
+            require_engine_belief_source,
+        )
+
+        class _Eng(NamedTuple):
+            tag: int
+
+        class _Obs(NamedTuple):
+            tag: int
+
+        dec_meta = {'source_commit_label': DEC_REV}
+        ss.write_declaration(dec_meta, DEC_SOURCE)
+        mr.write_declaration(dec_meta, DEC_REV)
+        dec_cat = NS(source=NS(source_hash=ss.lineage(DEC_SOURCE).source_hash))
+        with (mock.patch.object(transition, 'tables_from_metadata', return_value=_Eng(202)),
+              mock.patch.object(engine_device_observation, 'compile_tables', return_value=_Obs(202))):
+            admitted_eng, _ = compile_admitted_tables(dec_meta, dec_cat, declared=DEC_REV, context='f2-setup')
+
+        for bad_hash in ('unregistered', 'a' * 64, 'probe-custom-0123456789abcdef'):
+            bad_src = NS(metadata=NS(source_hash=bad_hash), source_hash=bad_hash)
+            bad_cat = NS(source=bad_src)
+            with self.subTest(source_hash=bad_hash):
+                with self.assertRaises(EngineMechanicsMismatch):
+                    require_engine_belief_source(bad_src, context='f2-helper')
+                with (mock.patch.object(transition, 'tables_from_metadata',
+                                        side_effect=AssertionError('must refuse before compiling')),
+                      self.assertRaises(EngineMechanicsMismatch)):
+                    compile_admitted_tables(dec_meta, bad_cat, source=bad_src, declared=DEC_REV, context='f2-both')
+                with (mock.patch.object(engine_device_observation, 'compile_tables',
+                                        side_effect=AssertionError('must refuse before compiling')),
+                      self.assertRaises(EngineMechanicsMismatch)):
+                    compile_admitted_observation_tables(
+                        dec_meta, bad_cat, engine_tables=admitted_eng, declared=DEC_REV, context='f2-obs')
+
     def test_placeholder_fixture_exact_type_refusal_before_revision_read(self):
         with _fake_fixture_module() as (RegressionFixtureWorld, RegressionPrepared):
             fw = RegressionFixtureWorld()
@@ -539,6 +581,109 @@ class ArchiveAndPositiveAdmissionContainmentTests(unittest.TestCase):
                 good_meta, good_catalog, engine_tables=good_prepared.engine_tables,
                 declared=DEC_REV, context='pos-obs2')
         self.assertEqual(require_admitted_tables(good_prepared.engine_tables, admitted_obs2, context='pos-obs2'), DEC_REV)
+
+    def test_scalar_and_length_one_vector_table_digests_differ_both_ways(self):
+        """Finding 3: a rank-0 scalar () and a rank-1 length-1 vector (1,) must never collide
+        in _table_content_digest, require_admitted_tables, or require_admitted_prepared."""
+        from typing import NamedTuple
+        import numpy as np
+        from gpu_engine import engine_device_observation, transition
+        from gpu_engine.mechanics_guard import _table_content_digest, compile_admitted_tables, require_admitted_tables
+
+        class _Arr(NamedTuple):
+            leaf: object
+
+        dec_meta = {'source_commit_label': DEC_REV, 'pool_seed': 303}
+        ss.write_declaration(dec_meta, DEC_SOURCE)
+        mr.write_declaration(dec_meta, DEC_REV)
+        dec_cat = NS(source=NS(source_hash=ss.lineage(DEC_SOURCE).source_hash))
+
+        scalar = np.array(7, dtype=np.int32)          # shape ()
+        vec1 = np.array([7], dtype=np.int32)          # shape (1,)
+        self.assertEqual(scalar.shape, ())
+        self.assertEqual(vec1.shape, (1,))
+        self.assertNotEqual(
+            _table_content_digest(_Arr(scalar), context='f3-s'),
+            _table_content_digest(_Arr(vec1), context='f3-v'),
+        )
+
+        # Direction 1: admitted scalar () replaced with length-1 vector (1,) -> refused
+        with (mock.patch.object(transition, 'tables_from_metadata', return_value=_Arr(scalar)),
+              mock.patch.object(engine_device_observation, 'compile_tables', return_value=_Arr(np.bool_(True)))):
+            eng_s, obs_s = compile_admitted_tables(dec_meta, dec_cat, declared=DEC_REV, context='f3-d1')
+        self.assertEqual(require_admitted_tables(eng_s, obs_s, context='f3-d1-ok'), DEC_REV)
+        with self.assertRaises(EngineMechanicsMismatch):
+            require_admitted_tables(_Arr(vec1), obs_s, context='f3-d1-eng')
+        with self.assertRaises(EngineMechanicsMismatch):
+            require_admitted_tables(eng_s, _Arr(np.array([True], dtype=np.bool_)), context='f3-d1-obs')
+
+        # Direction 2: admitted length-1 vector (1,) replaced with scalar () -> refused
+        with (mock.patch.object(transition, 'tables_from_metadata', return_value=_Arr(vec1)),
+              mock.patch.object(engine_device_observation, 'compile_tables',
+                                return_value=_Arr(np.array([False], dtype=np.bool_)))):
+            eng_v, obs_v = compile_admitted_tables(dec_meta, dec_cat, declared=DEC_REV, context='f3-d2')
+        self.assertEqual(require_admitted_tables(eng_v, obs_v, context='f3-d2-ok'), DEC_REV)
+        with self.assertRaises(EngineMechanicsMismatch):
+            require_admitted_tables(_Arr(scalar), obs_v, context='f3-d2-eng')
+        with self.assertRaises(EngineMechanicsMismatch):
+            require_admitted_tables(eng_v, _Arr(np.bool_(False)), context='f3-d2-obs')
+
+    def test_second_legitimate_build_does_not_overwrite_first_metadata_admission(self):
+        """Finding 4: admitting build B with the same engine content digest under different metadata
+        must preserve build A's (engine_digest, metadata_sha256, revision) association."""
+        from typing import NamedTuple
+        from gpu_engine import engine_device_observation, transition
+        from gpu_engine.mechanics_guard import compile_admitted_observation_tables, compile_admitted_tables
+
+        class _Eng(NamedTuple):
+            tag: int
+
+        class _Obs(NamedTuple):
+            tag: int
+
+        meta_a = {'source_commit_label': DEC_REV, 'pool_seed': 401, 'team_count': 24}
+        meta_b = {'source_commit_label': DEC_REV, 'pool_seed': 402, 'team_count': 600}
+        for m in (meta_a, meta_b):
+            ss.write_declaration(m, DEC_SOURCE)
+            mr.write_declaration(m, DEC_REV)
+        dec_cat = NS(source=NS(source_hash=ss.lineage(DEC_SOURCE).source_hash))
+
+        with (mock.patch.object(transition, 'tables_from_metadata', side_effect=[_Eng(400), _Eng(400)]),
+              mock.patch.object(engine_device_observation, 'compile_tables', side_effect=[_Obs(401), _Obs(402)])):
+            eng_a, _ = compile_admitted_tables(meta_a, dec_cat, declared=DEC_REV, context='f4-a')
+            eng_b, _ = compile_admitted_tables(meta_b, dec_cat, declared=DEC_REV, context='f4-b')
+
+        with mock.patch.object(engine_device_observation, 'compile_tables', side_effect=[_Obs(403), _Obs(404)]):
+            obs_a2 = compile_admitted_observation_tables(
+                meta_a, dec_cat, engine_tables=eng_a, declared=DEC_REV, context='f4-a2')
+            obs_b2 = compile_admitted_observation_tables(
+                meta_b, dec_cat, engine_tables=eng_b, declared=DEC_REV, context='f4-b2')
+        self.assertEqual(require_admitted_tables(eng_a, obs_a2, context='f4-check-a'), DEC_REV)
+        self.assertEqual(require_admitted_tables(eng_b, obs_b2, context='f4-check-b'), DEC_REV)
+
+    def test_rewrapped_prepared_with_other_december_metadata_refused(self):
+        """Finding 6: _register_admitted_prepared binds the table pair to the exact canonical metadata
+        it was compiled for; rewrapping admitted tables into a Prepared with different December
+        metadata is refused by both _register_admitted_prepared and require_admitted_prepared."""
+        from gpu_engine.mechanics_guard import _canonical_sha256, _register_admitted_prepared
+        good_prepared, _, _, _, _ = _make_admitted_dec_prepared(tag=601)
+        other_meta = {'source_commit_label': DEC_REV, 'pool_seed': 602, 'team_count': 999}
+        ss.write_declaration(other_meta, DEC_SOURCE)
+        mr.write_declaration(other_meta, DEC_REV)
+        other_binding = dict(
+            source_commit='0' * 40,
+            public_source_sha256=good_prepared.source.metadata.source_hash,
+            pool_metadata_sha256=_canonical_sha256(other_meta),
+        )
+        rewrapped = replace(
+            good_prepared,
+            metadata_json=json.dumps(other_meta, sort_keys=True),
+            source_binding_json=json.dumps(other_binding, sort_keys=True, separators=(',', ':')),
+        )
+        with self.assertRaises(EngineMechanicsMismatch):
+            _register_admitted_prepared(rewrapped, metadata=other_meta, declared=DEC_REV, context='f6-rewrap')
+        with self.assertRaises(EngineMechanicsMismatch):
+            require_admitted_prepared(rewrapped, context='f6-require')
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -1445,6 +1590,23 @@ class ProtocolPlayNotRefusedTests(unittest.TestCase):
             finally:
                 env.close()
 
+    def test_april_champion_owning_service_factory_requires_no_december_declaration(self):
+        """Captain's Ruling 5(c): loading and serving the April champion's owning-service factory
+        stays free of any December mechanics requirement."""
+        from pokezero.live_protocol_bridge import OwningActorFactory
+        champ = ActorContract.champion()
+        self.assertIsNone(champ.set_source)
+        self.assertIsNone(champ.mechanics_revision)
+        self.assertEqual(champ.showdown_revision, APRIL_REV)
+        for kind in ('jax-owning', 'python-owning'):
+            factory = OwningActorFactory(
+                contract=champ,
+                encoder_kind=kind,
+                backend_factory=lambda *a, **k: None,
+                policy_factory=lambda *a, **k: None,
+            )
+            self.assertEqual(factory.contract, champ)
+
     @unittest.skipUnless(DEC_ROOT and Path(DEC_ROOT).is_dir(), 'requires POKEZERO_SEARCH_TABLES_ROOT_24C80EEF (December)')
     def test_real_december_root_protocol_source_and_contract_not_refused(self):
         from pokezero.dex import load_showdown_dex_cached
@@ -1662,6 +1824,135 @@ class DeclaredEvalRunnerGuardTests(unittest.TestCase):
                     v2e._declared_prepare(object.__new__(World), {}, {})
                 with self.assertRaises(FixtureWorldNotAdmitted):
                     v2e._declared_actor(object.__new__(World), world, None, role='candidate')
+
+
+            # Finding 8: _candidate refuses non-shared compile when engine_tables is omitted (no direct fallback).
+            dec_decl = {'model': {}, 'self_moves': True}
+            ss.write_declaration(dec_decl, DEC_SOURCE)
+            mr.write_declaration(dec_decl, DEC_REV)
+            req = NS(run_directory=Path('/unit'), declaration_sha256='a' * 64, archive_path=Path('/unit/a.npz'),
+                     snapshot=NS(archive_sha256='a' * 64, checkpoint_sha256='b' * 64, model_sha256='c' * 64))
+            fake_model = NS(label_vocabulary=NS(sha256='d' * 64), metadata=lambda: {'m': 1})
+            dec_actor = {'self_moves': True}
+            ss.write_declaration(dec_actor, DEC_SOURCE)
+            mr.write_declaration(dec_actor, DEC_REV)
+            with (mock.patch('pokezero.v5_deferred_evaluation.read_evaluation_declaration', return_value=dec_decl),
+                  mock.patch('pokezero.v5_model.V5ModelConfig.from_metadata', return_value=fake_model),
+                  mock.patch('pokezero.v5_phasec.category_binding', return_value='e' * 64),
+                  mock.patch('pokezero.v5_run._sha', return_value='c' * 64),
+                  mock.patch.object(mg, 'load_engine_v5_model', return_value=({}, fake_model, dec_actor)),
+                  self.assertRaises(EngineMechanicsMismatch)):
+                v2e._candidate(req, object(), dec_meta, lambda c: dec_cat, champion_tables=None, engine_tables=None)
+
+    def test_declared_prepare_runs_real_compile_encoder_signature_and_refuses_april_catalog(self):
+        """Finding 1: drive _declared_prepare and _compile_declared_tables end to end with the REAL
+        unmocked v4_encoder.compile_encoder (passing simulator_revision=mechanics unconditionally),
+        asserting catalog.moves.device.rules.revision == ENGINE_MECHANICS_REVISION and a champion-revision
+        catalog is refused by name in engine_device_belief.compile_tables."""
+        from types import MappingProxyType
+        from typing import NamedTuple
+        from gpu_engine import (
+            engine_device_belief,
+            engine_device_observation,
+            public_belief,
+            transition,
+            v2_engine_eval_runner as v2e,
+            v2_engine_evaluation_device as device,
+            v4_encoder,
+        )
+        from pokezero import declared_binding, v5_phasec as phase, v5_worker as worker
+        from pokezero.live_protocol_actor import _vocab_sha
+        from test_gpu_engine_v4_encoder import V4EncoderTests
+
+        class _Eng(NamedTuple):
+            tag: int
+
+        class _Obs(NamedTuple):
+            belief: int
+
+        V4EncoderTests.setUpClass()
+        enc_fixture = V4EncoderTests()
+        unit_vocab = enc_fixture.vocab
+        real_lin = ss.lineage(DEC_SOURCE)
+        unit_compiled_src = replace(enc_fixture.source, source_hash=real_lin.source_hash)
+        unit_raw_src = NS(metadata=NS(source_hash=real_lin.source_hash))
+        unit_dex = enc_fixture.inputdex
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            node_path = root / 'node'
+            node_path.write_bytes(b'unit-node')
+            node_sha = hashlib.sha256(b'unit-node').hexdigest()
+
+            def _write_art(name, doc):
+                p = root / name
+                raw = json.dumps(doc, sort_keys=True).encode('utf-8')
+                p.write_bytes(raw)
+                return {'path': str(p), 'sha256': hashlib.sha256(raw).hexdigest()}
+
+            vocab_doc = {'tokens': list(unit_vocab.tokens), 'oov_buckets': unit_vocab.oov_buckets,
+                         'aliases': dict(unit_vocab.aliases)}
+            vocab_art = _write_art('vocab.json', vocab_doc)
+            meta_doc = {'source_commit_label': DEC_REV, 'compiled_tree': {'sha256': 'f' * 64}}
+            ss.write_declaration(meta_doc, DEC_SOURCE)
+            mr.write_declaration(meta_doc, DEC_REV)
+            meta_art = _write_art('meta.json', meta_doc)
+            runtime_doc = {
+                'showdown': {'root': str(root), 'commit': DEC_REV, 'compiled_tree_sha256': 'f' * 64,
+                             'node': {'path': str(node_path), 'sha256': node_sha}},
+                'category_vocabulary': vocab_art,
+            }
+            runtime_art = _write_art('runtime.json', runtime_doc)
+            expected = {
+                'set_source': DEC_SOURCE,
+                'mechanics_revision': DEC_REV,
+                'compiled_tree_sha256': 'f' * 64,
+                'category_vocabulary_sha256': real_lin.category_vocabulary_sha256,
+                'category_vocabulary_binding': phase.category_binding(unit_vocab),
+                'category_vocab_size': unit_vocab.size,
+            }
+            config = {'runtime': runtime_art, 'constructor_metadata': meta_art}
+
+            seen_catalogs = []
+            real_compile_encoder = v4_encoder.compile_encoder
+
+            def spy_compile_encoder(*args, **kwargs):
+                cat = real_compile_encoder(*args, **kwargs)
+                seen_catalogs.append(cat)
+                return cat
+
+            with (mock.patch.object(mr, 'DECLARABLE', (DEC_REV,)),
+                  mock.patch('pokezero.live_protocol_actor._vocab_sha', return_value=real_lin.category_vocabulary_sha256),
+                  mock.patch.object(declared_binding, 'verify_mechanics_checkout', return_value=NS(revision=DEC_REV)),
+                  mock.patch.object(v2e, '_verify_world', return_value=({'rev': DEC_REV}, NS(model='unit'))),
+                  mock.patch.object(worker, 'declared_tables', return_value=NS(world=NS(source=unit_raw_src))),
+                  mock.patch.object(public_belief, 'compile_source', return_value=unit_compiled_src),
+                  mock.patch.object(declared_binding, 'checked_dex', return_value=unit_dex),
+                  mock.patch.object(v2e, '_world_identity', return_value={'world': 'unit-dec'}),
+                  mock.patch.object(v4_encoder, 'compile_encoder', side_effect=spy_compile_encoder),
+                  mock.patch.object(transition, 'tables_from_metadata', return_value=_Eng(1001)),
+                  mock.patch.object(engine_device_observation, 'compile_tables', side_effect=[_Obs(1), _Obs(2)])):
+                world = v2e._declared_prepare(config, expected, {})
+                cand_tables = v2e._compile_declared_tables(world, world.contract)
+
+            self.assertEqual(len(seen_catalogs), 2)
+            for cat in seen_catalogs:
+                self.assertEqual(cat.moves.device.rules.revision, DEC_REV)
+            batch = device.make_batch(world.engine, cand_tables, object(), lambda *a: None, max_requests=4)
+            self.assertTrue(callable(batch))
+
+            # Negative control: a catalog compiled at the April champion revision refuses by name in
+            # engine_device_belief.compile_tables (which binds the engine's December world).
+            april_cat = real_compile_encoder(
+                world.belief, unit_dex, unit_vocab,
+                simulator_revision=APRIL_REV,
+                checkpoint_sha256=world.contract.checkpoint_sha256,
+                feature_masks=world.contract.encoder_masks(),
+            )
+            self.assertEqual(april_cat.moves.device.rules.revision, APRIL_REV)
+            with self.assertRaises(ValueError) as caught:
+                engine_device_belief.compile_tables(meta_doc, catalog=april_cat)
+            self.assertIn(APRIL_REV, str(caught.exception))
 
 
 if __name__ == '__main__':

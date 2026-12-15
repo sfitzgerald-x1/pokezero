@@ -325,7 +325,12 @@ def verify_mechanics_checkout(runtime,contract,*,context='runtime'):
 
 
 def prepare_runtime(inputs):
-    """Original training wrapper; compilation is shared with nontraining capture."""
+    """Retired legacy retained-FULL training wrapper on the December GPU tree.
+
+    The GPU engine implements December mechanics only: undeclared April runs fail with
+    EngineMechanicsMismatch (run April-world work from its frozen tree), and declared December
+    runs collect via prepare_device_runtime.
+    """
     from gpu_engine.mechanics_guard import refuse_regression_fixture_world, require_engine_mechanics_revision
     refuse_regression_fixture_world(inputs, getattr(inputs, 'plan', None), context='v5_worker.prepare_runtime')
     require_engine_mechanics_revision(getattr(inputs.plan,'mechanics_revision',None), context='v5_worker.prepare_runtime')

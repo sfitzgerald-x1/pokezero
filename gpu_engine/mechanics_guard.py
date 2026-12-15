@@ -22,6 +22,20 @@ All mechanics-revision reads delegate exclusively to the declared accessors:
 
 Generic numerical kernels (``transition.step_with_public``, ``engine_device_observation.encode``)
 carry no fixture flag and no contract comparison: enforcement lives at host admission.
+
+Scope and named gaps:
+- The GPU engine implements December mechanics (``ENGINE_MECHANICS_REVISION``) only; April-world
+  GPU work runs from its frozen April tree. Loading and serving existing model files and the April
+  champion's owning-service factory (``v5_live_protocol.load_factory``, ``v5_model.load``,
+  ``live_protocol_bridge.OwningActorFactory``, ``live_protocol_actor.JaxBackend`` / ``PythonBackend``)
+  remain unchanged with no December requirement.
+- Named gap (construction-time admission): admission is verified at host construction
+  (``RefillCollector.__init__``, ``make_batch``, ``Search.__init__``, etc.); trusted in-process
+  callers own post-construction immutability of retained collector/evaluator attributes and
+  matching ``champion_opponent`` tables with ``make_batch``'s ``opponent_tables``.
+- Named gap (retired offline probe): ``gpu_engine/device_d_cost.py`` is a retired offline arm-D
+  diagnostic probe on the December tree (its ``v5_device_teacher.Provider`` still guards table
+  construction, and the module is excluded from nightly runs).
 """
 from __future__ import annotations
 
@@ -56,7 +70,7 @@ _FIXTURE_TYPE_NAMES: tuple[str, ...] = ('RegressionFixtureWorld', 'RegressionPre
 
 class _TablePairRecord(NamedTuple):
     mechanics_revision: str
-    set_source: str | None
+    set_source: str
     source_hash: str
     metadata_sha256: str
     engine_digest: str
@@ -71,11 +85,12 @@ class _EngineTableRecord(NamedTuple):
 
 class _PreparedAdmissionRecord(NamedTuple):
     mechanics_revision: str
-    set_source: str | None
+    set_source: str
     source_hash: str
     catalog_id: int
     pool_sha256: str
     metadata_sha256: str
+    canonical_metadata_sha256: str
     source_binding_sha256: str
     category_sha256: str
     category_size: int
@@ -84,10 +99,12 @@ class _PreparedAdmissionRecord(NamedTuple):
 
 
 _ADMISSION_LOCK = threading.RLock()
-# Private write-once content-digest registries populated ONLY by compile_admitted_tables /
-# compile_admitted_observation_tables / _register_admitted_prepared.
-_ADMITTED_ENGINE_TABLES: dict[str, _EngineTableRecord] = {}
-_ADMITTED_TABLE_PAIRS: dict[tuple[str, str], _TablePairRecord] = {}
+# Private write-once multi-association content-digest registries populated ONLY by
+# compile_admitted_tables / compile_admitted_observation_tables / _register_admitted_prepared.
+# Keyed by full verified association so a second legitimate build with the same engine or pair
+# content digest under different metadata never overwrites an earlier verified association.
+_ADMITTED_ENGINE_TABLES: dict[tuple[str, str, str], _EngineTableRecord] = {}
+_ADMITTED_TABLE_PAIRS: dict[tuple[str, str], dict[tuple[str, str, str], _TablePairRecord]] = {}
 _ADMITTED_PREPARED: dict[int, tuple[weakref.ReferenceType, _PreparedAdmissionRecord]] = {}
 
 
@@ -179,7 +196,9 @@ def _table_content_digest(value: Any, *, context: str) -> str:
         is_jax_array = jax is not None and isinstance(node, jax.Array)
         if is_jax_array or isinstance(node, (np.ndarray, np.generic)):
             host = jax.device_get(node) if is_jax_array else node
-            arr = np.ascontiguousarray(np.asarray(host))
+            # Preserve exact rank (rank-0 scalars stay shape (); np.ascontiguousarray would
+            # promote rank-0 to shape (1,) and collide scalars with length-1 vectors).
+            arr = np.array(host, order='C', copy=True)
             header = f'{path}:{arr.dtype.str}:{arr.dtype}:{arr.shape}'.encode()
             write(b'A', header)
             write(b'D', arr.tobytes())
@@ -232,9 +251,9 @@ def require_engine_mechanics_revision(revision: Any, *, context: str) -> str:
     from pokezero.mechanics_revision import MechanicsRevisionError, check, describe
     if revision is None:
         raise EngineMechanicsMismatch(
-            f'{context}: GPU engine implements mechanics revision {expected}, '
+            f'{context}: GPU engine implements December mechanics revision {expected} only, '
             f'but received an undeclared mechanics revision ({describe(None)}); '
-            f'undeclared contracts cannot run on the December engine')
+            f'April-world work runs from its frozen tree')
     if type(revision) is not str:
         raise EngineMechanicsMismatch(
             f'{context}: GPU engine implements mechanics revision {expected}, '
@@ -335,11 +354,12 @@ def _source_hash_of(source: Any, *, context: str) -> str:
     return source_hash
 
 
-def require_engine_belief_source(source: Any, *, context: str) -> tuple[str | None, str]:
-    """Refuse the April champion belief set source on the December GPU engine (no mixed case).
+def require_engine_belief_source(source: Any, *, context: str) -> tuple[str, str]:
+    """Require a registered declared non-April belief set source on the December GPU engine.
 
-    Returns ``(set_source_name, source_hash)`` where ``set_source_name`` is resolved through
-    ``pokezero.set_source.name_of_source_hash``.
+    Resolves ``source_hash`` via ``pokezero.set_source.name_of_source_hash`` and refuses both
+    the April champion hash and any unregistered/unresolved hash (where ``name_of_source_hash``
+    returns ``None``). Returns ``(set_source_name, source_hash)``.
     """
     refuse_regression_fixture_world(source, context=context)
     from pokezero.live_protocol_actor import ActorContract
@@ -348,11 +368,15 @@ def require_engine_belief_source(source: Any, *, context: str) -> tuple[str | No
     if source_hash == ActorContract.champion().belief_set_source_hash:
         raise EngineMechanicsMismatch(
             f'{context}: April champion belief set source ({source_hash}) cannot run on '
-            f'GPU engine mechanics revision {_engine_pin()}')
+            f'GPU engine mechanics revision {_engine_pin()}; April-world work runs from its frozen tree')
     try:
         set_source = name_of_source_hash(source_hash)
     except SetSourceError as exc:
         raise EngineMechanicsMismatch(f'{context}: {exc}') from exc
+    if type(set_source) is not str or not set_source:
+        raise EngineMechanicsMismatch(
+            f'{context}: unregistered belief set source ({source_hash!r}) is not admitted on '
+            f'GPU engine mechanics revision {_engine_pin()}')
     return set_source, source_hash
 
 
@@ -380,11 +404,18 @@ def compile_admitted_tables(metadata: Any, catalog: Any, *, context: str, source
     engine_digest = _table_content_digest(engine_tables, context=context)
     obs_digest = _table_content_digest(observation_tables, context=context)
     with _ADMISSION_LOCK:
-        _ADMITTED_ENGINE_TABLES[engine_digest] = _EngineTableRecord(
-            mechanics_revision=rev, metadata_sha256=metadata_sha, engine_digest=engine_digest)
-        _ADMITTED_TABLE_PAIRS[(engine_digest, obs_digest)] = _TablePairRecord(
-            mechanics_revision=rev, set_source=set_source, source_hash=source_hash,
-            metadata_sha256=metadata_sha, engine_digest=engine_digest, observation_digest=obs_digest)
+        _ADMITTED_ENGINE_TABLES.setdefault(
+            (engine_digest, metadata_sha, rev),
+            _EngineTableRecord(mechanics_revision=rev, metadata_sha256=metadata_sha, engine_digest=engine_digest),
+        )
+        pair_bucket = _ADMITTED_TABLE_PAIRS.setdefault((engine_digest, obs_digest), {})
+        pair_bucket.setdefault(
+            (metadata_sha, source_hash, rev),
+            _TablePairRecord(
+                mechanics_revision=rev, set_source=set_source, source_hash=source_hash,
+                metadata_sha256=metadata_sha, engine_digest=engine_digest, observation_digest=obs_digest,
+            ),
+        )
     return engine_tables, observation_tables
 
 
@@ -398,24 +429,29 @@ def compile_admitted_observation_tables(metadata: Any, catalog: Any, *, engine_t
     metadata_sha = _canonical_sha256(metadata)
     engine_digest = _table_content_digest(engine_tables, context=context)
     with _ADMISSION_LOCK:
-        engine_rec = _ADMITTED_ENGINE_TABLES.get(engine_digest)
-    if (engine_rec is None or engine_rec.mechanics_revision != rev
-            or engine_rec.metadata_sha256 != metadata_sha):
+        engine_rec = _ADMITTED_ENGINE_TABLES.get((engine_digest, metadata_sha, rev))
+    if engine_rec is None:
         raise EngineMechanicsMismatch(
             f'{context}: engine_tables lack ordinary December admission for this metadata')
     from . import engine_device_observation
     observation_tables = engine_device_observation.compile_tables(metadata, catalog=catalog)
     obs_digest = _table_content_digest(observation_tables, context=context)
     with _ADMISSION_LOCK:
-        _ADMITTED_TABLE_PAIRS[(engine_digest, obs_digest)] = _TablePairRecord(
-            mechanics_revision=rev, set_source=set_source, source_hash=source_hash,
-            metadata_sha256=metadata_sha, engine_digest=engine_digest, observation_digest=obs_digest)
+        pair_bucket = _ADMITTED_TABLE_PAIRS.setdefault((engine_digest, obs_digest), {})
+        pair_bucket.setdefault(
+            (metadata_sha, source_hash, rev),
+            _TablePairRecord(
+                mechanics_revision=rev, set_source=set_source, source_hash=source_hash,
+                metadata_sha256=metadata_sha, engine_digest=engine_digest, observation_digest=obs_digest,
+            ),
+        )
     return observation_tables
 
 
 def _register_admitted_prepared(prepared: Any, *, metadata: Mapping, context: str, declared: Any = None):
     """Module-internal registration called solely by ``v5_device_backend.prepare`` after
-    ``compile_admitted_tables`` succeeds."""
+    ``compile_admitted_tables`` succeeds. Binds the table pair to the exact canonical metadata
+    and source binding it was compiled for, refusing any rewrapped ``Prepared``."""
     refuse_regression_fixture_world(prepared, metadata, declared, context=context)
     from .v5_device_backend import Prepared
     if type(prepared) is not Prepared:
@@ -425,12 +461,35 @@ def _register_admitted_prepared(prepared: Any, *, metadata: Mapping, context: st
     cat_set, cat_hash = require_engine_belief_source(getattr(prepared.catalog, 'source', None), context=context)
     if cat_hash != source_hash or cat_set != set_source:
         raise EngineMechanicsMismatch(f'{context}: prepared catalog and source differ')
+    if (type(prepared.pool_sha256) is not str or type(prepared.metadata_json) is not str
+            or type(prepared.source_binding_json) is not str or type(prepared.category_sha256) is not str
+            or type(prepared.category_size) is not int):
+        raise EngineMechanicsMismatch(f'{context}: prepared carries malformed binding field types')
+    try:
+        prepared_meta = json.loads(prepared.metadata_json)
+        binding_doc = json.loads(prepared.source_binding_json)
+    except (ValueError, TypeError) as exc:
+        raise EngineMechanicsMismatch(f'{context}: malformed prepared metadata or source binding JSON') from exc
+    canonical_meta_sha = _canonical_sha256(metadata)
+    if _canonical_sha256(prepared_meta) != canonical_meta_sha:
+        raise EngineMechanicsMismatch(
+            f'{context}: prepared metadata_json differs from the compiled metadata')
+    if (type(binding_doc) is not dict
+            or binding_doc.get('public_source_sha256') != source_hash
+            or binding_doc.get('pool_metadata_sha256') != canonical_meta_sha):
+        raise EngineMechanicsMismatch(
+            f'{context}: prepared source_binding_json does not match the compiled source and metadata')
+    cat_vocab = getattr(prepared.catalog, 'vocabulary', None)
+    if cat_vocab is not None and getattr(cat_vocab, 'size', None) != prepared.category_size:
+        raise EngineMechanicsMismatch(f'{context}: prepared category_size differs from catalog vocabulary')
     engine_digest = _table_content_digest(prepared.engine_tables, context=context)
     obs_digest = _table_content_digest(prepared.observation_tables, context=context)
     with _ADMISSION_LOCK:
-        pair = _ADMITTED_TABLE_PAIRS.get((engine_digest, obs_digest))
-    if pair is None or pair.mechanics_revision != rev or pair.source_hash != source_hash:
-        raise EngineMechanicsMismatch(f'{context}: prepared tables lack ordinary December admission')
+        pair_bucket = _ADMITTED_TABLE_PAIRS.get((engine_digest, obs_digest))
+        pair = None if pair_bucket is None else pair_bucket.get((canonical_meta_sha, source_hash, rev))
+    if pair is None or pair.set_source != set_source:
+        raise EngineMechanicsMismatch(
+            f'{context}: prepared tables were not ordinarily admitted for this exact metadata and source')
     record = _PreparedAdmissionRecord(
         mechanics_revision=rev,
         set_source=set_source,
@@ -438,6 +497,7 @@ def _register_admitted_prepared(prepared: Any, *, metadata: Mapping, context: st
         catalog_id=id(prepared.catalog),
         pool_sha256=prepared.pool_sha256,
         metadata_sha256=hashlib.sha256(prepared.metadata_json.encode()).hexdigest(),
+        canonical_metadata_sha256=canonical_meta_sha,
         source_binding_sha256=hashlib.sha256(prepared.source_binding_json.encode()).hexdigest(),
         category_sha256=prepared.category_sha256,
         category_size=prepared.category_size,
@@ -454,6 +514,9 @@ def _register_admitted_prepared(prepared: Any, *, metadata: Mapping, context: st
 
     ref = weakref.ref(prepared, _cleanup)
     with _ADMISSION_LOCK:
+        existing = _ADMITTED_PREPARED.get(key)
+        if existing is not None and existing[0]() is prepared and existing[1] != record:
+            raise EngineMechanicsMismatch(f'{context}: Prepared already registered with different admission bindings')
         _ADMITTED_PREPARED[key] = (ref, record)
     return prepared
 
@@ -520,6 +583,8 @@ def require_admitted_prepared(prepared: Any, *, context: str) -> str:
     except (ValueError, TypeError) as exc:
         raise EngineMechanicsMismatch(f'{context}: malformed Prepared metadata_json') from exc
     require_pool_engine_mechanics(parsed_meta, context=context)
+    if _canonical_sha256(parsed_meta) != record.canonical_metadata_sha256:
+        raise EngineMechanicsMismatch(f'{context}: Prepared metadata differs from its ordinary December admission')
     engine_digest = _table_content_digest(engine_tables, context=context)
     obs_digest = _table_content_digest(observation_tables, context=context)
     if engine_digest != record.engine_digest or obs_digest != record.observation_digest:
@@ -527,8 +592,10 @@ def require_admitted_prepared(prepared: Any, *, context: str) -> str:
             f'{context}: Prepared engine or observation tables were substituted or mutated '
             f'under a retained binding')
     with _ADMISSION_LOCK:
-        pair = _ADMITTED_TABLE_PAIRS.get((engine_digest, obs_digest))
-    if pair is None or pair.mechanics_revision != expected:
+        pair_bucket = _ADMITTED_TABLE_PAIRS.get((engine_digest, obs_digest))
+        pair = (None if pair_bucket is None else pair_bucket.get(
+            (record.canonical_metadata_sha256, record.source_hash, expected)))
+    if pair is None or pair.set_source != record.set_source:
         raise EngineMechanicsMismatch(
             f'{context}: Prepared table pair is not ordinarily admitted for {expected}')
     return expected
@@ -542,8 +609,9 @@ def require_admitted_tables(engine_tables: Any, observation_tables: Any, *, cont
     engine_digest = _table_content_digest(engine_tables, context=context)
     obs_digest = _table_content_digest(observation_tables, context=context)
     with _ADMISSION_LOCK:
-        pair = _ADMITTED_TABLE_PAIRS.get((engine_digest, obs_digest))
-    if pair is None or pair.mechanics_revision != expected:
+        pair_bucket = _ADMITTED_TABLE_PAIRS.get((engine_digest, obs_digest))
+        admitted = pair_bucket is not None and any(rec.mechanics_revision == expected for rec in pair_bucket.values())
+    if not admitted:
         raise EngineMechanicsMismatch(
             f'{context}: raw (engine_tables, observation_tables) pair lacks ordinary December '
             f'admission for mechanics revision {expected}')

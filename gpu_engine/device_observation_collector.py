@@ -251,7 +251,12 @@ class Runtime:
 
 
 def prepare(plan):
-    """One startup compiler/factory, no battle/model construction here."""
+    """Retired April-champion parity collector on the December GPU tree.
+
+    Binds the April CHAMPION_CONTRACT vocabulary/source and therefore refuses execution against
+    the December GPU engine with EngineMechanicsMismatch; run April parity collection from its
+    frozen tree.
+    """
     from .mechanics_guard import (compile_admitted_tables, refuse_regression_fixture_world,
         require_contract_engine_mechanics, require_metadata_engine_mechanics)
     from pokezero.live_protocol_actor import ActorContract

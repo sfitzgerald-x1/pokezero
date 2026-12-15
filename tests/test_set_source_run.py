@@ -588,8 +588,10 @@ class DeviceRuntimeTests(unittest.TestCase):
                 w.prepare_device_runtime(self.inputs())
         self.assertIn(f"constructor pool: drawn by generator None, not by the declared set source '{DEC}'", str(caught.exception))
 
-    def test_an_undeclared_run_refuses_a_pool_drawn_by_a_declared_generator(self):
-        """An undeclared device runtime is refused by name on the December engine before pool preparation."""
+    def test_an_undeclared_device_runtime_refuses_by_name_before_reading_pool(self):
+        """On the December GPU engine, an undeclared device runtime is refused by EngineMechanicsMismatch
+        at entry before opening any pool (declared pool-generator mismatches remain covered by
+        test_a_pool_from_another_generator_is_refused)."""
         from gpu_engine.mechanics_guard import EngineMechanicsMismatch
         from pokezero import v5_worker as w
         from pokezero.live_protocol_actor import ActorContract
@@ -2608,7 +2610,10 @@ class FusedCalculatorFlagTests(unittest.TestCase):
                             self.prepare(plan, args)
                         self.assertIn(f'training launch: {flag} ', str(caught.exception))
 
-    def test_an_undeclared_plan_takes_every_calculator_flag_as_before(self):
+    def test_an_undeclared_fused_plan_is_refused_before_calculator_flags(self):
+        """On the December GPU engine, v2_fused.prepare refuses undeclared plans with EngineMechanicsMismatch
+        before admitting any calculator flag; declared plans exercise all calculator-flag admissions and
+        refusals in the two tests above."""
         from gpu_engine.mechanics_guard import EngineMechanicsMismatch
         plan = NS(set_source=None, mechanics_revision=None, v5_calc_sha256=None)
         for extra in (('--damage-calc', 'v1', '--damage-calc-cudagraph'), ('--v5-calc-store', 'torch', '--v5-calc-cudagraph')):

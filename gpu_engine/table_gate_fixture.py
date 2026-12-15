@@ -1578,7 +1578,7 @@ def _exact_tree_digest(tree: Any) -> str:
     h = hashlib.sha256()
     for path, leaf in jax.tree_util.tree_leaves_with_path(tree):
         key = jax.tree_util.keystr(path)
-        arr = np.ascontiguousarray(jax.device_get(leaf))
+        arr = np.array(jax.device_get(leaf), order='C', copy=True)
         h.update(f'{key}|{arr.shape}|{arr.dtype.str}|'.encode('utf-8'))
         h.update(arr.tobytes())
     return h.hexdigest()
@@ -1628,34 +1628,33 @@ _PREPARED_STORE: dict[int, tuple[weakref.ref, '_PreparedState']] = {}
 _CONSTRUCT_TOKEN = object()
 
 
-def _engine_replay_revision() -> str | None:
+def _engine_replay_revision() -> str:
     """The revision of the battle these tables replay: the current engine's (``pokezero.replay_rules.engine_rules``).
-    None on a tree without the replay-rule registry."""
-    try:
-        from pokezero.replay_rules import engine_rules
-    except ModuleNotFoundError as error:
-        if error.name != 'pokezero.replay_rules':
-            raise
-        return None
-    return engine_rules().revision
+    Never returns None on a guarded tree."""
+    from pokezero.replay_rules import engine_rules
+    revision = engine_rules().revision
+    if type(revision) is not str or len(revision) != 40:
+        raise _refuse(f'ENGINE_REPLAY_REVISION: expected 40-char hex revision, got {revision!r}')
+    return revision
 
 
 def _replay_revision() -> str:
-    """The replayed battle's revision a world states: the engine's; on a tree without the replay-rule registry, whose
-    catalogs carry no simulator revision, the move ledger follows the inputs' (April) world."""
-    revision = _engine_replay_revision()
-    return APRIL_SHOWDOWN_COMMIT if revision is None else revision
+    """The replayed battle's revision a world states: the current engine's."""
+    return _engine_replay_revision()
 
 
 def _compile_fixture_catalog(source: Any, dex: Any, vocabulary: Any, contract: Any) -> Any:
-    """Every fixture catalog: the April inputs, compiled for the battle these tables replay (``simulator_revision`` =
-    ``ENGINE_REPLAY_REVISION``, where the encoder takes one)."""
+    """Every fixture catalog: the April inputs, compiled unconditionally for the battle these tables replay
+    (``simulator_revision`` = ``ENGINE_REPLAY_REVISION``)."""
     from gpu_engine import public_belief, v4_encoder
-    options = dict(checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
-    revision = _engine_replay_revision()
-    if revision is not None:
-        options['simulator_revision'] = revision
-    return v4_encoder.compile_encoder(public_belief.compile_source(source), dex, vocabulary, **options)
+    return v4_encoder.compile_encoder(
+        public_belief.compile_source(source),
+        dex,
+        vocabulary,
+        simulator_revision=_engine_replay_revision(),
+        checkpoint_sha256=contract.checkpoint_sha256,
+        feature_masks=contract.encoder_masks(),
+    )
 
 
 def __getattr__(name: str) -> Any:

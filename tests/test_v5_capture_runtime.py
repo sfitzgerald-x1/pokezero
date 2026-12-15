@@ -148,13 +148,18 @@ class CaptureRuntimeTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'version refusal'):self.prepare(bank,rt)
                 self.assertEqual([x[0] for x in calls],['memory','source','memory']);compile_.assert_not_called()
 
-    def test_training_wrapper_forwards_real_validated_plan_without_changed_contract(self):
+    def test_legacy_training_wrapper_refuses_april_and_december_without_invoking_compiler(self):
+        """Legacy retained-FULL prepare_runtime is retired on the December GPU tree: undeclared April
+        refuses via EngineMechanicsMismatch and declared December refuses via SET_SOURCE_DEVICE_ONLY,
+        neither reaching _prepare_runtime. Active December compilation forwarding is covered by
+        tests/test_v5_worker.py and tests/test_set_source_run.py::DeviceRuntimeTests."""
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
         authored=training_fixture.WorkerTests()
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);(root/'apr').mkdir();(root/'dec').mkdir()
             _,contract,doc,rt,_=authored.fixture(root/'apr');apr_inputs=authored.load(doc,rt,contract)
             with patch.object(worker,'_prepare_runtime') as compile_:
-                with self.assertRaises(ValueError):
+                with self.assertRaises(EngineMechanicsMismatch):
                     worker.prepare_runtime(apr_inputs)
                 compile_.assert_not_called()
             _,_,record_lin,dec_doc,dec_rt,_=authored.december_fixture(root/'dec')

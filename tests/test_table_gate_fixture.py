@@ -1161,6 +1161,7 @@ class RealAprilFixtureAndNegativeEvidenceTests(unittest.TestCase):
             catalog_id=id(dec_prepared.catalog),
             pool_sha256=dec_prepared.pool_sha256,
             metadata_sha256=mg._canonical_sha256(forged_meta),
+            canonical_metadata_sha256=mg._canonical_sha256(forged_meta),
             source_binding_sha256=dec_prepared.source_sha256,
             category_sha256=dec_prepared.category_sha256,
             category_size=dec_prepared.category_size,
@@ -1774,30 +1775,20 @@ class StoredStatesAcrossMechanicsTests(unittest.TestCase):
         parts = F.regression_world_parts(self.world)
         self.assertEqual(parts['input_revision'], EXPECTED_APRIL_COMMIT)
         self.assertEqual(parts['contract'].showdown_revision, EXPECTED_APRIL_COMMIT)
-        if registry is None:
-            self.assertIsNone(F.ENGINE_REPLAY_REVISION)
-            self.assertEqual(parts['replay_revision'], EXPECTED_APRIL_COMMIT)
-        else:
-            self.assertEqual(F.ENGINE_REPLAY_REVISION, registry.engine_rules().revision)
-            self.assertEqual(parts['replay_revision'], registry.engine_rules().revision)
-            self.assertEqual(parts['catalog'].moves.device.rules.revision, registry.engine_rules().revision)
-            self.assertEqual(F.compile_regression_catalog(self.world).moves.device.rules.revision,
-                             registry.engine_rules().revision)
+        self.assertIsNotNone(registry)
+        self.assertEqual(F.ENGINE_REPLAY_REVISION, registry.engine_rules().revision)
+        self.assertEqual(parts['replay_revision'], registry.engine_rules().revision)
+        self.assertEqual(parts['catalog'].moves.device.rules.revision, registry.engine_rules().revision)
+        self.assertEqual(F.compile_regression_catalog(self.world).moves.device.rules.revision,
+                         registry.engine_rules().revision)
         # Encoding the stored states reads no replay rule: the registered stored-state digests do not move.
         self.assertEqual(F.stored_state_field_digests(self.stored), {name: sha for name, _, sha in EXPECTED_STORED_STATE_FIELDS})
 
     def test_a_production_mixed_path_refuses_by_name(self):
         """Production's device belief tables (engine_device_belief.compile_tables, unchanged) refuse a catalog bound to
         the April simulator revision by name: April inputs with an April ledger cannot drive the engine's battle."""
-        import inspect
-        from gpu_engine import public_belief, v4_encoder
-        registry = self._replay_registry()
+        from gpu_engine import engine_device_belief, public_belief, public_moves, v4_encoder
         parts = F.regression_world_parts(self.world)
-        if registry is None:
-            # No revision binding exists on this tree: the encoder takes no simulator revision, so there is no mix.
-            self.assertNotIn('simulator_revision', inspect.signature(v4_encoder.compile_encoder).parameters)
-            return
-        from gpu_engine import engine_device_belief, public_moves
         contract = parts['contract']
         april = v4_encoder.compile_encoder(public_belief.compile_source(parts['source']), parts['dex'], parts['vocabulary'],
             simulator_revision=parts['input_revision'], checkpoint_sha256=contract.checkpoint_sha256,
@@ -1812,15 +1803,17 @@ class StoredStatesAcrossMechanicsTests(unittest.TestCase):
         """The gate's tables come only from a registered world (prepare_regression_fixture compiles its own catalog): a
         catalog built outside it from the same inputs is refused by every fixture entry and by production's admitted
         builder (the April belief source cannot run on the engine)."""
-        import inspect
         from gpu_engine import mechanics_guard, public_belief, v4_encoder
         parts = F.regression_world_parts(self.world)
         contract = parts['contract']
-        options = dict(checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
-        if 'simulator_revision' in inspect.signature(v4_encoder.compile_encoder).parameters:
-            options['simulator_revision'] = parts['replay_revision']
-        outside = v4_encoder.compile_encoder(public_belief.compile_source(parts['source']), parts['dex'],
-                                             parts['vocabulary'], **options)
+        outside = v4_encoder.compile_encoder(
+            public_belief.compile_source(parts['source']),
+            parts['dex'],
+            parts['vocabulary'],
+            simulator_revision=parts['replay_revision'],
+            checkpoint_sha256=contract.checkpoint_sha256,
+            feature_masks=contract.encoder_masks(),
+        )
         for entry in (F.prepare_regression_fixture, F.unwrap_regression_tables, F.compile_regression_catalog,
                       F.regression_world_parts, F.validate_regression_prepared):
             with self.assertRaises(F.RegressionFixtureError, msg=entry.__name__):

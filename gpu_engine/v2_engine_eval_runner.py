@@ -130,7 +130,7 @@ def _prepare(config):
 
 
 def _candidate(request, vocab, metadata, compile_catalog, *, champion_tables=None, engine_tables=None):
-    from .mechanics_guard import (compile_admitted_observation_tables, load_engine_v5_model,
+    from .mechanics_guard import (EngineMechanicsMismatch, compile_admitted_observation_tables, load_engine_v5_model,
         refuse_regression_fixture_world, require_contract_engine_mechanics, require_metadata_engine_mechanics)
     refuse_regression_fixture_world(request, vocab, metadata, champion_tables, engine_tables,
         context='v2_engine_eval_runner._candidate')
@@ -140,7 +140,6 @@ def _candidate(request, vocab, metadata, compile_catalog, *, champion_tables=Non
     from pokezero.live_protocol_actor import ActorContract
     from pokezero.v5_model import V5ModelConfig
     from pokezero.v5_phasec import category_binding
-    from . import engine_device_observation
 
     declaration = deferred.read_evaluation_declaration(request.run_directory, request.declaration_sha256)
     mechanics = require_metadata_engine_mechanics(declaration, context='v2_engine_eval_runner._candidate declaration')
@@ -167,11 +166,12 @@ def _candidate(request, vocab, metadata, compile_catalog, *, champion_tables=Non
         raise ValueError('candidate self-move encoding differs from its declaration')
     if champion_tables is not None and contract.encoder_masks() == base_contract.encoder_masks():
         tables = champion_tables
-    elif engine_tables is not None:
+    else:
+        if engine_tables is None:
+            raise EngineMechanicsMismatch(
+                'v2_engine_eval_runner._candidate: admitted engine_tables required for non-shared observation compilation')
         tables = compile_admitted_observation_tables(metadata, compile_catalog(contract),
             engine_tables=engine_tables, declared=mechanics, context='v2_engine_eval_runner._candidate')
-    else:
-        tables = engine_device_observation.compile_tables(metadata, catalog=compile_catalog(contract))
     return candidate, model_config, tables
 
 
@@ -661,6 +661,7 @@ def _declared_prepare(config, expected, declaration):
                                constructor_tree_sha256=metadata['compiled_tree']['sha256'])
     belief = public_belief.compile_source(source)
     base_catalog = v4_encoder.compile_encoder(belief, dex, vocabulary,
+        simulator_revision=mechanics,
         checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
     engine, _ = compile_admitted_tables(metadata, base_catalog, source=source, declared=mechanics,
         context='v2_engine_eval_runner._declared_prepare')
@@ -703,6 +704,7 @@ def _compile_declared_tables(world, contract):
     refuse_regression_fixture_world(world, contract, context='v2_engine_eval_runner._compile_declared_tables')
     mechanics = require_contract_engine_mechanics(contract, context='v2_engine_eval_runner._compile_declared_tables')
     catalog = v4_encoder.compile_encoder(world.belief, world.dex, world.vocabulary,
+        simulator_revision=mechanics,
         checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
     return compile_admitted_observation_tables(world.metadata, catalog, engine_tables=world.engine,
         declared=mechanics, context='v2_engine_eval_runner._compile_declared_tables')

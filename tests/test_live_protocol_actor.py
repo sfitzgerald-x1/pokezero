@@ -582,16 +582,12 @@ def _authored_jax_fixture():
     The authored source and vocabulary are not a registered set-source lineage, so an undeclared
     contract binds to the champion's simulator revision rather than a declarable mechanics revision.
     """
-    import inspect
     from test_gpu_engine_v4_encoder import V4EncoderTests
     V4EncoderTests.setUpClass()
     fixture = V4EncoderTests()
     revision = ActorContract.champion().showdown_revision
-    if 'simulator_revision' in inspect.signature(fixture.e.compile_encoder).parameters:
-        catalog = fixture.e.compile_encoder(fixture.source, fixture.inputdex, fixture.vocab,
-            checkpoint_sha256='a'*64, feature_masks=fixture.masks, simulator_revision=revision)
-    else:
-        catalog = fixture.catalog
+    catalog = fixture.e.compile_encoder(fixture.source, fixture.inputdex, fixture.vocab,
+        checkpoint_sha256='a'*64, feature_masks=fixture.masks, simulator_revision=revision)
     contract = ActorContract('a'*64, _vocab_sha(catalog.vocabulary), catalog.source.source_hash,
         'd'*64, tuple((k, fixture.masks[k]) for k in MASK_NAMES), revision,
         categorical_vocab_size=catalog.vocabulary.size)

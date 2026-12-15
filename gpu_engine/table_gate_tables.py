@@ -116,6 +116,9 @@ def tree_build_mode(tree):
     - ``pre-guard-compat``: the tree predates BOTH ``gpu_engine/table_gate_fixture.py`` and
       ``gpu_engine/mechanics_guard.py`` (narrowly scoped pre-guard base compatibility, with every
       April input measured and verified against the driver's registered April literals).
+      Named gap: only ``L3 -> L4`` comparisons are in scope on this stack; pre-pin foundation
+      bases lacking ``mechanics_pin`` / ``simulator_revision`` fail closed rather than silently
+      passing.
     - Any tree that carries ``mechanics_guard.py`` without ``table_gate_fixture.py`` (or a symlink)
       is refused: never falls back to legacy preparation on a guarded tree.
     """
