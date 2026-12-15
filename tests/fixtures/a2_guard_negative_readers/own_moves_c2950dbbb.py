@@ -1,0 +1,299 @@
+"""Our own Pokemon's real movesets and exact PP from the owner's own protocol history (V2 ``self_moves``).
+
+The owner knows its PP exactly: every move request carries the active Pokemon's ``pp``/``maxpp``, and a benched
+Pokemon's PP is its latest active snapshot minus the public charges since. This is
+``gpu_engine.phase_d_constructor_rules.own_pp_carry``'s rule, the PP the protocol constructor gives its engine worlds,
+ported here PER POKEMON so that the encoders (the Python encoder and B2) and the worlds read one quantity. Where
+own_pp_carry refuses the whole team, a Pokemon whose PP the history cannot state gets ``pp=None`` with that reason; a
+history that fails a team-wide precondition gives every Pokemon ``pp=None`` with the reason. Where own_pp_carry succeeds,
+the PP of every non-transformed Pokemon is exactly its result (tests/test_own_moves.py pins this).
+
+The moves are the REAL moveset, never Transform's copies: a transformed active's request lists the copied move slots
+(5 PP each), so the real set is taken from the owner's battle-start request (``side.pokemon[i].moves``, which predates
+any Transform), and a transformed Pokemon's PP is its own ledger as the ``-transform`` line found it (own_pp_carry's
+``base``, which it restores at switch-out). Without a battle-start request in the history the current request's moves are
+used unless that Pokemon is transformed, in which case its moves and PP are unknown (empty moves, ``pp=None``).
+
+Move ids are canonical request ids (``return102`` -> ``return``; Hidden Power keeps its type, ``hiddenpowerfire``), the
+belief:possible_move labels; PP is looked up under own_pp_carry's key (Hidden Power generic). Pure Python, no JAX.
+"""
+from __future__ import annotations
+
+import json
+from typing import Callable, Mapping, NamedTuple, Sequence
+
+from .belief import (
+    _CALLER_MOVES,
+    _NEVER_PRESSURED_POOL_MOVES,
+    _called_move_source,
+    _registered_simulator_revision,
+    _simulator_rules,
+)
+from .dex import normalize_id
+from .tier2 import canonical_move_id
+
+__all__ = ("OwnMoveHistory", "OwnMoveState", "own_move_states", "move_label", "move_key", "PRESSURE_SPECIES", "switch_in_ability")
+
+
+# The Gen 3 Random Battle species whose every set has Pressure (the pinned gen3 source, f5a5265143d423af;
+# tests/test_own_moves.py checks it against the source). Gen 3 never announces Pressure on switch-in, but against one of
+# these foes the extra PP charge is public through its species. Aerodactyl (Pressure or Rock Head) stays unknown until
+# announced.
+PRESSURE_SPECIES = frozenset(("absol", "articuno", "deoxys", "deoxysattack", "deoxysdefense", "deoxysspeed", "dusclops",
+                              "entei", "hooh", "lugia", "mewtwo", "moltres", "raikou", "suicune", "zapdos"))
+
+
+def switch_in_ability(details: str) -> str:
+    """The ability a switch / drag / replace line makes public before any announcement: Pressure for a species whose
+    every set has it (PRESSURE_SPECIES), else none."""
+    return "pressure" if normalize_id(str(details).split(",", 1)[0]) in PRESSURE_SPECIES else ""
+
+
+class OwnMoveState(NamedTuple):
+    ident: str                      # the request row's identity (casefolded name after the side prefix)
+    moves: tuple[str, ...]          # canonical real-set move ids (labels), request order; () when unknown
+    pp: tuple[int, ...] | None      # exact remaining PP per move, same order; None when the history cannot state it
+    reason: str                     # '' when pp is exact, else the refusal code (own_pp_carry's names)
+
+
+def move_label(value: str) -> str:
+    """A request move id as the move it names: Return/Frustration (and Hidden Power from gen 6) lose the resolved-power
+    suffix (``tier2.canonical_move_id``'s rule); Hidden Power keeps its type."""
+    return canonical_move_id(value)
+
+
+def move_key(value: str) -> str:
+    """own_pp_carry's PP key (``phase_d_constructor_rules._move_key``): Hidden Power generic, others canonical."""
+    value = normalize_id(value)
+    return "hiddenpower" if value.startswith("hiddenpower") else canonical_move_id(value)
+
+
+def _identity(value: str) -> str:
+    return str(value).split(":", 1)[-1].strip().casefold()
+
+
+def _request(line: str, owner: str) -> Mapping | None:
+    """The owner's request packet of a ``|request|`` line; None for another seat's (the env's log interleaves both)."""
+    raw = json.loads(line[len("|request|"):])
+    side = raw.get("side") if isinstance(raw, dict) else None
+    if not isinstance(side, dict) or side.get("id") != owner:
+        return None
+    return raw
+
+
+def _end_transform(ledger: dict, base: dict, identity: str) -> None:
+    value = base.pop(identity)
+    if value is None:
+        ledger.pop(identity, None)
+    else:
+        ledger[identity] = value
+
+
+def own_move_states(lines: Sequence[str], request: Mapping, *, maximum_pp: Callable[[str], int],
+                    simulator_revision: str | None = None) -> tuple[OwnMoveState, ...]:
+    """Per row of ``request['side']['pokemon']`` (request order): the real moves and exact PP (module docstring).
+
+    ``lines`` is the owner's protocol history up to and including ``request`` (``|request|`` lines included, another
+    seat's requests ignored); ``maximum_pp(key)`` is the catalog max PP of a move key (a Pokemon never active and never
+    moved has full PP). ``simulator_revision`` is the revision of the simulator that wrote ``lines`` (OwnMoveHistory).
+    """
+    return OwnMoveHistory(simulator_revision=simulator_revision).states(lines, request, maximum_pp=maximum_pp)
+
+
+class OwnMoveHistory:
+    """One encoder's real movesets and PP ledger, continued only from an identical literal prefix."""
+
+    def __init__(self, *, simulator_revision: str | None = None):
+        # The revision of the simulator that wrote the history; it selects the revision-dependent charges (the belief
+        # ledger's _SimulatorRules). Without one, a charge that depends on it refuses the team's PP
+        # (OWN_PP_SIMULATOR_REVISION_REQUIRED), as own_pp_carry refuses; it is never guessed.
+        self.simulator_revision = _registered_simulator_revision(simulator_revision)
+        self.lines = None
+
+    def _reset(self, owner, members):
+        self.owner, self.members = owner, members
+        self.roster = frozenset(members)
+        self.real, self.transformed, self.on_field = {}, set(), None
+        self.ledger, self.active, self.ability = {}, {}, {}
+        self.moved, self.base, self.last = set(), {}, None
+        self.started = False
+        self.pp_reason = ""
+
+    def _update_moves(self, lines):
+        owner, real, transformed = self.owner, self.real, self.transformed
+        for line in lines:
+            p = line.split("|")
+            kind = p[1] if len(p) > 1 else ""
+            if kind == "request":
+                packet = _request(line, owner)
+                if packet is None:
+                    continue
+                for r in packet["side"]["pokemon"]:
+                    identity = _identity(r.get("ident", ""))
+                    if identity not in transformed and identity not in real:
+                        real[identity] = [move_label(m) for m in r.get("moves", ()) if move_label(m)]
+            elif kind in ("switch", "drag", "replace") and len(p) > 3 and p[2][:2] == owner:
+                if self.on_field is not None and self.on_field != _identity(p[2]):
+                    transformed.discard(self.on_field)
+                self.on_field = _identity(p[2])
+            elif kind == "-transform" and len(p) > 3 and p[2][:2] == owner:
+                transformed.add(_identity(p[2]))
+            elif kind == "faint" and len(p) > 2 and p[2][:2] == owner:
+                transformed.discard(_identity(p[2]))
+
+    def _update_pp(self, lines):
+        owner, ledger, active, ability = self.owner, self.ledger, self.active, self.ability
+        moved, base = self.moved, self.base
+        for line in lines:
+            p = line.split("|")
+            kind = p[1] if len(p) > 1 else ""
+            if kind == "request":
+                packet = _request(line, owner)
+                if packet is None:
+                    continue
+                self.last = packet
+                rows = packet["side"]["pokemon"]
+                if {_identity(r.get("ident", "")) for r in rows} != self.roster:
+                    self.pp_reason = "OWN_PP_REQUEST_IDENTITY_CHANGED"
+                    return
+                now = [r for r in rows if r.get("active") is True]
+                if len(now) != 1:
+                    continue
+                identity = _identity(now[0]["ident"])
+                if packet.get("wait") or any(packet.get("forceSwitch", ())) or packet.get("teamPreview"):
+                    continue
+                moves = packet.get("active", ())
+                moves = moves[0].get("moves", ()) if len(moves) == 1 else ()
+                expected = [move_key(m) for m in now[0].get("moves", ())]
+                values: dict = {}
+                for row in moves:
+                    key = move_key(row.get("id", ""))
+                    pp, maximum = row.get("pp"), row.get("maxpp")
+                    if key in values or type(pp) is not int or type(maximum) is not int or not 0 <= pp <= maximum:
+                        values = {}
+                        break
+                    values[key] = pp
+                if values and len(expected) == len(set(expected)) and set(values) == set(expected):
+                    ledger[identity] = values
+                elif not moves or any(move_key(row.get("id", "")) not in ("struggle", "recharge", "solarbeam") for row in moves):
+                    ledger[identity] = "OWN_PP_LAST_ACTIVE_REQUEST_UNAVAILABLE"
+            elif kind in ("switch", "drag", "replace") and len(p) > 3:
+                side = p[2][:2]
+                identity = _identity(p[2])
+                if side == owner and active.get(side) in base and active[side] != identity:
+                    _end_transform(ledger, base, active[side])
+                active[side] = identity
+                ability[side] = switch_in_ability(p[3])
+                if side == owner and identity not in self.roster:
+                    self.pp_reason = "OWN_PP_PUBLIC_IDENTITY_UNAVAILABLE"
+                    return
+            elif kind in ("-ability", "-endability") and len(p) > 3:
+                side = p[2][:2]
+                if active.get(side) == _identity(p[2]):
+                    ability[side] = normalize_id(p[3]) if kind == "-ability" else ""
+            elif kind == "-transform" and len(p) > 3 and p[2][:2] == owner:
+                identity = _identity(p[2])
+                value = ledger.get(identity)
+                base[identity] = dict(value) if isinstance(value, dict) else value
+            elif kind == "faint" and len(p) > 2 and p[2][:2] == owner and _identity(p[2]) in base:
+                _end_transform(ledger, base, _identity(p[2]))
+            elif kind == "move" and len(p) > 3 and p[2][:2] == owner:
+                identity = _identity(p[2])
+                moved.add(identity)
+                value = ledger.get(identity)
+                if not isinstance(value, dict):
+                    continue
+                move = move_key(p[3])
+                caller = _called_move_source(line)
+                if (caller == "sleeptalk" and move != "struggle" and move not in _NEVER_PRESSURED_POOL_MOVES
+                        and ability.get("p2" if owner == "p1" else "p1") == "pressure"):
+                    # A foe-targeted move called by Sleep Talk into public Pressure: whether Sleep Talk pays Pressure's
+                    # extra PP depends on the simulator revision (charged at 24c80eef, not at f76228a1).
+                    if self.simulator_revision is None:
+                        self.pp_reason = "OWN_PP_SIMULATOR_REVISION_REQUIRED"
+                        return
+                    if _simulator_rules(self.simulator_revision, needed_for="Pressure's PP charge on Sleep Talk"
+                                        ).sleep_talk_pressure_charges_caller:
+                        if active.get(owner) != identity or "sleeptalk" not in value:
+                            ledger[identity] = "OWN_PP_MOVE_SLOT_UNAVAILABLE"
+                            continue
+                        value["sleeptalk"] = max(0, value["sleeptalk"] - 1)
+                    continue
+                if move == "struggle" or caller in _CALLER_MOVES | {"sleeptalk", "lockedmove"}:
+                    continue
+                if caller is not None:
+                    ledger[identity] = "OWN_PP_MOVE_COST_UNAVAILABLE"
+                    continue
+                if active.get(owner) != identity or move not in value:
+                    ledger[identity] = "OWN_PP_MOVE_SLOT_UNAVAILABLE"
+                    continue
+                cost = 1 + int(ability.get("p2" if owner == "p1" else "p1") == "pressure" and move not in _NEVER_PRESSURED_POOL_MOVES)
+                value[move] = max(0, value[move] - cost)
+            if any(token in line.lower() for token in ("spite", "grudge", "leppaberry", "leppa berry")):
+                identity = active.get(owner)
+                if identity in ledger:
+                    ledger[identity] = "OWN_PP_NONMOVE_CHANGE_UNAVAILABLE"
+
+    def states(self, lines, request, *, maximum_pp):
+        owner = request["side"]["id"]
+        party = request["side"]["pokemon"]
+        identities = [_identity(mon.get("ident", "")) for mon in party]
+        members = tuple(sorted(identities))
+        lines = tuple(lines)
+        previous = self.lines
+        if (previous is None or owner != self.owner or members != self.members
+                or lines[:len(previous)] != previous):
+            self._reset(owner, members)
+            previous = ()
+        # A malformed suffix can raise partway through a fold. The next call must rebuild that carry.
+        self.lines = None
+        new = lines[len(previous):]
+        self._update_moves(new)
+        complete = len(identities) == len(self.roster) == 6 and all(identities)
+        if complete and not self.pp_reason:
+            if self.started:
+                self._update_pp(new)
+            elif "|start" in new:
+                self.started = True
+                self._update_pp(lines)
+        self.lines = lines
+        real, transformed = self.real, self.transformed
+        current = {identity: [move_label(m) for m in row.get("moves", ()) if move_label(m)]
+                   for identity, row in zip(identities, party)}
+
+        def rows(ledger_value: Callable[[str], object], team_reason: str = "") -> tuple[OwnMoveState, ...]:
+            out = []
+            for identity in identities:
+                if identity in real:
+                    moves = real[identity]
+                elif identity in transformed:
+                    out.append(OwnMoveState(identity, (), None, "OWN_REAL_MOVESET_UNAVAILABLE"))
+                    continue
+                else:
+                    moves = current[identity]
+                if team_reason:
+                    out.append(OwnMoveState(identity, tuple(moves), None, team_reason))
+                    continue
+                value = ledger_value(identity)
+                keys = [move_key(m) for m in moves]
+                if not isinstance(value, dict):
+                    out.append(OwnMoveState(identity, tuple(moves), None, value or "OWN_PP_LAST_ACTIVE_REQUEST_UNAVAILABLE"))
+                elif set(value) != set(keys):
+                    out.append(OwnMoveState(identity, tuple(moves), None, "OWN_PP_REQUEST_MOVESET_DIFFERS"))
+                else:
+                    out.append(OwnMoveState(identity, tuple(moves), tuple(int(value[k]) for k in keys), ""))
+            return tuple(out)
+        if not self.started:
+            return rows(lambda _: None, "OWN_PP_COMPLETE_UNIQUE_START_HISTORY_REQUIRED")
+        if self.pp_reason or self.last != request:
+            return rows(lambda _: None, self.pp_reason or "OWN_PP_CURRENT_OWN_REQUEST_REQUIRED")
+
+        def value_of(identity: str) -> object:
+            # A transformed Pokemon's real-set PP is its ledger as the -transform line found it (own_pp_carry's base).
+            if identity in self.base:
+                return self.base[identity]
+            if identity not in self.ledger and identity not in self.moved:
+                return {move_key(m): int(maximum_pp(move_key(m))) for m in real.get(identity, current[identity])}
+            return self.ledger.get(identity)
+
+        return rows(value_of)

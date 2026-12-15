@@ -1,0 +1,98 @@
+{
+ "absent": {
+  "ACQUIRED_PRESSURE_FORCED_EXIT": {
+   "contexts": [
+    "-"
+   ],
+   "fillers": 0
+  },
+  "ACQUIRED_PRESSURE_LOSS_TRANSFORM": {
+   "contexts": [
+    "-"
+   ],
+   "fillers": 0
+  },
+  "ATTRACT_MOVE": {
+   "move_rows": 0
+  },
+  "ATTRACT_SOURCE_BATON_PASS": {
+   "batonpass_rows": 54,
+   "cutecharm_rows": 15,
+   "cutecharm_with_batonpass": 0,
+   "trace_rows": 27,
+   "trace_with_batonpass": 0
+  },
+  "CURSE_GHOST": {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "fillers": 0
+  },
+  "GRUDGE_SOURCE": {
+   "move_rows": 0
+  },
+  "MIMIC_COPIED_SLOT": {
+   "move_rows": 0
+  },
+  "MOVE_COST_FOESIDE": {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "fillers": 0,
+   "foe_side_moves": [
+    [
+     "spikes",
+     true
+    ]
+   ]
+  },
+  "PAID_BUT_FAILED/MAGMAARMOR": {
+   "ability_rows": 2,
+   "blocked_primary_moves": [],
+   "blocked_secondary_only": [
+    "icebeam",
+    "icepunch"
+   ],
+   "contexts": [
+    "magmaarmor"
+   ],
+   "fillers": 0
+  },
+  "PAID_BUT_FAILED/OBLIVIOUS": {
+   "ability_rows": 11,
+   "blocked_primary_moves": [],
+   "blocked_secondary_only": [],
+   "contexts": [
+    "oblivious"
+   ],
+   "fillers": 0
+  },
+  "PAID_BUT_FAILED/OWNTEMPO": {
+   "ability_rows": 38,
+   "blocked_primary_moves": [],
+   "blocked_secondary_only": [
+    "psybeam",
+    "signalbeam"
+   ],
+   "contexts": [
+    "owntempo"
+   ],
+   "fillers": 0
+  },
+  "PAID_BUT_FAILED/STURDY": {
+   "ability_rows": 25,
+   "blocked_primary_moves": [],
+   "blocked_secondary_only": [],
+   "contexts": [
+    "sturdy"
+   ],
+   "fillers": 0
+  }
+ },
+ "census_identity_sha256": "57cfc59545e108356b9f1ec315fa618b6527d15ab27fb5738bbe5f83c4569c95",
+ "compiled_tree_sha256": "291c46c77cf9b43193ee5888861bdc7193f2b58e91fb4b65cf07a14ef9e1c059",
+ "executed_sha256": "3a0b03bfce48212eb0064bee8f21886257e3c543a4dce5af58ca05455026c53d",
+ "schema": "pokezero.a2.source_guard_registration.v1"
+}

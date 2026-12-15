@@ -1,0 +1,1689 @@
+{
+ "absence_closures": {
+  "ACQUIRED_PRESSURE_FORCED_EXIT": {
+   "kind": "acquired_pressure_forced_exit",
+   "phazing_moves": [
+    "roar",
+    "whirlwind"
+   ]
+  },
+  "ACQUIRED_PRESSURE_LOSS_TRANSFORM": {
+   "kind": "acquired_pressure_loss_transform"
+  },
+  "CURSE_GHOST": {
+   "conversion_moves": [
+    "conversion",
+    "conversion2"
+   ],
+   "kind": "curse_ghost"
+  },
+  "MOVE_COST_FOESIDE": {
+   "kind": "foeside_without_mustpressure"
+  },
+  "PAID_BUT_FAILED/MAGMAARMOR": {
+   "ability": "magmaarmor",
+   "fallback_moves": [],
+   "kind": "primary_blocked_ability",
+   "primary_block": {
+    "field": "status",
+    "value": "frz"
+   }
+  },
+  "PAID_BUT_FAILED/OBLIVIOUS": {
+   "ability": "oblivious",
+   "fallback_moves": [
+    "attract"
+   ],
+   "kind": "primary_blocked_ability",
+   "primary_block": {
+    "field": "volatileStatus",
+    "value": "attract"
+   }
+  },
+  "PAID_BUT_FAILED/OWNTEMPO": {
+   "ability": "owntempo",
+   "fallback_moves": [
+    "confuseray",
+    "swagger",
+    "supersonic",
+    "teeterdance",
+    "flatter",
+    "sweetkiss"
+   ],
+   "kind": "primary_blocked_ability",
+   "primary_block": {
+    "field": "volatileStatus",
+    "value": "confusion"
+   }
+  },
+  "PAID_BUT_FAILED/STURDY": {
+   "ability": "sturdy",
+   "fallback_moves": [
+    "fissure",
+    "sheercold",
+    "horndrill",
+    "guillotine"
+   ],
+   "kind": "primary_blocked_ability",
+   "primary_block": {
+    "field": "ohko",
+    "truthy": true
+   }
+  }
+ },
+ "absent_effects": {
+  "ATTRACT_MOVE": {
+   "kind": "direct_move",
+   "move": "attract"
+  },
+  "ATTRACT_SOURCE_BATON_PASS": {
+   "kind": "attract_source_baton_pass"
+  },
+  "GRUDGE_SOURCE": {
+   "kind": "direct_move",
+   "move": "grudge"
+  },
+  "MIMIC_COPIED_SLOT": {
+   "kind": "direct_move",
+   "move": "mimic"
+  }
+ },
+ "branches": [
+  {
+   "contexts": [
+    "-"
+   ],
+   "name": "PRESSURE_FOE_HOLDER",
+   "preserves_role_ability": {
+    "FOE": true
+   },
+   "roles": [
+    {
+     "predicate": "holder",
+     "role": "FOE",
+     "slot_mode": "none",
+     "slot_rule": null
+    }
+   ],
+   "summary": "a foe holding Pressure (never announced in Gen 3); our move pays two",
+   "template": "PRESSURE_FOE_HOLDER"
+  },
+  {
+   "contexts": [
+    "-"
+   ],
+   "name": "PRESSURE_FOE_NONHOLDER",
+   "preserves_role_ability": {
+    "FOE": true
+   },
+   "roles": [
+    {
+     "predicate": "nonholder",
+     "role": "FOE",
+     "slot_mode": "none",
+     "slot_rule": null
+    }
+   ],
+   "summary": "a foe without Pressure; our move pays one",
+   "template": "PRESSURE_FOE_NONHOLDER"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "MOVE_COST_TARGET",
+   "preserves_role_ability": {
+    "OURS": true
+   },
+   "roles": [
+    {
+     "predicate": "any",
+     "role": "OURS",
+     "slot_mode": "all",
+     "slot_rule": "cost_target"
+    }
+   ],
+   "summary": "a move whose pressure targets include the foe",
+   "template": "MOVE_COST_TARGET"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "MOVE_COST_SELF",
+   "preserves_role_ability": {
+    "OURS": true
+   },
+   "roles": [
+    {
+     "predicate": "any",
+     "role": "OURS",
+     "slot_mode": "all",
+     "slot_rule": "cost_self"
+    }
+   ],
+   "summary": "a self-targeted move: never a Pressure charge",
+   "template": "MOVE_COST_SELF"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "MOVE_COST_ALLYTEAM",
+   "preserves_role_ability": {
+    "OURS": true
+   },
+   "roles": [
+    {
+     "predicate": "any",
+     "role": "OURS",
+     "slot_mode": "all",
+     "slot_rule": "cost_allyteam"
+    }
+   ],
+   "summary": "an ally-team move (Heal Bell, Aromatherapy): never a Pressure charge",
+   "template": "MOVE_COST_ALLYTEAM"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "MOVE_COST_MUSTPRESSURE",
+   "preserves_role_ability": {
+    "OURS": true
+   },
+   "roles": [
+    {
+     "predicate": "any",
+     "role": "OURS",
+     "slot_mode": "all",
+     "slot_rule": "cost_mustpressure"
+    }
+   ],
+   "summary": "a foe-side move flagged mustpressure (Spikes): pays Pressure",
+   "template": "MOVE_COST_MUSTPRESSURE"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "MOVE_COST_FOESIDE",
+   "preserves_role_ability": {
+    "OURS": true
+   },
+   "roles": [
+    {
+     "predicate": "any",
+     "role": "OURS",
+     "slot_mode": "all",
+     "slot_rule": "cost_foeside"
+    }
+   ],
+   "summary": "a foe-side move without mustpressure: no Pressure charge",
+   "template": "MOVE_COST_FOESIDE"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "MOVE_COST_HIDDENPOWER",
+   "preserves_role_ability": {
+    "OURS": true
+   },
+   "roles": [
+    {
+     "predicate": "hidden_power",
+     "role": "OURS",
+     "slot_mode": "all",
+     "slot_rule": "hidden_power_slot"
+    }
+   ],
+   "summary": "Hidden Power: typed real move identity kept distinct while protocol line says Hidden Power",
+   "template": "MOVE_COST_HIDDENPOWER"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "MOVE_COST_RETURN",
+   "preserves_role_ability": {
+    "OURS": true
+   },
+   "roles": [
+    {
+     "predicate": "any",
+     "role": "OURS",
+     "slot_mode": "all",
+     "slot_rule": "return_slot"
+    }
+   ],
+   "summary": "Return or Frustration: request labels carry power suffix normalized to canonical real move id",
+   "template": "MOVE_COST_RETURN"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "CURSE_GHOST",
+   "preserves_role_ability": {
+    "OURS": true
+   },
+   "roles": [
+    {
+     "predicate": "curse_ghost",
+     "role": "OURS",
+     "slot_mode": "none",
+     "slot_rule": null
+    }
+   ],
+   "summary": "Curse used by a Ghost targets the foe and pays Pressure",
+   "template": "CURSE_GHOST"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "CURSE_NONGHOST",
+   "preserves_role_ability": {
+    "OURS": true
+   },
+   "roles": [
+    {
+     "predicate": "curse_nonghost",
+     "role": "OURS",
+     "slot_mode": "none",
+     "slot_rule": null
+    }
+   ],
+   "summary": "Curse used by a non-Ghost retargets to the user and pays no Pressure",
+   "template": "CURSE_NONGHOST"
+  },
+  {
+   "contexts": [
+    "-"
+   ],
+   "name": "ACQUIRED_PRESSURE_GAIN_TRANSFORM",
+   "preserves_role_ability": {
+    "FOE": false,
+    "OURS": true
+   },
+   "roles": [
+    {
+     "predicate": "transform_user_nonholder",
+     "role": "FOE",
+     "slot_mode": "none",
+     "slot_rule": null
+    },
+    {
+     "predicate": "holder_with_plain_pressure_move",
+     "role": "OURS",
+     "slot_equivalence": "Acquisition by foe Transform completes on turn 1 before an intervening owner request; our charged move runs on turn 2 against an already-acquired Pressure holder, so move priority cannot invert acquisition and payment. Every plain_pressure_target move excludes callers, forced/self/handler exits, ability transfers, slot copies, PP handlers, charge/recharge/locked shapes, dynamic targets, Hidden Power, and unresolved/dynamic calls, so all plain_pressure_target slots of a holder share one single-payment (1+1) PP projection; individual move payment semantics are enumerated per slot in MOVE_COST_TARGET.",
+     "slot_mode": "first",
+     "slot_rule": "plain_pressure_target"
+    }
+   ],
+   "summary": "a foe Transforms into our Pressure holder (silent), we attack it and faint before the next request",
+   "template": "ACQUIRED_PRESSURE_GAIN_TRANSFORM"
+  },
+  {
+   "contexts": [
+    "-"
+   ],
+   "name": "ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT",
+   "preserves_role_ability": {
+    "FOE": false,
+    "OURS": true
+   },
+   "roles": [
+    {
+     "predicate": "transform_user_nonholder",
+     "role": "FOE",
+     "slot_mode": "none",
+     "slot_rule": null
+    },
+    {
+     "predicate": "holder_with_plain_pressure_move",
+     "role": "OURS",
+     "slot_mode": "all",
+     "slot_rule": "plain_pressure_target"
+    }
+   ],
+   "summary": "same-turn foe Transform into our Pressure holder, charged own attack, and interruption before any correcting request",
+   "template": "ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT"
+  },
+  {
+   "contexts": [
+    "-"
+   ],
+   "name": "ACQUIRED_PRESSURE_LOSS_TRANSFORM",
+   "preserves_role_ability": {
+    "FOE": false
+   },
+   "roles": [
+    {
+     "predicate": "transform_user_holder",
+     "role": "FOE",
+     "slot_mode": "none",
+     "slot_rule": null
+    }
+   ],
+   "summary": "a Pressure holder Transforms away its Pressure",
+   "template": "ACQUIRED_PRESSURE_LOSS_TRANSFORM"
+  },
+  {
+   "contexts": [
+    "-"
+   ],
+   "name": "OWN_TRANSFORM_RECOPY",
+   "preserves_role_ability": {
+    "FOE": true,
+    "OURS": false
+   },
+   "roles": [
+    {
+     "predicate": "transform_user",
+     "role": "OURS",
+     "slot_mode": "none",
+     "slot_rule": null
+    },
+    {
+     "predicate": "transform_user",
+     "role": "FOE",
+     "slot_mode": "none",
+     "slot_rule": null
+    }
+   ],
+   "summary": "our transformed Pokemon uses its copied Transform again on a foe Transform user, then faints",
+   "template": "OWN_TRANSFORM_RECOPY"
+  },
+  {
+   "contexts": [
+    "-"
+   ],
+   "name": "OWN_TRANSFORM_RECOPY_RESTORE",
+   "preserves_role_ability": {
+    "FOE": true,
+    "OURS": false
+   },
+   "roles": [
+    {
+     "predicate": "transform_user",
+     "role": "OURS",
+     "slot_mode": "none",
+     "slot_rule": null
+    },
+    {
+     "predicate": "transform_user",
+     "role": "FOE",
+     "slot_mode": "none",
+     "slot_rule": null
+    }
+   ],
+   "summary": "our transformed Pokemon uses its copied Transform again, then switches out to restore real slots",
+   "template": "OWN_TRANSFORM_RECOPY_RESTORE"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "OWN_TRANSFORM_ONCE",
+   "preserves_role_ability": {
+    "OURS": false
+   },
+   "roles": [
+    {
+     "predicate": "transform_user",
+     "role": "OURS",
+     "slot_mode": "none",
+     "slot_rule": null
+    }
+   ],
+   "summary": "our Transform user Transforms once into the foe (paying Pressure into a holder), then faints",
+   "template": "OWN_TRANSFORM_ONCE"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "OWN_TRANSFORM_DRAGGED",
+   "preserves_role_ability": {
+    "OURS": false
+   },
+   "roles": [
+    {
+     "predicate": "transform_user",
+     "role": "OURS",
+     "slot_mode": "none",
+     "slot_rule": null
+    }
+   ],
+   "summary": "our transformed Pokemon is dragged out (base PP restored at switch-out) and checked on the bench",
+   "template": "OWN_TRANSFORM_DRAGGED"
+  },
+  {
+   "contexts": [
+    "-"
+   ],
+   "name": "OWN_TRACE_THEN_FOE_TRANSFORM",
+   "preserves_role_ability": {
+    "FOE2": false
+   },
+   "roles": [
+    {
+     "predicate": "transform_user_nonholder",
+     "role": "FOE2",
+     "slot_mode": "none",
+     "slot_rule": null
+    }
+   ],
+   "summary": "our tracer copies foe Pressure (announced); a foe Transform user copies it from us silently; our next attack pays two and we faint",
+   "template": "OWN_TRACE_THEN_FOE_TRANSFORM"
+  },
+  {
+   "contexts": [
+    "-"
+   ],
+   "name": "TRACE_PRESSURE",
+   "preserves_role_ability": {
+    "FOE": false,
+    "OURS": true
+   },
+   "roles": [
+    {
+     "predicate": "tracer",
+     "role": "FOE",
+     "slot_mode": "none",
+     "slot_rule": null
+    },
+    {
+     "predicate": "holder_with_plain_pressure_move",
+     "role": "OURS",
+     "slot_equivalence": "Foe Trace copies our Pressure on entry before turn 1 begins; our charged move runs on turn 1 against an already-active Pressure holder, so move priority cannot invert acquisition and payment. Every plain_pressure_target move excludes callers, forced/self/handler exits, ability transfers, slot copies, PP handlers, charge/recharge/locked shapes, dynamic targets, Hidden Power, and unresolved/dynamic calls, so all plain_pressure_target slots of a holder share one single-payment (1+1) PP projection; individual move payment semantics are enumerated per slot in MOVE_COST_TARGET.",
+     "slot_mode": "first",
+     "slot_rule": "plain_pressure_target"
+    }
+   ],
+   "summary": "a foe Trace holder copies our Pressure (announced before turn 1)",
+   "template": "TRACE_PRESSURE"
+  },
+  {
+   "contexts": [
+    "-"
+   ],
+   "name": "ACQUISITION_RESET",
+   "preserves_role_ability": {
+    "FOE": false
+   },
+   "roles": [
+    {
+     "predicate": "transform_user_nonholder",
+     "role": "FOE",
+     "slot_mode": "none",
+     "slot_rule": null
+    }
+   ],
+   "summary": "a foe that acquired Pressure switches out and back: Pressure gone",
+   "template": "ACQUISITION_RESET"
+  },
+  {
+   "contexts": [
+    "-"
+   ],
+   "name": "PRESSURE_ACROSS_OWNER_SWAP",
+   "preserves_role_ability": {
+    "FOE": false
+   },
+   "roles": [
+    {
+     "predicate": "transform_user_nonholder",
+     "role": "FOE",
+     "slot_mode": "none",
+     "slot_rule": null
+    }
+   ],
+   "summary": "after a foe acquires Pressure we switch; the foe keeps it against our next Pokemon",
+   "template": "PRESSURE_ACROSS_OWNER_SWAP"
+  },
+  {
+   "contexts": [
+    "-"
+   ],
+   "name": "ACQUIRED_PRESSURE_FORCED_EXIT",
+   "preserves_role_ability": {
+    "FOE": false,
+    "OURS": true
+   },
+   "roles": [
+    {
+     "predicate": "transform_user_nonholder",
+     "role": "FOE",
+     "slot_mode": "none",
+     "slot_rule": null
+    },
+    {
+     "predicate": "holder_with_phazing",
+     "role": "OURS",
+     "slot_mode": "none",
+     "slot_rule": null
+    }
+   ],
+   "summary": "a Transformed foe drags our holder out with the copied phazing move",
+   "template": "ACQUIRED_PRESSURE_FORCED_EXIT"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "SOLARBEAM_CHARGE",
+   "preserves_role_ability": {
+    "OURS": true
+   },
+   "roles": [
+    {
+     "predicate": "solar_beam",
+     "role": "OURS",
+     "slot_mode": "none",
+     "slot_rule": null
+    }
+   ],
+   "summary": "Solar Beam charge turn, locked request without PP, continuation, faint",
+   "template": "SOLARBEAM_CHARGE"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "SOLARBEAM_CHARGE_INTERRUPTED",
+   "preserves_role_ability": {
+    "OURS": true
+   },
+   "roles": [
+    {
+     "predicate": "solar_beam",
+     "role": "OURS",
+     "slot_mode": "none",
+     "slot_rule": null
+    }
+   ],
+   "summary": "Solar Beam charges and our Pokemon faints before the continuation",
+   "template": "SOLARBEAM_CHARGE_INTERRUPTED"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "SOLARBEAM_SUN",
+   "preserves_role_ability": {
+    "OURS": true
+   },
+   "roles": [
+    {
+     "predicate": "solar_beam",
+     "role": "OURS",
+     "slot_mode": "none",
+     "slot_rule": null
+    }
+   ],
+   "summary": "Solar Beam in sun: no charge turn",
+   "template": "SOLARBEAM_SUN"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "HYPERBEAM_RECHARGE",
+   "preserves_role_ability": {
+    "OURS": true
+   },
+   "roles": [
+    {
+     "predicate": "hyper_beam",
+     "role": "OURS",
+     "slot_mode": "none",
+     "slot_rule": null
+    }
+   ],
+   "summary": "Hyper Beam, recharge request, cant recharge, faint",
+   "template": "HYPERBEAM_RECHARGE"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "SELF_EXIT_BATONPASS",
+   "preserves_role_ability": {
+    "OURS": true
+   },
+   "roles": [
+    {
+     "predicate": "baton_passer",
+     "role": "OURS",
+     "slot_mode": "none",
+     "slot_rule": null
+    }
+   ],
+   "summary": "Baton Pass and the replacement (real row reorder)",
+   "template": "SELF_EXIT_BATONPASS"
+  },
+  {
+   "contexts": [
+    "-"
+   ],
+   "name": "DRAG_ORDINARY",
+   "preserves_role_ability": {
+    "FOE": true
+   },
+   "roles": [
+    {
+     "predicate": "phazer_nonacquirer",
+     "role": "FOE",
+     "slot_mode": "none",
+     "slot_rule": null
+    }
+   ],
+   "summary": "an ordinary Roar or Whirlwind drags our attacker out (real row reorder)",
+   "template": "DRAG_ORDINARY"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "REENTRY",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "our Pokemon switches out and back in across requests",
+   "template": "REENTRY"
+  },
+  {
+   "contexts": [
+    "-"
+   ],
+   "name": "FORCE_SWITCH",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "our faint and the forced replacement request",
+   "template": "FORCE_SWITCH"
+  },
+  {
+   "contexts": [
+    "-"
+   ],
+   "name": "WAIT",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "a WAIT request while the foe replaces a fainted Pokemon",
+   "template": "WAIT"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "STRUGGLE",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "no move with PP: Struggle, which pays nothing",
+   "template": "STRUGGLE"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "FAILED_BEFORE_PAYMENT",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "our move is stopped before PP is paid (full paralysis or sleep)",
+   "template": "FAILED_BEFORE_PAYMENT"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "PAID_BUT_FAILED",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "our move pays PP and then fails or misses",
+   "template": "PAID_BUT_FAILED"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "CALLER_SLEEPTALK_FOE_CALL",
+   "preserves_role_ability": {
+    "OURS": true
+   },
+   "roles": [
+    {
+     "predicate": "sleep_talker",
+     "role": "OURS",
+     "slot_mode": "all",
+     "slot_rule": "talk_foe_call"
+    }
+   ],
+   "summary": "Sleep Talk calls a foe-targeted move: the caller pays (plus Pressure); the call pays nothing",
+   "template": "CALLER_SLEEPTALK_FOE_CALL"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "CALLER_SLEEPTALK_NONFOE_CALL",
+   "preserves_role_ability": {
+    "OURS": true
+   },
+   "roles": [
+    {
+     "predicate": "sleep_talker",
+     "role": "OURS",
+     "slot_mode": "all",
+     "slot_rule": "talk_nonfoe_call"
+    }
+   ],
+   "summary": "Sleep Talk calls a self or status move",
+   "template": "CALLER_SLEEPTALK_NONFOE_CALL"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "CALLER_SLEEPTALK_ZERO_PP",
+   "preserves_role_ability": {
+    "OURS": true
+   },
+   "roles": [
+    {
+     "predicate": "sleep_talker",
+     "role": "OURS",
+     "slot_mode": "all",
+     "slot_rule": "talk_any_call"
+    }
+   ],
+   "summary": "Sleep Talk picks a move with no PP (cant nopp)",
+   "template": "CALLER_SLEEPTALK_ZERO_PP"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "PURSUIT_SWITCH",
+   "preserves_role_ability": {
+    "OURS": true
+   },
+   "roles": [
+    {
+     "predicate": "pursuer",
+     "role": "OURS",
+     "slot_mode": "none",
+     "slot_rule": null
+    }
+   ],
+   "summary": "our Pursuit hits a switching foe ([from] Pursuit), faint before the next request",
+   "template": "PURSUIT_SWITCH"
+  },
+  {
+   "contexts": [
+    "-"
+   ],
+   "name": "ENCORED",
+   "preserves_role_ability": {
+    "FOE": true
+   },
+   "roles": [
+    {
+     "predicate": "encorer",
+     "role": "FOE",
+     "slot_mode": "none",
+     "slot_rule": null
+    }
+   ],
+   "summary": "our Pokemon is encored, then faints",
+   "template": "ENCORED"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "INTERRUPT_RECOIL",
+   "preserves_role_ability": {
+    "OURS": true
+   },
+   "roles": [
+    {
+     "predicate": "recoil_user",
+     "role": "OURS",
+     "slot_mode": "all",
+     "slot_rule": "recoil_move"
+    }
+   ],
+   "summary": "our recoil move KOs us after paying",
+   "template": "INTERRUPT_RECOIL"
+  },
+  {
+   "contexts": [
+    "-"
+   ],
+   "name": "INTERRUPT_CONTACT",
+   "preserves_role_ability": {
+    "FOE": true
+   },
+   "roles": [
+    {
+     "predicate": "rough_skin",
+     "role": "FOE",
+     "slot_mode": "none",
+     "slot_rule": null
+    }
+   ],
+   "summary": "Rough Skin KOs our attacker after paying",
+   "template": "INTERRUPT_CONTACT"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "INTERRUPT_RESIDUAL_POISON",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "poison KOs us at end of turn",
+   "template": "INTERRUPT_RESIDUAL_POISON"
+  },
+  {
+   "contexts": [
+    "pressure",
+    "plain"
+   ],
+   "name": "INTERRUPT_RESIDUAL_WEATHER",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "sandstorm KOs us at end of turn",
+   "template": "INTERRUPT_RESIDUAL_WEATHER"
+  },
+  {
+   "contexts": [
+    "burn"
+   ],
+   "name": "INTERRUPT_RESIDUAL_POISON/BURN",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "INTERRUPT_RESIDUAL_POISON, recorded with burn",
+   "template": "INTERRUPT_RESIDUAL_POISON"
+  },
+  {
+   "contexts": [
+    "leechseed"
+   ],
+   "name": "INTERRUPT_RESIDUAL_POISON/LEECHSEED",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "INTERRUPT_RESIDUAL_POISON, recorded with leechseed",
+   "template": "INTERRUPT_RESIDUAL_POISON"
+  },
+  {
+   "contexts": [
+    "wrap"
+   ],
+   "name": "INTERRUPT_RESIDUAL_POISON/WRAP",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "INTERRUPT_RESIDUAL_POISON, recorded with wrap",
+   "template": "INTERRUPT_RESIDUAL_POISON"
+  },
+  {
+   "contexts": [
+    "perishsong"
+   ],
+   "name": "INTERRUPT_RESIDUAL_POISON/PERISHSONG",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "INTERRUPT_RESIDUAL_POISON, recorded with perishsong",
+   "template": "INTERRUPT_RESIDUAL_POISON"
+  },
+  {
+   "contexts": [
+    "explosion"
+   ],
+   "name": "INTERRUPT_RECOIL/EXPLOSION",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "INTERRUPT_RECOIL, recorded with explosion",
+   "template": "INTERRUPT_RECOIL"
+  },
+  {
+   "contexts": [
+    "selfdestruct"
+   ],
+   "name": "INTERRUPT_RECOIL/SELFDESTRUCT",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "INTERRUPT_RECOIL, recorded with selfdestruct",
+   "template": "INTERRUPT_RECOIL"
+  },
+  {
+   "contexts": [
+    "destinybond"
+   ],
+   "name": "INTERRUPT_RECOIL/DESTINYBOND",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "INTERRUPT_RECOIL, recorded with destinybond",
+   "template": "INTERRUPT_RECOIL"
+  },
+  {
+   "contexts": [
+    "freeze"
+   ],
+   "name": "FAILED_BEFORE_PAYMENT/FREEZE",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "FAILED_BEFORE_PAYMENT, recorded with freeze",
+   "template": "FAILED_BEFORE_PAYMENT"
+  },
+  {
+   "contexts": [
+    "flinch"
+   ],
+   "name": "FAILED_BEFORE_PAYMENT/FLINCH",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "FAILED_BEFORE_PAYMENT, recorded with flinch",
+   "template": "FAILED_BEFORE_PAYMENT"
+  },
+  {
+   "contexts": [
+    "confusion"
+   ],
+   "name": "FAILED_BEFORE_PAYMENT/CONFUSION",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "FAILED_BEFORE_PAYMENT, recorded with confusion",
+   "template": "FAILED_BEFORE_PAYMENT"
+  },
+  {
+   "contexts": [
+    "attract"
+   ],
+   "name": "FAILED_BEFORE_PAYMENT/ATTRACT",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "FAILED_BEFORE_PAYMENT, recorded with attract",
+   "template": "FAILED_BEFORE_PAYMENT"
+  },
+  {
+   "contexts": [
+    "truant"
+   ],
+   "name": "FAILED_BEFORE_PAYMENT/TRUANT",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "FAILED_BEFORE_PAYMENT, recorded with truant",
+   "template": "FAILED_BEFORE_PAYMENT"
+  },
+  {
+   "contexts": [
+    "focuspunch"
+   ],
+   "name": "PAID_BUT_FAILED/FOCUSPUNCH",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "PAID_BUT_FAILED, recorded with focuspunch",
+   "template": "PAID_BUT_FAILED"
+  },
+  {
+   "contexts": [
+    "voltabsorb"
+   ],
+   "name": "PAID_BUT_FAILED/VOLTABSORB",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "PAID_BUT_FAILED, recorded with voltabsorb",
+   "template": "PAID_BUT_FAILED"
+  },
+  {
+   "contexts": [
+    "waterabsorb"
+   ],
+   "name": "PAID_BUT_FAILED/WATERABSORB",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "PAID_BUT_FAILED, recorded with waterabsorb",
+   "template": "PAID_BUT_FAILED"
+  },
+  {
+   "contexts": [
+    "levitate"
+   ],
+   "name": "PAID_BUT_FAILED/LEVITATE",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "PAID_BUT_FAILED, recorded with levitate",
+   "template": "PAID_BUT_FAILED"
+  },
+  {
+   "contexts": [
+    "flashfire"
+   ],
+   "name": "PAID_BUT_FAILED/FLASHFIRE",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "PAID_BUT_FAILED, recorded with flashfire",
+   "template": "PAID_BUT_FAILED"
+  },
+  {
+   "contexts": [
+    "immunity"
+   ],
+   "name": "PAID_BUT_FAILED/IMMUNITY",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "PAID_BUT_FAILED, recorded with immunity",
+   "template": "PAID_BUT_FAILED"
+  },
+  {
+   "contexts": [
+    "insomnia"
+   ],
+   "name": "PAID_BUT_FAILED/INSOMNIA",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "PAID_BUT_FAILED, recorded with insomnia",
+   "template": "PAID_BUT_FAILED"
+  },
+  {
+   "contexts": [
+    "limber"
+   ],
+   "name": "PAID_BUT_FAILED/LIMBER",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "PAID_BUT_FAILED, recorded with limber",
+   "template": "PAID_BUT_FAILED"
+  },
+  {
+   "contexts": [
+    "magmaarmor"
+   ],
+   "name": "PAID_BUT_FAILED/MAGMAARMOR",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "PAID_BUT_FAILED, recorded with magmaarmor",
+   "template": "PAID_BUT_FAILED"
+  },
+  {
+   "contexts": [
+    "oblivious"
+   ],
+   "name": "PAID_BUT_FAILED/OBLIVIOUS",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "PAID_BUT_FAILED, recorded with oblivious",
+   "template": "PAID_BUT_FAILED"
+  },
+  {
+   "contexts": [
+    "owntempo"
+   ],
+   "name": "PAID_BUT_FAILED/OWNTEMPO",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "PAID_BUT_FAILED, recorded with owntempo",
+   "template": "PAID_BUT_FAILED"
+  },
+  {
+   "contexts": [
+    "soundproof"
+   ],
+   "name": "PAID_BUT_FAILED/SOUNDPROOF",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "PAID_BUT_FAILED, recorded with soundproof",
+   "template": "PAID_BUT_FAILED"
+  },
+  {
+   "contexts": [
+    "stickyhold"
+   ],
+   "name": "PAID_BUT_FAILED/STICKYHOLD",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "PAID_BUT_FAILED, recorded with stickyhold",
+   "template": "PAID_BUT_FAILED"
+  },
+  {
+   "contexts": [
+    "sturdy"
+   ],
+   "name": "PAID_BUT_FAILED/STURDY",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "PAID_BUT_FAILED, recorded with sturdy",
+   "template": "PAID_BUT_FAILED"
+  },
+  {
+   "contexts": [
+    "suctioncups"
+   ],
+   "name": "PAID_BUT_FAILED/SUCTIONCUPS",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "PAID_BUT_FAILED, recorded with suctioncups",
+   "template": "PAID_BUT_FAILED"
+  },
+  {
+   "contexts": [
+    "vitalspirit"
+   ],
+   "name": "PAID_BUT_FAILED/VITALSPIRIT",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "PAID_BUT_FAILED, recorded with vitalspirit",
+   "template": "PAID_BUT_FAILED"
+  },
+  {
+   "contexts": [
+    "waterveil"
+   ],
+   "name": "PAID_BUT_FAILED/WATERVEIL",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "PAID_BUT_FAILED, recorded with waterveil",
+   "template": "PAID_BUT_FAILED"
+  },
+  {
+   "contexts": [
+    "wonderguard"
+   ],
+   "name": "PAID_BUT_FAILED/WONDERGUARD",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "PAID_BUT_FAILED, recorded with wonderguard",
+   "template": "PAID_BUT_FAILED"
+  },
+  {
+   "contexts": [
+    "choiceband"
+   ],
+   "name": "ENCORED/CHOICEBAND",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "ENCORED, recorded with choiceband",
+   "template": "ENCORED"
+  },
+  {
+   "contexts": [
+    "trick"
+   ],
+   "name": "ENCORED/TRICK",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "ENCORED, recorded with trick",
+   "template": "ENCORED"
+  },
+  {
+   "contexts": [
+    "choiceband"
+   ],
+   "name": "STRUGGLE/CHOICEBAND",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "STRUGGLE, recorded with choiceband",
+   "template": "STRUGGLE"
+  },
+  {
+   "contexts": [
+    "liquidooze"
+   ],
+   "name": "INTERRUPT_CONTACT/LIQUIDOOZE",
+   "preserves_role_ability": {},
+   "roles": [],
+   "summary": "INTERRUPT_CONTACT, recorded with liquidooze",
+   "template": "INTERRUPT_CONTACT"
+  }
+ ],
+ "extra_move_callers": [
+  "mimic",
+  "sketch"
+ ],
+ "fixed_requires": {
+  "PAID_BUT_FAILED/MAGMAARMOR": {
+   "ability": "magmaarmor",
+   "fallback_moves": [],
+   "primary_block": {
+    "field": "status",
+    "value": "frz"
+   }
+  },
+  "PAID_BUT_FAILED/OBLIVIOUS": {
+   "ability": "oblivious",
+   "fallback_moves": [
+    "attract"
+   ],
+   "primary_block": {
+    "field": "volatileStatus",
+    "value": "attract"
+   }
+  },
+  "PAID_BUT_FAILED/OWNTEMPO": {
+   "ability": "owntempo",
+   "fallback_moves": [
+    "confuseray",
+    "swagger",
+    "supersonic",
+    "teeterdance",
+    "flatter",
+    "sweetkiss"
+   ],
+   "primary_block": {
+    "field": "volatileStatus",
+    "value": "confusion"
+   }
+  },
+  "PAID_BUT_FAILED/STURDY": {
+   "ability": "sturdy",
+   "fallback_moves": [
+    "fissure",
+    "sheercold",
+    "horndrill",
+    "guillotine"
+   ],
+   "primary_block": {
+    "field": "ohko",
+    "truthy": true
+   }
+  }
+ },
+ "foe_pressure_targets": [
+  "normal",
+  "any",
+  "adjacentFoe",
+  "allAdjacentFoes",
+  "allAdjacent",
+  "randomNormal",
+  "scripted",
+  "all"
+ ],
+ "impossible_rules": [
+  {
+   "branch": "INTERRUPT_RECOIL",
+   "cites": [
+    "24c80eef:data/mods/gen8/abilities.ts:848",
+    "24c80eef:data/abilities.ts:3906",
+    "24c80eef:data/abilities.ts:3908",
+    "24c80eef:data/abilities.ts:3910",
+    "24c80eef:data/mods/gen4/moves.ts:366",
+    "24c80eef:data/moves.ts:3885",
+    "24c80eef:data/mods/gen3/moves.ts:656",
+    "24c80eef:data/mods/gen4/moves.ts:1491",
+    "24c80eef:data/moves.ts:20453"
+   ],
+   "effective_ability_condition": "effective ability at recoil check is unchanged native 'rockhead' (INTERRUPT_RECOIL performs no ability acquisition, transfer, or suppression)",
+   "moves_any": [
+    "doubleedge",
+    "volttackle"
+   ],
+   "moves_none": [
+    "struggle"
+   ],
+   "name": "IMPOSSIBLE_RECOIL_UNDER_ROCK_HEAD",
+   "reason": "Rock Head returns null for recoil damage from any move except Struggle, so a Rock Head user of Double-Edge or Volt Tackle cannot faint from its own recoil.",
+   "require_preserved_ability": true,
+   "role": "OURS",
+   "row_predicate": {
+    "ability": "rockhead"
+   }
+  },
+  {
+   "branch": "ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT",
+   "cites": [
+    "24c80eef:sim/battle-queue.ts:comparePriority",
+    "24c80eef:data/moves.ts:transform",
+    "24c80eef:data/moves.ts:extremespeed",
+    "24c80eef:data/moves.ts:quickattack"
+   ],
+   "effective_ability_condition": "not applicable: the order depends on move priority, not ability",
+   "move_priority_gt": 0,
+   "name": "IMPOSSIBLE_SAME_TURN_PRIORITY_MOVE",
+   "reason": "Same-turn acquisition needs the foe's Transform (priority 0) before our charged move; a positive-priority move always acts first (priority is compared before speed), and no Transform user holds Quick Claw. Applies per assigned attack slot so ordinary-priority slots on the same holder remain required.",
+   "record_transform_user_items": true,
+   "require_preserved_ability": false,
+   "role": "OURS",
+   "row_predicate": {}
+  }
+ ],
+ "random_callers": [
+  "metronome",
+  "mirrormove",
+  "assist",
+  "naturepower",
+  "magiccoat",
+  "snatch"
+ ],
+ "readers": [
+  "own_moves",
+  "wire"
+ ],
+ "row_predicates": {
+  "any": {},
+  "baton_passer": {
+   "moves_any": [
+    "batonpass"
+   ]
+  },
+  "curse_ghost": {
+   "moves_any": [
+    "curse"
+   ],
+   "types_any": [
+    "Ghost"
+   ]
+  },
+  "curse_nonghost": {
+   "moves_any": [
+    "curse"
+   ],
+   "types_none": [
+    "Ghost"
+   ]
+  },
+  "encorer": {
+   "moves_any": [
+    "encore"
+   ]
+  },
+  "hidden_power": {
+   "moves_prefix_any": [
+    "hiddenpower"
+   ]
+  },
+  "holder": {
+   "ability": "pressure"
+  },
+  "holder_with_phazing": {
+   "ability": "pressure",
+   "moves_any": [
+    "roar",
+    "whirlwind"
+   ]
+  },
+  "holder_with_plain_pressure_move": {
+   "ability": "pressure",
+   "has_move_matching": "plain_pressure_target"
+  },
+  "hyper_beam": {
+   "moves_any": [
+    "hyperbeam"
+   ]
+  },
+  "nonholder": {
+   "ability_not": "pressure"
+  },
+  "phazer_nonacquirer": {
+   "moves_any": [
+    "roar",
+    "whirlwind"
+   ],
+   "moves_none": [
+    "transform"
+   ]
+  },
+  "pursuer": {
+   "moves_any": [
+    "pursuit"
+   ]
+  },
+  "recoil_user": {
+   "moves_any": [
+    "doubleedge",
+    "volttackle"
+   ]
+  },
+  "rough_skin": {
+   "ability": "roughskin"
+  },
+  "sleep_talker": {
+   "moves_any": [
+    "sleeptalk"
+   ]
+  },
+  "solar_beam": {
+   "moves_any": [
+    "solarbeam"
+   ]
+  },
+  "sun_setter": {
+   "any_of": [
+    {
+     "ability": "drought"
+    },
+    {
+     "moves_any": [
+      "sunnyday"
+     ]
+    }
+   ]
+  },
+  "tracer": {
+   "ability": "trace"
+  },
+  "transform_user": {
+   "moves_any": [
+    "transform"
+   ]
+  },
+  "transform_user_holder": {
+   "ability": "pressure",
+   "moves_any": [
+    "transform"
+   ]
+  },
+  "transform_user_nonholder": {
+   "ability_not": "pressure",
+   "moves_any": [
+    "transform"
+   ]
+  }
+ },
+ "schema": "pokezero.a2.source_guard_branch_spec.v1",
+ "slot_rules": {
+  "cost_allyteam": {
+   "classes_none": [
+    "caller:useMove",
+    "exit:force",
+    "exit:self",
+    "exit:handler",
+    "ability:transfer",
+    "slots:copy",
+    "pp:handler",
+    "request:charge",
+    "request:recharge",
+    "request:locked",
+    "target:dynamic",
+    "unresolved",
+    "dynamic_calls"
+   ],
+   "move_prefixes_none": [
+    "hiddenpower"
+   ],
+   "pressure_class": "none(allyTeam)"
+  },
+  "cost_foeside": {
+   "classes_none": [
+    "caller:useMove",
+    "exit:force",
+    "exit:self",
+    "exit:handler",
+    "ability:transfer",
+    "slots:copy",
+    "pp:handler",
+    "request:charge",
+    "request:recharge",
+    "request:locked",
+    "target:dynamic",
+    "unresolved",
+    "dynamic_calls"
+   ],
+   "move_prefixes_none": [
+    "hiddenpower"
+   ],
+   "pressure_class": "none(foeSide)"
+  },
+  "cost_mustpressure": {
+   "classes_none": [
+    "caller:useMove",
+    "exit:force",
+    "exit:self",
+    "exit:handler",
+    "ability:transfer",
+    "slots:copy",
+    "pp:handler",
+    "request:charge",
+    "request:recharge",
+    "request:locked",
+    "target:dynamic",
+    "unresolved",
+    "dynamic_calls"
+   ],
+   "move_prefixes_none": [
+    "hiddenpower"
+   ],
+   "pressure_class": "mustpressure"
+  },
+  "cost_self": {
+   "classes_none": [
+    "caller:useMove",
+    "exit:force",
+    "exit:self",
+    "exit:handler",
+    "ability:transfer",
+    "slots:copy",
+    "pp:handler",
+    "request:charge",
+    "request:recharge",
+    "request:locked",
+    "target:dynamic",
+    "unresolved",
+    "dynamic_calls"
+   ],
+   "move_prefixes_none": [
+    "hiddenpower"
+   ],
+   "pressure_class": "none(self)"
+  },
+  "cost_target": {
+   "classes_none": [
+    "request:charge",
+    "request:recharge",
+    "request:locked",
+    "target:dynamic",
+    "ability:transfer",
+    "unresolved"
+   ],
+   "move_prefixes_none": [
+    "hiddenpower"
+   ],
+   "moves_none": [
+    "sleeptalk",
+    "transform",
+    "return",
+    "frustration"
+   ],
+   "pressure_class": "target"
+  },
+  "hidden_power_slot": {
+   "move_prefixes_any": [
+    "hiddenpower"
+   ]
+  },
+  "plain_pressure_target": {
+   "classes_none": [
+    "caller:useMove",
+    "exit:force",
+    "exit:self",
+    "exit:handler",
+    "ability:transfer",
+    "slots:copy",
+    "pp:handler",
+    "request:charge",
+    "request:recharge",
+    "request:locked",
+    "target:dynamic",
+    "unresolved",
+    "dynamic_calls"
+   ],
+   "move_prefixes_none": [
+    "hiddenpower"
+   ],
+   "pressure_class": "target"
+  },
+  "recoil_move": {
+   "moves_any": [
+    "doubleedge",
+    "volttackle"
+   ]
+  },
+  "return_slot": {
+   "moves_any": [
+    "return",
+    "frustration"
+   ]
+  },
+  "talk_any_call": {
+   "flags_none": [
+    "nosleeptalk",
+    "charge"
+   ],
+   "moves_none": [
+    "sleeptalk"
+   ]
+  },
+  "talk_foe_call": {
+   "flags_none": [
+    "nosleeptalk",
+    "charge"
+   ],
+   "foe_paid": true,
+   "moves_none": [
+    "sleeptalk"
+   ]
+  },
+  "talk_nonfoe_call": {
+   "flags_none": [
+    "nosleeptalk",
+    "charge"
+   ],
+   "foe_paid": false,
+   "moves_none": [
+    "sleeptalk"
+   ]
+  }
+ },
+ "transfer_moves": [
+  "roleplay",
+  "skillswap"
+ ]
+}
