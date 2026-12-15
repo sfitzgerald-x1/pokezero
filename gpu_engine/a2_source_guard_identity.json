@@ -1,33 +1,107 @@
 {
  "checker": {
-  "gpu_engine.a2_source_census": "a2025204988370f6dc7ffebb8504a25e3c9ad6e432431af6f46c22815e7e385f",
-  "gpu_engine.a2_source_guard": "a06bff557a1da7f9adf8f92d59da30233006b29b884ef1d4fc1f84775b106d11",
-  "gpu_engine.a2_source_guard_branches": "4fb932c8e93a5d6fb612c86e97ba80eaf5bb2bfcbc3b8f2b82d4cc1429d0e312",
-  "gpu_engine.a2_source_guard_diagnostic": "ef2bafeeab26bfb6732ab8c879c6fcf936c24d923324600d873b4010299c6daf",
-  "gpu_engine.a2_source_guard_expected": "d419e6dd95472b61522e640230c928b022ee719a4df9f5ce2dfaffd819faf0a8",
-  "gpu_engine.a2_source_guard_run": "288918e3d3b13764aae5b86e11821e64afa3c272f4ce0c1ef4f74cab80a00773",
-  "gpu_engine.a2_source_guard_scripts": "d1c34c11ef3b4a1ff1bda09febaf15c818644422d560bde498e8e5b7a28bc3cd",
-  "gpu_engine.a2_source_guard_sim": "3fce59747811f8f4180cd41eda9f8dc4cf9f6266acd04db22b8110d12d35f018"
+  "gpu_engine.a2_source_census": {
+   "origin": "gpu_engine/a2_source_census.py",
+   "sha256": "f08944e307bf3087e8c65045395d8b885a0fffef6d4c43c58f959c0ff462170d"
+  },
+  "gpu_engine.a2_source_guard": {
+   "origin": "gpu_engine/a2_source_guard.py",
+   "sha256": "2acd0794988160e2465764ceebcd0a59a1a275be7529a8dc328640dea9da7637"
+  },
+  "gpu_engine.a2_source_guard_branches": {
+   "origin": "gpu_engine/a2_source_guard_branches.py",
+   "sha256": "2c9dd2772dbd8248baf91453fd86d1a2fa86f4dfc517c77630e14d4c9b31c6dd"
+  },
+  "gpu_engine.a2_source_guard_diagnostic": {
+   "origin": "gpu_engine/a2_source_guard_diagnostic.py",
+   "sha256": "25c26a727d18c283e7856fd69222dcc9fb2417c35328062d89cb4ecdb4189783"
+  },
+  "gpu_engine.a2_source_guard_expected": {
+   "origin": "gpu_engine/a2_source_guard_expected.py",
+   "sha256": "9df9fd47930aa6640e15d26540b9b363a20af80bd0d0e63c14513a344510d0fa"
+  },
+  "gpu_engine.a2_source_guard_run": {
+   "origin": "gpu_engine/a2_source_guard_run.py",
+   "sha256": "9830d14dbe24dcc96656a62ca8ad4eeceee1e7a39bd109916d8a44fae56dd0ae"
+  },
+  "gpu_engine.a2_source_guard_scripts": {
+   "origin": "gpu_engine/a2_source_guard_scripts.py",
+   "sha256": "82a0c56acc338e85efed552e25905bb753395c406fc62a65b84ba757f39ac06d"
+  },
+  "gpu_engine.a2_source_guard_sim": {
+   "origin": "gpu_engine/a2_source_guard_sim.py",
+   "sha256": "ec4d84f03608cbf7513a4263081dffc3fe7db9f246de11b83854f44c2332027a"
+  }
  },
  "inputs": {
-  "gpu_engine/a2_source_guard_allowlist.json": "5ef3caf9ad40bd33701757c96b1f65e0244a25dd1f32cfb7b41f5b4d9ba4342d",
-  "gpu_engine/a2_source_guard_branch_spec.json": "0a944c6412ce27da9c72877f935aa94a6b8df714f9305a6829cff8d2e30925bd",
+  "gpu_engine/a2_source_guard_allowlist.json": "b24b68bdf3e92a353f0fde2d0a1e33e85d870821ad98854ba3ae16a1f1a7fd06",
+  "gpu_engine/a2_source_guard_branch_spec.json": "bbab7c95f6abb3ee5b5ef24709cbe1f11b639fd1819afb301b2d31e70c7267d1",
+  "gpu_engine/a2_source_guard_carry_forward.json": "7fc5c07c8901a690060d5b607163dd8544a0070970320d28cfb9c141679bc66c",
   "gpu_engine/a2_source_guard_impossible.json": "88a418d785cd9bc98e782a14b27c9a3aec58182699ed253eadbfcbcc5a38b38c",
-  "gpu_engine/a2_source_guard_mutation_roster.json": "31b0ce9c5a2b751d10f9123ff57d356a797add6cfe155a526f18b8f8312e1cdd",
-  "gpu_engine/a2_source_guard_registration.json": "78293cb81b4d1e80f7b9be7ac94c0ab14b9cdcb15cd3e3276f05830ed5f219d7",
-  "gpu_engine/a2_source_guard_witnesses.json": "e83d066554bc6b716690d2c627f824fb6c094a0177d9587771a4b472fc26cc1d",
+  "gpu_engine/a2_source_guard_mutation_roster.json": "8b08d7e8a5840db96b343a0ad44eba02c02bd17c8cea91d9585ec4e2d5edb8ca",
+  "gpu_engine/a2_source_guard_registration.json": "c0099bfad9c8b5028e7821ee717da0583476be8085c7f3fdcc3cfd0137687dc0",
+  "gpu_engine/a2_source_guard_witnesses.json": "989e49af3633fc1a58b5d80f90ab86534964f55a39b2afd7f69db18ea9f59f54",
+  "scripts/a2_source_guard_tree_diff.py": "d184984b5734927e0043cb106c36f190399923558448ac902c9db7e3978b70e9",
   "tests/fixtures/a2_guard_negative_readers/belief_c2950dbbb.py": "2e2513f0f53d0d73ab9a95929348d89f78c6b35ccfa197e09dcf7b2134c42a52",
   "tests/fixtures/a2_guard_negative_readers/census_subset.json": "8293d025d01fb48de7f4ede2cbc95fb6c567caa42dd1d1a24bb5ebae7cfec076",
   "tests/fixtures/a2_guard_negative_readers/own_moves_c2950dbbb.py": "f00152a189ba28c1a60e3b4149ca365d13a9151b96515818e9ded0ddb1927346",
-  "tests/fixtures/a2_guard_negative_readers/readers.py": "2a505a394d8220ffc3b1990eb6bd268f30f08dccc4ef4c33de8b09d06cfe7d3d",
-  "tests/test_gpu_engine_a2_source_guard_mutations.py": "093dfb473be181702e7b7131f8d7c0c321091a927b09179f090a2d7366103530"
+  "tests/fixtures/a2_guard_negative_readers/private_self_moves_c2950dbbb.py": "b974b7bda6f268d712689fe35b41a6ae7e49f94834bdb1c01118d4d26cc57d72",
+  "tests/fixtures/a2_guard_negative_readers/readers.py": "e2bf6233c7d4bc7fe163a2c8bfdd933e77a323c2755fe9f7ed450137d4ddc8a1",
+  "tests/test_gpu_engine_a2_source_guard_mutations.py": "164c42fd3d247c89535a0f03e69a8245489badd88df665bad7f79363c6f9b8cf"
  },
  "readers": {
-  "gpu_engine.private_self_moves": "c6d90e3b8fd5a9a8eeb3c10a3904c7ae2d1c3f67bb974b40326898117a696eb1",
-  "gpu_engine.public_wire": "0726f9f02ac44664b5b659af1de4d51777a319c083f1fabe80d4d9e6f38beb09",
-  "pokezero.belief": "fa16c3a557a68f90e100ea79e89395836e441fecdb347a37fc3dc0fe5c7177bd",
-  "pokezero.own_moves": "7b55370c546ecf8085c57289e16d350889ba5b3d36f5ae9238be85961b463437",
-  "pokezero.recorded_encoder_runner": "6b3ffd255000b05acc327134d4aeab5b6aabd794f7fa8a21c79cea81ae587df5"
+  "gpu_engine.private_self_moves": {
+   "origin": "gpu_engine/private_self_moves.py",
+   "sha256": "77d3fb048ad64fb8f870a6819584090a754814a17d54fec0845b13e82f71b445"
+  },
+  "gpu_engine.public_belief": {
+   "origin": "gpu_engine/public_belief.py",
+   "sha256": "73145487c8d33204601cf74ae6ab061835c272f60b6edcb49ce1febc01992465"
+  },
+  "gpu_engine.public_moves": {
+   "origin": "gpu_engine/public_moves.py",
+   "sha256": "30532394d3ceb29315bacebb7190fdc4f20cfbe596b46b50d6c2e76e0f0feac1"
+  },
+  "gpu_engine.public_wire": {
+   "origin": "gpu_engine/public_wire.py",
+   "sha256": "0726f9f02ac44664b5b659af1de4d51777a319c083f1fabe80d4d9e6f38beb09"
+  },
+  "gpu_engine.v4_encoder": {
+   "origin": "gpu_engine/v4_encoder.py",
+   "sha256": "ccd75e01a2b25f0f25db0838fe50667abe2e8b127463020109bfe3cdb24414e7"
+  },
+  "pokezero.belief": {
+   "origin": "src/pokezero/belief.py",
+   "sha256": "fa16c3a557a68f90e100ea79e89395836e441fecdb347a37fc3dc0fe5c7177bd"
+  },
+  "pokezero.dex": {
+   "origin": "src/pokezero/dex.py",
+   "sha256": "c50c9249d67a75f05d41614d81bbc01706ec88c057ee0da56f0d50f1fedd2277"
+  },
+  "pokezero.live_protocol_actor": {
+   "origin": "src/pokezero/live_protocol_actor.py",
+   "sha256": "dbec52c9fff95bc0d99e9736310098ee76cbb147fc62c8399f7d6da114d72b3f"
+  },
+  "pokezero.local_showdown": {
+   "origin": "src/pokezero/local_showdown.py",
+   "sha256": "491d2d7b8bbc2c843a000008d9cce83dd2e55471d0c8a9b3fe6c42ad26a34bf6"
+  },
+  "pokezero.own_moves": {
+   "origin": "src/pokezero/own_moves.py",
+   "sha256": "a4f60e32dfca0512491a9e99d025ee3d90939067ffa22d43d2f7a729bd7524d2"
+  },
+  "pokezero.recorded_encoder_runner": {
+   "origin": "src/pokezero/recorded_encoder_runner.py",
+   "sha256": "00874f7395fc26500a9fe3750d1f9f0b61652f11ea7d58c8a561ce7a38ef59a3"
+  },
+  "pokezero.set_source": {
+   "origin": "src/pokezero/set_source.py",
+   "sha256": "16b9bd8eb4b4c9240dd31c50b224d10b3363b969a581d4545422fd2d8997dd15"
+  },
+  "pokezero.showdown": {
+   "origin": "src/pokezero/showdown.py",
+   "sha256": "77d2b7597835ade236e4722779bcfdd4e02b2b05b202f8149cf1c5c415b9fc9a"
+  }
  },
- "schema": "pokezero.a2.source_guard_identity.v1"
+ "schema": "pokezero.a2.source_guard_identity.v2"
 }
