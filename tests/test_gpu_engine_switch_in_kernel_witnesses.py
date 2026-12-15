@@ -1,21 +1,24 @@
-"""Kernel witnesses for the four switch-in mechanics probes.
+"""Kernel witnesses for the seven entry, replacement and sleep-refund mechanics rules.
 
-Each test wraps an existing directed probe scenario under
-``gpu_engine/pin_gate_scenarios/``, pins the scenario file's sha256 digest
-(failing closed if the file changes), steps the GPU engine alongside the
-target Showdown simulator on the same semantic chance tape, and asserts
-against the scenario's stored expectation and simulator-side trigger
-evidence without re-deriving expectations or comparing registry strings.
+Each test is decorated with ``@kernel_witness(field, scenario)`` from
+``tests/replay_rule_witness.py``. The recorded scenario under
+``tests/fixtures/kernel_witness/`` carries the successor simulator's protocol log
+and post-step truth, bound by sha256 in ``tests/replay_rule_enrolment.py``.
+Each test verifies the source probe's sha256, steps the real GPU engine
+(``gpu_engine.transition.initialize`` and ``step_with_chance``) on the scenario's
+inputs, and returns the engine's own discriminating consequence dict; the shared
+witness helper owns every assertion.
 """
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 import os
 from pathlib import Path
 import shutil
 import tempfile
 import unittest
+
+import numpy as np
 
 try:
     from tests._showdown_root import engine_showdown_root
@@ -23,78 +26,106 @@ except ImportError:
     from _showdown_root import engine_showdown_root
 
 from gpu_engine import effect_probe as probe
-from gpu_engine import pin_gate
 from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+from gpu_engine.request_law import seat_requests
 from pokezero.local_showdown import checkout_simulator_revision
+from tests import replay_rule_witness as witness
 
 ROOT = Path(__file__).resolve().parents[1]
 NODE = os.environ.get('A_NODE') or os.environ.get('NODE') or shutil.which('node')
+WEATHER_ID_TO_SHOWDOWN = ('', 'raindance', 'sunnyday', 'sandstorm', 'hail')
 
-# (scenario path relative to repo root, pinned sha256, simulator-side trigger id)
-PROBES: dict[str, tuple[str, str, str]] = {
-    'white_herb_entry_drop': (
-        'gpu_engine/pin_gate_scenarios/pin_whiteherb_intimidate_switch.json',
-        '98791d92d2d27604c1ea4f26e02ce11ed7f73f1d08dfe85d0d1b45fa2a0883dc',
-        'white_herb_intimidate',
-    ),
-    'simultaneous_weather': (
-        'gpu_engine/pin_gate_scenarios/pin_weather_df_drizzle_vs_drought.json',
-        '63e280d5d252889af4a6f7b1ece05f5c99d4330eee4731ae3e91e0f9d43e92af',
-        'simultaneous_weather_switch_in',
-    ),
-    'forecast_with_suppressor': (
-        'gpu_engine/pin_gate_scenarios/pin_forecast_df_cloudnine_rain.json',
-        '090b159bba80d8ace14e514308b20a3933714cd57b8ffc2a32996eda660019ae',
-        'forecast_vs_air_lock_double_faint',
-    ),
-    'tied_switch_in_sorts': (
-        'gpu_engine/pin_gate_scenarios/pin_eqspeed_df_weather.json',
-        '626e27fdf412a679e4332de0aefe5fd2f85de985b92c818ac975e22fd7cffd0b',
-        'equal_speed_switch_in',
-    ),
+WITNESS_SCENARIOS: dict[str, str] = {
+    'white_herb_entry_drop': 'white_herb_entry_drop.json',
+    'simultaneous_weather': 'simultaneous_weather.json',
+    'forecast_with_suppressor': 'forecast_with_suppressor.json',
+    'tied_switch_in_sorts': 'tied_switch_in_sorts.json',
+    'spikes_ko_replacement': 'spikes_ko_replacement.json',
+    'entry_ability_after_hazard_ko': 'entry_ability_after_hazard_ko.json',
+    'sleep_skipped_time_refund': 'sleep_skipped_time_refund.json',
 }
 
 
-def load_pinned_probe(relpath: str, expected_sha256: str, *, root: Path = ROOT) -> dict:
-    """Verify the probe file's sha256 digest before loading the scenario."""
+def verify_source_probe(scenario: dict, *, root: Path = ROOT) -> dict:
+    """Verify the source probe file named in provenance still matches its pinned sha256."""
+    prov = scenario['provenance']
+    relpath = prov['source_probe']
+    expected = prov['source_probe_sha256']
     path = root / relpath
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    if digest != expected_sha256:
+    if digest != expected:
         raise AssertionError(
-            f'{relpath}: probe sha256 {digest} differs from pinned {expected_sha256}'
+            f'{relpath}: source probe sha256 {digest} differs from pinned {expected}'
         )
     return probe.load_scenario(path)
 
 
 class ProbePinGuardTests(unittest.TestCase):
-    """The sha256 pin matches the committed probes and refuses any edit."""
+    """Fixture digests, source-probe sha256 pins, and cross-rule activation refusal."""
 
     def test_pinned_probes_match_recorded_digests(self):
-        for name, (relpath, expected_sha256, expected_cause) in PROBES.items():
-            with self.subTest(probe=name):
-                scenario = load_pinned_probe(relpath, expected_sha256)
-                self.assertEqual(scenario.get('pin_cause'), expected_cause)
+        from tests import replay_rule_enrolment as table
+        for field, filename in WITNESS_SCENARIOS.items():
+            with self.subTest(field=field):
+                entry = table.KERNEL_WITNESSES[field]
+                self.assertIsInstance(entry, tuple)
+                self.assertEqual(len(entry), 3)
+                self.assertEqual(entry[0], filename)
+                self.assertEqual(witness.scenario_digest(filename), entry[1])
+                sc = witness.load_scenario(filename)
+                self.assertEqual(sc['field'], field)
+                self.assertEqual(sc['value'], entry[2])
+                verify_source_probe(sc)
 
     def test_probe_digest_mismatch_is_refused(self):
-        relpath, expected_sha256, _ = PROBES['white_herb_entry_drop']
+        sc = witness.load_scenario(WITNESS_SCENARIOS['white_herb_entry_drop'])
+        relpath = sc['provenance']['source_probe']
         with tempfile.TemporaryDirectory(prefix='kernel-witness-pin-') as tmp:
             copy_path = Path(tmp) / relpath
             copy_path.parent.mkdir(parents=True, exist_ok=True)
             copy_path.write_bytes((ROOT / relpath).read_bytes() + b'\n')
-            with self.assertRaisesRegex(AssertionError, 'probe sha256'):
-                load_pinned_probe(relpath, expected_sha256, root=Path(tmp))
+            with self.assertRaisesRegex(AssertionError, 'source probe sha256'):
+                verify_source_probe(sc, root=Path(tmp))
+
+    def test_activation_predicates_refuse_every_other_rules_scenario(self):
+        loaded = {field: witness.load_scenario(name) for field, name in WITNESS_SCENARIOS.items()}
+        for target_field in WITNESS_SCENARIOS:
+            activated, keys = witness.ACTIVATION[target_field]
+            self.assertTrue(keys)
+            for source_field, sc in loaded.items():
+                with self.subTest(predicate=target_field, scenario=source_field):
+                    self.assertEqual(
+                        activated(list(sc['log'])),
+                        target_field == source_field,
+                        f'ACTIVATION[{target_field!r}] gave unexpected result on {source_field!r}',
+                    )
+
+    def test_helper_refuses_wrong_rule_scenario_and_wrong_outcome(self):
+        with self.assertRaises(witness.WitnessError):
+            witness._kernel(
+                self,
+                ('white_herb_entry_drop', WITNESS_SCENARIOS['simultaneous_weather']),
+                {},
+            )
+        sc = witness.load_scenario(WITNESS_SCENARIOS['white_herb_entry_drop'])
+        wrong = dict(sc['outcome'], target_hp_after_step0=sc['outcome']['target_hp_after_step0'] + 1)
+        with self.assertRaises(witness.WitnessError):
+            witness._kernel(
+                self,
+                ('white_herb_entry_drop', WITNESS_SCENARIOS['white_herb_entry_drop']),
+                wrong,
+            )
 
 
-@unittest.skipUnless(importlib.util.find_spec('jax'), 'requires JAX')
 class SwitchInKernelWitnessTests(unittest.TestCase):
-    """Thin wrappers executing the four switch-in directed probes against the engine step."""
+    """Seven @kernel_witness tests running the real GPU engine step on recorded scenarios."""
 
     @classmethod
     def setUpClass(cls):
         from gpu_engine import team_pool
 
         if not NODE:
-            raise AssertionError('node executable is required to run directed probes')
+            raise AssertionError('node executable is required to prepare scenario vocabularies')
         root = engine_showdown_root()
         observed = checkout_simulator_revision(root)
         if observed != ENGINE_MECHANICS_REVISION:
@@ -102,7 +133,7 @@ class SwitchInKernelWitnessTests(unittest.TestCase):
                 f'engine Showdown checkout at {root} is {observed!r}, '
                 f'expected {ENGINE_MECHANICS_REVISION!r}'
             )
-        cls._tmp = tempfile.TemporaryDirectory(prefix='switch-in-kernel-witness-')
+        cls._tmp = tempfile.TemporaryDirectory(prefix='kernel-witness-pool-')
         cls.addClassCleanup(cls._tmp.cleanup)
         pool_path = Path(cls._tmp.name) / 'pool.npz'
         team_pool.generate(
@@ -114,65 +145,153 @@ class SwitchInKernelWitnessTests(unittest.TestCase):
             source_commit_label=ENGINE_MECHANICS_REVISION,
         )
         cls.metadata, _ = probe.load_pool(pool_path, None)
-        lanes = max(
-            len(probe.enumerate_cases(load_pinned_probe(relpath, expected_sha256)))
-            for relpath, expected_sha256, _ in PROBES.values()
+        cls.vocab = cls.metadata['vocabulary']
+        cls.lanes = max(
+            len(witness.load_scenario(name)['inputs']['cases'])
+            for name in WITNESS_SCENARIOS.values()
         )
-        cls.engine = probe.Engine(cls.metadata, lanes=lanes)
-        cls.showdown = probe.Showdown(NODE, str(root))
-        cls.addClassCleanup(cls.showdown.close)
+        cls.engine = probe.Engine(cls.metadata, lanes=cls.lanes)
+        # Used strictly for prepare (translating authored teams into vocabulary row ids),
+        # never for stepping battles: battle outcomes come solely from the real JAX engine step.
+        cls._prep = probe.Showdown(NODE, str(root))
+        cls.addClassCleanup(cls._prep.close)
 
-    def _assert_probe(self, rule_name: str) -> None:
-        relpath, expected_sha256, expected_cause = PROBES[rule_name]
-        scenario = load_pinned_probe(relpath, expected_sha256)
-        self.assertEqual(scenario.get('pin_cause'), expected_cause)
+    def _run_engine(self, filename: str) -> list[dict]:
+        """Run the real GPU engine step over every case in the scenario's recorded inputs.
 
-        expected_cases = len(probe.enumerate_cases(scenario))
-        result = probe.run_scenario(scenario, self.engine, self.showdown, self.metadata)
+        Returns one dict per case with ``init`` and ``steps`` numpy state views.
+        """
+        scenario = witness.load_scenario(filename)
+        source_probe = verify_source_probe(scenario)
+        prepared = self._prep.ask(cmd='prepare', teams=source_probe['teams'])
+        if prepared['vocabulary'] != self.vocab:
+            raise AssertionError('prepared vocabulary differs from engine pool metadata')
+        self.engine.explicit_genders = prepared.get('genders')
 
-        self.assertTrue(
-            result['expectation_met'],
-            f"{relpath}: {result['expectation_detail']} (status_counts={result['status_counts']})",
-        )
-        self.assertEqual(result['cases'], expected_cases)
-        self.assertEqual(result['status_counts'], {'EXACT': expected_cases})
+        cases = scenario['inputs']['cases']
+        n_cases = len(cases)
+        init_ties = [int(c['initial_tie']) for c in cases]
+        lane_init_ties = init_ties + [init_ties[0]] * (self.lanes - n_cases)
+        state = self.engine.start(prepared['rows'], initial_ties=lane_init_ties)
 
-        seen_tie_orders: set[int] = set()
-        for record in result['results']:
-            self.assertEqual(record['status'], 'EXACT', record)
-            self.assertEqual(record['initial_diffs'], [], record)
-            for step in record['steps']:
-                self.assertEqual(step['diffs'], [], step)
-            if expected_cause == 'equal_speed_switch_in':
-                for step in record['steps']:
-                    for role, _side, raw in step.get('coupled') or ():
-                        if role in pin_gate.EQUAL_SPEED_STEP_ROLES and raw in (0, 1):
-                            seen_tie_orders.add(raw)
-            else:
-                triggers = pin_gate.detect_directed_case_triggers(record)
-                self.assertGreaterEqual(
-                    triggers[expected_cause],
-                    1,
-                    f"{relpath} case {record['case_id']}: {expected_cause} did not fire ({triggers})",
-                )
-        if expected_cause == 'equal_speed_switch_in':
-            self.assertEqual(
-                seen_tie_orders,
-                {0, 1},
-                f'{relpath}: expected both equal-speed switch-in tie orders, saw {sorted(seen_tie_orders)}',
-            )
+        def snapshot_lanes(st):
+            arrays, mask = self.engine.views(st)
+            return [
+                dict(view=probe.lane_view(arrays, i), mask=mask[i])
+                for i in range(n_cases)
+            ]
 
+        init_views = snapshot_lanes(state)
+        per_case = [dict(case_id=c['case_id'], assignment=c['assignment'], init=init_views[i], steps=[])
+                    for i, c in enumerate(cases)]
+
+        n_steps = len(cases[0]['steps'])
+        for step_idx in range(n_steps):
+            active = np.asarray(state.active)
+            tapes, auxes, actions = [], [], []
+            for i, c in enumerate(cases):
+                st_in = c['steps'][step_idx]
+                tapes.append(st_in['tape'])
+                auxes.append(st_in['aux'])
+                actions.append([probe.engine_action(st_in['choices'][s], int(active[i, s])) for s in range(2)])
+            for _ in range(n_cases, self.lanes):
+                tapes.append(tapes[0])
+                auxes.append(auxes[0])
+                actions.append(actions[0])
+            step_result = self.engine.advance(state, actions, tapes, auxes)
+            state = step_result.state
+            invalid = np.asarray(step_result.invalid_actions)
+            step_views = snapshot_lanes(state)
+            for i in range(n_cases):
+                if bool(invalid[i]):
+                    raise AssertionError(f'{filename} case {i} step {step_idx}: engine reported invalid action')
+                per_case[i]['steps'].append(step_views[i])
+        return per_case
+
+    def _item_name(self, idx) -> str:
+        val = int(idx)
+        return '' if val == 0 else self.vocab['items'][val]
+
+    def _type_names(self, type_ids) -> list[str]:
+        return [self.vocab['types'][int(x)] for x in type_ids if int(x)]
+
+    @witness.kernel_witness('white_herb_entry_drop', 'white_herb_entry_drop.json')
     def test_white_herb_entry_drop(self):
-        self._assert_probe('white_herb_entry_drop')
+        v0 = self._run_engine('white_herb_entry_drop.json')[0]['steps'][0]['view']
+        return {
+            'holder_item_after_step0': self._item_name(v0['item'][0, 0]),
+            'holder_boosts_after_step0': [int(x) for x in v0['boosts'][0, 0]],
+            'target_hp_after_step0': int(v0['hp'][1, 1]),
+        }
 
+    @witness.kernel_witness('simultaneous_weather', 'simultaneous_weather.json')
     def test_simultaneous_weather(self):
-        self._assert_probe('simultaneous_weather')
+        steps = self._run_engine('simultaneous_weather.json')[0]['steps']
+        v2, v3 = steps[2]['view'], steps[3]['view']
+        return {
+            'weather_after_entry': WEATHER_ID_TO_SHOWDOWN[int(v2['weather'])],
+            'hp_after_exchange': [int(v3['hp'][0, 1]), int(v3['hp'][1, 1])],
+        }
 
+    @witness.kernel_witness('forecast_with_suppressor', 'forecast_with_suppressor.json')
     def test_forecast_with_suppressor(self):
-        self._assert_probe('forecast_with_suppressor')
+        steps = self._run_engine('forecast_with_suppressor.json')[0]['steps']
+        v2, v3 = steps[2]['view'], steps[3]['view']
+        return {
+            'castform_types_after_entry': self._type_names(v2['types'][0, 1]),
+            'target_hp_after_weatherball': int(v3['hp'][1, 1]),
+        }
 
+    @witness.kernel_witness('tied_switch_in_sorts', 'tied_switch_in_sorts.json')
     def test_tied_switch_in_sorts(self):
-        self._assert_probe('tied_switch_in_sorts')
+        cases = self._run_engine('tied_switch_in_sorts.json')
+        weather_by_tie, hp_by_tie = {}, {}
+        for c in cases:
+            k = str(c['assignment']['tie'])
+            v_init = c['init']['view']
+            v0 = c['steps'][0]['view']
+            weather_by_tie[k] = WEATHER_ID_TO_SHOWDOWN[int(v_init['weather'])]
+            hp_by_tie[k] = [int(v0['hp'][0, 0]), int(v0['hp'][1, 0])]
+        return {
+            'weather_by_tie_order': weather_by_tie,
+            'hp_by_tie_order': hp_by_tie,
+        }
+
+    @witness.kernel_witness('spikes_ko_replacement', 'spikes_ko_replacement.json')
+    def test_spikes_ko_replacement(self):
+        steps = self._run_engine('spikes_ko_replacement.json')[0]['steps']
+        s5, s6 = steps[5], steps[6]
+        v5, v6 = s5['view'], s6['view']
+        host5 = type('S', (), {
+            name: np.asarray(v5[name])[None, ...]
+            for name in ('hp', 'active', 'forced_switch', 'done', 'queued_switch_target')
+        })
+        req5 = seat_requests(host5, done=host5.done, xp=np).requested[0]
+        return {
+            'active_after_ko': [int(v5['active'][0]), int(v5['active'][1])],
+            'requested_seats_after_ko': [bool(req5[0]), bool(req5[1])],
+            'active_after_replacement': [int(v6['active'][0]), int(v6['active'][1])],
+            'weather_after_replacement': WEATHER_ID_TO_SHOWDOWN[int(v6['weather'])],
+            'p2_entrant_hp_after_replacement': int(v6['hp'][1, 1]),
+        }
+
+    @witness.kernel_witness('entry_ability_after_hazard_ko', 'entry_ability_after_hazard_ko.json')
+    def test_entry_ability_after_hazard_ko(self):
+        steps = self._run_engine('entry_ability_after_hazard_ko.json')[0]['steps']
+        v6, v7 = steps[6]['view'], steps[7]['view']
+        return {
+            'replacement_boosts_after_entry': [int(x) for x in v6['boosts'][1, 2]],
+            'faster_entrant_hp_after_exchange': int(v7['hp'][0, 1]),
+        }
+
+    @witness.kernel_witness('sleep_skipped_time_refund', 'sleep_skipped_time_refund.json')
+    def test_sleep_skipped_time_refund(self):
+        steps = self._run_engine('sleep_skipped_time_refund.json')[0]['steps']
+        v3, v4 = steps[3]['view'], steps[4]['view']
+        return {
+            'bench_sleep_time_after_switch_out': int(v3['status_counter'][0, 0]),
+            'active_sleep_time_after_reentry': int(v4['status_counter'][0, 0]),
+        }
 
 
 if __name__ == '__main__':
