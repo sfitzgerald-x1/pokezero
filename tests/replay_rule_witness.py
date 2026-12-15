@@ -212,7 +212,11 @@ def numpy_scalar_types():
 
 
 def _unsupported(value, why='is not an admitted evidence type'):
-    return WitnessError(f'{type(value).__module__}.{type(value).__name__} {value!r:.80} {why} '
+    try:
+        shown = f'{value!r:.80}'
+    except Exception:                                   # noqa: BLE001 - some refused values cannot even be printed
+        shown = '(unprintable)'
+    return WitnessError(f'{type(value).__module__}.{type(value).__name__} {shown} {why} '
                         f'(see the admission and equality grammar in replay_rule_witness)')
 
 
