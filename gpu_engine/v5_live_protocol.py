@@ -91,8 +91,11 @@ def catalog_law_declaration(catalog):
     from pokezero.posterior_law_flag import check,declaration
     law=check(getattr(catalog.masks,'set_posterior_law',None),context='serving catalog')
     if law is None:return None,None
-    from pokezero.set_posterior_tables import K1_PRIOR_SHA256
-    return declaration(law,prior_sha256=K1_PRIOR_SHA256,source_binding=catalog.source.source_hash)
+    # The prior is the catalog source's own: the frozen K1 prior for the default source, a declared set source's lineage
+    # prior for its source (pokezero.set_source).
+    from pokezero.set_source import law_inputs,name_of_source_hash
+    prior_sha256=law_inputs(name_of_source_hash(catalog.source.source_hash))[0]
+    return declaration(law,prior_sha256=prior_sha256,source_binding=catalog.source.source_hash)
 
 
 def archive_law(path):
@@ -103,6 +106,25 @@ def archive_law(path):
     with np.load(path,allow_pickle=False) as archive:
         metadata=json.loads(archive['metadata_json'].tobytes())
     return read_declaration(metadata,context='v5 archive')[0]
+
+
+def archive_set_source(path):
+    """The set source an actor archive's metadata declares (None = the default), read before its digest check so an
+    evaluator or server can build that set source's catalog and contract. load_factory then binds the digest and refuses
+    any archive whose set source is not the contract's (v5_model.load and take_declaration): this read only chooses."""
+    from pokezero.set_source import read_declaration
+    with np.load(path,allow_pickle=False) as archive:
+        metadata=json.loads(archive['metadata_json'].tobytes())
+    return read_declaration(metadata,context='v5 archive')[0]
+
+
+def archive_mechanics_revision(path):
+    """The mechanics revision an actor archive's metadata declares (None = the champion's), read like archive_set_source:
+    it only chooses the contract; load_factory binds the digest and refuses any difference."""
+    from pokezero.mechanics_revision import read_declaration
+    with np.load(path,allow_pickle=False) as archive:
+        metadata=json.loads(archive['metadata_json'].tobytes())
+    return read_declaration(metadata,context='v5 archive')
 
 
 def take_declaration(metadata,*,contract,catalog):
@@ -117,6 +139,16 @@ def take_declaration(metadata,*,contract,catalog):
     prior or source all refuse; a law-off archive on a law-off catalog (neither key) is served exactly as before."""
     from . import v4_encoder
     from pokezero.posterior_law_flag import read_declaration,require_equal_declaration
+    # A declared set source is REFUSED on any difference, never taken: the archive's must be the contract's, and the
+    # catalog's source the contract's (both absent: the default, served exactly as before).
+    from pokezero import set_source as declared_source
+    declared_source.require_equal(declared_source.read_declaration(metadata,context='v5 archive')[0],getattr(contract,'set_source',None),
+        context='v5 serving contract')
+    if getattr(contract,'set_source',None) is not None and catalog.source.source_hash!=contract.belief_set_source_hash:
+        raise ValueError(f"v5 serving catalog: its source is not set source '{contract.set_source}''s")
+    from pokezero import mechanics_revision as declared_mechanics   # likewise refused, never taken
+    declared_mechanics.require_equal(declared_mechanics.read_declaration(metadata,context='v5 archive'),
+        getattr(contract,'mechanics_revision',None),context='v5 serving contract')
     if contract.set_posterior_law!=getattr(catalog.masks,'set_posterior_law',None):
         raise ValueError('serving contract and catalog set_posterior_law differ')
     require_equal_declaration(read_declaration(metadata,context='v5 archive'),catalog_law_declaration(catalog),
@@ -124,16 +156,95 @@ def take_declaration(metadata,*,contract,catalog):
     declared=metadata.get('self_moves',False)
     if type(declared) is not bool:raise ValueError('v5 archive self_moves must be a bool')
     if contract.self_moves==declared and bool(getattr(catalog.masks,'self_moves',False))==declared:return contract,catalog
+    v4_encoder.check_catalog(catalog)
     contract=replace(contract,self_moves=declared)
     catalog=v4_encoder.compile_encoder(catalog.source,catalog.dex,catalog.vocabulary,simulator_revision=catalog.moves.device.rules.revision,checkpoint_sha256=catalog.checkpoint_sha256,
         feature_masks=contract.encoder_masks())
     return contract,catalog
 
 
+# The serving catalogs this module ISSUED for a declared contract (compile_declared_catalog): issuance lookup by the
+# catalog's id, holding a weak reference to the catalog object (evicted when collected so issued catalogs are never
+# retained forever and recycled ids are never accepted) and the record it was compiled under. load_factory serves a
+# declared contract only on a catalog it finds here, by `is`.
+_ISSUED_CATALOGS={}
+
+
+def _evict_issued_catalog(key,ref):
+    entry=_ISSUED_CATALOGS.get(key)
+    if entry is not None and entry[0] is ref:
+        _ISSUED_CATALOGS.pop(key,None)
+
+
+def compile_declared_catalog(contract,*,checkout,source,vocabulary,checkpoint_sha256):
+    """The serving catalog of a DECLARED contract, compiled HERE from verified inputs only, and issued.
+
+    ``checkout``: the verified mechanics checkout (pokezero.declared_binding), at the contract's Showdown revision; the
+    catalog's dex is the verifier's. ``source``: the belief set source, whose hash is the contract's and, for a declared
+    set source, whose payload (recomputed from its content) is the lineage's. ``vocabulary``: exactly a
+    CategoryVocabulary whose tokens digest is the contract's and, for a declared set source, whose full binding and
+    size are the lineage's. A caller-built catalog is never accepted for a declared contract: load_factory refuses any
+    catalog this function did not issue, and any issued for another contract."""
+    from . import public_belief,v4_encoder
+    from pokezero import declared_binding,set_source as declared_source
+    from pokezero.category_vocab import CategoryVocabulary
+    from pokezero.randbat import Gen3RandbatSource
+    live.ActorContract.require_set_source_fields(contract)
+    name,revision=contract.set_source,contract.mechanics_revision
+    if name is None and revision is None:
+        raise ValueError('declared serving catalog: the contract declares neither a set source nor a mechanics revision')
+    checked=declared_binding.check_checkout(checkout,context='declared serving catalog')
+    if checked.revision!=contract.showdown_revision:
+        raise ValueError("declared serving catalog: the verified checkout is not at the contract's Showdown revision")
+    if type(source) is not Gen3RandbatSource or type(source.metadata.source_hash) is not str:
+        raise ValueError('declared serving catalog: the belief source is exactly a Gen3RandbatSource')
+    if source.metadata.source_hash!=contract.belief_set_source_hash:
+        raise ValueError("declared serving catalog: the belief source is not the contract's")
+    if type(vocabulary) is not CategoryVocabulary or live._vocab_sha(vocabulary)!=contract.category_vocab_sha256:
+        raise ValueError("declared serving catalog: the category vocabulary is not the contract's")
+    if name is not None:
+        record=declared_source.lineage(name)
+        if declared_source.source_payload_sha256(source)!=record.source_payload_sha256:
+            raise ValueError(f"declared serving catalog: the belief source's content is not set source '{name}''s")
+        if declared_source.vocabulary_identities(vocabulary)!=(record.category_vocabulary_sha256,
+                record.category_vocabulary_binding,record.category_vocab_size):
+            raise ValueError(f"declared serving catalog: the category vocabulary is not set source '{name}''s")
+    if type(checkpoint_sha256) is not str or len(checkpoint_sha256)!=64:
+        raise ValueError('declared serving catalog: an exact sha256 checkpoint digest is required')
+    dex=declared_binding.checked_dex(checked,context='declared serving catalog')   # a fresh copy of the verifier's own
+    # The fold replays this verified checkout's protocol stream, so its ledger is bound to that checkout's revision.
+    catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),dex,vocabulary,
+        simulator_revision=checked.revision,checkpoint_sha256=checkpoint_sha256,feature_masks=contract.encoder_masks())
+    key=id(catalog)
+    ref=weakref.ref(catalog,lambda dead,k=key:_evict_issued_catalog(k,dead))
+    _ISSUED_CATALOGS[key]=(ref,contract,checked,declared_binding.dex_sha256(dex))
+    return catalog
+
+
+def _issued_catalog(catalog,contract):
+    """Refuse a declared contract's catalog this module did not issue, or issued for another contract or checkout."""
+    from . import v4_encoder
+    from pokezero import declared_binding
+    entry=_ISSUED_CATALOGS.get(id(catalog))
+    if entry is None or entry[0]() is not catalog:
+        raise ValueError('v5 factory: a declared contract is served only on a catalog compile_declared_catalog issued')
+    if entry[1]!=contract:
+        raise ValueError('v5 factory: the declared catalog was issued for another contract')
+    declared_binding.check_checkout(entry[2],context='v5 factory')
+    if declared_binding.dex_sha256(catalog.dex)!=entry[3]:
+        raise ValueError("v5 factory: the declared catalog's dex was changed after it was issued")
+    v4_encoder.check_catalog(catalog)
+
+
 def load_factory(archive,*,catalog,contract,expected_archive_sha256,expected_checkpoint_sha256,
         expected_category_vocabulary_sha256,expected_label_vocabulary_sha256,compute_dtype='float32',
-        learner_seconds=60.,deterministic=True,enable_v5=False,allow_maybe_trapped_switches=False):
-    """Load only the externally digest-bound explicit v5 archive, never legacy."""
+        learner_seconds=60.,deterministic=True,enable_v5=False,allow_maybe_trapped_switches=False,expected_set_source=None,
+        expected_mechanics_revision=None,expected_v5_calc_sha256=None,expected_set_posterior_law=model.UNSTATED):
+    """Load only the externally digest-bound explicit v5 archive, never legacy. ``expected_set_source``: the declared set
+    source the catalog and contract are built on (None = the default); the archive must declare exactly it.
+    ``expected_mechanics_revision`` likewise (None = the champion's). ``expected_set_posterior_law``: the run's law
+    version (None = off), which a declared archive requires and is compared with (v5_model.load); unstated, only an
+    undeclared archive loads, exactly as before."""
     _host()
     if enable_v5 is not True:raise ValueError('explicit v5 protocol enablement required')
     if (type(contract) is not live.ActorContract or type(deterministic) is not bool or compute_dtype not in ('float32','bfloat16')
@@ -144,7 +255,35 @@ def load_factory(archive,*,catalog,contract,expected_archive_sha256,expected_che
     params,config,metadata=model.load(archive,enable_v5=True,
         expected_archive_sha256=expected_archive_sha256,expected_checkpoint_sha256=expected_checkpoint_sha256,
         expected_category_vocabulary_sha256=expected_category_vocabulary_sha256,
-        expected_label_vocabulary_sha256=expected_label_vocabulary_sha256)
+        expected_label_vocabulary_sha256=expected_label_vocabulary_sha256,expected_set_source=expected_set_source,
+        expected_mechanics_revision=expected_mechanics_revision,
+        **({} if expected_v5_calc_sha256 is None else dict(expected_v5_calc_sha256=expected_v5_calc_sha256)),
+        **({} if expected_set_posterior_law is model.UNSTATED else dict(expected_set_posterior_law=expected_set_posterior_law)))
+    # Revalidate the contract and check expectation types before any comparison.
+    live.ActorContract.require_set_source_fields(contract)
+    if expected_set_source is not None and type(expected_set_source) is not str:
+        raise ValueError(f'v5 factory: expected_set_source must be None or an exact str, '
+                         f'not {type(expected_set_source).__name__}')
+    if expected_mechanics_revision is not None and type(expected_mechanics_revision) is not str:
+        raise ValueError(f'v5 factory: expected_mechanics_revision must be None or an exact str, '
+                         f'not {type(expected_mechanics_revision).__name__}')
+    declared=contract.set_source
+    if declared!=expected_set_source:
+        raise ValueError(f"v5 factory: the contract's set source {declared!r} is not the expected {expected_set_source!r}")
+    mechanics=contract.mechanics_revision
+    if mechanics!=expected_mechanics_revision:
+        raise ValueError(f"v5 factory: the contract's mechanics revision {mechanics!r} is not the expected "
+                         f"{expected_mechanics_revision!r}")
+    if (declared is not None or mechanics is not None) and expected_set_posterior_law is not model.UNSTATED:
+        if expected_set_posterior_law is not None and type(expected_set_posterior_law) is not int:
+            raise ValueError(f'v5 factory: expected_set_posterior_law must be None or an exact int, '
+                             f'not {type(expected_set_posterior_law).__name__}')
+        if contract.set_posterior_law!=expected_set_posterior_law:
+            raise ValueError(f"v5 factory: the contract's set_posterior_law {contract.set_posterior_law!r} is not the "
+                             f"expected {expected_set_posterior_law!r}")
+    if declared is not None or mechanics is not None:
+        # ...and is served only on a catalog this module compiled from verified inputs and issued for that contract
+        _issued_catalog(catalog,contract)
     # V2 self_moves: the digest-bound archive's declaration is taken (take_declaration), so every V5 serving and evaluation
     # builder (v5_evaluation, v5_endpoint, v5_foulplay.load_and_run) serves an on archive on and an off archive off; the
     # factory's contract and catalog are the taken ones. The encoder functions are compiled for that catalog.

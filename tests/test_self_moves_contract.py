@@ -26,7 +26,7 @@ class ContractIdentityTests(unittest.TestCase):
         champion = ActorContract.champion()
         self.assertIs(champion.self_moves, False)
         # set_posterior_law (K3) is off (None) here and, like self_moves, absent from an off identity
-        legacy = {k: v for k, v in champion.__dict__.items() if k not in ('self_moves', 'set_posterior_law')}
+        legacy = {k: v for k, v in champion.__dict__.items() if k not in ('self_moves', 'set_posterior_law', 'set_source', 'mechanics_revision')}
         self.assertEqual(champion.namespace, _sha(_canonical(legacy)))
         on = replace(champion, self_moves=True)
         self.assertNotEqual(on.namespace, champion.namespace)

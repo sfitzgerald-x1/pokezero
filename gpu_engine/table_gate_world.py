@@ -5,10 +5,16 @@ set-posterior law 3), the v5 calculator tables from v5_calc_model.build over the
 initialised v5 actor with the calculator layer declared. Needs the pinned Showdown checkout (POKEZERO_SHOWDOWN_ROOT) and
 node on PATH.
 
-Command line (the per-change check: run ``encode`` in the base tree and in the changed tree, then ``compare``):
+Command line (the per-change check runs inside ONE supervised job: ``supervise`` launches base, head-1 and head-2 and
+writes the job's manifest, then ``verdict`` is the only qualifying comparison; docs/table_gate.md):
 
+    python -m gpu_engine.table_gate_world supervise JOB_DIR --base-tree DIR --head-tree DIR --mode replay|fixture
+                    --device cpu|GPU-<uuid> [--xla-flags F] [--tf32-override V] [--cublas-workspace-config V]
+                    [--image ID] [--timeout S] [--log PATH]
+    python -m gpu_engine.table_gate_world verdict MANIFEST.json RECORDING.npz BASE.npz HEAD1.npz HEAD2.npz [--json RECEIPT.json]
+    python -m gpu_engine.table_gate_world check-receipt RECEIPT.json MANIFEST.json RECORDING.npz BASE.npz HEAD1.npz HEAD2.npz
+    python -m gpu_engine.table_gate_world diagnose A.npz B.npz [--json REPORT.json]   (diagnostic, never qualifying)
     python -m gpu_engine.table_gate_world encode OUT.npz [--unpinned-fixture PATH]
-    python -m gpu_engine.table_gate_world compare BASE.npz HEAD.npz [--json REPORT.json]
     python -m gpu_engine.table_gate_world gate BASE_COMMIT HEAD_COMMIT --simulator-root PATH [--json REPORT.json]
     python -m gpu_engine.table_gate_world coverage [--unpinned-fixture PATH]
     python -m gpu_engine.table_gate_world admit-fixture                   (the committed fixture is the canonical corpus)
@@ -24,12 +30,26 @@ and every branch family in BRANCH_FAMILIES on a team) instead of the eight games
 
 ``encode`` and ``coverage`` admit only the canonical corpus (the committed fixture, pinned in CANONICAL_CORPUS: its
 counts by name, then its stored bytes and its snapshot digest) unless given ``--unpinned-fixture PATH``, whose outputs
-are labelled non-canonical (the encoding's header and the printed result; ``compare`` prints both sides' labels).
+are labelled non-canonical (the encoding's header and the printed result; ``diagnose`` prints both sides' labels).
 ``admit-fixture`` checks the committed fixture alone, without the engine.
 ``encode`` encodes the stored fixture's decision states with this tree's tables (encoder, calculator and actor);
-``compare`` admits two encodings only under the 'complete' profile (table_gate.PROFILES: the whole observation schema,
-the calculator feature set and the three actor outputs, the same states and actor parameters), then reports states,
-bytes and differing bytes per channel; it exits 0 when identical, 1 on any difference and 2 when it refuses.
+``supervise`` (table_gate_job.supervise; imports nothing from the engine) runs one job: a fresh job folder with a fresh,
+empty, job-private compile cache, then three children one at a time, each this command line in its own tree (both
+trees must carry the supervisor's own gate implementation) with a fixed environment (``record`` or ``encode`` for base,
+``replay`` or ``encode`` for head-1 and head-2). It records what it observed, what each child measured (its device,
+runtime and every compile it requested, with cache outcomes), a per-launch tag each child writes into its file, the
+recording it measured itself and each file's digest, and publishes the manifest last (exit 0), or refuses and publishes
+none (exit 2). ``verdict`` (table_gate_job.verdict; R0..R7) is the only qualifying comparison: it refuses (exit 2)
+unless the files are the ones the manifest recorded, with their tags, on its trees, of its recording, launched in
+order, the head's two runs on one device and runtime with the same compiled programs (cache hits) and byte-identical
+over the complete recording ('complete' profile: the whole observation schema, the calculator feature set and the
+three actor outputs), and base ran on that device and runtime; then it compares base with head-1 and exits 0 when
+identical and 3 on any difference. Its receipt names the evidence class: only a GPU replay job qualifies; a CPU fixture
+job is evidence about the tool, not a qualification. ``--json`` writes the receipt. ``check-receipt`` recomputes the
+file digests and both comparisons from the files and exits 0 only when they give exactly that receipt (else 2); it
+cannot establish freshness. ``diagnose`` diffs any two encodings under the same profile and prints "diagnostic, not a
+qualifying comparison" first; it exits 4 when identical, 5 on any difference and 2 when it refuses, never 0, so no
+packet can read it as a pass.
 ``gate`` (table_gate_rule.main; dispatched by ``_entry`` before anything else is imported) takes two commit ids and the
 simulator checkout. It writes each commit's tree into a fresh temporary folder from the git objects of the repository it
 runs from, verifies each file there against git ls-tree, builds and compares both trees' tables there (leg 1,
@@ -675,17 +695,18 @@ def main(argv=None):
     """The command line (module docstring). Refusals raise table_gate.Refused, which the ``__main__`` entry reports with
     exit status 2."""
     import argparse
-    from gpu_engine import table_gate, table_gate_rule
+    from gpu_engine import table_gate, table_gate_job, table_gate_rule
     parser = argparse.ArgumentParser(prog='python -m gpu_engine.table_gate_world', description=__doc__.split('\n\n')[0])
     sub = parser.add_subparsers(dest='command', required=True)
     encode = sub.add_parser('encode', help="encode the canonical corpus (the committed fixture) with this tree's tables")
     encode.add_argument('out')
     encode.add_argument('--unpinned-fixture', metavar='PATH', help='encode another stored fixture instead; its outputs are '
                         'labelled non-canonical')
-    compare = sub.add_parser('compare', help="compare two encodings byte for byte under the 'complete' profile")
-    compare.add_argument('base')
-    compare.add_argument('head')
-    compare.add_argument('--json')
+    diagnose = sub.add_parser('diagnose', help="DIAGNOSTIC byte diff of two encodings (exit 4 identical, 5 different; "
+                              'never 0: not a qualifying comparison)')
+    diagnose.add_argument('a')
+    diagnose.add_argument('b')
+    diagnose.add_argument('--json')
     manifest = sub.add_parser('manifest', help="write this tree's leaf manifest (a layout change's new version)")
     manifest.add_argument('out')
     manifest.add_argument('--version', type=int, required=True)
@@ -719,17 +740,19 @@ def main(argv=None):
     if args.command == 'admit-fixture':
         print(json.dumps(dict(corpus=CANONICAL, **admit_canonical(FIXTURE)), sort_keys=True))
         return 0
-    if args.command == 'compare':
-        a, b = table_gate.load_encoded(args.base), table_gate.load_encoded(args.head)
-        report = table_gate.compare(a, b, profile='complete')
+    if args.command == 'diagnose':
+        print(table_gate_job.DIAGNOSTIC, flush=True)
+        a, b = table_gate.load_encoded(args.a), table_gate.load_encoded(args.b)
+        report = table_gate._byte_diff(a, b, profile='complete')
         labels = {side: e.header.get('corpus') or ('a recording, not a stored fixture' if e.header.get('kind') == 'replay'
-                                                   else NON_CANONICAL) for side, e in (('base', a), ('head', b))}
+                                                   else NON_CANONICAL) for side, e in (('a', a), ('b', b))}
         print(report.text())
         print('corpus: ' + json.dumps(labels, sort_keys=True))
         if args.json:
-            Path(args.json).write_text(json.dumps(dict(report.summary(), corpus=labels), indent=1, sort_keys=True,
+            Path(args.json).write_text(json.dumps(dict(report.summary(), corpus=labels, qualifying=False,
+                                                       label=table_gate_job.DIAGNOSTIC), indent=1, sort_keys=True,
                                                   default=str) + '\n')
-        return 0 if report.identical else 1
+        return DIAGNOSE_IDENTICAL if report.identical else DIAGNOSE_DIFFERENT
     corpus = getattr(args, 'corpus', False) or args.command == 'corpus-plan'
     if args.command in ('encode', 'coverage'):
         unpinned = args.unpinned_fixture is not None
@@ -739,6 +762,8 @@ def main(argv=None):
             admit_canonical(args.fixture)                              # counts by name, then the stored bytes
         corpus = _fixture_games(args.fixture) == CorpusWorld.GAMES    # the stored fixture names the games it holds
     world = _Corpus if corpus else _Command
+    if args.command in ('encode', 'record', 'replay'):
+        table_gate_job.begin_measurement()   # a supervised child records every compile it requests, from the start
     world.build()
     try:
         if args.command == 'corpus-plan':
@@ -751,6 +776,8 @@ def main(argv=None):
                 raise table_gate.Refused('the fixture was not recorded from the games this tree builds: ' + json.dumps(identity))
             if label == CANONICAL:
                 admit_canonical_snapshot(snap)
+            if args.command == 'encode':
+                table_gate_job.note_recording(table_gate.snapshot_digest(snap))   # recomputed here, from what it read
             if args.command == 'coverage':
                 print(json.dumps(dict(coverage(snap, world), corpus=label), indent=1, sort_keys=True))
                 return 0
@@ -761,6 +788,7 @@ def main(argv=None):
             recording = table_gate.record(world.engine_tables, world.initial, world.bundle_a, policy_seed=world.POLICY_SEED,
                                           compile_spec=low_optimization(), progress=_progress)
             table_gate.save_recording(args.out, recording, **world.identity())
+            table_gate_job.note_recording(table_gate.recording_digest(recording))
             print(json.dumps(dict(states=recording.states, steps=len(recording.actions), capped=int(recording.capped.sum()),
                                   recording=table_gate.recording_digest(recording)), sort_keys=True), flush=True)
             if args.coverage:
@@ -776,10 +804,12 @@ def main(argv=None):
             args.out = args.encoded
         else:
             recording, _ = table_gate.load_recording(args.recording, world.engine_tables, world.initial)
+            table_gate_job.note_recording(table_gate.recording_digest(recording))   # recomputed here, from what it read
             encoded = table_gate.encode(recording, world.full_bundle_a(), params=world.params(), config=world.config(),
                                         progress=_progress)
         table_gate.validate(encoded, 'complete', 'this encoding')
-        table_gate.save_encoded(args.out, encoded)
+        table_gate.save_encoded(args.out, encoded, tag=table_gate_job.launch_tag())
+        table_gate_job.end_measurement()     # a supervised child reports its runtime (now, after all configuration)
         print(json.dumps(dict(states=encoded.states, census=encoded.census, discrete_sha256=table_gate.discrete_digest(encoded),
                               header=encoded.header), sort_keys=True))
         return 0
@@ -787,8 +817,80 @@ def main(argv=None):
         world.cleanup()
 
 
+DIAGNOSE_IDENTICAL, DIAGNOSE_DIFFERENT = 4, 5     # never 0: a diagnostic is not a qualifying comparison
+VERDICT_IDENTICAL, VERDICT_DIFFERENT = 0, 3
+
+
+def job_main(argv):
+    """``supervise``, ``verdict`` and ``check-receipt`` (table_gate_job; dispatched before the engine is imported).
+    Refusals raise table_gate_job.Refused (exit 2)."""
+    import argparse
+    import os
+    from gpu_engine import table_gate_job as J
+    parser = argparse.ArgumentParser(prog='python -m gpu_engine.table_gate_world', description=__doc__.split('\n\n')[0])
+    sub = parser.add_subparsers(dest='command', required=True)
+    sup = sub.add_parser('supervise', help="run one job (base, head-1, head-2) and write its manifest")
+    sup.add_argument('job_dir')
+    sup.add_argument('--base-tree', required=True)
+    sup.add_argument('--head-tree', required=True)
+    sup.add_argument('--mode', required=True, choices=J.MODES)
+    sup.add_argument('--device', required=True, help="'cpu' or a physical GPU UUID on this host (GPU-...)")
+    sup.add_argument('--xla-flags', default='', help="the children's XLA_FLAGS (fixed; a cache flag refuses)")
+    sup.add_argument('--tf32-override', default='0', help="the children's NVIDIA_TF32_OVERRIDE")
+    sup.add_argument('--cublas-workspace-config', default=':4096:8', help="the children's CUBLAS_WORKSPACE_CONFIG")
+    sup.add_argument('--image', default=J.ABSENT, help='the runtime image identity, as the launcher supplies it')
+    sup.add_argument('--timeout', type=int, default=9000, help='seconds per child')
+    sup.add_argument('--log', help="append the children's output here")
+    ver = sub.add_parser('verdict', help='the only qualifying comparison: base against head-1 under the manifest')
+    chk = sub.add_parser('check-receipt', help="recompute a verdict's receipt from its manifest and files")
+    chk.add_argument('receipt')
+    for command in (ver, chk):
+        command.add_argument('manifest')
+        command.add_argument('recording', help="the job's recording (replay) or the committed fixture (fixture)")
+        command.add_argument('base')
+        command.add_argument('head1')
+        command.add_argument('head2')
+    ver.add_argument('--json', help='write the receipt here (an existing file refuses)')
+    args = parser.parse_args(argv)
+    if args.command == 'supervise':
+        m = J.supervise(args.job_dir, base_tree=args.base_tree, head_tree=args.head_tree, mode=args.mode,
+                        device=args.device, xla_flags=args.xla_flags, tf32_override=args.tf32_override,
+                        cublas_workspace_config=args.cublas_workspace_config, image=args.image, timeout=args.timeout,
+                        log=args.log)
+        print(json.dumps(dict(manifest=str(Path(args.job_dir).absolute() / 'manifest.json'), digest=J.digest(m),
+                              nonce=m.nonce, evidence=m.evidence, decisions=m.decisions, cache=m.cache._asdict(),
+                              children=[dict(role=c.role, encoding=c.encoding, compiles=len(c.compiles),
+                                             outcomes={o: sum(x[2] == o for x in c.compiles) for o in J.OUTCOMES})
+                                        for c in m.children]), sort_keys=True))
+        return 0
+    os.environ.setdefault('JAX_PLATFORMS', 'cpu')   # comparing files needs no accelerator
+    m = J.load_manifest(args.manifest)
+    files = {'recording': args.recording, 'base': args.base, 'head-1': args.head1, 'head-2': args.head2}
+    if args.command == 'check-receipt':
+        J.check_receipt(J.load_receipt(args.receipt), m, files)
+        print('receipt checked: its manifest and files give exactly this receipt')
+        return 0
+    report, receipt = J.verdict(m, files)
+    print(report.text())
+    print(f'self-comparison (head-1 against head-2): {receipt.self_bytes_compared} bytes, 0 differ; '
+          f'head-2 compile-cache reuse: {receipt.cache_reuse} ({receipt.head_2_cache_hits} hits); '
+          f'evidence {receipt.evidence}, ' + ('QUALIFYING' if receipt.qualifying else 'not qualifying'))
+    print(J.receipt_json(receipt))
+    if args.json:
+        with open(args.json, 'x') as stream:
+            stream.write(J.receipt_json(receipt) + '\n')
+    return VERDICT_IDENTICAL if report.identical else VERDICT_DIFFERENT
+
+
 def _entry(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] in (['supervise'], ['verdict'], ['check-receipt']):
+        from gpu_engine import table_gate_job
+        try:
+            return job_main(argv)
+        except table_gate_job.Refused as refusal:
+            print(f'refused: {refusal}', file=sys.stderr)
+            return 2
     if argv[:1] == ['gate']:
         # The gate command is dispatched before anything else is imported: the parent imports nothing from the engine
         # (table_gate_rule and table_gate_tables import only the standard library and numpy here).

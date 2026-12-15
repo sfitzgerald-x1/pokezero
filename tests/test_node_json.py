@@ -75,5 +75,44 @@ class ShowdownLoaderTests(unittest.TestCase):
                     dex.load_showdown_dex(root)
 
 
+class NodeExecutableTests(unittest.TestCase):
+    """A declared route passes the Node executable it verified; every other caller runs ``node`` from PATH, exactly as
+    before."""
+
+    def built_root(self, directory):
+        root = Path(directory)
+        for name in ('sim/index.js', 'data/moves.js', 'data/pokedex.js'):
+            (root / 'dist' / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / 'dist' / name).write_text('')
+        return root
+
+    def ok(self):
+        return subprocess.CompletedProcess(['node'], 0, stdout='{"moves": {}, "species": {}, "typeChart": {}}', stderr='')
+
+    def test_the_default_runs_node_from_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.built_root(directory)
+            with mock.patch.object(node_json.subprocess, 'run', return_value=self.ok()) as run:
+                node_json.run_node_json('x', 'a', what='probe')
+                dex.load_showdown_dex(root)
+            self.assertEqual([call.args[0][0] for call in run.call_args_list], ['node', 'node'])
+            self.assertEqual(run.call_args_list[0].args[0], ['node', '-e', 'x', 'a'])
+
+    def test_an_explicit_node_executable_is_the_one_that_runs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.built_root(directory)
+            with mock.patch.object(node_json.subprocess, 'run', return_value=self.ok()) as run:
+                node_json.run_node_json('x', 'a', what='probe', node='/declared/node')
+                dex.load_showdown_dex(root, node='/declared/node')
+            self.assertEqual([call.args[0][0] for call in run.call_args_list], ['/declared/node', '/declared/node'])
+
+    def test_a_node_executable_that_is_not_a_str_is_refused(self):
+        with mock.patch.object(node_json.subprocess, 'run', side_effect=AssertionError('Node ran')):
+            for value in (None, b'node', Path('/declared/node'), ''):
+                with self.subTest(value=value), self.assertRaises(ValueError) as caught:
+                    node_json.run_node_json('x', what='probe', node=value)
+                self.assertIn('probe: the Node executable is a non-empty str', str(caught.exception))
+
+
 if __name__ == '__main__':
     unittest.main()

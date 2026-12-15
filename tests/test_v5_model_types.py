@@ -20,6 +20,13 @@ def family(model):
                 RMSNorm=type(model.final_norm), RoleExperts=type(block.role_experts))
 
 
+from _torch_state import torch_state_module_setup
+
+# Restores Torch's thread count, deterministic mode, mkldnn flag and default dtype after this module, and refuses a
+# changed inter-op thread count or float32 matmul precision (see _torch_state).
+setUpModule = torch_state_module_setup()
+
+
 @unittest.skipIf(torch is None, 'Torch unavailable')
 class ModelTypeTests(unittest.TestCase):
     @classmethod

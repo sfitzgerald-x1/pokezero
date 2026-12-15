@@ -226,6 +226,11 @@ def compile_tables(source, dex, metadata, *, source_tables=None):
     from pokezero import tier2
     from . import public_belief
     tables = public_belief.compile_source(source) if source_tables is None else source_tables
+    if source_tables is not None:
+        from .declared_device_source import declared, require_compiled
+        name = declared(source.metadata.source_hash)
+        if name is not None:   # supplied tables under a declared source must be its lineage's variant rows
+            require_compiled(source_tables, name, context='the set-posterior producer tables')
     vocab = metadata['vocabulary']
     moves_v, types_v, abilities_v, items_v, species_v = (vocab[k] for k in ('moves', 'types', 'abilities', 'items', 'species'))
     move_ids, type_ids, ability_ids, item_ids, species_ids = map(_vocab_ids, (moves_v, types_v, abilities_v, items_v, species_v))
@@ -537,6 +542,10 @@ def bound_source(source_hash, source=None):
         source = found[0] if found else None
     if source is None or source.metadata.source_hash != source_hash:
         raise ValueError('set_posterior_narrowing needs the bound Gen3RandbatSource of source hash ' + str(source_hash))
+    from .declared_device_source import declared, require_source
+    name = declared(source_hash)
+    if name is not None:   # a declared hash binds the lineage's content, whichever route resolved the source
+        require_source(source, name, context='the set-posterior bound source')
     return source
 
 
