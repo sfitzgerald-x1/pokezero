@@ -165,8 +165,8 @@ function makeWishHandlers(battle, p1, p2) {
 {
   const {battle, p1, p2} = makeWishBattle();
   const hs = makeWishHandlers(battle, p1, p2);
-  const origFindBase = battle.findSideEventHandlers.bind(battle);
-  battle.findSideEventHandlers = (side, cb, gk, active) => (cb === 'onResidual' && active ? [hs[side.n]] : cb === 'onSideResidual' ? [] : origFindBase(side, cb, gk, active));
+  const origFindBase = battle.findPokemonEventHandlers.bind(battle);
+  battle.findPokemonEventHandlers = (act, cb, gk) => (cb === 'onResidual' ? [hs[act.side.n]] : origFindBase(act, cb, gk));
   events = [];
   control = makeTape('wish:baseline');
   battle.fieldEvent('Residual');
@@ -179,8 +179,8 @@ const negsPassed = [];
 function runNeg(name, mutator) {
   const {battle, p1, p2} = makeWishBattle();
   const hs = makeWishHandlers(battle, p1, p2);
-  const origFind = battle.findSideEventHandlers.bind(battle);
-  battle.findSideEventHandlers = (side, cb, gk, active) => (cb === 'onResidual' && active ? [hs[side.n]] : cb === 'onSideResidual' ? [] : origFind(side, cb, gk, active));
+  const origFind = battle.findPokemonEventHandlers.bind(battle);
+  battle.findPokemonEventHandlers = (act, cb, gk) => (cb === 'onResidual' ? [hs[act.side.n]] : origFind(act, cb, gk));
   let cleanup = null;
   try {
     cleanup = mutator(battle, p1, p2, hs) || null;
@@ -192,7 +192,7 @@ function runNeg(name, mutator) {
     assert.equal(events.filter(e => e.kind === 'INERT_WISH_TIE').length, 0);
     negsPassed.push(name);
   } finally {
-    battle.findSideEventHandlers = origFind;
+    battle.findPokemonEventHandlers = origFind;
     if (cleanup) cleanup();
     control = null;
     battle.destroy();
