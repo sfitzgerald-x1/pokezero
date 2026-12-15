@@ -322,19 +322,29 @@ def _stale_values(node):
     return [(f, v) for f in fields for v in literals if v not in specs[f].choices]
 
 
-def rule_constants(text):
-    """String constants in a module's code that spell a current rule value (a value of its own), sorted."""
+def _choice_fields():
+    return {v: name for name, spec in rr.SPECS.items() for v in spec.choices}
+
+
+def rule_constants_by_field(text):
+    """Sorted [(constant, field_name)] for string constants in code that spell a current rule value."""
     try:
         tree = ast.parse(text)
     except SyntaxError:
         return []
-    choices = _choices()
+    by_val = _choice_fields()
     docs = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
             docs.add(id(node.value))
-    return sorted({n.value for n in ast.walk(tree)
-                   if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value in choices and id(n) not in docs})
+    found = {(n.value, by_val[n.value]) for n in ast.walk(tree)
+             if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value in by_val and id(n) not in docs}
+    return sorted(found)
+
+
+def rule_constants(text):
+    """String constants in a module's code that spell a current rule value (a value of its own), sorted."""
+    return [value for value, _ in rule_constants_by_field(text)]
 
 
 def guard(text):

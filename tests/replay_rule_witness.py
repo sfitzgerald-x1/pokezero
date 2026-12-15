@@ -531,7 +531,11 @@ def _witness(kind, data):
     parameters = set(inspect.signature(helper).parameters)
     if set(data) != parameters:
         raise WitnessError(f'{kind} witness data must give exactly {sorted(parameters)}')
-    frozen = copy.deepcopy(data)
+    try:
+        frozen = copy.deepcopy(data)
+    except TypeError as error:
+        raise WitnessError(f'{kind} witness data cannot be frozen (unpinned MappingProxyType or non-data object): '
+                           f'{error}') from error
     marker = (marker_kind, marker_of(frozen))
 
     def decorate(method):
@@ -1206,6 +1210,15 @@ def _snapshot_static(obj, where):
     return hasher.hexdigest()
 
 
+def _validate_static_object(obj, where):
+    """Validate a parameter pinned as STATIC: refuse any revision-bearing holder (ReplayRules, CompiledRules, or any
+    nested rule alias such as MoveCatalog.device.rules), then return its structural pre/post snapshot digest."""
+    from gpu_engine import replay_rules_device as rd
+    if isinstance(obj, (rr.ReplayRules, rd.CompiledRules)) or _collect_rule_aliases(obj):
+        raise WitnessError(f'{where}: revision-bearing holder cannot be classified as static')
+    return _snapshot_static(obj, where)
+
+
 def _collect_rule_aliases(obj):
     """Collect every rule alias held inside a catalog/tables binding holder."""
     aliases = []
@@ -1558,7 +1571,7 @@ def wire_fold_witness(site, *, upstream, upstream_callable, field, view, expecte
                       upstream_args=(), upstream_kwargs=None, rules_kwarg='rules',
                       binding_kind='record', decision_view=None,
                       route_mode=False, build_binding=None, build_fold=None, build_encode=None,
-                      scenario=None, sha256=None, build=None):
+                      build_static=None, scenario=None, sha256=None, build=None):
     if route_mode:
         data = dict(site=site, upstream=upstream, upstream_callable=upstream_callable, field=field,
                     view=view, expected=expected, rules_kwarg=rules_kwarg, binding_kind=binding_kind,
@@ -1573,6 +1586,9 @@ def wire_fold_witness(site, *, upstream, upstream_callable, field, view, expecte
     end_to_end = build is not None
     if end_to_end:
         data = dict(data, scenario=scenario, sha256=sha256, build=build)
+    else:
+        data = dict(data, build_static=build_static, build_binding=build_binding,
+                    scenario=scenario, sha256=sha256)
     _data_only(data, f'{site} wire-fold witness')
     return _witness('wire_end_to_end' if end_to_end else 'wire', data)
 
@@ -1992,7 +2008,8 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
                     if role == 'static':
                         key = f'fold:{pname}'
                         static_objs.setdefault(key, {})[r] = fbound.arguments[pname]
-                        static_before.setdefault(key, {})[r] = _snapshot_static(fbound.arguments[pname], f'{site}:{key}')
+                        static_before.setdefault(key, {})[r] = _validate_static_object(
+                            fbound.arguments[pname], f'{site}:{key}')
                 raw_fold, up_entries, up_rets = _trace_pair_stage(
                     fold_fn.__code__, up.__code__, rules_kwarg, binding, binding_kind,
                     lambda b=fbound: fold_fn(*b.args, **b.kwargs))
@@ -2073,7 +2090,7 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
         for pname, role in enc_roles.items():
             if role == 'static':
                 val = ebound.arguments[pname]
-                snap = _snapshot_static(val, f'{site}:{pname}')
+                snap = _validate_static_object(val, f'{site}:{pname}')
                 static_objs.setdefault(pname, {})[r] = val
                 static_before.setdefault(pname, {})[r] = snap
         for rp in rng_params:
@@ -2194,8 +2211,20 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
     if not differs(observed[rev_a][1][consequence_key], observed[rev_b][1][consequence_key],
                    f'{site}: {consequence_key} outputs'):
         raise WitnessError(f'{site}: {consequence_key} does not differ between revisions')
-    if consequence_key == 'copied_charges':
+    if consequence_key == 'copied_charges' and rev_extractor is not None:
         _check_copied_pp_used_delta(raw_outs[rev_a], raw_outs[rev_b], observed[rev_a][3].arguments['owner'], site)
+    if consequence_key == 'sleep_support':
+        # On the coupled sleep_turns / sleep_skipped_turns arrays, at most the targeted sleeper slot may differ
+        # between April and December; any unrelated slot changing in those arrays is refused.
+        for cpath in spec['decision_paths']:
+            if len(cpath) >= 2 and cpath[-1] in ('sleep_turns', 'sleep_skipped_turns'):
+                ca = _np().asarray(_get_path(observed[rev_a][2], cpath, site))
+                cb = _np().asarray(_get_path(observed[rev_b][2], cpath, site))
+                if ca.shape != cb.shape:
+                    raise WitnessError(f'{site}: {cpath!r} shape changed between revisions')
+                changed = int(_np().sum(ca != cb))
+                if changed > 1:
+                    raise WitnessError(f'{site}: an unrelated dynamic input or slot changed in {cpath!r}')
     # Non-decision dynamic parameters must match exactly outside decision_paths, binding_paths, optional_absent_paths.
     dyn_a, dyn_b = copy.deepcopy(observed[rev_a][2]), copy.deepcopy(observed[rev_b][2])
     for opt_path in spec['optional_absent_paths']:
@@ -2358,8 +2387,9 @@ def _wire_end_to_end(site, callable, upstream, upstream_callable, field, decisio
                 raise WitnessError(f'{site}: at {r[:8]} the path returns, expected the upstream\'s refusal')
             frame = _refusing_frame(raised, up.__code__)
             if frame is None or not any(f is frame and ok for f, ok in entries):
+                label = 'record' if binding_kind == 'record' else f'{binding_kind} binding'
                 raise WitnessError(f'{site}: at {r[:8]} the refusal was not raised by an upstream call that received '
-                                   f'this revision\'s {binding_kind} binding') from raised
+                                   f'this revision\'s {label}') from raised
             _check_refusal(site, r, raised, refusals[r], up.__code__)
         elif raised is not None:
             raise WitnessError(f'{site}: at {r[:8]} the path raises {type(raised).__name__}: {raised}, where a '
@@ -2402,7 +2432,8 @@ def _check_refusal(site, revision, error, refusal, code):
 
 
 def _wire(site, callable, upstream, upstream_callable, field, decision, view, expected, args, kwargs, upstream_args,
-          upstream_kwargs, rules_kwarg='rules', binding_kind='record', decision_view=None):
+          upstream_kwargs, rules_kwarg='rules', binding_kind='record', decision_view=None,
+          build_static=None, build_binding=None, scenario=None, sha256=None):
     fn, up = production(callable), production(upstream_callable)
     if _module_path(fn) != site or _module_path(up) != upstream:
         raise WitnessError(f'{site}: the site and upstream callables must be defined in the site and upstream modules')
@@ -2421,16 +2452,58 @@ def _wire(site, callable, upstream, upstream_callable, field, decision, view, ex
         if (field, site) not in tuple(getattr(table, 'RAISING_WIRE_ROWS', ())):
             raise WitnessError(f'{site}: an expected refusal is allowed only for a row in RAISING_WIRE_ROWS')
         refusals = _refusal_at_successor_only(site, expected)
+    # Optional closed-inventory static / site-binding builders for ordinary wire-fold rows (WIRE_DIRECT_SPECS).
+    up_static_objs, site_static_objs = {}, {}
+    static_snaps_before = {}
+    site_binding_builder = None
+    allowed_site_bindings = ()
+    direct_recording = None
+    if build_static is not None or build_binding is not None:
+        from tests import replay_rule_enrolment as table
+        direct_specs = getattr(table, 'WIRE_DIRECT_SPECS', {})
+        if not isinstance(direct_specs, dict) or (field, site) not in direct_specs:
+            raise WitnessError(f'{site}: build_static/build_binding is allowed only for a row in WIRE_DIRECT_SPECS')
+        dspec = direct_specs[(field, site)]
+        if scenario is None or sha256 is None:
+            raise WitnessError(f'{site}: build_static/build_binding requires a recorded scenario and sha256')
+        direct_recording = load_scenario(scenario, sha256)
+        if direct_recording.get('field') != field:
+            raise WitnessError(f'{site}: the scenario {scenario} was recorded for {direct_recording.get("field")!r}')
+        _nonempty(direct_recording.get('inputs'), f'{site}: shared direct wire-fold inputs')
+        if build_static is not None:
+            sbuilder = _bound('builder', site, build_static).function
+            sbuilt = sbuilder(copy.deepcopy(direct_recording['inputs']))
+            if not isinstance(sbuilt, dict):
+                raise WitnessError(f'{site}: static builder must return a dict with optional upstream/site mappings')
+            up_allowed = set(dspec.get('upstream_static_params', ()))
+            site_allowed = set(dspec.get('site_static_params', ()))
+            for pname, val in dict(sbuilt.get('upstream', {})).items():
+                if pname not in up_allowed:
+                    raise WitnessError(f'{site}: upstream static parameter {pname!r} is not pinned in WIRE_DIRECT_SPECS')
+                if pname in upstream_kwargs or pname == rules_kwarg:
+                    raise WitnessError(f'{site}: upstream static parameter {pname!r} collides with upstream_kwargs/rules')
+                static_snaps_before[f'up:{pname}'] = _validate_static_object(val, f'{site}:up:{pname}')
+                up_static_objs[pname] = val
+            for pname, val in dict(sbuilt.get('site', {})).items():
+                if pname not in site_allowed:
+                    raise WitnessError(f'{site}: site static parameter {pname!r} is not pinned in WIRE_DIRECT_SPECS')
+                if pname in kwargs or pname == decision:
+                    raise WitnessError(f'{site}: site static parameter {pname!r} collides with kwargs/decision')
+                static_snaps_before[f'site:{pname}'] = _validate_static_object(val, f'{site}:site:{pname}')
+                site_static_objs[pname] = val
+        if build_binding is not None:
+            allowed_site_bindings = tuple(dspec.get('site_binding_params', ()))
+            if not allowed_site_bindings:
+                raise WitnessError(f'{site}: build_binding is not pinned for {(field, site)!r} in WIRE_DIRECT_SPECS')
+            site_binding_builder = _bound('builder', site, build_binding).function
     fn_sig = inspect.signature(fn)
     observed = {}
     for r in rr.DESCRIBED_REVISIONS:
         binding = _derive_binding(r, binding_kind)
-        ua, ukw = _bind_with_rule(up, copy.deepcopy(upstream_args), copy.deepcopy(upstream_kwargs),
+        ukw_base = copy.deepcopy(upstream_kwargs)
+        ukw_base.update(up_static_objs)
+        ua, ukw = _bind_with_rule(up, copy.deepcopy(upstream_args), ukw_base,
                                   rules_kwarg, binding, binding_kind, upstream)
-        # The real upstream with this revision's helper-derived binding. Only the upstream's own refusal can be the
-        # consequence at a revision, and it ends the path there: the site is not called. Otherwise the site runs with
-        # the decision in its slot (or closed field path) and every other input fixed, and the view reads its output;
-        # an exception from either is an error, never a refusal.
         try:
             made = up(*ua, **ukw)
         except Exception as error:                       # noqa: BLE001 - the consequence under test
@@ -2444,7 +2517,21 @@ def _wire(site, callable, upstream, upstream_callable, field, decision, view, ex
             raise WitnessError(f'{site}: at {r[:8]} the upstream returns {made!r}, expected its refusal')
         dec_leaf = dec_viewer(made)
         _nonempty(dec_leaf, f'{upstream}: the upstream decision at {r[:8]}')
-        a, kw = _place_decision(copy.deepcopy(args), copy.deepcopy(kwargs), decision, made, site)
+        kw_base = copy.deepcopy(kwargs)
+        kw_base.update(site_static_objs)
+        if site_binding_builder is not None:
+            compiled_b = _derive_binding(r, 'compiled')
+            bmap = site_binding_builder(copy.deepcopy(direct_recording['inputs']), compiled_b)
+            if not isinstance(bmap, dict) or not bmap:
+                raise WitnessError(f'{site}: build_binding must return a non-empty parameter dict at {r[:8]}')
+            for bname, bobj in bmap.items():
+                if bname not in allowed_site_bindings:
+                    raise WitnessError(f'{site}: site binding parameter {bname!r} is not pinned in WIRE_DIRECT_SPECS')
+                if bname in kw_base or bname == decision:
+                    raise WitnessError(f'{site}: site binding parameter {bname!r} collides with kwargs/static/decision')
+                _authenticate_binding_holder(bobj, compiled_b, 'compiled', f'{site}:{bname}')
+                kw_base[bname] = bobj
+        a, kw = _place_decision(copy.deepcopy(args), kw_base, decision, made, site)
         try:
             fn_sig.bind(*a, **kw)
         except TypeError as error:
@@ -2452,6 +2539,12 @@ def _wire(site, callable, upstream, upstream_callable, field, decision, view, ex
         got = viewer(fn(*a, **kw))
         _nonempty(got, f'{site}: the site\'s output at {r[:8]}')
         observed[r] = ('value', dec_leaf, got)
+    for pname, val in up_static_objs.items():
+        if _snapshot_static(val, f'{site}:up:{pname}') != static_snaps_before[f'up:{pname}']:
+            raise WitnessError(f'{site}: static upstream parameter {pname!r} was mutated in place')
+    for pname, val in site_static_objs.items():
+        if _snapshot_static(val, f'{site}:site:{pname}') != static_snaps_before[f'site:{pname}']:
+            raise WitnessError(f'{site}: static site parameter {pname!r} was mutated in place')
     values = [observed[r][1] for r in rr.DESCRIBED_REVISIONS if observed[r][0] == 'value']
     if len(values) == 2 and same(*values, where=f'{upstream}: the upstream decisions'):
         raise WitnessError(f'{upstream}: the upstream decision does not change with the rule')
@@ -2656,7 +2749,8 @@ def _engine_global(site, field, scenario, sha256, build_upstream, build_readout_
         for sp in static_params:
             if sp in ebound.arguments:
                 static_objs.setdefault(sp, {})[label] = ebound.arguments[sp]
-                static_snaps_before.setdefault(sp, {})[label] = _snapshot_static(ebound.arguments[sp], f'{site}:{sp}')
+                static_snaps_before.setdefault(sp, {})[label] = _validate_static_object(
+                    ebound.arguments[sp], f'{site}:{sp}')
         dyn_site_inputs[label] = {
             p: copy.deepcopy(v) for p, v in ebound.arguments.items() if p != carry_slot and p not in static_params
         }
@@ -2934,6 +3028,173 @@ def _april_guarded(site, field, site_callable, route_callable, materialization_c
                                        f'the tested revisions') from raised
                 _check_refusal(site, exp_source if combo == 'source_mismatch' else exp_server,
                                raised, parsed_refusals[opt][combo], guard_fn.__code__)
+
+
+def closed_inventory_roster(table=None):
+    """Exact sorted set of (inventory_name, field, site) across every closed witness inventory."""
+    if table is None:
+        from tests import replay_rule_enrolment as table
+    roster = set()
+    for pair in getattr(table, 'WIRE_ROUTE_ROWS', {}):
+        roster.add(('WIRE_ROUTE_ROWS', pair[0], pair[1]))
+    for pair in getattr(table, 'WIRE_DIRECT_SPECS', {}):
+        roster.add(('WIRE_DIRECT_SPECS', pair[0], pair[1]))
+    for pair in getattr(table, 'ENGINE_GLOBAL_ROWS', {}):
+        roster.add(('ENGINE_GLOBAL_ROWS', pair[0], pair[1]))
+    for pair in getattr(table, 'REVISION_INVARIANT_PROJECTION_ROWS', ()):
+        roster.add(('REVISION_INVARIANT_PROJECTION_ROWS', pair[0], pair[1]))
+    for pair in getattr(table, 'APRIL_ONLY_GUARDED_ROWS', ()):
+        roster.add(('APRIL_ONLY_GUARDED_ROWS', pair[0], pair[1]))
+    for pair in getattr(table, 'RAISING_WIRE_ROWS', ()):
+        roster.add(('RAISING_WIRE_ROWS', pair[0], pair[1]))
+    for pair in getattr(table, 'REVISION_INVARIANT_ROWS', ()):
+        roster.add(('REVISION_INVARIANT_ROWS', pair[0], pair[1]))
+    return frozenset(roster)
+
+
+def preflight_closed_inventories(samples, *, table=None):
+    """Mechanically preflight every row of every closed witness inventory on real production inputs:
+    1. Enforces exact roster coverage (every row in closed_inventory_roster() present, no extras).
+    2. Exercises BOTH decorator-time freezing (_data_only + copy.deepcopy) AND execution-time copy,
+       canonicalisation, static authentication/identity/immutability, binding authentication, fresh Root
+       proxy snapshots, key projections, and applicable swaps across BOTH revisions.
+    3. Aggregates EVERY failure by (row, stage, param, path) without stopping at the first error.
+    4. Earns ZERO execution credit (never touches EXECUTED or _WRAPPERS)."""
+    if table is None:
+        from tests import replay_rule_enrolment as table
+    expected_roster = closed_inventory_roster(table)
+    given_roster = frozenset(samples)
+    if given_roster != expected_roster:
+        missing = sorted(expected_roster - given_roster)
+        extra = sorted(given_roster - expected_roster)
+        raise WitnessError(f'preflight roster mismatch: missing={missing!r}, extra={extra!r}')
+    failures = {}
+    rev_a, rev_b = rr.DESCRIBED_REVISIONS
+
+    def record(row, stage, param, path, reason):
+        failures[(row, stage, param, path)] = str(reason)
+
+    for row in sorted(expected_roster):
+        inv, field, site = row
+        sample = samples[row]
+        dec_data = sample.get('decorator_data', {})
+        for dparam, dval in dec_data.items():
+            try:
+                _data_only(dval, f'{site}:{dparam}')
+                copy.deepcopy(dval)
+            except Exception as err:                     # noqa: BLE001 - aggregated preflight finding
+                record(row, 'decorator', dparam, (), f'{type(err).__name__}: {err}')
+        rev_inputs = sample.get('revisions', {})
+        if set(rev_inputs) != {rev_a, rev_b}:
+            record(row, 'revisions', '<all>', (), 'must supply inputs for both CHAMPION_REVISION and SUCCESSOR_REVISION')
+            continue
+        spec = (getattr(table, 'WIRE_ROUTE_ROWS', {}).get((field, site)) if inv == 'WIRE_ROUTE_ROWS'
+                else getattr(table, 'WIRE_DIRECT_SPECS', {}).get((field, site)) if inv == 'WIRE_DIRECT_SPECS'
+                else getattr(table, 'ENGINE_GLOBAL_ROWS', {}).get((field, site)) if inv == 'ENGINE_GLOBAL_ROWS'
+                else {})
+        static_objs = {}
+        static_before = {}
+        dyn_snaps = {rev_a: {}, rev_b: {}}
+        for r in (rev_a, rev_b):
+            entry = rev_inputs[r]
+            for sp, sval in entry.get('static', {}).items():
+                try:
+                    snap = _validate_static_object(sval, f'{site}:{sp}')
+                    static_objs.setdefault(sp, {})[r] = sval
+                    static_before.setdefault(sp, {})[r] = snap
+                except Exception as err:                 # noqa: BLE001 - aggregated preflight finding
+                    record(row, f'static:{r[:8]}', sp, (), f'{type(err).__name__}: {err}')
+            for bp, binfo in entry.get('binding', {}).items():
+                bkind, bval = binfo
+                try:
+                    expected_b = _derive_binding(r, bkind)
+                    _authenticate_binding_holder(bval, expected_b, bkind, f'{site}:{bp}')
+                except Exception as err:                 # noqa: BLE001 - aggregated preflight finding
+                    record(row, f'binding:{r[:8]}', bp, (), f'{type(err).__name__}: {err}')
+            frp = spec.get('fresh_root_param') if isinstance(spec, dict) else None
+            rpf = tuple(spec.get('root_proxy_fields', ())) if isinstance(spec, dict) else ()
+            if frp is not None and frp in entry.get('fresh_roots', {}):
+                r1, r2 = entry['fresh_roots'][frp]
+                try:
+                    if r1 is r2:
+                        raise WitnessError(f'{site}: reused Root instance across fresh builds')
+                    s1 = _project_fresh_root(r1, rpf, f'{site}:{r[:8]}:build1')
+                    s2 = _project_fresh_root(r2, rpf, f'{site}:{r[:8]}:build2')
+                    c1, c2 = _strip_common_none(s1, s2)
+                    if not same({'root': c1, 'tag': 'root'}, {'root': c2, 'tag': 'root'}, f'{site}: fresh Root'):
+                        raise WitnessError(f'{site}: rebuilt Root differs from first build')
+                    dyn_snaps[r][frp] = copy.deepcopy(s1)
+                except Exception as err:                 # noqa: BLE001 - aggregated preflight finding
+                    record(row, f'fresh_root:{r[:8]}', frp, rpf, f'{type(err).__name__}: {err}')
+            for dp, dval in entry.get('dynamic', {}).items():
+                try:
+                    dyn_snaps[r][dp] = copy.deepcopy(dval)
+                except Exception as err:                 # noqa: BLE001 - aggregated preflight finding
+                    record(row, f'deepcopy:{r[:8]}', dp, (), f'{type(err).__name__}: {err}')
+        post_hook = sample.get('post_hook')
+        if callable(post_hook):
+            post_hook()
+        for sp, by_rev in static_objs.items():
+            if rev_a in by_rev and rev_b in by_rev:
+                if by_rev[rev_a] is not by_rev[rev_b]:
+                    record(row, 'static:cross_revision', sp, (), 'static parameter is not the same object across revisions')
+                try:
+                    after_a = _snapshot_static(by_rev[rev_a], f'{site}:{sp}')
+                    after_b = _snapshot_static(by_rev[rev_b], f'{site}:{sp}')
+                    if after_a != static_before[sp][rev_a] or after_b != static_before[sp][rev_b]:
+                        record(row, 'static:post_check', sp, (), 'static parameter was mutated in place')
+                except Exception as err:                 # noqa: BLE001 - aggregated preflight finding
+                    record(row, 'static:post_check', sp, (), f'{type(err).__name__}: {err}')
+        if dyn_snaps[rev_a] and dyn_snaps[rev_b]:
+            da, db = copy.deepcopy(dyn_snaps[rev_a]), copy.deepcopy(dyn_snaps[rev_b])
+            dpaths = tuple(spec.get('decision_paths', ())) if isinstance(spec, dict) else ()
+            bpaths = tuple(spec.get('binding_paths', ())) if isinstance(spec, dict) else ()
+            opaths = tuple(spec.get('optional_absent_paths', ())) if isinstance(spec, dict) else ()
+            key_projs = {((k,) if type(k) is str else k): v
+                         for k, v in (spec.get('key_projections', {}) if isinstance(spec, dict) else {}).items()}
+            for op in opaths:
+                try:
+                    da = _set_path(da, op, '__OPT_ABSENT__', site)
+                    db = _set_path(db, op, '__OPT_ABSENT__', site)
+                except Exception as err:                 # noqa: BLE001 - aggregated preflight finding
+                    record(row, 'optional_path', op[0], op, f'{type(err).__name__}: {err}')
+            for mp in dpaths + bpaths:
+                try:
+                    da = _mask_leaf(da, mp, site)
+                    db = _mask_leaf(db, mp, site)
+                except Exception as err:                 # noqa: BLE001 - aggregated preflight finding
+                    record(row, 'mask_path', mp[0], mp, f'{type(err).__name__}: {err}')
+            for kp_path, pk in key_projs.items():
+                try:
+                    va, vb = _get_path(da, kp_path, site), _get_path(db, kp_path, site)
+                    if type(va) is dict:
+                        da = _set_path(da, kp_path, _project_tuple_keys(va, pk, f'{site}:{kp_path!r}'), site)
+                    if type(vb) is dict:
+                        db = _set_path(db, kp_path, _project_tuple_keys(vb, pk, f'{site}:{kp_path!r}'), site)
+                except Exception as err:                 # noqa: BLE001 - aggregated preflight finding
+                    record(row, 'key_projection', kp_path[0], kp_path, f'{type(err).__name__}: {err}')
+            for dp in sorted(set(da) | set(db)):
+                if dp not in da or dp not in db:
+                    record(row, 'canonicalise', dp, (), 'parameter missing on one revision')
+                    continue
+                try:
+                    ca, cb = _strip_common_none(da[dp], db[dp])
+                    _canon(ca)
+                    _canon(cb)
+                except Exception as err:                 # noqa: BLE001 - aggregated preflight finding
+                    record(row, 'canonicalise', dp, (), f'{type(err).__name__}: {err}')
+        if isinstance(spec, dict) and spec.get('mode') == 'pair' and dyn_snaps[rev_a] and dyn_snaps[rev_b]:
+            frp = spec.get('fresh_root_param')
+            swap_copy = copy.deepcopy(dyn_snaps[rev_a])
+            for dpath in spec.get('decision_paths', ()):
+                if frp is not None and dpath[0] == frp:
+                    continue
+                try:
+                    val_b = copy.deepcopy(_get_path(dyn_snaps[rev_b], dpath, site))
+                    swap_copy = _set_path(swap_copy, dpath, val_b, site)
+                except Exception as err:                 # noqa: BLE001 - aggregated preflight finding
+                    record(row, 'swap', dpath[0], dpath, f'{type(err).__name__}: {err}')
+    return failures
 
 
 def _refusal_expected(value):
