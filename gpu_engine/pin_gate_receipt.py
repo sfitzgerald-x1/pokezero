@@ -34,7 +34,30 @@ DECLARED_MISMATCHES_SCHEMA = 'pokezero.pin_gate_declared_mismatches.v2'
 SEED_LENGTH = 4
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 MIN_TRIGGERS = 20
-REGISTERED_CONSTRUCTOR_RANGE = (3508000000, 3508020000)
+REGISTERED_FIRST_GAME = 0
+REGISTERED_GAMES = 40000
+REGISTERED_CONSTRUCTOR_RANGE = (3508020000, 3508220000)
+REGISTERED_ROSTER_SCHEMA = 'pokezero.acceptance_registered_roster.v1'
+REGISTERED_ROSTER_SHA256 = '484d29c69a35a8b9e1d8d360d49a532171f82dffd803ed3bda0c907541facf14'
+REGISTERED_ADDRESSES_SHA256 = 'ac5f05a720cdc0e30b6a7b5e7e92b54b40f360ca66e0381e82e878f060e70bc2'
+REGISTERED_LAYOUT = MappingProxyType({
+    'shards': 10,
+    'per_shard': 4000,
+    'chunk': 125,
+    'chunks_per_shard': 32,
+})
+REGISTERED_ADDRESS_LAW = MappingProxyType({
+    'team_ids': '[2p, 2p+1]',
+    'constructor_seeds': '[BAND_LO + 2p, BAND_LO + 2p + 1]',
+    'simulator_seed': '670000000 + p',
+    'action_rng': "'gpu-fidelity-actions-v1:{p}'",
+    'engine_key': '[719, p]',
+})
+REGISTERED_BRIDGE = MappingProxyType({
+    'rule': 'p % 10 == 3',
+    'pairs': 4000,
+    'addresses_sha256': 'dddf936596c285d19c2c59204126c4f297e5dc0efdfb7cfaaf7aacb5f3cac142',
+})
 
 
 _RECORD_TYPES = set()
@@ -423,6 +446,15 @@ KEY_SET_REGISTRY = MappingProxyType({
 })
 
 REFUSED_STATUSES = frozenset(('HARNESS_ERROR', 'NO_REFERENCE_REQUEST', 'GPU_INVALID_ACTION'))
+ALLOWED_RANDOM_NONMATCHED_STATUSES = frozenset((
+    'STATE_MISMATCH',
+    'LEGAL_ACTION_MISMATCH',
+    'TERMINAL_MISMATCH',
+    'INITIAL_CONTRACT_MISMATCH',
+    'UNRESOLVED_INITIAL_CHANCE',
+    'UNRESOLVED_CHANCE_ROLE',
+    'REQUEST_CAP',
+))
 
 _STATUS_RE = re.compile(r'^[A-Z][A-Z0-9_]*$')
 _MATCHED_TURN_RE = re.compile(r'^MATCHED_THROUGH_TURN[1-9][0-9]*$')
@@ -912,6 +944,8 @@ def _validate_evidence(data, *, expected_pairs, registered_range, source):
             raise Refused(f'{source}: status_counts[{status!r}] must be a non-negative integer')
         if status in REFUSED_STATUSES and count > 0:
             raise Refused(f'{source}: status_counts records refused status {status!r}')
+        if not (is_matched_status(status) or status in ALLOWED_RANDOM_NONMATCHED_STATUSES or status in REFUSED_STATUSES):
+            raise Refused(f'{source}: status_counts has unknown status {status!r}')
         sc_total += count
         if is_matched_status(status):
             sc_matched += count
@@ -1235,7 +1269,7 @@ def make_receipt(
         chk = c['checked'] if 'checked' in c else (exact_nonneg_int(rt) and exact_nonneg_int(dt) and (rt + dt) >= MIN_TRIGGERS)
         norm_causes[cid] = dict(random_triggers=rt, directed_triggers=dt, mismatches=mm, checked=chk)
     cr = list(constructor_range)
-    reg = list(cr if registered_range is None else registered_range)
+    reg = list(REGISTERED_CONSTRUCTOR_RANGE if registered_range is None else registered_range)
     if type(unreachable_causes) not in (list, tuple):
         raise Refused(f'unreachable_causes: expected a list or tuple, got {type(unreachable_causes).__name__}')
     unreach_list = []
