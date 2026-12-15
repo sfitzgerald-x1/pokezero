@@ -133,7 +133,7 @@ class ActorProjectionTests(unittest.TestCase):
         env=LocalShowdownEnv(self.config if config is None else config)
         actor=data["actor"];other="p2" if actor=="p1" else "p1"
         env._parser=_ReplayParser(data.get("battle_id","actor-projection"),complete_prefix=True,
-            hp_visibility={actor:"exact",other:"percentage"})
+            hp_visibility={actor:"exact",other:"percentage"},simulator_revision=env._simulator_revision)
         observations,states=[],[]
         for row in data["events"]:
             if row["kind"]=="protocol":

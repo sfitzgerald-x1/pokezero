@@ -705,7 +705,7 @@ class SweepParserRouteBindingTests(unittest.TestCase):
 
     def test_foulplay_bridge_and_continuation_bind_parser_revision(self):
         from pokezero import foulplay_bridge as fp
-        from pokezero.live_foulplay_continuation import build_live_foulplay_boundary
+        from pokezero.live_foulplay_continuation import reconstruct_live_foulplay_boundary
 
         p1_req = self._minimal_request('p1')
         p2_req = self._minimal_request('p2', species='Slaking', moves=('splash',), active_moves=[
@@ -731,7 +731,7 @@ class SweepParserRouteBindingTests(unittest.TestCase):
                 player_state = fp._player_state(state, 'p1')
                 self.assertEqual(player_state.replay.simulator_revision, revision)
 
-                boundary = build_live_foulplay_boundary(
+                boundary = reconstruct_live_foulplay_boundary(
                     source_battle_id='sweep-cont',
                     format_id='gen3customgame',
                     bridge_snapshot={'boundaryRequests': {'p1': p1_req, 'p2': p2_req}},
@@ -750,9 +750,10 @@ class SweepParserRouteBindingTests(unittest.TestCase):
                         self.assertIs(phase, True)
 
     def test_policy_opponent_view_binds_parser_revision(self):
-        from pokezero.observation import ObservationFeatureMasks, V4_REPLAY_OBSERVATION_SPEC
+        from pokezero.observation import ObservationFeatureMasks
         from pokezero.policy_opponent_view import build_policy_opponent_view
         from pokezero.randbat import load_gen3_randbat_source_cached
+        from pokezero.showdown import V4_REPLAY_OBSERVATION_SPEC
 
         req = self._minimal_request('p1')
         for revision in REVISIONS:
@@ -785,12 +786,12 @@ class SweepParserRouteBindingTests(unittest.TestCase):
         from unittest.mock import patch
         from pokezero import online_client, sidecar
         from pokezero.dex import load_showdown_dex_cached
-        from pokezero.observation import V2_1_REPLAY_OBSERVATION_SPEC
         from pokezero.randbat import load_gen3_randbat_source_cached
         from pokezero.randbat_vocab import gen3_category_vocabulary
+        from pokezero.showdown import V2_1_REPLAY_OBSERVATION_SPEC
 
         p1_req = self._minimal_request('p1')
-        p1_req['side']['name'] = 'Alice'
+        p1_req['side']['name'] = 'p1'
         p1_line = '|request|' + json.dumps(p1_req, separators=(',', ':'))
         for revision in REVISIONS:
             root = _root(revision)
@@ -814,7 +815,7 @@ class SweepParserRouteBindingTests(unittest.TestCase):
                     vocab=vocab,
                     dex=dex,
                     set_source=source,
-                    our_name='Alice',
+                    our_name='p1',
                     spec=V2_1_REPLAY_OBSERVATION_SPEC,
                     simulator_revision=revision,
                 )
@@ -856,7 +857,6 @@ class SweepParserRouteBindingTests(unittest.TestCase):
         from pokezero.local_showdown import LocalShowdownConfig
         from pokezero.mcts_eval.search_over_raw_actor_projection import ActorObservationFold, digest
         from pokezero.mirror_value_probe import make_owning_wire_env
-        from pokezero.observation import V4_REPLAY_OBSERVATION_SPEC
         from pokezero.randbat import load_gen3_randbat_source_cached
         from pokezero.randbat_vocab import gen3_category_vocabulary
         from pokezero.recorded_mirror_roots import new_recorded_environment
@@ -865,6 +865,7 @@ class SweepParserRouteBindingTests(unittest.TestCase):
             new_player_reference_environments,
         )
         from pokezero.set_posterior_reference import Reference
+        from pokezero.showdown import V4_REPLAY_OBSERVATION_SPEC
 
         opening = self._minimal_request('p1')
         opening_sha = digest(opening)
