@@ -2537,6 +2537,7 @@ NON_EVIDENCE_COMPARISONS = {
         (2205, 'fresh_root_param is not None'),
         (2205, 'root_objs[rev_a] is root_objs[rev_b]'),
         (2213, "consequence_key == 'copied_charges'"),
+        (2213, 'rev_extractor is not None'),
         (2215, "consequence_key == 'sleep_support'"),
         (2219, 'len(cpath) >= 2'),
         (2219, "cpath[-1] in ('sleep_turns', 'sleep_skipped_turns')"),
@@ -5409,6 +5410,7 @@ _F9_VOCAB = {'moves': ('sleeptalk', 'bodyslam'), 'abilities': ('pressure', 'limb
 
 def _f9_build_catalog(compile_inputs, compiled_binding):
     import numpy as np
+    from gpu_engine import replay_rules_device as rd
     if compile_inputs.get('wrong_cat_on_dec') and compiled_binding.revision != rr.CHAMPION_REVISION:
         compiled_binding = rd.compiled(rr.described_rules(rr.CHAMPION_REVISION))
     word = np.array([1 if compiled_binding.revision == rr.CHAMPION_REVISION else 2, 7], dtype=np.uint32)
@@ -5491,8 +5493,7 @@ class F9F10PhaseDTransformRouteTests(_Isolated):
     def _run(self, spec=None, *, name='f9_ok.json', compile_extra=None, expected_dec=2, **input_flags):
         inputs = dict(lines=list(self._LINES), **input_flags)
         c_inputs = dict(seed=1, **(compile_extra or {}))
-        path, digest = _write_scenario(self.tmp, name, {'field': 'pressure_extra_pp',
-                                                        'inputs': inputs, 'compile_inputs': c_inputs})
+        digest = self.write(name, {'field': 'pressure_extra_pp', 'inputs': inputs, 'compile_inputs': c_inputs})
         saved = dict(table.WIRE_ROUTE_ROWS)
         table.WIRE_ROUTE_ROWS[('pressure_extra_pp', SELF)] = spec or self._spec()
         try:
@@ -5501,7 +5502,7 @@ class F9F10PhaseDTransformRouteTests(_Isolated):
                 field='pressure_extra_pp', view='same', rules_kwarg='simulator_revision',
                 binding_kind='revision', route_mode=True,
                 build_binding='f9cat', build_encode='f9enc',
-                scenario=path, sha256=digest,
+                scenario=name, sha256=digest,
                 expected={rr.CHAMPION_REVISION: {'copied_charges': 1},
                           rr.SUCCESSOR_REVISION: {'copied_charges': expected_dec}},
             )(lambda self: None)(self)
@@ -5557,6 +5558,7 @@ class F9F10PhaseDTransformRouteTests(_Isolated):
             witness._validate_route_roles(self._spec(holder_binding_kind='record'),
                                           _f9_tracker_leaves, _f9_tracker_leaves, SELF)
         # Plain 'revision' binding without holder_binding_kind still refuses a CompiledRules holder.
+        from gpu_engine import replay_rules_device as rd
         with self.assertRaisesRegex(witness.WitnessError, 'mixed or wrong-revision rule alias'):
             witness._authenticate_binding_holder(
                 {'rules': rd.compiled(rr.described_rules(rr.CHAMPION_REVISION))},
@@ -5778,6 +5780,7 @@ _DIRECT_STATIC_HOLD = {}
 
 def _direct_build_static(inputs):
     from types import MappingProxyType
+    from gpu_engine import replay_rules_device as rd
     from gpu_engine.public_team import PublicSpeciesCatalog
     if 'species' not in _DIRECT_STATIC_HOLD:
         _DIRECT_STATIC_HOLD['species'] = PublicSpeciesCatalog(
@@ -5814,7 +5817,7 @@ class ClosedInventoryPreflightTests(_Isolated):
         from gpu_engine import (
             device_public_worlds, engine_device_public_hooks as hooks,
             engine_device_trackers as trackers_mod, phase_d_transform as pdt,
-            public_abilities, public_team, v4_encoder,
+            public_abilities, public_team, replay_rules_device as rd, v4_encoder,
         )
         from pokezero import showdown as sd
         from pokezero.v5_contract import DecisionAddress
@@ -6071,6 +6074,7 @@ class ClosedInventoryPreflightTests(_Isolated):
         self.assertIn((row, 'static:post_check', 'vocabulary', ()), failures)
 
     def test_preflight_catches_revision_bearing_holder_misclassified_as_static(self):
+        from gpu_engine import replay_rules_device as rd
         samples = self._real_samples()
         row = ('WIRE_DIRECT_SPECS', 'sleep_skipped_time_refund', 'gpu_engine/public_context.py')
         bad_moves = {'rules': rd.compiled(rr.described_rules(rr.CHAMPION_REVISION))}
@@ -6088,7 +6092,7 @@ class ClosedInventoryPreflightTests(_Isolated):
         witness.register_view(SELF, 'same', _same_value)
         witness.register_builder(SELF, 'd_static', _direct_build_static)
         witness.register_builder(SELF, 'd_bind', _direct_build_binding)
-        path, digest = _write_scenario(self.tmp, 'dir_ok.json', {'field': 'sleep_skipped_time_refund', 'inputs': {'x': 1}})
+        digest = self.write('dir_ok.json', {'field': 'sleep_skipped_time_refund', 'inputs': {'x': 1}})
         saved = dict(table.WIRE_DIRECT_SPECS)
         table.WIRE_DIRECT_SPECS[('sleep_skipped_time_refund', SELF)] = {
             'upstream_static_params': ('species_catalog', 'vocabulary'),
@@ -6103,7 +6107,7 @@ class ClosedInventoryPreflightTests(_Isolated):
                 upstream=SELF, upstream_callable=SELF_MODULE + '._direct_static_upstream',
                 field='sleep_skipped_time_refund', decision='sleep_tables', view='same',
                 rules_kwarg='simulator_revision', binding_kind='revision',
-                build_static='d_static', build_binding='d_bind', scenario=path, sha256=digest,
+                build_static='d_static', build_binding='d_bind', scenario='dir_ok.json', sha256=digest,
                 expected={rr.CHAMPION_REVISION: {'context_code': 3}, rr.SUCCESSOR_REVISION: {'context_code': 5}},
             )(lambda self: None)(self)
             # Negative: unpinned MappingProxyType passed directly in decorator kwargs refuses at freeze time.
@@ -6117,27 +6121,27 @@ class ClosedInventoryPreflightTests(_Isolated):
                     expected={rr.CHAMPION_REVISION: {'context_code': 3}, rr.SUCCESSOR_REVISION: {'context_code': 5}},
                 )
             # Negative: revision-bearing holder misclassified as static refuses by name.
-            p_bad, d_bad = _write_scenario(self.tmp, 'dir_bad_static.json',
-                                           {'field': 'sleep_skipped_time_refund', 'inputs': {'misclassify_rules_as_static': True}})
+            d_bad = self.write('dir_bad_static.json',
+                               {'field': 'sleep_skipped_time_refund', 'inputs': {'misclassify_rules_as_static': True}})
             with self.assertRaisesRegex(witness.WitnessError, 'revision-bearing holder cannot be classified as static'):
                 witness.wire_fold_witness(
                     SELF, callable=SELF_MODULE + '._direct_static_site',
                     upstream=SELF, upstream_callable=SELF_MODULE + '._direct_static_upstream',
                     field='sleep_skipped_time_refund', decision='sleep_tables', view='same',
                     rules_kwarg='simulator_revision', binding_kind='revision',
-                    build_static='d_static', build_binding='d_bind', scenario=p_bad, sha256=d_bad,
+                    build_static='d_static', build_binding='d_bind', scenario='dir_bad_static.json', sha256=d_bad,
                     expected={rr.CHAMPION_REVISION: {'context_code': 3}, rr.SUCCESSOR_REVISION: {'context_code': 5}},
                 )(lambda self: None)(self)
             # Negative: unpinned static parameter refuses by name.
-            p_unp, d_unp = _write_scenario(self.tmp, 'dir_unp.json',
-                                           {'field': 'sleep_skipped_time_refund', 'inputs': {'unpinned_static_param': True}})
+            d_unp = self.write('dir_unp.json',
+                               {'field': 'sleep_skipped_time_refund', 'inputs': {'unpinned_static_param': True}})
             with self.assertRaisesRegex(witness.WitnessError, 'not pinned in WIRE_DIRECT_SPECS'):
                 witness.wire_fold_witness(
                     SELF, callable=SELF_MODULE + '._direct_static_site',
                     upstream=SELF, upstream_callable=SELF_MODULE + '._direct_static_upstream',
                     field='sleep_skipped_time_refund', decision='sleep_tables', view='same',
                     rules_kwarg='simulator_revision', binding_kind='revision',
-                    build_static='d_static', build_binding='d_bind', scenario=p_unp, sha256=d_unp,
+                    build_static='d_static', build_binding='d_bind', scenario='dir_unp.json', sha256=d_unp,
                     expected={rr.CHAMPION_REVISION: {'context_code': 3}, rr.SUCCESSOR_REVISION: {'context_code': 5}},
                 )(lambda self: None)(self)
             # Negative: mutated static parameter refuses by name.
@@ -6148,7 +6152,7 @@ class ClosedInventoryPreflightTests(_Isolated):
                     field='sleep_skipped_time_refund', decision='sleep_tables', view='same',
                     rules_kwarg='simulator_revision', binding_kind='revision',
                     kwargs={'mutate_static': True},
-                    build_static='d_static', build_binding='d_bind', scenario=path, sha256=digest,
+                    build_static='d_static', build_binding='d_bind', scenario='dir_ok.json', sha256=digest,
                     expected={rr.CHAMPION_REVISION: {'context_code': 3}, rr.SUCCESSOR_REVISION: {'context_code': 5}},
                 )(lambda self: None)(self)
             # Negative: unlisted row cannot use build_static.
@@ -6159,7 +6163,7 @@ class ClosedInventoryPreflightTests(_Isolated):
                     upstream=SELF, upstream_callable=SELF_MODULE + '._direct_static_upstream',
                     field='sleep_skipped_time_refund', decision='sleep_tables', view='same',
                     rules_kwarg='simulator_revision', binding_kind='revision',
-                    build_static='d_static', build_binding='d_bind', scenario=path, sha256=digest,
+                    build_static='d_static', build_binding='d_bind', scenario='dir_ok.json', sha256=digest,
                     expected={rr.CHAMPION_REVISION: {'context_code': 3}, rr.SUCCESSOR_REVISION: {'context_code': 5}},
                 )(lambda self: None)(self)
         finally:

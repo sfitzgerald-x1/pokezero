@@ -2210,7 +2210,7 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
     if not differs(observed[rev_a][1][consequence_key], observed[rev_b][1][consequence_key],
                    f'{site}: {consequence_key} outputs'):
         raise WitnessError(f'{site}: {consequence_key} does not differ between revisions')
-    if consequence_key == 'copied_charges':
+    if consequence_key == 'copied_charges' and rev_extractor is not None:
         _check_copied_pp_used_delta(raw_outs[rev_a], raw_outs[rev_b], observed[rev_a][3].arguments['owner'], site)
     if consequence_key == 'sleep_support':
         # On the coupled sleep_turns / sleep_skipped_turns arrays, at most the targeted sleeper slot may differ
