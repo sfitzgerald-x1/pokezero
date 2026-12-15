@@ -480,6 +480,17 @@ def _array_one_observe(result):
     return {'queued': np.array(1)}
 
 
+def _int_key_site(charge, view):
+    """A counterexample: the site keys its output by a seat index where an owner flag is expected."""
+    return {1: view['caller_pp'] - charge}
+
+
+def _empty_extras_site(charge, view):
+    """A counterexample: an empty extras array whose trailing dimension differs from the expected one."""
+    import numpy as np
+    return {'pp': view['caller_pp'] - charge, 'extras': np.empty((0, 4))}
+
+
 def _constant_array_site(charge, view):
     """A counterexample: an independent constant numeric output."""
     import numpy as np
@@ -1089,6 +1100,20 @@ class WireFoldHelperTests(_Isolated):
         with self.assertRaisesRegex(witness.WitnessError, 'site gives'):
             self.wire(callable=SELF_MODULE + '._constant_array_site', expected=expected)
 
+    def test_a_bool_key_is_not_an_int_key(self):
+        # A counterexample, through the wire-fold helper: expected {True: n}, the site gives {1: n}.
+        expected = {r: {True: 10 - _upstream_charge(rr.described_rules(r))} for r in rr.DESCRIBED_REVISIONS}
+        with self.assertRaisesRegex(witness.WitnessError, 'site gives'):
+            self.wire(callable=SELF_MODULE + '._int_key_site', expected=expected)
+
+    def test_an_empty_array_keeps_its_shape(self):
+        # A counterexample, through the wire-fold helper: expected extras of shape (0, 3), the site gives (0, 4).
+        import numpy as np
+        expected = {r: {'pp': 10 - _upstream_charge(rr.described_rules(r)), 'extras': np.empty((0, 3))}
+                    for r in rr.DESCRIBED_REVISIONS}
+        with self.assertRaisesRegex(witness.WitnessError, 'site gives'):
+            self.wire(callable=SELF_MODULE + '._empty_extras_site', expected=expected)
+
     def test_the_same_output_at_both_revisions_is_refused(self):
         expected = {rr.DESCRIBED_REVISIONS[0]: [1], rr.DESCRIBED_REVISIONS[1]: [1.0]}
         with self.assertRaisesRegex(witness.WitnessError, 'must differ'):
@@ -1378,33 +1403,133 @@ class RosterTests(_KernelFixture):
         self.assertIn('duplicates', problems)
 
 
-class EqualityTests(unittest.TestCase):
-    """One table over bool, int, float, numpy scalars and arrays, str, None and nested containers, each value against
-    each, on both sides: two values are equal exactly when they share a class."""
+def _generated_values():
+    """Values covering every production of the equality grammar, nested two levels deep, each with a type-tagged
+    canonical key built alongside it from how it was made (not read back from the value)."""
+    import numpy as np
 
-    def test_every_pair(self):
-        import numpy as np
-        classes = {
-            'true': (True, np.bool_(True), np.array(True)),
-            'false': (False, np.bool_(False), np.array(False)),
-            'one': (1, 1.0, np.int64(1), np.float64(1.0), np.array(1), np.array(1.0)),
-            'zero': (0, 0.0, np.int32(0), np.array(0)),
-            'str one': ('1',),
-            'none': (None,),
-            'list one': ([1], (1,), np.array([1]), [1.0]),
-            'list true': ([True], (True,), np.array([True])),
-            'list none': ([None],),
-            'empty list': ([], (), np.array([])),
-            'nested one': ([[1]], np.array([[1]])),
-            'map one': ({'a': 1}, {'a': np.int64(1)}),
-            'map true': ({'a': True}, {'a': np.bool_(True)}),
-            'empty map': ({},),
+    def num(v):
+        return ('num', v)
+    scalars = [
+        (None, ('none',)),
+        (True, ('bool', True)), (False, ('bool', False)), (np.bool_(True), ('bool', True)),
+        (np.bool_(False), ('bool', False)), (np.array(True), ('bool', True)),
+        (0, num(0)), (1, num(1)), (2, num(2)), (np.int64(1), num(1)), (np.int32(0), num(0)), (np.uint8(2), num(2)),
+        (0.0, num(0)), (1.0, num(1)), (2.5, num(2.5)), (np.float64(1.0), num(1)), (np.float32(2.5), num(2.5)),
+        (np.array(1), num(1)), (np.array(2.5), num(2.5)),
+        ('', ('str', '')), ('1', ('str', '1')), ('a', ('str', 'a')), (np.str_('a'), ('str', 'a')),
+    ]
+    kind_of = {'none': None, 'bool': 'bool', 'num': 'num', 'str': 'str'}
+
+    shapes = [(0,), (3,), (0, 3), (3, 0), (2, 0), (2, 3), (0, 2, 3), (2, 0, 3), (2, 3, 0)]
+    arrays, lists = [], []
+    for shape in shapes:
+        size = int(np.prod(shape))
+        made = {
+            'bool': ([i % 2 == 0 for i in range(size)], np.bool_, 'bool', lambda x: ('bool', x)),
+            'int': (list(range(size)), np.int64, 'num', lambda x: num(x)),
+            'float': ([float(i) for i in range(size)], np.float64, 'num', lambda x: num(x)),
+            'half': ([i + 0.5 for i in range(size)], np.float64, 'num', lambda x: num(x)),
+            'str': ([str(i) for i in range(size)], np.str_, 'str', lambda x: ('str', x)),
         }
-        values = [(label, value) for label, members in classes.items() for value in members]
-        for la, a in values:
-            for lb, b in values:
-                with self.subTest(a=repr(a), b=repr(b)):
-                    self.assertIs(witness._same(a, b), la == lb)
+        for name, (flat, dtype, kind, tag) in made.items():
+            array = np.array(flat, dtype=dtype).reshape(shape)
+            key = ('nd', shape, kind, tuple(tag(x) for x in flat))
+            arrays.append((array, key))
+            # The same content as nested lists: shapes with a zero dimension lose what follows it, and an empty
+            # list has no kind.
+            if size:
+                lists.append((array.tolist(), key))
+                lists.append((tuple(array.tolist()), key))
+            else:
+                cut = shape[:shape.index(0) + 1]
+                lists.append((array.tolist(), ('nd', cut, None, ())))
+    lists.append(([], ('nd', (0,), None, ())))
+    lists.append(((), ('nd', (0,), None, ())))
+
+    def wrap(value, key):
+        """[value]: rectangular when value is a scalar of a kind or itself rectangular, else a plain sequence."""
+        if key[0] in ('bool', 'num', 'str'):
+            return [value], ('nd', (1,), kind_of[key[0]], (key,))
+        if key[0] == 'nd':
+            return [value], ('nd', (1,) + key[1], key[2], key[3])
+        return [value], ('seq', (key,))
+
+    def pair(a, ka, b, kb):
+        parts = []
+        for k in (ka, kb):
+            if k[0] in ('bool', 'num', 'str'):
+                parts.append(((), kind_of[k[0]], (k,)))
+            elif k[0] == 'nd':
+                parts.append(k[1:])
+            else:
+                parts = None
+                break
+        if parts and parts[0][0] == parts[1][0] and parts[0][1] == parts[1][1]:
+            return [a, b], ('nd', (2,) + parts[0][0], parts[0][1], parts[0][2] + parts[1][2])
+        return [a, b], ('seq', (ka, kb))
+
+    key_domain = [('a', ('str', 'a')), (1, ('num', 1)), (np.int64(1), ('num', 1)), (0, ('num', 0)),
+                  (True, ('bool', True)), (False, ('bool', False))]
+
+    def mapping(k, kk, value, key):
+        return {k: value}, ('map', frozenset({(kk, key)}))
+
+    level1 = list(scalars) + arrays + lists
+    for value, key in scalars:
+        level1.append(wrap(value, key))
+        level1.append(((value,), wrap(value, key)[1]))
+        for k, kk in key_domain:
+            level1.append(mapping(k, kk, value, key))
+    for (a, ka), (b, kb) in [(scalars[1], scalars[6]), (scalars[7], scalars[13]), (scalars[0], scalars[7]),
+                             (scalars[20], scalars[21]), (scalars[7], scalars[20])]:
+        level1.append(pair(a, ka, b, kb))
+    level1.append(({}, ('map', frozenset())))
+
+    level2 = []
+    seeds = [v for v in level1 if v[1][0] in ('nd', 'seq', 'map')][::3] + arrays
+    for value, key in seeds:
+        level2.append(wrap(value, key))
+        for k, kk in key_domain[:2] + key_domain[4:5]:
+            level2.append(mapping(k, kk, value, key))
+    for (a, ka), (b, kb) in [(arrays[0], arrays[1]), (arrays[5], arrays[6]), (lists[0], arrays[5]),
+                             (arrays[10], arrays[11])]:
+        level2.append(pair(a, ka, b, kb))
+    return level1 + level2
+
+
+class EqualityTests(unittest.TestCase):
+    """The equality helper against an independently keyed, generated set: for every ordered pair, the helper says
+    equal exactly when the canonical keys are equal."""
+
+    def test_every_ordered_pair_of_the_generated_set(self):
+        values = _generated_values()
+        findings = []
+        for va, ka in values:
+            for vb, kb in values:
+                if witness._same(va, vb) is not (ka == kb):
+                    findings.append((repr(va)[:60], repr(vb)[:60], ka == kb))
+        self.assertGreater(len(values), 300)
+        self.assertEqual(findings[:20], [], f'{len(findings)} disagreements over {len(values) ** 2} ordered pairs')
+
+    def test_the_reported_cases(self):
+        import numpy as np
+        # A counterexample: a bool key against an int key.
+        self.assertFalse(witness._same({True: 9}, {1: 9}))
+        # A counterexample: empty arrays whose trailing dimensions differ, and an array with an empty inner dimension.
+        self.assertFalse(witness._same({'pp': 9, 'extras': np.empty((0, 3))}, {'pp': 9, 'extras': np.empty((0, 4))}))
+        self.assertFalse(witness._same(np.empty((2, 0)), np.empty((0,))))
+        self.assertFalse(witness._same(np.empty((2, 0)), [[], []]))
+        self.assertTrue(witness._same(np.empty((2, 0)), np.zeros((2, 0), dtype=np.int64)))
+
+    def test_values_outside_the_grammar_are_refused_by_name(self):
+        import numpy as np
+        for value in ({1.5: 1}, {None: 1}, {(1,): 1}, set(), frozenset(), b'x', 1j, float('nan'),
+                      np.array([1j]), np.array([None], dtype=object), object(), np.datetime64('2020-01-01'),
+                      [set()], {'a': b'x'}, np.array([b'x'])):
+            with self.subTest(value=repr(value)), self.assertRaisesRegex(witness.WitnessError, 'equality grammar'):
+                witness._same(value, value)
+
 
 
 class EmptyEvidenceTests(_KernelFixture):

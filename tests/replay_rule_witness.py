@@ -154,28 +154,109 @@ def _plain(value):
     return value
 
 
-def _same(a, b):
-    """Exact equality over plain values, array scalars and arrays (as nested lists), recursing into containers.
+# ---- equality ----------------------------------------------------------------------------------------------------
+#
+# The values a witness compares, as a grammar. Anything outside it is refused by name; there is no fallback to ==.
+#
+#   value   := None | bool | number | str | sequence | mapping | array
+#   bool    := bool, a numpy bool scalar, or a 0-d bool array
+#   number  := int (not bool) or float (not NaN), a numpy integer or float scalar, or a 0-d integer or float array
+#   str     := str, a numpy str scalar, or a 0-d str array
+#   sequence:= list or tuple of values
+#   mapping := dict whose keys are in the key domain, with values
+#   key     := str | int (not bool) | bool, each a distinct domain: the key True never equals the key 1
+#   array   := a numpy (or array-protocol) array of one or more dimensions with dtype kind bool, integer, unsigned,
+#              float or str. It carries its shape and kind.
+#
+# Each value has a canonical form, and two values are equal exactly when their canonical forms are:
+#   None -> ('none',); bool -> ('bool', b); number -> ('num', n), so an int and a float are equal by value;
+#   str -> ('str', s); mapping -> ('map', {(key form, value form)}), with key forms ('str', s), ('num', n), ('bool', b);
+#   array -> ('nd', shape, kind, elements), with kind 'bool', 'num' or 'str' and the elements' forms in row-major order.
+#   A sequence is ('nd', shape, kind, elements) when it is rectangular: every element is a scalar of one kind, or
+#   every element is rectangular with one shape and one kind. An empty sequence is ('nd', (0,), None, ()), and its
+#   kind None matches only sequences with no elements at any depth. Otherwise a sequence is ('seq', element forms).
+#   So np.array([1, 2]) equals [1, 2] and (1.0, 2.0); np.empty((0, 3)) equals neither np.empty((0, 4)) nor [];
+#   np.empty((2, 0)) equals neither np.empty((0,)) nor [[], []] (the lists have no kind).
 
-    A bool equals only a bool, None only None, and a str only a str; an int and a float are equal by value; lists
-    and tuples compare element by element; mappings need the same keys. An array is compared by its elements, so a
-    boolean array never equals a numeric one."""
-    a, b = _plain(a), _plain(b)
-    if isinstance(a, dict) or isinstance(b, dict):
-        return (isinstance(a, dict) and isinstance(b, dict) and a.keys() == b.keys()
-                and all(_same(a[k], b[k]) for k in a))
-    if isinstance(a, (list, tuple)) or isinstance(b, (list, tuple)):
-        return (isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)) and len(a) == len(b)
-                and all(_same(x, y) for x, y in zip(a, b)))
-    if isinstance(a, bool) or isinstance(b, bool):
-        return type(a) is bool and type(b) is bool and a == b
-    if a is None or b is None:
-        return a is None and b is None
-    if isinstance(a, str) or isinstance(b, str):
-        return type(a) is str and type(b) is str and a == b
-    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
-        return a == b
-    return type(a) is type(b) and a == b
+_ARRAY_KINDS = {'b': 'bool', 'i': 'num', 'u': 'num', 'f': 'num', 'U': 'str'}
+
+
+def _unsupported(value, why='is not a supported value'):
+    return WitnessError(f'{type(value).__name__} {value!r:.80} {why} (see the equality grammar in replay_rule_witness)')
+
+
+def _is_array(value):
+    return (not isinstance(value, (str, bytes, dict, list, tuple)) and value is not None
+            and (hasattr(value, '__array__') or type(value).__module__.split('.')[0] in ('numpy', 'jax', 'jaxlib')))
+
+
+def _canon(value):
+    """The canonical form of a value in the grammar above; anything else is refused."""
+    if value is None:
+        return ('none',)
+    if isinstance(value, bool):
+        return ('bool', value)
+    if isinstance(value, str):
+        return ('str', str(value))
+    if isinstance(value, int):
+        return ('num', int(value))
+    if isinstance(value, float):
+        if value != value:
+            raise _unsupported(value, 'is NaN, which no recording can match')
+        return ('num', float(value))
+    if isinstance(value, dict):
+        return ('map', frozenset((_key_form(k), _canon(v)) for k, v in value.items()))
+    if isinstance(value, (list, tuple)):
+        nd = _sequence_nd(value)
+        return ('nd',) + nd if nd is not None else ('seq', tuple(_canon(x) for x in value))
+    if _is_array(value):
+        import numpy as np
+        array = np.asarray(value)
+        kind = _ARRAY_KINDS.get(array.dtype.kind)
+        if kind is None:
+            raise _unsupported(value, f'has dtype {array.dtype}, outside bool, integer, float and str')
+        if array.ndim == 0:
+            return _canon(array.item())
+        return ('nd', tuple(array.shape), kind, tuple(_canon(x) for x in array.reshape(-1).tolist()))
+    raise _unsupported(value)
+
+
+def _key_form(key):
+    if isinstance(key, bool):
+        return ('bool', key)
+    if isinstance(key, str):
+        return ('str', str(key))
+    if isinstance(key, int):
+        return ('num', int(key))
+    if _is_array(key):
+        import numpy as np
+        array = np.asarray(key)
+        if array.ndim == 0 and array.dtype.kind in 'biuU':
+            return _key_form(array.item())
+    raise _unsupported(key, 'is not a supported mapping key (str, int or bool)')
+
+
+def _sequence_nd(value):
+    """(shape, kind, elements) for a rectangular sequence, or None."""
+    if len(value) == 0:
+        return ((0,), None, ())
+    parts = []
+    for item in value:
+        form = _canon(item)
+        if form[0] in ('bool', 'num', 'str'):
+            parts.append(((), form[0], (form,)))
+        elif form[0] == 'nd':
+            parts.append(form[1:])
+        else:
+            return None
+    if len({p[0] for p in parts}) != 1 or len({p[1] for p in parts}) != 1:
+        return None
+    return ((len(value),) + parts[0][0], parts[0][1], tuple(e for p in parts for e in p[2]))
+
+
+def _same(a, b):
+    """Equality over the grammar above: the two canonical forms are equal. A value outside the grammar is refused."""
+    return _canon(a) == _canon(b)
 
 
 def _nonempty(value, where, identifying=False):
