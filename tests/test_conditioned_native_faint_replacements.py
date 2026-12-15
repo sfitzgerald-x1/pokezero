@@ -3,6 +3,12 @@ import importlib.util
 import json
 from pathlib import Path
 import unittest
+from unittest import mock
+
+from tests.native_oracle_revision_helper import (
+    assert_native_oracle_refused,
+    native_oracle_matches_engine,
+)
 
 AVAILABLE = all(importlib.util.find_spec(n) for n in ('jax', 'poke_engine', 'pokezero_search'))
 if AVAILABLE:
@@ -80,6 +86,15 @@ class FaintReplacementTests(unittest.TestCase):
         from gpu_engine import conditioned_future as cf,conditional_law as law
         from gpu_engine.fidelity_panel import compare_slot,JaxCaseExecutor
         bound=cf.suspended_input_from_jax(state,0,self.meta,certificate=certificate,module=self.engine)
+        if not native_oracle_matches_engine():
+            assert_native_oracle_refused(self,bound)
+            with mock.patch.object(cf,'native_successors',
+                    side_effect=AssertionError('native_successors reached after revision refusal')), \
+                 mock.patch('gpu_engine.fidelity_panel.compare_slot',
+                    side_effect=AssertionError('compare_slot reached after revision refusal')):
+                plan=law.plan_for_suspension(state,0,actions,self.table,self.meta,certificate=certificate,cap=4)
+            assert_native_oracle_refused(self,plan)
+            return bound,plan
         self.assertIsInstance(bound,cf.SuspendedNativeInput,bound)
         plan=law.plan_for_suspension(state,0,actions,self.table,self.meta,certificate=certificate,cap=4)
         self.assertIsInstance(plan,law.ConditionalConsumerPlan,plan)
@@ -163,11 +178,15 @@ class FaintReplacementTests(unittest.TestCase):
                     if queued:
                         self._assert_queued_continuation_refused(out,cert,actions)
                     else:
-                        native=cf.native_successors(bound,(1,1),(0,1))
-                        self.assertIsInstance(native,tuple,native)
-                        continued=cf.suspended_input_from_jax(out,0,self.meta,certificate=cert,
-                            module=self.engine,native_successor=native[0][1])
-                        self.assertIsInstance(continued,cf.SuspendedNativeInput,continued)
+                        if native_oracle_matches_engine():
+                            native=cf.native_successors(bound,(1,1),(0,1))
+                            self.assertIsInstance(native,tuple,native)
+                            continued=cf.suspended_input_from_jax(out,0,self.meta,certificate=cert,
+                                module=self.engine,native_successor=native[0][1])
+                            self.assertIsInstance(continued,cf.SuspendedNativeInput,continued)
+                        else:
+                            continued=cf.suspended_input_from_jax(out,0,self.meta,certificate=cert,module=self.engine)
+                            assert_native_oracle_refused(self,continued)
                         self.compare(out,cert,tuple(actions))
                     final=self.step(out,self.j.array([actions]),self.table,chance).state
                     after_qst,after_qrs=_recorded_queues(after['queue'])
@@ -214,6 +233,9 @@ class FaintReplacementTests(unittest.TestCase):
         for requested in ((0,),(1,),(0,1)):
             s,cert,_=self.fixture(requested)
             bound=cf.suspended_input_from_jax(s,0,self.meta,certificate=cert,module=self.engine)
+            if not native_oracle_matches_engine():
+                assert_native_oracle_refused(self,bound)
+                continue
             self.assertIsInstance(bound,cf.SuspendedNativeInput,bound)
             invalid=((None,None),(0,0),(6,1),(True,1))
             if len(requested)==1:invalid=(*invalid,(1,1))
@@ -274,6 +296,9 @@ class FaintReplacementTests(unittest.TestCase):
         for requested in ((0,),(1,),(0,1)):
             s,cert,_=self.fixture(requested)
             bound=cf.suspended_input_from_jax(s,0,self.meta,certificate=cert,module=self.engine)
+            if not native_oracle_matches_engine():
+                assert_native_oracle_refused(self,bound)
+                continue
             self.assertIsInstance(bound,cf.SuspendedNativeInput,bound)
             capsule=json.dumps(dict(bound.capsule,version=1,schema='pokezero.suspended-turn'))
             choices=tuple(1 if side in requested else None for side in (0,1))

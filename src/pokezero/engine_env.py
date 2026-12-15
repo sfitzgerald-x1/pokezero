@@ -535,6 +535,12 @@ class EngineEnv:
         self.config = config or EngineEnvConfig()
         self.timings = EngineEnvTimings()
 
+        # The search crate's env_step runs only on the world it was built for (search_world): the checkout this env
+        # names declares it.
+        from .local_showdown import checkout_simulator_revision
+        from .search_world import require_undeclared
+        require_undeclared('engine_env.EngineEnv',
+                           simulator_revision=checkout_simulator_revision(self.config.resolved_showdown_root()))
         import pokezero_search  # noqa: PLC0415 — native module, imported lazily
 
         self._native = pokezero_search

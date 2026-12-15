@@ -1,8 +1,13 @@
 """Authored Pressure/Levitate continuation controls, not pool fidelity credit."""
 from copy import deepcopy
 import unittest
+from unittest import mock
 
 from tests import test_conditioned_native_roles as roles
+from tests.native_oracle_revision_helper import (
+    assert_native_oracle_refused,
+    native_oracle_matches_engine,
+)
 
 
 @unittest.skipUnless(roles.AVAILABLE, 'requires isolated conditioned native bindings and JAX')
@@ -55,6 +60,9 @@ class DeterministicAbilityTests(unittest.TestCase):
         native=source.state.apply_instructions(branches[0])
         self.assertEqual(native.reverse_instructions(branches[0]).to_string(),source.state.to_string())
         bound=c.suspended_input_from_jax(paused,0,h.meta,certificate=source.certificate,module=h.engine)
+        if not native_oracle_matches_engine():
+            assert_native_oracle_refused(self,bound)
+            return paused,source.certificate,chance
         self.assertIsInstance(bound,c.SuspendedNativeInput,bound)
         # The JAX-only saved effect block (fidelity R) joins the key; the native side takes the bound input's.
         native_key=c._complete_key(h.f._canonical_native_future(native,source.certificate,
@@ -70,6 +78,14 @@ class DeterministicAbilityTests(unittest.TestCase):
         from gpu_engine.fidelity_panel import JaxCaseExecutor,compare_slot
         table=self.table if table is None else table
         actions=(4,0) if side==0 else (0,4)
+        if not native_oracle_matches_engine():
+            with mock.patch('gpu_engine.conditioned_future.native_successors',
+                    side_effect=AssertionError('native_successors reached after revision refusal')), \
+                 mock.patch('gpu_engine.fidelity_panel.compare_slot',
+                    side_effect=AssertionError('compare_slot reached after revision refusal')):
+                plan=plan_for_suspension(state,0,actions,table,self.h.meta,certificate=certificate,cap=4)
+            assert_native_oracle_refused(self,plan)
+            return plan
         plan=plan_for_suspension(state,0,actions,table,self.h.meta,certificate=certificate,cap=4)
         self.assertTrue(isinstance(plan,ConditionalConsumerPlan),
             [g.code for g in plan.gaps] if isinstance(plan,self.h.f.Refused) else type(plan))
@@ -93,7 +109,9 @@ class DeterministicAbilityTests(unittest.TestCase):
                         with self.subTest(side=side,move=move,pp=pp,entrant=entrant,base=base,actor=actor):
                             state,cert,chance=self.fixture(side,entrant,base,actor,actor_base,
                                 move=move,pp=pp,outgoing=outgoing,poison=True)
-                            self.assertEqual(self.compare(state,cert,side)['status'],'AGREE')
+                            result=self.compare(state,cert,side)
+                            if native_oracle_matches_engine():
+                                self.assertEqual(result['status'],'AGREE')
                             after=self.resumed(state,chance,side)
                             self.assertEqual(int(after.pp[0,1-side,0,0]),max(0,pp-cost))
                             self.assertTrue(bool(self.h.j.array_equal(after.base_ability,state.base_ability)))
@@ -106,7 +124,9 @@ class DeterministicAbilityTests(unittest.TestCase):
                         with self.subTest(side=side,layers=layers,entrant=entrant,base=base,ko=ko):
                             state,cert,chance=self.fixture(side,entrant,base,'pressure','hustle',
                                 layers=layers,hazard_ko=ko,poison=True)
-                            self.assertEqual(self.compare(state,cert,side)['status'],'AGREE')
+                            result=self.compare(state,cert,side)
+                            if native_oracle_matches_engine():
+                                self.assertEqual(result['status'],'AGREE')
                             after=self.resumed(state,chance,side)
                             cancelled=ko and entrant!='levitate'
                             self.assertEqual(int(after.pp[0,1-side,0,0]),
@@ -126,14 +146,18 @@ class DeterministicAbilityTests(unittest.TestCase):
                 for contact in (19,20):
                     state,cert,_=self.fixture(side,'static','pressure','pressure','trace',
                         move='bodyslam',secondary=secondary,contact=contact)
-                    self.assertEqual(self.compare(state,cert,side)['status'],'AGREE')
+                    result=self.compare(state,cert,side)
+                    if native_oracle_matches_engine():
+                        self.assertEqual(result['status'],'AGREE')
 
     def test_wrong_jax_pressure_table_is_a_divergence(self):
         for side in (0,1):
             state,cert,_=self.fixture(side,'pressure','hustle','levitate','trace')
             bad=self.table._replace(pressure=self.table.pressure._replace(
                 pressure=self.h.j.zeros_like(self.table.pressure.pressure)))
-            self.assertEqual(self.compare(state,cert,side,table=bad)['status'],'DIVERGE')
+            result=self.compare(state,cert,side,table=bad)
+            if native_oracle_matches_engine():
+                self.assertEqual(result['status'],'DIVERGE')
 
 
 if __name__=='__main__':unittest.main()

@@ -3,6 +3,12 @@ from copy import deepcopy
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest import mock
+
+from tests.native_oracle_revision_helper import (
+    assert_native_oracle_refused,
+    native_oracle_matches_engine,
+)
 
 
 AVAILABLE=all(importlib.util.find_spec(name) for name in ('jax','numpy','poke_engine','pokezero_search'))
@@ -72,6 +78,9 @@ class ConditionedRoleTests(unittest.TestCase):
         self.assertEqual(len(branches),1)
         native_paused=original.state.apply_instructions(branches[0])
         bound=c.suspended_input_from_jax(paused,0,self.meta,certificate=original.certificate,module=self.engine)
+        if not native_oracle_matches_engine():
+            assert_native_oracle_refused(self,bound)
+            return paused,original.certificate
         self.assertIsInstance(bound,c.SuspendedNativeInput,bound)
         # Independently generated native suspension and JAX suspension retain
         # the same complete represented physical/carry key before resumption.
@@ -88,6 +97,14 @@ class ConditionedRoleTests(unittest.TestCase):
         from gpu_engine.conditional_law import plan_for_suspension,ConditionalConsumerPlan
         from gpu_engine.fidelity_panel import JaxCaseExecutor,compare_slot
         actions=(action,0) if replacing==0 else (0,action)
+        if not native_oracle_matches_engine():
+            with mock.patch('gpu_engine.conditioned_future.native_successors',
+                    side_effect=AssertionError('native_successors reached after revision refusal')), \
+                 mock.patch('gpu_engine.fidelity_panel.compare_slot',
+                    side_effect=AssertionError('compare_slot reached after revision refusal')):
+                plan=plan_for_suspension(state,0,actions,self.table,self.meta,certificate=certificate,cap=4)
+            assert_native_oracle_refused(self,plan)
+            return plan
         plan=plan_for_suspension(state,0,actions,self.table,self.meta,certificate=certificate,cap=4)
         self.assertIsInstance(plan,ConditionalConsumerPlan,plan)
         return compare_slot(plan,JaxCaseExecutor(state,actions,self.table,plan,batch_size=4),
@@ -101,20 +118,23 @@ class ConditionedRoleTests(unittest.TestCase):
                     with self.subTest(side=side,move=move,ability=ability,item=items[i%3]):
                         state,certificate=self.setup_case(side,ability,items[i%3],move)
                         result=self.compare(state,certificate,side)
-                        self.assertEqual(result['status'],'AGREE',result)
+                        if native_oracle_matches_engine():
+                            self.assertEqual(result['status'],'AGREE',result)
 
     def test_natural_cure_departure_preserves_full_status_and_carry(self):
         for side in (0,1):
             for move in ('thunderbolt','bodyslam'):
                 state,certificate=self.setup_case(side,'naturalcure','choiceband',move,poison_carrier=True)
                 result=self.compare(state,certificate,side)
-                self.assertEqual(result['status'],'AGREE',result)
+                if native_oracle_matches_engine():
+                    self.assertEqual(result['status'],'AGREE',result)
 
     def test_original_trace_departure_matches_full_law(self):
         for side in (0,1):
             state,certificate=self.setup_case(side,'trace','leftovers','thunderbolt',trace_base=True)
             result=self.compare(state,certificate,side)
-            self.assertEqual(result['status'],'AGREE',result)
+            if native_oracle_matches_engine():
+                self.assertEqual(result['status'],'AGREE',result)
 
     def test_copied_natural_cure_and_original_natural_cure_are_asymmetric_full_laws(self):
         for side in (0,1):
@@ -122,7 +142,8 @@ class ConditionedRoleTests(unittest.TestCase):
                 state,certificate=self.setup_case(side,original,'leftovers','thunderbolt',
                     poison_carrier=True,copied_ability=current)
                 result=self.compare(state,certificate,side)
-                self.assertEqual(result['status'],'AGREE',result)
+                if native_oracle_matches_engine():
+                    self.assertEqual(result['status'],'AGREE',result)
                 chance=self.t.ChanceInputs(draws=self.j.zeros((1,2,12),self.j.int32),phazing=self.j.zeros((1,2),self.j.int32),
                     secondary=self.j.zeros((1,2),self.j.int32),sleep_talk=self.j.zeros((1,2),self.j.int32),
                     entry_ties=self.j.array([[0,1]]),initial_tie=self.j.array([0]))
@@ -139,7 +160,8 @@ class ConditionedRoleTests(unittest.TestCase):
             state=state._replace(spikes=state.spikes.at[:,side].set(1),
                 hp=state.hp.at[:,side,1].set(125))
             first=self.compare(state,certificate,side)
-            self.assertEqual(first['status'],'AGREE',first)
+            if native_oracle_matches_engine():
+                self.assertEqual(first['status'],'AGREE',first)
             chance=self.t.ChanceInputs(draws=self.j.zeros((1,2,12),self.j.int32),phazing=self.j.zeros((1,2),self.j.int32),
                 secondary=self.j.zeros((1,2),self.j.int32),sleep_talk=self.j.zeros((1,2),self.j.int32),
                 entry_ties=self.j.array([[0,1]]),initial_tie=self.j.array([0]))
@@ -149,7 +171,8 @@ class ConditionedRoleTests(unittest.TestCase):
             self.assertEqual(int(paused.ability[0,side,0]),self.meta['vocabulary']['abilities'].index('trace'))
             self.assertTrue(bool(self.j.array_equal(paused.base_ability,state.base_ability)))
             second=self.compare(paused,certificate,side,action=5)
-            self.assertEqual(second['status'],'AGREE',second)
+            if native_oracle_matches_engine():
+                self.assertEqual(second['status'],'AGREE',second)
 
     def test_unrepresented_stick_is_a_named_construction_refusal(self):
         helper=self.fixtures('test_full_successors_both_seats_saved_secondary_and_no_redraw')

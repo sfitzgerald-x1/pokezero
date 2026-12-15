@@ -509,7 +509,15 @@ class RustBackend:
 
     name = "rust"
 
-    def __init__(self, *, tables_json: str, header: Mapping[str, Any]) -> None:
+    def __init__(
+        self,
+        *,
+        tables_json: str,
+        header: Mapping[str, Any],
+        showdown_root: Path | str | None = None,
+    ) -> None:
+        from pokezero.search_world import require_undeclared_environment  # the crate's world only
+        require_undeclared_environment('scripts/golden_encoder_backends.py', showdown_root=showdown_root)
         import pokezero_search
 
         if not hasattr(pokezero_search, "encode_decision"):
@@ -559,7 +567,15 @@ class RustFoldBackend:
 
     name = "rust-fold"
 
-    def __init__(self, *, tables_json: str, header: Mapping[str, Any]) -> None:
+    def __init__(
+        self,
+        *,
+        tables_json: str,
+        header: Mapping[str, Any],
+        showdown_root: Path | str | None = None,
+    ) -> None:
+        from pokezero.search_world import require_undeclared_environment  # the crate's world only
+        require_undeclared_environment('scripts/golden_encoder_backends.py', showdown_root=showdown_root)
         import pokezero_search
 
         if not hasattr(pokezero_search, "NativeEncoder"):

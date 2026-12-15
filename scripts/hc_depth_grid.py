@@ -131,6 +131,8 @@ def _cell_depth(cell: str) -> int | None:
 
 def _provenance(args: argparse.Namespace) -> dict[str, Any]:
     import poke_engine
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/hc_depth_grid.py', showdown_root=args.showdown_root)
     import pokezero_search
     import pokezero
     from pokezero.paths import portable_path
@@ -155,6 +157,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_arg_parser().parse_args(argv)
     if not args.showdown_root:
         raise SystemExit("--showdown-root (or POKEZERO_SHOWDOWN_ROOT) is required.")
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/hc_depth_grid.py', showdown_root=args.showdown_root)
     os.environ.setdefault("POKEZERO_SHOWDOWN_ROOT", str(args.showdown_root))
 
     from pokezero.collection import (

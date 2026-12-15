@@ -4,7 +4,7 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 
-from .state import LEECH_SEED
+from .state import LEECH_SEED, TRUANT
 
 
 class BatonTable(NamedTuple):
@@ -39,7 +39,7 @@ def copy_to_recipient(state, side, target, *, eligible):
         value = getattr(state, name)
         source = value[rows, side, old]
         if name == "volatile":
-            source &= jnp.uint32(LEECH_SEED)
+            source &= jnp.uint32(LEECH_SEED | TRUANT)
         elif name in ("protect_counter", "choice_move", "last_move", "encore_move", "encore_counter"):
             source = jnp.zeros_like(source)
         gate = eligible[:, None] if source.ndim == 2 else eligible

@@ -53,6 +53,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
+from pokezero import replay_rules as _rr  # poke-engine / pokezero_search tests are April (champion) by construction
 from pokezero.dex import MoveInfo, ShowdownDex, SpeciesInfo  # noqa: E402
 from pokezero.engine_world import (  # noqa: E402
     EngineWorldUnsupported,
@@ -218,7 +219,7 @@ class TauntWorldConstructionTests(unittest.TestCase):
         self.dex = _dex()
 
     def _world(self, **kwargs):
-        return battle_spec_from_payload(_payload(self.dex, **kwargs), _override(), dex=self.dex)
+        return battle_spec_from_payload(_payload(self.dex, **kwargs), _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
 
     def test_a_taunted_self_side_builds_instead_of_refusing(self) -> None:
         # RED before the fix with reason `volatile_unsupported`.
@@ -280,11 +281,12 @@ class TauntEngineFidelityTests(unittest.TestCase):
         self.dex = _dex()
         self.state = build_poke_engine_state(
             battle_spec_from_payload(
-                _payload(self.dex, p1_volatiles=("taunt",)), _override(), dex=self.dex
+                _payload(self.dex, p1_volatiles=("taunt",)), _override(), dex=self.dex,
+                simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
             ).spec
         )
         self.untaunted = build_poke_engine_state(
-            battle_spec_from_payload(_payload(self.dex), _override(), dex=self.dex).spec
+            battle_spec_from_payload(_payload(self.dex), _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION)).spec
         )
 
     def test_the_taunted_side_is_not_offered_its_status_move(self) -> None:
@@ -309,7 +311,8 @@ class TauntEngineFidelityTests(unittest.TestCase):
     def _state_with_taunt_duration(self, duration: int):
         """The same world, built with a different seeded counter, for contrast."""
         world = battle_spec_from_payload(
-            _payload(self.dex, p1_volatiles=("taunt",)), _override(), dex=self.dex
+            _payload(self.dex, p1_volatiles=("taunt",)), _override(), dex=self.dex,
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         side_one = dataclasses.replace(
             world.spec.side_one,
@@ -362,14 +365,16 @@ class TauntEngineFidelityTests(unittest.TestCase):
         """
 
         world = battle_spec_from_payload(
-            _payload(self.dex, p1_volatiles=("taunt",)), _override(), dex=self.dex
+            _payload(self.dex, p1_volatiles=("taunt",)), _override(), dex=self.dex,
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         fields = build_poke_engine_state(world.spec).to_string().split("=")
         self.assertEqual(fields[9], "0;0;0;0;1;0", "side_one durations are not field 9")
         self.assertEqual(fields[37], "0;0;0;0;0;0", "side_two durations are not field 37")
 
         mirrored = battle_spec_from_payload(
-            _payload(self.dex, p2_volatiles=("taunt",)), _override(), dex=self.dex
+            _payload(self.dex, p2_volatiles=("taunt",)), _override(), dex=self.dex,
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         mirrored_fields = build_poke_engine_state(mirrored.spec).to_string().split("=")
         self.assertEqual(mirrored_fields[9], "0;0;0;0;0;0")
@@ -418,7 +423,7 @@ class TauntEngineFidelityTests(unittest.TestCase):
         rows[1]["condition"] = "224/224"   # ...and this is the replacement we owe
 
         with self.assertRaises(EngineWorldUnsupported) as caught:
-            battle_spec_from_payload(payload, _override(), dex=self.dex)
+            battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertEqual(caught.exception.reason, "volatile_unsupported")
         self.assertIn("taunt", str(caught.exception))
 
@@ -429,13 +434,13 @@ class TauntEngineFidelityTests(unittest.TestCase):
         ordinary = _payload(self.dex, p2_volatiles=("taunt",))
         self.assertIn(
             "taunt",
-            battle_spec_from_payload(ordinary, _override(), dex=self.dex)
+            battle_spec_from_payload(ordinary, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
             .spec.side_two.volatile_statuses,
         )
         untaunted = dict(payload)
         untaunted["sides"] = json.loads(json.dumps(payload["sides"]))
         untaunted["sides"]["p2"]["volatiles"] = []
-        built = battle_spec_from_payload(untaunted, _override(), dex=self.dex)
+        built = battle_spec_from_payload(untaunted, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertTrue(built.spec.side_one.force_switch)
 
     def test_the_replacement_ply_really_does_run_the_residual(self) -> None:

@@ -20,7 +20,8 @@ import numpy as np
 from . import engine_gameplay_trace as trace
 from . import finite_stream_comparison as original, owning_python_reference, fidelity, public_wire, v4_encoder
 from .future_state import SHAPES, TRANSFORM_FIELDS
-from .state import BattleState
+from .state import BattleState, TRUANT
+from pokezero.replay_rules import engine_rules
 from pokezero.showdown import showdown_choice_for_action
 
 SCHEMA = 'pokezero.B4-conditional-gameplay-stream-comparison.v1'
@@ -43,9 +44,12 @@ PRE_CURE_FIELDS = PRE_TRANSFORM_FIELDS | frozenset((
 # + the saved Shed Skin cure bank: the complete layout before PR 2's Gen 3 Spikes-KO switch-queue suspension leaves
 PRE_SUSPENSION_FIELDS = PRE_CURE_FIELDS | frozenset(('shed_skin_draws',))
 PRE_SWITCH_QUEUE_FIELDS = PRE_SUSPENSION_FIELDS   # backward-compatible alias
-# + Gen 3 Spikes-KO switch-queue suspension leaves (PR 2): the current layout
+# + Gen 3 Spikes-KO switch-queue suspension leaves (PR 2) and infatuation's recorded source (PR 3): the current layout.
+# PR 2's layout without the source was never released or retained, so it is not an accepted schema: current storage
+# always carries attract_source, and only the stamped historical layouts below decode with it neutral (-1).
 SUSPENSION_QUEUE_FIELDS = ('queued_switch_target', 'queued_run_switch')
-STATE_FIELDS = PRE_SUSPENSION_FIELDS | frozenset(SUSPENSION_QUEUE_FIELDS)
+ATTRACT_SOURCE_FIELDS = ('attract_source',)
+STATE_FIELDS = PRE_SUSPENSION_FIELDS | frozenset(SUSPENSION_QUEUE_FIELDS) | frozenset(ATTRACT_SOURCE_FIELDS)
 STATE_SCHEMAS = (STATE_FIELDS, PRE_SUSPENSION_FIELDS, PRE_CURE_FIELDS, PRE_TRANSFORM_FIELDS)
 assert set(TRANSFORM_FIELDS) == PRE_CURE_FIELDS - PRE_TRANSFORM_FIELDS
 
@@ -129,10 +133,11 @@ def _state_values(packet, layout):
     layout_fields = set(layout)
     if fields not in STATE_SCHEMAS or layout_fields not in (fields, STATE_FIELDS):
         raise ValueError('literal complete actual state packet required')
-    for extra, kind in (('shed_skin_draws', 'int32'), ('queued_switch_target', 'int32'), ('queued_run_switch', 'bool')):
+    for extra, kind, extra_shape in (('shed_skin_draws', 'int32', (2,)), ('queued_switch_target', 'int32', (2,)),
+                                     ('queued_run_switch', 'bool', (2,)), ('attract_source', 'int32', (2, 6))):
         if extra not in fields and extra in layout:
             spec = layout[extra]
-            if tuple(spec['shape']) != (2,) or np.dtype(spec['dtype']) != np.dtype(kind):
+            if tuple(spec['shape']) != extra_shape or np.dtype(spec['dtype']) != np.dtype(kind):
                 raise ValueError('actual state shape/type changed: ' + extra)
     values = {}
     for name in BattleState._fields:
@@ -153,11 +158,73 @@ def _state_values(packet, layout):
     return values, fields != STATE_FIELDS
 
 
+def historical_attract_source(values):
+    """[B,2,6] int32 infatuation sources for a stamped historical layout (no attract_source leaf). Every relation's source
+    was then the opposing active, so it is bound once, here, to the then-opposing LIVING active. A relation off the
+    holder's active slot, or facing a fainted opposing active (a replacement wait: the source may already have left),
+    is ambiguous and refused; the step never rebinds a source."""
+    volatile = np.asarray(values['volatile']); active = np.asarray(values['active']); hp = np.asarray(values['hp'])
+    held = (volatile.astype(np.int64) & 128) != 0
+    source = np.full(held.shape, -1, np.int32)
+    def suspended(b):
+        flags = [np.asarray(values[name])[b] for name in ('pending_residual', 'forced_switch', 'entry_pending', 'baton_pass')
+                 if name in values]
+        return any(bool(np.any(x)) for x in flags)
+    for b, side, slot in zip(*np.nonzero(held)):
+        foe = int(active[b, 1 - side])
+        if slot != active[b, side] or not 0 <= foe < 6 or hp[b, 1 - side, foe] <= 0 or suspended(b):
+            raise ValueError('ambiguous historical infatuation source: refused')
+        source[b, side, slot] = foe
+    return source
+
+
+def historical_truant_volatile(values, *, rules=None):
+    """[B,2,6] uint32 volatile bitmasks for a stamped historical layout (predating TRUANT = 256).
+
+    Reads truant_state from the replay-rule registry (engine_rules() by default):
+    - clock_only: the step reads truant_loaf directly, so volatile is returned unchanged.
+    - clock_and_volatile: the step reads the TRUANT volatile bit, not truant_loaf, for ordinary moves and Pursuit.
+      For a living active native Truant holder (ability == base_ability > 0, not transformed), onSwitchIn and the
+      order-27 residual keep the clock and volatile together, so a True clock uniquely establishes TRUANT = 256.
+      A living active non-native or copied holder (e.g. Trace, where a repeat Trace after a residual-phase faint can
+      hold truant_loaf=True with TRUANT=0, or Transform) with truant_loaf=True cannot establish the bit from the old
+      layout and is refused by name. Bench and fainted slots keep TRUANT clear (clearVolatile), and a False clock
+      always has TRUANT clear."""
+    volatile = np.asarray(values['volatile'])
+    if (volatile.astype(np.int64) & TRUANT).any():
+        raise ValueError('unexpected historical Truant volatile bit: refused')
+    out = np.array(volatile, dtype=np.uint32, copy=True)
+    record = engine_rules() if rules is None else rules
+    if record.truant_state == 'clock_only':
+        return out
+    if record.truant_state != 'clock_and_volatile':
+        raise ValueError(f'unsupported truant_state rule: {record.truant_state!r}')
+    truant_loaf = np.asarray(values['truant_loaf'], dtype=np.bool_)
+    active = np.asarray(values['active'])
+    hp = np.asarray(values['hp'])
+    ability = np.asarray(values['ability'])
+    base_ability = np.asarray(values['base_ability'])
+    transformed = (np.asarray(values['transformed'], dtype=np.bool_) if 'transformed' in values
+                   else np.zeros(active.shape, dtype=np.bool_))
+    for b, side, slot in zip(*np.nonzero(truant_loaf)):
+        if int(slot) != int(active[b, side]) or int(hp[b, side, slot]) <= 0:
+            continue
+        ab = int(ability[b, side, slot])
+        base = int(base_ability[b, side, slot])
+        if ab <= 0 or ab != base or bool(transformed[b, side]):
+            raise ValueError('ambiguous historical Truant phase: non-native or copied holder refused')
+        out[b, side, slot] |= np.uint32(TRUANT)
+    return out
+
+
 def _no_suspension_queue(values):
     """A layout from before PR 2's switch-queue suspension leaves: neutral defaults (-1, False), not a missing
-    chance operand, so closed and suspended turns both decode."""
-    return {**values, 'queued_switch_target': np.full((1, 2), -1, np.int32),
-            'queued_run_switch': np.zeros((1, 2), np.bool_)}
+    chance operand, so closed and suspended turns both decode. It also predates the infatuation source, bound once
+    (or refused) by historical_attract_source, and the TRUANT volatile bit, bound once (or refused) by
+    historical_truant_volatile."""
+    return {**values, 'volatile': historical_truant_volatile(values),
+            'queued_switch_target': np.full((1, 2), -1, np.int32),
+            'queued_run_switch': np.zeros((1, 2), np.bool_), 'attract_source': historical_attract_source(values)}
 
 
 def restore_state(values):

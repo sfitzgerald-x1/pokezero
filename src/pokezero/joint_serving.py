@@ -48,10 +48,12 @@ def validate_plan(plan, public_root, detached, lines, *, source_hash):
 
 class JointSession:
     """Source snapshot and bounded, game-local legality cache ownership."""
-    def __init__(self, source, *, producer, held_games=64, deadline=None):
+    def __init__(self, source, *, producer, simulator_revision, held_games=64, deadline=None):
         if producer not in ('shared-battle', 'independent-teams'):
             raise ValueError('explicit team producer required')
         self.source, self.producer, self.held_games = source, producer, held_games
+        # The revision of the world the session serves (None: not declared); see cache().
+        self.simulator_revision = simulator_revision
         self.manifest = source_manifest(source)
         self.table = load_generator_weights(source)
         self.model = json.loads((Path(__file__).with_name('data') / 'gen3_team_model.json').read_text())
@@ -61,6 +63,9 @@ class JointSession:
     def cache(self, game, *, deadline=None):
         from .joint_budget import check_deadline
         check_deadline(deadline,.175 if deadline is not None else None)
+        # The search crate's legality cache runs only on the world it was built for (search_world).
+        from .search_world import require_undeclared
+        require_undeclared('joint_serving.JointSession', simulator_revision=self.simulator_revision, set_source=self.source)
         import pokezero_search
         if game not in self.games:
             self.games[game] = pokezero_search.JointLegalityCache()

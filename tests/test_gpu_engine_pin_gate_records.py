@@ -25,6 +25,7 @@ RECORD_TYPES = (
     pgr.DeclaredRandomMismatch,
     pgr.DeclaredDirectedMismatch,
     pgr.DeclaredMismatches,
+    pgr.FormCheck,
 )
 VALIDATORS = {
     pgr.CauseSpec: pgr.validate_cause_spec,
@@ -32,6 +33,7 @@ VALIDATORS = {
     pgr.DeclaredRandomMismatch: pgr.validate_declared_random_mismatch,
     pgr.DeclaredDirectedMismatch: pgr.validate_declared_directed_mismatch,
     pgr.DeclaredMismatches: pgr.validate_declared_mismatches,
+    pgr.FormCheck: pgr.validate_form_check,
 }
 
 # Honest field values by field name. A record type that gains a field needs a value here.
@@ -43,6 +45,9 @@ FIELD_VALUES = {
                                      optional=True, optional_reason='seen only on some seeds'),
     pgr.DeclaredDirectedMismatch: dict(scenario='pin_x', case='case_0', seed=(1, 2, 3, 4), step=1, field='0:0:hp',
                                        reason='named difference', optional=False, optional_reason=''),
+    pgr.FormCheck: dict(qualifying=False, reason=pgr.NONQUALIFYING_REASON, findings=('a named finding',),
+                        waived_random_observations=1, random_waiver_keys=2, waived_directed_observations=3,
+                        directed_waiver_keys=4),
 }
 
 
@@ -436,7 +441,7 @@ class HonestRecordTests(unittest.TestCase):
             # covers the new schema string; the encoding itself is unchanged.
             (pgr.DeclaredMismatches(pgr.DECLARED_MISMATCHES_SCHEMA, (random_entry,), ()),
              'a0557f4594d43804125e2e7b0c3b411bbabc12d7dd74998665b2c04af4a7e9e6'),
-            (pgr.CAUSES, '93e7532ea1e45c8dbf869fe47398e2574e3637d13396a504f448831f7c735fb1'),
+            (pgr.CAUSES, 'a0d9f5d0ba7358982417a1754a69893fb51e5790fbeeceeceb814f927ab8b23a'),
         )
         for record, digest in cases:
             with self.subTest(record=type(record).__name__):

@@ -14,6 +14,7 @@ import warnings
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
+from pokezero import replay_rules as _rr  # poke-engine / pokezero_search tests are April (champion) by construction
 from pokezero.dex import MoveInfo, ShowdownDex, SpeciesInfo  # noqa: E402
 from pokezero.engine_world import (  # noqa: E402
     EngineWorldUnsupported,
@@ -272,7 +273,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
         self.dex = _dex()
 
     def test_constructs_midgame_world(self) -> None:
-        world = battle_spec_from_payload(_payload(self.dex), _override(), dex=self.dex)
+        world = battle_spec_from_payload(_payload(self.dex), _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         spec = world.spec
 
         p1 = spec.side_one
@@ -307,7 +308,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
         payload = _payload(self.dex)
         payload["sides"]["p1"]["pokemon"][0]["details"] = "Swampert, L84, M"
         payload["sides"]["p2"]["pokemon"][0]["details"] = "Snorlax, L80, F"
-        world = battle_spec_from_payload(payload, _override(), dex=self.dex)
+        world = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
 
         self.assertEqual(world.spec.side_one.pokemon[0].gender, "M")
         self.assertEqual(world.spec.side_two.pokemon[0].gender, "F")
@@ -321,6 +322,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
             _override(),
             dex=self.dex,
             removed_item_species={"p2": ("snorlax",)},
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         p2 = world.spec.side_two
         self.assertIsNone(p2.pokemon[0].item)  # knocked-off Snorlax
@@ -333,6 +335,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
             _override(),
             dex=self.dex,
             removed_item_species={"p2": ("Snorlax",)},
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         self.assertIsNone(world.spec.side_two.pokemon[0].item)
 
@@ -346,6 +349,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
             _override(),
             dex=self.dex,
             current_item_overrides={"p2": {"snorlax": "petayaberry"}},
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         p2 = world.spec.side_two
         self.assertEqual(p2.pokemon[0].item, "petayaberry")  # Tricked Snorlax
@@ -361,6 +365,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
             _override(),
             dex=self.dex,
             current_item_overrides={"p1": {"swampert": "choiceband"}},
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         self.assertEqual(world.spec.side_one.pokemon[0].item, "choiceband")
         self.assertEqual(world.spec.side_two.pokemon[0].item, "leftovers")
@@ -371,6 +376,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
             _override(),
             dex=self.dex,
             current_item_overrides={"p2": {"Snorlax": "Petaya Berry"}},
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         self.assertEqual(world.spec.side_two.pokemon[0].item, "petayaberry")
 
@@ -385,6 +391,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
                 dex=self.dex,
                 removed_item_species={"p2": ("snorlax",)},
                 current_item_overrides={"p2": {"snorlax": "petayaberry"}},
+                simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
             )
         self.assertEqual(caught.exception.reason, "item_state_conflict")
 
@@ -392,7 +399,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
         payload = _payload(self.dex)
         payload["sides"]["p2"]["toxicStage"] = 3
         payload["sides"]["p2"]["pokemon"][0]["condition"] = "73/100 tox"
-        world = battle_spec_from_payload(payload, _override(), dex=self.dex)
+        world = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertEqual(world.spec.side_two.side_conditions["toxic_count"], 3)
         self.assertEqual(world.spec.side_two.pokemon[0].status, "toxic")
 
@@ -406,7 +413,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
         payload = _payload(self.dex)
         payload["sides"]["p2"]["toxicStage"] = 0
         payload["sides"]["p2"]["pokemon"][0]["condition"] = "73/100 tox"
-        world = battle_spec_from_payload(payload, _override(), dex=self.dex)
+        world = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertEqual(world.spec.side_two.pokemon[0].status, "toxic")
         self.assertNotIn("toxic_count", world.spec.side_two.side_conditions)
 
@@ -432,19 +439,19 @@ class BattleSpecConstructionTests(unittest.TestCase):
 
     def test_ability_weather_is_indefinite(self) -> None:
         payload = _payload(self.dex, weather="sandstorm", weatherSetTurn=3, weatherFromAbility=True)
-        world = battle_spec_from_payload(payload, _override(), dex=self.dex)
+        world = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertEqual(world.spec.weather, "sand")
         self.assertEqual(world.spec.weather_turns_remaining, -1)
 
     def test_manual_weather_counts_down(self) -> None:
         payload = _payload(self.dex, weather="raindance", weatherSetTurn=5, weatherFromAbility=False)
-        world = battle_spec_from_payload(payload, _override(), dex=self.dex)
+        world = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertEqual(world.spec.weather, "rain")
         self.assertEqual(world.spec.weather_turns_remaining, 3)  # set turn 5, now turn 7
 
     def _assert_reason(self, payload, reason: str) -> None:
         with self.assertRaises(EngineWorldUnsupported) as caught:
-            battle_spec_from_payload(payload, _override(), dex=self.dex)
+            battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertEqual(caught.exception.reason, reason)
 
     def test_fail_closed_taxonomy(self) -> None:
@@ -453,7 +460,8 @@ class BattleSpecConstructionTests(unittest.TestCase):
 
     def test_pending_wish_constructs_with_engine_semantics(self) -> None:
         world = battle_spec_from_payload(
-            _payload(self.dex, wishSetTurns={"p1": 6}), _override(), dex=self.dex
+            _payload(self.dex, wishSetTurns={"p1": 6}), _override(), dex=self.dex,
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         side = world.spec.side_one
         # Set turn 6, now turn 7 -> heals end of this turn (counter 1). The
@@ -507,7 +515,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
         self._assert_reason(payload, "self_pp_unknown")
 
     def test_benched_self_mon_without_history_uses_catalog_pp(self) -> None:
-        world = battle_spec_from_payload(_payload(self.dex), _override(), dex=self.dex)
+        world = battle_spec_from_payload(_payload(self.dex), _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         starmie = world.spec.side_one.pokemon[1]
         self.assertEqual(starmie.moves[0].pp, (15 * 8) // 5)
 
@@ -525,7 +533,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
         # replacement world, even if the preceding snapshot had one.
         payload["sides"]["p1"]["substituteHealthState"] = "absent"
         payload["sides"]["p1"]["substituteDepletion"] = None
-        world = battle_spec_from_payload(payload, _override(), dex=self.dex)
+        world = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertTrue(world.spec.side_one.force_switch)
         self.assertFalse(world.spec.side_two.force_switch)
         self.assertEqual(world.spec.side_one.pokemon[0].hp, 0)
@@ -544,7 +552,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
                 side["pokemon"][1]["condition"] = f"{hp}/{hp}"
             side["substituteHealthState"] = "absent"
             side["substituteDepletion"] = None
-        return battle_spec_from_payload(payload, _override(), dex=self.dex)
+        return battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
 
     def test_double_faint_replacement_marks_both_sides_in_either_seat(self) -> None:
         for slot in ("p1", "p2"):
@@ -589,7 +597,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
                 payload["sides"][slot]["pokemon"][0]["condition"] = "0 fnt"
                 payload["sides"][slot]["substituteHealthState"] = "absent"
                 payload["sides"][slot]["substituteDepletion"] = None
-                world = battle_spec_from_payload(payload, _override(), dex=self.dex)
+                world = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
                 own, foe = ((world.spec.side_one, world.spec.side_two) if slot == "p1"
                             else (world.spec.side_two, world.spec.side_one))
                 self.assertTrue(own.force_switch)
@@ -637,7 +645,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
                 )),
             },
         )
-        world = battle_spec_from_payload(payload, override, dex=unown_dex)
+        world = battle_spec_from_payload(payload, override, dex=unown_dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertEqual(world.spec.side_two.pokemon[0].id, "unown")
         # party_species keeps the sampled team's OWN id (protocol/request
         # convention) — only the ENGINE-facing spec id collapses. The leaf
@@ -652,13 +660,15 @@ class BattleSpecConstructionTests(unittest.TestCase):
         self._assert_reason(payload, "volatile_unsupported")
         with self.assertRaises(EngineWorldUnsupported) as caught:
             battle_spec_from_payload(
-                payload, _override(), dex=self.dex, approximate_substitute_health=True
+                payload, _override(), dex=self.dex, approximate_substitute_health=True,
+                simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
             )
         self.assertEqual(caught.exception.reason, "substitute_health_provenance_contradiction")
 
         payload["sides"]["p2"]["substituteHealthState"] = "full"
         world = battle_spec_from_payload(
-            payload, _override(), dex=self.dex, approximate_substitute_health=True
+            payload, _override(), dex=self.dex, approximate_substitute_health=True,
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         side = world.spec.side_two
         self.assertIn("substitute", side.volatile_statuses)
@@ -667,7 +677,8 @@ class BattleSpecConstructionTests(unittest.TestCase):
         payload["sides"]["p2"]["substituteHealthState"] = "exact"
         payload["sides"]["p2"]["substituteDepletion"] = 7
         exact = battle_spec_from_payload(
-            payload, _override(), dex=self.dex, approximate_substitute_health=True
+            payload, _override(), dex=self.dex, approximate_substitute_health=True,
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         ).spec.side_two
         self.assertEqual(exact.substitute_health, exact.pokemon[0].maxhp // 4 - 7)
 
@@ -675,7 +686,8 @@ class BattleSpecConstructionTests(unittest.TestCase):
         payload["sides"]["p2"]["substituteHealthState"] = "broken"
         payload["sides"]["p2"]["substituteDepletion"] = None
         broken = battle_spec_from_payload(
-            payload, _override(), dex=self.dex, approximate_substitute_health=True
+            payload, _override(), dex=self.dex, approximate_substitute_health=True,
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         ).spec.side_two
         self.assertNotIn("substitute", broken.volatile_statuses)
         self.assertEqual(broken.substitute_health, 0)
@@ -696,7 +708,8 @@ class BattleSpecConstructionTests(unittest.TestCase):
         payload["sides"]["p1"]["substituteOriginSpecies"] = "Swampert"
 
         side = battle_spec_from_payload(
-            payload, _override(), dex=self.dex, approximate_substitute_health=True
+            payload, _override(), dex=self.dex, approximate_substitute_health=True,
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         ).spec.side_one
 
         self.assertEqual(side.active_index, 1)
@@ -711,7 +724,8 @@ class BattleSpecConstructionTests(unittest.TestCase):
 
         with self.assertRaises(EngineWorldUnsupported) as caught:
             battle_spec_from_payload(
-                payload, _override(), dex=self.dex, approximate_substitute_health=True
+                payload, _override(), dex=self.dex, approximate_substitute_health=True,
+                simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
             )
 
         self.assertEqual(caught.exception.reason, "substitute_origin_unknown")
@@ -721,7 +735,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
         payload["sides"]["p2"]["substituteOriginSpecies"] = "Snorlax"
 
         with self.assertRaises(EngineWorldUnsupported) as caught:
-            battle_spec_from_payload(payload, _override(), dex=self.dex)
+            battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
 
         self.assertEqual(caught.exception.reason, "substitute_health_provenance_contradiction")
 
@@ -746,7 +760,8 @@ class BattleSpecConstructionTests(unittest.TestCase):
                 payload["sides"]["p2"]["substituteDepletion"] = depletion
                 with self.assertRaises(EngineWorldUnsupported) as caught:
                     battle_spec_from_payload(
-                        payload, _override(), dex=self.dex, approximate_substitute_health=True
+                        payload, _override(), dex=self.dex, approximate_substitute_health=True,
+                        simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
                     )
                 self.assertEqual(
                     caught.exception.reason,
@@ -812,6 +827,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
                         _override(),
                         dex=self.dex,
                         approximate_substitute_health=True,
+                        simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
                     )
                     continue
                 with self.assertRaises(EngineWorldUnsupported) as caught:
@@ -820,6 +836,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
                         _override(),
                         dex=self.dex,
                         approximate_substitute_health=True,
+                        simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
                     )
                 expected = (
                     "substitute_health_unknown"
@@ -840,6 +857,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
             _override_with_trimmed_snorlax_hp(),
             dex=self.dex,
             approximate_substitute_health=True,
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         ).spec.side_two
 
         self.assertEqual(side.pokemon[0].maxhp, 370)
@@ -859,6 +877,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
                 _override_with_trimmed_snorlax_hp(),
                 dex=self.dex,
                 approximate_substitute_health=True,
+                simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
             )
         self.assertEqual(caught.exception.reason, "substitute_depletion_world_incompatible")
 
@@ -868,7 +887,8 @@ class BattleSpecConstructionTests(unittest.TestCase):
         payload["sides"]["p2"]["substituteHealthState"] = "unknown"
         with self.assertRaises(EngineWorldUnsupported) as caught:
             battle_spec_from_payload(
-                payload, _override(), dex=self.dex, approximate_substitute_health=True
+                payload, _override(), dex=self.dex, approximate_substitute_health=True,
+                simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
             )
         self.assertEqual(caught.exception.reason, "substitute_health_unknown")
 
@@ -877,7 +897,8 @@ class BattleSpecConstructionTests(unittest.TestCase):
         payload["sides"]["p2"]["pokemon"][0]["condition"] = "73/100 slp"
         self._assert_reason(payload, "status_unsupported")
         world = battle_spec_from_payload(
-            payload, _override(), dex=self.dex, approximate_sleep_turns=True
+            payload, _override(), dex=self.dex, approximate_sleep_turns=True,
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         sleeper = world.spec.side_two.pokemon[0]
         self.assertEqual(sleeper.status, "sleep")
@@ -887,7 +908,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
     def test_leechseed_volatile_is_supported(self) -> None:
         payload = _payload(self.dex)
         payload["sides"]["p2"]["volatiles"] = ["leechseed"]
-        world = battle_spec_from_payload(payload, _override(), dex=self.dex)
+        world = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertEqual(world.spec.side_two.volatile_statuses, ("leechseed",))
 
     def test_flashfire_volatile_is_supported_both_seats(self) -> None:
@@ -899,7 +920,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
         payload = _payload(self.dex)
         payload["sides"]["p1"]["volatiles"] = ["flashfire"]
         payload["sides"]["p2"]["volatiles"] = ["flashfire"]
-        world = battle_spec_from_payload(payload, _override(), dex=self.dex)
+        world = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertIn("flashfire", world.spec.side_one.volatile_statuses)
         self.assertIn("flashfire", world.spec.side_two.volatile_statuses)
 
@@ -913,7 +934,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
         payload = _payload(self.dex)
         payload["sides"]["p1"]["volatiles"] = ["attract"]
         payload["sides"]["p2"]["volatiles"] = ["attract"]
-        world = battle_spec_from_payload(payload, _override(), dex=self.dex)
+        world = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertIn("attract", world.spec.side_one.volatile_statuses)
         self.assertIn("attract", world.spec.side_two.volatile_statuses)
 
@@ -929,7 +950,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
         payload["sides"]["p1"]["volatiles"] = ["trapped"]
         payload["sides"]["p2"]["volatiles"] = ["trapped"]
         with _move_trap_support(lambda engine=None: None):
-            world = battle_spec_from_payload(payload, _override(), dex=self.dex)
+            world = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertIn("trapped", world.spec.side_one.volatile_statuses)
         self.assertIn("trapped", world.spec.side_two.volatile_statuses)
 
@@ -946,7 +967,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
         payload["selfActiveRequestState"] = {"trapped": True}
         payload["sides"]["p1"]["volatiles"] = ["trapped"]
         with _move_trap_support(lambda engine=None: None):
-            world = battle_spec_from_payload(payload, _override(), dex=self.dex)
+            world = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertIn("trapped", world.spec.side_one.volatile_statuses)
 
         payload["sides"]["p1"]["volatiles"] = []
@@ -968,7 +989,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
         payload["sides"]["p2"]["volatiles"] = ["trapped"]
         with _move_trap_support(_stale):
             with self.assertRaises(PokeEngineMoveTrapUnsupportedError) as caught:
-                battle_spec_from_payload(payload, _override(), dex=self.dex)
+                battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         message = str(caught.exception)
         self.assertIn("move-trapping.patch", message)
         self.assertIn("setup_poke_engine.sh", message)
@@ -986,7 +1007,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
         and HP derives only from the public fraction.
         """
 
-        world = battle_spec_from_payload(_payload(self.dex), _override(), dex=self.dex)
+        world = battle_spec_from_payload(_payload(self.dex), _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         snorlax = world.spec.side_two.pokemon[0]
         sampled_moves = {"bodyslam", "shadowball"}
         real_moves = {m.id for m in snorlax.moves if m.id != "none"}
@@ -1003,7 +1024,7 @@ class BattleSpecConstructionTests(unittest.TestCase):
                 )),
             },
         )
-        alt_world = battle_spec_from_payload(_payload(self.dex), alt, dex=self.dex)
+        alt_world = battle_spec_from_payload(_payload(self.dex), alt, dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         alt_moves = {m.id for m in alt_world.spec.side_two.pokemon[0].moves if m.id != "none"}
         self.assertEqual(alt_moves, {"earthquake"})
 
@@ -1013,12 +1034,12 @@ class WorldConstructionObserverTests(unittest.TestCase):
         dex = _dex()
         payload, override = _payload(dex), _override()
         before = deepcopy((payload, asdict(override)))
-        expected = battle_spec_from_payload(payload, override, dex=dex)
+        expected = battle_spec_from_payload(payload, override, dex=dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         for options in ({}, {"construction_observer": None}):
             with self.subTest(options=options), \
                     patch("pokezero.engine_world.deepcopy", side_effect=AssertionError("unexpected copying")), \
                     patch("pokezero.engine_world.asdict", side_effect=AssertionError("unexpected observer serialization")):
-                world = battle_spec_from_payload(payload, override, dex=dex, **options)
+                world = battle_spec_from_payload(payload, override, dex=dex, **options, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
             self.assertEqual(world, expected)
             self.assertEqual((payload, asdict(override)), before)
 
@@ -1027,7 +1048,7 @@ class WorldConstructionObserverTests(unittest.TestCase):
         payload, override = _payload(dex), _override()
         before = deepcopy((payload, asdict(override)))
         events = []
-        world = battle_spec_from_payload(payload, override, dex=dex, construction_observer=events.append)
+        world = battle_spec_from_payload(payload, override, dex=dex, construction_observer=events.append, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertEqual(len(events), 1)
         self.assertEqual(set(events[0]), {"payload", "override", "world"})
         self.assertEqual(events[0], dict(payload=before[0], override=before[1], world=asdict(world)))
@@ -1038,25 +1059,25 @@ class WorldConstructionObserverTests(unittest.TestCase):
         dex = _dex()
         payload, override = _payload(dex), _override()
         before = deepcopy((payload, asdict(override)))
-        expected = battle_spec_from_payload(payload, override, dex=dex)
+        expected = battle_spec_from_payload(payload, override, dex=dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         def mutate(event):
             event["payload"]["sides"]["p1"]["pokemon"][0]["moves"][0]["pp"] = 0
             event["payload"]["sides"].clear()
             event["override"]["player_teams"].clear()
             event["world"]["spec"]["side_one"]["pokemon"][0]["moves"][0]["pp"] = 0
             event["world"]["party_species"].clear()
-        world = battle_spec_from_payload(payload, override, dex=dex, construction_observer=mutate)
+        world = battle_spec_from_payload(payload, override, dex=dex, construction_observer=mutate, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertEqual(world, expected)
         self.assertEqual((payload, asdict(override)), before)
 
     def test_callback_failure_warns_only_its_type_and_preserves_world(self) -> None:
         dex = _dex()
         payload, override = _payload(dex), _override()
-        expected = battle_spec_from_payload(payload, override, dex=dex)
+        expected = battle_spec_from_payload(payload, override, dex=dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         observer = Mock(side_effect=ValueError("PRIVATE_CONSTRUCTION_SENTINEL"))
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            world = battle_spec_from_payload(payload, override, dex=dex, construction_observer=observer)
+            world = battle_spec_from_payload(payload, override, dex=dex, construction_observer=observer, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         observer.assert_called_once()
         self.assertEqual(world, expected)
         self.assertEqual(len(caught), 1)
@@ -1087,7 +1108,7 @@ class WorldConstructionObserverTests(unittest.TestCase):
         payload["sides"]["p2"]["volatiles"] = ["confusion"]
         observer = Mock()
         with self.assertRaises(EngineWorldUnsupported):
-            battle_spec_from_payload(payload, _override(), dex=dex, construction_observer=observer)
+            battle_spec_from_payload(payload, _override(), dex=dex, construction_observer=observer, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         observer.assert_not_called()
 
 
@@ -1099,7 +1120,7 @@ class RealEngineSmokeTests(unittest.TestCase):
             self.skipTest("poke-engine wheel not installed")
         from pokezero.poke_engine_adapter import build_poke_engine_state
 
-        world = battle_spec_from_payload(_payload(_dex()), _override(), dex=_dex())
+        world = battle_spec_from_payload(_payload(_dex()), _override(), dex=_dex(), simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         state = build_poke_engine_state(world.spec)
         result = poke_engine.monte_carlo_tree_search(state, 25, threads=1)
         self.assertGreater(result.total_visits, 0)
@@ -1113,7 +1134,7 @@ class TransformAndEncoreTests(unittest.TestCase):
 
     def _assert_reason(self, payload, reason, **kwargs) -> None:
         with self.assertRaises(EngineWorldUnsupported) as caught:
-            battle_spec_from_payload(payload, _override(), dex=self.dex, **kwargs)
+            battle_spec_from_payload(payload, _override(), dex=self.dex, **kwargs, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertEqual(caught.exception.reason, reason)
 
     def test_blocked_slot_fails_closed(self) -> None:
@@ -1156,7 +1177,7 @@ class TransformAndEncoreTests(unittest.TestCase):
         ]
 
         with self.assertRaises(EngineWorldUnsupported) as caught:
-            battle_spec_from_payload(payload, _override(), dex=self.dex)
+            battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
 
         # The CODE is unchanged, so era-over-era counts stay comparable -- the ledger
         # rolls up on reason.split(":")[0].
@@ -1207,7 +1228,7 @@ class TransformAndEncoreTests(unittest.TestCase):
         ]
 
         with self.assertRaises(EngineWorldUnsupported) as caught:
-            battle_spec_from_payload(payload, override, dex=self.dex)
+            battle_spec_from_payload(payload, override, dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
 
         self.assertEqual(caught.exception.reason, "self_moveset_mismatch")
         self.assertIn("has_transform=True", str(caught.exception))
@@ -1241,7 +1262,7 @@ class TransformAndEncoreTests(unittest.TestCase):
             ],
         )
         with self.assertRaises(EngineWorldUnsupported) as caught:
-            battle_spec_from_payload(payload, _override(), dex=self.dex)
+            battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         message = str(caught.exception)
         self.assertIn("self_moveset_mismatch", message)
         # The SEAT must be p2. Asserting only the class would pass on a payload that
@@ -1258,7 +1279,7 @@ class TransformAndEncoreTests(unittest.TestCase):
         to the mismatch rather than to being seated at p2 at all.
         """
         payload = _payload_seated_at_p2(self.dex)
-        world = battle_spec_from_payload(payload, _override(), dex=self.dex)
+        world = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         # side_two is the self side here, and it carries the request-known moves.
         by_id = {spec.id: spec for spec in world.spec.side_two.pokemon[0].moves}
         self.assertIn("bodyslam", by_id)
@@ -1277,7 +1298,7 @@ class TransformAndEncoreTests(unittest.TestCase):
             {"id": "earthquake", "pp": 12, "maxpp": 16, "disabled": False},
             {"id": "icebeam", "pp": 16, "maxpp": 16, "disabled": True},
         ]
-        world = battle_spec_from_payload(payload, _override(), dex=self.dex)
+        world = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         side = world.spec.side_one
         self.assertIn("encore", side.volatile_statuses)
         self.assertEqual(side.last_used_move, "move:0")  # earthquake slot
@@ -1287,7 +1308,8 @@ class TransformAndEncoreTests(unittest.TestCase):
         payload = _payload(self.dex)
         payload["sides"]["p2"]["volatiles"] = ["Encore"]
         world = battle_spec_from_payload(
-            payload, _override(), dex=self.dex, encored_moves={"p2": "Body Slam"}
+            payload, _override(), dex=self.dex, encored_moves={"p2": "Body Slam"},
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         side = world.spec.side_two
         self.assertEqual(side.last_used_move, "move:0")  # bodyslam is snorlax slot 0
@@ -1657,13 +1679,14 @@ class ShedinjaAndRechargeTests(unittest.TestCase):
                                evs={s: 85 for s in ("hp", "atk", "def", "spa", "spd", "spe")}),
             )),
         })
-        world = battle_spec_from_payload(payload, override, dex=self.dex)
+        world = battle_spec_from_payload(payload, override, dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         shedinja = world.spec.side_two.pokemon[0]
         self.assertEqual((shedinja.hp, shedinja.maxhp), (1, 1))
 
     def test_recharging_slot_gets_mustrecharge_volatile(self) -> None:
         world = battle_spec_from_payload(
-            _payload(self.dex), _override(), dex=self.dex, recharging_slots=("p2",)
+            _payload(self.dex), _override(), dex=self.dex, recharging_slots=("p2",),
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         self.assertIn("mustrecharge", world.spec.side_two.volatile_statuses)
         self.assertNotIn("mustrecharge", world.spec.side_one.volatile_statuses)
@@ -1818,13 +1841,20 @@ class ForecastRootTypeTests(unittest.TestCase):
 
         from pokezero import replay_rules as rr
         payload = _payload(_dex())
+        april = rr.described_rules(rr.CHAMPION_REVISION)
         record = rr.described_rules(rr.SUCCESSOR_REVISION)
         with patch.object(engine_world, "_apply_forecast_types", spy):
-            battle_spec_from_payload(payload, _override(), dex=_dex())
-            battle_spec_from_payload(payload, _override(), dex=_dex(), replay_rules=record)
+            battle_spec_from_payload(
+                payload, _override(), dex=_dex(),
+                simulator_revision=rr.CHAMPION_REVISION, replay_rules=april,
+            )
+            battle_spec_from_payload(
+                payload, _override(), dex=_dex(),
+                simulator_revision=rr.SUCCESSOR_REVISION, replay_rules=record,
+            )
         self.assertEqual(len(seen), 2)
         self.assertIs(seen[0][0], payload)
-        self.assertIsNone(seen[0][1])
+        self.assertIs(seen[0][1], april)
         self.assertIs(seen[1][1], record)
 
     def test_the_forme_rule_is_read_from_the_world_replay_rules(self) -> None:
@@ -1875,7 +1905,8 @@ class BatonPassBoundaryTests(unittest.TestCase):
         import random as _random
 
         world = battle_spec_from_payload(
-            self._bp_payload(), _override(), dex=self.dex, rng=_random.Random(7)
+            self._bp_payload(), _override(), dex=self.dex, rng=_random.Random(7),
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         p1 = world.spec.side_one
         p2 = world.spec.side_two
@@ -1889,7 +1920,8 @@ class BatonPassBoundaryTests(unittest.TestCase):
         )
         # Seeded rng -> deterministic commitment sample.
         again = battle_spec_from_payload(
-            self._bp_payload(), _override(), dex=self.dex, rng=_random.Random(7)
+            self._bp_payload(), _override(), dex=self.dex, rng=_random.Random(7),
+            simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
         )
         self.assertEqual(
             again.spec.side_two.switch_out_move_second_saved_move,
@@ -1898,7 +1930,7 @@ class BatonPassBoundaryTests(unittest.TestCase):
 
     def test_self_pending_without_rng_fails_closed(self) -> None:
         with self.assertRaises(EngineWorldUnsupported) as caught:
-            battle_spec_from_payload(self._bp_payload(), _override(), dex=self.dex)
+            battle_spec_from_payload(self._bp_payload(), _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertEqual(caught.exception.reason, "pending_baton_pass")
 
     def test_opponent_pending_still_fails_closed(self) -> None:
@@ -1906,7 +1938,7 @@ class BatonPassBoundaryTests(unittest.TestCase):
 
         payload = _payload(self.dex, pendingBatonPassSides=["p2"])
         with self.assertRaises(EngineWorldUnsupported) as caught:
-            battle_spec_from_payload(payload, _override(), dex=self.dex, rng=_random.Random(1))
+            battle_spec_from_payload(payload, _override(), dex=self.dex, rng=_random.Random(1), simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertEqual(caught.exception.reason, "pending_baton_pass")
 
 
@@ -2007,7 +2039,7 @@ class SelfRequestStateFlagTests(unittest.TestCase):
         packed = pack_team((_SWAMPERT,))
         override = BattleStartOverride(player_teams={"p1": packed, "p2": packed})
         try:
-            battle_spec_from_payload(self._payload_with_flags(flags), override, dex=_dex())
+            battle_spec_from_payload(self._payload_with_flags(flags), override, dex=_dex(), simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         except EngineWorldUnsupported as error:
             return error.reason
         return None

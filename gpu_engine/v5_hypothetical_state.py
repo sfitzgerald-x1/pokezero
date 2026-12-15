@@ -12,7 +12,8 @@ import numpy as np
 
 from pokezero.dex import normalize_id
 from pokezero.poke_engine_adapter import BattleSpec
-from .state import BattleState, empty_state, LEECH_SEED, DESTINY_BOND, ATTRACT
+from .state import BattleState, empty_state, LEECH_SEED, DESTINY_BOND, ATTRACT, TRUANT
+from . import attract_world_source
 
 PERISH=('perish1','perish2','perish3')   # Showdown never shows perish4 (the use prints a silent perish3)
 
@@ -38,8 +39,9 @@ def map_spec(spec, *, metadata, seed, turn, active_turns, happiness, dex=None, h
     residual decrements it before printing |-start|X|perishN, so the shown N is the remaining count after a residual;
     the protocol world writes 4 for the silent perish3 of the Song's own turn, phase_d_protocol_world._perish_counts) and
     encore to encore_move = the resolved lock with a placeholder count the protocol world replaces by its posterior draw.
-    Attract maps to ATTRACT; its source is the opposing active, including the
-    source-faint boundary restored by the protocol tail until replacement.
+    Attract maps to ATTRACT, and attract_source to the opposing active in this mapping's physical order (both actives
+    are alive here; attract_world_source). A caller that restores a fainted cursor afterwards (the protocol tail at
+    a replacement request) must bind again: the source is then ambiguous and the world refuses.
 
     ``arrays``: a host copy of ``empty_state(1, seed=seed)`` (device_public_world_state._empty_arrays with this seed's
     world_keys), or a zero-argument builder of one, called where ``empty_state`` would run (so a bad seed refuses after the
@@ -154,7 +156,9 @@ def map_spec(spec, *, metadata, seed, turn, active_turns, happiness, dex=None, h
             if held_volatiles and 'attract' in side.volatile_statuses:arrays['volatile'][0,seat,active]|=ATTRACT
             for name in PERISH:
                 if held_volatiles and name in side.volatile_statuses:arrays['perish_counter'][0,seat,active]=int(name[-1])
-            arrays['truant_loaf'][0,seat,active]='truant' in side.volatile_statuses
+            has_truant='truant' in side.volatile_statuses
+            arrays['truant_loaf'][0,seat,active]=has_truant
+            if has_truant:arrays['volatile'][0,seat,active]|=TRUANT
             arrays['wish_counter'][0,seat],arrays['wish_amount'][0,seat]=side.wish
             for slot,mon in enumerate(side.pokemon):
                 if any(type(value) is not int for value in (mon.level,mon.hp,mon.maxhp,mon.attack,
@@ -258,6 +262,7 @@ def map_spec(spec, *, metadata, seed, turn, active_turns, happiness, dex=None, h
             if type(spec.weather_turns_remaining) is not int or not -1<=spec.weather_turns_remaining<=5:raise ValueError('weather-clock')
             arrays['weather_counter'][0]=max(0,spec.weather_turns_remaining)
         arrays['turn'][0]=turn-1;arrays['done'][0]=False;arrays['winner'][0]=-1
+        attract_world_source.bind_arrays(arrays)
     except (ValueError,KeyError,IndexError) as error:return Mapping(None,(str(error),))
     if host:return Mapping(BattleState(**arrays),())
     return Mapping(type(state)(**{name:j.asarray(value) for name,value in arrays.items()}),())

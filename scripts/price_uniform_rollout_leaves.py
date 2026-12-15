@@ -393,9 +393,11 @@ def _probability(value: Any, *, field: str) -> float:
 
 def _native_pricer(
     states: list[str], ordinals: list[int], *, rollouts: int, max_plies: int, seed: int,
-    threads: int, branch_on_damage: bool,
+    threads: int, branch_on_damage: bool, simulator_revision: str | None,
 ) -> tuple[Mapping[str, Any], str]:
     try:
+        from pokezero.search_world import require_undeclared  # the crate's world only: the states' recorded revision
+        require_undeclared('scripts/price_uniform_rollout_leaves.py', simulator_revision=simulator_revision)
         import pokezero_search
     except ImportError as exc:  # pragma: no cover - exercised by the real collection environment
         raise UniformLeafWriterError("pokezero_search native module is required to price leaf states") from exc
@@ -825,7 +827,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 seed=args.rollout_seed,
                 threads=args.rollout_threads,
                 branch_on_damage=args.rollout_branch_on_damage == "true",
-                price=_native_pricer,
+                price=lambda *a, **k: _native_pricer(
+                    *a, simulator_revision=state_provenance.get("showdown_commit"), **k
+                ),
                 writer_sha256=sha256_file(Path(__file__).resolve()),
                 validator_sha256=validator_sha256,
             )

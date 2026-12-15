@@ -1,0 +1,183 @@
+{
+  "schema": "pokezero.effect_probe.scenario.v1",
+  "move": "pin_n8_soundproof_healbell_sleeptalk",
+  "note": "N8 directed scenario at target 24c80eef: December Sleep Talk + Heal Bell carrier Lapras calls Heal Bell via Sleep Talk while benched Soundproof Exploud is badly poisoned and benched Snorlax is paralysed. Lapras and Snorlax are cured; benched Soundproof Exploud stays badly poisoned.",
+  "teams": [
+    [
+      {
+        "species": "Lapras",
+        "moves": [
+          "sleeptalk",
+          "healbell",
+          "rest",
+          "surf"
+        ],
+        "ability": "Water Absorb",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Exploud",
+        "moves": [
+          "splash",
+          "return",
+          "earthquake",
+          "protect"
+        ],
+        "ability": "Soundproof",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Snorlax",
+        "moves": [
+          "splash",
+          "bodyslam",
+          "rest",
+          "curse"
+        ],
+        "ability": "Thick Fat",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Starmie",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ],
+        "ability": "Illuminate",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Skarmory",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "drillpeck"
+        ],
+        "ability": "Keen Eye",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Swampert",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ],
+        "ability": "Torrent",
+        "item": "Leftovers"
+      }
+    ],
+    [
+      {
+        "species": "Smeargle",
+        "moves": [
+          "toxic",
+          "thunderwave",
+          "spore",
+          "splash"
+        ],
+        "ability": "Own Tempo",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Starmie",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ],
+        "ability": "Illuminate",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Skarmory",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "drillpeck"
+        ],
+        "ability": "Keen Eye",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Swampert",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ],
+        "ability": "Torrent",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Metagross",
+        "moves": [
+          "splash",
+          "protect",
+          "meteormash",
+          "earthquake"
+        ],
+        "ability": "Clear Body",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Suicune",
+        "moves": [
+          "splash",
+          "surf",
+          "icebeam",
+          "protect"
+        ],
+        "ability": "Pressure",
+        "item": "Leftovers"
+      }
+    ]
+  ],
+  "script": [
+    [
+      "switch 2",
+      "move 1"
+    ],
+    [
+      "switch 3",
+      "move 2"
+    ],
+    [
+      "switch 1",
+      "move 3"
+    ],
+    [
+      "move 1",
+      "move 4"
+    ],
+    [
+      "switch 2",
+      "move 4"
+    ]
+  ],
+  "axes": [],
+  "tape_steps": {
+    "2": {
+      "draws.1.7": 3
+    },
+    "3": {
+      "sleep_talk.0": 0
+    }
+  },
+  "expect": {
+    "exact": true
+  },
+  "showdown_lines": {
+    "3": [
+      "|-activate|p1a: Lapras|move: Heal Bell"
+    ]
+  },
+  "check_group": "soundproof_dealt_sound_moves"
+}

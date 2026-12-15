@@ -49,9 +49,13 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
+from pokezero.local_showdown import default_showdown_root  # noqa: E402
+from pokezero.search_world import require_undeclared_environment  # the crate's world only
+require_undeclared_environment('scripts/leaf_root_parity.py', showdown_root=default_showdown_root())
 import pokezero_search  # noqa: E402
 
 from pokezero.env import BattleStartOverride  # noqa: E402
+from pokezero import replay_rules as rr  # noqa: E402
 from pokezero.engine_world import (  # noqa: E402
     EngineWorldUnsupported,
     battle_spec_from_payload,
@@ -177,6 +181,7 @@ def run_corpus(
         dex = load_showdown_dex_cached(DEFAULT_SHOWDOWN_ROOT)
         override = BattleStartOverride(player_teams={"p1": packed["p1"], "p2": packed["p2"]})
         try:
+            # poke-engine / pokezero_search.LeafEncoder parity is April (champion) by construction.
             world = battle_spec_from_payload(
                 payload,
                 override,
@@ -185,6 +190,8 @@ def run_corpus(
                 approximate_substitute_health=True,
                 recharging_slots=tuple(recharging),
                 truant_slots=tuple(truant),
+                simulator_revision=rr.CHAMPION_REVISION,
+                replay_rules=rr.described_rules(rr.CHAMPION_REVISION),
             )
             state = build_poke_engine_state(world.spec)
         except EngineWorldUnsupported as error:
