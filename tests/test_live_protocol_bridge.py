@@ -457,16 +457,18 @@ class OwningBridgeTests(unittest.TestCase):
         jax.config.update('jax_enable_x64',False)
         self.addCleanup(jax.config.update,'jax_default_matmul_precision',precision)
         self.addCleanup(jax.config.update,'jax_enable_x64',x64)
+        from gpu_engine import v4_encoder
         V4EncoderTests.setUpClass(); f=V4EncoderTests()
-        self.contract=ActorContract('a'*64,_vocab_sha(f.catalog.vocabulary),f.catalog.source.source_hash,
+        april=ActorContract.champion().showdown_revision
+        catalog=v4_encoder.compile_encoder(f.catalog.source,f.catalog.dex,f.catalog.vocabulary,
+            simulator_revision=april,checkpoint_sha256='a'*64,feature_masks=f.masks)
+        self.contract=ActorContract('a'*64,_vocab_sha(catalog.vocabulary),catalog.source.source_hash,
             'd'*64,tuple((k,f.masks[k]) for k in MASK_NAMES),
-            f.catalog.moves.device.rules.revision,   # the revision the fixture catalog replays
-            categorical_vocab_size=f.catalog.vocabulary.size)
-        from _showdown_root import revision_showdown_root
-        december_root=self.enterContext(revision_showdown_root(f.catalog.moves.device.rules.revision))
-        config=self.config(kind='jax-owning',showdown_root=december_root)
+            catalog.moves.device.rules.revision,   # the revision the fixture catalog replays: the champion's
+            categorical_vocab_size=catalog.vocabulary.size)
+        config=self.config(kind='jax-owning')
         def backend(c,env_config,**kw):
-            b=JaxBackend(c,catalog=f.catalog,**kw)
+            b=JaxBackend(c,catalog=catalog,**kw)
             b.delivered_frames=[]
             feed=b.adapter.feed
             def recorded(lines):b.delivered_frames.append(lines); return feed(lines)

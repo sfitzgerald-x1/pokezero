@@ -14,7 +14,6 @@ from pokezero.live_protocol_actor import (ActorContract, JaxBackend, LiveProtoco
     _request_targets, _vocab_sha)
 from pokezero.policy import PolicyDecision
 from pokezero.showdown import _legal_action_mask
-from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 def request(owner='p1', *, wait=False, forced=False, active_index=1):
@@ -582,15 +581,25 @@ class ProductionPythonTests(unittest.TestCase):
 
 
 class ProductionJaxTests(unittest.TestCase):
+    @classmethod
+    def _champion_fixture(cls):
+        from gpu_engine import v4_encoder
+        from test_gpu_engine_v4_encoder import V4EncoderTests
+        V4EncoderTests.setUpClass(); f=V4EncoderTests()
+        april=ActorContract.champion().showdown_revision
+        catalog=v4_encoder.compile_encoder(f.catalog.source,f.catalog.dex,f.catalog.vocabulary,
+            simulator_revision=april,checkpoint_sha256='a'*64,feature_masks=f.masks)
+        contract=ActorContract('a'*64,_vocab_sha(catalog.vocabulary),catalog.source.source_hash,
+            'd'*64,tuple((k,f.masks[k]) for k in MASK_NAMES),
+            catalog.moves.device.rules.revision,   # the revision the fixture catalog replays: the champion's
+            categorical_vocab_size=catalog.vocabulary.size)
+        return f,catalog,contract
+
     def test_held_destiny_bond_activation_never_crosses_request_or_terminal(self):
         # The public wire holds the later-order activation until its user's faint (the next public line).
         # Requests and win/tie are consumed outside the public wire; none may complete or drop the held line.
         import jax
-        from test_gpu_engine_v4_encoder import V4EncoderTests
-        V4EncoderTests.setUpClass(); f=V4EncoderTests()
-        contract=ActorContract('a'*64,_vocab_sha(f.catalog.vocabulary),f.catalog.source.source_hash,
-            'd'*64,tuple((k,f.masks[k]) for k in MASK_NAMES),ENGINE_MECHANICS_REVISION,  # the fixture catalog's world
-            categorical_vocab_size=f.catalog.vocabulary.size)
+        f,catalog,contract=self._champion_fixture()
         own,foe=(line.split('|')[2] for line in f.public.prefix)
         if own.startswith('p2'):own,foe=foe,own
         head=(*f.public.prefix,'|turn|1',f'|move|{own}|Body Slam|{foe}',f'|-damage|{foe}|0 fnt')
@@ -604,7 +613,7 @@ class ProductionJaxTests(unittest.TestCase):
             def actor_for(name):
                 backends=[]
                 def backend(c,**kwargs):
-                    b=JaxBackend(c,catalog=f.catalog,**kwargs); backends.append(b); return b
+                    b=JaxBackend(c,catalog=catalog,**kwargs); backends.append(b); return b
                 actor=LiveProtocolActor(contract,backend_factory=backend,
                     policy_factory=lambda c:RawPolicy(c,lambda o,**kw:PolicyDecision(0,'authored'),lambda:None))
                 actor.begin_game(battle_id=name,owner=own[:2],seed=3,stream_id=1)
@@ -639,17 +648,13 @@ class ProductionJaxTests(unittest.TestCase):
 
     def test_real_jax_adapter_catalog_namespace_and_action_targets(self):
         import jax
-        from test_gpu_engine_v4_encoder import V4EncoderTests
-        V4EncoderTests.setUpClass(); f=V4EncoderTests()
-        contract=ActorContract('a'*64,_vocab_sha(f.catalog.vocabulary),f.catalog.source.source_hash,
-            'd'*64,tuple((k,f.masks[k]) for k in MASK_NAMES),ENGINE_MECHANICS_REVISION,  # the fixture catalog's world
-            categorical_vocab_size=f.catalog.vocabulary.size)
+        f,catalog,contract=self._champion_fixture()
         with (patch('subprocess.Popen',side_effect=AssertionError('no simulator')),
               patch('subprocess.run',side_effect=AssertionError('no runtime')),
               jax.default_matmul_precision('highest'), jax.enable_x64(False)):
             observations=[]; backends=[]
             def backend(c,**kwargs):
-                b=JaxBackend(c,catalog=f.catalog,**kwargs); backends.append(b); return b
+                b=JaxBackend(c,catalog=catalog,**kwargs); backends.append(b); return b
             def select(obs,*,rng):
                 observations.append(obs); return PolicyDecision(4,'authored-jax')
             actor=LiveProtocolActor(contract,backend_factory=backend,
