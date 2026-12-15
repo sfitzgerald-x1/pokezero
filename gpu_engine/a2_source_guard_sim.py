@@ -81,11 +81,28 @@ const mark = entry => {
 const ev = (battle, e) => {
   if (rec && rec.battle === battle) {
     e.at = battle.log.length; e.seq = rec.events.length;
+    if (!('action' in e)) e.action = rec.stack.length ? rec.stack[rec.stack.length - 1].aid : null;
     e.tseq = mark({kind: 'event', event: e.seq});
     rec.events.push(e);
   }
 };
-const mine = battle => rec && rec.battle === battle;
+// Action identity: every runMove and useMove call opens an action (parent: the enclosing action; root: the outermost).
+const open = (battle, kind, mon, move, source) => {
+  if (!(rec && rec.battle === battle)) return null;
+  const parent = rec.stack.length ? rec.stack[rec.stack.length - 1] : null;
+  const a = {aid: rec.nextAid++, parent: parent ? parent.aid : null, root: parent ? parent.root : null};
+  if (a.root === null) a.root = a.aid;
+  ev(battle, {k: 'action', aid: a.aid, kind, parent: a.parent, root: a.root, mon: who(mon), move, source: source || null,
+              step: rec.step, turn: battle.turn, action: parent ? parent.aid : null});
+  rec.stack.push(a);
+  return a;
+};
+const close = (battle, a) => {
+  if (!a || !(rec && rec.battle === battle)) return;
+  const i = rec.stack.lastIndexOf(a);
+  if (i >= 0) rec.stack.splice(i);
+  ev(battle, {k: 'action_end', aid: a.aid, action: a.parent});
+};
 
 const origDeduct = Pokemon.prototype.deductPP;
 Pokemon.prototype.deductPP = function (move, amount, target) {
@@ -94,25 +111,19 @@ Pokemon.prototype.deductPP = function (move, amount, target) {
   const bindex = this.baseMoveSlots.findIndex(s => s.id === m.id);
   const slot = index >= 0 ? this.moveSlots[index] : null, base = bindex >= 0 ? this.baseMoveSlots[bindex] : null;
   const before = slot ? slot.pp : null, baseBefore = base ? base.pp : null;
-  // Gen 3 charges Pressure as a separate deduction of the summed DeductPP results, right after those events
-  // (data/mods/gen3/scripts.ts useMoveInner): attribute this deduction to the user's pending Pressure events only
-  // when it is exactly their sum.
-  const pending = mine(this.battle) ? rec.pending.filter(p => p.user && p.user.side === this.side.id && p.user.name === this.name) : [];
-  const extra = pending.reduce((a, p) => a + p.extra, 0);
   const paid = origDeduct.call(this, move, amount, target);
   const foe = foeOf(this);
   ev(this.battle, {k: 'pay', mon: who(this), move: m.id, amount: amount || 1, paid, slot: index, base_slot: bindex,
                    pp_before: before, pp_after: slot ? slot.pp : null,
                    base_before: baseBefore, base_after: base ? base.pp : null,
-                   copied: Boolean(this.transformed), foe: who(foe), foe_ability: foe ? foe.ability : null,
-                   pressure: (amount && pending.length && extra === amount) ? pending.map(p => p.tseq) : []});
-  if (mine(this.battle)) rec.pending = rec.pending.filter(p => !pending.includes(p));
+                   copied: Boolean(this.transformed), foe: who(foe), foe_ability: foe ? foe.ability : null});
   return paid;
 };
 const origTransform = Pokemon.prototype.transformInto;
 Pokemon.prototype.transformInto = function (pokemon, effect) {
+  const movesBefore = this.moveSlots.map(s => [s.id, s.pp, s.maxpp]);
   const ok = origTransform.call(this, pokemon, effect);
-  ev(this.battle, {k: 'transform', mon: who(this), donor: who(pokemon), ok: Boolean(ok),
+  ev(this.battle, {k: 'transform', mon: who(this), donor: who(pokemon), ok: Boolean(ok), moves_before: movesBefore,
                    ability: this.ability, moves: this.moveSlots.map(s => [s.id, s.pp, s.maxpp])});
   return ok;
 };
@@ -129,18 +140,18 @@ function instrument(battle) {
   battle.runEvent = function (eventid, target, source, effect, relayVar, ...rest) {
     const out = runEvent(eventid, target, source, effect, relayVar, ...rest);
     if (eventid === 'DeductPP') {
-      const e = {k: 'pressure', holder: who(target), holder_ability: target ? target.ability : null, user: who(source),
-                 move: effect && effect.id, extra: out === true ? 0 : (out || 0)};
-      ev(battle, e);
-      if (mine(battle) && e.extra > 0) rec.pending.push({user: e.user, extra: e.extra, tseq: e.tseq});
+      ev(battle, {k: 'pressure', holder: who(target), holder_ability: target ? target.ability : null, user: who(source),
+                  move: effect && effect.id, extra: out === true ? 0 : (out || 0)});
     }
     return out;
   };
   const actions = battle.actions;
   const runMove = actions.runMove.bind(actions);
   actions.runMove = function (moveOrMoveName, pokemon, ...rest) {
-    ev(battle, {k: 'run', mon: who(pokemon), move: dex.moves.get(moveOrMoveName).id});
-    return runMove(moveOrMoveName, pokemon, ...rest);
+    const id = dex.moves.get(moveOrMoveName).id;
+    const a = open(battle, 'run', pokemon, id, null);
+    ev(battle, {k: 'run', mon: who(pokemon), move: id});
+    try { return runMove(moveOrMoveName, pokemon, ...rest); } finally { close(battle, a); }
   };
   const useMove = actions.useMove.bind(actions);
   actions.useMove = function (move, pokemon, options) {
@@ -148,8 +159,10 @@ function instrument(battle) {
     let src = options && options.sourceEffect;
     if (!src && battle.effect && battle.effect.id) src = battle.effect;
     if (src && ['instruct', 'custapberry'].includes(src.id)) src = null;
-    ev(battle, {k: 'use', mon: who(pokemon), move: dex.moves.get(move).id, source: src ? src.id : null});
-    return useMove(move, pokemon, options);
+    const id = dex.moves.get(move).id;
+    const a = open(battle, 'use', pokemon, id, src ? src.id : null);
+    ev(battle, {k: 'use', mon: who(pokemon), move: id, source: src ? src.id : null});
+    try { return useMove(move, pokemon, options); } finally { close(battle, a); }
   };
 }
 
@@ -234,7 +247,7 @@ function runJob(job) {
     for (const set of team) { const sp = dex.species.get(set.species); set.species = sp.name; set.name = sp.name; }
   }
   battle = new Battle({formatid: job.format, seed: job.seed, send});
-  rec = {battle, events: [], trace: [], logSeen: 0, step: null, pending: []};
+  rec = {battle, events: [], trace: [], logSeen: 0, step: null, stack: [], nextAid: 0};
   instrument(battle);
   battle.setPlayer('p1', {name: 'Us', team: job.p1});
   battle.setPlayer('p2', {name: 'Them', team: job.p2});
@@ -375,6 +388,32 @@ def stream(result: Mapping) -> list:
 
 class TraceError(ValueError):
     """A result whose ordered trace is missing or inconsistent with its log, events or requests."""
+
+
+def surcharge(result: Mapping, base: Mapping) -> dict:
+    """The Pressure consequence of the root action of a base payment (event schema v1, "Payment"). Within that root
+    action, every DeductPP event with extra > 0 is followed by a deduction of their summed extra by the same Pokemon;
+    those deductions are the surcharge. Returns {'paid': summed actual surcharge, 'holders': the holders' current
+    abilities, 'unmatched': surcharge DeductPP results with no matching deduction}."""
+    roots = {e['aid']: e['root'] for e in result['events'] if e['k'] == 'action'}
+    root = roots.get(base.get('action'))
+    out = {'paid': 0, 'holders': [], 'unmatched': 0}
+    if root is None:
+        return dict(out, unmatched=-1)
+    pending = []
+    for e in result['events']:
+        if roots.get(e.get('action')) != root or e['seq'] <= base['seq']:
+            continue
+        if e['k'] == 'pressure' and e['user'] == base['mon'] and e['extra'] > 0:
+            pending.append(e)
+        elif e['k'] == 'pay' and e['mon'] == base['mon'] and pending:
+            if e['amount'] != sum(p['extra'] for p in pending):
+                break
+            out['paid'] += e['paid']
+            out['holders'] += [p['holder_ability'] for p in pending]
+            pending = []
+    out['unmatched'] = len(pending)
+    return out
 
 
 def result_digest(result: Mapping) -> str:

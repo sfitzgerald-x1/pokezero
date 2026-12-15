@@ -105,19 +105,35 @@ class RealTraceTests(unittest.TestCase):
             if e['slot'] >= 0:
                 self.assertEqual(e['pp_before'] - e['pp_after'], e['paid'], e)
 
-    def test_the_pressure_charge_is_attributed_to_its_deductpp_event(self):
+    def test_every_event_carries_its_action_and_actions_nest(self):
         events = self.result['events']
-        by_tseq = {e['tseq']: e for e in events}
-        extra = [e for e in events if e['k'] == 'pay' and e['pressure']]
-        self.assertTrue(extra, 'the holder context must produce an attributed Pressure charge')
-        for e in extra:
-            sources = [by_tseq[t] for t in e['pressure']]
-            self.assertTrue(all(s['k'] == 'pressure' and s['holder_ability'] == 'pressure' for s in sources))
-            self.assertEqual(sum(s['extra'] for s in sources), e['amount'])
-            self.assertTrue(all(s['tseq'] < e['tseq'] for s in sources))
-        base = [e for e in events if e['k'] == 'pay' and not e['pressure']]
-        self.assertTrue(base, 'the base charge is a separate, unattributed deduction')
+        actions = {e['aid']: e for e in events if e['k'] == 'action'}
+        self.assertTrue(actions)
+        for e in events:
+            if e['k'] in ('pay', 'pressure'):
+                self.assertIn(e['action'], actions, e)
+        for a in actions.values():
+            if a['parent'] is not None:
+                self.assertEqual(a['root'], actions[a['parent']]['root'])
+        self.assertEqual(sorted(e['aid'] for e in events if e['k'] == 'action_end'), sorted(actions))
 
+    def test_the_pressure_surcharge_follows_its_deductpp_under_the_same_root_action(self):
+        from gpu_engine import a2_source_guard_sim as SIM_
+        events = self.result['events']
+        pays = [e for e in events if e['k'] == 'pay' and e['mon']['side'] == 'p1']
+        found = False
+        for base in pays:
+            sur = SIM_.surcharge(self.result, base)
+            if sur['paid']:
+                found = True
+                self.assertEqual(sur['unmatched'], 0)
+                self.assertTrue(all(h == 'pressure' for h in sur['holders']))
+        self.assertTrue(found, 'the holder context must produce a Pressure surcharge under the base payment\'s root action')
+
+    def test_transform_keeps_the_slots_it_replaced(self):
+        for e in self.result['events']:
+            if e['k'] == 'transform':
+                self.assertIn('moves_before', e)
 
 if __name__ == '__main__':
     unittest.main()

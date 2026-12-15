@@ -128,12 +128,16 @@ def run(role, move='MOVE'):
 
 
 def pay(role, move='MOVE', ctx=None, copied=False):
+    """A positive base payment: the simulator's deduction of role's move, paid >= 1, the slot's PP falling by exactly
+    the amount paid, copied or real as stated (a copied payment leaves the real base slot unchanged). With ctx, the
+    branch-specific Pressure consequence: 'pressure' requires an attributed extra charge of exactly 1 from a holder
+    whose current ability is Pressure, before role's next action or the next request; 'plain' requires none."""
     return ('pay', role, move, ctx, copied)
 
 
 def nopay(role, move='MOVE'):
-    """No PP payment by role for move in the turn of the next matched item: between the later of the previous match
-    and the last request before the next match, and the next match."""
+    """No PP payment by role for move anywhere in the action window of the next matched item: from the last p1
+    request before the previous match (the request the action answers) to the next match."""
     return ('nopay', role, move)
 
 
@@ -162,7 +166,7 @@ def req(**cond):
     return ('request', cond)
 
 
-NOREQ = ('noreq',)
+NOREQ = ('noreq',)   # no p1 request from here until the next request step matches (one contiguous window)
 
 
 @dataclass
@@ -220,7 +224,7 @@ def _copied_dying_turn(r):
 
 
 def _paid_then_faint(ctx, holder='OURS'):
-    return [run(holder), pay(holder, ctx=ctx), NOREQ, faint(holder)]
+    return [run(holder), pay(holder, ctx=ctx), NOREQ, faint(holder), req()]
 
 
 # ------------------------------------------------------------------------------------------------ the scripts
@@ -688,6 +692,12 @@ def _match(item, step, job, result, roles):
             return False
         if bool(e['copied']) != bool(copied):
             return False
+        if not e.get('paid') or e['paid'] < 1:
+            return False
+        if e.get('slot', -1) < 0 or e.get('pp_before') is None or e['pp_before'] - e['pp_after'] != e['paid']:
+            return False
+        if copied and e.get('base_slot', -1) >= 0 and e.get('base_before') != e.get('base_after'):
+            return False
         if ctx == 'pressure' and e['foe_ability'] != 'pressure':
             return False
         if ctx == 'plain' and e['foe_ability'] == 'pressure':
@@ -713,10 +723,15 @@ def reach(script: Script, job: Mapping, result: Mapping, rows_by_vid: Mapping) -
     roles = named_roles(job, result)
     steps = script.reach(r)
     items = SIM.stream(result)
-    at, positions, guard_noreq, guard_nopay = 0, [], False, []
+    real = [s for s in steps if s != NOREQ and s[0] != 'nopay']
+    if any(s[0] == 'pay' for s in real) and real[-1][0] != 'request':
+        # a payment counts only with a later owner observation at which it must be reconstructed
+        return {'reached': False, 'failed_step': len(steps) - 1, 'step': 'no reconstruction request after the payment',
+                'positions': []}
+    at, positions, noreq_from, guard_nopay = 0, [], None, []
     for n, step in enumerate(steps):
         if step == NOREQ:
-            guard_noreq = True
+            noreq_from = at          # one contiguous window, closed only by the next request step
             continue
         if step[0] == 'nopay':
             guard_nopay.append(step)
@@ -726,16 +741,28 @@ def reach(script: Script, job: Mapping, result: Mapping, rows_by_vid: Mapping) -
             at += 1
         if at >= len(items):
             return {'reached': False, 'failed_step': n, 'step': repr(step), 'positions': positions}
-        between = items[start:at]
-        if guard_noreq and any(k == 'request' for k, _ in between):
+        if noreq_from is not None and any(k == 'request' for k, _ in items[noreq_from:at]):
             return {'reached': False, 'failed_step': n, 'step': 'request before ' + repr(step), 'positions': positions}
-        last_req = max((j for j, (k, _) in enumerate(between) if k == 'request'), default=-1)
-        for np_ in guard_nopay:
-            want = _canon(_move_of(np_[2], job))
-            if any(k == 'event' and d['k'] == 'pay' and _mon_is(d['mon'], roles, np_[1]) and d['move'] == want
-                   for k, d in between[last_req + 1:]):
-                return {'reached': False, 'failed_step': n, 'step': 'payment before ' + repr(step), 'positions': positions}
-        guard_noreq, guard_nopay = False, []
+        if step[0] == 'request':
+            noreq_from = None
+        if guard_nopay:
+            # the whole action window: from the request the previous action answered
+            anchor = positions[-1] if positions else start
+            window_start = max((j for j in range(anchor + 1) if items[j][0] == 'request'), default=0)
+            for np_ in guard_nopay:
+                want = _canon(_move_of(np_[2], job))
+                if any(k == 'event' and d['k'] == 'pay' and _mon_is(d['mon'], roles, np_[1]) and d['move'] == want
+                       for k, d in items[window_start:at]):
+                    return {'reached': False, 'failed_step': n, 'step': 'payment in the window of ' + repr(step),
+                            'positions': positions}
+        guard_nopay = []
+        if step[0] == 'pay' and step[3] in ('pressure', 'plain'):
+            # the expected surcharge of this branch (event schema v1): exactly 1 from Pressure holders, or none
+            sur = SIM.surcharge(result, items[at][1])
+            want = 1 if step[3] == 'pressure' else 0
+            if sur['unmatched'] or sur['paid'] != want or any(h != 'pressure' for h in sur['holders']):
+                return {'reached': False, 'failed_step': n, 'positions': positions,
+                        'step': f'Pressure consequence {sur} for {step!r}'}
         positions.append(at)
         at += 1
     return {'reached': True, 'failed_step': None, 'positions': positions}
