@@ -7,10 +7,10 @@ on that part. Until then, each copy's own statements are read from its source (b
 evaluated on the engine's states at each boundary of the truth table. Every input is what production
 passes; in particular the encoder gets the raw transition.action_mask, never one masked by the law.
 
-One genuine discrepancy is recorded rather than hidden. The device observation's request kind reports
-MOVE (3), not WAIT (1), for the waiting seat at a one-sided replacement or a Baton pause, because the
-raw mask gives that live, non-forced seat its moves. The change that resolves it moves the request kind
-onto seat_requests (waiting seats encode as WAIT) in the suspended-replacement part.
+One behaviour is recorded here rather than hidden. The device observation's request kind reports MOVE (3)
+for the waiting seat at a one-sided replacement or a Baton pause, because the raw mask gives that live,
+non-forced seat its moves. The agreed design keeps that: the suspended-replacement part encodes WAIT (1)
+only for a seat suspended behind a queued replacement, and an ordinary waiting seat keeps MOVE.
 
 The fifth row of the truth table, a replacement suspended behind a hazard knock-out, has no state on this
 engine (suspended_replacement is None), so it is unreachable here.
@@ -156,11 +156,10 @@ class PendingCopyTests(unittest.TestCase):
                     self.assertEqual(kind, 3)
 
     def test_device_observation_reports_move_for_a_waiting_seat_today(self):
-        """PENDING on the suspended-replacement part: the waiting seat encodes MOVE (3), not WAIT (1).
+        """An ordinary waiting seat encodes MOVE (3), today and under the agreed design.
 
-        The raw production mask gives a live, non-forced seat its moves, so the copy's `any(mask)` test
-        does not see the wait. Moving the request kind onto seat_requests resolves it; this test then
-        changes to expect 1.
+        The raw production mask gives a live, non-forced seat its moves. The suspended-replacement part encodes
+        WAIT (1) only for a seat suspended behind a queued replacement; an ordinary waiting seat keeps MOVE.
         """
         if self.migrated(*('gpu_engine/engine_device_observation.py',)):
             return
