@@ -8,6 +8,7 @@ import copy
 import unittest
 
 from gpu_engine import a2_source_guard_scripts as S
+from gpu_engine import a2_source_guard_sim as SIM
 
 B1_SCRIPTS = (
     'PRESSURE_FOE_HOLDER', 'PRESSURE_FOE_NONHOLDER',
@@ -674,6 +675,7 @@ class StruggleTests(unittest.TestCase):
             tb.request()
             for idx, mv in enumerate(ROWS['venomoth']['moves']):
                 tb.turn, tb.step = idx + 1, idx
+                tb.choice('p1', f'move {idx + 1}')            # the script's literal command for this step
                 tb.run_and_pay('OURS', mv, foe_role='FOE', foe_ability='pressure', surcharge=1,
                                slot=idx, pp_before=1, base_before=1, bounded_surcharge_paid=0, add_choice=False)
                 if idx < 3:
@@ -743,9 +745,11 @@ class ExtraNearMissAndReentryTests(unittest.TestCase):
         self.assertFalse(_reach('PRESSURE_FOE_HOLDER', tb)['reached'])
 
     def test_near_miss_wrong_choice_slot_binding(self):
+        # A choice whose slot disagrees with its trace command is a trace inconsistency: refused, never reached.
         tb = _simple_paid_faint('PRESSURE_FOE_HOLDER', 'venomoth', 'suicune', 'psychic', surcharge=1)
         tb.choices[0]['slot'] = 2
-        self.assertFalse(_reach('PRESSURE_FOE_HOLDER', tb)['reached'])
+        with self.assertRaises(SIM.TraceError):
+            _reach('PRESSURE_FOE_HOLDER', tb)
 
     def test_near_miss_missing_reconstruction_request(self):
         tb = TraceBuilder({'OURS': 'venomoth', 'FOE': 'suicune'}, move='psychic')

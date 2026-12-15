@@ -153,6 +153,33 @@ def _synthetic_result(job: dict, *, reached: bool = True, wait_only_post: bool =
         boundaries = [{'at': 0, 'line': 0, 'raw_line': 0, 'request': req0, 'truth': t0}]
 
     trace = _build_trace(events, log, boundaries)
+    # The commands the job declares, each executed once: an indexed selection for a use token (from the member of that
+    # side carrying the move, the move holder first), the literal otherwise. They follow the first request.
+    sets_by_side = {'p1': p1_sets, 'p2': p2_sets}
+    order = sorted((job.get('roles') or {}).items(), key=lambda kv: kv[0] != holder_role)
+    commands, choices = [], []
+    for n, step in enumerate(job.get('steps') or ()):
+        for side in ('p1', 'p2'):
+            token = step.get(side)
+            if token is None:
+                continue
+            member = None
+            if str(token).startswith('use '):
+                mv = str(token)[4:]
+                member = next((spec['index'] for _, spec in order if spec['side'] == side
+                               and mv in sets_by_side[side][spec['index']]['moves']), None)
+            if member is None:
+                commands.append({'kind': 'choice', 'side': side, 'choice': str(token), 'choice_index': None, 'turn': 1, 'step': n})
+                continue
+            moves = sets_by_side[side][member]['moves']
+            commands.append({'kind': 'choice', 'side': side, 'choice': f'move {moves.index(mv) + 1}',
+                             'choice_index': len(choices), 'turn': 1, 'step': n})
+            choices.append({'step': n, 'side': side, 'mon': sets_by_side[side][member]['name'], 'token': str(token),
+                            'slot': moves.index(mv), 'move': mv, 'copied': False})
+    first = next((i for i, e in enumerate(trace) if e['kind'] == 'request'), len(trace) - 1) + 1
+    trace[first:first] = commands
+    for n, e in enumerate(trace):
+        e['seq'] = n
     for b_idx, b in enumerate(boundaries):
         b['tseq'] = next(e['seq'] for e in trace if e['kind'] == 'request' and e['boundary'] == b_idx)
     for e_idx, ev in enumerate(events):
@@ -165,7 +192,7 @@ def _synthetic_result(job: dict, *, reached: bool = True, wait_only_post: bool =
         'lines': list(log),
         'raw_lines': raw_lines,
         'boundaries': boundaries,
-        'choices': [{'step': 0, 'side': 'p1', 'mon': ours_name, 'slot': slot, 'move': move, 'copied': False}],
+        'choices': choices,
         'errors': [],
         'events': events,
         'trace': trace,

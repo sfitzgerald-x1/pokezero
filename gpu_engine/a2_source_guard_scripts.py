@@ -2300,7 +2300,11 @@ def binding(job: Mapping, result: Mapping, rows_by_vid: Mapping) -> list:
 # positively. Any shortfall refuses REFUSE_ASSIGNMENT_BINDING with structured details; a scripted suffix the driver never
 # reached is "not reached", never corrupt evidence and never REACHED credit.
 ASSIGNMENT_BINDING = 'REFUSE_ASSIGNMENT_BINDING'
-_ROLE_ORDER = (('p1', ('OURS', 'OURS2'), P1_BENCH), ('p2', ('FOE', 'FOE2'), P2_BENCH))
+
+
+def _role_order():
+    """(side, roles, bench pool) in team order, read at call time (the benches are module data)."""
+    return (('p1', ('OURS', 'OURS2'), P1_BENCH), ('p2', ('FOE', 'FOE2'), P2_BENCH))
 _FORCED_REQUEST_MOVES = frozenset(('recharge', 'struggle'))
 
 
@@ -2333,7 +2337,7 @@ def rebuild_job_identity(script: Script, assignment: Sequence[tuple], rows_by_vi
     pick.setdefault('FOE2', FOE2_DEFAULT)
     species = lambda vid: _sid(rows_by_vid[vid]['display'])   # noqa: E731
     roles, bench = {}, []
-    for side, side_roles, pool in _ROLE_ORDER:
+    for side, side_roles, pool in _role_order():
         present = [r for r in side_roles if r in pick]
         held = {species(pick[r]) for r in present if r in fixed}
         for r in present:
@@ -2505,7 +2509,7 @@ def command_binding(script: Script, rebuilt: Mapping, expected: Mapping, result:
                     slot = row_moves.index(move) if move in row_moves else None
                 observed = {'member': c.get('mon'), 'move': c.get('move'), 'slot': c.get('slot'), 'copied': bool(c.get('copied'))}
                 expect = {'member': member, 'move': move, 'slot': slot, 'copied': roster is not None}
-                if active.get(side) != member or observed != expect:
+                if (active.get(side) is not None and active.get(side) != member) or observed != expect:
                     problems.append(_problem('command_mismatch', **where, role=role, expected=expect, observed=observed,
                                              active=active.get(side)))
                 continue
@@ -2573,7 +2577,7 @@ def assignment_binding(script: Script, assignment: Sequence[tuple], job: Mapping
             problems.append(_problem('assignment_mismatch', field=k, expected=mine[k], observed=theirs[k]))
     if job.get('steps') != steps:
         problems.append(_problem('assignment_mismatch', field='steps', detail='the job steps are not the steps the assignment determines'))
-    for side, side_roles, _ in _ROLE_ORDER:
+    for side, side_roles, _ in _role_order():
         team = job.get(side) or []
         for spec in [s for r, s in rebuilt['roles'].items() if s['side'] == side] + [b for b in rebuilt['bench'] if b['side'] == side]:
             row = rows_by_vid[spec['variant_id']]
