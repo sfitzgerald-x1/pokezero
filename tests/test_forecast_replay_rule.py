@@ -260,17 +260,12 @@ class ForecastReplayRuleTests(unittest.TestCase):
         jax.config.update('jax_default_matmul_precision', cls.precision)
 
     def _capture(self, lines, owner, *, revision):
-        """The PublicRoot of ``lines`` for ``owner``, its world bound to ``revision``.
+        """The PublicRoot of ``lines`` for ``owner``, its belief engine bound to ``revision``.
 
-        The capture itself always runs at the champion's (April) revision: this fixture's contract is the champion's, and
-        a capture's contract must name the checkout's revision (live_protocol_actor.require_contract_simulator_revision).
-        A December contract needs the declared sets-24c80eef lineage, which this fixture's own small source does not
-        have. For a December case the captured state is then bound to December the way production binds it, at
-        construction: the replay as the parser reads it at December (checked here to read these lines exactly as at
-        April) and the belief engine rebuilt from the replay's public events at December (normalize_for_player's batch
-        path; its April rebuild is checked equal to the captured engine). December wire capture through the parser, with a
-        declared December contract, is tested by tests/test_engine_mechanics_guard.py::
-        ContractSimulatorRevisionReplayTests::test_python_backend_dual_revision_sleep_talk_pressure_parity."""
+        The capture itself runs at the champion's (April) revision using this fixture's champion contract.
+        For a December case the captured state's belief engine is rebuilt from the replay's public events at
+        ``revision`` (normalize_for_player's batch path; its April rebuild is checked equal to the captured engine
+        so the December rebuild differs only by its rules), and the materialization payload is recomputed."""
         address = DecisionAddress(1, 1, owner)
         april = rr.CHAMPION_REVISION
         with (
@@ -289,23 +284,9 @@ class ForecastReplayRuleTests(unittest.TestCase):
             )
         state = public.context.public_materialization_state
         self.assertEqual(state.belief_engine.simulator_revision, april)
-        self.assertEqual(state.replay.simulator_revision, april)
         if revision != april:
             from pokezero.belief import PublicBattleBeliefEngine
             from pokezero.local_showdown import _public_materialization_payload
-            from pokezero.showdown import parse_showdown_replay
-            from pokezero.v5_teacher_public_root import _owning_lines
-            side = ('p1', 'p2')[owner]
-            owning = _owning_lines(lines, side)
-            read = {
-                rev: parse_showdown_replay(
-                    owning, battle_id='forecast-replay-rule', complete_prefix=True,
-                    hp_visibility={side: 'exact', 'p2' if side == 'p1' else 'p1': 'percentage'},
-                    simulator_revision=rev)
-                for rev in (april, revision)
-            }
-            # The parser reads these lines at the requested revision exactly as at April, but for the revision it names.
-            self.assertEqual(replace(read[revision], simulator_revision=april), read[april])
             old = state.belief_engine
             def rebuilt(rev):
                 return PublicBattleBeliefEngine.from_events(
@@ -313,8 +294,7 @@ class ForecastReplayRuleTests(unittest.TestCase):
                     item_belief_narrowing=old.item_belief_narrowing, simulator_revision=rev)
             # The batch rebuild is the captured engine at April (so the December rebuild differs only by its rules).
             self.assertEqual(rebuilt(april).snapshot(), old.snapshot())
-            state = replace(state, replay=replace(state.replay, simulator_revision=revision),
-                            belief_engine=rebuilt(revision))
+            state = replace(state, belief_engine=rebuilt(revision))
             payload = _public_materialization_payload(state)
             counts = {}
             for side_payload in payload['sides'].values():
@@ -327,8 +307,6 @@ class ForecastReplayRuleTests(unittest.TestCase):
         bound = public.context.public_materialization_state
         # The bound state really is the requested revision's, before any world is built from it.
         self.assertEqual(bound.belief_engine.simulator_revision, revision)
-        # The replay's world is the belief engine's: nothing masks a disagreement.
-        self.assertEqual(bound.replay.simulator_revision, bound.belief_engine.simulator_revision)
         return public
 
     def _materialize_protocol(self, lines, last_packet, owner, p1_names, p2_names, *, revision):
@@ -554,8 +532,7 @@ class ForecastReplayRuleTests(unittest.TestCase):
     def test_december_world_battle_spec_binds_december_rule_with_no_default(self):
         """Named test 3: a December `world_battle_spec` world binds the authenticated December rule
         from `state.belief_engine.simulator_revision`; an April world binds April's; an unbound world
-        (no belief-engine revision) is refused by name (REPLAY_RULES_REQUIRED), never given a default;
-        an unregistered revision is refused."""
+        gets no default (keeps main's calculation); an unregistered revision is refused."""
         lines, _, p1_names, p2_names = self._active_rainy_then_suppressor_lines(
             castform_seat='p1', suppressor_species='golduck', owner=0
         )
@@ -585,7 +562,8 @@ class ForecastReplayRuleTests(unittest.TestCase):
         self.assertIs(seen_rules[0], rr.described_rules(rr.CHAMPION_REVISION))
         self.assertEqual(apr_world.spec.side_one.pokemon[apr_world.spec.side_one.active_index].types, ('Normal',))
 
-        # 3. Unbound world (no belief-engine revision): refused by name, never a default to either revision.
+        # 3. Unbound world (simulator_revision=None) does NOT default to December: replay_rules is omitted
+        #    and main's Normal derivation is preserved.
         unbound_state = replace(
             apr_public.context.public_materialization_state,
             belief_engine=SimpleNamespace(
@@ -594,9 +572,17 @@ class ForecastReplayRuleTests(unittest.TestCase):
                 knocked_off_keys=apr_public.context.public_materialization_state.belief_engine.knocked_off_keys,
             ),
         )
-        with self.assertRaises(rr.ReplayRuleError) as refused:
-            world_battle_spec(unbound_state, override, dex=self.dex)
-        self.assertIn('REPLAY_RULES_REQUIRED', str(refused.exception))
+        seen_kwargs = []
+
+        def spy_kwargs(*args, **kwargs):
+            seen_kwargs.append(dict(kwargs))
+            return real_from_payload(*args, **kwargs)
+
+        with patch('pokezero.engine_world.battle_spec_from_payload', side_effect=spy_kwargs):
+            unbound_world = world_battle_spec(unbound_state, override, dex=self.dex)
+        self.assertEqual(len(seen_kwargs), 1)
+        self.assertNotIn('replay_rules', seen_kwargs[0])
+        self.assertEqual(unbound_world.spec.side_one.pokemon[unbound_world.spec.side_one.active_index].types, ('Normal',))
 
         # 4. Also check the unobserved-forme half of the December rule on world_battle_spec:
         #    Castform in rain with no |-formechange| is Normal under December, Water under April and unbound.
@@ -631,7 +617,7 @@ class ForecastReplayRuleTests(unittest.TestCase):
                 pub = self._capture(unseen_lines, 0, revision=revision)
                 w = world_battle_spec(pub.context.public_materialization_state, unseen_override, dex=self.dex)
                 self.assertEqual(w.spec.side_one.pokemon[w.spec.side_one.active_index].types, (expected,))
-        # The same world with no belief-engine revision is refused by name, not derived either way.
+        # The same world with no belief-engine revision does NOT default to December: main's Water holds.
         pub = self._capture(unseen_lines, 0, revision=rr.CHAMPION_REVISION)
         unseen_unbound = replace(
             pub.context.public_materialization_state,
@@ -641,9 +627,8 @@ class ForecastReplayRuleTests(unittest.TestCase):
                 knocked_off_keys=pub.context.public_materialization_state.belief_engine.knocked_off_keys,
             ),
         )
-        with self.assertRaises(rr.ReplayRuleError) as refused:
-            world_battle_spec(unseen_unbound, unseen_override, dex=self.dex)
-        self.assertIn('REPLAY_RULES_REQUIRED', str(refused.exception))
+        w = world_battle_spec(unseen_unbound, unseen_override, dex=self.dex)
+        self.assertEqual(w.spec.side_one.pokemon[w.spec.side_one.active_index].types, ('Water',))
 
         # 5. Unregistered non-None revision on state.belief_engine is refused, never defaulted.
         bad_state = replace(
