@@ -161,6 +161,14 @@ class PhazingObservationControlTests(unittest.TestCase):
     not vacuous: on those keys it differs from at least one coincident case (the first), so a constant runner or
     extractor cannot pass both the cases and the control."""
 
+    def test_the_registered_observation_selects_the_single_recording_control(self):
+        binding = W._BINDINGS[('observation', 'phazing_switch_in', 'part3.phazing_switch_in.consequences')]
+        keys, control, control_sha256 = binding.meta
+        self.assertEqual(keys, PHAZING_KEYS)
+        self.assertEqual((control, control_sha256), PHAZING_OBSERVATION_CONTROL)
+        self.assertNotIn(control, [name for name, _ in PHAZING_CASES])
+        self.assertNotIn('records', W.load_scenario(control, control_sha256))
+
     def test_the_control_is_a_december_phazing_recording_with_every_key(self):
         control = W.load_scenario(*PHAZING_OBSERVATION_CONTROL)
         self.assertEqual(control['field'], 'phazing_switch_in')
