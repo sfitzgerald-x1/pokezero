@@ -348,12 +348,6 @@ def catalog_rules(catalog):
                 or catalog.self_moves.moves.device.rules is not rules):
             raise replay_rules_device.ReplayRuleError(
                 'catalog alias self_moves.moves.device.rules does not hold the admitted rules')
-    if 'rules' in public_sleep.SleepTables._fields:
-        if (catalog.sleep.rules is not rules
-                or catalog.context.sleep is not catalog.sleep
-                or catalog.context.sleep.rules is not rules):
-            raise replay_rules_device.ReplayRuleError(
-                'catalog sleep rule aliases do not hold the admitted rules')
     return rules
 
 
@@ -363,9 +357,7 @@ replay_rules_device._register_catalog_type(
     (('moves', 'device', 'rules'),
      ('tendency', 'moves', 'device', 'rules'),
      ('context', 'moves', 'rules'),
-     ('features', 'move_tables', 'rules'))
-    + ((('sleep', 'rules'), ('context', 'sleep', 'rules'))
-       if 'rules' in public_sleep.SleepTables._fields else ()),
+     ('features', 'move_tables', 'rules')),
 )
 
 
