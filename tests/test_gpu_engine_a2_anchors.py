@@ -144,10 +144,10 @@ def failed_readers(rows, anchor):
 # ---------------------------------------------------------------------------------------------------------------
 
 class ImportIndependenceTests(unittest.TestCase):
-    ALLOWED = {'re', 'struct', 'json', 'typing', 'a2_records', 'a2_applicability', 'argparse', 'gzip', 'sys'}   # the last three: the offline CLI
+    ALLOWED = {'re', 'math', 'struct', 'json', 'typing', 'a2_records', 'a2_applicability', 'a2_applicability_v2', 'argparse', 'gzip', 'sys'}   # the last three: the offline CLI
 
     def test_modules_import_no_fold_hook_encoder_or_engine(self):
-        for name in ('a2_anchors', 'a2_applicability'):
+        for name in ('a2_anchors', 'a2_applicability', 'a2_applicability_v2'):
             tree = ast.parse((ROOT / 'gpu_engine' / f'{name}.py').read_text())
             imported = set()
             for node in ast.walk(tree):
@@ -162,7 +162,7 @@ class ImportIndependenceTests(unittest.TestCase):
                 'print(json.dumps(sorted(m for m in sys.modules if m.startswith(("gpu_engine", "pokezero", "jax", "numpy")))))')
         out = subprocess.run([sys.executable, '-c', code], cwd=ROOT, capture_output=True, text=True, check=True).stdout
         self.assertEqual(json.loads(out), ['gpu_engine', 'gpu_engine.a2_anchors', 'gpu_engine.a2_applicability',
-                                           'gpu_engine.a2_records'])
+                                           'gpu_engine.a2_applicability_v2', 'gpu_engine.a2_records'])
 
 
 # ---------------------------------------------------------------------------------------------------------------

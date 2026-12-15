@@ -3,8 +3,11 @@
 Every reader view, simulator anchor, ownership row and evaluator uses these types. This module imports no fold, hook,
 encoder or simulator module, so anchors and evaluators can import it without importing a reader.
 
-Schema version 1.3 (1.1: ActiveFacts, PublicFacts.active; step = the request decided at the boundary;
-1.2: PublicFacts.sleep_clause; 1.3: opponent belief and set-posterior facts on MonFacts).
+Schema version 1.4 (1.1: ActiveFacts, PublicFacts.active; step = the request decided at the boundary;
+1.2: PublicFacts.sleep_clause; 1.3: opponent belief and set-posterior facts on MonFacts;
+1.4: typed view/carry facts: MonFacts.move_buckets (all 16 raw move buckets with exact binary validity),
+MonFacts.status_token (emitted CATEGORY_SECONDARY id and label), MonFacts.token, MonFacts.token_ambiguous,
+MonFacts.carry_present; ActiveFacts.token_ambiguous; PublicFacts.kind ('view' | 'carry')).
 
 Readers:
 - D: the device training path, the same callables the training collectors call;
@@ -31,6 +34,7 @@ CLASSES = ('COMPARED', 'OWNERSHIP_DIFF', 'W_REFUSED', 'P_REFUSED', 'D_ERROR',
 DEV_KINDS = ('done', 'no_legal', 'forced', 'ordinary')
 # Simulator request kind, derived from the seat's request alone.
 SIM_KINDS = ('none', 'wait', 'force_switch', 'active')
+FACT_KINDS = ('view', 'carry')
 
 
 class MonFacts(NamedTuple):       # ONE reader's public view of ONE Pokemon, by the OBSERVER seat
@@ -46,7 +50,7 @@ class MonFacts(NamedTuple):       # ONE reader's public view of ONE Pokemon, by 
     knocked_mark: object          # the reader's knocked-off mark (bool), None if the reader keeps none
     sleep_raw: tuple              # (sleep_turns:int, skipped:int, rest:bool, pending:int) carry-level counters
     sleep_cols: tuple             # (SLEEP_TURNS, REST_SLEEP, WAKE_KNOWN) model column values (float)
-    status: str                   # '', 'slp', 'par', ...
+    status: str                   # retained carry status: '', 'slp', 'par', ... (never overwritten by request)
     # 1.3, filled for OPPONENT Pokemon (None elsewhere); lanes are the catalog's source-order variant lanes:
     belief_hard: object = None    # sorted tuple of lanes set in the raw hard mask
     visible_hard: object = None   # the same, from the visible cached copy
@@ -55,7 +59,13 @@ class MonFacts(NamedTuple):       # ONE reader's public view of ONE Pokemon, by 
     visible_pin: object = None    # {'active': bool, 'lanes': tuple}
     belief_conflicts: object = None  # int
     law_posterior: object = None  # {'token', 'support', 'weights', 'prior', 'prior_valid_count', 'support_count',
-                                  #  'conflict', 'reason'} from the set-posterior tail token of this Pokemon
+                                  #  'conflict', 'reason'} from the set-posterior tail token of this Pokemon (D/W only)
+    # 1.4, typed view/carry facts:
+    move_buckets: object = None   # 16-tuple of {'category': int, 'label': str, 'raw_valid': float, 'fraction': float}, or None
+    status_token: object = None   # {'id': int, 'label': str} decoded from CATEGORY_SECONDARY, or None when no view
+    token: object = None          # unique matched token index in view, or None
+    token_ambiguous: bool = False # True on 1-to-many or many-to-1 token<->physical mapping ambiguity (FAIL fact)
+    carry_present: bool = True    # True when this MonFacts comes from the reader's retained carry; False for view-only unseen own bench
 
 
 class ActiveFacts(NamedTuple):    # ONE reader's view of ONE side's ACTIVE Pokemon, by the OBSERVER seat
@@ -63,10 +73,11 @@ class ActiveFacts(NamedTuple):    # ONE reader's view of ONE side's ACTIVE Pokem
     types: tuple                  # (TYPE_1, TYPE_2) categories decoded to type toids; '' where unwritten ('fire', '')
     volatiles: tuple              # sorted public volatile names on the reader's carry
     encore_elapsed: object        # the carry's Encore turns so far; None if the reader keeps none
-    legal: tuple                  # OBSERVER'S OWN SIDE ONLY: sorted 'move:<id>' / 'switch:<species>' from the emitted
-                                  # legal_action_mask; () on the opponent side
+    legal: tuple                  # OBSERVER'S OWN SIDE ONLY: sorted 'move:<id>' / 'switch:<species>' decoded from the reader's
+                                  # own emitted action tokens, legal_action_mask and switch_targets; () on opponent side
     encore_col: object = None     # the ENCORE_TURNS numeric on that token (float), None if not written
     carry_types: object = None    # the carry's live types as a toid pair, None if not kept
+    token_ambiguous: bool = False # True if multiple tokens on this side had ACTIVE > 0 (FAIL fact)
 
 
 class PublicFacts(NamedTuple):    # one reader, one observer seat, at one boundary
@@ -81,6 +92,8 @@ class PublicFacts(NamedTuple):    # one reader, one observer seat, at one bounda
                                   # holder = the reader's holder for inducing side 1-s, mapped to side s's STABLE
                                   # physical index, or -1; victims = six bools indexed by side s's stable physical
                                   # index, True where the reader's victim flag is set (a2_facts.sleep_clause: rules)
+    kind: str = 'view'            # 'view' when this seat emitted a view (PR), 'carry' when carry-only (PW/NT/NS)
+
 
 class Boundary(NamedTuple):       # one request boundary of one game (bridge pair or witness case)
     source: str                   # 'bridge' | 'witness'
