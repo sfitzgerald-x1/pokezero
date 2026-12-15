@@ -1,0 +1,5 @@
+{
+ "schema": "pokezero.a2.source_guard_carry_forward.v1",
+ "enrolment_table": "tests/replay_rule_enrolment.py",
+ "allowed_new_tests": []
+}

@@ -1,118 +1,134 @@
-"""Decide whether a qualifying source-guard run counts for a frozen tree.
+"""Decide whether a qualifying source-guard run on a candidate commit carries forward to a frozen commit.
 
-A run counts for the frozen tree when every path the run executed or bound is byte-identical in both trees, and
-every other difference is either a test file ADDED under tests/ or a named enrolment table that only GAINS lines.
-Anything else refuses by name.
+Terms (the carry-forward ruling):
+- the candidate is an ancestor of the frozen commit, and both are exact commit ids;
+- Git tree entries (path, mode, type, object id) are compared, never file digests alone;
+- outside tests/ nothing differs;
+- under tests/ the only permitted differences are (1) NEW regular files named in the policy's ``allowed_new_tests``,
+  each a ``tests/test_*.py`` file, and (2) the policy's exact enrolment table, changed by added lines only, every
+  existing line unchanged and in order;
+- refused: deletions, renames (a deletion plus an addition), modified existing files, mode or type changes,
+  symlinks, submodules, helpers, package initializers and any fixture.
+Every permitted delta is recorded with its old and new object ids.
 
-    python scripts/a2_source_guard_tree_diff.py --repo . --run-commit RUN --frozen-commit FROZEN \\
-        --guard guard.json [--enrolment-path PATH ...] [--out verdict.json]
+The policy file (gpu_engine/a2_source_guard_carry_forward.json) and this script are bound into the qualifying run's
+identity before the run, so the verifier and its exceptions are frozen with it.
 
-The bound paths are the run's observed import closure (``import_closure.paths`` in guard.json), the guard's mandatory
-reader and checker modules and its mandatory inputs. Both commits are read from git; nothing is checked out.
-Standard library only.
+    python scripts/a2_source_guard_tree_diff.py --repo . --candidate CANDIDATE --frozen FROZEN [--out verdict.json]
+
+Standard library only. Exit 0 when the run carries forward, 2 when it does not.
 """
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
+import re
 import subprocess
 import sys
+from fnmatch import fnmatch
 from pathlib import Path
-from typing import Iterable, Mapping, Sequence
+from typing import Mapping, Sequence
 
-SCHEMA = 'pokezero.a2.source_guard_tree_diff.v1'
+SCHEMA = 'pokezero.a2.source_guard_tree_diff.v2'
+POLICY = Path(__file__).resolve().parents[1] / 'gpu_engine' / 'a2_source_guard_carry_forward.json'
+POLICY_SCHEMA = 'pokezero.a2.source_guard_carry_forward.v1'
+_HEX40 = re.compile(r'[0-9a-f]{40}')
+REGULAR = ('100644', '100755')
 
 
-def _git(repo: str, *args: str) -> str:
-    return subprocess.run(['git', '-C', repo, *args], check=True, capture_output=True, text=True).stdout
+def _git(repo: str, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    return subprocess.run(['git', '-C', repo, *args], check=check, capture_output=True, text=True)
 
 
-def tree_listing(repo: str, commit: str) -> dict[str, str]:
-    """path -> blob sha1 for every file in the commit's tree."""
+def tree_entries(repo: str, commit: str) -> dict[str, tuple[str, str, str]]:
+    """path -> (mode, type, object id) for every entry of the commit's full tree (blobs, symlinks, submodules)."""
     out = {}
-    for line in _git(repo, 'ls-tree', '-r', '--full-tree', commit).splitlines():
+    for line in _git(repo, 'ls-tree', '-r', '--full-tree', commit).stdout.splitlines():
         meta, path = line.split('\t', 1)
-        _, kind, sha = meta.split()
-        if kind == 'blob':
-            out[path] = sha
+        mode, kind, oid = meta.split()
+        out[path] = (mode, kind, oid)
     return out
 
 
-def bound_paths(guard: Mapping) -> set[str]:
-    """Every repository path the run executed (its observed import closure) or bound (mandatory modules and inputs)."""
-    from gpu_engine import a2_source_guard_run as R   # the run's own rosters, never a copy
-    closure = (guard.get('import_closure') or {}).get('paths')
-    if not isinstance(closure, Mapping) or not closure:
-        raise ValueError('guard.json has no import_closure.paths: the run did not record what it executed')
-    return set(closure) | set(R.MANDATORY_READERS.values()) | set(R.MANDATORY_CHECKER.values()) | set(R.MANDATORY_INPUTS)
+def load_policy(path: Path = POLICY) -> dict:
+    policy = json.loads(Path(path).read_text())
+    if policy.get('schema') != POLICY_SCHEMA:
+        raise ValueError(f'carry-forward policy schema {policy.get("schema")!r}')
+    table = policy.get('enrolment_table')
+    allowed = policy.get('allowed_new_tests')
+    if not isinstance(table, str) or not table.startswith('tests/') or not isinstance(allowed, list):
+        raise ValueError('carry-forward policy needs enrolment_table under tests/ and an allowed_new_tests list')
+    for p in allowed:
+        if not (isinstance(p, str) and p.startswith('tests/') and fnmatch(Path(p).name, 'test_*.py')
+                and '/fixtures/' not in p and Path(p).name != '__init__.py'):
+            raise ValueError(f'allowed new test {p!r} is not a tests/**/test_*.py file outside fixtures')
+    return policy
 
 
-def only_added_lines(repo: str, frozen: str, run: str, path: str) -> bool:
-    """True when the file in ``frozen`` is the file in ``run`` with lines only added (no line removed or changed)."""
-    diff = _git(repo, 'diff', '--unified=0', '--no-color', run, frozen, '--', path)
-    for line in diff.splitlines():
-        if line.startswith('---') or line.startswith('+++'):
-            continue
-        if line.startswith('-'):
-            return False
-    return True
+def additive_only(repo: str, candidate: str, frozen: str, path: str) -> bool:
+    """True when the frozen file is the candidate file with lines only added: every candidate line kept, in order."""
+    old = _git(repo, 'show', f'{candidate}:{path}').stdout.splitlines()
+    new = _git(repo, 'show', f'{frozen}:{path}').stdout.splitlines()
+    i = 0
+    for line in new:
+        if i < len(old) and line == old[i]:
+            i += 1
+    return i == len(old) and len(new) > len(old)
 
 
-def decide(repo: str, run_commit: str, frozen_commit: str, guard: Mapping,
-           enrolment_paths: Iterable[str] = ()) -> dict:
-    run_tree, frozen_tree = tree_listing(repo, run_commit), tree_listing(repo, frozen_commit)
-    bound = bound_paths(guard)
-    enrolment = set(enrolment_paths)
-    refusals, findings = [], {'bound_changed': [], 'bound_missing': [], 'removed': [], 'changed': [],
-                              'added_outside_tests': [], 'enrolment_not_additive': [], 'added_tests': [],
-                              'enrolment_added_lines': []}
-    for path in sorted(bound):
-        a, b = run_tree.get(path), frozen_tree.get(path)
-        if a is None or b is None:
-            findings['bound_missing'].append(path)
-        elif a != b:
-            findings['bound_changed'].append(path)
-    for path in sorted(set(run_tree) | set(frozen_tree)):
-        if path in bound:
-            continue
-        a, b = run_tree.get(path), frozen_tree.get(path)
+def decide(repo: str, candidate: str, frozen: str, policy: Mapping) -> dict:
+    refusals, deltas, findings = [], [], []
+    for name, commit in (('candidate', candidate), ('frozen', frozen)):
+        if not _HEX40.fullmatch(commit or '') or _git(repo, 'cat-file', '-t', commit, check=False).stdout.strip() != 'commit':
+            refusals.append('REFUSE_CARRY_COMMIT')
+            findings.append({'why': f'{name} is not an exact commit id', 'commit': commit})
+    if refusals:
+        return {'schema': SCHEMA, 'carries': False, 'refusals': sorted(set(refusals)), 'findings': findings, 'deltas': []}
+    if _git(repo, 'merge-base', '--is-ancestor', candidate, frozen, check=False).returncode != 0:
+        refusals.append('REFUSE_CARRY_NOT_ANCESTOR')
+    old, new = tree_entries(repo, candidate), tree_entries(repo, frozen)
+    table, allowed = policy['enrolment_table'], set(policy['allowed_new_tests'])
+    for path in sorted(set(old) | set(new)):
+        a, b = old.get(path), new.get(path)
         if a == b:
             continue
-        if b is None:
-            findings['removed'].append(path)
+        entry = {'path': path, 'old': a, 'new': b}
+        if not path.startswith('tests/'):
+            refusals.append('REFUSE_CARRY_OUTSIDE_TESTS'); findings.append(dict(entry, why='changed outside tests/'))
         elif a is None:
-            (findings['added_tests'] if path.startswith('tests/') else findings['added_outside_tests']).append(path)
-        elif path in enrolment:
-            (findings['enrolment_added_lines'] if only_added_lines(repo, frozen_commit, run_commit, path)
-             else findings['enrolment_not_additive']).append(path)
+            if b[1] != 'blob' or b[0] not in REGULAR:
+                refusals.append('REFUSE_CARRY_TYPE'); findings.append(dict(entry, why='new entry is not a regular file'))
+            elif path not in allowed:
+                refusals.append('REFUSE_CARRY_UNLISTED_ADDITION'); findings.append(dict(entry, why='new file not in allowed_new_tests'))
+            else:
+                deltas.append(dict(entry, kind='new_test'))
+        elif b is None:
+            refusals.append('REFUSE_CARRY_DELETION'); findings.append(dict(entry, why='deleted or renamed'))
+        elif a[:2] != b[:2]:
+            refusals.append('REFUSE_CARRY_TYPE'); findings.append(dict(entry, why='mode or type changed'))
+        elif path == table and a[1] == 'blob' and a[0] in REGULAR:
+            if additive_only(repo, candidate, frozen, path):
+                deltas.append(dict(entry, kind='enrolment_rows_added'))
+            else:
+                refusals.append('REFUSE_CARRY_ENROLMENT_NOT_ADDITIVE'); findings.append(dict(entry, why='enrolment table changed beyond added rows'))
         else:
-            findings['changed'].append(path)
-    for key, code in (('bound_changed', 'REFUSE_TREE_BOUND_PATH_CHANGED'), ('bound_missing', 'REFUSE_TREE_BOUND_PATH_MISSING'),
-                      ('removed', 'REFUSE_TREE_PATH_REMOVED'), ('changed', 'REFUSE_TREE_PATH_CHANGED'),
-                      ('added_outside_tests', 'REFUSE_TREE_ADDED_OUTSIDE_TESTS'),
-                      ('enrolment_not_additive', 'REFUSE_TREE_ENROLMENT_NOT_ADDITIVE')):
-        if findings[key]:
-            refusals.append(code)
-    return {'schema': SCHEMA, 'run_commit': run_commit, 'frozen_commit': frozen_commit, 'counts': not refusals,
-            'refusals': refusals, 'bound_paths': len(bound),
-            'bound_sha256': hashlib.sha256(json.dumps(sorted(bound)).encode()).hexdigest(), 'findings': findings}
+            refusals.append('REFUSE_CARRY_MODIFIED'); findings.append(dict(entry, why='existing file modified'))
+    return {'schema': SCHEMA, 'candidate': candidate, 'frozen': frozen, 'carries': not refusals,
+            'refusals': sorted(set(refusals)), 'findings': findings, 'deltas': deltas,
+            'policy': {'enrolment_table': table, 'allowed_new_tests': sorted(allowed)}}
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--repo', default='.')
-    ap.add_argument('--run-commit', required=True)
-    ap.add_argument('--frozen-commit', required=True)
-    ap.add_argument('--guard', required=True, help="the qualifying run's guard.json")
-    ap.add_argument('--enrolment-path', action='append', default=[], help='an enrolment table that may only gain lines')
+    ap.add_argument('--candidate', required=True, help='the exact commit the qualifying run executed')
+    ap.add_argument('--frozen', required=True, help='the exact frozen commit')
     ap.add_argument('--out', default=None)
     args = ap.parse_args(argv)
-    verdict = decide(args.repo, args.run_commit, args.frozen_commit, json.loads(Path(args.guard).read_text()),
-                     args.enrolment_path)
+    verdict = decide(args.repo, args.candidate, args.frozen, load_policy())
     text = json.dumps(verdict, indent=1, sort_keys=True) + '\n'
     (Path(args.out).write_text(text) if args.out else sys.stdout.write(text))
-    return 0 if verdict['counts'] else 2
+    return 0 if verdict['carries'] else 2
 
 
 if __name__ == '__main__':
