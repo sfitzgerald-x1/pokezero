@@ -255,6 +255,198 @@ class EngineWorldTests(unittest.TestCase):
         self.assertIs(self.decide(None, None, proxy=True), True)
 
 
+class BattleSpecCanonicalRecordTests(unittest.TestCase):
+    """battle_spec_from_payload resolves one canonical replay-rule record from replay_rules and simulator_revision."""
+
+    def _fixture(self, p1_species, p1_ability, *, weather=None, truant_phase=None):
+        from pokezero.dex import MoveInfo, ShowdownDex, SpeciesInfo
+        from pokezero.env import BattleStartOverride
+        from pokezero.gen3_damage import gen3_hp_stat
+        from pokezero.showdown_fixture import FixturePokemon, pack_team
+
+        move = MoveInfo(
+            id='bodyslam', name='Body Slam', type='normal', category='physical',
+            gen3_category='physical', base_power=85, accuracy=100.0, priority=0,
+            recoil=False, drain=False, heal=False, status=None, boosts={},
+            target='normal', selfdestruct=False, pp=15,
+        )
+        species = {
+            'castform': SpeciesInfo(
+                id='castform', name='Castform', types=('normal',),
+                base_stats={'hp': 70, 'atk': 70, 'def': 70, 'spa': 70, 'spd': 70, 'spe': 70}, weight_kg=0.8,
+            ),
+            'slaking': SpeciesInfo(
+                id='slaking', name='Slaking', types=('normal',),
+                base_stats={'hp': 150, 'atk': 160, 'def': 100, 'spa': 95, 'spd': 65, 'spe': 100}, weight_kg=130.5,
+            ),
+            'snorlax': SpeciesInfo(
+                id='snorlax', name='Snorlax', types=('normal',),
+                base_stats={'hp': 160, 'atk': 110, 'def': 65, 'spa': 65, 'spd': 110, 'spe': 30}, weight_kg=460.0,
+            ),
+        }
+        dex = ShowdownDex(moves={'bodyslam': move}, species=species, type_chart={})
+        evs = {stat: 85 for stat in ('hp', 'atk', 'def', 'spa', 'spd', 'spe')}
+        p1_mon = FixturePokemon(species=p1_species, moves=('bodyslam',), ability=p1_ability, item='', level=80, evs=evs)
+        p2_mon = FixturePokemon(species='Snorlax', moves=('bodyslam',), ability='Immunity', item='', level=80, evs=evs)
+        p1_hp = gen3_hp_stat(int(species[p1_species.lower()].base_stats['hp']), 31, 85, 80)
+        p2_hp = gen3_hp_stat(int(species['snorlax'].base_stats['hp']), 31, 85, 80)
+        payload = {
+            'turn': 4,
+            'weather': weather,
+            'weatherSetTurn': 1 if weather else None,
+            'weatherFromAbility': bool(weather),
+            'futureSight': {'p1': 0, 'p2': 0},
+            'wishSetTurns': {},
+            'leechSeedSourceSides': {},
+            'pendingBatonPassSides': [],
+            'deferredOpponentActions': {},
+            'deferredOpponentActionPriors': {},
+            'selfPlayer': 'p1',
+            'selfRequestKind': 'move',
+            'selfTeamOrder': [p1_species],
+            'selfActiveRequestState': {'trapped': False, 'maybeTrapped': False, 'maybeDisabled': False, 'maybeLocked': False},
+            'selfBenchedMoveHistory': False,
+            'sides': {
+                'p1': {
+                    'pokemon': [{
+                        'species': p1_species,
+                        'condition': f'{p1_hp}/{p1_hp}',
+                        'active': True,
+                        'moves': [{'id': 'bodyslam', 'pp': 15, 'maxpp': 24, 'disabled': False}],
+                    }],
+                    'boosts': {},
+                    'volatiles': [],
+                    'materializationBlockers': [],
+                    'toxicStage': 0,
+                    'truantPhase': truant_phase,
+                    'liveTypeOverride': '',
+                    'sideConditions': {},
+                    'sideConditionSetTurns': {},
+                },
+                'p2': {
+                    'pokemon': [{
+                        'species': 'Snorlax',
+                        'condition': f'{p2_hp}/{p2_hp}',
+                        'active': True,
+                    }],
+                    'boosts': {},
+                    'volatiles': [],
+                    'materializationBlockers': [],
+                    'toxicStage': 0,
+                    'truantPhase': None,
+                    'liveTypeOverride': '',
+                    'sideConditions': {},
+                    'sideConditionSetTurns': {},
+                },
+            },
+        }
+        override = BattleStartOverride(
+            format_id='gen3customgame',
+            player_teams={'p1': pack_team((p1_mon,)), 'p2': pack_team((p2_mon,))},
+        )
+        return dex, payload, override
+
+    def test_record_only_december_castform_in_rain_stays_normal(self):
+        from pokezero.engine_world import battle_spec_from_payload
+        dex, payload, override = self._fixture('Castform', 'Forecast', weather='rain')
+        dec_rules = rr.described_rules(DECEMBER)
+        apr_rules = rr.described_rules(APRIL)
+
+        # Record-only December keeps Normal (does not get overwritten by simulator_revision=None).
+        world_dec_record = battle_spec_from_payload(payload, override, dex=dex, replay_rules=dec_rules)
+        self.assertEqual(world_dec_record.spec.side_one.pokemon[0].types, ('Normal',))
+
+        # Revision-only December derives the same record.
+        world_dec_rev = battle_spec_from_payload(payload, override, dex=dex, simulator_revision=DECEMBER)
+        self.assertEqual(world_dec_rev.spec.side_one.pokemon[0].types, ('Normal',))
+
+        # Both given and consistent works for each revision.
+        world_dec_both = battle_spec_from_payload(
+            payload, override, dex=dex, simulator_revision=DECEMBER, replay_rules=dec_rules
+        )
+        self.assertEqual(world_dec_both.spec.side_one.pokemon[0].types, ('Normal',))
+
+        world_apr_record = battle_spec_from_payload(payload, override, dex=dex, replay_rules=apr_rules)
+        self.assertEqual(world_apr_record.spec.side_one.pokemon[0].types, ('Water',))
+        world_apr_both = battle_spec_from_payload(
+            payload, override, dex=dex, simulator_revision=APRIL, replay_rules=apr_rules
+        )
+        self.assertEqual(world_apr_both.spec.side_one.pokemon[0].types, ('Water',))
+
+        # Neither given keeps the legacy fallback.
+        world_none = battle_spec_from_payload(payload, override, dex=dex)
+        self.assertEqual(world_none.spec.side_one.pokemon[0].types, ('Water',))
+
+    def test_record_only_december_unknown_truant_holder_refuses_instead_of_fallback(self):
+        from pokezero.engine_world import EngineWorldUnsupported, battle_spec_from_payload
+        dex, payload, override = self._fixture('Slaking', 'Truant', truant_phase=None)
+        dec_rules = rr.described_rules(DECEMBER)
+        apr_rules = rr.described_rules(APRIL)
+
+        for kwargs in (
+            {'replay_rules': dec_rules},
+            {'simulator_revision': DECEMBER},
+            {'simulator_revision': DECEMBER, 'replay_rules': dec_rules},
+        ):
+            with self.subTest(kwargs=sorted(kwargs)):
+                with self.assertRaises(EngineWorldUnsupported) as caught:
+                    battle_spec_from_payload(payload, override, dex=dex, truant_slots=('p1',), **kwargs)
+                self.assertEqual(caught.exception.reason, 'truant_phase_unknown')
+
+        # April record-only and neither given keep the legacy proxy.
+        for kwargs in ({'replay_rules': apr_rules}, {'simulator_revision': APRIL}, {}):
+            with self.subTest(fallback=sorted(kwargs)):
+                world = battle_spec_from_payload(payload, override, dex=dex, truant_slots=('p1',), **kwargs)
+                self.assertIn('truant', world.spec.side_one.volatile_statuses)
+
+    def test_contradictory_aliases_refuse_by_name(self):
+        from pokezero.engine_world import battle_spec_from_payload
+        dex, payload, override = self._fixture('Castform', 'Forecast', weather='rain')
+        for rev, record in (
+            (APRIL, rr.described_rules(DECEMBER)),
+            (DECEMBER, rr.described_rules(APRIL)),
+        ):
+            with self.subTest(rev=rev[:8], record=record.revision[:8]):
+                with self.assertRaisesRegex(rr.ReplayRuleError, 'REPLAY_RULES_CONFLICT'):
+                    battle_spec_from_payload(payload, override, dex=dex, simulator_revision=rev, replay_rules=record)
+
+    def test_forged_replay_rules_refuses_by_name(self):
+        from types import SimpleNamespace
+        from pokezero.engine_world import (
+            _apply_forecast_types,
+            _truant_volatile_decision,
+            battle_spec_from_payload,
+        )
+        dex, payload, override = self._fixture('Castform', 'Forecast', weather='rain')
+        apr = rr.described_rules(APRIL)
+        forged = SimpleNamespace(
+            revision=DECEMBER,
+            truant_state=apr.truant_state,
+            forecast_with_suppressor=apr.forecast_with_suppressor,
+        )
+        with self.assertRaises(rr.ReplayRuleError):
+            battle_spec_from_payload(payload, override, dex=dex, replay_rules=forged)
+        with self.assertRaises(rr.ReplayRuleError):
+            _truant_volatile_decision({'truantPhase': None}, True, holder=True, replay_rules=forged, slot='p1')
+        world = battle_spec_from_payload(payload, override, dex=dex)
+        sides = {'p1': world.spec.side_one, 'p2': world.spec.side_two}
+        with self.assertRaises(rr.ReplayRuleError):
+            _apply_forecast_types(sides, weather='rain', payload=payload, rules=forged)
+
+    def test_world_battle_spec_refuses_mismatched_state_revisions(self):
+        from types import SimpleNamespace
+        from pokezero.engine_world import world_battle_spec
+        dex, _, override = self._fixture('Castform', 'Forecast', weather='rain')
+        for replay_rev, belief_rev in ((APRIL, DECEMBER), (DECEMBER, APRIL)):
+            state = SimpleNamespace(
+                replay=SimpleNamespace(simulator_revision=replay_rev),
+                belief_engine=SimpleNamespace(simulator_revision=belief_rev),
+            )
+            with self.subTest(replay_rev=replay_rev[:8], belief_rev=belief_rev[:8]):
+                with self.assertRaisesRegex(rr.ReplayRuleError, 'STATE_SIMULATOR_REVISION_MISMATCH'):
+                    world_battle_spec(state, override, dex=dex)
+
+
 class RouteBindingTests(unittest.TestCase):
     """Each route hands the world's revision to the reader that reads the rule."""
 

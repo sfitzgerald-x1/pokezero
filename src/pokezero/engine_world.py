@@ -527,8 +527,8 @@ def battle_spec_from_payload(
         self_active_request_moves, str
     ):
         self_active_request_moves = None
-    # The world's Truant rule, read once (``simulator_revision``: the simulator that wrote the stream).
-    replay_rules = _world_replay_rules(simulator_revision)
+    # One canonical replay-rule record for both Truant and Forecast (refuses contradictory or forged aliases).
+    resolved_rules = _resolve_replay_rules(simulator_revision, replay_rules)
     for slot in _PLAYER_SLOTS:
         side_payload = sides_payload.get(slot)
         if not isinstance(side_payload, Mapping):
@@ -566,7 +566,7 @@ def battle_spec_from_payload(
             },
             must_recharge=slot in (recharging_slots or ()),
             truant_loafs=slot in (truant_slots or ()),
-            replay_rules=replay_rules,
+            replay_rules=resolved_rules,
             transformed_active=slot in (transformed_slots or {}),
             self_active_request_moves=(
                 self_active_request_moves if is_self_slot else None
@@ -607,7 +607,7 @@ def battle_spec_from_payload(
         _require_world_reproduces_trap(built_sides, dex=dex, self_player=self_player)
 
     weather, weather_turns = _weather_fields(payload)
-    built_sides = _apply_forecast_types(built_sides, weather=weather, payload=payload, rules=replay_rules)
+    built_sides = _apply_forecast_types(built_sides, weather=weather, payload=payload, rules=resolved_rules)
     # LAST of the three retype arms, deliberately. Precedence, from sim source:
     #
     #   * `_apply_transform` (above) mirrors Transform, which copies the donor's types.
@@ -1016,6 +1016,29 @@ def _world_replay_rules(simulator_revision: Any) -> Any:
     return described_rules(simulator_revision)
 
 
+def _resolve_replay_rules(simulator_revision: Any, replay_rules: Any) -> Any:
+    """Resolve one canonical replay-rule record from ``simulator_revision`` and/or ``replay_rules``.
+
+    - Neither given: ``None`` (legacy fallback).
+    - ``replay_rules`` only: the validated registry record.
+    - ``simulator_revision`` only: the record derived from the registry.
+    - Both given and identical: that single validated record.
+    - Both given and contradictory, or forged/unregistered: refuses by name (:class:`ReplayRuleError`).
+    """
+    from .replay_rules import ReplayRuleError, validated
+
+    checked_rules = None if replay_rules is None else validated(replay_rules)
+    from_revision = _world_replay_rules(simulator_revision)
+    if checked_rules is not None and from_revision is not None:
+        if checked_rules is not from_revision:
+            raise ReplayRuleError(
+                f"REPLAY_RULES_CONFLICT: simulator_revision {simulator_revision!r} "
+                f"disagrees with replay_rules ({checked_rules.revision!r})"
+            )
+        return checked_rules
+    return checked_rules if checked_rules is not None else from_revision
+
+
 def _truant_volatile_decision(
     side_payload: Mapping[str, Any],
     truant_loafs: bool,
@@ -1044,12 +1067,15 @@ def _truant_volatile_decision(
     phase = side_payload.get("truantPhase")
     if isinstance(phase, bool):
         return phase
-    if holder and replay_rules is not None and replay_rules.truant_state == "clock_and_volatile":
-        raise EngineWorldUnsupported(
-            "truant_phase_unknown",
-            f"side {slot!r}: Truant holder with no public phase; one volatile cannot carry "
-            "a clock and a before-move volatile that may differ",
-        )
+    if holder and replay_rules is not None:
+        from .replay_rules import validated
+
+        if validated(replay_rules).truant_state == "clock_and_volatile":
+            raise EngineWorldUnsupported(
+                "truant_phase_unknown",
+                f"side {slot!r}: Truant holder with no public phase; one volatile cannot carry "
+                "a clock and a before-move volatile that may differ",
+            )
     return bool(truant_loafs)
 
 
@@ -1092,7 +1118,11 @@ def _forme_waits_for_entry_hazards(rules: Any | None) -> bool:
     takes its forme only after entry hazards ('reformed_after_entry_hazard', 24c80eef), so a Castform the protocol has
     shown no forme for since it entered has not re-formed yet. ``rules`` is the world's replay-rule record
     (``pokezero.replay_rules.described_rules``); with none, the weather derivation stays as it was."""
-    return rules is not None and rules.forecast_with_suppressor == "reformed_after_entry_hazard"
+    if rules is None:
+        return False
+    from .replay_rules import validated
+
+    return validated(rules).forecast_with_suppressor == "reformed_after_entry_hazard"
 
 
 def _apply_forecast_types(
@@ -1226,6 +1256,15 @@ def world_battle_spec(
     """
 
     from .local_showdown import _public_materialization_payload
+    from .replay_rules import ReplayRuleError
+
+    belief_rev = getattr(getattr(state, "belief_engine", None), "simulator_revision", None)
+    replay_rev = getattr(getattr(state, "replay", None), "simulator_revision", None)
+    if belief_rev is not None and replay_rev is not None and belief_rev != replay_rev:
+        raise ReplayRuleError(
+            f"STATE_SIMULATOR_REVISION_MISMATCH: replay revision {replay_rev!r} "
+            f"disagrees with belief_engine revision {belief_rev!r}"
+        )
 
     payload = _public_materialization_payload(state)
     if payload.get("pendingBatonPassSides"):
