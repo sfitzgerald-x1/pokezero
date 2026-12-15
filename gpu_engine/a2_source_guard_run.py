@@ -1578,7 +1578,6 @@ def source_archive_check(env: Mapping[str, str] | None = None, *, out_dir: Path 
     - the runner's ``source.json`` record beside the run's ``--out`` directory: its commit matches the environment and
       any declaration, and its archive digest (the only archive digest the run reads) matches the declared
       ``--archive-sha256``, which a qualifying run must supply;
-    - ``HELD_SOURCE`` (when set) resolving to ``checkout_root``;
     - optional delivered ``archive_path`` verified by sha256 and member byte equality against ``checkout_root``;
     - optional ``runner_receipt`` verified for ``qualifying: true`` and ``source_mutated: false``;
     - optional pre-run ``source_tree_sha256_before`` over ``checkout_root`` (checked again at end of run)."""
@@ -1624,16 +1623,6 @@ def source_archive_check(env: Mapping[str, str] | None = None, *, out_dir: Path 
                 diff['declared_archive_sha256'] = {'declared': declared_archive_sha256, 'observed': archive}
             else:
                 source_record_ok = True
-
-    held_source = src.get('HELD_SOURCE')
-    if held_source:
-        try:
-            same_root = Path(held_source).resolve() == root
-        except OSError:
-            same_root = False
-        if not same_root:
-            refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
-            diff['checkout_root'] = 'HELD_SOURCE disagrees with loaded checkout root'
 
     # Optional direct archive verification (checks archive sha256 AND mandatory member bytes against checkout_root).
     arch_file = archive_path

@@ -594,7 +594,6 @@ class SourceArchiveProvenanceTests(unittest.TestCase):
             (run_dir / 'source.json').write_text(json.dumps({'commit': commit, 'archive_sha256': arch_sha}))
             env = {
                 'V2_SOURCE_COMMIT': commit,
-                'HELD_SOURCE': str(R.REPO_ROOT),
             }
             refusals, detail = R.source_archive_check(
                 env=env, out_dir=out_dir, checkout_root=R.REPO_ROOT,
@@ -636,11 +635,6 @@ class SourceArchiveProvenanceTests(unittest.TestCase):
             refusals, _ = R.source_archive_check(env=env, out_dir=out_dir, checkout_root=R.REPO_ROOT, require_declared=True)
             self.assertIn('REFUSE_SOURCE_ARCHIVE_MISSING', refusals)
 
-            # HELD_SOURCE disagrees with checkout_root
-            (run_dir / 'source.json').write_text(json.dumps({'commit': commit, 'archive_sha256': arch}))
-            bad_env = dict(env, HELD_SOURCE=str(run_dir))
-            refusals, _ = R.source_archive_check(env=bad_env, out_dir=out_dir, checkout_root=R.REPO_ROOT)
-            self.assertIn('REFUSE_SOURCE_ARCHIVE_MISMATCH', refusals)
 
     def test_verify_qualifying_receipt_checks_qualifying_mutation_and_identities(self):
         commit, arch, tree = 'a' * 40, 'b' * 64, 'c' * 64
@@ -657,6 +651,9 @@ class SourceArchiveProvenanceTests(unittest.TestCase):
         self.assertIn('REFUSE_SOURCE_ARCHIVE_MISSING', R.verify_qualifying_receipt(guard_doc, dict(good_receipt, qualifying=False))[0])
         self.assertIn('REFUSE_SOURCE_MUTATED', R.verify_qualifying_receipt(guard_doc, dict(good_receipt, source_mutated=True))[0])
         self.assertIn('REFUSE_SOURCE_ARCHIVE_MISMATCH', R.verify_qualifying_receipt(guard_doc, dict(good_receipt, archive_sha256='f' * 64))[0])
+        # the loaded checkout is bound to the runner's extracted source by content: a different tree refuses
+        self.assertIn('REFUSE_SOURCE_ARCHIVE_MISMATCH', R.verify_qualifying_receipt(
+            guard_doc, dict(good_receipt, source_tree_sha256_before='e' * 64, source_tree_sha256_after='e' * 64))[0])
 
 
 class LiveDecemberRuntimeBindingTests(unittest.TestCase):
