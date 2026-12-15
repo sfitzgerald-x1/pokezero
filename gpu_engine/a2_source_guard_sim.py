@@ -59,7 +59,9 @@ const {Dex} = require(root + '/dist/sim/dex.js');
 const dex = Dex.mod('gen3');
 
 let rec = null;   // the running battle's recorder
-const who = mon => mon ? {side: mon.side.id, name: mon.name} : null;
+// The stable team member: its side and its index in the team as submitted (assigned once at battle start, unchanged
+// by switching, fainting or Transform), with its name for readability.
+const who = mon => mon ? {side: mon.side.id, member: mon.sgMember === undefined ? null : mon.sgMember, name: mon.name} : null;
 const foeOf = mon => { const s = mon.side.foe; return s && s.active[0] ? s.active[0] : null; };
 // The ordered trace: every log line, instrumented event, request (both sides, WAIT included), setup and choice, in the
 // order they occur. Log lines are flushed into the trace whenever anything else is observed, so the interleaving is
@@ -90,9 +92,13 @@ const ev = (battle, e) => {
 const open = (battle, kind, mon, move, source) => {
   if (!(rec && rec.battle === battle)) return null;
   const parent = rec.stack.length ? rec.stack[rec.stack.length - 1] : null;
-  const a = {aid: rec.nextAid++, parent: parent ? parent.aid : null, root: parent ? parent.root : null};
+  const a = {aid: rec.nextAid++, parent: parent ? parent.aid : null, root: parent ? parent.root : null, group: []};
   if (a.root === null) a.root = a.aid;
+  // the slot of this move in the user's current move slots and its PP when the action starts (a zero-PP call is
+  // visible here even though no deduction succeeds)
+  const slotIndex = mon ? mon.moveSlots.findIndex(s => s.id === move) : -1;
   ev(battle, {k: 'action', aid: a.aid, kind, parent: a.parent, root: a.root, mon: who(mon), move, source: source || null,
+              slot: slotIndex, pp_before: slotIndex >= 0 ? mon.moveSlots[slotIndex].pp : null,
               step: rec.step, turn: battle.turn, action: parent ? parent.aid : null});
   rec.stack.push(a);
   return a;
@@ -111,12 +117,23 @@ Pokemon.prototype.deductPP = function (move, amount, target) {
   const bindex = this.baseMoveSlots.findIndex(s => s.id === m.id);
   const slot = index >= 0 ? this.moveSlots[index] : null, base = bindex >= 0 ? this.baseMoveSlots[bindex] : null;
   const before = slot ? slot.pp : null, baseBefore = base ? base.pp : null;
+  const frame = rec && rec.battle === this.battle && rec.stack.length ? rec.stack[rec.stack.length - 1] : null;
+  const me = who(this);
+  const group = frame && frame.group && frame.group.length && frame.group[0].user.side === me.side
+    && frame.group[0].user.member === me.member ? frame.group : null;
   const paid = origDeduct.call(this, move, amount, target);
   const foe = foeOf(this);
-  ev(this.battle, {k: 'pay', mon: who(this), move: m.id, amount: amount || 1, paid, slot: index, base_slot: bindex,
-                   pp_before: before, pp_after: slot ? slot.pp : null,
-                   base_before: baseBefore, base_after: base ? base.pp : null,
-                   copied: Boolean(this.transformed), foe: who(foe), foe_ability: foe ? foe.ability : null});
+  const e = {k: 'pay', mon: me, move: m.id, amount: amount || 1, paid, slot: index, base_slot: bindex,
+             pp_before: before, pp_after: slot ? slot.pp : null,
+             base_before: baseBefore, base_after: base ? base.pp : null,
+             copied: Boolean(this.transformed), foe: who(foe), foe_ability: foe ? foe.ability : null,
+             surcharge_of: group ? group.map(g => g.seq) : [],
+             nominal_extra: group ? group.reduce((a, g) => a + g.extra, 0) : 0};
+  ev(this.battle, e);
+  if (group) {
+    for (const g of group) { g.ev.surcharge_seq = e.seq; g.ev.charged_move = m.id; g.ev.charged_slot = index; }
+    frame.group = [];
+  }
   return paid;
 };
 const origTransform = Pokemon.prototype.transformInto;
@@ -140,8 +157,12 @@ function instrument(battle) {
   battle.runEvent = function (eventid, target, source, effect, relayVar, ...rest) {
     const out = runEvent(eventid, target, source, effect, relayVar, ...rest);
     if (eventid === 'DeductPP') {
-      ev(battle, {k: 'pressure', holder: who(target), holder_ability: target ? target.ability : null, user: who(source),
-                  move: effect && effect.id, extra: out === true ? 0 : (out || 0)});
+      const e = {k: 'pressure', holder: who(target), holder_ability: target ? target.ability : null, user: who(source),
+                 move: effect && effect.id, extra: out === true ? 0 : (out || 0),
+                 surcharge_seq: null, charged_move: null, charged_slot: null};
+      ev(battle, e);
+      const frame = rec && rec.battle === battle && rec.stack.length ? rec.stack[rec.stack.length - 1] : null;
+      if (frame && e.extra > 0) { frame.group = frame.group || []; frame.group.push({seq: e.seq, user: e.user, extra: e.extra, ev: e}); }
     }
     return out;
   };
@@ -251,6 +272,7 @@ function runJob(job) {
   instrument(battle);
   battle.setPlayer('p1', {name: 'Us', team: job.p1});
   battle.setPlayer('p2', {name: 'Them', team: job.p2});
+  for (const side of [battle.p1, battle.p2]) side.pokemon.forEach((mon, i) => { mon.sgMember = i; });
   const sets = {p1: battle.p1.pokemon.map(identity), p2: battle.p2.pokemon.map(identity)};
   let stop = false;
   for (const [n, step] of job.steps.entries()) {
@@ -376,9 +398,8 @@ def stream(result: Mapping) -> list:
             out.append((kind, entry))
         else:
             raise TraceError(f'unknown trace entry {kind!r}')
-    lines_seen = sum(1 for e in trace if e['kind'] == 'line')
-    if lines_seen != len(result['log']):
-        raise TraceError(f"the trace holds {lines_seen} log lines, the log {len(result['log'])}")
+    if [e['at'] for e in trace if e['kind'] == 'line'] != list(range(len(result['log']))):
+        raise TraceError('the trace does not hold every log line exactly once, in order')
     if [e['event'] for e in trace if e['kind'] == 'event'] != list(range(len(events))):
         raise TraceError('the trace does not hold every event once, in order')
     if [e['boundary'] for e in trace if e['kind'] == 'request' and e['side'] == 'p1'] != list(range(len(result['boundaries']))):
@@ -391,35 +412,47 @@ class TraceError(ValueError):
 
 
 def surcharge(result: Mapping, base: Mapping) -> dict:
-    """The Pressure consequence of the root action of a base payment (event schema v1, "Payment"). Within that root
-    action, every DeductPP event with extra > 0 is followed by a deduction of their summed extra by the same Pokemon;
-    those deductions are the surcharge. Returns {'paid': summed actual surcharge, 'holders': the holders' current
-    abilities, 'unmatched': surcharge DeductPP results with no matching deduction}."""
-    roots = {e['aid']: e['root'] for e in result['events'] if e['k'] == 'action'}
+    """The Pressure surcharge of a base payment's root action (event schema v2): the surcharge deductions linked
+    explicitly to their DeductPP group (pay.surcharge_of, pressure.surcharge_seq), by the same team member under the
+    same root action. Returns {'paid': the actual (bounded) surcharge paid, 'nominal': the summed nominal extra,
+    'holders': the holders' current abilities, 'groups': the linked groups, 'unlinked': DeductPP results with extra > 0
+    and no surcharge deduction, 'broken': links that are not one-to-one}."""
+    events = result['events']
+    roots = {e['aid']: e['root'] for e in events if e['k'] == 'action'}
     root = roots.get(base.get('action'))
-    out = {'paid': 0, 'holders': [], 'unmatched': 0}
+    out = {'paid': 0, 'nominal': 0, 'holders': [], 'groups': 0, 'unlinked': 0, 'broken': 0}
     if root is None:
-        return dict(out, unmatched=-1)
-    pending = []
-    for e in result['events']:
-        if roots.get(e.get('action')) != root or e['seq'] <= base['seq']:
+        return dict(out, broken=1)
+    mine = lambda e: roots.get(e.get('action')) == root
+    for e in events:
+        if not mine(e):
             continue
         if e['k'] == 'pressure' and e['user'] == base['mon'] and e['extra'] > 0:
-            pending.append(e)
-        elif e['k'] == 'pay' and e['mon'] == base['mon'] and pending:
-            if e['amount'] != sum(p['extra'] for p in pending):
-                break
+            if e.get('surcharge_seq') is None:
+                out['unlinked'] += 1
+                continue
+            pay = events[e['surcharge_seq']]
+            if pay['k'] != 'pay' or e['seq'] not in pay.get('surcharge_of', []) or pay['mon'] != base['mon']:
+                out['broken'] += 1
+        elif e['k'] == 'pay' and e['mon'] == base['mon'] and e.get('surcharge_of'):
+            group = [events[s] for s in e['surcharge_of']]
+            if any(g['k'] != 'pressure' or g.get('surcharge_seq') != e['seq'] for g in group):
+                out['broken'] += 1
+                continue
+            if e['nominal_extra'] != sum(g['extra'] for g in group) or e['amount'] != e['nominal_extra']:
+                out['broken'] += 1
+            out['groups'] += 1
             out['paid'] += e['paid']
-            out['holders'] += [p['holder_ability'] for p in pending]
-            pending = []
-    out['unmatched'] = len(pending)
+            out['nominal'] += e['nominal_extra']
+            out['holders'] += [g['holder_ability'] for g in group]
     return out
 
 
 def result_digest(result: Mapping) -> str:
-    """sha256 of the bound recording: lines, raw lines (|t:| masked), boundaries, events, choices, sets, seed and trace."""
+    """sha256 of the bound recording: lines, raw lines (|t:| masked), boundaries, events, choices, sets, seed, trace, the
+    full log the trace indexes, and the setup tweaks."""
     import re
     masked = [re.sub(r'^\|t:\|\d+$', '|t:|', line) for line in result['raw_lines']]
-    body = {k: result[k] for k in ('lines', 'boundaries', 'events', 'choices', 'sets', 'seed', 'trace')}
+    body = {k: result[k] for k in ('lines', 'boundaries', 'events', 'choices', 'sets', 'seed', 'trace', 'log', 'tweaks')}
     body['raw_lines'] = masked
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(',', ':')).encode()).hexdigest()

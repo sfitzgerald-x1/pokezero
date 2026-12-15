@@ -783,10 +783,11 @@ def reach(script: Script, job: Mapping, result: Mapping, rows_by_vid: Mapping) -
                             'positions': positions}
         guard_nopay = []
         if step[0] == 'pay' and step[3] in ('pressure', 'plain'):
-            # the expected surcharge of this branch (event schema v1): exactly 1 from Pressure holders, or none
+            # the expected surcharge of this branch (event schema v2): exactly 1 actually paid, linked one-to-one to
+            # DeductPP events of Pressure holders, or none
             sur = SIM.surcharge(result, items[at][1])
             want = 1 if step[3] == 'pressure' else 0
-            if sur['unmatched'] or sur['paid'] != want or any(h != 'pressure' for h in sur['holders']):
+            if sur['unlinked'] or sur['broken'] or sur['paid'] != want or any(h != 'pressure' for h in sur['holders']):
                 return {'reached': False, 'failed_step': n, 'positions': positions,
                         'step': f'Pressure consequence {sur} for {step!r}'}
         positions.append(at)

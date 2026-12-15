@@ -66,9 +66,15 @@ class StreamFromTraceTests(unittest.TestCase):
 
     def test_the_recording_digest_covers_the_trace(self):
         base = {'lines': [], 'boundaries': [], 'events': [], 'choices': [], 'sets': {}, 'seed': [1, 2, 3, 4],
-                'raw_lines': [], 'trace': [{'seq': 0, 'kind': 'setup'}]}
+                'raw_lines': [], 'trace': [{'seq': 0, 'kind': 'setup'}], 'log': [], 'tweaks': []}
         other = dict(base, trace=[{'seq': 0, 'kind': 'choice'}])
         self.assertNotEqual(SIM.result_digest(base), SIM.result_digest(other))
+        self.assertNotEqual(SIM.result_digest(base), SIM.result_digest(dict(base, log=['|turn|1'])))
+        self.assertNotEqual(SIM.result_digest(base), SIM.result_digest(dict(base, tweaks=[{'p1': {'hp': 1}}])))
+
+    def test_a_line_out_of_order_refuses(self):
+        with self.assertRaises(SIM.TraceError):
+            SIM.stream(result([{'kind': 'line', 'at': 1}, {'kind': 'line', 'at': 0}], ['|turn|1', '|turn|2']))
 
 
 class RealTraceTests(unittest.TestCase):
@@ -126,9 +132,30 @@ class RealTraceTests(unittest.TestCase):
             sur = SIM_.surcharge(self.result, base)
             if sur['paid']:
                 found = True
-                self.assertEqual(sur['unmatched'], 0)
+                self.assertEqual((sur['unlinked'], sur['broken']), (0, 0))
+                self.assertEqual(sur['nominal'], 1)
                 self.assertTrue(all(h == 'pressure' for h in sur['holders']))
         self.assertTrue(found, 'the holder context must produce a Pressure surcharge under the base payment\'s root action')
+
+    def test_actors_are_stable_team_members(self):
+        for e in self.result['events']:
+            for field in ('mon', 'user', 'holder', 'foe', 'donor'):
+                if e.get(field):
+                    self.assertIn(e[field]['side'], ('p1', 'p2'))
+                    self.assertIsInstance(e[field]['member'], int, e)
+
+    def test_pressure_events_name_their_charged_move_and_slot(self):
+        for e in self.result['events']:
+            if e['k'] == 'pressure' and e['extra'] > 0:
+                pay = self.result['events'][e['surcharge_seq']]
+                self.assertEqual((pay['move'], pay['slot']), (e['charged_move'], e['charged_slot']))
+                self.assertIn(e['seq'], pay['surcharge_of'])
+
+    def test_actions_carry_the_slot_and_pp_of_their_move(self):
+        for e in self.result['events']:
+            if e['k'] == 'action':
+                self.assertIn('slot', e)
+                self.assertIn('pp_before', e)
 
     def test_transform_keeps_the_slots_it_replaced(self):
         for e in self.result['events']:
