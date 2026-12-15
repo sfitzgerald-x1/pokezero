@@ -724,15 +724,7 @@
       0,
       0
     ],
-    "active_after_replacement": [
-      2,
-      1
-    ],
     "p2_entrant_hp_after_replacement": 194,
-    "requested_seats_after_ko": [
-      true,
-      false
-    ],
     "weather_after_replacement": "raindance"
   },
   "provenance": {
