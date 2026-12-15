@@ -54,30 +54,56 @@ def history(lines):
         # owner's copied ability was unknown (notably private Gen 3 Pressure).
         if running.get(who) or (who in borrowed and who[0] in copies):return
         if authoritative or not original.get(who):original[who]=ability
+    active={'p1':'','p2':''}
     for line in lines:
         parts=line.split('|')
         if len(parts)<3 or parts[1]=='request':continue
         kind=parts[1];seat,name=_seat_name(parts[2])
         who=(seat,member(seat,name))
         if kind=='faint':copies.pop(seat,None)
+        if kind=='-endability'and seat in active and active[seat]==who[1]:
+            borrowed[who]='endability';running[who]=''
         if len(parts)<4:continue
         if kind in ('switch','drag','replace'):
             species=normalize_id(parts[3].split(',')[0]);names[seat,name]=species
-            who=(seat,species);borrowed.pop(who,None);running.pop(who,None)
+            who=(seat,species);active[seat]=species;borrowed.pop(who,None);running.pop(who,None)
             retyped[seat]=False;copies.pop(seat,None)
         tags=[x.strip().lower() for x in parts[4:]]
         traced,_=_trace_copy_source(line) if kind in ('-ability','ability') else (False,None)
+        role_play=kind in ('-ability','ability') and any(t.startswith('[from] move: role play') or t=='[from] role play' for t in tags)
+        skill_swap_ability=kind in ('-ability','ability') and any(t.startswith('[from]') and 'skill swap' in t for t in tags)
         if traced:
             if seat not in copies:original[who]='trace'
             borrowed[who]='trace';running[who]=normalize_id(parts[3])
+        elif role_play:
+            old=parts[4].strip() if len(parts)>4 else ''
+            if seat not in copies and old and not old.startswith('[') and not original.get(who):original[who]=normalize_id(old)
+            borrowed[who]='roleplay';running[who]=normalize_id(parts[3])
+        elif skill_swap_ability:
+            borrowed[who]='skillswap';running[who]=normalize_id(parts[3])
+        if kind=='-activate' and seat in active and normalize_id(parts[3]) in ('skillswap','moveskillswap'):
+            of=[x.strip()[4:].strip() for x in parts[4:] if x.strip().lower().startswith('[of]')]
+            if of:
+                tseat,tname=_seat_name(of[0])
+                if tseat in active and tseat!=seat:
+                    other=(tseat,member(tseat,tname))
+                    if active[seat]==who[1] and active[tseat]==other[1]:
+                        a,b=current(who),current(other)
+                        borrowed[who]='skillswap';borrowed[other]='skillswap'
+                        running[who]=b;running[other]=a
         # Use B2's holder attribution, including field procs, Trace's donor,
         # and ability: activation lines. The redaction helper intentionally
         # over-attributes and is not a current-ability ledger.
-        if not (kind in ('-ability','ability') and tags==['[silent]']):
+        if not (kind in ('-ability','ability') and (tags==['[silent]'] or role_play or skill_swap_ability)):
             ident,ability=_confirmed_ability_from_event(_public_event_from_line(line))
             if ident and ability:
                 holder,holder_name=_seat_name(ident)
                 if holder in ('p1','p2'):reveal((holder,member(holder,holder_name)),normalize_id(ability),kind in ('-ability','ability') and not traced)
+        elif role_play:
+            of=[x.strip()[4:].strip() for x in parts[4:] if x.strip().lower().startswith('[of]')]
+            for item in of:
+                holder,holder_name=_seat_name(item)
+                if holder in ('p1','p2') and holder!=seat:reveal((holder,member(holder,holder_name)),normalize_id(parts[3]),True)
         if seat not in ('p1','p2'):continue
         # Forme events can change the donor's live types just like typechange.
         # Save that uncertainty at the copy; a later weather change or departure
