@@ -2693,13 +2693,13 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
         drifted = set((witness_detail.get('drift') or {}).keys())
         ob_verified_witnesses = set(registered['witnesses'].keys()) - drifted
     ob_scope = None
-    if not qualifying and bool(inject.get('_diagnostic')) and 'scripts' in inject:
+    if not qualifying and bool(inject.get('_diagnostic')) and 'scripts' in inject and scripts and 'obligation_receipts' not in inject:
         ob_scope = {
             (b.name, ctx)
             for b in B.BRANCHES
             for ctx in b.contexts
             if _branch_template_name(B, b, ctx) in scripts
-        }
+        } or None
     ob_report = O.evaluate_allowlist_obligations(
         census,
         ob_spec,

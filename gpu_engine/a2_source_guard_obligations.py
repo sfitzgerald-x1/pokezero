@@ -553,6 +553,8 @@ def _normalize_scope(
         if not _is_nonempty_str(b) or not _is_nonempty_str(c):
             raise ValueError(f'scope entries must be non-empty (branch, context) strings, got {pair!r}')
         out.add((str(b), str(c)))
+    if not out:
+        raise ValueError('allowlist obligation scope must be non-empty when provided')
     return frozenset(out)
 
 

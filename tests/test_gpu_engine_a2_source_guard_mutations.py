@@ -309,7 +309,7 @@ def _subset_branches(B, active_names, fillers=None, *, contexts_by_branch=None):
     active = set(active_names)
     if contexts_by_branch:
         all_branches = tuple(
-            B.Branch(b.name, b.template, b.roles, tuple(contexts_by_branch[b.name]), b.summary, b.anchors)
+            B.Branch(b.name, b.template, b.varying, tuple(contexts_by_branch[b.name]), b.summary, b.anchors)
             if b.name in contexts_by_branch else b
             for b in B.BRANCHES
         )
