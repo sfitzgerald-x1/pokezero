@@ -41,6 +41,18 @@ class FactoryTests(unittest.TestCase):
         patch('subprocess.Popen', side_effect=AssertionError('no process')).start()
         patch('subprocess.run', side_effect=AssertionError('no runtime')).start()
 
+    def _authored_checkout(self, revision):
+        """A temporary directory whose .git/HEAD holds ``revision`` (no simulator or runtime)."""
+        temp = tempfile.TemporaryDirectory(prefix='authored-sim-')
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        git_dir = root / '.git'
+        git_dir.mkdir()
+        (git_dir / 'objects').mkdir()
+        (git_dir / 'refs').mkdir()
+        (git_dir / 'HEAD').write_text(revision + '\n')
+        return root
+
     def bind(self, vocab, *, kind, env, source_hash):
         contract, policy, torch = actor_fixtures.RawTransformerBindingTests().fixture()
         cfg = policy.result.model_config
@@ -60,7 +72,7 @@ class FactoryTests(unittest.TestCase):
         patch('pokezero.live_protocol_runtime._checkpoint_sha', return_value=contract.checkpoint_sha256).start()
         patch('pokezero.live_protocol_runtime._require_source').start()
         config = ControlledFoulPlayConfig(checkpoint=Path('/authored-champion'),
-            showdown_root=Path('/authored-source'), policy_mode='raw', device='cpu',
+            showdown_root=self._authored_checkout(contract.showdown_revision), policy_mode='raw', device='cpu',
             belief_set_source=True, allow_search_fallback=False, opponent_crash_retries=0,
             encoder_kind=kind, games=2)
         env = replace(env, showdown_root=config.showdown_root, node_binary=config.node_binary,
