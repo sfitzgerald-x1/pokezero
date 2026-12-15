@@ -22,7 +22,7 @@ from gpu_engine import pin_gate_receipt as pgr  # noqa: E402
 from gpu_engine import pin_gate_witness as witness  # noqa: E402
 
 GAMES = 8
-RANGE = [3508000000, 3508000000 + 2 * GAMES]
+RANGE = [3508020000, 3508020000 + 2 * GAMES]
 SOURCE_HEAD = 'b' * 40
 DIRECTED_CAUSES = [c for c in gate.CAUSE_IDS if c not in ('grudge_recoil_ko', 'equal_speed_switch_in')]
 
@@ -142,39 +142,89 @@ class WitnessCase(unittest.TestCase):
         return [make_row(g) for g in range(GAMES)]
 
     def run_witness(self, rows_path, directed, *, stored=None, settings=None, games=GAMES, first_game=0, **kw):
-        return witness.verify_witnessed_run(
+        """Run the non-qualifying mechanics diagnostic over the small test roster."""
+        return witness.verify_mechanics_diagnostic(
             rows_path=rows_path, pool_path=self.pool, showdown_root=self.showdown, first_game=first_game,
             games=games, registered_range=list(RANGE), directed=directed,
             settings=dict(witness.REGISTERED_SETTINGS, **(settings or {})), stored=stored, **kw)
 
 
 class WitnessedVerdictTests(WitnessCase):
-    def test_positive_control_from_real_shaped_rows(self):
+    def test_undersized_eight_pair_roster_refuses_qualifying_verdict_and_diagnostic_is_nonqualifying(self):
         rows = self.clean_rows()
         path = self.write_rows(rows)
         directed = clean_directed()
-        verdict = self.run_witness(path, directed, stored=dict(random_play=random_summary(rows)))
-        self.assertIs(verdict['passed'], True, verdict['failures'])
-        self.assertEqual(verdict['failures'], [])
-        b = verdict['bindings']
+        # 8 pairs (and 3 pairs) with every floor met MUST refuse the qualifying verdict by name.
+        with self.assertRaises(witness.UnregisteredRoster):
+            witness.verify_witnessed_run(
+                rows_path=path, pool_path=self.pool, showdown_root=self.showdown, first_game=0,
+                games=GAMES, registered_range=list(RANGE), directed=directed,
+                settings=dict(witness.REGISTERED_SETTINGS), stored=dict(random_play=random_summary(rows)))
+        three_pool = self.tmp / 'pool3.npz'
+        three_range = [3508020000, 3508020006]
+        np.savez(three_pool, seeds=np.arange(three_range[0], three_range[1], dtype=np.int64))
+        with self.assertRaises(witness.UnregisteredRoster):
+            witness.verify_witnessed_run(
+                rows_path=self.write_rows(rows[:3], 'three.jsonl'), pool_path=three_pool,
+                showdown_root=self.showdown, first_game=0, games=3, registered_range=three_range,
+                directed=directed, settings=dict(witness.REGISTERED_SETTINGS))
+        # Wrong starting pair or wrong constructor range refuses by name too.
+        with self.assertRaises(witness.UnregisteredRoster):
+            witness.verify_witnessed_run(
+                rows_path=path, pool_path=self.pool, showdown_root=self.showdown, first_game=1,
+                games=witness.REGISTERED_GAMES, registered_range=list(witness.REGISTERED_CONSTRUCTOR_RANGE),
+                directed=directed, settings=dict(witness.REGISTERED_SETTINGS))
+        with self.assertRaises(witness.UnregisteredRoster):
+            witness.verify_witnessed_run(
+                rows_path=path, pool_path=self.pool, showdown_root=self.showdown, first_game=0,
+                games=witness.REGISTERED_GAMES, registered_range=[3508000000, 3508020000],
+                directed=directed, settings=dict(witness.REGISTERED_SETTINGS))
+        # The separately named diagnostic result checks every floor and invariant, is always non-qualifying,
+        # carries no `passed` field, and never exits 0.
+        diag = self.run_witness(path, directed, stored=dict(random_play=random_summary(rows)))
+        self.assertEqual(diag['schema'], witness.DIAGNOSTIC_SCHEMA)
+        self.assertIs(diag['qualifying'], False)
+        self.assertEqual(diag['reason'], witness.DIAGNOSTIC_REASON)
+        self.assertNotIn('passed', diag)
+        self.assertIs(diag['mechanics_ok'], True, diag['failures'])
+        self.assertEqual(diag['failures'], [])
+        self.assertEqual(witness.exit_status(diag), 1)
+        md = witness.render_markdown(diag)
+        self.assertIn('NON-QUALIFYING DIAGNOSTIC', md)
+        self.assertNotIn('- Verdict: **PASS**', md)
+        b = diag['bindings']
         self.assertEqual(b['rows_sha256'], hashlib.sha256(path.read_bytes()).hexdigest())
         self.assertEqual(b['source_commit'], SOURCE_HEAD)
         self.assertEqual(b['showdown_commit'], pgr.SHOWDOWN_REVISION)
         self.assertEqual(b['pool_sha256'], gate.sha256_file(self.pool))
         self.assertEqual(b['unreachable_causes'], ['grudge_recoil_ko'])
+        self.assertIsNone(b['roster_sha256'])
+        self.assertRegex(b['addresses_sha256'], r'^[0-9a-f]{64}$')
         self.assertRegex(b['directed_records_sha256'], r'^[0-9a-f]{64}$')
-        ev = verdict['evidence']
+        ev = diag['evidence']
         self.assertEqual(ev['matched'], GAMES)
         self.assertEqual(ev['causes']['equal_speed_switch_in']['qualifying_hits'], 2 * GAMES + 8 + 2)
         self.assertEqual(ev['equal_speed_ties']['p1_first'], GAMES + 4 + 1)
         self.assertEqual((ev['equal_speed_ties']['drag_p1_first'], ev['equal_speed_ties']['drag_p2_first']), (1, 1))
         self.assertEqual(ev['causes']['knock_off_then_trick']['floor_rule'], 'observed')
-        self.assertEqual(verdict['roster'], dict(first_game=0, games=GAMES, constructor_range=RANGE))
-        self.assertEqual(verdict['settings'], witness.REGISTERED_SETTINGS)
-        # The reader re-derives the same document from the same evidence.
-        self.assertEqual(witness.check_witnessed_verdict(
-            verdict, rows_path=path, pool_path=self.pool, showdown_root=self.showdown, directed=directed,
-            stored=dict(random_play=random_summary(rows))), verdict)
+        self.assertEqual(diag['roster'], dict(first_game=0, games=GAMES, constructor_range=RANGE))
+        self.assertEqual(diag['settings'], witness.REGISTERED_SETTINGS)
+        # The diagnostic reader re-derives the same document from caller-supplied roster and settings.
+        self.assertEqual(witness.check_mechanics_diagnostic(
+            diag, rows_path=path, pool_path=self.pool, showdown_root=self.showdown, first_game=0, games=GAMES,
+            registered_range=list(RANGE), directed=directed, settings=dict(witness.REGISTERED_SETTINGS),
+            stored=dict(random_play=random_summary(rows))), diag)
+        # The qualifying reader refuses both the diagnostic document and a forged 8-pair verdict document.
+        with self.assertRaises(witness.WitnessRefused):
+            witness.check_witnessed_verdict(
+                diag, rows_path=path, pool_path=self.pool, showdown_root=self.showdown, directed=directed)
+        forged_small = dict(
+            schema=witness.SCHEMA, passed=True, failures=[], bindings=dict(b, roster_sha256=witness.REGISTERED_ROSTER_SHA256),
+            roster=dict(first_game=0, games=GAMES, constructor_range=RANGE),
+            settings=dict(witness.REGISTERED_SETTINGS), evidence=ev)
+        with self.assertRaises(witness.UnregisteredRoster):
+            witness.check_witnessed_verdict(
+                forged_small, rows_path=path, pool_path=self.pool, showdown_root=self.showdown, directed=directed)
 
     def test_reviewer_reproduction_without_rows_is_refused(self):
         # No rows; totals asserted as 4,000 matched pairs; 20 directed hits per cause with no case record; one order.
@@ -190,8 +240,13 @@ class WitnessedVerdictTests(WitnessCase):
         np.savez(pool, seeds=np.arange(wide[0], wide[1], dtype=np.int64))
         for rows_path in (path, self.tmp / 'absent.jsonl'):
             with self.subTest(rows=rows_path.name):
-                with self.assertRaisesRegex(witness.WitnessRefused, 'no per-pair rows'):
+                with self.assertRaises(witness.UnregisteredRoster):
                     witness.verify_witnessed_run(
+                        rows_path=rows_path, pool_path=pool, showdown_root=self.showdown, first_game=0, games=4000,
+                        registered_range=wide, directed=directed, settings=dict(witness.REGISTERED_SETTINGS),
+                        stored=dict(random_play=asserted))
+                with self.assertRaisesRegex(witness.WitnessRefused, 'no per-pair rows'):
+                    witness.verify_mechanics_diagnostic(
                         rows_path=rows_path, pool_path=pool, showdown_root=self.showdown, first_game=0, games=4000,
                         registered_range=wide, directed=directed, settings=dict(witness.REGISTERED_SETTINGS),
                         stored=dict(random_play=asserted))
@@ -306,7 +361,7 @@ class WitnessedVerdictTests(WitnessCase):
         directed = directed_totals([r for r in directed['case_records'] if r['cause'] != 'knock_off_then_trick'])
         rows = [make_row(g, extra={'knock_off_then_trick': 3}) for g in range(GAMES)]
         observed = self.run_witness(self.write_rows(rows), directed)
-        self.assertIs(observed['passed'], True, observed['failures'])
+        self.assertIs(observed['mechanics_ok'], True, observed['failures'])
         rows = [make_row(g, extra={'knock_off_then_trick': 3})
                 if g % 2 else dict(make_row(g, extra={'knock_off_then_trick': 3}),
                                    firings=[make_row(g)['firings'][0],
@@ -315,7 +370,7 @@ class WitnessedVerdictTests(WitnessCase):
         verdict = self.run_witness(self.write_rows(rows), directed)
         self.assertEqual(verdict['evidence']['causes']['knock_off_then_trick']['random_triggers'], 24)
         self.assertEqual(verdict['evidence']['causes']['knock_off_then_trick']['random_observed_firings'], 12)
-        self.assertIs(verdict['passed'], False)
+        self.assertIs(verdict['mechanics_ok'], False)
         self.assertIn("cause 'knock_off_then_trick' has only 12 qualifying hits (minimum 20)", verdict['failures'])
 
     def test_both_tie_orders_must_be_observed(self):
@@ -324,7 +379,7 @@ class WitnessedVerdictTests(WitnessCase):
                                       for i in range(8)])
         rows = [make_row(g, ties=(3, 0)) for g in range(GAMES)]
         verdict = self.run_witness(self.write_rows(rows), directed)
-        self.assertIs(verdict['passed'], False)
+        self.assertIs(verdict['mechanics_ok'], False)
         self.assertIn('equal-Speed order p2_first never observed', verdict['failures'])
         self.assertIn('equal-Speed order ordinary_p2_first never observed', verdict['failures'])
         # Ties whose firing the comparator never observed do not count as observed orders either.
@@ -344,7 +399,7 @@ class WitnessedVerdictTests(WitnessCase):
         base = [r for r in clean_directed()['case_records'] if r['scenario'] != 'pin_drag']
         rows = self.clean_rows()
         verdict = self.run_witness(self.write_rows(rows), directed_totals(base))
-        self.assertIs(verdict['passed'], False)
+        self.assertIs(verdict['mechanics_ok'], False)
         self.assertIn('equal-Speed order drag_p1_first never observed', verdict['failures'])
         self.assertIn('equal-Speed order drag_p2_first never observed', verdict['failures'])
         # A random drag tie the comparator observed supplies its order; an unobserved one does not.
@@ -357,7 +412,7 @@ class WitnessedVerdictTests(WitnessCase):
         # A directed drag-tie case supplies the missing order the same way a directed case supplies a hit.
         drag2 = make_case('pin_drag', 1, cause='equal_speed_switch_in', orders=(0, 1), drag=(0, 1))
         verdict = self.run_witness(self.write_rows(rows), directed_totals(base + [drag2]))
-        self.assertIs(verdict['passed'], True, verdict['failures'])
+        self.assertIs(verdict['mechanics_ok'], True, verdict['failures'])
         self.assertEqual(verdict['evidence']['equal_speed_ties']['drag_p2_first'], 1)
         # A drag-tie case that ended in a harness error supplies nothing.
         verdict = self.run_witness(self.write_rows(rows), directed_totals(base + [dict(drag2, status='UNRESOLVED')]))
@@ -383,20 +438,20 @@ class WitnessedVerdictTests(WitnessCase):
             truant = verdict['evidence']['causes']['truant_two_state']
             self.assertEqual((truant['floor_rule'], truant['random_triggers'], truant['random_observed_firings'],
                               truant['qualifying_hits']), ('directed_only', 5 * GAMES, 0, 19))
-            self.assertIs(verdict['passed'], False)
+            self.assertIs(verdict['mechanics_ok'], False)
             self.assertEqual(len(verdict['failures']), 1, verdict['failures'])
             self.assertTrue(verdict['failures'][0].startswith(
                 "cause 'truant_two_state' has only 19 observed directed cases (minimum 20;"), verdict['failures'])
             twenty = nineteen + [make_case('pin_truant', 19, cause='truant_two_state')]
             verdict = self.run_witness(path, directed_totals(base + twenty))
-            self.assertIs(verdict['passed'], True, verdict['failures'])
+            self.assertIs(verdict['mechanics_ok'], True, verdict['failures'])
 
     def test_mode_and_caps_are_registered_and_bound(self):
         path = self.write_rows(self.clean_rows())
         for key, value in (('request_cap', 600), ('full_state', False), ('turn_cap', 100)):
             with self.subTest(key=key):
                 verdict = self.run_witness(path, clean_directed(), settings={key: value})
-                self.assertIs(verdict['passed'], False)
+                self.assertIs(verdict['mechanics_ok'], False)
                 self.assertIn(f'{key}={value!r} is not the registered {witness.REGISTERED_SETTINGS[key]!r}',
                               verdict['failures'])
                 self.assertEqual(verdict['settings'][key], value)
@@ -418,7 +473,8 @@ class WitnessedVerdictTests(WitnessCase):
         (self.showdown / '.git/HEAD').write_text(other + '\n')
         verdict = self.run_witness(path, clean_directed())
         self.assertEqual(verdict['bindings']['showdown_commit'], other)
-        self.assertIs(verdict['passed'], False)
+        self.assertIs(verdict['mechanics_ok'], False)
+        self.assertIn(f'simulator revision {other} is not the registered {pgr.SHOWDOWN_REVISION}', verdict['failures'])
         self.assertTrue(any("exemption for 'grudge_recoil_ko' not admitted" in f for f in verdict['failures']))
         (self.showdown / '.git/HEAD').unlink()
         verdict = self.run_witness(path, clean_directed())
@@ -451,18 +507,20 @@ class WitnessedVerdictTests(WitnessCase):
         rows = self.clean_rows()
         path = self.write_rows(rows)
         directed = clean_directed()
-        verdict = self.run_witness(path, directed)
-        reader = dict(rows_path=path, pool_path=self.pool, showdown_root=self.showdown, directed=directed)
-        for name, forged in (('passed', dict(verdict, passed=False)),
-                             ('rows digest', dict(verdict, bindings=dict(verdict['bindings'], rows_sha256='e' * 64))),
-                             ('source commit', dict(verdict, bindings=dict(verdict['bindings'], source_commit='c' * 40)))):
+        diag = self.run_witness(path, directed)
+        reader = dict(rows_path=path, pool_path=self.pool, showdown_root=self.showdown, first_game=0, games=GAMES,
+                      registered_range=list(RANGE), directed=directed, settings=dict(witness.REGISTERED_SETTINGS))
+        for name, forged in (('mechanics_ok', dict(diag, mechanics_ok=False)),
+                             ('qualifying', dict(diag, qualifying=True)),
+                             ('rows digest', dict(diag, bindings=dict(diag['bindings'], rows_sha256='e' * 64))),
+                             ('source commit', dict(diag, bindings=dict(diag['bindings'], source_commit='c' * 40)))):
             with self.subTest(forged=name):
-                with self.assertRaisesRegex(witness.WitnessRefused, 'differs from the verdict its evidence gives'):
-                    witness.check_witnessed_verdict(forged, **reader)
+                with self.assertRaises(witness.WitnessRefused):
+                    witness.check_mechanics_diagnostic(forged, **reader)
         rows[0] = make_row(0, ties=(2, 0))
         self.write_rows(rows)
-        with self.assertRaisesRegex(witness.WitnessRefused, 'differs from the verdict its evidence gives'):
-            witness.check_witnessed_verdict(verdict, **reader)
+        with self.assertRaisesRegex(witness.WitnessRefused, 'differs from the result its evidence gives'):
+            witness.check_mechanics_diagnostic(diag, **reader)
 
     def test_source_commit_from_an_archive_checked_against_the_tree(self):
         (self.source / '.git/HEAD').unlink()
@@ -485,7 +543,7 @@ class WitnessedVerdictTests(WitnessCase):
             verdict = self.run_witness(rows, clean_directed(), source_archive=archive(body))
             self.assertEqual(verdict['bindings']['source_commit'], 'a' * 40)
             self.assertEqual(verdict['bindings']['source_basis'], 'archive')
-            self.assertIs(verdict['passed'], True, verdict['failures'])
+            self.assertIs(verdict['mechanics_ok'], True, verdict['failures'])
             with self.assertRaisesRegex(witness.WitnessRefused, 'source archive differs from the tree'):
                 self.run_witness(rows, clean_directed(), source_archive=archive(b'print(2)\n'))
             with self.assertRaisesRegex(witness.WitnessRefused, 'records no commit'):
@@ -512,18 +570,18 @@ class WitnessedVerdictTests(WitnessCase):
     def test_waived_and_unnamed_divergences(self):
         rows = self.clean_rows()
         rows[4] = make_row(4, status='STATE_MISMATCH', cause='sleep_skipped_time_switch_out',
-                           diffs=[dict(field='0:5:status_counter', showdown=2, gpu=1)], step=48,
+                           diffs=[dict(field='0:5:status_counter', showdown=2, gpu=1)], step=47,
                            extra={'sleep_skipped_time_switch_out': 1})
         path = self.write_rows(rows)
         verdict = self.run_witness(path, clean_directed(), stored=dict(random_play=random_summary(rows)))
-        self.assertIs(verdict['passed'], False)
-        self.assertIn('unnamed random-play mismatch: pair=4 step=48 field=0:5:status_counter', verdict['failures'])
+        self.assertIs(verdict['mechanics_ok'], False)
+        self.assertIn('unnamed random-play mismatch: pair=4 step=47 field=0:5:status_counter', verdict['failures'])
         declared = self.tmp / 'declared.json'
         declared.write_text(json.dumps(dict(schema=pgr.DECLARED_MISMATCHES_SCHEMA, directed_mismatches=[],
-                                            random_mismatches=[dict(pair=4, step=48, field='0:5:status_counter',
+                                            random_mismatches=[dict(pair=4, step=47, field='0:5:status_counter',
                                                                     reason='known', optional=False, optional_reason='')])))
         verdict = self.run_witness(path, clean_directed(), declared_mismatches_file=declared)
-        self.assertIs(verdict['passed'], True, verdict['failures'])
+        self.assertIs(verdict['mechanics_ok'], True, verdict['failures'])
         self.assertEqual(verdict['evidence']['waived_random_observations'], 1)
         self.assertEqual(verdict['bindings']['declared_mismatches_sha256'], gate.sha256_file(declared))
         # A diverging directed case needs its divergence record, and a divergence record its case.
@@ -537,6 +595,113 @@ class WitnessedVerdictTests(WitnessCase):
         with self.assertRaisesRegex(witness.WitnessRefused, 'no diverging case record'):
             self.run_witness(path, directed_totals(clean_directed()['case_records'], [div]),
                              declared_mismatches_file=declared)
+
+    def test_complete_pool_seed_vector_is_validated(self):
+        rows_path = self.write_rows(self.clean_rows())
+        directed = clean_directed()
+        lo, hi = RANGE
+        # Matching endpoints [lo, hi-1] with a corrupted interior seed refuses by name.
+        corrupt = np.arange(lo, hi, dtype=np.int64)
+        corrupt[5] = corrupt[5] + 1
+        np.savez(self.pool, seeds=corrupt)
+        with self.assertRaises(witness.InvalidPoolSeeds):
+            self.run_witness(rows_path, directed)
+        # Matching endpoints with wrong length refuses by name.
+        np.savez(self.pool, seeds=np.array([lo, hi - 1], dtype=np.int64))
+        with self.assertRaises(witness.InvalidPoolSeeds):
+            self.run_witness(rows_path, directed)
+        # Duplicated interior seed refuses by name.
+        dup = np.arange(lo, hi, dtype=np.int64)
+        dup[4] = dup[3]
+        np.savez(self.pool, seeds=dup)
+        with self.assertRaises(witness.InvalidPoolSeeds):
+            self.run_witness(rows_path, directed)
+        # Float dtype, 2-D array, and empty array all refuse by name.
+        for bad_seeds in (np.arange(lo, hi, dtype=np.float64), np.arange(lo, hi, dtype=np.int64).reshape(-1, 2),
+                          np.array([], dtype=np.int64)):
+            np.savez(self.pool, seeds=bad_seeds)
+            with self.assertRaises(witness.InvalidPoolSeeds):
+                self.run_witness(rows_path, directed)
+
+    def test_fail_open_observations_and_closed_status_sets_are_refused(self):
+        directed = clean_directed()
+        # 1. Observed firing outside compared steps (including zero digest_steps and step 999) refuses by name.
+        row_zero_digest = dict(make_row(0), digest_steps=0, request_steps=0,
+                               firings=[dict(cause='equal_speed_switch_in', step=999, count=2,
+                                             observed=True, fields=['active_party_indices'])])
+        rows = self.clean_rows()
+        rows[0] = row_zero_digest
+        with self.assertRaises(witness.InvalidObservation):
+            self.run_witness(self.write_rows(rows), directed)
+
+        # Boundary: digest_steps=10 compares steps [-1..8]; step=9 is outside, step=8 is inside.
+        row_step9 = dict(make_row(0), request_steps=9, digest_steps=10,
+                         firings=[dict(cause='equal_speed_switch_in', step=9, count=2,
+                                       observed=True, fields=['active_party_indices'])])
+        rows = self.clean_rows()
+        rows[0] = row_step9
+        with self.assertRaises(witness.InvalidObservation):
+            self.run_witness(self.write_rows(rows), directed)
+        rows[0] = dict(row_step9, firings=[dict(row_step9['firings'][0], step=8)])
+        self.assertIs(self.run_witness(self.write_rows(rows), directed)['mechanics_ok'], True)
+
+        # 2. Completion invariants on random-play rows.
+        bad_rows = {
+            'unknown status SKIPPED': dict(make_row(1), status='SKIPPED'),
+            'matched with 0 request steps': dict(make_row(1), request_steps=0, digest_steps=1, firings=[],
+                                                 triggers=gate.empty_trigger_counts(),
+                                                 order_counts=dict(gate.empty_order_counts(), drag_p1_first=0, drag_p2_first=0)),
+            'matched with mismatched digest_steps': dict(make_row(1), request_steps=48, digest_steps=20),
+            'matched with unresolved_roles': dict(make_row(1), unresolved_roles=['hit']),
+            'MATCHED_THROUGH_TURN200 with ordinary_turns=40': make_row(1, status='MATCHED_THROUGH_TURN200'),
+            'REQUEST_CAP below request_cap': dict(make_row(1, status='REQUEST_CAP'), request_steps=48, digest_steps=49),
+            'STATE_MISMATCH without first_divergence': make_row(1, status='STATE_MISMATCH', diffs=[], step=47),
+            'STATE_MISMATCH with wrong mismatch_step': make_row(
+                1, status='STATE_MISMATCH', diffs=[dict(field='0:0:hp')], step=48),
+        }
+        for name, bad_row in bad_rows.items():
+            with self.subTest(bad_row=name):
+                rows = self.clean_rows()
+                rows[1] = bad_row
+                with self.assertRaises(witness.InvalidObservation):
+                    self.run_witness(self.write_rows(rows), directed)
+
+        # 3. Directed record with status SKIPPED and positive detector count refuses by name (closed status set).
+        rows_path = self.write_rows(self.clean_rows())
+        skipped_dir = clean_directed()
+        skipped_dir['case_records'][0]['status'] = 'SKIPPED'
+        skipped_dir = directed_totals(skipped_dir['case_records'])
+        with self.assertRaises(witness.InvalidObservation):
+            self.run_witness(rows_path, skipped_dir)
+
+        # Directed record with neither cause nor check group refuses by name.
+        orphan_dir = clean_directed()
+        orphan_dir['case_records'].append(make_case('pin_orphan', 0, cause=None, check=None))
+        with self.assertRaises(witness.InvalidObservation):
+            self.run_witness(rows_path, directed_totals(orphan_dir['case_records']))
+
+        # 4. Closed receipt refuses unknown status SKIPPED and enforces REGISTERED_CONSTRUCTOR_RANGE when omitted.
+        clean_causes = {c: dict(random_triggers=0, directed_triggers=(0 if c == 'grudge_recoil_ko' else 24),
+                                mismatches=0) for c in pgr.CAUSE_IDS}
+        unreach = pgr.load_unreachable_declarations(gate.DEFAULT_UNREACHABLE_FILE)
+        with self.assertRaises(pgr.Refused):
+            pgr.make_receipt(
+                source_commit='a' * 40, source_sha256='b' * 64, showdown_commit=pgr.SHOWDOWN_REVISION,
+                pool_sha256='c' * 64, format_id=gate.SLEEP_CLAUSE_FORMAT, first_game=0, games=200,
+                constructor_range=list(pgr.REGISTERED_CONSTRUCTOR_RANGE),
+                status_counts={'MATCHED_TERMINAL': 199, 'SKIPPED': 1}, causes=clean_causes,
+                equal_speed_order_counts={'p1_first': 12, 'p2_first': 12, 'phazing_drag_ties': 0},
+                first_divergences=[dict(pair=0, step=1, field='SKIPPED', cause=None)],
+                unreachable_causes=unreach)
+        # Sweep (i): omitting registered_range in make_receipt must enforce REGISTERED_CONSTRUCTOR_RANGE, not echo cr.
+        with self.assertRaises(pgr.Refused):
+            pgr.make_receipt(
+                source_commit='a' * 40, source_sha256='b' * 64, showdown_commit=pgr.SHOWDOWN_REVISION,
+                pool_sha256='c' * 64, format_id=gate.SLEEP_CLAUSE_FORMAT, first_game=0, games=200,
+                constructor_range=[3508000000, 3508020000],
+                status_counts={'MATCHED_TERMINAL': 200}, causes=clean_causes,
+                equal_speed_order_counts={'p1_first': 12, 'p2_first': 12, 'phazing_drag_ties': 0},
+                first_divergences=[], unreachable_causes=unreach)
 
 
 class DirectedCaseRecordTests(unittest.TestCase):
@@ -590,39 +755,179 @@ class DirectedCaseRecordTests(unittest.TestCase):
 class OneVerdictOutputTests(WitnessCase):
     """One verified verdict drives the JSON, the Markdown and the exit status of the gate's command."""
 
-    def gate_verdict(self, rows, directed, **random_extra):
+    def gate_verdict(self, rows, directed, *, pool_path=None, registered_range=None, diagnostic=False,
+                     out_name='out', **random_extra):
         path = self.write_rows(rows)
-        random_play = dict(random_summary(rows), jsonl_path=str(path), pool_sha256=gate.sha256_file(self.pool),
-                           **random_extra)
-        out = self.tmp / 'out'
+        use_pool = self.pool if pool_path is None else pool_path
+        use_range = RANGE if registered_range is None else list(registered_range)
+        summary = dict(random_summary(rows), constructor_range=list(use_range), jsonl_path=str(path),
+                       pool_sha256=gate.sha256_file(use_pool), **random_extra)
+        out = self.tmp / out_name
         out.mkdir(exist_ok=True)
         status = gate.write_gate_verdict(
-            out, random_play=random_play, directed=directed, closed_receipt=None, pool_path=self.pool,
-            showdown_root=self.showdown, registered_range=RANGE,
-            declared_mismatches_file=gate.DEFAULT_DECLARED_MISMATCHES_FILE, format_id=gate.SLEEP_CLAUSE_FORMAT)
+            out, random_play=summary, directed=directed, closed_receipt=None, pool_path=use_pool,
+            showdown_root=self.showdown, registered_range=use_range,
+            declared_mismatches_file=gate.DEFAULT_DECLARED_MISMATCHES_FILE, format_id=gate.SLEEP_CLAUSE_FORMAT,
+            diagnostic=diagnostic)
         doc = json.loads((out / 'pin_gate_witnessed_verdict.json').read_text())
         md = (out / 'pin_gate_witnessed_verdict.md').read_text()
-        return status, doc, md
+        return status, doc, md, out, path
 
-    def test_json_markdown_and_exit_status_agree(self):
-        status, doc, md = self.gate_verdict(self.clean_rows(), clean_directed())
-        self.assertEqual((status, doc['passed']), (0, True))
-        self.assertIn('- Verdict: **PASS**', md)
-        self.assertEqual(witness.witness_outputs(doc), (json.dumps(doc, indent=1, sort_keys=True) + '\n', md, 0))
-
-        status, doc, md = self.gate_verdict(self.clean_rows(), clean_directed(), request_cap=600)
-        self.assertEqual((status, doc['passed']), (1, False))
-        self.assertIn('- Verdict: **FAIL**', md)
-        self.assertNotIn('PASS', md)
-
-        status, doc, md = self.gate_verdict(self.clean_rows()[:-1], clean_directed(), games=GAMES)
-        self.assertEqual((status, doc['passed']), (1, False))
-        self.assertEqual(doc['schema'], witness.REFUSAL_SCHEMA)
+    def test_undersized_cli_writer_refuses_and_diagnostic_never_exits_zero(self):
+        status, doc, md, out, _ = self.gate_verdict(self.clean_rows(), clean_directed(), diagnostic=True)
+        self.assertEqual((status, doc['schema'], doc['passed']), (1, witness.REFUSAL_SCHEMA, False))
         self.assertIn('- Verdict: **REFUSED**', md)
-
-        # Only a witnessed document with passed exactly true gives exit status 0.
+        self.assertIn('unregistered acceptance roster', doc['refused'])
+        diag = json.loads((out / 'pin_gate_mechanics_diagnostic.json').read_text())
+        diag_md = (out / 'pin_gate_mechanics_diagnostic.md').read_text()
+        self.assertEqual(diag['schema'], witness.DIAGNOSTIC_SCHEMA)
+        self.assertIs(diag['qualifying'], False)
+        self.assertIs(diag['mechanics_ok'], True)
+        self.assertNotIn('passed', diag)
+        self.assertIn('NON-QUALIFYING DIAGNOSTIC', diag_md)
+        self.assertNotIn('- Verdict: **PASS**', diag_md)
+        # Only a witnessed document with SCHEMA and passed exactly true gives exit status 0.
+        self.assertEqual(witness.exit_status(diag), 1)
         self.assertEqual(witness.exit_status(dict(schema=witness.REFUSAL_SCHEMA, passed=True)), 1)
         self.assertEqual(witness.exit_status(dict(doc, schema=witness.SCHEMA, passed=1)), 1)
+
+    def test_full_40000_pair_witnessed_verdict_round_trip_and_waiver_pinning(self):
+        # Pinned roster constants self-check against the registered 40,000-pair acceptance roster.
+        self.assertEqual(witness.REGISTERED_FIRST_GAME, 0)
+        self.assertEqual(witness.REGISTERED_GAMES, 40000)
+        self.assertEqual(witness.REGISTERED_CONSTRUCTOR_RANGE, (3508020000, 3508220000))
+        self.assertEqual(dict(witness.REGISTERED_LAYOUT),
+                         dict(shards=10, per_shard=4000, chunk=125, chunks_per_shard=32))
+        self.assertEqual(witness.REGISTERED_ROSTER_SHA256,
+                         '484d29c69a35a8b9e1d8d360d49a532171f82dffd803ed3bda0c907541facf14')
+        self.assertEqual(witness.addresses_sha256([p for p in range(40000) if p % 10 == 3]),
+                         witness.REGISTERED_BRIDGE['addresses_sha256'])
+
+        # Real 200,000-seed pool for [3508020000, 3508220000) and real 40,000-row JSONL file.
+        reg_lo, reg_hi = witness.REGISTERED_CONSTRUCTOR_RANGE
+        full_pool = self.tmp / 'pool_40k.npz'
+        np.savez(full_pool, seeds=np.arange(reg_lo, reg_hi, dtype=np.uint32))
+        n = witness.REGISTERED_GAMES
+        base_triggers = {c: 0 for c in gate.CAUSE_IDS}
+        eq_triggers = dict(base_triggers, equal_speed_switch_in=2)
+        base_orders = dict(gate.empty_order_counts(), p1_first=0, p2_first=0, drag_p1_first=0, drag_p2_first=0)
+        eq_orders = dict(gate.empty_order_counts(), p1_first=1, p2_first=1, drag_p1_first=0, drag_p2_first=0)
+        eq_firings = [dict(cause='equal_speed_switch_in', step=2, count=2, observed=True,
+                           fields=['active_party_indices'])]
+        digest_hex = '0' * 64
+        rows_path = self.tmp / 'rows_40k.jsonl'
+        with rows_path.open('w', encoding='utf-8') as stream:
+            for g in range(n):
+                if g < 10:
+                    row = dict(game_id=g, status='MATCHED_TERMINAL', ordinary_turns=20, request_steps=24,
+                               attributed_cause=None, first_divergence=None, mismatch_step=None,
+                               triggers=eq_triggers, order_counts=eq_orders, unresolved_roles=[],
+                               comparison_digest=digest_hex, digest_steps=25, firings=eq_firings)
+                else:
+                    row = dict(game_id=g, status='MATCHED_TERMINAL', ordinary_turns=20, request_steps=24,
+                               attributed_cause=None, first_divergence=None, mismatch_step=None,
+                               triggers=base_triggers, order_counts=base_orders, unresolved_roles=[],
+                               comparison_digest=digest_hex, digest_steps=25, firings=[])
+                stream.write(json.dumps(row) + '\n')
+
+        directed = clean_directed()
+        full_summary = dict(
+            first_game=0, games=n, status_counts={'MATCHED_TERMINAL': n}, matched=n, nonmatched=0,
+            harness_errors=0, skips=0, triggers=dict(base_triggers, equal_speed_switch_in=20),
+            order_counts={'p1_first': 10, 'p2_first': 10, 'phazing_drag_ties': 0},
+            mismatches_by_cause=dict(base_triggers), unattributed_mismatches=0, first_divergences=[],
+            constructor_range=[reg_lo, reg_hi], turn_cap=200, request_cap=1000, full_state=True,
+            jsonl_path=str(rows_path), pool_sha256=gate.sha256_file(full_pool),
+        )
+
+        # Positive round trip: writer -> JSON, Markdown, exit status 0 -> independent reader agrees identically.
+        out_pos = self.tmp / 'out_40k_pos'
+        out_pos.mkdir()
+        status = gate.write_gate_verdict(
+            out_pos, random_play=full_summary, directed=directed, closed_receipt=None, pool_path=full_pool,
+            showdown_root=self.showdown, registered_range=[reg_lo, reg_hi],
+            declared_mismatches_file=gate.DEFAULT_DECLARED_MISMATCHES_FILE, format_id=gate.SLEEP_CLAUSE_FORMAT)
+        doc_text = (out_pos / 'pin_gate_witnessed_verdict.json').read_text(encoding='utf-8')
+        doc = json.loads(doc_text)
+        md = (out_pos / 'pin_gate_witnessed_verdict.md').read_text(encoding='utf-8')
+        self.assertEqual((status, doc['schema'], doc['passed']), (0, witness.SCHEMA, True))
+        self.assertIn('- Verdict: **PASS**', md)
+        self.assertEqual(witness.witness_outputs(doc), (doc_text, md, 0))
+        self.assertEqual(doc['bindings']['roster_sha256'], witness.REGISTERED_ROSTER_SHA256)
+        self.assertEqual(doc['bindings']['addresses_sha256'], witness.REGISTERED_ADDRESSES_SHA256)
+        self.assertEqual(doc['bindings']['declared_mismatches_sha256'], witness.REGISTERED_DECLARED_MISMATCHES_SHA256)
+        reread = witness.check_witnessed_verdict(
+            doc, rows_path=rows_path, pool_path=full_pool, showdown_root=self.showdown, directed=directed,
+            stored=dict(random_play=full_summary))
+        self.assertEqual(reread, doc)
+
+        # Negative reader checks: edited verdict fields refuse; caller-selected waiver file refuses by name.
+        reader_kw = dict(rows_path=rows_path, pool_path=full_pool, showdown_root=self.showdown, directed=directed)
+        for name, forged in (
+            ('passed flipped', dict(doc, passed=False)),
+            ('rows digest edited', dict(doc, bindings=dict(doc['bindings'], rows_sha256='e' * 64))),
+            ('source commit edited', dict(doc, bindings=dict(doc['bindings'], source_commit='c' * 40))),
+            ('settings edited', dict(doc, settings=dict(doc['settings'], request_cap=600))),
+        ):
+            with self.subTest(forged=name):
+                with self.assertRaises(witness.WitnessRefused):
+                    witness.check_witnessed_verdict(forged, **reader_kw)
+        with self.assertRaises(witness.UnregisteredRoster):
+            witness.check_witnessed_verdict(
+                dict(doc, roster=dict(first_game=0, games=8, constructor_range=[reg_lo, reg_lo + 16])), **reader_kw)
+
+        # Waiver file pinning: even an identical copy at another path refuses by name in both writer and reader.
+        waiver_copy = self.tmp / 'copy_declared.json'
+        waiver_copy.write_bytes(gate.DEFAULT_DECLARED_MISMATCHES_FILE.read_bytes())
+        with self.assertRaises(witness.UnregisteredWaiverFile):
+            witness.verify_witnessed_run(
+                rows_path=rows_path, pool_path=full_pool, showdown_root=self.showdown,
+                directed=directed, declared_mismatches_file=waiver_copy)
+        with self.assertRaises(witness.UnregisteredWaiverFile):
+            witness.check_witnessed_verdict(doc, declared_mismatches_file=waiver_copy, **reader_kw)
+        with patch.object(witness, 'REGISTERED_DECLARED_MISMATCHES_SHA256', '0' * 64):
+            with self.assertRaises(witness.UnregisteredWaiverFile):
+                witness.verify_witnessed_run(
+                    rows_path=rows_path, pool_path=full_pool, showdown_root=self.showdown, directed=directed)
+            with self.assertRaises(witness.UnregisteredWaiverFile):
+                witness.check_witnessed_verdict(doc, **reader_kw)
+
+        # Negative round trip (FAIL): unregistered request_cap=600 -> JSON, Markdown, exit status 1 agree.
+        out_fail = self.tmp / 'out_40k_fail'
+        out_fail.mkdir()
+        fail_summary = dict(full_summary, request_cap=600)
+        status_fail = gate.write_gate_verdict(
+            out_fail, random_play=fail_summary, directed=directed, closed_receipt=None, pool_path=full_pool,
+            showdown_root=self.showdown, registered_range=[reg_lo, reg_hi],
+            declared_mismatches_file=gate.DEFAULT_DECLARED_MISMATCHES_FILE, format_id=gate.SLEEP_CLAUSE_FORMAT)
+        fail_text = (out_fail / 'pin_gate_witnessed_verdict.json').read_text(encoding='utf-8')
+        fail_doc = json.loads(fail_text)
+        fail_md = (out_fail / 'pin_gate_witnessed_verdict.md').read_text(encoding='utf-8')
+        self.assertEqual((status_fail, fail_doc['schema'], fail_doc['passed']), (1, witness.SCHEMA, False))
+        self.assertIn('- Verdict: **FAIL**', fail_md)
+        self.assertNotIn('PASS', fail_md)
+        self.assertEqual(witness.witness_outputs(fail_doc), (fail_text, fail_md, 1))
+        # Qualifying reader never learns settings from the document: refuses the unregistered-settings document.
+        with self.assertRaisesRegex(witness.WitnessRefused, 'not the registered'):
+            witness.check_witnessed_verdict(fail_doc, **reader_kw)
+
+        # Negative round trip (REFUSED): 39,999 rows (1 missing) -> REFUSAL_SCHEMA, Markdown, exit status 1 agree.
+        short_rows = self.tmp / 'rows_39999.jsonl'
+        lines = rows_path.read_bytes().splitlines(keepends=True)
+        short_rows.write_bytes(b''.join(lines[:-1]))
+        out_ref = self.tmp / 'out_40k_ref'
+        out_ref.mkdir()
+        status_ref = gate.write_gate_verdict(
+            out_ref, random_play=dict(full_summary, jsonl_path=str(short_rows)), directed=directed,
+            closed_receipt=None, pool_path=full_pool, showdown_root=self.showdown,
+            registered_range=[reg_lo, reg_hi], declared_mismatches_file=gate.DEFAULT_DECLARED_MISMATCHES_FILE,
+            format_id=gate.SLEEP_CLAUSE_FORMAT)
+        ref_text = (out_ref / 'pin_gate_witnessed_verdict.json').read_text(encoding='utf-8')
+        ref_doc = json.loads(ref_text)
+        ref_md = (out_ref / 'pin_gate_witnessed_verdict.md').read_text(encoding='utf-8')
+        self.assertEqual((status_ref, ref_doc['schema'], ref_doc['passed']), (1, witness.REFUSAL_SCHEMA, False))
+        self.assertIn('- Verdict: **REFUSED**', ref_md)
+        self.assertEqual(witness.witness_outputs(ref_doc), (ref_text, ref_md, 1))
 
     def test_the_detail_report_renders_no_pass(self):
         directed = clean_directed()
