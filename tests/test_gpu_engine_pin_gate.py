@@ -1,10 +1,14 @@
 """Unit tests for the pin-move acceptance gate (gpu_engine/pin_gate.py) and fidelity scaling."""
 from __future__ import annotations
 
+import copy
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -22,6 +26,7 @@ from gpu_engine import pin_gate_receipt as pgr
 def _mon(
     species, *, ability='Run Away', item='', hp=100, fainted=False,
     item_knocked=False, moves=None, volatiles=None, truant_turn=False,
+    status='', status_state=None,
 ):
     return dict(
         set=dict(species=species),
@@ -31,15 +36,19 @@ def _mon(
         fainted=fainted,
         itemKnockedOff=item_knocked,
         truantTurn=truant_turn,
+        status=status,
+        statusState=dict(status_state) if status_state is not None else {},
         moveSlots=[dict(id=m, pp=pp) for m, pp in (moves or [('splash', 40)])],
         volatiles=volatiles or {},
     )
 
 
-def _battle(p1_mons, p2_mons, *, weather='', log=None):
+def _battle(p1_mons, p2_mons, *, weather='', log=None, p1_team=None, p2_team=None):
+    t1 = p1_team if p1_team is not None else ''.join(str(i + 1) for i in range(len(p1_mons)))
+    t2 = p2_team if p2_team is not None else ''.join(str(i + 1) for i in range(len(p2_mons)))
     return dict(
         field=dict(weather=weather),
-        sides=[dict(pokemon=p1_mons), dict(pokemon=p2_mons)],
+        sides=[dict(team=t1, pokemon=p1_mons), dict(team=t2, pokemon=p2_mons)],
         log=list(log or ()),
     )
 
@@ -1354,7 +1363,7 @@ class DirectedObservationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td, \
                 patch.object(gate, 'discover_directed_scenarios', return_value=[(Path(td) / 'x.json', scenario)]), \
                 patch.object(probe, 'load_pool', return_value=({}, 'd' * 64)), \
-                patch.object(probe, 'enumerate_cases', return_value=[{}] * 2), \
+                patch.object(probe, 'enumerate_cases', return_value=[dict(case_id='slam'), dict(case_id='rest')]), \
                 patch.object(probe, 'Engine'), patch.object(probe, 'Showdown'), \
                 patch.object(probe, 'run_scenario', return_value=result):
             out = gate.run_directed_scenarios(Path(td), Path(td) / 'pool', Path(td), 'node', Path(td))
@@ -1378,7 +1387,7 @@ class DirectedObservationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td, \
                 patch.object(gate, 'discover_directed_scenarios', return_value=[(Path(td) / 'x.json', scenario)]), \
                 patch.object(probe, 'load_pool', return_value=({}, 'd' * 64)), \
-                patch.object(probe, 'enumerate_cases', return_value=[{}] * 3), \
+                patch.object(probe, 'enumerate_cases', return_value=[dict(case_id=f'dmg={i}') for i in range(3)]), \
                 patch.object(probe, 'Engine'), patch.object(probe, 'Showdown'), \
                 patch.object(probe, 'run_scenario', return_value=result):
             out = gate.run_directed_scenarios(Path(td), Path(td) / 'pool', Path(td), 'node', Path(td))
@@ -1707,6 +1716,504 @@ class RandomRowFieldTests(unittest.TestCase):
         self.assertIn('0:1:pp', checked)
         self.assertIn('1:0:encore_counter', checked)
         self.assertNotIn('0:1:boosts', checked)          # benched: the comparator does not check its boosts
+
+
+class DetectorRefusalAndIdentityTests(unittest.TestCase):
+    """Missing detector fields refuse by name; hazard source-return requires actual recorded source identity."""
+
+    def test_truant_clock_missing_or_nonbool_is_refused_by_name(self):
+        gs = gate.new_game_tracker_state()
+        pre = _battle(
+            [_mon('Slaking', ability='truant', truant_turn=True, volatiles={'truant': {}})],
+            [_mon('Blissey')],
+        )
+        post = copy.deepcopy(pre)
+        log = ['|cant|p1a: Slaking|ability: Truant']
+        # Control: valid synchronized Slaking produces 0 triggers.
+        self.assertEqual(gate.detect_step_triggers(pre, post, log, {'p1': 0, 'p2': 0}, [], gs)['triggers']['truant_two_state'], 0)
+
+        # Missing truantTurn must refuse by name, never silently read as False.
+        missing = copy.deepcopy(pre)
+        del missing['sides'][0]['pokemon'][0]['truantTurn']
+        with self.assertRaisesRegex(pgr.Refused, 'truantTurn'):
+            gate.detect_step_triggers(missing, post, log, {'p1': 0, 'p2': 0}, [], gate.new_game_tracker_state())
+
+        # Non-Truant mon missing truantTurn also refuses by name.
+        missing_other = copy.deepcopy(pre)
+        del missing_other['sides'][1]['pokemon'][0]['truantTurn']
+        with self.assertRaisesRegex(pgr.Refused, 'truantTurn'):
+            gate.detect_step_triggers(missing_other, post, log, {'p1': 0, 'p2': 0}, [], gate.new_game_tracker_state())
+
+        # Non-bool truantTurn values refuse by name.
+        for bad in (None, 0, 1, 'true'):
+            with self.subTest(bad=bad):
+                bad_b = copy.deepcopy(pre)
+                bad_b['sides'][0]['pokemon'][0]['truantTurn'] = bad
+                with self.assertRaisesRegex(pgr.Refused, 'truantTurn'):
+                    gate.detect_step_triggers(bad_b, post, log, {'p1': 0, 'p2': 0}, [], gate.new_game_tracker_state())
+
+    def test_sweep_ii_every_missing_detector_key_is_refused_by_name(self):
+        base = _battle(
+            [_mon('Snorlax', status='slp', status_state={'time': 2, 'skippedTime': 0},
+                  volatiles={'attract': {'source': '[Pokemon:p2a]'}})],
+            [_mon('Clefable')],
+        )
+        # Control passes cleanly.
+        gate.detect_initial_triggers(base, [])
+        gate.detect_step_triggers(base, base, [], {'p1': 0, 'p2': 0}, [], gate.new_game_tracker_state(),
+                                  pre_requests={'p1': None, 'p2': None})
+
+        # Initial battle missing log refuses by name.
+        no_log = {k: v for k, v in base.items() if k != 'log'}
+        with self.assertRaisesRegex(pgr.Refused, 'log'):
+            gate.detect_initial_triggers(no_log, [])
+
+        # Every required key on pre_battle refuses by name when deleted.
+        def mutate(fn):
+            b = copy.deepcopy(base)
+            fn(b)
+            return b
+
+        cases = [
+            ('field', lambda b: b.pop('field'), 'field'),
+            ('field.weather', lambda b: b['field'].pop('weather'), 'field.weather'),
+            ('sides', lambda b: b.pop('sides'), 'sides'),
+            ('side.pokemon', lambda b: b['sides'][0].pop('pokemon'), 'pokemon'),
+            ('side.team', lambda b: b['sides'][0].pop('team'), 'team'),
+            ('side.team_malformed', lambda b: b['sides'][0].__setitem__('team', '99'), 'team'),
+            ('mon.set', lambda b: b['sides'][0]['pokemon'][0].pop('set'), 'set.species'),
+            ('mon.set.species', lambda b: b['sides'][0]['pokemon'][0]['set'].pop('species'), 'set.species'),
+            ('mon.ability', lambda b: b['sides'][0]['pokemon'][0].pop('ability'), 'ability'),
+            ('mon.item', lambda b: b['sides'][0]['pokemon'][0].pop('item'), 'item'),
+            ('mon.itemKnockedOff', lambda b: b['sides'][0]['pokemon'][0].pop('itemKnockedOff'), 'itemKnockedOff'),
+            ('mon.status', lambda b: b['sides'][0]['pokemon'][0].pop('status'), 'status'),
+            ('mon.statusState', lambda b: b['sides'][0]['pokemon'][0].pop('statusState'), 'statusState'),
+            ('mon.statusState.time', lambda b: b['sides'][0]['pokemon'][0]['statusState'].pop('time'), 'statusState.time'),
+            ('mon.moveSlots', lambda b: b['sides'][0]['pokemon'][0].pop('moveSlots'), 'moveSlots'),
+            ('mon.moveSlots.id', lambda b: b['sides'][0]['pokemon'][0]['moveSlots'][0].pop('id'), 'id'),
+            ('mon.moveSlots.pp', lambda b: b['sides'][0]['pokemon'][0]['moveSlots'][0].pop('pp'), 'pp'),
+            ('mon.volatiles', lambda b: b['sides'][0]['pokemon'][0].pop('volatiles'), 'volatiles'),
+            ('mon.volatiles.attract.source', lambda b: b['sides'][0]['pokemon'][0]['volatiles']['attract'].pop('source'), 'source'),
+            ('mon.volatiles.attract.bad_source', lambda b: b['sides'][0]['pokemon'][0]['volatiles']['attract'].__setitem__('source', 'p2a'), 'source'),
+            ('mon.volatiles.attract.oob_source', lambda b: b['sides'][0]['pokemon'][0]['volatiles']['attract'].__setitem__('source', '[Pokemon:p2f]'), 'out of range'),
+            ('mon.hp', lambda b: b['sides'][0]['pokemon'][0].pop('hp'), 'hp'),
+            ('mon.fainted', lambda b: b['sides'][0]['pokemon'][0].pop('fainted'), 'fainted'),
+            ('mon.truantTurn', lambda b: b['sides'][0]['pokemon'][0].pop('truantTurn'), 'truantTurn'),
+        ]
+        for name, fn, pattern in cases:
+            with self.subTest(case=name):
+                with self.assertRaisesRegex(pgr.Refused, pattern):
+                    gate.detect_step_triggers(mutate(fn), base, [], {'p1': 0, 'p2': 0}, [], gate.new_game_tracker_state())
+
+        # Malformed pre_requests refuses by name.
+        with self.assertRaisesRegex(pgr.Refused, 'requests'):
+            gate.detect_step_triggers(base, base, [], {'p1': 0, 'p2': 0}, [], gate.new_game_tracker_state(),
+                                      pre_requests={'p1': None})
+
+    def test_hazard_source_return_tracks_source_identity_across_ko_chain(self):
+        # Side 0 original slots: 0=Clefable, 1=Shedinja#1, 2=Shedinja#2, 3=Metagross.
+        # Side 1 original slot: 0=Skarmory (infatuated by Clefable).
+        clef = lambda: _mon('Clefable', ability='cutecharm', hp=300)
+        shed = lambda hp=1, fnt=False: _mon('Shedinja', ability='wonderguard', hp=hp, fainted=fnt)
+        meta = lambda: _mon('Metagross', ability='clearbody', hp=300)
+        skarm = lambda src=None: _mon('Skarmory', ability='keeneye',
+                                      volatiles=({'attract': {'source': src}} if src else {}))
+
+        # Step 1: Clefable (orig 0) switches to Shedinja#1 (orig 1), which faints to Spikes.
+        # After swap: pokemon = [Shedinja#1(orig 1), Clefable(orig 0), Shedinja#2(orig 2), Metagross(orig 3)] -> team '2134'.
+        pre1 = _battle([clef(), shed(), shed(), meta()], [skarm('[Pokemon:p1a]')], p1_team='1234', p2_team='1')
+        post1 = _battle([shed(0, True), clef(), shed(), meta()], [skarm('[Pokemon:p1b]')], p1_team='2134', p2_team='1')
+        log1 = [
+            '|switch|p1a: Shedinja|Shedinja, L75|1/1',
+            '|-damage|p1a: Shedinja|0 fnt|[from] Spikes',
+            '|faint|p1a: Shedinja',
+        ]
+        gs = gate.new_game_tracker_state()
+        r1 = gate.detect_step_triggers(pre1, post1, log1, {'p1': 'switch 2', 'p2': 'move 4'}, [], gs)
+        self.assertEqual(r1['triggers']['attract_survives_entry_hazard_ko'], 1)
+        self.assertEqual(r1['triggers']['attract_hazard_ko_source_returns'], 0)
+        self.assertEqual(gs['attract_hazard_ko'], dict(holder=1, holder_slot=0, side=0, source_slot=0))
+
+        # Step 2: Shedinja#2 (orig 2) replaces Shedinja#1 and ALSO faints to Spikes.
+        # After swap (pos 0 <-> pos 2): pokemon = [Shedinja#2(2), Clefable(0), Shedinja#1(1), Metagross(3)] -> team '2314'.
+        post2 = _battle([shed(0, True), clef(), shed(0, True), meta()], [skarm('[Pokemon:p1b]')], p1_team='2314', p2_team='1')
+        r2 = gate.detect_step_triggers(post1, post2, log1, {'p1': 'switch 3', 'p2': ''}, [], gs)
+        self.assertEqual(r2['triggers']['attract_survives_entry_hazard_ko'], 1)
+        self.assertEqual(r2['triggers']['attract_hazard_ko_source_returns'], 0)
+        self.assertEqual(gs['attract_hazard_ko'], dict(holder=1, holder_slot=0, side=0, source_slot=0))
+
+        # Branch A (actual return): Clefable (orig 0) replaces Shedinja#2 and survives Spikes.
+        # After swap (pos 0 <-> pos 1): pokemon = [Clefable(0), Shedinja#2(2), Shedinja#1(1), Metagross(3)] -> team '1324'.
+        post3_ret = _battle([clef(), shed(0, True), shed(0, True), meta()], [skarm('[Pokemon:p1a]')], p1_team='1324', p2_team='1')
+        log3_ret = ['|switch|p1a: Clefable|Clefable, L100, F|300/300', '|-damage|p1a: Clefable|225/300|[from] Spikes']
+        gs_ret = copy.deepcopy(gs)
+        r3_ret = gate.detect_step_triggers(post2, post3_ret, log3_ret, {'p1': 'switch 1', 'p2': ''}, [], gs_ret)
+        self.assertEqual(r3_ret['triggers']['attract_hazard_ko_source_returns'], 1)
+
+        # Branch B (third-party replacement): Metagross (orig 3) enters; even if Skarmory were somehow still infatuated,
+        # the active mon is not the recorded source -> 0 credit.
+        # After swap (pos 0 <-> pos 3): pokemon = [Metagross(3), Clefable(0), Shedinja#1(1), Shedinja#2(2)] -> team '2341'.
+        post3_third = _battle([meta(), clef(), shed(0, True), shed(0, True)], [skarm('[Pokemon:p1a]')], p1_team='2341', p2_team='1')
+        log3_third = ['|switch|p1a: Metagross|Metagross, L100|300/300']
+        gs_third = copy.deepcopy(gs)
+        r3_third = gate.detect_step_triggers(post2, post3_third, log3_third, {'p1': 'switch 4', 'p2': ''}, [], gs_third)
+        self.assertEqual(r3_third['triggers']['attract_hazard_ko_source_returns'], 0)
+
+        # Branch C (source returns but faints to Spikes on entry): not a surviving return -> 0 credit.
+        post3_ko = _battle([_mon('Clefable', ability='cutecharm', hp=0, fainted=True), shed(0, True), shed(0, True), meta()],
+                           [skarm('[Pokemon:p1a]')], p1_team='1324', p2_team='1')
+        log3_ko = ['|switch|p1a: Clefable|Clefable, L100, F|1/300', '|-damage|p1a: Clefable|0 fnt|[from] Spikes', '|faint|p1a: Clefable']
+        gs_ko = copy.deepcopy(gs)
+        r3_ko = gate.detect_step_triggers(post2, post3_ko, log3_ko, {'p1': 'switch 1', 'p2': ''}, [], gs_ko)
+        self.assertEqual(r3_ko['triggers']['attract_hazard_ko_source_returns'], 0)
+
+
+class MissingDirectedCasesAndSourceHashTests(unittest.TestCase):
+    """Missing directed cases cannot vanish, case identity is checked per scenario, and nested scenarios are hashed."""
+
+    def test_missing_engine_fields_and_empty_results_charge_named_harness_errors(self):
+        from gpu_engine import pin_gate_witness as witness
+
+        scenario = dict(move='pin_missing_fields_test', pin_cause='white_herb_intimidate', seed=[1, 2, 3, 4],
+                        require_fields=['perish_counter'])
+        expected = [dict(case_id='roll=0', assignment={'roll': 0}), dict(case_id='roll=1', assignment={'roll': 1})]
+
+        # 1. Empty results with MISSING_ENGINE_FIELDS top-level status charges MISSING_ENGINE_FIELDS per expected case.
+        empty_missing = dict(results=[], status_counts={'MISSING_ENGINE_FIELDS': 1}, missing_engine_fields=['perish_counter'])
+        with tempfile.TemporaryDirectory() as td, \
+                patch.object(gate, 'discover_directed_scenarios', return_value=[(Path(td) / 'x.json', scenario)]), \
+                patch.object(probe, 'load_pool', return_value=({}, 'd' * 64)), \
+                patch.object(probe, 'enumerate_cases', return_value=expected), \
+                patch.object(probe, 'Engine'), patch.object(probe, 'Showdown'), \
+                patch.object(probe, 'run_scenario', return_value=empty_missing):
+            out = gate.run_directed_scenarios(Path(td), Path(td) / 'pool', Path(td), 'node', Path(td))
+        self.assertEqual(out['total_cases'], 2)
+        self.assertEqual(out['harness_errors'], 2)
+        self.assertEqual(out['status_counts'], {'MISSING_ENGINE_FIELDS': 2})
+        self.assertEqual([r['case'] for r in out['case_records']], ['roll=0', 'roll=1'])
+        self.assertEqual({r['status'] for r in out['case_records']}, {'MISSING_ENGINE_FIELDS'})
+        sc_info = out['per_scenario']['pin_missing_fields_test']
+        self.assertEqual(sc_info['expected_cases'], ['roll=0', 'roll=1'])
+        self.assertEqual(sc_info['executed_cases'], [])
+        self.assertEqual(sc_info['missing_cases'], ['roll=0', 'roll=1'])
+        dirx = witness.aggregate_directed(out)
+        witness.check_stored_directed(dict(out, pool_sha256='d' * 64), dirx, dict(pool_sha256='d' * 64))
+
+        # 2. Empty results with no MISSING_ENGINE_FIELDS marker charges DIRECTED_NO_CASES by name.
+        empty_plain = dict(results=[], status_counts={})
+        with tempfile.TemporaryDirectory() as td, \
+                patch.object(gate, 'discover_directed_scenarios', return_value=[(Path(td) / 'x.json', scenario)]), \
+                patch.object(probe, 'load_pool', return_value=({}, 'd' * 64)), \
+                patch.object(probe, 'enumerate_cases', return_value=expected), \
+                patch.object(probe, 'Engine'), patch.object(probe, 'Showdown'), \
+                patch.object(probe, 'run_scenario', return_value=empty_plain):
+            out2 = gate.run_directed_scenarios(Path(td), Path(td) / 'pool', Path(td), 'node', Path(td))
+        self.assertEqual(out2['harness_errors'], 2)
+        self.assertEqual(out2['status_counts'], {gate.DIRECTED_NO_CASES: 2})
+        dirx2 = witness.aggregate_directed(out2)
+        witness.check_stored_directed(dict(out2, pool_sha256='d' * 64), dirx2, dict(pool_sha256='d' * 64))
+
+        # 3. Actual probe.run_scenario on an engine lacking required fields produces per-case MISSING_ENGINE_FIELDS
+        # and run_directed_scenarios charges every case.
+        team = [dict(species='Snorlax', moves=['tackle'], ability='Thick Fat')] * 6
+        full_sc = dict(schema=probe.SCENARIO_SCHEMA, move='pin_real_missing', pin_cause='white_herb_intimidate',
+                       format=probe.SLEEP_CLAUSE_FORMAT, seed=[1, 2, 3, 4], teams=[team, team],
+                       script=[['move 1', 'move 1']], axes=[dict(name='roll', field='draws.0.5', values=[0, 1])],
+                       require_fields=['perish_counter'])
+        fake_engine = type('E', (), dict(fields=set(), lanes=16))()
+        with tempfile.TemporaryDirectory() as td, \
+                patch.object(gate, 'discover_directed_scenarios', return_value=[(Path(td) / 'x.json', full_sc)]), \
+                patch.object(probe, 'load_pool', return_value=({}, 'd' * 64)), \
+                patch.object(probe, 'Engine', return_value=fake_engine), patch.object(probe, 'Showdown'):
+            out3 = gate.run_directed_scenarios(Path(td), Path(td) / 'pool', Path(td), 'node', Path(td))
+        self.assertEqual(out3['total_cases'], 2)
+        self.assertEqual(out3['harness_errors'], 2)
+        self.assertEqual(out3['status_counts'], {'MISSING_ENGINE_FIELDS': 2})
+        dirx3 = witness.aggregate_directed(out3)
+        witness.check_stored_directed(dict(out3, pool_sha256='d' * 64), dirx3, dict(pool_sha256='d' * 64))
+
+    def test_expected_versus_executed_case_identity_check_per_scenario(self):
+        from gpu_engine import pin_gate_witness as witness
+
+        scenario = dict(move='pin_case_identity_test', pin_cause='white_herb_intimidate', seed=[1, 2, 3, 4])
+        expected = [dict(case_id='dmg=0'), dict(case_id='dmg=1'), dict(case_id='dmg=2')]
+
+        # Missing one expected case (dmg=1 dropped) + one unexpected extra case (dmg=99) injected.
+        cases = [_white_herb_case('dmg=0'), _white_herb_case('dmg=2'), _white_herb_case('dmg=99')]
+        with tempfile.TemporaryDirectory() as td, \
+                patch.object(gate, 'discover_directed_scenarios', return_value=[(Path(td) / 'x.json', scenario)]), \
+                patch.object(probe, 'load_pool', return_value=({}, 'd' * 64)), \
+                patch.object(probe, 'enumerate_cases', return_value=expected), \
+                patch.object(probe, 'Engine'), patch.object(probe, 'Showdown'), \
+                patch.object(probe, 'run_scenario', return_value=dict(results=cases, status_counts={})):
+            out = gate.run_directed_scenarios(Path(td), Path(td) / 'pool', Path(td), 'node', Path(td))
+        self.assertEqual(out['triggers']['white_herb_intimidate'], 2)            # only dmg=0 and dmg=2 credited
+        self.assertEqual(out['harness_errors'], 2)                               # dmg=1 missing + dmg=99 unexpected
+        self.assertEqual(out['status_counts'].get(gate.DIRECTED_MISSING_CASE), 1)
+        self.assertEqual(out['status_counts'].get(gate.DIRECTED_UNEXPECTED_CASE), 1)
+        sc_info = out['per_scenario']['pin_case_identity_test']
+        self.assertEqual(sc_info['expected_cases'], ['dmg=0', 'dmg=1', 'dmg=2'])
+        self.assertEqual(sc_info['executed_cases'], ['dmg=0', 'dmg=2', 'dmg=99'])
+        self.assertEqual(sc_info['missing_cases'], ['dmg=1'])
+        self.assertEqual(sc_info['unexpected_cases'], ['dmg=99'])
+        dirx = witness.aggregate_directed(out)
+        witness.check_stored_directed(dict(out, pool_sha256='d' * 64), dirx, dict(pool_sha256='d' * 64))
+
+        # Duplicate executed case_id refuses by name.
+        dup_cases = [_white_herb_case('dmg=0'), _white_herb_case('dmg=0')]
+        with tempfile.TemporaryDirectory() as td, \
+                patch.object(gate, 'discover_directed_scenarios', return_value=[(Path(td) / 'x.json', scenario)]), \
+                patch.object(probe, 'load_pool', return_value=({}, 'd' * 64)), \
+                patch.object(probe, 'enumerate_cases', return_value=expected), \
+                patch.object(probe, 'Engine'), patch.object(probe, 'Showdown'), \
+                patch.object(probe, 'run_scenario', return_value=dict(results=dup_cases, status_counts={})):
+            with self.assertRaisesRegex(pgr.Refused, 'duplicate executed case_id'):
+                gate.run_directed_scenarios(Path(td), Path(td) / 'pool', Path(td), 'node', Path(td))
+
+    def test_source_file_hashes_covers_nested_scenario_files(self):
+        hashes = gate.source_file_hashes()
+        for rel in (
+            'gpu_engine/pin_gate_scenarios/pin_n11_truant_repeat_residual_faint.json',
+            'gpu_engine/pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns.json',
+            'gpu_engine/pin_gate_scenarios/grudge_census_24c80eef.json',
+        ):
+            self.assertIn(rel, hashes)
+            self.assertEqual(hashes[rel], gate.sha256_file(ROOT / rel))
+        # Every committed JSON in DEFAULT_SCENARIO_DIR is hashed.
+        committed_scenarios = {str(p.relative_to(ROOT)) for p in gate.DEFAULT_SCENARIO_DIR.rglob('*.json')}
+        self.assertTrue(committed_scenarios)
+        self.assertTrue(committed_scenarios <= set(hashes))
+        # Nested subdirectories under DEFAULT_SCENARIO_DIR are hashed too (and dotfiles/__pycache__ excluded).
+        with tempfile.TemporaryDirectory(dir=ROOT / 'gpu_engine') as td:
+            sub = Path(td) / 'nested'
+            sub.mkdir()
+            sc_file = sub / 'deep_scenario.json'
+            sc_file.write_text('{"x": 1}\n', encoding='utf-8')
+            (sub / '.hidden').write_text('ignore\n', encoding='utf-8')
+            with patch.object(gate, 'DEFAULT_SCENARIO_DIR', Path(td)):
+                nested_hashes = gate.source_file_hashes()
+            rel_deep = str(sc_file.relative_to(ROOT))
+            self.assertEqual(nested_hashes.get(rel_deep), gate.sha256_file(sc_file))
+            self.assertNotIn(str((sub / '.hidden').relative_to(ROOT)), nested_hashes)
+
+
+def _live_node() -> str | None:
+    return os.environ.get('NODE') or os.environ.get('A_NODE') or shutil.which('node')
+
+
+def _drive_live_showdown_case(sd, scenario: dict, *, case_index: int = 0, max_steps: int | None = None) -> dict:
+    """Drive one scenario case through live gpu_engine/effect_probe.cjs and return a detector-bearing case record."""
+    prepared = sd.ask(cmd='prepare', teams=scenario['teams'])
+    case = probe.enumerate_cases(scenario)[case_index]
+    init_tie = probe.step_inputs(scenario, case, 0)[1]['initial_tie']
+    started = sd.ask(
+        cmd='start', format=scenario['format'], seed=scenario['seed'],
+        cases=1, sets=prepared['sets'], initial_ties=[init_tie],
+    )
+    pending = bool(started['snapshots'][0]['residual_pending'])
+    last_tape, last_aux = None, None
+    steps = []
+    script = scenario['script'] if max_steps is None else scenario['script'][:max_steps]
+    for step_idx, choices in enumerate(script):
+        body, aux = probe.step_inputs(scenario, case, step_idx)
+        if pending and last_tape is not None:
+            body, aux = last_tape, dict(last_aux, entry_ties=aux['entry_ties'])
+        else:
+            last_tape, last_aux = body, aux
+        tape = dict(
+            schema=probe.TAPE_SCHEMA, nonce=f"{scenario['move']}:{case_index}:{step_idx}",
+            entry_ties=list(aux['entry_ties']), resuming=pending, **body,
+        )
+        reply = sd.ask(cmd='step', tapes=[tape], choices=[list(choices)], live=[True])['results'][0]
+        if reply['error']:
+            raise AssertionError(f"step {step_idx} error: {reply['error']}")
+        unresolved = [e for e in reply['audit'] if e['kind'] == 'UNRESOLVED']
+        if unresolved:
+            raise AssertionError(f"step {step_idx} unresolved chance: {unresolved}")
+        steps.append(dict(step=step_idx, diffs=[], coupled=[], detector=reply['detector']))
+        pending = bool(reply['snapshot']['residual_pending'])
+    return dict(
+        case_id=case['case_id'], status='EXACT', initial_diffs=[], initial_audit=started['audit'],
+        initial_detector=started['detectors'][0], steps=steps,
+    )
+
+
+class LiveShowdownDetectorIntegrationTests(unittest.TestCase):
+    """Live JS-to-Python detector tests against the verified December (24c80eef) Showdown checkout."""
+
+    def _open_december(self):
+        from tests._showdown_root import engine_showdown_root
+        node = _live_node()
+        if not node:
+            self.fail('node binary required for live JS-to-Python detector tests')
+        root = engine_showdown_root()
+        return node, root, probe.Showdown(node, root)
+
+    def test_live_december_truant_synchronized_slaking_gives_no_trigger(self):
+        _, _, sd = self._open_december()
+        try:
+            filler = dict(species='Blissey', moves=['splash'], ability='Natural Cure', level=75)
+            slaking = dict(species='Slaking', moves=['splash'], ability='Truant', level=75)
+            scenario = dict(
+                schema=probe.SCENARIO_SCHEMA, move='live_sync_slaking', format=probe.SLEEP_CLAUSE_FORMAT,
+                seed=[1, 2, 3, 4],
+                teams=[[slaking] + [dict(filler) for _ in range(5)], [dict(filler) for _ in range(6)]],
+                script=[['move 1', 'move 1']] * 3, axes=[],
+            )
+            record = _drive_live_showdown_case(sd, scenario)
+        finally:
+            sd.close()
+        # Turn 2 (step 1): Slaking loaves while synchronized (truantTurn=True and 'truant' in volatiles).
+        step1 = record['steps'][1]['detector']
+        p1_pre = step1['pre']['sides'][0]['pokemon'][0]
+        self.assertIs(p1_pre['truantTurn'], True)
+        self.assertIn('truant', p1_pre['volatiles'])
+        self.assertTrue(any(line.startswith('|cant|p1a: Slaking|ability: Truant') for line in step1['log']))
+        found = gate.detect_directed_case_triggers(record)
+        self.assertEqual(found['truant_two_state'], 0)
+
+    def test_live_december_truant_repeat_trace_triggers_on_split_holder_and_turn(self):
+        _, _, sd = self._open_december()
+        try:
+            scenario = probe.load_scenario(gate.DEFAULT_SCENARIO_DIR / 'pin_n11_truant_repeat_residual_faint.json')
+            record = _drive_live_showdown_case(sd, scenario, case_index=0)
+        finally:
+            sd.close()
+
+        # Verify step by step: synchronized Slaking loaf on step 1 gives 0; split Gardevoir on step 3 gives 1.
+        gs = gate.new_game_tracker_state()
+        init = record['initial_detector']
+        gate.detect_initial_triggers(dict(init['battle'], log=init['log']), [])
+        per_step = []
+        for step in record['steps']:
+            d = step['detector']
+            res = gate.detect_step_triggers(d['pre'], d['post'], d['log'], d['actions'], [], gs, pre_requests=d['requests'])
+            per_step.append(res['triggers']['truant_two_state'])
+        self.assertEqual(per_step, [0, 0, 0, 1, 0])
+
+        # Confirm step 1 really had Slaking's synchronized loaf (not credited).
+        d1 = record['steps'][1]['detector']
+        slaking_s1 = d1['pre']['sides'][1]['pokemon'][0]
+        self.assertEqual(gate.toid(slaking_s1['set']['species']), 'slaking')
+        self.assertIs(slaking_s1['truantTurn'], True)
+        self.assertIn('truant', slaking_s1['volatiles'])
+        self.assertTrue(any(line.startswith('|cant|p2a: Slaking|ability: Truant') for line in d1['log']))
+
+        # Confirm step 3 really had Gardevoir split (truantTurn=True, volatile absent) acting while Slaking synced.
+        d3 = record['steps'][3]['detector']
+        gard_s3 = d3['pre']['sides'][0]['pokemon'][0]
+        slak_s3 = d3['pre']['sides'][1]['pokemon'][0]
+        self.assertEqual(gate.toid(gard_s3['set']['species']), 'gardevoir')
+        self.assertEqual(gate.toid(gard_s3['ability']), 'truant')
+        self.assertIs(gard_s3['truantTurn'], True)
+        self.assertNotIn('truant', gard_s3['volatiles'])
+        self.assertIs(slak_s3['truantTurn'], False)
+        self.assertNotIn('truant', slak_s3['volatiles'])
+        self.assertTrue(any(line.startswith('|move|p1a: Gardevoir|Psychic|') for line in d3['log']))
+
+        self.assertEqual(gate.detect_directed_case_triggers(record)['truant_two_state'], 1)
+
+    def test_live_december_attract_hazard_ko_chain_and_controls(self):
+        _, _, sd = self._open_december()
+        try:
+            chain_sc = probe.load_scenario(
+                gate.DEFAULT_SCENARIO_DIR / 'pin_gate_attract_switch_spikes_ko_chain_source_returns.json'
+            )
+            full_chain = _drive_live_showdown_case(sd, chain_sc, case_index=0)
+            stopped_before_return = _drive_live_showdown_case(sd, chain_sc, case_index=0, max_steps=12)
+
+            third_sc = probe.load_scenario(
+                gate.DEFAULT_SCENARIO_DIR / 'pin_gate_attract_switch_spikes_ko_third_replaces.json'
+            )
+            third_replaces = _drive_live_showdown_case(sd, third_sc, case_index=0)
+        finally:
+            sd.close()
+
+        # 1. Stopped after Shedinja #2 faints to Spikes (before Clefable returns): 0 source-return credit!
+        stopped_found = gate.detect_directed_case_triggers(stopped_before_return)
+        self.assertEqual(stopped_found['attract_survives_entry_hazard_ko'], 2)
+        self.assertEqual(stopped_found['attract_hazard_ko_source_returns'], 0)
+
+        # 2. Full chain: step 10 (Shedinja #1 KO) and step 11 (Shedinja #2 KO) give 0 source-return;
+        # step 12 (Clefable actually returns and survives) gives 1!
+        gs = gate.new_game_tracker_state()
+        init = full_chain['initial_detector']
+        gate.detect_initial_triggers(dict(init['battle'], log=init['log']), [])
+        ret_by_step = []
+        for step in full_chain['steps']:
+            d = step['detector']
+            res = gate.detect_step_triggers(d['pre'], d['post'], d['log'], d['actions'], [], gs, pre_requests=d['requests'])
+            ret_by_step.append(res['triggers']['attract_hazard_ko_source_returns'])
+        self.assertEqual([i for i, v in enumerate(ret_by_step) if v], [12])
+        self.assertEqual(gate.detect_directed_case_triggers(full_chain)['attract_hazard_ko_source_returns'], 1)
+
+        # Verify detectorBattle projected Clefable's real source identity across the KO chain.
+        skarm_s11 = full_chain['steps'][11]['detector']['post']['sides'][1]['pokemon'][0]
+        self.assertIn('attract', skarm_s11['volatiles'])
+        self.assertEqual(
+            gate._resolve_attract_source(full_chain['steps'][11]['detector']['post'], 1, 'step11'),
+            (0, 3),
+        )
+
+        # 3. Third-party replacement (Metagross replaces Shedinja): 0 source-return credit!
+        third_found = gate.detect_directed_case_triggers(third_replaces)
+        self.assertEqual(third_found['attract_survives_entry_hazard_ko'], 1)
+        self.assertEqual(third_found['attract_hazard_ko_source_returns'], 0)
+
+    def test_live_december_state_serialize_battle_accepted_by_detectors(self):
+        # Verify real State.serializeBattle output (random-play input shape) passes every strict detector validation.
+        node, root, sd = self._open_december()
+        sd.close()
+        script = r"""
+const path = require('node:path');
+const root = process.argv[1];
+const {Battle} = require(path.join(root, 'dist/sim/battle.js'));
+const {State} = require(path.join(root, 'dist/sim/state.js'));
+const b = new Battle({formatid: 'gen3customgame@@@sleepclausemod', seed: [1, 2, 3, 4]});
+const fill = (species, moves, ability, gender) => ({
+  species, level: 75, moves, ability, item: '', evs: {hp:85,atk:85,def:85,spa:85,spd:85,spe:85},
+  ivs: {hp:31,atk:31,def:31,spa:31,spd:31,spe:31}, ...(gender ? {gender} : {}),
+});
+b.setPlayer('p1', {name: 'p1', team: [
+  fill('Slaking', ['splash', 'rest'], 'Truant', 'M'),
+  fill('Snorlax', ['splash'], 'Thick Fat', 'M'),
+  fill('Blissey', ['splash'], 'Natural Cure', 'F'),
+  fill('Starmie', ['splash'], 'Illuminate'),
+  fill('Skarmory', ['splash'], 'Keen Eye', 'M'),
+  fill('Metagross', ['splash'], 'Clear Body'),
+]});
+b.setPlayer('p2', {name: 'p2', team: [
+  fill('Clefable', ['attract', 'spore'], 'Cute Charm', 'F'),
+  fill('Blissey', ['splash'], 'Natural Cure', 'F'),
+  fill('Starmie', ['splash'], 'Illuminate'),
+  fill('Skarmory', ['splash'], 'Keen Eye', 'M'),
+  fill('Metagross', ['splash'], 'Clear Body'),
+  fill('Snorlax', ['splash'], 'Thick Fat', 'M'),
+]});
+const s0 = State.serializeBattle(b);
+const c0 = b.log.length;
+b.makeChoices('move 1', 'move 1');
+const s1 = State.serializeBattle(b);
+const l1 = b.log.slice(c0);
+const c1 = b.log.length;
+b.makeChoices('move 1', 'move 2');
+const s2 = State.serializeBattle(b);
+const l2 = b.log.slice(c1);
+console.log(JSON.stringify({s0, s1, l1, s2, l2}));
+"""
+        raw = subprocess.check_output([node, '-e', script, str(root)], text=True, timeout=60)
+        payload = json.loads(raw)
+        gate.detect_initial_triggers(payload['s0'], [])
+        gs = gate.new_game_tracker_state()
+        r1 = gate.detect_step_triggers(payload['s0'], payload['s1'], payload['l1'], {'p1': 0, 'p2': 0}, [], gs)
+        r2 = gate.detect_step_triggers(payload['s1'], payload['s2'], payload['l2'], {'p1': 0, 'p2': 1}, [], gs)
+        self.assertEqual(r1['triggers']['truant_two_state'], 0)
+        self.assertEqual(r2['triggers']['truant_two_state'], 0)
+        # Confirm Slaking is asleep and infatuated by Clefable (1, 0) in real State.serializeBattle.
+        slaking = payload['s2']['sides'][0]['pokemon'][0]
+        self.assertEqual(slaking['status'], 'slp')
+        self.assertIn('attract', slaking['volatiles'])
+        self.assertEqual(gate._resolve_attract_source(payload['s2'], 0, 's2'), (1, 0))
 
 
 if __name__ == '__main__':

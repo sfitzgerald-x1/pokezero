@@ -566,7 +566,8 @@ class DirectedCaseRecordTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td, \
                 patch.object(gate, 'discover_directed_scenarios', return_value=scenarios), \
                 patch.object(probe, 'load_pool', return_value=({}, 'd' * 64)), \
-                patch.object(probe, 'enumerate_cases', return_value=[{}] * 4), \
+                patch.object(probe, 'enumerate_cases',
+                             side_effect=lambda sc: [dict(case_id=c['case_id']) for c in results[sc['move']]]), \
                 patch.object(probe, 'Engine'), patch.object(probe, 'Showdown'), \
                 patch.object(probe, 'run_scenario',
                              side_effect=lambda sc, *a, **k: dict(results=results[sc['move']], status_counts={})):
