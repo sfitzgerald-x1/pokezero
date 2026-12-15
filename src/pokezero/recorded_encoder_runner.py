@@ -66,7 +66,14 @@ def _k1_prior(source):
     from . import set_posterior_tables
     build=set_posterior_tables.k1_prior
     key=(source.metadata.source_hash,build)   # the builder too: a test that substitutes it never sees another's rows
+    from gpu_engine.declared_device_source import declared,require_source
+    name=declared(source.metadata.source_hash)
+    if name is not None:   # a declared hash: the content is re-checked on every use, not only by the first build
+        require_source(source,name,context='recorded encoder K1 prior')
     if key not in _K1_PRIORS:_K1_PRIORS[key]=build(source)
+    if name is not None:   # and the cached prior is the lineage's, whoever wrote the cache entry
+        from gpu_engine.declared_device_source import require_prior
+        require_prior(_K1_PRIORS[key],name,context='recorded encoder K1 prior')
     return _K1_PRIORS[key]
 
 
@@ -200,6 +207,9 @@ class JaxRecordedAdapter:
             from gpu_engine.device_set_posterior import bound_source
             from .set_posterior_law_fold import HostFold
             source=bound_source(self.catalog.source.source_hash)
+            from gpu_engine.declared_device_source import declared,refuse_prior_override
+            if self.law_prior is not None and (name:=declared(source.metadata.source_hash)) is not None:
+                refuse_prior_override(name,context='recorded encoder host fold')
             prior=self.law_prior if self.law_prior is not None else _k1_prior(source)
             fold=HostFold(source=source,dex=self.catalog.dex,prior=prior,
                 owner=('p1','p2')[owner_side],law=self.catalog.masks.set_posterior_law,

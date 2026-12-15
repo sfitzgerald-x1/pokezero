@@ -344,10 +344,12 @@ def _resolve(showdown_root: Any, what: str) -> Path:
         raise _refuse(f'{what}: no checkout ({type(error).__name__})') from None
 
 
-def executed_digest(showdown_root: Any) -> str:
-    """The executed generator build of a checkout, by the offline compiler's definition."""
+def executed_digest(showdown_root: Any, *, node: str = 'node') -> str:
+    """The executed generator build of a checkout, by the offline compiler's definition. ``node`` is the Node executable
+    that computes it (default ``node`` from PATH; a declared route passes the executable it has verified)."""
+    _require(type(node) is str and bool(node), 'executed generator build: the Node executable is a non-empty str')
     root = _resolve(showdown_root, 'executed generator build')
-    code, stdout = _run_bounded(['node', '-e', EXECUTED_DIGEST_SCRIPT, str(root)], what='executed generator build', timeout=120.)
+    code, stdout = _run_bounded([node, '-e', EXECUTED_DIGEST_SCRIPT, str(root)], what='executed generator build', timeout=120.)
     _require(code == 0, 'executed generator build unreadable')
     value = _strict_json(stdout, 'executed generator build')
     _require(type(value) is str and len(value) == 64 and all(c in '0123456789abcdef' for c in value),
@@ -391,7 +393,8 @@ def _verify_root(pin: SearchTablePin, showdown_root: Any) -> SearchTablePin:
     return pin
 
 
-def load_source(name: Any, showdown_root: Any, *, cache_dir: Path | str | None = None) -> Gen3RandbatSource:
+def load_source(name: Any, showdown_root: Any, *, cache_dir: Path | str | None = None,
+                node: str = 'node') -> Gen3RandbatSource:
     """The randbat source of a verified checkout, enumerated under the pin's rules. Refused unless the files and commit
     verify, the executed generator build is the pin's, and the resulting source hash (sets, generator, built simulator
     and data sources, resolved dex) is the pin's. A missing or changed build, including an inherited generator, cannot pass."""
@@ -399,9 +402,9 @@ def load_source(name: Any, showdown_root: Any, *, cache_dir: Path | str | None =
     root = _resolve(showdown_root, f'search-table pin {pin.name}')   # one absolute path for every check and the load
     verify_root(pin.name, root)
     try:
-        _require(executed_digest(root) == pin.executed_sha256,
+        _require(executed_digest(root, node=node) == pin.executed_sha256,
                  f'search-table pin {pin.name}: executed generator build differs from the pin')
-        source = Gen3RandbatSource.from_showdown_root(root, rules=pin.rules, cache_dir=cache_dir)
+        source = Gen3RandbatSource.from_showdown_root(root, rules=pin.rules, cache_dir=cache_dir, node=node)
         _require(bool(source.move_metadata) and bool(source.species_metadata),
                  f'search-table pin {pin.name}: resolved dex metadata missing')
         _require(source.metadata.source_hash == pin.source_hash, f'search-table pin {pin.name}: source hash differs from the pin')
@@ -426,12 +429,13 @@ class WorldTables:
         return self.pin.identity()
 
 
-def world_tables(name: Any, showdown_root: Any, *, cache_dir: Path | str | None = None) -> WorldTables:
+def world_tables(name: Any, showdown_root: Any, *, cache_dir: Path | str | None = None,
+                 node: str = 'node') -> WorldTables:
     """The pin's world tables from a checkout that load_source verifies (files, commit, executed build, source hash).
     The pinned pin reproduces the default objects exactly: the default weight and context files, K1_PRIOR_SHA256 and the
     default team-model path. Every failure is refused as SearchTableError."""
     pin = search_table_pin(name)
-    source = load_source(pin.name, showdown_root, cache_dir=cache_dir)
+    source = load_source(pin.name, showdown_root, cache_dir=cache_dir, node=node)
     try:
         from .generator_weights import generator_weights_from_payload
         from .set_posterior_tables import k1_prior

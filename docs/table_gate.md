@@ -16,8 +16,9 @@ checks and the report check). The gate compares; it decides nothing about the fu
 
 ## Comparison profiles
 
-`compare` admits two encodings only under a named profile (`table_gate.PROFILES`); otherwise it refuses, and a refusal
-is neither a pass nor a fail:
+Every comparison of encodings (`table_gate._byte_diff`, under the job's `verdict` or the `diagnose` command) admits two
+encodings only under a named profile (`table_gate.PROFILES`); otherwise it refuses, and a refusal is neither a pass nor
+a fail:
 
 - `complete` (the command line, and every base-versus-head comparison): every encoder output except the per-call error
   counts (8 fields, each with its dtype and per-state shape), the 18 calculator feature fields and the actor's three
@@ -154,7 +155,7 @@ the full-gate job's record: the GPU packet of the corpus change stacked on this 
 It reads no checkout, index, `git status` or report of the engine's code. Environment settings (for example XLA flags)
 remain a stated limit.
 
-## Floats are compared in-process, never through a pinned digest
+## Computed floats: compared only within one job, never through a pinned digest
 
 **The rule.** Computed floating-point outputs (encoder features, calculator features, actor outputs, tracker beliefs)
 may be compared only between runs produced inside one controlled job, on the same device, with the same runtime and
@@ -162,20 +163,74 @@ libraries, and only when that job also shows a self-comparison, the same tree ru
 bit-identical. They are never compared with, or pinned as, a value or fingerprint persisted from another job, run or
 machine. Stored input bytes (a committed fixture's arrays, as written) may be pinned anywhere.
 
-**What the code enforces today, and what it does not.** At this commit the tool does not bind an encoding to a job:
+**What the code enforces.** The supervisor's manifest is the only source of truth about a job; an encoding declares
+nothing about itself (`gpu_engine/table_gate_job.py`).
 
-- the full gate's base-against-head test admits any base encoding of the same recording (it checks only that the
-  encoding's `states_from` equals the recording's digest, and both are read from paths given in the environment);
-- `save_encoded` records no job, device or runtime in an encoding's header;
-- the `compare` command compares any two encoding files, wherever and whenever they were made.
+- `table_gate_world supervise` is one process per job and the only writer of its manifest. It creates a fresh job folder
+  and in it a fresh, empty, job-private compile cache (enabled, keeping every entry, the per-fusion autotune cache inside
+  it; nothing is imported from an earlier job). It launches three children one at a time, each this command line in its
+  own tree with a fixed environment it builds (a short list of inherited variables such as `PATH`; every numerics-relevant
+  setting, `XLA_FLAGS`, `NVIDIA_TF32_OVERRIDE`, `CUBLAS_WORKSPACE_CONFIG`, the device and the cache settings, set by the
+  supervisor, never inherited): `base` (records the corpus and encodes it, or encodes the committed fixture), then
+  `head-1` and `head-2` (each replays that recording, or encodes the fixture). Both trees must carry the supervisor's own
+  gate implementation (`table_gate.py`, `table_gate_job.py`, `table_gate_world.py`, compared by digest).
+- Per child the manifest records the role, the pid and launch and exit times the supervisor observed, the tree's digest
+  (before launch and again after exit), a fresh per-launch tag (the child writes it into its encoding file's envelope;
+  it is in the file's digest and never in a comparison), the physical GPU and the `CUDA_VISIBLE_DEVICES` it was given,
+  the runtime the child measured at the end of its work (the physical GPU it saw through the CUDA driver API, exactly
+  one visible device, no JAX device override, matmul precision, x64, the PRNG, the determinism environment, driver,
+  CUDA driver API, runtime, cuBLAS, cuDNN, plugin and compiler versions, the compile cache in effect), every compile it
+  requested (persistent-cache key, module digest, hit or miss), and the sha256 of its encoding file, taken after it
+  exits. The supervisor measures the recording itself (file digest, decision count, ordered decision coordinates; the
+  logical digest in replay mode, which each head child's load reproduces, or the canonical corpus's pins in fixture
+  mode). Outputs must not exist before their launch and must be regular files of their own. Every file is hashed again
+  when the manifest is published, once, never replacing an existing one; a refusal publishes none.
+- `table_gate_world verdict MANIFEST RECORDING BASE HEAD1 HEAD2` (`table_gate_job.verdict`) is the only qualifying
+  comparison. It refuses, in this order, unless:
+  - R0: the manifest is a valid record (every field of its exact type) and the four files are named;
+  - R1: each file's bytes hash to the supervisor's digest (the recording to the one it measured, each encoding to its
+    role's) and each encoding carries its role's tag;
+  - R2: each child ran on the tree the manifest names for its role, with the job's gate implementation;
+  - R3: the recording's decision count and coordinates, recomputed from its bytes, are the manifest's; base, head-1 and
+    head-2 each recomputed the recording's logical digest from what they read (`recording_digest`, or `snapshot_digest`
+    of the fixture), all three equal to the one the file states (in fixture mode, the canonical corpus's pins); and
+    every encoding is of that recording (kind, logical digest, decision count, ordered coordinates);
+  - R4: base, then head-1, then head-2 ran one after another, and the head's two runs were on one physical GPU with
+    equal runtimes;
+  - R5: head-2 requested head-1's compile keys in order with the same module digests (the same lowered programs), every
+    key a real persistent-cache key and every digest a real module digest (a failed identity measurement is refused
+    when the manifest is made), every head-1 compile was observed in the job cache (a hit or a miss) and every head-2
+    compile was a persistent-cache hit (the same compiled programs); a miss or an unobserved compile refuses, as a
+    qualification failure, not a numerical difference;
+  - R6: head-1 against head-2 is byte-identical over the complete recording, every channel;
+  - R7: base ran on head-1's device and runtime.
 
-Only the full-gate GPU job's procedure produces both sides in one job on one device: the base tree's encoding and the
-head tree's run in two processes of the same job, one after the other. The determinism controls (bundle A against an
-independently compiled bundle B, in every channel and in the replay) run in ONE process, in the head tree; they are not
-the separate-process self-comparison the rule requires, and the base-against-head verdict does not depend on them. So
-a base-against-head result is evidence under the rule only when the job that produced it is known to have followed
-that procedure, and a non-empty difference cannot yet be told apart from cross-process noise by the tool. Binding
-encodings to a job, and making a separate-process self-comparison a precondition of the verdict, is a separate change.
+  Only then does it compare base with head-1. It exits 0 when identical, 3 on a difference and 2 when it refuses. Its
+  receipt carries the manifest digest, the three file digests, the counts, the cache-reuse finding and the evidence
+  class: only `gpu-replay` qualifies; a `cpu-fixture` or `cpu-replay` job is evidence about the tool. Where the
+  persistent cache's hits and misses cannot be observed on CPU, a CPU receipt records "not observable on cpu" and never
+  qualifies; a GPU job must show the hits.
+- `check-receipt RECEIPT MANIFEST RECORDING BASE HEAD1 HEAD2` recomputes every file digest and both comparisons from the
+  files and exits 0 only when they give exactly that receipt.
+- `diagnose A B` diffs any two encodings under the same profile, prints "diagnostic, not a qualifying comparison" first,
+  and exits 4 when identical, 5 on a difference and 2 when it refuses: never 0. There is no other comparison command.
+- In-process comparisons (the direct oracle, bundle A against bundle B, the "gate can fail" proofs) call the private,
+  admission-free byte diff on what their own process computed; none is a verdict, and nothing reachable from the
+  verdict or the GPU job uses them as one.
+- The manifest and the receipt are immutable values: every reader checks the exact class, the exact length and the
+  exact type of every field before any value, `==` and `hash` check both records first, and every embedded digest that
+  can be recomputed from contents the reader holds is recomputed.
+
+Trust boundary: the tool rejects ordinary file substitution, relabelling and reused declarations; it does not defend
+against an operator who fabricates the supervisor's manifest. The trusted parts are the supervisor, its launch
+environment and the child measurement code; both trees must run the verified gate implementation, because a child
+launched from an arbitrary tree can report an invented runtime. Digests in a manifest identify artifacts inside that one
+job only; nothing pins them across jobs. The offline verifier (`verdict`, `check-receipt`) cannot establish freshness:
+an old, consistent manifest and its files reproduce an old verdict, which is historical revalidation, not qualification;
+a job's own receipt binds its nonce, its verified endpoints and the manifest digest. A recording whose stated and
+recomputed logical digests agree is still only as good as the engine that recomputed it. The logical recording digest
+each child recomputes goes through the gate's snapshot digest, whose added-leaf handling is being corrected in the
+engine sprint's second pull request; on main today no added leaves exist.
 
 XLA's CPU float output differs between x86_64 and ARM64 by up to 1 ulp. No digest in S0 that is carried across runs
 covers float bytes:
@@ -207,36 +262,35 @@ states), with the nightly runner's XLA flags and with none (the flags change not
 
 So, as the section above states, the nightly test pins no digest of floating-point output. It runs unchanged, with
 nothing skipped, on x86_64 Linux (the hosted nightly runner, GitHub's `ubuntu-latest`, and the cluster's CPU nodes),
-on ARM64 Linux and on macOS ARM64. A base-versus-head comparison of encodings (`compare`) and the full gate must encode both sides on the same
-platform, in the same job; by procedure only, since the tool does not check it ([above](#floats-are-compared-in-process-never-through-a-pinned-digest)).
+on ARM64 Linux and on macOS ARM64. A base-versus-head comparison of encodings encodes both sides in one supervised job,
+on one device and runtime, which the verdict checks ([above](#computed-floats-compared-only-within-one-job-never-through-a-pinned-digest)).
 
 ## Two forms
 
 **Encoder-only check, over a stored fixture** (`tests/fixtures/table_gate/states.npz`): the engine states and public
 tracker carries of the 32 corpus games at a few steps. It encodes them with the encoder alone, so it covers the tables
 the encoder, the calculator and the actor read. It runs on CPU in seconds. `tests/test_table_gate.py` runs it nightly
-against itself; a change runs it against its base:
+against itself; a change runs it against its base, inside one supervised job (the base tree is the base commit with
+this change's gate files copied in, so both trees carry the same gate implementation):
 
 ```sh
-# in the base tree
-python -m gpu_engine.table_gate_world encode base.npz
-# in the changed tree
-python -m gpu_engine.table_gate_world encode head.npz
-python -m gpu_engine.table_gate_world compare base.npz head.npz --json report.json
+python -m gpu_engine.table_gate_world supervise job --base-tree BASE --head-tree HEAD --mode fixture --device cpu
+python -m gpu_engine.table_gate_world verdict job/manifest.json HEAD/tests/fixtures/table_gate/states.npz \
+    job/base.npz job/head-1.npz job/head-2.npz --json receipt.json
 ```
 
-`compare` prints states compared, bytes compared and differing bytes per channel, and the first differences located by
-game, step, seat and position. It exits 0 when identical, 1 on any difference and 2 when it refuses. Quote those numbers
-in the change's description. Both encodings must come from one job on one machine: their float fields are compared byte
-for byte, and float output differs across CPU architectures. `compare` does not check where they came from (see the
-rule above).
+`verdict` prints states compared, bytes compared and differing bytes per channel, and the first differences located by
+game, step, seat and position; it exits 0 when identical, 3 on any difference and 2 when it refuses. Quote those numbers
+and the receipt's evidence class in the change's description. A CPU fixture job is `cpu-fixture` evidence: it does not
+qualify, and where the persistent cache's reuse is not observable on CPU its receipt says so.
 
 **Full gate** (`tests/test_table_gate_full.py`), **PROVISIONAL**: it replays the games through the public engine step,
 so the tables the belief fold reads inside the step (the fact masks, the pool mask, the law's tables) are covered too.
 It is base versus head on a common recording: the games are recorded once in the base tree, and the same decision
 coordinates, actions and actor parameters are replayed and encoded in each tree (`table_gate_world record` and
-`replay`; the module docstring has the commands). The engine step's compile does not fit a hosted runner, so it runs on
-an accelerator. The direct oracle compiles the engine programs with the gate's own `CompileSpec` (the one statement of
+`replay` under `supervise --mode replay`; the module docstring has the commands); its base-versus-head test calls the
+job's `verdict`, so it refuses without a manifest's bound, self-compared job. The engine step's compile does not fit a
+hosted runner, so it runs on an accelerator. The direct oracle compiles the engine programs with the gate's own `CompileSpec` (the one statement of
 their XLA options, `table_gate.CompileSpec`); before compiling it computes the compile-cache key it is about to request
 and refuses, before anything is compiled, unless it is the key the gate's compile requested, so an accelerator run
 compiles the engine step once. `TableGateReuseTests` shows on CPU that both lowerings are one module and that both
@@ -298,7 +352,7 @@ The committed fixture is the canonical corpus, bound to its contents by constant
 
 Both digests are byte-complete digests of stored INPUT bytes, the arrays as written, not of anything computed here, so
 they are the same on every architecture; the in-process rule for computed floats
-([above](#floats-are-compared-in-process-never-through-a-pinned-digest)) is unaffected.
+([above](#computed-floats-compared-only-within-one-job-never-through-a-pinned-digest)) is unaffected.
 
 A NEWLY GENERATED fixture (the full gate writes one from its recording when `POKEZERO_TABLE_GATE_FIXTURE_OUT` is set)
 holds tracker floats computed in that run, so it is not held to those pins. It must reproduce the canonical corpus's
@@ -307,7 +361,7 @@ integer, boolean and categorical state and tracker fields, a float field contrib
 floats are compared in the same process instead: its encoder rows must equal the replay's, byte for byte. `encode` and `coverage` admit the canonical corpus only (`admit-fixture` checks it without the engine),
 the nightly tests check it, and the full-gate job refuses to run unless both of its trees hold it. Another fixture,
 including a newly recorded one, goes only through `--unpinned-fixture PATH`; its encodings and printed results are
-labelled non-canonical, `compare` prints both sides' labels, and the full-gate job has no such path.
+labelled non-canonical, `diagnose` prints both sides' labels, and the full-gate job has no such path.
 
 A stored recording's digest covers its normalised `CompileSpec`, so a recording whose compile options were changed no
 longer reproduces its digest and `load_recording` refuses it.

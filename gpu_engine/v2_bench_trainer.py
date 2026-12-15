@@ -34,7 +34,11 @@ def expand(pattern):
 
 
 def configurations(checkpoint, *, expected_checkpoint_sha256=None, expected_self_moves=None, off_provenance=None,
-                   weights_only_initializer=None):
+                   weights_only_initializer=None, run_declaration=None, provenance=None):
+    """(model, loss, train, state_dict, facts) of a verified checkpoint.
+
+    ``run_declaration``: a run's (set source, mechanics revision, law version, calculator commitment) from its
+    admitted plan, given by a run that starts from this checkpoint: see ``check_initializer_declarations``."""
     from pokezero.v5_loss import V5LossConfig
     from pokezero.v5_model import V5ModelConfig
     from pokezero import v5_training
@@ -51,11 +55,53 @@ def configurations(checkpoint, *, expected_checkpoint_sha256=None, expected_self
         actual = encoding.resolve_self_moves(checked,expected_self_moves=expected_self_moves,off_provenance=off_provenance)
     payload = checked.payload
     metadata = payload['metadata']
+    if run_declaration is not None:
+        check_initializer_declarations(payload, run_declaration, initializer=weights_only_initializer,
+                                       provenance=provenance)
     model = V5ModelConfig.from_metadata(metadata['model'])
     loss = V5LossConfig(**{field.name: metadata['loss'][field.name] for field in fields(V5LossConfig)})
     train = v5_training.TrainConfig(**metadata['training'])
     return model, loss, train, payload['state_dict'], dict(steps=metadata.get('steps'), rows=metadata.get('rows'),
         self_moves=actual,checkpoint_sha256=checked.sha256)
+
+
+def check_initializer_declarations(payload, run_declaration, *, initializer=None, provenance=None,
+                                   context='initializer checkpoint'):
+    """A scratch initializer checkpoint's declarations against the RUN's (its admitted plan's, passed in), never its own.
+
+    Every run: its set source and mechanics revision equal the run's, both ways (a declared initializer under an
+    undeclared run refuses, and the reverse). A declared run, besides: the initializer's set-posterior law is the run's
+    (version and hash, recomputed from the run's law and set source), unless the initializer is proven to predate the
+    law; and it carries no calculator layer (the run adds its own), which under a committed calculator it must be
+    proven to predate. The proofs come from gpu_engine.layer_provenance, for the verified initializer's archive."""
+    from pokezero import set_source as declared_source, mechanics_revision as declared_mechanics
+    if type(run_declaration) is not tuple or len(run_declaration) != 4:
+        raise ValueError(f'{context}: the run declaration is (set source, mechanics revision, law, v5_calc_sha256)')
+    set_source, revision, law, commitment = run_declaration
+    metadata = payload['metadata']
+    declared_source.require_equal(declared_source.read_declaration(metadata, context=context)[0], set_source,
+                                  context=context)
+    declared_mechanics.require_equal(declared_mechanics.read_declaration(metadata, context=context), revision,
+                                     context=context)
+    if set_source is None and revision is None:
+        return   # an undeclared run: nothing else compared, exactly as before
+    from gpu_engine import layer_provenance
+    from pokezero import v5_calc_model as v5_layer
+    from pokezero.checkpoint_self_moves import WeightsOnlyInitializer
+    from pokezero.posterior_law_flag import read_declaration, require_equal_declaration, run_declaration as law_of
+
+    def proven(layer):
+        return (provenance is not None and type(initializer) is WeightsOnlyInitializer
+                and layer_provenance.admits(provenance, initializer.archive_sha256, layer, context=context))
+
+    recorded = read_declaration(metadata, context=context)
+    if not (recorded == (None, None) and proven(layer_provenance.LAW)):
+        require_equal_declaration(recorded, law_of(law, set_source), context=context)
+    if v5_layer.METADATA_KEY in metadata or v5_layer.TABLES_KEY in payload:
+        raise ValueError(f'{context}: a scratch initializer carries no calculator layer (the run adds its own)')
+    if commitment is not None and not proven(layer_provenance.CALCULATOR):
+        raise ValueError(f'{context}: the run commits calculator {commitment}, and the initializer carries none and is '
+                         f'not proven to predate it')
 
 
 def synchronize():
