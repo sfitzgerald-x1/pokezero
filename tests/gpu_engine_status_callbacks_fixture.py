@@ -19,6 +19,7 @@ from gpu_engine import transition as t, engine_lifecycle_callbacks as life, engi
 from gpu_engine import engine_public_event_device as base, engine_full_v4_event_device as full
 from gpu_engine import public_wire, public_inputs as inputs, v4_encoder as v4
 import test_gpu_engine_engine_own_facts as fixture
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 class StatusCallbacksTests(unittest.TestCase):
@@ -43,7 +44,7 @@ class StatusCallbacksTests(unittest.TestCase):
         for name in cls.ids: labels|={'move:'+name,'belief:possible_move:'+name}
         vocab=CategoryVocabulary(tuple(sorted(labels)))
         cls.catalog=v4.compile_encoder(cls.f.host,dex,vocab,checkpoint_sha256='a'*64,
-            feature_masks=cls.f.catalog.masks.__dict__)
+            feature_masks=cls.f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.table=t.tables_from_metadata(cls.metadata)
         cls.producer=events.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=dex,
             exposure=events.HealthExposure(events.SHOWDOWN,'gen3randombattle',True,False))

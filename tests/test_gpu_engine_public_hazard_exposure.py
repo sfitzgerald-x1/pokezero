@@ -1,6 +1,7 @@
 """Future Spikes exposure compared with the actual field-credit source."""
 import importlib.util
 import unittest
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
@@ -23,7 +24,7 @@ class PublicHazardExposureTests(unittest.TestCase):
             ('gardevoir','Gardevoir',('Psychic',)),('unown','Unown',('Flying',)))}
         cls.dex=ShowdownDex(cls.dex.moves,species,{})
         cls.vocab=CategoryVocabulary(tuple(dict.fromkeys((*cls.vocab.tokens,'type:normal','type:dark','type:psychic','type:flying'))))
-        cls.catalog=cls.p.compile_moves(cls.host,cls.dex,cls.vocab)
+        cls.catalog=cls.p.compile_moves(cls.host,cls.dex,cls.vocab, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.abilities=cls.a.compile_abilities(cls.host,cls.vocab,ability_names=('Pressure','Trace','Immunity','Levitate'))
         cls.item_catalog=cls.items.compile_items(cls.host,cls.vocab,item_names=('Mystery Orb',))
         cls.species_catalog=public_team.compile_species(cls.host,cls.dex,cls.vocab,cls.abilities,extra_species=('Unown-Z',))

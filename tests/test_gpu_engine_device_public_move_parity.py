@@ -84,5 +84,46 @@ class PublicMoveParityTests(unittest.TestCase):
         for a,b in zip(jax.tree.leaves(observer),jax.tree.leaves(changed)):
             np.testing.assert_array_equal(a,b)
 
+    def test_sleep_talk_called_move_charges_pressure_extra_pp_to_caller_matching_b2(self):
+        from copy import deepcopy
+        from gpu_engine import engine_device_observation as obs
+        b=3;catalog=self.catalog;rows=j.arange(b)
+        meta=deepcopy(self.fixture.metadata)
+        meta['vocabulary']['moves']=['_none','surf','bodyslam','struggle','sleeptalk','rest']
+        tables=obs.compile_tables(meta,catalog=catalog)
+        source_id=catalog.source.species_id('snorlax');public_id=catalog.species.species_id('snorlax')
+        belief=public_belief.initialize(j.zeros((b,2,6),j.int32).at[:,0,0].set(source_id),catalog.source.device)
+        mons=public_mon_state.initialize(b,species_binding=catalog.species.device.binding)
+        mons=mons._replace(encounter=mons.encounter.at[:,1,0].set(1),active=mons.active.at[:,1].set(0),
+            species=mons.species.at[:,1,0].set(public_id),source_species=mons.source_species.at[:,1,0].set(source_id))
+        # Lanes: 0 = Pressure + foe-targeted (surf) -> 2 PP on sleeptalk;
+        #        1 = no Pressure + foe-targeted (surf) -> 1 PP on sleeptalk;
+        #        2 = Pressure + self-targeted (rest) -> 1 PP on sleeptalk.
+        st_pub=catalog.moves.move_id('sleeptalk');surf_pub=catalog.moves.move_id('surf');rest_pub=catalog.moves.move_id('rest')
+        caller_eng=j.full(b,4,j.int32)
+        called_eng=j.asarray([1,1,5],j.int32)
+        caller_pub=j.full(b,st_pub,j.int32)
+        called_pub=j.asarray([surf_pub,surf_pub,rest_pub],j.int32)
+        pressure_mask=j.asarray([True,False,True])
+        first=public_moves.record_move(public_moves.initialize(b,catalog.moves.device),belief,mons,
+            catalog.moves.device,catalog.source.device,side=j.ones(b,j.int32),slot=j.zeros(b,j.int32),
+            encounter=j.ones(b,j.int32),move_id=caller_pub,opposing_pressure=pressure_mask,valid=j.ones(b,bool))
+        second=public_moves.record_move(first.state,first.beliefs,mons,
+            catalog.moves.device,catalog.source.device,side=j.ones(b,j.int32),slot=j.zeros(b,j.int32),
+            encounter=j.ones(b,j.int32),move_id=called_pub,caller=j.full(b,public_moves.SLEEP_TALK,j.int32),
+            has_from=j.ones(b,bool),opposing_pressure=pressure_mask,valid=j.ones(b,bool))
+        state=empty_state(b)._replace(done=j.zeros(b,bool),species=j.full((b,2,6),2,j.int32),
+            hp=j.full((b,2,6),100,j.int32),max_hp=j.full((b,2,6),100,j.int32),level=j.full((b,2,6),80,j.int32),
+            ability=j.zeros((b,2,6),j.int32).at[:,0,0].set(j.asarray([2,1,2])))
+        def write(state):
+            c=h.initialize(state,tables.belief)
+            c=h.move(c,state,1,caller_eng,j.ones(b,bool),pp_use=True)
+            c=h.move(c,state,1,called_eng,j.ones(b,bool),pp_use=False,count_turn=False,caller_move=caller_eng)
+            return tr.readout(c.trackers,j.zeros(b,j.int32))
+        observer=jax.jit(write)(state)
+        self.assertEqual(observer.move_pp_used[:,0,0].tolist(),[2,1,1])
+        self.assertEqual(observer.move_pp_used[:,0,1].tolist(),[0,0,0])
+        np.testing.assert_array_equal(observer.move_pp_used[:,0],second.state.uses[rows,1,0,:4])
+
 
 if __name__=='__main__':unittest.main()

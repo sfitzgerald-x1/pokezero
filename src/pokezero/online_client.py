@@ -107,6 +107,9 @@ class OnlineBattleAgent:
     # bot path, so a mismatch here recreates the train/eval observation gap fixed in the
     # controlled bridge (see foulplay_bridge._resolved_belief_set_source).
     set_source: Any = None
+    # The revision of the server's simulator. The server does not report it; without one the
+    # belief ledger refuses where the registered revisions' rules differ.
+    simulator_revision: Any = None
 
     def __post_init__(self) -> None:
         if self.rng is None:
@@ -134,6 +137,7 @@ class OnlineBattleAgent:
                 player_name=self.our_name,
                 set_source=self.set_source,
                 include_turn_merged=turn_merged,
+                simulator_revision=self.simulator_revision,
             )
         except ValueError:
             return None  # our seat / request not resolvable yet
@@ -197,6 +201,8 @@ def build_agent(
         our_name=our_name,
         spec=spec,
         rng=random.Random(seed),
+        # The server does not report its simulator revision; an operator sets it on the agent.
+        simulator_revision=None,
     )
 
 
@@ -253,6 +259,8 @@ def build_agent_remote(
         our_name=our_name,
         spec=spec,
         rng=random.Random(seed),
+        # The server does not report its simulator revision; an operator sets it on the agent.
+        simulator_revision=None,
     )
 
 

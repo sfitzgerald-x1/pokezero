@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 NODE=os.environ.get('NODE') or shutil.which('node')
-SHOWDOWN=os.environ.get('POKEZERO_SHOWDOWN_ROOT')
+from _showdown_root import engine_showdown_root_str
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated spike JAX')
@@ -146,10 +146,10 @@ class FocusPunchTests(unittest.TestCase):
         for x,y in zip(self.jax.tree.leaves(s),self.jax.tree.leaves(r.state)):
             self.assertTrue(bool(j.array_equal(x,y)))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,'requires pinned Showdown')
+    @unittest.skipUnless(NODE,'requires pinned Showdown')
     def test_pinned_double_preparation_order_and_silent_expiry(self):
         first, second, faster=json.loads(subprocess.check_output(
-            [NODE,str(Path(__file__).with_name('gpu_focus_punch_tie_oracle.cjs')),SHOWDOWN],text=True))
+            [NODE,str(Path(__file__).with_name('gpu_focus_punch_tie_oracle.cjs')),engine_showdown_root_str()],text=True))
         self.assertEqual([row['starts'] for row in (first,second,faster)],
             [['p1','p2'],['p2','p1'],['p2','p1']])
         self.assertEqual((first['attacks'],first['hp']),(second['attacks'],second['hp']))
@@ -160,9 +160,9 @@ class FocusPunchTests(unittest.TestCase):
                 [['focuspunch','focuspunch']])
         self.assertFalse(any(e.get('role')=='before_turn_move_tie' for e in faster['events']))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,'requires pinned Showdown')
+    @unittest.skipUnless(NODE,'requires pinned Showdown')
     def test_pinned_gen3_hit_sub_pp_and_encore(self):
-        cases=json.loads(subprocess.check_output([NODE,str(Path(__file__).with_name('gpu_focus_punch_oracle.cjs')),SHOWDOWN],text=True))
+        cases=json.loads(subprocess.check_output([NODE,str(Path(__file__).with_name('gpu_focus_punch_oracle.cjs')),engine_showdown_root_str()],text=True))
         for name in ('hit','hit_band','flinch','zero_damage','fixed_damage'):
             self.assertTrue(cases[name]['failed'],name);self.assertEqual(cases[name]['pp'],31,name)
         for name in ('normal','miss','immune','sub','broken_sub','status'):

@@ -1,6 +1,7 @@
 """Coherent public/request composition against the shipped Python encoder."""
 import importlib.util
 import unittest
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
@@ -46,7 +47,7 @@ class V4EncoderTests(unittest.TestCase):
         cls.vocab=CategoryVocabulary(tuple(sorted(labels)))
         cls.masks=dict(exact_state=True,feature_pack_last_move=True,investment_belief_narrowing=False,
             item_belief_narrowing=False,stats_block=True,tier2_investment=True,tier2_residuals=True,transition_token_budget=0)
-        cls.catalog=encoder.compile_encoder(cls.source,dex,cls.vocab,checkpoint_sha256='a'*64,feature_masks=cls.masks)
+        cls.catalog=encoder.compile_encoder(cls.source,dex,cls.vocab,checkpoint_sha256='a'*64,feature_masks=cls.masks, simulator_revision=ENGINE_MECHANICS_REVISION)
 
     def test_compile_and_own_request_namespace_contract(self):
         self.assertEqual(self.catalog.masks.exact_state,True)
@@ -158,7 +159,7 @@ class V4EncoderTests(unittest.TestCase):
             dict(zip(('hp','atk','def','spa','spd','spe'),(48,72,48,72,48,48))))
         dex=ShowdownDex(self.inputdex.moves,species,self.inputdex.type_chart)
         catalog=self.e.compile_encoder(self.source,dex,self.vocab,
-            checkpoint_sha256='a'*64,feature_masks=self.masks)
+            checkpoint_sha256='a'*64,feature_masks=self.masks, simulator_revision=ENGINE_MECHANICS_REVISION)
         old=self.catalog;request=self.request
         def owning_request(owner=0):
             raw=request(owner)

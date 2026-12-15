@@ -156,9 +156,11 @@ class FoulPlayChoiceRankProbeTest(unittest.TestCase):
                 [("/tmp/capA.jsonl", "FoulPlayA")],
                 set_source=None,
                 max_states=None,
+                simulator_revision="f76228a1354b5d0f307ca2d16101294ad3a2308b",
             )
 
         self.assertTrue(normalize_kwargs["include_turn_merged"])
+        self.assertEqual(normalize_kwargs["simulator_revision"], "f76228a1354b5d0f307ca2d16101294ad3a2308b")
         self.assertEqual(stats["states"], 1)
         self.assertNotIn("illegal_teacher_choices", stats)
         self.assertEqual(records[0]["teacher_action_label"], "move:Surf")

@@ -7,6 +7,7 @@ import unittest
 import weakref
 
 import numpy as np
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'), 'requires optional JAX')
@@ -195,7 +196,7 @@ class V5ObservationTests(unittest.TestCase):
         raw = replace(raw, universes=dict(raw.universes, snorlax=replace(original, variants=variants)))
         source = public_belief.compile_source(raw)
         catalog = self.encoder.compile_encoder(source, self.catalog.dex, self.catalog.vocabulary,
-            checkpoint_sha256='a' * 64, feature_masks=self.fixture.masks)
+            checkpoint_sha256='a' * 64, feature_masks=self.fixture.masks, simulator_revision=ENGINE_MECHANICS_REVISION)
         adapter = self.make_adapter(catalog, raw)
         state = self.encoder.initialize(catalog, stream_ids=self.j.asarray([1], self.j.int32))
         _, projections = public_wire.project_lines(public_wire.WireState(), [*self.fixture.public.prefix, '|turn|1'],

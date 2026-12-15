@@ -8,6 +8,7 @@ import numpy as np
 from gpu_engine import engine_lifecycle_event_device as cb
 from gpu_engine import engine_source_frame_witness as witness
 from gpu_engine_transition_certification import CURRENT_FULL_EVENT_DEVICE
+from gpu_engine_pin_move_deltas import anchored  # declared pin-move deltas over the historical anchor
 BASE='e481228626c9cfdfe2a2989871672392aa3e5859'
 
 class NamespaceEqualityTests(unittest.TestCase):
@@ -64,8 +65,11 @@ class NamespaceEqualityTests(unittest.TestCase):
   self.assertEqual(ast.dump(oldf.body[-1].iter),ast.dump(newf.body[-1].value.args[0]))
   # Preserve the original reversal on its immutable feature source, and
   # separately bind every current integrated guard and helper statement.
-  integrated=ast.parse(subprocess.check_output(['git','show','b8092a85:gpu_engine/engine_lifecycle_event_device.py'],text=True))
+  # The integrated source stays the anchor; the pin move's declared _immutable delta (the registered ledger-rule
+  # holder check) is applied to it, and nothing else may differ.
+  integrated=ast.parse(anchored('b8092a85','gpu_engine/engine_lifecycle_event_device.py').decode())
   self.assertEqual(ast.dump(new),ast.dump(integrated))
+  self.assertNotEqual(ast.dump(new),ast.dump(ast.parse(subprocess.check_output(['git','show','b8092a85:gpu_engine/engine_lifecycle_event_device.py'],text=True))))
   current=ast.parse(subprocess.check_output(['git','show','eadf3359:gpu_engine/engine_lifecycle_event_device.py'],text=True));helpers={'_namespace_values_equal','_check_namespace_pairs'};bindings={'_NAMESPACE_EQUAL_DEVICE','_NAMESPACE_EQUAL_ORIGIN'}
   current.body=[n for n in current.body if not(isinstance(n,ast.FunctionDef)and n.name in helpers)and not(isinstance(n,ast.Assign)and any(isinstance(t,ast.Name)and t.id in bindings for t in n.targets))]
   current.body=[oldf if isinstance(n,ast.FunctionDef)and n.name=='_host_inputs'else n for n in current.body]

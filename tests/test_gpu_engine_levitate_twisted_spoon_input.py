@@ -11,7 +11,7 @@ from gpu_engine import engine_public_events as events,engine_request_source as r
 from gpu_engine import engine_retained_encoder_driver as driver,engine_execution_completeness as ex,engine_lifecycle_callbacks as life,engine_kernel_frame_risk as risk
 from gpu_engine import engine_full_v4_event_device as full,engine_source_frame_witness as witness,transition,public_wire,public_inputs as inputs,v4_encoder as v4
 from pokezero.dex import normalize_id
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_earthquake_levitate_input as fixture
 BASE='e481228626c9cfdfe2a2989871672392aa3e5859'
 class TwistedSpoonLevitateTests(unittest.TestCase):
@@ -22,8 +22,8 @@ class TwistedSpoonLevitateTests(unittest.TestCase):
   cls.metadata=deepcopy(f.metadata)
   # Exact existing generate_teams.cjs namespace rule, not an invented item ID.
   script="const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3');console.log(JSON.stringify(['',...Array.from(new Set(d.items.all().filter(x=>x.exists&&x.gen<=3).map(x=>x.id))).sort()]));"
-  cls.metadata['vocabulary']['items']=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True));cls.item=cls.metadata['vocabulary']['items'].index('twistedspoon')
-  cls.table=transition.tables_from_metadata(cls.metadata);cls.producer=events.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=events.HealthExposure(events.SHOWDOWN,'gen3randombattle',True,False));cls.rules=request.load_source_rules(showdown_root(),cls.metadata)
+  cls.metadata['vocabulary']['items']=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True));cls.item=cls.metadata['vocabulary']['items'].index('twistedspoon')
+  cls.table=transition.tables_from_metadata(cls.metadata);cls.producer=events.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=events.HealthExposure(events.SHOWDOWN,'gen3randombattle',True,False));cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata)
   req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(req,cls.catalog)
   cls.helper=hit.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules);cls.legacy=nd.compile_data(cls.producer)
   cls.prepared=driver.prepare(req,facts,public_mode='retained-full',account_source_sites=True,track_kernel_risks=True,frame_input_mode='source-witness',leftovers_compiled=leftovers.compile_leftovers(cls.metadata,engine_catalog=cls.producer),leftovers_mode='retained',direct_hit_compiled=cls.helper,direct_hit_mode='kernel-event',fake_forward=lambda _:driver.FakeScores(j.zeros(9),j.array(0,j.int32)));cls.runtime=driver._checked(cls.prepared)
@@ -49,8 +49,8 @@ class TwistedSpoonLevitateTests(unittest.TestCase):
    r=run(*args,**kw);data=json.loads(r.stdout);data['twistedspoon']['hooks'].append(['onDamagingHit','function','a'*64]);return subprocess.CompletedProcess(r.args,r.returncode,json.dumps(data),r.stderr)
   with patch.object(nd.subprocess,'run',changed):
    with self.assertRaisesRegex(ValueError,'Twisted Spoon dormant source'):nd.compile_data(self.producer,self.metadata,self.rules)
-  script=r'''const root=process.argv[1],d=require(root+'/dist/sim/dex.js').Dex.mod('gen3'),P=require(root+'/dist/sim/pokemon.js').Pokemon,logs=[],events=[];const battle={gen:3,field:{pseudoWeather:{}},runEvent:id=>(events.push(id),true),suppressingAbility:()=>false,dex:d,add:(...x)=>logs.push(x.map(v=>typeof v==='object'?'p2a: Target':v).join('|'))},target={battle,volatiles:{},item:'twistedspoon',ignoringItem:()=>false,hasType:t=>t==='Normal',hasAbility:a=>a==='levitate',isGrounded:P.prototype.isGrounded};const result=P.prototype.runImmunity.call(target,d.moves.get('earthquake'),true);console.log(JSON.stringify({result,logs,events}));'''
-  original=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True));self.assertEqual(original,dict(result=False,logs=['-immune|p2a: Target|[from] ability: Levitate'],events=['NegateImmunity']))
+  script=r'''const root=process.argv[1],d=require(root+'/dist/sim/dex.js').Dex.mod('gen3'),P=require(root+'/dist/sim/pokemon.js').Pokemon,logs=[],events=[];const battle={gen:3,field:{pseudoWeather:{}},runEvent:id=>(events.push(id),true),suppressingAbility:()=>false,dex:d,add:(...x)=>logs.push(x.map(v=>typeof v==='object'?'p2a: Target':v).join('|'))},target={battle,volatiles:{},item:'twistedspoon',ignoringItem:()=>false,hasType:t=>t==='Normal',hasAbility:a=>Array.isArray(a)?a.includes('levitate'):a==='levitate',isGrounded:P.prototype.isGrounded};const result=P.prototype.runImmunity.call(target,d.moves.get('earthquake'),true);console.log(JSON.stringify({result,logs,events}));'''
+  original=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True));self.assertEqual(original,dict(result=False,logs=['-immune|p2a: Target|[from] ability: Levitate'],events=['NegateImmunity']))
  def test_actual_producer_to_lower_owned_mask_and_current_guards(self):
   parts=self.component(mask=j.array([True]*6+[False]*2));t,p,w,o,tail=parts;out=self.finish(parts);cap=nd.Captured(p,w,*tail,p.before.target_types,p.before.item,p.before.ability)
   self.assertEqual(nd.scheduled(p,w).tolist(),[True]*6+[False]*2);self.assertEqual(nd.captured_matches(out,cap,o).tolist(),[True]*6+[False]*2)

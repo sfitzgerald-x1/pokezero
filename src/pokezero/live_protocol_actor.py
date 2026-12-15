@@ -26,6 +26,9 @@ MASK_NAMES = ('exact_state', 'feature_pack_last_move', 'investment_belief_narrow
               'tier2_residuals', 'transition_token_budget')
 UNQUALIFIED = MappingProxyType(dict(public_wire_qualified=False,
     captured_player_wire=False, full_encoder_admitted=False, B3_qualified=False))
+# The April-trained champion actor contract's Showdown revision (distinct from
+# gpu_engine.mechanics_pin.ENGINE_MECHANICS_REVISION).
+CHAMPION_SHOWDOWN_REVISION: str = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
 
 
 # Lease only mutable policy HISTORY, never shared model weights/dex tables.
@@ -282,7 +285,7 @@ class ActorContract:
         from .recorded_mirror_roots import CHAMPION_CONTRACT as c
         return cls(c['checkpoint_sha256'], c['category_vocab_sha256'], c['belief_set_source_hash'],
             c['model_config_sha256'], tuple((k, c['feature_masks'][k]) for k in MASK_NAMES),
-            'f76228a1354b5d0f307ca2d16101294ad3a2308b')
+            CHAMPION_SHOWDOWN_REVISION)
 
     def identity(self):
         """The contract's identity document: every field, self_moves only when on (off: the pre-self_moves identity, byte
@@ -567,6 +570,10 @@ class JaxBackend(OwnedProvider):
         _require(owner in ('p1','p2'), 'absolute owning side required')
         self.catalog, self.owner = catalog, owner
         self._bound_owner, self._compiled_functions = owner, compiled_functions
+        # The catalog's move ledger replays the contract's checkout: refuse a catalog bound to another revision.
+        from gpu_engine.public_moves import require_simulator_revision
+        require_simulator_revision(catalog.moves.device.rules, contract.showdown_revision,
+                                   world="the actor contract's Showdown checkout")
         self.adapter = JaxRecordedAdapter(catalog, owner_side=int(owner[1])-1,
                                          compiled_functions=compiled_functions)
         _require(not self.adapter.jax.config.jax_enable_x64

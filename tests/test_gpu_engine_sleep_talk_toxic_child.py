@@ -10,10 +10,12 @@ from gpu_engine import engine_kernel_frame_risk as risk,engine_lifecycle_callbac
 from gpu_engine import engine_full_v4_event_device as full,mechanics as m,sleep_talk as talking,state,public_wire,v4_encoder as v4
 from gpu_engine import engine_source_frame_witness as witness
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_hidden_power_substitute_input as fixtures
 BASE='3a1655ad73da6f61fa5cbe5961c40600587162dc'
 from gpu_engine import engine_toxic_callbacks as toxic,engine_status_callbacks as status
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+from gpu_engine_pin_move_deltas import anchored  # declared pin-move deltas over the historical anchor
 
 class SleepTalkToxicChildTests(unittest.TestCase):
  @classmethod
@@ -23,8 +25,8 @@ class SleepTalkToxicChildTests(unittest.TestCase):
   from pokezero.randbat import Gen3RandbatSource,Gen3RandbatSpeciesUniverse,Gen3RandbatVariant,RandbatSourceMetadata
   from gpu_engine import transition as tr,public_belief,engine_public_events as public,engine_request_source as request,engine_own_facts as own,engine_direct_hit_controls as direct,engine_retained_encoder_driver as driver
   fixtures.HiddenPowerSubstituteInputTests.setUpClass();f=fixtures.HiddenPowerSubstituteInputTests;cls.f=f;cls.metadata=deepcopy(f.metadata)
-  dex=load_showdown_dex_cached(showdown_root());moves=dict(f.dex.moves);names=('sleeptalk','toxic','rest','wish')
-  flags=json.loads(subprocess.check_output(['node','-e',"const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3');console.log(JSON.stringify(JSON.parse(process.argv[2]).map(n=>d.moves.get(n).flags)))",str(showdown_root()),json.dumps(names)],text=True))
+  dex=load_showdown_dex_cached(engine_showdown_root());moves=dict(f.dex.moves);names=('sleeptalk','toxic','rest','wish')
+  flags=json.loads(subprocess.check_output(['node','-e',"const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3');console.log(JSON.stringify(JSON.parse(process.argv[2]).map(n=>d.moves.get(n).flags)))",str(engine_showdown_root()),json.dumps(names)],text=True))
   for name,flag in zip(names,flags):
    info=dex.move_info(name);moves[name]=info
    if name not in cls.metadata['vocabulary']['moves']:cls.metadata['vocabulary']['moves'].append(name);cls.metadata['moves'].append(None)
@@ -34,9 +36,9 @@ class SleepTalkToxicChildTests(unittest.TestCase):
   source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-sleep-talk-component'),variants)
   labels=set(f.catalog.vocabulary.tokens)
   for n in names:labels|={'move:'+n,'belief:possible_move:'+n}
-  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__)
+  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
-  cls.rules=request.load_source_rules(showdown_root(),cls.metadata);req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(req,cls.catalog)
+  cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata);req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(req,cls.catalog)
   cls.helper=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules)
   from gpu_engine import engine_leftovers_callbacks as leftovers,engine_toxic_callbacks as toxic
   cls.toxic=toxic.compile_toxic(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules)
@@ -97,14 +99,15 @@ class SleepTalkToxicChildTests(unittest.TestCase):
   self.assertFalse(bool(legacy.device.sleep_talk_toxic_child))
   # Equal metadata with a different original rules record is not SAME rules.
   from gpu_engine import engine_request_source as request
-  other=request.load_source_rules(showdown_root(),self.metadata)
+  other=request.load_source_rules(engine_showdown_root(),self.metadata)
   other_toxic=toxic.compile_toxic(engine_catalog=self.producer,metadata=self.metadata,source_rules=other)
   separate=risk.compile_risks(self.producer,self.runtime['execution_compiled'],direct_hit_compiled=self.helper,toxic_compiled=other_toxic)
   self.assertFalse(bool(separate.device.sleep_talk_toxic_child))
+  pins={'engine_toxic_callbacks.py':'059188b37275c62dd2575a4a2e2bec76948c2098'}  # Reviewed target 24c80eef callback hashes.
   for name in('sleep_talk.py','engine_toxic_callbacks.py','engine_execution_completeness.py','engine_lifecycle_event_device.py'):
-   self.assertEqual(Path('gpu_engine',name).read_bytes(),subprocess.check_output(['git','show','b8092a85:gpu_engine/'+name]))
+   self.assertEqual(Path('gpu_engine',name).read_bytes(),anchored(pins.get(name,'b8092a85'),'gpu_engine/'+name))
   script=r'''const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3'),lines=[],p={statusState:{time:3},hasAbility:()=>false,toString:()=> 'p2a: Actor',moveSlots:[{id:'sleeptalk',pp:8},{id:'toxic',pp:8},{id:'rest',pp:8}]};const b={effectState:{skippedTime:0},add:(...a)=>lines.push('|'+a.map(String).join('|')),sample:xs=>xs[0],dex:d,actions:{useMove:id=>lines.push('|move|p2a: Actor|'+d.moves.get(id).name+'|p1a: Target|[from] '+d.conditions.get('sleeptalk').name)}};d.conditions.get('slp').onBeforeMove.call(b,p,null,d.moves.get('sleeptalk'));lines.push('|move|p2a: Actor|Sleep Talk|p2a: Actor');d.moves.get('sleeptalk').onHit.call(b,p);console.log(JSON.stringify({time:p.statusState.time,skipped:b.effectState.skippedTime,lines}));'''
-  actual=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True));self.assertEqual(actual,dict(time=2,skipped=1,lines=['|cant|p2a: Actor|slp','|move|p2a: Actor|Sleep Talk|p2a: Actor','|move|p2a: Actor|Toxic|p1a: Target|[from] sleeptalk']))
+  actual=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True));self.assertEqual(actual,dict(time=2,skipped=1,lines=['|cant|p2a: Actor|slp','|move|p2a: Actor|Sleep Talk|p2a: Actor','|move|p2a: Actor|Toxic|p1a: Target|[from] sleeptalk']))
   witness._source()
 
  def test_current_pending_join_and_child_site_stays_mandatory(self):

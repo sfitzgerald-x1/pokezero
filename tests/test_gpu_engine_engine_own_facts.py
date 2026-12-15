@@ -21,6 +21,7 @@ import test_gpu_engine_v4_encoder as v4_fixture
 from pokezero.category_vocab import CategoryVocabulary
 from pokezero.dex import ShowdownDex, normalize_id
 from pokezero.randbat import Gen3RandbatSource, Gen3RandbatSpeciesUniverse, Gen3RandbatVariant, RandbatSourceMetadata
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 class DeviceOwnFactsTests(unittest.TestCase):
@@ -45,7 +46,7 @@ class DeviceOwnFactsTests(unittest.TestCase):
         literal=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-own-source'),variants)
         cls.host=public_belief.compile_source(literal)
         cls.catalog=v4_encoder.compile_encoder(cls.host,cls.dex,cls.vocab,
-            checkpoint_sha256='a'*64,feature_masks=base.masks)
+            checkpoint_sha256='a'*64,feature_masks=base.masks, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.table=transition.tables_from_metadata(cls.metadata)
         cls.lifecycle=events.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,
             dex=cls.dex,exposure=events.HealthExposure(source.SHOWDOWN,'gen3randombattle',True,False))
@@ -331,7 +332,7 @@ class DeviceOwnFactsTests(unittest.TestCase):
     def test_source_snapshot_copy_static_namespace_and_cached_boundary_no_host_reads(self):
         with self.assertRaises(ValueError):own.produce_own_facts(replace(self.start),self.compiled,owner_sides=j.array([0,1],j.int32))
         other=v4_encoder.compile_encoder(self.host,self.dex,self.vocab,checkpoint_sha256='b'*64,
-            feature_masks=v4_fixture.V4EncoderTests.masks)
+            feature_masks=v4_fixture.V4EncoderTests.masks, simulator_revision=ENGINE_MECHANICS_REVISION)
         with self.assertRaises(ValueError):own.compile_own_facts(self.request,other)
         # Warm first. Runtime checks use retained identities; no np conversion,
         # string request parser or device_get may be called on the checked path.

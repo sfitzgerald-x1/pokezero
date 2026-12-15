@@ -24,11 +24,12 @@ import numpy as np
 
 from pokezero.dex import normalize_id, resolve_move_effect
 from .engine_private_team import engine_metadata_binding
+from .mechanics_pin import ENGINE_MECHANICS_REVISION
 from .public_context_protocol import PublicAddress
 from .public_inputs import PublicEvent, Kind, Phase
 
 SCHEMA = 'pokezero.engine_public_callback_subset.v1'
-SHOWDOWN = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
+SHOWDOWN = ENGINE_MECHANICS_REVISION
 MOVE, MAIN_HP, DIRECT_FAINT = range(1, 4)
 UNINSTRUMENTED, OVERFLOW, INVALID_ACTION = 1, 2, 4
 CALLBACK_WORDS = 10
@@ -158,10 +159,13 @@ def _immutable_tables(engine_table, public_moves):
     can stand in for the original compiled JAX tables at this host boundary.
     """
     from .transition import MoveTable
-    from .public_moves import MoveCatalog, MoveTables
+    from .public_moves import MoveCatalog, MoveTables, PressureLedgerRule, is_pressure_rule
     def immutable(value):
         if isinstance(value,jax.Array) and not isinstance(value,jax.core.Tracer):
             return True
+        if type(value) is PressureLedgerRule:
+            # The move ledger's static simulator revision: one exact registered str (a forged record refuses).
+            return is_pressure_rule(value)
         return value is None or (isinstance(value,tuple) and hasattr(value,'_fields')
             and all(immutable(field) for field in value))
     if (type(engine_table) is not MoveTable or not immutable(engine_table)
@@ -203,9 +207,10 @@ def compile_catalog(metadata, engine_table, *, public_moves, dex, exposure):
                 or normalize_id(info.name) != normalize_id(name)):
             raise ValueError('dex move identity drift: ' + name)
         # The engine's variable_moves treats Hidden Power suffixes as metadata
-        # aliases, not public move names. Pinned dex-data BasicEffect.realMove
-        # canonicalizes their runtime ID; Gen3 scripts.ts163-166 then prints
-        # literal 'Hidden Power', hiding type/power from both owners' MOVE.
+        # aliases, not public move names. Pinned dex-moves DataMove placeholderFor
+        # (renamed from BasicEffect.realMove in Showdown 7fb9fe8c4) canonicalizes
+        # their runtime ID; Gen3 scripts.ts:181-182 then prints literal 'Hidden
+        # Power', hiding type/power from both owners' MOVE.
         key=normalize_id(name)
         wire_key='hiddenpower' if key.startswith('hiddenpower') else key
         wire_info=dex.move_info(wire_key) if wire_key!=key else info

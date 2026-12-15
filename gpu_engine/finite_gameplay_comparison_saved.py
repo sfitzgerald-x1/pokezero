@@ -222,9 +222,10 @@ def main(argv=None):
     values = json.loads(args.vocabulary.read_text())
     vocabulary = CategoryVocabulary(tuple(values['tokens']), values['oov_buckets'], values['aliases'])
     masks = CHAMPION_CONTRACT['feature_masks']
+    from .public_moves import checkout_simulator_revision
     catalog = v4_encoder.compile_encoder(public_belief.compile_source(load_gen3_randbat_source_cached(args.showdown_root)),
         load_showdown_dex_cached(args.showdown_root), vocabulary,
-        checkpoint_sha256=values['checkpoint_sha256'], feature_masks=masks)
+        simulator_revision=checkout_simulator_revision(args.showdown_root),checkpoint_sha256=values['checkpoint_sha256'], feature_masks=masks)
     config = champion_env_config(showdown_root=args.showdown_root, node=args.node, vocabulary=vocabulary, masks=masks)
     result = reanalyse(measurement_path=args.measurement, expected_measurement_sha256=args.measurement_sha256,
         trace_path=args.trace, expected_trace_sha256=args.trace_sha256,

@@ -1,0 +1,33 @@
+|player|p1|Alpha|1
+|player|p2|Beta|2
+|start
+|switch|p1a: Dusclops|Dusclops, L84|210/210
+|switch|p2a: Snorlax|Snorlax, L74|400/400
+|turn|1
+|move|p1a: Dusclops|Knock Off|p2a: Snorlax
+|-damage|p2a: Snorlax|372/400
+|-enditem|p2a: Snorlax|Leftovers|[from] move: Knock Off|[of] p1a: Dusclops
+|
+|upkeep
+|turn|2
+|move|p2a: Snorlax|Trick|p1a: Dusclops
+|-activate|p2a: Snorlax|move: Trick|[of] p1a: Dusclops
+|-enditem|p1a: Dusclops|Choice Band|[silent]|[from] move: Trick
+|-item|p2a: Snorlax|Choice Band|[from] move: Trick
+|move|p1a: Dusclops|Night Shade|p2a: Snorlax
+|-damage|p2a: Snorlax|288/400
+|
+|upkeep
+|turn|3
+|switch|p2a: Swellow|Swellow, L82|240/240
+|move|p1a: Dusclops|Night Shade|p2a: Swellow
+|-damage|p2a: Swellow|156/240
+|
+|upkeep
+|turn|4
+|switch|p2a: Snorlax|Snorlax, L74|288/400
+|move|p1a: Dusclops|Night Shade|p2a: Snorlax
+|-damage|p2a: Snorlax|204/400
+|
+|upkeep
+|turn|5

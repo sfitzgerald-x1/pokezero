@@ -18,6 +18,7 @@ from pokezero.gen3_damage import randbats_spread_details
 from pokezero.showdown_fixture import pack_team
 from pokezero.v5_teacher_public_root import PublicRoot
 from tests.test_gpu_engine_device_public_worlds import compile_fixture, root_fixture, source_fixture
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 def fixture(owner=0):
@@ -150,7 +151,7 @@ class PhysicalLevels(unittest.TestCase):
                            view={**detached.view, 'level': np.full((1, 6), 79, np.int32)})
         lines = ('|switch|p2a: Alpha|Alpha, L79|100/100', '|turn|1')
         payload = {'sides': {'p2': {'pokemon': [dict(species='Alpha', details='Alpha, L79')]}}}
-        state = NS(belief_engine=NS(set_source=source), self_request={})
+        state = NS(belief_engine=NS(set_source=source, simulator_revision=ENGINE_MECHANICS_REVISION), self_request={})
         root = PublicRoot(detached.address, hashlib.sha256(''.join(x+'\n' for x in lines).encode()).hexdigest(),
                           NS(public_materialization_state=state), payload, ())
         inputs = pw.ProtocolInputs(detached, lines, NS(source=NS(source_hash=source.metadata.source_hash), dex=None),

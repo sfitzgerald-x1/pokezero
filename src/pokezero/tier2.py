@@ -1001,6 +1001,7 @@ def infer_tier2(
     whitelist: Mapping[str, frozenset[str]] | None = None,
     config: Tier2Config | None = None,
     format_id: str = "gen3randombattle",
+    simulator_revision: str | None = None,
 ) -> Tier2Inference:
     """Run Tier-2 residual + CB inference for one perspective over a replay prefix."""
     config = config or Tier2Config()
@@ -1016,7 +1017,10 @@ def infer_tier2(
     contexts = _strike_contexts(raw_lines)
     own_by_species = {_species_key(mon.species): mon for mon in own_team}
 
-    engine = PublicBattleBeliefEngine(format_id=format_id, set_source=set_source)
+    # The ledger replays the rules of the simulator revision that wrote ``replay``.
+    engine = PublicBattleBeliefEngine(
+        format_id=format_id, set_source=set_source, simulator_revision=simulator_revision
+    )
     events = replay.public_events
     fed = 0
     stats_cache: dict[tuple, Mapping[str, int]] = {}

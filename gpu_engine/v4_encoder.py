@@ -22,7 +22,7 @@ from pokezero.category_vocab import CategoryVocabulary, copy_category_vocabulary
 from pokezero.dex import ShowdownDex
 from pokezero import showdown as reference
 from . import private_actions,private_team,public_inputs,public_mon_state,public_context,public_wire
-from . import public_belief,public_moves,public_abilities,public_items,public_team,public_field
+from . import public_belief,public_moves,public_abilities,public_items,public_team,public_field,replay_rules_device
 from . import public_active,public_damage,public_types,public_sleep,public_toxic,public_tendency
 from . import public_belief_refresh,public_belief_lifecycle,public_belief_features,public_belief_snapshot
 from . import public_item_nonproc
@@ -124,6 +124,9 @@ def _static_snapshot(value, seen):
         return value, ()
     if isinstance(value, (str, int, float, bool, type(None))):
         return value, ()
+    if type(value) is replay_rules_device.CompiledRules:
+        # The move ledger's replay rules: an interned, immutable registry record (public_moves.ledger_rules).
+        return replay_rules_device.require_compiled(value), ()
     if id(value) in seen:
         return value, ()
     seen.add(id(value))
@@ -329,7 +332,11 @@ def check_catalog(catalog):
     return catalog
 
 
-def compile_encoder(source,dex,vocabulary,*,checkpoint_sha256,feature_masks):
+def compile_encoder(source,dex,vocabulary,*,simulator_revision,checkpoint_sha256,feature_masks):
+    # simulator_revision: the effective simulator revision of the world the fold replays (a protocol stream's Showdown
+    # checkout, or the engine's mechanics revision for an engine battle). Required, no default; the move ledger
+    # (public_moves.compile_moves) refuses any revision the replay-rule registry does not describe.
+    public_moves.ledger_rules(simulator_revision)
     if not isinstance(checkpoint_sha256,str) or len(checkpoint_sha256)!=64 or any(c not in '0123456789abcdef' for c in checkpoint_sha256):
         raise ValueError('exact champion checkpoint SHA256 required')
     masks=Masks.from_checkpoint(feature_masks)
@@ -342,7 +349,7 @@ def compile_encoder(source,dex,vocabulary,*,checkpoint_sha256,feature_masks):
         MappingProxyType({k:replace(v,base_stats=MappingProxyType(dict(v.base_stats))) for k,v in dex.species.items()}),
         MappingProxyType({k:MappingProxyType(dict(v)) for k,v in dex.type_chart.items()}))
     vocabulary=copy_category_vocabulary(vocabulary,dict(vocabulary.aliases))
-    moves=public_moves.compile_moves(source,dex,vocabulary)
+    moves=public_moves.compile_moves(source,dex,vocabulary,simulator_revision=simulator_revision)
     abilities=public_abilities.compile_abilities(source,vocabulary,
         ability_names=('Natural Cure','Early Bird','Shed Skin','Trace','Pressure','Truant','Levitate','Arena Trap','Shadow Tag','Magnet Pull','Shield Dust'))
     items=public_items.compile_items(source,vocabulary)

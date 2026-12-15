@@ -1,0 +1,232 @@
+{
+  "schema": "pokezero.effect_probe.scenario.v1",
+  "move": "pin_spikes_ko_df_drizzle",
+  "pin_cause": "spikes_ko_simultaneous_replacement",
+  "note": "Cause 6: Double faint + 3-layer Spikes where p1 Dugtrio faints to Spikes before p2 Kyogre enters; Dec checkFainted preserves Kyogre Spikes + Drizzle.",
+  "teams": [
+    [
+      {
+        "species": "Dugtrio",
+        "level": 30,
+        "ability": "Sand Veil",
+        "item": "",
+        "nature": "Jolly",
+        "evs": {
+          "spe": 252
+        },
+        "moves": [
+          "protect",
+          "splash",
+          "tackle",
+          "scratch"
+        ]
+      },
+      {
+        "species": "Forretress",
+        "level": 95,
+        "ability": "Sturdy",
+        "item": "",
+        "nature": "Jolly",
+        "evs": {
+          "spe": 252
+        },
+        "moves": [
+          "spikes",
+          "explosion",
+          "protect",
+          "splash"
+        ]
+      },
+      {
+        "species": "Groudon",
+        "level": 75,
+        "ability": "Drought",
+        "item": "",
+        "moves": [
+          "flamethrower",
+          "protect",
+          "splash",
+          "earthquake"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Blissey",
+        "level": 75,
+        "ability": "Serene Grace",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "softboiled",
+          "protect",
+          "seismictoss"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "peck"
+        ]
+      }
+    ],
+    [
+      {
+        "species": "Smeargle",
+        "level": 75,
+        "ability": "Own Tempo",
+        "item": "",
+        "nature": "Brave",
+        "evs": {
+          "spe": 0
+        },
+        "ivs": {
+          "spe": 0
+        },
+        "moves": [
+          "spikes",
+          "seismictoss",
+          "protect",
+          "splash"
+        ]
+      },
+      {
+        "species": "Kyogre",
+        "level": 60,
+        "ability": "Drizzle",
+        "item": "",
+        "nature": "Brave",
+        "evs": {
+          "spe": 0
+        },
+        "ivs": {
+          "spe": 0
+        },
+        "moves": [
+          "surf",
+          "splash",
+          "protect",
+          "calmmind"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Blissey",
+        "level": 75,
+        "ability": "Serene Grace",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "softboiled",
+          "protect",
+          "seismictoss"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "peck"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ]
+      }
+    ]
+  ],
+  "script": [
+    [
+      "move 2",
+      "move 2"
+    ],
+    [
+      "switch 2",
+      "move 1"
+    ],
+    [
+      "move 1",
+      "move 1"
+    ],
+    [
+      "move 3",
+      "move 1"
+    ],
+    [
+      "move 2",
+      "move 4"
+    ],
+    [
+      "switch 1",
+      "switch 2"
+    ],
+    [
+      "switch 3",
+      ""
+    ],
+    [
+      "move 1",
+      "move 1"
+    ]
+  ],
+  "axes": [
+    {
+      "name": "dmg0",
+      "field": "draws.0.5",
+      "values": [
+        0,
+        5,
+        10,
+        15
+      ]
+    },
+    {
+      "name": "dmg1",
+      "field": "draws.1.5",
+      "values": [
+        0,
+        15
+      ]
+    }
+  ]
+}

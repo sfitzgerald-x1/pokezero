@@ -5,6 +5,7 @@ import json
 import unittest
 
 import numpy as np
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'), 'requires isolated JAX')
@@ -50,7 +51,7 @@ class AbsorbHPStreamTests(unittest.TestCase):
                 'belief:possible_ability:' + ability.lower().replace(' ', '')}
         vocab = CategoryVocabulary(tuple(sorted(labels)))
         catalog = v4_encoder.compile_encoder(source, dex, vocab,
-            checkpoint_sha256='a' * 64, feature_masks=base.masks)
+            checkpoint_sha256='a' * 64, feature_masks=base.masks, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.jax, cls.j, cls.e, cls.w, cls.i, cls.t = jax, j, v4_encoder, public_wire, public_inputs, public_tendency
         cls.raw, cls.catalog, cls.vocab = raw, catalog, vocab
         cls.step = jax.jit(lambda state, chunk: v4_encoder.fold_chunk(state, chunk, catalog))

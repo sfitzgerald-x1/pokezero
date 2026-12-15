@@ -8,7 +8,7 @@ import subprocess
 import unittest
 
 NODE=os.environ.get('NODE') or shutil.which('node')
-SHOWDOWN=os.environ.get('POKEZERO_SHOWDOWN_ROOT')
+from _showdown_root import engine_showdown_root_str
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated spike JAX')
@@ -89,9 +89,9 @@ class RapidSpinTests(unittest.TestCase):
         for x,y in zip(self.jax.tree.leaves(s),self.jax.tree.leaves(r.state)):
             self.assertTrue(bool(j.array_equal(x,y)))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,'requires pinned Showdown')
+    @unittest.skipUnless(NODE,'requires pinned Showdown')
     def test_pinned_gen3_hit_sub_endure_and_nonremovable_trap(self):
-        cases=json.loads(subprocess.check_output([NODE,str(Path(__file__).with_name('gpu_rapid_spin_oracle.cjs')),SHOWDOWN],text=True))
+        cases=json.loads(subprocess.check_output([NODE,str(Path(__file__).with_name('gpu_rapid_spin_oracle.cjs')),engine_showdown_root_str()],text=True))
         for name,c in cases.items():
             clears=name in {'normal','sub','ko','endure'}
             self.assertEqual((c['seed'],c['spikes'],c['partial']),(not clears,0 if clears else 2,not clears),name)

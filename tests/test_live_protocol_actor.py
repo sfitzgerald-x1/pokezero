@@ -14,6 +14,7 @@ from pokezero.live_protocol_actor import (ActorContract, JaxBackend, LiveProtoco
     _request_targets, _vocab_sha)
 from pokezero.policy import PolicyDecision
 from pokezero.showdown import _legal_action_mask
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 def request(owner='p1', *, wait=False, forced=False, active_index=1):
@@ -584,7 +585,7 @@ class ProductionJaxTests(unittest.TestCase):
         from test_gpu_engine_v4_encoder import V4EncoderTests
         V4EncoderTests.setUpClass(); f=V4EncoderTests()
         contract=ActorContract('a'*64,_vocab_sha(f.catalog.vocabulary),f.catalog.source.source_hash,
-            'd'*64,tuple((k,f.masks[k]) for k in MASK_NAMES),'e'*40,
+            'd'*64,tuple((k,f.masks[k]) for k in MASK_NAMES),ENGINE_MECHANICS_REVISION,  # the fixture catalog's world
             categorical_vocab_size=f.catalog.vocabulary.size)
         own,foe=(line.split('|')[2] for line in f.public.prefix)
         if own.startswith('p2'):own,foe=foe,own
@@ -637,7 +638,7 @@ class ProductionJaxTests(unittest.TestCase):
         from test_gpu_engine_v4_encoder import V4EncoderTests
         V4EncoderTests.setUpClass(); f=V4EncoderTests()
         contract=ActorContract('a'*64,_vocab_sha(f.catalog.vocabulary),f.catalog.source.source_hash,
-            'd'*64,tuple((k,f.masks[k]) for k in MASK_NAMES),'e'*40,
+            'd'*64,tuple((k,f.masks[k]) for k in MASK_NAMES),ENGINE_MECHANICS_REVISION,  # the fixture catalog's world
             categorical_vocab_size=f.catalog.vocabulary.size)
         with (patch('subprocess.Popen',side_effect=AssertionError('no simulator')),
               patch('subprocess.run',side_effect=AssertionError('no runtime')),

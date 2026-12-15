@@ -7,6 +7,7 @@ status, sleep clock, PP, choice, draw or damage is assigned by this observer.
 from typing import NamedTuple
 import jax.numpy as j
 from . import engine_public_events as public,engine_lifecycle_callbacks as life
+from pokezero.replay_rules import engine_rules
 
 SLEEP_TALK=57
 CLOCK,CALL=0,1
@@ -37,6 +38,7 @@ class Captured(NamedTuple):
     called:object
     roll:object
     selected_slot:object
+    caller_cost:object=1
 
 
 def _bound(tape,context):
@@ -121,9 +123,9 @@ def owned(tape,index,*,stage=2):
     return good
 
 
-def finish(tape,p,state,before,called,usable,roll,*,acts,caller_acts):
+def finish(tape,p,state,before,called,usable,roll,*,acts,caller_acts,pressure=None):
     if p is None:return tape,None
-    from . import engine_execution_completeness as ex,mechanics as m
+    from . import engine_execution_completeness as ex,mechanics as m,pressure as pp_cost
     if type(before)is not m.BeforeMove:raise ValueError('literal original BeforeMove required')
     b=len(tape.count);rows=j.arange(b);seat=j.clip(p.side,0,1);at=(rows,seat,p.physical);d=p.context.data.self_move;table=d.talking
     for x in(before.status,before.counter,before.confusion_counter,called,roll):life._typed(x,(b,),j.int32)
@@ -134,7 +136,14 @@ def finish(tape,p,state,before,called,usable,roll,*,acts,caller_acts):
     good=p.valid&_bound(tape,p.context)&usable&acts&caller_acts&before.can_act&~before.confusion_self_hit&(before.confusion_counter==0)&(before.status==5)&(before.counter==p.counter-1-p.early.astype(j.int32))&(before.counter>0)
     good &= (roll==p.roll)&(roll>=0)&(roll<60)&(count>0)&j.all(moves==p.moves,axis=1)&(called==p.moves[rows,slot])&(pp[rows,slot]>0)&(slot!=p.slot)
     good &= _child_supported(tape,called)
-    wanted=p.pp.at[rows,p.slot].set(j.maximum(0,p.pp[rows,p.slot]-1));good &= j.all(pp==wanted,axis=1)
+    caller_cost=j.ones(b,j.int32)
+    # Pressure's extra PP for the called move falls on Sleep Talk only where the engine's own rules charge the PP-bearing
+    # caller (replay_rules.engine_rules().pressure_extra_pp); otherwise Sleep Talk pays its own 1. The one registry read here.
+    if pressure is not None and engine_rules().pressure_extra_pp=='charged_to_pp_bearing_caller':
+        if type(pressure)is not pp_cost.PressureTable:raise ValueError('original installed Pressure table required')
+        foe_at=(rows,1-seat,p.target)
+        caller_cost=pp_cost.cost(pressure,called,state.types[at],state.ability[foe_at],state.hp[foe_at])
+    wanted=p.pp.at[rows,p.slot].set(j.maximum(0,p.pp[rows,p.slot]-caller_cost));good &= j.all(pp==wanted,axis=1)
     good &= (state.active[rows,seat]==p.physical)&(state.active[rows,1-seat]==p.target)&(state.status[at]==5)&(state.status_counter[at]==before.counter)&(state.sleep_skipped[at]==p.skipped+1)&(state.rest_origin[at]==p.rest)&(state.hp[at]==p.hp)&(state.max_hp[at]==p.maximum)&(state.ability[at]==p.ability)&(state.volatile[at]==0)&(state.confusion_counter[at]==0)
     c=ex._context(tape);entry,same=ex._ticket(c.ledger,p.ticket);good &= same&(c.ledger.refusal==0)&(c.ledger.start[rows,entry]==tape.count)&((tape.refusal&~public.UNINSTRUMENTED)==0)
     clock=j.stack((j.full(b,SLEEP_TALK,j.int32),p.side,p.physical,j.full(b,CLOCK,j.int32),p.caller,p.counter,before.counter,p.skipped,state.sleep_skipped[at],p.early.astype(j.int32)+2*p.rest.astype(j.int32)),axis=1)
@@ -149,7 +158,7 @@ def finish(tape,p,state,before,called,usable,roll,*,acts,caller_acts):
     good &= owned(tape,j.maximum(tape.count-1,0),stage=1)&room;c=ex._context(tape)
     ledger=ex.unhandled(c.ledger,p.ticket,active=p.requested&~good,tables=c.tables);ledger=ex.emitted(ledger,p.ticket,tape,active=p.requested&good,tables=c.tables);tape=ex._put_context(tape,ledger,c)
     tape=tape._replace(refusal=tape.refusal|j.where(p.requested&~good,256,0)|j.where(p.requested&~room,public.OVERFLOW,0))
-    return tape,Captured(p,j.stack((clock,call,child),axis=1),before,called,roll,slot)
+    return tape,Captured(p,j.stack((clock,call,child),axis=1),before,called,roll,slot,caller_cost)
 
 
 def captured_matches(tape,captured):
@@ -162,9 +171,11 @@ def captured_matches(tape,captured):
     eligible=p.context.data.self_move.talking.callable[p.moves];count=j.sum(eligible,axis=1,dtype=j.int32);ranks=j.cumsum(eligible,axis=1)-1
     selected_mask=eligible&(ranks==(p.roll%j.maximum(1,count))[:,None]);actual_slot=j.argmax(selected_mask,axis=1).astype(j.int32)
     good &= (p.roll>=0)&(p.roll<60)&(count>0)&(captured.roll==p.roll)&(captured.selected_slot==actual_slot)&(captured.called==p.moves[rows,actual_slot])
+    cost=j.broadcast_to(j.asarray(captured.caller_cost,j.int32),(b,))
+    good &= (cost>=1)&(cost<=2)
     z=j.zeros(b,j.int32);before=captured.before;selected=j.clip(captured.selected_slot,0,3)
     clock=j.stack((j.full(b,SLEEP_TALK,j.int32),p.side,p.physical,z,p.caller,p.counter,before.counter,p.skipped,p.skipped+1,p.early.astype(j.int32)+2*p.rest.astype(j.int32)),axis=1)
-    call=j.stack((j.full(b,SLEEP_TALK,j.int32),p.side,p.physical,z+CALL,p.caller,captured.called,captured.selected_slot,p.pp[rows,selected],4*captured.roll+p.slot,j.maximum(0,p.pp[rows,p.slot]-1)),axis=1)
+    call=j.stack((j.full(b,SLEEP_TALK,j.int32),p.side,p.physical,z+CALL,p.caller,captured.called,captured.selected_slot,p.pp[rows,selected],4*captured.roll+p.slot,j.maximum(0,p.pp[rows,p.slot]-cost)),axis=1)
     rest_child=tape.execution.risks.tables.sleep_talk_rest_failure&(captured.called==p.context.data.self_move.move_ids[0])
     child=j.stack((z+public.MOVE,p.side,p.physical,j.where(rest_child,p.side,1-p.side),j.where(rest_child,p.physical,p.target),captured.called,z,z,z,z),axis=1)
     good &= j.all(captured.raw==j.stack((clock,call,child),axis=1),axis=(1,2))&before.can_act&(before.status==5)&(before.counter==p.counter-1-p.early.astype(j.int32))&(before.counter>0)&~before.confusion_self_hit&(before.confusion_counter==0)

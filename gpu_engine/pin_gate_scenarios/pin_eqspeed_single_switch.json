@@ -1,0 +1,186 @@
+{
+  "schema": "pokezero.effect_probe.scenario.v1",
+  "move": "pin_eqspeed_single_switch",
+  "pin_cause": "equal_speed_switch_in",
+  "note": "Cause 8: Ordinary single switch of L75 Blissey into equal-Speed active L75 Blissey across both runSwitch draws.1.10 orders (0 and 1).",
+  "teams": [
+    [
+      {
+        "species": "Snorlax",
+        "level": 75,
+        "ability": "Thick Fat",
+        "item": "Leftovers",
+        "moves": [
+          "bodyslam",
+          "splash",
+          "protect",
+          "rest"
+        ]
+      },
+      {
+        "species": "Blissey",
+        "level": 75,
+        "ability": "Serene Grace",
+        "item": "Leftovers",
+        "moves": [
+          "seismictoss",
+          "splash",
+          "protect",
+          "softboiled"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "peck"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ]
+      },
+      {
+        "species": "Metagross",
+        "level": 75,
+        "ability": "Clear Body",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "meteormash",
+          "earthquake"
+        ]
+      }
+    ],
+    [
+      {
+        "species": "Blissey",
+        "level": 75,
+        "ability": "Serene Grace",
+        "item": "Leftovers",
+        "moves": [
+          "seismictoss",
+          "splash",
+          "protect",
+          "softboiled"
+        ]
+      },
+      {
+        "species": "Snorlax",
+        "level": 75,
+        "ability": "Thick Fat",
+        "item": "Leftovers",
+        "moves": [
+          "bodyslam",
+          "splash",
+          "protect",
+          "rest"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "peck"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ]
+      },
+      {
+        "species": "Metagross",
+        "level": 75,
+        "ability": "Clear Body",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "meteormash",
+          "earthquake"
+        ]
+      }
+    ]
+  ],
+  "script": [
+    [
+      "switch 2",
+      "move 2"
+    ],
+    [
+      "move 1",
+      "move 1"
+    ]
+  ],
+  "axes": [
+    {
+      "name": "entry",
+      "field": "draws.1.10",
+      "values": [
+        0,
+        1
+      ]
+    },
+    {
+      "name": "dmg",
+      "field": "draws.0.5",
+      "values": [
+        0,
+        5,
+        10,
+        15
+      ]
+    }
+  ]
+}

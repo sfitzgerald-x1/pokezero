@@ -30,12 +30,16 @@ def override(state,side,move,slot,*,struggle):
     return jnp.where(changed,forced,move),jnp.where(changed,exact,slot)
 
 
-def apply(state,side,move,roll,table,*,eligible,queued):
+def apply(state,side,move,roll,table,*,eligible,queued=True):
     """Target last normal caller, not Sleep Talk's called move; do not refresh.
 
-    Gen3 chooses [3,7), adding one if no target move remains queued. Slot PP is
-    checked at application, and Encore itself/failencore moves are rejected.
+    Gen3 chooses [3,7) (data/mods/gen3/moves.ts:256-258); Gen4's onStart
+    override (data/mods/gen4/moves.ts:405-416 at 24c80eef, upstream #11803)
+    dropped the !willMove +1 so a slower Encore no longer adds a turn. Slot PP
+    is checked at application, and Encore itself/failencore moves are rejected.
+    `queued` is accepted for callsite compatibility and unused.
     """
+    del queued
     rows=jnp.arange(state.hp.shape[0]);active=state.active[rows,side]
     slot,valid=history.move_slot(state,side)
     last=state.moves[rows,side,active,slot]
@@ -43,7 +47,7 @@ def apply(state,side,move,roll,table,*,eligible,queued):
     starts=(eligible & table.move[move] & (state.hp[rows,side,active]>0)
         & (current==0) & table.allowed_last[last] & valid
         & (state.pp[rows,side,active,slot]>0))
-    duration=3+roll+(~jnp.asarray(queued)).astype(jnp.int32)
+    duration=3+roll
     return state._replace(encore_move=state.encore_move.at[rows,side,active].set(
         jnp.where(starts,last,state.encore_move[rows,side,active])),
         encore_counter=state.encore_counter.at[rows,side,active].set(jnp.where(starts,duration,current)))

@@ -5,7 +5,7 @@ prefix entry): the same fixtures and assertions, with the full public fold and t
 per class (every input an argument) instead of called eagerly, and ChanceInputs built by keyword. Its static-capability/AST/source-pin
 test (test_canonical_static_capability_default_ast_and_original_source_order) certifies transition.py at gpu_engine_transition_certification.CURRENT_TRANSITION.
 """
-from _showdown_root import showdown_root_str
+from _showdown_root import engine_showdown_root
 import ast,hashlib,json,os,shutil,subprocess,unittest
 from copy import deepcopy
 from dataclasses import replace
@@ -22,6 +22,7 @@ from pokezero.dex import ShowdownDex
 import test_gpu_engine_pressure_entry_owning as fixtures
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
 from gpu_engine_transition_certification import CURRENT_TRANSITION
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 def _chance(b):
  draws=j.zeros((b,2,12),j.int32).at[:,:,4].set(1);zeros=j.zeros((b,2),j.int32)
@@ -38,7 +39,7 @@ class SwordsDanceComponentTests(unittest.TestCase):
    moves[name]=replace(old.dex.moves['bodyslam'],id=name,name=label,type=typ,base_power=0,category='Status',gen3_category='Status',accuracy=True,priority=0,target='self',recoil=False,drain=False,heal=False,status=None,boosts=boosts,selfdestruct=False,effect_chance=0,effect_label='')
    labels|={'move:'+name,'belief:possible_move:'+name}
   chart=np.ones((17,17));chart[0,7]=0;cls.metadata['type_chart']=chart.tolist();dex=ShowdownDex(moves,old.dex.species,old.dex.type_chart)
-  cls.catalog=v4.compile_encoder(old.source,dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=old.masks.__dict__)
+  cls.catalog=v4.compile_encoder(old.source,dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=old.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=events.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.catalog.dex,exposure=fixtures.engine_fixture.EnginePublicEventsTests.exposure)
   projector=base.compile_projector(cls.producer,expected_binding=cls.producer.binding,expected_engine_binding=np.array(cls.producer.engine_binding,np.uint32))
   cls.adapter=full.compile_adapter(cls.metadata,projector,catalog=cls.catalog);cls.account=ex.compile_accounting(cls.adapter);cls.helper=swords.compile_swords_dance(engine_catalog=cls.producer,metadata=cls.metadata);cls.context=swords.Context(cls.helper.device,cls.account.device);cls.risks=risk.compile_risks(cls.producer,cls.account,swords_dance_compiled=cls.helper)
@@ -147,6 +148,6 @@ class SwordsDanceComponentTests(unittest.TestCase):
   before=normalize(subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/transition.py'],text=True),as_tree=True);after=normalize(Path('gpu_engine/transition.py').read_text(),as_tree=True);baseline=dump_default_program(before);self.assertEqual(baseline,dump_default_program(after));assert_hp_rng_mutations_detected(self,after,baseline)
   node=shutil.which('node')
   if not node:self.skipTest('node unavailable')
-  root=Path(os.environ.get('POKEZERO_SHOWDOWN_ROOT',showdown_root_str()));self.assertEqual(subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip(),events.SHOWDOWN)
+  root=engine_showdown_root();self.assertEqual(subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip(),events.SHOWDOWN)
   script="const root=process.argv[1];const {Dex}=require(root+'/dist/sim/dex.js');const {Battle}=require(root+'/dist/sim/battle.js');const m=Dex.mod('gen3').moves.get('swordsdance');const lines=[];const p={hp:100,isActive:true,boosts:{atk:0},getCappedBoost:x=>x,boostBy(x){const k=Object.keys(x)[0];this.boosts[k]+=x[k];return x[k]},toString:()=> 'p1a: Snorlax'};Battle.prototype.boost.call({gen:3,runEvent:(event,t,s,e,x)=>x,add:(...x)=>lines.push(x.map(String).join('|'))},m.boosts,p,p,m);process.stdout.write(JSON.stringify(lines));"
   self.assertEqual(json.loads(subprocess.check_output([node,'-e',script,str(root)],text=True)),['-boost|p1a: Snorlax|atk|2'])

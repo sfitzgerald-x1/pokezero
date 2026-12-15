@@ -1,0 +1,186 @@
+"""Mutation evidence for the random-play gate's fail-closed checks (gpu_engine/pin_gate_receipt.py, gpu_engine/pin_gate.py).
+
+Each row reinstates one earlier, fail-open behaviour in production code: a single exact source string (it must occur
+exactly once) is rewritten when the module is imported in a child interpreter, and the row's named test is run there.
+The child compiles the rewritten source in memory, writes no bytecode, and gets a fresh bytecode-cache prefix, so no
+cached code of another mutant can run. Every test and subtest outcome is recorded in full and classified by cause and
+location with tests/_mutation_evidence.py: a row counts only when the named test fails by its own assertions.
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / 'tests'))
+
+import _mutation_evidence as evidence  # noqa: E402
+
+TEST_FILE = REPO / 'tests' / 'test_gpu_engine_pin_gate.py'
+T = 'tests.test_gpu_engine_pin_gate.'
+R = 'gpu_engine/pin_gate_receipt.py'
+G = 'gpu_engine/pin_gate.py'
+TIMEOUT_SECONDS = 600
+
+# (row id, file, exact original text, rewrite, named test)
+ROWS = (
+    ('stored verdict not compared with the derived verdict', R,
+     '    if stored != derived:\n',
+     '    if False:\n',
+     T + 'GateReceiptFailClosedTests.test_validate_receipt_refuses_an_edited_verdict'),
+    ('unreachable lookup borrows the Grudge row for any cause name', R,
+     '    pinned = PINNED_UNREACHABLE.get(value.cause)\n',
+     "    pinned = PINNED_UNREACHABLE['grudge_recoil_ko']._replace(cause=value.cause)\n",
+     T + 'GateReceiptFailClosedTests.test_a_borrowed_unreachable_declaration_refuses'),
+    ('declaration compared with its pinned row without the reason', R,
+     '    declared = (value.cause, value.reason, value.census_path, value.census_sha256)\n',
+     '    declared = (value.cause, pinned.reason, value.census_path, value.census_sha256)\n',
+     T + 'GateReceiptFailClosedTests.test_an_unreachable_declaration_must_equal_its_pinned_row'),
+    ('unreachable exemption accepted at another Showdown revision', R,
+     '    if showdown_commit is not None and showdown_commit != pinned.showdown_commit:\n',
+     '    if False:\n',
+     T + 'GateReceiptFailClosedTests.test_an_unreachable_declaration_must_equal_its_pinned_row'),
+    ('census counts compared by equality only (false and 0.0 accepted)', R,
+     "        _require(type(doc[key]) is int and doc[key] == 0, loc, f'{key} must be exact integer 0')\n",
+     "        _require(doc[key] == 0, loc, f'{key} must be exact integer 0')\n",
+     T + 'GateReceiptFailClosedTests.test_census_document_needs_exact_keys_and_types'),
+    ('census document accepts unexpected keys', R,
+     '    check_exact_keys(doc, GRUDGE_CENSUS_KEYS, loc)\n',
+     '    check_exact_keys(doc, GRUDGE_CENSUS_KEYS | set(doc), loc)\n',
+     T + 'GateReceiptFailClosedTests.test_census_document_needs_exact_keys_and_types'),
+    ('additional directed check groups left out of mismatch accounting', R,
+     "    accounting += [(f'directed check {g!r}', add_checks[g]['mismatches'], observed.get(g, 0)) for g in sorted(add_checks)]\n",
+     '    accounting += []\n',
+     T + 'GateReceiptFailClosedTests.test_check_group_mismatches_need_divergence_records'),
+    ('mismatch accounting fires only when nothing was observed', R,
+     '        if reported != seen:\n',
+     '        if reported > 0 and not random_obs and not directed_obs:\n',
+     T + 'GateReceiptFailClosedTests.test_cause_mismatches_need_one_record_per_case'),
+    ('directed observations and waivers keyed by (scenario, step, field)', R,
+     '    return (scenario, case, tuple(seed), step, field)\n',
+     '    return (scenario, step, field)\n',
+     T + 'GateReceiptFailClosedTests.test_directed_observations_are_kept_and_waived_per_case_and_seed'),
+    ('directed records drop the case and seed identity', G,
+     "    identity = dict(scenario=scenario, case=str(record['case_id']), seed=list(seed), check=check, step=step_num)\n",
+     "    identity = dict(scenario=scenario, case='base', seed=[0, 0, 0, 0], check=check, step=step_num)\n",
+     T + 'DirectedObservationTests.test_directed_divergence_records_are_kept_per_case_and_seed'),
+    ('writer counts and records not reconciled', G,
+     '    if dict(observed) != counted:\n',
+     '    if False:\n',
+     T + 'DirectedObservationTests.test_directed_divergence_records_are_kept_per_case_and_seed'),
+)
+
+_MUTATION_TEXT = r'''
+import importlib.abc, importlib.machinery, importlib.util, json, sys
+spec = json.loads(sys.argv[1])
+applied = []
+class Loader(importlib.machinery.SourceFileLoader):
+    def get_code(self, fullname):
+        source = self.get_data(self.path).decode('utf-8')
+        if source.count(spec['old']) != 1:
+            raise SystemExit('mutation text does not occur exactly once')
+        mutated = source.replace(spec['old'], spec['new'])
+        applied.append(dict(path=spec['path'], old=spec['old'], new=spec['new']))
+        return compile(mutated, self.path, 'exec', dont_inherit=True)
+class Finder(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path, target=None):
+        if spec['path'] and fullname == spec['path'][:-3].replace('/', '.'):
+            loader = Loader(fullname, spec['repo'] + '/' + spec['path'])
+            return importlib.util.spec_from_file_location(fullname, loader.path, loader=loader)
+        return None
+sys.meta_path.insert(0, Finder())
+report = record_run(spec['tests'])
+report['applied'] = applied
+with open(spec['out'], 'w') as handle:
+    json.dump(report, handle)
+'''
+_BOOTSTRAP = evidence.BOOTSTRAP_PREFIX + evidence.RECORDER + _MUTATION_TEXT
+_TEST_TEXT = TEST_FILE.read_text(encoding='utf-8')
+
+
+def _child_env(scratch):
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', PYTHONPYCACHEPREFIX=str(Path(scratch) / 'pycache'),
+               PYTHONPATH=os.pathsep.join([str(REPO), str(REPO / 'src')]))
+    env.setdefault('JAX_PLATFORMS', 'cpu')
+    return env
+
+
+def run_row(row):
+    """Run one row's named test with its rewrite applied; classify every failing record."""
+    name, path, old, new, test = row
+    original = (REPO / path).read_text(encoding='utf-8')
+    if original.count(old) != 1:
+        return dict(row=name, path=path, test=test, cls='BROKEN', findings=[dict(reason='text not found exactly once')])
+    mutated = original.replace(old, new)
+    started = time.monotonic()
+    with tempfile.TemporaryDirectory() as scratch:
+        out = str(Path(scratch) / 'report.json')
+        spec = dict(path=path, old=old, new=new, tests=[test], repo=str(REPO), out=out)
+        bootstrap = evidence.write_bootstrap(scratch, _BOOTSTRAP)
+        try:
+            process = subprocess.run([sys.executable, bootstrap, json.dumps(spec)], cwd=REPO, capture_output=True,
+                                     text=True, env=_child_env(scratch), timeout=TIMEOUT_SECONDS)
+            output = process.stdout + process.stderr
+        except subprocess.TimeoutExpired as error:
+            seconds = round(time.monotonic() - started, 1)
+            return dict(row=name, path=path, test=test, cls='BROKEN', seconds=seconds,
+                        findings=[dict(reason=f'timed out after {seconds}s running {test}')],
+                        output=str(error.stdout or '') + str(error.stderr or ''))
+        if not Path(out).exists():
+            return dict(row=name, path=path, test=test, cls='BROKEN', findings=[dict(reason='no report')], output=output)
+        report = json.loads(Path(out).read_text(encoding='utf-8'))
+        mutant = evidence.Mutant(
+            root=REPO, test_files=[TEST_FILE], helpers=(),
+            sources={str(REPO / path): mutated, bootstrap: _BOOTSTRAP},
+            written={str(REPO / path): evidence.written_spans(original, mutated)}, whole=[bootstrap],
+        )
+        site = evidence.Site(f'{path}:{name}', name, old.strip(),
+                             dict(harness='pin_gate', path=path, old=old, new=new,
+                                  mutation=evidence.sha256_text(_MUTATION_TEXT)))
+        cls, findings = evidence.classify(
+            report, mutant, evidence.EMPTY, site,
+            lambda t: evidence.function_source(_TEST_TEXT, '.'.join(t.split('.')[-2:])))
+    return dict(row=name, path=path, test=test, cls=cls, findings=findings, report=report,
+                seconds=round(time.monotonic() - started, 1), original=old, rewrite=new)
+
+
+def run_control(tests):
+    """The named tests with no rewrite: every one must pass."""
+    with tempfile.TemporaryDirectory() as scratch:
+        out = str(Path(scratch) / 'report.json')
+        spec = dict(path='', old='', new='', tests=sorted(set(tests)), repo=str(REPO), out=out)
+        bootstrap = evidence.write_bootstrap(scratch, _BOOTSTRAP)
+        try:
+            subprocess.run([sys.executable, bootstrap, json.dumps(spec)], cwd=REPO, capture_output=True, text=True,
+                           env=_child_env(scratch), timeout=TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            return dict(records=[], run=0, loaded=False, timed_out=True)
+        return json.loads(Path(out).read_text(encoding='utf-8')) if Path(out).exists() else dict(records=[], run=0)
+
+
+class PinGateMutationTests(unittest.TestCase):
+    """Every row's reinstated fail-open behaviour makes its named test fail by the test's own assertions."""
+
+    def test_named_tests_pass_unmutated(self):
+        report = run_control([row[4] for row in ROWS])
+        self.assertTrue(report.get('loaded'))
+        self.assertEqual(report.get('run'), len({row[4] for row in ROWS}))
+        self.assertEqual([r for r in report['records'] if r['outcome'] != 'PASS'], [])
+
+    def test_every_row_is_detected(self):
+        results = [run_row(row) for row in ROWS]
+        path = os.environ.get('POKEZERO_PIN_GATE_MUTATION_REPORT')
+        if path:
+            Path(path).write_text(json.dumps(results, indent=1, default=str), encoding='utf-8')
+        self.assertEqual(len(results), len(ROWS))
+        self.assertEqual([(r['row'], r['cls']) for r in results if r['cls'] != 'DETECTED'], [])
+
+
+if __name__ == '__main__':
+    unittest.main()

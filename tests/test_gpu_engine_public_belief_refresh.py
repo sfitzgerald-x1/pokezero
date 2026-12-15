@@ -1,6 +1,7 @@
 """Ordered real move callbacks compared with instrumented Python summaries."""
 import importlib.util
 import unittest
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
@@ -18,7 +19,7 @@ class PublicBeliefRefreshTests(unittest.TestCase):
         cls.source=dataclasses.replace(cls.source,universes=dict(cls.source.universes,
             snorlax=dataclasses.replace(old,variants=variants)))
         cls.host=cls.b.compile_source(cls.source)
-        cls.catalog=cls.p.compile_moves(cls.host,cls.dex,cls.vocab);cls.tables=cls.catalog.device
+        cls.catalog=cls.p.compile_moves(cls.host,cls.dex,cls.vocab, simulator_revision=ENGINE_MECHANICS_REVISION);cls.tables=cls.catalog.device
         cls.r=r;cls.refresh_tables=r.compile_refresh(cls.host,cls.catalog)
 
     same=__import__('test_gpu_engine_public_moves').PublicMovesTests.same_tree

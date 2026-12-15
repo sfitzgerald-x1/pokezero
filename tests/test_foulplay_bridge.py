@@ -793,10 +793,12 @@ class FoulPlayBridgeTest(unittest.TestCase):
                 asyncio.run(async_capture_main(["--checkpoint", "checkpoint.pt", "--out", "pool.jsonl"]))
 
     def test_player_state_can_request_turn_merged_transitions(self) -> None:
+        # A battle's state carries its checkout's revision (run_controlled_game reads it).
         state = _ControlledBattleState(
             battle_id="battle-gen3randombattle-controlled-1",
             seed=7,
             format_id="gen3randombattle",
+            simulator_revision="f76228a1354b5d0f307ca2d16101294ad3a2308b",
         )
         expected = object()
 
@@ -815,6 +817,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
                 "format_id": "gen3randombattle",
                 "set_source": "source",
                 "include_turn_merged": True,
+                "simulator_revision": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
             },
         )
 

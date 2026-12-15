@@ -6411,6 +6411,8 @@ class EngineMctsPolicy:
             format_id=context.format_id, set_source=self._set_source,
             model=model, result=result, category_vocab=vocab, dex=self._dex,
             device=self._config.model_device, inference_lock=self._policy_opponent_inference_lock,
+            # The root prefix is the game's own wire: replay it under the game's revision.
+            simulator_revision=context.public_materialization_state.belief_engine.simulator_revision,
         )
         return {"policy_opponent_callback": callback,
                 "policy_opponent_seed": policy_seed,

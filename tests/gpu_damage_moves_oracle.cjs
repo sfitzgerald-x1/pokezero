@@ -26,7 +26,7 @@ function sub(move,ability) {
 const b=create();
 const amounts=[1,3,6,7,11,19];
 const recoil=Object.fromEntries(['struggle','doubleedge','takedown','submission','volttackle'].map(move=>
-  [move,amounts.map(d=>b.actions.calcRecoilDamage(d,b.dex.moves.get(move)))]));
+  [move,amounts.map(d=>{b.p1.active[0].hp=1000;return b.actions.applyRecoilDamage(d,b.dex.moves.get(move),b.p1.active[0]);})]));
 b.destroy();
 process.stdout.write(JSON.stringify({amounts,recoil,fixed:{
   toss_rock:fixed('seismictoss',['Rock']),toss_ghost:fixed('seismictoss',['Ghost']),

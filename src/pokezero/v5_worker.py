@@ -406,8 +406,9 @@ def prepare_device_runtime(inputs, *, material_pool=None, checkout=None):
     if source.metadata.source_hash!=contract.belief_set_source_hash:
         raise ValueError('original public belief source differs' if set_source is None else
                          f"set source '{set_source}': the loaded belief source is not its lineage's")
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
     catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),dex,vocabulary,
-        checkpoint_sha256=contract.checkpoint_sha256,feature_masks=contract.encoder_masks())
+        simulator_revision=ENGINE_MECHANICS_REVISION,checkpoint_sha256=contract.checkpoint_sha256,feature_masks=contract.encoder_masks())
     pool_ref = runtime['constructor_pool'] if material_pool is None else material_pool
     expected = inputs.plan.pool_sha256 if material_pool is None else pool_ref['sha256']
     pool=source_provenance.load_constructor_pool(pool_ref['path']);metadata=pool.metadata()
@@ -473,8 +474,9 @@ def _prepare_runtime(runtime,vocabulary,*,expected_pool_sha256):
     vocabulary=CategoryVocabulary(tuple(v['tokens']),v['oov_buckets'],v['aliases'])
     belief=load_gen3_randbat_source_cached(show['root']);dex=load_showdown_dex_cached(show['root'])
     if belief.metadata.source_hash!=contract.belief_set_source_hash:raise ValueError('original public belief source differs')
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
     catalog=v4_encoder.compile_encoder(public_belief.compile_source(belief),dex,vocabulary,
-        checkpoint_sha256=contract.checkpoint_sha256,feature_masks=contract.encoder_masks())
+        simulator_revision=ENGINE_MECHANICS_REVISION,checkpoint_sha256=contract.checkpoint_sha256,feature_masks=contract.encoder_masks())
     pool=source_provenance.load_constructor_pool(runtime['constructor_pool']['path'])
     metadata=pool.metadata()
     if (source_provenance._pool(pool,rehash=True)['pool_sha256']!=expected_pool_sha256

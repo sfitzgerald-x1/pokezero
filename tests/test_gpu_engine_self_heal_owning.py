@@ -15,15 +15,16 @@ from gpu_engine import engine_retained_encoder_driver as driver,engine_request_s
 from gpu_engine import engine_full_v4_event_device as full,engine_leftovers_callbacks as leftovers
 from gpu_engine import transition as tr,public_belief,v4_encoder as v4,public_wire,state
 from gpu_engine import engine_source_frame_witness as witness
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_no_damage_owning as fixtures
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 BASE='8cdd966d843e2d9603f4372f593065a7bae8d99d'
 
 class SelfHealOwningTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
   fixtures.NoDamageOwningTests.setUpClass();f=fixtures.NoDamageOwningTests;cls.f=f;cls.metadata=deepcopy(f.metadata)
-  dex=load_showdown_dex_cached(showdown_root());moves=dict(f.dex.moves);cls.names=('recover','synthesis','softboiled','surf','rest','sleeptalk','wish')
+  dex=load_showdown_dex_cached(engine_showdown_root());moves=dict(f.dex.moves);cls.names=('recover','synthesis','softboiled','surf','rest','sleeptalk','wish')
   for name in cls.names:
    info=dex.move_info(name);moves[name]=info
    if name not in cls.metadata['vocabulary']['moves']:cls.metadata['vocabulary']['moves'].append(name);cls.metadata['moves'].append(None)
@@ -38,13 +39,13 @@ class SelfHealOwningTests(unittest.TestCase):
   source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-original-self-heal'),variants)
   labels=set(f.catalog.vocabulary.tokens)
   for n in cls.names:labels|={'move:'+n,'belief:possible_move:'+n}
-  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__)
+  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   # Keep the authored installed flags equal to the pinned original source.
-  original_flags=json.loads(subprocess.check_output(['node','-e',"const d=require(process.argv[1]).Dex.mod('gen3');console.log(JSON.stringify(JSON.parse(process.argv[2]).map(n=>!!d.moves.get(n).flags.failencore)))",str(showdown_root()/'dist/sim/dex.js'),json.dumps(cls.metadata['vocabulary']['moves'])],text=True))
+  original_flags=json.loads(subprocess.check_output(['node','-e',"const d=require(process.argv[1]).Dex.mod('gen3');console.log(JSON.stringify(JSON.parse(process.argv[2]).map(n=>!!d.moves.get(n).flags.failencore)))",str(engine_showdown_root()/'dist/sim/dex.js'),json.dumps(cls.metadata['vocabulary']['moves'])],text=True))
   for row,flag in zip(cls.metadata['moves'],original_flags):
    if row is not None:row.setdefault('flags',{})['failencore']=flag
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
-  rules=request.load_source_rules(showdown_root(),cls.metadata);req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(req,cls.catalog)
+  rules=request.load_source_rules(engine_showdown_root(),cls.metadata);req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(req,cls.catalog)
   cls.helper=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=rules)
   cls.prepared=driver.prepare(req,facts,public_mode='retained-full',account_source_sites=True,track_kernel_risks=True,frame_input_mode='source-witness',leftovers_compiled=leftovers.compile_leftovers(cls.metadata,engine_catalog=cls.producer),leftovers_mode='retained',direct_hit_compiled=cls.helper,direct_hit_mode='kernel-event',fake_forward=lambda _:driver.FakeScores(j.zeros(9),j.array(0,j.int32)))
   cls.runtime=driver._checked(cls.prepared);cls.fold=staticmethod(jax.jit(lambda s,f,p:full.project_and_fold(s,f,cls.runtime['public'].device,p,cls.catalog)))
@@ -62,7 +63,7 @@ for(const id of ['recover','softboiled','synthesis'])for(const weather of ['','s
  const lines=[],m=d.moves.get(id),p={hp:40,maxhp:101,baseMaxhp:101,isActive:true,status:'',getHealth(){return this.hp+'/101'},toString:()=> 'p1a: Actor',heal(n){const old=this.hp;this.hp=Math.min(101,this.hp+n);return this.hp-old}};
  const b={effect:m,event:{target:p,source:p},trunc:Math.trunc,runEvent:(id,t,s,e,n)=>n,field:{isWeather:xs=>xs.includes(weather)},heal:Battle.prototype.heal,add:(...xs)=>lines.push(xs.map(x=>typeof x==='function'?x.call(p):String(x)).join('|'))};
  if(m.heal)b.heal(p.baseMaxhp*m.heal[0]/m.heal[1],p,p,m);else m.onHit.call(b,p);out.push({id,weather,hp:p.hp,lines});}process.stdout.write(JSON.stringify(out));'''
-  got=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True))
+  got=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True))
   for row in got:
    hp=107 if row['id']=='synthesis'and row['weather']=='sunnyday'else 65 if row['id']=='synthesis'and row['weather']in('raindance','sandstorm','hail')else 90;hp=min(101,hp)
    self.assertEqual(row['hp'],hp);self.assertEqual(row['lines'],[f'-heal|p1a: Actor|{hp}/101'])

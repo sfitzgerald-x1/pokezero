@@ -8,7 +8,7 @@ import subprocess
 import unittest
 
 NODE = os.environ.get("NODE") or shutil.which("node")
-SHOWDOWN = os.environ.get("POKEZERO_SHOWDOWN_ROOT")
+from _showdown_root import engine_showdown_root_str
 
 CASES = [
     dict(own=101, foe=400, own_max=500, foe_max=800, expected=[250,250]),
@@ -122,11 +122,11 @@ class PainSplitTests(unittest.TestCase):
         self.assertEqual(int(result.state.hp[0,1,1]),1000)
         self.assertEqual(int(result.state.pp[0,0,0,0]),8)
 
-    @unittest.skipUnless(NODE and SHOWDOWN,"requires pinned Gen3 Showdown")
+    @unittest.skipUnless(NODE,"requires pinned Gen3 Showdown")
     def test_independent_pinned_gen3_battle_matches_every_authored_case(self):
         helper=Path(__file__).with_name("gpu_pain_split_oracle.cjs")
         specs=[dict(case,side=side) for case in CASES for side in (0,1)]
-        run=subprocess.run([NODE,str(helper),SHOWDOWN],input=json.dumps(specs),
+        run=subprocess.run([NODE,str(helper),engine_showdown_root_str()],input=json.dumps(specs),
             text=True,capture_output=True,check=True)
         rows=json.loads(run.stdout)
         self.assertEqual(len(rows),len(specs))

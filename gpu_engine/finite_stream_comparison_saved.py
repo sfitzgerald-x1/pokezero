@@ -200,9 +200,10 @@ def main(argv=None):
     vocab=CategoryVocabulary(tuple(vocabulary['tokens']),vocabulary['oov_buckets'],vocabulary['aliases'])
     source=load_gen3_randbat_source_cached(args.showdown_root)
     masks=CHAMPION_CONTRACT['feature_masks']
+    from .public_moves import checkout_simulator_revision
     catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),
         load_showdown_dex_cached(args.showdown_root),vocab,
-        checkpoint_sha256=vocabulary['checkpoint_sha256'],feature_masks=masks)
+        simulator_revision=checkout_simulator_revision(args.showdown_root),checkpoint_sha256=vocabulary['checkpoint_sha256'],feature_masks=masks)
     config=champion_env_config(showdown_root=args.showdown_root,node=args.node,vocabulary=vocab,masks=masks)
     if args.native_result is not None:
         result=reprocess_saved(raw,args.native_result.read_bytes(),catalog,env_config=config,
