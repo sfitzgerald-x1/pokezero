@@ -224,7 +224,6 @@ def _subset_branches_mod(active_names: tuple[str, ...], *, fillers=None, fixed_n
         required=lambda branch, census: branch.name in active and (True if branch.name in fixed else B.required(branch, census)),
         fillers=_fillers,
         template_name=B.template_name,
-        variant_key=B.variant_key,
         row_id=B.row_id,
         absence_findings=B.absence_findings,
         absent_inventory=B.absent_inventory,
