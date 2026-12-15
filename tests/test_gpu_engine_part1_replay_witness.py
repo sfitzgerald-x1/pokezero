@@ -294,7 +294,10 @@ class DevicePressureWitness(unittest.TestCase):
             binding = replay_rules.described_rules(revision)
             with patch.object(h, 'engine_rules', lambda: binding):
                 observer = jax.jit(write)(state)
-            got = [MAX_PP['sleeptalk'] - int(n) for n in observer.move_pp_used[:, 0, 1].tolist()]
+            import numpy as np
+            used = np.asarray(observer.move_pp_used)
+            self.assertTrue(np.issubdtype(used.dtype, np.integer), used.dtype)   # int() below never truncates
+            got = [MAX_PP['sleeptalk'] - int(n) for n in used[:, 0, 1].tolist()]
             self.assertEqual(got, [truth for _, _, truth in cases], revision[:8])
 
 

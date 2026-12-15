@@ -12,9 +12,34 @@ from gpu_engine import engine_direct_hit_controls as direct,engine_execution_com
 from gpu_engine import engine_lifecycle_callbacks as life,engine_public_events as public,engine_outcome_diagnostics as d
 from gpu_engine_transition_certification import CURRENT_TRANSITION
 import test_gpu_engine_outcome_diagnostics as fixture
+import gpu_engine_pin_move_deltas as pin_deltas
 BASE='de4180168925e163cb87d3220d58975086f8e96f'
 # Tier D changes combat abilities and Pursuit's Wonder Guard/contact reveals.
 TIER_D_SOURCE='6caf071b2b01a176686c9f0f383c8316defb8a77'
+# Deltas main already carries on a byte-pinned file, declared apart from the pin move's own (gpu_engine_pin_move_deltas):
+# path -> ((before, after, count), ...), applied in order, each found exactly count times. Not part of the pin move.
+INHERITED={
+ 'gpu_engine/engine_full_v4_event_device.py':(
+  # Main's damage-calculator inputs change (447dc0735): the Focus Punch preparation also carries the wire's reveal-only
+  # MOVE row, a namespace without Focus Punch refuses its preparation line, and the projector addresses that row.
+  (b"    focus_preparation=add(f'|-singleturn|{ident[0]}|move: Focus Punch',inputs.Kind.NONPROC)\n"
+   b"    if not focus_preparation:raise ValueError('FULL writer lacks original Focus Punch annotation schema')\n",
+   b"    # The preparation also carries the wire's reveal-only Focus Punch MOVE row (public_moves.PREPARATION).\n"
+   b"    focus_preparation=add(f'|-singleturn|{ident[0]}|move: Focus Punch',inputs.Kind.NONPROC,extra_kinds=(inputs.Kind.MOVE,))\n"
+   b"    # A namespace without Focus Punch refuses its preparation line; no engine receipt can name it there either.\n"
+   b"    if not focus_preparation and catalog.moves.ids.get('focuspunch',0):raise ValueError('FULL writer lacks original Focus Punch annotation schema')\n",1),
+  (b"        result = result.at[:, :, 8].set(jnp.where(addressed, target_enc, result[:, :, 8]))\n",
+   b"        result = result.at[:, :, 8].set(jnp.where(addressed, target_enc, result[:, :, 8]))\n"
+   b"        # The Focus Punch preparation's reveal-only MOVE row names its actor's (the subject's) public encounter.\n"
+   b"        result = result.at[:, :, 8].set(jnp.where(focus[:, None] & (kinds == int(inputs.Kind.MOVE)), new_slot[:, None]+1, result[:, :, 8]))\n",1),
+ ),
+}
+def _apply_inherited(path,expected):
+ for before,after,count in INHERITED[path]:
+  found=expected.count(before)
+  if found!=count:raise AssertionError(f'{path}: inherited text found {found} times, expected {count}: {before[:80]!r}')
+  expected=expected.replace(before,after)
+ return expected
 def old_functions(module,path):
  ns=dict(vars(module));tree=ast.parse(subprocess.check_output(['git','show','b8092a85:'+path],text=True))
  for n in tree.body:
@@ -136,7 +161,13 @@ class DirectSpanDiagnosticTests(unittest.TestCase):
     ref = CURRENT_TRANSITION  # The Toxic SwitchIn fix changes the table-free drag path.
    path='gpu_engine/'+name+'.py'
    self.assertEqual(subprocess.check_output(['git','show','215b1da7:'+path]),subprocess.check_output(['git','show','b8092a85:'+path]))
-   self.assertEqual(Path(path).read_bytes(),subprocess.check_output(['git','show',ref+':'+path]))
+   with self.subTest(path=path):
+    # The anchor's bytes, plus only the declared deltas: the pin move's (gpu_engine_pin_move_deltas, e.g. the lifecycle
+    # device's authenticated Pressure-rule holder check) and, kept apart, the deltas main already carries (INHERITED).
+    # Every file is checked; one file's difference never stops the check of the files after it.
+    expected=pin_deltas.anchored(ref,path)
+    if path in INHERITED:expected=_apply_inherited(path,expected)
+    self.assertEqual(Path(path).read_bytes(),expected)
   from gpu_engine import engine_source_frame_witness as witness
   reviewed='infatuation transform mechanics baton combat critical damage_moves effects entry items pursuit secondary state sustain variable_moves'.split()
   for name in reviewed:self.assertIn(name+'.py',witness.SOURCE_PINS)

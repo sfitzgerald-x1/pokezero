@@ -309,13 +309,18 @@ def build_device_encode_inputs(inputs):
 def view_device_item_held(obs):
     from gpu_engine import engine_device_observation as dev_obs
     from pokezero import showdown as ref
-    _, vocab = _device_tables_and_vocab()
     col = dev_obs._index('ITEM_HELD')
     item_cat = int(np.asarray(obs.categorical_ids)[0, 7, ref.CATEGORY_BELIEF_ITEM_OFFSET])
+    revealed = ''
+    if item_cat > 0:
+        _, vocab = _device_tables_and_vocab()
+        revealed = vocab.tokens[item_cat - 1] if item_cat <= len(vocab.tokens) else ''
     return {
-        'item_held': int(round(float(np.asarray(obs.numeric_features)[0, 7, col]))),
-        'revealed_item': vocab.tokens[item_cat - 1] if 0 < item_cat <= len(vocab.tokens) else '',
-        'error': int(bool(np.asarray(obs.error)[0])),
+        # The observed scalars exactly (float32 -> float and int32 -> int are lossless): the helper's same()
+        # compares numbers exactly, so 0.25 never reads as 0 and an error bitfield is never collapsed to a flag.
+        'item_held': float(np.asarray(obs.numeric_features)[0, 7, col]),
+        'revealed_item': revealed,
+        'error': int(np.asarray(obs.error)[0]),
     }
 
 
@@ -397,7 +402,7 @@ def view_pbf_known_item(encoded):
     col = ref.v4_numeric_index(ref.NUMERIC_REVEALED_ITEM)
     obs = encoded.observation
     return {
-        'known_item': int(round(float(np.asarray(obs.numeric_features)[0, 7, col]))),
+        'known_item': float(np.asarray(obs.numeric_features)[0, 7, col]),   # exact, never rounded
         'admitted': bool(np.asarray(obs.admitted)[0]),
     }
 
@@ -419,7 +424,7 @@ def view_v4_item_held(encoded):
     col = ref.v4_numeric_index(ref.NUMERIC_ITEM_HELD)
     obs = encoded.observation
     return {
-        'item_held': int(round(float(np.asarray(obs.numeric_features)[0, 7, col]))),
+        'item_held': float(np.asarray(obs.numeric_features)[0, 7, col]),   # exact, never rounded
         'written': bool(np.asarray(obs.numeric_written)[0, 7, col]),
         'admitted': bool(np.asarray(obs.admitted)[0]),
     }
@@ -505,6 +510,74 @@ class KnockedOffWireFoldWitnessTests(unittest.TestCase):
     )
     def test_v4_encoder_folds_knocked_item_strip(self):
         pass
+
+
+class PossessionViewsAreExactTests(unittest.TestCase):
+    """The three possession views report the observed scalar exactly: a fractional output never matches the
+    binary expectation it sits next to (0.25 is not 0, 0.75 is not 1), while the exact binary outputs the
+    production writers emit still do. Under the earlier int(round(...)) both fractional cases read as matches."""
+
+    def _assert_exact(self, view, make, expected0, expected1):
+        self.assertTrue(rw.same(view(make(0.0)), expected0))
+        self.assertTrue(rw.same(view(make(1.0)), expected1))
+        self.assertFalse(rw.same(view(make(0.25)), expected0))
+        self.assertFalse(rw.same(view(make(0.75)), expected1))
+
+    def test_device_item_held_is_not_rounded(self):
+        from gpu_engine import engine_device_observation as dev_obs
+        from pokezero import showdown as ref
+        col = dev_obs._index('ITEM_HELD')
+
+        def make(value):
+            numeric = np.zeros((1, 8, col + 1), np.float32)
+            numeric[0, 7, col] = value
+            return SimpleNamespace(
+                numeric_features=numeric,
+                categorical_ids=np.zeros((1, 8, ref.CATEGORY_BELIEF_ITEM_OFFSET + 1), np.int32),
+                error=np.zeros((1,), np.int32))
+
+        self._assert_exact(view_device_item_held, make,
+                           {'item_held': 0, 'revealed_item': '', 'error': 0},
+                           {'item_held': 1, 'revealed_item': '', 'error': 0})
+
+    def test_device_error_bitfield_is_not_collapsed(self):
+        from gpu_engine import engine_device_observation as dev_obs
+        from pokezero import showdown as ref
+        col = dev_obs._index('ITEM_HELD')
+        obs = SimpleNamespace(
+            numeric_features=np.zeros((1, 8, col + 1), np.float32),
+            categorical_ids=np.zeros((1, 8, ref.CATEGORY_BELIEF_ITEM_OFFSET + 1), np.int32),
+            error=np.full((1,), 2, np.int32))
+        self.assertFalse(rw.same(view_device_item_held(obs), {'item_held': 0, 'revealed_item': '', 'error': 1}))
+        self.assertTrue(rw.same(view_device_item_held(obs), {'item_held': 0, 'revealed_item': '', 'error': 2}))
+
+    def test_public_belief_known_item_is_not_rounded(self):
+        from pokezero import showdown as ref
+        col = ref.v4_numeric_index(ref.NUMERIC_REVEALED_ITEM)
+
+        def make(value):
+            numeric = np.zeros((1, 8, col + 1), np.float32)
+            numeric[0, 7, col] = value
+            return SimpleNamespace(observation=SimpleNamespace(
+                numeric_features=numeric, admitted=np.ones((1,), bool)))
+
+        self._assert_exact(view_pbf_known_item, make,
+                           {'known_item': 0, 'admitted': True}, {'known_item': 1, 'admitted': True})
+
+    def test_v4_item_held_is_not_rounded(self):
+        from pokezero import showdown as ref
+        col = ref.v4_numeric_index(ref.NUMERIC_ITEM_HELD)
+
+        def make(value):
+            numeric = np.zeros((1, 8, col + 1), np.float32)
+            numeric[0, 7, col] = value
+            return SimpleNamespace(observation=SimpleNamespace(
+                numeric_features=numeric, numeric_written=np.ones((1, 8, col + 1), bool),
+                admitted=np.ones((1,), bool)))
+
+        self._assert_exact(view_v4_item_held, make,
+                           {'item_held': 0, 'written': True, 'admitted': True},
+                           {'item_held': 1, 'written': True, 'admitted': True})
 
 
 if __name__ == '__main__':

@@ -176,7 +176,11 @@ def build_transform_encode(inputs, catalog):
 
 
 def view_transform_copied_charges(leaves):
-    peer_used = [int(x) for x in np.asarray(leaves['copied_pp_used'])[0, 1]]
+    used = np.asarray(leaves['copied_pp_used'])
+    if not np.issubdtype(used.dtype, np.integer) or used.dtype == np.bool_:
+        # int() would truncate a fractional charge into a match; the carry is an integer count, so refuse anything else.
+        raise AssertionError(f'copied_pp_used must be an integer leaf, got {used.dtype}')
+    peer_used = [int(x) for x in used[0, 1]]
     return {
         'copied_charges': peer_used,
         'transformed': bool(np.asarray(leaves['transformed'])[0, 1, 0]),
