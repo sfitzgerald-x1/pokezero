@@ -1641,7 +1641,7 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
         or bool((registration or {}).get('compiled_tree_sha256')) or ('executed' in durable) \
         or (driver_build.get('ok') is False)
     build_refusals, build_detail = executed_build_check(
-        durable, registration, driver_build if ('simulate' not in inject and driver_build) else None,
+        durable, registration, driver_build if ('simulate' not in inject and (qualifying or driver_build)) else None,
     )
     if check_build:
         refusals += build_refusals

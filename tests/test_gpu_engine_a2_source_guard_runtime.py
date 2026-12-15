@@ -274,6 +274,10 @@ class ExecutedBuildBindingTests(unittest.TestCase):
                 R.executed_build_check({'executed': executed}, reg, {'ok': False, 'error': 'mismatch'})[0],
                 ['REFUSE_EXECUTED_BUILD'],
             )
+            self.assertEqual(
+                R.executed_build_check({'executed': executed}, reg, {})[0],
+                ['REFUSE_EXECUTED_BUILD'],
+            )
 
             # Driver loaded file outside mechanics root refuses
             ext = Path(outside) / 'rogue.js'
@@ -452,6 +456,50 @@ class WorkerProvenanceTests(unittest.TestCase):
             self.assertIn('REFUSE_READER_IDENTITY', outcome[1])
             reg = R.WorkerRegistry(
                 run_nonce='nonce-x', manifest_sha256=m_sha,
+                expected_modules_sha256='0' * 64, expected_runtime_sha256='0' * 64,
+                init_dir=init_dir,
+            )
+            reg.ingest_init_dir()
+            self.assertIn('REFUSE_READER_IDENTITY', reg.refusals())
+
+    def test_spawned_worker_loading_shadowed_reader_from_outside_checkout_refuses(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('a2_identity_gen', R.REPO_ROOT / 'scripts' / 'a2_source_guard_identity.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        doc = mod.build(R.REPO_ROOT)
+        with tempfile.TemporaryDirectory() as tmp:
+            m_path = Path(tmp) / 'identity.json'
+            m_path.write_text(json.dumps(doc, sort_keys=True))
+            m_sha = _sha_file(m_path)
+            init_dir = Path(tmp) / 'init'
+            init_dir.mkdir()
+            shadow = Path(tmp) / 'shadow_src' / 'pokezero'
+            shadow.mkdir(parents=True)
+            (shadow / '__init__.py').write_text('')
+            (shadow / 'own_moves.py').write_text(
+                'class OwnMoveHistory:\n'
+                '    def __init__(self, **kw): pass\n'
+                'def pressure_species(s): return frozenset()\n'
+            )
+            env = dict(os.environ, PYTHONPATH=f"{Path(tmp) / 'shadow_src'}:{R.REPO_ROOT / 'src'}:{R.REPO_ROOT}")
+            code = (
+                'import sys; from gpu_engine import a2_source_guard_run as R\n'
+                'try:\n'
+                '    R._init_reader_worker("sets-24c80eef", sys.argv[1], {}, sys.argv[2], sys.argv[3], '
+                '"nonce-s", sys.argv[4], {}, sys.argv[5], True)\n'
+                '    sys.exit(0)\n'
+                'except R.WorkerProvenanceError as e:\n'
+                '    print(",".join(e.refusals)); sys.exit(2)\n'
+            )
+            proc = subprocess.run(
+                [sys.executable, '-c', code, tmp, str(m_path), m_sha, str(R.REPO_ROOT), str(init_dir)],
+                env=env, capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(proc.returncode, 2, proc.stderr)
+            self.assertIn('REFUSE_READER_IDENTITY', proc.stdout)
+            reg = R.WorkerRegistry(
+                run_nonce='nonce-s', manifest_sha256=m_sha,
                 expected_modules_sha256='0' * 64, expected_runtime_sha256='0' * 64,
                 init_dir=init_dir,
             )
