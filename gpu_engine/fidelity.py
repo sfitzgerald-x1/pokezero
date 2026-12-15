@@ -13,6 +13,7 @@ import random
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 
 import jax
 import jax.numpy as j
@@ -205,9 +206,9 @@ def compare(state,snapshot,original,vocab,*,initial=False):
 
 def requested_seats(state):
     """The kernel's own request law, independent of the reference requests."""
-    active_hp=np.take_along_axis(np.asarray(state.hp),np.asarray(state.active)[...,None],axis=2)[...,0]
-    forced=np.asarray(state.forced_switch) | (active_hp<=0)
-    return ((~forced.any(axis=1)[:,None] | forced) & ~np.asarray(state.done)[:,None])[0]
+    from .request_law import seat_requests
+    host=SimpleNamespace(**{name:np.asarray(getattr(state,name)) for name in ('hp','active','forced_switch','done')})
+    return seat_requests(host,done=host.done,xp=np).requested[0]
 
 
 def completion(state,terminal):
