@@ -22,7 +22,9 @@ def main():
     out = Path(os.environ.get('V2_OUT', '.')) / ('diag-' + time.strftime('%Y%m%dT%H%M%SZ', time.gmtime()))
     out.mkdir(parents=True, exist_ok=False)
     from gpu_engine import a2_scripts_shim
-    print('SCRIPTS_SHIM', json.dumps(a2_scripts_shim.restore(SRC)), flush=True)
+    staged = os.environ.get('A2_STAGED_SCRIPTS', '/shared/scott/v2p/v2e-3c4a1d156-gpu/scripts')
+    print('BRIDGE_MODULES', json.dumps(a2_scripts_shim.prepare(
+        SRC, staged if not (SRC / 'scripts' / 'battle_bridge.mjs').exists() else None)), flush=True)
     from gpu_engine import a2_concurrency_job as J
     from gpu_engine import a2_rate_job as base
     base.out_dir = lambda: out

@@ -660,30 +660,37 @@ class StageErrorFilterTests(unittest.TestCase):
 
 
 class ScriptsShimTests(unittest.TestCase):
-    """The development shim's copies equal the tracked scripts/battle_bridge*.mjs byte for byte, and restore() puts
-    them into a tree that lacks them, refusing a differing file."""
+    """The registered digests equal the tracked scripts; the start-up check refuses with the scripts absent or changed,
+    and passes once the staged copies are restored."""
 
-    def test_copies_equal_tracked_files(self):
-        import hashlib, json
-        shim = ROOT / 'gpu_engine' / 'a2_scripts_shim'
-        manifest = json.loads((shim / 'MANIFEST.json').read_text())
-        tracked = sorted(p.name for p in (ROOT / 'scripts').glob('battle_bridge*.mjs'))
-        self.assertEqual(sorted(manifest), tracked)
-        for name, sha in manifest.items():
+    def test_manifest_equals_tracked_files(self):
+        import hashlib
+        from gpu_engine import a2_scripts_shim as S
+        reg = S.manifest()
+        self.assertEqual(sorted(reg), sorted(p.name for p in (ROOT / 'scripts').glob('battle_bridge*.mjs')))
+        for name, sha in reg.items():
             self.assertEqual(hashlib.sha256((ROOT / 'scripts' / name).read_bytes()).hexdigest(), sha)
-            self.assertEqual((shim / name).read_bytes(), (ROOT / 'scripts' / name).read_bytes())
+        self.assertIn('scripts/battle_bridge.mjs', S.bridge_modules(ROOT))
+        S.check(ROOT)
 
-    def test_restore_into_tree_without_scripts(self):
-        import tempfile
+    def test_check_refuses_absent_then_restore_passes(self):
+        import shutil, tempfile
         from pathlib import Path
-        from gpu_engine import a2_scripts_shim
+        from gpu_engine import a2_scripts_shim as S
         with tempfile.TemporaryDirectory() as tmp:
-            rec = a2_scripts_shim.restore(tmp)
-            self.assertTrue(rec['restored'])
-            self.assertTrue((Path(tmp) / 'scripts' / 'battle_bridge.mjs').exists())
-            (Path(tmp) / 'scripts' / 'battle_bridge.mjs').write_text('changed')
+            tree, staged = Path(tmp, 'tree'), Path(tmp, 'staged')
+            (tree / 'gpu_engine').mkdir(parents=True)
+            shutil.copyfile(ROOT / 'gpu_engine' / 'fidelity_bridge.mjs', tree / 'gpu_engine' / 'fidelity_bridge.mjs')
             with self.assertRaises(SystemExit):
-                a2_scripts_shim.restore(tmp)
+                S.check(tree)                                  # scripts absent: refuses
+            staged.mkdir()
+            for p in (ROOT / 'scripts').glob('battle_bridge*.mjs'):
+                shutil.copyfile(p, staged / p.name)
+            rec = S.prepare(tree, staged)
+            self.assertTrue(all(f['action'] == 'restored' for f in rec['restore']['files'].values()))
+            (tree / 'scripts' / 'battle_bridge_reference_rest.mjs').write_text('changed')
+            with self.assertRaises(SystemExit):
+                S.check(tree)                                  # a changed module: refuses
 
 
 if __name__ == '__main__':

@@ -106,7 +106,9 @@ def main():
     # DEVELOPMENT-ONLY: launcher pods ship src/gpu_engine/schemas/tests only; restore the gate bridge's tracked
     # scripts/battle_bridge*.mjs (sha-checked byte copies) before anything spawns the bridge, and record it.
     from gpu_engine import a2_scripts_shim
-    record('scripts_shim.json', a2_scripts_shim.restore(SRC))
+    staged = os.environ.get('A2_STAGED_SCRIPTS', '/shared/scott/v2p/v2e-3c4a1d156-gpu/scripts')
+    record('bridge_modules.json', a2_scripts_shim.prepare(SRC, staged if not (SRC / 'scripts' / 'battle_bridge.mjs').exists()
+                                                          else None))
     # The shared input builders (a2_rate_job.build_inputs, recipe) write into THIS attempt's folder too: a resubmitted
     # job reuses V2_OUT, and the team pool refuses to overwrite an earlier attempt's pool.
     base.out_dir = out_dir
