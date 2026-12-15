@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DECEMBER = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
 NODE = os.environ.get('A_NODE') or shutil.which('node')
 ATTRACT_BIT = 128
+STATUS = ['', 'par', 'brn', 'psn', 'tox', 'slp', 'frz']     # gpu_engine/effect_probe.STATUS
 
 
 # ---- one projection of a step, read the same way from the simulator snapshot and from the engine state ------------
@@ -37,8 +38,11 @@ def project_snapshot(snapshot):
         active = side['active']
         mon = side['mons'][active] if active is not None else None
         v = (mon or {}).get('volatiles') or {}
+        alive = mon is not None and mon['hp'] > 0
         sides.append(dict(active=active, hp=None if mon is None else mon['hp'],
                           pp=None if mon is None else list(mon['pp']),
+                          boosts=None if mon is None else list(mon['boosts']),
+                          status=(mon['status'] or '') if alive else None,
                           attract=bool(v.get('attract')), attract_source=v.get('attract_source')))
     return dict(ended=bool(snapshot['ended']), sides=sides)
 
@@ -49,8 +53,10 @@ def project_view(view):
     for side in range(2):
         active = int(view['active'][side])
         source = int(view['attract_source'][side, active]) if 'attract_source' in view else -1
-        sides.append(dict(active=active, hp=int(view['hp'][side, active]),
-                          pp=[int(x) for x in view['pp'][side, active]],
+        hp = int(view['hp'][side, active])
+        sides.append(dict(active=active, hp=hp, pp=[int(x) for x in view['pp'][side, active]],
+                          boosts=[int(x) for x in view['boosts'][side, active]],
+                          status=STATUS[int(view['status'][side, active])] if hp > 0 else None,
                           attract=bool(int(view['volatile'][side, active]) & ATTRACT_BIT),
                           attract_source=None if source < 0 else source))
     return dict(ended=bool(view['done']), sides=sides)
@@ -67,6 +73,7 @@ def consequences(steps, pp_lengths):
         trajectory_active=[[s['active'] for s in step['sides']] for step in steps],
         trajectory_p1_pp=[pp(0, step) for step in steps],
         trajectory_attract=[[[s['attract'], s['attract_source']] for s in step['sides']] for step in steps],
+        trajectory_hp_boosts=[[[s['hp'], s['boosts'], s['status']] for s in step['sides']] for step in steps],
     )
 
 
