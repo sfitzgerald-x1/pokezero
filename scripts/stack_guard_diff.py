@@ -6,8 +6,9 @@ Given BASE and HEAD (commits or trees), the script reports:
 - test functions and test classes present at BASE and deleted at HEAD, or renamed/moved (matched by body similarity);
 - tests newly skipped at HEAD (skip/skipIf/skipUnless/expectedFailure decorators, pytest skip/xfail marks,
   self.skipTest/pytest.skip calls, raise SkipTest), including class-level and module-level skips;
-- tests whose assertions were removed or weakened (per test function: assert* calls and `assert` statements; any
-  decrease is flagged; a change of assertion kinds toward weaker ones with an unchanged count is flagged as weakened);
+- tests whose assertions were removed or weakened (per test function, including assertions in same-module helpers
+  called directly, with the direct raw count kept beside it; any decrease is flagged; a change of assertion kinds
+  toward weaker ones with an unchanged count is flagged as weakened);
 - guard rows removed from registries (discovery rules below);
 - guard fixture files deleted (deleted non-test files under guard/mutation/negative/witness/probe/registration paths).
 
@@ -186,6 +187,44 @@ def _body_text(func):
         return ast.dump(func)
 
 
+def _resolve_method(cls, attr, class_defs, class_bases):
+    if cls in class_defs and attr in class_defs[cls]:
+        return class_defs[cls][attr]
+    for base in class_bases.get(cls, ()):
+        bname = base.rsplit('.', 1)[-1]
+        if bname in class_defs and attr in class_defs[bname]:
+            return class_defs[bname][attr]
+    return None
+
+
+def _direct_helper_assertions(func, cls, module_defs, class_defs, class_bases):
+    """Assertions in same-module helpers (module functions or class methods) called directly by func."""
+    kinds, lines, helpers = Counter(), {}, set()
+    for node in ast.walk(func):
+        if not isinstance(node, ast.Call):
+            continue
+        target, hname = None, None
+        if isinstance(node.func, ast.Name) and node.func.id in module_defs:
+            target, hname = module_defs[node.func.id], node.func.id
+        elif isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
+            owner, attr = node.func.value.id, node.func.attr
+            if owner in ('self', 'cls') and cls is not None:
+                target = _resolve_method(cls, attr, class_defs, class_bases)
+                hname = f'{cls}.{attr}'
+            elif owner in class_defs and attr in class_defs[owner]:
+                target = class_defs[owner][attr]
+                hname = f'{owner}.{attr}'
+        if target is None or target is func:
+            continue
+        h_count, h_kinds, h_lines = _assertions(target)
+        if h_count:
+            kinds += h_kinds
+            for k, v in h_lines.items():
+                lines.setdefault(k, []).extend(v)
+            helpers.add(hname)
+    return sum(kinds.values()), kinds, lines, sorted(helpers)
+
+
 def parse_tests(source):
     """{qualname: info} for test functions (module level or in classes), {class: info} for test classes, the
     module-level skips and the module-level collections."""
@@ -193,6 +232,10 @@ def parse_tests(source):
         tree = ast.parse(source)
     except SyntaxError as error:
         return None, None, [f'syntax error: {error}'], {}
+    module_defs = {n.name: n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    class_defs = {n.name: {m.name: m for m in n.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))}
+                  for n in tree.body if isinstance(n, ast.ClassDef)}
+    class_bases = {n.name: [_name(b) for b in n.bases] for n in tree.body if isinstance(n, ast.ClassDef)}
     tests, classes = {}, {}
     module_skips = []
     for node in tree.body:
@@ -206,7 +249,7 @@ def parse_tests(source):
                 if isinstance(sub, ast.Raise) and sub.exc is not None and 'SkipTest' in _name(sub.exc):
                     module_skips.append('raise SkipTest (conditional)')
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith('test'):
-            tests[node.name] = _func_info(node, None)
+            tests[node.name] = _func_info(node, None, module_defs, class_defs, class_bases)
         if isinstance(node, ast.FunctionDef) and node.name == 'setUpModule':
             module_skips.extend(f'setUpModule {s}' for s in _skips(node))
         if isinstance(node, ast.ClassDef):
@@ -221,14 +264,21 @@ def parse_tests(source):
                 classes[node.name] = dict(line=node.lineno, tests=[m.name for m in test_methods], skips=class_skips,
                                           body=ast.unparse(node) if hasattr(ast, 'unparse') else '')
                 for m in test_methods:
-                    tests[f'{node.name}.{m.name}'] = _func_info(m, node.name)
+                    tests[f'{node.name}.{m.name}'] = _func_info(m, node.name, module_defs, class_defs, class_bases)
     return tests, classes, module_skips, _collections(tree)
 
 
-def _func_info(node, cls):
-    count, kinds, lines = _assertions(node)
-    return dict(line=node.lineno, cls=cls, skips=_skips(node), asserts=count, kinds=dict(kinds), assert_lines=lines,
-                body=_body_text(node), def_line=f'def {node.name}(')
+def _func_info(node, cls, module_defs=None, class_defs=None, class_bases=None):
+    raw_count, raw_kinds, raw_lines = _assertions(node)
+    h_count, h_kinds, h_lines, helpers = _direct_helper_assertions(
+        node, cls, module_defs or {}, class_defs or {}, class_bases or {})
+    total_kinds = raw_kinds + h_kinds
+    total_lines = {k: list(v) for k, v in raw_lines.items()}
+    for k, v in h_lines.items():
+        total_lines.setdefault(k, []).extend(v)
+    return dict(line=node.lineno, cls=cls, skips=_skips(node), asserts=raw_count + h_count, kinds=dict(total_kinds),
+                raw_asserts=raw_count, raw_kinds=dict(raw_kinds), helper_asserts=h_count, helpers=helpers,
+                assert_lines=total_lines, body=_body_text(node), def_line=f'def {node.name}(')
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -310,7 +360,7 @@ def json_registries(text):
             out[pointer or '/'] = Counter(node)
         if isinstance(node, dict):
             if depth == 0:
-                out['/<keys>'] = Counter(node)
+                out['/<keys>'] = Counter(node.keys())
             for k, v in node.items():
                 walk(v, f'{pointer}/{k}', depth + 1)
         elif isinstance(node, list):
@@ -334,9 +384,11 @@ def diff(git, base, head, *, attribute=None, lanes=None, similarity=0.8):
     renamed = git.renames(base, head)
     entries = []
 
-    def add(kind, path, name, detail, needle=None, paths=()):
-        entries.append(dict(kind=kind, file=path, name=name, detail=detail,
-                            commits=attr.commits(path, needle, paths)))
+    def add(kind, path, name, detail, needle=None, paths=(), **extra):
+        entry = dict(kind=kind, file=path, name=name, detail=detail,
+                     commits=attr.commits(path, needle, paths))
+        entry.update(extra)
+        entries.append(entry)
 
     base_tests = sorted(p for p in base_files if p.endswith('.py') and TEST_FILE.search(p))
     head_tests = sorted(p for p in head_files if p.endswith('.py') and TEST_FILE.search(p))
@@ -409,21 +461,31 @@ def diff(git, base, head, *, attribute=None, lanes=None, similarity=0.8):
                     if mine is None:
                         continue
                 else:
-                    add('test_deleted', path, q, f'{info["asserts"]} assertions at base; no head test with body similarity '
-                        f'>= {similarity}', needle=info['def_line'], paths=(new_path,) if new_path != path else ())
+                    add('test_deleted', path, q, f'{info["asserts"]} assertions at base (raw {info["raw_asserts"]}); '
+                        f'no head test with body similarity >= {similarity}', needle=info['def_line'],
+                        paths=(new_path,) if new_path != path else (),
+                        asserts=dict(base=info['asserts']), raw_asserts=dict(base=info['raw_asserts']))
                     continue
             for s in sorted(set(mine['skips']) - set(info['skips'])):
                 add('test_newly_skipped', new_path, q, s, needle=s.strip('@()').split('.')[-1].split('(')[0])
             if mine['asserts'] < info['asserts']:
                 lost = {k: v - mine['kinds'].get(k, 0) for k, v in info['kinds'].items() if v > mine['kinds'].get(k, 0)}
                 needle = _assert_needle(source, info, lost)
-                add('assertions_removed', new_path, q, f'{info["asserts"]} -> {mine["asserts"]}; lost {lost}', needle=needle)
+                add('assertions_removed', new_path, q,
+                    f'{info["asserts"]} -> {mine["asserts"]} (raw {info["raw_asserts"]} -> {mine["raw_asserts"]}); lost {lost}',
+                    needle=needle, asserts=dict(base=info['asserts'], head=mine['asserts']),
+                    raw_asserts=dict(base=info['raw_asserts'], head=mine['raw_asserts']),
+                    helpers=dict(base=info['helpers'], head=mine['helpers']))
             elif mine['asserts'] == info['asserts'] and mine['kinds'] != info['kinds']:
                 lost = {k: v - mine['kinds'].get(k, 0) for k, v in info['kinds'].items() if v > mine['kinds'].get(k, 0)}
                 gained = {k: v - info['kinds'].get(k, 0) for k, v in mine['kinds'].items() if v > info['kinds'].get(k, 0)}
                 if sum(v for k, v in lost.items() if k in STRONG) > sum(v for k, v in gained.items() if k in STRONG):
-                    add('assertions_weakened', new_path, q, f'lost {lost}, gained {gained}',
-                        needle=_assert_needle(source, info, lost))
+                    add('assertions_weakened', new_path, q,
+                        f'lost {lost}, gained {gained} (asserts {info["asserts"]}, raw {info["raw_asserts"]} -> {mine["raw_asserts"]})',
+                        needle=_assert_needle(source, info, lost),
+                        asserts=dict(base=info['asserts'], head=mine['asserts']),
+                        raw_asserts=dict(base=info['raw_asserts'], head=mine['raw_asserts']),
+                        helpers=dict(base=info['helpers'], head=mine['helpers']))
     # Registries.
     census = dict(base=[], head=[])
     for path in sorted(base_files):
@@ -500,7 +562,7 @@ def markdown(entries, base, head):
            '|---|---|---|---|---|---|---|---|']
     for e in entries:
         commits = e['commits'] or [{}]
-        out.append('| {} | {} | {} | {} | {} | {} | {} |'.format(
+        out.append('| {} | {} | {} | {} | {} | {} | {} | {} |'.format(
             e['kind'], e['file'], str(e['name']).replace('|', '\\|'), str(e['detail']).replace('|', '\\|')[:160],
             ' '.join(c.get('commit', '') + ('*' if c.get('fallback') else '') for c in commits),
             ' '.join(sorted({(c.get('lane') or c.get('branch') or '') for c in commits})),
@@ -576,6 +638,19 @@ class GateTests(unittest.TestCase):
         self.assertEqual(values[3], 9)
         self.assertEqual(len(values), 10)
 
+    def test_extracted_method(self):
+        self.assertEqual(10, 10)
+        self.assertEqual(20, 20)
+
+    def test_extracted_module_helper(self):
+        self.assertEqual(30, 30)
+        assert 40 == 40
+
+    def test_extracted_loses_one(self):
+        self.assertEqual(10, 10)
+        self.assertEqual(20, 20)
+        self.assertEqual(30, 30)
+
 
 class GoneTests(unittest.TestCase):
     def test_one(self):
@@ -586,7 +661,16 @@ HEAD_TEST = '''import unittest
 CASES = ('alpha', 'gamma')
 
 
+def _module_check(case):
+    case.assertEqual(30, 30)
+    assert 40 == 40
+
+
 class GateTests(unittest.TestCase):
+    def _check_extracted(self):
+        self.assertEqual(10, 10)
+        self.assertEqual(20, 20)
+
     def test_kept(self):
         self.assertEqual(1, 1)
 
@@ -604,6 +688,15 @@ class GateTests(unittest.TestCase):
         values = [k * k for k in range(10)]
         self.assertEqual(values[3], 9)
         self.assertEqual(len(values), 10)
+
+    def test_extracted_method(self):
+        self._check_extracted()
+
+    def test_extracted_module_helper(self):
+        _module_check(self)
+
+    def test_extracted_loses_one(self):
+        self._check_extracted()
 '''
 
 
@@ -634,15 +727,22 @@ def self_test():
     got = Counter((e['kind'], e['name'] if e['kind'] != 'registry_row_removed' else e['detail']) for e in entries)
     want = {('test_deleted', 'GateTests.test_deleted'), ('test_newly_skipped', 'GateTests.test_skipped_later'),
             ('assertions_removed', 'GateTests.test_loses_assertions'), ('assertions_weakened', 'GateTests.test_weakened'),
+            ('assertions_removed', 'GateTests.test_extracted_loses_one'),
             ('test_renamed', 'GateTests.test_renamed_old'), ('test_class_deleted', 'GoneTests'),
             ('test_file_deleted', ''), ('registry_row_removed', 'beta'), ('registry_row_removed', 'id=n2'),
             ('guard_fixture_deleted', '')}
     missing = want - set(got)
+    unexpected = sorted(e['name'] for e in entries if e['name'] in ('GateTests.test_extracted_method',
+                                                                    'GateTests.test_extracted_module_helper'))
+    extracted_loss = [e for e in entries if e['name'] == 'GateTests.test_extracted_loses_one']
+    raw_ok = bool(extracted_loss and extracted_loss[0].get('asserts') == dict(base=3, head=2)
+                  and extracted_loss[0].get('raw_asserts') == dict(base=3, head=0))
     unattributed = [e for e in entries if not e['commits']]
-    print(json.dumps(dict(self_test='PASS' if not missing and not unattributed else 'FAIL', entries=len(entries),
-                          missing=sorted(map(list, missing)), unattributed=len(unattributed),
-                          kinds=sorted(map(list, got)))))
-    return 0 if not missing and not unattributed else 1
+    ok = not missing and not unexpected and raw_ok and not unattributed
+    print(json.dumps(dict(self_test='PASS' if ok else 'FAIL', entries=len(entries),
+                          missing=sorted(map(list, missing)), unexpected=unexpected, raw_ok=raw_ok,
+                          unattributed=len(unattributed), kinds=sorted(map(list, got)))))
+    return 0 if ok else 1
 
 
 if __name__ == '__main__':
