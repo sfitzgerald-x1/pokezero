@@ -1405,6 +1405,7 @@ MANDATORY_INPUTS = (
     'tests/fixtures/a2_guard_negative_readers/own_moves_c2950dbbb.py',
     'tests/fixtures/a2_guard_negative_readers/belief_c2950dbbb.py',
     'tests/fixtures/a2_guard_negative_readers/readers.py',
+    'tests/fixtures/a2_guard_negative_readers/private_self_moves_c2950dbbb.py',
     'scripts/a2_source_guard_tree_diff.py',
     'gpu_engine/a2_source_guard_carry_forward.json',
 )

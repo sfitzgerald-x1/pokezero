@@ -51,6 +51,40 @@ def _read_historical_belief() -> bytes | None:
     return None
 
 
+def _read_historical(path_in_commit: str) -> bytes | None:
+    candidates = [Path(os.environ['A2_GUARD_GIT_REPO'])] if os.environ.get('A2_GUARD_GIT_REPO') else []
+    candidates.append(ROOT)
+    for repo in candidates:
+        if not repo.exists():
+            continue
+        try:
+            proc = subprocess.run(['git', '-C', str(repo), 'show', f'c2950dbbb:{path_in_commit}'],
+                                  capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if proc.returncode == 0 and proc.stdout:
+            return proc.stdout
+    return None
+
+
+class HistoricalWireParseTests(unittest.TestCase):
+    """The negative's wire parse is c2950dbbb's parse_own_moves verbatim (the blob and line range its header names)."""
+
+    FIXTURE = ROOT / 'tests' / 'fixtures' / 'a2_guard_negative_readers' / 'private_self_moves_c2950dbbb.py'
+
+    def test_the_function_is_the_c2950dbbb_lines_verbatim(self):
+        import hashlib
+        data = _read_historical('gpu_engine/private_self_moves.py')
+        if data is None:
+            self.skipTest('set A2_GUARD_GIT_REPO (c2950dbbb:gpu_engine/private_self_moves.py unavailable)')
+        self.assertEqual(hashlib.sha1(b'blob %d\0' % len(data) + data).hexdigest(),
+                         'a6d27d320e80c51314bfb83c17adf3e53901e0f2')
+        want = '\n'.join(data.decode().splitlines()[142:168])
+        text = self.FIXTURE.read_text()
+        self.assertTrue(text.rstrip('\n').endswith(want), 'fixture function is not c2950dbbb lines 143-168 verbatim')
+        self.assertEqual(text.count('def '), 1)
+
+
 class CensusSubsetExtractorTests(unittest.TestCase):
     def test_census_subset_extractor_check_matches_bound_census(self):
         census_env = os.environ.get('A2_GUARD_CENSUS')

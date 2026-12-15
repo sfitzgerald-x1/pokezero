@@ -112,7 +112,12 @@ def _history_factory(module, pressure_species=None):
     return lambda: module.OwnMoveHistory(**kwargs)
 
 
-def _readers(module, census, templates=None, pressure_species=None):
+def _historical_parse():
+    """c2950dbbb's parse_own_moves, loaded from its verbatim copy beside this file."""
+    return _load('a2_guard_private_self_moves_c2950dbbb', HERE / 'private_self_moves_c2950dbbb.py').parse_own_moves
+
+
+def _readers(module, census, templates=None, pressure_species=None, parse=None):
     """Both readers over ONE catalog: the wire reader takes maximum PP from its catalog (parse_own_moves), so the
     own_moves reader takes it from the same table, falling back to the harness's only for a move the table lacks."""
     from gpu_engine import a2_source_guard as G
@@ -122,7 +127,7 @@ def _readers(module, census, templates=None, pressure_species=None):
 
     def own_moves(lines, request, maximum_pp):
         return own(lines, request, lambda key: catalog.top[key] if key in catalog.top else maximum_pp(key))
-    return {'own_moves': own_moves, 'wire': G.make_wire_reader(catalog, new_history)}
+    return {'own_moves': own_moves, 'wire': G.make_wire_reader(catalog, new_history, parse)}
 
 
 def head_pressure_species(source=None):
@@ -141,7 +146,7 @@ def head_pressure_species(source=None):
 def negative_readers(census, templates=None):
     """{own_moves, wire} at c2950dbbb: the readers the three historical negatives must refuse (built without any
     bound species: that reader has its own fixed list)."""
-    return _readers(load_negative_own_moves(), census, templates)
+    return _readers(load_negative_own_moves(), census, templates, parse=_historical_parse())
 
 
 def head_readers(census, templates=None, source=None):

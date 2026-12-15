@@ -226,13 +226,21 @@ def make_own_moves_reader(new_history):
     return own_moves_reader
 
 
-def make_wire_reader(catalog, new_history):
+def make_wire_reader(catalog, new_history, parse=None):
+    """The wire reader: the integrated private_self_moves.parse_own_moves over a fresh own-move ledger, given that
+    ledger's own world (its simulator revision and always-Pressure species), as the encoder gives the catalog's. A
+    historical negative passes its own era's ``parse`` (which took no world)."""
     import numpy as np
     from gpu_engine.private_self_moves import parse_own_moves
 
     def wire_reader(lines, request, maximum_pp):
         history = new_history()
-        parsed = parse_own_moves(request, owner_side=0, catalog=catalog, lines=list(lines), history=history)
+        if parse is None:
+            parsed = parse_own_moves(request, owner_side=0, catalog=catalog, lines=list(lines), history=history,
+                                     simulator_revision=history.simulator_revision,
+                                     pressure_species=history.pressure_species)
+        else:
+            parsed = parse(request, owner_side=0, catalog=catalog, lines=list(lines), history=history)
         names = catalog.moves.names
         out = {}
         for i, row in enumerate(request['side']['pokemon']):
