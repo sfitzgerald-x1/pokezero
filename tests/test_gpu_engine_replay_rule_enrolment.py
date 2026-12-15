@@ -1964,7 +1964,14 @@ class KeyAdmissionTests(unittest.TestCase):
                     self.assertTrue(_canon_equal({value: 9}, {value: 9}))
                 else:
                     with self.assertRaisesRegex(witness.WitnessError, 'not an admitted mapping key'):
-                        witness._canon({value: 9})
+                        witness._key_form(value)
+                    try:
+                        mapping = {value: 9}
+                    except TypeError:
+                        mapping = None
+                    if mapping is not None:
+                        with self.assertRaisesRegex(witness.WitnessError, 'not an admitted mapping key'):
+                            witness._canon(mapping)
 
     def test_float_keys_are_refused_numpy_or_not(self):
         import numpy as np

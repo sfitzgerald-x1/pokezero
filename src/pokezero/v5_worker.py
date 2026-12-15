@@ -206,7 +206,7 @@ def _declared_plan(document,profile,arm,category_vocabulary):
     key only when on). The rest of the document is the reviewed Phase C recipe _plan checks; the declared plan's manifest
     must reproduce the whole document, so a present false or non-bool value is refused (no default or discarded field)."""
     from . import v5_run as run
-    optional=('self_moves','set_posterior_law','set_source','mechanics_revision','v5_calc_sha256')   # set_posterior_law: workstream P's law (2 or 3), recorded only when on
+    optional=('self_moves','set_posterior_law','set_source','mechanics_revision','v5_calc_sha256','learner_token_backward')   # set_posterior_law: workstream P's law (2 or 3), recorded only when on
     derived=('set_posterior_law_sha256','set_source_sha256')    # derived by the manifest, so a stale one is refused below
     if not any(k in document for k in optional+derived):return _plan(document,profile,arm,category_vocabulary)
     rest={k:v for k,v in document.items() if k not in optional+derived}
