@@ -246,19 +246,20 @@ class FactoryTests(unittest.TestCase):
             before = (adapter.state, adapter.host, adapter.bindings, adapter.stream_ids,
                       adapter.battle_id, dict(adapter.registered))
 
-            def assert_refused_before_use():
+            def assert_refused_before_use(building, built):
+                # A new adapter authenticates the catalog itself first (part 1's catalog identity), so it is refused by
+                # that check (`building`); the adapter already built is refused by the holder's namespace guard (`built`).
                 with patch('gpu_engine.v4_encoder.initialize', side_effect=AssertionError('no new state')) as initialize, \
                      patch('gpu_engine.v4_encoder.parse_own_requests', side_effect=AssertionError('no request parse')) as parse, \
                      patch('gpu_engine.public_wire.project_line', side_effect=AssertionError('no host advance')) as project:
-                    for operation in (
-                            lambda: JaxRecordedAdapter(catalog, owner_side=0, compiled_functions=holder),
-                            lambda: adapter.reset(stream_id=2, battle_id='authored-next'),
-                            lambda: adapter.feed(('|turn|2',)),
-                            lambda: adapter.encode(request, owner_side=0)):
-                        # The holder's namespace guard, or the catalog's own authentication (part 1: the catalog
-                        # identity checks the compiled catalog's edges first); either refuses before any use.
-                        with self.assertRaisesRegex(ValueError, 'namespace drift|original encoder catalog edges required'):
+                    for operation, message in (
+                            (lambda: JaxRecordedAdapter(catalog, owner_side=0, compiled_functions=holder), building),
+                            (lambda: adapter.reset(stream_id=2, battle_id='authored-next'), built),
+                            (lambda: adapter.feed(('|turn|2',)), built),
+                            (lambda: adapter.encode(request, owner_side=0), built)):
+                        with self.assertRaises(ValueError) as refused:
                             operation()
+                        self.assertEqual(str(refused.exception), message)
                     self.assertEqual((initialize.call_count, parse.call_count, project.call_count), (0, 0, 0))
                 for actual, original in zip((adapter.state, adapter.host, adapter.bindings, adapter.stream_ids), before[:4]):
                     self.assertIs(actual, original)
@@ -272,21 +273,21 @@ class FactoryTests(unittest.TestCase):
                 # Reviewer F1 repro: replace a nested table while retaining
                 # the outer catalog identity, masks and binding bytes.
                 object.__setattr__(catalog, 'actions', replace(original_actions, device=changed_device))
-                assert_refused_before_use()
+                assert_refused_before_use('original encoder catalog edges required', 'compiled encoder catalog namespace drift: structure')
             finally:
                 object.__setattr__(catalog, 'actions', original_actions)
             original_device = original_actions.device
             try:
                 # Also catch replacement inside the SAME nested catalog.
                 object.__setattr__(original_actions, 'device', changed_device)
-                assert_refused_before_use()
+                assert_refused_before_use('original encoder catalog edges required', 'compiled encoder catalog namespace drift: structure')
             finally:
                 object.__setattr__(original_actions, 'device', original_device)
             move = next(iter(original_actions.dex.moves.values()))
             original_power = move.base_power
             try:
                 object.__setattr__(move, 'base_power', original_power + 1)
-                assert_refused_before_use()
+                assert_refused_before_use('original encoder catalog edges required', 'compiled encoder catalog namespace drift: structure')
             finally:
                 object.__setattr__(move, 'base_power', original_power)
             vocabulary = catalog.vocabulary
@@ -294,12 +295,12 @@ class FactoryTests(unittest.TestCase):
             original_row = vocabulary._index[key]
             try:
                 vocabulary._index[key] = original_row + 1
-                assert_refused_before_use()
+                assert_refused_before_use('original encoder catalog edges required', 'compiled encoder catalog namespace drift: host mapping')
             finally:
                 vocabulary._index[key] = original_row
             try:
                 vocabulary.aliases['authored_alias'] = key
-                assert_refused_before_use()
+                assert_refused_before_use('original encoder catalog namespace required', 'compiled encoder catalog namespace drift: host mapping')
             finally:
                 vocabulary.aliases.pop('authored_alias')
             holder.require_catalog(catalog)
