@@ -1483,7 +1483,8 @@ def repo_import_closure(*, checkout_root: Path = REPO_ROOT) -> dict:
         if p.is_file():
             entries[name] = {'origin': rel, 'sha256': hashlib.sha256(p.read_bytes()).hexdigest()}
     ordered = sorted(entries.items())
-    return {'modules': len(ordered), 'sha256': _sha(ordered), 'origins': {k: v['sha256'] for k, v in ordered}}
+    return {'modules': len(ordered), 'sha256': _sha(ordered), 'origins': {k: v['sha256'] for k, v in ordered},
+            'paths': {v['origin']: v['sha256'] for _, v in ordered}}
 
 
 def source_tree_sha256(root: Path) -> str:
