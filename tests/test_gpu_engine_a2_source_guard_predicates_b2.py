@@ -114,6 +114,10 @@ class TraceBuilder:
         self._next_aid += 1
         if root is None:
             root = aid
+            if kind == 'run' and mon and not any(e.get('kind') == 'choice' and e.get('side') == mon['side'] for e in self.trace):
+                # A root action answers its side's command at this step, as in every real battle (the payment
+                # predicate requires it).
+                self.choice(mon['side'], f'move {slot + 1}')
         self.event({'k': 'action', 'aid': aid, 'kind': kind, 'parent': parent, 'root': root, 'mon': mon,
                     'move': _canon(move), 'source': source, 'slot': slot, 'pp_before': pp_before,
                     'step': 0, 'turn': 1, 'action': parent})
