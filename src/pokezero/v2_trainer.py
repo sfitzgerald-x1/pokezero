@@ -941,7 +941,7 @@ def _check_model_vocabularies(model_config, set_source, *, context):
 
 
 def _proven_warm_starts(checkpoint_sha256, calc_warm_start, law_warm_start, pre_layer, set_source, mechanics_revision,
-                        *, v5_calc=None, set_posterior_law=None):
+                        *, v5_calc=None, set_posterior_law=None, metadata=None):
     """(calc_warm_start, law_warm_start) for a restore. An undeclared run: the caller's booleans, as before (and no
     proof). A DECLARED run never warm-starts on a caller's boolean: a warm start across a layer needs ``pre_layer``, a
     gpu_engine.layer_provenance proof, restricted to the roles the checkpoint holds, that THIS checkpoint (its digest,
@@ -952,10 +952,13 @@ def _proven_warm_starts(checkpoint_sha256, calc_warm_start, law_warm_start, pre_
         return calc_warm_start, law_warm_start
     if type(calc_warm_start) is not bool or type(law_warm_start) is not bool:
         raise ValueError('checkpoint resume: calc_warm_start and law_warm_start are bools')
-    # only a layer the run actually has can be warm-started into: a run without a calculator (or without a law) adds
-    # none, and needs no proof for it
-    calc_warm_start = calc_warm_start and v5_calc is not None
-    law_warm_start = law_warm_start and set_posterior_law is not None
+    # only a layer the run actually has, and the checkpoint actually lacks, is warm-started into: otherwise there is
+    # nothing to add and no proof is needed (a run without a calculator or law; a checkpoint that already carries it)
+    from .posterior_law_flag import read_declaration as read_law
+    metadata = metadata if type(metadata) is dict else {}
+    calc_warm_start = calc_warm_start and v5_calc is not None and metadata.get('v5_calc') is None
+    law_warm_start = (law_warm_start and set_posterior_law is not None
+                      and read_law(metadata, context='checkpoint') == (None, None))
     if not (calc_warm_start or law_warm_start):
         return False, False
     if pre_layer is None:
@@ -1728,7 +1731,8 @@ def _restore_checkpoint(path, *, enable_v5, v2_config, expected_model_config, ex
     checked = checked_checkpoint(path, expected_checkpoint_sha256=expected_checkpoint_sha256)
     calc_warm_start, law_warm_start = _proven_warm_starts(checked.sha256, calc_warm_start, law_warm_start, pre_layer,
                                                           set_source, mechanics_revision, v5_calc=v5_calc,
-                                                          set_posterior_law=set_posterior_law)
+                                                          set_posterior_law=set_posterior_law,
+                                                          metadata=checked.payload.get('metadata'))
     self_moves = resolve_self_moves(checked, expected_self_moves=expected_self_moves, off_provenance=off_provenance)
     torch = _torch()
     payload = checked.payload

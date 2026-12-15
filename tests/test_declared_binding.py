@@ -765,6 +765,44 @@ def _calculator(**extra):
 
 
 class CommitmentTests(unittest.TestCase):
+    def test_the_effective_held_column_is_the_declared_laws(self):
+        from pokezero import declared_binding as B, v5_calc as v5
+        held = v5.HELD_ITEM_COLUMN
+        on = np.zeros(held + 1, np.int32)
+        def layer(tables, k1):
+            from pokezero import v5_calc_classes as vcl
+            built = dict(version='v5calc', calc=dict(tables_sha256=vcl.tables_sha256(tables), rung=dict(M=10, R=2), k1=k1),
+                         width=512)
+            return tables, built, B.calculator_commitment(built)
+        base = _calculator()[0]
+        cases = (
+            ('on: declared and carried', dict(base, **{v5.LAW_HELD_KEY: on}), dict(law=3, held_column=held), None),
+            ('off: neither', base, dict(law=None), None),
+            ('on: the table missing', base, dict(law=3, held_column=held), 'carries the held-item column'),
+            ('on: the table of another length', dict(base, **{v5.LAW_HELD_KEY: np.zeros(held + 2, np.int32)}),
+             dict(law=3, held_column=held), 'carries the held-item column'),
+            ('on: another column declared', dict(base, **{v5.LAW_HELD_KEY: on}), dict(law=3, held_column=held + 1),
+             'carries the held-item column'),
+            ('on: a bool column', dict(base, **{v5.LAW_HELD_KEY: on}), dict(law=3, held_column=True),
+             'carries the held-item column'),
+            ('off: the table carried', dict(base, **{v5.LAW_HELD_KEY: on}), dict(law=None), 'carries no held-item column'),
+            ('off: the column declared', base, dict(law=None, held_column=held), 'carries no held-item column'),
+        )
+        for label, tables, k1, message in cases:
+            with self.subTest(case=label):
+                tables, built, commitment = layer(tables, k1)
+                try:
+                    B.check_calculator(tables, built, commitment, context='unit')
+                except ValueError as error:
+                    caught = error
+                else:
+                    caught = None
+                if message is None:
+                    self.assertIsNone(caught, f'refused: {caught!r}')
+                else:
+                    self.assertIsInstance(caught, ValueError)
+                    self.assertIn(message, str(caught))
+
     def test_tables_and_declaration_must_be_the_runs_commitment(self):
         from pokezero import declared_binding as B
         tables, layer, commitment = _calculator()
@@ -1219,12 +1257,16 @@ class _FusedRun:
         from pokezero import v2_trainer as v2
         return v2.create(self.model, self.loss, self.train, enable_v5=True, self_moves=True, set_source=set_source,
                          mechanics_revision=mechanics, set_posterior_law=law,
-                         **(dict(v5_calc=(self.tables_for(law, mechanics), self.layer_for(law, mechanics)),
-                                 v5_calc_sha256=self.commitment_for(law, mechanics)) if calc else {}))
+                         **(dict(v5_calc=(self.tables_for(law, mechanics), self.layer_for(law, mechanics)))
+                            if calc else {}),
+                         # (an undeclared run's v5 calculator is the legacy one: no commitment)
+                         **(dict(v5_calc_sha256=self.commitment_for(law, mechanics))
+                            if calc and (set_source is not None or mechanics is not None) else {}))
 
     def declaration_of(self, *, set_source=DEC, mechanics=None, law=None, calc=False):
         """The admitted plan's (set source, mechanics revision, law, commitment) a runtime() so made was created with."""
-        return (set_source, mechanics, law, self.commitment_for(law, mechanics) if calc else None)
+        declared = set_source is not None or mechanics is not None
+        return (set_source, mechanics, law, self.commitment_for(law, mechanics) if calc and declared else None)
 
     def checkpoint(self, name, *, steps=0, **options):
         import torch
@@ -1250,14 +1292,15 @@ class _FusedRun:
         with (contextlib.nullcontext() if declared else mock.patch.object(set_source_module, 'LINEAGES', _REAL_LINEAGES)):
             metadata = v2.export_actor(path, out, expected_self_moves=True, expected_set_source=set_source,
                                        expected_mechanics_revision=mechanics,
-                                       expected_v5_calc_sha256=self.commitment_for(law, mechanics) if calc else None,
+                                       expected_v5_calc_sha256=self.commitment_for(law, mechanics) if calc and declared else None,
                                        **(dict(expected_set_posterior_law=law) if declared else {}))
         return v5_run.Snapshot(iteration, path.name, receipt['sha256'], out.name, metadata['weights_archive_sha256'],
                                v5_run._sha(self.model.metadata()))
 
     def plan(self, *, set_source=DEC, mechanics=None, law=None, calc=True):
         return NS(model=self.model, self_moves=True, set_source=set_source, mechanics_revision=mechanics,
-                  set_posterior_law=law, v5_calc_sha256=self.commitment_for(law, mechanics) if calc else None)
+                  set_posterior_law=law, v5_calc_sha256=self.commitment_for(law, mechanics)
+                  if calc and (set_source is not None or mechanics is not None) else None)
 
     def reference(self, first, **declared):
         """A reference run in ``self.root``: its declaration (carrying ``declared``), and a journal binding it by digest
@@ -1304,7 +1347,7 @@ class _FusedRun:
 
     def load(self, plan, snapshot, *, provenance=None, loads=frozenset({'first'}), v5_calc=None):
         from gpu_engine import v2_fused
-        calc = {} if plan.v5_calc_sha256 is None else dict(v5_calc=v5_calc or (
+        calc = {} if plan.v5_calc_sha256 is None and v5_calc is None else dict(v5_calc=v5_calc or (
             self.tables_for(plan.set_posterior_law, plan.mechanics_revision),
             self.layer_for(plan.set_posterior_law, plan.mechanics_revision)))
         with _host_jax():
@@ -1397,6 +1440,31 @@ class FusedPreLayerProvenanceTests(unittest.TestCase):
                      loads=frozenset({'inherited'}))
         proof = layer_provenance.of_parent(self.run.parent(snapshots))
         self.run.load(plan, history, provenance=proof, loads=frozenset({'inherited'}))
+
+    def test_a_pre_law_proof_never_exempts_a_calculator_built_under_another_law(self):
+        # A genuine pre-law parent whose archives carry a law-off calculator; the plan declares law 3 and commits to
+        # that very (law-off) calculator; the proof excuses the archive's absent top-level law, never its calculator.
+        from gpu_engine import layer_provenance, v5_model
+        initializer = self.run.archive('parent-init', iteration=-1)
+        history = self.run.archive('parent-0', iteration=0, calc=True)
+        proof = layer_provenance.of_parent(self.run.parent([initializer, history],
+                                                           v5_calc_sha256=self.run.commitment_for()))   # pre-law only
+        plan = NS(model=self.run.model, self_moves=True, set_source=DEC, mechanics_revision=None, set_posterior_law=3,
+                  v5_calc_sha256=self.run.commitment_for())
+        self.refused('the calculator was built under set-posterior law None', plan, history, provenance=proof,
+                     loads=frozenset({'inherited'}), v5_calc=(self.run.tables_for(), self.run.layer_for()))
+        checkpoint_proof = layer_provenance.for_roles(proof, frozenset({'inherited'}))
+        try:
+            v5_model.export(self.run.root / history.checkpoint, self.run.root / 'mixed.npz', enable_v5=True,
+                            self_moves=True, expected_checkpoint_sha256=history.checkpoint_sha256,
+                            expected_set_source=DEC, expected_v5_calc_sha256=self.run.commitment_for(),
+                            expected_set_posterior_law=3, pre_layer=checkpoint_proof)
+        except ValueError as error:
+            caught = error
+        else:
+            caught = None
+        self.assertIsInstance(caught, ValueError)
+        self.assertIn('the calculator was built under set-posterior law None', str(caught))
 
     def test_a_declared_archive_without_the_runs_law_is_refused_without_a_proof(self):
         own = self.run.archive('own', iteration=0)
@@ -1860,6 +1928,75 @@ class SaveAndResumeAuthorityTests(unittest.TestCase):
                           v5_calc_sha256=B.calculator_commitment(layer), **options)
             self.assertIn(message, str(caught.exception))
 
+    def test_a_copy_or_replacement_of_a_declared_runtime_is_never_saved(self):
+        import copy
+        import dataclasses
+        import gc
+        from pokezero import v2_trainer as v2
+        runtime = self.run.runtime()
+        declaration = self.run.declaration_of()
+        cases = (
+            ('replace removing the set source', lambda: dataclasses.replace(runtime, set_source=None), None,
+             'is saved only as the object the trainer issued'),
+            ('replace removing the origin too', lambda: dataclasses.replace(runtime, set_source=None, declared_origin=None),
+             None, "holds a declared runtime's model or optimizer"),
+            ('replace keeping the declaration', lambda: dataclasses.replace(runtime), declaration,
+             'is saved only as the object the trainer issued'),
+            ('deepcopy (fresh model and optimizer)', lambda: copy.deepcopy(runtime), declaration,
+             'is saved only as the object the trainer issued'),
+        )
+        for label, make, run_declaration, message in cases:
+            with self.subTest(copy=label):
+                other = make()
+                try:
+                    v2.save_checkpoint(self.run.root / 'copy.pt', other,
+                                       **({} if run_declaration is None else dict(run_declaration=run_declaration)))
+                except ValueError as error:
+                    caught = error
+                else:
+                    caught = None
+                self.assertIsInstance(caught, ValueError)
+                self.assertIn(message, str(caught))
+        # the parts' records outlive the original runtime object
+        replaced = dataclasses.replace(runtime, set_source=None, declared_origin=None)
+        del runtime
+        gc.collect()
+        try:
+            v2.save_checkpoint(self.run.root / 'after.pt', replaced)
+        except ValueError as error:
+            caught = error
+        else:
+            caught = None
+        self.assertIsInstance(caught, ValueError)
+        self.assertIn("holds a declared runtime's model or optimizer", str(caught))
+        self.assertFalse((self.run.root / 'copy.pt').exists() or (self.run.root / 'after.pt').exists())
+
+    def test_a_declared_runtime_whose_model_configuration_changed_is_not_saved(self):
+        from dataclasses import replace
+        from pokezero import v2_trainer as v2
+        runtime = self.run.runtime()
+        runtime.model_config = replace(runtime.model_config, category_vocab_size=runtime.model_config.category_vocab_size + 1)
+        try:
+            v2.save_checkpoint(self.run.root / 'changed.pt', runtime, run_declaration=self.run.declaration_of())
+        except ValueError as error:
+            caught = error
+        else:
+            caught = None
+        self.assertIsInstance(caught, ValueError)
+        self.assertIn("the runtime's model configuration is not the one it was created or restored with", str(caught))
+
+    def test_a_runtime_built_from_fresh_parts_saves_as_before(self):
+        # the trainer never issued it, and it holds no issued declared runtime's parts: exactly as on main
+        from pokezero import v2_trainer as v2
+        made = self.run.runtime(set_source=None)
+        fresh = v2.Runtime(made.model_config, made.loss_config, made.train_config, made.v2_config, made.model,
+                           made.optimizer, made.rng, made.source_contract, made.device, self_moves=made.self_moves)
+        try:
+            v2.save_checkpoint(self.run.root / 'fresh.pt', fresh)
+        except Exception as error:
+            self.fail(f'a runtime built from fresh, undeclared parts was refused: {error!r}')
+        self.assertTrue((self.run.root / 'fresh.pt').exists())
+
     def test_a_paired_change_is_refused_at_resume(self):
         # The trainer saves no paired change (above), so the paired checkpoint is written as a file an adversary edits:
         # a valid declared checkpoint whose tables and layer declaration are changed together, its metadata digest
@@ -2053,6 +2190,170 @@ class FusedCalculatorAdmissionTests(unittest.TestCase):
         self.assertIsInstance(error, _Stop)   # past the admission, at the manifest
         admit.assert_called_once()
 
+
+
+
+@unittest.skipUnless(HAS_TORCH, 'requires torch')
+class DeclaredLayerMatrixTests(unittest.TestCase):
+    """Every declared layer configuration across every route, each cell decided by an assertion: a positive control
+    that must succeed, or a named refusal that must fire. Configurations: undeclared (bare, and with the legacy v5
+    calculator), and a declared set source with neither layer, the law only, the calculator only, or both; a
+    mechanics-only declaration on the default source is a refusal (an unsupported pairing). Routes: create, save,
+    resume, branch restore and cooldown (the fused wrapper's warm-start flags into the trainer), export and load
+    (initializer and trained), and persisted evaluation reuse (the run-agreement gate). Set MATRIX_OUT to a path to
+    write the outcome table."""
+
+    CONFIGS = (
+        ('undeclared', dict(set_source=None, law=None, calc=False)),
+        ('undeclared + legacy v5 calculator', dict(set_source=None, law=None, calc=True)),
+        ('declared, neither layer', dict(set_source=DEC, law=None, calc=False)),
+        ('declared, law only', dict(set_source=DEC, law=3, calc=False)),
+        ('declared, calculator only', dict(set_source=DEC, law=None, calc=True)),
+        ('declared, both layers', dict(set_source=DEC, law=3, calc=True)),
+    )
+    ROUTES = ('create', 'save', 'resume', 'branch restore', 'cooldown', 'export (initializer)', 'export (trained)',
+              'load (initializer)', 'load (trained)', 'persisted evaluation reuse')
+
+    def setUp(self):
+        self.run = _FusedRun(self, self.enterContext(tempfile.TemporaryDirectory()))
+        self.cells = {}
+
+    def trainer_options(self, cfg):
+        declared = cfg['set_source'] is not None
+        calc = cfg['calc']
+        return dict(enable_v5=True, set_source=cfg['set_source'], set_posterior_law=cfg['law'],
+                    **(dict(v5_calc=(self.run.tables_for(cfg['law']), self.run.layer_for(cfg['law']))) if calc else {}),
+                    **(dict(v5_calc_sha256=self.run.commitment_for(cfg['law'])) if calc and declared else {}))
+
+    def plan(self, cfg):
+        return self.run.plan(set_source=cfg['set_source'], law=cfg['law'], calc=cfg['calc'])
+
+    def route(self, name, cfg, tag):
+        import contextlib
+        from gpu_engine import v2_fused
+        from pokezero import v2_trainer as v2, v5_evaluation as evaluation
+        from pokezero import posterior_law_flag as law_flag
+        options = dict(set_source=cfg['set_source'], law=cfg['law'], calc=cfg['calc'])
+        if name == 'create':
+            return self.run.runtime(**options)
+        if name == 'save':
+            path, receipt = self.run.checkpoint(f'{tag}-save', **options)
+            self.assertTrue(path.exists())
+            return receipt
+        if name in ('resume', 'branch restore', 'cooldown'):
+            path, receipt = self.run.checkpoint(f'{tag}-{name.split()[0]}', **options)
+            flags = {}
+            if name != 'resume':   # the fused wrapper's flags, for this run's plan and no pre-layer provenance
+                snapshot = self.run.archive(f'{tag}-{name.split()[0]}-snap', **options)
+                calculator, law = v2_fused.warm_starts(self.plan(cfg), None, snapshot, frozenset({'own'}),
+                                                       calculator=True, law=name == 'branch restore')
+                flags = dict(calc_warm_start=calculator, law_warm_start=law)
+            return v2.load_checkpoint(path, expected_checkpoint_sha256=receipt['sha256'], **flags,
+                                      **self.trainer_options(cfg))
+        if name.startswith('export'):
+            snapshot = self.run.archive(f'{tag}-export', iteration=-1 if 'initializer' in name else 0,
+                                        steps=0 if 'initializer' in name else 1, **options)
+            self.assertTrue((self.run.root / snapshot.archive).exists())
+            return snapshot
+        if name.startswith('load'):
+            snapshot = self.run.archive(f'{tag}-load', iteration=-1 if 'initializer' in name else 0,
+                                        steps=0 if 'initializer' in name else 1, **options)
+            undeclared = cfg['set_source'] is None
+            legacy = dict(v5_calc=(self.run.tables_for(cfg['law']), self.run.layer_for(cfg['law']))) \
+                if undeclared and cfg['calc'] else {}
+            with (mock.patch.object(set_source_module, 'LINEAGES', _REAL_LINEAGES) if undeclared
+                  else contextlib.nullcontext()):
+                return self.run.load(self.plan(cfg), snapshot, **legacy)
+        if name == 'persisted evaluation reuse':
+            snapshot = self.run.archive(f'{tag}-eval', **options)
+            archive = self.run.root / snapshot.archive
+            declared = cfg['set_source'] is not None
+            run_declaration = {} if not declared else set_source_module.write_declaration({}, cfg['set_source'])
+            law_flag.write_declaration(run_declaration, *law_flag.run_declaration(cfg['law'], cfg['set_source']))
+            runtime = {} if not declared else dict(set_source=dict(name=cfg['set_source'], root='/unit/december'))
+            protocol = {}
+            if cfg['calc'] and declared:
+                run_declaration['v5_calc_sha256'] = protocol['v5_calc_sha256'] = self.run.commitment_for(cfg['law'])
+            return evaluation._run_agreement(run_declaration, protocol, runtime, archive, snapshot.archive_sha256)
+        raise AssertionError(name)
+
+    def test_every_configuration_on_every_route(self):
+        for label, cfg in self.CONFIGS:
+            for index, name in enumerate(self.ROUTES):
+                with self.subTest(configuration=label, route=name):
+                    try:
+                        self.route(name, cfg, f'c{self.CONFIGS.index((label, cfg))}r{index}')
+                    except Exception as error:
+                        self.cells[(label, name)] = f'REFUSED: {type(error).__name__}: {error}'
+                        self.fail(f'{label} / {name} was refused: {error!r}')
+                    self.cells[(label, name)] = 'ok'
+        self.write()
+
+    def test_the_mechanics_only_declaration_on_the_default_source_is_refused_by_name(self):
+        # a declared mechanics revision with the default set source is an unsupported pairing at every entry
+        from pokezero import v2_trainer as v2
+        try:
+            v2.create(self.run.model, self.run.loss, self.run.train, enable_v5=True, self_moves=True,
+                      mechanics_revision=REV)
+        except ValueError as error:
+            caught = error
+        else:
+            caught = None
+        self.assertIsInstance(caught, ValueError)
+        self.assertIn('mechanics revision', str(caught))
+
+    def test_branch_restore_and_cooldown_against_pre_law_and_pre_calculator_parents(self):
+        # A run with both layers restoring from a cooldown parent that predates one of them: the fused wrapper admits
+        # the warm start only where the parent's declaration proves it, and the trainer takes it only with that proof.
+        from gpu_engine import layer_provenance, v2_fused
+        from pokezero import v2_trainer as v2
+        cfg = dict(set_source=DEC, law=3, calc=True)
+        plan = self.plan(cfg)
+        cases = (
+            # (parent, the layer it predates, the parent declaration's keys, route, flags, outcome)
+            ('pre-calculator parent', dict(law=3, calc=False), lambda: self.run.law_keys(), 'cooldown', True, False,
+             None),
+            ('pre-calculator parent', dict(law=3, calc=False), lambda: self.run.law_keys(), 'branch restore', True,
+             True, None),
+            ('pre-law parent', dict(law=None, calc=True), lambda: dict(v5_calc_sha256=self.run.commitment_for()),
+             'cooldown', True, False, 'set_posterior_law declaration (None, None) differs'),
+            ('pre-law parent', dict(law=None, calc=True), lambda: dict(v5_calc_sha256=self.run.commitment_for()),
+             'branch restore', True, True, "the calculator is not the run's committed one"),
+        )
+        for number, (parent, layers, keys, route, calculator, law, refusal) in enumerate(cases):
+            with self.subTest(parent=parent, route=route):
+                initializer = self.run.archive(f'm{number}-init', iteration=-1)
+                history = self.run.archive(f'm{number}-0', iteration=0, **layers)
+                provenance = layer_provenance.of_parent(self.run.parent([initializer, history], **keys()))
+                first = history
+                loads = frozenset({'first'})
+                calc_flag, law_flag = v2_fused.warm_starts(plan, provenance, first, loads, calculator=calculator, law=law)
+                try:
+                    runtime = v2.load_checkpoint(self.run.root / first.checkpoint,
+                                                 expected_checkpoint_sha256=first.checkpoint_sha256,
+                                                 calc_warm_start=calc_flag, law_warm_start=law_flag,
+                                                 pre_layer=v2_fused.layer_provenance_for(provenance, loads),
+                                                 **self.trainer_options(cfg))
+                except ValueError as error:
+                    caught = error
+                else:
+                    caught = None
+                if refusal is None:
+                    self.assertIsNone(caught, f'refused: {caught!r}')
+                    self.assertEqual(runtime.v5_calc_sha256, self.run.commitment_for(3))
+                else:
+                    self.assertIsInstance(caught, ValueError)
+                    self.assertIn(refusal, str(caught))
+
+    def write(self):
+        import os
+        target = os.environ.get('MATRIX_OUT')
+        if not target:
+            return
+        rows = ['| Configuration | ' + ' | '.join(self.ROUTES) + ' |', '|---' * (len(self.ROUTES) + 1) + '|']
+        for label, _ in self.CONFIGS:
+            rows.append(f'| {label} | ' + ' | '.join(self.cells.get((label, name), '?') for name in self.ROUTES) + ' |')
+        Path(target).write_text('\n'.join(rows) + '\n')
 
 
 if __name__ == '__main__':

@@ -218,7 +218,7 @@ class IndependentDeferredPanels(unittest.TestCase):
         from pokezero import set_source
         DEC = 'sets-24c80eef'
 
-        def build(base, *, run_decl=None, runtime_decl=None, archive_decl=None):
+        def build(base, *, run_decl=None, runtime_decl=None, archive_decl=None, protocol_decl=None):
             root = (base / 'run').resolve()
             (root / 'artifacts').mkdir(parents=True)
             (root / 'artifacts/train.pt').write_bytes(b'test checkpoint')
@@ -234,7 +234,8 @@ class IndependentDeferredPanels(unittest.TestCase):
             runtime_ref = evaluation.Artifact(str(runtime_path), run._file_sha(runtime_path))
             model = {'fixture': True}
             protocol_path = base / 'protocol.json'
-            protocol_path.write_text(run._json(dict(model_sha256=run._sha(model), runtime=asdict(runtime_ref))))
+            protocol_path.write_text(run._json(dict(model_sha256=run._sha(model), runtime=asdict(runtime_ref),
+                                                    **(protocol_decl or {}))))
             protocol = evaluation.Artifact(str(protocol_path), run._file_sha(protocol_path))
             games = asdict(run.GameRange('campaign', 0, 1_000_000, 1, 1, 1))
             declaration = dict(model=model, iterations=[[{'games': games}]],
@@ -260,7 +261,21 @@ class IndependentDeferredPanels(unittest.TestCase):
 
         declared_run = set_source.write_declaration({}, DEC)
         declared_runtime = dict(set_source=dict(name=DEC, root='/unit/december'))
+        # A layer committed to by the run and the protocol, carried by the archive, all declaring law 3: but BUILT
+        # law-off (its K1 entry). Every commitment matches; the persisted reader must still refuse it.
+        from pokezero import declared_binding, mechanics_revision, posterior_law_flag as law
+        record = set_source.LINEAGES[DEC]
+        law_off = dict(version='v5calc', width=512, calc=dict(
+            k1=dict(sha256=record.k1_tables_sha256, prior_sha256=record.k1_prior_sha256, source_hash=record.source_hash,
+                    declared=None, law=None),
+            source=dict(showdown=mechanics_revision.champion_revision())))
+        commitment = declared_binding.calculator_commitment(law_off)
+        lawful = law.write_declaration(set_source.write_declaration({}, DEC), *law.run_declaration(3, DEC))
         cases = (
+            ('a committed layer built under another law',
+             dict(run_decl=dict(lawful, v5_calc_sha256=commitment), runtime_decl=declared_runtime,
+                  archive_decl=dict(lawful, v5_calc=law_off), protocol_decl=dict(v5_calc_sha256=commitment)),
+             'the calculator was built under set-posterior law None'),
             ('undeclared runtime', dict(run_decl=declared_run, runtime_decl={}, archive_decl=declared_run),
              f"the run declares set source '{DEC}', but its runtime carries None"),
             ('undeclared archive', dict(run_decl=declared_run, runtime_decl=declared_runtime, archive_decl={}),
