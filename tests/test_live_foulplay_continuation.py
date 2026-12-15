@@ -249,6 +249,9 @@ class LiveFoulPlayContinuationTest(unittest.TestCase):
         config = SimpleNamespace(
             pokezero_player="p1",
             foulplay_player="p2",
+            # ControlledFoulPlayConfig's default; the legacy (non-owning) path
+            # under test requires it and no owning session.
+            encoder_kind="legacy-mixed",
             live_continuation_minimum_decision_round=1,
             engine_oracle_belief=False,
             belief_set_source_enabled=lambda: False,
@@ -319,6 +322,9 @@ class LiveFoulPlayContinuationTest(unittest.TestCase):
         config = SimpleNamespace(
             pokezero_player="p1",
             foulplay_player="p2",
+            # ControlledFoulPlayConfig's default; the legacy (non-owning) path
+            # under test requires it and no owning session.
+            encoder_kind="legacy-mixed",
             live_continuation_minimum_decision_round=1,
             engine_oracle_belief=False,
             belief_set_source_enabled=lambda: False,
