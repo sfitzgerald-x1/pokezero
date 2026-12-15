@@ -275,15 +275,30 @@ class ExecuteTests(unittest.TestCase):
         self.calls = []
         self.scripts = {'T': S.Script('T', 'T', {'OURS': 'ours-1', 'FOE': 'foe-1'}, 'OURS', 'psychic', lambda r: [],
                                       SCRIPT.reach, ctx='pressure')}
+        self.unit = R.UnitIdentity(R.ROLE_POPULATION, 'T', '-', ())
 
-    def run_execute(self, simulate, on_reached=lambda items: [{'mismatch': True} for _ in items]):
+    def run_execute(self, simulate, on_reached=None):
+        if on_reached is None:
+            def on_reached(items):
+                out = []
+                for u, j, r in items:
+                    obs = tuple(
+                        ((0, reader, m['species'].casefold(), mv), R.SlotValue(move=mv, pp=99, valid=True))
+                        for reader in R.READERS for m in j['p1'] for mv in m['moves']
+                    )
+                    out.append(R.ComparisonReceipt(
+                        unit=u, job_sha256=R.job_digest(j), recording_sha256=SIM.result_digest(r),
+                        attempts=j['attempt'] + 1, seed=tuple(r['seed']), observed=obs,
+                        observed_sha256=R.canonical_values_digest(obs),
+                    ))
+                return out
         old = (S.P1_BENCH, S.P2_BENCH, S.FOE2_DEFAULT)
         rows = dict(ROWS)
         for i in range(10):
             rows[f'b{i}'] = dict(ROW_OURS, variant_id=f'b{i}', display=f'Bench{i}', species=f'bench{i}')
         S.P1_BENCH, S.P2_BENCH, S.FOE2_DEFAULT = tuple(f'b{i}' for i in range(5)), tuple(f'b{i}' for i in range(5, 10)), 'b9'
         try:
-            return R.execute([('T', ())], rows, {}, simulate, on_reached, scripts=self.scripts)
+            return R.execute([self.unit], rows, {}, simulate, on_reached, scripts=self.scripts)
         finally:
             S.P1_BENCH, S.P2_BENCH, S.FOE2_DEFAULT = old
 
@@ -292,25 +307,31 @@ class ExecuteTests(unittest.TestCase):
             out = []
             for j in jobs:
                 self.calls.append(j['attempt'])
+                truth_p1 = {
+                    m['species']: {'base': [[mv, 16, 16] for mv in m['moves']],
+                                   'current': [[mv, 16, 16, False] for mv in m['moves']]}
+                    for m in j['p1']
+                }
                 b = battle(paid_against(1) if reached else [], ['|turn|1', '|x', FAINT],
-                           [{'at': 3, 'line': 0, 'request': {}, 'truth': {}}])
+                           [{'at': 3, 'line': 0, 'request': {}, 'truth': {'p1': truth_p1}}])
                 b['sets'] = {side: [{'name': m['species'], 'species': m['species'], 'level': m['level'], 'ability': m['ability'],
                                      'item': m['item'], 'gender': 'N', 'moves': list(m['moves'])} for m in j[side]]
                              for side in ('p1', 'p2')}
                 b['id'] = j['id']
+                b['seed'] = list(j['seed'])
                 out.append(b)
             return out
         return simulate
 
     def test_a_reader_mismatch_never_retries_or_reclassifies(self):
         outcomes = self.run_execute(self.fake(True))
-        self.assertEqual(outcomes[0]['outcome'], 'REACHED')
+        self.assertEqual(outcomes[self.unit]['outcome'], 'REACHED')
         self.assertEqual(self.calls, [0])
-        self.assertEqual(outcomes[0]['compare'], {'mismatch': True})
+        self.assertGreater(outcomes[self.unit]['compare']['counts']['mismatches'], 0)
 
     def test_unreached_after_every_attempt_is_not_reached_and_never_excluded(self):
         outcomes = self.run_execute(self.fake(False))
-        self.assertEqual(outcomes[0]['outcome'], 'NOT_REACHED')
+        self.assertEqual(outcomes[self.unit]['outcome'], 'NOT_REACHED')
         self.assertEqual(len(self.calls), S.SETUPS * SIM.SEED_BUDGET)
 
 

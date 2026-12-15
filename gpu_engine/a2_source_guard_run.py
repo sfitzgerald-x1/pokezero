@@ -1190,11 +1190,32 @@ def adapter_leg(units: Sequence[tuple], results: Mapping, encoder_catalog, reade
 
 
 # ------------------------------------------------------------------------------------------------ population
-def population(expected: Mapping, production: Mapping) -> dict:
+def required_template_roster(B, registration: Mapping | None, registered_witnesses: Mapping | None = None) -> list[str]:
+    """The independently frozen required-template roster: every registered branch/context in
+    ``B.BRANCHES`` not registered absent in ``registration['absent']``, unioned with any registered
+    witness templates."""
+    absent = set((registration or {}).get('absent') or ())
+    roster = {B.template_name(b, ctx) for b in B.BRANCHES if b.name not in absent for ctx in b.contexts}
+    if isinstance(registered_witnesses, Mapping):
+        roster |= set((registered_witnesses.get('witnesses') or {}).keys())
+    return sorted(roster)
+
+
+def population(expected: Mapping, production: Mapping, *, roster: Sequence[str] | None = None) -> dict:
     """Exact accounting of the independently derived expected population against the production enumeration, both
-    {template: [assignment, ...]} with assignments as tuples of (role, variant_id, move|None)."""
+    {template: [assignment, ...]} with assignments as tuples of (role, variant_id, move|None).
+
+    When ``roster`` is given, the active template set of both ``expected`` and ``production`` must equal that
+    independently frozen roster; any missing or extra template refuses with ``REFUSE_TEMPLATE_ROSTER``."""
     refusals, detail = [], {}
-    for template in sorted(set(expected) | set(production)):
+    all_templates = set(expected) | set(production)
+    roster_missing, roster_extra = [], []
+    if roster is not None:
+        roster_set = set(roster)
+        all_templates |= roster_set
+        roster_missing = sorted(t for t in roster_set if not (expected.get(t) or ()) or not (production.get(t) or ()))
+        roster_extra = sorted((set(expected) | set(production)) - roster_set)
+    for template in sorted(all_templates):
         e = Counter(map(tuple, expected.get(template) or ()))
         p = Counter(map(tuple, production.get(template) or ()))
         missing, extra = sorted(set(e) - set(p)), sorted(set(p) - set(e))
@@ -1208,8 +1229,13 @@ def population(expected: Mapping, production: Mapping) -> dict:
         refusals.append('REFUSE_KEYSET_EXTRA')
     if any(d['counts'][2] for d in detail.values()):
         refusals.append('REFUSE_KEYSET_DUPLICATE')
-    return {'refusals': refusals, 'differences': detail,
-            'expected': sum(len(v) for v in expected.values()), 'production': sum(len(v) for v in production.values())}
+    if roster_missing or roster_extra:
+        refusals.append('REFUSE_TEMPLATE_ROSTER')
+    out = {'refusals': refusals, 'differences': detail,
+           'expected': sum(len(v) for v in expected.values()), 'production': sum(len(v) for v in production.values())}
+    if roster is not None:
+        out.update(roster=sorted(set(roster)), roster_missing=roster_missing, roster_extra=roster_extra)
+    return out
 
 
 # ------------------------------------------------------------------------------------------------ drift witnesses
@@ -2214,10 +2240,12 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
                     allowlist_findings=findings, species_uniformity=uniformity, absence_findings=absence,
                     registration=registration_detail)
 
-    # R4 / F1 / F14: independent expected population, exact P == A and Pi == I (with rule names),
-    # retained impossibility evidence, disjointness, receipt-keyed execution and positive accounting.
+    # R4 / F1 / F14: independent expected population, frozen template roster, exact P == A and Pi == I
+    # (with rule names), retained impossibility evidence, disjointness, receipt-keyed execution and positive accounting.
     from gpu_engine import a2_source_guard_branches as _B_MOD
     from gpu_engine import a2_source_guard_expected as E
+    registered = inject['witnesses'] if 'witnesses' in inject else (json.loads(WITNESSES.read_text()) if WITNESSES.is_file() else None)
+    template_roster = required_template_roster(B, registration, registered)
     template_to_branch_ctx: dict[str, tuple[str, str]] = {}
     branch_by_tpl: dict[str, tuple[Any, str]] = {}
     for _b in B.BRANCHES:
@@ -2270,8 +2298,8 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
     expected_impossible_set = {(b, c, a) for b, c, a, _ in expected_impossible_quads}
 
     if expected is not None:
-        # Exact P == A (duplicate-aware reachable comparison).
-        pop = population(expected, production)
+        # Exact P == A (duplicate-aware reachable comparison) bound to the independently frozen template roster.
+        pop = population(expected, production, roster=template_roster)
         refusals += pop['refusals']
         # Also verify exact (branch, context, assignment) triple equality for P == A.
         p_counts, a_counts = Counter(prod_reachable), Counter(expected_reachable_triples)
@@ -2316,7 +2344,8 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
     imp_evidence_path.write_text(json.dumps(imp_evidence_doc, indent=1, sort_keys=True, default=str) + '\n')
     impossibility_evidence_sha256 = hashlib.sha256(imp_evidence_path.read_bytes()).hexdigest()
 
-    missing_scripts = sorted(t for t in production if t not in scripts)
+    script_required_templates = set(production) | set(template_roster) | (set(expected) if expected is not None else set())
+    missing_scripts = sorted(t for t in script_required_templates if t not in scripts)
     if missing_scripts:
         refusals.append('REFUSE_SCRIPT_MISSING')
     document['scripts_missing'] = missing_scripts
@@ -2516,9 +2545,13 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
     assign_reached_cmp = None
     assign_compared_cmp = None
     if obligations is not None and expected is not None:
+        norm_impossible = [
+            {'assignments': [(b, c, a)], 'key': (b, c, a), 'rule': r}
+            for b, c, a, r in expected_impossible_quads
+        ]
         norm_obligations = {
             'assignments': expected_reachable_triples,
-            'impossible': expected_impossible_entries,
+            'impossible': norm_impossible,
         }
         assign_reached_cmp = E.compare_assignments(
             norm_obligations, reached_pop_triples, not_reached=not_reached_pop, errors=error_pop,
@@ -2597,7 +2630,6 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
         _, current = witness_check(outcomes, units, None)
         record_witnesses.write_text(json.dumps({**witness_runtime, 'witnesses': current['current']},
                                                indent=1, sort_keys=True) + '\n')
-    registered = inject['witnesses'] if 'witnesses' in inject else (json.loads(WITNESSES.read_text()) if WITNESSES.is_file() else None)
     w_refusals, witness_detail = witness_check(outcomes, units, registered, runtime=witness_runtime)
     refusals += w_refusals
 
@@ -2641,9 +2673,14 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
     }
 
     # R6: the adapter leg on unmodified recordings with production input handling.
+    # Never filter expected_reps by `if t in scripts`: a missing script must surface as REFUSE_ADAPTER_KEYSET_MISSING.
+    expected_rep_templates = (
+        sorted(set(expected) | set(template_roster))
+        if expected is not None else sorted(set(production) | set(template_roster))
+    )
     expected_reps = (
-        sorted(adapter_units([t for t in expected if t in scripts], expected))
-        if expected is not None else sorted(representatives)
+        sorted(adapter_units(expected_rep_templates, expected))
+        if expected is not None else sorted(adapter_units(expected_rep_templates, production))
     )
     prod_reps = sorted(representatives)
     if expected is not None:
@@ -2675,27 +2712,30 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
     refusals += leg['refusals']
     (out_dir / 'adapter_leg.json').write_text(json.dumps(leg, sort_keys=True, default=str) + '\n')
 
-    # R10 / F15: the device-anchor inventory the acceptance gate must cover, with registered branch,
-    # context, actual affected role, real move/slot consequence and restoration/interruption category,
-    # bound to the source and mechanics identities.
+    # R10 / F15: the device-anchor inventory the acceptance gate must cover, derived from the frozen
+    # template roster (never filtered by `if t in scripts`), with registered branch, context, actual
+    # affected role, real move/slot consequence and restoration/interruption category, bound to the
+    # source and mechanics identities.
     _affected_role = getattr(B, 'affected_role', _B_MOD.affected_role)
     _branch_consequence = getattr(B, 'branch_consequence', _B_MOD.branch_consequence)
     _branch_schema = getattr(B, 'SCHEMA', _B_MOD.SCHEMA)
+    anchor_templates = sorted(set(template_roster) | set(production) | (set(expected) if expected is not None else set()))
     anchor_entries = []
-    for t in sorted(production):
-        if t not in scripts:
-            continue
+    for t in anchor_templates:
+        script_obj = scripts.get(t)
         b_obj, b_ctx = branch_by_tpl.get(t, (None, None))
         if b_obj is not None:
             cons = _branch_consequence(b_obj, b_ctx)
+            role = _affected_role(b_obj.name)
             anchor_entries.append({
                 'branch': b_obj.name,
                 'context': b_ctx,
                 'template': t,
-                'family': scripts[t].family,
-                'effective_pressure_context': scripts[t].ctx,
-                'affected_role': _affected_role(b_obj.name),
-                'move_role': scripts[t].move_holder,
+                'family': script_obj.family if script_obj is not None else b_obj.template,
+                'effective_pressure_context': script_obj.ctx if script_obj is not None else None,
+                'affected_role': role,
+                'move_role': script_obj.move_holder if script_obj is not None else role,
+                'script_present': script_obj is not None,
                 'consequence': cons,
                 'category': cons['category'],
                 'anchors': b_obj.anchors,
@@ -2703,21 +2743,25 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
                 'population_units': len(production.get(t, ())),
             })
         else:
-            b_name, b_ctx = template_to_branch_ctx.get(t, (scripts[t].family, scripts[t].ctx or '-'))
+            b_name, b_ctx = template_to_branch_ctx.get(
+                t, (script_obj.family, script_obj.ctx or '-') if script_obj is not None else (t, '-'),
+            )
+            role = (script_obj.move_holder or 'OURS') if script_obj is not None else 'OURS'
             anchor_entries.append({
                 'branch': b_name,
                 'context': b_ctx,
                 'template': t,
-                'family': scripts[t].family,
-                'effective_pressure_context': scripts[t].ctx,
-                'affected_role': scripts[t].move_holder or 'OURS',
-                'move_role': scripts[t].move_holder,
-                'consequence': {'role': scripts[t].move_holder or 'OURS', 'move': scripts[t].move,
+                'family': script_obj.family if script_obj is not None else b_name,
+                'effective_pressure_context': script_obj.ctx if script_obj is not None else None,
+                'affected_role': role,
+                'move_role': script_obj.move_holder if script_obj is not None else role,
+                'script_present': script_obj is not None,
+                'consequence': {'role': role, 'move': script_obj.move if script_obj is not None else None,
                                 'slot_kind': 'custom_script', 'category': 'custom_script',
-                                'effect': None, 'description': scripts[t].note or b_name},
+                                'effect': None, 'description': (script_obj.note if script_obj is not None else '') or b_name},
                 'category': 'custom_script',
                 'anchors': '',
-                'summary': scripts[t].note or b_name,
+                'summary': (script_obj.note if script_obj is not None else '') or b_name,
                 'population_units': len(production.get(t, ())),
             })
     anchor_entries.sort(key=lambda e: (e['branch'], e['context']))

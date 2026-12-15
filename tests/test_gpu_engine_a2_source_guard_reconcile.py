@@ -112,6 +112,13 @@ def _synthetic_result(job: dict, *, reached: bool = True, wait_only_post: bool =
     t1 = _base_truth_from_team(p1_sets, {(ours_name, move): post_pp})
     if reached:
         log = ['|turn|1', f'|move|p1a: {ours_name}|{move}|p2a: {foe_name}', f'|faint|p1a: {ours_name}']
+        raw_lines = [
+            f'|request|{json.dumps(req0, separators=(",", ":"))}',
+            '|turn|1',
+            f'|move|p1a: {ours_name}|{move}|p2a: {foe_name}',
+            f'|faint|p1a: {ours_name}',
+            f'|request|{json.dumps(req1, separators=(",", ":"))}',
+        ]
         events = [
             {'k': 'action', 'seq': 0, 'at': 1, 'aid': 0, 'kind': 'run', 'parent': None, 'root': 0,
              'mon': _mon('p1', holder_idx, ours_name), 'move': move, 'source': None, 'step': 0, 'turn': 1,
@@ -136,10 +143,11 @@ def _synthetic_result(job: dict, *, reached: bool = True, wait_only_post: bool =
             })
         boundaries = [
             {'at': 0, 'line': 0, 'raw_line': 0, 'request': req0, 'truth': t0},
-            {'at': 3, 'line': 2, 'raw_line': 2, 'request': req1, 'truth': t1},
+            {'at': 3, 'line': 2, 'raw_line': 4, 'request': req1, 'truth': t1},
         ]
     else:
         log = ['|turn|1']
+        raw_lines = [f'|request|{json.dumps(req0, separators=(",", ":"))}', '|turn|1']
         events = []
         boundaries = [{'at': 0, 'line': 0, 'raw_line': 0, 'request': req0, 'truth': t0}]
 
@@ -154,7 +162,7 @@ def _synthetic_result(job: dict, *, reached: bool = True, wait_only_post: bool =
         'seed': list(job['seed']),
         'sets': {'p1': p1_sets, 'p2': p2_sets},
         'lines': list(log),
-        'raw_lines': list(log),
+        'raw_lines': raw_lines,
         'boundaries': boundaries,
         'choices': [{'step': 0, 'side': 'p1', 'mon': ours_name, 'slot': slot, 'move': move, 'copied': False}],
         'errors': [],
@@ -167,18 +175,31 @@ def _synthetic_result(job: dict, *, reached: bool = True, wait_only_post: bool =
     }
 
 
-def _oracle_reader_for_results(results_by_line_prefix: dict[tuple[str, ...], dict]):
+def _truth_cache_key(lines, request):
+    idents = tuple(p.get('ident', '') for p in ((request.get('side') or {}).get('pokemon') or ()))
+    return (tuple(lines), idents, bool(request.get('forceSwitch')), bool(request.get('wait')))
+
+
+def _oracle_reader_for_results(results_by_line_prefix: dict[tuple, dict]):
     """Synthetic reader returning exact real-slot labels and PP from the captured boundary truth."""
     def reader(lines, request, maximum_pp):
-        truth = results_by_line_prefix[(tuple(lines), bool(request.get('forceSwitch')), bool(request.get('wait')))]
+        truth = results_by_line_prefix[_truth_cache_key(lines, request)]
         return {name.casefold(): ([m for m, _, _ in entry['base']], tuple(pp for _, pp, _ in entry['base']))
                 for name, entry in truth['p1'].items()}
     return reader
 
 
 def _noop_adapter(units, rep_results, readers, maximum_pp, actionable):
-    return {'units': len(units), 'expected_keys': 0, 'observed_keys': 0, 'difference_count': 0,
-            'rows_sha256': '', 'refusals': []}
+    expected, obl_errors, meta = R.adapter_obligations(units, rep_results, actionable)
+    return {
+        'units': len(units),
+        'expected_keys': len(expected),
+        'observed_keys': len(expected) if readers else 0,
+        'wait_boundaries': meta['wait_boundaries'],
+        'difference_count': len(obl_errors),
+        'rows_sha256': '',
+        'refusals': ['REFUSE_ADAPTER_ERROR'] if obl_errors else [],
+    }
 
 
 def _subset_branches_mod(active_names: tuple[str, ...], *, fillers=None, fixed_names: tuple[str, ...] = ()):
@@ -229,11 +250,14 @@ def _run_synthetic_guard(
     branches_override=None,
     scripts_override=None,
     witnesses_override=None,
+    registration_override=None,
 ):
     """Run ``a2_source_guard_run._evaluate`` end-to-end with a synthetic schema-v2 simulator and exact readers
     (no Node/JAX needed; exercises 100% of production reconciliation, accounting, and anchor inventory)."""
     b_mod = branches_override or _subset_branches_mod(active_branches, fixed_names=fixed_branches)
-    reg = {'census_identity_sha256': census['identity']['sha256'], 'absent': b_mod.absent_inventory(census)}
+    reg = registration_override if registration_override is not None else {
+        'census_identity_sha256': (census.get('identity') or {}).get('sha256'), 'absent': b_mod.absent_inventory(census),
+    }
 
     # Build scripts for the active templates whose reach predicate matches our synthetic battles.
     scripts = {}
@@ -299,7 +323,7 @@ def _run_synthetic_guard(
             res = _synthetic_result(job, reached=True)
             for b in res['boundaries']:
                 prefix = tuple(res['lines'][:b['line'] + 1])
-                truth_index[(prefix, bool(b['request'].get('forceSwitch')), bool(b['request'].get('wait')))] = b['truth']
+                truth_index[_truth_cache_key(prefix, b['request'])] = b['truth']
             u = job.get('unit') or {}
             if u.get('role') == R.ROLE_WITNESS:
                 witness_records[u['template']] = {
@@ -780,7 +804,7 @@ class ReconciliationBreaksTests(unittest.TestCase):
         self.assertEqual(res['doc']['anchor_inventory_sha256'], res['anchor_inventory_sha256'])
         self.assertEqual(inv['set_source'], SET_SOURCE)
         self.assertEqual(inv['source_hash'], self.census['source_hash'])
-        self.assertEqual(inv['census_identity_sha256'], self.census['identity']['sha256'])
+        self.assertEqual(inv['census_identity_sha256'], (self.census.get('identity') or {}).get('sha256'))
         self.assertEqual(inv['mechanics_revision'], G.MECHANICS_REVISION)
         self.assertEqual(inv['driver_sha256'], SIM.DRIVER_SHA256)
         by_branch = {(e['branch'], e['context']): e for e in inv['entries']}
@@ -792,6 +816,91 @@ class ReconciliationBreaksTests(unittest.TestCase):
         self.assertEqual(lev['context'], 'levitate')
         self.assertNotEqual(fp['consequence']['description'], lev['consequence']['description'])
         self.assertEqual(fp['category'], 'paid_but_failed_interruption')
+
+    # ---- Class sweep (i): member missing from BOTH sides must never pass silently
+    def test_class_sweep_template_dropped_from_both_expected_and_production_refuses_template_roster(self):
+        """Delete one template (WAIT) from BOTH expected AND production while the frozen registration/roster
+        still requires it: population() must refuse REFUSE_TEMPLATE_ROSTER."""
+        full_b = _subset_branches_mod(('PRESSURE_FOE_HOLDER', 'WAIT'))
+        frozen_reg = {'census_identity_sha256': (self.census.get('identity') or {}).get('sha256'), 'absent': full_b.absent_inventory(self.census)}
+        # Drop WAIT from production fillers AND from independent expected obligations simultaneously.
+        mutated_b = _subset_branches_mod(('PRESSURE_FOE_HOLDER', 'WAIT'),
+                                         fillers=lambda br, c: [] if br.name == 'WAIT' else B.fillers(br, c))
+        # Make WAIT return empty assignments in production even though it is a fixed branch.
+        mutated_b.required = lambda br, c: br.name == 'PRESSURE_FOE_HOLDER'
+        impossible = G.load_impossible()
+        _, _, only_holder, _ = R.production_population_obligations(self.census, mutated_b, G.IMPOSSIBLE_PREDICATES, impossible['by_name'])
+        dropped_expected = {'assignments': list(only_holder), 'impossible': [], 'absent': [], 'absence_reopened': {}, 'refusals': []}
+
+        res = _run_synthetic_guard(
+            self.census,
+            active_branches=('PRESSURE_FOE_HOLDER', 'WAIT'),
+            branches_override=mutated_b,
+            registration_override=frozen_reg,
+            expected_override=dropped_expected,
+        )
+        doc = res['doc']
+        self.assertEqual(res['code'], G.REFUSE)
+        self.assertIn('REFUSE_TEMPLATE_ROSTER', doc['refusals'])
+        self.assertIn('WAIT', doc['population']['roster_missing'])
+
+    def test_class_sweep_missing_script_refuses_script_missing_adapter_missing_and_keeps_anchor_entry(self):
+        """An expected/rostered template without a script must NOT vanish from expected_reps or anchor_inventory:
+        it must refuse REFUSE_SCRIPT_MISSING and REFUSE_ADAPTER_KEYSET_MISSING, and stay in anchor_inventory."""
+        orig = S.SCRIPTS['PRESSURE_FOE_HOLDER']
+        only_holder_scripts = {
+            'PRESSURE_FOE_HOLDER': S.Script(
+                orig.name, orig.family, dict(orig.roles), orig.move_holder, orig.move,
+                lambda r: [],
+                lambda r: [S.run('OURS'), S.pay('OURS', ctx='pressure'), S.NOREQ, S.faint('OURS'), S.req()],
+                ctx=orig.ctx,
+            ),
+        }
+        res = _run_synthetic_guard(
+            self.census,
+            active_branches=('PRESSURE_FOE_HOLDER', 'WAIT'),
+            scripts_override=only_holder_scripts,
+        )
+        doc = res['doc']
+        self.assertEqual(res['code'], G.REFUSE)
+        self.assertIn('REFUSE_SCRIPT_MISSING', doc['refusals'])
+        self.assertIn('WAIT', doc['scripts_missing'])
+        self.assertIn('REFUSE_ADAPTER_KEYSET_MISSING', doc['refusals'])
+        inv_branches = {(e['branch'], e['context']): e for e in res['anchor_inventory']['entries']}
+        self.assertIn(('WAIT', '-'), inv_branches)
+        self.assertFalse(inv_branches[('WAIT', '-')]['script_present'])
+
+    def test_class_sweep_script_missing_checked_against_expected_union_production_union_roster(self):
+        """Even if a template is omitted from production, being in expected/roster without a script still
+        refuses REFUSE_SCRIPT_MISSING."""
+        full_b = _subset_branches_mod(('PRESSURE_FOE_HOLDER', 'WAIT'))
+        frozen_reg = {'census_identity_sha256': (self.census.get('identity') or {}).get('sha256'), 'absent': full_b.absent_inventory(self.census)}
+        impossible = G.load_impossible()
+        _, _, full_reach, _ = R.production_population_obligations(self.census, full_b, G.IMPOSSIBLE_PREDICATES, impossible['by_name'])
+        full_expected = {'assignments': list(full_reach), 'impossible': [], 'absent': [], 'absence_reopened': {}, 'refusals': []}
+        prod_without_wait = _subset_branches_mod(('PRESSURE_FOE_HOLDER',))
+        orig = S.SCRIPTS['PRESSURE_FOE_HOLDER']
+        only_holder_scripts = {
+            'PRESSURE_FOE_HOLDER': S.Script(
+                orig.name, orig.family, dict(orig.roles), orig.move_holder, orig.move,
+                lambda r: [],
+                lambda r: [S.run('OURS'), S.pay('OURS', ctx='pressure'), S.NOREQ, S.faint('OURS'), S.req()],
+                ctx=orig.ctx,
+            ),
+        }
+        res = _run_synthetic_guard(
+            self.census,
+            active_branches=('PRESSURE_FOE_HOLDER', 'WAIT'),
+            branches_override=prod_without_wait,
+            registration_override=frozen_reg,
+            expected_override=full_expected,
+            scripts_override=only_holder_scripts,
+        )
+        doc = res['doc']
+        self.assertEqual(res['code'], G.REFUSE)
+        self.assertIn('REFUSE_SCRIPT_MISSING', doc['refusals'])
+        self.assertIn('WAIT', doc['scripts_missing'])
+        self.assertIn('REFUSE_ADAPTER_KEYSET_MISSING', doc['refusals'])
 
 
 @unittest.skipUnless(
@@ -812,7 +921,7 @@ class RealSimulatorReconciliationTests(unittest.TestCase):
         cls.root = Path(os.environ['POKEZERO_ENGINE_SHOWDOWN_ROOT'])
         cls.node = SIM.node_identity()
         cls.catalog = mod.census_catalog(cls.census)
-        cls.head_readers = mod.head_readers(cls.catalog, cls.census)
+        cls.head_readers = mod.head_readers(cls.census)
         cls.maximum_pp = lambda k: cls.catalog.top.get(k, 0)
         cls.sim_cache: dict[str, dict] = {}
 
@@ -842,7 +951,7 @@ class RealSimulatorReconciliationTests(unittest.TestCase):
 
     def _run_real(self, *, names=('PRESSURE_FOE_HOLDER',), fixed=(), simulate=None, wrap_receipts=None):
         b_mod = _subset_branches_mod(names, fixed_names=fixed)
-        reg = {'census_identity_sha256': self.census['identity']['sha256'], 'absent': b_mod.absent_inventory(self.census)}
+        reg = {'census_identity_sha256': (self.census.get('identity') or {}).get('sha256'), 'absent': b_mod.absent_inventory(self.census)}
         scripts = {
             b_mod.template_name(b, ctx): S.SCRIPTS[b_mod.template_name(b, ctx)]
             for b in b_mod.BRANCHES if b.name in set(names) for ctx in b.contexts
