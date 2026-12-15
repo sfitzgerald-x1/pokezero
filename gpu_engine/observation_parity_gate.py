@@ -3391,8 +3391,9 @@ def main(argv=None):
                         if shard is not None:
                             replay_out.write(json.dumps(dict(unit=f'pair:{pair}', **shard), sort_keys=True) + '\n')
                             replay_out.flush()
-                        write_unit_v2(units_out, f'pair:{pair}', 'a2_bridge', pair_row, rows, shard,
-                                      seeds=[BAND_LO + 2 * pair, BAND_LO + 2 * pair + 1])
+                        # constructor_seeds: the pool's ACTUAL seeds are bound by the registration check (not
+                        # copied from the address law); None until then.
+                        write_unit_v2(units_out, f'pair:{pair}', 'a2_bridge', pair_row, rows, shard)
                         units_out.flush()
                         summary.update(pair_row['counts'])
                         run_removed.update(pair_row['removed_line_kinds'])

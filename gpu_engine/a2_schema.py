@@ -169,7 +169,9 @@ SPECS = {
     'unit': {
         'schema': ('enum', ('pokezero.a2.unit.v2',)), 'exec_id': 'str', 'route': ('enum', ROUTES), 'unit': 'str',
         'unit_kind': 'str', 'status': 'str', 'request_steps': 'nat', 'mismatch_step': ('opt', 'nat'),
-        'mismatch_phase': ('opt', 'str'), 'address': ('opt', 'str'), 'constructor_seeds': ('opt', ('list', 'int')),
+        'mismatch_phase': ('opt', 'str'),
+        'address': ('opt', {'team_ids': ('tuple', 'nat', 'nat'), 'constructor_seeds': ('tuple', 'nat', 'nat'),
+                            'simulator_seed': 'nat', 'action_rng': 'str', 'engine_key': ('tuple', 'nat', 'nat')}), 'constructor_seeds': ('opt', ('list', 'int')),
         'comparison_digest': ('opt', 'sha256'), 'harness_error': ('opt', 'str'), 'shard': ('opt', 'str'),
         'shard_sha256': ('opt', 'sha256'), 'rows': 'nat', 'boundaries': 'nat',
     },
