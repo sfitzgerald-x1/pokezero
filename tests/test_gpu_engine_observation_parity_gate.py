@@ -565,23 +565,39 @@ class TrainerBridgeArgsTests(unittest.TestCase):
 
     def record(self, argv, **init):
         import hashlib, json
-        return dict(argv_sha256=hashlib.sha256(json.dumps(argv, separators=(',', ':')).encode()).hexdigest(),
-                    init_kwargs=dict(dict(lanes=2048, calc_gate=4, skip_dead_actors=True), **init),
-                    emit_frames=False, donate=True)
+        return dict(
+            argv=list(argv),
+            argv_sha256=hashlib.sha256(json.dumps(argv, separators=(',', ':')).encode()).hexdigest(),
+            shard=dict(rank=0, world=4),
+            init_kwargs=dict(dict(lanes=2048, calc_gate=4, skip_dead_actors=True,
+                                  max_requests=4096, rows_per_game=256,
+                                  layout_counts=[1000.0, 250.0, 250.0]), **init),
+            init_positional=5,
+            init_array_sha256=['a' * 64, 'b' * 64],
+            roster=dict(games=5000, groups=65, actors=['actor0']),
+            levels=[2048, 512, 128],
+            emit_frames=False,
+            donate=True,
+            chunk_steps=8,
+            tree_sha256=['c' * 64],
+        )
 
     def test_matching_record_passes_and_any_difference_fails(self):
         from gpu_engine import a2_trainer_bridge as B
         argv = ['--lanes', '2048', '--v5-calc-live-gate', '4', '--collector-skip-dead-actors']
-        self.assertTrue(B.check_args(self.record(argv), argv))
+        trainer_rec = self.record(argv)
+        self.assertTrue(B.check_args(self.record(argv), argv, trainer_rec))
         with self.assertRaises(ValueError):
-            B.check_args(self.record(argv, lanes=1024), argv)
+            B.check_args(self.record(argv), argv)
         with self.assertRaises(ValueError):
-            B.check_args(self.record(argv, calc_gate=2), argv)
+            B.check_args(self.record(argv, lanes=1024), argv, trainer_rec)
         with self.assertRaises(ValueError):
-            B.check_args(self.record(argv), argv + ['--loop-telemetry'])
+            B.check_args(self.record(argv, calc_gate=2), argv, trainer_rec)
+        with self.assertRaises(ValueError):
+            B.check_args(self.record(argv), argv + ['--loop-telemetry'], trainer_rec)
         bad = self.record(argv); bad['emit_frames'] = True
         with self.assertRaises(ValueError):
-            B.check_args(bad, argv)
+            B.check_args(bad, argv, trainer_rec)
 
 
 class RosterTests(unittest.TestCase):
