@@ -30,6 +30,8 @@ def rust_fold_available() -> bool:
     """True when the installed pokezero_search wheel carries the fold port."""
 
     try:
+        from pokezero.search_world import require_undeclared_environment  # the crate's world only
+        require_undeclared_environment('scripts/golden_fold_backends.py')
         import pokezero_search
     except (ImportError, OSError):  # pragma: no cover - environment guard
         return False
@@ -42,6 +44,8 @@ class RustFoldBackend:
     name = "rust"
 
     def __init__(self) -> None:
+        from pokezero.search_world import require_undeclared_environment  # the crate's world only
+        require_undeclared_environment('scripts/golden_fold_backends.py')
         import pokezero_search
 
         if not hasattr(pokezero_search, "FoldState"):

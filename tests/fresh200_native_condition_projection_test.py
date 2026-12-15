@@ -2,7 +2,7 @@ from copy import deepcopy
 from dataclasses import replace
 import unittest
 
-from gpu_engine.fresh200_native_conditions import CONDITION_FIELDS, project_conditions, project_trapped
+from gpu_engine.fresh200_native_conditions import CONDITION_FIELDS, project_attract_sources, project_conditions, project_trapped
 from gpu_engine.fresh200_native_ledger import Frame, NativeHistory
 from gpu_engine.fresh200_native_material import project_material
 from fresh200_native_material_test import material_input
@@ -93,6 +93,25 @@ class NativeConditionTest(unittest.TestCase):
         result = project_conditions(boundary, **inputs)
         self.assertEqual(result['partial_trap_source'][0, 0, 2], 1)
         self.assertEqual(result['partial_trap_counter'][0, 0, 2], 2)
+
+    def test_attract_source_keeps_the_recorded_original_slot(self):
+        boundary, members, inputs = conditions_input()
+        species = inputs['original_species']
+        neutral = project_attract_sources(boundary, original_species=species)
+        self.assertEqual((neutral.shape, neutral.dtype.name, neutral.tolist()), ((1, 2, 6), 'int32', [[[-1]*6]*2]))
+        # The recorded source need not be the current opposing active (a replacement request after an entry-hazard
+        # knock-out): the literal original slot is kept, never the active.
+        target = boundary.snapshot['battle']['sides'][1]['pokemon'][0]
+        target['volatiles']['attract'] = dict(source='[Pokemon:p1c]')
+        cache = members[1]['pokemon'][0]['fields']
+        cache['volatiles']['fields'].append(['attract', dict(object=520, fields=[])])
+        result = project_attract_sources(boundary, original_species=species)
+        expected = [[[-1]*6, [2, -1, -1, -1, -1, -1]]]
+        self.assertEqual(result.tolist(), expected)
+        self.assertEqual(int(project_conditions(boundary, **inputs)['volatile'][0, 1, 0]) & 128, 128)
+        target['volatiles']['attract']['source'] = '[Pokemon:p2b]'
+        with self.assertRaisesRegex(ValueError, 'same-side source'):
+            project_attract_sources(boundary, original_species=species)
 
 
 class NativeChoiceAndTrapTest(unittest.TestCase):

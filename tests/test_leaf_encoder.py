@@ -56,6 +56,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 COMMITTED_SAMPLE_DIR = Path(__file__).parent / "data" / "golden_corpus_sample_v3"
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 
+from pokezero import replay_rules as _rr  # poke-engine / pokezero_search tests are April (champion) by construction
 from pokezero.golden_corpus import (  # noqa: E402
     GOLDEN_ARRAY_FIELDS,
     GOLDEN_CORPUS_SCHEMA_VERSION,
@@ -192,6 +193,7 @@ class LeafRootParityCommittedSampleTest(unittest.TestCase):
                     dex=dex,
                     approximate_sleep_turns=True,
                     approximate_substitute_health=True,
+                    simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
                 )
                 state = build_poke_engine_state(world.spec)
             except EngineWorldUnsupported:
@@ -250,6 +252,7 @@ class LeafRootParityCommittedSampleTest(unittest.TestCase):
                 dex=dex,
                 approximate_sleep_turns=True,
                 approximate_substitute_health=True,
+                simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
             )
             state = build_poke_engine_state(world.spec)
             context = json.dumps(

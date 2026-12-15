@@ -99,6 +99,26 @@ class ActivationStreamTests(unittest.TestCase):
                         public_wire.project_line(host,bad,**self.f.e.wire_kwargs(self.f.catalog))
                 self.assertEqual(host.live,next_host.live)
 
+    def test_april_and_december_attract_cleanup_transcripts_after_an_entrant_spikes_ko(self):
+        """The raw actor's public fold on both simulator revisions' transcripts of the same play: Absol is infatuated by
+        Nick; Nick switches to Gardevoir, which faints to Spikes; Nick returns. f76228a1 runs an Update after the
+        switch action and ends the relation there (its silent |-end|); 24c80eef runs none before the replacement
+        request, so Absol is still infatuated when Nick returns (its next |-activate| shows it). The device fold must
+        match the Python reference on each transcript at every boundary: the public relation follows the protocol
+        lines, with no engine state, so the actor-only path is revision-neutral by construction."""
+        start=[*self.f.public.prefix,'|turn|1','|-sidestart|p1: p1|Spikes','|-start|p2a: Absol|Attract','|upkeep','|turn|2',
+            '|switch|p1a: Gardevoir|Gardevoir, L80|100/100']
+        tail=['|-damage|p1a: Gardevoir|0 fnt|[from] Spikes','|faint|p1a: Gardevoir','|',
+            '|switch|p1a: Nick|Snorlax, L80|100/100']
+        april=start+['|-end|p2a: Absol|Attract|[silent]']+tail+['|turn|3','|move|p2a: Absol|Struggle|p1a: Nick']
+        december=start+tail+['|turn|3','|-activate|p2a: Absol|move: Attract|[of] p1a: Nick','|cant|p2a: Absol|Attract']
+        for label,lines in (('f76228a1',april),('24c80eef',december)):
+            for owner in (0,1):
+                with self.subTest(revision=label,owner=owner):
+                    for cut in range(len(self.f.public.prefix)+1,len(lines)+1):
+                        state,_=self.consume(lines[:cut],owner)
+                        self.source(state,lines[:cut],owner)
+
     def test_struggle_announcement_does_not_synthesize_move_or_pp(self):
         from gpu_engine import public_wire,public_inputs
         for owner in (0,1):

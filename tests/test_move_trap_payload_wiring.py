@@ -59,6 +59,7 @@ from __future__ import annotations
 
 import unittest
 
+from pokezero import replay_rules as _rr  # poke-engine / pokezero_search tests are April (champion) by construction
 from pokezero.engine_world import EngineWorldUnsupported, battle_spec_from_payload
 from pokezero.showdown import parse_showdown_replay
 
@@ -178,7 +179,7 @@ class MoveTrapReachesTheWorldBuilderTest(unittest.TestCase):
     def test_the_parsers_move_trap_reaches_the_built_world(self) -> None:
         payload = self._spliced_payload(*_MEAN_LOOK)
         with _move_trap_support(lambda engine=None: None):
-            world = battle_spec_from_payload(payload, _override(), dex=self.dex)
+            world = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertIn(
             "trapped",
             world.spec.side_one.volatile_statuses,
@@ -191,7 +192,7 @@ class MoveTrapReachesTheWorldBuilderTest(unittest.TestCase):
 
         payload = self._spliced_payload(*_MEAN_LOOK)
         with _move_trap_support(lambda engine=None: None):
-            battle_spec_from_payload(payload, _override(), dex=self.dex)
+            battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
 
     def test_an_untrapped_transcript_still_fails_closed(self) -> None:
         """The control, and the reason the test above is not vacuous.
@@ -204,7 +205,7 @@ class MoveTrapReachesTheWorldBuilderTest(unittest.TestCase):
         payload = self._spliced_payload()
         with _move_trap_support(lambda engine=None: None):
             with self.assertRaises(EngineWorldUnsupported) as caught:
-                battle_spec_from_payload(payload, _override(), dex=self.dex)
+                battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertEqual(caught.exception.reason, "self_request_state_unsupported")
 
     def test_both_baton_pass_directions_are_the_known_hole_and_still_read_false(self) -> None:
@@ -314,7 +315,7 @@ class MoveTrapReachesTheWorldBuilderTest(unittest.TestCase):
         )
         payload["selfActiveRequestState"] = {}
         with _move_trap_support(lambda engine=None: None):
-            world = battle_spec_from_payload(payload, _override(), dex=self.dex)
+            world = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertIn("trapped", world.spec.side_two.volatile_statuses)
         self.assertNotIn("trapped", world.spec.side_one.volatile_statuses)
 
@@ -331,7 +332,7 @@ class MoveTrapPayloadConsumerTest(unittest.TestCase):
         payload = _payload(self.dex)
         payload["sides"]["p1"]["meanlookTrap"] = False
         with _move_trap_support(lambda engine=None: None):
-            world = battle_spec_from_payload(payload, _override(), dex=self.dex)
+            world = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertNotIn("trapped", world.spec.side_one.volatile_statuses)
 
     def test_the_key_takes_the_same_wheel_gate_a_payload_volatile_takes(self) -> None:
@@ -351,14 +352,14 @@ class MoveTrapPayloadConsumerTest(unittest.TestCase):
         payload["sides"]["p1"]["meanlookTrap"] = True
         with _move_trap_support(_stale):
             with self.assertRaises(PokeEngineMoveTrapUnsupportedError):
-                battle_spec_from_payload(payload, _override(), dex=self.dex)
+                battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
 
     def test_a_payload_without_the_key_is_unchanged(self) -> None:
         """Strictly additive: an older cached payload builds exactly as before."""
 
         payload = _payload(self.dex)
         self.assertNotIn("meanlookTrap", payload["sides"]["p1"])
-        world = battle_spec_from_payload(payload, _override(), dex=self.dex)
+        world = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertNotIn("trapped", world.spec.side_one.volatile_statuses)
 
 

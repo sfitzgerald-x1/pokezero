@@ -159,7 +159,8 @@ class ProtocolConstructor:
                         deadline=new_joint_deadline()
                         from pokezero.joint_serving import JointSession
                         if self.joint_session is None:
-                            self.joint_session=JointSession(self.source.original,producer=self.team_producer,deadline=deadline)
+                            self.joint_session=JointSession(self.source.original,producer=self.team_producer,deadline=deadline,
+                                simulator_revision=public.context.public_materialization_state.belief_engine.simulator_revision)
                         joint_seed=int.from_bytes(hashlib.sha256(json.dumps(('joint-v1',self.seed,request['battle_id'],
                             request['owner'],protocol.game_lines_sha256(lines)),separators=(',',':')).encode()).digest()[:8],'big')
                         joint_plan=self.joint_session.prepare(public.context,lines,dex=self.catalog.dex,seed=joint_seed,count=self.count,

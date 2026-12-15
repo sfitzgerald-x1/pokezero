@@ -1,7 +1,7 @@
 {
   "schema": "pokezero.effect_probe.scenario.v1",
   "move": "pin_n14_df_faster_trace_spikes_ko",
-  "pin_cause": "spikes_ko_simultaneous_replacement",
+  "pin_cause": "faster_entrant_ability_on_replacement",
   "note": "Double faint with 3-layer Spikes on P2: faster P1 Gardevoir (Trace) survives while slower P2 8-HP Pineco (Sturdy) faints to Spikes; 24c80eef suspends Gardevoir runSwitch until P2 replaces with Snorlax (Immunity), so Trace copies Immunity (24 cases; require_fields includes transform to check ability directly).",
   "teams": [
     [

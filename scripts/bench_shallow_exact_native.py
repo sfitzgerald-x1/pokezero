@@ -98,6 +98,8 @@ def worker(args):
     # The owner supplies this at process creation, before importing native code.
     if os.environ.get("POKEZERO_ENUMERATE_ROLLS") != "1":
         raise RuntimeError("missing fresh-process exact-roll setting")
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/bench_shallow_exact_native.py')
     import pokezero_search as native
     from pokezero.shallow_exact import exact_depth_two
     from pokezero.shallow_exact_native import NativeExactBackend, NativePosition, validate_encoder_frame

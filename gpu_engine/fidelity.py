@@ -10,6 +10,7 @@ import io
 import json
 from pathlib import Path
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -179,10 +180,25 @@ def native_view(snapshot,original,vocab):
     return battle,parties,active
 
 
-def compare(state,snapshot,original,vocab,*,initial=False,full_state=False):
+def _attract_source(battle,original,side,relation):
+    """The attract condition's effectState.source as the opposing side's original party index (-1 without one)."""
+    if not relation:return -1
+    reference=relation.get('source') if isinstance(relation,dict) else None
+    match=re.fullmatch(r'\[Pokemon:p([12])([a-f])\]',reference) if isinstance(reference,str) else None
+    if match is None:return 'UNRESOLVED'
+    owner=int(match[1])-1;current=ord(match[2])-ord('a')
+    if owner!=1-side:return 'SAME_SIDE'
+    rows=battle['sides'][owner]['pokemon']
+    return original[owner].index(toid(rows[current]['set']['species']))
+
+
+def compare(state,snapshot,original,vocab,*,initial=False,full_state=False,checked=None):
+    """Differences between the reference and the tensor state. ``checked``, when a list, receives the name of
+    every field this call compared (whether or not it differed); the comparison itself is unchanged."""
     battle,parties,active=native_view(snapshot,original,vocab)
     differences=[]
     def check(field,native,gpu):
+        if checked is not None:checked.append(field)
         if native!=gpu:differences.append(dict(field=field,showdown=native,gpu=gpu))
     check('active_party_indices',active,np.asarray(state.active)[0].tolist())
     if initial or full_state:
@@ -196,6 +212,12 @@ def compare(state,snapshot,original,vocab,*,initial=False,full_state=False):
             if int(state.gender[0,side,slot])>=0:
                 check(prefix+'gender',{'':0,'N':0,'M':1,'F':2}[mon.get('gender','')],int(state.gender[0,side,slot]))
             check(prefix+'attract','attract' in mon.get('volatiles',{}),bool(int(state.volatile[0,side,slot])&128))
+            if hasattr(state,'attract_source'):
+                # The relation's recorded source, mapped from the simulator's own reference ([Pokemon:pNx], x its
+                # current position) to the opposing original party index; -1 without the relation.
+                relation=mon.get('volatiles',{}).get('attract')
+                check(prefix+'attract_source',_attract_source(battle,original,side,relation),
+                    int(state.attract_source[0,side,slot]))
             # Showdown serializes a KO as status="fnt"; the tensor keeps
             # major status separate from HP/faint. Compare major status only
             # while either representation is alive, retaining independent KO
@@ -366,7 +388,10 @@ def run_one_game(state,packed_p1,packed_p2,metadata,showdown,node,format_id,adva
             snapshot=env.snapshot()
             if step_observer is not None:
                 step_observer.on_initial(game,snapshot,initial_events,original,metadata['vocabulary'])
-            diff=compare(state,snapshot,original,metadata['vocabulary'],initial=True,full_state=full_state)
+            checked=[]
+            diff=compare(state,snapshot,original,metadata['vocabulary'],initial=True,full_state=full_state,checked=checked)
+            compared=getattr(step_observer,'on_compared',None)
+            if compared is not None:compared(game,-1,state,None,initial_events,checked)
             if any(e['kind']=='INITIAL_RANDOM' for e in initial_events):
                 row.update(status='UNRESOLVED_INITIAL_CHANCE',first_divergence=diff or None)
                 if compact:row['initial_chance_audit']=initial_events
@@ -429,7 +454,10 @@ def run_one_game(state,packed_p1,packed_p2,metadata,showdown,node,format_id,adva
                     prev_log_len=len(full_log)
                     if step_observer is not None:
                         step_observer.on_step(game,index,pre_snapshot,snapshot,step_log,native,events,original,metadata['vocabulary'])
-                    diff=compare(state,snapshot,original,metadata['vocabulary'],full_state=full_state)
+                    checked=[]
+                    diff=compare(state,snapshot,original,metadata['vocabulary'],full_state=full_state,checked=checked)
+                    compared=getattr(step_observer,'on_compared',None)
+                    if compared is not None:compared(game,index,state,maps,events,checked)
                     if not compact:
                         row['post_boundary']=boundary_projection(state,snapshot,original,metadata['vocabulary'])
                         row['native_log_tail']=full_log[-80:]
@@ -515,7 +543,7 @@ def run(pool_path,expected_sha,showdown,node,out,format_id=SLEEP_CLAUSE_FORMAT,*
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--team-pool',required=True)
-    p.add_argument('--expected-pool-sha',default=None);p.add_argument('--showdown-root',required=True)
+    p.add_argument('--expected-pool-sha',required=True,help='sha256 of --team-pool; the pool is refused when it differs');p.add_argument('--showdown-root',required=True)
     p.add_argument('--node',default='node');p.add_argument('--out',required=True)
     p.add_argument('--format',default=SLEEP_CLAUSE_FORMAT,choices=sorted(FORMATS),
         help='comparator battle format (default: Sleep Clause Mod)')

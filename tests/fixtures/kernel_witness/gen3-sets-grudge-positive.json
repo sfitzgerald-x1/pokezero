@@ -1,0 +1,22 @@
+{
+ "banette": {
+  "level": 86,
+  "sets": [
+   {
+    "role": "Grudge Control",
+    "movepool": ["Grudge", "Shadow Ball", "Will-O-Wisp", "Destiny Bond"],
+    "abilities": ["Insomnia"]
+   }
+  ]
+ },
+ "snorlax": {
+  "level": 74,
+  "sets": [
+   {
+    "role": "Bulky Attacker",
+    "movepool": ["Body Slam", "Curse", "Rest", "Sleep Talk"],
+    "abilities": ["Immunity"]
+   }
+  ]
+ }
+}

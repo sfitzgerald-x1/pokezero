@@ -123,7 +123,8 @@ class SavedSourcePlayerProjector:
         _require(showdown_revision == PINNED_SHOWDOWN_REVISION, 'pinned emission source required')
         self.battle_id = battle_id
         self._parser = _ReplayParser(battle_id, complete_prefix=True,
-                                     hp_visibility={'p1': 'exact', 'p2': 'exact'})
+                                     hp_visibility={'p1': 'exact', 'p2': 'exact'},
+                                     simulator_revision=showdown_revision)
         self._setup: dict[str, str] = {}
         self._rules: set[str] = set()
         self._team_sizes: set[str] = set()
@@ -329,7 +330,8 @@ def new_player_reference_environments(config: Any, *, battle_id: str) -> dict[st
                  'fresh offline reference environment required')
         env._battle_id = battle_id
         env._parser = _ReplayParser(battle_id, complete_prefix=True,
-            hp_visibility={seat: 'exact', 'p2' if seat == 'p1' else 'p1': 'percentage'})
+            hp_visibility={seat: 'exact', 'p2' if seat == 'p1' else 'p1': 'percentage'},
+            simulator_revision=env._simulator_revision)
         env._player_projection_seat = seat
         env._player_projection_next = 0
         env._player_projection_failed = False

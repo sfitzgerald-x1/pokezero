@@ -188,7 +188,8 @@ class Reference:
     def _parser(self):
         from .showdown import _ReplayParser
         return _ReplayParser(battle_id='reference', complete_prefix=True,
-                             hp_visibility={self.owner: 'exact', self.foe: 'percentage'})
+                             hp_visibility={self.owner: 'exact', self.foe: 'percentage'},
+                             simulator_revision=self.simulator_revision)
 
     def _hit_line(self, lines, strike) -> int:
         """The strike's damage line (the moment of the hit): the event-time state is the state after every earlier line."""

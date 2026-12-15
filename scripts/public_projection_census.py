@@ -448,12 +448,14 @@ class RenderArm:
         every: int,
         records_by_key: dict[tuple[str, int], Any],
         render_forcing: Any = None,
+        showdown_root: Path | str | None = None,
     ) -> None:
         self._set_source = set_source
         self._dex = dex
         self.every = max(0, int(every))
         self.records_by_key = records_by_key
         self._render_forcing = render_forcing
+        self._showdown_root = showdown_root
         self._forced_module: Any = None
         self.counts: Counter[str] = Counter()
         self.errors: list[str] = []
@@ -590,10 +592,17 @@ class RenderArm:
         from pokezero.public_projection import render_projection_mismatch
 
         if self._render_forcing is not None and self._forced_module is None:
+            from pokezero.search_world import require_undeclared_environment  # the crate's world only
+            require_undeclared_environment(
+                'scripts/public_projection_census.py',
+                showdown_root=self._showdown_root,
+                set_source=self._set_source,
+            )
             import pokezero_search  # noqa: PLC0415
 
             self._forced_module = self._render_forcing(pokezero_search)
 
+        from pokezero.search_world import DeclaredWorldSearchRefused
         try:
             mismatches, diagnostics = render_projection_mismatch(
                 module=self._forced_module,
@@ -605,7 +614,10 @@ class RenderArm:
                 observed_lines=step_lines,
                 pre_features=pending["pre_features"],
                 pre_summary=pending["pre_summary"],
+                showdown_root=self._showdown_root,
             )
+        except DeclaredWorldSearchRefused:
+            raise
         except Exception as error:  # noqa: BLE001
             self.counts[f"error:{type(error).__name__}"] += 1
             self.errors.append(f"{battle}: {type(error).__name__}: {error}")
@@ -712,6 +724,8 @@ def run_shard(args: argparse.Namespace) -> int:
             "'silence is not success' failure this oracle exists to prevent."
         )
 
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/public_projection_census.py', showdown_root=args.showdown_root)
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8")) if args.plan else None
     dex = load_showdown_dex_cached(args.showdown_root)
     set_source = load_gen3_randbat_source_cached(args.showdown_root)
@@ -779,6 +793,7 @@ def run_shard(args: argparse.Namespace) -> int:
         every=args.render_every,
         records_by_key=records_by_key,
         render_forcing=resolve_render_forcing(args.force_render),
+        showdown_root=args.showdown_root,
     )
 
     class _Seat:

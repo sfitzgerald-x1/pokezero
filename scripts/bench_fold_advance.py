@@ -118,6 +118,8 @@ def main(argv: list[str] | None = None) -> int:
     report_line("python advance()", python_seconds, boundaries)
 
     try:
+        from pokezero.search_world import require_undeclared_environment  # the crate's world only
+        require_undeclared_environment('scripts/bench_fold_advance.py')
         import pokezero_search
     except (ImportError, OSError):  # pragma: no cover - environment guard
         print("pokezero_search not importable; rust measurements skipped.")

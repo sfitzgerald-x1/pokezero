@@ -10,6 +10,7 @@ from unittest.mock import patch
 from pokezero.poke_engine_adapter import (
     BattleSpec, MoveSpec, PokemonSpec, SideSpec, build_poke_engine_state,
 )
+from pokezero import replay_rules as rr
 from pokezero.engine_world import pending_baton_opponent_action, battle_spec_from_payload, world_battle_spec, EngineWorldUnsupported
 import test_engine_world as engine_world_fixtures
 import random
@@ -63,7 +64,11 @@ class PublicCommitmentChronologyTests(unittest.TestCase):
         fixture.setUp()
         payload = fixture._bp_payload()
         payload['pendingBatonPassOpponentAction']['state'] = 'ALREADY_CONSUMED'
-        world = battle_spec_from_payload(payload, engine_world_fixtures._override(), dex=fixture.dex)
+        # poke-engine Baton Pass world is April (champion) by construction.
+        world = battle_spec_from_payload(
+            payload, engine_world_fixtures._override(), dex=fixture.dex,
+            simulator_revision=rr.CHAMPION_REVISION, replay_rules=rr.described_rules(rr.CHAMPION_REVISION),
+        )
         self.assertFalse(world.spec.side_two.slow_uturn_move)
         self.assertEqual(world.spec.side_two.switch_out_move_second_saved_move, '')
         for proof in (None, {}, {'state': []},
@@ -71,15 +76,23 @@ class PublicCommitmentChronologyTests(unittest.TestCase):
                 {'turn': 7, 'passer': 'p2', 'opponent': 'p1', 'state': 'PENDING'}):
             payload['pendingBatonPassOpponentAction'] = proof
             with self.subTest(proof=proof), self.assertRaises(EngineWorldUnsupported):
-                battle_spec_from_payload(payload, engine_world_fixtures._override(), dex=fixture.dex, rng=random.Random(7))
+                battle_spec_from_payload(
+                    payload, engine_world_fixtures._override(), dex=fixture.dex, rng=random.Random(7),
+                    simulator_revision=rr.CHAMPION_REVISION, replay_rules=rr.described_rules(rr.CHAMPION_REVISION),
+                )
 
     def test_world_constructor_binds_public_chronology_without_private_queue_access(self):
         fixture = engine_world_fixtures.BatonPassBoundaryTests()
         fixture.setUp()
         payload = fixture._bp_payload()
         payload.pop('pendingBatonPassOpponentAction')
-        state = SimpleNamespace(player_id='p1', replay=SimpleNamespace(public_lines=(
-            '|turn|7', '|cant|p2a: Snorlax|par', '|move|p1a: Swampert|Baton Pass|p1a: Swampert')))
+        # poke-engine Baton Pass world is April (champion) by construction.
+        state = SimpleNamespace(
+            player_id='p1',
+            replay=SimpleNamespace(public_lines=(
+                '|turn|7', '|cant|p2a: Snorlax|par', '|move|p1a: Swampert|Baton Pass|p1a: Swampert')),
+            belief_engine=SimpleNamespace(simulator_revision=rr.CHAMPION_REVISION),
+        )
         with patch('pokezero.local_showdown._public_materialization_payload', return_value=payload):
             world = world_battle_spec(state, engine_world_fixtures._override(), dex=fixture.dex)
         self.assertFalse(world.spec.side_two.slow_uturn_move)
