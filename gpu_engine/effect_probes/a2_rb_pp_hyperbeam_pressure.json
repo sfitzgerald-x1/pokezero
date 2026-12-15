@@ -6,12 +6,13 @@
   [
    {
     "species": "Sunflora",
+    "variant_id": "sunflora-2-variant-5",
     "level": 99,
     "ability": "Chlorophyll",
     "item": "Leftovers",
     "moves": [
-     "solarbeam",
      "hiddenpowerfire",
+     "solarbeam",
      "sunnyday",
      "synthesis"
     ],
@@ -34,13 +35,14 @@
    },
    {
     "species": "Slaking",
+    "variant_id": "slaking-1-variant-1",
     "level": 78,
     "ability": "Truant",
     "item": "Choice Band",
     "moves": [
-     "hyperbeam",
      "doubleedge",
      "earthquake",
+     "hyperbeam",
      "shadowball"
     ],
     "evs": {
@@ -356,19 +358,19 @@
  ],
  "script": [
   [
-   "move 2",
+   "move 1",
    "move 4"
   ],
   [
-   "move 2",
-   "move 1"
-  ],
-  [
-   "move 2",
+   "move 1",
    "move 1"
   ],
   [
    "move 1",
+   "move 1"
+  ],
+  [
+   "move 2",
    "move 1"
   ],
   [
@@ -376,11 +378,11 @@
    ""
   ],
   [
-   "move 1",
+   "move 3",
    "move 3"
   ],
   [
-   "move 1",
+   "move 3",
    "move 3"
   ],
   [

@@ -6,14 +6,15 @@
   [
    {
     "species": "Deoxys",
+    "variant_id": "deoxys-1-variant-2",
     "level": 71,
     "ability": "Pressure",
     "item": "White Herb",
     "moves": [
-     "superpower",
      "icebeam",
+     "psychoboost",
      "shadowball",
-     "psychoboost"
+     "superpower"
     ],
     "evs": {
      "hp": 85,
@@ -210,14 +211,15 @@
    },
    {
     "species": "Absol",
+    "variant_id": "absol-1-variant-1",
     "level": 87,
     "ability": "Pressure",
     "item": "Salac Berry",
     "moves": [
-     "swordsdance",
      "doubleedge",
      "hiddenpowerfighting",
-     "shadowball"
+     "shadowball",
+     "swordsdance"
     ],
     "evs": {
      "hp": 85,
@@ -238,14 +240,15 @@
    },
    {
     "species": "Skarmory",
+    "variant_id": "skarmory-2-variant-2",
     "level": 71,
     "ability": "Keen Eye",
     "item": "Leftovers",
     "moves": [
-     "whirlwind",
      "drillpeck",
      "spikes",
-     "toxic"
+     "toxic",
+     "whirlwind"
     ],
     "evs": {
      "hp": 85,
@@ -266,12 +269,13 @@
    },
    {
     "species": "Zapdos",
+    "variant_id": "zapdos-3-variant-9",
     "level": 73,
     "ability": "Pressure",
     "item": "Leftovers",
     "moves": [
-     "rest",
      "hiddenpowerice",
+     "rest",
      "sleeptalk",
      "thunderbolt"
     ],
@@ -354,6 +358,34 @@
  ],
  "script": [
   [
+   "move 4",
+   "move 1"
+  ],
+  [
+   "move 4",
+   "move 1"
+  ],
+  [
+   "move 4",
+   "move 1"
+  ],
+  [
+   "move 4",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
    "move 1",
    "move 1"
   ],
@@ -370,35 +402,7 @@
    "move 1"
   ],
   [
-   "move 2",
-   "move 1"
-  ],
-  [
-   "move 2",
-   "move 1"
-  ],
-  [
-   "move 2",
-   "move 1"
-  ],
-  [
-   "move 2",
-   "move 1"
-  ],
-  [
-   "move 2",
-   "move 1"
-  ],
-  [
-   "move 2",
-   "move 1"
-  ],
-  [
-   "move 2",
-   "move 1"
-  ],
-  [
-   "move 2",
+   "move 1",
    "move 1"
   ],
   [
@@ -407,67 +411,67 @@
   ],
   [
    "move 3",
-   "move 1"
+   "move 2"
   ],
   [
    "move 3",
-   "move 1"
+   "move 2"
   ],
   [
    "move 3",
-   "move 1"
+   "move 2"
   ],
   [
    "move 3",
-   "move 1"
+   "move 2"
   ],
   [
    "move 3",
-   "move 1"
+   "move 2"
   ],
   [
    "move 3",
-   "move 1"
+   "move 2"
   ],
   [
    "move 3",
-   "move 1"
+   "move 2"
   ],
   [
    "move 3",
-   "move 1"
+   "move 2"
   ],
   [
    "move 3",
-   "move 1"
+   "move 2"
   ],
   [
    "move 3",
-   "move 1"
+   "move 2"
   ],
   [
    "move 3",
-   "move 1"
+   "move 2"
   ],
   [
-   "move 4",
+   "move 2",
    "switch 2"
   ],
   [
-   "move 4",
-   "move 1"
+   "move 2",
+   "move 4"
   ],
   [
-   "move 4",
-   "move 1"
+   "move 2",
+   "move 4"
   ],
   [
-   "move 4",
-   "move 1"
+   "move 2",
+   "move 4"
   ],
   [
    "move 1",
-   "move 1"
+   "move 4"
   ],
   [
    "move 1",
@@ -475,7 +479,7 @@
   ],
   [
    "move 1",
-   "move 1"
+   "move 4"
   ],
   [
    "switch 1",
@@ -483,7 +487,7 @@
   ],
   [
    "move 1",
-   "move 2"
+   "move 1"
   ]
  ],
  "axes": [],

@@ -6,6 +6,7 @@
   [
    {
     "species": "Exeggutor",
+    "variant_id": "exeggutor-1-variant-4",
     "level": 83,
     "ability": "Chlorophyll",
     "item": "Leftovers",
@@ -150,6 +151,7 @@
    },
    {
     "species": "Aipom",
+    "variant_id": "aipom-2-variant-7",
     "level": 93,
     "ability": "Pickup",
     "item": "Choice Band",

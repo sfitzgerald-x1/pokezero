@@ -35,13 +35,14 @@
    },
    {
     "species": "Exeggutor",
+    "variant_id": "exeggutor-3-variant-26",
     "level": 83,
     "ability": "Chlorophyll",
     "item": "Leftovers",
     "moves": [
-     "solarbeam",
      "hiddenpowerfire",
      "psychic",
+     "solarbeam",
      "sunnyday"
     ],
     "evs": {
@@ -63,12 +64,13 @@
    },
    {
     "species": "Sunflora",
+    "variant_id": "sunflora-2-variant-5",
     "level": 99,
     "ability": "Chlorophyll",
     "item": "Leftovers",
     "moves": [
-     "solarbeam",
      "hiddenpowerfire",
+     "solarbeam",
      "sunnyday",
      "synthesis"
     ],
@@ -364,7 +366,7 @@
    ""
   ],
   [
-   "move 1",
+   "move 3",
    "move 1"
   ],
   [
@@ -388,7 +390,7 @@
    "move 1"
   ],
   [
-   "move 1",
+   "move 2",
    "move 3"
   ],
   [

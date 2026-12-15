@@ -35,13 +35,14 @@
    },
    {
     "species": "Exeggutor",
+    "variant_id": "exeggutor-3-variant-26",
     "level": 83,
     "ability": "Chlorophyll",
     "item": "Leftovers",
     "moves": [
-     "solarbeam",
      "hiddenpowerfire",
      "psychic",
+     "solarbeam",
      "sunnyday"
     ],
     "evs": {
@@ -92,13 +93,14 @@
    },
    {
     "species": "Victreebel",
+    "variant_id": "victreebel-1-variant-1",
     "level": 85,
     "ability": "Chlorophyll",
     "item": "Leftovers",
     "moves": [
-     "solarbeam",
      "hiddenpowerfire",
      "sludgebomb",
+     "solarbeam",
      "sunnyday"
     ],
     "evs": {
@@ -364,7 +366,7 @@
    ""
   ],
   [
-   "move 1",
+   "move 3",
    "move 4"
   ],
   [
@@ -376,11 +378,11 @@
    "move 4"
   ],
   [
-   "move 1",
+   "move 3",
    "move 4"
   ],
   [
-   "move 1",
+   "move 3",
    "switch 2"
   ],
   [
@@ -396,7 +398,7 @@
    ""
   ],
   [
-   "move 1",
+   "move 3",
    "move 2"
   ],
   [
@@ -404,7 +406,7 @@
    "move 2"
   ],
   [
-   "move 1",
+   "move 3",
    "move 1"
   ],
   [
