@@ -119,6 +119,7 @@ def capture_l3(lane, policy_actions, chance):
     (out / 'signature.pkl').write_bytes(blob)
     lowered, statics = lower_pair(lane, lane.roster, signature)
     write(out, 'identity.json', dict(tree='L3', chance='taped' if chance is not None else 'untaped',
+                                     mechanics_guard_imported='gpu_engine.mechanics_guard' in sys.modules,
                                      signature_sha256=_sha(blob), statics=statics, functions=lowered,
                                      payload=payload_digests(lane.readers), files=file_digests(INSTRUMENTATION),
                                      jax=jax.__version__, backend=jax.default_backend(),
