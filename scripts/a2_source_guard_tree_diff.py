@@ -185,7 +185,8 @@ def decide(repo: str, candidate: str, frozen: str, policy: Mapping, executed: se
             refusals.append('REFUSE_CARRY_PR_IDENTITY')
             findings.append({'why': 'no forge-verified merge commit supplied for the named pull request'})
         elif (_git(repo, 'merge-base', '--is-ancestor', merge, frozen, check=False).returncode != 0
-                or f"#{pr['pull_request']} " not in _git(repo, 'log', '-1', '--format=%s', merge, check=False).stdout + ' '):
+                or not re.search(rf"(?:^|[\s(])#{pr['pull_request']}(?:[\s),:]|$)",
+                                 _git(repo, 'log', '-1', '--format=%s', merge, check=False).stdout.strip())):
             refusals.append('REFUSE_CARRY_PR_IDENTITY')
             findings.append({'why': 'pr_files merge commit is not an ancestor of frozen naming its pull request', 'commit': merge})
         if _HEX40.fullmatch(merge) and _git(repo, 'cat-file', '-t', merge, check=False).stdout.strip() == 'commit':

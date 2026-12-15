@@ -185,5 +185,28 @@ class CarryForwardTests(unittest.TestCase):
         self.assertIn('gpu_engine/a2_source_guard_carry_forward.json', R.MANDATORY_INPUTS)
 
 
+
+class ForgeMergeTests(unittest.TestCase):
+    """The trusted wrapper's forge step: only a merged pull request with a 40-hex merge commit yields a commit."""
+
+    def fake(self, stdout, returncode=0):
+        return lambda *a, **k: subprocess.CompletedProcess(a, returncode, stdout=stdout, stderr='')
+
+    def test_a_merged_pull_request_yields_its_merge_commit_and_the_response_digest(self):
+        import a2_source_guard_carry_forward_freeze as F
+        body = '{"number": 7, "state": "MERGED", "mergedAt": "2026-12-15T09:00:00Z", "mergeCommit": {"oid": "%s"}}' % ('a' * 40)
+        merge, evidence = F.forge_merge(7, run=self.fake(body))
+        self.assertEqual(merge, 'a' * 40)
+        self.assertEqual(len(evidence['response_sha256']), 64)
+
+    def test_an_open_wrong_or_failed_pull_request_yields_none(self):
+        import a2_source_guard_carry_forward_freeze as F
+        for body, rc in (('{"number": 7, "state": "OPEN", "mergedAt": null, "mergeCommit": null}', 0),
+                         ('{"number": 8, "state": "MERGED", "mergedAt": "t", "mergeCommit": {"oid": "%s"}}' % ('a' * 40), 0),
+                         ('', 1), ('not json', 0)):
+            with self.subTest(body=body):
+                self.assertIsNone(F.forge_merge(7, run=self.fake(body, rc))[0])
+
+
 if __name__ == '__main__':
     unittest.main()
