@@ -880,6 +880,13 @@ REVISION_INVARIANT_ROWS = (
     ('hazard_ko_source_cleanup', 'gpu_engine/phase_d_protocol_world.py'),
 )
 
+# Wire-fold rows whose witness may expect a named refusal at one revision instead of a value: exactly these, a
+# reviewed list. The two revisions' consequences must still differ, and the helper runs the real upstream and the
+# site path at each (tests/replay_rule_witness.py).
+RAISING_WIRE_ROWS = (
+    ('truant_state', 'gpu_engine/phase_d_protocol_world.py'),
+)
+
 # Test modules that state each revision's expected values by name; the structural guard admits their revision branches.
 TEST_ORACLES = ()
 

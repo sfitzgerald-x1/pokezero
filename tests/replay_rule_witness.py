@@ -28,6 +28,7 @@ import hashlib
 import importlib
 import json
 from pathlib import Path
+import re
 from typing import Any, NamedTuple
 
 from pokezero import replay_rules as rr
@@ -382,19 +383,58 @@ def _wire(site, callable, upstream, upstream_callable, field, decision, view, ex
         raise WitnessError(f'{site}: the decision slot is an argument name or index')
     if set(expected) != set(rr.DESCRIBED_REVISIONS) or _same(*(expected[r] for r in rr.DESCRIBED_REVISIONS)):
         raise WitnessError(f'{site}: expected outputs must give both revisions, and they must differ')
-    decisions = {r: up(*copy.deepcopy(upstream_args), **{rules_kwarg: rr.described_rules(r)},
-                       **copy.deepcopy(upstream_kwargs)) for r in rr.DESCRIBED_REVISIONS}
-    if _same(*decisions.values()):
+    refusals = {r: _refusal_expected(expected[r]) for r in rr.DESCRIBED_REVISIONS}
+    if any(refusals.values()):
+        from tests import replay_rule_enrolment as table
+        if (field, site) not in tuple(getattr(table, 'RAISING_WIRE_ROWS', ())):
+            raise WitnessError(f'{site}: an expected refusal is allowed only for a row in RAISING_WIRE_ROWS')
+        if all(refusals.values()):
+            raise WitnessError(f'{site}: at most one revision may expect a refusal')
+    observed = {}
+    for r in rr.DESCRIBED_REVISIONS:
+        # The real upstream with this revision's record, then the site with the decision in its slot and every
+        # other input fixed. A refusal raised on that path is the consequence at this revision.
+        try:
+            made = up(*copy.deepcopy(upstream_args), **{rules_kwarg: rr.described_rules(r)},
+                      **copy.deepcopy(upstream_kwargs))
+            a, kw = list(copy.deepcopy(args)), copy.deepcopy(kwargs)
+            if type(decision) is int:
+                a.insert(decision, made)
+            else:
+                kw[decision] = made
+            observed[r] = ('value', made, viewer(fn(*a, **kw)))
+        except Exception as error:                       # noqa: BLE001 - the consequence under test
+            if refusals[r] is None:
+                raise WitnessError(f'{site}: at {r[:8]} the path raises {type(error).__name__}: {error}, where a '
+                                   f'value is expected') from error
+            observed[r] = ('raised', error, None)
+    values = [observed[r][1] for r in rr.DESCRIBED_REVISIONS if observed[r][0] == 'value']
+    if len(values) == 2 and _same(*values):
         raise WitnessError(f'{upstream}: the upstream decision does not change with the rule')
     for r in rr.DESCRIBED_REVISIONS:
-        a, kw = list(copy.deepcopy(args)), copy.deepcopy(kwargs)
-        if type(decision) is int:
-            a.insert(decision, decisions[r])
-        else:
-            kw[decision] = decisions[r]
-        got = viewer(fn(*a, **kw))
-        if not _same(got, expected[r]):
+        kind, made, got = observed[r]
+        if refusals[r] is not None:
+            error_type, match = refusals[r]
+            if kind != 'raised':
+                raise WitnessError(f'{site}: at {r[:8]} the path returns {got!r}, expected a {error_type.__name__}')
+            if type(made) is not error_type or not re.search(match, str(made)):
+                raise WitnessError(f'{site}: at {r[:8]} the path raises {type(made).__name__}: {made}, expected '
+                                   f'{error_type.__name__} matching {match!r}')
+        elif not _same(got, expected[r]):
             raise WitnessError(f'{site}: with the {r[:8]} decision the site gives {got!r}, expected {expected[r]!r}')
+
+
+def _refusal_expected(value):
+    """(exception type, reason pattern) for an expected {'raises': dotted type, 'match': reason}, or None."""
+    if not (isinstance(value, dict) and 'raises' in value):
+        return None
+    if set(value) != {'raises', 'match'} or type(value['raises']) is not str or type(value['match']) is not str \
+            or not value['match']:
+        raise WitnessError("an expected refusal is {'raises': dotted exception type, 'match': its named reason}")
+    error_type = resolve(value['raises'])
+    if not (isinstance(error_type, type) and issubclass(error_type, Exception)):
+        raise WitnessError(f"{value['raises']} is not an exception type")
+    return error_type, value['match']
 
 
 # ---- the roster ------------------------------------------------------------------------------------------------

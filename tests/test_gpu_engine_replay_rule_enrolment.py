@@ -200,6 +200,12 @@ def invariant_site_problem(pair, row, read, registered=None, markers=None):
     return None
 
 
+# The wire-fold rows allowed a named refusal at one revision. A change to this list is a reviewed change.
+EXPECTED_RAISING_WIRE_ROWS = (
+    ('truant_state', 'gpu_engine/phase_d_protocol_world.py'),
+)
+
+
 UNVERIFIED = 'P-kernel, unverified'
 
 
@@ -477,6 +483,23 @@ def _upstream_charge(rules):
 
 def _constant_upstream(rules):
     return 1
+
+
+def _refusing_upstream(rules):
+    """An upstream that refuses at the revision whose rule differs from the champion's."""
+    if rules.pressure_extra_pp != rr.described_rules(rr.CHAMPION_REVISION).pressure_extra_pp:
+        raise ValueError('the source is ambiguous')
+    return 1
+
+
+def _wrong_type_refusal(rules):
+    if rules.pressure_extra_pp != rr.described_rules(rr.CHAMPION_REVISION).pressure_extra_pp:
+        raise KeyError('the source is ambiguous')
+    return 1
+
+
+def _always_refusing(rules):
+    raise ValueError('the source is ambiguous')
 
 
 def _upstream_charge_named(*, replay_rules):
@@ -799,6 +822,49 @@ class WireFoldHelperTests(_Isolated):
         with self.assertRaisesRegex(witness.WitnessError, 'identifier'):
             self.wire(rules_kwarg='not an identifier')
 
+    def refusing(self, **change):
+        from unittest import mock
+        from tests import replay_rule_enrolment as table
+        successor = [r for r in rr.DESCRIBED_REVISIONS if r != rr.CHAMPION_REVISION][0]
+        expected = {rr.CHAMPION_REVISION: 9, successor: {'raises': 'builtins.ValueError', 'match': 'ambiguous'}}
+        data = dict(upstream_callable=SELF_MODULE + '._refusing_upstream', expected=expected)
+        data.update(change)
+        rows = change.pop('rows', (('pressure_extra_pp', SELF),))
+        data.pop('rows', None)
+        with mock.patch.object(table, 'RAISING_WIRE_ROWS', rows):
+            return self.wire(**data)
+
+    def test_a_named_refusal_at_one_revision_is_accepted_for_a_listed_row(self):
+        self.assertIsNone(self.refusing())
+
+    def test_a_refusal_for_an_unlisted_row_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'RAISING_WIRE_ROWS'):
+            self.refusing(rows=())
+
+    def test_a_different_exception_or_reason_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'expected ValueError'):
+            self.refusing(upstream_callable=SELF_MODULE + '._wrong_type_refusal')
+        successor = [r for r in rr.DESCRIBED_REVISIONS if r != rr.CHAMPION_REVISION][0]
+        with self.assertRaisesRegex(witness.WitnessError, 'expected ValueError matching'):
+            self.refusing(expected={rr.CHAMPION_REVISION: 9,
+                                    successor: {'raises': 'builtins.ValueError', 'match': 'unrelated reason'}})
+
+    def test_a_path_raising_at_both_revisions_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'where a value is expected'):
+            self.refusing(upstream_callable=SELF_MODULE + '._always_refusing')
+        refusal = {'raises': 'builtins.ValueError', 'match': 'ambiguous'}
+        with self.assertRaisesRegex(witness.WitnessError, 'at most one revision'):
+            self.refusing(upstream_callable=SELF_MODULE + '._always_refusing',
+                          expected={r: dict(refusal, match=f'ambiguous|{i}') for i, r in enumerate(rr.DESCRIBED_REVISIONS)})
+
+    def test_a_malformed_refusal_is_refused(self):
+        successor = [r for r in rr.DESCRIBED_REVISIONS if r != rr.CHAMPION_REVISION][0]
+        with self.assertRaisesRegex(witness.WitnessError, 'not an exception type'):
+            self.refusing(expected={rr.CHAMPION_REVISION: 9,
+                                    successor: {'raises': SELF_MODULE + '._fold_charge', 'match': 'ambiguous'}})
+        with self.assertRaisesRegex(witness.WitnessError, 'named reason'):
+            self.refusing(expected={rr.CHAMPION_REVISION: 9, successor: {'raises': 'builtins.ValueError'}})
+
     def test_callables_outside_the_named_modules_are_refused(self):
         with self.assertRaisesRegex(witness.WitnessError, 'defined in the site and upstream'):
             self.wire(upstream='gpu_engine/state.py')
@@ -972,6 +1038,10 @@ class RevisionInvariantSiteTests(unittest.TestCase):
 
     def test_the_registered_rows_are_exactly_the_reviewed_two(self):
         self.assertEqual(_revision_invariant_rows(), EXPECTED_REVISION_INVARIANT_ROWS)
+
+    def test_the_rows_allowed_an_expected_refusal_are_exactly_the_reviewed_one(self):
+        from tests import replay_rule_enrolment as table
+        self.assertEqual(tuple(getattr(table, 'RAISING_WIRE_ROWS', ())), EXPECTED_RAISING_WIRE_ROWS)
 
     def test_both_wire_shapes_are_well_formed_rows(self):
         self.assertEqual(hand_problems((WIRE, 'binds identically at both revisions', self.WITNESS)), [])
