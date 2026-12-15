@@ -258,11 +258,27 @@ def _simple_paid_faint(script_name, ours_vid, foe_vid, move, *, surcharge=0, foe
 
 class CoverageInventoryTests(unittest.TestCase):
     def test_all_b1_scripts_declare_predicate_coverage_and_reconstruction_boundary(self):
+        self.assertEqual(len(B1_SCRIPTS), 41)
         for name in B1_SCRIPTS:
             script = S.SCRIPTS[name]
             self.assertTrue(script.covers, f'{name} missing covers declaration')
             self.assertIn('reconstruction', script.covers, f'{name} missing reconstruction class')
             self.assertTrue(all(isinstance(c, str) and c == c.lower() for c in script.covers), name)
+            dummy_rows = {role: _row(vid, role, 'torrent', 'leftovers',
+                                     list(dict.fromkeys([m for m in (script.move, script.call, 'surf', 'psychic') if m])))
+                          for role, vid in script.roles.items()}
+            steps = script.reach(S.R(dummy_rows, script.move, script.call, 0, {}, script))
+            real = [s for s in steps if s != S.NOREQ and s[0] not in ('nopay', 'check')]
+            self.assertEqual(real[-1][0], 'request', f'{name} must end with a reconstruction request')
+            self.assertEqual(steps[-1][0], 'check', f'{name} must end with a reconstruction check')
+            self.assertEqual(steps[-1][1], 'b1_recon', f'{name} must end with b1_recon')
+            for s in steps:
+                if s[0] == 'check':
+                    self.assertIn(s[1], S.CHECKS, f'{name} references unregistered check {s[1]!r}')
+
+    def test_every_script_in_registry_declares_nonempty_covers(self):
+        for name, script in S.SCRIPTS.items():
+            self.assertTrue(script.covers, f'{name} has empty covers')
 
 
 class DirectChargeAndSurchargeTests(unittest.TestCase):
