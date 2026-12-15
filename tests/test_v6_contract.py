@@ -1815,7 +1815,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason="the test's sentinel stands immediately after the configuration check (the control reaches it with a plain configuration); with the guard accepting the v6 declaration, execution reaches the sentinel, so the guard did not refuse first",
     ),
     evidence.Approval(
-        commitment='5f819390047d38d9a348faa13e662da80cc7d5ac5a5727c71cbbed592cbb3bf4',
+        commitment='d3a45547eb8da640b7fea86aede8b738c5d480672528685b03c6031a3716d92e',
         site='gpu_engine/v2_collector.py:RefillCollector.__init__',
         guard='if type(model_config) is not V5ModelConfig or type(bindings) is not rollout.Bindings:',
         test='tests.test_v6_contract.JaxConsumerRefusalTests.test_refill_collector',
@@ -1833,7 +1833,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the guard must refuse the v6 value with its own refusal before the code after it reads the address of the v6 observation; with the guard accepting, that read raises AttributeError',
     ),
     evidence.Approval(
-        commitment='f067de3af4915b6a2d70c92fe82eb93d780edc96e8aeb357080881a0bc9db2b6',
+        commitment='309de14603c16bf7c87a172dfcb840fec8aa283b5f891026b54f4fb5f51ef3fa',
         site='gpu_engine/v5_device_rollout.py:make_collector',
         guard="if type(model_config)is not V5ModelConfig or type(bindings)is not Bindings:raise ValueError('explicit model/config bindings required')",
         test='tests.test_v6_contract.JaxConsumerRefusalTests.test_device_collector',
@@ -1914,7 +1914,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the guard must refuse the v6 value with its own refusal before the code after it reads the categorical ids of the v6 observation; with the guard accepting, that read raises AttributeError',
     ),
     evidence.Approval(
-        commitment='e641979130bba2dc3f11f88a7ffe0bae4c0d67ce8f50dbabd13a1fc378ce5dde',
+        commitment='ab545f0ceaf45206b014e2b0c361815591af0713456efe68152171a105c675a3',
         site='gpu_engine/v2_engine_evaluation_device.py:make_batch',
         guard='',
         test='tests.test_v6_contract.JaxConsumerRefusalTests.test_evaluation_batch_factory',
@@ -1923,7 +1923,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason="the batch factory's first call must refuse the v6 declaration before the actor runs; with the refusal accepting, execution reaches the actor's input read with the test's empty stub inputs (KeyError), the point the plain control reaches",
     ),
     evidence.Approval(
-        commitment='c2940c22c1327e9d86ea85fc263e9663fb408aff71ddaba0286de6e7275aa689',
+        commitment='41507a54a2af5d33b5333763296a98e79bdfea46a1f4fc422b54b46dc1da95e6',
         site='gpu_engine/v2_search_head_to_head.py:make_step',
         guard='',
         test='tests.test_v6_contract.JaxConsumerRefusalTests.test_search_step_factory',

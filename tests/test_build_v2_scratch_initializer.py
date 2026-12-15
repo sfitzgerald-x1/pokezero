@@ -207,6 +207,7 @@ class ScratchInitializerTests(unittest.TestCase):
             raise Stop
 
         dec_runtime = dict(self.runtime_document,
+                           showdown=dict(self.runtime_document['showdown'], commit=ENGINE_MECHANICS_REVISION),
                            set_source=dict(name='sets-24c80eef', root='/unit/december'),
                            mechanics_revision=ENGINE_MECHANICS_REVISION)
         rt_path = self.fresh('december-runtime.json')
