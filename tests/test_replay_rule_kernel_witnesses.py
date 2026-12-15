@@ -128,8 +128,11 @@ PHAZING_CONTROLS = (
     ('phazing_control.pin_attract_drag_spikes_ko_source_returns_first_seat.1.json', '378070f7bb1e82cda00b94fb31f0ef70df038fcaec2afc0687a9f9e096cf1038'),
 )
 W.register_runner('phazing_switch_in', 'part3.phazing_switch_in.run_probe_case', run_probe_case)
+# The observation's control is a single December recording on the same runner whose consequences on these keys differ
+# from the phazing cases': the infatuation clean-up's control scenario (a constant runner or extractor would fail it).
 W.register_observation('phazing_switch_in', 'part3.phazing_switch_in.consequences', observe_consequences,
-                       keys=PHAZING_KEYS, control=PHAZING_CASES[0][0], control_sha256=PHAZING_CASES[0][1])
+                       keys=PHAZING_KEYS, control='hazard_ko_source_cleanup.control.json',
+                       control_sha256='ea91bc6e59e15899ef576f52a328d69efd366f54c84e829b2c8f842cd87426dd')
 PHAZING_PROOF = 'tests/fixtures/kernel_witness/phazing_switch_in.coincident.md'
 
 
@@ -150,6 +153,22 @@ class PhazingCoincident(unittest.TestCase):
     def test_phazing_switch_in(self):
         pass
 
+
+class PhazingObservationControlTests(unittest.TestCase):
+    """The phazing observation's control is not vacuous: on the phazing keys its recorded December outcome differs
+    from every phazing case's December recording, and the observation reproduces the control's own recording, so a
+    constant runner or extractor cannot pass both the cases and the control."""
+
+    def test_the_control_discriminates_from_every_case(self):
+        control = W.load_scenario('hazard_ko_source_cleanup.control.json',
+                                  hashlib.sha256((ROOT / 'tests/fixtures/kernel_witness/hazard_ko_source_cleanup.control.json')
+                                                 .read_bytes()).hexdigest())
+        control_keys = {k: control['outcome'][k] for k in PHAZING_KEYS}
+        december = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
+        for name, _ in PHAZING_CASES:
+            case = json.loads((ROOT / 'tests/fixtures/kernel_witness' / name).read_text())
+            outcome = case['records'][december]['outcome']
+            self.assertNotEqual({k: outcome[k] for k in PHAZING_KEYS}, control_keys, name)
 
 # ---- grudge_source: the admitted December set list cannot carry Grudge ---------------------------------------------
 
