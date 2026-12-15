@@ -167,7 +167,7 @@ def _view_columns_for(view, catalog, token, moves, *, opponent, item_held_writte
     buckets = _raw_move_buckets(view, catalog, token, c)
     by_move = {}
     for b in buckets:
-        if b['label'].startswith('belief:possible_move:'):
+        if b['label'].startswith(('belief:possible_move:', 'move:')):
             mv = wire.canonical_move(_suffix(b['label']))
             if mv:
                 by_move.setdefault(mv, []).append(b)

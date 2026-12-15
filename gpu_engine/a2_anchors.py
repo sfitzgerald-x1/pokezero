@@ -260,7 +260,7 @@ def _bucket_lookup(f, mk):
         if not isinstance(b, dict):
             return None, None, 'BAD_MOVE_BUCKETS'
         label = b.get('label') or ''
-        if label.startswith('belief:possible_move:') and move_key(label.rsplit(':', 1)[-1]) == mk:
+        if label.startswith(('belief:possible_move:', 'move:')) and move_key(label.rsplit(':', 1)[-1]) == mk:
             hits.append(b)
     if not hits:
         return None, None, None
@@ -1117,7 +1117,7 @@ class AnchorTracker:
             label = entry.get('label') or ''
             frac = entry.get('fraction')
             if bv is True:
-                if not isinstance(label, str) or not label.startswith('belief:possible_move:') or label.startswith('?'):
+                if not isinstance(label, str) or not label.startswith(('belief:possible_move:', 'move:')) or label.startswith('?'):
                     rows.append(self._row(b, observer, side, physical, 'S-PP.effective', f'bucket:{k}',
                         expected='belief:possible_move:<id>', values={reader: entry}, status='fail',
                         reason='BAD_VALID_MOVE_BUCKET', failed=[reader], readers=[reader]))
