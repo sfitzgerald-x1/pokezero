@@ -2947,11 +2947,12 @@ class ComparisonChokePointTests(unittest.TestCase):
 
     def test_nested_function_named_same_cannot_inherit_exemption(self):
         nested = (
-            "def same(a, b):\n    return a == b\n\n"
+            "def same(a, b):\n    return a == b\n"
+            "def differs(a, b):\n    return a != b\n"
             "def outer(x, y):\n    def same(u, v):\n        return u == v\n    return same(x, y)\n"
         )
         found = _scan_non_exempt_comparisons(nested)
-        self.assertEqual(found, {'same': [(6, 'u == v')]})
+        self.assertEqual(found, {'same': [(7, 'u == v')]})
 
     def test_duplicate_top_level_same_or_differs_is_refused(self):
         dup_same = "def same(a, b): return a == b\ndef same(a, b): return a == b\ndef differs(a, b): return a != b\n"
