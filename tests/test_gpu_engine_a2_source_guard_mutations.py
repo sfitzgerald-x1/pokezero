@@ -257,51 +257,15 @@ class Inputs:
             raise Missing(f'branch scripts missing: {missing}')
         return {n: self.S.SCRIPTS[n] for n in names}
 
-    def witnesses_for(self, *template_names, sim_cache=None) -> dict:
+    def witnesses_for(self, *template_names) -> dict:
         """Subset of the registered witness document (gpu_engine/a2_source_guard_witnesses.json) for these scripts,
-        preserving runtime identity metadata (schema, mechanics_revision, driver_sha256, node). When the frozen file's
-        driver_sha256 precedes the active simulator driver (e.g., before witness regeneration after a driver schema
-        bump), compute live witness digests from ``sim_cache`` bound to the active driver so diagnostic mutations
-        still test real production ``witness_check`` isolation."""
-        from gpu_engine import a2_source_guard as G
-        from gpu_engine import a2_source_guard_run as R
-        from gpu_engine import a2_source_guard_sim as SIM
+        preserving runtime identity metadata (schema, mechanics_revision, driver_sha256, node)."""
         if not isinstance(self.registered_witnesses, dict) or not isinstance(self.registered_witnesses.get('witnesses'), dict):
             raise Missing(f'registered drift witnesses file missing: {self.witnesses_path}')
         reg = self.registered_witnesses['witnesses']
         missing = [t for t in template_names if t not in reg]
         if missing:
             raise Missing(f'registered drift witnesses lack script(s): {missing}')
-        if (sim_cache is not None
-                and self.registered_witnesses.get('driver_sha256') != SIM.DRIVER_SHA256):
-            rows_by_vid = {r['variant_id']: r for r in self.census['rows']}
-            facts = {m: (e.get('signature') or {}).get('facts') or {} for m, e in self.census['tokens']['moves'].items()}
-            live_witnesses = {}
-            for tpl in sorted(template_names):
-                script = self.S.SCRIPTS[tpl]
-                matched = None
-                for attempt in range(self.S.SETUPS * SIM.SEED_BUDGET):
-                    job = self.S.instantiate(script, (), rows_by_vid, facts, attempt=attempt)
-                    job['id'] = f'witness:{tpl}:{attempt}'
-                    [res] = sim_cache.simulate([job])
-                    if self.S.reach(script, job, res, rows_by_vid)['reached'] and not self.S.binding(job, res, rows_by_vid):
-                        matched = {
-                            'setup': job['setup'],
-                            'seed': list(job['seed']),
-                            'recording_sha256': SIM.result_digest(res),
-                        }
-                        break
-                if matched is None:
-                    raise Missing(f'unable to reach live witness for {tpl!r}')
-                live_witnesses[tpl] = matched
-            node = {k: v for k, v in sim_cache.node.items() if not k.startswith('_')}
-            return {
-                'schema': R.WITNESS_SCHEMA,
-                'mechanics_revision': G.MECHANICS_REVISION,
-                'driver_sha256': SIM.DRIVER_SHA256,
-                'node': node,
-                'witnesses': live_witnesses,
-            }
         return {
             'schema': self.registered_witnesses.get('schema'),
             'mechanics_revision': self.registered_witnesses.get('mechanics_revision'),
@@ -501,7 +465,7 @@ def _run_v3(harness, root: Path, inputs: Inputs, *, names=BASELINE_BRANCHES, cen
     b_mod = _subset_branches(inputs.B, names) if branches is None else branches
     exp = _subset_expected(inputs, census, reg, names) if expected is None else expected
     sc = inputs.scripts_for(*names) if scripts is None else scripts
-    wit = inputs.witnesses_for(*sorted(sc), sim_cache=sim_cache) if witnesses is None else witnesses
+    wit = inputs.witnesses_for(*sorted(sc)) if witnesses is None else witnesses
     if allowlist is None:
         anchor_branch = names[0]
         anchor_ctx = b_mod.BY_NAME[anchor_branch].contexts[0]
@@ -919,7 +883,7 @@ def _run_mutation(row_spec: dict, harness, root: Path, inputs: Inputs, sim_cache
         # Exercise the ACTUAL v3 production drift verifier (a2_source_guard_run.witness_check) against the registered
         # witnesses: flip one hex digit of PRESSURE_FOE_HOLDER's recording_sha256 while leaving PRESSURE_FOE_NONHOLDER
         # untouched, and re-simulate via the real simulator.
-        drifted_witnesses = inputs.witnesses_for(*BASELINE_BRANCHES, sim_cache=sim_cache)
+        drifted_witnesses = inputs.witnesses_for(*BASELINE_BRANCHES)
         orig_sha = drifted_witnesses['witnesses']['PRESSURE_FOE_HOLDER']['recording_sha256']
         flipped = ('0' if orig_sha[0] != '0' else '1') + orig_sha[1:]
         drifted_witnesses['witnesses']['PRESSURE_FOE_HOLDER']['recording_sha256'] = flipped
@@ -1499,7 +1463,7 @@ def _run_negative(spec: dict, harness, root: Path, inputs: Inputs, sim_cache: _S
         'absence_reopened': {},
         'refusals': [],
     }
-    witnesses = inputs.witnesses_for(tpl_name, sim_cache=sim_cache)
+    witnesses = inputs.witnesses_for(tpl_name)
     pinned_spec = _pinned_branch_spec(inputs, branch, context)
 
     captured = []
