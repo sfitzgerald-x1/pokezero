@@ -88,6 +88,7 @@ class R:
     setup: int
     facts: Mapping
     script: 'Script'
+    commands: list = field(default_factory=list)   # (role, move) for every use token, in the order made
 
     def row(self, role):
         return self.rows[role]
@@ -105,6 +106,7 @@ class R:
             move = pool[(self.setup // 2) % len(pool)]
         if move not in row['moves']:
             raise ScriptError(f'{role} ({row["variant_id"]}) does not carry {move}')
+        self.commands.append((role, move))
         return f'use {move}'
 
     def attack(self, role):
@@ -857,6 +859,9 @@ def _b1_check_payment(items, positions, at, step, job, result, roles):
     if not copied and root.get('slot', -1) >= 0 and root['slot'] != slot:
         return f'root action slot {root["slot"]} != charged slot {slot}'
     if root.get('step') is not None:
+        if not any(entry.get('kind') == 'choice' and entry.get('step') == root['step'] and entry.get('side') == spec['side']
+                   for entry in result['trace']):
+            return f'no command at the root action step {root["step"]} for {spec["side"]}'
         for entry in result['trace']:
             if entry.get('kind') == 'choice' and entry.get('step') == root['step'] and entry.get('side') == spec['side']:
                 ci = entry.get('choice_index')
@@ -2268,8 +2273,9 @@ def reach(script: Script, job: Mapping, result: Mapping, rows_by_vid: Mapping) -
 
 
 def binding(job: Mapping, result: Mapping, rows_by_vid: Mapping) -> list:
-    """R1: every team member is its census row (species, level, ability, item, move inventory in slot order), and the
-    move under test was selected from the assigned slot. Returns the discrepancies (empty when bound)."""
+    """R1: every team member is its census row (species, level, ability, item, move inventory in slot order). Returns
+    the discrepancies (empty when bound). The selected commands are bound separately and positively by
+    assignment_binding."""
     problems = []
     members = [dict(spec, role=role) for role, spec in job['roles'].items()] + [dict(b, role='bench') for b in job['bench']]
     for spec in members:
@@ -2286,11 +2292,296 @@ def binding(job: Mapping, result: Mapping, rows_by_vid: Mapping) -> list:
         for k in want:
             if want[k] != have[k]:
                 problems.append(f"{spec['side']} {spec['role']} {k}: census {want[k]!r}, simulator {have[k]!r}")
-    holder = job['roles'].get(job.get('move_holder') or '')
-    if job.get('move') and holder is not None:
-        row_moves = rows_by_vid[holder['variant_id']]['moves']
-        name = result['sets'][holder['side']][holder['index']]['name']
-        picks = [c for c in result['choices'] if c['mon'] == name and c['move'] == job['move'] and not c['copied']]
-        if job['move'] in row_moves and any(c['slot'] != row_moves.index(job['move']) for c in picks):
-            problems.append(f"move {job['move']} selected from slot {picks[0]['slot']}, census slot {row_moves.index(job['move'])}")
     return problems
+
+
+# ------------------------------------------------------------------------------------------------ C1: assignment binding
+# The assignment -> instantiated roles, rows and move or call -> the commands the simulator actually executed, bound
+# positively. Any shortfall refuses REFUSE_ASSIGNMENT_BINDING with structured details; a scripted suffix the driver never
+# reached is "not reached", never corrupt evidence and never REACHED credit.
+ASSIGNMENT_BINDING = 'REFUSE_ASSIGNMENT_BINDING'
+_ROLE_ORDER = (('p1', ('OURS', 'OURS2'), P1_BENCH), ('p2', ('FOE', 'FOE2'), P2_BENCH))
+_FORCED_REQUEST_MOVES = frozenset(('recharge', 'struggle'))
+
+
+def _problem(kind, **detail):
+    return dict({'kind': kind}, **detail)
+
+
+def rebuild_job_identity(script: Script, assignment: Sequence[tuple], rows_by_vid: Mapping, attempt: int) -> dict:
+    """The job identity an assignment and attempt determine, rebuilt from the assignment and the script's registered
+    declarative data (pinned rows, frozen alternatives, benches) by code separate from role_rows and instantiate."""
+    setup = attempt // SIM.SEED_BUDGET
+    pick = {role: (tuple(script.alts.get(role) or ()) or (pinned,))[setup % len(tuple(script.alts.get(role) or ()) or (pinned,))]
+            for role, pinned in script.roles.items()}
+    fixed, move, call, move_given = set(), script.move, script.call, False
+    for role, vid, value in assignment:
+        if role not in script.roles or role in fixed:
+            raise ScriptError(f'{script.name}: assignment names role {role!r} twice or not at all in the script')
+        fixed.add(role)
+        pick[role] = vid
+        if value is None:
+            continue
+        if role != script.move_holder:
+            raise ScriptError(f'{script.name}: role {role} carries no move role')
+        if script.call is not None:
+            call = value
+        else:
+            move, move_given = value, True
+    if not move_given and script.move_alts:
+        move = script.move_alts[setup % len(script.move_alts)]
+    pick.setdefault('FOE2', FOE2_DEFAULT)
+    species = lambda vid: _sid(rows_by_vid[vid]['display'])   # noqa: E731
+    roles, bench = {}, []
+    for side, side_roles, pool in _ROLE_ORDER:
+        present = [r for r in side_roles if r in pick]
+        held = {species(pick[r]) for r in present if r in fixed}
+        for r in present:
+            if r not in fixed and species(pick[r]) in held:
+                alternative = [v for v in tuple(script.alts.get(r) or ()) + tuple(pool) if species(v) not in held]
+                if not alternative:
+                    raise ScriptError(f'{script.name}: no distinct-species row for {r}')
+                pick[r] = alternative[0]
+            held.add(species(pick[r]))
+        team = []
+        for r in present:
+            if species(pick[r]) in team:
+                raise ScriptError(f'{script.name}: {r} repeats a species on {side}')
+            roles[r] = {'side': side, 'index': len(team), 'variant_id': pick[r]}
+            team.append(species(pick[r]))
+        for vid in pool:
+            if len(team) == 6:
+                break
+            if species(vid) not in team:
+                bench.append({'side': side, 'index': len(team), 'variant_id': vid})
+                team.append(species(vid))
+        if len(team) != 6:
+            raise ScriptError(f'{script.name}: cannot fill six distinct species on {side}')
+    return {'roles': roles, 'bench': bench, 'move': move, 'call': call, 'move_holder': script.move_holder,
+            'setup': setup, 'attempt': attempt, 'seed': list(SIM.seed(attempt)),
+            'rows': {r: rows_by_vid[spec['variant_id']] for r, spec in roles.items()}}
+
+
+def expected_commands(script: Script, rebuilt: Mapping, facts: Mapping) -> tuple[list, dict]:
+    """(steps, {(step, side): command}) the rebuilt identity commands. A `use` token names its role and move (ordinary
+    or copied selection, resolved against the battle afterwards); any other token is a literal command."""
+    r = R(dict(rebuilt['rows']), rebuilt['move'], rebuilt['call'], rebuilt['setup'], facts, script)
+    steps = script.steps(r)
+    made = list(r.commands)
+    out = {}
+    for n, step in enumerate(steps):
+        for side in ('p1', 'p2'):
+            token = step.get(side)
+            if token is None:
+                continue
+            if str(token).startswith('use '):
+                move = str(token)[4:]
+                at = next((i for i, (role, m) in enumerate(made)
+                           if m == move and rebuilt['roles'].get(role, {}).get('side') == side), None)
+                # A use token written literally in the script (not through R.use) names no role: its member is the side's
+                # active role at that step, which must be one of the rebuilt roles of that side.
+                role = made.pop(at)[0] if at is not None else None
+                out[(n, side)] = {'kind': 'use', 'role': role, 'move': move}
+            else:
+                out[(n, side)] = {'kind': 'literal', 'literal': str(token)}
+    return steps, out
+
+
+def _job_view(job: Mapping) -> dict:
+    return {'roles': job.get('roles'), 'bench': job.get('bench'), 'move': job.get('move'), 'call': job.get('call'),
+            'move_holder': job.get('move_holder'), 'setup': job.get('setup'), 'attempt': job.get('attempt'),
+            'seed': list(job.get('seed') or ())}
+
+
+def _ident_name(ident: str) -> tuple[str, str]:
+    side_pos, _, name = str(ident).partition(': ')
+    return side_pos[:2], name
+
+
+def choice_integrity(result: Mapping) -> list:
+    """Both command representations, exactly once: distinct (step, side) commands, valid indices, a bijection between
+    indexed trace commands and `choices`, each indexed literal `move k` naming its choice's slot, in order."""
+    problems = []
+    choices = list(result.get('choices') or ())
+    seen_keys, seen_index = set(), set()
+    for e in (x for x in (result.get('trace') or ()) if x.get('kind') == 'choice'):
+        key = (e.get('step'), e.get('side'))
+        if key in seen_keys:
+            problems.append(_problem('trace_integrity', step=key[0], side=key[1], detail='two commands for one step and side'))
+        seen_keys.add(key)
+        ci = e.get('choice_index')
+        if ci is None:
+            continue
+        if not isinstance(ci, int) or isinstance(ci, bool) or not 0 <= ci < len(choices) or ci in seen_index:
+            problems.append(_problem('trace_integrity', step=key[0], side=key[1], detail=f'invalid choice index {ci!r}'))
+            continue
+        seen_index.add(ci)
+        c = choices[ci]
+        if (c.get('step'), c.get('side')) != key or e.get('choice') != f"move {int(c.get('slot', -2)) + 1}":
+            problems.append(_problem('trace_integrity', step=key[0], side=key[1],
+                                     detail='indexed command does not match its choice', observed=c, literal=e.get('choice')))
+    if seen_index != set(range(len(choices))):
+        problems.append(_problem('trace_integrity', detail='a choice has no indexed trace command',
+                                 observed=sorted(set(range(len(choices))) - seen_index)))
+    order = [(c.get('step'), c.get('side')) for c in choices]
+    if order != sorted(order, key=lambda k: (k[0] if isinstance(k[0], int) else -1, str(k[1]))):
+        problems.append(_problem('trace_integrity', detail='choices out of step order'))
+    return problems
+
+
+def command_binding(script: Script, rebuilt: Mapping, expected: Mapping, result: Mapping) -> tuple[list, bool]:
+    """(problems, truncated): every executed command implements its expected command; ordinary selections from the
+    assigned census slot, copied selections from the latest successful still-effective copy, literals exactly as
+    declared and interpreted against the applicable request, forced continuations only with the forced request
+    shown. An expected command at a step the driver never ran marks the attempt truncated (not reached)."""
+    problems = list(choice_integrity(result))
+    choices = list(result.get('choices') or ())
+    log = list(result.get('log') or ())
+    events = list(result.get('events') or ())
+    boundaries = list(result.get('boundaries') or ())
+    sets = result.get('sets') or {}
+    name_of = {r: sets[spec['side']][spec['index']]['name'] for r, spec in rebuilt['roles'].items()
+               if spec['index'] < len(sets.get(spec['side']) or ())}
+    active = {'p1': None, 'p2': None}
+    copied: dict = {}          # (side, name) -> the copied move roster still in effect
+    last_request = {'p1': None, 'p2': None}
+    commanded, p1_waiting = set(), {}
+    for entry in result.get('trace') or ():
+        kind, step = entry.get('kind'), entry.get('step')
+        if kind == 'line' and isinstance(entry.get('at'), int) and entry['at'] < len(log):
+            parts = log[entry['at']].split('|')
+            if len(parts) > 2 and parts[1] in ('switch', 'drag', 'replace'):
+                side, name = _ident_name(parts[2])
+                if side in active:
+                    if active[side] is not None and active[side] != name:
+                        copied.pop((side, active[side]), None)
+                    active[side] = name
+            elif len(parts) > 2 and parts[1] == 'faint':
+                side, name = _ident_name(parts[2])
+                copied.pop((side, name), None)
+        elif kind == 'event' and isinstance(entry.get('event'), int) and entry['event'] < len(events):
+            e = events[entry['event']]
+            if e.get('k') == 'transform' and e.get('ok') and e.get('mon'):
+                copied[(e['mon']['side'], e['mon']['name'])] = [m[0] for m in e.get('moves') or ()]
+        elif kind == 'request':
+            side = entry.get('side')
+            if side == 'p1' and isinstance(entry.get('boundary'), int) and entry['boundary'] < len(boundaries):
+                last_request['p1'] = boundaries[entry['boundary']].get('request')
+            elif side in last_request:
+                last_request[side] = {'wait': bool(entry.get('wait'))}
+        elif kind == 'choice':
+            side = entry.get('side')
+            commanded.add((step, side))
+            if last_request['p1'] is not None:
+                p1_waiting.setdefault(step, bool(last_request['p1'].get('wait')))
+            want = expected.get((step, side))
+            where = {'step': step, 'side': side}
+            if want is None:
+                if entry.get('choice') != 'default' or entry.get('choice_index') is not None:
+                    problems.append(_problem('command_mismatch', **where, expected=None, observed=entry.get('choice'),
+                                             detail='a command the script does not declare'))
+                continue
+            if want['kind'] == 'use':
+                role, move = want['role'], want['move']
+                if role is None:
+                    role = next((r for r, nm in name_of.items()
+                                 if nm == active.get(side) and rebuilt['roles'][r]['side'] == side), None)
+                    if role is None:
+                        problems.append(_problem('command_mismatch', **where, expected=move, observed=active.get(side),
+                                                 detail='the active member is no role of the rebuilt job'))
+                        continue
+                member = name_of.get(role)
+                ci = entry.get('choice_index')
+                c = choices[ci] if isinstance(ci, int) and 0 <= ci < len(choices) else None
+                if c is None:
+                    problems.append(_problem('command_mismatch', **where, role=role, expected=move,
+                                             observed=entry.get('choice'), detail='no selection for an attempted action'))
+                    continue
+                roster = copied.get((side, member))
+                if roster is not None:
+                    slot = next((i for i, m in enumerate(roster) if _canon(m) == _canon(move)), None)
+                else:
+                    row_moves = list(rebuilt['rows'][role]['moves'])
+                    slot = row_moves.index(move) if move in row_moves else None
+                observed = {'member': c.get('mon'), 'move': c.get('move'), 'slot': c.get('slot'), 'copied': bool(c.get('copied'))}
+                expect = {'member': member, 'move': move, 'slot': slot, 'copied': roster is not None}
+                if active.get(side) != member or observed != expect:
+                    problems.append(_problem('command_mismatch', **where, role=role, expected=expect, observed=observed,
+                                             active=active.get(side)))
+                continue
+            literal = want['literal']
+            if entry.get('choice') != literal or entry.get('choice_index') is not None:
+                problems.append(_problem('command_mismatch', **where, expected=literal, observed=entry.get('choice')))
+                continue
+            request = last_request.get(side) if side == 'p1' else None
+            if request is None:
+                continue        # the opposing side's literal: its command is fixed by the script, its request unrecorded
+            moves = ((request.get('active') or [{}])[0].get('moves') or []) if isinstance(request, Mapping) else []
+            forced = len(moves) == 1 and _canon(str(moves[0].get('id', ''))) in _FORCED_REQUEST_MOVES
+            if literal == 'default':
+                if not forced and not request.get('forceSwitch'):
+                    problems.append(_problem('command_mismatch', **where, expected='forced continuation',
+                                             observed=[m.get('id') for m in moves], detail='default without a forced request'))
+            elif literal.startswith('move '):
+                k = int(literal[5:]) - 1
+                if forced:
+                    if k != 0:
+                        problems.append(_problem('command_mismatch', **where, expected='move 1 of a forced request',
+                                                 observed=literal))
+                    continue
+                member = active.get(side)
+                roster = copied.get((side, member)) or next(
+                    (list(sets[side][i]['moves']) for i in range(len(sets.get(side) or ())) if sets[side][i]['name'] == member), [])
+                ok = (0 <= k < len(moves) and 0 <= k < len(roster) and not moves[k].get('disabled')
+                      and _canon(str(moves[k].get('id', ''))) == _canon(str(roster[k])))
+                if not ok:
+                    problems.append(_problem('command_mismatch', **where, expected=literal,
+                                             observed=[m.get('id') for m in moves], roster=roster,
+                                             detail='literal move does not name an available slot of the active roster'))
+    # A step with no command from either side never ran: the driver stopped before it (a replacement the script does not
+    # name, or the battle's end), so the attempt is truncated, not reached. At a step that ran, our side owes the command
+    # the script declares unless it was waiting.
+    truncated = False
+    ran = {step for step, _ in commanded}
+    for (step, side), want in expected.items():
+        if (step, side) in commanded:
+            continue
+        if step not in ran:
+            truncated = True
+            continue
+        if side == 'p1' and p1_waiting.get(step) is False:
+            problems.append(_problem('command_mismatch', step=step, side=side, role=want.get('role'),
+                                     expected=want.get('move') or want.get('literal'), observed=None,
+                                     detail='a step that ran has no command for an attempted action'))
+    return problems, truncated
+
+
+def assignment_binding(script: Script, assignment: Sequence[tuple], job: Mapping, result: Mapping,
+                       rows_by_vid: Mapping, facts: Mapping, attempt: int) -> dict:
+    """{'problems': [...], 'truncated': bool}: the job is exactly what the assignment and attempt determine (roles,
+    rows, bench, move or call, setup, seed and every scripted step), and the battle's commands implement it."""
+    try:
+        rebuilt = rebuild_job_identity(script, assignment, rows_by_vid, attempt)
+        steps, expected = expected_commands(script, rebuilt, facts)
+    except (ScriptError, KeyError) as error:
+        return {'problems': [_problem('assignment_mismatch', detail=f'rebuild: {error}')], 'truncated': False}
+    problems = []
+    mine = {k: v for k, v in rebuilt.items() if k != 'rows'}
+    theirs = _job_view(job)
+    for k in mine:
+        if mine[k] != theirs[k]:
+            problems.append(_problem('assignment_mismatch', field=k, expected=mine[k], observed=theirs[k]))
+    if job.get('steps') != steps:
+        problems.append(_problem('assignment_mismatch', field='steps', detail='the job steps are not the steps the assignment determines'))
+    for side, side_roles, _ in _ROLE_ORDER:
+        team = job.get(side) or []
+        for spec in [s for r, s in rebuilt['roles'].items() if s['side'] == side] + [b for b in rebuilt['bench'] if b['side'] == side]:
+            row = rows_by_vid[spec['variant_id']]
+            got = team[spec['index']] if spec['index'] < len(team) else {}
+            if got.get('species') != row['display'] or list(got.get('moves') or ()) != list(row['moves']):
+                problems.append(_problem('assignment_mismatch', field=f'{side} team {spec["index"]}',
+                                         expected=spec['variant_id']))
+    if problems:
+        return {'problems': problems, 'truncated': False}
+    found, truncated = command_binding(script, rebuilt, expected, result)
+    return {'problems': found, 'truncated': truncated}

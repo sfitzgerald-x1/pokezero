@@ -140,11 +140,12 @@ class BindingTests(unittest.TestCase):
         b = battle([], [], [], choices=[{'step': 0, 'side': 'p1', 'mon': 'Venomoth', 'slot': 1, 'move': 'psychic', 'copied': False}])
         self.assertEqual(S.binding(job(), b, ROWS), [])
 
-    def test_a_different_item_or_slot_is_a_binding_problem(self):
+    def test_a_different_item_is_a_binding_problem(self):
+        # The selected slot is bound positively by assignment_binding (tests/test_gpu_engine_a2_source_guard_c1.py).
         b = battle([], [], [], choices=[{'step': 0, 'side': 'p1', 'mon': 'Venomoth', 'slot': 2, 'move': 'psychic', 'copied': False}])
         b['sets']['p1'][0]['item'] = 'Choice Band'
         problems = S.binding(job(), b, ROWS)
-        self.assertTrue(any('item' in p for p in problems) and any('slot' in p for p in problems))
+        self.assertTrue(any('item' in p for p in problems))
 
 
 class ReaderTests(unittest.TestCase):

@@ -736,9 +736,14 @@ def execute(units: Sequence[UnitIdentity], rows_by_vid: Mapping, facts: Mapping,
                 if not result.get('boundaries') or any('truth' not in b for b in result['boundaries']):
                     outcomes[u] = {'outcome': 'ERROR', 'reason': 'missing oracle', 'attempts': att + 1, 'seed': list(job['seed'])}
                     continue
-                problems = S.binding(job, result, rows_by_vid)
+                # C1: the census sets, then the assignment -> job -> executed-command binding, positively. A binding
+                # failure is terminal (never retried); a scripted suffix the driver never ran is "not reached".
+                problems = [{'kind': 'census_set', 'detail': p} for p in S.binding(job, result, rows_by_vid)]
+                bound = S.assignment_binding(scripts[u.template], u.assignment, job, result, rows_by_vid, facts, attempt=att)
+                problems += bound['problems']
                 if problems:
-                    outcomes[u] = {'outcome': 'ERROR', 'reason': 'binding', 'binding': problems[:10],
+                    outcomes[u] = {'outcome': 'ERROR', 'reason': 'assignment_binding', 'refusal': S.ASSIGNMENT_BINDING,
+                                   'binding': [dict(p, unit=u.to_dict()) for p in problems[:10]],
                                    'attempts': att + 1, 'seed': list(job['seed'])}
                     continue
                 try:
@@ -746,6 +751,8 @@ def execute(units: Sequence[UnitIdentity], rows_by_vid: Mapping, facts: Mapping,
                 except SIM.TraceError as error:   # a driver result without a consistent ordered trace
                     outcomes[u] = {'outcome': 'ERROR', 'reason': f'trace: {error}', 'attempts': att + 1, 'seed': list(job['seed'])}
                     continue
+                if verdict['reached'] and bound['truncated']:
+                    verdict = {'reached': False, 'failed_step': None, 'step': 'a scripted step never ran (truncated)'}
                 if verdict['reached']:
                     try:
                         expectation = derive_unit_expectation(
@@ -2590,6 +2597,8 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
         refusals.append('REFUSE_NOT_REACHED')
     if counts['ERROR']:
         refusals.append('REFUSE_EXECUTION_ERROR')
+    if any(r.get('reason') == 'assignment_binding' for r in per_unit):
+        refusals.append(S.ASSIGNMENT_BINDING)
     for name, code in (('missing', 'REFUSE_KEYSET_MISSING'), ('extra', 'REFUSE_KEYSET_EXTRA'),
                        ('duplicate', 'REFUSE_KEYSET_DUPLICATE'), ('roster', 'REFUSE_READER_ROSTER'),
                        ('errors', 'REFUSE_READER_ERROR'), ('effective', 'REFUSE_EFFECTIVE_REQUEST')):

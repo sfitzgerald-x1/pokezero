@@ -517,6 +517,18 @@ def stream(result: Mapping) -> list:
         raise TraceError('the trace does not hold every event once, in order')
     if [e['boundary'] for e in trace if e['kind'] == 'request' and e['side'] == 'p1'] != list(range(len(result['boundaries']))):
         raise TraceError('the trace does not hold every p1 request once, in order')
+    commands = [e for e in trace if e['kind'] == 'choice']
+    if len({(e.get('step'), e.get('side')) for e in commands}) != len(commands):
+        raise TraceError('the trace holds two commands for one step and side')
+    indexed = [e.get('choice_index') for e in commands if e.get('choice_index') is not None]
+    if sorted(indexed) != list(range(len(result.get('choices') or ()))):
+        raise TraceError('the trace and the choices are not one-to-one')
+    for e in commands:
+        ci = e.get('choice_index')
+        if ci is not None:
+            c = result['choices'][ci]
+            if (c.get('step'), c.get('side')) != (e.get('step'), e.get('side')) or e.get('choice') != f"move {c.get('slot', -2) + 1}":
+                raise TraceError(f'the trace command at step {e.get("step")} does not match its choice')
     return out
 
 
