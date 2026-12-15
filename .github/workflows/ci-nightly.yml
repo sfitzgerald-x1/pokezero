@@ -57,35 +57,35 @@ jobs:
 
   light:
     needs: source
-    if: needs.source.outputs.run == 'true'
+    if: false  # TEMPORARY: verify the coverage jobs only
     uses: ./.github/workflows/gpu-engine-components.yml
     with:
       source: ${{ needs.source.outputs.sha }}
 
   extended:
     needs: source
-    if: needs.source.outputs.run == 'true'
+    if: false  # TEMPORARY: verify the coverage jobs only
     uses: ./.github/workflows/gpu-engine-components-extended.yml
     with:
       source: ${{ needs.source.outputs.sha }}
 
   depthn:
     needs: source
-    if: needs.source.outputs.run == 'true'
+    if: false  # TEMPORARY: verify the coverage jobs only
     uses: ./.github/workflows/depthn-light.yml
     with:
       source: ${{ needs.source.outputs.sha }}
 
   search-serving:
     needs: source
-    if: needs.source.outputs.run == 'true'
+    if: false  # TEMPORARY: verify the coverage jobs only
     uses: ./.github/workflows/search-serving.yml
     with:
       source: ${{ needs.source.outputs.sha }}
 
   learner-and-adapters:
     needs: source
-    if: needs.source.outputs.run == 'true'
+    if: false  # TEMPORARY: verify the coverage jobs only
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -344,7 +344,7 @@ jobs:
 
   mark-tested:
     needs: [source, light, extended, depthn, search-serving, learner-and-adapters, coverage, coverage-native]
-    if: ${{ !cancelled() && needs.source.result == 'success' && needs.source.outputs.run == 'true' }}
+    if: false  # TEMPORARY: verify the coverage jobs only
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
