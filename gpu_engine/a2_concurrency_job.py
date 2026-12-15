@@ -41,6 +41,21 @@ def out_dir():
     return _ATTEMPT['dir']
 
 
+_NOISE = ('cuda_device_allocator', 'Source Location Trace', 'cuda_status.cc', 'will retry with simpler handle types',
+          'cuBLAS < 13.2', 'Executing a cuBLAS kernel concurrently')
+
+
+def clean_err(text, limit):
+    """A stage's stderr without the CUDA allocator and cuBLAS warning noise, so a traceback survives the cap; the
+    first traceback (if any) is kept whole, then the tail."""
+    lines = [x for x in (text or '').splitlines() if x.strip() and not any(n in x for n in _NOISE)]
+    body = '\n'.join(lines)
+    i = body.find('Traceback (most recent call last)')
+    if i >= 0:
+        return body[i:i + limit]
+    return body[-limit:]
+
+
 def record(name, value):
     text = json.dumps(value, indent=1, sort_keys=True, default=str)
     (out_dir() / name).write_text(text + '\n')
@@ -64,13 +79,13 @@ def runner(args, *, stage, timeout):
     p = subprocess.run([sys.executable, '-B', '-m', 'gpu_engine.observation_parity_gate', *args, *base.consumed_args()],
                        capture_output=True,
                        text=True, timeout=timeout, cwd=SRC)
-    r = dict(code=p.returncode, seconds=round(time.monotonic() - started, 1), err=p.stderr[-2000:], out=p.stdout[-1500:])
+    r = dict(code=p.returncode, seconds=round(time.monotonic() - started, 1), err=clean_err(p.stderr, 4000), out=p.stdout[-1500:])
     if p.returncode == 6 and development_only_consumed(args):
         # A development run without the consumed-object check exits 6 by rule (consumed_check NOT_RUN) even when
         # complete; that alone is not a stage failure here.
         r['note'] = 'exit 6: consumed_check NOT_RUN (development), run otherwise complete'
     elif p.returncode != 0:
-        FAILURES.append(dict(stage=stage, code=p.returncode, err=p.stderr[-800:]))
+        FAILURES.append(dict(stage=stage, code=p.returncode, err=clean_err(p.stderr, 2500)))
     return r
 
 
@@ -172,7 +187,7 @@ def main():
         compiled, eager = digests(cold, 3), digests(e1, 3)
         same = compiled == eager and bool(compiled)
         record('crosscheck.json', dict(identical=same, compiled=compiled, eager=eager, eager_exit=p.returncode,
-                                       eager_err=p.stderr[-1500:]))
+                                       eager_err=clean_err(p.stderr, 2500)))
         if not same:
             FAILURES.append(dict(stage='crosscheck', note='compiled and eager digests differ on the first 3 steps'))
     sample_pairs = json.loads((sample / 'receipt.json').read_text())['pairs'][1:]
@@ -191,9 +206,9 @@ def main():
     results = {}
     for k, folder, proc in procs:
         so, se = proc.communicate(timeout=max(60, left()))
-        results[k] = dict(code=proc.returncode, err=se[-1200:], timing=base.timings(folder))
+        results[k] = dict(code=proc.returncode, err=clean_err(se, 2500), timing=base.timings(folder))
         if proc.returncode != 0:
-            FAILURES.append(dict(stage=f'bridge_warm_{k}', code=proc.returncode, err=se[-600:]))
+            FAILURES.append(dict(stage=f'bridge_warm_{k}', code=proc.returncode, err=clean_err(se, 1500)))
     record('stage_bridge_warm.json', dict(wall_s=round(time.monotonic() - started, 1), processes=results))
     return finish(stop)
 
