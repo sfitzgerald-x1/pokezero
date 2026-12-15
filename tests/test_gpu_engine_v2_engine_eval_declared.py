@@ -922,7 +922,7 @@ class InspectionTests(_Counted):
         self.assertEqual(state.evidence, ((str(attempt.path / 'start.json'),
                                            hashlib.sha256((attempt.path / 'start.json').read_bytes()).hexdigest()),))
         fd = self.hold_lock()
-        self.assertEqual(self.inspected('in_progress').attempt, 1)
+        self.assertEqual(self.inspected('in_progress').attempt, None)   # nothing is interpreted under a writer
         import fcntl
         fcntl.flock(fd, fcntl.LOCK_UN)   # the writer is gone; its lock file stays
         self.inspected('interrupted_unclassified')
@@ -954,9 +954,132 @@ class InspectionTests(_Counted):
 
     def test_a_quarantined_match_is_quarantined(self):
         self.evaluate()
-        runner._write_once(self.match / runner._QUARANTINE, dict(reason='a unit reason'))
+        runner._write_once(self.match / runner._QUARANTINE, dict(schema=runner._ATTEMPT_SCHEMA, reason='a unit reason',
+                                                                 attempts=['attempt-0001']))
         state = self.inspected('quarantined')
         self.assertEqual((state.reason, Path(state.evidence[0][0]).name), ('a unit reason', runner._QUARANTINE))
+
+    def test_a_quarantine_record_that_is_not_one_is_unavailable(self):
+        self.evaluate()
+        for label, record in (('an empty record', {}), ('no reason', dict(schema=runner._ATTEMPT_SCHEMA, reason='',
+                                                                            attempts=['attempt-0001'])),
+                              ('another schema', dict(schema='other', reason='r', attempts=['attempt-0001'])),
+                              ('an attempt of no match', dict(schema=runner._ATTEMPT_SCHEMA, reason='r',
+                                                              attempts=['attempt-0009'])),
+                              ('no attempt', dict(schema=runner._ATTEMPT_SCHEMA, reason='r', attempts=[]))):
+            with self.subTest(label=label):
+                path = self.match / runner._QUARANTINE
+                if path.exists():
+                    path.unlink()
+                runner._write_once(path, record)
+                self.unavailable('quarantine record')
+
+    def unavailable(self, message):
+        """Inspect, asserting EvidenceUnavailable and that inspection changed nothing under the test folder."""
+        before = self.tree()
+        with self.assertRaisesRegex(runner.EvidenceUnavailable, message):
+            self.inspect()
+        self.assertEqual(self.tree(), before)
+
+    def test_a_published_match_whose_start_record_is_removed_is_unavailable(self):
+        self.evaluate()
+        _exit(self.attempt_path(), 'job-1', 0)
+        self.assertEqual(self.inspect().status, 'released')
+        (self.attempt_path() / 'start.json').unlink()
+        self.unavailable('start record is missing')
+
+    def test_malformed_chain_records_are_unavailable(self):
+        for label, name, text in (('a start record that is not JSON', 'start.json', '{'),
+                                  ('a terminal decision that is not JSON', runner._TERMINAL, 'not json'),
+                                  ('a terminal decision of another shape', runner._TERMINAL, '{"decision": "complete"}'),
+                                  ('an admission record that is not JSON', 'admission.json', '[1,'),
+                                  ('an exit record that is not JSON', 'rank-exit.json', '{'),
+                                  ('a receipt that is not JSON', 'receipt.json', '{')):
+            with self.subTest(label=label):
+                self.setUp()
+                self.evaluate()
+                _exit(self.attempt_path(), 'job-1', 0)
+                path = self.attempt_path() / name
+                path.chmod(0o644)
+                path.write_text(text)
+                if name == 'receipt.json':   # keep the decision naming its staging, so only the parse can fail
+                    terminal = self.attempt_path() / runner._TERMINAL
+                    decision = json.loads(terminal.read_bytes())
+                    terminal.chmod(0o644)
+                    terminal.write_text(json.dumps(dict(decision, staged_sha256=hashlib.sha256(
+                        text.encode()).hexdigest())))
+                self.unavailable('missing, unreadable or malformed')
+
+    def test_a_complete_decision_whose_receipt_is_missing_is_unavailable(self):
+        self.evaluate()
+        _exit(self.attempt_path(), 'job-1', 0)
+        (self.attempt_path() / 'receipt.json').unlink()
+        self.unavailable('staged record is missing')
+        entry, match = self.entry()   # the writing path refuses it without quarantining
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'staged record is missing'):
+            runner.scored_attempt(self.match, entry.identity, admitted_sha256=match.sha256,
+                                  **entry.expected_match(match))
+        self.assertFalse((self.match / runner._QUARANTINE).exists())
+
+    def test_lost_attempt_records_are_unavailable(self):
+        self.receipt_changes = dict(declared_games=6000)
+        with self.assertRaises(runner.DeclaredEvaluationError):
+            self.evaluate()   # a failed attempt leaves its refusal entry
+        import shutil
+        shutil.rmtree(self.attempt_path())
+        self.unavailable('no attempt')
+
+    def test_a_writer_holding_the_lock_before_its_start_record_is_in_progress(self):
+        self.hold_lock()
+        (self.match / 'attempt-0001').mkdir()   # created, its start record not yet written
+        state = self.inspected('in_progress')
+        self.assertEqual((state.attempts, state.evidence), (0, ()))
+
+    def test_a_writer_holding_the_lock_over_a_released_match_is_in_progress(self):
+        self.evaluate()
+        _exit(self.attempt_path(), 'job-1', 0)
+        self.hold_lock()
+        self.inspected('in_progress')
+
+    def test_a_void_arriving_during_verification_is_not_released(self):
+        from pokezero import v5_deferred_evaluation as deferred
+        self.evaluate()
+        _exit(self.attempt_path(), 'job-1', 0)
+        calls = []
+
+        def live(request, **kwargs):   # live at admission, VOID by the final recheck
+            calls.append(request.declared_games)
+            if len(calls) > 1:
+                raise deferred.VoidEvaluation(dict(declared_games=request.declared_games))
+
+        before = self.tree()
+        with self.stand_ins(), mock.patch.object(deferred, 'require_live_milestone', side_effect=live):
+            with self.assertRaises(deferred.VoidEvaluation):
+                runner.inspect_declared(*self.refs(), self.match, **self.inputs())
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(self.tree(), before)
+
+    def test_a_snapshot_changing_during_verification_is_not_released(self):
+        from dataclasses import asdict, replace
+        self.evaluate()
+        _exit(self.attempt_path(), 'job-1', 0)
+        real = runner._classify
+
+        def classify(*args):   # the committed state changes after the folder is read, before the final recheck
+            state = real(*args)
+            (self.run / 'state.json').write_text(json.dumps(dict(snapshots=[asdict(replace(
+                self.snapshot, archive_sha256='9' * 64))])))
+            return state
+
+        with mock.patch.object(runner, '_classify', side_effect=classify):
+            with self.assertRaises(runner.DeclaredEvaluationError):
+                self.inspect()
+
+    def test_inspection_applies_the_law_prior_guard(self):
+        with mock.patch.object(runner, '_refuse_law_prior_override',
+                               side_effect=runner.DeclaredEvaluationError('a law prior override is held')):
+            with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'law prior override'):
+                self.inspect()
 
     def test_contradicting_evidence_is_reported_and_never_quarantined_by_inspection(self):
         attempt = self.opened()

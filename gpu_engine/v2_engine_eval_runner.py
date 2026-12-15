@@ -926,8 +926,19 @@ def _write_once(path, document):
     return document
 
 
+class _UncertainEvidence(DeclaredEvaluationError):
+    """A record of an attempt chain is missing, unreadable or malformed: the writing paths refuse exactly as before, but
+    nothing about the match is DEMONSTRATED by it (inspection reports it as unavailable evidence, never as a
+    contradiction)."""
+
+
 def _read(path):
-    return _strict_json(Path(path).read_bytes(), context=Path(path).name)
+    """A chain record's JSON; one that is not JSON (or has a repeated member or a non-finite number) is uncertain."""
+    blob = Path(path).read_bytes()
+    try:
+        return _strict_json(blob, context=Path(path).name)
+    except DeclaredEvaluationError as error:
+        raise _UncertainEvidence(str(error)) from None
 
 
 def _file_sha(path):
@@ -938,7 +949,7 @@ def _attempts(match_dir):
     names = [path.name for path in Path(match_dir).iterdir() if path.name.startswith('attempt-')]
     found = sorted((int(name[8:]), Path(match_dir) / name) for name in names if re.fullmatch(r'attempt-\d{4}', name))
     if len(found) != len(names) or [number for number, _ in found] != list(range(1, len(found) + 1)):
-        raise DeclaredEvaluationError(f'match {Path(match_dir).name}: attempts are not numbered consecutively from 1')
+        raise _UncertainEvidence(f'match {Path(match_dir).name}: attempts are not numbered consecutively from 1')
     return found
 
 
@@ -953,13 +964,13 @@ def _quarantine(match_dir, reason, attempts):
 
 def _start(path, number, identity):
     if not (path / 'start.json').is_file():
-        raise DeclaredEvaluationError(f'{path.name}: its start record is missing')
+        raise _UncertainEvidence(f'{path.name}: its start record is missing')
     start = _read(path / 'start.json')
     if (type(start) is not dict or set(start) != set(_START_KEYS) or start['schema'] != _ATTEMPT_SCHEMA
             or type(start['attempt']) is not int or start['attempt'] != number
             or type(start['owner']) is not str or not _TOKEN.fullmatch(start['owner'])
             or type(start['pod_uid']) is not str or not _UID.fullmatch(start['pod_uid'])):
-        raise DeclaredEvaluationError(f'{path.name}: its start record is malformed')
+        raise _UncertainEvidence(f'{path.name}: its start record is malformed')
     if not _same(start['identity'], _plain(identity)):
         raise DeclaredEvaluationError(f'{path.name}: belongs to a different evaluator or milestone')
     return start
@@ -1028,7 +1039,10 @@ def _exit_record(path, start):
     from pokezero import v2_gate_refusal
     if not (path / v2_gate_refusal.EXIT_RECORD).exists():
         return None
-    record = v2_gate_refusal.read_exit_record(path)
+    try:
+        record = v2_gate_refusal.read_exit_record(path)
+    except ValueError as error:
+        raise _UncertainEvidence(f'{path.name}: its exit record is malformed ({error})') from None
     if record['attempt'] != start['owner'] or record['world_size'] != 1 or set(record['codes']) != {'0'}:
         raise DeclaredEvaluationError(f'{path.name}: its exit record is not its own supervisor\'s')
     return record
@@ -1048,21 +1062,25 @@ def _decision(path, start):
     if (type(decision) is not dict or decision.get('schema') != _ATTEMPT_SCHEMA
             or decision.get('attempt') != start['attempt'] or type(decision.get('attempt')) is not int
             or decision.get('decision') not in _DECISIONS or type(decision.get('decision')) is not str):
-        raise DeclaredEvaluationError(f'{path.name}: its terminal decision is malformed')
+        raise _UncertainEvidence(f'{path.name}: its terminal decision is malformed')
     kind = decision['decision']
     if kind == 'interrupted':
         if set(decision) != {'schema', 'attempt', 'decision', 'evidence_sha256'} or not _hex(decision['evidence_sha256']):
-            raise DeclaredEvaluationError(f'{path.name}: its terminal decision is malformed')
-        if (not (path / _EVIDENCE_FILE).is_file()
-                or _file_sha(path / _EVIDENCE_FILE) != decision['evidence_sha256']):
+            raise _UncertainEvidence(f'{path.name}: its terminal decision is malformed')
+        if not (path / _EVIDENCE_FILE).is_file():
+            raise _UncertainEvidence(f'{path.name}: its interruption decision has no retained evidence')
+        if _file_sha(path / _EVIDENCE_FILE) != decision['evidence_sha256']:
             raise DeclaredEvaluationError(f'{path.name}: its interruption decision has no retained evidence of that '
                                           f'digest')
         if staged or _interruption_findings(path, start, _read(path / _EVIDENCE_FILE)):
             return 'contradicted'   # a late outcome, an exit record, or evidence that no longer classifies
         return kind
     name = 'receipt.json' if kind == 'complete' else 'failure.json'
-    if (set(decision) != {'schema', 'attempt', 'decision', 'staged_sha256'} or staged != {name}
-            or decision['staged_sha256'] != _file_sha(path / name)):
+    if set(decision) != {'schema', 'attempt', 'decision', 'staged_sha256'} or not _hex(decision['staged_sha256']):
+        raise _UncertainEvidence(f'{path.name}: its terminal decision is malformed')
+    if name not in staged:
+        raise _UncertainEvidence(f'{path.name}: its decision is {kind} but its staged record is missing')
+    if staged != {name} or decision['staged_sha256'] != _file_sha(path / name):
         return 'contradicted'
     if exit_record is not None and (exit_record['coordinator_exit'] == 0) != (kind == 'complete'):
         raise DeclaredEvaluationError(f'{path.name}: it is {kind} but its process exited with code '
@@ -1539,6 +1557,20 @@ def _admit(request, dispatch, opponent, config_ref, *, expected, plan_bytes, pla
                            sha256=hashlib.sha256(_canon(admitted).encode()).hexdigest())
 
 
+def _admission_guards(expected):
+    """The process-state guard of every declared admission (evaluation and inspection): no law prior override is held
+    for the run's source."""
+    from pokezero import set_source as declared_source
+    _refuse_law_prior_override(declared_source.lineage(expected['set_source']).source_hash)
+
+
+def _final_recheck(request, match):
+    """Immediately before a released result is returned or reported: both milestones still live (a VOID refuses) and
+    both snapshots still the committed ones the admission saw."""
+    if _recheck_sides(request, match.anchor) != match.sides:
+        raise DeclaredEvaluationError('declared evaluation: a milestone changed while its receipt was re-admitted')
+
+
 def _declared_entry(dispatch, config_ref, match_dir, *, expected, plan_bytes, plan_sha256, panel_id, bank_sha256,
                     source_sha, batch_size, opponent, bindings):
     """The checked inputs of one declared roster match, shared by evaluate_declared and inspect_declared, read only:
@@ -1597,10 +1629,9 @@ def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, plan_byt
     ``owner`` is the launcher run name and ``pod_uid`` this pod's UID. ``bindings`` (name -> sha256) are the caller's
     authority digests recorded with the match identity. The match writes only under ``match_dir``, never under the
     training run."""
-    from pokezero import set_source as declared_source
     start = time.perf_counter()
     expected = _expected(expectations)   # read and checked once; everything below reads this dict
-    _refuse_law_prior_override(declared_source.lineage(expected['set_source']).source_hash)
+    _admission_guards(expected)
     entry = _declared_entry(dispatch, config_ref, match_dir, expected=expected, plan_bytes=plan_bytes,
                             plan_sha256=plan_sha256, panel_id=panel_id, bank_sha256=bank_sha256, source_sha=source_sha,
                             batch_size=batch_size, opponent=opponent, bindings=bindings)
@@ -1612,9 +1643,7 @@ def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, plan_byt
             # a cache hit is admitted exactly as a fresh run is, then read only with its release evidence
             match = admit()
             receipt = scored_attempt(match_dir, identity, admitted_sha256=match.sha256, **expected_match(match))
-            if _recheck_sides(request, match.anchor) != match.sides:
-                raise DeclaredEvaluationError('declared evaluation: a milestone changed while its receipt was '
-                                              're-admitted')
+            _final_recheck(request, match)
             return receipt
     except Exception as error:
         if match_dir.is_dir():
@@ -1656,7 +1685,8 @@ class MatchState(NamedTuple):
     """What one declared match folder establishes (a checked record; read it through its fields).
 
     status: one of untouched, in_progress, interrupted_unclassified, interrupted_eligible, failed, complete_unreleased,
-    released, quarantined, contradicted. attempts: the number of attempts recorded. admitted_sha256: the admission
+    released, quarantined, contradicted. attempts: the number of attempts recorded (0 for in_progress, whose records
+    are not interpreted while a writer holds the match lock). admitted_sha256: the admission
     digest reconstructed from the expected match. attempt: the attempt the status is about (None when there is none).
     receipt: for released only, the verified receipt (exactly what scored_attempt returns). evidence: ((path, sha256),
     ...) of the files that establish the status. reason: why, for every status but released and untouched."""
@@ -1747,23 +1777,40 @@ def _writer_lock(match_dir):
     return False, fd
 
 
+def _quarantine_record(match_dir, names):
+    """The match's quarantine record, strictly: exactly the record _quarantine writes (its schema, a non-empty reason,
+    and the attempts it names, each an attempt of this match). Anything else is uncertain evidence."""
+    record = _read(match_dir / _QUARANTINE)
+    if (type(record) is not dict or set(record) != {'schema', 'reason', 'attempts'}
+            or record['schema'] != _ATTEMPT_SCHEMA or type(record['reason']) is not str or not record['reason'].strip()
+            or type(record['attempts']) is not list or not record['attempts']
+            or not all(type(name) is str and name in names for name in record['attempts'])
+            or len(set(record['attempts'])) != len(record['attempts'])):
+        raise _UncertainEvidence(f'match {match_dir.name}: its quarantine record is not a quarantine of this match\'s '
+                                 f'attempts')
+    return record
+
+
 def _classify(match_dir, identity, admitted, expected_match, live):
-    """The status the match folder establishes, read only (see inspect_declared)."""
+    """The status the match folder establishes, read only (see inspect_declared). A live writer is reported before any
+    record is interpreted; a missing, unreadable or malformed record raises (EvidenceUnavailable, via
+    _UncertainEvidence); only a demonstrated contradiction is 'contradicted'."""
     from pokezero import v2_gate_refusal
+    if live:   # a writer may be part-way through any record: nothing is interpreted
+        return _match_state('in_progress', 0, admitted, reason='a writer holds the match lock')
     quarantine = match_dir / _QUARANTINE
-    try:
-        attempts = _attempts(match_dir)
-    except DeclaredEvaluationError as error:
-        return _match_state('contradicted', 0, admitted, reason=str(error))
+    attempts = _attempts(match_dir)
     count = len(attempts)
     if quarantine.exists():
-        record = _read(quarantine)
-        reason = record.get('reason') if type(record) is dict and type(record.get('reason')) is str else None
-        return _match_state('quarantined', count, admitted, evidence=_evidence(quarantine),
-                            reason=reason or 'the match is quarantined')
+        record = _quarantine_record(match_dir, {path.name for _, path in attempts})
+        return _match_state('quarantined', count, admitted, evidence=_evidence(quarantine), reason=record['reason'])
     try:
         chain, contradiction = _read_chain(match_dir, identity)
-    except ValueError as error:   # an invalid chain the writing paths refuse (malformed or mismatched records)
+    except _UncertainEvidence:
+        raise
+    except ValueError as error:
+        # a demonstrated mismatch the writing paths refuse: another identity, an exit that disagrees with its decision,
+        # retained interruption evidence of another digest
         files = [path / name for _, path in attempts
                  for name in ('start.json', 'admission.json', 'receipt.json', 'failure.json', _TERMINAL,
                               _EVIDENCE_FILE, v2_gate_refusal.EXIT_RECORD)]
@@ -1776,26 +1823,16 @@ def _classify(match_dir, identity, admitted, expected_match, live):
         return _match_state('contradicted', count, admitted, attempt=count, evidence=_evidence(*files),
                             reason=contradiction)
     if not chain:
-        refusals = v2_gate_refusal.uncleared_entries(match_dir)
-        if refusals:
-            return _match_state('contradicted', 0, admitted, evidence=_evidence(
-                *[match_dir / 'refusals' / name for name in refusals]), reason='uncleared refusal entries and no attempt')
-        if live:
-            return _match_state('in_progress', 0, admitted, reason='a writer holds the match lock')
+        if v2_gate_refusal.uncleared_entries(match_dir) or (match_dir / 'readmissions').exists():
+            # records that only an attempt leaves, with no attempt: evidence has been lost, nothing is demonstrated
+            raise _UncertainEvidence(f'match {match_dir.name}: refusal or readmission records but no attempt')
         return _match_state('untouched', 0, admitted)
     number, path, start, decision = chain[-1]
     if decision is None:
-        if live:
-            return _match_state('in_progress', count, admitted, attempt=number, evidence=_evidence(path / 'start.json'),
-                                reason='its last attempt is open and a writer holds the match lock')
         return _match_state('interrupted_unclassified', count, admitted, attempt=number,
                             evidence=_evidence(path / 'start.json'),
                             reason='its last attempt is open, with no committed decision and no live writer')
     if decision == 'interrupted':
-        if live:
-            return _match_state('in_progress', count, admitted, attempt=number,
-                                evidence=_evidence(path / _TERMINAL, path / _EVIDENCE_FILE),
-                                reason='its last attempt is interrupted and a writer holds the match lock')
         return _match_state('interrupted_eligible', count, admitted, attempt=number,
                             evidence=_evidence(path / 'start.json', path / _TERMINAL, path / _EVIDENCE_FILE),
                             reason='its last attempt carries a committed eligible interruption')
@@ -1804,13 +1841,9 @@ def _classify(match_dir, identity, admitted, expected_match, live):
                             evidence=_evidence(path / 'start.json', path / 'failure.json', path / _TERMINAL,
                                                path / v2_gate_refusal.EXIT_RECORD),
                             reason=f'attempt {number} failed')
-    try:
-        receipt = _read(path / 'receipt.json')
-        findings = _receipt_findings(receipt, number=number, owner=start['owner'], identity=identity,
-                                     **expected_match)
-        missing, wrong = _release_findings(path, start, number, admitted)
-    except ValueError as error:
-        findings, missing, wrong = [str(error)], [], []
+    receipt = _read(path / 'receipt.json')   # uncertain when unreadable; a parsed receipt is compared exactly
+    findings = _receipt_findings(receipt, number=number, owner=start['owner'], identity=identity, **expected_match)
+    missing, wrong = _release_findings(path, start, number, admitted) if not findings else ([], [])
     if findings:
         return _match_state('contradicted', count, admitted, attempt=number,
                             evidence=_evidence(path / 'receipt.json', path / _TERMINAL),
@@ -1821,10 +1854,6 @@ def _classify(match_dir, identity, admitted, expected_match, live):
         return _match_state('contradicted', count, admitted, attempt=number, evidence=files,
                             reason=f'its release evidence is not the expected match\'s ({", ".join(wrong)})')
     if missing:
-        if live:
-            return _match_state('in_progress', count, admitted, attempt=number, evidence=files,
-                                reason=f'complete, its {" and ".join(missing)} record not yet written, and a writer '
-                                       f'holds the match lock')
         return _match_state('complete_unreleased', count, admitted, attempt=number, evidence=files,
                             reason=f'complete, but its {" and ".join(missing)} record is missing')
     return _match_state('released', count, admitted, attempt=number, receipt=receipt, evidence=files)
@@ -1840,14 +1869,17 @@ def inspect_declared(dispatch, config_ref, match_dir, *, expectations, plan_byte
     evidence. A released match's receipt is exactly what scored_attempt returns for it.
 
     Statuses: untouched (the registered output folder is readable and holds no attempt); in_progress (a writer holds
-    the match lock: positive evidence of live work); interrupted_unclassified (the last attempt is open with no
+    the match lock: positive evidence of live work, reported before any record is interpreted); interrupted_unclassified (the last attempt is open with no
     committed decision and no live writer); interrupted_eligible (its committed decision is an eligible interruption,
     classify_interruption's evidence); failed; complete_unreleased (complete, but its admission record or the
-    supervisor's successful exit is not yet written); released; quarantined; contradicted (evidence that the writing
-    paths would quarantine or refuse: the status reports it and writes nothing).
+    supervisor's successful exit is not yet written); released (after a final recheck that both milestones are still
+    live and committed, as on the cached evaluation path: a VOID or a changed snapshot refuses); quarantined (a valid
+    quarantine record of this match's attempts); contradicted (a DEMONSTRATED contradiction the writing paths would
+    quarantine or refuse: the status reports it and writes nothing).
 
-    Raises EvidenceUnavailable when the output root or a record cannot be read, or the folder changes while it is read
-    (three tries). Creates no folder, lock, refusal, readmission or quarantine record. The observation is consistent:
+    Raises EvidenceUnavailable when the match cannot be looked up, the output root or a record cannot be read, a chain
+    or quarantine record is missing or malformed (nothing is demonstrated by a lost or damaged record), or the folder
+    changes while it is read (three tries). The admission's process guard (no law prior override) applies here too. Creates no folder, lock, refusal, readmission or quarantine record. The observation is consistent:
     when a match lock file exists, a shared lock is held while the folder is read (a writer holding it marks the match
     in_progress), and the folder's fingerprint is compared before and after each reading. INTERIM, until the match lock
     is taken by the writing paths: with no lock file there is no live-writer evidence, so an open attempt reads as
@@ -1857,6 +1889,7 @@ def inspect_declared(dispatch, config_ref, match_dir, *, expectations, plan_byte
         entry = _declared_entry(dispatch, config_ref, match_dir, expected=expected, plan_bytes=plan_bytes,
                                 plan_sha256=plan_sha256, panel_id=panel_id, bank_sha256=bank_sha256,
                                 source_sha=source_sha, batch_size=batch_size, opponent=opponent, bindings=bindings)
+        _admission_guards(expected)
         match = entry.admit()
     except OSError as error:
         raise EvidenceUnavailable(f'inspection: the match inputs cannot be read ({error})') from error
@@ -1865,16 +1898,28 @@ def inspect_declared(dispatch, config_ref, match_dir, *, expectations, plan_byte
     if not root.is_dir() or not os.access(root, os.R_OK | os.X_OK):
         raise EvidenceUnavailable(f'inspection: the registered output folder {root} is not a readable folder')
     for _ in range(3):
-        if not os.path.lexists(match_dir):
-            return _match_state('untouched', 0, match.sha256)
-        if match_dir.is_symlink() or not match_dir.is_dir():
+        try:
+            mode = os.lstat(match_dir).st_mode
+        except FileNotFoundError:
+            return _match_state('untouched', 0, match.sha256)   # absent, established by a successful lookup
+        except OSError as error:
+            raise EvidenceUnavailable(f'inspection: match {match_dir.name} cannot be looked up ({error})') from error
+        import stat
+        if not stat.S_ISDIR(mode):
             raise EvidenceUnavailable(f'inspection: match {match_dir.name} is not a folder')
         live, fd = _writer_lock(match_dir)
         try:
             before = _fingerprint(match_dir)
             state = _classify(match_dir, entry.identity, match.sha256, expected_match, live)
-            if _fingerprint(match_dir) == before:
-                return state
+            if _fingerprint(match_dir) != before:
+                continue
+            if state.status == 'released':
+                # the final live-side recheck before a release is reported, as on the cached evaluation path
+                _final_recheck(entry.request, match)
+            return state
+        except _UncertainEvidence as error:
+            raise EvidenceUnavailable(f'inspection: match {match_dir.name} has a missing, unreadable or malformed '
+                                      f'record ({error})') from error
         except OSError as error:
             raise EvidenceUnavailable(f'inspection: match {match_dir.name} cannot be read ({error})') from error
         finally:
