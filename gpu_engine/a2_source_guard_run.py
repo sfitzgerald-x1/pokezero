@@ -107,7 +107,11 @@ def execute(units: Sequence[tuple], rows_by_vid: Mapping, facts: Mapping, simula
                 if problems:
                     outcomes[i] = {'outcome': 'ERROR', 'reason': 'binding', 'binding': problems[:10], 'attempts': attempt[i] + 1}
                     continue
-                verdict = S.reach(scripts[template], job, result, rows_by_vid)
+                try:
+                    verdict = S.reach(scripts[template], job, result, rows_by_vid)
+                except SIM.TraceError as error:   # a driver result without a consistent ordered trace
+                    outcomes[i] = {'outcome': 'ERROR', 'reason': f'trace: {error}', 'attempts': attempt[i] + 1}
+                    continue
                 if verdict['reached']:
                     outcomes[i] = {'outcome': 'REACHED', 'attempts': attempt[i] + 1, 'setup': job['setup'],
                                    'seed': job['seed'], 'boundaries': len(result['boundaries']),

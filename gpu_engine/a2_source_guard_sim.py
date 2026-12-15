@@ -61,16 +61,52 @@ const dex = Dex.mod('gen3');
 let rec = null;   // the running battle's recorder
 const who = mon => mon ? {side: mon.side.id, name: mon.name} : null;
 const foeOf = mon => { const s = mon.side.foe; return s && s.active[0] ? s.active[0] : null; };
-const ev = (battle, e) => { if (rec && rec.battle === battle) { e.at = battle.log.length; e.seq = rec.events.length; rec.events.push(e); } };
+// The ordered trace: every log line, instrumented event, request (both sides, WAIT included), setup and choice, in the
+// order they occur. Log lines are flushed into the trace whenever anything else is observed, so the interleaving is
+// exact (never inferred from log length). Each entry carries a monotone seq, the battle turn and the script step.
+const flush = () => {
+  if (!rec) return;
+  const log = rec.battle.log;
+  while (rec.logSeen < log.length) {
+    rec.trace.push({seq: rec.trace.length, kind: 'line', at: rec.logSeen, turn: rec.battle.turn, step: rec.step});
+    rec.logSeen++;
+  }
+};
+const mark = entry => {
+  flush();
+  entry.seq = rec.trace.length; entry.turn = rec.battle.turn; entry.step = rec.step;
+  rec.trace.push(entry);
+  return entry.seq;
+};
+const ev = (battle, e) => {
+  if (rec && rec.battle === battle) {
+    e.at = battle.log.length; e.seq = rec.events.length;
+    e.tseq = mark({kind: 'event', event: e.seq});
+    rec.events.push(e);
+  }
+};
+const mine = battle => rec && rec.battle === battle;
 
 const origDeduct = Pokemon.prototype.deductPP;
 Pokemon.prototype.deductPP = function (move, amount, target) {
   const m = this.battle.dex.moves.get(move);
   const index = this.moveSlots.findIndex(s => s.id === m.id);
+  const bindex = this.baseMoveSlots.findIndex(s => s.id === m.id);
+  const slot = index >= 0 ? this.moveSlots[index] : null, base = bindex >= 0 ? this.baseMoveSlots[bindex] : null;
+  const before = slot ? slot.pp : null, baseBefore = base ? base.pp : null;
+  // Gen 3 charges Pressure as a separate deduction of the summed DeductPP results, right after those events
+  // (data/mods/gen3/scripts.ts useMoveInner): attribute this deduction to the user's pending Pressure events only
+  // when it is exactly their sum.
+  const pending = mine(this.battle) ? rec.pending.filter(p => p.user && p.user.side === this.side.id && p.user.name === this.name) : [];
+  const extra = pending.reduce((a, p) => a + p.extra, 0);
   const paid = origDeduct.call(this, move, amount, target);
   const foe = foeOf(this);
-  ev(this.battle, {k: 'pay', mon: who(this), move: m.id, amount: amount || 1, paid, slot: index,
-                   copied: Boolean(this.transformed), foe: who(foe), foe_ability: foe ? foe.ability : null});
+  ev(this.battle, {k: 'pay', mon: who(this), move: m.id, amount: amount || 1, paid, slot: index, base_slot: bindex,
+                   pp_before: before, pp_after: slot ? slot.pp : null,
+                   base_before: baseBefore, base_after: base ? base.pp : null,
+                   copied: Boolean(this.transformed), foe: who(foe), foe_ability: foe ? foe.ability : null,
+                   pressure: (amount && pending.length && extra === amount) ? pending.map(p => p.tseq) : []});
+  if (mine(this.battle)) rec.pending = rec.pending.filter(p => !pending.includes(p));
   return paid;
 };
 const origTransform = Pokemon.prototype.transformInto;
@@ -93,8 +129,10 @@ function instrument(battle) {
   battle.runEvent = function (eventid, target, source, effect, relayVar, ...rest) {
     const out = runEvent(eventid, target, source, effect, relayVar, ...rest);
     if (eventid === 'DeductPP') {
-      ev(battle, {k: 'pressure', holder: who(target), holder_ability: target ? target.ability : null, user: who(source),
-                  move: effect && effect.id, extra: out === true ? 0 : (out || 0)});
+      const e = {k: 'pressure', holder: who(target), holder_ability: target ? target.ability : null, user: who(source),
+                 move: effect && effect.id, extra: out === true ? 0 : (out || 0)};
+      ev(battle, e);
+      if (mine(battle) && e.extra > 0) rec.pending.push({user: e.user, extra: e.extra, tseq: e.tseq});
     }
     return out;
   };
@@ -173,13 +211,20 @@ function runJob(job) {
       const cut = data.indexOf('\n');
       const side = data.slice(0, cut), body = data.slice(cut + 1);
       if (body.startsWith('|error|')) errors.push(side + ' ' + body);
-      if (side !== 'p1') return;
+      if (side !== 'p1') {
+        for (const line of body.split('\n')) {
+          if (line.startsWith('|request|')) mark({kind: 'request', side, wait: Boolean(JSON.parse(line.slice('|request|'.length)).wait)});
+        }
+        return;
+      }
       for (const line of body.split('\n')) {
         raw.push(line);
         if (!keep(line)) continue;
         if (line.startsWith('|request|')) {
+          const request = JSON.parse(line.slice('|request|'.length));
           boundaries.push({at: battle.log.length, line: lines.length, raw_line: raw.length - 1,
-                           request: JSON.parse(line.slice('|request|'.length)), truth: oracle(battle)});
+                           request, truth: oracle(battle),
+                           tseq: mark({kind: 'request', side: 'p1', boundary: boundaries.length, wait: Boolean(request.wait)})});
         }
         lines.push(line);
       }
@@ -189,7 +234,7 @@ function runJob(job) {
     for (const set of team) { const sp = dex.species.get(set.species); set.species = sp.name; set.name = sp.name; }
   }
   battle = new Battle({formatid: job.format, seed: job.seed, send});
-  rec = {battle, events: []};
+  rec = {battle, events: [], trace: [], logSeen: 0, step: null, pending: []};
   instrument(battle);
   battle.setPlayer('p1', {name: 'Us', team: job.p1});
   battle.setPlayer('p2', {name: 'Them', team: job.p2});
@@ -202,6 +247,8 @@ function runJob(job) {
       if (request && request.forceSwitch && !String(step[sid] || '').startsWith('switch')) stop = true;
     }
     if (stop) break;
+    rec.step = n;
+    if (step.before) mark({kind: 'setup'});
     apply(battle, step.before || {});
     if (n === 0 && step.before) battle.makeRequest();
     battle.sendUpdates();
@@ -210,12 +257,16 @@ function runJob(job) {
       const request = battle[sid].activeRequest;
       if (!request || request.wait) continue;
       const choice = resolve(battle, sid, step[sid], n, choices, errors);
+      mark({kind: 'choice', side: sid, choice, choice_index: choices.length && choices[choices.length - 1].step === n
+            && choices[choices.length - 1].side === sid ? choices.length - 1 : null});
       if (!battle.choose(sid, choice)) errors.push(`${sid} step ${n} refused ${choice}`);
     }
   }
   battle.sendUpdates();
+  rec.step = null;
+  flush();
   const out = {id: job.id, seed: job.seed, sets, lines, raw_lines: raw, boundaries, choices, errors,
-               events: rec.events, log: battle.log.slice(), final: oracle(battle), ended: battle.ended,
+               events: rec.events, trace: rec.trace, log: battle.log.slice(), final: oracle(battle), ended: battle.ended,
                tweaks: job.steps.map(s => s.before || {})};
   rec = null;
   return out;
@@ -283,29 +334,53 @@ def omniscient(log: Iterable[str]) -> list:
 
 
 def stream(result: Mapping) -> list:
-    """The ordered semantic stream: log lines, events and p1 request boundaries merged by log position.
-    Each item is ('line', text) | ('event', dict) | ('request', boundary index)."""
-    by_at: dict = {}
-    for e in result['events']:
-        by_at.setdefault(e['at'], []).append(('event', e))
-    for i, b in enumerate(result['boundaries']):
-        by_at.setdefault(b['at'], []).append(('request', i))
-    out = []
-    lines = omniscient(result['log'])
-    positions = [i for i, _ in lines]
-    j = 0
-    for at in range(len(result['log']) + 1):
-        out += by_at.get(at, [])
-        while j < len(lines) and positions[j] == at:
-            out.append(('line', lines[j][1]))
-            j += 1
+    """The ordered semantic stream from the driver's trace, in the exact order things happened.
+
+    Items: ('line', text) for each omniscient log line (the secret copy of a |split| block, never its public copy),
+    ('event', event), ('request', p1 boundary index), ('request_p2', {'wait': bool}), ('choice', entry) and
+    ('setup', entry). A result without a trace refuses (TraceError): order is never inferred from log length."""
+    trace = result.get('trace')
+    if not isinstance(trace, list):
+        raise TraceError('the result has no ordered trace')
+    keep = dict(omniscient(result['log']))
+    events = result['events']
+    out, last = [], -1
+    for entry in trace:
+        if entry['seq'] != last + 1:
+            raise TraceError(f"trace sequence broken at {entry['seq']}")
+        last = entry['seq']
+        kind = entry['kind']
+        if kind == 'line':
+            if entry['at'] in keep:
+                out.append(('line', keep[entry['at']]))
+        elif kind == 'event':
+            out.append(('event', events[entry['event']]))
+        elif kind == 'request' and entry['side'] == 'p1':
+            out.append(('request', entry['boundary']))
+        elif kind == 'request':
+            out.append(('request_p2', {'wait': entry['wait']}))
+        elif kind in ('choice', 'setup'):
+            out.append((kind, entry))
+        else:
+            raise TraceError(f'unknown trace entry {kind!r}')
+    lines_seen = sum(1 for e in trace if e['kind'] == 'line')
+    if lines_seen != len(result['log']):
+        raise TraceError(f"the trace holds {lines_seen} log lines, the log {len(result['log'])}")
+    if [e['event'] for e in trace if e['kind'] == 'event'] != list(range(len(events))):
+        raise TraceError('the trace does not hold every event once, in order')
+    if [e['boundary'] for e in trace if e['kind'] == 'request' and e['side'] == 'p1'] != list(range(len(result['boundaries']))):
+        raise TraceError('the trace does not hold every p1 request once, in order')
     return out
 
 
+class TraceError(ValueError):
+    """A result whose ordered trace is missing or inconsistent with its log, events or requests."""
+
+
 def result_digest(result: Mapping) -> str:
-    """sha256 of the bound recording: lines, raw lines (|t:| masked), boundaries, events, choices and sets."""
+    """sha256 of the bound recording: lines, raw lines (|t:| masked), boundaries, events, choices, sets, seed and trace."""
     import re
     masked = [re.sub(r'^\|t:\|\d+$', '|t:|', line) for line in result['raw_lines']]
-    body = {k: result[k] for k in ('lines', 'boundaries', 'events', 'choices', 'sets', 'seed')}
+    body = {k: result[k] for k in ('lines', 'boundaries', 'events', 'choices', 'sets', 'seed', 'trace')}
     body['raw_lines'] = masked
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(',', ':')).encode()).hexdigest()

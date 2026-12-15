@@ -31,7 +31,24 @@ def identity(row, name=None):
 
 def battle(events, log, boundaries, choices=()):
     return {'sets': {'p1': [identity(ROW_OURS)], 'p2': [identity(ROW_FOE)]}, 'events': events, 'log': log,
-            'boundaries': boundaries, 'choices': list(choices), 'errors': [], 'lines': [], 'raw_lines': [], 'seed': [1, 2, 3, 4]}
+            'boundaries': boundaries, 'choices': list(choices), 'errors': [], 'lines': [], 'raw_lines': [], 'seed': [1, 2, 3, 4],
+            'trace': trace(events, log, boundaries)}
+
+
+def trace(events, log, boundaries):
+    """A synthetic ordered trace: each event or request sits after the log lines before its stated position ('at'),
+    events before requests at a shared position (the order these synthetic battles intend)."""
+    marks = sorted([(e['at'], 0, n, {'kind': 'event', 'event': n}) for n, e in enumerate(events)]
+                   + [(b['at'], 1, n, {'kind': 'request', 'side': 'p1', 'boundary': n, 'wait': False}) for n, b in enumerate(boundaries)],
+                   key=lambda m: m[:3])
+    out, j = [], 0
+    for at, _, _, entry in marks:
+        while j < min(at, len(log)):
+            out.append({'kind': 'line', 'at': j})
+            j += 1
+        out.append(dict(entry))
+    out += [{'kind': 'line', 'at': k} for k in range(j, len(log))]
+    return [dict(e, seq=n) for n, e in enumerate(out)]
 
 
 def pay(at, ability='pressure', move='psychic', copied=False):
