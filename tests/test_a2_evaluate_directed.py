@@ -35,15 +35,16 @@ def _minimal_manifest(path: Path) -> Path:
         for col in range(width)
     }
     named = [
-        {'role': 'own', 'kind': 'numeric', 'column': 6, 'names': ['ITEM_HELD']},
-        {'role': 'opponent', 'kind': 'numeric', 'column': 6, 'names': ['ITEM_HELD']},
-        {'role': 'own', 'kind': 'numeric', 'column': 53, 'names': ['MOVE_PP_FRAC_0']},
-        {'role': 'opponent', 'kind': 'numeric', 'column': 53, 'names': ['MOVE_PP_FRAC_0']},
+        {'role': 'own', 'kind': 'numeric', 'column': 63, 'names': ['OPP_MOVE_PP_OFFSET']},
+        {'role': 'own', 'kind': 'numeric', 'column': 79, 'names': ['OPP_MOVE_PP_VALID_OFFSET']},
+        {'role': 'opponent', 'kind': 'numeric', 'column': 63, 'names': ['OPP_MOVE_PP_OFFSET']},
+        {'role': 'opponent', 'kind': 'numeric', 'column': 79, 'names': ['OPP_MOVE_PP_VALID_OFFSET']},
+        {'role': 'opponent', 'kind': 'numeric', 'column': 120, 'names': ['ITEM_HELD']},
     ]
     doc = {
         'schema': M.SCHEMA,
-        'december_recipe': 'dec_test',
-        'recipes': {'dec_test': {'registered_writers': writers, 'cells': named}},
+        'december_recipe': 'sm_law3',
+        'recipes': {'sm_law3': {'registered_writers': writers, 'cells': named}},
         'inventory': [],
     }
     path.write_text(json.dumps(doc, sort_keys=True), encoding='utf-8')
