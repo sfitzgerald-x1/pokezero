@@ -15,8 +15,10 @@ from gpu_engine import a2_source_guard_run as R  # noqa: E402
 
 TABLE = 'tests/replay_rule_enrolment.py'
 POLICY = {'schema': T.POLICY_SCHEMA, 'enrolment_table': TABLE, 'allowed_new_tests': ['tests/test_new.py'],
-          'conversions': [['knocked_off_item', 'gpu_engine/v4_encoder.py']],
-          'pr_files': {'pull_request': 4242, 'paths': ['tests/replay_rule_witness.py']}}
+          'conversions': [['knocked_off_item', 'gpu_engine/v4_encoder.py']]}
+# A policy naming a pull request's files needs that pull request's forge-verified merge commit on every decision, so
+# only the pull-request tests use it; every other test decides under the policy without one.
+POLICY_PR = dict(POLICY, pr_files={'pull_request': 4242, 'paths': ['tests/replay_rule_witness.py']})
 ROWS = """HAND = {
     ('knocked_off_item', 'gpu_engine/v4_encoder.py'): ('wire fold, no rule of its own', 'reason', 'detail'),
     ('knocked_off_item', 'gpu_engine/other.py'): ('wire fold, no rule of its own', 'reason', 'detail'),
@@ -105,14 +107,14 @@ class CarryForwardTests(unittest.TestCase):
     def test_a_pull_request_file_carries_only_at_its_verified_merge_blob(self):
         self.write('tests/replay_rule_witness.py', 'w = 2\n')
         merge = self.commit('Merge pull request #4242 from fork/branch')
-        self.assertTrue(self.decide(merge, merge=merge)['carries'])
-        self.assertEqual(self.decide(merge)['refusals'], ['REFUSE_CARRY_PR_BLOB', 'REFUSE_CARRY_PR_IDENTITY'])
+        self.assertTrue(self.decide(merge, policy=POLICY_PR, merge=merge)['carries'])
+        self.assertEqual(self.decide(merge, policy=POLICY_PR)['refusals'], ['REFUSE_CARRY_PR_BLOB', 'REFUSE_CARRY_PR_IDENTITY'])
         self.write('tests/replay_rule_witness.py', 'w = 3\n')
         later = self.commit('later edit')
-        self.assertEqual(self.decide(later, merge=merge)['refusals'], ['REFUSE_CARRY_PR_BLOB'])
+        self.assertEqual(self.decide(later, policy=POLICY_PR, merge=merge)['refusals'], ['REFUSE_CARRY_PR_BLOB'])
         self.git('checkout', '-q', merge)
         other = self.commit('Merge pull request #9 from fork/branch')
-        self.assertEqual(self.decide(merge, merge=other)['refusals'], ['REFUSE_CARRY_PR_IDENTITY'])
+        self.assertEqual(self.decide(merge, policy=POLICY_PR, merge=other)['refusals'], ['REFUSE_CARRY_PR_IDENTITY'])
 
     def test_a_permitted_path_the_run_executed_refuses(self):
         self.assertEqual(self.decide(self.commit('same'), executed=EXECUTED | {TABLE})['refusals'],
