@@ -763,6 +763,12 @@ class Runtime:
     set_posterior_law: int | None = None  # workstream P's law (pokezero.posterior_law_flag), recorded in checkpoints
     v5_calc: dict | None = None           # the v5 calculator layer's declaration (None = off)
     v5_calc_tables: dict | None = None    # its static numpy tables
+    set_source: str | None = None         # a declared set source (pokezero.set_source), recorded in checkpoints
+    mechanics_revision: str | None = None  # a declared mechanics revision (pokezero.mechanics_revision), likewise
+    v5_calc_sha256: str | None = None      # a declared run's calculator commitment (its plan's), checked at every save
+    # The declaration a DECLARED runtime was created or restored with, as an init field so that copy, deepcopy and
+    # dataclasses.replace carry it: a runtime carrying it is saved only if it is the very object the trainer issued.
+    declared_origin: tuple | None = field(default=None, repr=False)
     _token_backward_parent_sha256: str | None = field(default=None, init=False, repr=False)
 
     @property
@@ -796,7 +802,8 @@ def build_optimizer(parameters, train_config, kind):
 
 
 def create(model_config, loss_config, train_config, v2_config=None, *, enable_v5=False, device=None, process_group=None,
-           self_moves=False, damage_calc=None, set_posterior_law=None, v5_calc=None):
+           self_moves=False, damage_calc=None, set_posterior_law=None, v5_calc=None, set_source=None,
+           mechanics_revision=None, v5_calc_sha256=None):
     """Scratch runtime. Model parameters and the RNG state come from ``v5_training.create``.
 
     ``device`` overrides ``train_config.device`` for placement only (for example,
@@ -807,21 +814,37 @@ def create(model_config, loss_config, train_config, v2_config=None, *, enable_v5
         raise ValueError('campaign cooldown starts from its verified completed parent checkpoint')
     runtime = _create_runtime(model_config, loss_config, train_config, v2_config, enable_v5=enable_v5,
         device=device, process_group=process_group, self_moves=self_moves, damage_calc=damage_calc,
-        set_posterior_law=set_posterior_law, v5_calc=v5_calc)
+        set_posterior_law=set_posterior_law, v5_calc=v5_calc, set_source=set_source,
+        mechanics_revision=mechanics_revision, v5_calc_sha256=v5_calc_sha256)
     _broadcast_parameters(runtime)
     return runtime
 
 
 def _create_runtime(model_config, loss_config, train_config, v2_config, *, enable_v5, device, process_group, self_moves,
-                    damage_calc=None, set_posterior_law=None, v5_calc=None):
+                    damage_calc=None, set_posterior_law=None, v5_calc=None, set_source=None, mechanics_revision=None,
+                    v5_calc_sha256=None):
     """``damage_calc`` = (tables, declaration) adds the zero calc projection before the optimizer is built.
-    ``set_posterior_law`` (2, 3 or None) changes no parameter: the learner reads stored rows; checkpoints record it."""
+    ``set_posterior_law`` (2, 3 or None) changes no parameter: the learner reads stored rows; checkpoints record it.
+    ``set_source`` (a declared pin, or None) likewise changes no parameter; checkpoints record it."""
     if enable_v5 is not True:
         raise ValueError('explicit v5 trainer enablement required')
     if type(self_moves) is not bool:
         raise ValueError('explicit bool self_moves required')
     from .posterior_law_flag import check as check_law
     check_law(set_posterior_law, context='trainer runtime')
+    from .set_source import check as check_set_source
+    check_set_source(set_source, context='trainer runtime')
+    from .mechanics_revision import check as check_mechanics, require_supported
+    check_mechanics(mechanics_revision, context='trainer runtime')
+    require_supported(set_source, mechanics_revision, context='trainer runtime')
+    _refuse_declared_legacy_calculator(damage_calc, set_source, mechanics_revision, v5_calc_sha256,
+                                       context='trainer runtime')
+    _check_run_calculator(v5_calc, set_source, mechanics_revision, v5_calc_sha256, context='trainer runtime')
+    _check_model_vocabularies(model_config, set_source, context='trainer runtime')
+    if v5_calc is not None and (set_source is not None or mechanics_revision is not None):
+        from .declared_binding import check_calculator_inputs
+        check_calculator_inputs(v5_calc[1], set_posterior_law=set_posterior_law, set_source=set_source,
+                                mechanics_revision=mechanics_revision, context='trainer runtime')
     v2_config = V2Config() if v2_config is None else v2_config
     if type(v2_config) is not V2Config:
         raise ValueError('explicit V2 configuration required')
@@ -855,8 +878,124 @@ def _create_runtime(model_config, loss_config, train_config, v2_config, *, enabl
     runtime = Runtime(model_config, loss_config, train_config, v2_config, base.model, optimizer, rng,
         contract.contract_descriptor(), device, world_size, rank, process_group, self_moves=self_moves,
         damage_calc=calc_declared, calc_tables=calc_tables, set_posterior_law=set_posterior_law,
-        v5_calc=v5_declared, v5_calc_tables=v5_tables)
+        v5_calc=v5_declared, v5_calc_tables=v5_tables, set_source=set_source,
+        mechanics_revision=mechanics_revision, v5_calc_sha256=v5_calc_sha256)
+    if set_source is not None or mechanics_revision is not None or v5_calc_sha256 is not None:
+        runtime.declared_origin = (set_source, mechanics_revision, set_posterior_law, v5_calc_sha256)
+        _issue_declared(runtime, runtime.declared_origin)
     return runtime
+
+
+# The declarations each DECLARED runtime was created or restored with, held by this module (never by the runtime,
+# whose fields a caller can change): keyed by the runtime's id with a weak reference to it, so an id is never read for
+# another object, and the entry goes when the runtime does. A declared runtime is saved only against these.
+_DECLARED_RUNTIMES = {}
+# ...and, by the identity of the MODEL and OPTIMIZER objects such a runtime was issued with (keyed to those objects'
+# own lifetimes, so the record outlives the runtime object): a runtime holding either, that is not the issued object
+# itself (a copy or replacement with its declaration changed or removed), is never saved.
+_DECLARED_PARTS = {}
+
+
+def _issue_declared(runtime, declaration):
+    import weakref
+    key = id(runtime)
+    config = _sha(runtime.model_config.metadata())   # by value: a later change to the config object is seen
+    _DECLARED_RUNTIMES[key] = (weakref.ref(runtime, lambda _, key=key: _DECLARED_RUNTIMES.pop(key, None)),
+                               declaration, config)
+    for part in (runtime.model, runtime.optimizer):
+        part_key = id(part)
+        _DECLARED_PARTS[part_key] = (weakref.ref(part, lambda _, k=part_key: _DECLARED_PARTS.pop(k, None)), declaration)
+
+
+def _issued_entry(runtime):
+    """(declaration, model-config digest) this module created or restored ``runtime`` with, or None."""
+    entry = _DECLARED_RUNTIMES.get(id(runtime))
+    return None if entry is None or entry[0]() is not runtime else entry[1:]
+
+
+def _issued_declaration(runtime):
+    """The declarations this module created or restored ``runtime`` with, or None for a runtime it issued undeclared."""
+    entry = _issued_entry(runtime)
+    return None if entry is None else entry[0]
+
+
+def _declared_part(part):
+    entry = _DECLARED_PARTS.get(id(part))
+    return entry is not None and entry[0]() is part
+
+
+def _check_model_vocabularies(model_config, set_source, *, context):
+    """A declared set source's model binds that lineage's category binding, size and label vocabulary (the registry
+    by name)."""
+    from . import set_source as declared_source
+    labels = getattr(getattr(model_config, 'label_vocabulary', None), 'sha256', None)
+    binding = getattr(model_config, 'category_vocabulary_sha256', None)
+    size = getattr(model_config, 'category_vocab_size', None)
+    if set_source is None:   # an undeclared runtime: unchanged (its artifacts' absent direction is export's and load's)
+        return
+    record = declared_source.lineage(set_source)
+    if (type(binding) is not str or type(size) is not int or type(labels) is not str
+            or (binding, size, labels) != (record.category_vocabulary_binding, record.category_vocab_size,
+                                           record.label_vocabulary_sha256)):
+        raise ValueError(f"{context}: the model's vocabularies are not set source '{set_source}''s lineage's")
+
+
+def _proven_warm_starts(checkpoint_sha256, calc_warm_start, law_warm_start, pre_layer, set_source, mechanics_revision,
+                        *, v5_calc=None, set_posterior_law=None, metadata=None):
+    """(calc_warm_start, law_warm_start) for a restore. An undeclared run: the caller's booleans, as before (and no
+    proof). A DECLARED run never warm-starts on a caller's boolean: a warm start across a layer needs ``pre_layer``, a
+    gpu_engine.layer_provenance proof, restricted to the roles the checkpoint holds, that THIS checkpoint (its digest,
+    from the bytes read here) predates that layer; the boolean only narrows what the proof admits."""
+    if set_source is None and mechanics_revision is None:
+        if pre_layer is not None:
+            raise ValueError('checkpoint resume: a layer provenance proof is for a declared run only')
+        return calc_warm_start, law_warm_start
+    if type(calc_warm_start) is not bool or type(law_warm_start) is not bool:
+        raise ValueError('checkpoint resume: calc_warm_start and law_warm_start are bools')
+    # only a layer the run actually has, and the checkpoint actually lacks, is warm-started into: otherwise there is
+    # nothing to add and no proof is needed (a run without a calculator or law; a checkpoint that already carries it)
+    from .posterior_law_flag import read_declaration as read_law
+    metadata = metadata if type(metadata) is dict else {}
+    calc_warm_start = calc_warm_start and v5_calc is not None and metadata.get('v5_calc') is None
+    law_warm_start = (law_warm_start and set_posterior_law is not None
+                      and read_law(metadata, context='checkpoint') == (None, None))
+    if not (calc_warm_start or law_warm_start):
+        return False, False
+    if pre_layer is None:
+        raise ValueError("checkpoint resume: a declared run's warm start needs a layer provenance proof for this "
+                         'checkpoint (pre_layer); a caller\'s boolean is not one')
+    from gpu_engine import layer_provenance
+    def proven(layer):
+        return layer_provenance.admits(pre_layer, checkpoint_sha256, layer, kind=layer_provenance.CHECKPOINT,
+                                       context='checkpoint resume')
+    return calc_warm_start and proven(layer_provenance.CALCULATOR), law_warm_start and proven(layer_provenance.LAW)
+
+
+def _refuse_declared_legacy_calculator(damage_calc, set_source, mechanics_revision, v5_calc_sha256, *, context):
+    """A declared run (a set source, mechanics revision or calculator commitment) never takes the legacy damage
+    calculator, which is not bound to its declaration: refused by name at create and at restore."""
+    declared = [name for name, value in (('set_source', set_source), ('mechanics_revision', mechanics_revision),
+                                         ('v5_calc_sha256', v5_calc_sha256)) if value is not None]
+    if declared and damage_calc is not None:
+        raise ValueError(f"{context}: the legacy damage calculator is refused for a run declaring "
+                         f"{', '.join(declared)}; a declared run uses the committed v5 calculator")
+
+
+def _check_run_calculator(v5_calc, set_source, mechanics_revision, v5_calc_sha256, *, context):
+    """A DECLARED run's calculator (tables, layer declaration) against the RUN's commitment (its plan's
+    ``v5_calc_sha256``), never against its own declaration; a declared run with a calculator and no commitment, a
+    commitment without a calculator, and a commitment on an undeclared run all refuse. Undeclared runs: unchanged."""
+    declared = set_source is not None or mechanics_revision is not None
+    if not declared:
+        if v5_calc_sha256 is not None:
+            raise ValueError(f'{context}: v5_calc_sha256 is a declared run\'s commitment')
+        return
+    if v5_calc is None:
+        if v5_calc_sha256 is not None:
+            raise ValueError(f'{context}: the run commits a calculator but none was given')
+        return
+    from .declared_binding import check_calculator
+    check_calculator(v5_calc[0], v5_calc[1], v5_calc_sha256, context=context)
 
 
 def _broadcast_parameters(runtime):
@@ -1262,7 +1401,11 @@ def _v5_metadata(runtime):
         metadata['v5_calc'] = dict(runtime.v5_calc)
     from .posterior_law_flag import run_declaration, write_declaration
     # the version and its law hash, only when declared: law-off metadata is unchanged
-    write_declaration(metadata, *run_declaration(runtime.set_posterior_law))
+    write_declaration(metadata, *run_declaration(runtime.set_posterior_law, runtime.set_source))
+    from . import set_source as declared_source
+    declared_source.write_declaration(metadata, runtime.set_source)   # only when declared: undeclared metadata is unchanged
+    from . import mechanics_revision as declared_mechanics
+    declared_mechanics.write_declaration(metadata, runtime.mechanics_revision)   # likewise
     return metadata
 
 
@@ -1372,12 +1515,16 @@ class CheckpointWriteError(RuntimeError):
     """The rank-zero checkpoint writer reported a common terminal failure."""
 
 
-def save_checkpoint(path, runtime):
+def save_checkpoint(path, runtime, *, run_declaration=None):
     """Write a v5-format checkpoint with a ``v2`` resume section; never overwrite.
 
     ``gpu_engine.v5_model.export`` reads it directly. ``metadata.progress`` is
     None because the V2 cursor lives in ``v2``. Under DDP every rank calls this;
     rank 0 writes the file, with each rank's RNG state.
+
+    ``run_declaration``: a declared run's (set source, mechanics revision, law version, calculator commitment) from
+    its ADMITTED PLAN, never from the runtime: what is written is compared with it (``_check_saved_declaration``).
+    Absent: exactly as before.
     """
     if type(runtime) is not Runtime:
         raise ValueError('V2 runtime required')
@@ -1392,12 +1539,12 @@ def save_checkpoint(path, runtime):
         dist.all_gather_object(rng_by_rank, runtime.rng, group=runtime.process_group)
     path = Path(path)
     if runtime.world_size == 1:
-        return _write_checkpoint(path, runtime, rng_by_rank)
+        return _write_checkpoint(path, runtime, rng_by_rank, run_declaration)
     receipt = None
     error = None
     if runtime.rank == 0:
         try:
-            receipt = _write_checkpoint(path, runtime, rng_by_rank)
+            receipt = _write_checkpoint(path, runtime, rng_by_rank, run_declaration)
         except Exception as exc:
             error = exc
     outcome = [None if error is None else f'{type(error).__name__}: {error}']
@@ -1409,7 +1556,42 @@ def save_checkpoint(path, runtime):
     return receipt
 
 
-def _write_checkpoint(path, runtime, rng_by_rank):
+def _check_saved_declaration(payload, runtime, run_declaration, *, context='checkpoint save'):
+    """What a declared run's checkpoint actually holds against its ADMITTED PLAN's declarations (passed in by the run,
+    never read back from the runtime): the metadata's set source, mechanics revision and set-posterior law (version and
+    hash, recomputed from the plan's law and set source), and, presence and equality, the calculator: the layer
+    declaration and tables written hash to the plan's ``v5_calc_sha256``, and the runtime's own commitment is the
+    plan's. A plan without a calculator: none written."""
+    from . import set_source as declared_source, mechanics_revision as declared_mechanics, v5_calc_model as v5_layer
+    from .posterior_law_flag import read_declaration, require_equal_declaration, run_declaration as law_of
+    if type(run_declaration) is not tuple or len(run_declaration) != 4:
+        raise ValueError(f'{context}: the run declaration is (set source, mechanics revision, law, v5_calc_sha256)')
+    set_source, revision, law, commitment = run_declaration
+    if declared_source.check(set_source, context=context) is None and declared_mechanics.check(revision, context=context) is None:
+        raise ValueError(f'{context}: a run declaration names a set source or a mechanics revision')
+    metadata = payload['metadata']
+    declared_source.require_equal(declared_source.read_declaration(metadata, context=context)[0], set_source,
+                                  context=context)
+    declared_mechanics.require_equal(declared_mechanics.read_declaration(metadata, context=context), revision,
+                                     context=context)
+    require_equal_declaration(read_declaration(metadata, context=context), law_of(law, set_source), context=context)
+    layer = metadata.get(v5_layer.METADATA_KEY)
+    held = runtime.v5_calc_sha256
+    if commitment is None:
+        if layer is not None or v5_layer.TABLES_KEY in payload or held is not None:
+            raise ValueError(f'{context}: the run commits no calculator, but the checkpoint carries one')
+        return
+    if layer is None or v5_layer.TABLES_KEY not in payload:
+        raise ValueError(f'{context}: the run commits calculator {commitment}, but the checkpoint carries none')
+    from .declared_binding import check_calculator, check_calculator_inputs
+    check_calculator(v5_layer.tables_from_payload(payload), layer, commitment, context=context)
+    check_calculator_inputs(layer, set_posterior_law=law, set_source=set_source, mechanics_revision=revision,
+                            context=context)
+    if type(held) is not str or held != commitment:
+        raise ValueError(f"{context}: the runtime's calculator commitment {held!r} is not the run's {commitment}")
+
+
+def _write_checkpoint(path, runtime, rng_by_rank, run_declaration=None):
     if path.exists():
         raise FileExistsError(path)
     torch = _torch()
@@ -1425,6 +1607,42 @@ def _write_checkpoint(path, runtime, rng_by_rank):
     if runtime.v5_calc is not None:
         from . import v5_calc_model as v5_layer
         payload[v5_layer.TABLES_KEY] = v5_layer.payload_tables(runtime.v5_calc_tables)
+    entry = _issued_entry(runtime)
+    issued = None if entry is None else entry[0]
+    if issued is None:
+        if runtime.declared_origin is not None:
+            raise ValueError('checkpoint save: a declared runtime is saved only as the object the trainer issued; this '
+                             'is a copy or replacement of one')
+        if _declared_part(runtime.model) or _declared_part(runtime.optimizer):
+            raise ValueError("checkpoint save: the runtime holds a declared runtime's model or optimizer but is not "
+                             'that runtime (a copy with its declaration changed or removed)')
+        if runtime.set_source is not None or runtime.mechanics_revision is not None or runtime.v5_calc_sha256 is not None:
+            raise ValueError('checkpoint save: the runtime carries declarations it was not created or restored with')
+    if issued is not None:
+        origin = runtime.declared_origin
+        if (type(origin) is not tuple or len(origin) != len(issued)
+                or tuple(map(type, origin)) != tuple(map(type, issued)) or origin != issued):
+            raise ValueError('checkpoint save: the runtime\'s declared origin is not the one it was issued with')
+        if _sha(runtime.model_config.metadata()) != entry[1]:
+            raise ValueError('checkpoint save: the runtime\'s model configuration is not the one it was created or '
+                             'restored with')
+        _check_model_vocabularies(runtime.model_config, issued[0], context='checkpoint save')
+        # A runtime created or restored declared is saved only against its admitted plan's declaration, which must be
+        # the one it was created or restored with (so changing or removing the runtime's fields, together or apart,
+        # never reaches the file).
+        if run_declaration is None:
+            raise ValueError("checkpoint save: a declared runtime is saved only against its admitted plan's declaration "
+                             "(run_declaration); none was given")
+        if type(run_declaration) is not tuple or len(run_declaration) != 4 or any(
+                value is not None and type(value) not in (str, int) for value in run_declaration) \
+                or tuple(map(type, run_declaration)) != tuple(map(type, issued)) or run_declaration != issued:
+            raise ValueError(f'checkpoint save: the run declaration {run_declaration!r} is not the one this runtime was '
+                             f'created or restored with')
+    if run_declaration is not None:   # first: what is written, against the admitted plan's declarations
+        _check_saved_declaration(payload, runtime, run_declaration)
+    # A declared run saves only the tables it actually retains, re-hashed against the run's commitment.
+    _check_run_calculator(None if runtime.v5_calc is None else (runtime.v5_calc_tables, runtime.v5_calc),
+                          runtime.set_source, runtime.mechanics_revision, runtime.v5_calc_sha256, context='checkpoint save')
     _validate_lr_start_checkpoint(section, metadata, payload['optimizer_state'],
         runtime.train_config, runtime.v2_config.lr_start, runtime.v2_config.campaign)
     with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.' + path.name + '.', suffix='.tmp', delete=False) as stream:
@@ -1448,7 +1666,8 @@ def load_checkpoint(path, *, enable_v5=False, v2_config=None, expected_model_con
                     expected_train_config=None, device=None, process_group=None, expected_self_moves=None,
                     off_provenance=None, expected_checkpoint_sha256=None, damage_calc=None, calc_warm_start=False,
                     allow_world_size_change=False, set_posterior_law=None, law_warm_start=False, v5_calc=None,
-                    learner_token_backward=None, committed_report=None):
+                    learner_token_backward=None, committed_report=None, set_source=None, mechanics_revision=None,
+                    v5_calc_sha256=None, pre_layer=None):
     """Resume a V2 checkpoint exactly: model, optimizer, RNG, cursor and counters.
 
     ``v2_config`` may change execution-only choices (mode, check interval,
@@ -1471,7 +1690,8 @@ def load_checkpoint(path, *, enable_v5=False, v2_config=None, expected_model_con
             expected_checkpoint_sha256=expected_checkpoint_sha256, world_size=world_size, damage_calc=damage_calc,
             calc_warm_start=calc_warm_start, allow_world_size_change=allow_world_size_change,
             set_posterior_law=set_posterior_law, law_warm_start=law_warm_start, v5_calc=v5_calc,
-            learner_token_backward=learner_token_backward, committed_report=committed_report)
+            learner_token_backward=learner_token_backward, committed_report=committed_report, set_source=set_source,
+            mechanics_revision=mechanics_revision, v5_calc_sha256=v5_calc_sha256, pre_layer=pre_layer)
     except Exception as exc:
         if world_size == 1:
             raise
@@ -1495,15 +1715,24 @@ def _restore_checkpoint(path, *, enable_v5, v2_config, expected_model_config, ex
                         expected_train_config, device, process_group, expected_self_moves,
                         off_provenance, expected_checkpoint_sha256, world_size, damage_calc=None,
                         calc_warm_start=False, allow_world_size_change=False, set_posterior_law=None,
-                        law_warm_start=False, v5_calc=None, learner_token_backward=None, committed_report=None):
+                        law_warm_start=False, v5_calc=None, learner_token_backward=None, committed_report=None,
+                        set_source=None, mechanics_revision=None, v5_calc_sha256=None, pre_layer=None):
     """``damage_calc`` = (tables, declaration) or None must equal the checkpoint's own declaration, except that a
     ``calc_warm_start`` (a branch from a parent without the layer) adds a zero projection with fresh AdamW state.
     ``allow_world_size_change`` (branches only) restores a parent saved at another rank count; ranks beyond the
     parent's keep their derived RNG stream."""
     if enable_v5 is not True:
         raise ValueError('explicit v5 trainer enablement required')
+    # before the checkpoint is read (a declared run's checkpoint with the legacy layer then refuses below, as the run
+    # cannot supply the matching declaration)
+    _refuse_declared_legacy_calculator(damage_calc, set_source, mechanics_revision, v5_calc_sha256,
+                                       context='checkpoint resume')
     from .checkpoint_self_moves import checked_checkpoint, resolve_self_moves
     checked = checked_checkpoint(path, expected_checkpoint_sha256=expected_checkpoint_sha256)
+    calc_warm_start, law_warm_start = _proven_warm_starts(checked.sha256, calc_warm_start, law_warm_start, pre_layer,
+                                                          set_source, mechanics_revision, v5_calc=v5_calc,
+                                                          set_posterior_law=set_posterior_law,
+                                                          metadata=checked.payload.get('metadata'))
     self_moves = resolve_self_moves(checked, expected_self_moves=expected_self_moves, off_provenance=off_provenance)
     torch = _torch()
     payload = checked.payload
@@ -1559,18 +1788,33 @@ def _restore_checkpoint(path, *, enable_v5, v2_config, expected_model_config, ex
     from .posterior_law_flag import read_declaration, require_equal_declaration, run_declaration
     saved_law = read_declaration(metadata, context='checkpoint')
     if not (law_warm_start and saved_law == (None, None)):
-        require_equal_declaration(saved_law, run_declaration(set_posterior_law), context='checkpoint resume')
+        require_equal_declaration(saved_law, run_declaration(set_posterior_law, set_source), context='checkpoint resume')
+    # A declared set source: the checkpoint's must equal the run's exactly (no warm start crosses set sources).
+    from . import set_source as declared_source
+    declared_source.require_equal(declared_source.read_declaration(metadata, context='checkpoint')[0], set_source,
+                                  context='checkpoint resume')
+    # Likewise a declared mechanics revision: no resume crosses mechanics revisions.
+    from . import mechanics_revision as declared_mechanics
+    declared_mechanics.require_equal(declared_mechanics.read_declaration(metadata, context='checkpoint'), mechanics_revision,
+                                     context='checkpoint resume')
     saved_v5 = metadata.get('v5_calc')
     if saved_v5 is not None:
         from . import v5_calc_model as v5_layer
         v5_layer.check_declaration(saved_v5, v5_layer.tables_from_payload(payload))
+        # a declared run: the checkpoint's own tables, against the RUN's commitment (not the checkpoint's declaration)
+        _check_run_calculator((v5_layer.tables_from_payload(payload), saved_v5), set_source, mechanics_revision,
+                              v5_calc_sha256, context='checkpoint resume')
+        if set_source is not None or mechanics_revision is not None:   # built under the run's law
+            from .declared_binding import check_calculator_inputs
+            check_calculator_inputs(saved_v5, set_posterior_law=set_posterior_law, set_source=set_source,
+                                    mechanics_revision=mechanics_revision, context='checkpoint resume')
         if v5_calc is None or v5_calc[1] != saved_v5:
             raise ValueError('checkpoint v5 calculator declaration differs from the run')
     elif v5_calc is not None and not calc_warm_start:
         raise ValueError('run declares the v5 calculator but the checkpoint has none (not a warm-start branch)')
     runtime = _create_runtime(model, loss, training, v2_config, enable_v5=True, device=device,
         process_group=process_group, self_moves=self_moves, damage_calc=damage_calc, set_posterior_law=set_posterior_law,
-        v5_calc=v5_calc)
+        v5_calc=v5_calc, set_source=set_source, mechanics_revision=mechanics_revision, v5_calc_sha256=v5_calc_sha256)
     if v5_calc is not None and saved_v5 is None:
         from . import v5_calc_model as v5_layer
         missing, unexpected = runtime.model.load_state_dict(payload['state_dict'], strict=False)
@@ -1711,8 +1955,19 @@ def load_campaign_cooldown(path, *, parent_checkpoint_sha256, start_game, end_ga
     return runtime
 
 
-def export_actor(checkpoint, out, *, expected_self_moves=None, off_provenance=None):
-    """JAX actor archive from a V2 checkpoint, through ``gpu_engine.v5_model.export``."""
+_UNSTATED = object()   # export_actor: no law expectation stated (a declared checkpoint then refuses)
+
+
+def export_actor(checkpoint, out, *, expected_self_moves=None, off_provenance=None, expected_set_source=None,
+                 expected_mechanics_revision=None, expected_v5_calc_sha256=None, expected_set_posterior_law=_UNSTATED):
+    """JAX actor archive from a V2 checkpoint, through ``gpu_engine.v5_model.export``. A declared checkpoint needs the
+    admitted run's declarations as its expectations (``expected_*``); its own are only compared with them, the
+    set-posterior law (the run's version, None = off) included."""
     from gpu_engine import v5_model as actor
+    expect = {k: v for k, v in dict(expected_set_source=expected_set_source,
+                                    expected_mechanics_revision=expected_mechanics_revision,
+                                    expected_v5_calc_sha256=expected_v5_calc_sha256).items() if v is not None}
+    if expected_set_posterior_law is not _UNSTATED:
+        expect['expected_set_posterior_law'] = expected_set_posterior_law
     return actor.export(checkpoint, out, expected_checkpoint_sha256=v5_data._file_sha(checkpoint), enable_v5=True,
-        self_moves=expected_self_moves, off_provenance=off_provenance)
+        self_moves=expected_self_moves, off_provenance=off_provenance, **expect)

@@ -67,11 +67,23 @@ def recipe_config(document):
     return resolved
 
 
+# Declared operation (a set source or a mechanics revision, from either side: the caller's contract or the archive) is
+# refused on this route, by name, until part 3 of declared set sources binds it; undeclared operation is unchanged. The
+# DepthN live actor's factory is outside this module and is not refused here.
+DECLARED_REFUSED='v5 Foul Play route: declared operation (a set source or mechanics revision) is refused until part 3 of declared set sources'
+
+
+def _refuse_declared(contract):
+    if getattr(contract,'set_source',None) is not None or getattr(contract,'mechanics_revision',None) is not None:
+        raise ValueError(DECLARED_REFUSED)
+
+
 def _recipe(config,factory):
     from . import foulplay_bridge as old
     from .live_protocol_bridge import require_actor_factory
     from .live_protocol_runtime import _require_source,_checkpoint_sha
     if type(config) is not old.ControlledFoulPlayConfig:raise ValueError('original explicit FP configuration required')
+    _refuse_declared(getattr(factory,'contract',None))
     require_actor_factory(config,factory,actor_version='v5')
     old._validate_external_paths(config);_require_source(config,factory.contract)
     if _checkpoint_sha(config.checkpoint)!=factory.contract.checkpoint_sha256:
@@ -81,6 +93,11 @@ def _recipe(config,factory):
     declared=dict(self_moves=True) if getattr(factory.contract,'self_moves',False) else {}
     # The set-posterior law: a law factory records its version (off recipes are byte-identical); the namespace binds it.
     if getattr(factory.contract,'set_posterior_law',None) is not None:declared['set_posterior_law']=factory.contract.set_posterior_law
+    # A declared set source: recorded with its lineage digest (undeclared recipes are byte-identical); the namespace binds it.
+    from .set_source import write_declaration as write_set_source
+    write_set_source(declared,getattr(factory.contract,'set_source',None))
+    from .mechanics_revision import write_declaration as write_mechanics   # likewise a declared mechanics revision
+    write_mechanics(declared,getattr(factory.contract,'mechanics_revision',None))
     return dict(schema=SCHEMA,actor_version='v5',config=resolved,actor_namespace=factory.contract.namespace,**declared,
         archive_sha256=json.loads(factory.metadata)['weights_archive_sha256'],
         checkpoint_sha256=factory.contract.checkpoint_sha256,
@@ -95,6 +112,7 @@ async def load_and_run(config,archive,*,catalog,contract,expected_archive_sha256
         deterministic=True,compute_dtype='float32',enable_v5=False,**run_options):
     """Actual explicit archive load -> owning actor -> original FP game body."""
     if enable_v5 is not True:raise ValueError('explicit v5 FP enablement required')
+    _refuse_declared(contract)   # the caller's side; a declared archive refuses in load_factory (expected: none)
     import jax
     from gpu_engine.v5_live_protocol import load_factory   # V2 self_moves: it serves the archive as declared
     # Own matched main-thread setup, restoring it when this explicit call ends.
