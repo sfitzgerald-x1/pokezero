@@ -75,7 +75,10 @@ def journal(run):
 
 # A --config launch carries set_source and mechanics_revision into its plan (a lineage digest is the registry's, by
 # name). These declaration keys it cannot carry: a config naming one is refused rather than launched without it.
-CONFIG_UNCARRIED_KEYS = ('set_source_sha256', 'set_posterior_law_sha256', 'v5_calc', 'v5_calc_sha256')
+# learner_token_backward among them: the diagnostic route has no fixed start-up, so it refuses the declaration rather
+# than silently dropping it.
+CONFIG_UNCARRIED_KEYS = ('set_source_sha256', 'set_posterior_law_sha256', 'v5_calc', 'v5_calc_sha256',
+                         'learner_token_backward')
 
 
 def _refuse_declared_calculator_flags(args, plan):
