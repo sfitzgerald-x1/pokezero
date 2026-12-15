@@ -37,7 +37,9 @@ def main():
     try:
         J.record('bridge_modules.json', a2_scripts_shim.prepare(
             SRC, None if (SRC / 'scripts' / 'battle_bridge.mjs').exists()
-            else os.environ.get('A2_STAGED_SCRIPTS', '/shared/scott/v2p/v2e-3c4a1d156-gpu/scripts')))
+            else next((x for x in (os.environ.get('A2_STAGED_SCRIPTS'), '/shared/scott/v2p/v2e-3c4a1d156-gpu/scripts',
+                                   '/shared/v2p/n69-staged-scripts') if x and Path(x, 'battle_bridge.mjs').exists()),
+                      '/shared/v2p/n69-staged-scripts')))
     except Exception as error:      # noqa: BLE001
         J.FAILURES.append(dict(stage='scripts', error=str(error)[:800]))
     pool = out / 'pool.npz'
