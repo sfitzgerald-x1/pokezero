@@ -7,7 +7,7 @@
  "randbat_variants": [
   [
    "aerodactyl-1-variant-1",
-   "breloom-1-variant-13",
+   "breloom-1-variant-1",
    "raichu-1-variant-5",
    "noctowl-1-variant-4",
    "swampert-1-variant-2",
@@ -62,10 +62,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -77,10 +77,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -242,10 +242,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -257,10 +257,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -422,10 +422,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -437,10 +437,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -602,10 +602,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -617,10 +617,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -782,10 +782,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 47,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -797,10 +797,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -962,10 +962,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 47,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -977,10 +977,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -1142,10 +1142,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 47,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -1157,10 +1157,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -1322,10 +1322,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 47,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -1337,10 +1337,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -1502,10 +1502,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 47,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -1517,10 +1517,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -1682,10 +1682,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 47,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -1697,10 +1697,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -1862,10 +1862,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 47,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -1877,10 +1877,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -2042,10 +2042,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 47,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -2057,10 +2057,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -2222,10 +2222,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 47,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -2237,10 +2237,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -2402,10 +2402,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 47,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -2417,10 +2417,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -2582,10 +2582,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 47,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -2597,10 +2597,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -2762,10 +2762,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 47,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -2777,10 +2777,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
@@ -2942,10 +2942,10 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 47,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
   },
@@ -2957,10 +2957,10 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
+    "hiddenpowerghost": 24,
     "machpunch": 48,
     "skyuppercut": 24,
-    "spore": 24,
-    "substitute": 16
+    "spore": 24
    },
    "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
   },
