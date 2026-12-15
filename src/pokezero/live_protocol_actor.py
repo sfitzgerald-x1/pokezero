@@ -570,10 +570,23 @@ class JaxBackend(OwnedProvider):
         _require(owner in ('p1','p2'), 'absolute owning side required')
         self.catalog, self.owner = catalog, owner
         self._bound_owner, self._compiled_functions = owner, compiled_functions
-        # The catalog's move ledger replays the contract's checkout: refuse a catalog bound to another revision.
+        # Authenticate the catalog and admit every rule alias against the contract's world rules.
+        from gpu_engine import replay_rules_device, v4_encoder
         from gpu_engine.public_moves import require_simulator_revision
-        require_simulator_revision(catalog.moves.device.rules, contract.showdown_revision,
-                                   world="the actor contract's Showdown checkout")
+        from .replay_rules import ReplayRuleError
+        try:
+            self._admission = replay_rules_device.admit_world(catalog, contract)
+        except ReplayRuleError:
+            # A genuine, internally consistent catalog bound to another registered revision still reports
+            # SimulatorRevisionMismatch; an unauthentic or mixed catalog re-raises its admission refusal.
+            try:
+                rules = v4_encoder.catalog_rules(catalog)
+            except ValueError:
+                rules = None
+            if rules is not None:
+                require_simulator_revision(rules, contract.showdown_revision,
+                                           world="the actor contract's Showdown checkout")
+            raise
         self.adapter = JaxRecordedAdapter(catalog, owner_side=int(owner[1])-1,
                                          compiled_functions=compiled_functions)
         _require(not self.adapter.jax.config.jax_enable_x64
@@ -584,10 +597,13 @@ class JaxBackend(OwnedProvider):
 
     def _check_namespace(self):
         import numpy as np
+        from gpu_engine import replay_rules_device
 
         _require(self.owner == self._bound_owner and self.adapter.owner_side == int(self.owner[1])-1
             and self.adapter.catalog is self.catalog
             and self.adapter.compiled_functions is self._compiled_functions, 'JAX owner/catalog/function drift')
+        rules = replay_rules_device.check(self._admission, self.catalog)
+        _require(rules.revision == self.contract.showdown_revision, 'JAX replay-rule contract drift')
         self.adapter._check_compiled_functions()
         _require(self.catalog.checkpoint_sha256 == self.contract.checkpoint_sha256
             and self.catalog.source.source_hash == self.contract.belief_set_source_hash
