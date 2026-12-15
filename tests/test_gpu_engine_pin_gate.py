@@ -1432,7 +1432,7 @@ class DirectedScenarioSuiteTests(unittest.TestCase):
         self.assertEqual(len(pgr.CAUSE_IDS), 15)
         self.assertGreaterEqual(len(scenarios), 98)
 
-        # Excluded Quick Claw N16 cells must NOT be in the gate scenario directory.
+        # Excluded Quick Claw cells must NOT be in the gate scenario directory.
         excluded_qc = (
             'pin_n16_bench_qc_inert_attack.json',
             'pin_n16_drag_qc_fresh_0.json',
