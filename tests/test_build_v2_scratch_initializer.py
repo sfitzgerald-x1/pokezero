@@ -180,7 +180,7 @@ class ScratchInitializerTests(unittest.TestCase):
             for parameter in runtime.model.parameters():
                 parameter.zero_()
         v2_fused.load_scratch_weights(runtime, out / first.checkpoint, initializer, proof, self.recipe.train,
-                                      checkpoint_sha256=first.checkpoint_sha256)
+                                      checkpoint_sha256=first.checkpoint_sha256, run_declaration=(None,) * 4)
         saved = torch.load(out / self.tool.CHECKPOINT, map_location='cpu', weights_only=False)['state_dict']
         loaded = runtime.model.state_dict()
         self.assertEqual(sorted(saved), sorted(loaded))

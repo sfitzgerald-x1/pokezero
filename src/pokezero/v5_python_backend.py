@@ -41,6 +41,12 @@ def prepare(inputs):
     if getattr(inputs.plan,'self_moves',False):
         from .v5_worker import SELF_MOVES_DEVICE_ONLY
         raise ValueError(SELF_MOVES_DEVICE_ONLY)
+    if getattr(inputs.plan,'set_source',None) is not None:
+        from .v5_worker import SET_SOURCE_DEVICE_ONLY
+        raise ValueError(SET_SOURCE_DEVICE_ONLY)
+    if getattr(inputs.plan,'mechanics_revision',None) is not None:
+        from .v5_worker import MECHANICS_DEVICE_ONLY
+        raise ValueError(MECHANICS_DEVICE_ONLY)
     from .category_vocab import CategoryVocabulary
     from .dex import load_showdown_dex_cached
     from .randbat import load_gen3_randbat_source_cached

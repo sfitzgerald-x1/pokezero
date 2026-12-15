@@ -80,6 +80,106 @@ hashes and compiled programs are those of today. Writing the default removes an 
 that already declares another pin, or carries a malformed declaration, is refused rather than overwritten. `require_equal` refuses a consumer built on another set source and
 names both.
 
+## Through the run (part 2)
+
+A declared pin follows the run from its declaration to every place its checkpoint is played:
+
+- **Plan.** `Plan.set_source`. The manifest writes `set_source` and `set_source_sha256` only when declared, and
+  `v5_worker._declared_plan` refuses a stale digest. Both vocabularies must be the lineage's
+  (`ChampionProfile.configurations`). The v5 trainer route refuses a declared plan: such a run trains on the V2 fused route.
+- **Runtime document.** It gains one key, `set_source: {name, root}`, where `root` is the pin's built checkout.
+  `showdown` stays the mechanics checkout. Its category vocabulary document is the lineage's (`vocabulary_document`).
+  `prepare_device_runtime` rebuilds every table through `set_source.load`, requires the runtime's vocabulary to equal
+  the rebuilt one, encodes with the pin's source and the mechanics dex, and refuses a constructor pool whose
+  `set_generator` is not the pin's. The Python routes refuse a declared plan.
+- **K1 prior and law.** `set_posterior_tables.k1_prior(source)`, called with every default, reads a declared source's own
+  weights, context counts and prior hash: the source names its tables. The law hash binds the lineage's prior and source
+  (`posterior_law_flag.run_declaration(version, set_source)`).
+- **Calculator.** `v5_calc_model.build` refuses K1 class tables built on another source than the run's. For a declared
+  run they must be the lineage's tables.
+- **Contract.** `ActorContract.for_set_source(name, mechanics_revision=None)` is the champion contract with the
+  lineage's source hash, vocabulary digest and size, plus `set_source` in its identity. Masks and model bindings are the
+  champion's, and so is `showdown_revision` unless a mechanics revision is declared (below). `for_set_source(None)` is
+  `champion()`.
+- **Checkpoint and archive.** The trainer checkpoint and the actor archive record the declaration only when declared.
+  Resume refuses any change.
+- **Loading.** `gpu_engine.v5_model.load(..., expected_set_source=None)` refuses an archive whose set source is not the
+  caller's and names both. Every loader not adapted to a declared set source therefore refuses a declared archive by
+  name. The adapted loaders read the archive's set source first (`v5_live_protocol.archive_set_source`) and build that
+  source's catalog and contract: `v5_evaluation._factory`, `v5_foulplay.load_and_run`, `v5_endpoint`, the fused run's
+  actor loads and `websocket_ladder.load_raw_factory` (the websocket ladder client's raw factory, CPU only).
+  `take_declaration` refuses a mismatch and never takes it.
+- **Teams.** For a declared source, a constructor team member that matches no variant of the source is refused
+  (`v5_device_rollout.constructor_truth`).
+- **Python reader.** `local_showdown.DeclaredSourceConfig(set_source=name, set_source_tables=tables, ...)` builds a
+  `LocalShowdownEnv` (and so a `live_protocol_actor.PythonBackend`) on a declared source. `tables` is exactly what
+  `set_source.load(name, ...)` returned; `showdown_root` stays the mechanics checkout. Construction checks the carrier
+  against the lineage record by name: exact types at every level of the source (a derived species universe or variant
+  is refused even when its payload is identical), the carried lineage record and search-table pin, the source hash, the
+  payload digest recomputed from the content, and the category vocabulary's three registered identities
+  (`set_source.vocabulary_identities`, which also checks its live lookup). The config then holds its own copy of the
+  vocabulary, and each env reads its own copy of the source, rebuilt from the checked content and bound to its belief
+  engine. Every read re-checks them (`LocalShowdownEnv._check_declared_reader`, at observation and at the backend's
+  ingest and encode), as well as own_moves' always-Pressure species against the declared source. Materialization and
+  restore refuse a belief engine that does not read the env's own source before installing anything; snapshot
+  restoration and cached tracker reuse likewise require every annotation tracker (`Tier2LiveTracker`,
+  `InvestmentLiveTracker`) to be of its exact class and carry this env's own verified dex and (for Tier-2) its declared
+  Choice Band whitelist, refusing by name before anything is installed. Cross-environment public materialization between
+  two declared environments is unsupported (each owns its own source object) and is refused by name before anything is
+  installed. `DeclaredSourceConfig` is for the process-free `PythonBackend` and refuses simulator-owning operations
+  (validating or launching a Node BattleStream bridge, `reset`, and related bridge calls) by name.
+  `PythonBackend` requires the exact declared carrier whenever either the contract or the config declares, and both
+  must name the same set source. The config also carries its mechanics checkout exactly as
+  `declared_binding.verify_mechanics_checkout` returned it (`mechanics_checkout=`): the env's root is that checkout's,
+  never `POKEZERO_SHOWDOWN_ROOT`; observation, own PP and the trackers read the env's own copy of the verifier's dex
+  (`checked_dex`), checked against the verifier's digest at each use, never the path-keyed dex cache; the Choice Band
+  whitelist is cached by the source's payload digest and the dex's digest; and the checkout's revision must be the
+  contract's Showdown revision. Limit: the reader defends untrusted data crossing its supported APIs (construction,
+  snapshot, restore, materialization); deliberate replacement of executable behaviour inside the trusted process —
+  instance-level method replacement (such as `object.__setattr__` of a method on a live vocabulary or dex) and
+  substituting the internal belief-engine class — is outside what the reader defends. Every other config loads the
+  cached default source of its checkout, exactly as before, and reaches none of these checks
+  (`tests/test_set_source_python_reader.py`).
+
+## A declared mechanics revision
+
+The champion contract is the April model and keeps its own `showdown_revision`. A run whose engine follows another
+Showdown revision declares it (`pokezero.mechanics_revision`), separately from its set source:
+
+- **What is declarable.** Only a revision in `mechanics_revision.DECLARABLE`, exactly a 40-character lowercase hex
+  `str`. The champion's own revision is never declared: absent means it. The registry is empty until the engine's
+  mechanics-revision constant reaches main, so every declaration is refused until then.
+- **Where it is recorded.** `Plan.mechanics_revision` (the manifest's `mechanics_revision` key), the runtime document's
+  optional `mechanics_revision` key, the trainer checkpoint, the actor archive and the Foul Play recipe. Each records
+  it only when declared, so undeclared documents are byte-identical.
+- **Contract.** `for_set_source(name, revision)` sets `showdown_revision` and `mechanics_revision` to the revision. A
+  declared contract re-validates both wherever it is read (`identity`, `namespace`, `==`, `hash`, `load_factory`).
+- **Both directions refuse by name.** The worker requires the runtime's mechanics checkout to be at the contract's
+  revision (`v5_worker._runtime_metadata`), and requires the plan's declaration to equal the runtime's. The evaluator
+  and the websocket raw factory compare the archive's declaration with the runtime's and check the checkout. So does
+  `v5_model.load(..., expected_mechanics_revision=)`, the choke point every loader passes through. Resume refuses a
+  change. The v5 trainer route and the Python routes refuse a declared plan.
+
+### Supported pairings
+| Set source | Mechanics | Status |
+|---|---|---|
+| default (April) | champion's (April), neither declared | supported: the champion, byte-identical to before |
+| declared (`sets-24c80eef`) | declared (`24c80eef`) | supported: the December run |
+| default (April) | declared | refused by name (`mechanics_revision.require_supported`): the default set source is read from the mechanics checkout, so it cannot follow other mechanics |
+| declared (`sets-24c80eef`) | champion's (April) | constructible: the pairing this stack was first built on. It cannot run through main's engine once the engine-side guard merges, because the engine's rules are December's. The two dexes agree on every move and species field the tables read (a measurement of both checkouts' dex data) |
+
+The last pairing is for tests of the set-source mechanism in isolation. Nothing registered uses it, and it is not a run
+configuration: a December run declares both the set source and the mechanics revision. A training launch that declares
+a set source without a mechanics revision is refused by name at the fused trainer's admission
+(`mechanics_revision.require_launch`, in `gpu_engine.v2_fused.prepare`, for both the config and the declaration launch).
+
+The refusal fires in the plan, the runtime (before any source is loaded), the contract and the trainer.
+`gpu_engine.v2_engine_eval_runner` is not adapted: it plays two contracts in one game. A declared archive reaching it is
+refused by name at `v5_model.load`. Head-to-head between contracts of different set sources or mechanics is unsupported.
+
+`load_source` runs the declared runtime's Node binary to verify the pin's executed generator build. The runtime binds
+that binary by path and digest, and the run manifest records it.
+
 ## Team banks
 
 A bank drawn for a declared run carries `set_generator` and `set_generator_sha256`. The object is

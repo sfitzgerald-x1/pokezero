@@ -222,6 +222,12 @@ def law_source_tables(source_tables, *, source=None, prior=None):
     (species key -> source-order Fractions) replaces K1 only for a literal test source, which K1 does not cover."""
     from pokezero import set_posterior_law as LAW, set_posterior_tables as T
     from pokezero.randbat import canonical_gen3_randbat_species_id
+    from .declared_device_source import declared, refuse_prior_override, require_compiled
+    name = declared(source_tables.source_hash)
+    if name is not None:   # a declared source: its lineage's K1 prior, laid on its lineage's own variant rows
+        if prior is not None or source_tables.source_hash in _LAW_PRIORS:
+            refuse_prior_override(name, context='device law tables')
+        require_compiled(source_tables, name, context='device law tables')
     if prior is None:
         prior = _LAW_PRIORS.get(source_tables.source_hash)
     if prior is None:
