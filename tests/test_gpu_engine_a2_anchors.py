@@ -269,6 +269,62 @@ def sleep_facts(bt, boundaries, counts, declared, *, rest, wrong=None, wrong_rea
     return out
 
 
+def status_case(reader_status='tox'):
+    """p1's Gorebyss (0) and bench Huntail (1) against p2's Articuno. Step 1, exactly as in the real game: Huntail
+    switches in at 5/100, Articuno's Toxic badly poisons it, and Toxic damage faints it before the next boundary. It
+    is never alive at a boundary while poisoned. Every reader's opponent token holds `reader_status`."""
+    bt = Battle([dict(species='gorebyss', moves=[('surf', 24, 24, 'normal')]),
+                 dict(species='huntail', moves=[('crunch', 24, 24, 'normal')])],
+                [dict(species='articuno', moves=[('toxic', 16, 16, 'normal')])])
+    bt.switch(0, 0)
+    bt.switch(1, 0)
+    out = [bt.boundary()]
+    declared = [{(0, 0): set(), (1, 0): set()}]
+    bt.switch(0, 1)
+    del bt.log[-3:]
+    H = bt.m(0, 1)
+    H['hp'] = 5
+    bt.lines('|switch|p1a: Huntail|Huntail, L89, M|5/100', '|move|p2a: Articuno|Toxic|p1a: Huntail',
+             '|-status|p1a: Huntail|tox', '|-damage|p1a: Huntail|0 fnt|[from] psn', '|faint|p1a: Huntail')
+    bt.m(1, 0)['moveSlots'][0]['pp'] -= 1
+    H.update(hp=0, status='fnt', fainted=True, isActive=False)
+    out.append(bt.boundary())
+    declared.append({(0, 0): set(), (0, 1): set(), (1, 0): {'toxic'}})
+    facts = []
+    for i, b in enumerate(out):
+        over = {}
+        if i == 1:
+            for reader in READERS:
+                over[reader] = {(1, 0, 1): mf('huntail', 1, moves=ledger(b, 0, 1, set()), held=1.0, status=reader_status)}
+        facts.append(b._replace(facts=facts_for(bt, b, declared[i], over)))
+    return facts
+
+
+class StatusAnchorTests(unittest.TestCase):
+    def _rows(self, boundaries):
+        tracker = anchors.AnchorTracker('test/base', None, own_pp_readers=READERS, capabilities=NO_MARK)
+        return run(boundaries, tracker)
+
+    def test_poisoned_mid_turn_and_fainted_to_it_holds_the_poison(self):
+        rows = self._rows(status_case())
+        huntail = [r for r in rows if r['anchor'] == 'S-STATUS.token' and r['side'] == 0 and r['physical'] == 1
+                   and r['step'] == 1]
+        self.assertEqual({(r['role'], r['expected']) for r in huntail}, {('own', ''), ('opponent', 'tox')})
+        self.assertEqual(fails(rows, 'S-STATUS.token'), [])
+
+    def test_readers_that_drop_the_mid_turn_status_are_caught(self):
+        rows = self._rows(status_case(reader_status=''))
+        self.assertEqual(failed_readers(rows, 'S-STATUS.token'), sorted(READERS))
+
+    def test_the_offline_replay_agrees(self):
+        bs = status_case()
+        tracker = anchors.AnchorTracker('test/base', None, own_pp_readers=READERS, capabilities=NO_MARK)
+        fresh = anchors.AnchorTracker('test/base', None, own_pp_readers=READERS, capabilities=NO_MARK)
+        last = [r for r in run(bs, tracker) if r['anchor'] == 'S-STATUS.token' and r['step'] == 1]
+        only = [r for r in run(bs[1:], fresh) if r['anchor'] == 'S-STATUS.token' and r['step'] == 1]
+        self.assertEqual(sorted(map(repr, last)), sorted(map(repr, only)))
+
+
 class SleepAnchorTests(unittest.TestCase):
     def _rows(self, boundaries, capabilities=NO_MARK, corrupt=None):
         tracker = anchors.AnchorTracker('test/base', None, own_pp_readers=READERS, capabilities=capabilities, corrupt=corrupt)

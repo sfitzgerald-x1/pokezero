@@ -103,7 +103,8 @@ class AnchorTracker:
         self.history = app.History()
         self._prev = None
         self._sleep = {}             # (side, physical) -> sleep episode
-        self._last_status = {}       # (side, physical) -> its status at the last boundary it was alive
+        self._last_status = {}       # (side, physical) -> its status at the last moment it was alive
+        self._status_cursor = 0      # the simulator log read so far for status events
         self._raw = {}               # (side, physical, move) -> cumulative raw charge, None once undetermined
         self._leak = {}
         self.identity_failures = 0
@@ -112,6 +113,9 @@ class AnchorTracker:
     # ------------------------------------------------------------------ entry points
     def observe(self, b):
         mons, events = self.history.update(b)
+        log = b.battle.get('log') or []
+        self._follow_status(log[self._status_cursor:], mons)
+        self._status_cursor = len(log)
         rows = []
         rows += self._update_sleep(b, events, mons)
         rows += self._update_pp(b, events, mons)
@@ -124,6 +128,35 @@ class AnchorTracker:
                     self._last_status[(m.side, m.physical)] = m.status or ''
         self._prev = mons
         return rows
+
+    def _follow_status(self, lines, mons):
+        """A member's last status while alive follows the simulator's own status events between boundaries: its
+        arrival condition, then each -status and -curestatus, up to its faint. A member poisoned mid-turn that faints
+        to the poison before the next boundary is held at that status (the fainted-member rule), as the readers'
+        public rule holds it."""
+        names = [{m.name: m for m in mons[s]} for s in range(2)]
+        fainted_now = set()
+        for parts, _ in app.step_lines(lines, with_visibility=True):
+            if len(parts) < 3:
+                continue
+            kind, args = parts[1], parts[2:]
+            found = app.ident(args[0])
+            m = names[found[0]].get(found[1]) if found else None
+            if m is None:
+                continue
+            key = (m.side, m.physical)
+            if kind == 'faint':
+                fainted_now.add(key)
+                continue
+            if key in fainted_now:
+                continue
+            if kind in ('switch', 'drag', 'replace') and len(args) > 2:
+                tokens = args[2].split()
+                self._last_status[key] = tokens[1] if len(tokens) > 1 and tokens[1] != 'fnt' else ''
+            elif kind == '-status' and len(args) > 1:
+                self._last_status[key] = args[1]
+            elif kind == '-curestatus':
+                self._last_status[key] = ''
 
     def finish(self):
         rows = []
