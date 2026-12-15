@@ -80,6 +80,9 @@ def strip_infatuation_departure(depart,*,required=False):
  assert len(found)<=1 and (found or not required),'entry.depart: the holder-source reset is missing or repeated'
  for n in found:
   assert ast.dump(n)==ast.dump(INFATUATION_DEPART),'entry.depart: the holder-source reset differs from the approved code'
+  prev=depart.body[depart.body.index(n)-1]
+  assert isinstance(prev,ast.For)and 'volatile' in [getattr(e,'value',None)for e in getattr(prev.iter,'elts',())],\
+   'entry.depart: the holder-source reset moved (it follows the clearVolatile loop)'
   depart.body.remove(n)
  return depart
 
@@ -287,7 +290,8 @@ class OrdinaryIntimidateEntryTests(unittest.TestCase):
    source.replace(block,block.replace('jnp.where(eligible,-1','jnp.where(~eligible,-1')),
    source.replace(block,block.replace('jnp.where(eligible,-1','jnp.where(eligible,0')),
    source.replace(block,block.replace('at[rows,side,active].set','at[rows,1-side,active].set')),
-   restored]
+   restored,
+   source.replace(block,'').replace('    for name in ("boosts",',block+'    for name in ("boosts",',1)]
   for index,changed in enumerate(mutants):
    with self.subTest(mutation=index):
     self.assertNotEqual(changed,source)
