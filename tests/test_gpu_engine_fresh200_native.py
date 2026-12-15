@@ -68,7 +68,7 @@ class SealedOperandTests(unittest.TestCase):
         with self.assertRaises(ValueError):native.initial_packet(raw, np.array([1]), row=0)
 
     def test_unknown_initial_or_raw_rng_audit_is_fatal(self):
-        for kind in ('UNRESOLVED', 'INITIAL_RANDOM', 'INERT_GENDER', 'BEFORE_TURN_RESUMED', 'INERT_BEFORE_TURN_FAKE', 'NEW_UNREVIEWED_ROLE'):
+        for kind in ('UNRESOLVED', 'INITIAL_RANDOM', 'INERT_GENDER', 'BEFORE_TURN_RESUMED', 'INERT_BEFORE_TURN_FAKE', 'INERT_WISH_FAKE', 'NEW_UNREVIEWED_ROLE'):
             with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, 'unresolved'):
                 native.require_resolved([dict(kind=kind)])
         events = [
@@ -76,6 +76,7 @@ class SealedOperandTests(unittest.TestCase):
             dict(kind='COUPLED', role='accuracy', raw=99),
             dict(kind='INERT_BEFORE_TURN_TIE', nonce='1:0', moves=['pursuit', 'pursuit'], sides=[0, 1], speeds=[215, 215]),
             dict(kind='INERT_MAGNET_PULL_TIE', phase='initial', event='TrapPokemon'),
+            dict(kind='INERT_WISH_TIE', nonce='1:0', sides=[0, 1]),
         ]
         self.assertIs(native.require_resolved(events), events)
 

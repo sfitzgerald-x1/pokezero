@@ -542,7 +542,7 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       }
       if(singles(battle)&&fieldEventId==='Residual'&&group.length===2
         &&group.every(h=>active(battle,h.effectHolder))&&group[0].effectHolder.side!==group[1].effectHolder.side){
-        if(group.every(h=>localWish(battle,h))){
+        if(matchWishTie(battle,comparator,group)){
           // Slot countdowns are independent. An expiry heals only its own
           // recipient, and both V2 folds record HP and Wish state by side.
           group.sort((a,b)=>a.effectHolder.side.n-b.effectHolder.side.n);
@@ -630,7 +630,8 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
   const origComparePriority=Battle.prototype.comparePriority;
   const wrappedSpeedSort=Battle.prototype.speedSort;
   const wrappedRunEvent=Battle.prototype.runEvent;
-  let BattleQueueRef=null,origQueueSort=null,wrappedQueueSort=null,pinnedOriginals=null;
+  let BattleQueueRef=null,SideRef=null,origQueueSort=null,wrappedQueueSort=null,pinnedOriginals=null;
+  const origBattleHeal=Battle.prototype.heal;
   function snapshotProps(obj){
     if(obj===null||obj===undefined)return null;
     if(typeof obj!=='object')return obj;
@@ -683,9 +684,21 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
         onAnyMaybeTrapPokemon:mp.onAnyMaybeTrapPokemon,
       });
     }
+    SideRef=require(pathMod.join(pathMod.dirname(resolvedPk),'side.js')).Side;
+    const wishCond=gen3Dex.conditions.get('wish');
+    const wishPin=(wishCond&&typeof wishCond.onEnd==='function'
+      &&typeof SideRef?.prototype?.removeSlotCondition==='function'
+      &&typeof origBattleHeal==='function')
+      ?Object.freeze({
+        condition:snapshotProps(wishCond),
+        onEnd:wishCond.onEnd,
+        removeSlotCondition:SideRef.prototype.removeSlotCondition,
+        battleHeal:origBattleHeal,
+      }):null;
     pinnedOriginals=Object.freeze({
       moves:Object.keys(movePins).length===pursuitPreparations.size?Object.freeze(movePins):null,
       abilities:Object.freeze(abilityPins),
+      wish:wishPin,
     });
   }
   function authPinnedMove(x){
@@ -772,6 +785,25 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       if(h.effectHolder.ability!=='magnetpull')return false;
       if(h.state!==h.effectHolder.abilityState||h.state?.id!=='magnetpull'||h.state?.target!==h.effectHolder)return false;
       if(!authPinnedAbilityCallback(battle,h,'magnetpull',cbKey))return false;
+    }
+    return true;
+  }
+  function matchWishTie(battle,comparator,group){
+    const pin=pinnedOriginals?.wish;
+    if(!pin||battle.dex!==gen3Dex)return false;
+    if((comparator!==undefined&&comparator!==origComparePriority)||battle.comparePriority!==origComparePriority
+      ||Battle.prototype.comparePriority!==origComparePriority||Battle.prototype.speedSort!==wrappedSpeedSort)return false;
+    if(battle.heal!==pin.battleHeal||Battle.prototype.heal!==pin.battleHeal)return false;
+    if(SideRef.prototype.removeSlotCondition!==pin.removeSlotCondition)return false;
+    if(group.length!==2)return false;
+    if(typeof group[0].speed!=='number'||typeof group[1].speed!=='number'
+      ||!Number.isFinite(group[0].speed)||!Number.isFinite(group[1].speed)||group[0].speed!==group[1].speed)return false;
+    const liveWish=gen3Dex.conditions.get('wish');
+    if(!liveWish||liveWish.onEnd!==pin.onEnd||!sameProps(liveWish,pin.condition))return false;
+    for(const h of group){
+      if(!localWish(battle,h))return false;
+      if(h.effect?.onEnd!==pin.onEnd||!sameProps(h.effect,pin.condition))return false;
+      if(h.end!==pin.removeSlotCondition||h.effectHolder.side.removeSlotCondition!==pin.removeSlotCondition)return false;
     }
     return true;
   }

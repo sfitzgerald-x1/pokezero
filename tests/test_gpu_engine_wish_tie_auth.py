@@ -1,0 +1,62 @@
+"""Unit proofs for INERT_WISH_TIE pinned-original authentication at both pinned Showdown revisions.
+
+Covers:
+- Positive Wish residual tie (duration 2->1 countdown and duration 1->0 expiry healing) across
+  both forced residual orders (state, HP, faints, PP, and turn-3 continuation identical) and
+  authenticated INERT_WISH_TIE audit with zero UNRESOLVED at both December 24c80eef and April f76228a1;
+- Negatives reaching a real Residual speedSort tie: simultaneously mutated wish.onEnd, mutated
+  Side.prototype.removeSlotCondition, mutated Battle.prototype.heal, non-finite handler speeds,
+  wrong battle.dex, and fainted recipient — all refused with SPIKE_UNRESOLVED:TIE_ORDER;
+- Cited chance_hooks.cjs lines 473-486 unchanged.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+ORACLE = ROOT / 'tests' / 'wish_tie_oracle.cjs'
+HOOKS = ROOT / 'gpu_engine' / 'chance_hooks.cjs'
+NODE = shutil.which('node') or os.environ.get('A_NODE') or 'node'
+
+
+def _require_checkout(env_name: str) -> Path:
+    raw = os.environ.get(env_name)
+    if not raw or not (Path(raw) / 'dist' / 'sim' / 'battle.js').is_file():
+        raise AssertionError(f'{env_name} must point to a built Showdown checkout (got {raw!r})')
+    return Path(raw)
+
+
+class WishTieAuthTests(unittest.TestCase):
+    def _run_oracle(self, env_name: str):
+        sd_root = _require_checkout(env_name)
+        proc = subprocess.run(
+            [NODE, str(ORACLE), str(sd_root), str(HOOKS)],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f'{env_name} oracle failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}')
+        payload = json.loads(proc.stdout.strip().splitlines()[-1])
+        self.assertTrue(payload['ok'])
+        self.assertEqual(payload['negatives'], 6)
+
+    def test_december_24c80eef_wish_tie_positive_and_negatives(self):
+        self._run_oracle('POKEZERO_ENGINE_SHOWDOWN_ROOT')
+
+    def test_april_f76228a1_wish_tie_positive_and_negatives(self):
+        self._run_oracle('POKEZERO_SHOWDOWN_ROOT')
+
+    def test_cited_chance_hooks_lines_473_to_486_unchanged(self):
+        lines = HOOKS.read_text().splitlines()
+        self.assertIn('if(fromDrag){', lines[472])
+        self.assertIn("take(c,'drag_entry_tie',0,", lines[473])
+        self.assertIn("take(c,'entry_tie',0,", lines[480])
+        self.assertIn("take(c,'entry_tie',1,c.entry_ties[0])", lines[482])
+        self.assertIn("unknown('ENTRY_TIE_OVERFLOW'", lines[484])
+
+
+if __name__ == '__main__':
+    unittest.main()
