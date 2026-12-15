@@ -35,21 +35,26 @@ class Tables(NamedTuple):
     binding: jax.Array
 
 
-def queues_without_trigger(simulator_revision):
+def queues_without_trigger(simulator_revision=None, *, rules=None):
     """The one reader of replay rule ``entry_ability_after_hazard_ko`` for the device mirror: whether the next
     arrival or boundary proves a queued Intimidate absent ('targets_doomed_entrant', f76228a1), or not, because the
-    entrant's Intimidate can wait for a foe replacement ('targets_replacement', 24c80eef). Read from the registry record of the revision
-    the fold replays; an unregistered revision refuses."""
-    from pokezero.replay_rules import described_rules
-    rules=described_rules(simulator_revision)
-    return rules.entry_ability_after_hazard_ko=='targets_doomed_entrant'
+    entrant's Intimidate can wait for a foe replacement ('targets_replacement', 24c80eef). Read from the registry
+    record (passed directly as ``rules`` or looked up from ``simulator_revision``); an unregistered revision or
+    unauthenticated record refuses."""
+    from pokezero.replay_rules import described_rules, validated
+    if simulator_revision is not None and rules is not None:
+        raise ValueError('pass only one of simulator_revision or rules')
+    if simulator_revision is None and rules is None:
+        raise ValueError('pass one of simulator_revision or rules')
+    record=validated(rules) if rules is not None else described_rules(simulator_revision)
+    return record.entry_ability_after_hazard_ko=='targets_doomed_entrant'
 
 
-def compile_switch_evidence(source,species,abilities,*,simulator_revision):
+def compile_switch_evidence(source,species,abilities,*,simulator_revision=None,rules=None):
     """Switch-evidence masks over the source's variants. Where the next boundary does not prove a queued Intimidate
     absent (queues_without_trigger False), a species with Intimidate plus another ability keeps no 'other' bits, so it
     is never queued or excluded; no admitted source has such a species, so the masks are the same on both revisions."""
-    defer=not queues_without_trigger(simulator_revision)
+    defer=not queues_without_trigger(simulator_revision,rules=rules)
     for a,b in ((source.device.binding,species.device.source_binding),
             (source.device.binding,abilities.device.source_binding),
             (abilities.device.binding,species.device.ability_binding)):

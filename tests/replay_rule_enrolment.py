@@ -85,7 +85,7 @@ HAND = {
     ('entry_ability_after_hazard_ko', 'gpu_engine/phase_d_chance.py'): ('wire fold, no rule of its own', "Phase D copy of the Trace closure (:305-316, with its Transform closure to :327): it unions both seats' participant abilities, so it holds whichever foe a Trace entrant copies (the doomed entrant or the replacement); a live suspended switch queue is refused by the mapper first (future_state :415-416); no targeting rule of its own"),
     ('entry_ability_after_hazard_ko', 'gpu_engine/phase_d_transform.py'): ('wire fold, no rule of its own', "folds a Trace line's borrowed ability (lines 70-71)"),
     ('entry_ability_after_hazard_ko', 'gpu_engine/public_active.py'): ('wire fold, no rule of its own', 'folds the -ability ... [from] ability: Trace line (line 326)'),
-    ('entry_ability_after_hazard_ko', 'gpu_engine/public_context.py'): ('wire fold, no rule of its own', "drives public_switch_evidence's resolve at boundaries and arrivals (:364, :462-466); the rule lives in that module's compiled switch tables", 'gpu_engine/public_switch_evidence.py'),
+    ('entry_ability_after_hazard_ko', 'gpu_engine/public_context.py'): ('wire fold, no rule of its own', "drives public_switch_evidence's resolve at boundaries and arrivals (:364, :462-466); the rule lives in that module's compiled switch tables", 'gpu_engine/public_switch_evidence.py', 'tests.test_gpu_engine_part2_wire_fold_witnesses.SwitchEvidenceContextWireFoldTests.test_public_context_folds_switch_evidence_rules'),
     ('entry_ability_after_hazard_ko', 'gpu_engine/public_context_protocol.py'): ('wire fold, no rule of its own', 'parses the -ability ... ability: Trace line (line 118)'),
     ('entry_ability_after_hazard_ko', 'gpu_engine/public_refresh_stream.py'): ('wire fold, no rule of its own', "requires the pending-Intimidate consumer (:63-64); the rule lives in public_switch_evidence's compiled switch tables"),
     ('entry_ability_after_hazard_ko', 'gpu_engine/public_switch_evidence.py'): ('reads the registry or the law', "compile_switch_evidence reads entry_ability_after_hazard_ko through queues_without_trigger; at 'targets_replacement' an Intimidate-plus-another species keeps no 'other' bits, so it is never queued or excluded", 'tests.test_gpu_engine_public_switch_evidence.SwitchEvidenceTests.test_where_the_entry_ability_waits_for_a_replacement_nothing_is_queued_or_excluded'),
@@ -887,6 +887,7 @@ WITNESS_TESTS = (
     'tests.test_gpu_engine_switch_in_kernel_witnesses.SwitchInKernelWitnessTests.test_spikes_ko_replacement',
     'tests.test_gpu_engine_switch_in_kernel_witnesses.SwitchInKernelWitnessTests.test_entry_ability_after_hazard_ko',
     'tests.test_gpu_engine_switch_in_kernel_witnesses.SwitchInKernelWitnessTests.test_sleep_skipped_time_refund',
+    'tests.test_gpu_engine_part2_wire_fold_witnesses.SwitchEvidenceContextWireFoldTests.test_public_context_folds_switch_evidence_rules',
 )
 
 # Required sites accepted as identical at both simulator revisions: exactly these, a reviewed list. Each row names
