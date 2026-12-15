@@ -67,6 +67,7 @@ jobs:
             selectors: |
               tests.test_gpu_engine_accuracy_events
               tests.test_gpu_engine_ability_ident_lexical
+              tests.test_live_protocol_runtime_replay_rules
           - lane: learn
             showdown: false
             selectors: |
@@ -89,7 +90,6 @@ jobs:
               tests.test_foulplay_bridge.FoulPlayBridgeTest.test_stream_never_forwards_the_configured_pokezero_seat
               tests.test_belief_running_ability_effects
               tests.test_fullgame_phase_progress
-              tests.test_live_protocol_runtime_replay_rules
               tests.test_live_protocol_runtime.CatalogGuardTests
 
     env:
