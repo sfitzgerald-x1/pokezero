@@ -1863,12 +1863,28 @@ class SleepRefundAtDepartureTest(unittest.TestCase):
         for bad in (None, "24c80eef", b"x"):
             with self.subTest(bad=bad), self.assertRaises(SimulatorRevisionError):
                 sleep_refund_at_departure(bad)
-        # The rule rows keep their three fields, which the device PP ledger's row check counts.
-        self.assertEqual(len(belief_module._SimulatorRules._fields), 3)
+        # Part 1 replaced belief._SimulatorRules (revision, pressure_extra_pp, knocked_off_item) with
+        # belief.replay_rules_of -> replay_rules.described_rules, and public_moves.ledger_rules compiles it.
+        self.assertFalse(hasattr(belief_module, "_SimulatorRules"))
+        former_fields = ("revision", "pressure_extra_pp", "knocked_off_item")
+        self.assertEqual(len(former_fields), 3)
+        for revision in (APRIL_REVISION, DECEMBER_REVISION):
+            expected = replay_rules.described_rules(revision)
+            record = belief_module.replay_rules_of(revision, needed_for="sleep_skipped_time_refund")
+            self.assertIs(record, expected)
+            for field in (*former_fields, "sleep_skipped_time_refund"):
+                self.assertEqual(getattr(record, field), getattr(expected, field))
         import importlib.util
 
         if importlib.util.find_spec("jax"):
-            import gpu_engine.public_moves  # noqa: F401  (imports against these rows)
+            import gpu_engine.public_moves as public_moves
+
+            for revision in (APRIL_REVISION, DECEMBER_REVISION):
+                expected = replay_rules.described_rules(revision)
+                compiled = public_moves.ledger_rules(revision)
+                self.assertIs(public_moves.require_ledger_rules(compiled), compiled)
+                for field in (*former_fields, "sleep_skipped_time_refund"):
+                    self.assertEqual(getattr(compiled, field), getattr(expected, field))
 
 
 class SimulatorRevisionLedgerTest(unittest.TestCase):
