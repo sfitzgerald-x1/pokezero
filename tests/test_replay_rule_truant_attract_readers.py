@@ -338,7 +338,7 @@ class FutureStateTests(unittest.TestCase):
     def prepare(self, revision, clock, held):
         from gpu_engine import future_state as f
         data, metadata = _future_fixture(clock=clock, held=held)
-        expected, gaps, *_ = f._prepare(f._sample(data, None), metadata, rules=rr.described_rules(revision))
+        expected, gaps, *_ = f._prepare(f._sample(data, None), metadata, truant_rules=rr.described_rules(revision))
         if gaps:
             return tuple(g.code for g in gaps)
         return 'truant' in expected['side_one']['volatile_statuses']
@@ -365,7 +365,7 @@ class FutureStateTests(unittest.TestCase):
         data, metadata = _future_fixture(clock=True, held=False)
         data = f._sample(data, None)
         self.assertTrue(f._prepare(data, metadata)[1])
-        self.assertEqual(f._prepare(data, metadata)[1], f._prepare(data, metadata, rules=rr.engine_rules())[1])
+        self.assertEqual(f._prepare(data, metadata)[1], f._prepare(data, metadata, truant_rules=rr.engine_rules())[1])
 
 
 @_skip_without_checkouts()

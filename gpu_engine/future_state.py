@@ -336,12 +336,14 @@ def _move(metadata, data, side, slot, move):
 
 
 def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
-             original_static=None, original_genders=None, rules=None):
+             original_static=None, original_genders=None, truant_rules=None):
     """Make complete expected native fields, or enumerate named mapping gaps.
 
-    ``rules``: the replay-rule record of the battle the state belongs to; None is the engine's own
-    (pokezero.replay_rules.engine_rules). A described record is for evidence at a stated revision."""
-    record = engine_rules() if rules is None else rules
+    ``truant_rules``: the replay-rule record whose truant_state says which engine leaf carries Truant's native volatile
+    (the state's world); None is the engine's own (pokezero.replay_rules.engine_rules). ONLY its truant_state is read:
+    every other rule this mapping encodes is the engine's own, because the state is an engine state. So a described
+    record here is evidence about the Truant representation at that revision, not whole-state evidence for it."""
+    record = engine_rules() if truant_rules is None else truant_rules
     # coupled-output is only for independently executed complete ordinary
     # outputs. It is not a constructor or a promise that the next requested
     # continuation is executable. Its caller binds the full external capsule.
