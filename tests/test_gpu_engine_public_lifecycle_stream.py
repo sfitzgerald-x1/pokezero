@@ -27,7 +27,7 @@ class PublicLifecycleStreamTests(unittest.TestCase):
             ability_names=('Pressure','Trace','Immunity','Natural Cure','Early Bird','Shed Skin'))
         cls.item_catalog=cls.items.compile_items(cls.host,cls.vocab,item_names=('Mystery Orb',))
         cls.species_catalog=public_team.compile_species(cls.host,cls.dex,cls.vocab,cls.abilities,extra_species=('Unown-Z',))
-        cls.sleep_tables=public_sleep.compile_sleep(cls.species_catalog,cls.vocab)
+        cls.sleep_tables=public_sleep.compile_sleep(cls.species_catalog,cls.vocab,simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.tendency_catalog=public_tendency.compile_tendency(cls.species_catalog,cls.catalog,cls.vocab)
         cls.tables=cls.tendency_catalog.device
         cls.refresh_tables=public_belief_refresh.compile_refresh(cls.host,cls.catalog)

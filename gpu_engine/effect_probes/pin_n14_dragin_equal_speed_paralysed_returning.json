@@ -1,0 +1,204 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "pin_n14_dragin_equal_speed_paralysed_returning",
+ "note": "Paralysed returning entrant with unequal effective Speed: 96-Speed Snorlax (L100, 0 Spe EV) uses Roar dragging in a PARALYSED returning 96-Speed Snorlax (effective Speed 24, raw reset Speed 96 via sim/pokemon.ts:1440). At 24c80eef, dragIn calls runSwitch -> speedSort(allActive) BEFORE updateSpeed(), producing 2 tied sorts (COUPLED drag_entry_tie + INERT_EACH_EVENT_TIE Update); April updates Speed first (0 tied sorts).",
+ "teams": [
+  [
+   {
+    "species": "Blissey",
+    "level": 75,
+    "nature": "Hardy",
+    "ability": "Natural Cure",
+    "item": "",
+    "moves": [
+     "thunderwave",
+     "splash",
+     "protect",
+     "softboiled"
+    ]
+   },
+   {
+    "species": "Snorlax",
+    "level": 100,
+    "nature": "Serious",
+    "ability": "Immunity",
+    "item": "",
+    "evs": {
+     "spe": 0
+    },
+    "moves": [
+     "bodyslam",
+     "roar",
+     "curse",
+     "splash"
+    ]
+   },
+   {
+    "species": "Starmie",
+    "level": 75,
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   },
+   {
+    "species": "Swampert",
+    "level": 75,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Metagross",
+    "level": 75,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ]
+   }
+  ],
+  [
+   {
+    "species": "Snorlax",
+    "level": 100,
+    "nature": "Serious",
+    "ability": "Immunity",
+    "item": "",
+    "evs": {
+     "spe": 0
+    },
+    "moves": [
+     "splash",
+     "protect",
+     "rest",
+     "bodyslam"
+    ]
+   },
+   {
+    "species": "Shuckle",
+    "level": 75,
+    "nature": "Hardy",
+    "ability": "Sturdy",
+    "item": "",
+    "moves": [
+     "splash",
+     "protect",
+     "rest",
+     "encore"
+    ]
+   },
+   {
+    "species": "Starmie",
+    "level": 75,
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   },
+   {
+    "species": "Swampert",
+    "level": 75,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Metagross",
+    "level": 75,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ]
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "switch 2",
+   "switch 2"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 4"
+  ]
+ ],
+ "tape": {
+  "phazing.0": 0
+ },
+ "axes": [
+  {
+   "name": "drag_tie",
+   "field": "entry_ties.1",
+   "values": [
+    0,
+    1
+   ]
+  }
+ ],
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond",
+  "effect"
+ ]
+}

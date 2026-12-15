@@ -546,7 +546,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
         class _StrSub(str):
             pass
 
-        # Full validator checklist for every immutable record type:
+        # The validator checklist for every immutable record type:
         specs = (
             (cause_rec, pgr.CauseSpec, pgr.validate_cause_spec, 'id', '', ('id', UserString('pressure_sleep_talk')), ('id', _StrSub('pressure_sleep_talk'))),
             (unreach_rec, pgr.UnreachableCause, pgr.validate_unreachable_cause, 'cause', 'not_a_cause', ('cause', UserString('grudge_recoil_ko')), ('census_sha256', _StrSub('a' * 64))),
@@ -886,7 +886,7 @@ class DirectedScenarioSuiteTests(unittest.TestCase):
         for path, sc in scenarios:
             cases = probe.enumerate_cases(sc)
             self.assertGreater(len(cases), 0, path)
-            self.assertLessEqual(len(cases), 16, path)
+            self.assertLessEqual(len(cases), 24, path)
             if sc.get('pin_cause') is not None:
                 counts[sc['pin_cause']] += len(cases)
         for cid in gate.CAUSE_IDS:

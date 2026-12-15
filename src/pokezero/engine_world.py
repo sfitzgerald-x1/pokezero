@@ -32,6 +32,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import asdict, dataclass, replace
+from types import MappingProxyType
 import warnings
 from typing import Any, Mapping, Sequence
 
@@ -403,6 +404,7 @@ def battle_spec_from_payload(
     transformed_slots: Mapping[str, str] | None = None,
     rng: Any | None = None,
     construction_observer: Any | None = None,
+    replay_rules: Any | None = None,
 ) -> EngineWorld:
     """Pure construction: public materialization payload + sampled teams -> spec.
 
@@ -601,7 +603,7 @@ def battle_spec_from_payload(
         _require_world_reproduces_trap(built_sides, dex=dex, self_player=self_player)
 
     weather, weather_turns = _weather_fields(payload)
-    built_sides = _apply_forecast_types(built_sides, weather=weather)
+    built_sides = _apply_forecast_types(built_sides, weather=weather, payload=payload, rules=replay_rules)
     # LAST of the three retype arms, deliberately. Precedence, from sim source:
     #
     #   * `_apply_transform` (above) mirrors Transform, which copies the donor's types.
@@ -616,11 +618,9 @@ def battle_spec_from_payload(
     # mutate `pokemon.types` in event order; applying the observation last reproduces that
     # without having to model the ordering.
     #
-    # Only the `type:` form is consumed. `forme:` (Castform Forecast) is deliberately left
-    # to `_apply_forecast_types`: that arm already derives the same answer from the same
-    # public weather, and Forecast is `onUpdate`, so it cannot lag the observation. Handling
-    # it here too would give Castform two writers that must agree -- the shape that made the
-    # encoder-vocabulary bug survive for months.
+    # Only the `type:` form is consumed here. `forme:` (Castform Forecast) is read by
+    # `_apply_forecast_types`, the one writer of Castform's type: it uses the observed forme
+    # when there is one and derives from public weather only when there is none.
     built_sides = _apply_live_typechange(built_sides, payload)
     spec = BattleSpec(
         side_one=built_sides["p1"],
@@ -1050,12 +1050,36 @@ def _apply_live_typechange(
     return result
 
 
-def _apply_forecast_types(sides: Mapping[str, SideSpec], *, weather: str) -> dict[str, SideSpec]:
+_CASTFORM_FORME_TYPES = MappingProxyType({
+    "castformrainy": "Water",
+    "castformsunny": "Fire",
+    "castformsnowy": "Ice",
+})
+
+
+def _forme_waits_for_entry_hazards(rules: Any | None) -> bool:
+    """The one reader of replay rule ``forecast_with_suppressor`` for the root's Castform type: True where Forecast
+    takes its forme only after entry hazards ('reformed_after_entry_hazard', 24c80eef), so a Castform the protocol has
+    shown no forme for since it entered has not re-formed yet. ``rules`` is the world's replay-rule record
+    (``pokezero.replay_rules.described_rules``); with none, the weather derivation stays as it was."""
+    return rules is not None and rules.forecast_with_suppressor == "reformed_after_entry_hazard"
+
+
+def _apply_forecast_types(
+    sides: Mapping[str, SideSpec], *, weather: str, payload: Mapping[str, Any] | None = None, rules: Any | None = None
+) -> dict[str, SideSpec]:
     """Latch Castform's current type into the engine root state.
 
-    Apply public weather to untransformed Castform so root and leaf agree.
-    Transformed holders retain their copied types. Forecast does not update
-    them when weather changes inside a searched line.
+    An untransformed active Castform takes the type of the forme the protocol last showed it in
+    (``|-formechange|``, carried as ``liveTypeOverride: "forme:<Forme>"``). Only when no forme
+    was observed is its type derived from public weather, Normal under a live Air Lock or Cloud
+    Nine; where the world's replay rules re-forme Castform only after entry hazards
+    (``_forme_waits_for_entry_hazards``), an unobserved forme is its base forme, Normal, because
+    every forme change prints ``|-formechange|``. The observation wins because the derivation is not the same rule on every simulator
+    revision: after a double faint into weather, a December Castform can keep its Rainy or
+    Sunny forme beside an Air Lock that has just entered, where April's reverts it. Transformed
+    holders retain their copied types. Forecast does not update them when weather changes inside
+    a searched line.
     """
 
     result = dict(sides)
@@ -1068,15 +1092,23 @@ def _apply_forecast_types(sides: Mapping[str, SideSpec], *, weather: str) -> dic
         "sun": "Fire",
         "hail": "Ice",
     }.get(weather, "Normal")
-    if weather_suppressed:
+    if weather_suppressed or _forme_waits_for_entry_hazards(rules):
         forecast_type = "Normal"
 
     for slot, side in tuple(result.items()):
         mon = side.pokemon[side.active_index]
         if mon.pre_transform is not None or mon.id != "castform" or mon.ability != "forecast":
             continue
+        live_type = forecast_type
+        raw = ((payload or {}).get("sides") or {}).get(slot, {}) or {}
+        raw = raw.get("liveTypeOverride") if isinstance(raw, Mapping) else None
+        if raw and str(raw).startswith("forme:"):
+            forme = normalize_id(str(raw).split(":", 1)[1])
+            if forme not in _CASTFORM_FORME_TYPES:
+                raise ValueError(f"unrecognised observed Castform forme {raw!r}")
+            live_type = _CASTFORM_FORME_TYPES[forme]
         party = list(side.pokemon)
-        party[side.active_index] = replace(mon, types=(forecast_type,))
+        party[side.active_index] = replace(mon, types=(live_type,))
         result[slot] = replace(side, pokemon=tuple(party))
     return result
 

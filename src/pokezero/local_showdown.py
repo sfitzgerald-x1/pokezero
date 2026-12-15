@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from .category_vocab import CategoryVocabulary
 
 from .belief import PublicBattleBeliefEngine, RevealedPokemonBelief
+from .replay_rules import ReplayRuleError, described_rules
 from .bridge_error_sites import safe_bridge_error_origin, safe_bridge_error_reason, safe_bridge_error_sites
 from .actions import ACTION_COUNT, MOVE_ACTION_COUNT
 from .dex import load_showdown_dex_cached, normalize_id
@@ -102,6 +103,36 @@ def _git_ref_value(git_dir: Path, common_dir: Path, ref: str) -> Optional[str]:
                 return None
             found = name
     return found
+
+
+def _reference_sleep_refund_at_departure(revision: Any) -> bool:
+    """The sleep-refund rule a reference sleep reconstruction meets at ``revision``: the registry's
+    sleep_skipped_time_refund (refuses a missing or unregistered revision)."""
+
+    return described_rules(revision).sleep_skipped_time_refund == "refund_at_switch_out"
+
+
+def _require_reference_sleep_revisions(server_revision: Any, source_revision: Any) -> None:
+    """Admit the historical reference sleep reconstructions only where their refund rule holds.
+
+    The Rest bridge (scripts/battle_bridge_reference_rest.mjs), the joint sleep bridge
+    (scripts/battle_bridge_reference_sleep.mjs) and its sampler (mcts_eval/reference_sleep.py)
+    restore a benched sleeper with its trailing Sleep Talk/Snore run still stored, to be refunded
+    when it next enters: the f76228a1 rule. At 24c80eef the refund happens at departure, so a server
+    or source world on that rule would keep a refund it never pays. Both revisions must be named and
+    must refund at re-entry; anything else refuses by name.
+    """
+
+    for role, revision in (("server", server_revision), ("source world", source_revision)):
+        try:
+            departs = _reference_sleep_refund_at_departure(revision)
+        except ReplayRuleError:
+            departs = True
+        if departs:
+            raise LocalShowdownError(
+                "REFERENCE_SLEEP_REFUND_AT_REENTRY_ONLY: reference sleep reconstruction replays the "
+                f"refund at re-entry and refuses the {role} simulator revision {revision!r}."
+            )
 
 
 def checkout_simulator_revision(root: Path | str) -> Optional[str]:
@@ -1300,6 +1331,8 @@ class LocalShowdownEnv:
             )
         if not isinstance(reference_rest_sleep, bool):
             raise LocalShowdownError("Reference Rest opt-in must be boolean.")
+        if reference_rest_sleep or reference_joint_sleep is not None:
+            _require_reference_sleep_revisions(self._simulator_revision, state.belief_engine.simulator_revision)
         if reference_trace is not None and (type(reference_trace) is not list or reference_joint_sleep is None):
             raise LocalShowdownError("Reference Trace requires the opt-in joint sampler certificate.")
         if reference_joint_sleep is not None:

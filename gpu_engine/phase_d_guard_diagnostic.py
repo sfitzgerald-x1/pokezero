@@ -30,10 +30,10 @@ def own_toxic_check(checks,condition,convert):
     else:checks.add('PUBLIC_TOXIC_STAGE_INVALID',False,applicability='NOT_APPLICABLE_OWN_STATUS_NOT_TOX')
 
 
-def payload_checks(request,payload,lines,*,owner,checks=None):
+def payload_checks(request,payload,lines,*,owner,checks=None,simulator_revision=None):
     c=Checks() if checks is None else checks
     from .phase_d_tail import inspect_facts
-    tail_checks,tail=inspect_facts(request,payload,lines)
+    tail_checks,tail=inspect_facts(request,payload,lines,simulator_revision=simulator_revision)
     c.rows.extend(tail_checks)
     replacement=tail['replacement'] is not None
     party=request.get('side',{}).get('pokemon')
@@ -80,10 +80,12 @@ def _scan(adapter,request,public,source,metadata,*,lines,checks=None):
     from pokezero.dex import normalize_id
     from . import phase_d_live_worlds as w,public_context
     hooks=w.hooks
-    c=payload_checks(request,public.materialization_payload,lines,owner=public.address.owner,checks=checks)
+    from .phase_d_tail import simulator_revision
+    revision=simulator_revision(public)
+    c=payload_checks(request,public.materialization_payload,lines,owner=public.address.owner,checks=checks,simulator_revision=revision)
     owner=public.address.owner;foe=1-owner;catalog=adapter.catalog;state=adapter.state
     from .phase_d_tail import inspect_facts,facts
-    _,tail=inspect_facts(request,public.materialization_payload,lines)
+    _,tail=inspect_facts(request,public.materialization_payload,lines,simulator_revision=revision)
     replacement=tail['replacement'] is not None
     c.add('PUBLIC_SOURCE_BINDING_DIFFERS',catalog.source.source_hash!=source.source_hash)
     try:adapter.encode(request,owner_side=owner);c.add('B2_OWNING_OBSERVATION_REFUSED',False)

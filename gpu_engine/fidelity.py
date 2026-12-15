@@ -248,7 +248,8 @@ def compare(state,snapshot,original,vocab,*,initial=False,full_state=False):
 def requested_seats(state):
     """The kernel's own request law, independent of the reference requests."""
     from .request_law import seat_requests
-    host=SimpleNamespace(**{name:np.asarray(getattr(state,name)) for name in ('hp','active','forced_switch','done')})
+    names=('hp','active','forced_switch','done','queued_switch_target')
+    host=SimpleNamespace(**{name:np.asarray(getattr(state,name)) for name in names if getattr(state,name,None) is not None})
     return seat_requests(host,done=host.done,xp=np).requested[0]
 
 
@@ -264,7 +265,9 @@ def completion(state,terminal,*,turn_cap=20):
         return 'MATCHED_TERMINAL',None
     if turn_cap is not None and turn_cap>0:
         hp=np.take_along_axis(np.asarray(state.hp),np.asarray(state.active)[...,None],axis=2)[...,0]
-        boundary=not bool(state.pending_residual[0]) and not np.any(np.asarray(state.forced_switch)[0] | (hp[0]<=0))
+        queued=getattr(state,'queued_switch_target',None)
+        has_queued=False if queued is None else bool(np.any(np.asarray(queued)[0]>=0))
+        boundary=not bool(state.pending_residual[0]) and not has_queued and not np.any(np.asarray(state.forced_switch)[0] | (hp[0]<=0))
         if int(state.turn[0])>=turn_cap and boundary:
             return ('MATCHED_THROUGH_TURN20' if turn_cap==20 else f'MATCHED_THROUGH_TURN{turn_cap}'),None
     return None,None

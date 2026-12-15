@@ -7,8 +7,9 @@ import shutil
 import subprocess
 import unittest
 
+from _showdown_root import engine_showdown_root_str
+
 NODE = os.environ.get("NODE") or shutil.which("node")
-SHOWDOWN = os.environ.get("POKEZERO_SHOWDOWN_ROOT")
 
 
 @unittest.skipUnless(importlib.util.find_spec("jax"),"requires isolated spike JAX")
@@ -183,43 +184,57 @@ class EntryTests(unittest.TestCase):
         self.assertEqual(int(r.turn[0]),0)
 
     def test_forced_weather_order_uses_incoming_not_fainted_outgoing_speed(self):
+        # Showdown 24c80eef sim/battle-actions.ts:202-205: on turn > 0, AfterEntryHazard runs per entrant
+        # inside switchIn in outgoing instaswitch order, so the second entrant's weather (Sun) wins.
         s = self.live()
         s = s._replace(hp=s.hp.at[:,:,0].set(0),ability=s.ability.at[0,0,1].set(1).at[0,1,1].set(2),
             stats=s.stats.at[0,0,0,5].set(900).at[0,1,0,5].set(100).at[0,0,1,5].set(100).at[0,1,1,5].set(400))
         r = self.play(s,[[4,4]])
-        self.assertEqual((int(r.weather[0]),int(r.weather_counter[0])),(self.w.RAIN,0))
+        self.assertEqual((int(r.weather[0]),int(r.weather_counter[0])),(self.w.SUN,0))
 
     def test_forced_hazard_ko_cancels_later_callback_not_already_installed_entrant(self):
+        # Showdown 24c80eef data/mods/gen3/scripts.ts:16-33 (checkFainted): when the first simultaneous
+        # replacement faints to Spikes, the second instaswitch stays suspended in queued_switch_target
+        # until the fainted side sends its next replacement, then enters, takes Spikes, and sets Sun.
         s = self.live()
         s = s._replace(hp=s.hp.at[:,:,0].set(0).at[0,0,1].set(1),spikes=s.spikes.at[0].set(1),
             ability=s.ability.at[0,1,1].set(2))
         r = self.play(s,[[4,4]])
-        self.assertEqual(r.active.tolist(),[[1,1]])
+        self.assertEqual(r.active.tolist(),[[1,0]])
+        self.assertEqual(r.queued_switch_target.tolist(),[[-1,1]])
+        self.assertEqual(r.forced_switch.tolist(),[[True,False]])
         self.assertEqual(r.hp[0,:,1].tolist(),[0,101])
         self.assertEqual(int(r.weather[0]),self.w.NONE)
+        resumed = self.play(r,[[5,0]])
+        self.assertEqual(resumed.active.tolist(),[[2,1]])
+        self.assertEqual(resumed.queued_switch_target.tolist(),[[-1,-1]])
+        self.assertEqual([int(resumed.hp[0,0,2]),int(resumed.hp[0,1,1])],[89,89])
+        self.assertEqual(int(resumed.weather[0]),self.w.SUN)
 
     def test_skipped_toxic_switch_in_keeps_stage_for_resumed_residual(self):
+        # Showdown 24c80eef: row 0's first replacement faints to Spikes -> row 0 suspends side 1's
+        # instaswitch in queued_switch_target. On resume, side 0's new replacement enters first and
+        # side 1's resumed Toxic entrant enters cleanly, running SwitchIn (resetting tox stage to 0
+        # before the resumed residual ticks it to 1).
         from gpu_engine import mechanics as m
         j = self.j
         s = self.live(2)
         hp = s.hp.at[:,:,0].set(0).at[:,0,1].set(1)
         status = s.status.at[:,1,1].set(m.TOX).at[0,0,1].set(m.TOX)
         counters = s.status_counter.at[:,1,1].set(1).at[0,0,1].set(4)
-        # Same double-faint replacement in both rows. Only the first has
-        # lethal Spikes, so only it skips the slower poisoned entrant's callback.
         s = s._replace(hp=hp,status=status,status_counter=counters,
             spikes=s.spikes.at[0,0].set(1),pending_residual=j.ones(2,bool))
         waiting = self.play(s,[[4,4],[4,4]])
-        self.assertEqual(waiting.active.tolist(),[[1,1],[1,1]])
+        self.assertEqual(waiting.active.tolist(),[[1,0],[1,1]])
+        self.assertEqual(waiting.queued_switch_target.tolist(),[[-1,1],[-1,-1]])
         self.assertEqual(waiting.pending_residual.tolist(),[True,False])
-        # The entrant which did run the hazard callback resets even at HP 0.
-        self.assertEqual((int(waiting.hp[0,0,1]),int(waiting.status_counter[0,0,1])),(0,0))
+        self.assertEqual(int(waiting.hp[0,0,1]),0)
         self.assertEqual(waiting.status_counter[:,1,1].tolist(),[1,1])
         self.assertEqual(waiting.hp[:,1,1].tolist(),[101,95])
         resumed = self.play(waiting,[[5,0],[0,0]])
         self.assertEqual(resumed.active[0].tolist(),[2,1])
         self.assertFalse(bool(resumed.pending_residual[0]))
-        self.assertEqual((int(resumed.status_counter[0,1,1]),int(resumed.hp[0,1,1])),(2,89))
+        self.assertEqual((int(resumed.status_counter[0,1,1]),int(resumed.hp[0,1,1])),(1,95))
 
     def test_baton_pass_retains_departure_stage_and_resets_recipient_stage(self):
         from gpu_engine import mechanics as m
@@ -308,9 +323,9 @@ class EntryTests(unittest.TestCase):
             for x,y in zip(self.jax.tree.leaves(s),self.jax.tree.leaves(r)):
                 self.assertTrue(bool(self.j.array_equal(x,y)))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,"requires pinned entry source")
+    @unittest.skipUnless(NODE,"requires node")
     def test_pinned_authored_switch_and_handler_oracle(self):
-        oracle = subprocess.run([NODE,str(Path(__file__).with_name("gpu_entry_oracle.cjs")),SHOWDOWN],
+        oracle = subprocess.run([NODE,str(Path(__file__).with_name("gpu_entry_oracle.cjs")),engine_showdown_root_str()],
             text=True,capture_output=True)
         self.assertEqual(oracle.returncode,0,oracle.stderr)
         actual = json.loads(oracle.stdout)
@@ -323,7 +338,7 @@ class EntryTests(unittest.TestCase):
         self.assertEqual(actual["forced_hazard_hp"],[0,101])
         self.assertEqual(actual["forced_suppression_hazard_hp"],[0,1])
         self.assertEqual(actual["toxic_replacement"],[[1,95]])
-        self.assertEqual(actual["toxic_replacement_after_spikes"],[[1,101],[2,89]])
+        self.assertEqual(actual["toxic_replacement_after_spikes"],[[1,101],[1,95]])
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ status, reveals and belief masks come only from the original B2 public fold.
 Unsupported clocks are named refusals. No true opponent request/state API exists.
 """
 from dataclasses import dataclass, replace
+from typing import NamedTuple
 import hashlib
 import json
 import os
@@ -126,6 +127,33 @@ def _physical_toxic_counter(upcoming_stage):
     return max(0, min(15, stage - 1))
 
 
+class _SeatView(NamedTuple):
+    hp: object
+    active: object
+    forced_switch: object
+    queued_switch_target: object
+
+
+def _own_forced(member, owner, replacement):
+    """The owner's forced-switch leaf, read from the request law (gpu_engine/request_law.py) for this seat.
+
+    The simulator's own forceSwitch requested this seat, so its replacement is not queued behind another entrant
+    (queued_switch_target -1) and the law forces it exactly when its active has fainted. The other seat is not known
+    here: it stands as a living, unforced active, and phase_d_tail.restore checks the whole world's requests against
+    the boundary. A request the law does not reproduce is refused by name.
+    """
+    from .request_law import seat_requests
+    condition = str(member.get('condition', '')).split()
+    fainted = condition[:1] == ['0'] and 'fnt' in condition
+    hp = np.ones((1, 2, 1), np.int32);hp[0, owner, 0] = 0 if fainted else 1
+    view = _SeatView(hp, np.zeros((1, 2), np.int32), np.zeros((1, 2), bool), np.full((1, 2), -1, np.int32))
+    law = seat_requests(view, done=np.zeros(1, bool), xp=np)
+    forced = bool(law.forced[0, owner])
+    if forced is not bool(replacement) or bool(law.forced[0, 1 - owner]) or law.refused is None or bool(law.refused[0]):
+        raise Refusal('OWN_REQUEST_LAW_DISAGREEMENT')
+    return forced
+
+
 def _exact_own(request, state, catalog, source, metadata, owner, *, defer_sleep=False, protocol_facts=None, transform_base=None):
     """Copy literal request fields, checking static latent IVs against own stats.
 
@@ -153,7 +181,7 @@ def _exact_own(request, state, catalog, source, metadata, owner, *, defer_sleep=
         raise Refusal('OWN_ACTIVE_UNAVAILABLE')
     own['active'][()] = active[0]
     current = {} if replacement else request['active'][0]
-    own['forced_switch'][()] = replacement
+    own['forced_switch'][()] = _own_forced(party[active[0]], owner, replacement)
     # The side-level flag stays False for every request trap. `trapped` (a known trap) and `maybeTrapped` (Showdown's
     # getMoveRequestData shows it for a hidden ability trap and for a merely possible one alike) are both reproduced by
     # the world itself: the device derives an ability trap at every request from that world's abilities and types

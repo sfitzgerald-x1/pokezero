@@ -16,6 +16,8 @@ function forcedFixture(hazard,suppression=false) {
   const b = new Battle({formatid:'gen3customgame',seed:[11,22,33,44]});
   b.setPlayer('p1',{name:'a',team:[set('Ditto','Limber'),set('Salamence','Intimidate'),set('Ditto','Limber')]});
   b.setPlayer('p2',{name:'b',team:[set('Ditto','Limber'),set('Salamence','Intimidate'),set('Ditto','Limber')]});
+  b.p1.active[0].storedStats.spe=300;
+  b.p2.active[0].storedStats.spe=100;
   b.p1.pokemon[1].storedStats.spe=300;
   b.p2.pokemon[1].storedStats.spe=100;
   if(suppression) {
@@ -25,6 +27,7 @@ function forcedFixture(hazard,suppression=false) {
     b.p2.pokemon[1].ability=b.p2.pokemon[1].baseAbility='cloudnine';
     b.p1.pokemon[1].storedStats.spe=100;b.p2.pokemon[1].storedStats.spe=150;
   }
+  b.updateSpeed();
   if(hazard) {
     // Ground the authored incoming fixtures and use exact HP for the oracle.
     for(const p of [b.p1.pokemon[1],b.p2.pokemon[1]]) {p.types=['Normal'];p.maxhp=101;p.hp=101;}
@@ -33,10 +36,16 @@ function forcedFixture(hazard,suppression=false) {
     b.p1.addSideCondition('spikes',b.p2.active[0]);
     b.p2.addSideCondition('spikes',b.p1.active[0]);
   }
-  b.p1.active[0].faint();b.p2.active[0].faint();b.faintMessages();
+  b.p1.active[0].faint();b.p2.active[0].faint();b.resolveFaints();
+  b.p1.active[0].storedStats.spe=suppression?400:300;
+  b.p2.active[0].storedStats.spe=100;
+  b.updateSpeed();
   b.checkFainted();b.midTurn=true;b.makeRequest('switch');
   b.makeChoices('switch 2','switch 2');
-  const result = hazard ? [b.p1.active[0].hp,b.p2.active[0].hp]
+  if (hazard && b.p2.active[0] === b.p2.pokemon[1]) {
+    throw new Error('second entrant should stay suspended after first Spikes KO');
+  }
+  const result = hazard ? [b.p1.pokemon[1].hp,b.p2.pokemon[1].hp]
     : [b.p1.active[0].boosts.atk,b.p2.active[0].boosts.atk];
   b.destroy();return result;
 }
@@ -46,27 +55,38 @@ function toxicReplacement(hazard) {
   b.setPlayer('p2',{name:'b',team:[set('Ditto','Limber'),set('Sandslash','Sand Veil')]});
   const first = b.p1.pokemon[1];
   const waiting = b.p2.pokemon[1];
+  b.p1.active[0].storedStats.spe = 300;
+  b.p2.active[0].storedStats.spe = 100;
   first.storedStats.spe = 300;
   waiting.storedStats.spe = 100;
+  b.updateSpeed();
   waiting.baseMaxhp = waiting.maxhp = waiting.hp = 101;
-  waiting.setStatus('tox');
-  waiting.statusState.stage = 1;
+  waiting.status = 'tox';
+  waiting.statusState = b.initEffectState({id: 'tox', target: waiting, stage: 1});
   if (hazard) {
     first.hp = 1;
     b.p1.addSideCondition('spikes', b.p2.active[0]);
   }
   b.p1.active[0].faint();
   b.p2.active[0].faint();
-  b.faintMessages();
+  b.resolveFaints();
+  b.p1.active[0].storedStats.spe = 300;
+  b.p2.active[0].storedStats.spe = 100;
+  b.updateSpeed();
   b.checkFainted();
   b.midTurn = true;
   b.queue.addChoice({choice:'residual'});
   b.makeRequest('switch');
   b.makeChoices('switch 2','switch 2');
-  if (b.p2.active[0] !== waiting) throw new Error('second entrant was not installed');
+  if (hazard) {
+    if (b.p2.active[0] === waiting) throw new Error('second entrant should stay suspended after first Spikes KO');
+  } else if (b.p2.active[0] !== waiting) {
+    throw new Error('second entrant was not installed');
+  }
   const stages = [[waiting.statusState.stage, waiting.hp]];
   if (hazard) {
     b.makeChoices('switch 3','');
+    if (b.p2.active[0] !== waiting) throw new Error('second entrant was not installed on resume');
     stages.push([waiting.statusState.stage, waiting.hp]);
   }
   b.destroy();

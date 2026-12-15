@@ -1,0 +1,213 @@
+{
+  "schema": "pokezero.effect_probe.scenario.v1",
+  "move": "pin_n14_dragin_eqspeed_fresh_swiftswim",
+  "pin_cause": "equal_speed_switch_in",
+  "note": "96-Speed Snorlax in Rain Roars in fresh never-active L65 Swift Swim Omastar (raw Speed 96 == Snorlax, effective Speed 192). At 24c80eef, dragIn sorts on raw Speed before updateSpeed(): 24 cases (12 p1_first, 12 p2_first).",
+  "teams": [
+    [
+      {
+        "species": "Kyogre",
+        "level": 75,
+        "nature": "Hardy",
+        "ability": "Drizzle",
+        "item": "",
+        "moves": [
+          "splash",
+          "surf",
+          "protect",
+          "calmmind"
+        ]
+      },
+      {
+        "species": "Snorlax",
+        "level": 100,
+        "nature": "Serious",
+        "ability": "Immunity",
+        "item": "",
+        "evs": {
+          "spe": 0
+        },
+        "moves": [
+          "splash",
+          "roar",
+          "bodyslam",
+          "protect"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "drillpeck"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ]
+      },
+      {
+        "species": "Metagross",
+        "level": 75,
+        "ability": "Clear Body",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "meteormash",
+          "earthquake"
+        ]
+      }
+    ],
+    [
+      {
+        "species": "Shuckle",
+        "level": 75,
+        "nature": "Hardy",
+        "ability": "Sturdy",
+        "item": "",
+        "moves": [
+          "splash",
+          "protect",
+          "rest",
+          "encore"
+        ]
+      },
+      {
+        "species": "Omastar",
+        "level": 65,
+        "nature": "Serious",
+        "ability": "Swift Swim",
+        "item": "",
+        "evs": {
+          "spe": 0
+        },
+        "moves": [
+          "splash",
+          "surf",
+          "protect",
+          "icebeam"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "drillpeck"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ]
+      },
+      {
+        "species": "Metagross",
+        "level": 75,
+        "ability": "Clear Body",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "meteormash",
+          "earthquake"
+        ]
+      }
+    ]
+  ],
+  "script": [
+    [
+      "switch 2",
+      "move 1"
+    ],
+    [
+      "move 2",
+      "move 1"
+    ],
+    [
+      "move 3",
+      "move 2"
+    ]
+  ],
+  "tape": {
+    "phazing.0": 0
+  },
+  "axes": [
+    {
+      "name": "drag_tie",
+      "field": "entry_ties.1",
+      "values": [
+        0,
+        1
+      ]
+    },
+    {
+      "name": "dmg0",
+      "field": "draws.0.5",
+      "values": [
+        0,
+        3,
+        6,
+        9,
+        12,
+        15
+      ]
+    },
+    {
+      "name": "dmg1",
+      "field": "draws.1.5",
+      "values": [
+        0,
+        15
+      ]
+    }
+  ]
+}

@@ -24,12 +24,18 @@ class DoubleEdgeSourceBindingTests(unittest.TestCase):
   # 72670171 and 3b0cc40e (plan_for_state's effect axes and SUSPENDED_ROOT_SAVED_BLOCKS, conditional_law's saved
   # effect block, residual_order.py in SOURCE_PINS and the domain lists) and 53dc3add (ordinary_law's effect bank).
   # Certify the integrated gate bodies and pin inventories at the merge commit.
-  certified={'chance_consumers.py':'790a9715be8bc49181a43a3f763422e89936c5b2',
-             'chance_consumers_pins.py':'790a9715be8bc49181a43a3f763422e89936c5b2',
-             'phase_d_chance.py':'790a9715be8bc49181a43a3f763422e89936c5b2',
-             'conditional_law.py':'790a9715be8bc49181a43a3f763422e89936c5b2',
-             'engine_source_frame_witness.py':'790a9715be8bc49181a43a3f763422e89936c5b2',
-             'ordinary_law.py':'790a9715be8bc49181a43a3f763422e89936c5b2'}
+  # The pin move's part 2 changes chance_consumers.py's and phase_d_chance.py's entry-tie declarations
+  # (entry_ties.0 active on a non-resuming double voluntary switch; the drag and draws.1.10 reasons, their inactive
+  # reasons worded neutrally) at b43ece52.
+  # Its request law then joins the domain (DOMAIN_MODULES and every pinned-file inventory gain request_law.py) and the
+  # host oracles' requested seats read it, changing chance_consumers.py's, phase_d_chance.py's and conditional_law.py's
+  # bodies; all six files are certified at that commit, 6dbb9bfd.
+  certified={'chance_consumers.py':'6dbb9bfd891db900149cdcd64f4d5c2800b158cb',
+             'chance_consumers_pins.py':'6dbb9bfd891db900149cdcd64f4d5c2800b158cb',
+             'phase_d_chance.py':'6dbb9bfd891db900149cdcd64f4d5c2800b158cb',
+             'conditional_law.py':'6dbb9bfd891db900149cdcd64f4d5c2800b158cb',
+             'engine_source_frame_witness.py':'6dbb9bfd891db900149cdcd64f4d5c2800b158cb',
+             'ordinary_law.py':'6dbb9bfd891db900149cdcd64f4d5c2800b158cb'}
   constants={'SOURCE_PINS','MAPPING_PINS','DOMAIN_PINS','KERNEL_PINS','DOMAIN_SHA256','KERNEL_SHA256'}
   for file in ('chance_consumers.py','chance_consumers_pins.py','ordinary_law.py','conditional_law.py',
                'engine_source_frame_witness.py','phase_d_chance.py'):
@@ -46,7 +52,7 @@ class DoubleEdgeSourceBindingTests(unittest.TestCase):
      if isinstance(target,ast.Name) and target.id in ('SOURCE_PINS','MAPPING_PINS','DOMAIN_PINS','KERNEL_PINS')}
    self.assertEqual(mappings(old),mappings(current),file)
  def test_all_three_domain_guards_and_every_owned_mapping_pin(self):
-  modules='absorption action_history baton combat critical damage_moves effects encore entry focus_punch forecast infatuation items linked_traps mechanics phazing pressure pursuit residual_order secondary self_destruct sleep_talk solar_beam state sustain transform transition variable_moves weather'.split()
+  modules='absorption action_history baton combat critical damage_moves effects encore entry focus_punch forecast infatuation items linked_traps mechanics phazing pressure pursuit request_law residual_order secondary self_destruct sleep_talk solar_beam state sustain transform transition variable_moves weather'.split()
   # the per-module domain pins (they replaced one KERNEL_SHA256 / DOMAIN_SHA256 over these modules): every module, in order
   domain=[(n+'.py',hashlib.sha256((ROOT/'gpu_engine'/(n+'.py')).read_bytes()).hexdigest())for n in modules]
   for file,key in [('conditional_law.py','KERNEL_PINS'),('chance_consumers_pins.py','DOMAIN_PINS'),('ordinary_law.py','DOMAIN_PINS'),('phase_d_chance.py','DOMAIN_PINS')]:self.assertEqual(list(constant(file,key).items()),domain,(file,key))
