@@ -26,8 +26,9 @@ Narrowing A adds opt-in strike callbacks while preserving the default transition
 #2087 adds Swagger's primary confusion (and Own Tempo's reveal on the device public path) at f9ab54bc.
 The mechanics pin move to Showdown 24c80eef (Encore's duration, Pressure on Sleep Talk's caller, Knock Off then Trick) at d3ffbec6.
 The pin move's switch-in rework (White Herb, weather and Forecast on entry, the Spikes-KO replacement queue, tied-sort timing, the sleep refund on departure) at 4b4f2b94.
+The pin move's PR 2 request law (the step's forced, replacement and requested seats from gpu_engine.request_law, and a refused boundary invalid); the reviewed delta from 4b4f2b94 is declared in tests/test_gpu_engine_request_law_transition_delta.py.
 """
-CURRENT_TRANSITION = '4b4f2b94147e50208afaf36d79f19418839b0c6c'
+CURRENT_TRANSITION = 'c4fe1687507210d2a2aa26bcbc4c2dfdd27d79ce'
 
 # #2046's reveal-only Focus Punch preparation row changes the FULL writer separately.
 CURRENT_FULL_EVENT_DEVICE = '447dc07351c02613005b53f4d56fea85274cc2b9'
