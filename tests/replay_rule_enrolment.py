@@ -987,6 +987,40 @@ WIRE_ROUTE_ROWS = {
     },
 }
 
+# Closed inventory of ordinary (non-route-mode) @wire_fold_witness rows permitted to use pinned static production
+# objects (immutable catalogs/sources carrying no simulator rules), pinned exact-MappingProxyType dynamic paths, or
+# pinned key projections. Each entry is literal and checked for exact equality; revision-bearing holders are refused
+# if passed as static.
+WIRE_DIRECT_SPECS = {
+    ('sleep_skipped_time_refund', 'gpu_engine/public_context.py'): {
+        'upstream_static_params': ('species_catalog', 'vocabulary'),
+        'site_static_params': ('source', 'abilities', 'field_catalog', 'active_catalog',
+                               'type_catalog', 'source_tables', 'species_catalog',
+                               'refresh_tables', 'lifecycle_tables'),
+        'site_binding_params': ('moves', 'items'),
+        'proxy_paths': (),
+        'key_projections': {},
+    },
+    ('entry_ability_after_hazard_ko', 'gpu_engine/public_context.py'): {
+        'upstream_static_params': ('source', 'species', 'abilities'),
+        'site_static_params': ('source', 'abilities', 'field_catalog', 'active_catalog',
+                               'type_catalog', 'source_tables', 'refresh_tables',
+                               'lifecycle_tables', 'sleep_tables', 'tendency_tables'),
+        'site_binding_params': ('moves', 'items'),
+        'proxy_paths': (),
+        'key_projections': {},
+    },
+    ('knocked_off_item', 'gpu_engine/public_context.py'): {
+        'upstream_static_params': ('source', 'abilities', 'vocabulary'),
+        'site_static_params': ('source', 'abilities', 'field_catalog', 'active_catalog',
+                               'type_catalog', 'source_tables', 'refresh_tables',
+                               'lifecycle_tables'),
+        'site_binding_params': ('moves',),
+        'proxy_paths': (),
+        'key_projections': {},
+    },
+}
+
 # Required sites whose upstream is bound globally to the engine's revision rather than a per-call world binding:
 # a closed, reviewed inventory pinning all three production callables, the tracker attribute, possession/presence/
 # revealed-item paths, encode carry slot and static site params. The field's December kernel witness stays mandatory.
