@@ -189,8 +189,12 @@ class ScratchInitializerTests(unittest.TestCase):
     def test_the_checkpoint_runtime_carries_the_plans_declarations(self):
         """A plan and matching runtime that declare a set source and mechanics revision build the initializer runtime
         with both, so the checkpoint records the declarations the run's store records."""
+        from types import MappingProxyType
         from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
-        from pokezero import v2_trainer as v2t
+        from pokezero import mechanics_revision, set_source, v2_trainer as v2t
+        from pokezero.category_vocab import CategoryVocabulary
+        import test_set_source_run as source_tests
+        from test_v5_contract import vocabulary
 
         class Stop(Exception):
             pass
@@ -206,17 +210,26 @@ class ScratchInitializerTests(unittest.TestCase):
             seen.update(kwargs)
             raise Stop
 
-        dec_runtime = dict(self.runtime_document,
-                           showdown=dict(self.runtime_document['showdown'], commit=ENGINE_MECHANICS_REVISION),
-                           set_source=dict(name='sets-24c80eef', root='/unit/december'),
-                           mechanics_revision=ENGINE_MECHANICS_REVISION)
-        rt_path = self.fresh('december-runtime.json')
-        rt_bytes = json.dumps(dec_runtime, sort_keys=True).encode('utf-8')
-        rt_path.write_bytes(rt_bytes)
-        with patch.object(v5_worker, '_declared_plan', december), patch.object(v2t, 'create', create):
-            with self.assertRaises(Stop):
-                self.build(self.fresh('december-declared'), runtime=str(rt_path),
-                           runtime_sha256=hashlib.sha256(rt_bytes).hexdigest())
+        vocab_doc = json.loads(Path(self.runtime_document['category_vocabulary']['path']).read_bytes())
+        unit_vocab = CategoryVocabulary(tuple(vocab_doc['tokens']), vocab_doc['oov_buckets'], dict(vocab_doc['aliases']))
+        lineage = source_tests._synthetic_lineage(unit_vocab, vocabulary(), self.contract)
+        with (patch.object(set_source, 'LINEAGES', MappingProxyType({'sets-24c80eef': lineage})),
+              patch.object(mechanics_revision, 'DECLARABLE', (ENGINE_MECHANICS_REVISION,)),
+              patch('pokezero.mechanics_revision.champion_revision', return_value=self.contract.showdown_revision)):
+            cat_doc = dict(tokens=vocab_doc['tokens'], oov_buckets=vocab_doc['oov_buckets'],
+                           aliases=vocab_doc['aliases'], category_vocab_sha256=lineage.category_vocabulary_sha256,
+                           source_hash=lineage.source_hash)
+            set_source.write_declaration(cat_doc, 'sets-24c80eef')
+            cat_rec = worker_tests.record(self.fresh('december-vocab.json'), cat_doc)
+            dec_runtime = dict(self.runtime_document, category_vocabulary=cat_rec,
+                               showdown=dict(self.runtime_document['showdown'], commit=ENGINE_MECHANICS_REVISION),
+                               set_source=dict(name='sets-24c80eef', root='/unit/december'),
+                               mechanics_revision=ENGINE_MECHANICS_REVISION)
+            rt_rec = worker_tests.record(self.fresh('december-runtime.json'), dec_runtime)
+            with patch.object(v5_worker, '_declared_plan', december), patch.object(v2t, 'create', create):
+                with self.assertRaises(Stop):
+                    self.build(self.fresh('december-declared'), runtime=rt_rec['path'],
+                               runtime_sha256=rt_rec['sha256'])
         self.assertEqual(seen['set_source'], 'sets-24c80eef')
         self.assertEqual(seen['mechanics_revision'], ENGINE_MECHANICS_REVISION)
         self.assertFalse(self.fresh('december-declared').exists())
