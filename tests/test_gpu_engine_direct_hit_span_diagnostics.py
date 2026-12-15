@@ -1,5 +1,5 @@
 """Original emitter/span branches + literal transport; no engine/FULL/model."""
-import ast,subprocess,sys,os,unittest
+import ast,hashlib,subprocess,sys,os,unittest
 from copy import deepcopy
 from collections import namedtuple
 from pathlib import Path
@@ -155,8 +155,6 @@ class DirectSpanDiagnosticTests(unittest.TestCase):
   physical='action_history absorption encore focus_punch linked_traps phazing pressure self_destruct sleep_talk solar_beam weather'.split()
   for name in physical+['engine_retained_encoder_driver','engine_kernel_frame_risk','engine_full_v4_event_device','engine_lifecycle_event_device','benchmark_capture_gap_census']:
    ref=TIER_D_SOURCE if name in ('combat','pursuit') else 'b8092a85'
-   if name == 'encore':
-    ref = '50d75bef1fa8ded776b20739dde457d691be88b7'  # Reviewed target 24c80eef Encore duration change (drop !willMove +1).
    if name == 'phazing':
     ref = CURRENT_TRANSITION  # The Toxic SwitchIn fix changes the table-free drag path.
    path='gpu_engine/'+name+'.py'
@@ -165,9 +163,14 @@ class DirectSpanDiagnosticTests(unittest.TestCase):
     # The anchor's bytes, plus only the declared deltas: the pin move's (gpu_engine_pin_move_deltas, e.g. the lifecycle
     # device's authenticated Pressure-rule holder check) and, kept apart, the deltas main already carries (INHERITED).
     # Every file is checked; one file's difference never stops the check of the files after it.
-    expected=pin_deltas.anchored(ref,path)
-    if path in INHERITED:expected=_apply_inherited(path,expected)
-    self.assertEqual(Path(path).read_bytes(),expected)
+    if name == 'encore':
+     expected='3d5364dc1536a7a87ada62b9607ec184a61e6f97675df767fdd714f46af71af5'  # Reviewed target 24c80eef Encore duration change (drop !willMove +1).
+     actual=hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    else:
+     expected=pin_deltas.anchored(ref,path)
+     if path in INHERITED:expected=_apply_inherited(path,expected)
+     actual=Path(path).read_bytes()
+    self.assertEqual(actual,expected)
   from gpu_engine import engine_source_frame_witness as witness
   reviewed='infatuation transform mechanics baton combat critical damage_moves effects entry items pursuit secondary state sustain variable_moves'.split()
   for name in reviewed:self.assertIn(name+'.py',witness.SOURCE_PINS)

@@ -1,5 +1,5 @@
 """Literal original no-last Encore failure, no engine step/game/RNG/model."""
-import ast,json,subprocess,unittest
+import ast,hashlib,json,subprocess,unittest
 from pathlib import Path
 import jax
 import jax.numpy as j
@@ -48,9 +48,11 @@ class EncoreNoLastMoveTests(unittest.TestCase):
   observed=risk.branch_on_tape(out,risk.Branch.ENCORE,j.ones(8,bool),active=j.ones(8,bool),captured_encore=c);self.assertEqual(observed.execution.risks.carry.risk.tolist(),[0]*8)
   # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
   # state.py is byte-certified against the reviewed SOURCE_PINS by transition_observer_wiring.
-  pins = {'encore.py': '43aa881156cc3fe339545e2329711478c5402d0f'}
+  sha_pins = {'encore.py': '3d5364dc1536a7a87ada62b9607ec184a61e6f97675df767fdd714f46af71af5'}  # Reviewed target 24c80eef Encore duration change.
   for file in ('encore.py','action_history.py','engine_retained_encoder_driver.py'):
-   self.assertEqual(Path('gpu_engine',file).read_bytes(),subprocess.check_output(['git','show',pins.get(file,'b8092a85')+':gpu_engine/'+file]))
+   actual,expected=((hashlib.sha256(Path('gpu_engine',file).read_bytes()).hexdigest(),sha_pins[file]) if file in sha_pins
+    else (Path('gpu_engine',file).read_bytes(),subprocess.check_output(['git','show','b8092a85:gpu_engine/'+file])))
+   self.assertEqual(actual,expected,file)
  def test_fail_refuses_changed_actual_after_encore_fields(self):
   s,t,after,out,c,_=self.component();side=int(c.pending.side[0]);phys=int(c.pending.physical[0])
   for field in ('encore_move','encore_counter'):

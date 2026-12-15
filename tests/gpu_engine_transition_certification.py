@@ -24,9 +24,9 @@ The device Focus Punch preparation order is bound at 1123d927.
 Narrowing A adds opt-in strike callbacks while preserving the default transition at f5e0eda1.
 #2046 adds the opt-in set-posterior law hooks and settlement at 447dc073.
 #2087 adds Swagger's primary confusion (and Own Tempo's reveal on the device public path) at f9ab54bc.
-The mechanics pin move to Showdown 24c80eef (Encore's duration, Pressure on Sleep Talk's caller, Knock Off then Trick) at d3ffbec6.
+The mechanics pin move to Showdown 24c80eef (Encore's duration, Pressure on Sleep Talk's caller, Knock Off then Trick) at ef0a3c48.
 """
-CURRENT_TRANSITION = 'd3ffbec6aa7724fd9ff1290ff38327bcd16c8233'
+CURRENT_TRANSITION = 'ef0a3c48648d7c5204e0ebe4bd8cf1cee98f6054'
 
 # #2046's reveal-only Focus Punch preparation row changes the FULL writer separately.
 CURRENT_FULL_EVENT_DEVICE = '447dc07351c02613005b53f4d56fea85274cc2b9'

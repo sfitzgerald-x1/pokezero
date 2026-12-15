@@ -1,5 +1,5 @@
 """Original sleep/selection helpers and typed owning packets; no engine turn."""
-import ast,json,subprocess,unittest
+import ast,hashlib,json,subprocess,unittest
 from copy import deepcopy
 from pathlib import Path
 import jax
@@ -103,9 +103,11 @@ class SleepTalkToxicChildTests(unittest.TestCase):
   other_toxic=toxic.compile_toxic(engine_catalog=self.producer,metadata=self.metadata,source_rules=other)
   separate=risk.compile_risks(self.producer,self.runtime['execution_compiled'],direct_hit_compiled=self.helper,toxic_compiled=other_toxic)
   self.assertFalse(bool(separate.device.sleep_talk_toxic_child))
-  pins={'engine_toxic_callbacks.py':'059188b37275c62dd2575a4a2e2bec76948c2098'}  # Reviewed target 24c80eef callback hashes.
+  sha_pins={'engine_toxic_callbacks.py':'e9180773e286b36bb4a9987f11fa12cef91acdbfa4ac19b5de15687b5418fe82'}  # Reviewed target 24c80eef callback hashes.
   for name in('sleep_talk.py','engine_toxic_callbacks.py','engine_execution_completeness.py','engine_lifecycle_event_device.py'):
-   self.assertEqual(Path('gpu_engine',name).read_bytes(),anchored(pins.get(name,'b8092a85'),'gpu_engine/'+name))
+   actual,expected=((hashlib.sha256(Path('gpu_engine',name).read_bytes()).hexdigest(),sha_pins[name]) if name in sha_pins
+    else (Path('gpu_engine',name).read_bytes(),anchored('b8092a85','gpu_engine/'+name)))
+   self.assertEqual(actual,expected,name)
   script=r'''const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3'),lines=[],p={statusState:{time:3},hasAbility:()=>false,toString:()=> 'p2a: Actor',moveSlots:[{id:'sleeptalk',pp:8},{id:'toxic',pp:8},{id:'rest',pp:8}]};const b={effectState:{skippedTime:0},add:(...a)=>lines.push('|'+a.map(String).join('|')),sample:xs=>xs[0],dex:d,actions:{useMove:id=>lines.push('|move|p2a: Actor|'+d.moves.get(id).name+'|p1a: Target|[from] '+d.conditions.get('sleeptalk').name)}};d.conditions.get('slp').onBeforeMove.call(b,p,null,d.moves.get('sleeptalk'));lines.push('|move|p2a: Actor|Sleep Talk|p2a: Actor');d.moves.get('sleeptalk').onHit.call(b,p);console.log(JSON.stringify({time:p.statusState.time,skipped:b.effectState.skippedTime,lines}));'''
   actual=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True));self.assertEqual(actual,dict(time=2,skipped=1,lines=['|cant|p2a: Actor|slp','|move|p2a: Actor|Sleep Talk|p2a: Actor','|move|p2a: Actor|Toxic|p1a: Target|[from] sleeptalk']))
   witness._source()
