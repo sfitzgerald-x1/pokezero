@@ -899,6 +899,7 @@ WIRE_ROUTE_ROWS = {
         'encode_callable': 'gpu_engine.v4_encoder.encode',
         'consumer_callable': 'gpu_engine.public_belief_features.project_opponent',
         'state_slot': 'state',
+        'fold_returns_error': True,
         'consequence_key': 'known_item',
         'fold_roles': {'state': 'dynamic', 'chunk': 'dynamic', 'catalog': 'binding'},
         'encode_roles': {
@@ -918,6 +919,7 @@ WIRE_ROUTE_ROWS = {
         'encode_callable': 'gpu_engine.v4_encoder.encode',
         'consumer_callable': 'gpu_engine.v4_encoder.encode',
         'state_slot': 'state',
+        'fold_returns_error': True,
         'consequence_key': 'item_held',
         'fold_roles': {'state': 'dynamic', 'chunk': 'dynamic', 'catalog': 'binding'},
         'encode_roles': {
@@ -937,6 +939,7 @@ WIRE_ROUTE_ROWS = {
         'encode_callable': 'gpu_engine.phase_d_transform.tracker_leaves',
         'consumer_callable': 'gpu_engine.phase_d_transform.tracker_leaves',
         'state_slot': None,
+        'fold_returns_error': False,
         'consequence_key': 'copied_charges',
         'fold_roles': {},
         'encode_roles': {
@@ -953,15 +956,23 @@ WIRE_ROUTE_ROWS = {
         'encode_callable': 'gpu_engine.phase_d_protocol_world._restore_sleep',
         'consumer_callable': 'gpu_engine.phase_d_constructor_rules.sleep_support',
         'state_slot': 'origins',
+        'fold_returns_error': False,
         'consequence_key': 'sleep_support',
-        'fold_roles': {'lines': 'dynamic'},
+        'fold_roles': {'lines': 'dynamic', 'simulator_revision': 'binding'},
         'encode_roles': {
             'physical': 'dynamic', 'detached': 'dynamic', 'metadata': 'static', 'sleepers': 'dynamic',
             'origins': 'dynamic', 'rng': 'dynamic', 'base_abilities': 'dynamic', 'diagnostics': 'dynamic',
         },
-        'decision_paths': (('origins',),),
+        'decision_paths': (
+            ('origins',),
+            ('detached', 'public', 'mon_features', 'sleep_turns'),
+            ('detached', 'public', 'mon_features', 'sleep_skipped_turns'),
+        ),
         'binding_paths': (),
         'optional_absent_paths': (),
+        'key_projections': {'origins': 'side_str_species', 'base_abilities': 'side_int_species'},
+        'rng_params': ('rng',),
+        'accumulator_params': ('diagnostics',),
     },
 }
 
