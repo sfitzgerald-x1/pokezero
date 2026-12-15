@@ -10,8 +10,8 @@
 // copied: p1 Dusclops (Pressure; Sleep Talk, Body Slam, Spore, Swords Dance) vs p2 Ditto (Transform);
 //         turn 1 Swords Dance / Transform, turn 2 Spore / Swords Dance, turn 3 Swords Dance / Sleep Talk;
 //         request_pp is p2's request after turn 3 (a copy starts at 5 PP).
-// called: the move Sleep Talk called ('' if none). lines: the battle's log with every |split| resolved to its full
-// (owner's) line, |t:| timestamps dropped. Each case keeps the first battle for every distinct called move, in move
+// called: the move Sleep Talk called ('' if none). lines: p1's channel of the battle's log (p1's own |split| lines,
+// every other side's public line), |t:| timestamps dropped. Each case keeps the first battle for every distinct called move, in move
 // order; summary lists every battle's distinct (called move, Sleep Talk PP), sorted.
 'use strict';
 const path = require('node:path');
@@ -29,10 +29,14 @@ const CASES = {
     turns: [['move 4', 'move 1'], ['move 3', 'move 4'], ['move 4', 'move 1']], side: 'p2'},
 };
 
-function lines(log) {
+function lines(log) {   // p1's channel: p1's own split lines, everyone else's public ones
   const out = [];
   for (let i = 0; i < log.length; i++) {
-    if (log[i].startsWith('|split|')) { out.push(log[i + 1]); i += 2; continue; }
+    if (log[i].startsWith('|split|')) {
+      const line = log[i].slice(7) === 'p1' ? log[i + 1] : log[i + 2];
+      if (line) out.push(line);
+      i += 2; continue;
+    }
     if (!log[i].startsWith('|t:|')) out.push(log[i]);
   }
   return out;
