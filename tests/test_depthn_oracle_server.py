@@ -217,7 +217,7 @@ class OracleServer(unittest.TestCase):
                 patch.object(pw.public_worlds, '_revealed', return_value=()), patch.object(pw, '_set_posteriors', return_value={}), \
                 patch.object(pw.states, '_rebase', return_value=inputs.root.public):
             result = pw.world_range(public,inputs.root,start=0,stop=2,lines=inputs.lines,catalog=inputs.catalog,
-                                    source=NS(original=None,binding_sha256='same'),metadata=meta,config=None,
+                                    source=NS(original=inputs.source.original,binding_sha256='same'),metadata=meta,config=None,
                                     battle_id=public.context.battle_id,seed=17,count=2,condition=condition)
         self.assertTrue(all(w.state is not None for w in result.worlds), [w.refusals for w in result.worlds])
         checks = [next(c for c in w['checks'] if c['kind'] == 'ORACLE_ACTION_CONDITION') for w in result.mapper_diagnostics]
