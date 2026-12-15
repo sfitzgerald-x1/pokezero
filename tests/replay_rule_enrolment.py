@@ -879,6 +879,42 @@ HAND = {
     ('knocked_off_item', 'gpu_engine/pin_gate_receipt.py'): ('off-model audit', 'the gate receipt names the knock_off_then_trick cause (:364) among its counted causes; evidence bookkeeping, no rule'),
 }
 
+# The engine step's own implementation of each rule is bound to the engine's revision by the pin, and nothing else
+# checks it. Every registry field has an entry: (scenario, sha256, value), a scenario recorded from the successor
+# simulator and run through the engine step by its registered kernel_witness test; ('census', test id, sha256) for
+# a rule the admitted format cannot reach; or ('P-kernel, unverified', part) against the part that owes the
+# witness, refused once that part has landed, so none remains at the freeze (tests/replay_rule_witness.py).
+UNVERIFIED = 'P-kernel, unverified'
+KERNEL_WITNESSES = {
+    'pressure_extra_pp': (UNVERIFIED, 'part 1'),
+    'encore_without_queued_move': (UNVERIFIED, 'part 1'),
+    'knocked_off_item': (UNVERIFIED, 'part 1'),
+    'white_herb_entry_drop': (UNVERIFIED, 'part 2'),
+    'simultaneous_weather': (UNVERIFIED, 'part 2'),
+    'forecast_with_suppressor': (UNVERIFIED, 'part 2'),
+    'spikes_ko_replacement': (UNVERIFIED, 'part 2'),
+    'entry_ability_after_hazard_ko': (UNVERIFIED, 'part 2'),
+    'tied_switch_in_sorts': (UNVERIFIED, 'part 2'),
+    'sleep_skipped_time_refund': (UNVERIFIED, 'part 2'),
+    'phazing_switch_in': (UNVERIFIED, 'part 3'),
+    'pursuit_faint_order': (UNVERIFIED, 'part 3'),
+    'truant_state': (UNVERIFIED, 'part 3'),
+    'grudge_source': (UNVERIFIED, 'part 3'),
+    'hazard_ko_source_cleanup': (UNVERIFIED, 'part 3'),
+}
+
+# Every witness test the enrolment relies on (kernel witnesses, the census, revision-invariant and wire-fold
+# witnesses), by unittest id. The enrolment test runs them with the standard runner: each must be a decorated
+# witness and must succeed without a skip.
+WITNESS_TESTS = ()
+
+# Required sites accepted as identical at both simulator revisions: exactly these, a reviewed list. Each row names
+# a registered revision_invariant_witness test (tests/replay_rule_witness.py).
+REVISION_INVARIANT_ROWS = (
+    ('hazard_ko_source_cleanup', 'gpu_engine/engine_device_public_hooks.py'),
+    ('hazard_ko_source_cleanup', 'gpu_engine/phase_d_protocol_world.py'),
+)
+
 # Test modules that state each revision's expected values by name; the structural guard admits their revision branches.
 TEST_ORACLES = (
     'tests/test_live_protocol_runtime_replay_rules.py',   # builds the fixture contract per revision, each expectation by name
