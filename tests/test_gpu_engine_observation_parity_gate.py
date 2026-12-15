@@ -695,3 +695,60 @@ class ScriptsShimTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class LiteralSourceIsolationTests(unittest.TestCase):
+    """Reviewer 0445Z: the literal source is built with the uncached dex loader, the readers' isolation check stays
+    unconditional, and source and readers must come from the same checkout and dex content (nightly)."""
+
+    def setUp(self):
+        import pokezero.dex as D
+        self.D = D
+        self.saved_process = dict(G._PROCESS)
+        self.saved_build = dict(G._LITERAL_SOURCE_BUILD)
+        self.saved_cache = dict(D._DEX_CACHE)
+
+    def tearDown(self):
+        G._PROCESS.clear(); G._PROCESS.update(self.saved_process)
+        G._LITERAL_SOURCE_BUILD.clear(); G._LITERAL_SOURCE_BUILD.update(self.saved_build)
+        self.D._DEX_CACHE.clear(); self.D._DEX_CACHE.update(self.saved_cache)
+
+    def fake_dex(self, extra=None):
+        return self.D.ShowdownDex(moves={'tackle': NS(power=35)}, species={'ditto': NS(base=48), **(extra or {})},
+                                  type_chart={'Normal': {'Ghost': 0}})
+
+    def test_registry_populated_before_literal_readers_still_refuses(self):
+        G._PROCESS.update(kind=None, identity=None)
+        self.D._DEX_CACHE.clear()
+        self.D._DEX_CACHE[Path('/somewhere')] = self.fake_dex()
+        with self.assertRaises(SystemExit) as raised:
+            G.isolate_process('literal')
+        self.assertIn('REFUSE_PROCESS_ISOLATION', str(raised.exception))
+
+    def test_source_build_leaves_the_dex_cache_empty(self):
+        import gpu_engine.effect_probe_device as dev
+        self.D._DEX_CACHE.clear()
+        loads = []
+        orig = (self.D.load_showdown_dex, dev.literal_source)
+        self.D.load_showdown_dex = lambda root: loads.append(root) or self.fake_dex()
+        dev.literal_source = lambda sets, dex: NS(sets=sets, dex=dex)
+        try:
+            showdown = NS(ask=lambda **kw: {'sets': [['ditto']]})
+            G.witness_catalog_source([{'teams': [['ditto'], ['ditto']]}], showdown, '/tmp')
+        finally:
+            self.D.load_showdown_dex, dev.literal_source = orig
+        self.assertEqual(len(loads), 1)
+        self.assertEqual(dict(self.D._DEX_CACHE), {})
+        self.assertEqual(G._LITERAL_SOURCE_BUILD['root'], str(Path('/tmp').resolve()))
+
+    def test_checkout_or_dex_mismatch_refuses(self):
+        dex = self.fake_dex()
+        G._LITERAL_SOURCE_BUILD.update(root=str(Path('/tmp').resolve()), dex_sha256=G.dex_digest(dex))
+        self.assertEqual(G.check_literal_checkout('/tmp', dex)['dex_sha256'], G.dex_digest(dex))
+        with self.assertRaises(SystemExit):
+            G.check_literal_checkout('/var', dex)                          # another checkout
+        with self.assertRaises(SystemExit):
+            G.check_literal_checkout('/tmp', self.fake_dex({'mew': NS(base=100)}))   # other dex content
+        G._LITERAL_SOURCE_BUILD.update(root=None, dex_sha256=None)
+        with self.assertRaises(SystemExit):
+            G.check_literal_checkout('/tmp', dex)                          # no source built in this process

@@ -604,6 +604,7 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     doc = json.loads(Path(recipe['category_vocabulary']['path']).read_text())
     vocabulary = CategoryVocabulary(tuple(doc['tokens']), doc['oov_buckets'], doc['aliases'])
     dex = load_showdown_dex_cached(showdown_root)
+    literal_checkout = check_literal_checkout(showdown_root, dex) if source is not None else None
     # A witness run's belief source is the literal source of its authored sets (effect-probe device mode).
     # The recipe's set source. On heads with the production declared-source path (v5_worker.declared_tables, the
     # constructor the evaluators use, v5_evaluation's catalog build), the source comes from exactly that path, the
@@ -767,6 +768,8 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
             raise ValueError(f'owning backend contract differs from the catalog in {differing}')
         factory = Factory(catalog, adapter, law_prior=law_prior, contract=backend_contract)
         factory.functions.require_catalog(catalog)
+    if literal_checkout is not None:
+        constructors['literal_source_checkout'] = literal_checkout
     masks = dict(catalog.masks.__dict__)
     masks['opponent_tendency_stats_block'] = masks.pop('stats_block')
     p_kwargs = dict(showdown_root=showdown_root, node_binary=node, observation_spec=V4_REPLAY_OBSERVATION_SPEC,
@@ -2464,18 +2467,44 @@ def witness_sets_outside(scenarios, source):
     return out
 
 
+_LITERAL_SOURCE_BUILD = {'root': None, 'dex_sha256': None}
+
+
+def dex_digest(dex):
+    """sha256 over a ShowdownDex's content (moves, species, type chart), order-independent."""
+    content = (sorted((k, repr(v)) for k, v in dex.moves.items()), sorted((k, repr(v)) for k, v in dex.species.items()),
+               sorted((k, sorted(v.items())) for k, v in dex.type_chart.items()))
+    return hashlib.sha256(repr(content).encode()).hexdigest()
+
+
+def check_literal_checkout(showdown_root, dex):
+    """The literal source and the readers come from the SAME verified checkout and the same dex content
+    (reviewer, 0445Z): refuses on any mismatch, or when no literal source was built in this process."""
+    built = dict(_LITERAL_SOURCE_BUILD)
+    here = dict(root=str(Path(showdown_root).resolve()), dex_sha256=dex_digest(dex))
+    if built['root'] is None:
+        raise SystemExit('REFUSE_LITERAL_SOURCE_CHECKOUT: no literal source was built in this process')
+    if built != here:
+        raise SystemExit(f'REFUSE_LITERAL_SOURCE_CHECKOUT: source built from {built}, readers from {here}')
+    return here
+
+
 def witness_catalog_source(scenarios, showdown, showdown_root):
     """The literal belief source over the authored sets of the run's witness scenarios (effect_probe_device.
     literal_source, the effect-probe device mode's construction). The universe is the run's registered witness set,
     so a belief field depends on that fixed set only. (The effect-probe device mode's universe of every committed
     scenario exceeds the 64-variant source axis for some species at this tree.)"""
-    from pokezero.dex import load_showdown_dex_cached
+    # The UNCACHED loader (reviewer, 0445Z): building the source never populates the process-wide dex cache, so
+    # prepare_readers' unconditional isolation check still sees empty registries.
+    from pokezero.dex import load_showdown_dex
     from . import effect_probe_device as dev
     teams = {json.dumps(s['teams'], sort_keys=True): s['teams'] for s in scenarios}
     sets = [showdown.ask(cmd='prepare', teams=t)['sets'] for _, t in sorted(teams.items())]
     if _UNIVERSE['document'] is not None:
         sets = apply_universe(sets, _UNIVERSE['document'])
-    source = dev.literal_source(sets, load_showdown_dex_cached(showdown_root))
+    dex = load_showdown_dex(showdown_root)
+    _LITERAL_SOURCE_BUILD.update(root=str(Path(showdown_root).resolve()), dex_sha256=dex_digest(dex))
+    source = dev.literal_source(sets, dex)
     if _UNIVERSE['document'] is not None:
         check_universe_lanes(source, _UNIVERSE['document'])
     return source
