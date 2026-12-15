@@ -1261,6 +1261,12 @@ REV = '0123456789abcdef0123456789abcdef01234567'
 OTHER_REV = 'fedcba9876543210fedcba9876543210fedcba98'
 
 
+def _engine_revision():
+    """The GPU engine's mechanics revision: every device entry point refuses any other, and an undeclared one, by name."""
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    return ENGINE_MECHANICS_REVISION
+
+
 def _registered(*revisions):
     from pokezero import mechanics_revision
     return mock.patch.object(mechanics_revision, 'DECLARABLE', tuple(revisions))
@@ -1268,9 +1274,11 @@ def _registered(*revisions):
 
 class MechanicsRevisionModuleTests(unittest.TestCase):
     def test_nothing_is_declarable_until_the_engine_constant_lands(self):
+        """The engine's constant has landed: it is the one declarable revision; nothing else is."""
         from pokezero import mechanics_revision as m
-        self.assertEqual(m.DECLARABLE, ())
+        self.assertEqual(m.DECLARABLE, (_engine_revision(),))
         self.assertIsNone(m.check(None))
+        self.assertEqual(m.check(_engine_revision()), _engine_revision())
         for value in (REV, m.champion_revision()):
             with self.subTest(value=value), self.assertRaises(m.MechanicsRevisionError):
                 m.check(value)
