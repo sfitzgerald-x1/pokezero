@@ -861,10 +861,12 @@ HAND = {
 }
 
 # The engine step's own implementation of each rule is bound to the engine's revision by the pin, and nothing else
-# checks it. Every registry field has an entry: (scenario, sha256, value), a scenario recorded from the successor
-# simulator and run through the engine step by its registered kernel_witness test; ('census', test id, sha256) for
-# a rule the admitted format cannot reach; or ('P-kernel, unverified', part) against the part that owes the
-# witness, refused once that part has landed, so none remains at the freeze (tests/replay_rule_witness.py).
+# checks it. Every registry field has an entry: (scenario, sha256, value), a scenario recorded from the simulator
+# at the engine's revision, which its registered kernel_witness runs through the engine step; ('census', source
+# path, sha256) for a rule the admitted format cannot reach, with a registered kernel_census on that source;
+# ('coincident', proof path, proof sha256) for a field in COINCIDENT_FIELDS; or
+# ('P-kernel, unverified', part) against the part that owes the witness, refused once that part has landed, so none
+# remains at the freeze (tests/replay_rule_witness.py).
 UNVERIFIED = 'P-kernel, unverified'
 KERNEL_WITNESSES = {
     'pressure_extra_pp': (UNVERIFIED, 'part 1'),
@@ -885,8 +887,8 @@ KERNEL_WITNESSES = {
 }
 
 # Every witness test the enrolment relies on (kernel witnesses, the census, revision-invariant and wire-fold
-# witnesses), by unittest id. The enrolment test runs them with the standard runner: each must be a decorated
-# witness and must succeed without a skip.
+# witnesses), by unittest id. The enrolment test runs them afresh with the standard runner: listed, discovered and
+# successful ids must be equal, with no failure, error, skip, expected failure, unexpected success or duplicate.
 WITNESS_TESTS = (
     'tests.test_replay_rule_kernel_witnesses.KernelWitnessTests.test_pursuit_faint_order',
     'tests.test_replay_rule_kernel_witnesses.KernelWitnessTests.test_truant_state',
@@ -902,6 +904,18 @@ REVISION_INVARIANT_ROWS = (
     ('hazard_ko_source_cleanup', 'gpu_engine/engine_device_public_hooks.py'),
     ('hazard_ko_source_cleanup', 'gpu_engine/phase_d_protocol_world.py'),
 )
+
+# Wire-fold rows whose witness may expect a named refusal at one revision instead of a value: exactly these, a
+# reviewed list. The two revisions' consequences must still differ, and the helper runs the real upstream and the
+# site path at each (tests/replay_rule_witness.py).
+RAISING_WIRE_ROWS = (
+    ('truant_state', 'gpu_engine/phase_d_protocol_world.py'),
+)
+
+# Fields whose consequences coincide at both revisions on the admitted format: exactly these, a reviewed list. Such
+# a field's KERNEL_WITNESSES entry is ('coincident', proof path, proof sha256), bound to one registered
+# kernel_coincident witness (tests/replay_rule_witness.py).
+COINCIDENT_FIELDS = ('phazing_switch_in',)
 
 # Test modules that state each revision's expected values by name; the structural guard admits their revision branches.
 TEST_ORACLES = ()
