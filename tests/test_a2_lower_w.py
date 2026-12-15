@@ -623,7 +623,7 @@ class RealJaxLowerWAndPTests(unittest.TestCase):
         )
         from pokezero import live_protocol_actor as live, set_source as SS
         from pokezero.dex import load_showdown_dex
-        from pokezero.local_showdown import LocalShowdownConfig
+        from pokezero.local_showdown import DeclaredSourceConfig
         from pokezero.observation import ObservationFeatureMasks
         from pokezero.showdown import V4_REPLAY_OBSERVATION_SPEC
         from pokezero.v5_contract import LabelVocabulary
@@ -635,9 +635,10 @@ class RealJaxLowerWAndPTests(unittest.TestCase):
         pin = 'sets-24c80eef'
         rev = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
         dex = load_showdown_dex(root)
-        real_source = SS.load_source(pin, root)
+        declared_tables = SS.load(pin, set_source_root=root, mechanics_root=root, dex=dex)
+        real_source = declared_tables.world.source
         device_set_posterior.register_source(real_source)
-        vocabulary = SS.category_vocabulary(root, root)
+        vocabulary = declared_tables.category_vocabulary
         base_contract = live.ActorContract.for_set_source(pin, rev)
         contract = replace(base_contract, self_moves=True, set_posterior_law=3)
         catalog = v4_encoder.compile_encoder(
@@ -666,13 +667,15 @@ class RealJaxLowerWAndPTests(unittest.TestCase):
 
         masks_dict = dict(catalog.masks.__dict__)
         masks_dict['opponent_tendency_stats_block'] = masks_dict.pop('stats_block')
-        p_cfg = LocalShowdownConfig(
+        p_cfg = DeclaredSourceConfig(
             showdown_root=root,
             node_binary=node,
             observation_spec=V4_REPLAY_OBSERVATION_SPEC,
             feature_masks=ObservationFeatureMasks(**masks_dict),
             category_vocab=catalog.vocabulary,
             set_belief_source=True,
+            set_source=pin,
+            set_source_tables=declared_tables,
         )
 
         witness_dir = Path(os.environ.get('A2_LEGAL_WITNESS_DIR', str(ROOT / 'gpu_engine' / 'effect_probes')))
@@ -707,7 +710,7 @@ class RealJaxLowerWAndPTests(unittest.TestCase):
                     bid = f'{unit}/p{seat + 1}'
                     w_lower.append(LW.lower_game(factory_lower, owner_side=seat, stream_id=stream_counter, battle_id=bid))
                     w_back.append(factory_backend.backend_game(owner_side=seat, stream_id=stream_counter, battle_id=bid))
-                    p_owner = a2_python_view.PythonOwner(contract, seat, unit, python_config=p_cfg, allow_undeclared=True)
+                    p_owner = a2_python_view.PythonOwner(contract, seat, unit, python_config=p_cfg)
                     p_cap.append(LW.CapturedPythonOwner(p_owner))
                     cap_ledgers.append(LW.OwnerIngestLedger(seat))
 
