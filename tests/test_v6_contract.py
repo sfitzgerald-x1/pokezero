@@ -1779,7 +1779,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the guard must refuse the v6 value with its own refusal before the code after it reads the vocabulary size (building the embedding) of the v6 declaration given as the configuration; with the guard accepting, that read raises AttributeError',
     ),
     evidence.Approval(
-        commitment='ae1c5e680b2203ddc5c26bc5444010efe63d53226a0d9acd66c8f9435c00b24d',
+        commitment='68e7d639851668f844e06162a06fe6b60e6c6737404b6002d08febf05a8eea22',
         site='src/pokezero/v5_run.py:Plan.__post_init__',
         guard='if (type(self.run_id) is not str or not self.run_id or type(self.model) is not V5ModelConfig',
         test='tests.test_v6_contract.ConsumerRefusalTests.test_run_plan',
@@ -1833,7 +1833,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the guard must refuse the v6 value with its own refusal before the code after it reads the address of the v6 observation; with the guard accepting, that read raises AttributeError',
     ),
     evidence.Approval(
-        commitment='309de14603c16bf7c87a172dfcb840fec8aa283b5f891026b54f4fb5f51ef3fa',
+        commitment='b4fd2881c2d46cf688fa029546be6aa004e7ec4a6f8809c82e337fd41874164c',
         site='gpu_engine/v5_device_rollout.py:make_collector',
         guard="if type(model_config)is not V5ModelConfig or type(bindings)is not Bindings:raise ValueError('explicit model/config bindings required')",
         test='tests.test_v6_contract.JaxConsumerRefusalTests.test_device_collector',
@@ -1887,7 +1887,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the loader must refuse an archive whose metadata names the v6 schema at its public-metadata check; with that check accepting, a later exact-metadata comparison refuses instead (ValueError, another message), so the refusal stage the contract fixes was passed',
     ),
     evidence.Approval(
-        commitment='ba3ccee11effda1a13c03dacf8235062a772619ca6bc9e45e105ffd82a734eab',
+        commitment='526b7e699ea0bf0e9cefd54987fa56a43fd0d26828bd800b9c0bbb061bdc8c85',
         site='gpu_engine/v5_live_protocol.py:load_factory',
         guard='',
         test='tests.test_v6_contract.TorchConsumerRefusalTests.test_actor_archive_loader_and_live_actor',
@@ -1914,7 +1914,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the guard must refuse the v6 value with its own refusal before the code after it reads the categorical ids of the v6 observation; with the guard accepting, that read raises AttributeError',
     ),
     evidence.Approval(
-        commitment='ab545f0ceaf45206b014e2b0c361815591af0713456efe68152171a105c675a3',
+        commitment='77e2c0885b44ed224962bd0bfb417f638402920cf5a02eb744ff9523810fbcc8',
         site='gpu_engine/v2_engine_evaluation_device.py:make_batch',
         guard='',
         test='tests.test_v6_contract.JaxConsumerRefusalTests.test_evaluation_batch_factory',
@@ -1923,7 +1923,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason="the batch factory's first call must refuse the v6 declaration before the actor runs; with the refusal accepting, execution reaches the actor's input read with the test's empty stub inputs (KeyError), the point the plain control reaches",
     ),
     evidence.Approval(
-        commitment='41507a54a2af5d33b5333763296a98e79bdfea46a1f4fc422b54b46dc1da95e6',
+        commitment='852689a8983fd9f4d256d0236e7be9582698f63443b552ff089d4fd7e0550656',
         site='gpu_engine/v2_search_head_to_head.py:make_step',
         guard='',
         test='tests.test_v6_contract.JaxConsumerRefusalTests.test_search_step_factory',
