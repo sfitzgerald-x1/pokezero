@@ -1572,38 +1572,35 @@ def source_archive_check(env: Mapping[str, str] | None = None, *, out_dir: Path 
                          checkout_root: Path = REPO_ROOT, source_record_path: Path | None = None,
                          declared_commit: str | None = None, declared_archive_sha256: str | None = None,
                          archive_path: Path | None = None, runner_receipt: Mapping | None = None,
-                         compute_tree: bool = False) -> tuple[list, dict]:
+                         compute_tree: bool = False, require_declared: bool = False) -> tuple[list, dict]:
     """Bind the qualifying run to the qualifying runner's verified ``--qualifying`` source identity:
-    - ``V2_SOURCE_COMMIT`` (40-hex) and ``V2_ARCHIVE_SHA256`` (64-hex);
-    - the runner's ``source.json`` record (commit & archive_sha256 matching env and declarations);
+    - ``V2_SOURCE_COMMIT`` (40-hex);
+    - the runner's ``source.json`` record beside the run's ``--out`` directory: its commit matches the environment and
+      any declaration, and its archive digest (the only archive digest the run reads) matches the declared
+      ``--archive-sha256``, which a qualifying run must supply;
     - ``HELD_SOURCE`` (when set) resolving to ``checkout_root``;
     - optional delivered ``archive_path`` verified by sha256 and member byte equality against ``checkout_root``;
     - optional ``runner_receipt`` verified for ``qualifying: true`` and ``source_mutated: false``;
     - optional pre-run ``source_tree_sha256_before`` over ``checkout_root`` (checked again at end of run)."""
     src = os.environ if env is None else env
     commit = src.get('V2_SOURCE_COMMIT')
-    archive = src.get('V2_ARCHIVE_SHA256')
+    archive = None
     root = Path(checkout_root).resolve()
     refusals, diff = [], {}
-    if not isinstance(commit, str) or not _HEX40.fullmatch(commit) or not isinstance(archive, str) or not _HEX64.fullmatch(archive):
+    if not isinstance(commit, str) or not _HEX40.fullmatch(commit):
         refusals.append('REFUSE_SOURCE_ARCHIVE_MISSING')
-        diff['env'] = {'V2_SOURCE_COMMIT': commit, 'V2_ARCHIVE_SHA256': archive}
-    else:
-        if declared_commit is not None and commit != declared_commit:
-            refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
-            diff['declared_commit'] = {'declared': declared_commit, 'observed': commit}
-        if declared_archive_sha256 is not None and archive != declared_archive_sha256:
-            refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
-            diff['declared_archive_sha256'] = {'declared': declared_archive_sha256, 'observed': archive}
+        diff['env'] = {'V2_SOURCE_COMMIT': commit}
+    elif declared_commit is not None and commit != declared_commit:
+        refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
+        diff['declared_commit'] = {'declared': declared_commit, 'observed': commit}
+    if require_declared and declared_archive_sha256 is None:
+        refusals.append('REFUSE_SOURCE_ARCHIVE_MISSING')
+        diff['declared_archive_sha256'] = 'missing'
 
     # Verify the runner's source.json record written beside the run's output directory (or out_dir) in qualifying mode.
     rec_path = source_record_path
-    if rec_path is None:
-        held_out = src.get('HELD_OUT')
-        if held_out:
-            rec_path = Path(held_out).parent / 'source.json'
-        elif out_dir is not None:
-            rec_path = Path(out_dir).parent / 'source.json'
+    if rec_path is None and out_dir is not None:
+        rec_path = Path(out_dir).parent / 'source.json'
     source_record_ok = False
     if rec_path is None or not Path(rec_path).is_file():
         refusals.append('REFUSE_SOURCE_ARCHIVE_MISSING')
@@ -1613,15 +1610,20 @@ def source_archive_check(env: Mapping[str, str] | None = None, *, out_dir: Path 
             rec = json.loads(Path(rec_path).read_text())
         except (OSError, ValueError):
             rec = None
-        if not isinstance(rec, Mapping) or not isinstance(rec.get('commit'), str) or not isinstance(rec.get('archive_sha256'), str):
+        if (not isinstance(rec, Mapping) or not isinstance(rec.get('commit'), str)
+                or not isinstance(rec.get('archive_sha256'), str) or not _HEX64.fullmatch(rec['archive_sha256'])):
             refusals.append('REFUSE_SOURCE_ARCHIVE_MISSING')
             diff['source_record'] = 'malformed'
-        elif rec.get('commit') != commit or rec.get('archive_sha256') != archive:
-            refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
-            diff['source_record'] = {'record': {'commit': rec.get('commit'), 'archive_sha256': rec.get('archive_sha256')},
-                                     'env': {'commit': commit, 'archive_sha256': archive}}
         else:
-            source_record_ok = True
+            archive = rec['archive_sha256']
+            if rec.get('commit') != commit:
+                refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
+                diff['source_record'] = {'record': {'commit': rec.get('commit')}, 'env': {'commit': commit}}
+            elif declared_archive_sha256 is not None and archive != declared_archive_sha256:
+                refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
+                diff['declared_archive_sha256'] = {'declared': declared_archive_sha256, 'observed': archive}
+            else:
+                source_record_ok = True
 
     held_source = src.get('HELD_SOURCE')
     if held_source:
@@ -2239,6 +2241,7 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
         archive_path=inject.get('archive_path'),
         runner_receipt=inject.get('runner_receipt'),
         compute_tree=qualifying,
+        require_declared=qualifying,
     )
     if check_archive:
         refusals += arch_refusals
@@ -2935,7 +2938,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument('--out', required=True)
     parser.add_argument('--identity-sha256', default=None, help='the registered sha256 of a2_source_guard_identity.json')
     parser.add_argument('--source-commit', default=None, help='preregistered 40-hex commit matching V2_SOURCE_COMMIT')
-    parser.add_argument('--archive-sha256', default=None, help='preregistered 64-hex archive digest matching V2_ARCHIVE_SHA256')
+    parser.add_argument('--archive-sha256', default=None, help="preregistered 64-hex archive digest; must match the runner's source record (required in qualifying runs)")
     parser.add_argument('--workers', type=int, default=None)
     parser.add_argument('--record-witnesses', default=None, help='non-qualifying: write the witness file here')
     args = parser.parse_args(argv)

@@ -574,7 +574,7 @@ class WorkerProvenanceTests(unittest.TestCase):
 
 
 class SourceArchiveProvenanceTests(unittest.TestCase):
-    """F12 4.5 + Spec v3: verify V2_SOURCE_COMMIT, V2_ARCHIVE_SHA256, source.json, delivered archive, and runner receipt."""
+    """F12 4.5 + Spec v3: verify V2_SOURCE_COMMIT, the source.json archive digest, delivered archive, and runner receipt."""
 
     def _make_archive_for_repo(self, dest: Path) -> str:
         required = sorted(set(R.MANDATORY_READERS.values()) | set(R.MANDATORY_CHECKER.values()) | set(R.MANDATORY_INPUTS))
@@ -594,8 +594,6 @@ class SourceArchiveProvenanceTests(unittest.TestCase):
             (run_dir / 'source.json').write_text(json.dumps({'commit': commit, 'archive_sha256': arch_sha}))
             env = {
                 'V2_SOURCE_COMMIT': commit,
-                'V2_ARCHIVE_SHA256': arch_sha,
-                'HELD_OUT': str(out_dir),
                 'HELD_SOURCE': str(R.REPO_ROOT),
             }
             refusals, detail = R.source_archive_check(
@@ -618,14 +616,25 @@ class SourceArchiveProvenanceTests(unittest.TestCase):
             self.assertIn('REFUSE_SOURCE_ARCHIVE_MISSING', refusals)
 
             # Env present, source.json missing
-            env = {'V2_SOURCE_COMMIT': commit, 'V2_ARCHIVE_SHA256': arch, 'HELD_OUT': str(out_dir)}
+            env = {'V2_SOURCE_COMMIT': commit}
             refusals, _ = R.source_archive_check(env=env, out_dir=out_dir, checkout_root=R.REPO_ROOT)
             self.assertIn('REFUSE_SOURCE_ARCHIVE_MISSING', refusals)
 
-            # source.json disagrees with env
+            # source.json disagrees with the declared archive digest
             (run_dir / 'source.json').write_text(json.dumps({'commit': commit, 'archive_sha256': 'c' * 64}))
+            refusals, _ = R.source_archive_check(env=env, out_dir=out_dir, checkout_root=R.REPO_ROOT,
+                                                 declared_archive_sha256=arch)
+            self.assertIn('REFUSE_SOURCE_ARCHIVE_MISMATCH', refusals)
+
+            # source.json disagrees with the environment's commit
+            (run_dir / 'source.json').write_text(json.dumps({'commit': 'd' * 40, 'archive_sha256': arch}))
             refusals, _ = R.source_archive_check(env=env, out_dir=out_dir, checkout_root=R.REPO_ROOT)
             self.assertIn('REFUSE_SOURCE_ARCHIVE_MISMATCH', refusals)
+
+            # a qualifying check without a declared archive digest refuses
+            (run_dir / 'source.json').write_text(json.dumps({'commit': commit, 'archive_sha256': arch}))
+            refusals, _ = R.source_archive_check(env=env, out_dir=out_dir, checkout_root=R.REPO_ROOT, require_declared=True)
+            self.assertIn('REFUSE_SOURCE_ARCHIVE_MISSING', refusals)
 
             # HELD_SOURCE disagrees with checkout_root
             (run_dir / 'source.json').write_text(json.dumps({'commit': commit, 'archive_sha256': arch}))
