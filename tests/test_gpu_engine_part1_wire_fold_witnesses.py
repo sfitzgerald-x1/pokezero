@@ -2,7 +2,8 @@
 
 Covers the three enrolled wire-fold / engine-global sites for knocked_off_item:
 1. gpu_engine/engine_device_observation.py (engine-global disposition, upstream
-   gpu_engine/engine_device_public_hooks.py): runs the real December
+   gpu_engine/engine_device_public_hooks.py): December versus derived control,
+   not April execution — runs the real December
    engine_device_public_hooks.install -> engine_device_trackers.readout ->
    engine_device_observation.encode path on the recorded switch-in scenario,
    with the helper deriving the single-coordinate no-strip control on Trackers.
