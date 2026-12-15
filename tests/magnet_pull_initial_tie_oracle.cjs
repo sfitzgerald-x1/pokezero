@@ -22,7 +22,8 @@ let control = null;
 let initPacket = null;
 let events = [];
 const pokemonPath = path.join(root, 'dist/sim/pokemon.js');
-install(Battle, PRNG, () => control, e => events.push(e), () => initPacket, pokemonPath);
+const hooksHandle = install(Battle, PRNG, () => control, e => events.push(e), () => initPacket, pokemonPath);
+assert.ok(hooksHandle.pinnedRevision() === '24c80eef' || hooksHandle.pinnedRevision() === 'f76228a1', `explicit pin admission required, got ${hooksHandle.pinnedRevision()}`);
 
 function makeTape(nonce) {
   return {

@@ -424,8 +424,8 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     const outer=eachEventId;eachEventId=eventid;
     try{return eachEvent.call(this,eventid,...rest);}finally{eachEventId=outer;}
   };
-  for(const name of ['fieldEvent','runEvent']){
-    const original=Battle.prototype[name];
+  let origFieldEvent,origRunEvent;for(const name of ['fieldEvent','runEvent']){
+    const original=Battle.prototype[name];if(name==='fieldEvent')origFieldEvent=original;else origRunEvent=original;
     Battle.prototype[name]=function(id,...rest){
       const outer=name==='fieldEvent'?fieldEventId:runEventId;
       if(name==='fieldEvent')fieldEventId=id;else runEventId=id;
@@ -632,32 +632,164 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
   const wrappedRunEvent=Battle.prototype.runEvent;
   let BattleQueueRef=null,SideRef=null,origQueueSort=null,wrappedQueueSort=null,pinnedOriginals=null;
   const origBattleHeal=Battle.prototype.heal;
+  function fnDigest(fn){
+    if(typeof fn!=='function')return '';
+    return crypto.createHash('sha256').update(INTRINSIC_APPLY(INTRINSIC_FN_TO_STRING,fn,[])).digest('hex');
+  }
+  function canonValue(v,seen){
+    if(v===null)return ['null'];
+    if(v===undefined)return ['undef'];
+    const t=typeof v;
+    if(t==='boolean'||t==='string')return [t,v];
+    if(t==='number')return Number.isNaN(v)?['num','NaN']:['num',Object.is(v,-0)?'-0':String(v)];
+    if(t==='function')return ['fn',fnDigest(v)];
+    if(t!=='object')return ['other',t];
+    if(seen.has(v))return null;
+    seen.add(v);
+    try{
+      if(Object.getOwnPropertySymbols(v).length)return null;
+      if(Array.isArray(v)){
+        const arr=[];
+        for(const x of v){const cx=canonValue(x,seen);if(cx===null)return null;arr.push(cx);}
+        return ['arr',arr];
+      }
+      const keys=Object.getOwnPropertyNames(v).sort();
+      const out=[];
+      for(const k of keys){
+        const d=Object.getOwnPropertyDescriptor(v,k);
+        if(!d||!Object.prototype.hasOwnProperty.call(d,'value')||d.get||d.set)return null;
+        const cv=canonValue(d.value,seen);
+        if(cv===null)return null;
+        out.push([k,cv]);
+      }
+      return ['obj',out];
+    }finally{seen.delete(v);}
+  }
+  function digestObj(obj){
+    if(obj===null||obj===undefined)return 'null';
+    const c=canonValue(obj,new Set());
+    if(c===null)return '';
+    return crypto.createHash('sha256').update(JSON.stringify(c)).digest('hex');
+  }
   function snapshotProps(obj){
     if(obj===null||obj===undefined)return null;
     if(typeof obj!=='object')return obj;
+    if(Object.getOwnPropertySymbols(obj).length)return null;
     const keys=Object.getOwnPropertyNames(obj).sort();
-    const entries=keys.map(k=>[k,typeof obj[k]==='object'&&obj[k]!==null?snapshotProps(obj[k]):obj[k]]);
+    const entries=[];
+    for(const k of keys){
+      const d=Object.getOwnPropertyDescriptor(obj,k);
+      if(!d||!Object.prototype.hasOwnProperty.call(d,'value')||d.get||d.set)return null;
+      const v=d.value;
+      if(typeof v==='object'&&v!==null){
+        const sub=snapshotProps(v);
+        if(sub===null)return null;
+        entries.push([k,sub]);
+      }else entries.push([k,v]);
+    }
     return Object.freeze({proto:Object.getPrototypeOf(obj),keys:Object.freeze(keys),entries:Object.freeze(entries)});
   }
   function sameProps(obj,snap){
     if(snap===null)return obj===null||obj===undefined;
     if(typeof snap!=='object')return Object.is(obj,snap);
     if(!obj||typeof obj!=='object'||Object.getPrototypeOf(obj)!==snap.proto)return false;
+    if(Object.getOwnPropertySymbols(obj).length)return false;
     const keys=Object.getOwnPropertyNames(obj).sort();
     if(keys.length!==snap.keys.length)return false;
     for(let i=0;i<keys.length;i++){
       if(keys[i]!==snap.keys[i])return false;
-      const v=obj[keys[i]],sv=snap.entries[i][1];
+      const d=Object.getOwnPropertyDescriptor(obj,keys[i]);
+      if(!d||!Object.prototype.hasOwnProperty.call(d,'value')||d.get||d.set)return false;
+      const v=d.value,sv=snap.entries[i][1];
       if(sv&&typeof sv==='object'&&Array.isArray(sv.keys)){if(!sameProps(v,sv))return false;}
       else if(!Object.is(v,sv))return false;
     }
     return true;
   }
+  function matchCoherentRevision(actual){
+    for(const [rev,pin] of Object.entries(PINNED_SHOWDOWN_ORIGINALS)){
+      let ok=true;
+      for(const [k,v] of Object.entries(pin.core)){if(actual.core[k]!==v){ok=false;break;}}
+      if(!ok)continue;
+      for(const [id,mp] of Object.entries(pin.moves)){
+        const am=actual.moves[id];
+        if(!am||am.beforeTurnCallback!==mp.beforeTurnCallback||am.moveCondition!==mp.moveCondition||am.dexCondition!==mp.dexCondition){ok=false;break;}
+      }
+      if(!ok)continue;
+      const amp=actual.abilities.magnetpull,pmp=pin.abilities.magnetpull;
+      if(!amp||amp.ability!==pmp.ability||amp.onAnyTrapPokemon!==pmp.onAnyTrapPokemon||amp.onAnyMaybeTrapPokemon!==pmp.onAnyMaybeTrapPokemon)continue;
+      const aw=actual.wish,pw=pin.wish;
+      if(!aw||aw.condition!==pw.condition||aw.onEnd!==pw.onEnd)continue;
+      return rev;
+    }
+    return null;
+  }
   if(pokemonPath&&gen3Dex){
     const pathMod=require('path');
     const resolvedPk=require.resolve(pokemonPath);
     BattleQueueRef=require(pathMod.join(pathMod.dirname(resolvedPk),'battle-queue.js')).BattleQueue;
+    SideRef=require(pathMod.join(pathMod.dirname(resolvedPk),'side.js')).Side;
     origQueueSort=BattleQueueRef.prototype.sort;
+    const origRemoveSlot=SideRef?.prototype?.removeSlotCondition;
+    const actualDigests={
+      core:{
+        comparePriority:fnDigest(origComparePriority),
+        speedSort:fnDigest(speedSort),
+        runEvent:fnDigest(origRunEvent),
+        fieldEvent:fnDigest(origFieldEvent),
+        heal:fnDigest(origBattleHeal),
+        queueSort:fnDigest(origQueueSort),
+        removeSlotCondition:fnDigest(origRemoveSlot),
+      },
+      moves:{},
+      abilities:{},
+      wish:null,
+    };
+    const movePins={};
+    for(const id of pursuitPreparations){
+      const mv=gen3Dex.moves.get(id),cond=gen3Dex.conditions.get(id);
+      if(!mv||typeof mv.beforeTurnCallback!=='function'||!cond)continue;
+      const mcSnap=mv.condition==null?null:snapshotProps(mv.condition);
+      const dcSnap=snapshotProps(cond);
+      if((mv.condition!=null&&mcSnap===null)||dcSnap===null)continue;
+      actualDigests.moves[id]={
+        beforeTurnCallback:fnDigest(mv.beforeTurnCallback),
+        moveCondition:digestObj(mv.condition),
+        dexCondition:digestObj(cond),
+      };
+      movePins[id]=Object.freeze({
+        beforeTurnCallback:mv.beforeTurnCallback,
+        moveCondition:mcSnap,
+        dexCondition:dcSnap,
+      });
+    }
+    const abilityPins={};
+    const mp=gen3Dex.abilities.get('magnetpull');
+    const mpSnap=mp?snapshotProps(mp):null;
+    if(mp&&mpSnap&&typeof mp.onAnyTrapPokemon==='function'&&typeof mp.onAnyMaybeTrapPokemon==='function'){
+      actualDigests.abilities.magnetpull={
+        ability:digestObj(mp),
+        onAnyTrapPokemon:fnDigest(mp.onAnyTrapPokemon),
+        onAnyMaybeTrapPokemon:fnDigest(mp.onAnyMaybeTrapPokemon),
+      };
+      abilityPins.magnetpull=Object.freeze({
+        ability:mpSnap,
+        onAnyTrapPokemon:mp.onAnyTrapPokemon,
+        onAnyMaybeTrapPokemon:mp.onAnyMaybeTrapPokemon,
+      });
+    }
+    const wishCond=gen3Dex.conditions.get('wish');
+    const wishSnap=wishCond?snapshotProps(wishCond):null;
+    let wishPin=null;
+    if(wishCond&&wishSnap&&typeof wishCond.onEnd==='function'&&typeof origRemoveSlot==='function'&&typeof origBattleHeal==='function'){
+      actualDigests.wish={condition:digestObj(wishCond),onEnd:fnDigest(wishCond.onEnd)};
+      wishPin=Object.freeze({
+        condition:wishSnap,
+        onEnd:wishCond.onEnd,
+        removeSlotCondition:origRemoveSlot,
+        battleHeal:origBattleHeal,
+      });
+    }
     wrappedQueueSort=function scopedQueueSort(...rest){
       const prev=queueSortFrames.get(this.battle);queueSortFrames.set(this.battle,true);
       try{return origQueueSort.apply(this,rest);}finally{
@@ -665,58 +797,33 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       }
     };
     BattleQueueRef.prototype.sort=wrappedQueueSort;
-    const movePins={};
-    for(const id of pursuitPreparations){
-      const mv=gen3Dex.moves.get(id),cond=gen3Dex.conditions.get(id);
-      if(!mv||typeof mv.beforeTurnCallback!=='function'||!cond)continue;
-      movePins[id]=Object.freeze({
-        beforeTurnCallback:mv.beforeTurnCallback,
-        moveCondition:snapshotProps(mv.condition),
-        dexCondition:snapshotProps(cond),
+    const admittedRev=matchCoherentRevision(actualDigests);
+    if(admittedRev&&Object.keys(movePins).length===pursuitPreparations.size&&abilityPins.magnetpull&&wishPin){
+      pinnedOriginals=Object.freeze({
+        revision:admittedRev,
+        moves:Object.freeze(movePins),
+        abilities:Object.freeze(abilityPins),
+        wish:wishPin,
       });
+    }else{
+      pinnedOriginals=null;
     }
-    const abilityPins={};
-    const mp=gen3Dex.abilities.get('magnetpull');
-    if(mp&&typeof mp.onAnyTrapPokemon==='function'&&typeof mp.onAnyMaybeTrapPokemon==='function'){
-      abilityPins.magnetpull=Object.freeze({
-        ability:snapshotProps(mp),
-        onAnyTrapPokemon:mp.onAnyTrapPokemon,
-        onAnyMaybeTrapPokemon:mp.onAnyMaybeTrapPokemon,
-      });
-    }
-    SideRef=require(pathMod.join(pathMod.dirname(resolvedPk),'side.js')).Side;
-    const wishCond=gen3Dex.conditions.get('wish');
-    const wishPin=(wishCond&&typeof wishCond.onEnd==='function'
-      &&typeof SideRef?.prototype?.removeSlotCondition==='function'
-      &&typeof origBattleHeal==='function')
-      ?Object.freeze({
-        condition:snapshotProps(wishCond),
-        onEnd:wishCond.onEnd,
-        removeSlotCondition:SideRef.prototype.removeSlotCondition,
-        battleHeal:origBattleHeal,
-      }):null;
-    pinnedOriginals=Object.freeze({
-      moves:Object.keys(movePins).length===pursuitPreparations.size?Object.freeze(movePins):null,
-      abilities:Object.freeze(abilityPins),
-      wish:wishPin,
-    });
   }
   function authPinnedMove(x){
     const id=x?.move?.id,pin=pinnedOriginals?.moves?.[id];
-    if(!pin||typeof pin.beforeTurnCallback!=='function')return false;
-    if(x.move.beforeTurnCallback!==pin.beforeTurnCallback)return false;
-    const liveMove=gen3Dex.moves.get(id);
-    if(!liveMove||liveMove.beforeTurnCallback!==pin.beforeTurnCallback)return false;
-    if(!sameProps(gen3Dex.conditions.get(id),pin.dexCondition))return false;
-    if(!sameProps(liveMove.condition,pin.moveCondition))return false;
-    if(!sameProps(x.move.condition,pin.moveCondition))return false;
+    if(!pin)return false;
+    const liveMv=gen3Dex.moves.get(id),liveCond=gen3Dex.conditions.get(id);
+    if(!liveMv||!liveCond)return false;
+    if(x.move.beforeTurnCallback!==pin.beforeTurnCallback||liveMv.beforeTurnCallback!==pin.beforeTurnCallback)return false;
+    if(!sameProps(x.move.condition,pin.moveCondition)||!sameProps(liveMv.condition,pin.moveCondition))return false;
+    if(!sameProps(liveCond,pin.dexCondition))return false;
     return true;
   }
   function authPinnedAbilityCallback(battle,h,abilityId,cbKey){
     const pin=pinnedOriginals?.abilities?.[abilityId];
-    if(!pin||battle.dex!==gen3Dex||typeof pin[cbKey]!=='function')return false;
-    if(h?.effect?.effectType!=='Ability'||h.effect.id!==abilityId)return false;
-    if(h.callback!==pin[cbKey])return false;
+    if(!pin||battle.dex!==gen3Dex)return false;
+    if(!h.effect||h.effect.effectType!=='Ability'||h.effect.id!==abilityId)return false;
+    if(typeof pin[cbKey]!=='function'||h.callback!==pin[cbKey]||h.effect[cbKey]!==pin[cbKey])return false;
     const liveAb=gen3Dex.abilities.get(abilityId);
     if(!liveAb||liveAb[cbKey]!==pin[cbKey])return false;
     if(!sameProps(h.effect,pin.ability)||!sameProps(liveAb,pin.ability))return false;
@@ -761,6 +868,7 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     return true;
   }
   function matchMagnetPullTie(battle,c,comparator,group,fromRunSwitch,fromDrag){
+    if(!pinnedOriginals?.abilities?.magnetpull)return false;
     if(!c){
       const init=initializing();
       if(!init||typeof init!=='object'||!Object.prototype.hasOwnProperty.call(init,'initial_tie')
@@ -807,5 +915,98 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     }
     return true;
   }
+  return Object.freeze({pinnedRevision:()=>pinnedOriginals?.revision??null});
 }
+const INTRINSIC_FN_TO_STRING=Function.prototype.toString;
+const INTRINSIC_APPLY=Reflect.apply;
+const PINNED_SHOWDOWN_ORIGINALS=Object.freeze({
+  '24c80eef':Object.freeze({
+    core:Object.freeze({
+      comparePriority:'6037e6f1ce0144cd4075a939b5e14f1a9829fc760056a4eda58e0afda57f4015',
+      speedSort:'bb743bd89b65e5fa2270d62c2011946312a66bfbabab1f0b1ba923e6943c26bb',
+      runEvent:'4d79d4bc71b87c778497652eb0b1ec8cfcf81e902e51b202096d3688f387e5d5',
+      fieldEvent:'831eda2173d74fdcd1fce4e5a17febf9436ce265fe224b7b91ad084289f390ba',
+      heal:'75d2b2e30f95f52a9adc9847fae763fe92145535416f69ebb0ec0782d9d65ddb',
+      queueSort:'ed71f702b6540a564e420c47beeaca7f4da5ea94b0587f82e2133dfd32bbf0a0',
+      removeSlotCondition:'99a72915ab35f238bf40d715ad5df1ef1203670664dfe0c6a12589e3d8f3ba6a',
+    }),
+    moves:Object.freeze({
+      pursuit:Object.freeze({
+        beforeTurnCallback:'a5a3b15653b70a01b8d97d03406f164c4e6ce4c73ca0b7aa46ea9fb4d892b686',
+        moveCondition:'192ef77669232eaf2e757e0b0f2ba739b47c02ed8122c841f33dabb2fb4150f3',
+        dexCondition:'caf6d3b0a3357f02b1618a9bc8295d0e9637841a17b176f1e5461b26de870da3',
+      }),
+      focuspunch:Object.freeze({
+        beforeTurnCallback:'545f74252c2c68e0eef833663a1a64997c2f424ed8b102485ed09808d0240d7b',
+        moveCondition:'a5f6a91e5cfd8add84a3706a556db77236e1a7a91cb93e46467b7754bdd01b43',
+        dexCondition:'626ca21b43eafaffc1efda70068d8fbf95aafec01a012bbee800add533be1c1d',
+      }),
+      counter:Object.freeze({
+        beforeTurnCallback:'1e7ca8d98633912c41d4a2c4ca4829a739a42a3d7328cb134ecfb262373c5362',
+        moveCondition:'ced0c8b50f477b6dcf42ced5ebbd0bc8c1e5f3aef971b8df8839f874ca958b55',
+        dexCondition:'09edbbd4420c5100cf9903bb24afb79867984791b4a72662a9abae51f8a0a704',
+      }),
+      mirrorcoat:Object.freeze({
+        beforeTurnCallback:'337026e0631c763503a28a7e9d13b2d4f31ac312bad6df6766012cb7a1cb5b4d',
+        moveCondition:'f1c7434d9f9d1909468b2b5453c16d79fc58696f7216407a264e7f249988b193',
+        dexCondition:'00b66d9657a798cadcf155a93a5bc37c44594972dd1b2386bb6b41f43875c1ae',
+      }),
+    }),
+    abilities:Object.freeze({
+      magnetpull:Object.freeze({
+        ability:'f6c8b7a722088c483ef2a12e461a5eb24cf6da41081b972e552d1303eb88f148',
+        onAnyTrapPokemon:'2d81d02b8604a58a7a605db2898fd18e1cfa6d5c00ef52e6658ab0afc491c8e7',
+        onAnyMaybeTrapPokemon:'2b05125440fbe70cf193a2034e63dc7bb7b7b6ccdabbe1d28d494739788d7b98',
+      }),
+    }),
+    wish:Object.freeze({
+      condition:'5b544529e233d45a3146c78cda3fde672cb0c4db949bb9f4bf2a1edbcf6bf121',
+      onEnd:'8f43feb1254f761b08f8e40b8d82d5de7874a9ddc7577292284ca23cc1b930df',
+    }),
+  }),
+  'f76228a1':Object.freeze({
+    core:Object.freeze({
+      comparePriority:'6037e6f1ce0144cd4075a939b5e14f1a9829fc760056a4eda58e0afda57f4015',
+      speedSort:'bb743bd89b65e5fa2270d62c2011946312a66bfbabab1f0b1ba923e6943c26bb',
+      runEvent:'31073834bc7e32183c732d4111665889f50490636f08353a1c821c40e1b5bbed',
+      fieldEvent:'5ada727300458c9350861313d56328944a13360b80efba54eca9bcdee979a879',
+      heal:'75d2b2e30f95f52a9adc9847fae763fe92145535416f69ebb0ec0782d9d65ddb',
+      queueSort:'ed71f702b6540a564e420c47beeaca7f4da5ea94b0587f82e2133dfd32bbf0a0',
+      removeSlotCondition:'99a72915ab35f238bf40d715ad5df1ef1203670664dfe0c6a12589e3d8f3ba6a',
+    }),
+    moves:Object.freeze({
+      pursuit:Object.freeze({
+        beforeTurnCallback:'0c7f4f29c4f0d038b3f1b6eba99804ef01e62649df629aab1248fac081e785e4',
+        moveCondition:'4e1d033c3ae3a324f3f44ecac738e64b51f7e4c3db29b05b786fdeafa7dfb341',
+        dexCondition:'b080bb2a3b045666754f248ff3b74db59a4e04385576eef4dc85d5c764481c79',
+      }),
+      focuspunch:Object.freeze({
+        beforeTurnCallback:'545f74252c2c68e0eef833663a1a64997c2f424ed8b102485ed09808d0240d7b',
+        moveCondition:'a5f6a91e5cfd8add84a3706a556db77236e1a7a91cb93e46467b7754bdd01b43',
+        dexCondition:'3a94bf5c1c81c81a6aa221e31eaf68ad6756d28463987c61191d2ea4646c9f6c',
+      }),
+      counter:Object.freeze({
+        beforeTurnCallback:'1e7ca8d98633912c41d4a2c4ca4829a739a42a3d7328cb134ecfb262373c5362',
+        moveCondition:'ced0c8b50f477b6dcf42ced5ebbd0bc8c1e5f3aef971b8df8839f874ca958b55',
+        dexCondition:'8522770074021435b150773b4004785b06deb75579dc3da30addbc8785ffc07a',
+      }),
+      mirrorcoat:Object.freeze({
+        beforeTurnCallback:'337026e0631c763503a28a7e9d13b2d4f31ac312bad6df6766012cb7a1cb5b4d',
+        moveCondition:'f1c7434d9f9d1909468b2b5453c16d79fc58696f7216407a264e7f249988b193',
+        dexCondition:'35af32ecbe0eb4f262a81af635a2c3157aad95a7987d20df21d70b3fd8f5249c',
+      }),
+    }),
+    abilities:Object.freeze({
+      magnetpull:Object.freeze({
+        ability:'92b121093ee49281b9a4a6f8e7cf8f6d976b3d32615ad1b4141366812c82f5f2',
+        onAnyTrapPokemon:'2d81d02b8604a58a7a605db2898fd18e1cfa6d5c00ef52e6658ab0afc491c8e7',
+        onAnyMaybeTrapPokemon:'2b05125440fbe70cf193a2034e63dc7bb7b7b6ccdabbe1d28d494739788d7b98',
+      }),
+    }),
+    wish:Object.freeze({
+      condition:'2ef6a5b452ad005864823e6d65fdda406aa58bafd70c8ba35dfa761d73f2cf6f',
+      onEnd:'8f43feb1254f761b08f8e40b8d82d5de7874a9ddc7577292284ca23cc1b930df',
+    }),
+  }),
+});
 module.exports={install,validTape,TAPE_V1,TAPE_V2,TAPE_V3,TAPE_V4,TAPE_V5,TAPE_V6,DRAW_BOUNDS,EFFECT_BOUNDS};
