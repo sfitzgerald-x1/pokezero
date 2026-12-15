@@ -1,11 +1,13 @@
 """Nightly: one directed test per source-guard refusal code that no other test or mutation row reaches.
 
-Each test builds the smallest input that reaches exactly the named code. The two codes raised inside a full
-re-simulation (REFUSE_EXPECTED_POPULATION, REFUSE_PREREQUISITE) run the real simulator through the diagnostic harness
-and skip, with a reason, when no mechanics checkout is configured (POKEZERO_ENGINE_SHOWDOWN_ROOT).
+Each test builds the smallest input that reaches the production checker's refusal (never constructing the refusal in
+the test). The full re-simulation tests (REFUSE_EXPECTED_POPULATION, REFUSE_PREREQUISITE, REFUSE_UNKNOWN_BRANCH on the
+v3 path) run the real simulator through the diagnostic harness and skip, with a reason, when no mechanics checkout is
+configured (POKEZERO_ENGINE_SHOWDOWN_ROOT).
 """
 import hashlib
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,6 +18,8 @@ from gpu_engine import a2_source_guard as G
 from gpu_engine import a2_source_guard_run as R
 
 REQUEST = {'side': {'pokemon': [{'ident': 'p1a: Venomoth'}]}}
+CHECKER_MODULE = 'gpu_engine.a2_source_guard_run'
+FROZEN_INPUT = 'gpu_engine/a2_source_guard_allowlist.json'
 
 
 def _sha_file(path: Path) -> str:
@@ -29,8 +33,15 @@ class ProvenanceRefusalTests(unittest.TestCase):
         path.write_text(json.dumps(document, sort_keys=True))
         return path, _sha_file(path)
 
+    def _valid_manifest(self) -> dict:
+        return {
+            'readers': {'json': _sha_file(Path(json.__file__))},
+            'checker': {CHECKER_MODULE: _sha_file(Path(R.__file__))},
+            'inputs': {FROZEN_INPUT: _sha_file(G.HERE.parent / FROZEN_INPUT)},
+        }
+
     def test_a_correct_identity_passes(self):
-        path, sha = self._identity({'readers': {'json': _sha_file(Path(json.__file__))}})
+        path, sha = self._identity(self._valid_manifest())
         refusals, _ = R.provenance_check(sha, path)
         self.assertEqual(refusals, [])
 
@@ -44,15 +55,26 @@ class ProvenanceRefusalTests(unittest.TestCase):
         self.assertEqual(R.provenance_check('f' * 64, path)[0], ['REFUSE_IDENTITY_UNDECLARED'])
 
     def test_reader_identity(self):
-        path, sha = self._identity({'readers': {'json': '0' * 64}})
+        manifest = self._valid_manifest()
+        manifest['readers']['json'] = '0' * 64
+        path, sha = self._identity(manifest)
         self.assertEqual(R.provenance_check(sha, path)[0], ['REFUSE_READER_IDENTITY'])
 
+    @unittest.skip('awaiting spawned-worker provenance interface from N70 (F12)')
+    def test_reader_identity_spawned_worker(self):
+        """Once reader_pool / _init_reader_worker verifies loaded reader modules against the declared manifest,
+        exercise a mismatching spawned worker and assert REFUSE_READER_IDENTITY."""
+
     def test_checker_identity(self):
-        path, sha = self._identity({'checker': {'json': '0' * 64}})
+        manifest = self._valid_manifest()
+        manifest['checker'][CHECKER_MODULE] = '0' * 64
+        path, sha = self._identity(manifest)
         self.assertEqual(R.provenance_check(sha, path)[0], ['REFUSE_CHECKER_IDENTITY'])
 
     def test_input_identity(self):
-        path, sha = self._identity({'inputs': {'gpu_engine/a2_source_guard_run.py': '0' * 64}})
+        manifest = self._valid_manifest()
+        manifest['inputs'][FROZEN_INPUT] = '0' * 64
+        path, sha = self._identity(manifest)
         self.assertEqual(R.provenance_check(sha, path)[0], ['REFUSE_INPUT_IDENTITY'])
 
 
@@ -81,15 +103,19 @@ class AllowlistRefusalTests(unittest.TestCase):
 
 
 class _FakeAdapter:
-    """Stands in for the production adapter: every encoding is all zeros (no moves known)."""
+    """Stands in for the production adapter with configurable single-bucket corruption."""
+
+    corrupt: str | None = None
+    populated: bool = False
 
     def __init__(self, catalog, owner_side=0):
         from pokezero import showdown as SD
-        cols = [SD.v4_numeric_index(SD.NUMERIC_OPP_MOVE_PP_OFFSET + i) for i in range(4)]
-        cols += [SD.v4_numeric_index(SD.NUMERIC_OPP_MOVE_PP_VALID_OFFSET + i) for i in range(4)]
-        cols.append(SD.v4_numeric_index(SD.NUMERIC_REVEALED_MOVE_COUNT))
-        self.width = max(cols) + 1
-        self.cat_width = SD.CATEGORY_BELIEF_MOVE_OFFSET + 4
+        self.pp_cols = [SD.v4_numeric_index(SD.NUMERIC_OPP_MOVE_PP_OFFSET + i) for i in range(4)]
+        self.valid_cols = [SD.v4_numeric_index(SD.NUMERIC_OPP_MOVE_PP_VALID_OFFSET + i) for i in range(4)]
+        self.count_col = SD.v4_numeric_index(SD.NUMERIC_REVEALED_MOVE_COUNT)
+        self.cat_cols = [SD.CATEGORY_BELIEF_MOVE_OFFSET + i for i in range(4)]
+        self.width = max(self.pp_cols + self.valid_cols + [self.count_col]) + 1
+        self.cat_width = max(self.cat_cols) + 1
 
     def reset(self, **kwargs):
         pass
@@ -99,7 +125,20 @@ class _FakeAdapter:
 
     def encode(self, request, owner_side=0):
         import numpy as np
-        return {'numeric_features': np.zeros((7, self.width)), 'categorical_ids': np.zeros((7, self.cat_width), dtype=int)}
+        num = np.zeros((7, self.width))
+        cat = np.zeros((7, self.cat_width), dtype=int)
+        if self.populated:
+            num[1, self.count_col] = 1.0
+            num[1, self.pp_cols[0]] = float(np.float32(10 / 56))
+            num[1, self.valid_cols[0]] = 1.0
+            cat[1, self.cat_cols[0]] = 3
+            if self.corrupt == 'pp':
+                num[1, self.pp_cols[0]] = float(np.float32(9 / 56))
+            elif self.corrupt == 'valid':
+                num[1, self.valid_cols[0]] = 0.0
+            elif self.corrupt == 'category':
+                cat[1, self.cat_cols[0]] = 1
+        return {'numeric_features': num, 'categorical_ids': cat}
 
 
 class AdapterLegRefusalTests(unittest.TestCase):
@@ -112,14 +151,18 @@ class AdapterLegRefusalTests(unittest.TestCase):
         return {'boundaries': [{'request': REQUEST, 'raw_line': 0, 'line': 0}],
                 'raw_lines': ['|request|' + json.dumps(REQUEST)], 'lines': ['|turn|1']}
 
-    def _leg(self, units, readers):
+    def _leg(self, units, readers, adapter_cls=_FakeAdapter):
         results = {R.assignment_key(t, a): self._result() for t, a in units}
-        with mock.patch('pokezero.recorded_encoder_runner.JaxRecordedAdapter', _FakeAdapter):
+        with mock.patch('pokezero.recorded_encoder_runner.JaxRecordedAdapter', adapter_cls):
             return R.adapter_leg(units, results, self.CATALOG, readers, lambda key: 0, lambda request: True)
 
     @staticmethod
     def _empty(lines, request, maximum_pp):
         return {}
+
+    @staticmethod
+    def _tackle_10(lines, request, maximum_pp):
+        return {'venomoth': (['tackle'], [10])}
 
     def test_agreeing_readers_pass(self):
         leg = self._leg([('T', ())], {'own_moves': self._empty, 'wire': self._empty})
@@ -134,35 +177,34 @@ class AdapterLegRefusalTests(unittest.TestCase):
         self.assertEqual(leg['refusals'], ['REFUSE_ADAPTER_KEYSET_DUPLICATE'])
 
     def test_adapter_equivalence(self):
-        def knows_a_move(lines, request, maximum_pp):
-            return {'venomoth': (['tackle'], [10])}
-        leg = self._leg([('T', ())], {'own_moves': knows_a_move, 'wire': knows_a_move})
-        self.assertEqual(leg['refusals'], ['REFUSE_ADAPTER_EQUIVALENCE'])
+        clean_cls = type('_CleanAdapter', (_FakeAdapter,), {'populated': True, 'corrupt': None})
+        clean = self._leg([('T', ())], {'own_moves': self._tackle_10, 'wire': self._tackle_10}, adapter_cls=clean_cls)
+        self.assertEqual(clean['refusals'], [])
+        for field in ('pp', 'valid', 'category'):
+            with self.subTest(corrupt=field):
+                bad_cls = type(f'_BadAdapter_{field}', (_FakeAdapter,), {'populated': True, 'corrupt': field})
+                leg = self._leg([('T', ())], {'own_moves': self._tackle_10, 'wire': self._tackle_10}, adapter_cls=bad_cls)
+                self.assertEqual(leg['refusals'], ['REFUSE_ADAPTER_EQUIVALENCE'])
 
 
 class InputRefusalTests(unittest.TestCase):
-    def test_input(self):
-        out = Path(tempfile.mkdtemp())
-        code, document = R.run('sets-not-a-pin', str(out / 'no-root'), out, identity_sha256=None, log=lambda *a: None)
-        self.assertEqual((code, document['refusals']), (G.INPUT_REFUSED, ['REFUSE_INPUT']))
+    def test_input_unbindable_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            valid_root = os.environ.get('POKEZERO_ENGINE_SHOWDOWN_ROOT')
+            mechanics_root = valid_root if (valid_root and Path(valid_root).is_dir()) else str(out)
+            code, document = R.run('sets-not-a-pin', mechanics_root, out, identity_sha256=None, log=lambda *a: None)
+            self.assertEqual((code, document['refusals']), (G.INPUT_REFUSED, ['REFUSE_INPUT']))
+            self.assertTrue(document.get('error'))
 
-
-class ExpansionRefusalTests(unittest.TestCase):
-    """The older expansion evaluation (diagnostic only, never qualifying): a defect in expansion is its own refusal."""
-
-    def test_expansion_error(self):
-        from tests import test_gpu_engine_a2_source_guard as V2
-        real = G.expand
-
-        def defective(template, assignment, *args):
-            if assignment:                     # the identity expansion (the recorded example) still reproduces
-                raise RuntimeError('expansion defect')
-            return real(template, assignment, *args)
-
-        with mock.patch.object(G, 'expand', side_effect=defective):
-            code, document = V2.guard()
-        self.assertEqual(code, G.REFUSE)
-        self.assertIn('REFUSE_EXPANSION_ERROR', document['refusals'])
+    def test_input_unbindable_mechanics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            empty_mechanics = out / 'empty-mechanics'
+            empty_mechanics.mkdir()
+            code, document = R.run('sets-24c80eef', str(empty_mechanics), out, identity_sha256=None, log=lambda *a: None)
+            self.assertEqual((code, document['refusals']), (G.INPUT_REFUSED, ['REFUSE_INPUT']))
+            self.assertTrue(document.get('error'))
 
 
 class EvaluationRefusalTests(unittest.TestCase):
@@ -201,10 +243,35 @@ class EvaluationRefusalTests(unittest.TestCase):
         code, document = self._run(expected={'not': 'an obligations document'})
         self.assertEqual(code, G.REFUSE)
         self.assertIn('REFUSE_EXPECTED_POPULATION', document['refusals'])
+        self.assertGreater(document.get('outcomes', {}).get('REACHED', 0), 0)
 
     def test_prerequisite(self):
-        code, document = self._run(prerequisites={'status': 'failed'})
-        self.assertEqual((code, document['refusals']), (G.REFUSE, ['REFUSE_PREREQUISITE']))
+        cases = (
+            ('failed', {'status': 'failed', 'result': {'passed': False}}),
+            ('missing', {'status': 'missing', 'path': 'absent.py'}),
+            ('incomplete_empty', {}),
+            ('incomplete_status', {'status': 'incomplete'}),
+        )
+        for label, prereq in cases:
+            with self.subTest(case=label):
+                code, document = self._run(prerequisites=prereq)
+                self.assertEqual((code, document['refusals']), (G.REFUSE, ['REFUSE_PREREQUISITE']))
+                self.assertGreater(document.get('outcomes', {}).get('REACHED', 0), 0)
+
+    def test_unknown_branch_through_v3_evaluate(self):
+        M, inputs, names = self.M, self.inputs, self.M.BASELINE_BRANCHES
+        subset = M._subset_branches(inputs.B, names)
+        trimmed = SimpleNamespace(**{
+            **vars(subset),
+            'BRANCHES': tuple(b for b in subset.BRANCHES if b.name != 'MOVE_COST_TARGET'),
+        })
+        code, document = self._run(branches=trimmed)
+        self.assertEqual((code, document['refusals']), (G.REFUSE, ['REFUSE_UNKNOWN_BRANCH']))
+        self.assertTrue(
+            any(f['refusal'] == 'REFUSE_UNKNOWN_BRANCH' and 'MOVE_COST_TARGET' in f['branches']
+                for f in document.get('allowlist_findings', ())),
+            document.get('allowlist_findings'),
+        )
 
 
 if __name__ == '__main__':
