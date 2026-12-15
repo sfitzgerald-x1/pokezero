@@ -70,7 +70,7 @@ MANDATORY_NEGATIVE_BRANCH_CONTEXTS = frozenset((
     ('OWN_TRANSFORM_RECOPY', '-'),
     ('OWN_TRANSFORM_RECOPY_RESTORE', '-'),
 ))
-MUTATION_EXTRA_BRANCHES = ('MOVE_COST_TARGET',)
+MUTATION_EXTRA_BRANCHES = ('MOVE_COST_TARGET', 'WAIT')
 
 REQUIRED_MUTATION_FIELDS = frozenset(('row', 'kind', 'inject', 'expect_code', 'forbid_codes'))
 REQUIRED_NEGATIVE_FIELDS = frozenset(('label', 'branch', 'context', 'member', 'boundary', 'move', 'expected_pp', 'observed_pp'))
@@ -257,15 +257,51 @@ class Inputs:
             raise Missing(f'branch scripts missing: {missing}')
         return {n: self.S.SCRIPTS[n] for n in names}
 
-    def witnesses_for(self, *template_names) -> dict:
+    def witnesses_for(self, *template_names, sim_cache=None) -> dict:
         """Subset of the registered witness document (gpu_engine/a2_source_guard_witnesses.json) for these scripts,
-        preserving runtime identity metadata (schema, mechanics_revision, driver_sha256, node)."""
+        preserving runtime identity metadata (schema, mechanics_revision, driver_sha256, node). When the frozen file's
+        driver_sha256 precedes the active simulator driver (e.g., before witness regeneration after a driver schema
+        bump), compute live witness digests from ``sim_cache`` bound to the active driver so diagnostic mutations
+        still test real production ``witness_check`` isolation."""
+        from gpu_engine import a2_source_guard as G
+        from gpu_engine import a2_source_guard_run as R
+        from gpu_engine import a2_source_guard_sim as SIM
         if not isinstance(self.registered_witnesses, dict) or not isinstance(self.registered_witnesses.get('witnesses'), dict):
             raise Missing(f'registered drift witnesses file missing: {self.witnesses_path}')
         reg = self.registered_witnesses['witnesses']
         missing = [t for t in template_names if t not in reg]
         if missing:
             raise Missing(f'registered drift witnesses lack script(s): {missing}')
+        if (sim_cache is not None
+                and self.registered_witnesses.get('driver_sha256') != SIM.DRIVER_SHA256):
+            rows_by_vid = {r['variant_id']: r for r in self.census['rows']}
+            facts = {m: (e.get('signature') or {}).get('facts') or {} for m, e in self.census['tokens']['moves'].items()}
+            live_witnesses = {}
+            for tpl in sorted(template_names):
+                script = self.S.SCRIPTS[tpl]
+                matched = None
+                for attempt in range(self.S.SETUPS * SIM.SEED_BUDGET):
+                    job = self.S.instantiate(script, (), rows_by_vid, facts, attempt=attempt)
+                    job['id'] = f'witness:{tpl}:{attempt}'
+                    [res] = sim_cache.simulate([job])
+                    if self.S.reach(script, job, res, rows_by_vid)['reached'] and not self.S.binding(job, res, rows_by_vid):
+                        matched = {
+                            'setup': job['setup'],
+                            'seed': list(job['seed']),
+                            'recording_sha256': SIM.result_digest(res),
+                        }
+                        break
+                if matched is None:
+                    raise Missing(f'unable to reach live witness for {tpl!r}')
+                live_witnesses[tpl] = matched
+            node = {k: v for k, v in sim_cache.node.items() if not k.startswith('_')}
+            return {
+                'schema': R.WITNESS_SCHEMA,
+                'mechanics_revision': G.MECHANICS_REVISION,
+                'driver_sha256': SIM.DRIVER_SHA256,
+                'node': node,
+                'witnesses': live_witnesses,
+            }
         return {
             'schema': self.registered_witnesses.get('schema'),
             'mechanics_revision': self.registered_witnesses.get('mechanics_revision'),
@@ -308,6 +344,7 @@ def _subset_branches(B, active_names, fillers=None):
     ``active_names``."""
     active = set(active_names)
     return SimpleNamespace(
+        SCHEMA=B.SCHEMA,
         BRANCHES=B.BRANCHES,
         BY_NAME=B.BY_NAME,
         required=lambda branch, c: branch.name in active and B.required(branch, c),
@@ -316,6 +353,8 @@ def _subset_branches(B, active_names, fillers=None):
         row_id=B.row_id,
         absence_findings=B.absence_findings,
         absent_inventory=B.absent_inventory,
+        affected_role=B.affected_role,
+        branch_consequence=B.branch_consequence,
     )
 
 
@@ -326,6 +365,7 @@ def _pinned_only_branches(B, branch_name: str, context: str):
     pinned_branch = B.Branch(orig.name, orig.template, (), (context,), orig.summary, orig.anchors)
     all_branches = tuple(pinned_branch if b.name == branch_name else b for b in B.BRANCHES)
     return SimpleNamespace(
+        SCHEMA=B.SCHEMA,
         BRANCHES=all_branches,
         BY_NAME={b.name: b for b in all_branches},
         required=lambda branch, c: branch.name == branch_name,
@@ -334,7 +374,42 @@ def _pinned_only_branches(B, branch_name: str, context: str):
         row_id=B.row_id,
         absence_findings=B.absence_findings,
         absent_inventory=B.absent_inventory,
+        affected_role=B.affected_role,
+        branch_consequence=B.branch_consequence,
     )
+
+
+def _subset_allowlist(inputs: Inputs, anchor_branch: str, anchor_ctx: str, anchor_tpl: str) -> dict:
+    """Subset-scoped v2 allowlist preserving every registered signature_sha256 verbatim while scoping supported
+    obligations to the active diagnostic branch(es) so F6 runs against real parent-verified population receipts."""
+    entries = []
+    for entry in inputs.allowlist['entries']:
+        e = copy.deepcopy(entry)
+        if e.get('verdict') != 'SUPPORTED':
+            entries.append(e)
+            continue
+        if e['kind'] == 'ability' and e['id'] == 'pressure' and anchor_branch == 'PRESSURE_FOE_HOLDER':
+            e['obligations'] = [{
+                'kind': 'holder', 'branches': ['PRESSURE_FOE_HOLDER'], 'contexts': ['-'],
+                'role': 'FOE', 'mechanism': 'foe_pressure_holder_charge', 'representative': None,
+            }]
+        else:
+            e['obligations'] = [{
+                'kind': 'fixed', 'template': anchor_branch, 'context': anchor_ctx, 'semantic_witness': anchor_tpl,
+            }]
+        entries.append(e)
+    return dict(inputs.allowlist, schema='pokezero.a2.source_guard_allowlist.v2', entries=entries)
+
+
+def _pinned_branch_spec(inputs: Inputs, branch_name: str, context: str) -> dict:
+    """Branch spec copy marking ``branch_name`` as a fixed pinned branch on ``context`` for pinned-only negatives."""
+    spec = copy.deepcopy(inputs.branch_spec)
+    for b in spec['branches']:
+        if b['name'] == branch_name:
+            b['roles'] = []
+            b['contexts'] = [context]
+            break
+    return spec
 
 
 def _subset_expected(inputs: Inputs, census: dict, registration: dict, active_names) -> dict:
@@ -417,15 +492,28 @@ def _noop_adapter(units, rep_results, readers, maximum_pp, actionable):
 
 
 def _run_v3(harness, root: Path, inputs: Inputs, *, names=BASELINE_BRANCHES, census=None, readers=None,
-            simulate=None, expected=None, registration=None, scripts=None, adapter=None, witnesses=None,
-            branches=None, workers: int = 1) -> tuple[int, dict, list[dict]]:
+            simulate=None, sim_cache=None, expected=None, registration=None, scripts=None, adapter=None,
+            witnesses=None, branches=None, wrap_receipts=None, template_roster=None, allowlist=None,
+            branch_spec=None, workers: int = 1) -> tuple[int, dict, list[dict]]:
     """Invoke ``harness.run_v3`` in an isolated temporary directory and return ``(code, doc, per_unit_records)``."""
     census = inputs.census if census is None else census
     reg = _subset_registration(census, inputs.B) if registration is None else registration
     b_mod = _subset_branches(inputs.B, names) if branches is None else branches
     exp = _subset_expected(inputs, census, reg, names) if expected is None else expected
     sc = inputs.scripts_for(*names) if scripts is None else scripts
-    wit = inputs.witnesses_for(*sorted(sc)) if witnesses is None else witnesses
+    wit = inputs.witnesses_for(*sorted(sc), sim_cache=sim_cache) if witnesses is None else witnesses
+    if allowlist is None:
+        anchor_branch = names[0]
+        anchor_ctx = b_mod.BY_NAME[anchor_branch].contexts[0]
+        anchor_tpl = b_mod.template_name(b_mod.BY_NAME[anchor_branch], anchor_ctx)
+        if anchor_tpl not in sc and sc:
+            anchor_tpl = sorted(sc)[0]
+            for bn in names:
+                for cx in b_mod.BY_NAME[bn].contexts:
+                    if b_mod.template_name(b_mod.BY_NAME[bn], cx) == anchor_tpl:
+                        anchor_branch, anchor_ctx = bn, cx
+                        break
+        allowlist = _subset_allowlist(inputs, anchor_branch, anchor_ctx, anchor_tpl)
     inject = {
         'census': census,
         'registration': reg,
@@ -433,15 +521,24 @@ def _run_v3(harness, root: Path, inputs: Inputs, *, names=BASELINE_BRANCHES, cen
         'expected': exp,
         'scripts': sc,
         'witnesses': wit,
+        'allowlist': allowlist,
         'prerequisites': {'status': 'passed'},
         'adapter': _noop_adapter if adapter is None else adapter,
         'workers': workers,
     }
+    if branch_spec is not None:
+        inject['branch_spec'] = branch_spec
+    if wrap_receipts is not None:
+        inject['wrap_receipts'] = wrap_receipts
+    if template_roster is not None:
+        inject['template_roster'] = template_roster
     if readers is not None:
         inject['readers'] = readers
         inject['maximum_pp'] = inputs.maximum_pp
     if simulate is not None:
         inject['simulate'] = simulate
+    elif sim_cache is not None:
+        inject['simulate'] = sim_cache.simulate
     with tempfile.TemporaryDirectory() as tmp:
         out_dir = Path(tmp)
         code, doc = harness.run_v3(SET_SOURCE, str(root), out_dir, **inject)
@@ -606,17 +703,17 @@ def _run_mutation(row_spec: dict, harness, root: Path, inputs: Inputs, sim_cache
     extra = {}
 
     if inject == 'empty_readers':
-        code, doc, units = _run_v3(harness, root, inputs, readers={}, simulate=sim_cache.simulate)
+        code, doc, units = _run_v3(harness, root, inputs, readers={}, sim_cache=sim_cache)
         return code, doc, units, extra
 
     if inject == 'drop_nonholder_variant':
         b_mut = _subset_branches(B, BASELINE_BRANCHES, fillers=_drop('PRESSURE_FOE_NONHOLDER', lambda a: a[0][1] in nonholders))
-        code, doc, units = _run_v3(harness, root, inputs, readers=head, simulate=sim_cache.simulate, branches=b_mut)
+        code, doc, units = _run_v3(harness, root, inputs, readers=head, sim_cache=sim_cache, branches=b_mut)
         return code, doc, units, extra
 
     if inject == 'drop_pressure_holder':
         b_mut = _subset_branches(B, BASELINE_BRANCHES, fillers=_drop('PRESSURE_FOE_HOLDER', lambda a: a[0][1] in holders))
-        code, doc, units = _run_v3(harness, root, inputs, readers=head, simulate=sim_cache.simulate, branches=b_mut)
+        code, doc, units = _run_v3(harness, root, inputs, readers=head, sim_cache=sim_cache, branches=b_mut)
         return code, doc, units, extra
 
     if inject == 'monkeypatch_production_filler_drop_move':
@@ -636,7 +733,7 @@ def _run_mutation(row_spec: dict, harness, root: Path, inputs: Inputs, sim_cache
         B.fillers = patched_fillers
         try:
             code, doc, units = _run_v3(
-                harness, root, inputs, names=('MOVE_COST_TARGET',), readers=head, simulate=sim_cache.simulate,
+                harness, root, inputs, names=('MOVE_COST_TARGET',), readers=head, sim_cache=sim_cache,
             )
         finally:
             B.fillers = original_fillers
@@ -663,7 +760,7 @@ def _run_mutation(row_spec: dict, harness, root: Path, inputs: Inputs, sim_cache
             return wrapped
 
         mutated = {'own_moves': dup_label_reader(head['own_moves']), 'wire': head['wire']}
-        code, doc, units = _run_v3(harness, root, inputs, readers=mutated, simulate=sim_cache.simulate)
+        code, doc, units = _run_v3(harness, root, inputs, readers=mutated, sim_cache=sim_cache)
         return code, doc, units, extra
 
     if inject == 'reader_swap_hidden_power_type':
@@ -682,7 +779,7 @@ def _run_mutation(row_spec: dict, harness, root: Path, inputs: Inputs, sim_cache
             return wrapped
 
         mutated = {'own_moves': swap_hp_reader(head['own_moves']), 'wire': head['wire']}
-        code, doc, units = _run_v3(harness, root, inputs, readers=mutated, simulate=sim_cache.simulate)
+        code, doc, units = _run_v3(harness, root, inputs, readers=mutated, sim_cache=sim_cache)
         return code, doc, units, extra
 
     if inject == 'reader_same_count_wrong_roster':
@@ -701,7 +798,7 @@ def _run_mutation(row_spec: dict, harness, root: Path, inputs: Inputs, sim_cache
             return wrapped
 
         mutated = {'own_moves': wrong_roster_reader(head['own_moves']), 'wire': head['wire']}
-        code, doc, units = _run_v3(harness, root, inputs, readers=mutated, simulate=sim_cache.simulate)
+        code, doc, units = _run_v3(harness, root, inputs, readers=mutated, sim_cache=sim_cache)
         return code, doc, units, extra
 
     if inject == 'replace_effective_request_with_base':
@@ -722,14 +819,15 @@ def _run_mutation(row_spec: dict, harness, root: Path, inputs: Inputs, sim_cache
             return results
 
         code, doc, units = _run_v3(
-            harness, root, inputs, names=('OWN_TRANSFORM_RECOPY',), readers=head, simulate=sim_corrupt_copied,
+            harness, root, inputs, names=('OWN_TRANSFORM_RECOPY',), readers=head,
+            simulate=sim_corrupt_copied, sim_cache=sim_cache,
         )
         return code, doc, units, extra
 
     if inject == 'omit_required_script':
         scripts = {'PRESSURE_FOE_HOLDER': inputs.S.SCRIPTS['PRESSURE_FOE_HOLDER']}
         code, doc, units = _run_v3(
-            harness, root, inputs, readers=head, simulate=sim_cache.simulate, scripts=scripts,
+            harness, root, inputs, readers=head, sim_cache=sim_cache, scripts=scripts,
         )
         return code, doc, units, extra
 
@@ -763,7 +861,7 @@ def _run_mutation(row_spec: dict, harness, root: Path, inputs: Inputs, sim_cache
             return leg
 
         code, doc, units = _run_v3(
-            harness, root, inputs, readers=head, simulate=sim_cache.simulate, adapter=adapter_omit_boundary,
+            harness, root, inputs, readers=head, sim_cache=sim_cache, adapter=adapter_omit_boundary,
         )
         return code, doc, units, extra
 
@@ -793,7 +891,7 @@ def _run_mutation(row_spec: dict, harness, root: Path, inputs: Inputs, sim_cache
         }
         base_reg = _subset_registration(census, B)
         code, doc, units = _run_v3(
-            harness, root, inputs, census=reopened, registration=base_reg, readers=head, simulate=sim_cache.simulate,
+            harness, root, inputs, census=reopened, registration=base_reg, readers=head, sim_cache=sim_cache,
         )
         return code, doc, units, extra
 
@@ -810,7 +908,7 @@ def _run_mutation(row_spec: dict, harness, root: Path, inputs: Inputs, sim_cache
             )
         )
         try:
-            code, doc, units = _run_v3(harness, root, inputs, readers=head, simulate=sim_cache.simulate)
+            code, doc, units = _run_v3(harness, root, inputs, readers=head, sim_cache=sim_cache)
         finally:
             G.IMPOSSIBLE_PREDICATES['IMPOSSIBLE_RECOIL_UNDER_ROCK_HEAD'] = original_pred
         unproven = (doc.get('population') or {}).get('impossible_unproven') or {}
@@ -819,9 +917,9 @@ def _run_mutation(row_spec: dict, harness, root: Path, inputs: Inputs, sim_cache
 
     if inject == 'one_byte_line_drift_via_production_verifier':
         # Exercise the ACTUAL v3 production drift verifier (a2_source_guard_run.witness_check) against the registered
-        # gpu_engine/a2_source_guard_witnesses.json: flip one hex digit of PRESSURE_FOE_HOLDER's recording_sha256
-        # while leaving PRESSURE_FOE_NONHOLDER untouched, and re-simulate via the real simulator.
-        drifted_witnesses = inputs.witnesses_for(*BASELINE_BRANCHES)
+        # witnesses: flip one hex digit of PRESSURE_FOE_HOLDER's recording_sha256 while leaving PRESSURE_FOE_NONHOLDER
+        # untouched, and re-simulate via the real simulator.
+        drifted_witnesses = inputs.witnesses_for(*BASELINE_BRANCHES, sim_cache=sim_cache)
         orig_sha = drifted_witnesses['witnesses']['PRESSURE_FOE_HOLDER']['recording_sha256']
         flipped = ('0' if orig_sha[0] != '0' else '1') + orig_sha[1:]
         drifted_witnesses['witnesses']['PRESSURE_FOE_HOLDER']['recording_sha256'] = flipped
@@ -854,7 +952,8 @@ def _run_mutation(row_spec: dict, harness, root: Path, inputs: Inputs, sim_cache
             to_run, out = [], [None] * len(jobs)
             for idx, job in enumerate(jobs):
                 foe_vid = ((job.get('roles') or {}).get('FOE') or {}).get('variant_id')
-                is_target = foe_vid == target_vid and job.get('id', '').split(':')[0] != '0'
+                is_pop = (job.get('unit') or {}).get('role', R.ROLE_POPULATION) == R.ROLE_POPULATION
+                is_target = foe_vid == target_vid and is_pop and job.get('id', '').split(':')[0] != '0'
                 if is_target and job.get('setup') in by_setup:
                     res = copy.deepcopy(by_setup[job['setup']])
                     res['id'] = job['id']
@@ -872,7 +971,7 @@ def _run_mutation(row_spec: dict, harness, root: Path, inputs: Inputs, sim_cache
                     out[idx] = res
             return out
 
-        code, doc, units = _run_v3(harness, root, inputs, readers=head, simulate=sim_not_reached)
+        code, doc, units = _run_v3(harness, root, inputs, readers=head, simulate=sim_not_reached, sim_cache=sim_cache)
         extra['not_reached_count'] = (doc.get('outcomes') or {}).get('NOT_REACHED', 0)
         return code, doc, units, extra
 
@@ -880,7 +979,7 @@ def _run_mutation(row_spec: dict, harness, root: Path, inputs: Inputs, sim_cache
         # Prove a NOT_REACHED assignment cannot be silently turned into an exclusion by omitting it from production:
         # independent expected_obligations still requires zapdos-1-variant-1 and refuses REFUSE_KEYSET_MISSING.
         b_mut = _subset_branches(B, BASELINE_BRANCHES, fillers=_drop('PRESSURE_FOE_HOLDER', lambda a: a[0][1] == 'zapdos#0'))
-        code, doc, units = _run_v3(harness, root, inputs, readers=head, simulate=sim_cache.simulate, branches=b_mut)
+        code, doc, units = _run_v3(harness, root, inputs, readers=head, sim_cache=sim_cache, branches=b_mut)
         diffs = (doc.get('population') or {}).get('differences') or {}
         extra['missing_names_dropped_assignment'] = 'zapdos-1-variant-1' in str(diffs.get('PRESSURE_FOE_HOLDER') or '')
         return code, doc, units, extra
@@ -889,14 +988,14 @@ def _run_mutation(row_spec: dict, harness, root: Path, inputs: Inputs, sim_cache
         unknown = copy.deepcopy(census)
         token = sorted(unknown['tokens']['moves'])[0]
         unknown['tokens']['moves'][token]['signature']['sha256'] = 'f' * 64
-        code, doc, units = _run_v3(harness, root, inputs, census=unknown, readers=head, simulate=sim_cache.simulate)
+        code, doc, units = _run_v3(harness, root, inputs, census=unknown, readers=head, sim_cache=sim_cache)
         return code, doc, units, extra
 
     if inject == 'reader_return_none':
         def none_reader(lines, request, maximum_pp):
             return None
         mutated = {'own_moves': none_reader, 'wire': head['wire']}
-        code, doc, units = _run_v3(harness, root, inputs, readers=mutated, simulate=sim_cache.simulate)
+        code, doc, units = _run_v3(harness, root, inputs, readers=mutated, sim_cache=sim_cache)
         return code, doc, units, extra
 
     if inject == 'reader_return_none_pp':
@@ -906,14 +1005,14 @@ def _run_mutation(row_spec: dict, harness, root: Path, inputs: Inputs, sim_cache
                 return {k: (v[0], None) for k, v in out.items()}
             return wrapped
         mutated = {'own_moves': none_pp_reader(head['own_moves']), 'wire': head['wire']}
-        code, doc, units = _run_v3(harness, root, inputs, readers=mutated, simulate=sim_cache.simulate)
+        code, doc, units = _run_v3(harness, root, inputs, readers=mutated, sim_cache=sim_cache)
         return code, doc, units, extra
 
     if inject == 'reader_raise_typeerror':
         def raising_reader(lines, request, maximum_pp):
             raise TypeError("OwnMoveHistory.__init__() missing 1 required keyword-only argument: 'pressure_species'")
         mutated = {'own_moves': raising_reader, 'wire': head['wire']}
-        code, doc, units = _run_v3(harness, root, inputs, readers=mutated, simulate=sim_cache.simulate)
+        code, doc, units = _run_v3(harness, root, inputs, readers=mutated, sim_cache=sim_cache)
         return code, doc, units, extra
 
     if inject == 'inject_execution_error':
@@ -924,11 +1023,12 @@ def _run_mutation(row_spec: dict, harness, root: Path, inputs: Inputs, sim_cache
             results = sim_cache.simulate(jobs)
             for job, res in zip(jobs, results):
                 foe_vid = ((job.get('roles') or {}).get('FOE') or {}).get('variant_id')
-                if foe_vid == target_vid and job.get('id', '').split(':')[0] != '0':
+                is_pop = (job.get('unit') or {}).get('role', R.ROLE_POPULATION) == R.ROLE_POPULATION
+                if foe_vid == target_vid and is_pop and job.get('id', '').split(':')[0] != '0':
                     res['errors'] = ['p1 step 0 refused move 9']
             return results
 
-        code, doc, units = _run_v3(harness, root, inputs, readers=head, simulate=sim_error)
+        code, doc, units = _run_v3(harness, root, inputs, readers=head, simulate=sim_error, sim_cache=sim_cache)
         return code, doc, units, extra
 
     if inject == 'duplicate_assignment_key':
@@ -936,7 +1036,7 @@ def _run_mutation(row_spec: dict, harness, root: Path, inputs: Inputs, sim_cache
             out = B.fillers(branch, c)
             return out + out[:1] if branch.name == 'PRESSURE_FOE_HOLDER' else out
         b_mut = _subset_branches(B, BASELINE_BRANCHES, fillers=duplicate)
-        code, doc, units = _run_v3(harness, root, inputs, readers=head, simulate=sim_cache.simulate, branches=b_mut)
+        code, doc, units = _run_v3(harness, root, inputs, readers=head, sim_cache=sim_cache, branches=b_mut)
         return code, doc, units, extra
 
     if inject == 'substitute_assignment_row':
@@ -947,7 +1047,155 @@ def _run_mutation(row_spec: dict, harness, root: Path, inputs: Inputs, sim_cache
             role, _, move = out[0][0]
             return [((role, nonholders[0], move),) + tuple(out[0][1:])] + out[1:]
         b_mut = _subset_branches(B, BASELINE_BRANCHES, fillers=substitute)
-        code, doc, units = _run_v3(harness, root, inputs, readers=head, simulate=sim_cache.simulate, branches=b_mut)
+        code, doc, units = _run_v3(harness, root, inputs, readers=head, sim_cache=sim_cache, branches=b_mut)
+        return code, doc, units, extra
+
+    if inject == 'drop_comparison_receipt':
+        # Drop one comparison receipt after successful reach: production R.reconcile_chunk_receipts must refuse
+        # REFUSE_EXECUTION_RECEIPT and REFUSE_KEYSET_MISSING (never silently skip the uncompared unit).
+        code, doc, units = _run_v3(
+            harness, root, inputs, names=('PRESSURE_FOE_HOLDER',), readers=head, sim_cache=sim_cache,
+            wrap_receipts=lambda items, rs: rs[:-1],
+        )
+        acc = doc.get('accounting') or {}
+        extra['compared_less_than_reached'] = (
+            acc.get('compared_equals_reached') is False
+            and acc.get('COMPARED') == (acc.get('REACHED') or 0) - 1
+        )
+        return code, doc, units, extra
+
+    if inject == 'drop_simulator_result':
+        # Drop one simulator result from a chunk: production R.execute must catch cardinality/missing-id mismatch
+        # and refuse REFUSE_EXECUTION_RECEIPT.
+        code, doc, units = _run_v3(
+            harness, root, inputs, names=('PRESSURE_FOE_HOLDER',), readers=head,
+            simulate=lambda jobs: sim_cache.simulate(jobs)[:-1], sim_cache=sim_cache,
+        )
+        kinds = {e.get('kind') for e in ((doc.get('accounting') or {}).get('receipt_errors') or ())}
+        extra['sim_cardinality_flagged'] = 'sim_cardinality' in kinds and 'sim_missing_id' in kinds
+        return code, doc, units, extra
+
+    if inject == 'swap_receipt_unit_identities':
+        # Swap UnitIdentity labels between two returned comparison receipts: production R.reconcile_chunk_receipts
+        # must catch job_digest_mismatch and refuse REFUSE_EXECUTION_RECEIPT.
+        from dataclasses import replace as _replace
+
+        def swap_units(items, rs):
+            return [_replace(rs[0], unit=rs[1].unit), _replace(rs[1], unit=rs[0].unit), *rs[2:]]
+
+        code, doc, units = _run_v3(
+            harness, root, inputs, names=('PRESSURE_FOE_HOLDER',), readers=head, sim_cache=sim_cache,
+            wrap_receipts=swap_units,
+        )
+        kinds = {e.get('kind') for e in ((doc.get('accounting') or {}).get('receipt_errors') or ())}
+        extra['job_digest_mismatch_flagged'] = 'job_digest_mismatch' in kinds
+        return code, doc, units, extra
+
+    if inject == 'duplicate_comparison_receipt':
+        # Duplicate a returned comparison receipt: production R.reconcile_chunk_receipts must catch duplicate_receipt
+        # and refuse REFUSE_EXECUTION_RECEIPT.
+        code, doc, units = _run_v3(
+            harness, root, inputs, names=('PRESSURE_FOE_HOLDER',), readers=head, sim_cache=sim_cache,
+            wrap_receipts=lambda items, rs: list(rs) + [rs[0]],
+        )
+        kinds = {e.get('kind') for e in ((doc.get('accounting') or {}).get('receipt_errors') or ())}
+        extra['duplicate_receipt_flagged'] = 'duplicate_receipt' in kinds
+        return code, doc, units, extra
+
+    if inject == 'unexpected_comparison_receipt':
+        # Append a comparison receipt for an unscheduled UnitIdentity: production R.reconcile_chunk_receipts must
+        # catch unexpected_receipt and refuse REFUSE_EXECUTION_RECEIPT.
+        from dataclasses import replace as _replace
+
+        def add_unexpected(items, rs):
+            fake = R.UnitIdentity(R.ROLE_POPULATION, 'PRESSURE_FOE_HOLDER', '-', (('FOE', 'unscheduled-vid', None),))
+            return list(rs) + [_replace(rs[0], unit=fake)]
+
+        code, doc, units = _run_v3(
+            harness, root, inputs, names=('PRESSURE_FOE_HOLDER',), readers=head, sim_cache=sim_cache,
+            wrap_receipts=add_unexpected,
+        )
+        kinds = {e.get('kind') for e in ((doc.get('accounting') or {}).get('receipt_errors') or ())}
+        extra['unexpected_receipt_flagged'] = 'unexpected_receipt' in kinds
+        return code, doc, units, extra
+
+    if inject == 'corrupt_receipt_observed_value':
+        # Keep exact keys and a matching observed_sha256, clear worker roster/errors/effective, and corrupt one PP
+        # value: parent-side value comparison in R.reconcile_chunk_receipts must refuse REFUSE_READER_MISMATCH_*.
+        from dataclasses import replace as _replace
+
+        def corrupt_one_pp(items, rs):
+            r0 = rs[0]
+            obs = list(r0.observed)
+            k0, v0 = obs[0]
+            obs[0] = (k0, R.SlotValue(move=v0.move, pp=(v0.pp or 0) + 1, valid=True))
+            mutated = _replace(
+                r0, observed=tuple(obs), observed_sha256=R.canonical_values_digest(obs),
+                roster=(), errors=(), effective=(),
+            )
+            return [mutated, *rs[1:]]
+
+        code, doc, units = _run_v3(
+            harness, root, inputs, names=('PRESSURE_FOE_HOLDER',), readers=head, sim_cache=sim_cache,
+            wrap_receipts=corrupt_one_pp,
+        )
+        rk = doc.get('reader_keys') or {}
+        extra['parent_caught_value_mismatch'] = (
+            rk.get('missing', 0) == 0 and rk.get('extra', 0) == 0 and (rk.get('mismatches') or 0) >= 1
+        )
+        return code, doc, units, extra
+
+    if inject == 'collide_empty_assignment_witness_population':
+        # Fixed branch WAIT has assignment == () for BOTH witness and population roles. Dropping the population
+        # receipt (collapsing both into the witness receipt) must refuse REFUSE_EXECUTION_RECEIPT + REFUSE_KEYSET_MISSING.
+        def collapse_to_witness(items, rs):
+            return [r for r in rs if not (r.unit.branch == 'WAIT' and r.unit.role == R.ROLE_POPULATION)]
+
+        code, doc, units = _run_v3(
+            harness, root, inputs, names=('WAIT',), readers=head, sim_cache=sim_cache,
+            wrap_receipts=collapse_to_witness,
+        )
+        acc = doc.get('accounting') or {}
+        extra['witness_population_separated'] = (
+            acc.get('A') == 1 and acc.get('W') == 1
+            and acc.get('COMPARED_A') == 0 and acc.get('COMPARED_W') == 1
+        )
+        return code, doc, units, extra
+
+    if inject == 'corrupt_receipt_recording_digest':
+        # Tamper a receipt's recording_sha256 (computed from a battle copy with altered tweaks): production
+        # R.reconcile_chunk_receipts must catch recording_digest_mismatch and refuse REFUSE_EXECUTION_RECEIPT.
+        from dataclasses import replace as _replace
+        from gpu_engine import a2_source_guard_sim as SIM
+
+        def tamper_recording_sha(items, rs):
+            _, _, sim_result = items[0]
+            mutated_res = copy.deepcopy(sim_result)
+            mutated_res['tweaks'] = [{'tampered': True}]
+            tampered_digest = SIM.result_digest(mutated_res)
+            return [_replace(rs[0], recording_sha256=tampered_digest), *rs[1:]]
+
+        code, doc, units = _run_v3(
+            harness, root, inputs, names=('PRESSURE_FOE_HOLDER',), readers=head, sim_cache=sim_cache,
+            wrap_receipts=tamper_recording_sha,
+        )
+        kinds = {e.get('kind') for e in ((doc.get('accounting') or {}).get('receipt_errors') or ())}
+        extra['recording_digest_mismatch_flagged'] = 'recording_digest_mismatch' in kinds
+        return code, doc, units, extra
+
+    if inject == 'drop_template_from_both_expected_and_production':
+        # Drop PRESSURE_FOE_NONHOLDER from BOTH expected obligations AND production enumeration while keeping the
+        # frozen template_roster intact: production R.population(..., roster=...) must refuse REFUSE_TEMPLATE_ROSTER.
+        only_holder_b = _subset_branches(B, ('PRESSURE_FOE_HOLDER',))
+        reg = _subset_registration(census, B)
+        only_holder_exp = _subset_expected(inputs, census, reg, ('PRESSURE_FOE_HOLDER',))
+        code, doc, units = _run_v3(
+            harness, root, inputs, names=BASELINE_BRANCHES, readers=head, sim_cache=sim_cache,
+            branches=only_holder_b, expected=only_holder_exp, registration=reg,
+            template_roster=list(BASELINE_BRANCHES),
+        )
+        roster_missing = (doc.get('population') or {}).get('roster_missing') or ()
+        extra['roster_missing_names_dropped_template'] = 'PRESSURE_FOE_NONHOLDER' in roster_missing
         return code, doc, units, extra
 
     raise Missing(f'unknown mutation injector {inject!r}')
@@ -976,6 +1224,15 @@ INJECTORS = frozenset((
     'inject_execution_error',
     'duplicate_assignment_key',
     'substitute_assignment_row',
+    'drop_comparison_receipt',
+    'drop_simulator_result',
+    'swap_receipt_unit_identities',
+    'duplicate_comparison_receipt',
+    'unexpected_comparison_receipt',
+    'corrupt_receipt_observed_value',
+    'collide_empty_assignment_witness_population',
+    'corrupt_receipt_recording_digest',
+    'drop_template_from_both_expected_and_production',
 ))
 
 
@@ -1008,6 +1265,33 @@ def _check_mutation_detail(row_spec: dict, doc: dict, units: list[dict], extra: 
     if inject == 'drop_not_reached_assignment_from_expected':
         if not extra.get('missing_names_dropped_assignment'):
             notes.append('REFUSE_KEYSET_MISSING did not name omitted assignment zapdos-1-variant-1')
+
+    if inject == 'drop_comparison_receipt' and not extra.get('compared_less_than_reached'):
+        notes.append('accounting did not record COMPARED == REACHED - 1 and compared_equals_reached == False')
+
+    if inject == 'drop_simulator_result' and not extra.get('sim_cardinality_flagged'):
+        notes.append('receipt_errors did not report sim_cardinality and sim_missing_id')
+
+    if inject == 'swap_receipt_unit_identities' and not extra.get('job_digest_mismatch_flagged'):
+        notes.append('receipt_errors did not report job_digest_mismatch on swapped receipt units')
+
+    if inject == 'duplicate_comparison_receipt' and not extra.get('duplicate_receipt_flagged'):
+        notes.append('receipt_errors did not report duplicate_receipt')
+
+    if inject == 'unexpected_comparison_receipt' and not extra.get('unexpected_receipt_flagged'):
+        notes.append('receipt_errors did not report unexpected_receipt')
+
+    if inject == 'corrupt_receipt_observed_value' and not extra.get('parent_caught_value_mismatch'):
+        notes.append('parent reconciliation did not catch value mismatch with zero missing/extra keys')
+
+    if inject == 'collide_empty_assignment_witness_population' and not extra.get('witness_population_separated'):
+        notes.append('fixed-branch witness/population collision accounting did not separate COMPARED_W=1 from COMPARED_A=0')
+
+    if inject == 'corrupt_receipt_recording_digest' and not extra.get('recording_digest_mismatch_flagged'):
+        notes.append('receipt_errors did not report recording_digest_mismatch on tampered tweaks digest')
+
+    if inject == 'drop_template_from_both_expected_and_production' and not extra.get('roster_missing_names_dropped_template'):
+        notes.append('REFUSE_TEMPLATE_ROSTER did not name PRESSURE_FOE_NONHOLDER in population.roster_missing')
 
     if row_spec['expect_code'] == 'REFUSE_READER_ROSTER' and detail:
         roster_details = [r for u in units for r in ((u.get('compare') or {}).get('roster') or ())]
@@ -1215,7 +1499,8 @@ def _run_negative(spec: dict, harness, root: Path, inputs: Inputs, sim_cache: _S
         'absence_reopened': {},
         'refusals': [],
     }
-    witnesses = inputs.witnesses_for(tpl_name)
+    witnesses = inputs.witnesses_for(tpl_name, sim_cache=sim_cache)
+    pinned_spec = _pinned_branch_spec(inputs, branch, context)
 
     captured = []
 
@@ -1227,12 +1512,12 @@ def _run_negative(spec: dict, harness, root: Path, inputs: Inputs, sim_cache: _S
     code, doc, neg_units = _run_v3(
         harness, root, inputs, names=(branch,), readers=negative,
         simulate=sim_capture, scripts=scripts, branches=pinned_branches,
-        expected=pinned_expected, witnesses=witnesses,
+        expected=pinned_expected, witnesses=witnesses, branch_spec=pinned_spec,
     )
     head_code, head_doc, head_units = _run_v3(
         harness, root, inputs, names=(branch,), readers=head,
         simulate=sim_cache.simulate, scripts=scripts, branches=pinned_branches,
-        expected=pinned_expected, witnesses=witnesses,
+        expected=pinned_expected, witnesses=witnesses, branch_spec=pinned_spec,
     )
 
     got = list(doc.get('refusals') or [])
@@ -1381,7 +1666,7 @@ def run_prerequisites(harness, source=None, *, mechanics_root: Path | str | None
             return _noop_adapter(rep_units, rep_results, readers, maximum_pp, actionable)
 
         base_code, base_doc, base_units = _run_v3(
-            harness, root, inputs, readers=head, simulate=sim_cache.simulate, adapter=record_baseline_adapter,
+            harness, root, inputs, readers=head, sim_cache=sim_cache, adapter=record_baseline_adapter,
         )
         base_refusals = list(base_doc.get('refusals') or [])
 

@@ -392,6 +392,143 @@
     "REFUSE_KEYSET_MISSING"
    ],
    "row": "substituted_key"
+  },
+  {
+   "expect_code": "REFUSE_EXECUTION_RECEIPT",
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_READER_MISMATCH_",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT"
+   ],
+   "inject": "drop_comparison_receipt",
+   "kind": "reconciliation_receipt",
+   "require_codes": [
+    "REFUSE_EXECUTION_RECEIPT",
+    "REFUSE_KEYSET_MISSING"
+   ],
+   "row": "dropped_comparison_receipt"
+  },
+  {
+   "expect_code": "REFUSE_EXECUTION_RECEIPT",
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_READER_MISMATCH_",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_NOT_REACHED"
+   ],
+   "inject": "drop_simulator_result",
+   "kind": "reconciliation_receipt",
+   "require_codes": [
+    "REFUSE_EXECUTION_RECEIPT"
+   ],
+   "row": "dropped_simulator_result"
+  },
+  {
+   "expect_code": "REFUSE_EXECUTION_RECEIPT",
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT"
+   ],
+   "inject": "swap_receipt_unit_identities",
+   "kind": "reconciliation_receipt",
+   "require_codes": [
+    "REFUSE_EXECUTION_RECEIPT"
+   ],
+   "row": "swapped_receipt_keys"
+  },
+  {
+   "expect_code": "REFUSE_EXECUTION_RECEIPT",
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_READER_MISMATCH_",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT"
+   ],
+   "inject": "duplicate_comparison_receipt",
+   "kind": "reconciliation_receipt",
+   "require_codes": [
+    "REFUSE_EXECUTION_RECEIPT"
+   ],
+   "row": "duplicated_comparison_receipt"
+  },
+  {
+   "expect_code": "REFUSE_EXECUTION_RECEIPT",
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_READER_MISMATCH_",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT"
+   ],
+   "inject": "unexpected_comparison_receipt",
+   "kind": "reconciliation_receipt",
+   "require_codes": [
+    "REFUSE_EXECUTION_RECEIPT"
+   ],
+   "row": "unexpected_comparison_receipt"
+  },
+  {
+   "expect_code": "REFUSE_READER_MISMATCH_PRESSURE_FOE_HOLDER",
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT",
+    "REFUSE_EXECUTION_ERROR",
+    "REFUSE_KEYSET_MISSING",
+    "REFUSE_KEYSET_EXTRA"
+   ],
+   "inject": "corrupt_receipt_observed_value",
+   "kind": "reconciliation_receipt",
+   "require_codes": [
+    "REFUSE_READER_MISMATCH_PRESSURE_FOE_HOLDER"
+   ],
+   "row": "wrong_observed_receipt_value"
+  },
+  {
+   "expect_code": "REFUSE_EXECUTION_RECEIPT",
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_READER_MISMATCH_",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT"
+   ],
+   "inject": "collide_empty_assignment_witness_population",
+   "kind": "reconciliation_receipt",
+   "require_codes": [
+    "REFUSE_EXECUTION_RECEIPT",
+    "REFUSE_KEYSET_MISSING"
+   ],
+   "row": "fixed_empty_assignment_witness_population_collision"
+  },
+  {
+   "expect_code": "REFUSE_EXECUTION_RECEIPT",
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_READER_MISMATCH_",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT"
+   ],
+   "inject": "corrupt_receipt_recording_digest",
+   "kind": "reconciliation_receipt",
+   "require_codes": [
+    "REFUSE_EXECUTION_RECEIPT"
+   ],
+   "row": "wrong_receipt_recording_digest"
+  },
+  {
+   "expect_code": "REFUSE_TEMPLATE_ROSTER",
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_READER_MISMATCH_",
+    "REFUSE_EXECUTION_ERROR"
+   ],
+   "inject": "drop_template_from_both_expected_and_production",
+   "kind": "template_roster",
+   "require_codes": [
+    "REFUSE_TEMPLATE_ROSTER"
+   ],
+   "row": "template_dropped_from_both_expected_and_production"
   }
  ],
  "negatives": [
