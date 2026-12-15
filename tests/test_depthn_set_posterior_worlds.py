@@ -195,7 +195,7 @@ class ProtocolRoute(unittest.TestCase):
         from pokezero.engine_world import EngineWorldUnsupported
         name = 'refusal_item_changed'
         data, root = self.root(name)
-        refusal = EngineWorldUnsupported('truant_phase_unknown')
+        refusal = EngineWorldUnsupported('truant_phase_unknown', 'the holder\'s Truant phase is not established')
         seen = []
         real = pw.map_protocol_world
 
