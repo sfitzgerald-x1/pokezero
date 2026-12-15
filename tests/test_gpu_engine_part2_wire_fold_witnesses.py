@@ -4,9 +4,16 @@ Demonstrates through ``@wire_fold_witness`` that ``gpu_engine.public_context.com
 carries the switch-evidence tables decided upstream by
 ``gpu_engine.public_switch_evidence.compile_switch_evidence`` across both described
 revisions without holding any rule of its own.
+
+Also verifies the ``rules=`` signature addition on ``public_switch_evidence``:
+``rules=described_rules(rev)`` and ``simulator_revision=rev`` produce bitwise-identical
+tables at both described revisions, and passing both (matching or inconsistent), neither,
+or an unauthenticated record refuses.
 """
 from __future__ import annotations
 
+from dataclasses import fields, is_dataclass, replace
+from types import MappingProxyType
 import unittest
 
 import numpy as np
@@ -20,6 +27,7 @@ from gpu_engine import (
     public_items,
     public_moves,
     public_sleep,
+    public_switch_evidence,
     public_team,
     public_tendency,
 )
@@ -33,6 +41,23 @@ from pokezero.randbat import (
     RandbatSourceMetadata,
 )
 from tests import replay_rule_witness as witness
+
+
+def _unfreeze(value):
+    """Replace MappingProxyType with plain dicts so copy.deepcopy succeeds in wire_fold_witness."""
+    if isinstance(value, MappingProxyType):
+        return {k: _unfreeze(v) for k, v in value.items()}
+    if isinstance(value, dict):
+        return {k: _unfreeze(v) for k, v in value.items()}
+    if isinstance(value, tuple) and hasattr(value, '_fields'):
+        return type(value)(*(_unfreeze(getattr(value, f)) for f in value._fields))
+    if isinstance(value, tuple):
+        return tuple(_unfreeze(v) for v in value)
+    if isinstance(value, list):
+        return [_unfreeze(v) for v in value]
+    if is_dataclass(value) and not isinstance(value, type):
+        return replace(value, **{f.name: _unfreeze(getattr(value, f.name)) for f in fields(value)})
+    return value
 
 
 def _build_fixture() -> dict:
@@ -90,19 +115,19 @@ def _build_fixture() -> dict:
     refresh = public_belief_refresh.compile_refresh(source, moves)
     lifecycle = public_belief_lifecycle.compile_lifecycle(species, abilities, moves, sleep)
     return dict(
-        source=source,
-        species=species,
-        abilities=abilities,
-        moves=moves,
+        source=_unfreeze(source),
+        species=_unfreeze(species),
+        abilities=_unfreeze(abilities),
+        moves=_unfreeze(moves),
         snorlax_id=source.species_id('Snorlax'),
-        context_kwargs=dict(
+        context_kwargs=_unfreeze(dict(
             items=items,
             field_catalog=field,
             sleep_tables=sleep,
             tendency_tables=tendency.device,
             refresh_tables=refresh,
             lifecycle_tables=lifecycle,
-        ),
+        )),
     )
 
 
@@ -123,6 +148,55 @@ witness.register_view(
     'view_public_context_switch_evidence',
     view_public_context_switch_evidence,
 )
+
+
+class SwitchEvidenceRulesSignatureTests(unittest.TestCase):
+    """Equivalence and refusal checks for the rules= signature addition on public_switch_evidence."""
+
+    def test_rules_record_and_simulator_revision_are_bitwise_identical_at_both_revisions(self):
+        source, species, abilities = _FIXTURE['source'], _FIXTURE['species'], _FIXTURE['abilities']
+        for rev in rr.DESCRIBED_REVISIONS:
+            record = rr.described_rules(rev)
+            with self.subTest(revision=rev[:8]):
+                self.assertEqual(
+                    public_switch_evidence.queues_without_trigger(rev),
+                    public_switch_evidence.queues_without_trigger(rules=record),
+                )
+                by_rev = public_switch_evidence.compile_switch_evidence(
+                    source, species, abilities, simulator_revision=rev
+                )
+                by_rules = public_switch_evidence.compile_switch_evidence(
+                    source, species, abilities, rules=record
+                )
+                self.assertEqual(by_rev._fields, by_rules._fields)
+                for field_name in by_rev._fields:
+                    np.testing.assert_array_equal(
+                        np.asarray(getattr(by_rev, field_name)),
+                        np.asarray(getattr(by_rules, field_name)),
+                        err_msg=f'{rev[:8]} field {field_name}',
+                    )
+
+    def test_passing_both_neither_or_unauthenticated_rules_refuses(self):
+        source, species, abilities = _FIXTURE['source'], _FIXTURE['species'], _FIXTURE['abilities']
+        apr, dec = rr.CHAMPION_REVISION, rr.SUCCESSOR_REVISION
+        for rev, record in ((apr, rr.described_rules(apr)), (apr, rr.described_rules(dec)),
+                            (dec, rr.described_rules(apr)), (dec, rr.described_rules(dec))):
+            with self.subTest(both=(rev[:8], record.revision[:8])):
+                with self.assertRaises(ValueError):
+                    public_switch_evidence.queues_without_trigger(rev, rules=record)
+                with self.assertRaises(ValueError):
+                    public_switch_evidence.compile_switch_evidence(
+                        source, species, abilities, simulator_revision=rev, rules=record
+                    )
+        with self.assertRaises(ValueError):
+            public_switch_evidence.queues_without_trigger()
+        with self.assertRaises(ValueError):
+            public_switch_evidence.compile_switch_evidence(source, species, abilities)
+        forged = tuple(rr.described_rules(apr))
+        with self.assertRaises(rr.ReplayRuleError):
+            public_switch_evidence.queues_without_trigger(rules=forged)
+        with self.assertRaises(rr.ReplayRuleError):
+            public_switch_evidence.compile_switch_evidence(source, species, abilities, rules=forged)
 
 
 class SwitchEvidenceContextWireFoldTests(unittest.TestCase):
