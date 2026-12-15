@@ -315,8 +315,9 @@ class DeclaredDeviceSourceTests(unittest.TestCase):
 
     def fold(self, law_prior=None):
         from pokezero import recorded_encoder_runner as R
+        from pokezero.live_protocol_actor import ActorContract
         adapter = NS(catalog=NS(source=self.compiled, dex=None, masks=NS(set_posterior_law=3)), law_prior=law_prior,
-                     _law_folds={})
+                     _law_folds={}, simulator_revision=ActorContract.champion().showdown_revision)   # as every adapter has
         with mock.patch('pokezero.set_posterior_law_fold.HostFold', side_effect=lambda **kw: kw):
             return R.JaxRecordedAdapter.law_fold(adapter, 0)
 

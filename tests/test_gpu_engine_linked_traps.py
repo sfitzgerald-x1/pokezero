@@ -8,7 +8,7 @@ import subprocess
 import unittest
 
 NODE=os.environ.get("NODE") or shutil.which("node")
-SHOWDOWN=os.environ.get("POKEZERO_SHOWDOWN_ROOT")
+from _showdown_root import engine_showdown_root_str
 
 
 @unittest.skipUnless(importlib.util.find_spec("jax"),"requires isolated spike JAX")
@@ -139,9 +139,9 @@ class LinkedTrapTests(unittest.TestCase):
         done=trapped._replace(done=j.ones(3,bool));result=self.play(done)
         for a,b in zip(done,result.state):self.assertTrue(bool(j.array_equal(a,b)))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,"requires pinned source oracle")
+    @unittest.skipUnless(NODE,"requires pinned source oracle")
     def test_pinned_gen3_link_transfer_and_release(self):
-        p=subprocess.run([NODE,str(Path(__file__).with_name("gpu_linked_traps_oracle.cjs")),str(Path(SHOWDOWN).resolve())],capture_output=True,text=True)
+        p=subprocess.run([NODE,str(Path(__file__).with_name("gpu_linked_traps_oracle.cjs")),engine_showdown_root_str()],capture_output=True,text=True)
         self.assertEqual(p.returncode,0,p.stderr);d=json.loads(p.stdout)
         def bound(active,owner="mew",request="move"):
             return dict(active=active,trapped=owner is not None,owner=owner,request=request,canSwitch=owner is None)

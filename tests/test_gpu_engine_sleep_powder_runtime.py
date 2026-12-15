@@ -21,6 +21,7 @@ from gpu_engine import engine_lifecycle_callbacks as life,engine_status_callback
 from gpu_engine import public_belief,source_provenance,transition,v4_encoder,mechanics as m
 import test_gpu_engine_engine_weather_public as fixture
 import gpu_engine_eager_witness as eager
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 class SleepPowderRuntimeTests(unittest.TestCase):
@@ -42,7 +43,7 @@ class SleepPowderRuntimeTests(unittest.TestCase):
         src=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-sleep-powder-fixture'),variants)
         labels=set(cls.base.catalog.vocabulary.tokens)|{'move:sleeppowder','belief:possible_move:sleeppowder','move_effect:slp'}
         cls.catalog=v4_encoder.compile_encoder(public_belief.compile_source(src),dex,CategoryVocabulary(tuple(sorted(labels))),
-            checkpoint_sha256='a'*64,feature_masks=cls.base.catalog.masks.__dict__)
+            checkpoint_sha256='a'*64,feature_masks=cls.base.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.table=transition.tables_from_metadata(cls.metadata)
         cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=dex,
             exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
@@ -168,8 +169,9 @@ class SleepPowderRuntimeTests(unittest.TestCase):
         for counter in range(7):
             raw=primary.words_device(z,z,z,j.full(1,self.move_id,j.int32),attempt._replace(new_counter=j.full(1,counter,j.int32)))
             self.assertEqual(bool(powder.supported_raw(raw)[0]),2<=counter<=5)
-        import os,shutil
-        root=Path(os.environ['POKEZERO_SHOWDOWN_ROOT'])
+        import shutil
+        from _showdown_root import engine_showdown_root
+        root=engine_showdown_root()
         self.assertEqual(subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip(),public.SHOWDOWN)
         script=r"""
 const root=process.argv[1];const {Dex}=require(root+'/dist/sim/dex.js');const dex=Dex.mod('gen3');const move=dex.moves.get('sleeppowder'),effect=dex.conditions.get('slp');const lines=[],ranges=[],effectState={};

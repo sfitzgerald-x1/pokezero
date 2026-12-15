@@ -124,15 +124,16 @@ class V5FoulPlayTests(unittest.TestCase):
             self.assertEqual(result.foulplay_random_seed_schedule,(103,))
 
     def test_actual_original_memory_game_uses_v5_actor_and_literal_owner_terminal(self):
-        config=self.config(games=1);battle=f'{old.DEFAULT_BATTLE_ID_PREFIX}-7'
-        stream=lambda seat,lines:dict(type='stream',battleId=battle,stream=seat,lines=list(lines))
-        own=tuple(self.f.fixture.public.prefix)+('|turn|1','|request|'+json.dumps(self.f.fixture.request(0)))
-        peer='|request|'+json.dumps(self.f.fixture.request(1));terminal='|win|'+config.pokezero_username
-        events=[stream('p1',own),stream('p2',[peer]),dict(type='started',battleId=battle,formatid=config.format_id,seed=old.showdown_seed_from_int(7)),
-            dict(type='ready',battleId=battle,requested=['p1','p2']),stream('omniscient',[terminal]),
-            dict(type='terminal',battleId=battle),stream('p2',[terminal]),stream('p1',[terminal])]
-        memory=MemoryBridge(events);trajectories=[]
-        with ExitStack() as stack,jax.default_matmul_precision('highest'):
+        from _showdown_root import revision_showdown_root
+        with revision_showdown_root(self.factory.contract.showdown_revision) as showdown_root, ExitStack() as stack, jax.default_matmul_precision('highest'):
+            config=self.config(games=1,showdown_root=showdown_root);battle=f'{old.DEFAULT_BATTLE_ID_PREFIX}-7'
+            stream=lambda seat,lines:dict(type='stream',battleId=battle,stream=seat,lines=list(lines))
+            own=tuple(self.f.fixture.public.prefix)+('|turn|1','|request|'+json.dumps(self.f.fixture.request(0)))
+            peer='|request|'+json.dumps(self.f.fixture.request(1));terminal='|win|'+config.pokezero_username
+            events=[stream('p1',own),stream('p2',[peer]),dict(type='started',battleId=battle,formatid=config.format_id,seed=old.showdown_seed_from_int(7)),
+                dict(type='ready',battleId=battle,requested=['p1','p2']),stream('omniscient',[terminal]),
+                dict(type='terminal',battleId=battle),stream('p2',[terminal]),stream('p1',[terminal])]
+            memory=MemoryBridge(events);trajectories=[]
             stack.enter_context(patch('subprocess.Popen',side_effect=AssertionError('no process')))
             stack.enter_context(patch('subprocess.run',side_effect=AssertionError('no runtime')))
             stack.enter_context(patch.object(old,'_resolved_belief_set_source',return_value=None))

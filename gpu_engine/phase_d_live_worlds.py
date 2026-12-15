@@ -349,6 +349,14 @@ def _law_seed(adapter, species, v, owner, own_fresh):
     return law.Fold(**{name: j.asarray(value) for name, value in seed.items()})
 
 
+def _adapter_revision(adapter):
+    """The simulator revision the owning adapter's admitted catalog replays (JaxRecordedAdapter.simulator_revision); an
+    adapter that names none refuses by name rather than leaving the own-PP ledger without a revision."""
+    revision=getattr(adapter,'simulator_revision',None)
+    if revision is None:raise Refusal('OWN_PP_SIMULATOR_REVISION_REQUIRED')
+    return revision
+
+
 def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, protocol_facts=None, lines=(),
             bind_joint_root=False, encoder_source=None):
     """One original owning fold plus own request; no engine donor accepted."""
@@ -389,7 +397,9 @@ def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, p
         if not lines:raise Refusal('OWN_TRANSFORM_HISTORY_UNAVAILABLE')
         from .phase_d_constructor_rules import own_pp_carry
         maximum={_source_move(n):int(m['pp'])*8//5 for n,m in zip(source.vocabulary['moves'],metadata['moves']) if m and m.get('pp')}
-        _,saved=own_pp_carry(lines,request,maximum,transform_base=True)
+        from pokezero.own_moves import pressure_species
+        _,saved=own_pp_carry(lines,request,maximum,transform_base=True,simulator_revision=_adapter_revision(adapter),
+            pressure_species=pressure_species(source.original))
     own, joined = _exact_own(request,state,catalog,source,metadata,owner,defer_sleep=defer_sleep,protocol_facts=protocol_facts,transform_base=saved)
     from . import public_context
     ctx,beliefs,ok=public_context.observation_boundary_copy(state.context,state.beliefs,state.mons,

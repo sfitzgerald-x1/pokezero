@@ -85,7 +85,7 @@ class PeerDamageRuleTests(unittest.TestCase):
         mine = request(peer);mine['side']['pokemon'][0]['condition'] = last_condition(omniscient, peer, 'Snorlax')
         view = build_policy_opponent_view(public_lines=wire(omniscient, peer), hp_visibility={peer: 'exact', own: 'percentage'},
             sampled_self_request=mine, opponent_slot=peer, battle_id='t', battle_seed=1, format_id='gen3randombattle', set_source=FakeSetSource(),
-            spec=V4_REPLAY_OBSERVATION_SPEC, feature_masks=ObservationFeatureMasks(transition_token_budget=0))
+            spec=V4_REPLAY_OBSERVATION_SPEC, feature_masks=ObservationFeatureMasks(transition_token_budget=0), simulator_revision=None)
         n = np.asarray(view.observation(category_vocab=VOCAB, dex=_dex()).numeric_features)
         taken = [float(x) for x in n[7:13, 39] if x];dealt = [float(x) for x in n[1:7, 38] if x]   # the active tokens only carry them
         self.assertLessEqual((len(taken), len(dealt)), (1, 1))

@@ -11,6 +11,11 @@ import jax.numpy as j
 import numpy as np
 from . import mechanics as m,engine_public_events as public,engine_lifecycle_callbacks as life
 BEFORE_MOVE_BLOCKED=56
+# This reader's exact decoded row schemas: the sleep reader's move row plus a boolean defrost flag,
+# and one status callback row. Keys and primitive types are checked before any equality.
+MOVE_ROW_TYPES={'requested':(str,),'id':(str,),'placeholderFor':(str,type(None)),'realMove':(str,type(None)),
+ 'type':(str,),'exists':(bool,),'gen':(int,),'sleepUsable':(bool,),'defrost':(bool,)}
+STATUS_ROW_TYPES={'id':(str,),'priority':(int,),'callback':(str,)}
 class Data(NamedTuple):
  binding:object
  engine_binding:object
@@ -48,12 +53,18 @@ def compile_data(catalog,metadata,rules):
  script=r"""
 const fs=require('fs'),path=require('path'),crypto=require('crypto'),root=process.argv[1],meta=JSON.parse(fs.readFileSync(0,'utf8')),checked=require(process.argv[2]).build(root,meta),d=require(path.join(root,'dist/sim/dex.js')).Dex.mod('gen3');
 const hash=f=>crypto.createHash('sha256').update(f.toString()).digest('hex');
-process.stdout.write(JSON.stringify({source_tree:checked.source_tree,compiled_tree:checked.compiled_tree,status:['par','frz'].map(n=>{const c=d.conditions.get(n);return {id:c.id,priority:c.onBeforeMovePriority,callback:hash(c.onBeforeMove)}}),moves:meta.vocabulary.moves.map(n=>{const m=d.moves.get(n);return {requested:n,id:m.id,realMove:m.realMove||null,type:m.type,exists:m.exists,gen:m.gen,sleepUsable:!!m.sleepUsable,defrost:!!m.flags?.defrost}}),abilities:meta.vocabulary.abilities.map(n=>{const a=d.abilities.get(n);return a.exists&&a.gen<=3&&a.id!=='magicguard'&&a.onBeforeMove===undefined}),items:meta.vocabulary.items.map((n,i)=>{const a=d.items.get(n);return !i||(a.exists&&a.gen<=3&&a.onBeforeMove===undefined)})}));"""
+process.stdout.write(JSON.stringify({source_tree:checked.source_tree,compiled_tree:checked.compiled_tree,status:['par','frz'].map(n=>{const c=d.conditions.get(n);return {id:c.id,priority:c.onBeforeMovePriority,callback:hash(c.onBeforeMove)}}),moves:meta.vocabulary.moves.map(n=>{const m=d.moves.get(n);return {requested:n,id:m.id,placeholderFor:m.placeholderFor||null,realMove:m.realMove||null,type:m.type,exists:m.exists,gen:m.gen,sleepUsable:!!m.sleepUsable,defrost:!!m.flags?.defrost}}),abilities:meta.vocabulary.abilities.map(n=>{const a=d.abilities.get(n);return a.exists&&a.gen<=3&&a.id!=='magicguard'&&a.onBeforeMove===undefined}),items:meta.vocabulary.items.map((n,i)=>{const a=d.items.get(n);return !i||(a.exists&&a.gen<=3&&a.onBeforeMove===undefined)})}));"""
  v=json.loads(subprocess.check_output([origin.node,'-e',script,origin.root,str(Path(request.__file__).with_name('request_source_rules.cjs'))],input=json.dumps(metadata).encode(),timeout=30))
+ from . import engine_sleep_blocked_callbacks as sleep_blocked
+ vocabulary=metadata['vocabulary']
+ if (type(v)is not dict or v.keys()!={'source_tree','compiled_tree','status','moves','abilities','items'}
+   or type(v['status'])is not list or len(v['status'])!=2 or not all(sleep_blocked.exact_row(x,STATUS_ROW_TYPES)for x in v['status'])
+   or not sleep_blocked.exact_rows(v['moves'],len(vocabulary['moves']),MOVE_ROW_TYPES)
+   or any(type(v[k])is not list or len(v[k])!=len(vocabulary[k])or any(type(x)is not bool for x in v[k])for k in('abilities','items'))):
+  raise ValueError('exact decoded Gen3 cant descriptor required')
  if v['status']!=[dict(id='par',priority=1,callback='713407730186869cd1e77e250eec0ff6ceb40b018e884725ebcbff59cbbaf66f'),dict(id='frz',priority=10,callback='9c1e9aa02c50d3dffa13974c5f6fc778b529581804a06ff45b6f9192d9b14117')]:raise ValueError('exact original Gen3 cant callbacks required')
  if json.dumps(v['source_tree'],sort_keys=True)!=origin.source_tree_json or json.dumps(v['compiled_tree'],sort_keys=True)!=origin.compiled_tree_json:raise ValueError('original BeforeMove source drift')
- from . import engine_sleep_blocked_callbacks as sleep_blocked
- names=metadata['vocabulary']['moves'];canonical=sleep_blocked.canonical_move_rows(catalog,names,v['moves']);ordinary=np.asarray([bool(i and canonical[i]and x['exists']and x['gen']<=3 and not x['sleepUsable']and catalog.ids[i]>0)for i,x in enumerate(v['moves'])]);moves=np.stack((ordinary,ordinary&~np.asarray([x['defrost']for x in v['moves']])))
+ names=metadata['vocabulary']['moves'];canonical=sleep_blocked.canonical_move_rows(catalog,names,v['moves'],MOVE_ROW_TYPES);ordinary=np.asarray([bool(i and canonical[i]and x['exists']and x['gen']<=3 and not x['sleepUsable']and catalog.ids[i]>0)for i,x in enumerate(v['moves'])]);moves=np.stack((ordinary,ordinary&~np.asarray([x['defrost']for x in v['moves']])))
  payload=dict(schema='pokezero.before-move-par-frz.block.v1',source=v,canonical_rows=canonical.tolist(),hidden_power_aliases=sleep_blocked.HIDDEN_POWER_ALIASES,moves=moves.tolist(),engine=catalog.engine_binding,source_binding=catalog.source_binding,move_binding=catalog.move_binding,producer=catalog.binding)
  words=lambda x:j.asarray(x,j.uint32)
  return Data(words(np.frombuffer(hashlib.sha256(json.dumps(payload,sort_keys=True).encode()).digest(),dtype='>u4').astype(np.uint32)),words(catalog.engine_binding),words(catalog.source_binding),words(catalog.move_binding),words(np.frombuffer(bytes.fromhex(catalog.binding),dtype='>u4').astype(np.uint32)),j.asarray(moves),j.asarray(v['abilities']),j.asarray(v['items']))

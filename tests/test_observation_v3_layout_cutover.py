@@ -104,7 +104,7 @@ class ObservationV3LayoutCutoverTest(unittest.TestCase):
             player_id="p1",
             configured_showdown_slot="p1",
             format_id="gen3randombattle",
-            include_turn_merged=True,
+            include_turn_merged=True, simulator_revision=None,
         )
 
     def _encode(self, spec, *, state=None):

@@ -1041,7 +1041,7 @@ class ObservationWiringTest(unittest.TestCase):
         inference = _infer(full)
         strike = next(s for s in inference.strikes if s.residual_valid)
 
-        state = normalize_for_player(replay, player_id="agent", player_name="Alice")
+        state = normalize_for_player(replay, player_id="agent", player_name="Alice", simulator_revision=None)
         wired = dataclass_replace(
             state, transition_tokens=apply_residuals(state.transition_tokens, inference)
         )
@@ -1114,7 +1114,7 @@ class ObservationWiringTest(unittest.TestCase):
         self.assertTrue(inference.cb_bits.get("p2:snorlax"))
 
         replay = parse_showdown_replay(full)
-        state = normalize_for_player(replay, player_id="agent", player_name="Alice")
+        state = normalize_for_player(replay, player_id="agent", player_name="Alice", simulator_revision=None)
         wired = dataclass_replace(
             state, transition_tokens=apply_residuals(state.transition_tokens, inference)
         )

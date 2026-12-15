@@ -106,6 +106,26 @@ def compile_tables(metadata, catalog, *, posterior_source=None):
     With set_posterior_narrowing on (catalog.masks; absent means off) the standing pins are enabled and the damage
     reveal's producer tables are compiled over the bound Gen3RandbatSource (posterior_source, else the process's
     cached source with the catalog's source hash; device_set_posterior.bound_source)."""
+    # The device public hooks (engine_device_public_hooks) mirror the engine's own battle, whose rules are the
+    # registry's engine binding (replay_rules.engine_rules); their Sleep Talk + Pressure PP charge is that record's. A
+    # catalog bound to any other simulator revision describes another world and cannot drive them.
+    from pokezero.replay_rules import ReplayRuleError, engine_rules
+    from . import replay_rules_device, v4_encoder
+    from .public_moves import require_simulator_revision
+    try:
+        replay_rules_device.admit_engine(catalog)
+    except ReplayRuleError:
+        # A genuine, internally consistent catalog bound to another registered revision still reports
+        # SimulatorRevisionMismatch; an unauthentic or mixed catalog re-raises its admission refusal.
+        try:
+            rules = v4_encoder.catalog_rules(catalog)
+        except ValueError:
+            rules = None
+        if rules is not None:
+            require_simulator_revision(
+                rules, engine_rules().revision,
+                world="the engine's own battle (device belief tables mirror the engine's December world)")
+        raise
     v = metadata['vocabulary']; source = catalog.source; feature = catalog.features
     # The standing pins' producer: set_posterior's support (narrowing A), replacing the never-installed investment
     # producer, whose mask the frozen champion catalog requires False (v4_encoder.Masks.from_checkpoint).

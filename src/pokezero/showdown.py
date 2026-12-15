@@ -4156,6 +4156,7 @@ def normalize_for_player(
     belief_engine: "PublicBattleBeliefEngine | None" = None,
     include_turn_merged: bool = False,
     set_posterior_law_rows: Mapping[str, Any] | None = None,
+    simulator_revision: str | None,
 ) -> PlayerRelativeBattleState:
     """Build a player-relative state view from raw Showdown transport state.
 
@@ -4165,7 +4166,12 @@ def normalize_for_player(
     ``include_turn_merged`` additionally populates ``turn_merged_tokens`` from the same
     shared fold — required for the v2.2 (turn-merged) encode, off by default so the
     v2/v2.1 observe hot path is unchanged.
+    ``simulator_revision`` (required, None only where the writer's revision is unknown) is the revision of the
+    simulator that wrote ``replay``; a supplied ``belief_engine`` must replay that same revision.
     """
+    if belief_engine is not None and belief_engine.simulator_revision != simulator_revision:
+        raise ValueError(f"normalize_for_player: the belief engine replays simulator revision "
+                         f"{belief_engine.simulator_revision!r}, not the replay's {simulator_revision!r}")
     showdown_slot = detect_showdown_slot(
         replay,
         player_name=player_name,
@@ -4181,10 +4187,13 @@ def normalize_for_player(
     self_team = _self_team_from_request(request, showdown_slot)
     opponent_team = _opponent_team_from_public_state(replay, opponent_slot)
     if belief_engine is None:
+        # ``simulator_revision``: the revision of the simulator that wrote ``replay``; the ledger
+        # replays its rules and refuses, never guesses, where they differ and none was given.
         belief_engine = PublicBattleBeliefEngine.from_events(
             replay.public_events,
             format_id=format_id,
             set_source=set_source,
+            simulator_revision=simulator_revision,
         )
         belief_engine.resolve_pending_switches_at_boundary()
         belief_view = belief_engine.snapshot().for_player(showdown_slot)

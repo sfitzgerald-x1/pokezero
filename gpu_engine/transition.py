@@ -800,7 +800,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 # BUG F (last move): the intercept's move line carries [from] Pursuit; the device copies B2 (from_tag: no last
                 # move, Choice lock or Truant anchor), and B2's STALL_ATTEMPT 0 on that line (a non-stall move) breaks the
                 # public stall counter, which the ordinary move path below resets for a non-stall move too.
-                device_public.move(_device_public,work,side,moves[:,side],used,pp_use=True,from_tag=True)
+                device_public.move(_device_public,work,side,moves[:,side],used,pp_use=True,from_tag=True,
+                    target_hp=_active(_device_pursuit_before.hp,_device_pursuit_before,1-side))
                 device_public.feature(_device_public,side,work.active[:,side],'stall_counter',jnp.zeros_like(used,jnp.int32),used)
                 # END BUG F (last move)
                 device_public.port_count(_device_public,side,used,'pursuit')
@@ -870,6 +871,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             baton_pass=work.baton_pass.at[rows,side].set(work.baton_pass[rows,side] & ~do_switch),
             forced_switch=work.forced_switch.at[rows,side].set(jnp.where(do_switch,False,work.forced_switch[rows,side])),
             active_turns=work.active_turns.at[rows,side].set(jnp.where(do_switch,0,work.active_turns[rows,side])))
+        if table.items is not None:
+            # Target pin 24c80eef (#12374, sim/battle-actions.ts:162-166): in Gens 3-4, a knocked-off Pokemon
+            # loses any held item every time it switches in (before itemState/EntryHazard/SwitchIn; emits only
+            # |-hint|, no |-enditem|, and keeps itemKnockedOff True).
+            _knock_strip = do_switch & _active(work.item_knocked,work,side) & (_active(work.item,work,side)>0)
+            work = work._replace(item=_set_active(work.item,work,side,jnp.where(_knock_strip,0,_active(work.item,work,side))))
+            if _lifecycle_trace:_public_trace = status_callbacks.unknown(_public_trace,_knock_strip)
         if _lifecycle_trace:
             _public_trace=lifecycle_callbacks.installed(_public_trace,work,side,old_active,target[rows,side],
                 eligible=do_switch,replacement=replacement,baton=switch_baton)
@@ -1147,6 +1155,18 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             move=jnp.where(sleep_usable,called,move)
             acts &= ~sleep_usable | executes
             placeholders += (acts & sleep_usable).astype(jnp.int32)
+            # Gen 3 Pressure + called moves (24c80eef, upstream #12220 / 9b5c760fc;
+            # data/mods/gen3/scripts.ts:198-210): when Sleep Talk calls a move targeting
+            # a living Pressure foe, deduct +1 extra PP from the caller (Sleep Talk)
+            # before TryMove/Try/accuracy/Protect/Substitute/immunity. Metronome, Mirror
+            # Move, Nature Power and Assist are not implemented and would share this path.
+            if table.pressure is not None:
+                called_extra=pp_cost.cost(table.pressure,move,_active(work.types,work,side),
+                    _active(work.ability,work,foe),_active(work.hp,work,foe))-1
+                caller_pp=work.pp[rows,side,active,chosen_slot]
+                work=work._replace(pp=work.pp.at[rows,side,active,chosen_slot].set(
+                    jnp.where(acts & sleep_usable & ~charge_locked & ~struggle[rows,side],
+                        jnp.maximum(0,caller_pp-called_extra),caller_pp)))
         # BUG G: Gen 3 useMoveInner prints the called move's |move|...|[from] Sleep Talk line right after ModifyMove
         # (data/mods/gen3/scripts.ts:120-165), before its own TryMove/Try gates: Counter's onTry, Damp's TryMove and the like
         # fail it only after the line, so the reveal is decided here, ahead of those gates (B2 reveals it, 0 PP charged).
@@ -1177,14 +1197,15 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             acts &= ~blocked
             explodes=acts & table.self_destruct.move[move]
         if _device_public is not None:
-            device_public.move(_device_public,work,side,move,_called_line,pp_use=False,count_turn=False)
+            device_public.move(_device_public,work,side,move,_called_line,pp_use=False,count_turn=False,caller_move=caller_move)
         if _lifecycle_trace:
             from . import engine_self_move_callbacks as self_move_callbacks
             _self_move_context=_direct_hit_context if _direct_hit_context is not None and _direct_hit_registered else None
             _sleep_failure=self_move_callbacks.awake_failure(_public_trace,work,side,caller_move,_self_move_context,eligible=caller_acts,acts=acts)
         if _lifecycle_trace:
             _public_trace,_sleep_talk_capture=sleep_talk_callbacks.finish(_public_trace,_sleep_talk_pending,work,before,move,
-                usable if table.sleep_talk is not None else jnp.zeros_like(acts),sleep_talk_draws[rows,side],acts=acts,caller_acts=caller_acts)
+                usable if table.sleep_talk is not None else jnp.zeros_like(acts),sleep_talk_draws[rows,side],acts=acts,caller_acts=caller_acts,
+                pressure=table.pressure)
             _sleep_talk_supported=sleep_talk_callbacks.captured_matches(_public_trace,_sleep_talk_capture)
         if _public_trace is not None:
             # A genuine ordinary declaration is known here, after the actual
@@ -1901,16 +1922,17 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 work = work._replace(boosts=_set_active(work.boosts,work,target_side,
                     jnp.where((acts & effects.haze[move])[:,None],0,old)))
             if table.items is not None:
-                # Fidelity M1: Trick (data/moves.ts, Gen 3 = base). Accuracy 100 and Protect are in `hit`; a Status
-                # move ignores type immunity (Dark is hit). Sticky Hold is its onTryImmunity (-immune, no ability
-                # line); a Substitute fails it (TryPrimaryHit, no bypasssub). onHit: takeItem fails when either
-                # mon has itemKnockedOff (sim/pokemon.ts, gen<=4) or neither holds an item; otherwise the items
+                # Fidelity M1 + target pin 24c80eef (#12374): Trick (data/moves.ts:19872-19917, Gen 3 = base).
+                # Accuracy 100 and Protect are in `hit`; a Status move ignores type immunity (Dark is hit).
+                # Sticky Hold is its onTryImmunity (-immune, no ability line); a Substitute fails it
+                # (TryPrimaryHit, no bypasssub). onHit: takeItem (sim/pokemon.ts:1874-1889) checks itemKnockedOff
+                # only in gen === 4 (Gen 3 allows swapping with/by a knocked-off mon; the switch-in clear handles
+                # nullification on later re-entry); fails only when neither holds an item; otherwise the items
                 # swap, an identical pair included (unchanged state; the device still sees the -item lines).
                 # The Choice lock follows the current item: the lock site below and the end-of-turn unlock.
                 _trick=(acts & hit & table.items.trick[move] & (_active(work.hp,work,side)>0) & (_active(work.hp,work,foe)>0)
                     & ((_active(work.substitute_hp,work,foe)==0) | effects.bypass_sub[move])
                     & ~table.items.sticky_hold[_active(work.ability,work,foe)]
-                    & ~_active(work.item_knocked,work,side) & ~_active(work.item_knocked,work,foe)
                     & ((_active(work.item,work,side)>0) | (_active(work.item,work,foe)>0)))
                 if _device_public is not None:_device_trick_before=work
                 _trick_own=_active(work.item,work,side);_trick_foe=_active(work.item,work,foe)
@@ -2413,6 +2435,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             else:
                 work,changed,hazard_ko=dragging.drag(work,foe,move,phazing_draws[rows,side],
                     table.phazing,table.entry,eligible=acts & hit & (hp>0))
+            if table.items is not None:
+                # Target pin 24c80eef (#12374): dragIn calls switchIn (sim/battle-actions.ts:226 -> 162-166),
+                # stripping any held item from a knocked-off entrant before Update/AfterMove (_lum_update/_white_herb).
+                _drag_strip=changed & _active(work.item_knocked,work,foe) & (_active(work.item,work,foe)>0)
+                work=work._replace(item=_set_active(work.item,work,foe,jnp.where(_drag_strip,0,_active(work.item,work,foe))))
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_drag_strip)
             if _device_public is not None:device_public.drag(_device_public,_device_drag_before,work,foe,table.entry,changed)
             # Forecast, in Showdown's order: a dragged-out living Cloud Nine / Air Lock holder's End (before the entrant is
             # installed: the pre-drag weather, no suppressor on that side), then the entrant's runSwitch events.

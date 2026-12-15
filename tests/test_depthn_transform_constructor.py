@@ -2,6 +2,7 @@
 from copy import deepcopy
 from dataclasses import replace
 from types import SimpleNamespace as NS
+from test_own_moves import APRIL
 import json
 import unittest
 
@@ -66,8 +67,9 @@ class TransformMappingTests(unittest.TestCase):
             transform_id=metadata['vocabulary']['moves'].index('transform')
             public=NS(context=NS(moves=NS(last_kind=np.array([[2,1]]),last_id=np.array([[transform_id,0]])),
                 active=NS(truant_known=np.zeros((1,2),bool),truant_loaf=np.zeros((1,2),bool))))
-            catalog=NS(moves=NS(names=metadata['vocabulary']['moves']))
-            result=facts.retained_copy(mapped.state,public,after,lines,metadata,catalog,0)
+            # the catalog's bound set source names the always-Pressure species retained_copy charges against
+            catalog=NS(moves=NS(names=metadata['vocabulary']['moves']),source=source.original)
+            result=facts.retained_copy(mapped.state,public,after,lines,metadata,catalog,0, simulator_revision=APRIL)
             self.assertEqual(result.transform_pp[0,0].tolist(),[15,0,0,0])
             self.assertEqual(int(result.active[0,0]),1)
             self.assertEqual((int(result.last_action_kind[0,0]),int(result.last_action_index[0,0])),(2,-1))

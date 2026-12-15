@@ -8,8 +8,8 @@ import subprocess
 import unittest
 
 JAX_AVAILABLE = importlib.util.find_spec("jax") is not None
+from _showdown_root import engine_showdown_root_str
 NODE = os.environ.get("NODE") or shutil.which("node")
-SHOWDOWN = os.environ.get("POKEZERO_SHOWDOWN_ROOT")
 
 
 @unittest.skipUnless(JAX_AVAILABLE, "requires isolated spike JAX environment")
@@ -138,7 +138,7 @@ class MechanicsTests(unittest.TestCase):
         r.hp.block_until_ready()
         self.assertEqual(r.damage.tolist(),[12,18])
 
-    @unittest.skipUnless(NODE and SHOWDOWN, "requires pinned Showdown and Node arithmetic oracle")
+    @unittest.skipUnless(NODE, "requires Node arithmetic oracle")
     def test_against_pinned_showdown_arithmetic(self):
         defaults = dict(level=100,power=100,attack=200,defense=200,
             attack_stage=0,defense_stage=0,physical=True,critical=False,stab=False,typeless=False,
@@ -167,7 +167,7 @@ class MechanicsTests(unittest.TestCase):
             dict(level=1,power=25,attack=1048575,defense=1,physical=False,typeless=True)]
         rows = [{**defaults,**c} for c in changes]
         helper = Path(__file__).with_name("gpu_damage_oracle.cjs")
-        result = subprocess.run([NODE,str(helper),str(Path(SHOWDOWN).resolve())],
+        result = subprocess.run([NODE,str(helper),engine_showdown_root_str()],
             input=json.dumps(rows),text=True,capture_output=True,check=True)
         expected = json.loads(result.stdout)
         self.assertEqual([int(self.m.gen3_damage(**r)) for r in rows],expected["damage"])

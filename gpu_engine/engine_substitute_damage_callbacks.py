@@ -110,7 +110,7 @@ process.stdout.write(JSON.stringify({rows,hiddenPower:Object.fromEntries(['onMod
                 or int(table.priority[i])!=0 or catalog.targets[i]!=1 or table.damage_moves is None
                 or int(table.damage_moves.recoil_den[i])!=3 or bool(table.damage_moves.struggle[i])):
                 raise ValueError('canonical original Double-Edge Substitute source required')
-            if hashlib.sha256(source['substitute']['hit'].encode()).hexdigest()!='050e1c1fbdb80ea3ab7bc63909eb72433cb45e9c49ff7889e16ec2c207528a24':
+            if hashlib.sha256(source['substitute']['hit'].encode()).hexdigest()!='61cfe4bc954e41070843738c4cf0ab9cc999df9ca5c0ef47adca05158eda31b8':
                 raise ValueError('original Substitute damage-before-recoil callback required')
             double_edge_move=i;mask[i]=True
     if table.variable_moves is not None:
@@ -126,7 +126,7 @@ process.stdout.write(JSON.stringify({rows,hiddenPower:Object.fromEntries(['onMod
             if name!='seismictoss' or i==0 or catalog.ids[i]<=0:continue
             dm=table.damage_moves
             if (seismic_move or row['id']!='seismictoss' or not row['exists'] or row['gen']>3 or row['target']!='normal' or row['category']!='Physical' or row['power']!=0 or row['damage']!='level' or row['callbacks'] or row['fixedExotic'] or row['bypass'] or int(table.power[i])!=0 or int(table.type[i])!=2 or not bool(table.physical[i]) or int(table.accuracy[i])!=100 or bool(table.always_hit[i]) or int(table.priority[i])!=0 or not bool(dm.level_damage[i]) or int(dm.constant_damage[i])!=0 or int(dm.recoil_den[i])!=0 or bool(dm.struggle[i]) or catalog.targets[i]!=1):raise ValueError('canonical original fixed-LEVEL Seismic Toss Substitute source required')
-            if source['getDamage']!='dfd031900da8c77e5e1a2721858d8d4a7804bc7def1b7a1d486220521a6a7f12' or hashlib.sha256(source['substitute']['hit'].encode()).hexdigest()!='050e1c1fbdb80ea3ab7bc63909eb72433cb45e9c49ff7889e16ec2c207528a24':raise ValueError('original fixed-LEVEL Substitute source changed')
+            if source['getDamage']!='dfd031900da8c77e5e1a2721858d8d4a7804bc7def1b7a1d486220521a6a7f12' or hashlib.sha256(source['substitute']['hit'].encode()).hexdigest()!='61cfe4bc954e41070843738c4cf0ab9cc999df9ca5c0ef47adca05158eda31b8':raise ValueError('original fixed-LEVEL Substitute source changed')
             seismic_move=i;mask[i]=True
     if table.variable_moves is not None:
         names=metadata['vocabulary']['moves'];types=metadata['vocabulary']['types'];vm=table.variable_moves

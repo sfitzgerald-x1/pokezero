@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import unittest
 
-from _showdown_root import requires_showdown, showdown_root
+from _showdown_root import engine_showdown_root
 
 ROOT = Path(__file__).resolve().parents[1]
 NODE = os.environ.get('NODE') or shutil.which('node')
@@ -82,13 +82,12 @@ process.stdout.write(JSON.stringify(out));
 '''
 
 
-@requires_showdown()
 @unittest.skipUnless(NODE, 'requires node')
 class TapeV6ContactTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.out = json.loads(subprocess.check_output(
-            [NODE, '-e', SCRIPT, str(showdown_root()), str(ROOT/'gpu_engine/chance_hooks.cjs')], text=True))
+            [NODE, '-e', SCRIPT, str(engine_showdown_root()), str(ROOT/'gpu_engine/chance_hooks.cjs')], text=True))
 
     def test_cute_charm_threshold_seat_and_gender_law(self):
         self.assertEqual(len(self.out['contact']), 8)

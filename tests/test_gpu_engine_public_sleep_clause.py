@@ -1,6 +1,7 @@
 """Separate Sleep Clause field surfaces against actual parser/belief writers."""
 import importlib.util
 import unittest
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
@@ -21,7 +22,7 @@ class SleepClauseTests(unittest.TestCase):
         cls.source=replace(cls.f.public.source,universes=universes)
         vocab=CategoryVocabulary(cls.f.vocab.tokens+('species:parasect','ability:effectspore','belief:possible_ability:effectspore'))
         cls.catalog=cls.f.e.compile_encoder(public_belief.compile_source(cls.source),cls.f.catalog.dex,vocab,
-            checkpoint_sha256='a'*64,feature_masks=cls.f.masks)
+            checkpoint_sha256='a'*64,feature_masks=cls.f.masks, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.f.catalog,cls.f.vocab=cls.catalog,vocab
         cls.tables=clause.compile_clause(cls.catalog.sleep)
 
@@ -32,7 +33,7 @@ class SleepClauseTests(unittest.TestCase):
         replay=source.parse_showdown_replay(lines,battle_id='clause-source-fixture')
         for owner in (0,1):
             normalized=source.normalize_for_player(replay,player_id=f'p{owner+1}',configured_showdown_slot=f'p{owner+1}',
-                format_id='gen3randombattle',set_source=self.source)
+                format_id='gen3randombattle',set_source=self.source, simulator_revision=None)
             for exact in (False,True):
                 masks=replace(source.DEFAULT_OBSERVATION_FEATURE_MASKS,exact_state=exact,transition_token_budget=0)
                 reference=source.observation_from_player_state(normalized,category_vocab=self.f.vocab,

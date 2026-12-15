@@ -685,7 +685,11 @@ def audit_protocol_cut_fixture(fixture: ProtocolCutFixture, *, report: DeepLineA
     census_protocol_cooccurrences(fixture.lines, report=report)
     turn = int(replay.turn_number)
     if fixture.name == "cureteam_benched_toxic":
-        belief_snapshot = PublicBattleBeliefEngine.from_events(replay.public_events).snapshot()
+        # A hand-written protocol fixture: no simulator wrote it, so no revision is named and the
+        # ledger would refuse at a revision-dependent event (this fixture has none).
+        belief_snapshot = PublicBattleBeliefEngine.from_events(
+            replay.public_events, simulator_revision=None
+        ).snapshot()
         for side in ("p1", "p2"):
             for pokemon in replay.public_revealed.get(side, ()):
                 if _condition_is_fainted(pokemon.condition):
@@ -1610,6 +1614,7 @@ def _audit_incremental_vs_batch(
         configured_showdown_slot=player_id,
         format_id=snapshot.observation_format_id,
         set_source=env._belief_set_source,
+        simulator_revision=env._simulator_revision,
         include_turn_merged=(
             env.config.observation_spec.schema_version
             in TURN_MERGED_OBSERVATION_SCHEMA_VERSIONS

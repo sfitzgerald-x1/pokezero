@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import numpy as np
 
 from gpu_engine.effect_probe_set_posterior import Narrowing
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 class ActivityTests(unittest.TestCase):
@@ -197,7 +198,7 @@ class B2CaptureParityTests(unittest.TestCase):
         source = replace(source, universes=universes,
                          metadata=replace(source.metadata, source_hash='probe-damage-capture-fixture'))
         catalog = v4_encoder.compile_encoder(public_belief.compile_source(source), fixture.inputdex, fixture.vocab,
-            checkpoint_sha256='a' * 64, feature_masks=fixture.masks)
+            checkpoint_sha256='a' * 64, feature_masks=fixture.masks, simulator_revision=ENGINE_MECHANICS_REVISION)
         ordinary, split = device.B2Batch(catalog, 2), device.B2Batch(catalog, 2)
         split.fold = ordinary.fold
         ordinary.reset([0, 1]);split.reset([0, 1])

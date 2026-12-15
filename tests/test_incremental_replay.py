@@ -74,12 +74,12 @@ class IncrementalReplayEquivalenceTest(unittest.TestCase):
                 parser.snapshot(),
                 player_id="bot",
                 configured_showdown_slot=player,
-                belief_engine=engine,
+                belief_engine=engine, simulator_revision=None,
             )
             batch = normalize_for_player(
                 parse_showdown_replay(lines[:k]),
                 player_id="bot",
-                configured_showdown_slot=player,
+                configured_showdown_slot=player, simulator_revision=None,
             )
             self.assertEqual(incremental, batch, f"state mismatch at prefix {k} (player {player})")
 

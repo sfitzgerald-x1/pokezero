@@ -15,6 +15,7 @@ from gpu_engine import engine_public_event_device as base,engine_full_v4_event_d
 from gpu_engine import engine_weather_callbacks as weather_callbacks,weather,public_wire,v4_encoder as v4
 import gpu_engine_status_callbacks_fixture as fixture
 import gpu_engine_shared_public_jits as shared
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 class WeatherPublicTests(unittest.TestCase):
@@ -57,7 +58,7 @@ class WeatherPublicTests(unittest.TestCase):
         for name in cls.ids:labels|={'move:'+name,'belief:possible_move:'+name}
         labels|={'weather:raindance','weather:sunnyday','weather:sandstorm','weather:hail'}
         cls.catalog=v4.compile_encoder(host,dex,CategoryVocabulary(tuple(sorted(labels))),
-            checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__)
+            checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.table=t.tables_from_metadata(cls.metadata)
         cls.producer=events.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.catalog.dex,
             exposure=events.HealthExposure(events.SHOWDOWN,'gen3randombattle',True,False))

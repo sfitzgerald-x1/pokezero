@@ -22,7 +22,7 @@ TABLE=np.asarray([[0,0],[1,0],[2,3],[4,0],[1,2]],np.int32)
 WATER=5
 
 
-def table(rows=TABLE):return cw._table(np.asarray(rows,np.int32))
+def table(rows=TABLE):return cw._table(np.asarray(rows,np.int32), simulator_revision=None)
 
 
 def state(species,*,active=(0,0),types=None,base=None):
@@ -91,9 +91,9 @@ class FillShownTypesTests(unittest.TestCase):
         for name,(st,pub,tab)in cases.items():
             with self.subTest(name),self.assertRaises(cw.CarryLayoutError):cw.fill_shown_types(st,pub,tab)
         for bad in(np.zeros((5,3),np.int32),np.zeros((5,2),np.int64),np.full((5,2),-1,np.int32)):
-            with self.assertRaises(cw.CarryLayoutError):cw._table(bad)
-        with self.assertRaises(cw.CarryLayoutError):cw._table(TABLE,species_count=6)
-        with self.assertRaises(cw.CarryLayoutError):cw._table(TABLE,type_count=4)
+            with self.assertRaises(cw.CarryLayoutError):cw._table(bad, simulator_revision=None)
+        with self.assertRaises(cw.CarryLayoutError):cw._table(TABLE,species_count=6, simulator_revision=None)
+        with self.assertRaises(cw.CarryLayoutError):cw._table(TABLE,type_count=4, simulator_revision=None)
         self.assertTrue(issubclass(cw.CarryLayoutError,RuntimeError)and not issubclass(cw.CarryLayoutError,cw.ROOT_ERRORS))   # never a refusal
 
 
@@ -292,7 +292,7 @@ def switch(seat,name,hp='100/100',kind='switch'):return f'|{kind}|{seat}a: {name
 
 class PeerOrderTests(unittest.TestCase):
     """constructor_worlds.order_peer and line_facts: the peer's Showdown request order from the public switch history."""
-    tables=cw._table(ORDER_TABLE,species_names=NAMES)
+    tables=cw._table(ORDER_TABLE,species_names=NAMES, simulator_revision=None)
 
     def order(self,lines,team,*,active,revealed,owner=0,**kw):
         s,t=peer_world(team,active=active,revealed=revealed,owner=owner,**kw)
@@ -341,7 +341,7 @@ class PeerOrderTests(unittest.TestCase):
 
     def test_formes_join_exactly_else_by_a_unique_prefix(self):
         names=['','deoxysspeed','snorlax','unown','deoxysattack','swampert']
-        tables=cw._table(np.zeros((len(names),2),np.int32),species_names=names)
+        tables=cw._table(np.zeros((len(names),2),np.int32),species_names=names, simulator_revision=None)
         def joined(details,team,active):
             s,t=peer_world(team,active=active,revealed=(active,))
             return np.asarray(cw.order_peer(s,t,0,cw.line_facts([f'|switch|p2a: X|{details}, L80|100/100'],0),tables).own_order)[0,1].tolist()
@@ -400,7 +400,7 @@ ABILITIES=['','pressure','trace','swiftswim']
 
 def pressure_tables():
     return cw._table(np.zeros((len(PRESSURE_NAMES),2),np.int32),species_names=PRESSURE_NAMES,move_names=MOVES,
-        foe_targeted=[False,True,True,False,True],pressure=[n=='pressure'for n in ABILITIES],ability_names=ABILITIES)
+        foe_targeted=[False,True,True,False,True],pressure=[n=='pressure'for n in ABILITIES],ability_names=ABILITIES, simulator_revision=None)
 
 
 def pressure_world(*,peer_abilities=(1,3,0,0,0,0),uses=((2,1,0,0),)):
@@ -546,7 +546,7 @@ TRACE_ABILITIES=['','roughskin','trace','static','voltabsorb','poisonpoint','swi
 
 
 def trace_tables():
-    return cw._table(np.zeros((len(TRACE_SPECIES),2),np.int32),species_names=TRACE_SPECIES,ability_names=TRACE_ABILITIES)
+    return cw._table(np.zeros((len(TRACE_SPECIES),2),np.int32),species_names=TRACE_SPECIES,ability_names=TRACE_ABILITIES, simulator_revision=None)
 
 
 def trace_world(side_species,active,copied,owner):
@@ -592,7 +592,7 @@ class TraceTests(unittest.TestCase):
         state,t=trace_world([[1,6],[2]],(0,0),{0:1},1);facts=cw.line_facts(TRACE_LINES[335],1)
         with self.assertRaises(cw.CarryLayoutError):cw.complete_carry(state,t,table(),1,facts=facts)   # no ability names
         with self.assertRaises(cw.CarryLayoutError):
-            cw.fix_trace_base_ability(state,1,facts,cw._table(np.zeros((8,2),np.int32),species_names=TRACE_SPECIES,ability_names=['','roughskin']))
+            cw.fix_trace_base_ability(state,1,facts,cw._table(np.zeros((8,2),np.int32),species_names=TRACE_SPECIES,ability_names=['','roughskin'], simulator_revision=None))
         with self.assertRaises(cw.PeerOrderUnavailable):cw.fix_trace_base_ability(state,1,cw.line_facts(TRACE_LINES[718],1),trace_tables())
         self.assertIs(cw.fix_trace_base_ability(state,1,cw.LineFacts(('sharpedo',),()),trace_tables()),state)   # no tracer: unchanged
 
@@ -652,7 +652,7 @@ KNOCK_ITEMS=['_none','leftovers','choiceband']
 
 
 def knock_tables():
-    return cw._table(np.zeros((len(KNOCK_SPECIES),2),np.int32),species_names=KNOCK_SPECIES,item_names=KNOCK_ITEMS)
+    return cw._table(np.zeros((len(KNOCK_SPECIES),2),np.int32),species_names=KNOCK_SPECIES,item_names=KNOCK_ITEMS, simulator_revision=None)
 
 
 def knock_state(species,item,knocked=None):
@@ -699,7 +699,7 @@ class KnockOffFillTests(unittest.TestCase):
         two=cw.LineFacts((),(),knocked=((),(('deoxys','leftovers'),)))   # two forme-prefix members join one name
         with self.assertRaisesRegex(cw.KnockedItemUnavailable,'deoxys: 2 members'):
             cw.fix_knocked_items(knock_state([[1,0,0,0,0,0],[5,6,0,0,0,0]],np.zeros((2,6))),0,two,tables)
-        with self.assertRaises(cw.CarryLayoutError):cw.fix_knocked_items(state,0,facts,cw._table(np.zeros((7,2),np.int32)))
+        with self.assertRaises(cw.CarryLayoutError):cw.fix_knocked_items(state,0,facts,cw._table(np.zeros((7,2),np.int32), simulator_revision=None))
         self.assertTrue(issubclass(cw.KnockedItemUnavailable,ValueError))
 
     def test_the_ledger_fill_is_the_device_hooks_and_b2s_rule(self):
@@ -721,7 +721,7 @@ class KnockOffFillTests(unittest.TestCase):
         with self.assertRaisesRegex(cw.KnockedItemUnavailable,'outside the engine namespace'):cw.fill_item_ledger(t,unknown,tables)
         with self.assertRaises(cw.KnockedItemUnavailable):   # the knocked member is no public slot of the carry
             cw.fill_item_ledger(knock_carry([[4,1,0,0,0,0],[3,0,0,0,0,0]],[[1,0,-1,-1,-1,-1],[0,-1,-1,-1,-1,-1]]),facts,tables)
-        with self.assertRaises(cw.CarryLayoutError):cw.fill_item_ledger(t,facts,cw._table(np.zeros((7,2),np.int32),species_names=KNOCK_SPECIES))
+        with self.assertRaises(cw.CarryLayoutError):cw.fill_item_ledger(t,facts,cw._table(np.zeros((7,2),np.int32),species_names=KNOCK_SPECIES, simulator_revision=None))
 
 
 class PeerViewLaneTests(unittest.TestCase):
@@ -810,7 +810,7 @@ PRIVATE_LINES=['|switch|p1a: Birdy|Alpha, L80|100/100','|-ability|p1a: Birdy|Pre
 
 
 def reveal_tables():
-    return cw._table(np.zeros((len(PRESSURE_NAMES),2),np.int32),species_names=PRESSURE_NAMES,ability_names=ABILITIES)
+    return cw._table(np.zeros((len(PRESSURE_NAMES),2),np.int32),species_names=PRESSURE_NAMES,ability_names=ABILITIES, simulator_revision=None)
 
 
 class PrivateRevealTests(unittest.TestCase):

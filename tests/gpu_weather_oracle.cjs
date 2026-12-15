@@ -22,7 +22,7 @@ function expiry(duration) {
   let calls=0;
   const handler = {state:{duration},end:()=>{},endCallArgs:[],callback:()=>{},effect:{effectType:'Weather'},effectHolder:{}};
   const ctx = {field:{},sides:[],speedSort:()=>{},findFieldEventHandlers:()=>[handler],
-    singleEvent:()=>{calls++;},faintMessages:()=>{},ended:false};
+    singleEvent:()=>{calls++;},resolveFaints:()=>{},faintMessages:()=>{},ended:false};
   Battle.prototype.fieldEvent.call(ctx,'Residual');
   return calls;
 }

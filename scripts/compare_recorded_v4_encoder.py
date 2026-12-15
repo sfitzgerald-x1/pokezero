@@ -62,8 +62,9 @@ def build_runtime(args):
     if any(device.platform!='cpu' for device in jax.devices()):raise ValueError('CPU-only comparison required')
     source=load_gen3_randbat_source_cached(args.showdown)
     if source.metadata.source_hash!=contract['belief_set_source_hash']:raise ValueError('source hash differs from recorded contract')
+    from gpu_engine.public_moves import checkout_simulator_revision
     catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),load_showdown_dex_cached(args.showdown),vocab,
-        checkpoint_sha256=CHAMPION_SHA,feature_masks=contract['feature_masks'])
+        simulator_revision=checkout_simulator_revision(args.showdown),checkpoint_sha256=CHAMPION_SHA,feature_masks=contract['feature_masks'])
     adapter=JaxRecordedAdapter(catalog,model=model if args.forward else None,torch_module=torch if args.forward else None)
     receipt=dict(checkpoint=checkpoint,contract=contract,devices=[str(d) for d in jax.devices()],
         torch_version=torch.__version__,jax_version=jax.__version__,mha_fastpath=False,

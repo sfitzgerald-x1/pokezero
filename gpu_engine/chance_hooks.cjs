@@ -53,12 +53,12 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
   const strictNoRng=options.strictNoRng===true;
   if(strictNoRng&&(!Battle.prototype.setPlayer||!Battle.prototype.getTeam||!PRNG.prototype.setSeed))
     throw Error('strict sealed replay requires original constructor/PRNG APIs');
-  let nonce,used=new Set(),inert=0;
+  let nonce,used=new Set(),inert=0,insertionEntryNonce=null,runSwitchEntryNonce=null;
   let construction=null,coupledGender=null;
   const control=()=>{
     const c=load();if(!c)return null;
     if(!validTape(c))throw Error('invalid chance tape');
-    if(c.nonce!==nonce){nonce=c.nonce;used=new Set();}return c;
+    if(c.nonce!==nonce){nonce=c.nonce;used=new Set();insertionEntryNonce=null;runSwitchEntryNonce=null;}return c;
   };
   function unknown(kind,detail){audit({kind:'UNRESOLVED',role:kind,detail});throw Error('SPIKE_UNRESOLVED:'+kind);}
   if(strictNoRng){
@@ -121,8 +121,10 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
   const localPreparations=new Set(['focuspunch','counter','mirrorcoat']);
   const silentVolatileExpiry=(b,h)=>{
     const p=h.effectHolder,id=h.effect?.id;
+    // twoturnmove's onEnd only removes its own move's volatile from the same holder (data/conditions.ts twoturnmove),
+    // so its expiry is as local as one with no onEnd.
     return active(b,p)&&!p.fainted&&!h.callback&&h.end===p.removeVolatile
-      &&h.effect===gen3Dex?.conditions.get(id)&&!h.effect.onEnd
+      &&h.effect===gen3Dex?.conditions.get(id)&&(!h.effect.onEnd||id==='twoturnmove')
       &&h.state===p.volatiles[id]&&Number.isInteger(h.state?.duration)&&h.state.duration>0
       &&!h.state.linkedPokemon;
   };
@@ -156,6 +158,7 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       // whose engine coins come from the fresh entry stream instead.
       if(!hasEntryTies(c))return unknown('ENTRY_PHASE_ABSENT',{role:'entry_tie'});
       first=take(c,'entry_tie',0,c.resuming?c.entry_ties[1]:c.draws[1][10]);
+      insertionEntryNonce=c.nonce;
     }
     else{
       first=initializing()?.initial_tie;
@@ -166,10 +169,14 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     // action exactly when the incoming side is the engine's first side.
     return m+(p.side.n===first?0:1);
   }
-  let encoreCallbackPath='',trapCallbackPath='';
+  let encoreCallbackPath='',trapCallbackPath='',genderLine=0;
   if(pokemonPath){
-    const path=require('path'),crypto=require('crypto');
+    const fs=require('fs'),path=require('path'),crypto=require('crypto');
     const resolved=require.resolve(pokemonPath),{Pokemon}=require(resolved);
+    const genderMatches=fs.readFileSync(resolved,'utf8').split('\n')
+      .map((l,i)=>l.includes('this.gender = genders[set.gender] || this.species.gender || this.battle.sample(["M", "F"]);')?i+1:0)
+      .filter(Boolean);
+    genderLine=genderMatches.length===1?genderMatches[0]:0;
     // Gen 3 inherits gen4's partiallytrapped.durationCallback: random(3,7).
     trapCallbackPath=path.resolve(path.dirname(resolved),'../data/mods/gen4/conditions.js');
     const {Dex}=require(path.join(path.dirname(resolved),'dex.js'));
@@ -184,8 +191,12 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     };
     const original=condition.durationCallback,start=condition.onStart,add=Pokemon.prototype.addVolatile;
     const hash=f=>typeof f==='function'?crypto.createHash('sha256').update(f.toString()).digest('hex'):'';
+    const encoreStartHashes=new Set([
+      '65cca25468443dea05dd74c855318f3668d29f5a791838ef10d845536937eeca', // April (f76228a1)
+      'd8eaf449a1013a4f047d9c3217e84134f009a6bb33ee590aadd8a7d65d522cc2', // December (24c80eef)
+    ]);
     const sourceOK=hash(original)==='5fa95c56ee1187568ff774129ba7816873d4d6a4806130268725463caea45786'
-      &&hash(start)==='65cca25468443dea05dd74c855318f3668d29f5a791838ef10d845536937eeca'
+      &&encoreStartHashes.has(hash(start))
       &&hash(add)==='cddf90eeb6711d33592f46b063e3f804f395d5dfe9ec8ccd833540d4280add51';
     encoreCallbackPath=path.resolve(path.dirname(resolved),'../data/mods/gen3/moves.js');
     // Original condition tables are frozen. Scope the original addVolatile
@@ -259,14 +270,14 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     const c=control();
     if(!c){
       if(initializing()&&caller().includes('Battle.endTurn')&&n===1&&d===5
-        &&!this.sides.some(x=>x.active.some(p=>p?.item==='quickclaw'))){
+        &&!this.sides.some(x=>x.pokemon.some(p=>p?.item==='quickclaw'))){
         audit({kind:'INERT_QUICK_CLAW_ROLL',phase:'initial'});return false;
       }
       return oldChance.call(this,n,d);
     }
     const from=caller(),s=seat(this),effect=this.effect?.id;
     if(from.includes('Battle.endTurn')&&n===1&&d===5){
-      if(this.sides.some(x=>x.active.some(p=>p?.item==='quickclaw')))return unknown('QUICK_CLAW',from);
+      if(this.sides.some(x=>x.pokemon.some(p=>p?.item==='quickclaw')))return unknown('QUICK_CLAW',from);
       audit({kind:'INERT_QUICK_CLAW_ROLL',nonce:c.nonce});return false;
     }
     if(effect==='shedskin'&&n===33&&d===100&&from.includes('onResidual')){
@@ -364,27 +375,33 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       &&items.length===1&&active(this,items[0])){
       audit({kind:'INERT_FORCED_FOE',phase:c?'turn':'initial',nonce:c?.nonce});return items[0];
     }
-    if(c&&caller().includes('Battle.getRandomSwitchable')&&['roar','whirlwind'].includes(this.activeMove?.id)){
-      const s=seat(this),foe=this.sides[1-s];
-      if(!singles(this)||!foe||!items.length||items.length>5||items.some(p=>p.side!==foe||p.isActive||p.fainted))
-        return unknown('PHAZING_CONTEXT',null);
-      // Team sets retain identity when Showdown swaps side.pokemon entries.
-      const original=foe.team,ordered=items.slice().sort((a,b)=>original.indexOf(a.set)-original.indexOf(b.set));
-      if(ordered.some(p=>!original.includes(p.set))||new Set(ordered.map(p=>original.indexOf(p.set))).size!==items.length)
-        return unknown('PHAZING_IDENTITY',null);
-      return ordered[auxiliary(c,'phazing',s)%ordered.length];
+    if(c&&caller().includes('Battle.getRandomSwitchable')){
+      // Gen <= 4 December clears activeMove/activePokemon before dragIn; fall back to lastMove + forceSwitchFlag.
+      const move=this.activeMove||(!this.activePokemon&&!this.activeTarget&&this.lastMove);
+      if(['roar','whirlwind'].includes(move?.id)){
+        const s=this.activeMove?seat(this):(items[0]?.side?.n===0||items[0]?.side?.n===1?1-items[0].side.n:undefined);
+        const foe=(s===0||s===1)?this.sides[1-s]:null;
+        if(!singles(this)||!foe||(!this.activeMove&&!foe.active[0]?.forceSwitchFlag)
+          ||!items.length||items.length>5||items.some(p=>p.side!==foe||p.isActive||p.fainted))
+          return unknown('PHAZING_CONTEXT',null);
+        // Team sets retain identity when Showdown swaps side.pokemon entries.
+        const original=foe.team,ordered=items.slice().sort((a,b)=>original.indexOf(a.set)-original.indexOf(b.set));
+        if(ordered.some(p=>!original.includes(p.set))||new Set(ordered.map(p=>original.indexOf(p.set))).size!==items.length)
+          return unknown('PHAZING_IDENTITY',null);
+        return ordered[auxiliary(c,'phazing',s)%ordered.length];
+      }
     }
     if(!c){
       const from=caller();
-      if(initializing()?.genders&&pokemonPath&&from.includes('new Pokemon ('+pokemonPath+':108:')
+      if(initializing()?.genders&&pokemonPath&&genderLine&&from.includes('new Pokemon ('+pokemonPath+':'+genderLine+':')
           &&items.length===2&&items[0]==='M'&&items[1]==='F'){
         if(construction?.battle!==this||!construction.rows||construction.index>=construction.rows.length)
           return unknown('GENDER_CONSTRUCTION_CONTEXT',from);
         coupledGender=construction.rows[construction.index++];
         try{return oldSample.call(this,items);}finally{coupledGender=null;}
       }
-      if(initializing()?.allow_inert_gender&&pokemonPath
-        &&from.includes('new Pokemon ('+pokemonPath+':108:')
+      if(initializing()?.allow_inert_gender&&pokemonPath&&genderLine
+        &&from.includes('new Pokemon ('+pokemonPath+':'+genderLine+':')
         &&items.length===2&&items[0]==='M'&&items[1]==='F'){
         inert++;
         try{return oldSample.call(this,items);}finally{inert--;}
@@ -420,6 +437,8 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
   const speedSort=Battle.prototype.speedSort;
   Battle.prototype.speedSort=function(list,comparator){
     const c=control();if(!c&&!initializing())return speedSort.call(this,list,comparator);
+    const fromRunSwitch=caller().includes('BattleActions.runSwitch');
+    const fromDrag=fromRunSwitch&&new Error().stack.includes('BattleActions.dragIn');
     const shuffle=this.prng.shuffle,battle=this;
     this.prng.shuffle=(items,start=0,end=items.length)=>{
       if(end-start<2)return;
@@ -434,6 +453,33 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
             (eachEventId==='Weather'&&['sandstorm','hail'].includes(h.effect?.id)
               &&h.effectHolder===battle.field&&originalCallback(h,'Weather')))))){
         audit({kind:'INERT_EACH_EVENT_TIE',nonce:c?.nonce,phase:c?'turn':'initial',own_holder:eachEventId==='Update',event:eachEventId,sides:group.map(x=>x.side.n)});return;
+      }
+      // December's unified runSwitch sorts allActive to set battle.speedOrder before fieldEvent('SwitchIn').
+      if(fromRunSwitch&&singles(battle)&&!eachEventId&&!fieldEventId&&!runEventId
+        &&group.length===2&&group.every(x=>active(battle,x))&&group[0].side!==group[1].side){
+        if(!c){
+          const init=initializing();
+          if(init&&Object.prototype.hasOwnProperty.call(init,'initial_tie')){
+            const first=init.initial_tie;
+            if(first!==0&&first!==1)return unknown('INITIAL_TIE_ABSENT',null);
+            group.sort((a,b)=>a.side.n===first?-1:1);items.splice(start,2,...group);
+            audit({kind:'COUPLED_INITIAL',role:'initial_tie',raw:first});return;
+          }
+          return shuffle.call(battle.prng,items,start,end);
+        }
+        if(!hasEntryTies(c))return unknown('ENTRY_PHASE_ABSENT',{role:'entry_tie'});
+        let first;
+        if(fromDrag){
+          first=take(c,'drag_entry_tie',0,c.resuming?c.draws[1][10]:c.entry_ties[1]);
+        }else if(insertionEntryNonce===c.nonce&&runSwitchEntryNonce!==c.nonce){
+          runSwitchEntryNonce=c.nonce;
+          first=c.resuming?c.entry_ties[1]:c.draws[1][10];
+          audit({kind:'COUPLED',nonce:c.nonce,role:'run_switch_tie',side:0,raw:first});
+        }else{
+          runSwitchEntryNonce=c.nonce;
+          first=take(c,'entry_tie',0,c.resuming?c.entry_ties[1]:c.draws[1][10]);
+        }
+        group.sort((a,b)=>a.side.n===first?-1:1);items.splice(start,2,...group);return;
       }
       // The guarded v4 Update rule above covers Transform's own-holder cures.
       // Residual Truant and Speed Boost use the guarded rules below.

@@ -1,0 +1,204 @@
+{
+  "schema": "pokezero.effect_probe.scenario.v1",
+  "move": "pin_slp_skipped_time_spore_bench",
+  "pin_cause": "sleep_skipped_time_switch_out",
+  "note": "Cause 10 (cond_slp_sleeptalk_switchout_on_bench): Breloom Spores Snorlax (draws.1.7 in [1,2] -> 3-4 turns sleep), Snorlax uses Sleep Talk (builds skippedTime=1), then switches out to Blissey; Dec refunds skippedTime on switch-out on the bench.",
+  "teams": [
+    [
+      {
+        "species": "Snorlax",
+        "level": 75,
+        "ability": "Thick Fat",
+        "item": "Leftovers",
+        "moves": [
+          "sleeptalk",
+          "splash",
+          "bodyslam",
+          "protect"
+        ]
+      },
+      {
+        "species": "Blissey",
+        "level": 75,
+        "ability": "Serene Grace",
+        "item": "Leftovers",
+        "moves": [
+          "softboiled",
+          "seismictoss",
+          "protect",
+          "splash"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "drillpeck"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ]
+      },
+      {
+        "species": "Metagross",
+        "level": 75,
+        "ability": "Clear Body",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "meteormash",
+          "earthquake"
+        ]
+      }
+    ],
+    [
+      {
+        "species": "Breloom",
+        "level": 75,
+        "ability": "Effect Spore",
+        "item": "Leftovers",
+        "moves": [
+          "spore",
+          "splash",
+          "protect",
+          "recover"
+        ]
+      },
+      {
+        "species": "Blissey",
+        "level": 75,
+        "ability": "Serene Grace",
+        "item": "Leftovers",
+        "moves": [
+          "softboiled",
+          "seismictoss",
+          "protect",
+          "splash"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "drillpeck"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ]
+      },
+      {
+        "species": "Metagross",
+        "level": 75,
+        "ability": "Clear Body",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "meteormash",
+          "earthquake"
+        ]
+      }
+    ]
+  ],
+  "script": [
+    [
+      "move 2",
+      "move 1"
+    ],
+    [
+      "move 1",
+      "move 2"
+    ],
+    [
+      "switch 2",
+      "move 2"
+    ]
+  ],
+  "axes": [
+    {
+      "name": "dur",
+      "field": "draws.1.7",
+      "values": [
+        1,
+        2
+      ]
+    },
+    {
+      "name": "st",
+      "field": "sleep_talk.0",
+      "values": [
+        0,
+        1
+      ]
+    },
+    {
+      "name": "dmg",
+      "field": "draws.0.5",
+      "values": [
+        0,
+        15
+      ]
+    }
+  ],
+  "tape": {
+    "phazing.0": 59
+  },
+  "require_fields": [
+    "item_knocked",
+    "destiny_bond",
+    "effect"
+  ]
+}

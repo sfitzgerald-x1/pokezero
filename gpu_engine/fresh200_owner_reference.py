@@ -49,8 +49,9 @@ def compile_catalog(config, belief_source, dex):
     from pokezero.live_protocol_actor import ActorContract
     from . import public_belief, v4_encoder
     contract = ActorContract.champion()
+    from .public_moves import checkout_simulator_revision
     return v4_encoder.compile_encoder(public_belief.compile_source(belief_source), dex,
-        config.category_vocab, checkpoint_sha256=contract.checkpoint_sha256,
+        config.category_vocab, simulator_revision=checkout_simulator_revision(config.showdown_root),checkpoint_sha256=contract.checkpoint_sha256,
         feature_masks=contract.encoder_masks())
 
 

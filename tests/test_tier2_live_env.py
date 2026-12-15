@@ -378,7 +378,7 @@ class CbBitFixtureGameTest(unittest.TestCase):
                 player_id="p1",
                 configured_showdown_slot="p1",
                 format_id="gen3randombattle",
-                set_source=source,
+                set_source=source, simulator_revision=None,
             )
             wired = dc_replace(
                 state, transition_tokens=apply_residuals(state.transition_tokens, inference)

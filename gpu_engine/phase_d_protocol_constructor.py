@@ -178,7 +178,8 @@ class ProtocolConstructor:
                     defer_sleep=True,protocol_facts=facts,lines=lines,bind_joint_root=joint_plan is not None)
                 if detached.source_binding_sha256!=self.source.binding_sha256:
                     raise worlds.Refusal('SAME_PUBLIC_ROOT_SOURCE_BINDING_REQUIRED')
-                detached=protocol._carried_root(public,detached,lines,self.metadata)
+                from pokezero.own_moves import pressure_species
+                detached=protocol._carried_root(public,detached,lines,self.metadata,pressure_species=pressure_species(self.source.original))
                 if narrowing:
                     from .set_posterior_features import compile_inputs,attach_root
                     feature_inputs=compile_inputs(joint_plan.feature_payload,self.catalog,adapter.state,
@@ -329,8 +330,19 @@ def vocabulary_from_document(document,contract):
     return vocab
 
 
+class ChampionShowdownRequired(ValueError):
+    """load_inputs' checkout is not the clean champion Showdown (ActorContract.champion().showdown_revision, f76228a1).
+
+    An INTENTIONAL April-only refusal, kept as it is: load_inputs serves the April-trained champion's pinned catalog, so it
+    compiles that catalog at the champion's revision and refuses every other checkout, December's included. The catalog it
+    compiles is April's, and the route's device tables refuse an April catalog by name in turn (engine_device_belief.compile_tables,
+    through constructor_worlds.carry_tables: public_moves.SimulatorRevisionMismatch), so at this revision the route admits
+    neither world. Relaxing either check would replay one revision's lines with the other's rules."""
+
+
 def load_inputs(args):
-    """Same pinned static catalog/source/config for host coverage and GPU search."""
+    """Same pinned static catalog/source/config for host coverage and GPU search. Refuses, by name, a checkout that is not the
+    clean champion Showdown (ChampionShowdownRequired: an intentional April-only refusal)."""
     # Search-side set-table pins: load_inputs serves the default only; load_inputs_separated serves another pin's worlds.
     name=getattr(args,'search_tables',None)
     if name not in (None,'pinned') or getattr(args,'search_tables_root',None) is not None:
@@ -345,7 +357,7 @@ def load_inputs(args):
     from gpu_engine import public_belief,v4_encoder,device_public_worlds
     contract=ActorContract.champion();revision=subprocess.check_output(['git','-C',args.showdown_root,'rev-parse','HEAD'],text=True).strip()
     dirty=subprocess.check_output(['git','-C',args.showdown_root,'status','--porcelain','--untracked-files=no'],text=True)
-    if revision!=contract.showdown_revision or dirty:raise ValueError('original clean pinned Showdown required')
+    if revision!=contract.showdown_revision or dirty:raise ChampionShowdownRequired('original clean pinned Showdown required')
     vocab=vocabulary_from_document(read_bound(args.vocabulary,args.expected_vocabulary_sha256),contract)
     metadata=read_bound(args.metadata,args.expected_metadata_sha256)
     source=load_gen3_randbat_source_cached(args.showdown_root)
@@ -357,7 +369,7 @@ def load_inputs(args):
         encoder_masks['set_posterior_law']=posterior_law_flag.check(law,context='protocol constructor')
     if getattr(args,'self_moves',False)is True:encoder_masks['self_moves']=True   # the served archive's self_moves: B2 encodes own moves/PP
     catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),load_showdown_dex_cached(args.showdown_root),
-        vocab,checkpoint_sha256=contract.checkpoint_sha256,feature_masks=encoder_masks)
+        vocab,simulator_revision=revision,checkpoint_sha256=contract.checkpoint_sha256,feature_masks=encoder_masks)
     bound=device_public_worlds.compile_source(source,metadata,expected_source_hash=contract.belief_set_source_hash,
         expected_source_rows_sha256=v5_contract.source_variant_census(source)['source_rows_sha256'])
     masks=contract.encoder_masks();masks['opponent_tendency_stats_block']=masks.pop('stats_block')

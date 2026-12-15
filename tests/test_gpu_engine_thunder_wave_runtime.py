@@ -20,6 +20,7 @@ from gpu_engine import engine_lifecycle_callbacks as life,engine_status_callback
 from gpu_engine import public_belief,source_provenance,transition,v4_encoder,mechanics as m
 import test_gpu_engine_engine_weather_public as fixture
 import gpu_engine_eager_witness as eager
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 class ThunderWaveRuntimeTests(unittest.TestCase):
@@ -41,7 +42,7 @@ class ThunderWaveRuntimeTests(unittest.TestCase):
         src=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-thunder-wave-fixture'),variants)
         labels=set(cls.base.catalog.vocabulary.tokens)|{'move:thunderwave','belief:possible_move:thunderwave','move_effect:par'}
         cls.catalog=v4_encoder.compile_encoder(public_belief.compile_source(src),dex,CategoryVocabulary(tuple(sorted(labels))),
-            checkpoint_sha256='a'*64,feature_masks=cls.base.catalog.masks.__dict__)
+            checkpoint_sha256='a'*64,feature_masks=cls.base.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.table=transition.tables_from_metadata(cls.metadata)
         cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=dex,
             exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))

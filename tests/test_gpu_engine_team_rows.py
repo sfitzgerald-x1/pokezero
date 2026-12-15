@@ -7,22 +7,22 @@ import shutil
 import subprocess
 import unittest
 
-from _showdown_root import requires_showdown, showdown_root
+from _showdown_root import engine_showdown_root
 
 ROOT = Path(__file__).resolve().parents[1]
 NODE = os.environ.get('NODE') or shutil.which('node')
-LABEL = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
+LABEL = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
 # The fixed 200-pair fidelity roster (fidelity.FIRST_GAME=50200) starts at pool seed 650100400.
 SEED, COUNT = 650100400, 400
 
 
-@requires_showdown()
 @unittest.skipUnless(NODE, 'requires node')
 class TeamRowsTests(unittest.TestCase):
     def test_team_lines_are_byte_identical_to_generate_teams(self):
-        original = subprocess.check_output([NODE, str(ROOT / 'gpu_engine/generate_teams.cjs'), str(showdown_root()),
+        root = engine_showdown_root()
+        original = subprocess.check_output([NODE, str(ROOT / 'gpu_engine/generate_teams.cjs'), str(root),
                                             str(COUNT), str(SEED), LABEL], text=True).splitlines()
-        factored = subprocess.check_output([NODE, str(ROOT / 'gpu_engine/team_rows.cjs'), str(showdown_root()),
+        factored = subprocess.check_output([NODE, str(ROOT / 'gpu_engine/team_rows.cjs'), str(root),
                                             str(COUNT), str(SEED)], text=True).splitlines()
         header, vocabulary = json.loads(original[0]), json.loads(factored[0])
         self.assertEqual(vocabulary, dict(kind='vocabulary', vocabulary=header['vocabulary']))

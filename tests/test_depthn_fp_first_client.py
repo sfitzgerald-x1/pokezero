@@ -540,6 +540,7 @@ json.dump(out, sys.stdout)
     async def test_full_panel_reaches_terminal_after_a_local_projection_failure(self):
         # Three rounds through run_panel, the normal FP game loop, real acknowledgements
         # and terminal publication. Only the model, external processes and socket I/O are inert.
+        from _showdown_root import APRIL_SHOWDOWN_REVISION, revision_showdown_root
         arm = "S+M+T"
         config = bridge.ControlledFoulPlayConfig(
             checkpoint=Path("fixture"), showdown_root=Path("."), fp_first_arm=arm, encoder_kind="jax-owning",
@@ -586,7 +587,8 @@ json.dump(out, sys.stdout)
         client._exchange = exchange
         memory = NS(start=AsyncMock(), close=AsyncMock(), send=submit, next_event=AsyncMock(side_effect=lambda: events.pop(0)))
         process = NS(stdout=None, stderr=None, returncode=None, wait=asyncio.Event().wait)
-        with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+        with tempfile.TemporaryDirectory() as directory, revision_showdown_root(APRIL_SHOWDOWN_REVISION) as showdown_root, ExitStack() as stack:
+            config = replace(config, showdown_root=showdown_root)
             path = Path(directory) / "decisions.jsonl"
             factory = fixture_factory(self.search, client, arm, path, "p1", [])
             for module, name, value in [

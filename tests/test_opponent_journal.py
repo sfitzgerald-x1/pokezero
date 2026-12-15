@@ -783,13 +783,17 @@ class OpponentJournalWiringTest(unittest.TestCase):
         async def notify(**_kwargs) -> None:
             return None
 
+        from dataclasses import replace as dc_replace
+        from _showdown_root import APRIL_SHOWDOWN_REVISION, revision_showdown_root
+
         with (
+            revision_showdown_root(APRIL_SHOWDOWN_REVISION) as showdown_root,
             patch("pokezero.foulplay_bridge._handle_decision_boundary", side_effect=boundary),
             patch("pokezero.foulplay_bridge._notify_foulplay_terminal", side_effect=notify),
         ):
             return asyncio.run(
                 _run_single_game(
-                    config=config,
+                    config=dc_replace(config, showdown_root=showdown_root),
                     bridge=Bridge(),  # type: ignore[arg-type]
                     server=Server(),  # type: ignore[arg-type]
                     policy=policy,

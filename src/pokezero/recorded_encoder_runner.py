@@ -86,6 +86,13 @@ class JaxRecordedAdapter:
         # set_posterior_law: the host fold's prior (None: the hash-pinned K1 prior of the catalog's bound source; a dict of
         # source-order Fractions only for a literal test source K1 does not cover).
         self.law_prior=law_prior
+        # The revision of the simulator that wrote the folded lines; the law fold's belief ledger replays its rules.
+        # Authenticate the whole catalog and require every rule alias to hold one interned record, never a caller's
+        # argument, so the host law fold and the device fold cannot replay different worlds.
+        rules=v4_encoder.catalog_rules(catalog)
+        self._admitted_rules=rules
+        self._bound_catalog=catalog
+        self.simulator_revision=rules.revision
         self._law_log=[];self._law_requests=[];self._law_folds={};self.last_law_inputs=None;self.last_law_fold=None;self.last_law_state=None
         self.model=model;self.torch=torch_module;self.registered={}
         if owner_side is not None and (type(owner_side) is not int or owner_side not in (0,1)):
@@ -108,6 +115,24 @@ class JaxRecordedAdapter:
             # is off or the functions predate it).
             self.law_encode_step=getattr(compiled_functions,'law_encode_step',None)
 
+    def _check_catalog_rules(self):
+        if self.catalog is not self._bound_catalog:
+            raise ValueError('recorded encoder catalog identity drift')
+        if not getattr(self,'_catalog_checked',False):
+            rules=self.encoder.catalog_rules(self.catalog)
+        else:
+            from gpu_engine import replay_rules_device
+            replay_rules_device._not_tracing()
+            paths=replay_rules_device.rule_paths(self.encoder.Catalog)
+            rules=replay_rules_device.require_compiled(replay_rules_device._resolve(self.catalog,paths[0]))
+            replay_rules_device._require_aliases(self.catalog,paths,rules)
+            if self.catalog.self_moves is not None and self.catalog.self_moves.moves.device.rules is not rules:
+                raise replay_rules_device.ReplayRuleError(
+                    'catalog alias self_moves.moves.device.rules does not hold the admitted rules')
+        if rules is not self._admitted_rules or self.simulator_revision != rules.revision:
+            raise ValueError('recorded encoder catalog replay-rule drift')
+        return rules
+
     def _check_compiled_functions(self):
         if self.compiled_functions is not None:
             if not getattr(self,'_catalog_checked',False):self.compiled_functions.require_catalog(self.catalog)
@@ -121,13 +146,14 @@ class JaxRecordedAdapter:
         """A block (one live request) in which the compiled catalog's full structure walk runs once, here on entry, instead of on
         every reset/feed/encode inside it; the function-binding identity check still runs on every call. Outside it, every
         call checks in full as before."""
-        self._check_compiled_functions();self._catalog_checked=True
+        self._check_compiled_functions();self._check_catalog_rules();self._catalog_checked=True
         try:yield self
         finally:self._catalog_checked=False
 
     def reset(self,*,stream_id,battle_id):
         from gpu_engine import public_wire
         self._check_compiled_functions()
+        self._check_catalog_rules()
         if (type(stream_id) is not int or not 0<stream_id<2**31 or stream_id in self.registered
                 or not isinstance(battle_id,str) or not battle_id.strip() or battle_id in self.registered.values()):
             raise ValueError('fresh unique stream/battle registration required')
@@ -135,8 +161,10 @@ class JaxRecordedAdapter:
         # V2 self_moves: the owner's protocol history (fed lines plus the requests it encodes, in order) and an explicit
         # override a caller sets for one block (literal_history); both read only under masks.self_moves.
         self._own_log=[];self._own_requests=[];self.own_lines=None
-        from .own_moves import OwnMoveHistory
-        self._move_history=OwnMoveHistory() if getattr(self.catalog,'self_moves',None) is not None else None
+        from .own_moves import OwnMoveHistory, pressure_species
+        self._move_history=(OwnMoveHistory(simulator_revision=self.simulator_revision,
+                                           pressure_species=pressure_species(self.catalog.source))
+                            if getattr(self.catalog,'self_moves',None) is not None else None)
         self._root_set_posterior=None
         # Workstream P's set_posterior_law: the owner's history for the host fold (fed lines plus encoded requests).
         self._law_log=[];self._law_requests=[];self._law_folds={};self.last_law_inputs=None;self.last_law_fold=None;self.last_law_state=None
@@ -147,6 +175,7 @@ class JaxRecordedAdapter:
     def feed(self,lines):
         from gpu_engine import public_inputs,public_wire
         self._check_compiled_functions()
+        self._check_catalog_rules()
         if not isinstance(lines,tuple) or any(not isinstance(line,str) or line.startswith('|request|') for line in lines):
             raise ValueError('non-request source delta required')
         host=self.host;projections=[]
@@ -205,7 +234,8 @@ class JaxRecordedAdapter:
                 refuse_prior_override(name,context='recorded encoder host fold')
             prior=self.law_prior if self.law_prior is not None else _k1_prior(source)
             fold=HostFold(source=source,dex=self.catalog.dex,prior=prior,
-                owner=('p1','p2')[owner_side],law=self.catalog.masks.set_posterior_law)
+                owner=('p1','p2')[owner_side],law=self.catalog.masks.set_posterior_law,
+                simulator_revision=self.simulator_revision)
             if not fresh:self._law_folds[owner_side]=fold
         return fold
 
@@ -217,6 +247,7 @@ class JaxRecordedAdapter:
 
     def encode(self,request,*,owner_side,set_posterior_payload=None,game_sha256=None):
         self._check_compiled_functions()
+        self._check_catalog_rules()
         if getattr(getattr(self,'host',None),'deferred_activation',None) is not None:
             # A held line must be completed by its very next public line, never by a decision.
             raise ValueError('public wire holds an incomplete Destiny Bond sequence at a decision boundary')

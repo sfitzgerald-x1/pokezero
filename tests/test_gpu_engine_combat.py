@@ -8,7 +8,7 @@ import subprocess
 import unittest
 
 NODE = os.environ.get("NODE") or shutil.which("node")
-SHOWDOWN = os.environ.get("POKEZERO_SHOWDOWN_ROOT")
+from _showdown_root import engine_showdown_root_str
 
 
 @unittest.skipUnless(importlib.util.find_spec("jax"),"requires isolated spike JAX")
@@ -146,10 +146,10 @@ class CombatTests(unittest.TestCase):
         self.assertTrue(bool(j.array_equal(small,self.tr.action_mask(s,self.table)[:2])))
         for a,b in zip(s,result.state): self.assertTrue(bool(j.array_equal(a[2:],b[2:])))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,"requires pinned Showdown and Node")
+    @unittest.skipUnless(NODE,"requires pinned Showdown and Node")
     def test_pinned_gen3_combat_and_trap_events(self):
         result = subprocess.run([NODE,str(Path(__file__).with_name("gpu_combat_oracle.cjs")),
-            str(Path(SHOWDOWN).resolve())],text=True,capture_output=True)
+            engine_showdown_root_str()],text=True,capture_output=True)
         self.assertEqual(result.returncode,0,result.stderr)
         doc = json.loads(result.stdout)
         self.assertEqual(doc["guts"],{"attack":154,"confusion":53})
