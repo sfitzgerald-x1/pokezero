@@ -504,7 +504,9 @@ class LocalReplayTruantBindingTests(unittest.TestCase):
 
         row = cls._scenario()
         teams = {}
+        authored = {}
         for slot, team in zip(('p1', 'p2'), row['teams']):
+            authored[slot] = tuple(m['species'] for m in team)
             mons = tuple(
                 FixturePokemon(
                     species=m['species'],
@@ -516,26 +518,34 @@ class LocalReplayTruantBindingTests(unittest.TestCase):
                 for m in team
             )
             teams[slot] = pack_team(mons)
-        return BattleStartOverride(format_id='gen3customgame', player_teams=teams), row['script']
+        return BattleStartOverride(format_id='gen3customgame', player_teams=teams), row['script'], authored
 
     @staticmethod
-    def _action_for_choice(env, player, choice):
+    def _action_for_choice(env, player, choice, authored):
         from pokezero.showdown import showdown_choice_for_action
 
         state = env._state_for_player(player)
+        live_choice = choice
+        if choice.startswith('switch '):
+            # Scenarios name party members by original authored 1-based position (see truant_two_state_witness.cjs).
+            target_species = authored[player][int(choice.split()[1]) - 1]
+            live_slot = next(
+                i + 1 for i, mon in enumerate(state.self_team) if mon.species == target_species
+            )
+            live_choice = f'switch {live_slot}'
         for idx, legal in enumerate(state.legal_action_mask):
-            if legal and showdown_choice_for_action(state, idx) == choice:
+            if legal and showdown_choice_for_action(state, idx) == live_choice:
                 return idx
-        raise AssertionError(f'choice {choice!r} not legal for {player}')
+        raise AssertionError(f'choice {live_choice!r} (authored {choice!r}) not legal for {player}')
 
     @classmethod
-    def _step_pair(cls, env, pair):
+    def _step_pair(cls, env, pair, authored):
         actions = {}
         requested = env.requested_players()
         for slot, choice in zip(('p1', 'p2'), pair):
             if choice:
                 assert slot in requested, f'{slot} expected to be requested before {choice!r} (got {requested})'
-                actions[slot] = cls._action_for_choice(env, slot, choice)
+                actions[slot] = cls._action_for_choice(env, slot, choice, authored)
         return env.step(actions)
 
     def _assert_turn4_boundary(self, env, revision, override, dex):
@@ -569,7 +579,7 @@ class LocalReplayTruantBindingTests(unittest.TestCase):
         from pokezero.dex import load_showdown_dex_cached
         from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv
 
-        override, script = self._override()
+        override, script, authored = self._override()
         for revision in REVISIONS:
             root = _root(revision)
             dex = load_showdown_dex_cached(root)
@@ -581,10 +591,10 @@ class LocalReplayTruantBindingTests(unittest.TestCase):
                     env.reset_with_start_override(seed=17 + run_index, start_override=override)
                     self.assertEqual(env._parser.simulator_revision, revision)
                     for step_idx in range(4):
-                        self._step_pair(env, script[step_idx])
+                        self._step_pair(env, script[step_idx], authored)
                     self._assert_turn4_boundary(env, revision, override, dex)
                     before = len(env.protocol_lines)
-                    self._step_pair(env, script[4])
+                    self._step_pair(env, script[4], authored)
                     turn4_lines = env.protocol_lines[before:]
                     loafed = any(
                         line.startswith('|cant|p1a: Gardevoir|') and 'ability: Truant' in line
@@ -605,7 +615,7 @@ class LocalReplayTruantBindingTests(unittest.TestCase):
         from pokezero.dex import load_showdown_dex_cached
         from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv
 
-        override, script = self._override()
+        override, script, authored = self._override()
         for revision in REVISIONS:
             root = _root(revision)
             dex = load_showdown_dex_cached(root)
@@ -617,7 +627,7 @@ class LocalReplayTruantBindingTests(unittest.TestCase):
             ):
                 source.reset_with_start_override(seed=29, start_override=override)
                 for step_idx in range(3):
-                    self._step_pair(source, script[step_idx])
+                    self._step_pair(source, script[step_idx], authored)
                 # Snapshot right at turn 3, after Gardevoir's post-upkeep Trace copy.
                 turn3_snapshot = source.snapshot()
                 self.assertEqual(turn3_snapshot.replay.simulator_revision, revision)
@@ -626,28 +636,34 @@ class LocalReplayTruantBindingTests(unittest.TestCase):
                 else:
                     self.assertNotIn('p1', turn3_snapshot.replay.truant_unsynced)
 
-                restored.restore_snapshot(turn3_snapshot)
+                restored.reset_with_start_override(seed=99, start_override=override)
+                restored.restore(turn3_snapshot)
                 self.assertEqual(restored._parser.simulator_revision, revision)
-                self._step_pair(restored, script[3])
+                self._step_pair(restored, script[3], authored)
                 self._assert_turn4_boundary(restored, revision, override, dex)
 
                 # Turn-4 snapshot restoration also preserves the bound revision and phase.
                 turn4_snapshot = restored.snapshot()
                 with LocalShowdownEnv(config) as restored_turn4:
-                    restored_turn4.restore_snapshot(turn4_snapshot)
+                    restored_turn4.reset_with_start_override(seed=101, start_override=override)
+                    restored_turn4.restore(turn4_snapshot)
                     self._assert_turn4_boundary(restored_turn4, revision, override, dex)
 
     def test_synthetic_scenario_parser_binds_env_revision(self):
+        from pokezero.dex import load_showdown_dex_cached
         from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv
 
-        override, _ = self._override()
+        override, script, authored = self._override()
         for revision in REVISIONS:
             root = _root(revision)
+            dex = load_showdown_dex_cached(root)
             config = LocalShowdownConfig(showdown_root=root, set_belief_source=False)
             with self.subTest(revision=revision[:8]), LocalShowdownEnv(config) as env:
                 env.reset_with_start_override(seed=41, start_override=override)
                 initial = env.snapshot().bridge_snapshot['battle']
                 scenario_state = {
+                    'turn': 1,
+                    'field': {'weather': 'sandstorm', 'turnsRemaining': 5, 'permanent': False},
                     'sides': {
                         side_id: {
                             'activeSlot': 0,
@@ -661,18 +677,14 @@ class LocalReplayTruantBindingTests(unittest.TestCase):
                             ],
                         }
                         for side_index, side_id in enumerate(('p1', 'p2'))
-                    }
+                    },
                 }
                 env.materialize_scenario_state(scenario_state=scenario_state)
                 self.assertEqual(env._parser.simulator_revision, revision)
-                # Replay the simulator-recorded repeat-Trace sequence through the scenario-materialized parser.
-                run = witness(revision)['truant_repeat_residual_faint']
-                env._parser.feed(run['spectator'][:run['boundaries'][4]['lines']])
-                phase = env._parser.snapshot().truant_phase.get('p1')
-                if revision == DECEMBER:
-                    self.assertIsNone(phase)
-                else:
-                    self.assertIs(phase, True)
+                # Step the repeat-Trace sequence live through the scenario-materialized parser.
+                for step_idx in range(4):
+                    self._step_pair(env, script[step_idx], authored)
+                self._assert_turn4_boundary(env, revision, override, dex)
 
 
 @_skip_without_checkouts()
