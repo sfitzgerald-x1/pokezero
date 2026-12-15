@@ -212,6 +212,8 @@ def test_evaluation_draw_uses_exact_engine_key_and_masked_law():
 def test_control_reloads_final_actor_with_the_same_policy(monkeypatch, tmp_path):
     pytest.importorskip("jax")
     pytest.importorskip("torch")
+    from types import MappingProxyType
+    from gpu_engine import v5_model
     from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
     from pokezero import mechanics_revision, set_source, v5_training
     from pokezero.s0_transfer_control import shadow, write_actor
@@ -220,6 +222,13 @@ def test_control_reloads_final_actor_with_the_same_policy(monkeypatch, tmp_path)
     from pokezero.v5_model import V5ModelConfig
     from test_v5_contract import vocabulary
 
+    labels = vocabulary()
+    record_lin = set_source.LINEAGES["sets-24c80eef"]._replace(
+        category_vocabulary_binding="b" * 64,
+        category_vocab_size=128,
+        label_vocabulary_sha256=labels.sha256,
+    )
+    monkeypatch.setattr(set_source, "LINEAGES", MappingProxyType({"sets-24c80eef": record_lin}))
     original_metadata = v5_training._metadata
 
     def declared_metadata(runtime):
@@ -228,8 +237,18 @@ def test_control_reloads_final_actor_with_the_same_policy(monkeypatch, tmp_path)
         mechanics_revision.write_declaration(doc, ENGINE_MECHANICS_REVISION)
         return doc
 
+    original_export = v5_model.export
+
+    def declared_export(*args, **kwargs):
+        kwargs.setdefault("expected_set_source", "sets-24c80eef")
+        kwargs.setdefault("expected_mechanics_revision", ENGINE_MECHANICS_REVISION)
+        if kwargs.get("expected_set_posterior_law", v5_model.UNSTATED) is v5_model.UNSTATED:
+            kwargs["expected_set_posterior_law"] = None
+        return original_export(*args, **kwargs)
+
     monkeypatch.setattr(v5_training, "_metadata", declared_metadata)
-    model = V5ModelConfig(128, "b"*64, vocabulary(), width=8, layers=1, attention_heads=2,
+    monkeypatch.setattr(v5_model, "export", declared_export)
+    model = V5ModelConfig(128, "b"*64, labels, width=8, layers=1, attention_heads=2,
                           expert_width=8, value_hidden=(8, 8), value_bins=5)
     initial = v5_training.create(model, V5LossConfig(), v5_training.TrainConfig(71), enable_v5=True)
     baseline = write_actor(tmp_path / "B", initial)

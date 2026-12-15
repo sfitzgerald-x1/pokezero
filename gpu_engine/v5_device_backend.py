@@ -36,21 +36,10 @@ class Prepared:
 
 def prepare(catalog,source,pool,*,source_commit,mechanics_revision=None):
     """Compile static device tables once from the same original public source."""
-    from .mechanics_guard import (_register_admitted_prepared, compile_admitted_tables,
-        refuse_regression_fixture_world)
-    refuse_regression_fixture_world(catalog, source, pool, mechanics_revision, context='v5_device_backend.prepare')
-    receipt=source_provenance._pool(pool,rehash=True);metadata=pool.metadata()
-    if catalog.source.source_hash!=source.metadata.source_hash:raise ValueError('same original public source required')
-    engine_tables,observation_tables=compile_admitted_tables(
-        metadata,catalog,source=source,declared=mechanics_revision,context='v5_device_backend.prepare')
-    binding=dict(source_commit=source_commit,public_source_sha256=source.metadata.source_hash,
-        pool_metadata_sha256=hashlib.sha256(json.dumps(metadata,sort_keys=True,separators=(',',':')).encode()).hexdigest())
-    from pokezero.v5_phasec import category_binding
-    prepared=Prepared(catalog,source,engine_tables,observation_tables,
-        receipt['pool_sha256'],json.dumps(metadata,sort_keys=True),json.dumps(binding,sort_keys=True,separators=(',',':')),
-        category_binding(catalog.vocabulary),catalog.vocabulary.size)
-    return _register_admitted_prepared(prepared,metadata=metadata,declared=mechanics_revision,
-        context='v5_device_backend.prepare')
+    from .mechanics_guard import build_admitted_prepared
+    return build_admitted_prepared(
+        catalog, source, pool, source_commit=source_commit,
+        mechanics_revision=mechanics_revision, context='v5_device_backend.prepare')
 
 
 class RuntimeBackend:
@@ -142,6 +131,8 @@ class RuntimeBackend:
                 expected_label_vocabulary_sha256=plan.model.label_vocabulary.sha256,enable_v5=True,
                 expected_set_source=getattr(plan,'set_source',None),
                 expected_mechanics_revision=getattr(plan,'mechanics_revision',None),
+                expected_set_posterior_law=getattr(plan,'set_posterior_law',None),
+                expected_v5_calc_sha256=getattr(plan,'v5_calc_sha256',None),
                 context='v5_device_backend.RuntimeBackend._actor')
             if config!=plan.model:raise ValueError('loaded original actor configuration differs')
             # V2 self_moves: the archive's declaration against the plan's (private_self_moves.check_run_actor).

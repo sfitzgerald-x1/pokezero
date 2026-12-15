@@ -88,9 +88,13 @@ class Actor:
 _ACTORS = weakref.WeakKeyDictionary()
 
 
+_LAW_UNSET = object()
+
+
 def load_actor(prepared, archive, *, expected_archive_sha256, expected_checkpoint_sha256,
         expected_category_vocabulary_sha256, expected_label_vocabulary_sha256,
-        compute_dtype='float32', enable_v5=False, expected_set_source=None):
+        compute_dtype='float32', enable_v5=False, expected_set_source=None,
+        expected_set_posterior_law=_LAW_UNSET, expected_v5_calc_sha256=None):
     from .mechanics_guard import (load_engine_v5_model, refuse_regression_fixture_world,
         require_engine_belief_source)
     from .mechanics_pin import ENGINE_MECHANICS_REVISION
@@ -100,12 +104,16 @@ def load_actor(prepared, archive, *, expected_archive_sha256, expected_checkpoin
     r = driver._checked(prepared); driver._checked_witness(r)
     if expected_set_source is None:
         expected_set_source, _ = require_engine_belief_source(r['catalog'].source, context='v5_collection.load_actor')
+    if expected_set_posterior_law is _LAW_UNSET:
+        expected_set_posterior_law = getattr(r['catalog'].masks, 'set_posterior_law', None)
     params, config, metadata = load_engine_v5_model(archive, enable_v5=True,
         expected_archive_sha256=expected_archive_sha256, expected_checkpoint_sha256=expected_checkpoint_sha256,
         expected_category_vocabulary_sha256=expected_category_vocabulary_sha256,
         expected_label_vocabulary_sha256=expected_label_vocabulary_sha256,
         expected_set_source=expected_set_source,
         expected_mechanics_revision=ENGINE_MECHANICS_REVISION,
+        expected_set_posterior_law=expected_set_posterior_law,
+        expected_v5_calc_sha256=expected_v5_calc_sha256,
         context='v5_collection.load_actor')
     # V2 self_moves: the archive's declaration (absent = off) must be the driver catalog's.
     from pokezero.checkpoint_self_moves import archive_self_moves

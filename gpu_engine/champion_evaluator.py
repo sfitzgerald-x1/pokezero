@@ -301,7 +301,8 @@ class V2ArchiveEvaluator:
 
 
 def load_v2(path, *, expected_archive_sha256, expected_checkpoint_sha256, expected_category_vocabulary_sha256,
-            expected_label_vocabulary_sha256, precision='bfloat16', search_calc13=False, expected_set_source=None):
+            expected_label_vocabulary_sha256, precision='bfloat16', search_calc13=False, expected_set_source=None,
+            expected_set_posterior_law=None, expected_v5_calc_sha256=None):
     """v5_model.load of a committed V2 actor archive (every binding explicit) as a V2ArchiveEvaluator. v5_model.load also checks
     the archive's own declarations for internal consistency (the law key with its hash, the calculator's layer against its
     tables); what the server serves is check_v2_declarations'."""
@@ -313,6 +314,7 @@ def load_v2(path, *, expected_archive_sha256, expected_checkpoint_sha256, expect
         expected_checkpoint_sha256=expected_checkpoint_sha256, expected_category_vocabulary_sha256=expected_category_vocabulary_sha256,
         expected_label_vocabulary_sha256=expected_label_vocabulary_sha256, enable_v5=True,
         expected_set_source=expected_set_source, expected_mechanics_revision=ENGINE_MECHANICS_REVISION,
+        expected_set_posterior_law=expected_set_posterior_law, expected_v5_calc_sha256=expected_v5_calc_sha256,
         context='champion_evaluator.load_v2')
     return V2ArchiveEvaluator(params, config, meta, precision, search_calc13=search_calc13)
 
@@ -504,11 +506,16 @@ def load_v2_from_arguments(args, catalog):
     if expected_set_source is None and hasattr(getattr(catalog, 'source', None), 'source_hash'):
         expected_set_source = declared_source.name_of_source_hash(catalog.source.source_hash)
     k1 = read_k1(args.v5_calc_k1, args.v5_calc_k1_sha256) if getattr(args, 'v5_calc_k1', None) else None
+    expected_law = getattr(args, 'set_posterior_law', None)
+    expected_calc_sha = getattr(args, 'v5_calc_sha256', None)
+    if expected_calc_sha is None and k1 is not None:
+        expected_calc_sha = k1.get('sha256')
     evaluator = load_v2(args.v2_archive, expected_archive_sha256=args.v2_archive_sha256, expected_checkpoint_sha256=args.v2_checkpoint_sha256,
         expected_category_vocabulary_sha256=category_binding(catalog.vocabulary),
         expected_label_vocabulary_sha256=args.v2_label_vocabulary_sha256, precision=PRECISIONS[args.v2_precision or 'bf16'],
-        search_calc13=getattr(args, 'v2_search_calc13', False), expected_set_source=expected_set_source)
-    check_v2_declarations(evaluator, catalog, set_posterior_law=getattr(args, 'set_posterior_law', None), k1=k1)
+        search_calc13=getattr(args, 'v2_search_calc13', False), expected_set_source=expected_set_source,
+        expected_set_posterior_law=expected_law, expected_v5_calc_sha256=expected_calc_sha)
+    check_v2_declarations(evaluator, catalog, set_posterior_law=expected_law, k1=k1)
     check_v2_self_moves(evaluator, catalog, bool(getattr(args, 'self_moves', False)))
     check_v2_binding(evaluator, catalog)
     return evaluator

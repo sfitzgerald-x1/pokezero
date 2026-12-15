@@ -40,9 +40,11 @@ def _december_meta(**extra):
 
 
 def _admitted_prepared(*,source,metadata,pool_sha256,category_sha256='1'*64,category_size=16,
-  source_commit='a'*40,self_moves=False,belief=None,tag=1):
- source_hash=source.metadata.source_hash
- catalog=NS(source=NS(source_hash=source_hash),vocabulary=NS(size=category_size),masks=NS(self_moves=self_moves))
+  source_commit='a'*40,self_moves=False,belief=None,tag=1,compiled_source=None):
+ if compiled_source is None:
+  from test_engine_mechanics_guard import _real_december_sources
+  _,compiled_source=_real_december_sources()
+ catalog=NS(source=compiled_source,vocabulary=NS(size=category_size),masks=NS(self_moves=self_moves))
  pool=NS(metadata=lambda:dict(metadata))
  with (patch.object(b.source_provenance,'_pool',return_value={'pool_sha256':pool_sha256}),
        patch.object(b.transition,'tables_from_metadata',return_value=_InertEng(tag)),
@@ -58,8 +60,9 @@ def inputs():
   set_source='sets-24c80eef',mechanics_revision=ENGINE_MECHANICS_REVISION)
  metadata=_december_meta(source_commit_label=ENGINE_MECHANICS_REVISION,
   vocabulary={'moves':['_none','tackle','struggle'],'species':['_none','gardevoir','snorlax']})
- dec_hash=set_source.lineage('sets-24c80eef').source_hash
- prepared=_admitted_prepared(source=NS(metadata=NS(source_hash=dec_hash)),metadata=metadata,
+ from test_engine_mechanics_guard import _real_december_sources
+ raw_src,compiled_src=_real_december_sources()
+ prepared=_admitted_prepared(source=raw_src,compiled_source=compiled_src,metadata=metadata,
   pool_sha256=plan.pool_sha256,category_sha256='1'*64,category_size=16,source_commit='a'*40,tag=1)
  return plan,prepared,carry
 

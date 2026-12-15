@@ -144,6 +144,7 @@ def _candidate(request, vocab, metadata, compile_catalog, *, champion_tables=Non
     declaration = deferred.read_evaluation_declaration(request.run_directory, request.declaration_sha256)
     mechanics = require_metadata_engine_mechanics(declaration, context='v2_engine_eval_runner._candidate declaration')
     set_source = declared_source.read_declaration(declaration, context='candidate run')[0]
+    declared_law = law.read(declaration, context='candidate run')
     declared_model = V5ModelConfig.from_metadata(declaration['model'])
     candidate, model_config, actor = load_engine_v5_model(request.archive_path,
         expected_archive_sha256=request.snapshot.archive_sha256,
@@ -151,10 +152,11 @@ def _candidate(request, vocab, metadata, compile_catalog, *, champion_tables=Non
         expected_category_vocabulary_sha256=category_binding(vocab),
         expected_label_vocabulary_sha256=declared_model.label_vocabulary.sha256, enable_v5=True,
         expected_set_source=set_source, expected_mechanics_revision=mechanics,
+        expected_set_posterior_law=declared_law,
+        expected_v5_calc_sha256=declaration.get('v5_calc_sha256'),
         context='v2_engine_eval_runner._candidate')
     if model_config != declared_model or v5_run._sha(model_config.metadata()) != request.snapshot.model_sha256:
         raise ValueError('the candidate model differs from the committed milestone')
-    declared_law = law.read(declaration, context='candidate run')
     law.require_equal_declaration(law.read_declaration(actor, context='candidate archive'),
                                   law.run_declaration(declared_law, set_source), context='candidate archive')
     base_contract = ActorContract.for_set_source(set_source, mechanics)

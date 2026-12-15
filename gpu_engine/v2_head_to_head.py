@@ -59,7 +59,10 @@ def load_actor(plan, snapshot, root):
         expected_checkpoint_sha256=snapshot.checkpoint_sha256, expected_category_vocabulary_sha256=plan.model.category_vocabulary_sha256,
         expected_label_vocabulary_sha256=plan.model.label_vocabulary.sha256, enable_v5=True,
         expected_set_source=getattr(plan, 'set_source', None),
-        expected_mechanics_revision=mechanics, context='v2_head_to_head.load_actor')
+        expected_mechanics_revision=mechanics,
+        expected_set_posterior_law=getattr(plan, 'set_posterior_law', None),
+        expected_v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None),
+        context='v2_head_to_head.load_actor')
     if archive_self_moves(meta) != plan.self_moves:
         raise ValueError('actor archive self_moves differs from the evaluation plan')
     # The set-posterior law: one collector encodes both actors' observations with the plan's law, so each archive's

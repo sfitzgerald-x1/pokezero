@@ -69,12 +69,19 @@ def load_settings(runtime_path, expected_sha, *, dry_run, self_moves):
     return inputs, config
 
 
-def load_actor(actor, config, *, expected_set_source=None):
+_LAW_UNSET = object()
+
+
+def load_actor(actor, config, *, expected_set_source=None, expected_set_posterior_law=_LAW_UNSET, expected_v5_calc_sha256=None):
     from gpu_engine.mechanics_guard import load_engine_v5_model, refuse_regression_fixture_world
     from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
     refuse_regression_fixture_world(actor, config, context='s0_transfer_harness.load_actor')
     if expected_set_source is None and isinstance(actor, dict):
         expected_set_source = actor.get('set_source')
+    if expected_set_posterior_law is _LAW_UNSET:
+        expected_set_posterior_law = actor.get('set_posterior_law') if isinstance(actor, dict) else None
+    if expected_v5_calc_sha256 is None and isinstance(actor, dict):
+        expected_v5_calc_sha256 = actor.get('v5_calc_sha256')
     params, actual, metadata = load_engine_v5_model(
         actor["archive"], expected_archive_sha256=actor["archive_sha256"],
         expected_checkpoint_sha256=actor["checkpoint_sha256"], enable_v5=True,
@@ -82,6 +89,8 @@ def load_actor(actor, config, *, expected_set_source=None):
         expected_label_vocabulary_sha256=config.label_vocabulary.sha256,
         expected_set_source=expected_set_source,
         expected_mechanics_revision=ENGINE_MECHANICS_REVISION,
+        expected_set_posterior_law=expected_set_posterior_law,
+        expected_v5_calc_sha256=expected_v5_calc_sha256,
         context='s0_transfer_harness.load_actor',
     )
     if actual != config or metadata.get("self_moves", False) != actor["self_moves"]:

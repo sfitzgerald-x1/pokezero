@@ -157,13 +157,16 @@ def reconstruct(prepared,pool,gender,decl,batches,positions,index,directory,bank
     from gpu_engine import transition
     from gpu_engine.engine_request_source import _gender
     from gpu_engine.v5_device_rollout import RootContext
+    from pokezero.posterior_law_flag import read_declaration as read_law_declaration
     expected_set_source = declared_source.read_declaration(decl, context='device bank')[0]
     if expected_set_source is None:
         expected_set_source = declared_source.name_of_source_hash(prepared.source.metadata.source_hash)
+    expected_law = read_law_declaration(decl, context='device bank')[0]
+    expected_v5_calc_sha256 = decl.get('v5_calc_sha256')
     params=[];config=None
     self_moves = decl.get('self_moves', False)
     for actor in decl['actors']:
-        p,c,meta=load_engine_v5_model(actor['archive']['path'],expected_archive_sha256=actor['archive']['sha256'],expected_checkpoint_sha256=actor['checkpoint_sha256'],expected_category_vocabulary_sha256=decl['category_vocabulary_sha256'],expected_label_vocabulary_sha256=label_vocabulary_sha256(decl['label_vocabulary']),enable_v5=True,expected_set_source=expected_set_source,expected_mechanics_revision=ENGINE_MECHANICS_REVISION,context='device_rollout_truth.reconstruct')
+        p,c,meta=load_engine_v5_model(actor['archive']['path'],expected_archive_sha256=actor['archive']['sha256'],expected_checkpoint_sha256=actor['checkpoint_sha256'],expected_category_vocabulary_sha256=decl['category_vocabulary_sha256'],expected_label_vocabulary_sha256=label_vocabulary_sha256(decl['label_vocabulary']),enable_v5=True,expected_set_source=expected_set_source,expected_mechanics_revision=ENGINE_MECHANICS_REVISION,expected_set_posterior_law=expected_law,expected_v5_calc_sha256=expected_v5_calc_sha256,context='device_rollout_truth.reconstruct')
         if meta.get('self_moves', False) is not self_moves:
             raise ValueError('original actor archive self_moves differs from the device-bank declaration')
         if config is not None and config!=c:raise ValueError('original actor geometry differs')

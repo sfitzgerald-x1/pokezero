@@ -21,6 +21,7 @@ from __future__ import annotations
 from collections import UserString, namedtuple
 from contextlib import contextmanager
 from dataclasses import replace
+import functools
 import hashlib
 import importlib
 import importlib.util
@@ -82,6 +83,21 @@ def _sets_only_contract() -> ActorContract:
 
 def _dec_source_hash() -> str:
     return ss.lineage(DEC_SOURCE).source_hash
+
+
+@functools.lru_cache(maxsize=1)
+def _real_december_sources():
+    """Load the real registered December Gen3RandbatSource and compile its real public_belief.SourceTables
+    from POKEZERO_ENGINE_SHOWDOWN_ROOT / POKEZERO_SEARCH_TABLES_ROOT_24C80EEF."""
+    root = os.environ.get('POKEZERO_ENGINE_SHOWDOWN_ROOT') or os.environ.get('POKEZERO_SEARCH_TABLES_ROOT_24C80EEF')
+    if not root or not Path(root).is_dir():
+        raise RuntimeError(
+            'POKEZERO_ENGINE_SHOWDOWN_ROOT (or POKEZERO_SEARCH_TABLES_ROOT_24C80EEF) is required to '
+            'authenticate real registered December belief sources')
+    from gpu_engine import public_belief
+    raw = ss.load_source(DEC_SOURCE, root)
+    compiled = public_belief.compile_source(raw)
+    return raw, compiled
 
 
 def _write_npz_archive(path: Path, metadata: dict) -> str:
@@ -162,22 +178,21 @@ def _minimal_v5_model_and_bindings():
 
 
 def _make_admitted_dec_prepared(tag: int = 100):
-    """Build a genuine, ordinarily admitted December Prepared using mocked low-level compilers."""
+    """Build a genuine, ordinarily admitted December Prepared over the real registered December belief source."""
     from gpu_engine import engine_device_observation, source_provenance, transition, v5_device_backend
-    dec_hash = _dec_source_hash()
+    raw_src, compiled_src = _real_december_sources()
     eng, obs = _dummy_tables(tag)
     meta = {'source_commit_label': DEC_REV, 'mechanics_revision': DEC_REV, 'tag': tag}
     pool = _dummy_dec_pool(meta)
-    source = NS(metadata=NS(source_hash=dec_hash))
     vocab = NS(tokens=('pad', 'a'), oov_buckets=1, aliases={}, size=2)
-    catalog = NS(source=NS(source_hash=dec_hash), vocabulary=vocab, masks=NS(self_moves=False))
+    catalog = NS(source=compiled_src, vocabulary=vocab, masks=NS(self_moves=False))
     with (mock.patch.object(source_provenance, '_pool', return_value={'pool_sha256': 'b' * 64}),
           mock.patch.object(transition, 'tables_from_metadata', return_value=eng),
           mock.patch.object(engine_device_observation, 'compile_tables', return_value=obs),
           mock.patch('pokezero.v5_phasec.category_binding', return_value='c' * 64)):
-        prepared = v5_device_backend.prepare(catalog, source, pool, source_commit='a' * 40,
+        prepared = v5_device_backend.prepare(catalog, raw_src, pool, source_commit='a' * 40,
                                              mechanics_revision=DEC_REV)
-    return prepared, pool, catalog, source, meta
+    return prepared, pool, catalog, raw_src, meta
 
 
 class GuardCoreAndRule9bTests(unittest.TestCase):
@@ -322,7 +337,8 @@ class GuardCoreAndRule9bTests(unittest.TestCase):
         dec_meta = {'source_commit_label': DEC_REV}
         ss.write_declaration(dec_meta, DEC_SOURCE)
         mr.write_declaration(dec_meta, DEC_REV)
-        dec_cat = NS(source=NS(source_hash=ss.lineage(DEC_SOURCE).source_hash))
+        _, compiled_src = _real_december_sources()
+        dec_cat = NS(source=compiled_src)
         with (mock.patch.object(transition, 'tables_from_metadata', return_value=_Eng(202)),
               mock.patch.object(engine_device_observation, 'compile_tables', return_value=_Obs(202))):
             admitted_eng, _ = compile_admitted_tables(dec_meta, dec_cat, declared=DEC_REV, context='f2-setup')
@@ -342,6 +358,72 @@ class GuardCoreAndRule9bTests(unittest.TestCase):
                       self.assertRaises(EngineMechanicsMismatch)):
                     compile_admitted_observation_tables(
                         dec_meta, bad_cat, engine_tables=admitted_eng, declared=DEC_REV, context='f2-obs')
+
+    def test_known_hash_wrong_content_refused_by_helper_and_both_builders(self):
+        """Item 2A: a registered source_hash copied onto different variant content, tampered compiled
+        device predicate arrays, or a mutated Gen3RandbatSource must be refused by
+        require_engine_belief_source and BOTH authorized builders (compile_admitted_tables and
+        compile_admitted_observation_tables)."""
+        from typing import NamedTuple
+        import jax.numpy as jnp
+        from gpu_engine import engine_device_observation, transition
+        from gpu_engine.mechanics_guard import (
+            compile_admitted_observation_tables,
+            compile_admitted_tables,
+            require_engine_belief_source,
+        )
+        from test_gpu_engine_v4_encoder import V4EncoderTests
+
+        class _Eng(NamedTuple):
+            tag: int
+
+        class _Obs(NamedTuple):
+            tag: int
+
+        raw_dec, compiled_dec = _real_december_sources()
+        dec_meta = {'source_commit_label': DEC_REV, 'pool_seed': 2026}
+        ss.write_declaration(dec_meta, DEC_SOURCE)
+        mr.write_declaration(dec_meta, DEC_REV)
+        good_cat = NS(source=compiled_dec)
+        with (mock.patch.object(transition, 'tables_from_metadata', return_value=_Eng(2026)),
+              mock.patch.object(engine_device_observation, 'compile_tables', return_value=_Obs(2026))):
+            admitted_eng, _ = compile_admitted_tables(dec_meta, good_cat, source=raw_dec, declared=DEC_REV, context='2a-ok')
+
+        V4EncoderTests.setUpClass()
+        relabelled_compiled = replace(V4EncoderTests().source, source_hash=compiled_dec.source_hash)
+        bad_preds = compiled_dec.device.predicates.at[1, 1, 0].set(compiled_dec.device.predicates[1, 1, 0] ^ jnp.uint32(1))
+        tampered_device_compiled = replace(compiled_dec, device=compiled_dec.device._replace(predicates=bad_preds))
+        duck_stub = NS(source_hash=compiled_dec.source_hash)
+
+        for label, bad_compiled in (
+            ('relabelled-authored-SourceTables', relabelled_compiled),
+            ('tampered-device-predicates', tampered_device_compiled),
+            ('duck-typed-stub', duck_stub),
+        ):
+            bad_cat = NS(source=bad_compiled)
+            with self.subTest(case=label):
+                with self.assertRaises(EngineMechanicsMismatch):
+                    require_engine_belief_source(bad_compiled, context='2a-helper')
+                with (mock.patch.object(transition, 'tables_from_metadata',
+                                        side_effect=AssertionError('must refuse before compiling')),
+                      self.assertRaises(EngineMechanicsMismatch)):
+                    compile_admitted_tables(dec_meta, bad_cat, declared=DEC_REV, context='2a-both')
+                with (mock.patch.object(engine_device_observation, 'compile_tables',
+                                        side_effect=AssertionError('must refuse before compiling')),
+                      self.assertRaises(EngineMechanicsMismatch)):
+                    compile_admitted_observation_tables(
+                        dec_meta, bad_cat, engine_tables=admitted_eng, declared=DEC_REV, context='2a-obs')
+
+        first_key = next(iter(raw_dec.universes))
+        altered_universes = {k: v for k, v in raw_dec.universes.items() if k != first_key}
+        mutated_raw = replace(raw_dec, universes=altered_universes)
+        self.assertEqual(mutated_raw.metadata.source_hash, raw_dec.metadata.source_hash)
+        with self.assertRaises(EngineMechanicsMismatch):
+            require_engine_belief_source(mutated_raw, context='2a-raw-helper')
+        with (mock.patch.object(transition, 'tables_from_metadata',
+                                side_effect=AssertionError('must refuse before compiling')),
+              self.assertRaises(EngineMechanicsMismatch)):
+            compile_admitted_tables(dec_meta, good_cat, source=mutated_raw, declared=DEC_REV, context='2a-raw-both')
 
     def test_placeholder_fixture_exact_type_refusal_before_revision_read(self):
         with _fake_fixture_module() as (RegressionFixtureWorld, RegressionPrepared):
@@ -596,7 +678,8 @@ class ArchiveAndPositiveAdmissionContainmentTests(unittest.TestCase):
         dec_meta = {'source_commit_label': DEC_REV, 'pool_seed': 303}
         ss.write_declaration(dec_meta, DEC_SOURCE)
         mr.write_declaration(dec_meta, DEC_REV)
-        dec_cat = NS(source=NS(source_hash=ss.lineage(DEC_SOURCE).source_hash))
+        _, compiled_src = _real_december_sources()
+        dec_cat = NS(source=compiled_src)
 
         scalar = np.array(7, dtype=np.int32)          # shape ()
         vec1 = np.array([7], dtype=np.int32)          # shape (1,)
@@ -646,7 +729,8 @@ class ArchiveAndPositiveAdmissionContainmentTests(unittest.TestCase):
         for m in (meta_a, meta_b):
             ss.write_declaration(m, DEC_SOURCE)
             mr.write_declaration(m, DEC_REV)
-        dec_cat = NS(source=NS(source_hash=ss.lineage(DEC_SOURCE).source_hash))
+        _, compiled_src = _real_december_sources()
+        dec_cat = NS(source=compiled_src)
 
         with (mock.patch.object(transition, 'tables_from_metadata', side_effect=[_Eng(400), _Eng(400)]),
               mock.patch.object(engine_device_observation, 'compile_tables', side_effect=[_Obs(401), _Obs(402)])):
@@ -661,12 +745,48 @@ class ArchiveAndPositiveAdmissionContainmentTests(unittest.TestCase):
         self.assertEqual(require_admitted_tables(eng_a, obs_a2, context='f4-check-a'), DEC_REV)
         self.assertEqual(require_admitted_tables(eng_b, obs_b2, context='f4-check-b'), DEC_REV)
 
-    def test_rewrapped_prepared_with_other_december_metadata_refused(self):
-        """Finding 6: _register_admitted_prepared binds the table pair to the exact canonical metadata
-        it was compiled for; rewrapping admitted tables into a Prepared with different December
-        metadata is refused by both _register_admitted_prepared and require_admitted_prepared."""
-        from gpu_engine.mechanics_guard import _canonical_sha256, _register_admitted_prepared
-        good_prepared, _, _, _, _ = _make_admitted_dec_prepared(tag=601)
+    def test_same_engine_same_pair_different_metadata_builds_both_stay_admitted(self):
+        """Item 2B restart/rebuild check: two legitimate Prepared builds producing the EXACT SAME
+        engine_digest AND the EXACT SAME observation_digest under different December metadata must
+        both remain admitted without overwriting each other."""
+        from gpu_engine import engine_device_observation, source_provenance, transition, v5_device_backend
+        raw_src, compiled_src = _real_december_sources()
+        eng_same, obs_same = _dummy_tables(450)
+        vocab = NS(tokens=('pad', 'a'), oov_buckets=1, aliases={}, size=2)
+        cat = NS(source=compiled_src, vocabulary=vocab, masks=NS(self_moves=False))
+        meta_a = {'source_commit_label': DEC_REV, 'pool_seed': 451, 'team_count': 24}
+        meta_b = {'source_commit_label': DEC_REV, 'pool_seed': 452, 'team_count': 600}
+        for m in (meta_a, meta_b):
+            ss.write_declaration(m, DEC_SOURCE)
+            mr.write_declaration(m, DEC_REV)
+        with (mock.patch.object(source_provenance, '_pool', side_effect=[{'pool_sha256': '1' * 64}, {'pool_sha256': '2' * 64}]),
+              mock.patch.object(transition, 'tables_from_metadata', side_effect=[eng_same, eng_same]),
+              mock.patch.object(engine_device_observation, 'compile_tables', side_effect=[obs_same, obs_same]),
+              mock.patch('pokezero.v5_phasec.category_binding', return_value='c' * 64)):
+            prep_a = v5_device_backend.prepare(cat, raw_src, _dummy_dec_pool(meta_a),
+                                               source_commit='a' * 40, mechanics_revision=DEC_REV)
+            prep_b = v5_device_backend.prepare(cat, raw_src, _dummy_dec_pool(meta_b),
+                                               source_commit='b' * 40, mechanics_revision=DEC_REV)
+        self.assertEqual(require_admitted_prepared(prep_a, context='same-pair-a'), DEC_REV)
+        self.assertEqual(require_admitted_prepared(prep_b, context='same-pair-b'), DEC_REV)
+        with mock.patch.object(engine_device_observation, 'compile_tables', side_effect=[obs_same, obs_same]):
+            oa = compile_admitted_observation_tables(meta_a, cat, engine_tables=prep_a.engine_tables,
+                                                     declared=DEC_REV, context='same-pair-obs-a')
+            ob = compile_admitted_observation_tables(meta_b, cat, engine_tables=prep_b.engine_tables,
+                                                     declared=DEC_REV, context='same-pair-obs-b')
+        self.assertEqual(require_admitted_tables(prep_a.engine_tables, oa, context='same-pair-raw-a'), DEC_REV)
+        self.assertEqual(require_admitted_tables(prep_b.engine_tables, ob, context='same-pair-raw-b'), DEC_REV)
+
+    def test_rewrapped_prepared_different_or_same_metadata_refused_and_no_separate_registration(self):
+        """Item 2B: assembly and registration of Prepared are inseparable (no importable
+        _register_admitted_prepared helper); rewrapping a valid Prepared with either different
+        December metadata OR the SAME metadata with different pool_sha256, category_sha256, or
+        source_commit is refused by require_admitted_prepared and RuntimeBackend."""
+        from gpu_engine import v5_device_backend
+        from gpu_engine.mechanics_guard import _canonical_sha256
+        self.assertFalse(hasattr(mg, '_register_admitted_prepared'))
+
+        good_prepared, good_pool, _, _, good_meta = _make_admitted_dec_prepared(tag=601)
         other_meta = {'source_commit_label': DEC_REV, 'pool_seed': 602, 'team_count': 999}
         ss.write_declaration(other_meta, DEC_SOURCE)
         mr.write_declaration(other_meta, DEC_REV)
@@ -675,15 +795,30 @@ class ArchiveAndPositiveAdmissionContainmentTests(unittest.TestCase):
             public_source_sha256=good_prepared.source.metadata.source_hash,
             pool_metadata_sha256=_canonical_sha256(other_meta),
         )
-        rewrapped = replace(
-            good_prepared,
-            metadata_json=json.dumps(other_meta, sort_keys=True),
-            source_binding_json=json.dumps(other_binding, sort_keys=True, separators=(',', ':')),
+        same_meta_other_commit = dict(
+            source_commit='f' * 40,
+            public_source_sha256=good_prepared.source.metadata.source_hash,
+            pool_metadata_sha256=_canonical_sha256(good_meta),
         )
-        with self.assertRaises(EngineMechanicsMismatch):
-            _register_admitted_prepared(rewrapped, metadata=other_meta, declared=DEC_REV, context='f6-rewrap')
-        with self.assertRaises(EngineMechanicsMismatch):
-            require_admitted_prepared(rewrapped, context='f6-require')
+        rewraps = (
+            ('different-metadata', replace(
+                good_prepared,
+                metadata_json=json.dumps(other_meta, sort_keys=True),
+                source_binding_json=json.dumps(other_binding, sort_keys=True, separators=(',', ':')),
+            )),
+            ('same-metadata-different-pool', replace(good_prepared, pool_sha256='f' * 64)),
+            ('same-metadata-different-category', replace(good_prepared, category_sha256='e' * 64)),
+            ('same-metadata-different-source-commit', replace(
+                good_prepared,
+                source_binding_json=json.dumps(same_meta_other_commit, sort_keys=True, separators=(',', ':')),
+            )),
+        )
+        for label, bad_prep in rewraps:
+            with self.subTest(case=label):
+                with self.assertRaises(EngineMechanicsMismatch):
+                    require_admitted_prepared(bad_prep, context=f'2b-{label}')
+                with self.assertRaises(EngineMechanicsMismatch):
+                    v5_device_backend.RuntimeBackend(bad_prep, good_pool)
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -782,9 +917,9 @@ class All33EntryPointGroupsTests(unittest.TestCase):
     def test_E04_E05_device_backend_and_phasec(self):
         from gpu_engine import source_provenance, v5_device_backend as db
         from pokezero import v5_phasec as pc, v5_run as runs
-        dec_hash = _dec_source_hash()
-        source = NS(metadata=NS(source_hash=dec_hash))
-        catalog = NS(source=NS(source_hash=dec_hash), vocabulary=NS(tokens=('a',), oov_buckets=0, aliases={}, size=1))
+        raw_src, compiled_src = _real_december_sources()
+        source = raw_src
+        catalog = NS(source=compiled_src, vocabulary=NS(tokens=('a',), oov_buckets=0, aliases={}, size=1))
         for bad_meta in ({}, {'source_commit_label': APRIL_REV}):
             pool = _dummy_dec_pool(bad_meta)
             with mock.patch.object(source_provenance, '_pool', return_value={'pool_sha256': 'b' * 64}):
@@ -812,7 +947,8 @@ class All33EntryPointGroupsTests(unittest.TestCase):
         from gpu_engine import v5_collection as col, v5_depth1_provider as d1, v5_device_teacher as dt, v5_selfplay as sp
         from pokezero import v5_gumbel as g, v5_run as runs
         from pokezero.local_showdown import LocalShowdownConfig
-        dec_cat = NS(source=NS(source_hash=_dec_source_hash()), masks=NS(self_moves=False))
+        _, compiled_src = _real_december_sources()
+        dec_cat = NS(source=compiled_src, masks=NS(self_moves=False))
         with (mock.patch.object(col.driver, '_checked', return_value={'catalog': dec_cat}),
               mock.patch.object(col.driver, '_checked_witness')):
             with tempfile.TemporaryDirectory() as tmp:
@@ -1779,8 +1915,8 @@ class DeclaredEvalRunnerGuardTests(unittest.TestCase):
             dec_meta = {'source_commit_label': DEC_REV}
             ss.write_declaration(dec_meta, DEC_SOURCE)
             mr.write_declaration(dec_meta, DEC_REV)
-            dec_src = NS(source_hash=ss.lineage(DEC_SOURCE).source_hash)
-            dec_cat = NS(source=dec_src)
+            _, compiled_src = _real_december_sources()
+            dec_cat = NS(source=compiled_src)
             cand_contract = _dec_contract()
             opp_contract = replace(cand_contract, self_moves=True)
 
@@ -1846,23 +1982,22 @@ class DeclaredEvalRunnerGuardTests(unittest.TestCase):
 
     def test_declared_prepare_runs_real_compile_encoder_signature_and_refuses_april_catalog(self):
         """Finding 1: drive _declared_prepare and _compile_declared_tables end to end with the REAL
-        unmocked v4_encoder.compile_encoder (passing simulator_revision=mechanics unconditionally),
-        asserting catalog.moves.device.rules.revision == ENGINE_MECHANICS_REVISION and a champion-revision
+        unmocked v4_encoder.compile_encoder over the REAL registered December source, dex, and
+        vocabulary (passing simulator_revision=mechanics unconditionally), asserting
+        catalog.moves.device.rules.revision == ENGINE_MECHANICS_REVISION and a champion-revision
         catalog is refused by name in engine_device_belief.compile_tables."""
-        from types import MappingProxyType
         from typing import NamedTuple
         from gpu_engine import (
             engine_device_belief,
             engine_device_observation,
-            public_belief,
             transition,
             v2_engine_eval_runner as v2e,
             v2_engine_evaluation_device as device,
             v4_encoder,
         )
-        from pokezero import declared_binding, v5_phasec as phase, v5_worker as worker
-        from pokezero.live_protocol_actor import _vocab_sha
-        from test_gpu_engine_v4_encoder import V4EncoderTests
+        from pokezero import declared_binding, v5_worker as worker
+        from pokezero.dex import load_showdown_dex_cached
+        from pokezero.randbat_vocab import gen3_category_vocabulary
 
         class _Eng(NamedTuple):
             tag: int
@@ -1870,13 +2005,11 @@ class DeclaredEvalRunnerGuardTests(unittest.TestCase):
         class _Obs(NamedTuple):
             belief: int
 
-        V4EncoderTests.setUpClass()
-        enc_fixture = V4EncoderTests()
-        unit_vocab = enc_fixture.vocab
+        dec_root = os.environ.get('POKEZERO_ENGINE_SHOWDOWN_ROOT') or os.environ.get('POKEZERO_SEARCH_TABLES_ROOT_24C80EEF')
+        raw_dec, _ = _real_december_sources()
+        real_dex = load_showdown_dex_cached(dec_root)
+        real_vocab = gen3_category_vocabulary(dec_root, include_feature_pack_v4=True)
         real_lin = ss.lineage(DEC_SOURCE)
-        unit_compiled_src = replace(enc_fixture.source, source_hash=real_lin.source_hash)
-        unit_raw_src = NS(metadata=NS(source_hash=real_lin.source_hash))
-        unit_dex = enc_fixture.inputdex
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1890,15 +2023,15 @@ class DeclaredEvalRunnerGuardTests(unittest.TestCase):
                 p.write_bytes(raw)
                 return {'path': str(p), 'sha256': hashlib.sha256(raw).hexdigest()}
 
-            vocab_doc = {'tokens': list(unit_vocab.tokens), 'oov_buckets': unit_vocab.oov_buckets,
-                         'aliases': dict(unit_vocab.aliases)}
+            vocab_doc = {'tokens': list(real_vocab.tokens), 'oov_buckets': real_vocab.oov_buckets,
+                         'aliases': dict(real_vocab.aliases)}
             vocab_art = _write_art('vocab.json', vocab_doc)
             meta_doc = {'source_commit_label': DEC_REV, 'compiled_tree': {'sha256': 'f' * 64}}
             ss.write_declaration(meta_doc, DEC_SOURCE)
             mr.write_declaration(meta_doc, DEC_REV)
             meta_art = _write_art('meta.json', meta_doc)
             runtime_doc = {
-                'showdown': {'root': str(root), 'commit': DEC_REV, 'compiled_tree_sha256': 'f' * 64,
+                'showdown': {'root': str(dec_root), 'commit': DEC_REV, 'compiled_tree_sha256': 'f' * 64,
                              'node': {'path': str(node_path), 'sha256': node_sha}},
                 'category_vocabulary': vocab_art,
             }
@@ -1908,8 +2041,8 @@ class DeclaredEvalRunnerGuardTests(unittest.TestCase):
                 'mechanics_revision': DEC_REV,
                 'compiled_tree_sha256': 'f' * 64,
                 'category_vocabulary_sha256': real_lin.category_vocabulary_sha256,
-                'category_vocabulary_binding': phase.category_binding(unit_vocab),
-                'category_vocab_size': unit_vocab.size,
+                'category_vocabulary_binding': real_lin.category_vocabulary_binding,
+                'category_vocab_size': real_lin.category_vocab_size,
             }
             config = {'runtime': runtime_art, 'constructor_metadata': meta_art}
 
@@ -1922,12 +2055,10 @@ class DeclaredEvalRunnerGuardTests(unittest.TestCase):
                 return cat
 
             with (mock.patch.object(mr, 'DECLARABLE', (DEC_REV,)),
-                  mock.patch('pokezero.live_protocol_actor._vocab_sha', return_value=real_lin.category_vocabulary_sha256),
                   mock.patch.object(declared_binding, 'verify_mechanics_checkout', return_value=NS(revision=DEC_REV)),
                   mock.patch.object(v2e, '_verify_world', return_value=({'rev': DEC_REV}, NS(model='unit'))),
-                  mock.patch.object(worker, 'declared_tables', return_value=NS(world=NS(source=unit_raw_src))),
-                  mock.patch.object(public_belief, 'compile_source', return_value=unit_compiled_src),
-                  mock.patch.object(declared_binding, 'checked_dex', return_value=unit_dex),
+                  mock.patch.object(worker, 'declared_tables', return_value=NS(world=NS(source=raw_dec))),
+                  mock.patch.object(declared_binding, 'checked_dex', return_value=real_dex),
                   mock.patch.object(v2e, '_world_identity', return_value={'world': 'unit-dec'}),
                   mock.patch.object(v4_encoder, 'compile_encoder', side_effect=spy_compile_encoder),
                   mock.patch.object(transition, 'tables_from_metadata', return_value=_Eng(1001)),
@@ -1941,10 +2072,8 @@ class DeclaredEvalRunnerGuardTests(unittest.TestCase):
             batch = device.make_batch(world.engine, cand_tables, object(), lambda *a: None, max_requests=4)
             self.assertTrue(callable(batch))
 
-            # Negative control: a catalog compiled at the April champion revision refuses by name in
-            # engine_device_belief.compile_tables (which binds the engine's December world).
             april_cat = real_compile_encoder(
-                world.belief, unit_dex, unit_vocab,
+                world.belief, real_dex, real_vocab,
                 simulator_revision=APRIL_REV,
                 checkpoint_sha256=world.contract.checkpoint_sha256,
                 feature_masks=world.contract.encoder_masks(),
@@ -1953,6 +2082,354 @@ class DeclaredEvalRunnerGuardTests(unittest.TestCase):
             with self.assertRaises(ValueError) as caught:
                 engine_device_belief.compile_tables(meta_doc, catalog=april_cat)
             self.assertIn(APRIL_REV, str(caught.exception))
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class DeclaredArchiveReadersRealArchiveTests(unittest.TestCase):
+    """Item 3(c): build ONE real untrained declared December archive (set_source='sets-24c80eef',
+    mechanics_revision=ENGINE_MECHANICS_REVISION, set_posterior_law=3) via the repository's real
+    exporter and load it through EVERY fixed declared-archive reader without patching v5_model.load,
+    plus a known-wrong-law negative for each reader."""
+
+    def test_all_eleven_fixed_readers_load_real_declared_archive_and_refuse_wrong_law(self):
+        import torch
+        from gpu_engine import (
+            champion_evaluator,
+            d3_chunk_equal,
+            d3_depth2_gate,
+            device_rollout_truth,
+            v2_bench_collector,
+            v2_head_to_head,
+            v5_collection,
+            v5_device_backend,
+            v5_device_evaluation_bank,
+            v5_model,
+        )
+        from pokezero import (
+            checkpoint_self_moves,
+            posterior_law_flag as law,
+            s0_transfer_harness,
+            v5_contract,
+            v5_device_smoke,
+            v5_loss,
+            v5_model as pz_v5_model,
+            v5_run as runs,
+            v5_training,
+        )
+
+        raw_dec, compiled_dec = _real_december_sources()
+        record = ss.lineage(DEC_SOURCE)
+        labels = ss.label_vocabulary(raw_dec, expected_source_hash=record.source_hash)
+        self.assertEqual(labels.sha256, record.label_vocabulary_sha256)
+
+        model_cfg = pz_v5_model.V5ModelConfig(
+            record.category_vocab_size,
+            record.category_vocabulary_binding,
+            labels,
+            arm='D',
+            replicate=0,
+            width=8,
+            layers=1,
+            attention_heads=2,
+            expert_width=8,
+            value_hidden=(8, 8),
+        )
+        model_sha = runs._sha(model_cfg.metadata())
+        law_ver, law_sha = law.run_declaration(3, DEC_SOURCE)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ckpt_path = root / 'ref.pt'
+            arch_path = root / 'actor.npz'
+            pt_model = pz_v5_model.build_v5_model(model_cfg, enable_v5=True).eval()
+            meta = dict(
+                schema=v5_model.CHECKPOINT_SCHEMA,
+                training_schema=v5_contract.TRAINING_CONTRACT_SCHEMA,
+                observation_schema=v5_contract.OBSERVATION_SCHEMA_VERSION_V5,
+                model=model_cfg.metadata(),
+                source_contract=v5_contract.contract_descriptor(),
+                source_contract_sha256=v5_model._sha(v5_contract.contract_descriptor()),
+                category_vocabulary_sha256=model_cfg.category_vocabulary_sha256,
+                label_vocabulary_sha256=model_cfg.label_vocabulary.sha256,
+            )
+            ss.write_declaration(meta, DEC_SOURCE)
+            mr.write_declaration(meta, DEC_REV)
+            law.write_declaration(meta, law_ver, law_sha)
+            payload = dict(metadata=meta, metadata_sha256=v5_model._sha(meta), state_dict=pt_model.state_dict())
+            torch.save(payload, ckpt_path)
+            ckpt_sha = hashlib.sha256(ckpt_path.read_bytes()).hexdigest()
+            proof = checkpoint_self_moves.off_from_receipt(checkpoint_self_moves._writer_receipt(
+                ckpt_path, checkpoint_sha256=ckpt_sha, metadata_sha256=payload['metadata_sha256'], self_moves=False))
+            receipt = v5_model.export(
+                ckpt_path, arch_path, expected_checkpoint_sha256=ckpt_sha, enable_v5=True,
+                self_moves=False, off_provenance=proof,
+                expected_set_source=DEC_SOURCE, expected_mechanics_revision=DEC_REV,
+                expected_set_posterior_law=3,
+            )
+            arch_sha = receipt['weights_archive_sha256']
+            snap = runs.Snapshot(iteration=0, checkpoint='ref.pt', checkpoint_sha256=ckpt_sha,
+                                 archive='actor.npz', archive_sha256=arch_sha, model_sha256=model_sha)
+            plan_ok = NS(
+                model=model_cfg, self_moves=False, set_source=DEC_SOURCE,
+                mechanics_revision=DEC_REV, set_posterior_law=3, v5_calc_sha256=None,
+            )
+            plan_wrong_law = NS(
+                model=model_cfg, self_moves=False, set_source=DEC_SOURCE,
+                mechanics_revision=DEC_REV, set_posterior_law=None, v5_calc_sha256=None,
+            )
+
+            # 1a. champion_evaluator.load_v2
+            ev = champion_evaluator.load_v2(
+                arch_path, expected_archive_sha256=arch_sha, expected_checkpoint_sha256=ckpt_sha,
+                expected_category_vocabulary_sha256=record.category_vocabulary_binding,
+                expected_label_vocabulary_sha256=labels.sha256,
+                expected_set_source=DEC_SOURCE, expected_set_posterior_law=3,
+            )
+            self.assertEqual(ev.config, model_cfg)
+            with self.assertRaisesRegex(ValueError, 'set_posterior_law'):
+                champion_evaluator.load_v2(
+                    arch_path, expected_archive_sha256=arch_sha, expected_checkpoint_sha256=ckpt_sha,
+                    expected_category_vocabulary_sha256=record.category_vocabulary_binding,
+                    expected_label_vocabulary_sha256=labels.sha256,
+                    expected_set_source=DEC_SOURCE, expected_set_posterior_law=None,
+                )
+
+            # 1b. champion_evaluator.load_v2_from_arguments
+            fake_cat = NS(
+                source=compiled_dec,
+                vocabulary=NS(size=record.category_vocab_size),
+                masks=NS(self_moves=False, set_posterior_law=3),
+            )
+            args_ok = NS(
+                v2_archive=str(arch_path), v2_archive_sha256=arch_sha, v2_checkpoint_sha256=ckpt_sha,
+                v2_label_vocabulary_sha256=labels.sha256, v2_precision='bf16', v2_search_calc13=False,
+                set_source=DEC_SOURCE, set_posterior_law=3, self_moves=False, v5_calc_k1=None,
+                v5_calc_k1_sha256=None, v5_calc_sha256=None,
+            )
+            args_wrong = replace_ns = NS(**{**vars(args_ok), 'set_posterior_law': None})
+            with (mock.patch('pokezero.v5_phasec.category_binding', return_value=record.category_vocabulary_binding),
+                  mock.patch.object(champion_evaluator, 'check_v2_binding')):
+                ev2 = champion_evaluator.load_v2_from_arguments(args_ok, fake_cat)
+                self.assertEqual(ev2.config, model_cfg)
+                with self.assertRaisesRegex(ValueError, 'set_posterior_law'):
+                    champion_evaluator.load_v2_from_arguments(args_wrong, fake_cat)
+
+            # 2. d3_chunk_equal.load_actor
+            p_ce = d3_chunk_equal.load_actor(plan_ok, snap, root, None)
+            self.assertTrue(bool(p_ce))
+            with self.assertRaisesRegex(ValueError, 'set_posterior_law'):
+                d3_chunk_equal.load_actor(plan_wrong_law, snap, root, None)
+
+            # 3. d3_depth2_gate.load_head
+            head_args = NS(
+                head_archive=str(arch_path), head_archive_sha256=arch_sha, head_checkpoint_sha256=ckpt_sha,
+                head_category_sha256=record.category_vocabulary_binding, head_model_sha256=model_sha,
+            )
+            p_dg, c_dg, _, m_dg = d3_depth2_gate.load_head(
+                head_args, plan=plan_ok, labels=labels, category_sha256=record.category_vocabulary_binding)
+            self.assertEqual(c_dg, model_cfg)
+            self.assertEqual(m_dg, model_sha)
+            with self.assertRaisesRegex(ValueError, 'set_posterior_law'):
+                d3_depth2_gate.load_head(
+                    head_args, plan=plan_wrong_law, labels=labels, category_sha256=record.category_vocabulary_binding)
+
+            # 4. v2_bench_collector.actor
+            journal = root / 'journal.jsonl'
+            init_snap = replace(snap, iteration=-1)
+            journal.write_text(json.dumps({'kind': 'SNAPSHOT', 'payload': vars(init_snap)}) + '\n')
+            bench_args = NS(reference_run=str(root))
+            _, p_bc, _ = v2_bench_collector.actor(
+                bench_args, plan_ok, [{'kind': 'SNAPSHOT', 'payload': vars(init_snap)}])
+            self.assertTrue(bool(p_bc))
+            with self.assertRaisesRegex(ValueError, 'set_posterior_law'):
+                v2_bench_collector.actor(
+                    bench_args, plan_wrong_law, [{'kind': 'SNAPSHOT', 'payload': vars(init_snap)}])
+
+            # 5. v5_device_backend.RuntimeBackend._actor
+            good_prepared, good_pool, _, _, _ = _make_admitted_dec_prepared(tag=3001)
+            backend = v5_device_backend.RuntimeBackend(
+                good_prepared, good_pool, chunk_steps=2, measure_runtime=False, cache_workers=0)
+            backend.model_sha256 = model_sha
+            store_ok = NS(plan=plan_ok, resolve=lambda rel, dig: root / rel)
+            store_wrong = NS(plan=plan_wrong_law, resolve=lambda rel, dig: root / rel)
+            snap_dict = {'archive': 'actor.npz', 'archive_sha256': arch_sha, 'checkpoint_sha256': ckpt_sha,
+                         'model_sha256': model_sha, 'iteration': 0}
+            p_rb = backend._actor(snap_dict, store_ok)
+            self.assertTrue(bool(p_rb))
+            backend2 = v5_device_backend.RuntimeBackend(
+                good_prepared, good_pool, chunk_steps=2, measure_runtime=False, cache_workers=0)
+            backend2.model_sha256 = model_sha
+            with self.assertRaisesRegex(ValueError, 'set_posterior_law'):
+                backend2._actor(snap_dict, store_wrong)
+
+            # 6. v2_head_to_head.load_actor
+            p_h2h = v2_head_to_head.load_actor(plan_ok, snap, root)
+            self.assertTrue(bool(p_h2h))
+            with self.assertRaisesRegex(ValueError, 'set_posterior_law'):
+                v2_head_to_head.load_actor(plan_wrong_law, snap, root)
+
+            # 7. v5_collection.load_actor
+            class _WeakPrep:
+                pass
+            col_prep = _WeakPrep()
+            with (mock.patch.object(v5_collection.driver, '_checked', return_value={'catalog': fake_cat}),
+                  mock.patch.object(v5_collection.driver, '_checked_witness'),
+                  mock.patch.object(v5_collection.v5_observation, 'compile_adapter', return_value=object())):
+                act_col = v5_collection.load_actor(
+                    col_prep, arch_path, expected_archive_sha256=arch_sha, expected_checkpoint_sha256=ckpt_sha,
+                    expected_category_vocabulary_sha256=record.category_vocabulary_binding,
+                    expected_label_vocabulary_sha256=labels.sha256, enable_v5=True,
+                    expected_set_source=DEC_SOURCE, expected_set_posterior_law=3,
+                )
+                self.assertEqual(act_col.config, model_cfg)
+                with self.assertRaisesRegex(ValueError, 'set_posterior_law'):
+                    v5_collection.load_actor(
+                        col_prep, arch_path, expected_archive_sha256=arch_sha, expected_checkpoint_sha256=ckpt_sha,
+                        expected_category_vocabulary_sha256=record.category_vocabulary_binding,
+                        expected_label_vocabulary_sha256=labels.sha256, enable_v5=True,
+                        expected_set_source=DEC_SOURCE, expected_set_posterior_law=None,
+                    )
+
+            # 8. s0_transfer_harness.load_actor
+            s0_actor = dict(
+                archive=str(arch_path), archive_sha256=arch_sha, checkpoint_sha256=ckpt_sha,
+                self_moves=False, set_source=DEC_SOURCE, set_posterior_law=3,
+            )
+            p_s0 = s0_transfer_harness.load_actor(s0_actor, model_cfg)
+            self.assertTrue(bool(p_s0))
+            with self.assertRaisesRegex(ValueError, 'set_posterior_law'):
+                s0_transfer_harness.load_actor(dict(s0_actor, set_posterior_law=None), model_cfg)
+
+            # 9 & 10. v5_device_evaluation_bank.collect and device_rollout_truth.reconstruct
+            eng_b, obs_b = _dummy_tables(3002)
+            bmeta = {'source_commit_label': DEC_REV, 'mechanics_revision': DEC_REV, 'tag': 3002}
+            bpool = _dummy_dec_pool(bmeta)
+            bcat = NS(source=compiled_dec, vocabulary=NS(tokens=('a',), oov_buckets=0, aliases={}, size=record.category_vocab_size),
+                      masks=NS(self_moves=False, set_posterior_law=3))
+            from gpu_engine import engine_device_observation, source_provenance, transition
+            with (mock.patch.object(source_provenance, '_pool', return_value={'pool_sha256': '9' * 64}),
+                  mock.patch.object(transition, 'tables_from_metadata', return_value=eng_b),
+                  mock.patch.object(engine_device_observation, 'compile_tables', return_value=obs_b),
+                  mock.patch('pokezero.v5_phasec.category_binding', return_value=record.category_vocabulary_binding)):
+                bprep = v5_device_backend.prepare(bcat, raw_dec, bpool, source_commit='a' * 40, mechanics_revision=DEC_REV)
+
+            class _LoadedStop(Exception):
+                pass
+
+            labels_doc = dict(
+                source_binding_sha256=labels.source_binding_sha256,
+                moves=labels.moves,
+                species_variants=labels.species_variants,
+            )
+            bank_decl = dict(
+                source_commit='a' * 40,
+                source_sha256=bprep.source_sha256,
+                pool_sha256=bprep.pool_sha256,
+                category_vocabulary_sha256=record.category_vocabulary_binding,
+                category_count=record.category_vocab_size,
+                label_vocabulary=labels_doc,
+                output_directory=str(root / 'bank_out'),
+                cost_selectors=(),
+                self_moves=False,
+                actors=[{'archive': {'path': str(arch_path), 'sha256': arch_sha}, 'checkpoint_sha256': ckpt_sha}],
+            )
+            ss.write_declaration(bank_decl, DEC_SOURCE)
+            mr.write_declaration(bank_decl, DEC_REV)
+            bank_decl_ok = dict(bank_decl)
+            law.write_declaration(bank_decl_ok, law_ver, law_sha)
+
+            with (mock.patch.object(v5_device_evaluation_bank.schema, 'declaration', return_value=(bank_decl_ok, (), (), labels)),
+                  mock.patch.object(source_provenance, '_pool', return_value={'pool_sha256': bprep.pool_sha256}),
+                  mock.patch.object(v5_device_evaluation_bank, '_publish', side_effect=_LoadedStop('loaded-ok'))):
+                with self.assertRaises(_LoadedStop):
+                    v5_device_evaluation_bank.collect('ref', bprep, bpool, gender_policy=None)
+            with (mock.patch.object(v5_device_evaluation_bank.schema, 'declaration', return_value=(bank_decl, (), (), labels)),
+                  mock.patch.object(source_provenance, '_pool', return_value={'pool_sha256': bprep.pool_sha256})):
+                with self.assertRaisesRegex(ValueError, 'set_posterior_law'):
+                    v5_device_evaluation_bank.collect('ref', bprep, bpool, gender_policy=None)
+
+            with (mock.patch.object(v5_device_evaluation_bank, 'make_executor', side_effect=_LoadedStop('loaded-ok')),
+                  mock.patch.object(device_rollout_truth, 'label_vocabulary_sha256', return_value=labels.sha256)):
+                with self.assertRaises(_LoadedStop):
+                    device_rollout_truth.reconstruct(
+                        bprep, bpool, None, bank_decl_ok, (), (), {}, root, v5_device_evaluation_bank, None, None)
+            with mock.patch.object(device_rollout_truth, 'label_vocabulary_sha256', return_value=labels.sha256):
+                with self.assertRaisesRegex(ValueError, 'set_posterior_law'):
+                    device_rollout_truth.reconstruct(
+                        bprep, bpool, None, bank_decl, (), (), {}, root, v5_device_evaluation_bank, None, None)
+
+            # 12. v2_engine_eval_runner._candidate (inventory site #5)
+            from gpu_engine import v2_engine_eval_runner as v2e
+            cand_decl_ok = dict(model=model_cfg.metadata(), self_moves=False)
+            ss.write_declaration(cand_decl_ok, DEC_SOURCE)
+            mr.write_declaration(cand_decl_ok, DEC_REV)
+            law.write_declaration(cand_decl_ok, law_ver, law_sha)
+            cand_decl_wrong = dict(model=model_cfg.metadata(), self_moves=False)
+            ss.write_declaration(cand_decl_wrong, DEC_SOURCE)
+            mr.write_declaration(cand_decl_wrong, DEC_REV)
+            cand_req = NS(run_directory=root, declaration_sha256='d' * 64, archive_path=arch_path, snapshot=snap)
+            with (mock.patch('pokezero.v5_deferred_evaluation.read_evaluation_declaration', return_value=cand_decl_ok),
+                  mock.patch('pokezero.v5_phasec.category_binding', return_value=record.category_vocabulary_binding),
+                  mock.patch.object(engine_device_observation, 'compile_tables', return_value=obs_b)):
+                p_cand, c_cand, _ = v2e._candidate(
+                    cand_req, object(), bmeta, lambda c: bcat, champion_tables=None, engine_tables=bprep.engine_tables)
+                self.assertEqual(c_cand, model_cfg)
+                self.assertTrue(bool(p_cand))
+            with (mock.patch('pokezero.v5_deferred_evaluation.read_evaluation_declaration', return_value=cand_decl_wrong),
+                  mock.patch('pokezero.v5_phasec.category_binding', return_value=record.category_vocabulary_binding)):
+                with self.assertRaisesRegex(ValueError, 'set_posterior_law'):
+                    v2e._candidate(
+                        cand_req, object(), bmeta, lambda c: bcat, champion_tables=None, engine_tables=bprep.engine_tables)
+
+            # 11. v5_device_smoke.execute (exercises the real final archive reload at line 160)
+            class _FakeStore:
+                def __init__(self, pl):
+                    self.plan = pl
+                    self.emitted = []
+                def matching(self, kind, **kw):
+                    if kind == 'SNAPSHOT':
+                        return [dict(iteration=0, archive='actor.npz', archive_sha256=arch_sha, checkpoint_sha256=ckpt_sha)]
+                    return []
+                def resolve(self, rel, dig):
+                    return root / rel
+                def emit(self, kind, **kw):
+                    self.emitted.append((kind, kw))
+
+            plan_ok_smoke = NS(**{**vars(plan_ok), 'manifest': lambda: {'ok': 1}})
+            plan_wrong_smoke = NS(**{**vars(plan_wrong_law), 'manifest': lambda: {'ok': 2}})
+            cache_dir = str(root / 'jax_cache')
+            smoke_rt = {
+                'showdown': {'root': str(root), 'commit': DEC_REV},
+                'memory_policy': {},
+                'set_source': {'name': DEC_SOURCE, 'root': str(root)},
+                'mechanics_revision': DEC_REV,
+            }
+            smoke_cfg = {
+                'schema': v5_device_smoke.SCHEMA,
+                'runtime': smoke_rt,
+                'labels': labels_doc,
+                'bank': {'pool_sha256': bprep.pool_sha256},
+                'persistent_cache': cache_dir,
+            }
+            with mock.patch.dict(os.environ, {'JAX_COMPILATION_CACHE_DIR': cache_dir}):
+                for pl, expect_ok in ((plan_ok_smoke, True), (plan_wrong_smoke, False)):
+                    with (mock.patch('pokezero.v5_worker._record', side_effect=[smoke_rt, labels_doc]),
+                          mock.patch('pokezero.v5_worker._runtime_metadata', return_value=({}, {}, {'g': 1}, {})),
+                          mock.patch('pokezero.v5_worker._source'),
+                          mock.patch('pokezero.v5_worker._memory'),
+                          mock.patch('pokezero.v5_worker._probe'),
+                          mock.patch.object(v5_device_smoke, 'build_plan', return_value=pl),
+                          mock.patch('pokezero.v5_worker.prepare_device_runtime', return_value=(bprep, bpool, None, None)),
+                          mock.patch('gpu_engine.v5_device_backend.RuntimeBackend', return_value=NS()),
+                          mock.patch('pokezero.v5_run.run', return_value={'status': 'COMPLETE_DECLARATION', 'steps': 1, 'rows': 1, 'statuses': {}}),
+                          mock.patch('pokezero.v5_run.Store', return_value=_FakeStore(pl)),
+                          mock.patch('gpu_engine.v5_device_timing.aggregate', return_value={})):
+                        if expect_ok:
+                            rep = v5_device_smoke.execute(smoke_cfg, root / 'out', enable_smoke=True)
+                            self.assertEqual(rep['jax_reload'], 'VERIFIED_ORIGINAL_TRAINED_ARCHIVE_LOADED')
+                        else:
+                            with self.assertRaisesRegex(ValueError, 'set_posterior_law'):
+                                v5_device_smoke.execute(smoke_cfg, root / 'out2', enable_smoke=True)
 
 
 if __name__ == '__main__':

@@ -160,6 +160,15 @@ def run_fixture(root, out, *, distribution=None, evaluation=None, limit=None, wr
 
     clock = count()
     with ExitStack() as patches:
+        from types import MappingProxyType
+        from pokezero import set_source as declared_source
+        record_lin = declared_source.LINEAGES[DECLARED_SET_SOURCE]._replace(
+            category_vocabulary_binding=model.category_vocabulary_sha256,
+            category_vocab_size=model.category_vocab_size,
+            label_vocabulary_sha256=model.label_vocabulary.sha256,
+        )
+        patches.enter_context(patch.object(declared_source, 'LINEAGES',
+                                           MappingProxyType({DECLARED_SET_SOURCE: record_lin})))
         def replace(module, **options):
             for name, replacement in options.items():
                 patches.enter_context(patch.object(module, name, replacement))

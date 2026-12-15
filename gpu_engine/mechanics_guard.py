@@ -87,6 +87,7 @@ class _PreparedAdmissionRecord(NamedTuple):
     mechanics_revision: str
     set_source: str
     source_hash: str
+    source_commit: str
     catalog_id: int
     pool_sha256: str
     metadata_sha256: str
@@ -100,7 +101,7 @@ class _PreparedAdmissionRecord(NamedTuple):
 
 _ADMISSION_LOCK = threading.RLock()
 # Private write-once multi-association content-digest registries populated ONLY by
-# compile_admitted_tables / compile_admitted_observation_tables / _register_admitted_prepared.
+# compile_admitted_tables / compile_admitted_observation_tables / build_admitted_prepared.
 # Keyed by full verified association so a second legitimate build with the same engine or pair
 # content digest under different metadata never overwrites an earlier verified association.
 _ADMITTED_ENGINE_TABLES: dict[tuple[str, str, str], _EngineTableRecord] = {}
@@ -354,16 +355,145 @@ def _source_hash_of(source: Any, *, context: str) -> str:
     return source_hash
 
 
-def require_engine_belief_source(source: Any, *, context: str) -> tuple[str, str]:
-    """Require a registered declared non-April belief set source on the December GPU engine.
+def _verify_raw_randbat_source_content(source: Any, set_source: str, record: Any, *, context: str) -> None:
+    """Authenticate a raw ``Gen3RandbatSource`` against its registered lineage by recomputing
+    ``set_source.source_payload_sha256(source)`` on every call (never cached by identity)."""
+    from pokezero.set_source import source_payload_sha256
+    try:
+        recomputed = source_payload_sha256(source)
+    except Exception as exc:  # noqa: BLE001
+        raise EngineMechanicsMismatch(
+            f"{context}: set source '{set_source}' content cannot be read ({type(exc).__name__})") from None
+    if recomputed != record.source_payload_sha256:
+        raise EngineMechanicsMismatch(
+            f"{context}: set source '{set_source}' carries the registered hash ({record.source_hash}) "
+            f"but not its registered content (payload digest mismatch)")
 
-    Resolves ``source_hash`` via ``pokezero.set_source.name_of_source_hash`` and refuses both
-    the April champion hash and any unregistered/unresolved hash (where ``name_of_source_hash``
-    returns ``None``). Returns ``(set_source_name, source_hash)``.
+
+_LINEAGE_SOURCE_REF_LOCK = threading.RLock()
+# Pure deterministic reference arrays for an immutable registered lineage, keyed strictly by
+# (set_source, record.source_hash, record.source_rows_sha256) — NEVER by caller object identity.
+# Every call still recomputes rows_sha from the caller's variants and byte-compares every caller
+# device array (pool, predicates, variant_valid, binding) against these reference arrays.
+_LINEAGE_SOURCE_REF: dict[tuple[str, str, str], tuple[dict, Any, Any, Any, Any]] = {}
+
+
+def _verify_compiled_source_tables_content(source: Any, set_source: str, record: Any, *, context: str) -> None:
+    """Authenticate a ``public_belief.SourceTables`` against its registered lineage by recomputing
+    ``source_rows_sha256`` from its ordered species/variants AND byte-comparing its device predicate,
+    pool, variant_valid, and binding arrays against the lineage's deterministic reference arrays."""
+    import numpy as np
+    try:
+        import jax
+    except ImportError:
+        jax = None
+    from pokezero.randbat import canonical_gen3_randbat_species_id
+    from . import public_belief
+
+    if (type(source.species_names) is not tuple or type(source.variants) is not tuple
+            or len(source.species_names) != len(source.variants) or len(source.species_names) <= 1
+            or source.species_names[0] != '' or source.variants[0] != ()):
+        raise EngineMechanicsMismatch(
+            f"{context}: set source '{set_source}' carries malformed compiled species/variant axes")
+    try:
+        rows = tuple(
+            (canonical_gen3_randbat_species_id(name), tuple(v.to_summary() for v in vs))
+            for name, vs in zip(source.species_names[1:], source.variants[1:])
+        )
+        rows_sha = _canonical_sha256({
+            'source_hash': source.source_hash,
+            'format_id': 'gen3randombattle',
+            'generation': 3,
+            'source_ordered_variants': rows,
+        })
+    except Exception as exc:  # noqa: BLE001
+        raise EngineMechanicsMismatch(
+            f"{context}: set source '{set_source}' compiled source content cannot be verified "
+            f"({type(exc).__name__})") from None
+    if rows_sha != record.source_rows_sha256:
+        raise EngineMechanicsMismatch(
+            f"{context}: set source '{set_source}' carries the registered hash ({record.source_hash}) "
+            f"but not its registered variant content (source_rows_sha256 mismatch)")
+
+    try:
+        ref_key = (set_source, record.source_hash, record.source_rows_sha256)
+        with _LINEAGE_SOURCE_REF_LOCK:
+            ref = _LINEAGE_SOURCE_REF.get(ref_key)
+        if ref is None:
+            names = source.species_names
+            variants = source.variants
+            maximum = max((len(v) for v in variants), default=0)
+            if not 0 < maximum <= public_belief.WORDS * 32:
+                raise ValueError('variant count out of range')
+            keys = {('move', 'hiddenpower')}
+            for vrows in variants:
+                for v in vrows:
+                    keys.update(('move', public_belief._normalize_id(m)) for m in v.moves if public_belief._normalize_id(m))
+                    if v.ability:
+                        keys.add(('ability', public_belief._normalize_id(v.ability)))
+                    if v.item:
+                        keys.add(('item', public_belief._normalize_id(v.item)))
+            ordered = tuple(sorted(keys))
+            expected_predicate_ids = {key: idx + 1 for idx, key in enumerate(ordered)}
+            pool = np.stack([public_belief._pack([True] * len(vrows)) for vrows in variants])
+            predicates = np.zeros((len(ordered) + 1, len(names), public_belief.WORDS), np.uint32)
+            kwargs = {'move': 'revealed_moves', 'ability': 'revealed_ability', 'item': 'revealed_item'}
+            for key, pid in expected_predicate_ids.items():
+                kind, val = key
+                arguments = {kwargs[kind]: (val,) if kind == 'move' else val}
+                for sid, vrows in enumerate(variants):
+                    predicates[pid, sid] = public_belief._pack([v.matches(**arguments) for v in vrows])
+            valid = np.arange(maximum)[None, :] < np.asarray([len(v) for v in variants])[:, None]
+            contract = json.dumps({
+                'schema': public_belief.SCHEMA,
+                'source_hash': source.source_hash,
+                'species': names,
+                'predicates': ordered,
+                'variants': [[v.to_summary() for v in vrows] for vrows in variants],
+            }, sort_keys=True, separators=(',', ':')).encode()
+            digest = hashlib.sha256(contract)
+            for aname, arr in (('pool', pool), ('predicates', predicates), ('valid', valid)):
+                canonical = arr.astype(np.uint8 if arr.dtype == np.bool_ else '<u4')
+                digest.update(json.dumps([aname, canonical.shape, canonical.dtype.str]).encode())
+                digest.update(canonical.tobytes(order='C'))
+            expected_binding = np.frombuffer(digest.digest(), dtype='>u4').astype(np.uint32)
+            for arr in (pool, predicates, valid, expected_binding):
+                arr.setflags(write=False)
+            ref = (expected_predicate_ids, pool, predicates, valid, expected_binding)
+            with _LINEAGE_SOURCE_REF_LOCK:
+                _LINEAGE_SOURCE_REF.setdefault(ref_key, ref)
+        expected_predicate_ids, pool, predicates, valid, expected_binding = ref
+        if dict(source.predicate_ids) != expected_predicate_ids:
+            raise ValueError('predicate_ids mismatch')
+        dev = source.device
+        def _host(x):
+            return np.array(jax.device_get(x) if (jax is not None and isinstance(x, jax.Array)) else x,
+                            order='C', copy=True)
+        if (not np.array_equal(_host(dev.pool), pool)
+                or not np.array_equal(_host(dev.predicates), predicates)
+                or not np.array_equal(_host(dev.variant_valid), valid)
+                or not np.array_equal(_host(dev.binding), expected_binding)):
+            raise ValueError('compiled device belief arrays differ from authenticated variants')
+    except Exception as exc:  # noqa: BLE001
+        raise EngineMechanicsMismatch(
+            f"{context}: set source '{set_source}' compiled belief tables do not match registered content "
+            f"({exc})") from None
+
+
+def require_engine_belief_source(source: Any, *, context: str) -> tuple[str, str]:
+    """Require a registered declared non-April belief set source AND authenticate its actual
+    content against the registered lineage on every call (never trusting an embedded hash alone).
+
+    Accepts only exact ``pokezero.randbat.Gen3RandbatSource`` (checked via ``source_payload_sha256``)
+    or exact ``gpu_engine.public_belief.SourceTables`` (checked via ``source_rows_sha256`` and
+    recomputed device predicate/pool/valid/binding arrays). Returns ``(set_source_name, source_hash)``.
     """
     refuse_regression_fixture_world(source, context=context)
     from pokezero.live_protocol_actor import ActorContract
-    from pokezero.set_source import SetSourceError, name_of_source_hash
+    from pokezero.randbat import Gen3RandbatSource
+    from pokezero.set_source import SetSourceError, lineage, name_of_source_hash
+    from . import public_belief
+
     source_hash = _source_hash_of(source, context=context)
     if source_hash == ActorContract.champion().belief_set_source_hash:
         raise EngineMechanicsMismatch(
@@ -377,6 +507,19 @@ def require_engine_belief_source(source: Any, *, context: str) -> tuple[str, str
         raise EngineMechanicsMismatch(
             f'{context}: unregistered belief set source ({source_hash!r}) is not admitted on '
             f'GPU engine mechanics revision {_engine_pin()}')
+    try:
+        record = lineage(set_source)
+    except SetSourceError as exc:
+        raise EngineMechanicsMismatch(f'{context}: {exc}') from exc
+
+    if type(source) is Gen3RandbatSource:
+        _verify_raw_randbat_source_content(source, set_source, record, context=context)
+    elif type(source) is public_belief.SourceTables:
+        _verify_compiled_source_tables_content(source, set_source, record, context=context)
+    else:
+        raise EngineMechanicsMismatch(
+            f'{context}: exact Gen3RandbatSource or public_belief.SourceTables required for '
+            f'belief source content authentication, got {type(source).__name__}')
     return set_source, source_hash
 
 
@@ -448,59 +591,61 @@ def compile_admitted_observation_tables(metadata: Any, catalog: Any, *, engine_t
     return observation_tables
 
 
-def _register_admitted_prepared(prepared: Any, *, metadata: Mapping, context: str, declared: Any = None):
-    """Module-internal registration called solely by ``v5_device_backend.prepare`` after
-    ``compile_admitted_tables`` succeeds. Binds the table pair to the exact canonical metadata
-    and source binding it was compiled for, refusing any rewrapped ``Prepared``."""
-    refuse_regression_fixture_world(prepared, metadata, declared, context=context)
+def build_admitted_prepared(catalog: Any, source: Any, pool: Any, *, source_commit: Any,
+                            mechanics_revision: Any = None, context: str = 'v5_device_backend.prepare'):
+    """Inseparable assembly and ordinary December admission of ``v5_device_backend.Prepared``.
+
+    Derives ``pool_sha256``, canonical ``metadata_json``, ``source_binding_json`` (including
+    ``source_commit``), ``category_sha256``, and ``category_size`` directly from the verified
+    inputs and constructs + registers the ``Prepared`` in one private step so no caller-supplied
+    or rewrapped ``Prepared`` can ever be registered.
+    """
+    refuse_regression_fixture_world(catalog, source, pool, source_commit, mechanics_revision, context=context)
+    if type(source_commit) is not str or not source_commit:
+        raise EngineMechanicsMismatch(f'{context}: non-empty exact str source_commit required')
+    from pokezero.v5_phasec import category_binding
+    from . import source_provenance
     from .v5_device_backend import Prepared
-    if type(prepared) is not Prepared:
-        raise EngineMechanicsMismatch(f'{context}: exact v5_device_backend.Prepared required')
-    rev = require_pool_engine_mechanics(metadata, context=context, declared=declared)
-    set_source, source_hash = require_engine_belief_source(prepared.source, context=context)
-    cat_set, cat_hash = require_engine_belief_source(getattr(prepared.catalog, 'source', None), context=context)
-    if cat_hash != source_hash or cat_set != set_source:
-        raise EngineMechanicsMismatch(f'{context}: prepared catalog and source differ')
-    if (type(prepared.pool_sha256) is not str or type(prepared.metadata_json) is not str
-            or type(prepared.source_binding_json) is not str or type(prepared.category_sha256) is not str
-            or type(prepared.category_size) is not int):
-        raise EngineMechanicsMismatch(f'{context}: prepared carries malformed binding field types')
-    try:
-        prepared_meta = json.loads(prepared.metadata_json)
-        binding_doc = json.loads(prepared.source_binding_json)
-    except (ValueError, TypeError) as exc:
-        raise EngineMechanicsMismatch(f'{context}: malformed prepared metadata or source binding JSON') from exc
+
+    receipt = source_provenance._pool(pool, rehash=True)
+    metadata = pool.metadata()
+    if getattr(getattr(catalog, 'source', None), 'source_hash', None) != getattr(getattr(source, 'metadata', None), 'source_hash', None):
+        raise ValueError('same original public source required')
+    engine_tables, observation_tables = compile_admitted_tables(
+        metadata, catalog, source=source, declared=mechanics_revision, context=context)
+    rev = require_pool_engine_mechanics(metadata, context=context, declared=mechanics_revision)
+    set_source, source_hash = require_engine_belief_source(source, context=context)
+
+    pool_sha256 = receipt['pool_sha256']
+    metadata_json = json.dumps(metadata, sort_keys=True)
     canonical_meta_sha = _canonical_sha256(metadata)
-    if _canonical_sha256(prepared_meta) != canonical_meta_sha:
-        raise EngineMechanicsMismatch(
-            f'{context}: prepared metadata_json differs from the compiled metadata')
-    if (type(binding_doc) is not dict
-            or binding_doc.get('public_source_sha256') != source_hash
-            or binding_doc.get('pool_metadata_sha256') != canonical_meta_sha):
-        raise EngineMechanicsMismatch(
-            f'{context}: prepared source_binding_json does not match the compiled source and metadata')
-    cat_vocab = getattr(prepared.catalog, 'vocabulary', None)
-    if cat_vocab is not None and getattr(cat_vocab, 'size', None) != prepared.category_size:
-        raise EngineMechanicsMismatch(f'{context}: prepared category_size differs from catalog vocabulary')
-    engine_digest = _table_content_digest(prepared.engine_tables, context=context)
-    obs_digest = _table_content_digest(prepared.observation_tables, context=context)
-    with _ADMISSION_LOCK:
-        pair_bucket = _ADMITTED_TABLE_PAIRS.get((engine_digest, obs_digest))
-        pair = None if pair_bucket is None else pair_bucket.get((canonical_meta_sha, source_hash, rev))
-    if pair is None or pair.set_source != set_source:
-        raise EngineMechanicsMismatch(
-            f'{context}: prepared tables were not ordinarily admitted for this exact metadata and source')
+    binding = dict(
+        source_commit=source_commit,
+        public_source_sha256=source_hash,
+        pool_metadata_sha256=canonical_meta_sha,
+    )
+    source_binding_json = json.dumps(binding, sort_keys=True, separators=(',', ':'))
+    cat_sha = category_binding(catalog.vocabulary)
+    cat_size = catalog.vocabulary.size
+
+    prepared = Prepared(
+        catalog, source, engine_tables, observation_tables,
+        pool_sha256, metadata_json, source_binding_json, cat_sha, cat_size,
+    )
+    engine_digest = _table_content_digest(engine_tables, context=context)
+    obs_digest = _table_content_digest(observation_tables, context=context)
     record = _PreparedAdmissionRecord(
         mechanics_revision=rev,
         set_source=set_source,
         source_hash=source_hash,
-        catalog_id=id(prepared.catalog),
-        pool_sha256=prepared.pool_sha256,
-        metadata_sha256=hashlib.sha256(prepared.metadata_json.encode()).hexdigest(),
+        source_commit=source_commit,
+        catalog_id=id(catalog),
+        pool_sha256=pool_sha256,
+        metadata_sha256=hashlib.sha256(metadata_json.encode()).hexdigest(),
         canonical_metadata_sha256=canonical_meta_sha,
-        source_binding_sha256=hashlib.sha256(prepared.source_binding_json.encode()).hexdigest(),
-        category_sha256=prepared.category_sha256,
-        category_size=prepared.category_size,
+        source_binding_sha256=hashlib.sha256(source_binding_json.encode()).hexdigest(),
+        category_sha256=cat_sha,
+        category_size=cat_size,
         engine_digest=engine_digest,
         observation_digest=obs_digest,
     )
@@ -514,9 +659,6 @@ def _register_admitted_prepared(prepared: Any, *, metadata: Mapping, context: st
 
     ref = weakref.ref(prepared, _cleanup)
     with _ADMISSION_LOCK:
-        existing = _ADMITTED_PREPARED.get(key)
-        if existing is not None and existing[0]() is prepared and existing[1] != record:
-            raise EngineMechanicsMismatch(f'{context}: Prepared already registered with different admission bindings')
         _ADMITTED_PREPARED[key] = (ref, record)
     return prepared
 
@@ -580,11 +722,18 @@ def require_admitted_prepared(prepared: Any, *, context: str) -> str:
             f'{context}: Prepared belief source differs from its ordinary December admission')
     try:
         parsed_meta = json.loads(metadata_json)
+        parsed_binding = json.loads(source_binding_json)
     except (ValueError, TypeError) as exc:
-        raise EngineMechanicsMismatch(f'{context}: malformed Prepared metadata_json') from exc
+        raise EngineMechanicsMismatch(f'{context}: malformed Prepared metadata_json or source_binding_json') from exc
     require_pool_engine_mechanics(parsed_meta, context=context)
     if _canonical_sha256(parsed_meta) != record.canonical_metadata_sha256:
         raise EngineMechanicsMismatch(f'{context}: Prepared metadata differs from its ordinary December admission')
+    if (type(parsed_binding) is not dict
+            or parsed_binding.get('source_commit') != record.source_commit
+            or parsed_binding.get('public_source_sha256') != record.source_hash
+            or parsed_binding.get('pool_metadata_sha256') != record.canonical_metadata_sha256):
+        raise EngineMechanicsMismatch(
+            f'{context}: Prepared source_binding_json differs from its ordinary December admission')
     engine_digest = _table_content_digest(engine_tables, context=context)
     obs_digest = _table_content_digest(observation_tables, context=context)
     if engine_digest != record.engine_digest or obs_digest != record.observation_digest:

@@ -224,9 +224,12 @@ def collect(reference, prepared, pool, *, gender_policy, resume=False):
     from pokezero.v5_contract import source_variant_census
     if source_variant_census(prepared.source)['source_rows_sha256']!=labels.source_binding_sha256:
         raise ValueError('bank original source-label namespace differs')
+    from pokezero.posterior_law_flag import read_declaration as read_law_declaration
     expected_set_source = declared_source.read_declaration(plan, context='device bank')[0]
     if expected_set_source is None:
         expected_set_source = declared_source.name_of_source_hash(prepared.source.metadata.source_hash)
+    expected_law = read_law_declaration(plan, context='device bank')[0]
+    expected_v5_calc_sha256 = plan.get('v5_calc_sha256')
     loaded = {}; parameters = []; config = None
     for actor in plan['actors']:
         key = (actor['archive']['sha256'],actor['checkpoint_sha256'])
@@ -234,6 +237,7 @@ def collect(reference, prepared, pool, *, gender_policy, resume=False):
             loaded[key] = load_engine_v5_model(actor['archive']['path'],expected_archive_sha256=key[0],expected_checkpoint_sha256=key[1],
                 expected_category_vocabulary_sha256=plan['category_vocabulary_sha256'],expected_label_vocabulary_sha256=labels.sha256,enable_v5=True,
                 expected_set_source=expected_set_source,expected_mechanics_revision=ENGINE_MECHANICS_REVISION,
+                expected_set_posterior_law=expected_law,expected_v5_calc_sha256=expected_v5_calc_sha256,
                 context='v5_device_evaluation_bank.collect')
         params,actual,meta = loaded[key]
         if archive_self_moves(meta) != self_moves:

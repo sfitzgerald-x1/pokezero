@@ -75,7 +75,10 @@ def actor(args, plan, events):
         expected_checkpoint_sha256=snapshot.checkpoint_sha256, expected_category_vocabulary_sha256=plan.model.category_vocabulary_sha256,
         expected_label_vocabulary_sha256=plan.model.label_vocabulary.sha256, enable_v5=True,
         expected_set_source=getattr(plan, 'set_source', None),
-        expected_mechanics_revision=mechanics, context='v2_bench_collector.actor')
+        expected_mechanics_revision=mechanics,
+        expected_set_posterior_law=getattr(plan, 'set_posterior_law', None),
+        expected_v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None),
+        context='v2_bench_collector.actor')
     if config != plan.model:raise ValueError('loaded initial actor configuration differs')
     from gpu_engine.private_self_moves import check_run_actor,checked_actor_initializer
     initializer=checked_actor_initializer(metadata,plan_self_moves=plan.self_moves,snapshot=snapshot,root=args.reference_run)

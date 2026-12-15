@@ -161,6 +161,8 @@ def execute(config,run_root,*,enable_smoke=False,cache_workers=0,model_arm='B',t
             expected_checkpoint_sha256=final['checkpoint_sha256'],expected_category_vocabulary_sha256=plan.model.category_vocabulary_sha256,
             expected_label_vocabulary_sha256=plan.model.label_vocabulary.sha256,enable_v5=True,
             expected_set_source=plan.set_source,expected_mechanics_revision=plan.mechanics_revision,
+            expected_set_posterior_law=getattr(plan,'set_posterior_law',None),
+            expected_v5_calc_sha256=getattr(plan,'v5_calc_sha256',None),
             context='v5_device_smoke.execute')
         import jax
         jax.block_until_ready(params)

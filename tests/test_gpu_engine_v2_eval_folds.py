@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 class EvalFoldTests(unittest.TestCase):
     def test_candidate_compiles_the_archived_law_and_rejects_a_mismatch(self):
-        from gpu_engine import engine_device_observation, v2_engine_eval_runner as runner, v5_model
+        from gpu_engine import mechanics_guard, v2_engine_eval_runner as runner, v5_model
         from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         from pokezero import mechanics_revision, posterior_law_flag as law, set_source, v5_deferred_evaluation, v5_phasec, v5_run
         from pokezero.v5_model import V5ModelConfig
@@ -22,22 +22,29 @@ class EvalFoldTests(unittest.TestCase):
         mechanics_revision.write_declaration(base, ENGINE_MECHANICS_REVISION)
         declaration = law.write_declaration({'model': {}, **base}, *law.run_declaration(3, 'sets-24c80eef'))
         actor = {k: v for k, v in declaration.items() if k != 'model'}
+        engine_stub = object()
         with ExitStack() as stack:
             stack.enter_context(patch.object(v5_deferred_evaluation, 'read_evaluation_declaration', return_value=declaration))
             stack.enter_context(patch.object(V5ModelConfig, 'from_metadata', return_value=config))
             stack.enter_context(patch.object(v5_phasec, 'category_binding', return_value='vocab'))
             stack.enter_context(patch.object(v5_model, 'load', return_value=('params', config, actor)))
-            compile_tables = stack.enter_context(patch.object(engine_device_observation, 'compile_tables'))
+            compile_tables = stack.enter_context(patch.object(mechanics_guard, 'compile_admitted_observation_tables'))
             catalog = Mock()
-            runner._candidate(request, None, {}, catalog)
+            runner._candidate(request, None, {}, catalog, engine_tables=engine_stub)
             contract, = catalog.call_args.args
             self.assertEqual(contract.encoder_masks()['set_posterior_law'], 3)
             self.assertTrue(contract.self_moves)
-            compile_tables.assert_called_once_with({}, catalog=catalog.return_value)
+            compile_tables.assert_called_once_with(
+                {},
+                catalog.return_value,
+                engine_tables=engine_stub,
+                declared=ENGINE_MECHANICS_REVISION,
+                context='v2_engine_eval_runner._candidate',
+            )
             for bad in (dict(base), {**actor, law.SHA_KEY: '0' * 64}):
                 with self.subTest(archive=bad), patch.object(v5_model, 'load', return_value=('params', config, bad)):
                     with self.assertRaisesRegex(ValueError, 'set_posterior_law'):
-                        runner._candidate(request, None, {}, catalog)
+                        runner._candidate(request, None, {}, catalog, engine_tables=engine_stub)
             compile_tables.assert_called_once()
 
     def test_each_player_reads_its_own_fold_across_ticks_and_seats(self):
@@ -63,10 +70,12 @@ class EvalFoldTests(unittest.TestCase):
         eng_stub = EngStub(1)
         tables_a = ObsStub(3)
         tables_b = ObsStub(1)
+        from test_engine_mechanics_guard import _real_december_sources
         dec_meta = {'source_commit_label': ENGINE_MECHANICS_REVISION}
         set_source.write_declaration(dec_meta, 'sets-24c80eef')
         mechanics_revision.write_declaration(dec_meta, ENGINE_MECHANICS_REVISION)
-        dec_cat = SimpleNamespace(source=SimpleNamespace(source_hash=set_source.lineage('sets-24c80eef').source_hash))
+        _, compiled_src = _real_december_sources()
+        dec_cat = SimpleNamespace(source=compiled_src)
         with (patch.object(transition, 'tables_from_metadata', return_value=eng_stub),
               patch.object(engine_device_observation, 'compile_tables', side_effect=[tables_a, tables_b])):
             eng_stub, tables_a = mechanics_guard.compile_admitted_tables(

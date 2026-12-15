@@ -1158,6 +1158,7 @@ class RealAprilFixtureAndNegativeEvidenceTests(unittest.TestCase):
             mechanics_revision=ENGINE_MECHANICS_REVISION,
             set_source='sets-24c80eef',
             source_hash='c77b19b6990ed2e5',
+            source_commit='0' * 40,
             catalog_id=id(dec_prepared.catalog),
             pool_sha256=dec_prepared.pool_sha256,
             metadata_sha256=mg._canonical_sha256(forged_meta),

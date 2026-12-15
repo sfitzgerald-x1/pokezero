@@ -1446,7 +1446,10 @@ def load_head(args, *, plan, labels, category_sha256):
         expected_checkpoint_sha256=args.head_checkpoint_sha256, expected_category_vocabulary_sha256=category_sha256,
         expected_label_vocabulary_sha256=labels.sha256, enable_v5=True,
         expected_set_source=getattr(plan, 'set_source', None),
-        expected_mechanics_revision=mechanics, context='d3_depth2_gate.load_head')
+        expected_mechanics_revision=mechanics,
+        expected_set_posterior_law=getattr(plan, 'set_posterior_law', None),
+        expected_v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None),
+        context='d3_depth2_gate.load_head')
     from gpu_engine.private_self_moves import check_run_actor
     check_run_actor(meta, plan_self_moves=getattr(plan, 'self_moves', False), iteration=None, context='d3 depth gate head')
     if replace(head_config, arm='D', replicate=0) != plan.model:raise ValueError('head geometry differs from the bank D model')

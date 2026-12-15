@@ -193,7 +193,9 @@ class DeviceTeacherTests(unittest.TestCase):
         from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         from pokezero import mechanics_revision, set_source
         from tests.test_gpu_engine_device_public_worlds import source_fixture
-        source,metadata=source_fixture();metadata['moves']=[None,*[{'pp':10}for _ in range(4)]]
+        from test_engine_mechanics_guard import _real_december_sources
+        _,metadata=source_fixture();metadata['moves']=[None,*[{'pp':10}for _ in range(4)]]
+        source,compiled_src=_real_december_sources()
         metadata['source_commit_label']=ENGINE_MECHANICS_REVISION
         set_source.write_declaration(metadata,'sets-24c80eef')
         mechanics_revision.write_declaration(metadata,ENGINE_MECHANICS_REVISION)
@@ -201,7 +203,7 @@ class DeviceTeacherTests(unittest.TestCase):
         vocabulary=c.LabelVocabulary(c.source_variant_census(source)['source_rows_sha256'],('tackle','surf','rest','protect'),
             tuple((name.lower(),2)for name in metadata['vocabulary']['species'][1:]))
         plan=replace(plan,model=replace(plan.model,arm='D',label_vocabulary=vocabulary),loss=V5LossConfig(arm='D'))
-        prepared=backend_fixture._admitted_prepared(source=source,metadata=metadata,pool_sha256=plan.pool_sha256,
+        prepared=backend_fixture._admitted_prepared(source=source,compiled_source=compiled_src,metadata=metadata,pool_sha256=plan.pool_sha256,
             category_sha256=plan.model.category_vocabulary_sha256,category_size=plan.model.category_vocab_size,tag=2)
         with patch.object(t.teacher,'make_executor',wraps=t.teacher.make_executor)as factory:
             provider=t.Provider(prepared,plan)
@@ -209,7 +211,7 @@ class DeviceTeacherTests(unittest.TestCase):
             self.assertEqual(provider.recipe,g.Recipe(plan.selection_seed));factory.assert_called_once()
         bad=replace(plan,model=replace(plan.model,label_vocabulary=replace(vocabulary,source_binding_sha256='f'*64)))
         with self.assertRaisesRegex(ValueError,'source identity'):t.Provider(prepared,bad)
-        other_pool=backend_fixture._admitted_prepared(source=source,metadata=metadata,pool_sha256='f'*64,
+        other_pool=backend_fixture._admitted_prepared(source=source,compiled_source=compiled_src,metadata=metadata,pool_sha256='f'*64,
             category_sha256=plan.model.category_vocabulary_sha256,category_size=plan.model.category_vocab_size,tag=3)
         with self.assertRaisesRegex(ValueError,'source/pool/category'):t.Provider(other_pool,plan)
 

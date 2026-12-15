@@ -78,7 +78,10 @@ def load_actor(plan, snapshot, run_root, initializer_run):
         expected_category_vocabulary_sha256=plan.model.category_vocabulary_sha256,
         expected_label_vocabulary_sha256=plan.model.label_vocabulary.sha256, enable_v5=True,
         expected_set_source=getattr(plan, 'set_source', None),
-        expected_mechanics_revision=mechanics, context='d3_chunk_equal.load_actor')
+        expected_mechanics_revision=mechanics,
+        expected_set_posterior_law=getattr(plan, 'set_posterior_law', None),
+        expected_v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None),
+        context='d3_chunk_equal.load_actor')
     if config != plan.model:
         raise SystemExit('actor configuration differs')
     proof = None
@@ -103,7 +106,11 @@ def load_bank_run(run_root):
     plan = runs.Plan(d['run_id'], V5ModelConfig.from_metadata(d['model']), V5LossConfig(**loss_fields), training.TrainConfig(**d['train']),
         batches, d['pool_sha256'], d['selection_seed'], d['historical_fraction'], d['historical_window'], d['max_requests'],
         runs.Watchdog(**d['watchdog']), checkpoint_updates=d['checkpoint_updates'], discount=d['discount'],
-        self_moves=d.get('self_moves', False))
+        self_moves=d.get('self_moves', False),
+        set_posterior_law=d.get('set_posterior_law'),
+        set_source=d.get('set_source'),
+        mechanics_revision=d.get('mechanics_revision'),
+        v5_calc_sha256=d.get('v5_calc_sha256'))
     declared = events[0]['payload']['declaration_sha256']
     if runs._sha(plan.manifest()) != declared:raise SystemExit('rebuilt plan differs from the D3 declaration')
     initializers = [event['payload'] for event in events

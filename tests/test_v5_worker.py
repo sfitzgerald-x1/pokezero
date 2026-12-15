@@ -449,11 +449,12 @@ class WorkerTests(unittest.TestCase):
             return w.load_inputs(declaration=document['path'],expected_declaration_sha256=document['sha256'],
                 runtime=runtime['path'],expected_runtime_sha256=runtime['sha256'],arm='B0',enable_v5=True)
 
-    def test_actual_compile_wiring_uses_original_driver_and_all_optional_modes_only(self):
-        # Legacy retained-FULL prepare_runtime refuses both April/undeclared (engine contract guard)
-        # and December-declared (device route only); December collects via prepare_device_runtime.
+    def test_legacy_prepare_runtime_refuses_and_device_runtime_wires_december_compile(self):
+        """Legacy retained-FULL prepare_runtime is retired on the December GPU tree (refuses April
+        via EngineMechanicsMismatch and December via SET_SOURCE_DEVICE_ONLY); active December
+        compile wiring runs through prepare_device_runtime."""
         from types import MappingProxyType
-        from pokezero import dex,set_source
+        from pokezero import declared_binding,set_source
         from gpu_engine import source_provenance,public_belief,v4_encoder,v5_device_backend
         from gpu_engine import engine_request_source as requests
         from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
@@ -480,8 +481,9 @@ class WorkerTests(unittest.TestCase):
                 catalog=NS(moves=object(),vocabulary=CategoryVocabulary(tuple(v['tokens']),v['oov_buckets'],v['aliases']),
                     masks=NS(**dict(dec_contract.feature_masks)))
                 prepared_sentinel=object()
+                stack.enter_context(patch.object(w,'verify_mechanics_checkout',return_value=NS(dex=object())))
+                stack.enter_context(patch.object(declared_binding,'checked_dex',return_value=object()))
                 stack.enter_context(patch.object(w,'declared_tables',return_value=NS(world=NS(source=source))))
-                stack.enter_context(patch.object(dex,'load_showdown_dex_cached',return_value=object()))
                 stack.enter_context(patch.object(public_belief,'compile_source',return_value=object()))
                 compile_enc=stack.enter_context(patch.object(v4_encoder,'compile_encoder',return_value=catalog))
                 stack.enter_context(patch.object(source_provenance,'load_constructor_pool',return_value=pool))

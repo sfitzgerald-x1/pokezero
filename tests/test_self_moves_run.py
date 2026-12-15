@@ -98,8 +98,9 @@ class DeviceRuntimeTests(unittest.TestCase):
                 set_generator=gen,
                 set_generator_sha256=set_source.set_generator_sha256(gen),
             ))
-            with (mock.patch.object(w, 'declared_tables', return_value=SimpleNamespace(world=SimpleNamespace(source=source))),
-                  mock.patch('pokezero.dex.load_showdown_dex_cached', return_value=f.catalog.dex),
+            with (mock.patch.object(w, 'verify_mechanics_checkout', return_value=SimpleNamespace(dex=f.catalog.dex)),
+                  mock.patch('pokezero.declared_binding.checked_dex', return_value=f.catalog.dex),
+                  mock.patch.object(w, 'declared_tables', return_value=SimpleNamespace(world=SimpleNamespace(source=source))),
                   mock.patch('gpu_engine.source_provenance.load_constructor_pool', return_value=pool),
                   mock.patch('gpu_engine.source_provenance._pool', return_value=dict(pool_sha256='p' * 64)),
                   mock.patch('gpu_engine.v5_device_backend.prepare', side_effect=prepare)):
@@ -132,10 +133,11 @@ class RunChecksTests(unittest.TestCase):
         meta = {'source_commit_label': ENGINE_MECHANICS_REVISION}
         set_source.write_declaration(meta, 'sets-24c80eef')
         mechanics_revision.write_declaration(meta, ENGINE_MECHANICS_REVISION)
-        dec_hash = set_source.lineage('sets-24c80eef').source_hash
+        from test_engine_mechanics_guard import _real_december_sources
+        raw_src, compiled_src = _real_december_sources()
         for catalog_on, plan_on in ((False, True), (True, False)):
-            source = SimpleNamespace(metadata=SimpleNamespace(source_hash=dec_hash))
-            cat = SimpleNamespace(source=SimpleNamespace(source_hash=dec_hash), vocabulary=SimpleNamespace(size=7),
+            source = raw_src
+            cat = SimpleNamespace(source=compiled_src, vocabulary=SimpleNamespace(size=7),
                                   masks=SimpleNamespace(self_moves=catalog_on))
             pool = SimpleNamespace(metadata=lambda: dict(meta))
             with (mock.patch.object(v5_device_backend.source_provenance, '_pool', return_value={'pool_sha256': 'p' * 64}),
@@ -244,7 +246,8 @@ class ServingEndpointTests(unittest.TestCase):
         from gpu_engine import v4_encoder
         f = self.f
         return v4_encoder.compile_encoder(f.catalog.source, f.catalog.dex, f.catalog.vocabulary,
-            checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
+            checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks(),
+            simulator_revision=contract.showdown_revision)
 
     def loading(self, meta, *, model_sha256, category_sha256, archive_sha256, size):
         """Patches under which load_factory reaches a real Factory: the archive load returns `meta` and a config whose

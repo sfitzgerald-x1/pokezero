@@ -2292,10 +2292,12 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
         class _Obs(NamedTuple):
             belief: int
 
+        from test_engine_mechanics_guard import _real_december_sources
         dec_meta = {'source_commit_label': ENGINE_MECHANICS_REVISION}
         set_source.write_declaration(dec_meta, 'sets-24c80eef')
         mechanics_revision.write_declaration(dec_meta, ENGINE_MECHANICS_REVISION)
-        dec_cat = SimpleNamespace(source=SimpleNamespace(source_hash=set_source.lineage('sets-24c80eef').source_hash))
+        _, compiled_src = _real_december_sources()
+        dec_cat = SimpleNamespace(source=compiled_src)
         with (patch.object(device.transition, 'tables_from_metadata', return_value=_Eng(101)),
               patch.object(device.encoder, 'compile_tables', return_value=_Obs(0))):
             eng_tables, obs_tables = mechanics_guard.compile_admitted_tables(
@@ -2348,10 +2350,12 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
         class _Obs(NamedTuple):
             belief: int
 
+        from test_engine_mechanics_guard import _real_december_sources
         dec_meta = {'source_commit_label': ENGINE_MECHANICS_REVISION}
         set_source.write_declaration(dec_meta, 'sets-24c80eef')
         mechanics_revision.write_declaration(dec_meta, ENGINE_MECHANICS_REVISION)
-        dec_cat = SimpleNamespace(source=SimpleNamespace(source_hash=set_source.lineage('sets-24c80eef').source_hash))
+        _, compiled_src = _real_december_sources()
+        dec_cat = SimpleNamespace(source=compiled_src)
         with (patch.object(transition, 'tables_from_metadata', return_value=_Eng(102)),
               patch.object(encoder, 'compile_tables', return_value=_Obs(0))):
             eng_tables, obs_tables = mechanics_guard.compile_admitted_tables(

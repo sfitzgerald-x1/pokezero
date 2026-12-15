@@ -169,10 +169,11 @@ class CaptureRuntimeTests(unittest.TestCase):
                     worker.prepare_runtime(dec_inputs)
                 compile_.assert_not_called()
 
-    def test_original_compiler_validator_and_all_other_function_asts_preserved(self):
-        # Unchanged helper/boundary functions keep their exact AST from BASE; functions
-        # extended by V2 device rollout, declared set_source/mechanics_revision (#2110),
-        # and the engine mechanics guard enforce mechanics_guard explicitly.
+    def test_unchanged_worker_asts_preserved_and_guarded_entries_call_mechanics_guard(self):
+        """Scope reduced from full legacy compiler AST equality (retired on the December tree) to:
+        (a) exact AST equality on all non-evolved helpers vs BASE, and
+        (b) real ast.Call checks (not name substrings) proving all six guarded entry functions call
+            refuse_regression_fixture_world and a mechanics-revision guard."""
         old=ast.parse(subprocess.check_output(['git','show',BASE+':src/pokezero/v5_worker.py'],text=True))
         new=ast.parse(Path(worker.__file__).read_text())
         funcs=lambda t:{n.name:n for n in t.body if isinstance(n,(ast.FunctionDef,ast.ClassDef))}
@@ -180,10 +181,15 @@ class CaptureRuntimeTests(unittest.TestCase):
         evolved={'load_inputs','prepare_runtime','execute','main','_plan','_probe'}
         for name in a.keys()-evolved:
             self.assertEqual(ast.dump(a[name]),ast.dump(b[name]),name)
-        for name in ('_runtime_metadata','prepare_capture_runtime','prepare_runtime','_prepare_runtime'):
-            text=ast.unparse(b[name])
-            self.assertIn('refuse_regression_fixture_world',text,name)
-            self.assertTrue('require_metadata_engine_mechanics' in text or 'require_engine_mechanics_revision' in text,name)
+        def called_names(node):
+            return {n.func.id if isinstance(n.func,ast.Name) else n.func.attr
+                    for n in ast.walk(node)
+                    if isinstance(n,ast.Call) and isinstance(n.func,(ast.Name,ast.Attribute))}
+        for name in ('_runtime_metadata','load_inputs','prepare_capture_runtime',
+                     'prepare_runtime','prepare_device_runtime','_prepare_runtime'):
+            called=called_names(b[name])
+            self.assertIn('refuse_regression_fixture_world',called,name)
+            self.assertTrue(called & {'require_metadata_engine_mechanics','require_engine_mechanics_revision'},name)
 
 
 if __name__=='__main__':unittest.main()

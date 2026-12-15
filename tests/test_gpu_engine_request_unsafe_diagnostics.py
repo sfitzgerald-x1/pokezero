@@ -103,6 +103,15 @@ class UnsafeHistoryDiagnosticTests(unittest.TestCase):
         baseline=ast.parse(subprocess.check_output(['git','show','40204d52:gpu_engine/benchmark_retained_games.py'],text=True))
         current=ast.parse(Path(benchmark.__file__).read_text())
         before=deepcopy(current)
+        prep=next(n for n in before.body if isinstance(n,ast.FunctionDef)and n.name=='prepare')
+        guard_imports=[s for s in prep.body if isinstance(s,ast.ImportFrom)and s.module=='mechanics_guard']
+        guard_calls=[s for s in prep.body if isinstance(s,ast.Expr)and isinstance(s.value,ast.Call)
+            and isinstance(s.value.func,ast.Name)
+            and s.value.func.id in ('refuse_regression_fixture_world','require_metadata_engine_mechanics')]
+        self.assertEqual(len(guard_imports),1)
+        self.assertEqual({s.value.func.id for s in guard_calls},
+                         {'refuse_regression_fixture_world','require_metadata_engine_mechanics'})
+        for s in guard_imports+guard_calls:prep.body.remove(s)
         calls=[n for n in ast.walk(before)if isinstance(n,ast.Call)and isinstance(n.func,ast.Attribute)
             and n.func.attr=='begin'and isinstance(n.func.value,ast.Name)and n.func.value.id=='gameplay_trace']
         self.assertEqual(len(calls),1)

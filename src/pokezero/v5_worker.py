@@ -212,7 +212,8 @@ def _declared_plan(document,profile,arm,category_vocabulary):
     from . import v5_run as run
     optional=('self_moves','set_posterior_law','set_source','mechanics_revision','v5_calc_sha256')   # set_posterior_law: workstream P's law (2 or 3), recorded only when on
     derived=('set_posterior_law_sha256','set_source_sha256')    # derived by the manifest, so a stale one is refused below
-    if not any(k in document for k in optional+derived):return _plan(document,profile,arm,category_vocabulary)
+    if not any(k in document for k in optional+derived):
+        return _plan(document,profile,arm,category_vocabulary,mechanics_revision=None)
     rest={k:v for k,v in document.items() if k not in optional+derived}
     plan=replace(_plan(rest,profile,arm,category_vocabulary,set_source=document.get('set_source'),
         mechanics_revision=document.get('mechanics_revision')),
@@ -454,12 +455,11 @@ def prepare_device_runtime(inputs, *, material_pool=None, checkout=None):
 
 
 def prepare_capture_runtime(bank_reference,*,runtime,expected_runtime_sha256,enable_v5=False):
-    """Prepare the real NONTRAINING bank without a Plan, actor or constructor.
+    """Retired legacy retained-FULL nontraining capture wrapper on the December GPU tree.
 
-    bank_reference uses the original capture schema's path/SHA256 record.
-    Return (prepared, pool, public_config, contract, gender_policy), ready for
-    the original actor loader and collect_declared_bank. This call compiles
-    original source; it does not load models or execute the declared games.
+    Calls _prepare_runtime, which refuses both undeclared April (EngineMechanicsMismatch) and
+    declared December (SET_SOURCE_DEVICE_ONLY / MECHANICS_DEVICE_ONLY); non-functional as a
+    December capture route on this tree (April capture runs from its frozen tree).
     """
     from gpu_engine.mechanics_guard import refuse_regression_fixture_world, require_metadata_engine_mechanics
     refuse_regression_fixture_world(bank_reference, runtime, context='v5_worker.prepare_capture_runtime')

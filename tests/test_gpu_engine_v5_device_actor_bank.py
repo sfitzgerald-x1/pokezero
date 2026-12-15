@@ -44,10 +44,12 @@ class DeviceActorBankTests(unittest.TestCase):
    struggle:object
   class _Obs(NamedTuple):
    belief:object
+  from test_engine_mechanics_guard import _real_december_sources
   dec_meta={'source_commit_label':ENGINE_MECHANICS_REVISION}
   set_source.write_declaration(dec_meta,'sets-24c80eef')
   mechanics_revision.write_declaration(dec_meta,ENGINE_MECHANICS_REVISION)
-  dec_cat=NS(source=NS(source_hash=set_source.lineage('sets-24c80eef').source_hash))
+  _,compiled_src=_real_december_sources()
+  dec_cat=NS(source=compiled_src)
   with patch.object(transition,'tables_from_metadata',return_value=_Eng(j.array(2,j.int32))),\
    patch.object(e,'compile_tables',return_value=_Obs(None)):
    eng_tables,obs_tables=mechanics_guard.compile_admitted_tables(dec_meta,dec_cat,
@@ -117,10 +119,12 @@ class DeviceActorBankTests(unittest.TestCase):
   class _Obs(NamedTuple):
    belief:object
   _,carry,labels,config,bindings=fixture()
+  from test_engine_mechanics_guard import _real_december_sources
   dec_meta={'source_commit_label':ENGINE_MECHANICS_REVISION}
   set_source.write_declaration(dec_meta,'sets-24c80eef')
   mechanics_revision.write_declaration(dec_meta,ENGINE_MECHANICS_REVISION)
-  dec_cat=NS(source=NS(source_hash=set_source.lineage('sets-24c80eef').source_hash))
+  _,compiled_src=_real_december_sources()
+  dec_cat=NS(source=compiled_src)
   with patch.object(transition,'tables_from_metadata',return_value=_Eng(j.array(2,j.int32))),\
    patch.object(e,'compile_tables',return_value=_Obs(None)):
    eng_tables,obs_tables=mechanics_guard.compile_admitted_tables(dec_meta,dec_cat,

@@ -157,7 +157,7 @@ class DepthNHeldRowTests(unittest.TestCase):
         def select(observation, *, rng):
             legal = observation.legal_action_mask
             return T.PolicyDecision(legal.index(True), 'champion-raw', action_probability=1., value_estimate=.1)
-        raw = OwningActorFactory('jax-owning', T.ActorContract.champion(), lambda c, **kw: DT.Backend(c),
+        raw = OwningActorFactory('jax-owning', DT._dec_contract(), lambda c, **kw: DT.Backend(c),
                                  lambda c, **kw: Fallback(c, select, lambda: None), allow_maybe_trapped_switches=True)
         client = None if arm == 'RAW' else DT.fake_client(calls, lambda request: DT.complete(request, action=0, q=.25))
         path = Path(directory) / f'{arm}.jsonl'

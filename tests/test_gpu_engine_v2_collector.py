@@ -37,10 +37,11 @@ def admitted_tables():
     collectors admit only an ordinarily admitted (engine_tables, observation_tables) pair."""
     from gpu_engine import mechanics_guard
     from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
-    from pokezero import set_source
+    from test_engine_mechanics_guard import _real_december_sources
     engine, observation = StandInEngineTables(j.array(2, j.int32)), StandInObservationTables()
     metadata = {'source_commit_label': ENGINE_MECHANICS_REVISION, 'mechanics_revision': ENGINE_MECHANICS_REVISION}
-    catalog = NS(source=NS(source_hash=set_source.lineage('sets-24c80eef').source_hash))
+    _, compiled_src = _real_december_sources()
+    catalog = NS(source=compiled_src)
     with patch.object(transition, 'tables_from_metadata', return_value=engine), \
             patch.object(e, 'compile_tables', return_value=observation):
         return mechanics_guard.compile_admitted_tables(metadata, catalog, context='v2 collector fixture')

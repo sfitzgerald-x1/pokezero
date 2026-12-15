@@ -366,7 +366,9 @@ class ServerTests(unittest.TestCase):
             a.set_source='sets-24c80eef';a.mechanics_revision=ENGINE_MECHANICS_REVISION
             return a
         args=opts(base)
-        cat=NS(source=NS(source_hash=_set_source.lineage('sets-24c80eef').source_hash))
+        from test_engine_mechanics_guard import _real_december_sources
+        _,compiled_src=_real_december_sources()
+        cat=NS(source=compiled_src)
         meta=dict(source_commit_label=ENGINE_MECHANICS_REVISION)
         made={}
         stand_ins=((S,'matmul_precision',lambda:'highest'),(jax,'devices',lambda:[NS(platform='gpu')]),(pc,'load_inputs',lambda a:(cat,'source',meta,'config')),
