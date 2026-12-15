@@ -3449,6 +3449,9 @@ def main(argv=None):
                     if outside:
                         raise SystemExit(f'refused: witness sets outside the declared source: {outside[:5]}')
                     source_hashes['witness_declared'] = readers.source.metadata.source_hash
+                    if run_binding not in (SOURCE_BINDING, readers.source_binding):
+                        raise SystemExit(f'refused: one run, two source bindings ({run_binding}, {readers.source_binding})')
+                    run_binding, run_constructors['witness'] = readers.source_binding, readers.constructors
                 else:
                     source = witness_catalog_source(scenarios, showdown, a.showdown_root)
                     readers = prepare_readers(a.showdown_root, a.node, metadata, recipe, source=source)
