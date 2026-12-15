@@ -60,9 +60,6 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
 import poke_engine as pe  # noqa: E402
-from pokezero.search_world import require_undeclared_environment  # the crate's world only
-require_undeclared_environment('scripts/gen3_sleeptalk_probe.py')
-import pokezero_search  # noqa: E402
 
 from pokezero.local_showdown import LocalShowdownConfig  # noqa: E402
 from pokezero.showdown_fixture import FixturePokemon, run_multi_turn_fixture  # noqa: E402
@@ -308,8 +305,11 @@ def reachability(
     }
 
 
-def engine_fanout(excluded: set[str]) -> list[dict]:
+def engine_fanout(excluded: set[str], *, showdown_root: Path | str | None = None) -> list[dict]:
     """Engine branch count vs the count gen3's exclusion rule prescribes."""
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/gen3_sleeptalk_probe.py', showdown_root=showdown_root)
+    import pokezero_search  # noqa: PLC0415
 
     cases = [
         ("no_excluded_moves", ["sleeptalk", "bodyslam", "curse", "rest"]),
@@ -402,6 +402,8 @@ def main(argv=None) -> int:
     ap.add_argument("--seed-start", type=int, default=1400000)
     ap.add_argument("--json", type=Path, default=None)
     args = ap.parse_args(argv)
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/gen3_sleeptalk_probe.py', showdown_root=args.showdown_root)
 
     # ONE Dex query, threaded into everything below. This genuinely is one query
     # now: `reachability()` used to resolve again, so a `dist/` rebuild or a
@@ -426,7 +428,7 @@ def main(argv=None) -> int:
         "reachability": reachability(
             args.showdown_root, charge_moves, nosleeptalk_moves, flag_source
         ),
-        "engine_fanout": engine_fanout(charge_moves | nosleeptalk_moves),
+        "engine_fanout": engine_fanout(charge_moves | nosleeptalk_moves, showdown_root=args.showdown_root),
         "showdown_calls": showdown_calls(args.showdown_root, args.seeds, args.seed_start),
     }
 

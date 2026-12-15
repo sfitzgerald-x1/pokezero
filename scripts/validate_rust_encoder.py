@@ -301,7 +301,7 @@ def _compare_backends(
     """
 
     reference = PythonReferenceBackend(showdown_root=showdown_root, header=header)
-    rust = RustBackend(tables_json=tables_json, header=header)
+    rust = RustBackend(tables_json=tables_json, header=header, showdown_root=showdown_root)
     reports = {name: ArrayReport(name=name) for name in ARRAY_NAMES}
     rows = corpus.decision_rows
     if row_limit is not None:
@@ -392,7 +392,9 @@ def main(argv: Iterable[str] | None = None) -> int:
             print("--tables is required for the rust-fold backend", file=sys.stderr)
             return 2
         backend = RustFoldBackend(
-            tables_json=args.tables.read_text(encoding="utf-8"), header=header
+            tables_json=args.tables.read_text(encoding="utf-8"),
+            header=header,
+            showdown_root=args.showdown_root,
         )
         from pokezero.golden_corpus import GOLDEN_CORPUS_SCHEMA_VERSION  # noqa: E402
         from pokezero.golden_corpus_fold import iter_fold_records  # noqa: E402
@@ -405,7 +407,11 @@ def main(argv: Iterable[str] | None = None) -> int:
         if args.tables is None:
             print("--tables is required for the rust backend", file=sys.stderr)
             return 2
-        backend = RustBackend(tables_json=args.tables.read_text(encoding="utf-8"), header=header)
+        backend = RustBackend(
+            tables_json=args.tables.read_text(encoding="utf-8"),
+            header=header,
+            showdown_root=args.showdown_root,
+        )
 
     reports = {name: ArrayReport(name=name) for name in ARRAY_NAMES}
     rows = corpus.decision_rows

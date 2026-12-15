@@ -71,8 +71,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
+from pokezero.local_showdown import default_showdown_root  # noqa: E402
 from pokezero.search_world import require_undeclared_environment  # the crate's world only
-require_undeclared_environment('scripts/leaf_vs_reality.py')
+require_undeclared_environment('scripts/leaf_vs_reality.py', showdown_root=default_showdown_root())
 import pokezero_search  # noqa: E402
 
 from pokezero.dex import load_showdown_dex, normalize_id  # noqa: E402

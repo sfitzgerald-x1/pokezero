@@ -1467,6 +1467,8 @@ def render_projection_mismatch(
     pre_features: Any,
     pre_summary: Mapping[str, Any] | None = None,
     module: Any | None = None,
+    showdown_root: Any | None = None,
+    simulator_revision: str | None = None,
 ) -> tuple[list[ProjectionMismatch], dict[str, Any]]:
     """Does the transition Showdown took lie in the RENDERED branch support?
 
@@ -1499,7 +1501,11 @@ def render_projection_mismatch(
 
     # The search crate's branch renderer runs only on the world it was built for (search_world).
     from .search_world import require_undeclared_environment
-    require_undeclared_environment('public_projection.render_projection_mismatch')
+    require_undeclared_environment(
+        'public_projection.render_projection_mismatch',
+        showdown_root=showdown_root,
+        simulator_revision=simulator_revision,
+    )
     if module is None:
         import pokezero_search as module  # noqa: PLC0415
 

@@ -59,12 +59,30 @@ def _declarable_source_hashes() -> dict:
     return {pin.source_hash: name for name, pin in SEARCH_TABLE_PINS.items() if name != DEFAULT_SEARCH_TABLES}
 
 
-def require_undeclared(where: str, *, simulator_revision: Any = None, set_source: Any = None,
-                       set_source_name: Any = None) -> None:
+def _root_revision(showdown_root: Any) -> str | None:
+    """The simulator commit checked out at ``showdown_root``, or None when absent or unreadable."""
+    if showdown_root is None:
+        return None
+    text = os.fspath(showdown_root)
+    if isinstance(text, bytes):
+        text = os.fsdecode(text)
+    text = text.strip()
+    if not text:
+        return None
+    from .local_showdown import checkout_simulator_revision
+    return checkout_simulator_revision(text)
+
+
+def require_undeclared(where: str, *, simulator_revision: Any = None, showdown_root: Any = None,
+                       set_source: Any = None, set_source_name: Any = None) -> None:
     """Refuse (DeclaredWorldSearchRefused) before the crate is imported, if the world declares anything else."""
     reason = set_source_declaration(set_source=set_source, set_source_name=set_source_name)
     if reason is not None:
         raise DeclaredWorldSearchRefused(where, reason)
+    if showdown_root is not None:
+        root_revision = _root_revision(showdown_root)
+        if root_revision is not None and root_revision != rr.CHAMPION_REVISION:
+            raise DeclaredWorldSearchRefused(where, "the world's simulator revision is not the crate's")
     if simulator_revision is not None and simulator_revision != rr.CHAMPION_REVISION:
         raise DeclaredWorldSearchRefused(where, "the world's simulator revision is not the crate's")
 
@@ -76,15 +94,22 @@ def context_revision(context: Any) -> Any:
     return revision if type(revision) is str else None   # a revision is an exact string; anything else declares none
 
 
-def require_undeclared_environment(where: str) -> None:
-    """For a tool whose world is its environment: the checkout POKEZERO_SHOWDOWN_ROOT names, and a declared
-    POKEZERO_SET_SOURCE."""
-    root = os.environ.get('POKEZERO_SHOWDOWN_ROOT')
-    revision = None
-    if root:
-        from .local_showdown import checkout_simulator_revision
-        revision = checkout_simulator_revision(root)
-    require_undeclared(where, simulator_revision=revision, set_source_name=os.environ.get('POKEZERO_SET_SOURCE'))
+def require_undeclared_environment(where: str, *, showdown_root: Any = None, simulator_revision: Any = None,
+                                   set_source: Any = None, set_source_name: Any = None) -> None:
+    """Refuse the crate on a declared world for a CLI or script tool.
+
+    When ``showdown_root`` or ``simulator_revision`` is passed, check that resolved world directly with no fallback
+    to ``POKEZERO_SHOWDOWN_ROOT``. Only when neither is given does it fall back to ``POKEZERO_SHOWDOWN_ROOT``.
+    ``POKEZERO_SET_SOURCE`` is consulted only when neither ``set_source`` nor ``set_source_name`` is given.
+    """
+    resolved_root = showdown_root
+    if resolved_root is None and simulator_revision is None:
+        resolved_root = os.environ.get('POKEZERO_SHOWDOWN_ROOT')
+    source_name = set_source_name
+    if source_name is None and set_source is None:
+        source_name = os.environ.get('POKEZERO_SET_SOURCE')
+    require_undeclared(where, simulator_revision=simulator_revision, showdown_root=resolved_root,
+                       set_source=set_source, set_source_name=source_name)
 
 
 ORACLE_CODE = 'REFUSE_NATIVE_ORACLE_REVISION'

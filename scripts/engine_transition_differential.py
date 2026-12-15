@@ -134,9 +134,7 @@ def _apply_roll_path(enumerate_rolls: bool) -> None:
 
 
 import poke_engine  # noqa: E402
-from pokezero.search_world import require_undeclared_environment  # the crate's world only
-require_undeclared_environment('scripts/engine_transition_differential.py')
-import pokezero_search  # noqa: E402
+pokezero_search: Any = None
 
 from pokezero.dex import load_showdown_dex, normalize_id  # noqa: E402
 from pokezero.engine_fidelity import (  # noqa: E402
@@ -161,6 +159,7 @@ from pokezero.local_showdown import (  # noqa: E402
     LocalShowdownConfig,
     LocalShowdownEnv,
     _public_materialization_payload,
+    default_showdown_root,
 )
 from pokezero.poke_engine_adapter import build_poke_engine_state  # noqa: E402
 from pokezero.randbat import Gen3RandbatSource, canonical_gen3_randbat_species_id  # noqa: E402
@@ -1984,6 +1983,7 @@ def evaluate_boundary_strict(
     observed_boosts: Mapping[str, Mapping[str, int]],
     active_changed: Mapping[str, bool],
     counts: Counter,
+    showdown_root: Path | str | None = None,
 ) -> tuple[str, list[str], int]:
     """Per-damage-source comparison against the mapper-rendered engine branches."""
 
@@ -2051,13 +2051,20 @@ def evaluate_boundary_strict(
     # Neither (2) nor (3) appears in any of the sweep artifacts committed under
     # `reports/artifacts/`, so both are fail-closed guards on paths this
     # program has not observed rather than fixes to a live number.
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    if pokezero_search is None or showdown_root is not None:
+        require_undeclared_environment('scripts/engine_transition_differential.py', showdown_root=showdown_root)
+    search_module = pokezero_search
+    if search_module is None:
+        import pokezero_search as search_module  # noqa: PLC0415
+
     enumerated_mass = 0.0
     dropped_mass = 0.0
     unrendered_states = 0
     for state in states:
         try:
             rendered = json.loads(
-                pokezero_search.branch_events(
+                search_module.branch_events(
                     state.to_string(), side_one_choice, side_two_choice, ctx, True, True
                 )
             )
@@ -2461,6 +2468,11 @@ def run_game(
         }
         try:
             if matcher == "strict":
+                env_root = (
+                    env.config.resolved_showdown_root()
+                    if hasattr(getattr(env, "config", None), "resolved_showdown_root")
+                    else None
+                )
                 verdict, misses, branch_count = evaluate_boundary_strict(
                     states=prepared["states"],
                     slot_sides=prepared["slot_sides"],
@@ -2473,6 +2485,7 @@ def run_game(
                     observed_boosts=observed_boost_deltas(step_lines),
                     active_changed=active_changed,
                     counts=counts,
+                    showdown_root=env_root,
                 )
             else:
                 verdict, misses, branch_count = evaluate_boundary(
@@ -2487,6 +2500,9 @@ def run_game(
         except (KeyboardInterrupt, SystemExit):
             raise
         except BaseException as error:  # pyo3 panics do not derive from Exception
+            from pokezero.search_world import DeclaredWorldSearchRefused
+            if isinstance(error, DeclaredWorldSearchRefused):
+                raise
             counts["engine_error"] += 1
             # Strip operands so the reason histogram stays low-cardinality
             # ("Invalid move for s1: firepunch" -> "invalid_move").
@@ -3744,7 +3760,7 @@ def _reject_reserved_seeds_in_records(
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--showdown-root", default=DEFAULT_SHOWDOWN_ROOT)
+    parser.add_argument("--showdown-root", default=default_showdown_root())
     parser.add_argument("--games", type=int, default=100)
     parser.add_argument("--seed-start", type=int, default=900000)
     parser.add_argument(
@@ -3964,6 +3980,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not todo:
         print("resume: nothing left to run", flush=True)
 
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/engine_transition_differential.py', showdown_root=args.showdown_root)
     dex = load_showdown_dex(args.showdown_root)
     env = LocalShowdownEnv(
         LocalShowdownConfig(showdown_root=args.showdown_root, set_belief_source=True)
