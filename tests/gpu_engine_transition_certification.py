@@ -32,7 +32,7 @@ The pin move's PR 2 request law (the step's forced, replacement and requested se
 refused boundary invalid) at 8c48fb82; the reviewed delta from 12d20550 is declared in
 tests/test_gpu_engine_request_law_transition_delta.py.
 """
-CURRENT_TRANSITION = '8c48fb82aab27ee7bac56d986efb972b1160af4b'
+CURRENT_TRANSITION = 'c940efd59d3d53793a90ad4620c03d1ff192b617'
 
 # #2046's reveal-only Focus Punch preparation row changes the FULL writer separately.
 CURRENT_FULL_EVENT_DEVICE = '447dc07351c02613005b53f4d56fea85274cc2b9'
