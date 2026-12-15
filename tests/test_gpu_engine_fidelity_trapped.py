@@ -407,11 +407,11 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
         from gpu_engine.fidelity import native_view, reference_actions, toid
 
         for pin_label, showdown in _pin_roots():
-            # Scenarios 1-4: Ditto & Mew transformed into non-Steel and Steel vs Magnet Pull
-            # (Scenarios 1 & 3: Magnet Pull unrevealed; Scenarios 2 & 4: Magnet Pull revealed via Turn-0 Trace).
-            for sc_name, p1_team, p2_team, setup_steps, expect_raw, expect_switch in (
+            # Scenarios 1-4: Ditto & Mew transformed into non-Steel and Steel vs Magnet Pull,
+            # both unrevealed and revealed (via Turn-0 Trace) for BOTH Ditto and Mew.
+            for sc_name, p1_team, p2_team, setup_steps, expect_raw, expect_switch, expect_ability in (
                 (
-                    '1_ditto_nonsteel_vs_magnetpull_unrevealed',
+                    '1a_ditto_nonsteel_vs_magnetpull_unrevealed',
                     _make_filler_team(
                         dict(species='Ditto', ability='Limber', moves=['transform'], level=100, gender='N'),
                         dict(species='Snorlax', ability='Thick Fat', moves=['rest'], level=100, gender='M'),
@@ -421,10 +421,40 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
                         dict(species='Magneton', ability='Magnet Pull', moves=['protect', 'thunderbolt'], level=100, gender='N'),
                     ),
                     [{'p1': 0, 'p2': 0}, {'p1': 0, 'p2': 4}],
-                    False, True,
+                    False, True, 'naturalcure',
                 ),
                 (
-                    '2_mew_nonsteel_vs_magnetpull_revealed',
+                    '1b_ditto_nonsteel_vs_magnetpull_revealed',
+                    _make_filler_team(
+                        dict(species='Gardevoir', ability='Trace', moves=['protect'], level=100, gender='F'),
+                        dict(species='Ditto', ability='Limber', moves=['transform'], level=100, gender='N'),
+                        dict(species='Snorlax', ability='Thick Fat', moves=['rest'], level=100, gender='M'),
+                    ),
+                    _make_filler_team(
+                        dict(species='Magneton', ability='Magnet Pull', moves=['protect'], level=100, gender='N'),
+                        dict(species='Blissey', ability='Natural Cure', moves=['softboiled'], level=100, gender='F'),
+                    ),
+                    # Turn 0: Gardevoir Traces Magnet Pull (revealing it) and switches to Snorlax (freeing Magneton);
+                    # Turn 1: Snorlax switches to Ditto while Magneton switches to Blissey;
+                    # Turn 2: Ditto transforms into Blissey; Turn 3: Blissey switches back to Magneton.
+                    [{'p1': 5, 'p2': 0}, {'p1': 5, 'p2': 4}, {'p1': 0, 'p2': 0}, {'p1': 0, 'p2': 4}],
+                    False, True, 'naturalcure',
+                ),
+                (
+                    '2a_mew_nonsteel_vs_magnetpull_unrevealed',
+                    _make_filler_team(
+                        dict(species='Mew', ability='Synchronize', moves=['transform', 'protect'], level=100, gender='N'),
+                        dict(species='Snorlax', ability='Thick Fat', moves=['rest'], level=100, gender='M'),
+                    ),
+                    _make_filler_team(
+                        dict(species='Blissey', ability='Natural Cure', moves=['softboiled'], level=100, gender='F'),
+                        dict(species='Magneton', ability='Magnet Pull', moves=['protect', 'thunderbolt'], level=100, gender='N'),
+                    ),
+                    [{'p1': 0, 'p2': 0}, {'p1': 0, 'p2': 4}],
+                    False, True, 'naturalcure',
+                ),
+                (
+                    '2b_mew_nonsteel_vs_magnetpull_revealed',
                     _make_filler_team(
                         dict(species='Gardevoir', ability='Trace', moves=['protect'], level=100, gender='F'),
                         dict(species='Mew', ability='Synchronize', moves=['transform', 'protect'], level=100, gender='N'),
@@ -433,13 +463,11 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
                         dict(species='Magneton', ability='Magnet Pull', moves=['protect'], level=100, gender='N'),
                         dict(species='Blissey', ability='Natural Cure', moves=['softboiled'], level=100, gender='F'),
                     ),
-                    # Turn 0: Gardevoir Traces Magnet Pull (revealing it) and switches to Mew; Turn 1: Magneton switches to Blissey;
-                    # Turn 2: Mew transforms into Blissey; Turn 3: Blissey switches back to Magneton.
                     [{'p1': 4, 'p2': 0}, {'p1': 1, 'p2': 4}, {'p1': 0, 'p2': 0}, {'p1': 0, 'p2': 4}],
-                    False, True,
+                    False, True, 'naturalcure',
                 ),
                 (
-                    '3_ditto_steel_vs_magnetpull_unrevealed',
+                    '3a_ditto_steel_vs_magnetpull_unrevealed',
                     _make_filler_team(
                         dict(species='Ditto', ability='Limber', moves=['transform'], level=100, gender='N'),
                         dict(species='Snorlax', ability='Thick Fat', moves=['rest'], level=100, gender='M'),
@@ -449,10 +477,38 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
                         dict(species='Magneton', ability='Magnet Pull', moves=['protect', 'thunderbolt'], level=100, gender='N'),
                     ),
                     [{'p1': 0, 'p2': 0}, {'p1': 0, 'p2': 4}],
-                    'hidden', False,
+                    'hidden', False, 'keeneye',
                 ),
                 (
-                    '4_mew_steel_vs_magnetpull_revealed',
+                    '3b_ditto_steel_vs_magnetpull_revealed',
+                    _make_filler_team(
+                        dict(species='Gardevoir', ability='Trace', moves=['protect'], level=100, gender='F'),
+                        dict(species='Ditto', ability='Limber', moves=['transform'], level=100, gender='N'),
+                    ),
+                    _make_filler_team(
+                        dict(species='Magneton', ability='Magnet Pull', moves=['protect'], level=100, gender='N'),
+                        dict(species='Skarmory', ability='Keen Eye', moves=['protect'], level=100, gender='M'),
+                    ),
+                    # Turn 0: Gardevoir Traces Magnet Pull (revealing it) and switches to Ditto;
+                    # Turn 1: Ditto transforms directly into revealed Magnet Pull Magneton (Steel).
+                    [{'p1': 4, 'p2': 0}, {'p1': 0, 'p2': 0}],
+                    'hidden', False, 'magnetpull',
+                ),
+                (
+                    '4a_mew_steel_vs_magnetpull_unrevealed',
+                    _make_filler_team(
+                        dict(species='Mew', ability='Synchronize', moves=['transform', 'protect'], level=100, gender='N'),
+                        dict(species='Snorlax', ability='Thick Fat', moves=['rest'], level=100, gender='M'),
+                    ),
+                    _make_filler_team(
+                        dict(species='Skarmory', ability='Keen Eye', moves=['protect'], level=100, gender='M'),
+                        dict(species='Magneton', ability='Magnet Pull', moves=['protect', 'thunderbolt'], level=100, gender='N'),
+                    ),
+                    [{'p1': 0, 'p2': 0}, {'p1': 0, 'p2': 4}],
+                    'hidden', False, 'keeneye',
+                ),
+                (
+                    '4b_mew_steel_vs_magnetpull_revealed',
                     _make_filler_team(
                         dict(species='Gardevoir', ability='Trace', moves=['protect'], level=100, gender='F'),
                         dict(species='Mew', ability='Synchronize', moves=['transform', 'protect'], level=100, gender='N'),
@@ -462,7 +518,7 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
                         dict(species='Skarmory', ability='Keen Eye', moves=['protect'], level=100, gender='M'),
                     ),
                     [{'p1': 4, 'p2': 0}, {'p1': 1, 'p2': 4}, {'p1': 0, 'p2': 0}, {'p1': 0, 'p2': 4}],
-                    'hidden', False,
+                    'hidden', False, 'keeneye',
                 ),
             ):
                 with self.subTest(pin=pin_label, scenario=sc_name):
@@ -476,6 +532,8 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
                         snap = env.snapshot()
                         _, parties, active = native_view(snap, original, metadata['vocabulary'])
                         mon = parties[0][active[0]]
+                        self.assertIs(mon.get('transformed'), True)
+                        self.assertEqual(mon['ability'], expect_ability)
                         self.assertEqual(mon['trapped'], expect_raw)
                         if expect_raw == 'hidden':
                             self.assertIn('Steel', mon['types'])
@@ -496,10 +554,16 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
                         temp_ctx.__exit__(None, None, None)
 
                     # Independent switch acceptance/rejection proof on a disposable copy.
-                    self._verify_independent_switch_acceptance(
-                        showdown, p1_team, p2_team, setup_steps,
-                        seat='p1', expect_raw=expect_raw, expect_accepted=expect_switch,
-                    )
+                    if sc_name in (
+                        '1a_ditto_nonsteel_vs_magnetpull_unrevealed',
+                        '2b_mew_nonsteel_vs_magnetpull_revealed',
+                        '3a_ditto_steel_vs_magnetpull_unrevealed',
+                        '4b_mew_steel_vs_magnetpull_revealed',
+                    ):
+                        self._verify_independent_switch_acceptance(
+                            showdown, p1_team, p2_team, setup_steps,
+                            seat='p1', expect_raw=expect_raw, expect_accepted=expect_switch,
+                        )
 
             # Scenarios 5, 6, 7: Arena Trap vs grounded (base & transformed), vs transformed Flying, vs transformed Levitate.
             for sc_name, donor, setup_steps, expect_raw, expect_switch, check_type, check_ability in (
@@ -641,13 +705,13 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
                         env.close()
                         temp_ctx.__exit__(None, None, None)
 
-            # Scenario 10: Species-possible trapper with a non-trapping ability (Sturdy Magneton -> maybeTrapped=True, raw=False).
-            with self.subTest(pin=pin_label, scenario='10_sturdy_magneton_non_trapper'):
+            # Scenario 10: Species-possible trapper with a non-trapping ability (Sand Veil Dugtrio -> maybeTrapped=True, raw=False).
+            with self.subTest(pin=pin_label, scenario='10_sand_veil_dugtrio_non_trapper'):
                 p1_team = _make_filler_team(
-                    dict(species='Skarmory', ability='Keen Eye', moves=['protect'], level=100, gender='M'),
+                    dict(species='Snorlax', ability='Thick Fat', moves=['rest', 'protect'], level=100, gender='M'),
                 )
                 p2_team = _make_filler_team(
-                    dict(species='Magneton', ability='Sturdy', moves=['protect'], level=100, gender='N'),
+                    dict(species='Dugtrio', ability='Sand Veil', moves=['protect'], level=100, gender='M'),
                 )
                 metadata, table, state = _build_metadata_and_state(showdown, p1_team, p2_team)
                 original = [[toid(m['species']) for m in p1_team], [toid(m['species']) for m in p2_team]]
@@ -657,7 +721,7 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
                     snap = env.snapshot()
                     _, parties, active = native_view(snap, original, metadata['vocabulary'])
                     req = snap.bridge_snapshot['boundaryRequests']['p1']
-                    self.assertTrue(req['active'][0].get('maybeTrapped'))
+                    self.assertIs(req['active'][0].get('maybeTrapped'), True)
                     self.assertIs(parties[0][active[0]]['trapped'], False)
                     reference_actions.table = table
                     _, _, diff, maps = reference_actions(env, state, snap, original, metadata['vocabulary'], random.Random(1), choose=False)
@@ -743,10 +807,10 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
             # No living bench: raw False + maybeTrapped True offers moves only, zero switches.
             with self.subTest(pin=pin_label, control='no_living_bench'):
                 p1_team = _make_filler_team(
-                    dict(species='Skarmory', ability='Keen Eye', moves=['protect'], level=100, gender='M'),
+                    dict(species='Snorlax', ability='Thick Fat', moves=['rest', 'protect'], level=100, gender='M'),
                 )
                 p2_team = _make_filler_team(
-                    dict(species='Magneton', ability='Sturdy', moves=['protect'], level=100, gender='N'),
+                    dict(species='Dugtrio', ability='Sand Veil', moves=['protect'], level=100, gender='M'),
                 )
                 metadata, table, state = _build_metadata_and_state(showdown, p1_team, p2_team)
                 original = [[toid(m['species']) for m in p1_team], [toid(m['species']) for m in p2_team]]
@@ -755,6 +819,7 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
                 try:
                     import jax.numpy as j
                     snap = env.snapshot()
+                    self.assertIs(snap.bridge_snapshot['boundaryRequests']['p1']['active'][0].get('maybeTrapped'), True)
                     # Mark all 5 bench members fainted in both request and GPU state.
                     mut_snap = copy.deepcopy(snap)
                     for idx in range(1, 6):
@@ -768,50 +833,132 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
                     env.close()
                     temp_ctx.__exit__(None, None, None)
 
-            # Visible Ingrain trap (raw True) & Recharge hard lock (raw True).
-            for sc_name, p1_moves, step0 in (
-                ('ingrain_visible_trap', ['ingrain', 'protect'], {'p1': 0, 'p2': 0}),
-                ('hyperbeam_recharge_lock', ['hyperbeam', 'protect'], {'p1': 0, 'p2': 0}),
-            ):
-                with self.subTest(pin=pin_label, control=sc_name):
-                    p1_team = _make_filler_team(
-                        dict(species='Cradily', ability='Suction Cups', moves=p1_moves, level=100, gender='M'),
-                    )
-                    p2_team = _make_filler_team(
-                        dict(species='Blissey', ability='Natural Cure', moves=['softboiled'], level=100, gender='F'),
-                    )
-                    metadata, table, state = _build_metadata_and_state(showdown, p1_team, p2_team)
-                    original = [[toid(m['species']) for m in p1_team], [toid(m['species']) for m in p2_team]]
-                    p1_packed, p2_packed = _pack_teams(showdown, [p1_team, p2_team])
-                    temp_ctx, _, control, audit, env = self._open_coupled_env(showdown, state, p1_packed, p2_packed)
-                    try:
-                        state, snap, _ = self._coupled_step(env, control, audit, state, table, metadata, original, step0, 0)
+            # Visible Wrap partial trap (modelled -> raw True, diff == []) and Recharge hard lock (raw True, diff == []).
+            with self.subTest(pin=pin_label, control='wrap_visible_partial_trap'):
+                p1_team = _make_filler_team(
+                    dict(species='Snorlax', ability='Thick Fat', moves=['rest', 'splash'], level=100, gender='M'),
+                )
+                p2_team = _make_filler_team(
+                    dict(species='Dragonite', ability='Inner Focus', moves=['wrap', 'splash'], level=100, gender='M'),
+                )
+                metadata, table, state = _build_metadata_and_state(showdown, p1_team, p2_team)
+                original = [[toid(m['species']) for m in p1_team], [toid(m['species']) for m in p2_team]]
+                p1_packed, p2_packed = _pack_teams(showdown, [p1_team, p2_team])
+                temp_ctx, _, control, audit, env = self._open_coupled_env(showdown, state, p1_packed, p2_packed)
+                try:
+                    trapped_seen = False
+                    for idx in range(6):
+                        state, snap, _ = self._coupled_step(env, control, audit, state, table, metadata, original, {'p1': 1, 'p2': 0}, idx)
                         _, parties, active = native_view(snap, original, metadata['vocabulary'])
-                        self.assertIs(parties[0][active[0]]['trapped'], True)
-                        reference_actions.table = table
-                        _, _, diff, maps = reference_actions(env, state, snap, original, metadata['vocabulary'], random.Random(1), choose=False)
-                        self.assertEqual(diff, [])
-                        self.assertFalse(any(v >= 4 for v in maps['p1'].values()))
-                    finally:
-                        env.close()
-                        temp_ctx.__exit__(None, None, None)
+                        if parties[0][active[0]]['trapped'] is True:
+                            trapped_seen = True
+                            break
+                    self.assertTrue(trapped_seen, 'Wrap never landed within 6 turns')
+                    self.assertIs(snap.bridge_snapshot['boundaryRequests']['p1']['active'][0].get('trapped'), True)
+                    reference_actions.table = table
+                    _, _, diff, maps = reference_actions(env, state, snap, original, metadata['vocabulary'], random.Random(1), choose=False)
+                    self.assertEqual(diff, [])
+                    self.assertFalse(any(v >= 4 for v in maps['p1'].values()))
+                finally:
+                    env.close()
+                    temp_ctx.__exit__(None, None, None)
+
+            with self.subTest(pin=pin_label, control='hyperbeam_recharge_lock'):
+                p1_team = _make_filler_team(
+                    dict(species='Cradily', ability='Suction Cups', moves=['hyperbeam', 'protect'], level=100, gender='M'),
+                )
+                p2_team = _make_filler_team(
+                    dict(species='Blissey', ability='Natural Cure', moves=['softboiled'], level=100, gender='F'),
+                )
+                metadata, table, state = _build_metadata_and_state(showdown, p1_team, p2_team)
+                original = [[toid(m['species']) for m in p1_team], [toid(m['species']) for m in p2_team]]
+                p1_packed, p2_packed = _pack_teams(showdown, [p1_team, p2_team])
+                temp_ctx, _, control, audit, env = self._open_coupled_env(showdown, state, p1_packed, p2_packed)
+                try:
+                    state, snap, _ = self._coupled_step(env, control, audit, state, table, metadata, original, {'p1': 0, 'p2': 0}, 0)
+                    _, parties, active = native_view(snap, original, metadata['vocabulary'])
+                    self.assertIs(parties[0][active[0]]['trapped'], True)
+                    reference_actions.table = table
+                    _, _, diff, maps = reference_actions(env, state, snap, original, metadata['vocabulary'], random.Random(1), choose=False)
+                    self.assertEqual(diff, [])
+                    self.assertFalse(any(v >= 4 for v in maps['p1'].values()))
+                finally:
+                    env.close()
+                    temp_ctx.__exit__(None, None, None)
 
     def test_non_repair_negatives_and_default_path_equivalence(self):
         """Force GPU/reference disagreements in both directions, rejected exceptional submission -> HARNESS_ERROR,
-        turn-cap choose=False RNG neutrality, and default-path exact equivalence with zero direct submit."""
+        turn-cap choose=False through run_one_game, and full old-vs-new default-path equivalence across all 4 classes."""
         import jax
         import jax.numpy as j
+        import numpy as np
         from gpu_engine import state as state_mod, transition
-        from gpu_engine.fidelity import _step_reference, reference_actions, run_one_game, toid
+        from gpu_engine.fidelity import (
+            _step_reference,
+            canonical,
+            chance_tape,
+            compare,
+            native_view,
+            reference_actions,
+            request_slot,
+            requested_seats,
+            run_one_game,
+            toid,
+        )
         from gpu_engine.pin_gate import GameStepObserver
+        from pokezero.showdown import showdown_choice_for_action
+
+        def legacy_reference_actions(env, state, snapshot, original, vocab, rng, *, choose=True):
+            """Exact pre-change reference_actions logic for paired default-path equivalence checks."""
+            battle, _, active = native_view(snapshot, original, vocab)
+            mask = np.asarray(transition.action_mask(state, reference_actions.table))[0]
+            gpu, native, maps, differences = {}, {}, {}, []
+            requested = requested_seats(state)
+            native_requested = set(env.requested_players())
+            expected_requested = {p for s, p in enumerate(('p1', 'p2')) if requested[s]}
+            if native_requested != expected_requested:
+                differences.append(dict(field='requested_players', showdown=sorted(native_requested), gpu=sorted(expected_requested)))
+            for side, player in enumerate(('p1', 'p2')):
+                mapping = {}
+                if player in env.requested_players():
+                    local = env._state_for_player(player)
+                    request = snapshot.bridge_snapshot['boundaryRequests'][player]
+                    for a, legal in enumerate(env.legal_actions(player)):
+                        if not legal:
+                            continue
+                        choice = showdown_choice_for_action(local, a)
+                        kind, number = choice.split()
+                        number = int(number) - 1
+                        if kind == 'switch':
+                            identity = toid(battle['sides'][side]['pokemon'][number]['set']['species'])
+                            target = original[side].index(identity)
+                            translated = 4 + [s for s in range(6) if s != active[side]].index(target)
+                        else:
+                            name = canonical(request['active'][0]['moves'][number]['id'])
+                            own = [canonical(vocab['moves'][int(x)]) for x in state.moves[0, side, active[side]]]
+                            translated = request_slot(name, own)
+                            if translated < 0:
+                                differences.append(dict(field=player + ':action_identity', showdown=name, gpu=own))
+                                continue
+                        mapping[a] = translated
+                expected = set(np.flatnonzero(mask[side]).tolist()) if requested[side] else set()
+                actual = set(mapping.values())
+                if expected != actual:
+                    differences.append(dict(field=player + ':legal_actions', showdown=sorted(actual), gpu=sorted(expected)))
+                if mapping and choose:
+                    chosen = rng.choice(sorted(mapping))
+                    native[player] = chosen
+                    gpu[side] = mapping[chosen]
+                maps[player] = mapping
+            return native, j.array([[gpu.get(0, 0), gpu.get(1, 0)]], j.int32), differences, maps
 
         for pin_label, showdown in _pin_roots():
             with self.subTest(pin=pin_label):
                 p1_team = _make_filler_team(
-                    dict(species='Skarmory', ability='Keen Eye', moves=['protect'], level=100, gender='M'),
+                    dict(species='Snorlax', ability='Thick Fat', moves=['rest', 'protect'], level=100, gender='M'),
                 )
                 p2_team = _make_filler_team(
-                    dict(species='Magneton', ability='Sturdy', moves=['protect'], level=100, gender='N'),
+                    dict(species='Dugtrio', ability='Sand Veil', moves=['protect'], level=100, gender='M'),
                 )
                 metadata, table, state = _build_metadata_and_state(showdown, p1_team, p2_team)
                 original = [[toid(m['species']) for m in p1_team], [toid(m['species']) for m in p2_team]]
@@ -819,6 +966,7 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
                 temp_ctx, _, control, audit, env = self._open_coupled_env(showdown, state, p1_packed, p2_packed)
                 try:
                     snap = env.snapshot()
+                    self.assertIs(snap.bridge_snapshot['boundaryRequests']['p1']['active'][0].get('maybeTrapped'), True)
                     reference_actions.table = table
 
                     # Direction 1: inject 'hidden' on untrapped GPU state -> LEGAL_ACTION_MISMATCH before advancing.
@@ -830,79 +978,198 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
                     self.assertTrue(any(d['field'] == 'p1:legal_actions' for d in diff1), diff1)
                     self.assertEqual(policy.getstate(), before_rng)
 
-                    # Direction 2: GPU thinks p1 is trapped (MEAN_LOOK volatile), simulator says False -> LEGAL_ACTION_MISMATCH.
-                    trapped_gpu = state._replace(volatile=state.volatile.at[0, 0, 0].set(j.uint32(state_mod.MEAN_LOOK)))
+                    # Direction 2: GPU thinks p1 is trapped (ROOTED volatile bit), simulator says False -> LEGAL_ACTION_MISMATCH.
+                    trapped_gpu = state._replace(volatile=state.volatile.at[0, 0, 0].set(j.uint32(state_mod.ROOTED)))
                     _, _, diff2, _ = reference_actions(env, trapped_gpu, snap, original, metadata['vocabulary'], random.Random(7), choose=False)
                     self.assertTrue(any(d['field'] == 'p1:legal_actions' for d in diff2), diff2)
-
-                    # Default-path equivalence: maybeTrapped=True on p1, move 0 selected -> calls env.step, 0 direct submits.
-                    orig_step = env.step
-                    orig_submit = env._submit_step_choices
-                    in_step = [False]
-                    direct_submits = [0]
-                    step_calls = [0]
-
-                    def wrapped_step(actions):
-                        step_calls[0] += 1
-                        in_step[0] = True
-                        try:
-                            return orig_step(actions)
-                        finally:
-                            in_step[0] = False
-
-                    def wrapped_submit(*args, **kwargs):
-                        if not in_step[0]:
-                            direct_submits[0] += 1
-                        return orig_submit(*args, **kwargs)
-
-                    with patch.object(env, 'step', side_effect=wrapped_step), \
-                         patch.object(env, '_submit_step_choices', side_effect=wrapped_submit):
-                        state, _, _ = self._coupled_step(env, control, audit, state, table, metadata, original, {'p1': 0, 'p2': 0}, 0)
-                    self.assertEqual(step_calls[0], 1)
-                    self.assertEqual(direct_submits[0], 0)
                 finally:
                     env.close()
                     temp_ctx.__exit__(None, None, None)
 
+                # Turn-cap choose=False check (fidelity.py:472) through run_one_game ending on maybeTrapped=True, raw=False.
+                reference_actions.table = table
+                advance = jax.jit(lambda s, a: transition.advance(s, a, table))
+                # Pick a game seed whose first step chooses moves so Turn 1 ends cleanly at the maybeTrapped boundary.
+                turn_cap_calls = []
+                orig_ref = reference_actions
+
+                def spy_ref(env_, st_, snap_, orig_, vocab_, rng_, *, choose=True):
+                    before_s = rng_.getstate()
+                    out = orig_ref(env_, st_, snap_, orig_, vocab_, rng_, choose=choose)
+                    if not choose:
+                        self.assertEqual(rng_.getstate(), before_s)
+                        turn_cap_calls.append((snap_.bridge_snapshot['boundaryRequests']['p1']['active'][0].get('maybeTrapped'), out[2]))
+                        return out
+                    return {'p1': 1, 'p2': 0}, j.array([[1, 0]], j.int32), out[2], out[3]
+
+                with patch('gpu_engine.fidelity.reference_actions', side_effect=spy_ref):
+                    row_tc = run_one_game(
+                        state, p1_packed, p2_packed, metadata, showdown, NODE, 'gen3customgame', advance,
+                        game=99010, seed_offset=10, turn_cap=1, request_cap=5,
+                    )
+                self.assertEqual(row_tc['status'], 'MATCHED_THROUGH_TURN1')
+                self.assertEqual(len(turn_cap_calls), 1)
+                self.assertIs(turn_cap_calls[0][0], True)
+                self.assertEqual(turn_cap_calls[0][1], [])
+
+                # Full paired old-vs-new default-path equivalence across all 4 required classes:
+                # ordinary, genuinely trapped (Shadow Tag), forced replacement (Baton Pass), maybeTrapped-but-move-selected.
+                default_cases = (
+                    (
+                        'ordinary',
+                        _make_filler_team(dict(species='Snorlax', ability='Thick Fat', moves=['rest', 'protect'], level=100, gender='M')),
+                        _make_filler_team(dict(species='Blissey', ability='Natural Cure', moves=['softboiled'], level=100, gender='F')),
+                        [],
+                        None,
+                    ),
+                    (
+                        'genuinely_trapped',
+                        _make_filler_team(dict(species='Wobbuffet', ability='Shadow Tag', moves=['safeguard'], level=100, gender='M')),
+                        _make_filler_team(dict(species='Wynaut', ability='Shadow Tag', moves=['safeguard'], level=100, gender='F')),
+                        [],
+                        None,
+                    ),
+                    (
+                        'forced_replacement',
+                        _make_filler_team(dict(species='Ninjask', ability='Speed Boost', moves=['batonpass'], level=100, gender='M')),
+                        _make_filler_team(dict(species='Wobbuffet', ability='Shadow Tag', moves=['safeguard'], level=100, gender='F')),
+                        [{'p1': 0, 'p2': 0}],
+                        None,
+                    ),
+                    (
+                        'maybe_trapped_move_selected',
+                        _make_filler_team(dict(species='Snorlax', ability='Thick Fat', moves=['rest', 'protect'], level=100, gender='M')),
+                        _make_filler_team(dict(species='Dugtrio', ability='Sand Veil', moves=['protect'], level=100, gender='M')),
+                        [],
+                        {'p1': 1, 'p2': 0},
+                    ),
+                )
+                for cls_name, c_p1, c_p2, pre_steps, forced_native in default_cases:
+                    with self.subTest(pin=pin_label, default_class=cls_name):
+                        meta_c, tbl_c, st_c = _build_metadata_and_state(showdown, c_p1, c_p2)
+                        orig_c = [[toid(m['species']) for m in c_p1], [toid(m['species']) for m in c_p2]]
+                        p1_c, p2_c = _pack_teams(showdown, [c_p1, c_p2])
+                        reference_actions.table = tbl_c
+
+                        def run_one_side(use_new: bool):
+                            ctx, _, ctrl, aud, e = self._open_coupled_env(showdown, st_c, p1_c, p2_c)
+                            try:
+                                cur = st_c
+                                for i_pre, act_pre in enumerate(pre_steps):
+                                    cur, _, _ = self._coupled_step(e, ctrl, aud, cur, tbl_c, meta_c, orig_c, act_pre, i_pre)
+                                snap_b = e.snapshot()
+                                obs_b = GameStepObserver()
+                                checked_i = []
+                                compare(cur, snap_b, orig_c, meta_c['vocabulary'], initial=True, full_state=True, checked=checked_i)
+                                obs_b.on_initial(0, snap_b, [], orig_c, meta_c['vocabulary'])
+                                obs_b.on_compared(0, -1, cur, None, [], checked_i)
+
+                                rng_b = random.Random(42)
+                                if use_new:
+                                    nat, gpu_a, diff_b, maps_b = reference_actions(e, cur, snap_b, orig_c, meta_c['vocabulary'], rng_b)
+                                else:
+                                    nat, gpu_a, diff_b, maps_b = legacy_reference_actions(e, cur, snap_b, orig_c, meta_c['vocabulary'], rng_b)
+                                rng_after = rng_b.getstate()
+                                if forced_native is not None:
+                                    nat = dict(forced_native)
+                                    gpu_a = j.array([[maps_b['p1'][nat['p1']], maps_b['p2'][nat['p2']]]], j.int32)
+
+                                orig_step = e.step
+                                orig_submit = e._submit_step_choices
+                                in_step = [False]
+                                step_count = [0]
+                                direct_submit = [0]
+                                captured_payload = []
+
+                                def w_step(actions):
+                                    step_count[0] += 1
+                                    in_step[0] = True
+                                    try:
+                                        return orig_step(actions)
+                                    finally:
+                                        in_step[0] = False
+
+                                def w_submit(*, choices, payload, **kw):
+                                    if not in_step[0]:
+                                        direct_submit[0] += 1
+                                    captured_payload.append((dict(choices), dict(payload)))
+                                    return orig_submit(choices=choices, payload=payload, **kw)
+
+                                tape = chance_tape(cur, 99100, len(pre_steps), None)
+                                ctrl.write_text(json.dumps(tape))
+                                try:
+                                    with patch.object(e, 'step', side_effect=w_step), \
+                                         patch.object(e, '_submit_step_choices', side_effect=w_submit):
+                                        if use_new:
+                                            _step_reference(e, nat, snap_b, orig_c, meta_c['vocabulary'])
+                                        else:
+                                            e.step(nat)
+                                finally:
+                                    ctrl.unlink(missing_ok=True)
+                                evs = [json.loads(line) for line in aud.read_text().splitlines()] if aud.exists() else []
+                                if aud.exists():
+                                    aud.unlink()
+                                next_st = jax.block_until_ready(transition.advance(cur, gpu_a, tbl_c)).state
+                                next_snap = e.snapshot()
+                                checked_p = []
+                                post_diff = compare(next_st, next_snap, orig_c, meta_c['vocabulary'], full_state=True, checked=checked_p)
+                                self.assertEqual(post_diff, [])
+                                obs_b.on_compared(0, 0, next_st, maps_b, evs, checked_p)
+                                rec_b = obs_b.game_record(dict(status='MATCHED_THROUGH_TURN1'))
+                                # Strip battleId token (per-process counter) when comparing payload structure/choices.
+                                norm_payload = [(ch, {k: v for k, v in pl.items() if k != 'battleId'}) for ch, pl in captured_payload]
+                                return dict(
+                                    maps=maps_b, diff=diff_b, nat=nat, gpu_a=gpu_a.tolist(), rng_after=rng_after,
+                                    step_count=step_count[0], direct_submit=direct_submit[0],
+                                    payload=norm_payload, audit=evs,
+                                    post_hp=np.asarray(next_st.hp).tolist(),
+                                    post_active=np.asarray(next_st.active).tolist(),
+                                    digest=rec_b['comparison_digest'],
+                                )
+                            finally:
+                                e.close()
+                                ctx.__exit__(None, None, None)
+
+                        old_r = run_one_side(False)
+                        new_r = run_one_side(True)
+                        self.assertEqual(new_r['step_count'], 1)
+                        self.assertEqual(new_r['direct_submit'], 0)
+                        self.assertEqual(new_r['nat'], old_r['nat'])
+                        self.assertEqual(new_r['gpu_a'], old_r['gpu_a'])
+                        self.assertEqual(new_r['payload'], old_r['payload'])
+                        self.assertEqual(new_r['audit'], old_r['audit'])
+                        self.assertEqual(new_r['post_hp'], old_r['post_hp'])
+                        self.assertEqual(new_r['post_active'], old_r['post_active'])
+                        if cls_name != 'maybe_trapped_move_selected':
+                            self.assertEqual(new_r['maps'], old_r['maps'])
+                            self.assertEqual(new_r['diff'], old_r['diff'])
+                            self.assertEqual(new_r['rng_after'], old_r['rng_after'])
+                            self.assertEqual(new_r['digest'], old_r['digest'])
+                        else:
+                            # On maybeTrapped-but-move-selected: new resolves the false mismatch while executing identically.
+                            self.assertEqual(new_r['diff'], [])
+                            self.assertTrue(any(d['field'] == 'p1:legal_actions' for d in old_r['diff']))
+
                 # Rejected exceptional submission stays HARNESS_ERROR (never retries or swallows).
                 p2_trapper = _make_filler_team(
-                    dict(species='Magneton', ability='Magnet Pull', moves=['protect'], level=100, gender='N'),
+                    dict(species='Dugtrio', ability='Arena Trap', moves=['protect'], level=100, gender='M'),
                 )
                 meta_t, tbl_t, st_t = _build_metadata_and_state(showdown, p1_team, p2_trapper)
                 p1_pk, p2_pk = _pack_teams(showdown, [p1_team, p2_trapper])
                 reference_actions.table = tbl_t
-                advance = jax.jit(lambda s, a: transition.advance(s, a, tbl_t))
+                adv_t = jax.jit(lambda s, a: transition.advance(s, a, tbl_t))
 
                 def force_bad_exceptional(env_, st_, snap_, orig_, vocab_, rng_, *, choose=True):
-                    # Forge snapshot trapped=False on a genuine Magnet Pull 'hidden' trap and pick switch 4.
-                    forged = copy.deepcopy(snap_)
-                    forged.bridge_snapshot['battle']['sides'][0]['pokemon'][0]['trapped'] = False
-                    # Mutate pre_snapshot in-place so _step_reference sees raw=False while Showdown rejects switch 2.
                     snap_.bridge_snapshot['battle']['sides'][0]['pokemon'][0]['trapped'] = False
                     return {'p1': 4, 'p2': 0}, j.array([[4, 0]], j.int32), [], {'p1': {4: 4}, 'p2': {0: 0}}
 
                 with patch('gpu_engine.fidelity.reference_actions', side_effect=force_bad_exceptional):
                     row = run_one_game(
-                        st_t, p1_pk, p2_pk, meta_t, showdown, NODE, 'gen3customgame', advance,
+                        st_t, p1_pk, p2_pk, meta_t, showdown, NODE, 'gen3customgame', adv_t,
                         game=99001, seed_offset=1, turn_cap=2, request_cap=4,
                     )
                 self.assertEqual(row['status'], 'HARNESS_ERROR')
                 self.assertIn('rejected', str(row.get('error', '')).lower())
-
-                # Observer digest & default trajectory sanity on a genuinely trapped Shadow Tag game (0 direct submits).
-                obs = GameStepObserver()
-                p1_st = _make_filler_team(dict(species='Wobbuffet', ability='Shadow Tag', moves=['safeguard'], level=100, gender='M'))
-                p2_st = _make_filler_team(dict(species='Wynaut', ability='Shadow Tag', moves=['safeguard'], level=100, gender='F'))
-                meta_s, tbl_s, st_s = _build_metadata_and_state(showdown, p1_st, p2_st)
-                p1_s, p2_s = _pack_teams(showdown, [p1_st, p2_st])
-                reference_actions.table = tbl_s
-                adv_s = jax.jit(lambda s, a: transition.advance(s, a, tbl_s))
-                row_s = run_one_game(
-                    st_s, p1_s, p2_s, meta_s, showdown, NODE, 'gen3customgame', adv_s,
-                    game=99002, seed_offset=2, turn_cap=2, request_cap=10, step_observer=obs,
-                )
-                self.assertEqual(row_s['status'], 'MATCHED_THROUGH_TURN2')
-                self.assertGreater(obs.game_record(row_s)['digest_steps'], 1)
 
 
 if __name__ == '__main__':
