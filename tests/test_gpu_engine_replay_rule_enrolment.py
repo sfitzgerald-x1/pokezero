@@ -29,6 +29,7 @@ from pathlib import Path
 import re
 import sys
 import textwrap
+from typing import NamedTuple
 import unittest
 
 from pokezero import replay_rules as rr
@@ -212,6 +213,7 @@ EXPECTED_WIRE_ROUTE_ROWS = {
         'encode_callable': 'gpu_engine.v4_encoder.encode',
         'consumer_callable': 'gpu_engine.public_belief_features.project_opponent',
         'state_slot': 'state',
+        'fold_returns_error': True,
         'consequence_key': 'known_item',
         'fold_roles': {'state': 'dynamic', 'chunk': 'dynamic', 'catalog': 'binding'},
         'encode_roles': {
@@ -231,6 +233,7 @@ EXPECTED_WIRE_ROUTE_ROWS = {
         'encode_callable': 'gpu_engine.v4_encoder.encode',
         'consumer_callable': 'gpu_engine.v4_encoder.encode',
         'state_slot': 'state',
+        'fold_returns_error': True,
         'consequence_key': 'item_held',
         'fold_roles': {'state': 'dynamic', 'chunk': 'dynamic', 'catalog': 'binding'},
         'encode_roles': {
@@ -250,6 +253,7 @@ EXPECTED_WIRE_ROUTE_ROWS = {
         'encode_callable': 'gpu_engine.phase_d_transform.tracker_leaves',
         'consumer_callable': 'gpu_engine.phase_d_transform.tracker_leaves',
         'state_slot': None,
+        'fold_returns_error': False,
         'consequence_key': 'copied_charges',
         'fold_roles': {},
         'encode_roles': {
@@ -266,15 +270,23 @@ EXPECTED_WIRE_ROUTE_ROWS = {
         'encode_callable': 'gpu_engine.phase_d_protocol_world._restore_sleep',
         'consumer_callable': 'gpu_engine.phase_d_constructor_rules.sleep_support',
         'state_slot': 'origins',
+        'fold_returns_error': False,
         'consequence_key': 'sleep_support',
-        'fold_roles': {'lines': 'dynamic'},
+        'fold_roles': {'lines': 'dynamic', 'simulator_revision': 'binding'},
         'encode_roles': {
             'physical': 'dynamic', 'detached': 'dynamic', 'metadata': 'static', 'sleepers': 'dynamic',
             'origins': 'dynamic', 'rng': 'dynamic', 'base_abilities': 'dynamic', 'diagnostics': 'dynamic',
         },
-        'decision_paths': (('origins',),),
+        'decision_paths': (
+            ('origins',),
+            ('detached', 'public', 'mon_features', 'sleep_turns'),
+            ('detached', 'public', 'mon_features', 'sleep_skipped_turns'),
+        ),
         'binding_paths': (),
         'optional_absent_paths': (),
+        'key_projections': {'origins': 'side_str_species', 'base_abilities': 'side_int_species'},
+        'rng_params': ('rng',),
+        'accumulator_params': ('diagnostics',),
     },
 }
 
@@ -2188,255 +2200,328 @@ NON_EVIDENCE_COMPARISONS = {
         (1285, "path in catalog['bindings']"),
         (1287, "'binding' in catalog"),
     )),
+    '_namespace_binding_matches': ('array kind, rank, batch non-emptiness and trailing-shape checks before per-row same()', (
+        (1298, 'expected_word is None'),
+        (1301, 'type(expected_word) is np.ndarray'),
+        (1302, 'type(actual_word) is np.ndarray'),
+        (1303, 'expected_word.ndim == 1'),
+        (1303, 'actual_word.ndim == 2'),
+        (1304, '(type(actual_word) is np.ndarray) is not (type(expected_word) is np.ndarray)'),
+        (1304, 'type(actual_word) is np.ndarray'),
+        (1304, 'type(expected_word) is np.ndarray'),
+        (1306, 'actual_word.shape[0] < 1'),
+        (1306, 'actual_word.shape[1:] != expected_word.shape'),
+    )),
+    '_bool_leaf': ('exact bool / 0-d bool array type, shape and dtype checks at pinned presence/possession paths', (
+        (1317, 'kind is bool'),
+        (1320, 'kind is np.bool_'),
+        (1322, 'kind is np.ndarray'),
+        (1324, 'arr.shape != ()'),
+        (1324, 'arr.dtype.type is not np.bool_'),
+    )),
+    '_project_tuple_keys': ('strict 2-tuple key shape, side/species validation and bijective count check', (
+        (1334, 'type(mapping) is not dict'),
+        (1338, 'type(k) is not tuple'),
+        (1338, 'len(k) != 2'),
+        (1341, "kind == 'side_str_species'"),
+        (1342, 'type(side) is not str'),
+        (1342, "side not in ('p1', 'p2')"),
+        (1344, 'type(species) is not str'),
+        (1344, "':' in species"),
+        (1344, "':' in side"),
+        (1345, 'species != species.strip()'),
+        (1345, 'species != species.lower()'),
+        (1348, "kind == 'side_int_species'"),
+        (1349, 'type(side) is not int'),
+        (1349, 'side not in (0, 1)'),
+        (1351, 'type(species) is not str'),
+        (1351, "':' in species"),
+        (1352, 'species != species.strip()'),
+        (1352, 'species != species.lower()'),
+        (1357, 'proj in out'),
+        (1360, 'len(out) != len(mapping)'),
+    )),
+    '_rng_state_evidence': ('exact random.Random type check', (
+        (1368, 'type(rng) is not random.Random'),
+    )),
     '_check_clean_flags': ('boolean admission/mask flag checks', (
-        (1297, "'admitted' in output"),
-        (1297, "output['admitted'] is not True"),
-        (1299, "'masked' in output"),
-        (1299, "output['masked'] is not False"),
-        (1301, "'error' in output"),
+        (1377, "'admitted' in output"),
+        (1377, "output['admitted'] is not True"),
+        (1379, "'masked' in output"),
+        (1379, "output['masked'] is not False"),
+        (1381, "'error' in output"),
     )),
     '_paths_overlap': ('closed path prefix comparison', (
-        (1308, 'a[:n] == b[:n]'),
+        (1388, 'a[:n] == b[:n]'),
     )),
-    '_validate_route_roles': ('pinned role coverage, role-name validation and path shape checks', (
-        (1315, "mode not in ('pair', 'internal')"),
-        (1319, 'set(enc_roles) != set(enc_sig.parameters)'),
-        (1322, 'role not in ROUTE_ROLES'),
-        (1324, "mode == 'pair'"),
-        (1327, 'set(fold_roles) != set(fold_sig.parameters)'),
-        (1330, 'role not in ROUTE_ROLES'),
-        (1333, 'type(slot) is not str'),
-        (1333, 'slot not in enc_roles'),
-        (1333, "enc_roles[slot] != 'dynamic'"),
-        (1338, 'type(group) is not tuple'),
-        (1341, 'type(p) is not tuple'),
-        (1341, 'type(p[0]) is not str'),
-        (1342, "s == '*'"),
-        (1342, 'type(s) not in (str, int)'),
-        (1344, 'p[0] not in enc_roles'),
-        (1344, "enc_roles[p[0]] != 'dynamic'"),
-        (1351, 'type(key) is not str'),
+    '_validate_route_roles': ('pinned role coverage, role-name validation, projection/rng/accumulator targets and path shape checks', (
+        (1395, "mode not in ('pair', 'internal')"),
+        (1399, 'set(enc_roles) != set(enc_sig.parameters)'),
+        (1402, 'role not in ROUTE_ROLES'),
+        (1404, "mode == 'pair'"),
+        (1407, 'set(fold_roles) != set(fold_sig.parameters)'),
+        (1410, 'role not in ROUTE_ROLES'),
+        (1413, 'type(slot) is not str'),
+        (1413, 'slot not in enc_roles'),
+        (1413, "enc_roles[slot] != 'dynamic'"),
+        (1418, 'type(group) is not tuple'),
+        (1421, 'type(p) is not tuple'),
+        (1421, 'type(p[0]) is not str'),
+        (1422, "s == '*'"),
+        (1422, 'type(s) not in (str, int)'),
+        (1424, 'p[0] not in enc_roles'),
+        (1424, "enc_roles[p[0]] != 'dynamic'"),
+        (1431, 'type(key) is not str'),
+        (1434, 'param not in enc_roles'),
+        (1434, "enc_roles[param] != 'dynamic'"),
+        (1436, "proj_kind not in ('side_str_species', 'side_int_species')"),
+        (1440, 'param not in enc_roles'),
+        (1440, "enc_roles[param] != 'dynamic'"),
     )),
     'wire_fold_witness': ('mode selection', (
-        (1372, 'build is not None'),
+        (1461, 'build is not None'),
     )),
     'profile': ('frame/code identity, active-stack membership and opt-in/revision tracking', (
-        (1385, "event == 'call'"),
-        (1385, 'frame.f_code is code'),
-        (1409, "event == 'call'"),
-        (1410, 'code is enclosing_code'),
-        (1412, 'code is target_code'),
-        (1413, 'rules_kwarg is None'),
-        (1417, "event == 'return'"),
-        (1418, 'frame in frames'),
-        (1421, 'active[-1] is frame'),
-        (2149, "event == 'call'"),
-        (2150, 'code is route_code'),
-        (2153, 'code is proposal_code'),
-        (2155, 'code is site_code'),
-        (2158, 'ep is not None'),
-        (2160, 'len(ep) > 0'),
-        (2164, 'code is mat_code'),
-        (2171, 'code is guard_code'),
-        (2177, 'code in restore_codes'),
-        (2179, "event == 'return'"),
-        (2180, 'proposal_stack[-1][0] is frame'),
-        (2182, 'len(arg) >= 1'),
-        (2183, 'assignments is not None'),
-        (2185, 'mat_active[-1] is frame'),
-        (2187, 'code is guard_code'),
-        (2187, 'f is frame'),
-        (2189, 'route_active[-1] is frame'),
+        (1474, "event == 'call'"),
+        (1474, 'frame.f_code is code'),
+        (1498, "event == 'call'"),
+        (1499, 'code is enclosing_code'),
+        (1501, 'code is target_code'),
+        (1502, 'rules_kwarg is None'),
+        (1507, "event == 'return'"),
+        (1508, 'frame in frames'),
+        (1511, 'active[-1] is frame'),
+        (2346, "event == 'call'"),
+        (2347, 'code is route_code'),
+        (2350, 'code is proposal_code'),
+        (2352, 'code is site_code'),
+        (2355, 'ep is not None'),
+        (2357, 'len(ep) > 0'),
+        (2361, 'code is mat_code'),
+        (2368, 'code is guard_code'),
+        (2374, 'code in restore_codes'),
+        (2376, "event == 'return'"),
+        (2377, 'proposal_stack[-1][0] is frame'),
+        (2379, 'len(arg) >= 1'),
+        (2380, 'assignments is not None'),
+        (2382, 'mat_active[-1] is frame'),
+        (2384, 'code is guard_code'),
+        (2384, 'f is frame'),
+        (2386, 'route_active[-1] is frame'),
     )),
-    '_wire_route': ('pinned inventory lookup, callable paths, role dispatch, static identity/digest revalidation and mode selection', (
-        (1448, '(field, site) not in rows'),
-        (1455, '_module_path(up) != upstream'),
-        (1457, '_module_path(consumer_fn) != site'),
-        (1464, 'decision_view is not None'),
-        (1465, 'build_binding is not None'),
-        (1467, "mode == 'pair'"),
-        (1468, 'set(expected) != set(rr.DESCRIBED_REVISIONS)'),
-        (1471, '_refusal_expected(expected[r]) is not None'),
-        (1473, 'consequence_key not in expected[r]'),
-        (1481, "recording.get('field') != field"),
-        (1485, 'binding_builder is not None'),
-        (1489, "mode == 'pair'"),
-        (1490, "mode == 'pair'"),
-        (1498, 'binding_builder is None'),
-        (1503, "mode == 'pair'"),
-        (1507, "'state' in fold_roles"),
-        (1507, "'initial_state' not in fold_spec"),
-        (1512, "role == 'binding'"),
-        (1512, 'pname in extra_fold'),
-        (1519, "role == 'binding'"),
-        (1521, "role == 'dynamic'"),
-        (1522, "pname == 'state'"),
-        (1524, "pname == 'chunk'"),
-        (1526, 'pname in chunk'),
-        (1528, 'pname in fkw'),
-        (1533, "role == 'static'"),
-        (1541, "role == 'static'"),
-        (1544, 'snap_after != static_before[key][r]'),
-        (1553, 'state.error is not None'),
-        (1555, "'error' in state"),
-        (1565, "mode == 'pair'"),
-        (1565, "spec['state_slot'] in ekw"),
-        (1568, "role == 'binding'"),
-        (1568, 'pname in ekw'),
-        (1570, "mode == 'pair'"),
-        (1573, "role == 'binding'"),
-        (1575, "role == 'dynamic'"),
-        (1575, 'pname in ekw'),
-        (1575, "mode != 'pair'"),
-        (1575, "pname != spec['state_slot']"),
-        (1581, "role == 'binding'"),
-        (1581, 'ebound.arguments[pname] is not holder'),
-        (1586, 'expected_word is None'),
-        (1590, "role == 'static'"),
-        (1596, "role == 'dynamic'"),
-        (1597, "mode == 'pair'"),
-        (1614, "role == 'static'"),
-        (1616, 'snap_after != static_before[pname][r]'),
-        (1622, 'consequence_key not in got'),
-        (1628, "mode == 'internal'"),
-        (1636, 'cfg_a is not None'),
-        (1636, 'cfg_b is not None'),
-        (1640, 'static_objs[pname][rev_a] is not static_objs[pname][rev_b]'),
-        (1642, 'static_before[pname][rev_a] != static_after[pname][rev_b]'),
-        (1655, 'va is not None'),
-        (1655, 'vb is None'),
-        (1667, "mode == 'pair'"),
-        (1670, "role == 'dynamic'"),
-        (1684, 'consequence_key not in swap_got'),
+    '_check_sleep_support_linkage': ('settled-origin structure and matching sleep_support frame arguments', (
+        (1540, 'loc is None'),
+        (1545, 'sig_tuple in settled'),
+    )),
+    '_wire_route': ('pinned inventory lookup, callable paths, role dispatch, fold-tuple unpacking, static identity/digest revalidation, rng identity, accumulator checks and mode selection', (
+        (1568, '(field, site) not in rows'),
+        (1575, '_module_path(up) != upstream'),
+        (1577, '_module_path(consumer_fn) != site'),
+        (1584, 'decision_view is not None'),
+        (1585, 'build_binding is not None'),
+        (1587, "mode == 'pair'"),
+        (1588, 'set(expected) != set(rr.DESCRIBED_REVISIONS)'),
+        (1591, '_refusal_expected(expected[r]) is not None'),
+        (1593, 'consequence_key not in expected[r]'),
+        (1601, "recording.get('field') != field"),
+        (1605, 'binding_builder is not None'),
+        (1609, "mode == 'pair'"),
+        (1610, "mode == 'pair'"),
+        (1625, 'binding_builder is None'),
+        (1630, "mode == 'pair'"),
+        (1634, "'state' in fold_roles"),
+        (1634, "'initial_state' not in fold_spec"),
+        (1639, "role == 'binding'"),
+        (1639, 'pname in extra_fold'),
+        (1646, "role == 'binding'"),
+        (1648, "role == 'dynamic'"),
+        (1649, "pname == 'state'"),
+        (1651, "pname == 'chunk'"),
+        (1653, 'pname in chunk'),
+        (1655, 'pname in fkw'),
+        (1660, "role == 'static'"),
+        (1668, 'type(raw_fold) is not tuple'),
+        (1668, 'len(raw_fold) != 2'),
+        (1671, 'fold_error is not None'),
+        (1676, "role == 'static'"),
+        (1679, 'snap_after != static_before[key][r]'),
+        (1688, 'state.error is not None'),
+        (1690, "'error' in state"),
+        (1696, 'counter_producer is not None'),
+        (1707, "mode == 'pair'"),
+        (1707, "spec['state_slot'] in ekw"),
+        (1710, "role == 'binding'"),
+        (1710, 'pname in ekw'),
+        (1712, "mode == 'pair'"),
+        (1715, "role == 'binding'"),
+        (1717, "role == 'dynamic'"),
+        (1717, 'pname in ekw'),
+        (1717, "mode != 'pair'"),
+        (1717, "pname != spec['state_slot']"),
+        (1718, 'pname not in rng_params'),
+        (1724, "role == 'binding'"),
+        (1724, 'ebound.arguments[pname] is not holder'),
+        (1733, "role == 'static'"),
+        (1744, 'aval is not None'),
+        (1744, 'type(aval) is list'),
+        (1744, 'len(aval) == 0'),
+        (1749, "role != 'dynamic'"),
+        (1751, 'p in rng_params'),
+        (1753, 'p in accumulator_params'),
+        (1757, "mode == 'pair'"),
+        (1758, "consequence_key == 'sleep_support'"),
+        (1778, "role == 'static'"),
+        (1780, 'snap_after != static_before[pname][r]'),
+        (1786, 'consequence_key not in got'),
+        (1792, "mode == 'internal'"),
+        (1798, 'len(p) == 1'),
+        (1798, 'p[0] in key_projections'),
+        (1806, 'cfg_a is not None'),
+        (1806, 'cfg_b is not None'),
+        (1810, 'static_objs[pname][rev_a] is not static_objs[pname][rev_b]'),
+        (1812, 'static_before[pname][rev_a] != static_after[pname][rev_b]'),
+        (1816, 'rng_objs[rp][rev_a] is rng_objs[rp][rev_b]'),
+        (1831, 'va is not None'),
+        (1831, 'vb is None'),
+        (1839, 'p in dyn_a'),
+        (1839, 'type(dyn_a[p]) is dict'),
+        (1841, 'p in dyn_b'),
+        (1841, 'type(dyn_b[p]) is dict'),
+        (1848, "mode == 'pair'"),
+        (1852, "role == 'dynamic'"),
+        (1853, 'p in rng_params'),
+        (1858, 'p in accumulator_params'),
+        (1859, 'type(observed[rev_a][3].arguments[p]) is list'),
+        (1866, "consequence_key == 'sleep_support'"),
+        (1878, 'consequence_key not in swap_got'),
     )),
     '_refusing_frame': ('traceback frames by code identity', (
-        (1698, 'tb is not None'),
-        (1699, 'tb.tb_frame.f_code is code'),
+        (1892, 'tb is not None'),
+        (1893, 'tb.tb_frame.f_code is code'),
     )),
     '_wire_end_to_end': ('listed rows, site paths, argument shapes, revision set, refusal presence and frame identity', (
-        (1709, "(field, site) not in tuple(getattr(table, 'RAISING_WIRE_ROWS', ()))"),
-        (1712, '_module_path(fn) != site'),
-        (1712, '_module_path(up) != upstream'),
-        (1717, 'decision is not None'),
-        (1717, 'decision_view is not None'),
-        (1720, "recording.get('field') != field"),
-        (1723, 'set(records) != set(rr.DESCRIBED_REVISIONS)'),
-        (1727, 'set(expected) != set(rr.DESCRIBED_REVISIONS)'),
-        (1732, 'refusals[r] is None'),
-        (1751, 'refusals[r] is not None'),
-        (1754, 'raised is None'),
-        (1757, 'frame is None'),
-        (1757, 'f is frame'),
-        (1761, 'raised is not None'),
+        (1903, "(field, site) not in tuple(getattr(table, 'RAISING_WIRE_ROWS', ()))"),
+        (1906, '_module_path(fn) != site'),
+        (1906, '_module_path(up) != upstream'),
+        (1911, 'decision is not None'),
+        (1911, 'decision_view is not None'),
+        (1914, "recording.get('field') != field"),
+        (1917, 'set(records) != set(rr.DESCRIBED_REVISIONS)'),
+        (1921, 'set(expected) != set(rr.DESCRIBED_REVISIONS)'),
+        (1926, 'refusals[r] is None'),
+        (1945, 'refusals[r] is not None'),
+        (1948, 'raised is None'),
+        (1951, 'frame is None'),
+        (1951, 'f is frame'),
+        (1955, 'raised is not None'),
     )),
     '_refusal_at_successor_only': ('revision ids and refusal presence', (
-        (1775, 'r != rr.CHAMPION_REVISION'),
-        (1776, 'refusals[successor] is None'),
-        (1776, 'refusals[rr.CHAMPION_REVISION] is not None'),
+        (1969, 'r != rr.CHAMPION_REVISION'),
+        (1970, 'refusals[successor] is None'),
+        (1970, 'refusals[rr.CHAMPION_REVISION] is not None'),
     )),
     '_raised_in': ('traceback frames by code identity', (
-        (1784, 'tb is not None'),
-        (1785, 'tb.tb_frame.f_code is code'),
+        (1978, 'tb is not None'),
+        (1979, 'tb.tb_frame.f_code is code'),
     )),
     '_check_refusal': ('the exception type', (
-        (1796, 'type(error) is not error_type'),
+        (1990, 'type(error) is not error_type'),
     )),
     '_wire': ('site paths, revision set, listed rows and outcome kinds', (
-        (1804, '_module_path(fn) != site'),
-        (1804, '_module_path(up) != upstream'),
-        (1807, 'decision_view is not None'),
-        (1809, 'set(expected) != set(rr.DESCRIBED_REVISIONS)'),
-        (1814, 'refusals[r] is None'),
-        (1818, "(field, site) not in tuple(getattr(table, 'RAISING_WIRE_ROWS', ()))"),
-        (1834, 'refusals[r] is None'),
-        (1840, 'refusals[r] is not None'),
-        (1852, "observed[r][0] == 'value'"),
-        (1853, 'len(values) == 2'),
-        (1857, "kind == 'value'"),
-        (1859, "observed[r][0] == 'value'"),
-        (1860, 'len(outputs) == 2'),
+        (1998, '_module_path(fn) != site'),
+        (1998, '_module_path(up) != upstream'),
+        (2001, 'decision_view is not None'),
+        (2003, 'set(expected) != set(rr.DESCRIBED_REVISIONS)'),
+        (2008, 'refusals[r] is None'),
+        (2012, "(field, site) not in tuple(getattr(table, 'RAISING_WIRE_ROWS', ()))"),
+        (2028, 'refusals[r] is None'),
+        (2034, 'refusals[r] is not None'),
+        (2046, "observed[r][0] == 'value'"),
+        (2047, 'len(values) == 2'),
+        (2051, "kind == 'value'"),
+        (2053, "observed[r][0] == 'value'"),
+        (2054, 'len(outputs) == 2'),
     )),
     '_derive_possession_control': ('exact scalar type dispatch for flipping the possession leaf', (
-        (1884, 'type(current) is bool'),
-        (1885, 'type(current) is _np().bool_'),
+        (2079, 'type(current) is _np().bool_'),
     )),
     '_engine_global': ('pinned inventory lookup, engine revision, callable paths, arity, scenario field, observer bounds and static identity/digest revalidation', (
-        (1916, '(field, site) not in rows'),
-        (1919, 'r != rr.CHAMPION_REVISION'),
-        (1920, 'rr.ENGINE_REVISION != successor'),
-        (1925, "_module_path(up) != spec['upstream']"),
-        (1925, '_module_path(fn) != site'),
-        (1927, 'len(inspect.signature(up).parameters) == 0'),
-        (1940, "recording.get('field') != field"),
-        (1948, 'set(records) != set(rr.DESCRIBED_REVISIONS)'),
-        (1955, 'key in entry'),
-        (1974, "up_bound.arguments.get('initial') is True"),
-        (1977, 'use_arg is not None'),
-        (1990, 'type(pre_item) is str'),
-        (2003, 'observed_trackers.error is not None'),
-        (2026, 'obs_sides is not None'),
-        (2028, 'obs_arr.size == 0'),
-        (2028, 'int(x) in (0, 1)'),
-        (2030, 'type(member_slot) is tuple'),
-        (2030, 'len(member_slot) == 3'),
-        (2032, 'int(obs_arr[b_idx]) != 1 - int(side_idx)'),
-        (2043, 'carry_slot in skw'),
-        (2048, 'ebound.arguments[carry_slot] is not pub'),
-        (2051, 'sp in ebound.arguments'),
-        (2055, 'p != carry_slot'),
-        (2055, 'p not in static_params'),
-        (2059, 'sp in ebound.arguments'),
-        (2061, 'after != static_snaps_before[sp][label]'),
-        (2068, "'item_held' not in got"),
-        (2079, "static_objs[sp]['december'] is not static_objs[sp]['control']"),
-        (2081, "static_snaps_before[sp]['december'] != static_snaps_after[sp]['control']"),
-        (2093, "'revealed_item' in results['december']"),
-        (2093, "'revealed_item' in results['control']"),
-        (2094, "'revealed_item' not in results['december']"),
-        (2094, "'revealed_item' not in results['control']"),
+        (2110, '(field, site) not in rows'),
+        (2113, 'r != rr.CHAMPION_REVISION'),
+        (2114, 'rr.ENGINE_REVISION != successor'),
+        (2119, "_module_path(up) != spec['upstream']"),
+        (2119, '_module_path(fn) != site'),
+        (2121, 'len(inspect.signature(up).parameters) == 0'),
+        (2134, "recording.get('field') != field"),
+        (2142, 'set(records) != set(rr.DESCRIBED_REVISIONS)'),
+        (2149, 'key in entry'),
+        (2168, "up_bound.arguments.get('initial') is True"),
+        (2171, 'use_arg is not None'),
+        (2186, 'type(pre_item) is str'),
+        (2200, 'observed_trackers.error is not None'),
+        (2223, 'obs_sides is not None'),
+        (2225, 'obs_arr.size == 0'),
+        (2225, 'int(x) in (0, 1)'),
+        (2227, 'type(member_slot) is tuple'),
+        (2227, 'len(member_slot) == 3'),
+        (2229, 'int(obs_arr[b_idx]) != 1 - int(side_idx)'),
+        (2240, 'carry_slot in skw'),
+        (2245, 'ebound.arguments[carry_slot] is not pub'),
+        (2248, 'sp in ebound.arguments'),
+        (2252, 'p != carry_slot'),
+        (2252, 'p not in static_params'),
+        (2256, 'sp in ebound.arguments'),
+        (2258, 'after != static_snaps_before[sp][label]'),
+        (2265, "'item_held' not in got"),
+        (2276, "static_objs[sp]['december'] is not static_objs[sp]['control']"),
+        (2278, "static_snaps_before[sp]['december'] != static_snaps_after[sp]['control']"),
+        (2290, "'revealed_item' in results['december']"),
+        (2290, "'revealed_item' in results['control']"),
+        (2291, "'revealed_item' not in results['december']"),
+        (2291, "'revealed_item' not in results['control']"),
     )),
     '_april_guarded': ('listed row, production targets, site path, callable distinctness, opt-ins, refusal keys, revision sets and frame identity', (
-        (2209, "(field, site) not in tuple(getattr(table, 'APRIL_ONLY_GUARDED_ROWS', ()))"),
-        (2211, '(field, site) in APRIL_GUARDED_TARGETS'),
-        (2213, '(route_callable, materialization_callable, guard_callable) != expected_targets'),
-        (2217, '_module_path(site_fn) != site'),
-        (2226, 'len({route_fn.__code__, mat_fn.__code__, guard_fn.__code__}) != 3'),
-        (2228, 'tuple(opt_ins) != APRIL_GUARDED_OPT_INS'),
-        (2230, 'set(april_expected) != set(APRIL_GUARDED_OPT_INS)'),
-        (2234, 'set(refusals) != set(APRIL_GUARDED_OPT_INS)'),
-        (2240, 'set(entry) != refusal_combos'),
-        (2245, 'parsed is None'),
-        (2254, "recording.get('field') != field"),
-        (2265, 'combo not in opt_cases'),
-        (2279, "opt == 'reference_rest_sleep'"),
-        (2280, 'rest_flag is not True'),
-        (2280, 'joint_arg is not None'),
-        (2284, 'rest_flag is not False'),
-        (2284, 'joint_arg is None'),
-        (2294, 'len(matching_guard) != len(guard_calls)'),
-        (2296, "combo == 'april_april'"),
-        (2297, 'raised is not None'),
-        (2301, "opt == 'reference_joint_sleep'"),
-        (2321, 'raised is None'),
-        (2326, 'frame is None'),
-        (2326, 'f is frame'),
-        (2329, "combo == 'source_mismatch'"),
+        (2406, "(field, site) not in tuple(getattr(table, 'APRIL_ONLY_GUARDED_ROWS', ()))"),
+        (2408, '(field, site) in APRIL_GUARDED_TARGETS'),
+        (2410, '(route_callable, materialization_callable, guard_callable) != expected_targets'),
+        (2414, '_module_path(site_fn) != site'),
+        (2423, 'len({route_fn.__code__, mat_fn.__code__, guard_fn.__code__}) != 3'),
+        (2425, 'tuple(opt_ins) != APRIL_GUARDED_OPT_INS'),
+        (2427, 'set(april_expected) != set(APRIL_GUARDED_OPT_INS)'),
+        (2431, 'set(refusals) != set(APRIL_GUARDED_OPT_INS)'),
+        (2437, 'set(entry) != refusal_combos'),
+        (2442, 'parsed is None'),
+        (2451, "recording.get('field') != field"),
+        (2462, 'combo not in opt_cases'),
+        (2476, "opt == 'reference_rest_sleep'"),
+        (2477, 'rest_flag is not True'),
+        (2477, 'joint_arg is not None'),
+        (2481, 'rest_flag is not False'),
+        (2481, 'joint_arg is None'),
+        (2491, 'len(matching_guard) != len(guard_calls)'),
+        (2493, "combo == 'april_april'"),
+        (2494, 'raised is not None'),
+        (2498, "opt == 'reference_joint_sleep'"),
+        (2518, 'raised is None'),
+        (2523, 'frame is None'),
+        (2523, 'f is frame'),
+        (2526, "combo == 'source_mismatch'"),
     )),
     '_refusal_expected': ('the refusal spec shape', (
-        (2335, "'raises' in value"),
-        (2337, "set(value) != {'raises', 'match'}"),
-        (2337, "type(value['raises']) is not str"),
-        (2337, "type(value['match']) is not str"),
+        (2532, "'raises' in value"),
+        (2534, "set(value) != {'raises', 'match'}"),
+        (2534, "type(value['raises']) is not str"),
+        (2534, "type(value['match']) is not str"),
     )),
     '_discover': ('wrapper identity', (
-        (2370, 'function is wrapper'),
+        (2567, 'function is wrapper'),
     )),
     'run_roster': ('roster ids and wrapper identity', (
-        (2388, 'len(set(listed)) != len(listed)'),
-        (2389, 'listed.count(t) > 1'),
-        (2392, 'e[0] in found'),
-        (2408, '(t, wrapper) in EXECUTED'),
-        (2408, 't not in bad'),
+        (2585, 'len(set(listed)) != len(listed)'),
+        (2586, 'listed.count(t) > 1'),
+        (2589, 'e[0] in found'),
+        (2605, '(t, wrapper) in EXECUTED'),
+        (2605, 't not in bad'),
     )),
 }
 
@@ -3111,6 +3196,16 @@ def _v12_pair_fold_chunk(state, chunk, catalog):
     return {'context': {'items': items, 'other': state['context']['other']}, 'binding': state['binding'], 'error': 0}
 
 
+def _v12_pair_fold_chunk_with_error(state, chunk, catalog):
+    out = _v12_pair_fold_chunk(state, chunk, catalog)
+    err = chunk.get('fold_err', 0)
+    return out, err
+
+
+def _v12_pair_fold_not_a_tuple(state, chunk, catalog):
+    return _v12_pair_fold_chunk(state, chunk, catalog)
+
+
 def _v12_pair_fold_only_knocked(state, chunk, catalog):
     """Counterexample: only the optional knocked field differs; removed/current stay unchanged."""
     strip = _v12_item_strip_rule(rules=catalog.rules)
@@ -3543,6 +3638,34 @@ class WireFoldV12BindingAndRouteTests(_Isolated):
             self._run_pair(expected={rr.CHAMPION_REVISION: {'known_item': 1},
                                      rr.SUCCESSOR_REVISION: {'raises': 'builtins.ValueError', 'match': 'no'}})
 
+    def test_fold_returning_nonzero_error_is_refused(self):
+        # F3: pinned error-returning fold unpacks (state, error) across chunks and refuses any nonzero error.
+        spec = self._pair_spec(fold_callable=SELF_MODULE + '._v12_pair_fold_chunk_with_error', fold_returns_error=True)
+        self._run_pair(spec)
+        sha_err0 = self._pair_scenario('ferr0.json', chunks=[{'arrive': False, 'fold_err': 1}, {'arrive': True}])
+        with self.assertRaisesRegex(witness.WitnessError, 'returned nonzero fold error'):
+            self._run_pair(spec, sha=sha_err0, scenario='ferr0.json')
+        sha_err1 = self._pair_scenario('ferr1.json', chunks=[{'arrive': False}, {'arrive': True, 'fold_err': 2}])
+        with self.assertRaisesRegex(witness.WitnessError, 'returned nonzero fold error'):
+            self._run_pair(spec, sha=sha_err1, scenario='ferr1.json')
+        bad_shape = self._pair_spec(fold_callable=SELF_MODULE + '._v12_pair_fold_not_a_tuple', fold_returns_error=True)
+        with self.assertRaisesRegex(witness.WitnessError, r'must return \(state, error\)'):
+            self._run_pair(bad_shape)
+
+    def test_batched_namespace_binding_requires_every_row_exact(self):
+        # F4: batched (B, W) namespace binding matches 1-D (W,) catalog row iff B >= 1 and EVERY row equals it.
+        import numpy as np
+        cat_row = np.array([1, 2, 3, 4, 5, 6, 7, 8], dtype=np.uint32)
+        good_batch = np.stack([cat_row, cat_row], axis=0)
+        self.assertTrue(witness._namespace_binding_matches(good_batch, cat_row, 'binding'))
+        bad_row = good_batch.copy()
+        bad_row[1, 3] = 99
+        self.assertFalse(witness._namespace_binding_matches(bad_row, cat_row, 'binding'))
+        wrong_width = np.zeros((2, 7), dtype=np.uint32)
+        self.assertFalse(witness._namespace_binding_matches(wrong_width, cat_row, 'binding'))
+        empty_batch = np.zeros((0, 8), dtype=np.uint32)
+        self.assertFalse(witness._namespace_binding_matches(empty_batch, cat_row, 'binding'))
+
 
 # ---- Section (b) / F1: Engine-global fixtures & tests (install -> Context -> Trackers -> readout -> encode) ----
 
@@ -3865,6 +3988,25 @@ class EngineGlobalHelperTests(_Isolated):
                 december_expected={'item_removed': True, 'item_held': 0, 'revealed_item': 7},
                 control_expected={'item_removed': False, 'item_held': 1, 'revealed_item': 7},
             )(lambda self: None)(self)
+
+    def test_bool_leaf_accepts_0d_jax_bool_and_refuses_other_dtype_or_shape(self):
+        # F5: pinned presence/possession paths accept only exact dtype=bool, shape=(), without widening same().
+        import jax.numpy as jnp
+        import numpy as np
+        self.assertIs(witness._bool_leaf(True, 'leaf'), True)
+        self.assertIs(witness._bool_leaf(np.bool_(False), 'leaf'), False)
+        self.assertIs(witness._bool_leaf(np.asarray(True, dtype=bool), 'leaf'), True)
+        self.assertIs(witness._bool_leaf(jnp.asarray(True, dtype=bool), 'leaf'), True)
+        self.assertFalse(witness.same(jnp.asarray(True, dtype=bool), True))  # evidence grammar untouched
+        for bad in (0, 1, 1.0):
+            with self.subTest(bad=bad), self.assertRaisesRegex(witness.WitnessError, 'expected a bool or 0-d bool array leaf'):
+                witness._bool_leaf(bad, 'leaf')
+        for bad_arr in (np.asarray(1, dtype=np.int32), jnp.asarray(1, dtype=jnp.int32),
+                        np.asarray([True], dtype=bool), jnp.asarray([True], dtype=bool),
+                        np.asarray(1.0, dtype=np.float32), jnp.asarray(1.0, dtype=jnp.float32)):
+            with self.subTest(shape=bad_arr.shape, dtype=str(bad_arr.dtype)), \
+                    self.assertRaisesRegex(witness.WitnessError, r'shape=\(\) and dtype=bool'):
+                witness._bool_leaf(bad_arr, 'leaf')
 
 
 # ---- Section (c1): Revision-invariant projection fixtures & tests ----
@@ -4462,6 +4604,554 @@ class V12InventoryAndCommonEnforcementTests(_Isolated):
         self.assertEqual(problems, {})
         self.assertEqual(set(discovered), real_ids | swap_ids)
         self.assertEqual(succeeded, real_ids)
+
+
+# ---- F6: Coupled sleep-refund route, key projections, dynamic rng/base_abilities & diagnostics tests -------
+
+def _f6_sleep_origins(lines, *, simulator_revision):
+    is_dec = rr.described_rules(simulator_revision).sleep_skipped_time_refund == 'refunded_at_departure'
+    pending = any(line == '|pending|' for line in lines)
+    if is_dec:
+        return {('p1', 'snorlax'): {'rest': True, 'attempt_abilities': ['immunity'], 'attempt_refunds': [0],
+                                    'refunded': 1, 'skipped': 0, 'pending': pending}}
+    return {('p1', 'snorlax'): {'rest': True, 'attempt_abilities': ['immunity'], 'attempt_refunds': [0],
+                                'refunded': 0, 'skipped': 1, 'pending': pending}}
+
+
+def _f6_counter_fold(lines, *, simulator_revision):
+    is_dec = rr.described_rules(simulator_revision).sleep_skipped_time_refund == 'refunded_at_departure'
+    return (0, 0) if is_dec else (1, 1)
+
+
+def _f6_sleep_support(count, rest, *, skipped=0, pending=False, refunded=0):
+    return (3 - count,) if rest else (2,)
+
+
+def _f6_restore_sleep(physical, detached, metadata, sleepers, origins, rng, base_abilities, *, diagnostics=None):
+    ev = origins[('p1', 'snorlax')]
+    feats = detached['public']['mon_features']
+    count = feats['sleep_turns'][0]
+    skipped = feats['sleep_skipped_turns'][0]
+    refunded = ev['refunded']
+    if len(ev['attempt_abilities']) - refunded != count:
+        raise ValueError('PUBLIC_SLEEP_COUNTER_HISTORY_DISAGREEMENT')
+    if skipped != ev['skipped'] and not ev['pending']:
+        raise ValueError('PUBLIC_SLEEP_SKIPPED_HISTORY_DISAGREEMENT')
+    if physical.get('wrong_sleeper_call'):
+        _f6_sleep_support(9, True, skipped=0, pending=False, refunded=0)
+        return {'sleep_support': (3 - count,), 'admitted': True, 'masked': False, 'error': 0}
+    support = _f6_sleep_support(count, ev['rest'], skipped=skipped, pending=ev['pending'], refunded=refunded)
+    if diagnostics is not None:
+        diagnostics.append({'sleeper': 'p1:snorlax', 'support': support})
+    return {'sleep_support': support, 'admitted': True, 'masked': False, 'error': 0}
+
+
+_F6_METADATA = {'species': ('snorlax',)}
+_F6_SHARED_RNG = [None]
+
+
+def _f6_build_fold(inputs, binding):
+    return {'chunks': [{'lines': list(inputs['lines'])}]}
+
+
+def _f6_build_encode(inputs, binding):
+    import random
+    if inputs.get('fabricate_counters'):
+        is_dec = binding != rr.CHAMPION_REVISION
+        count, skipped = (0, 0) if is_dec else (1, 1)
+    else:
+        count, skipped = _f6_counter_fold(inputs['lines'], simulator_revision=binding)
+    if inputs.get('inconsistent_skipped'):
+        skipped = 2
+    if inputs.get('reused_rng'):
+        if _F6_SHARED_RNG[0] is None:
+            _F6_SHARED_RNG[0] = random.Random(17)
+        rng = _F6_SHARED_RNG[0]
+    elif inputs.get('divergent_rng'):
+        rng = random.Random(17 if binding == rr.CHAMPION_REVISION else 99)
+    else:
+        rng = random.Random(17)
+    other_slot = 7 if (inputs.get('unrelated_slot') and binding != rr.CHAMPION_REVISION) else 0
+    diag = ['stale'] if inputs.get('nonempty_diag') else []
+    detached = {'public': {'mon_features': {
+        'sleep_turns': [count, other_slot], 'sleep_skipped_turns': [skipped, 0],
+    }}}
+    return {'kwargs': {
+        'physical': {'wrong_sleeper_call': bool(inputs.get('wrong_sleeper_call'))},
+        'detached': detached, 'metadata': _F6_METADATA, 'sleepers': [[0, 'snorlax']],
+        'rng': rng, 'base_abilities': {(0, 'snorlax'): 'immunity'}, 'diagnostics': diag,
+    }}
+
+
+class F6SleepSupportRouteAndKeyProjectionTests(_Isolated):
+    """F6: coupled 3-leaf sleep-refund decision, narrowly pinned key projections, dynamic rng/base_abilities,
+    fresh diagnostics accumulator, and counter provenance."""
+
+    def setUp(self):
+        super().setUp()
+        _F6_SHARED_RNG[0] = None
+        witness.register_view(SELF, 'same', _same_value)
+        witness.register_builder(SELF, 'f6fold', _f6_build_fold)
+        witness.register_builder(SELF, 'f6enc', _f6_build_encode)
+
+    def _spec(self, **overrides):
+        spec = {
+            'mode': 'pair',
+            'fold_callable': SELF_MODULE + '._f6_sleep_origins',
+            'encode_callable': SELF_MODULE + '._f6_restore_sleep',
+            'consumer_callable': SELF_MODULE + '._f6_sleep_support',
+            'counter_producer': SELF_MODULE + '._f6_counter_fold',
+            'counter_rules_kwarg': 'simulator_revision',
+            'state_slot': 'origins',
+            'fold_returns_error': False,
+            'consequence_key': 'sleep_support',
+            'fold_roles': {'lines': 'dynamic', 'simulator_revision': 'binding'},
+            'encode_roles': {
+                'physical': 'dynamic', 'detached': 'dynamic', 'metadata': 'static', 'sleepers': 'dynamic',
+                'origins': 'dynamic', 'rng': 'dynamic', 'base_abilities': 'dynamic', 'diagnostics': 'dynamic',
+            },
+            'decision_paths': (
+                ('origins',),
+                ('detached', 'public', 'mon_features', 'sleep_turns'),
+                ('detached', 'public', 'mon_features', 'sleep_skipped_turns'),
+            ),
+            'binding_paths': (),
+            'optional_absent_paths': (),
+            'key_projections': {'origins': 'side_str_species', 'base_abilities': 'side_int_species'},
+            'rng_params': ('rng',),
+            'accumulator_params': ('diagnostics',),
+        }
+        spec.update(overrides)
+        return spec
+
+    def _run(self, spec=None, name='f6.json', **inputs_overrides):
+        from unittest import mock
+        from tests import replay_rule_enrolment as table
+        spec = self._spec() if spec is None else spec
+        inputs = {'lines': ['|move|p1a: Snorlax|Rest', '|cant|p1a: Snorlax|slp', '|move|p1a: Snorlax|Sleep Talk']}
+        inputs.update(inputs_overrides)
+        sha = self.write(name, {'field': 'sleep_skipped_time_refund', 'inputs': inputs})
+        with mock.patch.object(table, 'WIRE_ROUTE_ROWS', {('sleep_skipped_time_refund', SELF): spec}):
+            witness.wire_fold_witness(
+                SELF, upstream=SELF, upstream_callable=SELF_MODULE + '._f6_sleep_origins',
+                field='sleep_skipped_time_refund', view='same', route_mode=True,
+                rules_kwarg='simulator_revision', binding_kind='revision',
+                build_fold='f6fold', build_encode='f6enc', scenario=name, sha256=sha,
+                expected={rr.CHAMPION_REVISION: {'sleep_support': (2,)},
+                          rr.SUCCESSOR_REVISION: {'sleep_support': (3,)}},
+            )(lambda self: None)(self)
+
+    def test_coupled_three_leaf_sleep_support_route_passes(self):
+        self._run()
+
+    def test_key_projections_accept_exact_pairs_and_refuse_all_malformed_keys(self):
+        # Positive controls; tuple keys remain refused by _canon everywhere.
+        self.assertEqual(witness._project_tuple_keys({('p1', 'snorlax'): 1}, 'side_str_species', 't'), {'p1:snorlax': 1})
+        self.assertEqual(witness._project_tuple_keys({(0, 'snorlax'): 'immunity'}, 'side_int_species', 't'),
+                         {'0:snorlax': 'immunity'})
+        with self.assertRaisesRegex(witness.WitnessError, 'not an admitted mapping key'):
+            witness._canon({('p1', 'snorlax'): 1})
+        # Separator collision, wrong tuple length, non-tuple key, non-string component, invalid side, empty species.
+        bad_str = [
+            ({('p1', 'mr:mime'): 1}, 'invalid canonical species'),
+            ({('p1',): 1}, 'exact 2-tuple'),
+            ({('p1', 'snorlax', 0): 1}, 'exact 2-tuple'),
+            ({'p1:snorlax': 1}, 'exact 2-tuple'),
+            ({('p1', 123): 1}, 'invalid canonical species'),
+            ({('p3', 'snorlax'): 1}, 'invalid side'),
+            ({('p1', ''): 1}, 'invalid canonical species'),
+            ({('p1', 'Snorlax'): 1}, 'invalid canonical species'),
+        ]
+        for mapping, msg in bad_str:
+            with self.subTest(mapping=mapping), self.assertRaisesRegex(witness.WitnessError, msg):
+                witness._project_tuple_keys(mapping, 'side_str_species', 't')
+        bad_int = [
+            ({(True, 'snorlax'): 'x'}, 'invalid int side'),
+            ({('p1', 'snorlax'): 'x'}, 'invalid int side'),
+            ({(2, 'snorlax'): 'x'}, 'invalid int side'),
+            ({(0, 'mr:mime'): 'x'}, 'invalid canonical species'),
+            ({(0, ''): 'x'}, 'invalid canonical species'),
+        ]
+        for mapping, msg in bad_int:
+            with self.subTest(mapping=mapping), self.assertRaisesRegex(witness.WitnessError, msg):
+                witness._project_tuple_keys(mapping, 'side_int_species', 't')
+        # Missing or extra projected entry fails comparison through same().
+        p1 = witness._project_tuple_keys({('p1', 'snorlax'): 1}, 'side_str_species', 't')
+        p2 = witness._project_tuple_keys({('p1', 'snorlax'): 1, ('p2', 'zapdos'): 2}, 'side_str_species', 't')
+        self.assertFalse(witness.same(p1, p2, 'projected'))
+
+    def test_origins_only_swap_is_refused(self):
+        spec = self._spec(decision_paths=(('origins',),))
+        with self.assertRaisesRegex(witness.WitnessError, 'unrelated dynamic input'):
+            self._run(spec, name='f6_orig_only.json')
+
+    def test_counters_only_swap_is_refused(self):
+        spec = self._spec(decision_paths=(('detached', 'public', 'mon_features', 'sleep_turns'),
+                                          ('detached', 'public', 'mon_features', 'sleep_skipped_turns')))
+        with self.assertRaisesRegex(witness.WitnessError, 'unrelated dynamic input'):
+            self._run(spec, name='f6_cnt_only.json')
+
+    def test_inconsistent_skipped_count_is_refused(self):
+        with self.assertRaisesRegex(ValueError, 'PUBLIC_SLEEP_SKIPPED_HISTORY_DISAGREEMENT'):
+            self._run(name='f6_inc_skip.json', inconsistent_skipped=True)
+
+    def test_pending_attempt_escape_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'unsettled pending sleep attempt'):
+            self._run(name='f6_pending.json', lines=['|move|p1a: Snorlax|Rest', '|pending|'])
+
+    def test_unrelated_slot_change_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'unrelated dynamic input or slot changed'):
+            self._run(name='f6_unrel.json', unrelated_slot=True)
+
+    def test_fabricated_but_internally_consistent_counters_are_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'fabricated counters'):
+            self._run(name='f6_fab.json', fabricate_counters=True)
+
+    def test_observed_support_from_different_sleeper_or_invocation_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'does not match the targeted sleeper'):
+            self._run(name='f6_diff_sleeper.json', wrong_sleeper_call=True)
+
+    def test_reused_rng_or_divergent_rng_state_or_nonempty_diagnostics_are_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'fresh random.Random per route'):
+            self._run(name='f6_reuse_rng.json', reused_rng=True)
+        with self.assertRaisesRegex(witness.WitnessError, r'entry getstate\(\) differs'):
+            self._run(name='f6_div_rng.json', divergent_rng=True)
+        with self.assertRaisesRegex(witness.WitnessError, 'must start as None or'):
+            self._run(name='f6_diag.json', nonempty_diag=True)
+
+
+# ---- Real-production-object witness tests (one per new decorator kind) -------------------------------------
+
+def _real_v4_catalog(compile_inputs, binding):
+    import jax.numpy as jnp
+    seed = 1 if binding.revision == rr.CHAMPION_REVISION else 2
+    word = jnp.arange(seed, seed + 8, dtype=jnp.uint32)
+    return _V12Catalog(binding, binding_word=word, config=tuple(compile_inputs['cfg']))
+
+
+def _real_v4_build_fold(inputs, catalog):
+    import jax.numpy as jnp
+    from gpu_engine import v4_encoder
+    batch = 2
+    binding = jnp.broadcast_to(catalog.binding, (batch, 8))
+    if inputs.get('bad_binding_row'):
+        binding = binding.at[1, 0].set(jnp.uint32(999))
+    ctx = {'items': {'removed': jnp.zeros((batch, 2), dtype=bool),
+                     'current': jnp.ones((batch, 2), dtype=jnp.int32), 'knocked': None}}
+    state = v4_encoder.State(cursor=jnp.zeros((batch,), jnp.int32), beliefs=jnp.zeros((batch,), jnp.int32),
+                             mons=jnp.zeros((batch,), jnp.int32), context=ctx, binding=binding)
+    return {'initial_state': state, 'chunks': list(inputs['chunks'])}
+
+
+def _real_v4_build_encode(inputs, catalog):
+    import jax.numpy as jnp
+    batch = 2
+    return {'kwargs': {
+        'own': {'binding': jnp.broadcast_to(catalog.binding, (batch, 8)), 'hp': jnp.ones((batch,), jnp.int32)},
+        'observer_sides': jnp.zeros((batch,), dtype=jnp.int32),
+        'tables': _V12_STATIC_TABLES,
+    }}
+
+
+def _real_v4_fold_chunk(state, chunk, catalog):
+    import jax.numpy as jnp
+    strip = _v12_item_strip_rule(rules=catalog.rules)
+    items = dict(state.context['items'])
+    if chunk.get('arrive'):
+        if strip:
+            items['removed'] = items['removed'].at[:, 0].set(True)
+            items['current'] = items['current'].at[:, 0].set(0)
+            items['knocked'] = jnp.array([[True, False], [True, False]], dtype=bool)
+        else:
+            items['knocked'] = None
+    next_state = state._replace(context={'items': items})
+    err = jnp.full((2,), int(chunk.get('fold_err', 0)), dtype=jnp.int32)
+    return next_state, err
+
+
+def _real_v4_project_opponent(items, observer_sides):
+    return {'known_item': int((items['current'][0, 0] > 0) & (~items['removed'][0, 0]))}
+
+
+def _real_v4_encode(state, own, catalog, *, observer_sides, tables):
+    proj = _real_v4_project_opponent(state.context['items'], observer_sides)
+    held = int(~state.context['items']['removed'][0, 0])
+    return {'known_item': proj['known_item'], 'item_held': held, 'admitted': True, 'masked': False, 'error': 0}
+
+
+def _real_eg_build_up(inputs):
+    import jax.numpy as jnp
+    from gpu_engine import engine_device_public_hooks as hooks, engine_device_trackers as trackers_mod
+    b = 1
+    z = jnp.zeros((b, 2, 6), jnp.int32)
+    no = jnp.zeros((b, 2, 6), bool)
+    order = jnp.broadcast_to(jnp.arange(6, dtype=jnp.int32), (b, 2, 6))
+    present = no.at[0, 1, 0].set(True)
+    shown = z.at[0, 1, 0].set(7)
+    t = trackers_mod.Trackers(
+        jnp.full((b, 2, 6), -1, jnp.int32), jnp.full((b, 2), -1, jnp.int32),
+        jnp.full((b, 2), -1, jnp.int32), jnp.zeros((b, 2), jnp.int32), order,
+        z, z, jnp.full_like(z, -1), z, z, jnp.zeros((b, 2, 6, 7), jnp.int32),
+        present, no, jnp.zeros((b,), jnp.int32), jnp.zeros((b,), jnp.int32),
+        jnp.zeros((b, 2), jnp.int32), jnp.zeros((b,), jnp.int32),
+        shown_item=shown, item_removed=no,
+    )
+    ctx = hooks.Context(t, belief_tables={'opaque': object()})
+    return {'args': [ctx, {'slot': 0}, 1, jnp.array([True], dtype=bool)], 'kwargs': {'initial': False}}
+
+
+def _real_eg_install(c, state, side, use, *, initial=False):
+    from gpu_engine import engine_device_public_hooks as hooks
+    t = c.trackers
+    if not initial and bool(use[0]):
+        t = t._replace(item_removed=t.item_removed.at[0, side, state['slot']].set(True))
+    return hooks.Context(t, c.belief_tables)
+
+
+def _real_eg_build_readout(inputs):
+    import jax.numpy as jnp
+    return {'kwargs': {'observer_sides': jnp.array([0], dtype=jnp.int32)}}
+
+
+def _real_eg_build_site(inputs):
+    import jax.numpy as jnp
+    return {'kwargs': {'state': {'slot': 0}, 'tables': _V12_EG_TABLES,
+                       'observer_sides': jnp.array([0], dtype=jnp.int32)}}
+
+
+def _real_eg_encode(state, public, tables, *, observer_sides):
+    slot = state['slot']
+    present = bool(public.present[0, slot])
+    removed = bool(public.item_removed[0, slot])
+    return {'item_removed': removed, 'item_held': int(present and not removed),
+            'revealed_item': int(public.item[0, slot]), 'admitted': True, 'masked': False, 'error': 0}
+
+
+def _real_showdown_build(inputs):
+    return {'args': [list(inputs['lines'])]}
+
+
+def _real_showdown_view(snapshot):
+    key = 'p1:snorlax'
+    return {
+        'counts': int(snapshot.rest_sleep_counts.get(key, 0)),
+        'skipped': int(snapshot.rest_sleep_skipped_turns.get(key, 0)),
+        'refunded': int(snapshot.rest_sleep_refunded_turns.get(key, 0)),
+        'pending': bool(snapshot.rest_sleep_pending_attempt.get(key, False)),
+    }
+
+
+def _real_sleep_joint_proposal(hypotheses, accept=True):
+    from fractions import Fraction
+    from pokezero.mcts_eval import reference_sleep as rsleep
+    if not accept:
+        return None, {'status': 'REJECTED'}
+    hyps = tuple(
+        rsleep.SleepHypothesis(
+            label=name, prior_mass=Fraction(1),
+            events=(rsleep.SleepAttempt(sleep_usable=True), rsleep.SleepReentry()),
+        )
+        for name in hypotheses
+    )
+    posterior = rsleep.condition_sleep(hyps, kind='rest')
+    rows = [{'sleeper': out.hypothesis, 'time': out.time, 'skippedTime': out.skipped_time}
+            for out in posterior.outcomes]
+    return rows, {'status': 'ACCEPTED'}
+
+
+def _real_sleep_factory(opt_in, server_revision, source_revision, *, hypotheses=('p1:snorlax',)):
+    if opt_in == 'reference_rest_sleep':
+        return _v12_materialize(server_revision=server_revision, source_revision=source_revision,
+                                reference_rest_sleep=True, reference_joint_sleep=None)
+    _real_sleep_joint_proposal(hypotheses, accept=False)
+    assignments, _ = _real_sleep_joint_proposal(hypotheses, accept=True)
+    return _v12_materialize(server_revision=server_revision, source_revision=source_revision,
+                            reference_rest_sleep=False, reference_joint_sleep=assignments)
+
+
+def _real_sleep_build(inputs, opt_in, server_rev, source_rev):
+    return {'args': [opt_in, server_rev, source_rev],
+            'kwargs': {'hypotheses': tuple(inputs['hypotheses'])}}
+
+
+class RealProductionObjectWitnessTests(_Isolated):
+    """Drives each new witness decorator kind on real production objects (v4_encoder.State, CompiledRules,
+    batched JAX bindings, hooks.Context, trackers.Trackers/readout/PublicView, showdown.parse_showdown_replay,
+    and reference_sleep.condition_sleep)."""
+
+    def test_real_wire_route_with_v4_encoder_state_batched_jax_binding_and_pair_fold(self):
+        from unittest import mock
+        from tests import replay_rule_enrolment as table
+        witness.register_view(SELF, 'same', _same_value)
+        witness.register_builder(SELF, 'rcat', _real_v4_catalog)
+        witness.register_builder(SELF, 'rfold', _real_v4_build_fold)
+        witness.register_builder(SELF, 'renc', _real_v4_build_encode)
+        spec = {
+            'mode': 'pair', 'fold_returns_error': True, 'state_slot': 'state', 'consequence_key': 'known_item',
+            'fold_callable': SELF_MODULE + '._real_v4_fold_chunk',
+            'encode_callable': SELF_MODULE + '._real_v4_encode',
+            'consumer_callable': SELF_MODULE + '._real_v4_project_opponent',
+            'fold_roles': {'state': 'dynamic', 'chunk': 'dynamic', 'catalog': 'binding'},
+            'encode_roles': {'state': 'dynamic', 'own': 'dynamic', 'catalog': 'binding',
+                             'observer_sides': 'dynamic', 'tables': 'static'},
+            'decision_paths': (('state', 'context', 'items', 'removed'), ('state', 'context', 'items', 'current')),
+            'binding_paths': (('state', 'binding'), ('own', 'binding')),
+            'optional_absent_paths': (('state', 'context', 'items', 'knocked'),),
+        }
+        sha = self.write('real_v4.json', {
+            'field': 'knocked_off_item', 'compile_inputs': {'cfg': ['v4', 1]},
+            'inputs': {'chunks': [{'arrive': False}, {'arrive': True}]},
+        })
+        with mock.patch.object(table, 'WIRE_ROUTE_ROWS', {('knocked_off_item', SELF): spec}):
+            witness.wire_fold_witness(
+                SELF, upstream=SELF, upstream_callable=SELF_MODULE + '._v12_item_strip_rule',
+                field='knocked_off_item', view='same', route_mode=True, binding_kind='compiled',
+                build_binding='rcat', build_fold='rfold', build_encode='renc',
+                scenario='real_v4.json', sha256=sha,
+                expected={rr.CHAMPION_REVISION: {'known_item': 1}, rr.SUCCESSOR_REVISION: {'known_item': 0}},
+            )(lambda self: None)(self)
+        bad_sha = self.write('real_v4_badrow.json', {
+            'field': 'knocked_off_item', 'compile_inputs': {'cfg': ['v4', 1]},
+            'inputs': {'chunks': [{'arrive': False}, {'arrive': True}], 'bad_binding_row': True},
+        })
+        with mock.patch.object(table, 'WIRE_ROUTE_ROWS', {('knocked_off_item', SELF): spec}), \
+                self.assertRaisesRegex(witness.WitnessError, 'namespace binding'):
+            witness.wire_fold_witness(
+                SELF, upstream=SELF, upstream_callable=SELF_MODULE + '._v12_item_strip_rule',
+                field='knocked_off_item', view='same', route_mode=True, binding_kind='compiled',
+                build_binding='rcat', build_fold='rfold', build_encode='renc',
+                scenario='real_v4_badrow.json', sha256=bad_sha,
+                expected={rr.CHAMPION_REVISION: {'known_item': 1}, rr.SUCCESSOR_REVISION: {'known_item': 0}},
+            )(lambda self: None)(self)
+
+    def test_real_engine_global_with_hooks_context_trackers_and_readout(self):
+        from unittest import mock
+        from tests import replay_rule_enrolment as table
+        witness.register_view(SELF, 'same', _same_value)
+        witness.register_builder(SELF, 'reg_up', _real_eg_build_up)
+        witness.register_builder(SELF, 'reg_ro', _real_eg_build_readout)
+        witness.register_builder(SELF, 'reg_site', _real_eg_build_site)
+        spec = {
+            'upstream': SELF,
+            'upstream_callable': SELF_MODULE + '._real_eg_install',
+            'readout_callable': 'gpu_engine.engine_device_trackers.readout',
+            'encode_callable': SELF_MODULE + '._real_eg_encode',
+            'trackers_attr': 'trackers',
+            'possession_path': ('item_removed',),
+            'present_path': ('present',),
+            'revealed_item_path': ('shown_item',),
+            'carry_slot': 'public',
+            'static_site_params': ('tables',),
+        }
+        sha = self.write('real_eg.json', {
+            'field': 'knocked_off_item', 'actor': 'p2', 'member': 'Snorlax', 'decision_boundary': 't4',
+            'inputs': {'slot': 0},
+            'records': {
+                rr.CHAMPION_REVISION: {'provenance': dict(PROVENANCE, revision=rr.CHAMPION_REVISION),
+                                       'possession': {'item_removed': False, 'item_held': 1}},
+                rr.SUCCESSOR_REVISION: {'provenance': dict(PROVENANCE, revision=rr.SUCCESSOR_REVISION),
+                                        'possession': {'item_removed': True, 'item_held': 0}},
+            },
+        })
+        with mock.patch.object(table, 'ENGINE_GLOBAL_ROWS', {('knocked_off_item', SELF): spec}), \
+                mock.patch.object(rr, 'ENGINE_REVISION', rr.SUCCESSOR_REVISION):
+            witness.engine_global_fold_witness(
+                SELF, field='knocked_off_item', scenario='real_eg.json', sha256=sha,
+                build_upstream='reg_up', build_readout_inputs='reg_ro', build_site_inputs='reg_site',
+                member_slot=(0, 1, 0), view='same',
+                december_expected={'item_removed': True, 'item_held': 0, 'revealed_item': 7,
+                                   'admitted': True, 'masked': False, 'error': 0},
+                control_expected={'item_removed': False, 'item_held': 1, 'revealed_item': 7,
+                                  'admitted': True, 'masked': False, 'error': 0},
+            )(lambda self: None)(self)
+
+    def test_real_revision_invariant_projection_with_showdown_replay_parser(self):
+        from unittest import mock
+        from tests import replay_rule_enrolment as table
+        site = 'src/pokezero/showdown.py'
+        witness.register_builder(site, 'rsd', _real_showdown_build)
+        witness.register_view(site, 'rsd_v', _real_showdown_view)
+        lines = [
+            '|switch|p1a: Snorlax|Snorlax, L75, M|100/100',
+            '|switch|p2a: Zapdos|Zapdos, L75|100/100',
+            '|turn|1',
+            '|move|p1a: Snorlax|Rest|p1a: Snorlax',
+            '|-status|p1a: Snorlax|slp|[from] move: Rest',
+            '|turn|2',
+            '|cant|p1a: Snorlax|slp',
+            '|move|p1a: Snorlax|Sleep Talk|p1a: Snorlax',
+            '|turn|3',
+            '|switch|p1a: Blissey|Blissey, L75, F|100/100',
+            '|turn|4',
+            '|switch|p1a: Snorlax|Snorlax, L75, M|100/100 slp',
+            '|cant|p1a: Snorlax|slp',
+            '|move|p1a: Snorlax|Sleep Talk|p1a: Snorlax',
+        ]
+        ctrl_lines = lines + ['|turn|5', '|cant|p1a: Snorlax|slp', '|move|p1a: Snorlax|Sleep Talk|p1a: Snorlax']
+        sha = self.write('real_sd.json', {
+            'field': 'sleep_skipped_time_refund',
+            'records': {
+                rr.CHAMPION_REVISION: {
+                    'provenance': dict(PROVENANCE, revision=rr.CHAMPION_REVISION),
+                    'sleeper': 'p1:snorlax', 'departure': True, 'reentry': True,
+                    'public_chronology': lines, 'hidden': {'time': 2, 'skippedTime': 1}, 'inputs': {'lines': lines},
+                },
+                rr.SUCCESSOR_REVISION: {
+                    'provenance': dict(PROVENANCE, revision=rr.SUCCESSOR_REVISION),
+                    'sleeper': 'p1:snorlax', 'departure': True, 'reentry': True,
+                    'public_chronology': lines, 'hidden': {'time': 3, 'skippedTime': 0}, 'inputs': {'lines': lines},
+                },
+            },
+        })
+        csha = self.write('real_sd_c.json', {
+            'field': 'sleep_skipped_time_refund',
+            'control': {'provenance': PROVENANCE, 'inputs': {'lines': ctrl_lines}},
+        })
+        with mock.patch.object(table, 'REVISION_INVARIANT_PROJECTION_ROWS', (('sleep_skipped_time_refund', site),)):
+            witness.revision_invariant_projection_witness(
+                site, field='sleep_skipped_time_refund', callable='pokezero.showdown.parse_showdown_replay',
+                scenario='real_sd.json', sha256=sha, build='rsd', view='rsd_v',
+                expected={'counts': 2, 'skipped': 1, 'refunded': 1, 'pending': False},
+                control='real_sd_c.json', control_sha256=csha,
+                control_expected={'counts': 3, 'skipped': 2, 'refunded': 1, 'pending': False},
+            )(lambda self: None)(self)
+
+    def test_real_april_only_guarded_with_reference_sleep_condition_sleep(self):
+        from unittest import mock
+        from tests import replay_rule_enrolment as table
+        site = 'src/pokezero/mcts_eval/reference_sleep.py'
+        witness.register_builder(site, 'rag', _real_sleep_build)
+        witness.register_view(site, 'rag_v', _v12_guarded_project_restored)
+        cases = {
+            opt: {combo: {'hypotheses': ['p1:snorlax']} for combo, _, _ in witness.APRIL_GUARDED_COMBINATIONS}
+            for opt in witness.APRIL_GUARDED_OPT_INS
+        }
+        sha = self.write('real_ag.json', {'field': 'sleep_skipped_time_refund', 'provenance': PROVENANCE, 'cases': cases})
+        ref = {opt: {
+            'server_mismatch': {'raises': 'builtins.ValueError', 'match': 'reference sleep server revision mismatch'},
+            'source_mismatch': {'raises': 'builtins.ValueError', 'match': 'reference sleep source revision mismatch'},
+            'both_mismatch': {'raises': 'builtins.ValueError', 'match': 'reference sleep server revision mismatch'},
+        } for opt in witness.APRIL_GUARDED_OPT_INS}
+        with mock.patch.object(table, 'APRIL_ONLY_GUARDED_ROWS', (('sleep_skipped_time_refund', site),)), \
+                mock.patch.object(witness, 'APRIL_GUARDED_TARGETS', {}):
+            witness.april_only_guarded_witness(
+                site, field='sleep_skipped_time_refund',
+                site_callable='pokezero.mcts_eval.reference_sleep.condition_sleep',
+                route_callable=SELF_MODULE + '._real_sleep_factory',
+                materialization_callable=SELF_MODULE + '._v12_materialize',
+                guard_callable=SELF_MODULE + '._v12_guard',
+                restoration_callables=(SELF_MODULE + '._v12_restore',),
+                proposal_callable=SELF_MODULE + '._real_sleep_joint_proposal',
+                opt_ins=witness.APRIL_GUARDED_OPT_INS, scenario='real_ag.json', sha256=sha,
+                build='rag', view='rag_v',
+                april_expected={
+                    'reference_rest_sleep': {'kind': 'rest', 'sleeper': 'Snorlax', 'time': 2},
+                    'reference_joint_sleep': {'kind': 'joint', 'assignments': [
+                        {'sleeper': 'p1:snorlax', 'time': 3, 'skippedTime': 0}]},
+                },
+                refusals=ref,
+            )(lambda self: None)(self)
+
 
 def report(path):
     r = result()
