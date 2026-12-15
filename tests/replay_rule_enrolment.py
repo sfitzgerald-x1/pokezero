@@ -524,6 +524,7 @@ HAND = {
     ('request', 'src/pokezero/recorded_mirror_roots.py'): ('unrelated match', 'the phrase "requested seats" in a message string; derives no request'),
     ('request', 'src/pokezero/recorded_player_encoder_runner.py'): ('unrelated match', "requested_seats here are the simulator's own request roles from the wire, not an engine derivation"),
     ('request', 'src/pokezero/saved_player_projection.py'): ('unrelated match', "requested_seats here are the simulator's own request roles from the wire, not an engine derivation"),
+    ('revision', 'gpu_engine/pin_gate_witness.py'): ('identity', 'the witnessed verdict requires the simulator checkout it read to be the registered mechanics revision (pin_gate_receipt.SHOWDOWN_REVISION) and fails a mismatch; provenance identity, selects no battle rule'),
     ('revision', 'gpu_engine/constructor_catalog.cjs'): ('identity', 'checks or records the simulator checkout a generated artifact came from (provenance identity); selects no battle rule'),
     ('revision', 'gpu_engine/fresh200_owner_visibility.cjs'): ('identity', 'checks or records the simulator checkout a generated artifact came from (provenance identity); selects no battle rule'),
     ('revision', 'gpu_engine/fresh200_source_preflight.cjs'): ('identity', 'checks or records the simulator checkout a generated artifact came from (provenance identity); selects no battle rule'),
