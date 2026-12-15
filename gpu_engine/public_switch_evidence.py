@@ -54,7 +54,7 @@ def compile_switch_evidence(source,species,abilities,*,simulator_revision=None,r
     """Switch-evidence masks over the source's variants. Where the next boundary does not prove a queued Intimidate
     absent (queues_without_trigger False), a species with Intimidate plus another ability keeps no 'other' bits, so it
     is never queued or excluded; no admitted source has such a species, so the masks are the same on both revisions."""
-    defer=not queues_without_trigger(simulator_revision,rules=rules)
+    defer=not queues_without_trigger(simulator_revision=simulator_revision,rules=rules)
     for a,b in ((source.device.binding,species.device.source_binding),
             (source.device.binding,abilities.device.source_binding),
             (abilities.device.binding,species.device.ability_binding)):
