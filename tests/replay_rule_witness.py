@@ -357,30 +357,33 @@ def _invariant(site, callable, scenario, sha256, build, view, expected, control,
 
 
 def wire_fold_witness(site, *, callable, upstream, upstream_callable, field, decision, view, expected, args=(),
-                      kwargs=None, upstream_args=(), upstream_kwargs=None):
+                      kwargs=None, upstream_args=(), upstream_kwargs=None, rules_kwarg='rules'):
     data = dict(site=site, callable=callable, upstream=upstream, upstream_callable=upstream_callable, field=field,
                 decision=decision, view=view, expected=expected, args=tuple(args), kwargs=dict(kwargs or {}),
-                upstream_args=tuple(upstream_args), upstream_kwargs=dict(upstream_kwargs or {}))
+                upstream_args=tuple(upstream_args), upstream_kwargs=dict(upstream_kwargs or {}),
+                rules_kwarg=rules_kwarg)
     _data_only(data, f'{site} wire-fold witness')
     return _witness('wire', (site, callable, upstream, upstream_callable, field), lambda: _wire(**data))
 
 
 def _wire(site, callable, upstream, upstream_callable, field, decision, view, expected, args, kwargs, upstream_args,
-          upstream_kwargs):
+          upstream_kwargs, rules_kwarg='rules'):
     fn, up = production(callable), production(upstream_callable)
     if _module_path(fn) != site or _module_path(up) != upstream:
         raise WitnessError(f'{site}: the site and upstream callables must be defined in the site and upstream modules')
     viewer = _bound('view', site, view).function
-    if 'rules' in upstream_kwargs:
-        raise WitnessError(f'{upstream}: "rules" is reserved for the registry record')
+    if type(rules_kwarg) is not str or not rules_kwarg.isidentifier():
+        raise WitnessError(f'{upstream}: the rules keyword is named by an identifier')
+    if rules_kwarg in upstream_kwargs:
+        raise WitnessError(f'{upstream}: "{rules_kwarg}" is reserved for the registry record')
     if type(decision) is str and decision in kwargs or type(decision) is int and not 0 <= decision <= len(args):
         raise WitnessError(f'{site}: the decision slot {decision!r} conflicts with the fixed arguments')
     if type(decision) not in (str, int):
         raise WitnessError(f'{site}: the decision slot is an argument name or index')
     if set(expected) != set(rr.DESCRIBED_REVISIONS) or _same(*(expected[r] for r in rr.DESCRIBED_REVISIONS)):
         raise WitnessError(f'{site}: expected outputs must give both revisions, and they must differ')
-    decisions = {r: up(*copy.deepcopy(upstream_args), rules=rr.described_rules(r), **copy.deepcopy(upstream_kwargs))
-                 for r in rr.DESCRIBED_REVISIONS}
+    decisions = {r: up(*copy.deepcopy(upstream_args), **{rules_kwarg: rr.described_rules(r)},
+                       **copy.deepcopy(upstream_kwargs)) for r in rr.DESCRIBED_REVISIONS}
     if _same(*decisions.values()):
         raise WitnessError(f'{upstream}: the upstream decision does not change with the rule')
     for r in rr.DESCRIBED_REVISIONS:

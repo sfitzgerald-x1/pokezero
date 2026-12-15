@@ -479,6 +479,11 @@ def _constant_upstream(rules):
     return 1
 
 
+def _upstream_charge_named(*, replay_rules):
+    """An upstream taking its record under another keyword."""
+    return _upstream_charge(replay_rules)
+
+
 def _fold_charge(charge, view):
     """A site that folds the upstream decision into the caller's PP."""
     return view['caller_pp'] - charge
@@ -784,6 +789,15 @@ class WireFoldHelperTests(_Isolated):
             self.wire(upstream_kwargs={'rules': None})
         with self.assertRaisesRegex(witness.WitnessError, 'conflicts'):
             self.wire(decision='view', args=(), kwargs={'view': self.FIXED})
+
+    def test_the_rules_keyword_may_be_named_and_stays_reserved(self):
+        self.assertIsNone(self.wire(upstream_callable=SELF_MODULE + '._upstream_charge_named',
+                                    rules_kwarg='replay_rules'))
+        with self.assertRaisesRegex(witness.WitnessError, 'reserved'):
+            self.wire(upstream_callable=SELF_MODULE + '._upstream_charge_named', rules_kwarg='replay_rules',
+                      upstream_kwargs={'replay_rules': None})
+        with self.assertRaisesRegex(witness.WitnessError, 'identifier'):
+            self.wire(rules_kwarg='not an identifier')
 
     def test_callables_outside_the_named_modules_are_refused(self):
         with self.assertRaisesRegex(witness.WitnessError, 'defined in the site and upstream'):
