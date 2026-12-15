@@ -78,7 +78,7 @@ class ObligationsCheckerIdentityTests(unittest.TestCase):
             )
             proc = subprocess.run(
                 [sys.executable, '-c', code, m_sha, str(m_path), str(R.REPO_ROOT)],
-                env=env, capture_output=True, text=True, timeout=60,
+                env=env, cwd=str(tmp_dir), capture_output=True, text=True, timeout=60,
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
             out = json.loads(proc.stdout)
@@ -141,7 +141,7 @@ class ObligationsCheckerIdentityTests(unittest.TestCase):
             )
             proc = subprocess.run(
                 [sys.executable, '-c', code, tmp, str(m_path), m_sha, str(R.REPO_ROOT), str(init_dir)],
-                env=env, capture_output=True, text=True, timeout=60,
+                env=env, cwd=str(tmp_dir), capture_output=True, text=True, timeout=60,
             )
             self.assertEqual(proc.returncode, 2, proc.stderr)
             self.assertIn('REFUSE_CHECKER_IDENTITY', proc.stdout)
