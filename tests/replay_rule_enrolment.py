@@ -1178,7 +1178,7 @@ REQUIRED_PRESENT = {
     ('knocked_off_item', 'gpu_engine/public_belief_features.py'): {'kind': 'wire fold, no rule of its own', 'part': 'part 1', 'lines': [(212, 212)]},
     ('knocked_off_item', 'gpu_engine/public_context.py'): {'kind': 'reads the registry or the law'},
     ('knocked_off_item', 'gpu_engine/public_items.py'): {'kind': 'reads the registry or the law', 'lines': [(223, 223), (150, 164)]},
-    ('knocked_off_item', 'gpu_engine/v4_encoder.py'): {'kind': 'wire fold, no rule of its own', 'part': 'part 1', 'lines': [(698, 698)]},
+    ('knocked_off_item', 'gpu_engine/v4_encoder.py'): {'kind': 'wire fold, no rule of its own', 'part': 'part 1', 'lines': [(702, 702)]},
     ('pressure_extra_pp', 'gpu_engine/constructor_worlds.py'): {'kind': 'reads the registry or the law'},
     ('pressure_extra_pp', 'gpu_engine/engine_device_public_hooks.py'): {'kind': 'reads the registry or the law', 'lines': [(642, 776)]},
     ('pressure_extra_pp', 'gpu_engine/phase_d_transform.py'): {'kind': 'wire fold, no rule of its own', 'part': 'part 1'},
