@@ -14,6 +14,8 @@ from pathlib import Path
 import subprocess
 import unittest
 
+from tests.test_gpu_engine_runswitch_speed_transition_delta import undo as undo_stored_speeds
+
 ROOT = Path(__file__).resolve().parents[1]
 PREVIOUS = '42909825480de4bc3fa23ac887d60e0c895ddee2'     # the certification before the request law
 PREVIOUS_STATE_SHA256 = 'a4e8b505c4ee5e1a0df143c392f5a9f2897bc0f71176ee413e4140c6dc0bf33c'
@@ -70,7 +72,8 @@ def previous(path):
 
 class DeclaredDeltaTests(unittest.TestCase):
     def test_transition_differs_from_its_previous_certification_only_by_the_declared_edits(self):
-        current = (ROOT / 'gpu_engine/transition.py').read_text()
+        # the later, separately declared stored-speed delta is undone first (its own test declares it)
+        current = undo_stored_speeds((ROOT / 'gpu_engine/transition.py').read_text())
         self.assertEqual(ast.dump(ast.parse(undo(current, TRANSITION_DELTA))), ast.dump(ast.parse(previous('gpu_engine/transition.py'))))
 
     def test_state_differs_from_its_previous_pin_only_by_the_declared_edits(self):
@@ -79,7 +82,8 @@ class DeclaredDeltaTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(restored.encode()).hexdigest(), PREVIOUS_STATE_SHA256)
 
     def test_mutants_of_the_declared_statements_are_caught_by_the_declaration(self):
-        current = (ROOT / 'gpu_engine/transition.py').read_text()
+        # the later, separately declared stored-speed delta is undone first (its own test declares it)
+        current = undo_stored_speeds((ROOT / 'gpu_engine/transition.py').read_text())
         for name, (good, bad) in MUTANTS.items():
             with self.subTest(mutant=name):
                 self.assertEqual(current.count(good), 1)
