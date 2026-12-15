@@ -58,7 +58,11 @@ function fill(env, set) {
   if (!species.exists) throw new Error(`unknown species: ${set.species}`);
   const level = set.level ?? env.levels[species.id]?.level;
   if (!Number.isInteger(level)) throw new Error(`no randbats level for ${species.id}; give level`);
-  const out = {species:species.name, level, moves:set.moves.map(x => env.pool.dex.moves.get(x).id),
+  // The pinned dex collapses every typed Hidden Power to its generic slot id (dex.moves.get('hiddenpowerfire').id is
+  // 'hiddenpower'); the generator and the pool rows keep the typed id (generate_teams.cjs), so a witness keeps it too,
+  // and its engine state is built as a generated team's is. Showdown derives the same type from the IVs.
+  const moveId = x => { const id = env.pool.toID(x); return id.startsWith('hiddenpower') && id !== 'hiddenpower' ? id : env.pool.dex.moves.get(x).id; };
+  const out = {species:species.name, level, moves:set.moves.map(moveId),
     item:set.item || '', ability:set.ability, evs:{...DEFAULT_EVS, ...(set.evs || {})},
     ivs:{...DEFAULT_IVS, ...(set.ivs || {})}};
   if (set.nature) out.nature = set.nature;

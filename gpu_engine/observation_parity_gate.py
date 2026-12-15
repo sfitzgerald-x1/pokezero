@@ -576,6 +576,7 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     """Compile the catalog the production device runtime compiles (v5_worker.prepare_device_runtime: the champion
     contract with the recipe's self_moves and set_posterior_law), the device tables from that catalog
     (v5_device_backend.prepare), the W factory and P configuration from the SAME catalog, and the D view function."""
+    verified_checkout = dict(value=None)
     isolate_process('literal' if source is not None else 'declared' if recipe.get('set_source_root') else 'default')
     production_precision()
     from dataclasses import replace
@@ -646,6 +647,7 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
                     # tracked tree, or a root other than showdown.root.
                     raise MechanicsCheckoutRefused(f'{type(error).__name__}: {error}') from None
                 extra_declared['checkout'] = checkout
+                verified_checkout['value'] = checkout
                 constructors.update(checkout=dict(root=checkout.root, head=checkout.revision,
                                                   compiled_tree_sha256=getattr(checkout, 'compiled_tree_sha256', None),
                                                   verifier=_where(declared_binding.verify_mechanics_checkout)))
@@ -782,7 +784,16 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
         # The registered P constructor: LocalShowdownEnv over a DeclaredSourceConfig carrying the SAME declared set
         # source object W and D are built on (never the checkout's cached default source).
         from pokezero.local_showdown import DeclaredSourceConfig
-        python_config = DeclaredSourceConfig(**p_kwargs, set_source=lineage.pin, set_source_tables=declared_set_tables)
+        import dataclasses
+        p_extra = {}
+        if 'mechanics_checkout' in {f.name for f in dataclasses.fields(DeclaredSourceConfig)}:
+            # Integrated heads: the carrier holds the verified mechanics checkout itself (local_showdown
+            # _checked_mechanics), the SAME object the declared tables were built with.
+            if verified_checkout['value'] is None:
+                raise ValueError('the declared P config needs the verified mechanics checkout, which this route lacks')
+            p_extra['mechanics_checkout'] = verified_checkout['value']
+        python_config = DeclaredSourceConfig(**p_kwargs, set_source=lineage.pin, set_source_tables=declared_set_tables,
+                                             **p_extra)
         constructors['p_config'] = dict(type='DeclaredSourceConfig', set_source=lineage.pin,
                                         source_hash=declared_set_tables.world.source.metadata.source_hash,
                                         constructor=_where(DeclaredSourceConfig))
