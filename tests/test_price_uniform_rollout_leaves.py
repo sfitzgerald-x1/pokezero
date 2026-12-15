@@ -243,6 +243,21 @@ class UniformRolloutLeafWriterTest(unittest.TestCase):
         with self.assertRaisesRegex(writer.UniformLeafWriterError, "bank_sha256 does not match"):
             self._loaded()
 
+    def test_refuses_missing_or_null_showdown_commit_provenance(self) -> None:
+        for label, mutate in (
+            ("missing", lambda prov: prov.pop("showdown_commit")),
+            ("null", lambda prov: prov.__setitem__("showdown_commit", None)),
+        ):
+            with self.subTest(case=label):
+                source = _state_document()
+                mutate(source["provenance"])
+                self.states_path.write_text(json.dumps(source), encoding="utf-8")
+                with self.assertRaisesRegex(
+                    writer.UniformLeafWriterError,
+                    r"state corpus provenance\.showdown_commit must be 40 lowercase hexadecimal characters",
+                ):
+                    self._loaded()
+
     def test_refuses_a_native_pricer_that_changes_the_declared_config(self) -> None:
         rows, provenance = self._loaded()
 

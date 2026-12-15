@@ -2323,36 +2323,72 @@ class SimulatorRevisionGoldenTest(unittest.TestCase):
         self.assertEqual(april["sides"]["p1"], december["sides"]["p1"])
 
 
+def _classify_ledger_call(name: str, node) -> str | None:
+    """Classify one ledger-building AST call's ``simulator_revision`` binding.
+
+    Returns ``None`` when the call hands in a pre-built ledger or names a non-``None``
+    ``simulator_revision`` keyword (even alongside ``**kwargs``, since Python raises
+    ``TypeError`` if the splat supplies the same keyword again). Otherwise returns
+    ``"revisionless"`` for an explicit literal ``None``, ``"missing_kwargs"`` for a
+    splat without a named revision, or ``"missing"`` when no revision is named.
+    """
+    import ast
+
+    keywords = {keyword.arg: keyword.value for keyword in node.keywords}
+    if name in _HANDED_IN and _HANDED_IN[name] in keywords:
+        return None
+    value = keywords.get("simulator_revision")
+    named = value is not None and not (isinstance(value, ast.Constant) and value.value is None)
+    if named:
+        return None
+    if value is not None:
+        return "revisionless"
+    if None in keywords:
+        return "missing_kwargs"
+    return "missing"
+
+
 class SimulatorRevisionCallSiteTest(unittest.TestCase):
     """Every production call that builds a belief ledger hands it the simulator revision of the
     world it replays, or is named above with the reason it cannot."""
 
     def test_every_production_ledger_call_names_a_simulator_revision(self) -> None:
-        import ast
-
         repo_root = Path(__file__).resolve().parents[1]
         missing, revisionless, seen = [], [], []
         for relative, enclosing, name, node in _ledger_calls(repo_root):
+            status = _classify_ledger_call(name, node)
+            if status is None:
+                continue
             key = (relative, enclosing, name)
-            keywords = {keyword.arg: keyword.value for keyword in node.keywords}
-            if name in _HANDED_IN and _HANDED_IN[name] in keywords:
-                continue
-            if None in keywords:   # **kwargs forwarding: only on the allow-list
-                seen.append(key)
-                if key not in _REVISIONLESS_LEDGER_CALLS:
-                    missing.append(f"{relative}:{node.lineno} {enclosing} -> {name} (**kwargs)")
-                continue
-            value = keywords.get("simulator_revision")
-            named = value is not None and not (isinstance(value, ast.Constant) and value.value is None)
-            if named:
-                continue
             seen.append(key)
             if key not in _REVISIONLESS_LEDGER_CALLS:
-                (revisionless if value is not None else missing).append(f"{relative}:{node.lineno} {enclosing} -> {name}")
+                if status == "revisionless":
+                    revisionless.append(f"{relative}:{node.lineno} {enclosing} -> {name}")
+                elif status == "missing_kwargs":
+                    missing.append(f"{relative}:{node.lineno} {enclosing} -> {name} (**kwargs)")
+                else:
+                    missing.append(f"{relative}:{node.lineno} {enclosing} -> {name}")
         self.assertEqual(missing, [], "ledger built without simulator_revision")
         self.assertEqual(revisionless, [], "ledger built with simulator_revision=None and no named reason")
         for key in _REVISIONLESS_LEDGER_CALLS:
             self.assertEqual(seen.count(key), 1, f"allow-list entry must match exactly one call: {key}")
+
+    def test_keyword_splat_requires_a_named_non_none_simulator_revision(self) -> None:
+        import ast
+
+        cases = (
+            ("splat_with_named_revision_after", "battle_spec_from_payload(p, **extra, simulator_revision=rev)", "battle_spec_from_payload", None),
+            ("splat_with_named_revision_before", "_native_pricer(*args, simulator_revision=rev, **kwargs)", "_native_pricer", None),
+            ("splat_only", "battle_spec_from_payload(p, **extra)", "battle_spec_from_payload", "missing_kwargs"),
+            ("splat_with_literal_none_after", "battle_spec_from_payload(p, **extra, simulator_revision=None)", "battle_spec_from_payload", "revisionless"),
+            ("splat_with_literal_none_before", "_native_pricer(*args, simulator_revision=None, **kwargs)", "_native_pricer", "revisionless"),
+        )
+        for label, source, callee, expected in cases:
+            with self.subTest(case=label):
+                call = next(node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Call))
+                self.assertEqual(_classify_ledger_call(callee, call), expected)
+        self.assertNotIn(("src/pokezero/engine_world.py", "world_battle_spec", "battle_spec_from_payload"), _REVISIONLESS_LEDGER_CALLS)
+        self.assertNotIn(("scripts/price_uniform_rollout_leaves.py", "main", "_native_pricer"), _REVISIONLESS_LEDGER_CALLS)
 
     def test_a_namesake_of_a_ledger_builder_is_not_a_ledger_call(self) -> None:
         """Calls match a builder by module plus name: an unrelated function that shares a builder's name is not
