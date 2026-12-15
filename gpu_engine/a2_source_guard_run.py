@@ -2692,6 +2692,14 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
     if isinstance(registered, Mapping) and isinstance(registered.get('witnesses'), Mapping):
         drifted = set((witness_detail.get('drift') or {}).keys())
         ob_verified_witnesses = set(registered['witnesses'].keys()) - drifted
+    ob_scope = None
+    if not qualifying and bool(inject.get('_diagnostic')) and 'scripts' in inject:
+        ob_scope = {
+            (b.name, ctx)
+            for b in B.BRANCHES
+            for ctx in b.contexts
+            if _branch_template_name(B, b, ctx) in scripts
+        }
     ob_report = O.evaluate_allowlist_obligations(
         census,
         ob_spec,
@@ -2702,11 +2710,14 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
         verified_witnesses=ob_verified_witnesses,
         by_token=by_token,
         registered_witnesses=registered,
+        scope=ob_scope,
+        qualifying=qualifying,
     )
     refusals += ob_report['refusals']
     (out_dir / 'allowlist_obligations.json').write_text(json.dumps(ob_report, indent=1, sort_keys=True, default=str) + '\n')
     document['allowlist_obligations'] = {
         'schema': ob_report['schema'],
+        'scope': ob_report['scope'],
         'counts': ob_report['counts'],
         'representatives': ob_report['representatives'],
         'expected': ob_report['expected'],
@@ -2714,6 +2725,8 @@ def _evaluate(set_source: str, root: str, out_dir: Path, *, identity_sha256: str
         'impossible': ob_report['impossible'],
         'closed': ob_report['closed'],
         'inert': ob_report['inert'],
+        'out_of_scope': ob_report['out_of_scope'],
+        'out_of_scope_tokens': ob_report['out_of_scope_tokens'],
         'missing': ob_report['missing'],
         'refusals': ob_report['refusals'],
         'sha256': hashlib.sha256((out_dir / 'allowlist_obligations.json').read_bytes()).hexdigest(),

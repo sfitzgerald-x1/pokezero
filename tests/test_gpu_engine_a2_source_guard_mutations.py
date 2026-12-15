@@ -303,14 +303,24 @@ def _subset_registration(census: dict, B) -> dict:
     }
 
 
-def _subset_branches(B, active_names, fillers=None):
+def _subset_branches(B, active_names, fillers=None, *, contexts_by_branch=None):
     """A branch table keeping all branch names (for allowlist validation) while restricting active execution to
-    ``active_names``."""
+    ``active_names`` (and optional per-branch context subsets)."""
     active = set(active_names)
+    if contexts_by_branch:
+        all_branches = tuple(
+            B.Branch(b.name, b.template, b.roles, tuple(contexts_by_branch[b.name]), b.summary, b.anchors)
+            if b.name in contexts_by_branch else b
+            for b in B.BRANCHES
+        )
+        by_name = {b.name: b for b in all_branches}
+    else:
+        all_branches = B.BRANCHES
+        by_name = B.BY_NAME
     return SimpleNamespace(
         SCHEMA=B.SCHEMA,
-        BRANCHES=B.BRANCHES,
-        BY_NAME=B.BY_NAME,
+        BRANCHES=all_branches,
+        BY_NAME=by_name,
         required=lambda branch, c: branch.name in active and B.required(branch, c),
         fillers=fillers if fillers is not None else B.fillers,
         template_name=B.template_name,
@@ -320,60 +330,6 @@ def _subset_branches(B, active_names, fillers=None):
         affected_role=B.affected_role,
         branch_consequence=B.branch_consequence,
     )
-
-
-def _pinned_only_branches(B, branch_name: str, context: str):
-    """A branch table whose active population is the single pinned battle ``(template, ())`` of ``branch_name`` and
-    ``context`` (used by the historical negatives to re-simulate only the pinned witness)."""
-    orig = B.BY_NAME[branch_name]
-    pinned_branch = B.Branch(orig.name, orig.template, (), (context,), orig.summary, orig.anchors)
-    all_branches = tuple(pinned_branch if b.name == branch_name else b for b in B.BRANCHES)
-    return SimpleNamespace(
-        SCHEMA=B.SCHEMA,
-        BRANCHES=all_branches,
-        BY_NAME={b.name: b for b in all_branches},
-        required=lambda branch, c: branch.name == branch_name,
-        fillers=lambda branch, c: [()],
-        template_name=B.template_name,
-        row_id=B.row_id,
-        absence_findings=B.absence_findings,
-        absent_inventory=B.absent_inventory,
-        affected_role=B.affected_role,
-        branch_consequence=B.branch_consequence,
-    )
-
-
-def _subset_allowlist(inputs: Inputs, anchor_branch: str, anchor_ctx: str, anchor_tpl: str) -> dict:
-    """Subset-scoped v2 allowlist preserving every registered signature_sha256 verbatim while scoping supported
-    obligations to the active diagnostic branch(es) so F6 runs against real parent-verified population receipts."""
-    entries = []
-    for entry in inputs.allowlist['entries']:
-        e = copy.deepcopy(entry)
-        if e.get('verdict') != 'SUPPORTED':
-            entries.append(e)
-            continue
-        if e['kind'] == 'ability' and e['id'] == 'pressure' and anchor_branch == 'PRESSURE_FOE_HOLDER':
-            e['obligations'] = [{
-                'kind': 'holder', 'branches': ['PRESSURE_FOE_HOLDER'], 'contexts': ['-'],
-                'role': 'FOE', 'mechanism': 'foe_pressure_holder_charge', 'representative': None,
-            }]
-        else:
-            e['obligations'] = [{
-                'kind': 'fixed', 'template': anchor_branch, 'context': anchor_ctx, 'semantic_witness': anchor_tpl,
-            }]
-        entries.append(e)
-    return dict(inputs.allowlist, schema='pokezero.a2.source_guard_allowlist.v2', entries=entries)
-
-
-def _pinned_branch_spec(inputs: Inputs, branch_name: str, context: str) -> dict:
-    """Branch spec copy marking ``branch_name`` as a fixed pinned branch on ``context`` for pinned-only negatives."""
-    spec = copy.deepcopy(inputs.branch_spec)
-    for b in spec['branches']:
-        if b['name'] == branch_name:
-            b['roles'] = []
-            b['contexts'] = [context]
-            break
-    return spec
 
 
 def _subset_expected(inputs: Inputs, census: dict, registration: dict, active_names) -> dict:
@@ -466,18 +422,6 @@ def _run_v3(harness, root: Path, inputs: Inputs, *, names=BASELINE_BRANCHES, cen
     exp = _subset_expected(inputs, census, reg, names) if expected is None else expected
     sc = inputs.scripts_for(*names) if scripts is None else scripts
     wit = inputs.witnesses_for(*sorted(sc)) if witnesses is None else witnesses
-    if allowlist is None:
-        anchor_branch = names[0]
-        anchor_ctx = b_mod.BY_NAME[anchor_branch].contexts[0]
-        anchor_tpl = b_mod.template_name(b_mod.BY_NAME[anchor_branch], anchor_ctx)
-        if anchor_tpl not in sc and sc:
-            anchor_tpl = sorted(sc)[0]
-            for bn in names:
-                for cx in b_mod.BY_NAME[bn].contexts:
-                    if b_mod.template_name(b_mod.BY_NAME[bn], cx) == anchor_tpl:
-                        anchor_branch, anchor_ctx = bn, cx
-                        break
-        allowlist = _subset_allowlist(inputs, anchor_branch, anchor_ctx, anchor_tpl)
     inject = {
         'census': census,
         'registration': reg,
@@ -485,11 +429,12 @@ def _run_v3(harness, root: Path, inputs: Inputs, *, names=BASELINE_BRANCHES, cen
         'expected': exp,
         'scripts': sc,
         'witnesses': wit,
-        'allowlist': allowlist,
         'prerequisites': {'status': 'passed'},
         'adapter': _noop_adapter if adapter is None else adapter,
         'workers': workers,
     }
+    if allowlist is not None:
+        inject['allowlist'] = allowlist
     if branch_spec is not None:
         inject['branch_spec'] = branch_spec
     if wrap_receipts is not None:
@@ -1162,6 +1107,32 @@ def _run_mutation(row_spec: dict, harness, root: Path, inputs: Inputs, sim_cache
         extra['roster_missing_names_dropped_template'] = 'PRESSURE_FOE_NONHOLDER' in roster_missing
         return code, doc, units, extra
 
+    if inject == 'drop_in_scope_obligation_receipt':
+        # Drop one in-scope PRESSURE_FOE_HOLDER population receipt against the REAL frozen allowlist: production
+        # O.evaluate_allowlist_obligations must refuse with EXACTLY REFUSE_ALLOWLIST_UNDISCHARGED_pressure while
+        # recording out-of-scope tokens under out_of_scope_tokens (never refusing them).
+        def drop_one_pop_receipt(items, rs):
+            dropped = False
+            out = []
+            for r in rs:
+                if not dropped and r.unit.branch == 'PRESSURE_FOE_HOLDER' and r.unit.role == R.ROLE_POPULATION:
+                    dropped = True
+                    continue
+                out.append(r)
+            return out
+
+        code, doc, units = _run_v3(
+            harness, root, inputs, names=('PRESSURE_FOE_HOLDER',), readers=head, sim_cache=sim_cache,
+            wrap_receipts=drop_one_pop_receipt,
+        )
+        ob = doc.get('allowlist_obligations') or {}
+        extra['obligation_refusals_exact'] = (
+            ob.get('refusals') == ['REFUSE_ALLOWLIST_UNDISCHARGED_pressure']
+            and (ob.get('counts') or {}).get('missing') == 1
+            and (ob.get('counts') or {}).get('out_of_scope_tokens', 0) > 0
+        )
+        return code, doc, units, extra
+
     raise Missing(f'unknown mutation injector {inject!r}')
 
 
@@ -1197,6 +1168,7 @@ INJECTORS = frozenset((
     'collide_empty_assignment_witness_population',
     'corrupt_receipt_recording_digest',
     'drop_template_from_both_expected_and_production',
+    'drop_in_scope_obligation_receipt',
 ))
 
 
@@ -1256,6 +1228,9 @@ def _check_mutation_detail(row_spec: dict, doc: dict, units: list[dict], extra: 
 
     if inject == 'drop_template_from_both_expected_and_production' and not extra.get('roster_missing_names_dropped_template'):
         notes.append('REFUSE_TEMPLATE_ROSTER did not name PRESSURE_FOE_NONHOLDER in population.roster_missing')
+
+    if inject == 'drop_in_scope_obligation_receipt' and not extra.get('obligation_refusals_exact'):
+        notes.append('O.evaluate_allowlist_obligations did not emit exactly REFUSE_ALLOWLIST_UNDISCHARGED_pressure with out_of_scope_tokens')
 
     if row_spec['expect_code'] == 'REFUSE_READER_ROSTER' and detail:
         roster_details = [r for u in units for r in ((u.get('compare') or {}).get('roster') or ())]
@@ -1446,8 +1421,9 @@ def _check_negative_reason(sim_result: dict, spec: dict, inputs: Inputs) -> tupl
 
 
 def _run_negative(spec: dict, harness, root: Path, inputs: Inputs, sim_cache: _SimCache, negative: dict, head: dict) -> dict:
-    """Run one registered per-context historical negative on the pinned re-simulated battle through ``harness.run_v3``
-    against both c2950dbbb and the integrated head."""
+    """Run one registered per-context historical negative through ``harness.run_v3`` against both c2950dbbb and
+    the integrated head, discharging real in-scope allowlist obligations on the integrated head."""
+    from gpu_engine import a2_source_guard_run as R
     branch = spec['branch']
     context = spec['context']
     want_refusal = f'REFUSE_READER_MISMATCH_{branch}'
@@ -1455,33 +1431,33 @@ def _run_negative(spec: dict, harness, root: Path, inputs: Inputs, sim_cache: _S
     required_readers = list(spec.get('readers') or ('own_moves', 'wire'))
     required_boundaries = [int(spec['boundary'])] + [int(b) for b in (spec.get('also_boundaries') or ())]
     scripts = {tpl_name: inputs.S.SCRIPTS[tpl_name]}
-    pinned_branches = _pinned_only_branches(inputs.B, branch, context)
-    pinned_expected = {
-        'assignments': [(branch, context, ())],
-        'impossible': [],
-        'absent': {},
-        'absence_reopened': {},
-        'refusals': [],
-    }
+    scoped_branches = _subset_branches(inputs.B, (branch,), contexts_by_branch={branch: (context,)})
+    reg = _subset_registration(inputs.census, inputs.B)
+    full_exp = _subset_expected(inputs, inputs.census, reg, (branch,))
+    scoped_expected = dict(
+        full_exp,
+        assignments=[item for item in full_exp['assignments'] if item[0] == branch and item[1] == context],
+    )
     witnesses = inputs.witnesses_for(tpl_name)
-    pinned_spec = _pinned_branch_spec(inputs, branch, context)
 
     captured = []
 
     def sim_capture(jobs):
         results = sim_cache.simulate(jobs)
-        captured.extend(results)
+        for job, res in zip(jobs, results):
+            if (job.get('unit') or {}).get('role') == R.ROLE_WITNESS:
+                captured.append(res)
         return results
 
     code, doc, neg_units = _run_v3(
         harness, root, inputs, names=(branch,), readers=negative,
-        simulate=sim_capture, scripts=scripts, branches=pinned_branches,
-        expected=pinned_expected, witnesses=witnesses, branch_spec=pinned_spec,
+        simulate=sim_capture, scripts=scripts, branches=scoped_branches,
+        expected=scoped_expected, registration=reg, witnesses=witnesses,
     )
     head_code, head_doc, head_units = _run_v3(
         harness, root, inputs, names=(branch,), readers=head,
-        simulate=sim_cache.simulate, scripts=scripts, branches=pinned_branches,
-        expected=pinned_expected, witnesses=witnesses, branch_spec=pinned_spec,
+        simulate=sim_cache.simulate, scripts=scripts, branches=scoped_branches,
+        expected=scoped_expected, registration=reg, witnesses=witnesses,
     )
 
     got = list(doc.get('refusals') or [])
@@ -2015,6 +1991,38 @@ class SourceGuardMutationRosterContractTests(unittest.TestCase):
         dup_neg['negatives'].append(copy.deepcopy(dup_neg['negatives'][0]))
         with self.assertRaises(Missing):
             validate_roster(dup_neg, B)
+
+    def test_allowlist_obligation_scope_is_diagnostic_only_and_forbidden_on_qualifying(self):
+        import inspect
+        from gpu_engine import a2_source_guard_obligations as O
+        from gpu_engine import a2_source_guard_run as R
+
+        inputs = Inputs()
+        scope = {('PRESSURE_FOE_HOLDER', '-'), ('PRESSURE_FOE_NONHOLDER', '-')}
+        # 1. Qualifying entry point R.run never accepts a scope parameter (structurally impossible).
+        self.assertNotIn('scope', inspect.signature(R.run).parameters)
+        # 2. Qualifying calls to O.derive_obligation_inventory / O.evaluate_allowlist_obligations refuse scope.
+        with self.assertRaises(ValueError):
+            O.derive_obligation_inventory(
+                inputs.census, inputs.branch_spec, inputs.allowlist, scope=scope, qualifying=True,
+            )
+        with self.assertRaises(ValueError):
+            O.evaluate_allowlist_obligations(
+                inputs.census, inputs.branch_spec, inputs.allowlist, [], scope=scope, qualifying=True,
+            )
+        # 3. Diagnostic scope separates in-scope obligations from out_of_scope / out_of_scope_tokens,
+        #    never discharging or counting out-of-scope obligations as missing, while refusing missing in-scope receipts.
+        reg = _subset_registration(inputs.census, inputs.B)
+        report = O.evaluate_allowlist_obligations(
+            inputs.census, inputs.branch_spec, inputs.allowlist, [],
+            registration=reg, scope=scope, qualifying=False,
+        )
+        self.assertEqual(report['refusals'], ['REFUSE_ALLOWLIST_UNDISCHARGED_pressure'])
+        self.assertGreater(len(report['out_of_scope']), 0)
+        self.assertGreater(len(report['out_of_scope_tokens']), 0)
+        self.assertNotIn(['ability', 'pressure'], report['out_of_scope_tokens'])
+        self.assertEqual(report['counts']['discharged'], 0)
+        self.assertEqual(report['counts']['missing'], len(report['expected']))
 
 
 if __name__ == '__main__':

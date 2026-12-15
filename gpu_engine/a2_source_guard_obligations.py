@@ -533,17 +533,42 @@ def _explain_row_predicate_mismatch(
 
 
 # ------------------------------------------------------------------------------------------------ schema validator
+def _normalize_scope(
+    scope: Iterable[tuple[str, str]] | None,
+    *,
+    qualifying: bool = False,
+) -> frozenset[tuple[str, str]] | None:
+    """Normalize a diagnostic obligation scope of ``(branch, context)`` pairs.
+
+    Qualifying runs must NEVER pass a scope (``qualifying=True`` with a non-None scope raises ValueError)."""
+    if scope is None:
+        return None
+    if qualifying:
+        raise ValueError('allowlist obligation scope is forbidden on qualifying runs')
+    out: set[tuple[str, str]] = set()
+    for pair in scope:
+        if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+            raise ValueError(f'scope entries must be (branch, context) pairs, got {pair!r}')
+        b, c = pair
+        if not _is_nonempty_str(b) or not _is_nonempty_str(c):
+            raise ValueError(f'scope entries must be non-empty (branch, context) strings, got {pair!r}')
+        out.add((str(b), str(c)))
+    return frozenset(out)
+
+
 def validate_entry_obligations(
     entry: Mapping,
     branch_spec: Mapping,
     *,
     census: Mapping | None = None,
     registered_witnesses: Mapping | None = None,
+    scope: Iterable[tuple[str, str]] | None = None,
 ) -> tuple[list[str], list[dict]]:
     """Validate one allowlist entry's ``obligations`` declaration against ``branch_spec`` (and optionally ``census``).
 
     Returns ``(sorted_refusals, findings)``.
     """
+    scope_set = _normalize_scope(scope)
     branches_by_name, closure_names = _spec_index(branch_spec)
     row_predicates = branch_spec.get('row_predicates') or {}
     refusals: set[str] = set()
@@ -835,7 +860,7 @@ def validate_entry_obligations(
                     expected_witness=expected_witness,
                     observed_witness=witness,
                 )
-            elif witness_keys is not None and witness not in witness_keys:
+            elif witness_keys is not None and (scope_set is None or (tmpl, ctx) in scope_set) and witness not in witness_keys:
                 add_finding(
                     'REFUSE_ALLOWLIST_FIXED_WITNESS',
                     f'fixed.semantic_witness {witness!r} is not present in registered witnesses',
@@ -910,7 +935,7 @@ def validate_entry_obligations(
                     add_finding('REFUSE_ALLOWLIST_INERT_UNAUDITED', 'inert.carrier_census.carrier_variant_ids_sha256 must be a 64-hex sha256', index=idx)
                 if 'census_identity_sha256' in cc and not _is_hex64(cc.get('census_identity_sha256')):
                     add_finding('REFUSE_ALLOWLIST_INERT_UNAUDITED', 'inert.carrier_census.census_identity_sha256 must be a 64-hex sha256', index=idx)
-                if census is not None:
+                if census is not None and scope_set is None:
                     actual_rows = _token_carrier_rows(census, kind, token)
                     actual_vids = [r['variant_id'] for r in actual_rows]
                     actual_count = len(actual_vids)
@@ -968,11 +993,14 @@ def validate_allowlist_obligations(
     *,
     census: Mapping | None = None,
     registered_witnesses: Mapping | None = None,
+    scope: Iterable[tuple[str, str]] | None = None,
+    qualifying: bool = False,
 ) -> dict:
     """Validate every entry of an allowlist document against ``branch_spec`` (and optionally ``census``).
 
     Returns ``{'valid': bool, 'refusals': [...], 'findings': [...]}``.
     """
+    scope_set = _normalize_scope(scope, qualifying=qualifying)
     refusals: set[str] = set()
     findings: list[dict] = []
 
@@ -1021,6 +1049,7 @@ def validate_allowlist_obligations(
             branch_spec,
             census=census,
             registered_witnesses=registered_witnesses,
+            scope=scope_set,
         )
         refusals.update(e_refusals)
         findings.extend(e_findings)
@@ -1488,18 +1517,28 @@ def derive_obligation_inventory(
     registration: Mapping | None = None,
     by_token: Mapping[tuple[str, str], Any] | None = None,
     registered_witnesses: Mapping | None = None,
+    scope: Iterable[tuple[str, str]] | None = None,
+    qualifying: bool = False,
 ) -> dict:
     """Derive the independent allowlist obligation inventory from census, branch_spec, and allowlist.
 
     Evaluates all predicates from raw census facts (never production ``signature['classes']``),
     selects registered representatives deterministically over ``census['rows']`` order before
     execution, evaluates absence closures independently, and refuses vacuous slot/holder discharge.
+
+    When ``scope`` (a collection of ``(branch, context)`` pairs, diagnostic subset runs ONLY) is
+    provided, obligations outside ``scope`` are recorded under ``out_of_scope`` (never discharged
+    and never counted as missing), and tokens whose obligations are all out of scope are recorded
+    under ``out_of_scope_tokens`` rather than refused. ``scope`` is forbidden when ``qualifying=True``.
     """
+    scope_set = _normalize_scope(scope, qualifying=qualifying)
     validation = validate_allowlist_obligations(
         allowlist_doc,
         branch_spec,
         census=census,
         registered_witnesses=registered_witnesses,
+        scope=scope_set,
+        qualifying=qualifying,
     )
     branches_by_name, _ = _spec_index(branch_spec)
     rows = list(census.get('rows') or ())
@@ -1526,6 +1565,8 @@ def derive_obligation_inventory(
     vacuous: list[dict] = []
     closed_evals: list[dict] = []
     inert_evals: list[dict] = []
+    out_of_scope: list[dict] = []
+    out_of_scope_tokens: list[list[str]] = []
     representatives: list[dict] = []
     excluded_raw_facts: list[dict] = []
     tokens_checked: list[tuple[str, str]] = []
@@ -1565,11 +1606,24 @@ def derive_obligation_inventory(
         carrier_vids = [r['variant_id'] for r in carrier_rows]
 
         # Pre-evaluate closed obligations for this token so non-vacuity checks know what is closed.
+        token_in_scope_count = 0
+        token_out_of_scope_count = 0
         token_closed_ok: list[str] = []
         for idx, item in enumerate(obligations):
             if not isinstance(item, Mapping) or item.get('kind') != 'closed':
                 continue
             cname = item.get('closure')
+            if scope_set is not None and not any(b == cname for b, _ in scope_set):
+                out_of_scope.append({
+                    'id': f'out_of_scope:closed:{kind}:{token}:{cname}',
+                    'obligation_kind': 'closed',
+                    'token_kind': kind,
+                    'token': token,
+                    'closure': cname,
+                })
+                token_out_of_scope_count += 1
+                continue
+            token_in_scope_count += 1
             if not _is_nonempty_str(cname) or (
                 cname not in (branch_spec.get('absence_closures') or ())
                 and cname not in (branch_spec.get('absent_effects') or ())
@@ -1596,6 +1650,7 @@ def derive_obligation_inventory(
                 token_closed_ok.append(cname)
 
         slot_items_present = False
+        slot_oos_present = False
         slot_covered_vids: set[str] = set()
         seen_expected_ids: set[str] = set()
 
@@ -1611,13 +1666,38 @@ def derive_obligation_inventory(
             okind = item.get('kind')
 
             if okind == 'slot':
-                slot_items_present = True
                 b_list = item.get('branches') or ()
                 c_list = item.get('contexts') or ()
                 role_name = item.get('role')
+                scoped_c_by_branch: dict[str, list[str]] = {}
+                for bname in b_list:
+                    in_c = []
+                    for ctx in c_list:
+                        if scope_set is not None and (bname, ctx) not in scope_set:
+                            out_of_scope.append({
+                                'id': f'out_of_scope:slot:{kind}:{token}:{bname}:{ctx}',
+                                'obligation_kind': 'slot',
+                                'token_kind': kind,
+                                'token': token,
+                                'branch': bname,
+                                'context': ctx,
+                            })
+                            token_out_of_scope_count += 1
+                            slot_oos_present = True
+                        else:
+                            in_c.append(ctx)
+                    if in_c:
+                        scoped_c_by_branch[bname] = in_c
+                if not scoped_c_by_branch:
+                    continue
+                slot_items_present = True
+                token_in_scope_count += sum(len(v) for v in scoped_c_by_branch.values())
                 item_matched_count = 0
 
                 for bname in b_list:
+                    active_c_list = scoped_c_by_branch.get(bname)
+                    if not active_c_list:
+                        continue
                     bspec = branches_by_name.get(bname)
                     if bspec is None:
                         continue
@@ -1673,7 +1753,7 @@ def derive_obligation_inventory(
                                 })
                                 continue
                             slot_covered_vids.add(vid)
-                            for ctx in c_list:
+                            for ctx in active_c_list:
                                 if ctx not in set(bspec.get('contexts') or ()):
                                     continue
                                 for a in matching_assignments:
@@ -1712,7 +1792,7 @@ def derive_obligation_inventory(
                                 })
                                 continue
                             slot_covered_vids.add(vid)
-                            for ctx in c_list:
+                            for ctx in active_c_list:
                                 if ctx not in set(bspec.get('contexts') or ()):
                                     continue
                                 for a in matching_assignments:
@@ -1766,7 +1846,7 @@ def derive_obligation_inventory(
                                 })
                                 continue
                             slot_covered_vids.add(vid)
-                            for ctx in c_list:
+                            for ctx in active_c_list:
                                 if ctx not in set(bspec.get('contexts') or ()):
                                     continue
                                 for a in matching_assignments:
@@ -1808,8 +1888,32 @@ def derive_obligation_inventory(
                 role_name = item.get('role')
                 mechanism = item.get('mechanism')
                 rep = item.get('representative')
+                scoped_c_by_branch = {}
+                for bname in b_list:
+                    in_c = []
+                    for ctx in c_list:
+                        if scope_set is not None and (bname, ctx) not in scope_set:
+                            out_of_scope.append({
+                                'id': f'out_of_scope:holder:{kind}:{token}:{bname}:{ctx}',
+                                'obligation_kind': 'holder',
+                                'token_kind': kind,
+                                'token': token,
+                                'branch': bname,
+                                'context': ctx,
+                            })
+                            token_out_of_scope_count += 1
+                        else:
+                            in_c.append(ctx)
+                    if in_c:
+                        scoped_c_by_branch[bname] = in_c
+                if not scoped_c_by_branch:
+                    continue
+                token_in_scope_count += sum(len(v) for v in scoped_c_by_branch.values())
 
                 for bname in b_list:
+                    active_c_list = scoped_c_by_branch.get(bname)
+                    if not active_c_list:
+                        continue
                     bspec = branches_by_name.get(bname)
                     if bspec is None:
                         continue
@@ -1921,7 +2025,7 @@ def derive_obligation_inventory(
                                 'reason': f'no branch assignment exists for {bname} binding ({role_name}, {vid})',
                             })
                             continue
-                        for ctx in c_list:
+                        for ctx in active_c_list:
                             if ctx not in set(bspec.get('contexts') or ()):
                                 continue
                             for a in matching_assignments:
@@ -1946,6 +2050,19 @@ def derive_obligation_inventory(
                 tmpl = item.get('template')
                 ctx = item.get('context')
                 witness = item.get('semantic_witness')
+                if scope_set is not None and (tmpl, ctx) not in scope_set:
+                    out_of_scope.append({
+                        'id': f'out_of_scope:fixed:{kind}:{token}:{tmpl}:{ctx}',
+                        'obligation_kind': 'fixed',
+                        'token_kind': kind,
+                        'token': token,
+                        'branch': tmpl,
+                        'context': ctx,
+                        'semantic_witness': witness,
+                    })
+                    token_out_of_scope_count += 1
+                    continue
+                token_in_scope_count += 1
                 req_preds = list(item.get('predicates') or ())
                 bspec = branches_by_name.get(tmpl)
                 if bspec is None or ctx not in set(bspec.get('contexts') or ()):
@@ -2007,6 +2124,16 @@ def derive_obligation_inventory(
                         })
 
             elif okind == 'inert':
+                if scope_set is not None:
+                    out_of_scope.append({
+                        'id': f'out_of_scope:inert:{kind}:{token}',
+                        'obligation_kind': 'inert',
+                        'token_kind': kind,
+                        'token': token,
+                    })
+                    token_out_of_scope_count += 1
+                    continue
+                token_in_scope_count += 1
                 issues: list[str] = []
                 if kind == 'move':
                     issues.append('inert disposition forbidden on move token')
@@ -2049,8 +2176,9 @@ def derive_obligation_inventory(
                     'issues': issues,
                 })
 
-        # Slot carrier completeness: every carrier row of a slot-bearing move MUST have >= 1 applicable route.
-        if slot_items_present and carrier_vids:
+        # Slot carrier completeness: every carrier row of a slot-bearing move MUST have >= 1 applicable route
+        # (when no slot obligations of this token were excluded by a diagnostic scope).
+        if slot_items_present and not slot_oos_present and carrier_vids:
             uncovered = [vid for vid in carrier_vids if vid not in slot_covered_vids]
             if uncovered:
                 vacuous.append({
@@ -2064,6 +2192,9 @@ def derive_obligation_inventory(
                         f'registered discharge route: {uncovered[:10]}'
                     ),
                 })
+
+        if scope_set is not None and token_in_scope_count == 0 and token_out_of_scope_count > 0:
+            out_of_scope_tokens.append([kind, token])
 
     # Cross-check caller-supplied by_token (from allowlist_verdicts) so no supported token can be dropped.
     checked_set = set(tokens_checked)
@@ -2083,11 +2214,14 @@ def derive_obligation_inventory(
     return {
         'schema': SCHEMA,
         'validation': validation,
+        'scope': (sorted([list(p) for p in scope_set]) if scope_set is not None else None),
         'tokens_checked': [list(t) for t in tokens_checked],
         'expected_units': expected_units,
         'vacuous': vacuous,
         'closed_evaluations': closed_evals,
         'inert_evaluations': inert_evals,
+        'out_of_scope': out_of_scope,
+        'out_of_scope_tokens': out_of_scope_tokens,
         'representatives': representatives,
         'excluded_raw_facts': excluded_raw_facts,
         'refusals': sorted(extra_refusals),
@@ -2488,14 +2622,19 @@ def check_obligation_discharge(
     for tok in sorted(undischarged_tokens):
         refusals.add(f'REFUSE_ALLOWLIST_UNDISCHARGED_{tok}')
 
+    out_of_scope = list(inventory.get('out_of_scope') or ())
+    out_of_scope_tokens = list(inventory.get('out_of_scope_tokens') or ())
     return {
         'schema': SCHEMA,
         'validation': inventory.get('validation'),
+        'scope': inventory.get('scope'),
         'expected': expected_report,
         'discharged': discharged_report,
         'impossible': impossible_report,
         'closed': closed_report,
         'inert': inert_report,
+        'out_of_scope': out_of_scope,
+        'out_of_scope_tokens': out_of_scope_tokens,
         'missing': missing_report,
         'representatives': list(inventory.get('representatives') or ()),
         'excluded_raw_facts': list(inventory.get('excluded_raw_facts') or ()),
@@ -2505,6 +2644,8 @@ def check_obligation_discharge(
             'impossible': len(impossible_report),
             'closed': len(closed_report),
             'inert': len(inert_report),
+            'out_of_scope': len(out_of_scope),
+            'out_of_scope_tokens': len(out_of_scope_tokens),
             'missing': len(missing_report),
             'tokens_checked': len(inventory.get('tokens_checked') or ()),
             'tokens_undischarged': len(undischarged_tokens),
@@ -2578,6 +2719,8 @@ def evaluate_allowlist_obligations(
     verified_witnesses: Mapping[str, Any] | Iterable[str] | None = None,
     by_token: Mapping[tuple[str, str], Any] | None = None,
     registered_witnesses: Mapping | None = None,
+    scope: Iterable[tuple[str, str]] | None = None,
+    qualifying: bool = False,
 ) -> dict:
     """One-stop entry point: derive the obligation inventory and check discharge against verified receipts."""
     inventory = derive_obligation_inventory(
@@ -2587,6 +2730,8 @@ def evaluate_allowlist_obligations(
         registration=registration,
         by_token=by_token,
         registered_witnesses=registered_witnesses,
+        scope=scope,
+        qualifying=qualifying,
     )
     return check_obligation_discharge(
         inventory,

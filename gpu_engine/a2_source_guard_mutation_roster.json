@@ -529,6 +529,23 @@
     "REFUSE_TEMPLATE_ROSTER"
    ],
    "row": "template_dropped_from_both_expected_and_production"
+  },
+  {
+   "expect_code": "REFUSE_ALLOWLIST_UNDISCHARGED_pressure",
+   "forbid_codes": [
+    "REFUSE_READER_ERROR",
+    "REFUSE_READER_MISMATCH_",
+    "REFUSE_SCRIPT_MISSING",
+    "REFUSE_WITNESS_DRIFT",
+    "REFUSE_ALLOWLIST_FIXED_WITNESS",
+    "REFUSE_ALLOWLIST_INERT_UNAUDITED"
+   ],
+   "inject": "drop_in_scope_obligation_receipt",
+   "kind": "allowlist_obligations",
+   "require_codes": [
+    "REFUSE_ALLOWLIST_UNDISCHARGED_pressure"
+   ],
+   "row": "undischarged_token_in_scope"
   }
  ],
  "negatives": [
