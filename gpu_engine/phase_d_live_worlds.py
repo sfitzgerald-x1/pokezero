@@ -564,7 +564,7 @@ def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, p
         own['last_action_kind'][()]=1;own['last_action_index'][()]=own_slot
     if normalize_id(v['abilities'][int(own['ability'][own_slot])]) == 'truant':
         loaf=own_truant_phase(bool(_host(ctx.active.truant_known)[0,owner]),bool(_host(ctx.active.truant_loaf)[0,owner]),
-            bool(_host(ctx.active.traced_truant)[0,owner]),getattr(adapter,'simulator_revision',None))
+            bool(_host(ctx.active.traced_truant)[0,owner]),_adapter_revision(adapter))
         # The clock and the TRUANT volatile together: the step's before-move check reads the volatile.
         own['truant_loaf'][own_slot]=loaf
         if loaf:own['volatile'][own_slot] |= TRUANT
