@@ -59,7 +59,7 @@ def _metadata_and_table(showdown: Path):
         from gpu_engine import transition
 
         raw = subprocess.check_output(
-            [NODE, str(ROOT / 'gpu_engine/generate_teams.cjs'), str(showdown), '1', '1', 'test'],
+            [NODE, str(ROOT / 'gpu_engine/generate_teams.cjs'), str(showdown), '1', '1', '0' * 40],
             text=True,
         )
         metadata = json.loads(raw.splitlines()[0])

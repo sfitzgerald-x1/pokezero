@@ -107,7 +107,8 @@ class TraceTests(unittest.TestCase):
             done=j.array([False]),
         )
         metadata = {'vocabulary': {'species': ['_none', 'mew'], 'moves': ['_none'], 'abilities': ['_none'], 'items': ['_none']}}
-        fake_snap = SimpleNamespace(bridge_snapshot={'battle': {'log': ['|start'], 'sides': [{'pokemon': []}, {'pokemon': []}]}})
+        fake_mon = {'species': 'Mew', 'ability': 'synchronize', 'hp': 100, 'fainted': False, 'set': {'species': 'Mew'}}
+        fake_snap = SimpleNamespace(bridge_snapshot={'battle': {'log': ['|start'], 'sides': [{'pokemon': [fake_mon]}, {'pokemon': [fake_mon]}]}})
 
         for branch, init_events, diff_val, expect_status in (
             ('unresolved_initial', [dict(kind='INITIAL_RANDOM', args=[2], raw=1)], [], 'UNRESOLVED_INITIAL_CHANCE'),
@@ -143,7 +144,7 @@ class TraceTests(unittest.TestCase):
                         self.assertEqual(rec['digest_steps'], 1)
                         self.assertIsNone(rec['mismatch_step'])
                         if expect_status == 'UNRESOLVED_INITIAL_CHANCE':
-                            self.assertIsNone(obs.attribute_row(row))
+                            self.assertIsNone(obs.attribute(row))
                             self.assertTrue(rec['unresolved_roles'])
                         else:
                             self.assertEqual(row['first_divergence'], diff_val)

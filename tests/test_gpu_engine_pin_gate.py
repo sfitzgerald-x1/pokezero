@@ -596,7 +596,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
         ]
         obs.on_initial(0, init_snap, init_events, None, None)
         row_init = dict(status='UNRESOLVED_INITIAL_CHANCE', first_divergence=None, initial_chance_audit=init_events)
-        self.assertIsNone(obs.attribute_row(row_init))
+        self.assertIsNone(obs.attribute(row_init))
         rec = obs.game_record(row_init)
         self.assertEqual(rec['triggers']['equal_speed_switch_in'], 1)
         self.assertEqual(rec['order_counts']['p1_first'], 1)
@@ -607,7 +607,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
         obs2 = gate.GameStepObserver()
         obs2.on_initial(1, init_snap, [dict(kind='COUPLED_INITIAL', role='initial_tie', raw=1)], None, None)
         obs2.on_step_error(1, 0, init_snap, {'p1': 0, 'p2': 0}, bt_audit, 'SPIKE_UNRESOLVED:TIE_ORDER', None, None)
-        self.assertIsNone(obs2.attribute_row(row_step))
+        self.assertIsNone(obs2.attribute(row_step))
         rec2 = obs2.game_record(dict(row_step, last_step=dict(chance_audit=bt_audit)))
         self.assertEqual(rec2['triggers']['equal_speed_switch_in'], 1)
         self.assertEqual(rec2['order_counts']['p2_first'], 1)
