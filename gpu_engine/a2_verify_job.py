@@ -145,6 +145,32 @@ def main():
                                      results=results, self_test=self_test,
                                      verdict='PASS' if not J.FAILURES else 'FAIL', development=True))
 
+    # 1b. where a compiled step's time goes: ONE warm compiled process with thread caps, alone on the GPU, one pair,
+    # at most 40 request steps, under cProfile (the D tick's device time shows as the dispatch/wait it costs the host).
+    if left() > 3 * config_s + 400:
+        from gpu_engine.a2_profile_job import summarize
+        prof, folder = out / 'prof.out', out / 'profiled'
+        e = env_for(True)
+        t1 = time.monotonic()
+        p = subprocess.run([sys.executable, '-B', '-m', 'cProfile', '-o', str(prof), '-m',
+                            'gpu_engine.observation_parity_gate', *base.consumed_args(), '--pool', str(sample / 'pool.npz'),
+                            '--showdown-root', root, '--node', node, '--recipe', str(recipe), '--execution', 'compiled',
+                            '--bridge-rows', str(rows), '--pairs', str(chosen[3]), '--max-steps', '40', '--out',
+                            str(folder), '--trial'], cwd=SRC, env=e, capture_output=True, text=True,
+                           timeout=max(60, min(600, left() - 3 * config_s - 120)))
+        timing = base.timings(folder)
+        steps = [t for t in timing if 'advance_s' in t]
+        J.record('profile.json', dict(exit=p.returncode, wall_s=round(time.monotonic() - t1, 1), steps=len(steps),
+                                      advance_s=[t['advance_s'] for t in steps][:60],
+                                      step_t=[t['t'] for t in steps][:60],
+                                      compile=[t.get('compile_seconds') for t in timing if 'compile_seconds' in t]))
+        if prof.exists():
+            text = summarize(prof)
+            (out / 'profile.txt').write_text(text)
+            print('PROFILE_BEGIN', flush=True)
+            print(text[:20000], flush=True)
+            print('PROFILE_END', flush=True)
+
     # 2-4. configurations.
     rest = [p for p in chosen if p not in (3, 13, 23)]
     configs = [('c8_cpu8', 8, cores[:8]), ('c8_cpu16', 8, cores[:16]), ('c16_cpu16', 16, cores[:16])]

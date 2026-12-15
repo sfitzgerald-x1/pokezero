@@ -73,24 +73,33 @@ def main():
     timing = [json.loads(x) for x in (out / 'b1' / 'timing.jsonl').read_text().splitlines()] \
         if (out / 'b1' / 'timing.jsonl').exists() else []
     print('TIMING', json.dumps(timing)[:3000], flush=True)
+    print(summarize(prof), flush=True)
+    print('PROFILE_DONE', flush=True)
+
+
+def summarize(prof, top=90):
+    """The profile as text: self time grouped by component, then the top functions by cumulative and self time."""
+    import io
+    buf = io.StringIO()
+    print_ = lambda *a: print(*a, file=buf)
     st = pstats.Stats(str(prof)).stats
     total = max(v[3] for v in st.values())
-    print('PROFILE total cumulative s', round(total, 1))
+    print_('PROFILE total cumulative s', round(total, 1))
     selfg = collections.Counter()
     for k, v in st.items():
         selfg[group(k[0])] += v[2]
-    print('=== self time by component (s)')
+    print_('=== self time by component (s)')
     for name, t in selfg.most_common():
-        print(f'{t:10.2f} {name}')
+        print_(f'{t:10.2f} {name}')
     rows = sorted(((v[3], v[2], v[1], f"{k[0].split('/')[-1]}:{k[1]}:{k[2]}") for k, v in st.items()), reverse=True)
-    print('=== top cumulative (cum s, self s, calls, function)')
+    print_('=== top cumulative (cum s, self s, calls, function)')
     for c, t, n, name in rows[:90]:
-        print(f'{c:10.2f} {t:9.2f} {n:>9} {name}')
-    print('=== top self')
+        print_(f'{c:10.2f} {t:9.2f} {n:>9} {name}')
+    print_('=== top self')
     for t, n, name in sorted(((v[2], v[1], f"{k[0].split('/')[-1]}:{k[1]}:{k[2]}") for k, v in st.items()),
                              reverse=True)[:50]:
-        print(f'{t:10.2f} {n:>9} {name}')
-    print('PROFILE_DONE', flush=True)
+        print_(f'{t:10.2f} {n:>9} {name}')
+    return buf.getvalue()
 
 
 if __name__ == '__main__':
