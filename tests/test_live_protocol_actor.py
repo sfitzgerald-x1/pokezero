@@ -526,17 +526,31 @@ class RawTransformerBindingTests(unittest.TestCase):
 
 
 class ProductionPythonTests(unittest.TestCase):
+    def _april_config(self, config):
+        import tempfile
+        from pathlib import Path
+        tmp = tempfile.TemporaryDirectory(prefix='champion-april-sim-')
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        git_dir = root / '.git'
+        git_dir.mkdir()
+        (git_dir / 'objects').mkdir()
+        (git_dir / 'refs').mkdir()
+        (git_dir / 'HEAD').write_text(ActorContract.champion().showdown_revision + '\n')
+        return replace(config, showdown_root=root)
+
     def test_real_incremental_python_both_owners_own_request_interleaving(self):
         from test_saved_player_projection import ProductionHistoryTests, leads, request as own_request
         f=ProductionHistoryTests(); f.setUp(); self.addCleanup(f.doCleanups)
         f.source.metadata=SimpleNamespace(source_hash='b'*16)
+        config=self._april_config(f.config)
         for owner in ('p1','p2'):
             contract=replace(ActorContract.champion(),belief_set_source_hash='b'*16,
-                category_vocab_sha256=_vocab_sha(f.config.category_vocab),
-                categorical_vocab_size=f.config.category_vocab.size)
+                category_vocab_sha256=_vocab_sha(config.category_vocab),
+                categorical_vocab_size=config.category_vocab.size)
             backends=[]; observations=[]
             def backend(c,**kw):
-                b=PythonBackend(c,config=f.config,**kw); backends.append(b); return b
+                b=PythonBackend(c,config=config,**kw); backends.append(b); return b
             def select(obs,*,rng):observations.append(obs); return PolicyDecision(0,'authored')
             actor=LiveProtocolActor(contract,backend_factory=backend,
                 policy_factory=lambda c:RawPolicy(c,select,lambda:None))
@@ -561,11 +575,12 @@ class ProductionPythonTests(unittest.TestCase):
         from test_saved_player_projection import ProductionHistoryTests, leads, request as own_request
         f=ProductionHistoryTests(); f.setUp(); self.addCleanup(f.doCleanups)
         f.source.metadata=SimpleNamespace(source_hash='b'*16)
+        config=self._april_config(f.config)
         contract=replace(ActorContract.champion(),belief_set_source_hash='b'*16,
-            category_vocab_sha256=_vocab_sha(f.config.category_vocab),
-            categorical_vocab_size=f.config.category_vocab.size)
+            category_vocab_sha256=_vocab_sha(config.category_vocab),
+            categorical_vocab_size=config.category_vocab.size)
         for tail in (('|turn|2',),(own_request('p1'),)):
-            backend=PythonBackend(contract,config=f.config,battle_id='terminal',owner='p1',stream_id=1)
+            backend=PythonBackend(contract,config=config,battle_id='terminal',owner='p1',stream_id=1)
             actor=LiveProtocolActor(contract,backend_factory=lambda c,**kw:backend,
                 policy_factory=lambda c:RawPolicy(c,lambda o,**kw:PolicyDecision(0,'fake'),lambda:None))
             actor.begin_game(battle_id='terminal',owner='p1',seed=42,stream_id=1)
