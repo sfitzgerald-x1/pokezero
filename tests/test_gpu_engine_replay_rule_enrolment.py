@@ -1243,12 +1243,31 @@ class WireFoldHelperTests(_Isolated):
                                       successor: {'raises': 'builtins.ValueError', 'match': 'unrelated'}})
 
     def test_end_to_end_a_refusal_raised_outside_the_upstream_or_by_the_view_is_refused(self):
-        with self.assertRaisesRegex(witness.WitnessError, 'not raised by'):
+        # The site raises the refusal itself, so the first check reached is the binding of the refusing frame to an
+        # upstream call observed with the successor's record.
+        successor = [r for r in rr.DESCRIBED_REVISIONS if r != rr.CHAMPION_REVISION][0]
+        binding = re.escape(f"{SELF}: at {successor[:8]} the refusal was not raised by an upstream call that received "
+                            "this revision's record")
+        with self.assertRaisesRegex(witness.WitnessError, '^' + binding + '$'):
             self.end_to_end(callable=SELF_MODULE + '._site_raises_itself', upstream_callable=SELF_MODULE + '._upstream_by_rule')
         witness.register_view(SELF, 'raising_e2e', _raising_view_on_successor)
         with self.assertRaisesRegex(witness.WitnessError, 'path returns'):
             self.end_to_end(callable=SELF_MODULE + '._site_value_only',
                             upstream_callable=SELF_MODULE + '._upstream_by_rule', view='raising_e2e')
+
+    def test_a_refusal_whose_traceback_misses_the_upstream_is_refused(self):
+        # The upstream-frame check in _check_refusal is the first refusal reached when it is called on an error
+        # raised outside the upstream; on the witness paths the binding or the upstream call itself reaches first.
+        successor = [r for r in rr.DESCRIBED_REVISIONS if r != rr.CHAMPION_REVISION][0]
+        try:
+            _raising_view(10 - _upstream_charge(rr.described_rules(successor)))
+        except ValueError as error:
+            raised = error
+        exact = re.escape(f"{SELF}: at {successor[:8]} the refusal ValueError: the source is ambiguous was not raised "
+                          "by the upstream")
+        with self.assertRaisesRegex(witness.WitnessError, '^' + exact + '$'):
+            witness._check_refusal(SELF, successor, raised, (ValueError, 'the source is ambiguous'),
+                                   _refusing_named.__code__)
 
     def test_callables_outside_the_named_modules_are_refused(self):
         with self.assertRaisesRegex(witness.WitnessError, 'defined in the site and upstream'):
