@@ -542,14 +542,19 @@ class AttributionAndReceiptTests(unittest.TestCase):
         row_step = dict(status='UNRESOLVED_CHANCE_ROLE', first_divergence=None)
 
         # Positive: explicit switch/entry tie audit evidence attributes to equal_speed_switch_in.
+        # Note: REPEATED_ROLE on the aliased 'switch_tie:0' key requires independent coupled switch_tie provenance.
         for audit in (
             [dict(kind='UNRESOLVED', role='TIE_ORDER', detail=['switch', 'switch'])],
             [dict(kind='UNRESOLVED', role='TIE_ORDER', detail=['instaswitch', 'instaswitch'])],
             [dict(kind='UNRESOLVED', role='TIE_ORDER', detail=['runSwitch', 'runSwitch'])],
             [dict(kind='UNRESOLVED', role='ENTRY_TIE_OVERFLOW', detail={'runSwitchIdx': 1, 'resuming': True})],
             [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='entry_tie:0')],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='entry_tie:1')],
             [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='run_switch_tie:0')],
-            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='switch_tie:0')],
+            [
+                dict(kind='COUPLED', role='switch_tie', side=0, raw=0),
+                dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='switch_tie:0'),
+            ],
         ):
             with self.subTest(positive=audit):
                 self.assertEqual(
@@ -562,7 +567,8 @@ class AttributionAndReceiptTests(unittest.TestCase):
         self.assertIsNone(gate.attribute_mismatch(row_step, empty, gs, last_audit=bt_audit))
         self.assertIsNone(gate.attribute_mismatch(row_step, with_switch, gs, last_audit=bt_audit))
 
-        # Negative: unknown, mixed, drag-only, or malformed detail never becomes an attributed cause.
+        # Negative: repeated switch_tie:0 from before_turn_move_tie aliasing (or without independent switch_tie provenance)
+        # and malformed suffixes NEVER become an attributed cause.
         for bad_audit in (
             [],
             [dict(kind='UNRESOLVED', role='TIE_ORDER', detail=None)],
@@ -575,6 +581,31 @@ class AttributionAndReceiptTests(unittest.TestCase):
             [dict(kind='UNRESOLVED', role='TIE_ORDER', detail={'choice': 'switch'})],
             [dict(kind='UNRESOLVED', role='ENTRY_INSERTION_CONTEXT', detail={'m': 0, 'n': 2})],
             [dict(kind='UNRESOLVED', role='ENTRY_TIE_OVERFLOW', detail=None)],
+            [dict(kind='UNRESOLVED', role='ENTRY_TIE_OVERFLOW', detail={'runSwitchIdx': -1})],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='switch_tie:0')],
+            [
+                dict(kind='COUPLED', role='before_turn_move_tie', side=0, raw=0),
+                dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='switch_tie:0'),
+            ],
+            [
+                dict(kind='COUPLED', role='switch_tie', side=0, raw=0),
+                dict(kind='COUPLED', role='before_turn_move_tie', side=0, raw=0),
+                dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='switch_tie:0'),
+            ],
+            [
+                dict(kind='COUPLED', role='switch_tie', side=1, raw=0),
+                dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='switch_tie:0'),
+            ],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='switch_tie:')],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='switch_tie:abc')],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='switch_tie:-1')],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='switch_tie:0:1')],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='switch_tie:00')],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='entry_tie:')],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='entry_tie:foo')],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='entry_tie:-1')],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='entry_tie:0:extra')],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='run_switch_tie:0\n')],
             [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='drag_entry_tie:0')],
             [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='before_turn_prep:0')],
             [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail=None)],
