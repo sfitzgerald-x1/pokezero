@@ -44,7 +44,7 @@ class Findings:
         self.items = []
 
     def fail(self, code, where, detail=''):
-        self.items.append(dict(code=code, where=where, detail=str(detail)[:500]))
+        self.items.append(dict(code=code, where=where, detail=str(detail)))
 
 
 def _lines(path):
@@ -298,9 +298,14 @@ def main(argv=None):
     p.add_argument('--manifest', required=True)
     p.add_argument('--capabilities', required=True)
     p.add_argument('--development-subset', default=None, help='the registered development subset id (dev only)')
+    p.add_argument('--findings-out', default=None, help='write EVERY finding here (JSONL), uncut')
     a = p.parse_args(argv)
     verdict, findings, stats = evaluate(a.run, lawdep_cells=a.lawdep_cells, manifest=a.manifest,
                                         capabilities=a.capabilities, development_subset=a.development_subset)
+    if a.findings_out:
+        with open(a.findings_out, 'w') as fh:
+            for item in findings:
+                fh.write(json.dumps(item, sort_keys=True) + '\n')
     print(json.dumps(dict(verdict=verdict, findings=findings[:100], n_findings=len(findings), stats=stats),
                      sort_keys=True))
     return EXIT[verdict]
