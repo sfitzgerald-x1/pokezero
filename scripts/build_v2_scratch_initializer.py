@@ -199,6 +199,13 @@ def declared_plan(*, declaration, declaration_sha256, runtime, runtime_sha256, a
     profile, _, _, category = v5_worker._runtime_metadata(
         runtime_document, expected_pool_sha256=document['pool_sha256'], verify_pool_file=False)
     plan = v5_worker._declared_plan(document, profile, arm, category)
+    # The worker's equality between the runtime and the plan (v5_worker.load_inputs), before any weights or output:
+    # the runtime's set source and mechanics revision are exactly the plan's.
+    from pokezero import set_source as declared_source, mechanics_revision as declared_mechanics
+    declared_source.require_equal(declared_source.runtime_declaration(runtime_document)[0], plan.set_source,
+                                  context='scratch initializer runtime')
+    declared_mechanics.require_equal(declared_mechanics.read_declaration(runtime_document, context='runtime'),
+                                     plan.mechanics_revision, context='scratch initializer runtime')
     return plan, document, runtime_document
 
 
@@ -215,17 +222,31 @@ def build(*, declaration, declaration_sha256, runtime, runtime_sha256, arm=None,
     plan, _, runtime_document = declared_plan(declaration=declaration, declaration_sha256=declaration_sha256,
                                               runtime=runtime, runtime_sha256=runtime_sha256, arm=arm)
     shape = v5_run.run_shape(plan.model)   # the Plan has already refused any shape outside v5_run.RUN_SHAPES
+    # The training launch's admission, applied before any model is built: a declared set source needs its declared
+    # mechanics revision (and v2_trainer.create below refuses an undeclarable revision and the unsupported pairing).
+    from pokezero import mechanics_revision as declared_mechanics
+    declared_mechanics.require_launch(getattr(plan, 'set_source', None), getattr(plan, 'mechanics_revision', None),
+                                      context='scratch initializer')
     torch = v5_training._torch()
     with v5_training._rng_scope(torch, 'cpu', seed=seed):
         weights = build_v5_model(plan.model, enable_v5=True)
+    # A declared plan's checkpoint and archive declare its set source and mechanics revision. No calculator: the
+    # initializer stays pre-layer, and the fused start adds exactly the layer (v2_fused.load_scratch_weights).
+    declared = {name: getattr(plan, name) for name in ('set_source', 'mechanics_revision')
+                if getattr(plan, name, None) is not None}
     trainer = v2_trainer.create(plan.model, plan.loss, plan.train, enable_v5=True, device='cpu',
-                                self_moves=plan.self_moves)
+                                self_moves=plan.self_moves, **declared)
     trainer.model.load_state_dict(weights.state_dict(), strict=True)
     del weights
     store = v5_run.Store(out, plan)   # refuses a non-empty run root (FileExistsError) before anything is written
     path = store.path / CHECKPOINT
     path.parent.mkdir()
-    receipt = v2_trainer.save_checkpoint(path, trainer)
+    # A declared initializer is saved against the ADMITTED PLAN's set source and mechanics revision and its explicit
+    # pre-layer state (no law, no calculator), derived here from the plan, never read back from the runtime. The
+    # plan's full declaration (law and commitment) stays in the run's manifest and journal; the export below admits
+    # the missing layers only through the store's own proof.
+    saved = {} if not declared else dict(run_declaration=(plan.set_source, plan.mechanics_revision, None, None))
+    receipt = v2_trainer.save_checkpoint(path, trainer, **saved)
     del trainer
     path.chmod(0o444)
     checkpoint = dict(iteration=-1, path=CHECKPOINT, sha256=receipt['sha256'], steps=0, rows=0,

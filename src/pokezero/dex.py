@@ -108,7 +108,9 @@ def load_showdown_dex_cached(showdown_root: Path | str) -> ShowdownDex:
         return _DEX_CACHE.setdefault(root, loaded)
 
 
-def load_showdown_dex(showdown_root: Path | str) -> ShowdownDex:
+def load_showdown_dex(showdown_root: Path | str, *, node: str = "node") -> ShowdownDex:
+    """The Gen 3 dex of a built Showdown checkout, loaded fresh. ``node`` is the Node executable that runs the loader
+    (default: ``node`` from PATH); a declared route passes the executable it has verified."""
     root = Path(showdown_root).expanduser().resolve()
     sim_entry = root / "dist" / "sim" / "index.js"
     moves_path = root / "dist" / "data" / "moves.js"
@@ -191,7 +193,8 @@ for (const type of gen3.types.all()) {
 console.log(JSON.stringify(out));
 """
     from .node_json import run_node_json
-    return showdown_dex_from_payload(run_node_json(script, str(root), what=f"Gen 3 Showdown dex from {root}"))
+    return showdown_dex_from_payload(run_node_json(script, str(root), what=f"Gen 3 Showdown dex from {root}",
+                                                    node=node))
 
 
 def showdown_dex_from_payload(payload: Mapping[str, Any]) -> ShowdownDex:

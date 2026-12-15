@@ -5,7 +5,9 @@ A search-table pin (`src/pokezero/search_tables.py`) names one Showdown commit. 
 commit. The pin also names the rules version of this repository's Python port of the generator
 (`randbat.GEN3_RULES`).
 
-- `pinned` is the commit the model's encoder, training runs and evaluations use. It remains the default everywhere.
+- `pinned` is the commit the model's encoder, training runs and evaluations use. It remains the default everywhere: a run
+  may instead declare a registered pin as its set source, which its tables, vocabularies, evaluator and actor then
+  follow (`docs/set_source.md`).
 - `sets-24c80eef` is a later commit. The search server can draw its hidden worlds from it (law 3 only, below); the root
   encoder stays on `pinned`.
 

@@ -106,6 +106,12 @@ def law_tables(source_tables, source=None, prior=None):
     source-order Fractions) replaces K1 only for a literal test source, which K1 does not cover."""
     from pokezero import set_posterior_law as LAW, set_posterior_tables as T
     from pokezero.randbat import canonical_gen3_randbat_species_id
+    from .declared_device_source import declared, refuse_prior_override, require_compiled
+    name = declared(source_tables.source_hash)
+    if name is not None:   # a declared source: its lineage's K1 prior, laid on its lineage's own variant rows
+        if prior is not None:
+            refuse_prior_override(name, context='v5 observation law lanes')
+        require_compiled(source_tables, name, context='v5 observation law lanes')
     if prior is None:
         from .device_set_posterior import bound_source
         prior = T.k1_prior(bound_source(source_tables.source_hash, source))

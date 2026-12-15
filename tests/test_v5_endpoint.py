@@ -22,7 +22,9 @@ def artifact(path,value):
     return dict(path=str(path),sha256=run._file_sha(path))
 
 
-def fixture(root):
+def fixture(root,*,archives=None,checked=True):
+    """``archives``: arm name -> archive bytes (default: a non-archive file per arm). ``checked=False`` returns the
+    recipe reference without reading it through _protocol."""
     root=root.resolve();(root/'show').mkdir();(root/'fp').mkdir()
     interpreter=artifact(root/'python',b'UNIT-NOT-EXECUTABLE');node=artifact(root/'node',b'UNIT-NOT-EXECUTABLE')
     vocab=dict(tokens=['unit'+str(i) for i in range(111)],oov_buckets=16,aliases={});category=run._sha(vocab)
@@ -36,7 +38,7 @@ def fixture(root):
         declaration=dict(schema=run.SCHEMA,model=model.metadata(),iterations=[[dict(games=[dict(seed=1)])]])
         declaration_ref=artifact(directory/'declaration.json',declaration)
         checkpoint=artifact(directory/'artifacts'/'final.pt',b'UNIT-NOT-A-CHECKPOINT-'+name.encode())
-        archive=artifact(directory/'artifacts'/'final.npz',b'UNIT-NOT-AN-ACTOR-'+name.encode())
+        archive=artifact(directory/'artifacts'/'final.npz',(archives or {}).get(name,b'UNIT-NOT-AN-ACTOR-'+name.encode()))
         snapshot=run.Snapshot(0,'artifacts/final.pt',checkpoint['sha256'],'artifacts/final.npz',archive['sha256'],run._sha(model.metadata()))
         previous=None;final_events={}
         for index,(kind,payload) in enumerate((('RUN_STARTED',dict(declaration_sha256=run._sha(declaration))),
@@ -62,6 +64,7 @@ def fixture(root):
         watchdog=asdict(run.Watchdog(10,backstop_seconds=1000)),bootstrap=dict(method=endpoint.METHOD,replicates=10000,seed=31,confidence=.9),
         deterministic=True,core_schedule=endpoint.CORE_SCHEDULE)
     reference=evaluation.Artifact(**artifact(root/'recipe.json',protocol))
+    if not checked:return reference
     return reference,*endpoint._protocol(reference,parse_configs=True)
 
 
@@ -393,6 +396,110 @@ class EndpointTests(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError,'cell cleanup failed'):
                         await endpoint.execute_cells(store,factories,invocation='cancelled')
             asyncio.run(exercise());self.assertEqual(count[0],4)
+
+
+# Declared operation on the endpoint (P1-9): an arm's archive metadata (bound by the snapshot digest) and every recipe key.
+DEC='sets-24c80eef'
+REV='0123456789abcdef0123456789abcdef01234567'   # presence alone refuses: no revision is registered
+
+
+def actor_archive(metadata):
+    """A minimal actor archive: only its metadata_json, as v5_model.export writes it."""
+    import io
+    import numpy as np
+    buffer=io.BytesIO()
+    np.savez_compressed(buffer,metadata_json=np.frombuffer(json.dumps(metadata,sort_keys=True).encode(),np.uint8))
+    return buffer.getvalue()
+
+
+def declaration_sides():
+    from pokezero import set_source
+    return {'set_source':DEC,'set_source_sha256':set_source.LINEAGES[DEC].sha256,'mechanics_revision':REV,
+            'v5_calc':dict(version='v1'),'v5_calc_sha256':'a'*64}
+
+
+class DeclaredArchiveTests(unittest.TestCase):
+    """Persisted-result replay and reduction never build a factory: a declared archive under an undeclared arm, and any
+    declaration key in a recorded recipe, are refused by name before a persisted result is accepted."""
+    def setUp(self):
+        budget=patch.object(endpoint,'TRAINING_GAMES',1);budget.start();self.addCleanup(budget.stop)
+
+    def persisted(self,root,archives):
+        """A recipe whose B0 archive carries ``archives``' metadata, with one END result persisted in its journal by the
+        owned writer (the arm check bypassed only while writing it)."""
+        with patch.object(endpoint,'_refuse_declared_arm'):
+            ref,protocol,configs=fixture(root,archives=archives)
+            directory=root/'endpoint'
+            with endpoint._ownership(directory):
+                store=endpoint.Store(directory,ref,protocol,configs)
+                row=next(r for r in store.rows if r['arm']=='B0')
+                for earlier in store.rows[:row['ordinal']]:
+                    store.emit('START',earlier['ordinal'],'first')
+                    store.emit('END',earlier['ordinal'],'first',result=source_result(earlier,protocol,configs,1.))
+                store.emit('START',row['ordinal'],'first')
+                store.emit('END',row['ordinal'],'first',result=source_result(row,protocol,configs,1.))
+        return ref,directory
+
+    def test_persisted_replay_refuses_a_declared_archive_under_an_undeclared_arm(self):
+        for key,value in declaration_sides().items():
+            with self.subTest(key=key),tempfile.TemporaryDirectory() as temp:
+                root=Path(temp);ref,directory=self.persisted(root,{'B0':actor_archive({key:value})})
+                expected='^'+__import__('re').escape(endpoint.DECLARED_REFUSED+f": the arm's archive declares {key},")
+                with self.assertRaisesRegex(ValueError,expected):endpoint._protocol(ref,parse_configs=True)
+                # the parent's resumed replay and reduction (run_endpoint) and the CLI refuse before the journal is read
+                with patch.object(endpoint.Store,'refresh',side_effect=AssertionError('persisted results replayed')),\
+                        patch.object(endpoint,'reduce_endpoint',side_effect=AssertionError('results reduced')),\
+                        patch.object(fp,'supervise_panel',side_effect=AssertionError('child launched')):
+                    with self.assertRaisesRegex(ValueError,expected):
+                        endpoint.run_endpoint(ref,directory,resume=True,enable_v5_endpoint=True)
+                    with self.assertRaisesRegex(ValueError,expected):
+                        endpoint.main(['--recipe',ref.path,'--sha256',ref.sha256,'--directory',str(directory),'--resume',
+                                       '--enable-v5-endpoint'])
+
+    def test_undeclared_and_law_only_archives_are_served_as_before(self):
+        law_only={'set_posterior_law':3,'set_posterior_law_sha256':'f'*64}   # the law is not refused at the endpoint
+        for metadata in ({},law_only):
+            with self.subTest(metadata=metadata),tempfile.TemporaryDirectory() as temp:
+                root=Path(temp);ref,directory=self.persisted(root,{'B0':actor_archive(metadata)})
+                protocol,configs=endpoint._protocol(ref,parse_configs=True)
+                resumed=endpoint.Store(directory,ref,protocol,configs,resume=True)
+                self.assertEqual(sum(r['status']=='COMPLETE' for r in resumed.rows),2)
+
+    def resumed_with_recipe(self,root,key,value):
+        """An undeclared recipe whose last persisted END result's recipe has gained ``key`` (journal digest rewritten)."""
+        ref,directory=self.persisted(root,{})
+        journal=sorted((directory/'journal').glob('*.json'))[-1]
+        event=json.loads(journal.read_bytes());event.pop('sha256')
+        event['result']['recipe'][key]=value;event['result']['namespace']=fp._sha(event['result']['recipe'])
+        event['sha256']=run._sha(event);journal.chmod(0o644);journal.write_text(run._json(event))
+        return ref,directory,event['result']
+
+    def test_a_recipe_declaration_key_alone_is_refused_on_replay_and_reduction(self):
+        for key,value in declaration_sides().items():
+            with self.subTest(key=key),tempfile.TemporaryDirectory() as temp:
+                root=Path(temp);ref,directory,result=self.resumed_with_recipe(root,key,value)
+                protocol,configs=endpoint._protocol(ref,parse_configs=True)
+                expected='^'+__import__('re').escape(endpoint.DECLARED_REFUSED+f": the result's recipe declares {key}")
+                with self.assertRaisesRegex(ValueError,expected):
+                    endpoint.Store(directory,ref,protocol,configs,resume=True)
+                rows=endpoint._rows(protocol,configs);row=next(r for r in rows if r['arm']=='B0')
+                for earlier in rows[:row['ordinal']+1]:
+                    earlier.update(status='COMPLETE',invocation_id='first',
+                                   result=result if earlier is row else source_result(earlier,protocol,configs,1.))
+                with self.assertRaisesRegex(ValueError,expected):endpoint.reduce_endpoint(protocol,rows,configs)
+
+    def test_a_model_with_a_lineage_category_binding_alone_is_refused(self):
+        from types import MappingProxyType
+        from pokezero import set_source
+        vocab=dict(tokens=['unit'+str(i) for i in range(111)],oov_buckets=16,aliases={})
+        record=set_source.LINEAGES[DEC]._replace(category_vocabulary_binding=run._sha(vocab))   # labels stay April's
+        with tempfile.TemporaryDirectory() as temp:
+            ref=fixture(Path(temp),checked=False)
+            with patch.object(set_source,'LINEAGES',MappingProxyType({DEC:record})):
+                with self.assertRaisesRegex(ValueError,'^'+__import__('re').escape(endpoint.DECLARED_REFUSED)+
+                                            f": the arm's model has set source '{DEC}''s category vocabulary binding"):
+                    endpoint._protocol(ref,parse_configs=True)
+            endpoint._protocol(ref,parse_configs=True)   # the registered lineage's binding is another: as before
 
 
 if __name__=='__main__':unittest.main()
