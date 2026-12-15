@@ -20,7 +20,8 @@ import numpy as np
 from . import engine_gameplay_trace as trace
 from . import finite_stream_comparison as original, owning_python_reference, fidelity, public_wire, v4_encoder
 from .future_state import SHAPES, TRANSFORM_FIELDS
-from .state import BattleState
+from .state import BattleState, TRUANT
+from pokezero.replay_rules import engine_rules
 from pokezero.showdown import showdown_choice_for_action
 
 SCHEMA = 'pokezero.B4-conditional-gameplay-stream-comparison.v1'
@@ -177,11 +178,52 @@ def historical_attract_source(values):
     return source
 
 
+def historical_truant_volatile(values, *, rules=None):
+    """[B,2,6] uint32 volatile bitmasks for a stamped historical layout (predating TRUANT = 256).
+
+    Reads truant_state from the replay-rule registry (engine_rules() by default):
+    - clock_only: the step reads truant_loaf directly, so volatile is returned unchanged.
+    - clock_and_volatile: the step reads the TRUANT volatile bit, not truant_loaf, for ordinary moves and Pursuit.
+      For a living active native Truant holder (ability == base_ability > 0, not transformed), onSwitchIn and the
+      order-27 residual keep the clock and volatile together, so a True clock uniquely establishes TRUANT = 256.
+      A living active non-native or copied holder (e.g. Trace, where a repeat Trace after a residual-phase faint can
+      hold truant_loaf=True with TRUANT=0, or Transform) with truant_loaf=True cannot establish the bit from the old
+      layout and is refused by name. Bench and fainted slots keep TRUANT clear (clearVolatile), and a False clock
+      always has TRUANT clear."""
+    volatile = np.asarray(values['volatile'])
+    if (volatile.astype(np.int64) & TRUANT).any():
+        raise ValueError('unexpected historical Truant volatile bit: refused')
+    out = np.array(volatile, dtype=np.uint32, copy=True)
+    record = engine_rules() if rules is None else rules
+    if record.truant_state == 'clock_only':
+        return out
+    if record.truant_state != 'clock_and_volatile':
+        raise ValueError(f'unsupported truant_state rule: {record.truant_state!r}')
+    truant_loaf = np.asarray(values['truant_loaf'], dtype=np.bool_)
+    active = np.asarray(values['active'])
+    hp = np.asarray(values['hp'])
+    ability = np.asarray(values['ability'])
+    base_ability = np.asarray(values['base_ability'])
+    transformed = (np.asarray(values['transformed'], dtype=np.bool_) if 'transformed' in values
+                   else np.zeros(active.shape, dtype=np.bool_))
+    for b, side, slot in zip(*np.nonzero(truant_loaf)):
+        if int(slot) != int(active[b, side]) or int(hp[b, side, slot]) <= 0:
+            continue
+        ab = int(ability[b, side, slot])
+        base = int(base_ability[b, side, slot])
+        if ab <= 0 or ab != base or bool(transformed[b, side]):
+            raise ValueError('ambiguous historical Truant phase: non-native or copied holder refused')
+        out[b, side, slot] |= np.uint32(TRUANT)
+    return out
+
+
 def _no_suspension_queue(values):
     """A layout from before PR 2's switch-queue suspension leaves: neutral defaults (-1, False), not a missing
     chance operand, so closed and suspended turns both decode. It also predates the infatuation source, bound once
-    (or refused) by historical_attract_source."""
-    return {**values, 'queued_switch_target': np.full((1, 2), -1, np.int32),
+    (or refused) by historical_attract_source, and the TRUANT volatile bit, bound once (or refused) by
+    historical_truant_volatile."""
+    return {**values, 'volatile': historical_truant_volatile(values),
+            'queued_switch_target': np.full((1, 2), -1, np.int32),
             'queued_run_switch': np.zeros((1, 2), np.bool_), 'attract_source': historical_attract_source(values)}
 
 
