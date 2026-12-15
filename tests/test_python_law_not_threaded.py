@@ -57,7 +57,10 @@ class LawFixture(unittest.TestCase):
         patch('pokezero.neural_policy.require_torch', return_value=torch).start()
         patch('pokezero.live_protocol_runtime._checkpoint_sha', return_value=contract.checkpoint_sha256).start()
         patch('pokezero.live_protocol_runtime._require_source').start()
-        patch('pokezero.live_protocol_actor.require_contract_simulator_revision').start()
+        from pokezero import live_protocol_actor
+        if hasattr(live_protocol_actor, 'require_contract_simulator_revision'):
+            # a tree that binds the reader to its simulator revision: the authored fixture root has no checkout
+            patch('pokezero.live_protocol_actor.require_contract_simulator_revision').start()
         config = runtime_fixtures.ControlledFoulPlayConfig(
             checkpoint=Path('/authored-champion'), showdown_root=Path('/authored-source'), policy_mode='raw',
             device='cpu', belief_set_source=True, allow_search_fallback=False, opponent_crash_retries=0,
@@ -244,21 +247,28 @@ class EncoderChokePointTests(unittest.TestCase):
 
 
 class StateGateRegressionTests(unittest.TestCase):
-    """The state gate's law-off Python reader (pin_gate's warm env and fidelity.run_one_game build exactly this
-    config; the legal mask comes from the request) still constructs and runs on a real simulator under the refusal."""
+    """The state gate's law-off Python reader (fidelity.run_one_game, and pin_gate's warm env where the tree has it,
+    build exactly this config; the legal mask comes from the request) still constructs and runs on a real simulator
+    under the refusal."""
     def test_the_state_gates_law_off_env_constructs_resets_and_steps(self):
-        from tests._showdown_root import engine_showdown_root   # fails closed without the pinned checkout
         import shutil
         from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv
         from pokezero.observation import ObservationFeatureMasks
-        source = (ROOT / 'gpu_engine/pin_gate.py').read_text()
-        self.assertIn('feature_masks=ObservationFeatureMasks(transition_token_budget=0)', source)
+        try:   # the pinned engine checkout where the tree registers one, else the tests' resolved checkout
+            from tests._showdown_root import engine_showdown_root as root_of
+        except ImportError:
+            from tests._showdown_root import has_showdown, showdown_root as root_of
+            self.assertTrue(has_showdown(), 'a real Showdown checkout is required (POKEZERO_SHOWDOWN_ROOT)')
+        callers = [p for p in ('gpu_engine/fidelity.py', 'gpu_engine/pin_gate.py') if (ROOT / p).is_file()]
+        self.assertIn('gpu_engine/fidelity.py', callers)
+        for caller in callers:
+            self.assertIn('feature_masks=ObservationFeatureMasks(transition_token_budget=0)', (ROOT / caller).read_text())
         node = shutil.which('node')
         self.assertIsNotNone(node)
-        env = LocalShowdownEnv(LocalShowdownConfig(showdown_root=engine_showdown_root(), node_binary=node,
+        env = LocalShowdownEnv(LocalShowdownConfig(showdown_root=root_of(), node_binary=node,
                                                    feature_masks=ObservationFeatureMasks(transition_token_budget=0)))
         try:
-            result = env.reset(seed=670000001)
+            env.reset(seed=670000001)
             steps = 0
             while env.terminal() is None and steps < 6:
                 players = env.requested_players()
