@@ -500,18 +500,22 @@ class EffectProbeA2StreamCaptureTests(unittest.TestCase):
             for idx in (0, 1):
                 for s in (0, 1):
                     self.assertTrue(any(x.startswith('|request|') for x in started['streams'][idx][s]))
-            tape = dict(schema=EP.TAPE_SCHEMA, nonce='iso:0', **copy.deepcopy(EP.DEFAULT_TAPE),
-                        entry_ties=[0, 0], resuming=False)
+            tape0 = dict(schema=EP.TAPE_SCHEMA, nonce='iso:0:0', **copy.deepcopy(EP.DEFAULT_TAPE),
+                         entry_ties=[0, 0], resuming=False)
+            tape1 = dict(schema=EP.TAPE_SCHEMA, nonce='iso:1:0', **copy.deepcopy(EP.DEFAULT_TAPE),
+                         entry_ties=[0, 0], resuming=False)
             # Step ONLY battle 0; battle 1's buffer/cursor must remain untouched until stepped.
-            r0 = sd.ask(cmd='step', tapes=[tape, tape], choices=[['move 1', 'move 1'], ['move 1', 'move 1']],
+            r0 = sd.ask(cmd='step', tapes=[tape0, tape1], choices=[['move 1', 'move 1'], ['move 1', 'move 1']],
                         live=[True, False])['results']
             self.assertIsNotNone(r0[0])
+            self.assertIsNone(r0[0]['error'], r0[0]['error'])
             self.assertIsNone(r0[1])
             self.assertTrue(any('|turn|2' == x for x in r0[0]['streams'][0]))
-            r1 = sd.ask(cmd='step', tapes=[tape, tape], choices=[['move 1', 'move 1'], ['move 1', 'move 1']],
+            r1 = sd.ask(cmd='step', tapes=[tape0, tape1], choices=[['move 1', 'move 1'], ['move 1', 'move 1']],
                         live=[False, True])['results']
             self.assertIsNone(r1[0])
             self.assertIsNotNone(r1[1])
+            self.assertIsNone(r1[1]['error'], r1[1]['error'])
             self.assertTrue(any('|turn|2' == x for x in r1[1]['streams'][0]))
             self.assertEqual(
                 [x for x in r1[1]['streams'][0] if not x.startswith('|request|')],
@@ -619,7 +623,8 @@ class RealJaxLowerWAndPTests(unittest.TestCase):
         from pokezero import live_protocol_actor as live, set_source as SS
         from pokezero.dex import load_showdown_dex
         from pokezero.local_showdown import LocalShowdownConfig
-        from pokezero.observation import ObservationFeatureMasks, V4_REPLAY_OBSERVATION_SPEC
+        from pokezero.observation import ObservationFeatureMasks
+        from pokezero.showdown import V4_REPLAY_OBSERVATION_SPEC
         from pokezero.v5_contract import LabelVocabulary, V5ModelConfig
         from pokezero.v5_phasec import category_binding
 

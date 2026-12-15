@@ -880,6 +880,7 @@ def ledger_record(
 
 # Showdown Battle transport cursors mutated only by Battle.sendUpdates() (sim/battle.ts:3288-3328).
 TRANSPORT_BATTLE_FIELDS = ('sentLogPos', 'sentRequests', 'sentEnd')
+_WALL_CLOCK_LINE = re.compile(r'^\|t:\|\d+$')
 
 
 def strip_transport_state(serialized_battle):
@@ -887,6 +888,18 @@ def strip_transport_state(serialized_battle):
     if serialized_battle is None:
         return None
     return {k: v for k, v in serialized_battle.items() if k not in TRANSPORT_BATTLE_FIELDS}
+
+
+def _normalize_wall_clock(value):
+    """Replace only Showdown's wall-clock `|t:|<unix_seconds>` log lines with `|t:|<TS>` so sequential
+    instrumentation-on vs instrumentation-off runs crossing a 1-second boundary compare deterministically."""
+    if isinstance(value, str):
+        return '|t:|<TS>' if _WALL_CLOCK_LINE.match(value) else value
+    if isinstance(value, list):
+        return [_normalize_wall_clock(x) for x in value]
+    if isinstance(value, dict):
+        return {k: _normalize_wall_clock(v) for k, v in value.items()}
+    return value
 
 
 def _run_witness_probe(showdown, scenario, case, *, a2, capture=True):
@@ -962,17 +975,18 @@ def verify_witness_capture_on_off(showdown_root, node, scenario_paths):
 
                 # Initial boundary equality (outcomes, chance audits, detectors, channels, requests, non-transport state).
                 s_plain, s_off, s_on = r_plain['started'], r_off['started'], r_on['started']
-                if s_plain['snapshots'] != s_on['snapshots'] or s_off['snapshots'] != s_on['snapshots']:
+                nw = _normalize_wall_clock
+                if nw(s_plain['snapshots']) != nw(s_on['snapshots']) or nw(s_off['snapshots']) != nw(s_on['snapshots']):
                     failures.append(dict(case=case_id, boundary=0, kind='SNAPSHOT_DIFF'))
                 if s_plain['audit'] != s_on['audit'] or s_off['audit'] != s_on['audit']:
                     failures.append(dict(case=case_id, boundary=0, kind='AUDIT_DIFF'))
-                if s_plain['detectors'] != s_on['detectors'] or s_off['detectors'] != s_on['detectors']:
+                if nw(s_plain['detectors']) != nw(s_on['detectors']) or nw(s_off['detectors']) != nw(s_on['detectors']):
                     failures.append(dict(case=case_id, boundary=0, kind='DETECTOR_DIFF'))
-                if s_plain['channels'] != s_on['channels'] or s_off['channels'] != s_on['channels']:
+                if nw(s_plain['channels']) != nw(s_on['channels']) or nw(s_off['channels']) != nw(s_on['channels']):
                     failures.append(dict(case=case_id, boundary=0, kind='CHANNEL_DIFF'))
                 if s_off['requests'] != s_on['requests']:
                     failures.append(dict(case=case_id, boundary=0, kind='REQUEST_DIFF'))
-                if strip_transport_state(s_off['battles'][0]) != strip_transport_state(s_on['battles'][0]):
+                if nw(strip_transport_state(s_off['battles'][0])) != nw(strip_transport_state(s_on['battles'][0])):
                     failures.append(dict(case=case_id, boundary=0, kind='NON_TRANSPORT_BATTLE_DIFF'))
 
                 # Check log projection against captured stream & reconcile initial boundary ledger.
@@ -993,7 +1007,7 @@ def verify_witness_capture_on_off(showdown_root, node, scenario_paths):
                     failures.append(dict(case=case_id, boundary='steps', kind='STEP_COUNT_DIFF'))
                     continue
                 for idx, (st_p, st_o, st_n) in enumerate(zip(r_plain['steps'], r_off['steps'], r_on['steps']), 1):
-                    if st_p['snapshot'] != st_n['snapshot'] or st_o['snapshot'] != st_n['snapshot']:
+                    if nw(st_p['snapshot']) != nw(st_n['snapshot']) or nw(st_o['snapshot']) != nw(st_n['snapshot']):
                         failures.append(dict(case=case_id, boundary=idx, kind='SNAPSHOT_DIFF'))
                     if st_p['audit'] != st_n['audit'] or st_o['audit'] != st_n['audit']:
                         failures.append(dict(case=case_id, boundary=idx, kind='AUDIT_DIFF'))
@@ -1001,13 +1015,13 @@ def verify_witness_capture_on_off(showdown_root, node, scenario_paths):
                         failures.append(dict(case=case_id, boundary=idx, kind='ERROR_DIFF'))
                     if st_p['ignored'] != st_n['ignored'] or st_o['ignored'] != st_n['ignored']:
                         failures.append(dict(case=case_id, boundary=idx, kind='IGNORED_DIFF'))
-                    if st_p['detector'] != st_n['detector'] or st_o['detector'] != st_n['detector']:
+                    if nw(st_p['detector']) != nw(st_n['detector']) or nw(st_o['detector']) != nw(st_n['detector']):
                         failures.append(dict(case=case_id, boundary=idx, kind='DETECTOR_DIFF'))
-                    if st_p['channels'] != st_n['channels'] or st_o['channels'] != st_n['channels']:
+                    if nw(st_p['channels']) != nw(st_n['channels']) or nw(st_o['channels']) != nw(st_n['channels']):
                         failures.append(dict(case=case_id, boundary=idx, kind='CHANNEL_DIFF'))
                     if st_o['requests'] != st_n['requests']:
                         failures.append(dict(case=case_id, boundary=idx, kind='REQUEST_DIFF'))
-                    if strip_transport_state(st_o['battle']) != strip_transport_state(st_n['battle']):
+                    if nw(strip_transport_state(st_o['battle'])) != nw(strip_transport_state(st_n['battle'])):
                         failures.append(dict(case=case_id, boundary=idx, kind='NON_TRANSPORT_BATTLE_DIFF'))
                     for seat in (0, 1):
                         stream_lines = st_n['streams'][seat]
