@@ -46,6 +46,228 @@ WITNESS_SCENARIOS: dict[str, str] = {
 }
 
 
+def _split_battles(log: list[str]) -> list[list[str]]:
+    starts = [i for i, line in enumerate(log) if line == '|start']
+    if not starts:
+        return []
+    ends = starts[1:] + [len(log)]
+    return [log[a:b] for a, b in zip(starts, ends)]
+
+
+def _turn_segments(battle: list[str]) -> list[list[str]]:
+    """Split one battle log into segments: index 0 is startup (before |turn|1), index k is turn k."""
+    marks = [i for i, line in enumerate(battle) if line.startswith('|turn|')]
+    if not marks:
+        return [battle]
+    segs = [battle[:marks[0]]]
+    for a, b in zip(marks, marks[1:] + [len(battle)]):
+        segs.append(battle[a:b])
+    return segs
+
+
+def _slot_of(ident: str) -> str:
+    return ident.split(':', 1)[0].strip()
+
+
+def _species_of(ident: str) -> str:
+    return ident.split(':', 1)[1].strip() if ':' in ident else ''
+
+
+def _ability_weather_setters(lines: list[str]) -> list[tuple[str, str]]:
+    """Ordered (weather, side_slot) pairs for |-weather|<W>|[from] ability: ...|[of] <ident> lines."""
+    out = []
+    for line in lines:
+        if not line.startswith('|-weather|'):
+            continue
+        parts = line.split('|')
+        if len(parts) < 5:
+            continue
+        weather = parts[2]
+        from_part = next((p for p in parts[3:] if p.startswith('[from] ability:')), None)
+        of_part = next((p for p in parts[3:] if p.startswith('[of] ')), None)
+        if from_part and of_part:
+            out.append((weather, _slot_of(of_part[5:])))
+    return out
+
+
+def _replacement_phases(battle: list[str]) -> list[list[str]]:
+    """Post-double-faint replacement slices within turn >= 1 segments (from first |faint| to segment end)."""
+    out = []
+    for seg in _turn_segments(battle)[1:]:
+        faints = [i for i, line in enumerate(seg) if line.startswith('|faint|')]
+        if len(faints) >= 2:
+            out.append(seg[faints[0]:])
+    return out
+
+
+def _activated_white_herb_entry_drop(log: list[str]) -> bool:
+    for battle in _split_battles(log):
+        for seg in _turn_segments(battle)[1:]:
+            intimidated = None
+            restored = False
+            for idx, line in enumerate(seg):
+                parts = line.split('|')
+                if line.startswith('|-ability|') and len(parts) >= 4 and parts[3] == 'Intimidate':
+                    intimidated = _slot_of(parts[2])
+                elif intimidated and line.startswith('|-unboost|') and len(parts) >= 4 and parts[3] == 'atk':
+                    holder = _slot_of(parts[2])
+                    if holder != intimidated:
+                        intimidated = holder
+                elif intimidated and line.startswith('|-enditem|') and len(parts) >= 4 and parts[3] == 'White Herb':
+                    if _slot_of(parts[2]) == intimidated:
+                        restored = True
+                elif restored and line.startswith('|-clearnegativeboost|') and len(parts) >= 3:
+                    if _slot_of(parts[2]) == intimidated:
+                        if any(later.startswith(f'|move|{intimidated}:') for later in seg[idx + 1:]):
+                            return True
+    return False
+
+
+def _activated_simultaneous_weather(log: list[str]) -> bool:
+    battles = _split_battles(log)
+    if len(battles) != 1:
+        return False
+    for phase in _replacement_phases(battles[0]):
+        if any('|0 fnt|[from] Spikes' in line for line in phase):
+            continue
+        setters = _ability_weather_setters(phase)
+        if len(setters) >= 2 and len({s for _, s in setters}) >= 2 and len({w for w, _ in setters}) >= 2:
+            return True
+    return False
+
+
+def _activated_forecast_with_suppressor(log: list[str]) -> bool:
+    has_forecast_forme = False
+    has_suppressor = False
+    for battle in _split_battles(log):
+        for phase in _replacement_phases(battle):
+            switches = [_slot_of(l.split('|')[2]) for l in phase if l.startswith('|switch|') and len(l.split('|')) >= 3]
+            if len(set(switches)) >= 2 and any(
+                l.startswith('|-formechange|') and '|Castform-' in l and '[from] ability: Forecast' in l
+                for l in phase
+            ):
+                has_forecast_forme = True
+        if any(
+            'suppressed by Air Lock' in line
+            or (line.startswith('|-ability|') and ('|Cloud Nine' in line or '|Air Lock' in line))
+            for line in battle
+        ):
+            has_suppressor = True
+    return has_forecast_forme and has_suppressor
+
+
+def _activated_tied_switch_in_sorts(log: list[str]) -> bool:
+    battles = _split_battles(log)
+    if len(battles) < 2:
+        return False
+    orders = set()
+    for battle in battles:
+        startup = _turn_segments(battle)[0]
+        setters = _ability_weather_setters(startup)
+        if len(setters) >= 2:
+            orders.add(tuple(side for _, side in setters[:2]))
+    return ('p1a', 'p2a') in orders and ('p2a', 'p1a') in orders
+
+
+def _activated_spikes_ko_replacement(log: list[str]) -> bool:
+    for battle in _split_battles(log):
+        for phase in _replacement_phases(battle):
+            ko_side = None
+            replaced_same_side = False
+            for line in phase:
+                parts = line.split('|')
+                if ko_side is None and line.startswith('|-damage|') and '|0 fnt|[from] Spikes' in line:
+                    ko_side = _slot_of(parts[2])
+                elif ko_side is not None and not replaced_same_side and line.startswith('|switch|'):
+                    if _slot_of(parts[2]) == ko_side:
+                        replaced_same_side = True
+                    else:
+                        break
+                elif replaced_same_side and line.startswith('|switch|'):
+                    if _slot_of(parts[2]) != ko_side:
+                        return True
+    return False
+
+
+def _activated_entry_ability_after_hazard_ko(log: list[str]) -> bool:
+    for battle in _split_battles(log):
+        for phase in _replacement_phases(battle):
+            first_entrant = None
+            ko_side = None
+            replacement_in = False
+            for line in phase:
+                parts = line.split('|')
+                if first_entrant is None and line.startswith('|switch|'):
+                    first_entrant = _slot_of(parts[2])
+                elif first_entrant is not None and ko_side is None and line.startswith('|-damage|') and '|0 fnt|[from] Spikes' in line:
+                    side = _slot_of(parts[2])
+                    if side != first_entrant:
+                        ko_side = side
+                elif ko_side is not None and not replacement_in and line.startswith('|switch|'):
+                    if _slot_of(parts[2]) == ko_side:
+                        replacement_in = True
+                elif replacement_in and line.startswith('|-ability|') and len(parts) >= 4:
+                    if _slot_of(parts[2]) == first_entrant and parts[3] in ('Intimidate', 'Trace'):
+                        return True
+    return False
+
+
+def _activated_sleep_skipped_time_refund(log: list[str]) -> bool:
+    for battle in _split_battles(log):
+        sleeper = None
+        used_sleep_talk = False
+        for line in battle:
+            parts = line.split('|')
+            if line.startswith('|-status|') and len(parts) >= 4 and parts[3] == 'slp':
+                sleeper = (_slot_of(parts[2]), _species_of(parts[2]))
+                used_sleep_talk = False
+            elif sleeper and line.startswith('|move|') and len(parts) >= 4 and parts[3] == 'Sleep Talk':
+                if (_slot_of(parts[2]), _species_of(parts[2])) == sleeper:
+                    used_sleep_talk = True
+            elif sleeper and used_sleep_talk and line.startswith('|switch|') and len(parts) >= 3:
+                if _slot_of(parts[2]) == sleeper[0] and _species_of(parts[2]) != sleeper[1]:
+                    return True
+    return False
+
+
+witness.register_activation(
+    'white_herb_entry_drop',
+    _activated_white_herb_entry_drop,
+    ('holder_item_after_step0', 'holder_boosts_after_step0', 'target_hp_after_step0'),
+)
+witness.register_activation(
+    'simultaneous_weather',
+    _activated_simultaneous_weather,
+    ('weather_after_entry', 'hp_after_exchange'),
+)
+witness.register_activation(
+    'forecast_with_suppressor',
+    _activated_forecast_with_suppressor,
+    ('castform_types_after_entry', 'target_hp_after_weatherball'),
+)
+witness.register_activation(
+    'tied_switch_in_sorts',
+    _activated_tied_switch_in_sorts,
+    ('weather_by_tie_order', 'hp_by_tie_order'),
+)
+witness.register_activation(
+    'spikes_ko_replacement',
+    _activated_spikes_ko_replacement,
+    ('active_after_ko', 'requested_seats_after_ko', 'active_after_replacement',
+     'weather_after_replacement', 'p2_entrant_hp_after_replacement'),
+)
+witness.register_activation(
+    'entry_ability_after_hazard_ko',
+    _activated_entry_ability_after_hazard_ko,
+    ('replacement_boosts_after_entry', 'faster_entrant_hp_after_exchange'),
+)
+witness.register_activation(
+    'sleep_skipped_time_refund',
+    _activated_sleep_skipped_time_refund,
+    ('bench_sleep_time_after_switch_out', 'active_sleep_time_after_reentry'),
+)
+
+
 def verify_source_probe(scenario: dict, *, root: Path = ROOT) -> dict:
     """Verify the source probe file named in provenance still matches its pinned sha256."""
     prov = scenario['provenance']
@@ -90,6 +312,7 @@ class ProbePinGuardTests(unittest.TestCase):
     def test_activation_predicates_refuse_every_other_rules_scenario(self):
         loaded = {field: witness.load_scenario(name) for field, name in WITNESS_SCENARIOS.items()}
         for target_field in WITNESS_SCENARIOS:
+            self.assertEqual(witness.ACTIVATION_OWNER[target_field], __name__)
             activated, keys = witness.ACTIVATION[target_field]
             self.assertTrue(keys)
             for source_field, sc in loaded.items():
