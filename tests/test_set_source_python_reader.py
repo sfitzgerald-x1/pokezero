@@ -632,11 +632,13 @@ class DeclaredSourceReaderTests(unittest.TestCase):
         self.assertEqual(_possible_pressure(april) - _possible_pressure(december), {'aerodactyl'})
         self.assertEqual({v.ability for v in december.universes['aerodactyl'].variants}, {'Rock Head'})
         self.assertEqual({v.ability for v in april.universes['aerodactyl'].variants}, {'Pressure', 'Rock Head'})
-        # what the reader uses: the switch-line ability of every species of the declared source
+        # what the reader uses: the switch-line ability of every species of the declared source, with the always-Pressure
+        # species the reader takes from that source (own_moves.pressure_species; there is no module constant)
+        species = own_moves.pressure_species(december)
         public = {key for key, universe in december.universes.items()
-                  if own_moves.switch_in_ability(f'{universe.species}, L80') == 'pressure'}
+                  if own_moves.switch_in_ability(f'{universe.species}, L80', pressure_species=species) == 'pressure'}
         self.assertEqual(public, _always_pressure(december))
-        self.assertEqual(own_moves.switch_in_ability('Aerodactyl, L80'), '')
+        self.assertEqual(own_moves.switch_in_ability('Aerodactyl, L80', pressure_species=species), '')
 
     def test_own_moves_always_pressure_species_are_the_declared_sources(self):
         # own_moves keeps no Pressure constant: the declared reader's own-move history takes the always-Pressure species
