@@ -112,10 +112,10 @@ def load_raw_factory(run_directory, *, runtime, snapshot, expected_archive_sha25
         labels = json.loads(opened['metadata_json'].tobytes())['model']['label_vocabulary_sha256']
     contract = replace(original, checkpoint_sha256=snapshot.checkpoint_sha256, model_config_sha256=snapshot.model_sha256,
                        set_posterior_law=archive_law(archive))
-    from gpu_engine.public_moves import checkout_simulator_revision
-    # The fold replays this checkout's simulator's protocol stream, so its ledger is bound to that checkout's revision.
+    # The fold replays the contract's own Showdown checkout's protocol stream (load_factory refuses a catalog whose rules
+    # are not the contract's revision).
     catalog = v4_encoder.compile_encoder(public_belief.compile_source(source), load_showdown_dex_cached(show['root']), v,
-                                         simulator_revision=checkout_simulator_revision(show['root']),
+                                         simulator_revision=contract.showdown_revision,
                                          checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
     factory = load_factory(archive, catalog=catalog, contract=contract, expected_archive_sha256=expected_archive_sha256,
                            expected_checkpoint_sha256=expected_checkpoint_sha256,

@@ -1952,14 +1952,12 @@ class EvaluatorBindingTests(unittest.TestCase):
             def get(self, key, default=None):
                 read.append(key)
                 return dict.get(self, key, default)
-        def compile_encoder(source, dex, vocabulary, **keywords):
+        def compile_encoder(source, dex, vocabulary, **_):
             seen['dex'] = dex
-            seen['simulator_revision'] = keywords.get('simulator_revision')
             return 'CATALOG'
         def load_factory(path, **kwargs):
             seen['kwargs'] = kwargs
             raise _Stop()
-        revision = mock.Mock(return_value='f76228a1354b5d0f307ca2d16101294ad3a2308b')   # the fake root has no git HEAD
         runtime = self.runtime(name=None)
         verify, check, node = mock.Mock(), mock.Mock(), mock.Mock(return_value=json.dumps(dict(sha256='f' * 64)))
         source = mock.Mock()
@@ -1980,7 +1978,6 @@ class EvaluatorBindingTests(unittest.TestCase):
                           mock.patch('pokezero.v5_phasec.category_binding', return_value='c' * 64),
                           mock.patch('gpu_engine.public_belief.compile_source', return_value='COMPILED'),
                           mock.patch('gpu_engine.v4_encoder.compile_encoder', side_effect=compile_encoder),
-                          mock.patch('gpu_engine.public_moves.checkout_simulator_revision', revision),
                           mock.patch('gpu_engine.v5_live_protocol.archive_law', return_value=None),
                           mock.patch('gpu_engine.v5_live_protocol.archive_set_source', return_value=None),
                           mock.patch('gpu_engine.v5_live_protocol.archive_mechanics_revision', return_value=None),
@@ -1995,9 +1992,6 @@ class EvaluatorBindingTests(unittest.TestCase):
         self.assertTrue(node.called)   # the compiled-tree check of today
         self.assertEqual(read, ['runtime', 'label_vocabulary_sha256', 'deterministic'])   # no new key is read
         self.assertEqual(seen['dex'], 'CACHED_DEX')
-        # the undeclared catalog's public ledger replays the runtime's own Showdown checkout
-        revision.assert_called_once_with(runtime['showdown']['root'])
-        self.assertEqual(seen['simulator_revision'], 'f76228a1354b5d0f307ca2d16101294ad3a2308b')
         kwargs = seen['kwargs']
         self.assertIsNone(kwargs['expected_set_source'])
         self.assertIsNone(kwargs['expected_mechanics_revision'])
