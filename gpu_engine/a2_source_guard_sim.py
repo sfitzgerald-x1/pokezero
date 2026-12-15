@@ -562,10 +562,13 @@ def surcharge(result: Mapping, base: Mapping) -> dict:
 
 
 def result_digest(result: Mapping) -> str:
-    """sha256 of the bound recording: lines, raw lines (|t:| masked), boundaries, events, choices, sets, seed, trace, the
-    full log the trace indexes, and the setup tweaks."""
+    """sha256 of the bound recording: lines, raw lines, boundaries, events, choices, sets, seed, trace, the full log the
+    trace indexes, and the setup tweaks. The wall-clock timestamp lines (|t:|<epoch>) are masked wherever a line list
+    carries them, so the same battle always has the same digest."""
     import re
-    masked = [re.sub(r'^\|t:\|\d+$', '|t:|', line) for line in result['raw_lines']]
+    mask = lambda lines: [re.sub(r'^\|t:\|\d+$', '|t:|', line) for line in lines]
     body = {k: result[k] for k in ('lines', 'boundaries', 'events', 'choices', 'sets', 'seed', 'trace', 'log', 'tweaks')}
-    body['raw_lines'] = masked
+    body['raw_lines'] = mask(result['raw_lines'])
+    body['log'] = mask(result['log'])
+    body['lines'] = mask(result['lines'])
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(',', ':')).encode()).hexdigest()

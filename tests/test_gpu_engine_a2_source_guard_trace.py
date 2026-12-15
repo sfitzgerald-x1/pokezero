@@ -72,6 +72,15 @@ class StreamFromTraceTests(unittest.TestCase):
         self.assertNotEqual(SIM.result_digest(base), SIM.result_digest(dict(base, log=['|turn|1'])))
         self.assertNotEqual(SIM.result_digest(base), SIM.result_digest(dict(base, tweaks=[{'p1': {'hp': 1}}])))
 
+    def test_the_digest_ignores_wall_clock_timestamps(self):
+        base = {'lines': ['|t:|1700000000', '|turn|1'], 'boundaries': [], 'events': [], 'choices': [], 'sets': {},
+                'seed': [1, 2, 3, 4], 'raw_lines': ['|t:|1700000000'], 'trace': [], 'log': ['|t:|1700000000', '|turn|1'],
+                'tweaks': []}
+        later = dict(base, lines=['|t:|1700000005', '|turn|1'], raw_lines=['|t:|1700000005'],
+                     log=['|t:|1700000005', '|turn|1'])
+        self.assertEqual(SIM.result_digest(base), SIM.result_digest(later))
+        self.assertNotEqual(SIM.result_digest(base), SIM.result_digest(dict(base, log=['|t:|1700000000', '|turn|2'])))
+
     def test_a_line_out_of_order_refuses(self):
         with self.assertRaises(SIM.TraceError):
             SIM.stream(result([{'kind': 'line', 'at': 1}, {'kind': 'line', 'at': 0}], ['|turn|1', '|turn|2']))
