@@ -5080,7 +5080,9 @@ class ClosedUpstreamRefusalPathTests(_Isolated):
         from types import SimpleNamespace as NS
         from unittest import mock
         from gpu_engine import v4_encoder
-        with mock.patch.object(v4_encoder, 'catalog_rules', lambda catalog: NS(revision=rr.CHAMPION_REVISION)):
+        # create=True: the foundation alone predates the catalog's rule reader; the integrated tree patches the real one.
+        with mock.patch.object(v4_encoder, 'catalog_rules', lambda catalog: NS(revision=rr.CHAMPION_REVISION),
+                               create=not hasattr(v4_encoder, 'catalog_rules')):
             with self.assertRaisesRegex(witness.WitnessError, "not this revision"):
                 self.run_path(lambda inputs: _closed_probe_origin(NS(catalog=None), self.pinned(), 'x'))
 
