@@ -428,7 +428,7 @@ class DeclaredInitializerTests(unittest.TestCase):
         def record(*args, **kwargs):
             seen.append(kwargs.get('run_declaration', 'absent')); return save(*args, **kwargs)
         with self.patched(), patch.object(v2_trainer, 'save_checkpoint', side_effect=record):
-            self.tool.build(**self.arguments(self.root / 'observed-save', 'law_calculator', 'declared'))
+            accepts(self, lambda: self.tool.build(**self.arguments(self.root / 'observed-save', 'law_calculator', 'declared')))
         plan = self.plan('law_calculator')
         self.assertEqual(seen, [(plan.set_source, plan.mechanics_revision, None, None)])
         self.assertEqual(seen, [(DEC, REV, None, None)])
