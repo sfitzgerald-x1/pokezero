@@ -1875,10 +1875,38 @@ def _check_root_sleep_projection_linkage(apr_root, dec_root, site, label='revisi
     if tside == foe:
         if foe_st_chg != [(tb, tslot)] or foe_sk_chg != [(tb, tslot)] or own_st_chg or own_sk_chg:
             raise WitnessError(f'{site}: {label} foe sleeper projection mismatch (foe={foe_st_chg}/{foe_sk_chg}, own={own_st_chg}/{own_sk_chg})')
+        exp_tok = 7 + tslot
     else:
         mapped = [(tb, j) for j in range(6) if int(a_slots[tb, j]) == tslot]
-        if not mapped or own_st_chg != mapped or own_sk_chg != mapped or foe_st_chg or foe_sk_chg:
+        if len(mapped) != 1 or own_st_chg != mapped or own_sk_chg != mapped or foe_st_chg or foe_sk_chg:
             raise WitnessError(f'{site}: {label} owner sleeper projection mismatch (mapped={mapped}, own={own_st_chg}/{own_sk_chg}, foe={foe_st_chg}/{foe_sk_chg})')
+        exp_tok = 1 + mapped[0][1]
+    # F13: independent check of required Root.view['_b2_root_inputs']['numeric_features'] (never via production encoder).
+    b2_a = apr_root['view'].get('_b2_root_inputs') if isinstance(apr_root.get('view'), dict) else None
+    b2_b = dec_root['view'].get('_b2_root_inputs') if isinstance(dec_root.get('view'), dict) else None
+    if not (isinstance(b2_a, dict) and 'numeric_features' in b2_a and isinstance(b2_b, dict) and 'numeric_features' in b2_b):
+        raise WitnessError(f'{site}: {label} Root.view missing required _b2_root_inputs.numeric_features')
+    nf_a = np.asarray(b2_a['numeric_features'])
+    nf_b = np.asarray(b2_b['numeric_features'])
+    if nf_a.shape != (23, 132) or nf_b.shape != (23, 132) or nf_a.dtype != np.float32 or nf_b.dtype != np.float32:
+        raise WitnessError(f'{site}: {label} _b2_root_inputs.numeric_features must have shape (23, 132) and dtype float32, '
+                           f'got {nf_a.dtype}{nf_a.shape} / {nf_b.dtype}{nf_b.shape}')
+    nf_changed = [tuple(int(i) for i in idx) for idx in np.argwhere(nf_a != nf_b)]
+    if len(nf_changed) != 1:
+        raise WitnessError(f'{site}: {label} _b2_root_inputs.numeric_features must change at exactly one cell, got {nf_changed!r}')
+    from pokezero import showdown as sd
+    exp_col = int(sd.v4_numeric_index(sd.NUMERIC_SLEEP_TURNS))
+    if nf_changed[0] != (exp_tok, exp_col):
+        raise WitnessError(f'{site}: {label} _b2_root_inputs.numeric_features changed at {nf_changed[0]!r}, '
+                           f'expected targeted sleeper cell {(exp_tok, exp_col)!r}')
+    exp_val_a = np.float32(min(1.0, float(a_pst[tb, tside, tslot]) / 5.0))
+    exp_val_b = np.float32(min(1.0, float(d_pst[tb, tside, tslot]) / 5.0))
+    if not same(nf_a[exp_tok, exp_col], exp_val_a, f'{site}: {label}:april _b2_root_inputs.numeric_features sleep value'):
+        raise WitnessError(f'{site}: {label} _b2_root_inputs.numeric_features april float32 value mismatch '
+                           f'({nf_a[exp_tok, exp_col]!r} vs {exp_val_a!r})')
+    if not same(nf_b[exp_tok, exp_col], exp_val_b, f'{site}: {label}:december _b2_root_inputs.numeric_features sleep value'):
+        raise WitnessError(f'{site}: {label} _b2_root_inputs.numeric_features december float32 value mismatch '
+                           f'({nf_b[exp_tok, exp_col]!r} vs {exp_val_b!r})')
 
 
 def _check_sleep_support_linkage(site, r_label, origins, cons_entries, cons_rets, expected_support):
@@ -3412,6 +3440,166 @@ def _discover(test_ids):
                     out[test.id()] = (wrapper, marker)
                     break
     return out
+
+
+CENSUS_DIFF_CLASSES = ('decision_projection', 'encoded_copy', 'binding_or_schema', 'unrelated')
+
+
+def snapshot_before_mutation(value):
+    """Capture an immutable detached snapshot of any observed structure BEFORE production execution so in-place
+    mutation cannot hide or alter differences in the kept census guard."""
+    import dataclasses, random as _random
+    np = _np()
+    if value is None or type(value) in (bool, int, float, str):
+        return value
+    if isinstance(value, _random.Random):
+        return ('__rng__', value.getstate())
+    if isinstance(value, np.ndarray) or _is_jax_array(value):
+        arr = np.array(np.asarray(value), copy=True)
+        arr.setflags(write=False)
+        return arr
+    if isinstance(value, (dict, MappingProxyType)):
+        return ('__map__', tuple((repr(k) if type(k) is not str else k, snapshot_before_mutation(value[k]))
+                                 for k in sorted(value.keys(), key=repr)))
+    if _is_named_tuple(value):
+        return ('__nt__', type(value).__name__,
+                tuple((f, snapshot_before_mutation(getattr(value, f))) for f in value._fields))
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return ('__dc__', type(value).__name__,
+                tuple((f.name, snapshot_before_mutation(getattr(value, f.name))) for f in dataclasses.fields(value)))
+    if type(value) is list:
+        return ('__list__', tuple(snapshot_before_mutation(x) for x in value))
+    if type(value) is tuple:
+        return ('__tuple__', tuple(snapshot_before_mutation(x) for x in value))
+    return ('__obj__', type(value).__module__, type(value).__name__, repr(value)[:160])
+
+
+def _v4_showdown_column_name(kind, index):
+    """Resolve V4 numeric/categorical column names from pokezero.showdown (never gpu_engine.reference)."""
+    from pokezero import showdown as sd
+    if kind == 'numeric':
+        for name in dir(sd):
+            if name.startswith('NUMERIC_') and type(getattr(sd, name)) is int:
+                try:
+                    if int(sd.v4_numeric_index(getattr(sd, name))) == index:
+                        return name
+                except Exception:
+                    pass
+    elif kind == 'categorical':
+        for name in dir(sd):
+            if name.startswith('CATEGORY_') and getattr(sd, name) == index:
+                return name
+    return f'{kind}_{index}'
+
+
+def diff_structure_snapshots(snap_a, snap_b, path=(), out=None):
+    """Recursively list every differing leaf between two pre-mutation snapshots produced by
+    snapshot_before_mutation, preserving array metadata changes and exact changed coordinates."""
+    np = _np()
+    if out is None:
+        out = []
+    if snap_a is snap_b:
+        return out
+    if type(snap_a) is not type(snap_b):
+        out.append({'path': tuple(path), 'kind': 'type_diff',
+                    'a': f'{type(snap_a).__name__}:{repr(snap_a)[:80]}',
+                    'b': f'{type(snap_b).__name__}:{repr(snap_b)[:80]}'})
+        return out
+    if isinstance(snap_a, np.ndarray):
+        if snap_a.shape != snap_b.shape or snap_a.dtype != snap_b.dtype:
+            out.append({'path': tuple(path), 'kind': 'array_meta_diff',
+                        'a': f'{snap_a.dtype}{snap_a.shape}', 'b': f'{snap_b.dtype}{snap_b.shape}'})
+            return out
+        if snap_a.size == 0:
+            return out
+        coords = [tuple(int(i) for i in idx) for idx in np.argwhere(snap_a != snap_b)]
+        if coords:
+            rec = {'path': tuple(path), 'kind': 'array_diff', 'dtype': str(snap_a.dtype),
+                   'shape': tuple(int(s) for s in snap_a.shape), 'changed_coords': coords}
+            if '_b2_root_inputs' in path and path[-1] == 'numeric_features':
+                rec['columns'] = {c: _v4_showdown_column_name('numeric', c[-1]) for c in coords[:16]}
+            out.append(rec)
+        return out
+    if type(snap_a) is tuple and snap_a and snap_a[0] in ('__map__', '__nt__', '__dc__'):
+        tag = snap_a[0]
+        if tag != snap_b[0] or (tag != '__map__' and snap_a[1] != snap_b[1]):
+            out.append({'path': tuple(path), 'kind': 'type_diff', 'a': repr(snap_a[:2]), 'b': repr(snap_b[:2])})
+            return out
+        ma = dict(snap_a[-1])
+        mb = dict(snap_b[-1])
+        ka, kb = set(ma), set(mb)
+        if ka != kb:
+            out.append({'path': tuple(path), 'kind': 'keys_diff',
+                        'only_a': sorted(ka - kb), 'only_b': sorted(kb - ka)})
+        for k in sorted(ka & kb):
+            diff_structure_snapshots(ma[k], mb[k], path + (k,), out)
+        return out
+    if type(snap_a) is tuple and snap_a and snap_a[0] in ('__list__', '__tuple__'):
+        if snap_a[0] != snap_b[0]:
+            out.append({'path': tuple(path), 'kind': 'type_diff', 'a': snap_a[0], 'b': snap_b[0]})
+            return out
+        sa, sb = snap_a[1], snap_b[1]
+        if len(sa) != len(sb):
+            out.append({'path': tuple(path), 'kind': 'seq_len_diff', 'len_a': len(sa), 'len_b': len(sb)})
+            return out
+        for i, (va, vb) in enumerate(zip(sa, sb)):
+            diff_structure_snapshots(va, vb, path + (i,), out)
+        return out
+    if type(snap_a) is tuple and snap_a and snap_a[0] in ('__rng__', '__obj__'):
+        if snap_a != snap_b:
+            out.append({'path': tuple(path), 'kind': 'object_diff', 'a': repr(snap_a)[:120], 'b': repr(snap_b)[:120]})
+        return out
+    if type(snap_a) in (bool, int, float, str) and not same(snap_a, snap_b, f'census:{path!r}'):
+        out.append({'path': tuple(path), 'kind': 'scalar_diff', 'a': repr(snap_a), 'b': repr(snap_b)})
+    return out
+
+
+def check_difference_census(expected_sites, observed_census, admitted_specs):
+    """Kept census guard: fail by name on missing/extra sites, worker errors, missing separate output/accumulator
+    sections, unexpected input differences, 'unrelated' entries, changed array metadata, unapproved coordinates
+    within admitted leaves, or nonsemantic raw spelling without identical checked projection."""
+    exp_set = set(expected_sites)
+    obs_set = set(observed_census)
+    missing = sorted(exp_set - obs_set)
+    if missing:
+        raise WitnessError(f'census guard: missing sites {missing}')
+    extra = sorted(obs_set - exp_set)
+    if extra:
+        raise WitnessError(f'census guard: unexpected sites {extra}')
+    for site in sorted(exp_set):
+        entry = observed_census[site]
+        if not isinstance(entry, dict):
+            raise WitnessError(f'census guard: {site} entry must be a dict')
+        if 'error_rc' in entry or entry.get('error'):
+            raise WitnessError(f'census guard: worker error on {site}: {entry.get("error") or entry.get("error_rc")}')
+        for section in ('input_diffs', 'output_diffs', 'accumulator_diffs'):
+            if section not in entry or not isinstance(entry[section], list):
+                raise WitnessError(f'census guard: {site} must classify {section} separately as a list')
+        admitted = admitted_specs.get(site)
+        if not isinstance(admitted, dict):
+            raise WitnessError(f'census guard: no admitted_specs entry for {site}')
+        for diff in entry['input_diffs']:
+            path = tuple(diff['path'])
+            if path not in admitted:
+                raise WitnessError(f'census guard: {site} unexpected differing leaf {path!r} ({diff.get("kind")})')
+            rule = admitted[path]
+            dclass = rule.get('class')
+            if dclass not in CENSUS_DIFF_CLASSES or dclass == 'unrelated':
+                raise WitnessError(f'census guard: {site} leaf {path!r} has disallowed class {dclass!r}')
+            if diff.get('kind') == 'array_meta_diff':
+                raise WitnessError(f'census guard: {site} leaf {path!r} changed array metadata ({diff.get("a")} vs {diff.get("b")})')
+            if dclass == 'binding_or_schema' and rule.get('requires_zero_projected_diffs'):
+                if entry.get('projected_view_diffs'):
+                    raise WitnessError(f'census guard: {site} nonsemantic raw leaf {path!r} requires identical checked projection')
+            if diff.get('kind') == 'array_diff':
+                coords = [tuple(c) for c in diff.get('changed_coords', ())]
+                if 'approved_coords' in rule:
+                    approved = {tuple(c) for c in rule['approved_coords']}
+                    bad = [c for c in coords if c not in approved]
+                    if bad:
+                        raise WitnessError(f'census guard: {site} leaf {path!r} has unapproved coordinates {bad!r} (approved {sorted(approved)!r})')
+                if 'max_changed_coords' in rule and len(coords) > rule['max_changed_coords']:
+                    raise WitnessError(f'census guard: {site} leaf {path!r} changed {len(coords)} coords, max {rule["max_changed_coords"]}')
 
 
 def registered_witnesses(test_ids):

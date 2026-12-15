@@ -978,6 +978,7 @@ WIRE_ROUTE_ROWS = {
             ('detached', 'view', 'mon_features', 'sleep_skipped_turns'),
             ('detached', 'view', 'own_mon_features', 'sleep_turns'),
             ('detached', 'view', 'own_mon_features', 'sleep_skipped_turns'),
+            ('detached', 'view', '_b2_root_inputs', 'numeric_features'),
         ),
         'binding_paths': (),
         'optional_absent_paths': (),
