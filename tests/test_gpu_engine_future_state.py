@@ -4,6 +4,7 @@ from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
+from unittest import mock
 
 from gpu_engine import future_state as f
 
@@ -90,6 +91,19 @@ class FakeState(SimpleNamespace):
 
 FAKE = SimpleNamespace(State=FakeState, Side=SimpleNamespace, Pokemon=SimpleNamespace,
     Move=SimpleNamespace, SideConditions=SimpleNamespace, VolatileStatusDurations=SimpleNamespace)
+
+
+def _raw_with_mon_rest(raw, side_index, slot, status, rest_turns, sleep_turns, refund):
+    parts = raw.split("/")
+    fields = parts[side_index].split("=")
+    mon = fields[slot].split(",")
+    mon[18:21] = [status, str(rest_turns), str(sleep_turns)]
+    mon = [item for item in mon if not item.startswith("refund:")]
+    if refund:
+        mon.append(f"refund:{refund}")
+    fields[slot] = ",".join(mon)
+    parts[side_index] = "=".join(fields)
+    return "/".join(parts)
 
 
 class FutureStateTests(unittest.TestCase):
@@ -474,6 +488,119 @@ class FutureStateTests(unittest.TestCase):
         data["pp"][0][0][0] -= 1
         out = f.native_actions_from_jax(data, None, (0, 0), native)
         self.assertIn("ACTION_ROOT_BINDING_CHANGED", {g.code for g in out.gaps})
+
+    def test_benched_malformed_rest_2_0_4_refused_with_invalid_native_rest_sleep_state(self):
+        for side_index, side_name in enumerate(f.SIDE_NAMES):
+            for active_slot, bench_slot in ((0, 1), (1, 0)):
+                data, meta = fixture()
+                data["active"][side_index] = active_slot
+                native = self.construct(data, meta)
+                raw = _raw_with_mon_rest(native.raw_native, side_index, bench_slot, "SLEEP", 2, 0, 4)
+                for boundary in ("ordinary", "suspended", "coupled-output"):
+                    with self.subTest(side=side_name, active=active_slot, bench=bench_slot, boundary=boundary):
+                        out = f._canonical_native_future(raw, native.certificate, boundary=boundary)
+                        self.assertIsInstance(out, f.Refused)
+                        self.assertIn("INVALID_NATIVE_REST_SLEEP_STATE", {g.code for g in out.gaps})
+                        self.assertIn(f"{side_name}.pokemon[{bench_slot}].rest_turns", {g.field for g in out.gaps})
+                        self.assertEqual(out.raw_native, raw)
+
+    def test_benched_malformed_rest_turns_4_with_positive_refund_refused(self):
+        for side_index, side_name in enumerate(f.SIDE_NAMES):
+            native = self.construct()
+            for refund in (0, 1, 2, 3, 4):
+                with self.subTest(side=side_name, refund=refund):
+                    raw = _raw_with_mon_rest(native.raw_native, side_index, 1, "SLEEP", 4, 0, refund)
+                    out = f.canonical_native_future(raw, native.certificate)
+                    self.assertIsInstance(out, f.Refused)
+                    self.assertIn("INVALID_NATIVE_REST_SLEEP_STATE", {g.code for g in out.gaps})
+                    self.assertIn(f"{side_name}.pokemon[1].rest_turns", {g.field for g in out.gaps})
+                    self.assertEqual(out.raw_native, raw)
+
+    def test_benched_valid_rest_2_0_1_canonicalises_to_3_0_0_and_preserves_raw(self):
+        for side_index, side_name in enumerate(f.SIDE_NAMES):
+            for active_slot, bench_slot in ((0, 1), (1, 0)):
+                data, meta = fixture()
+                data["active"][side_index] = active_slot
+                native = self.construct(data, meta)
+                raw = _raw_with_mon_rest(native.raw_native, side_index, bench_slot, "SLEEP", 2, 0, 1)
+                prefix = f"{side_name}.pokemon[{bench_slot}]"
+                with self.subTest(side=side_name, active=active_slot, bench=bench_slot):
+                    out = f.canonical_native_future(raw, native.certificate)
+                    self.assertIsInstance(out, f.CanonicalFuture, getattr(out, "gaps", ()))
+                    key = dict(out.key)
+                    self.assertEqual(key[f"{prefix}.status"], "sleep")
+                    self.assertEqual(key[f"{prefix}.rest_turns"], 3)
+                    self.assertEqual(key[f"{prefix}.sleep_turns"], 0)
+                    self.assertEqual(key[f"{prefix}.rest_sleep_pending_refund"], 0)
+                    self.assertEqual(out.raw_native, raw)
+                    self.assertIn(",SLEEP,2,0,", raw)
+                    self.assertIn(",refund:1", raw)
+                with mock.patch.object(f, "_engine_refunds_sleep_at_departure", return_value=False):
+                    april = f.canonical_native_future(raw, native.certificate)
+                    self.assertIsInstance(april, f.CanonicalFuture, getattr(april, "gaps", ()))
+                    april_key = dict(april.key)
+                    self.assertEqual(april_key[f"{prefix}.rest_turns"], 2)
+                    self.assertEqual(april_key[f"{prefix}.sleep_turns"], 0)
+                    self.assertEqual(april_key[f"{prefix}.rest_sleep_pending_refund"], 1)
+                    for bad_rest, bad_refund in ((2, 4), (4, 1)):
+                        bad_raw = _raw_with_mon_rest(native.raw_native, side_index, bench_slot, "SLEEP", bad_rest, 0, bad_refund)
+                        bad_out = f.canonical_native_future(bad_raw, native.certificate)
+                        self.assertIsInstance(bad_out, f.Refused)
+                        self.assertIn("INVALID_NATIVE_REST_SLEEP_STATE", {g.code for g in bad_out.gaps})
+
+    def test_benched_and_active_rest_validation_boundaries(self):
+        native = self.construct()
+        for rest, elapsed, refund in ((2, 0, -1), (2, 1, 1), (2, -1, 1), (3, 1, 0)):
+            with self.subTest(malformed_rest=(rest, elapsed, refund)):
+                raw = _raw_with_mon_rest(native.raw_native, 0, 1, "SLEEP", rest, elapsed, refund)
+                out = f.canonical_native_future(raw, native.certificate)
+                self.assertIsInstance(out, f.Refused)
+                self.assertIn("INVALID_NATIVE_REST_SLEEP_STATE", {g.code for g in out.gaps})
+                self.assertEqual(out.raw_native, raw)
+        for status, rest, elapsed, refund, expected_codes in (
+            ("SLEEP", 0, 0, 1, {"NATIVE_LIVE_FUTURE_FIELD", "SLEEP_ORIGIN_AND_LATENT_DURATION"}),
+            ("SLEEP", -1, 0, 1, {"NATIVE_LIVE_FUTURE_FIELD", "SLEEP_ORIGIN_AND_LATENT_DURATION"}),
+            ("NONE", 2, 0, 1, {"NATIVE_LIVE_FUTURE_FIELD"}),
+        ):
+            with self.subTest(non_rest=(status, rest, elapsed, refund)):
+                raw = _raw_with_mon_rest(native.raw_native, 0, 1, status, rest, elapsed, refund)
+                out = f.canonical_native_future(raw, native.certificate)
+                self.assertIsInstance(out, f.Refused)
+                self.assertTrue(expected_codes <= {g.code for g in out.gaps})
+                self.assertEqual(out.raw_native, raw)
+        for rest, refund, expected_rest, expected_refund in (
+            (1, 1, 2, 0),
+            (1, 2, 3, 0),
+            (2, 1, 3, 0),
+            (2, 2, 3, 0),
+            (3, 1, 3, 0),
+            (1, 3, 3, 0),
+            (2, 0, 2, 0),
+        ):
+            with self.subTest(valid_bench=(rest, refund)):
+                raw = _raw_with_mon_rest(native.raw_native, 0, 1, "SLEEP", rest, 0, refund)
+                out = f.canonical_native_future(raw, native.certificate)
+                self.assertIsInstance(out, f.CanonicalFuture, getattr(out, "gaps", ()))
+                key = dict(out.key)
+                self.assertEqual(
+                    (key["side_one.pokemon[1].rest_turns"], key["side_one.pokemon[1].sleep_turns"],
+                     key["side_one.pokemon[1].rest_sleep_pending_refund"]),
+                    (expected_rest, 0, expected_refund),
+                )
+        active_raw = _raw_with_mon_rest(native.raw_native, 0, 0, "SLEEP", 2, 0, 1)
+        active_out = f.canonical_native_future(active_raw, native.certificate)
+        self.assertIsInstance(active_out, f.CanonicalFuture, getattr(active_out, "gaps", ()))
+        active_key = dict(active_out.key)
+        self.assertEqual(
+            (active_key["side_one.pokemon[0].rest_turns"], active_key["side_one.pokemon[0].sleep_turns"],
+             active_key["side_one.pokemon[0].rest_sleep_pending_refund"]),
+            (2, 0, 1),
+        )
+        for rest, refund in ((2, 4), (4, 1)):
+            bad_active = _raw_with_mon_rest(native.raw_native, 0, 0, "SLEEP", rest, 0, refund)
+            out = f.canonical_native_future(bad_active, native.certificate)
+            self.assertIsInstance(out, f.Refused)
+            self.assertIn("INVALID_NATIVE_REST_SLEEP_STATE", {g.code for g in out.gaps})
 
 
 if __name__ == "__main__":

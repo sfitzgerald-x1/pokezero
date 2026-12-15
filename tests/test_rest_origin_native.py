@@ -24,6 +24,15 @@ class BenchRestRefundCanonicalTests(unittest.TestCase):
             given=mon();f._fold_bench_rest_refund(given)
             self.assertEqual((given['rest_turns'],given['rest_sleep_pending_refund']),(1,2))
 
+    def test_fold_bench_rest_refund_does_not_mutate_malformed_triples(self):
+        from gpu_engine import future_state as f
+        for rest,elapsed,refund in ((2,0,4),(4,0,1),(4,0,3),(2,1,1),(2,0,-1)):
+            given=dict(status='sleep',rest_turns=rest,sleep_turns=elapsed,rest_sleep_pending_refund=refund)
+            with self.subTest(triple=(rest,elapsed,refund)):
+                f._fold_bench_rest_refund(given)
+                self.assertEqual((given['rest_turns'],given['sleep_turns'],given['rest_sleep_pending_refund']),
+                                 (rest,elapsed,refund))
+
 
 @unittest.skipUnless(AVAILABLE,'requires isolated JAX and native91 binding')
 class NativeRestOriginTests(unittest.TestCase):
@@ -132,6 +141,49 @@ class NativeRestOriginTests(unittest.TestCase):
             out=self.f.canonical_native_future(n.state.apply_instructions(branch),n.certificate)
             self.assertIsInstance(out,self.f.Refused)
             self.assertIn('NATIVE_LIVE_FUTURE_FIELD',{g.code for g in out.gaps})
+
+    def test_benched_native_malformed_rest_refused_before_folding_and_valid_control_folds(self):
+        n=self.construct(self.h.live())
+        def patch_bench(side,status,remaining,elapsed,refund):
+            parts=n.state.to_string().split('/');fields=parts[side].split('=');mon=fields[1].split(',')
+            mon[18:21]=[status,str(remaining),str(elapsed)]
+            mon=[x for x in mon if not x.startswith('refund:')]
+            if refund:mon.append('refund:'+str(refund))
+            fields[1]=','.join(mon);parts[side]='='.join(fields)
+            return '/'.join(parts)
+        for side,side_name in enumerate(self.f.SIDE_NAMES):
+            for remaining,elapsed,refund in ((2,0,4),(4,0,1),(4,0,2),(4,0,3),(2,1,1)):
+                raw=patch_bench(side,'SLEEP',remaining,elapsed,refund)
+                for candidate in (raw,self.engine.State.from_string(raw)):
+                    with self.subTest(side=side_name,triple=(remaining,elapsed,refund),kind=type(candidate).__name__):
+                        out=self.f.canonical_native_future(candidate,n.certificate)
+                        self.assertIsInstance(out,self.f.Refused)
+                        self.assertIn('INVALID_NATIVE_REST_SLEEP_STATE',{g.code for g in out.gaps})
+                        self.assertIn(f'{side_name}.pokemon[1].rest_turns',{g.field for g in out.gaps})
+                        self.assertEqual(out.raw_native,raw)
+            for status,remaining,elapsed,refund,code in (
+                ('SLEEP',2,0,-1,'INVALID_NATIVE_REST_SLEEP_STATE'),
+                ('SLEEP',0,0,1,'NATIVE_LIVE_FUTURE_FIELD'),
+                ('SLEEP',-1,0,1,'NATIVE_LIVE_FUTURE_FIELD'),
+                ('NONE',2,0,1,'NATIVE_LIVE_FUTURE_FIELD'),
+            ):
+                raw=patch_bench(side,status,remaining,elapsed,refund)
+                with self.subTest(side=side_name,raw_only=(status,remaining,elapsed,refund)):
+                    out=self.f.canonical_native_future(raw,n.certificate)
+                    self.assertIsInstance(out,self.f.Refused)
+                    self.assertIn(code,{g.code for g in out.gaps})
+                    self.assertEqual(out.raw_native,raw)
+            valid_raw=patch_bench(side,'SLEEP',2,0,1)
+            for candidate in (valid_raw,self.engine.State.from_string(valid_raw)):
+                with self.subTest(side=side_name,control=(2,0,1),kind=type(candidate).__name__):
+                    out=self.f.canonical_native_future(candidate,n.certificate)
+                    self.assertIsInstance(out,self.f.CanonicalFuture,getattr(out,'gaps',()))
+                    key=dict(out.key)
+                    self.assertEqual(key[f'{side_name}.pokemon[1].status'],'sleep')
+                    self.assertEqual(key[f'{side_name}.pokemon[1].rest_turns'],3)
+                    self.assertEqual(key[f'{side_name}.pokemon[1].sleep_turns'],0)
+                    self.assertEqual(key[f'{side_name}.pokemon[1].rest_sleep_pending_refund'],0)
+                    self.assertEqual(out.raw_native,valid_raw)
 
     @unittest.skipUnless(importlib.util.find_spec('pokezero_search'),'requires conditioned native binding')
     def test_conditional_execution_guard_still_refuses_rest_sleep(self):
