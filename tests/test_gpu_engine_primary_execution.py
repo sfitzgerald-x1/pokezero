@@ -8,7 +8,7 @@ import subprocess
 import unittest
 
 NODE = os.environ.get('NODE') or shutil.which('node')
-SHOWDOWN = os.environ.get('POKEZERO_SHOWDOWN_ROOT')
+from _showdown_root import engine_showdown_root_str
 
 
 def specifications():
@@ -53,7 +53,7 @@ def specifications():
     return cases
 
 
-@unittest.skipUnless(importlib.util.find_spec('jax') and NODE and SHOWDOWN,
+@unittest.skipUnless(importlib.util.find_spec('jax') and NODE,
                      'requires JAX, Node and pinned Gen3 Showdown')
 class PrimaryExecutionTests(unittest.TestCase):
     def test_actual_primary_execution_and_accuracy_boundaries(self):
@@ -66,7 +66,7 @@ class PrimaryExecutionTests(unittest.TestCase):
                  'willowisp', 'sleeppowder', 'rest', 'recover', 'softboiled', 'calmmind',
                  'swordsdance', 'bulkup', 'agility', 'dragondance', 'spikes', 'growl']
         payload = {'names': names[1:], 'cases': cases}
-        proc = subprocess.run([NODE, str(Path(__file__).with_name('gpu_primary_execution_oracle.cjs')), SHOWDOWN],
+        proc = subprocess.run([NODE, str(Path(__file__).with_name('gpu_primary_execution_oracle.cjs')), engine_showdown_root_str()],
                               input=json.dumps(payload), text=True, capture_output=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         oracle = json.loads(proc.stdout)

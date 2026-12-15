@@ -34,11 +34,18 @@ from pokezero.belief import PublicBattleBeliefEngine
 from pokezero.showdown import parse_showdown_replay
 
 
-def _uses(lines, slot, species, move):
+APRIL = "f76228a1354b5d0f307ca2d16101294ad3a2308b"
+DECEMBER = "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7"
+
+
+def _uses(lines, slot, species, move, *, simulator_revision=DECEMBER):
+    # The ledger replays the rules of the simulator that wrote `lines`. These Showdown lines are the
+    # December simulator's unless a test says otherwise; Sleep Talk's Pressure charge differs.
     engine = PublicBattleBeliefEngine.from_events(
         parse_showdown_replay(
             lines, battle_id="battle-gen3randombattle-pressure"
-        ).public_events
+        ).public_events,
+        simulator_revision=simulator_revision,
     )
     for mon in engine.snapshot().side(slot):
         if mon.species.lower().startswith(species.lower()):
@@ -105,6 +112,57 @@ class PressureTargetingTest(unittest.TestCase):
         ]
         self.assertEqual(_uses(lines, "p2", "Snorlax", "toxic"), 1)
 
+    def test_sleep_talk_calling_foe_targeted_move_charges_extra_pp_to_sleep_talk(self) -> None:
+        lines = [
+            *OPENING,
+            "|cant|p2a: Snorlax|slp",
+            "|move|p2a: Snorlax|Sleep Talk|p2a: Snorlax",
+            "|move|p2a: Snorlax|Body Slam|p1a: Zapdos|[from] move: Sleep Talk",
+            "|turn|1",
+        ]
+        self.assertEqual(_uses(lines, "p2", "Snorlax", "sleeptalk"), 2)
+        self.assertEqual(_uses(lines, "p2", "Snorlax", "bodyslam"), 0)
+        # The April simulator charges Sleep Talk nothing extra.
+        self.assertEqual(_uses(lines, "p2", "Snorlax", "sleeptalk", simulator_revision=APRIL), 1)
+
+    def test_sleep_talk_calling_blanked_foe_status_move_charges_extra_pp_to_sleep_talk(self) -> None:
+        lines = [
+            *OPENING,
+            "|cant|p2a: Snorlax|slp",
+            "|move|p2a: Snorlax|Sleep Talk|p2a: Snorlax",
+            "|move|p2a: Snorlax|Toxic||[from] move: Sleep Talk|[still]",
+            "|turn|1",
+        ]
+        self.assertEqual(_uses(lines, "p2", "Snorlax", "sleeptalk"), 2)
+        self.assertEqual(_uses(lines, "p2", "Snorlax", "toxic"), 0)
+        self.assertEqual(_uses(lines, "p2", "Snorlax", "sleeptalk", simulator_revision=APRIL), 1)
+
+    def test_sleep_talk_calling_self_targeted_move_into_pressure_charges_single_pp(self) -> None:
+        for called in ("Rest", "Curse"):
+            with self.subTest(called=called):
+                lines = [
+                    *OPENING,
+                    "|cant|p2a: Snorlax|slp",
+                    "|move|p2a: Snorlax|Sleep Talk|p2a: Snorlax",
+                    f"|move|p2a: Snorlax|{called}|p2a: Snorlax|[from] move: Sleep Talk",
+                    "|turn|1",
+                ]
+                self.assertEqual(_uses(lines, "p2", "Snorlax", "sleeptalk"), 1)
+                self.assertEqual(_uses(lines, "p2", "Snorlax", called.lower()), 0)
+
+    def test_sleep_talk_calling_foe_move_into_non_pressure_charges_single_pp(self) -> None:
+        lines = [
+            "|start",
+            "|switch|p1a: Blissey|Blissey, L75, F|100/100",
+            "|switch|p2a: Snorlax|Snorlax, L79, M|100/100",
+            "|cant|p2a: Snorlax|slp",
+            "|move|p2a: Snorlax|Sleep Talk|p2a: Snorlax",
+            "|move|p2a: Snorlax|Body Slam|p1a: Blissey|[from] move: Sleep Talk",
+            "|turn|1",
+        ]
+        self.assertEqual(_uses(lines, "p2", "Snorlax", "sleeptalk"), 1)
+        self.assertEqual(_uses(lines, "p2", "Snorlax", "bodyslam"), 0)
+
 
 class TransformedPressureTest(unittest.TestCase):
     """Transform copies the target's ABILITY, so the transformer pressures for real.
@@ -134,7 +192,8 @@ class TransformedPressureTest(unittest.TestCase):
         engine = PublicBattleBeliefEngine.from_events(
             parse_showdown_replay(
                 self.LINES, battle_id="battle-gen3randombattle-pressure"
-            ).public_events
+            ).public_events,
+            simulator_revision=DECEMBER,
         )
         ditto = next(m for m in engine.snapshot().side("p1") if m.species.startswith("Ditto"))
         self.assertNotEqual((ditto.revealed_ability or "").lower(), "pressure")
@@ -228,11 +287,19 @@ class NeverPressuredSetMatchesThePoolTest(unittest.TestCase):
         self.assertEqual(unresolved, [], "pool moves with no resolvable target")
 
         derived = {m for m in pool if effective_target(m) in ("self", "allyTeam")} | {"curse"}
+        # The silent-loss direction: every never-pressured move the pool implies must be in the hardcoded set.
         self.assertEqual(
-            derived,
-            set(_NEVER_PRESSURED_POOL_MOVES),
-            "the pool no longer implies the hardcoded never-pressured set; a move added to it "
-            "loses its Pressure double SILENTLY",
+            derived - set(_NEVER_PRESSURED_POOL_MOVES),
+            set(),
+            "the pool implies a never-pressured move the hardcoded set lacks; it would lose its Pressure double SILENTLY",
+        )
+        # The set may keep moves of another pool (the April and December random-battle pools differ: Tail Glow is in
+        # the April pool only), but never one that some move layer targets at a foe.
+        extra = set(_NEVER_PRESSURED_POOL_MOVES) - derived - {"curse"}
+        self.assertEqual(
+            sorted(m for m in extra if effective_target(m) not in ("self", "allyTeam")),
+            [],
+            "a hardcoded never-pressured move outside this pool is not self- or allyTeam-targeted here",
         )
 
     def test_every_pool_curse_carrier_is_still_non_ghost(self) -> None:

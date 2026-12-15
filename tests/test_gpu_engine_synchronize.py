@@ -8,7 +8,7 @@ import subprocess
 import unittest
 
 NODE=os.environ.get('NODE') or shutil.which('node')
-SHOWDOWN=os.environ.get('POKEZERO_SHOWDOWN_ROOT')
+from _showdown_root import engine_showdown_root_str
 
 @unittest.skipUnless(importlib.util.find_spec('jax'), 'requires isolated JAX')
 class SynchronizeTests(unittest.TestCase):
@@ -153,10 +153,10 @@ class SynchronizeTests(unittest.TestCase):
             self.assertTrue(bool(j.array_equal(a[:2],b)))
         for a,b in zip(s,eager.state):self.assertTrue(bool(j.array_equal(a[2:],b[2:])))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,'requires pinned Showdown and Node')
+    @unittest.skipUnless(NODE,'requires pinned Showdown and Node')
     def test_pinned_gen3_status_events_and_lum_order(self):
         p=subprocess.run([NODE,str(Path(__file__).with_name('gpu_synchronize_oracle.cjs')),
-            str(Path(SHOWDOWN).resolve())],capture_output=True,text=True)
+            engine_showdown_root_str()],capture_output=True,text=True)
         self.assertEqual(p.returncode,0,p.stderr);result=json.loads(p.stdout)
         self.assertEqual(result['catalog']['thunderboltChance'],10)
         frozen=json.loads((Path(__file__).parent/'data/gpu_synchronize_catalog.json').read_text())

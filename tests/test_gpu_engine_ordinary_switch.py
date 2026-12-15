@@ -6,15 +6,15 @@ import shutil
 import subprocess
 import unittest
 
+from _showdown_root import engine_showdown_root_str
 NODE=os.environ.get('NODE') or shutil.which('node')
-SHOWDOWN=os.environ.get('POKEZERO_SHOWDOWN_ROOT')
 
 
 class OrdinarySwitchSourceTests(unittest.TestCase):
-    @unittest.skipUnless(NODE and SHOWDOWN,'requires pinned Showdown')
+    @unittest.skipUnless(NODE,'requires Node')
     def test_catalog_and_flash_fire_gates_match_pinned_showdown(self):
         catalog=json.loads((Path(__file__).parent/'data/gpu_ordinary_switch_catalog.json').read_text())
-        result=subprocess.run([NODE,str(Path(__file__).with_name('gpu_ordinary_switch_oracle.cjs')),SHOWDOWN],
+        result=subprocess.run([NODE,str(Path(__file__).with_name('gpu_ordinary_switch_oracle.cjs')),engine_showdown_root_str()],
             text=True,capture_output=True)
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(json.loads(result.stdout),catalog)

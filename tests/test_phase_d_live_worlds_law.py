@@ -20,6 +20,7 @@ import unittest
 import numpy as np
 
 from _showdown_root import requires_showdown, showdown_root_str
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 FIXTURES = Path(__file__).parent / 'fixtures' / 'set_posterior'
 
@@ -83,7 +84,7 @@ class RealFixtureSeedTests(unittest.TestCase):
                     labels |= {'item:' + normalize_id(v.item), 'belief:possible_item:' + normalize_id(v.item)}
         masks = dict(CHAMPION_CONTRACT['feature_masks'], self_moves=False, set_posterior_law=3)
         cls.catalog = E.compile_encoder(public_belief.compile_source(cls.source), cls.dex, CategoryVocabulary(tuple(sorted(labels))),
-                                        checkpoint_sha256=CHAMPION_CONTRACT['checkpoint_sha256'], feature_masks=masks)
+                                        checkpoint_sha256=CHAMPION_CONTRACT['checkpoint_sha256'], feature_masks=masks, simulator_revision=ENGINE_MECHANICS_REVISION)
         # The seed maps names through the vocabulary the carry uses; here B2's own (from_b2 maps B2 ids to it by name).
         c = cls.catalog
         cls.vocab = dict(species=list(c.species.names), items=list(c.items.names), moves=list(c.moves.names))
@@ -231,7 +232,7 @@ class AuthoredFromB2Tests(unittest.TestCase):
                      stats_block=True, tier2_investment=True, tier2_residuals=True, transition_token_budget=0)
         compile_catalog = lambda law:v4_encoder.compile_encoder(public_belief.compile_source(original), dex,
             CategoryVocabulary(tuple(sorted(labels))), checkpoint_sha256='a' * 64,
-            feature_masks=masks if law is None else dict(masks, set_posterior_law=law))
+            feature_masks=masks if law is None else dict(masks, set_posterior_law=law), simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.off, cls.on = compile_catalog(None), compile_catalog(3)
         device_set_posterior.register_source(original)
         cls.prior = {canonical(u.species): (Fraction(1, 4), Fraction(3, 4)) for u in original.universes.values()}

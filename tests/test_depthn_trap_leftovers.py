@@ -8,6 +8,7 @@ import numpy as np
 from gpu_engine import phase_d_protocol_world as protocol
 from gpu_engine.state import ROOTED
 from tests.test_depthn_trap_walls import host_world
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 def switches(world,side):
@@ -155,7 +156,7 @@ class IngrainConstructionTests(unittest.TestCase):
                     hp_percent=np.full((1,6),100),revealed_moves=np.zeros((1,6,4),np.int32),move_pp_used=np.zeros((1,6,4),np.int32),
                     mon_features=dict(toxic_stage=np.zeros((1,6),np.int32),stall_counter=np.zeros((1,6),np.int32),meanlook_trap=np.zeros((1,6),np.int32)))
                 detached=Root(address,own_fields,view,carry,'same')
-                context=NS(public_materialization_state=NS(self_request=packet,belief_engine=NS(set_source=NS(metadata=source))))
+                context=NS(public_materialization_state=NS(self_request=packet,belief_engine=NS(set_source=NS(metadata=source),simulator_revision=ENGINE_MECHANICS_REVISION)))
                 public=PublicRoot(address,hashlib.sha256(''.join(x+'\n' for x in lines).encode()).hexdigest(),context,payload,())
                 inputs=protocol.ProtocolInputs(detached,lines,NS(source=source,dex=dex),meta,object())
                 seen=[]

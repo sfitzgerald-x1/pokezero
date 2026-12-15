@@ -3668,5 +3668,237 @@ class LocalShowdownIntegrationTest(unittest.TestCase):
         return result.terminal.winner, tuple(step.action_index for step in result.trajectory.steps[:24])
 
 
+class LocalShowdownSimulatorRevisionTest(unittest.TestCase):
+    """The env's belief ledger is bound to the revision of the simulator checkout it drives."""
+
+    def _env(self, revision):
+        config = LocalShowdownConfig(showdown_root="/data/showdown-checkout", set_belief_source=False)
+        with mock.patch.object(
+            local_showdown_module, "checkout_simulator_revision", return_value=revision
+        ) as read_revision:
+            env = LocalShowdownEnv(config)
+        read_revision.assert_called_once_with(config.resolved_showdown_root())
+        return env
+
+    @staticmethod
+    def _feed(engine, lines):
+        from test_belief import _events
+
+        for event in _events(lines):
+            engine.ingest_event(event)
+
+    def test_constructed_ledger_replays_the_checkout_revision(self) -> None:
+        from test_belief import SLEEP_TALK_INTO_PRESSURE, SLEEP_TALK_USES, _sleep_talk_uses
+
+        for revision, uses in SLEEP_TALK_USES:
+            with self.subTest(revision=revision):
+                env = self._env(revision)
+                self.assertEqual(env._belief_engine.simulator_revision, revision)
+                self._feed(env._belief_engine, SLEEP_TALK_INTO_PRESSURE)
+                self.assertEqual(_sleep_talk_uses(env._belief_engine), uses)
+
+    def test_reset_ledger_replays_the_checkout_revision(self) -> None:
+        from test_belief import SLEEP_TALK_INTO_PRESSURE, SLEEP_TALK_USES, _sleep_talk_uses
+
+        for revision, uses in SLEEP_TALK_USES:
+            with self.subTest(revision=revision):
+                env = self._env(revision)
+                before = env._belief_engine
+                with mock.patch.object(env, "_validate_runtime"), mock.patch.object(
+                    env, "_start_bridge"
+                ), mock.patch.object(env, "_bridge_request_boundary"):
+                    env._reset(seed=1, start_override=None)
+                self.assertIsNot(env._belief_engine, before)
+                self.assertEqual(env._belief_engine.simulator_revision, revision)
+                self._feed(env._belief_engine, SLEEP_TALK_INTO_PRESSURE)
+                self.assertEqual(_sleep_talk_uses(env._belief_engine), uses)
+
+    def test_self_move_states_replay_the_checkout_revision(self) -> None:
+        # Own PP: Sleep Talk's called Body Slam into the Pressure foe, then dragged out (tests/test_own_moves.py).
+        from test_own_moves import APRIL, DECEMBER, MAX, _sleep_talk_then, line, request
+
+        lines = _sleep_talk_then('|move|p1a: Snorlax|Body Slam|p2a: Absol|[from]Sleep Talk',
+                                 '|move|p2a: Absol|Roar|p1a: Snorlax', '|drag|p1a: Gengar|Gengar, L80|300/300', '|turn|3')
+        current = request('Gengar', rqid=3)
+        dex = SimpleNamespace(move_info=lambda key: SimpleNamespace(max_pp=MAX[key]))
+        for revision, sleep_talk in ((APRIL, 15), (DECEMBER, 14)):
+            with self.subTest(revision=revision):
+                env = self._env(revision)
+                self.assertEqual(env._simulator_revision, revision)
+                env._lines = [*lines, line(current)]
+                env._latest_requests = {"p1": current}
+                with mock.patch.object(local_showdown_module, "load_showdown_dex_cached", return_value=dex):
+                    rows = {row.ident: row for row in env.self_move_states("p1")}
+                self.assertEqual(rows["snorlax"].reason, "")
+                self.assertIsNotNone(rows["snorlax"].pp)
+                self.assertEqual(dict(zip(rows["snorlax"].moves, rows["snorlax"].pp))["sleeptalk"], sleep_talk)
+
+    def test_unregistered_checkout_revision_refuses(self) -> None:
+        from pokezero.belief import SimulatorRevisionError
+
+        with self.assertRaises(SimulatorRevisionError):
+            self._env("0" * 40)
+
+    def test_unreadable_checkout_revision_refuses_at_the_dependent_event(self) -> None:
+        from test_belief import SLEEP_TALK_INTO_PRESSURE
+
+        env = self._env(None)
+        self.assertIsNone(env._belief_engine.simulator_revision)
+        with self.assertRaisesRegex(ValueError, "simulator_revision"):
+            self._feed(env._belief_engine, SLEEP_TALK_INTO_PRESSURE)
+
+    def test_checkout_revision_reader_never_guesses(self) -> None:
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as empty:
+            self.assertIsNone(local_showdown_module.checkout_simulator_revision(empty))
+
+
+class CheckoutSimulatorRevisionAgreementTest(unittest.TestCase):
+    def test_reader_agrees_with_git_on_this_repository(self) -> None:
+        import subprocess
+
+        repo = Path(__file__).resolve().parents[1]
+        try:
+            completed = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True,
+                                       text=True, timeout=60, check=False)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            self.skipTest(f"git unavailable: {error!r}")
+        if completed.returncode != 0:
+            self.skipTest("not a git checkout")
+        self.assertEqual(local_showdown_module.checkout_simulator_revision(repo), completed.stdout.strip())
+
+
+class CheckoutSimulatorRevisionReaderTest(unittest.TestCase):
+    """The checkout's revision is read from git metadata with the standard library, never a process,
+    and every unexpected shape gives None (the ledger then refuses where revisions differ)."""
+
+    SHA = "f76228a1354b5d0f307ca2d16101294ad3a2308b"
+    OTHER = "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7"
+
+    def setUp(self) -> None:
+        from tempfile import TemporaryDirectory
+
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name)
+        # No process may be started while reading: patch both entry points to fail loudly.
+        for name in ("run", "Popen", "check_output"):
+            patcher = mock.patch.object(
+                local_showdown_module.subprocess, name, side_effect=AssertionError("no process may be started")
+            )
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _write(self, path: Path, text: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="ascii")
+
+    def _repo(self, head: str, *, name: str = "checkout") -> Path:
+        root = self.tmp / name
+        self._write(root / ".git" / "HEAD", head)
+        return root
+
+    def read(self, root) -> object:
+        return local_showdown_module.checkout_simulator_revision(root)
+
+    def test_detached_head(self) -> None:
+        self.assertEqual(self.read(self._repo(self.SHA + "\n")), self.SHA)
+
+    def test_symbolic_ref_to_a_loose_ref(self) -> None:
+        root = self._repo("ref: refs/heads/main\n")
+        self._write(root / ".git" / "refs" / "heads" / "main", self.SHA + "\n")
+        self.assertEqual(self.read(root), self.SHA)
+
+    def test_symbolic_ref_through_packed_refs(self) -> None:
+        root = self._repo("ref: refs/heads/main\n")
+        self._write(root / ".git" / "packed-refs",
+                    "# pack-refs with: peeled fully-peeled sorted \n"
+                    f"{self.OTHER} refs/heads/other\n{self.SHA} refs/heads/main\n^{self.OTHER}\n")
+        self.assertEqual(self.read(root), self.SHA)
+
+    def test_a_loose_ref_wins_over_packed_refs(self) -> None:
+        root = self._repo("ref: refs/heads/main\n")
+        self._write(root / ".git" / "refs" / "heads" / "main", self.OTHER + "\n")
+        self._write(root / ".git" / "packed-refs", f"{self.SHA} refs/heads/main\n")
+        self.assertEqual(self.read(root), self.OTHER)
+
+    def test_linked_worktree_gitdir_file_and_commondir(self) -> None:
+        common = self.tmp / "main" / ".git"
+        self._write(common / "refs" / "heads" / "feature", self.SHA + "\n")
+        worktree_git = common / "worktrees" / "wt"
+        self._write(worktree_git / "HEAD", "ref: refs/heads/feature\n")
+        self._write(worktree_git / "commondir", "../..\n")
+        for gitdir in (str(worktree_git), "../main/.git/worktrees/wt"):
+            with self.subTest(gitdir=gitdir):
+                root = self.tmp / "wt"
+                self._write(root / ".git", f"gitdir: {gitdir}\n")
+                self.assertEqual(self.read(root), self.SHA)
+
+    def test_a_ref_climbing_out_of_refs_is_refused_even_when_its_target_exists(self) -> None:
+        # Each target is a readable file holding a valid object name, so only the `..` refusal
+        # stops the reader from following the ref outside the refs tree.
+        for head, target in (
+            ("ref: refs/../outside\n", ("outside",)),
+            ("ref: refs/heads/../../outside\n", ("outside",)),
+            ("ref: refs/heads/../main\n", ("refs", "main")),
+        ):
+            with self.subTest(head=head.strip()):
+                root = self._repo(head, name="climb-" + str(len(target)) + "-" + str(head.count("..")))
+                # The directories the ref climbs through exist, so the path would resolve.
+                (root / ".git" / "refs" / "heads").mkdir(parents=True, exist_ok=True)
+                self._write(root / ".git" / Path(*target), self.SHA + "\n")
+                self.assertIsNone(self.read(root))
+
+    def test_missing_git_directory(self) -> None:
+        root = self.tmp / "plain"
+        root.mkdir()
+        self.assertIsNone(self.read(root))
+        self.assertIsNone(self.read(self.tmp / "absent"))
+
+    def test_fail_closed_shapes(self) -> None:
+        cases = {
+            "garbage head": ("not a ref\n", {}),
+            "short object name": (self.SHA[:12] + "\n", {}),
+            "upper-case object name": (self.SHA.upper() + "\n", {}),
+            "sha-256 object name": ("a" * 64 + "\n", {}),
+            "symbolic ref to a missing ref": ("ref: refs/heads/main\n", {}),
+            "ref outside refs/": ("ref: HEAD\n", {}),
+            "ref escaping the git directory": ("ref: refs/../../outside\n", {"../outside": self.SHA + "\n"}),
+            "loose ref holding garbage": ("ref: refs/heads/main\n", {"refs/heads/main": "oops\n"}),
+            "malformed packed-refs line": ("ref: refs/heads/main\n", {"packed-refs": f"{self.SHA}\n"}),
+            "duplicate packed ref": ("ref: refs/heads/main\n",
+                                     {"packed-refs": f"{self.SHA} refs/heads/main\n{self.OTHER} refs/heads/main\n"}),
+            "oversized loose ref": ("ref: refs/heads/main\n", {"refs/heads/main": self.SHA + "\n" + " " * 70000}),
+            "ref cycle": ("ref: refs/heads/a\n", {"refs/heads/a": "ref: refs/heads/b\n",
+                                                   "refs/heads/b": "ref: refs/heads/a\n"}),
+        }
+        for index, (label, (head, files)) in enumerate(cases.items()):
+            with self.subTest(case=label):
+                root = self._repo(head, name=f"case{index}")
+                for relative, text in files.items():
+                    self._write(root / ".git" / relative, text)
+                self.assertIsNone(self.read(root))
+
+    def test_fail_closed_gitdir_files(self) -> None:
+        for index, text in enumerate(("", "gitdir:\n", "worktree: elsewhere\n", "gitdir: /nonexistent/path\n")):
+            with self.subTest(text=text):
+                root = self.tmp / f"gitfile{index}"
+                self._write(root / ".git", text)
+                self.assertIsNone(self.read(root))
+        common = self.tmp / "m" / ".git"
+        worktree_git = common / "worktrees" / "wt"
+        self._write(worktree_git / "HEAD", "ref: refs/heads/feature\n")
+        self._write(worktree_git / "commondir", "../../missing\n")
+        root = self.tmp / "badcommon"
+        self._write(root / ".git", f"gitdir: {worktree_git}\n")
+        self.assertIsNone(self.read(root))
+
+    def test_env_construction_starts_no_process(self) -> None:
+        root = self._repo(self.SHA + "\n")
+        env = LocalShowdownEnv(LocalShowdownConfig(showdown_root=str(root), set_belief_source=False))
+        self.assertEqual(env._simulator_revision, self.SHA)
+        self.assertEqual(env._belief_engine.simulator_revision, self.SHA)
+
 if __name__ == "__main__":
     unittest.main()

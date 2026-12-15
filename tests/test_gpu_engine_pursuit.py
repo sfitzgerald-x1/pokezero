@@ -8,7 +8,7 @@ import subprocess
 import unittest
 
 NODE=os.environ.get("NODE") or shutil.which("node")
-SHOWDOWN=os.environ.get("POKEZERO_SHOWDOWN_ROOT")
+from _showdown_root import engine_showdown_root_str
 
 
 @unittest.skipUnless(importlib.util.find_spec("jax"),"requires isolated spike JAX")
@@ -133,10 +133,10 @@ class PursuitTests(unittest.TestCase):
             self.assertTrue(bool(j.array_equal(x[:2],y)))
         for x,y in zip(s,a.state):self.assertTrue(bool(j.array_equal(x[2:],y[2:])))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,"requires pinned Showdown and Node")
+    @unittest.skipUnless(NODE,"requires pinned Showdown and Node")
     def test_pinned_interception_events(self):
         p=subprocess.run([NODE,str(Path(__file__).with_name("gpu_pursuit_oracle.cjs")),
-            str(Path(SHOWDOWN).resolve())],capture_output=True,text=True)
+            engine_showdown_root_str()],capture_output=True,text=True)
         self.assertEqual(p.returncode,0,p.stderr)
         expected=dict(oldHP=748,incomingChosen=True,incomingHP=750,weather="raindance",usedPP=2,confusion=0,lock="",wish=False)
         self.assertEqual(json.loads(p.stdout),dict(ordinary=expected,

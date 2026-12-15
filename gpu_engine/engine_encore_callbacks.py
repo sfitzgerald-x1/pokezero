@@ -13,12 +13,13 @@ import jax
 import jax.numpy as j
 import numpy as np
 from . import engine_public_events as public,engine_lifecycle_callbacks as life
+from pokezero.replay_rules import engine_rules
 
 ENCORE=48
 START,END,TICK=range(3)
 FAIL_NO_LAST=3
-RUN_MOVE_EFFECTS_SHA256='bb75053d0bc1c666f41ea43143e8440ec1d415194e979d79eb007ae7ed3ea2b5'
-HASHES={'durationCallback':'5fa95c56ee1187568ff774129ba7816873d4d6a4806130268725463caea45786','onStart':'65cca25468443dea05dd74c855318f3668d29f5a791838ef10d845536937eeca','onEnd':'b44a4536112a28dc5d572d3f77186bfd6290da2bafadd437339594765fe0928b','onResidual':'0632f332d720858a486eccf54c96f01311485a4d84db53bb4bde9e7bc36011e8','onDisableMove':'85258aafd68ffe84c3ffe47548d3b8335d6e8989fe4d143ecee987416d21deb8','onOverrideAction':'b843dacd8a49e1eeb2a0642e0ce357047ff21de3bc9dc2af86dfcd9d48de9f7a'}
+RUN_MOVE_EFFECTS_SHA256='83cc98dbad653f2122fd84563112d50e0b72c2d4d52bb6a7076ac5114972122c'
+HASHES={'durationCallback':'5fa95c56ee1187568ff774129ba7816873d4d6a4806130268725463caea45786','onStart':'d8eaf449a1013a4f047d9c3217e84134f009a6bb33ee590aadd8a7d65d522cc2','onEnd':'b44a4536112a28dc5d572d3f77186bfd6290da2bafadd437339594765fe0928b','onResidual':'0632f332d720858a486eccf54c96f01311485a4d84db53bb4bde9e7bc36011e8','onDisableMove':'85258aafd68ffe84c3ffe47548d3b8335d6e8989fe4d143ecee987416d21deb8','onOverrideAction':'b843dacd8a49e1eeb2a0642e0ce357047ff21de3bc9dc2af86dfcd9d48de9f7a'}
 class Data(NamedTuple):
     binding:object
     engine_binding:object
@@ -130,7 +131,9 @@ def begin(tape,state,side,move,context,table,*,eligible,residual=False,secondary
         if roll is None or queued is None:raise ValueError('literal Encore roll/queue required')
         life._typed(roll,(b,),j.int32);life._typed(queued,(b,),j.bool_)
         good &= (roll>=0)&(roll<4)
-        expected_counter=3+roll+(~queued).astype(j.int32)
+        # D = 3 + roll; the engine's own rules (replay_rules.engine_rules) say whether onStart adds a turn when the target
+        # has no move queued (extra_turn) or not (no_extra_turn). The one registry read in this module.
+        expected_counter=3+roll+((~queued).astype(j.int32) if engine_rules().encore_without_queued_move=='extra_turn' else 0)
     requested=eligible&((counter>0)if residual else(move==d.move_id)&(d.move_id>0))
     common=good
     no_last=j.zeros(b,bool)

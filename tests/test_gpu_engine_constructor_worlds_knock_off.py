@@ -30,6 +30,7 @@ from unittest.mock import patch
 import numpy as np
 
 from _showdown_root import showdown_root
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 ROOT = Path(__file__).resolve().parents[1]
 # The generator's own static metadata prefix (gpu_engine/generate_teams.cjs: vocabulary, moves, type chart), evaluated without its team
@@ -120,7 +121,7 @@ class KnockOffCarryParityTests(unittest.TestCase):
         cls.source = Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle', 3, None, None, None, 'knock-off-' + real.metadata.source_hash),
             {k: real.universes[k] for k in kept}, move_metadata=real.move_metadata, species_metadata=real.species_metadata)
         cls.catalog = v4_encoder.compile_encoder(public_belief.compile_source(cls.source), load_showdown_dex_cached(root),
-            gen3_category_vocabulary(root, include_feature_pack_v4=True), checkpoint_sha256='a' * 64, feature_masks=CHAMPION_CONTRACT['feature_masks'])
+            gen3_category_vocabulary(root, include_feature_pack_v4=True), checkpoint_sha256='a' * 64, feature_masks=CHAMPION_CONTRACT['feature_masks'], simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.compiled = worlds.compile_source(cls.source, cls.metadata, expected_source_hash=cls.source.metadata.source_hash,
             expected_source_rows_sha256=v5_contract.source_variant_census(cls.source)['source_rows_sha256'])
         cls.materializer = states.compile_tables(cls.compiled, cls.metadata)

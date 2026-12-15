@@ -12,6 +12,7 @@ from gpu_engine import v4_encoder as E, set_posterior_features as F, v5_observat
 from pokezero import set_posterior_law as LAW, v5_contract as C
 from pokezero.randbat import canonical_gen3_randbat_species_id
 from tests import test_gpu_engine_v4_encoder as fixtures
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 class LawB2(unittest.TestCase):
@@ -21,7 +22,7 @@ class LawB2(unittest.TestCase):
         cls.base = fixtures.V4EncoderTests(); cls.base.shared_jit = True
         cls.on = fixtures.V4EncoderTests(); cls.on.shared_jit = True
         cls.on.catalog = E.compile_encoder(cls.base.source, cls.base.inputdex, cls.base.vocab,
-            checkpoint_sha256='a' * 64, feature_masks=dict(cls.base.masks, set_posterior_law=3))
+            checkpoint_sha256='a' * 64, feature_masks=dict(cls.base.masks, set_posterior_law=3), simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.off_state = cls.base.ingest([*cls.base.public.prefix, '|turn|1'])
         cls.on_state = cls.on.ingest([*cls.base.public.prefix, '|turn|1'])
         source = cls.on.catalog.source
@@ -79,7 +80,7 @@ class LawB2(unittest.TestCase):
         for a, b in zip(self.base.jax.tree.leaves(plain), self.base.jax.tree.leaves(supplied)):
             np.testing.assert_array_equal(a, b)
         explicit = E.compile_encoder(self.base.source, self.base.inputdex, self.base.vocab,
-            checkpoint_sha256='a' * 64, feature_masks=dict(self.base.masks, set_posterior_law=None))
+            checkpoint_sha256='a' * 64, feature_masks=dict(self.base.masks, set_posterior_law=None), simulator_revision=ENGINE_MECHANICS_REVISION)
         np.testing.assert_array_equal(explicit.binding, self.base.catalog.binding)
 
     def test_law_catalog_requires_inputs_and_uses_the_law_support(self):

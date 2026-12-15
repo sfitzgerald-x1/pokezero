@@ -18,6 +18,7 @@ from gpu_engine.state import empty_state
 from pokezero.category_vocab import CategoryVocabulary
 from pokezero.dex import ShowdownDex
 import test_gpu_engine_v4_encoder as encoder_fixture
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 class SubstituteOwningTests(unittest.TestCase):
     @classmethod
@@ -31,7 +32,7 @@ class SubstituteOwningTests(unittest.TestCase):
         dex=ShowdownDex(dict(f.inputdex.moves,substitute=move),dict(f.inputdex.species),f.inputdex.type_chart)
         labels=set(f.vocab.tokens)|{'move:substitute','belief:possible_move:substitute','move_category:Status','move_priority:0','move_effect:substitute'}
         cls.catalog=v4.compile_encoder(f.source,dex,CategoryVocabulary(tuple(sorted(labels))),
-            checkpoint_sha256='a'*64,feature_masks=f.masks)
+            checkpoint_sha256='a'*64,feature_masks=f.masks, simulator_revision=ENGINE_MECHANICS_REVISION)
         types=['_none','normal','fighting','flying','poison','ground','rock','bug','ghost','steel','fire','water','grass','electric','psychic','ice','dragon','dark']
         cls.metadata=dict(vocabulary=dict(species=['_none','snorlax','absol','gardevoir'],
             abilities=['_none'],items=['_none'],types=types,moves=['_none','substitute','struggle']),

@@ -1,6 +1,7 @@
 """Real sleep facts share lifecycle, clocks and atomic stream rollback."""
 import importlib.util
 import unittest
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
@@ -13,7 +14,7 @@ class PublicSleepContextTests(unittest.TestCase):
         fixtures.PublicFieldContextTests.setUpClass.__func__(cls)
         configure_truant(cls)
         cls.sl=public_sleep;cls.sleep_tables=public_sleep.compile_sleep(cls.species_catalog,cls.vocab)
-        cls.catalog=cls.p.compile_moves(cls.host,cls.dex,cls.vocab)
+        cls.catalog=cls.p.compile_moves(cls.host,cls.dex,cls.vocab, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.item_catalog=cls.items.compile_items(cls.host,cls.vocab,item_names=('Mystery Orb',))
         cls.field_catalog=cls.f.compile_field(cls.vocab);cls.damage_tables=public_damage.compile_damage(cls.vocab)
         cls.contexts={n:cls.c.compile_context(cls.host,cls.abilities,cls.catalog,items=cls.item_catalog,

@@ -1,0 +1,645 @@
+{
+ "source": "Gen 3 Sleep Talk into a silent Pressure, measured on Showdown (gen3customgame, level 100, no items, seed [i+1, 7i+3, 13i+5, 101+i], 40 battles per case and revision). owner: p1 Snorlax (Sleep Talk, Body Slam, Swords Dance) vs p2 Dusclops (Pressure; Spore, Splash); turn 1 Swords Dance / Spore, turn 2 Sleep Talk / Splash; request_pp is p1's request after turn 2. copied: p1 Dusclops (Pressure; Sleep Talk, Body Slam, Spore, Swords Dance) vs p2 Ditto (Transform); turn 1 Swords Dance / Transform, turn 2 Spore / Swords Dance, turn 3 Swords Dance / Sleep Talk; request_pp is p2's request after turn 3 (a copy starts at 5 PP). called: the move Sleep Talk called. lines: p1's channel, timestamps dropped. summary: every battle's (called move, Sleep Talk PP). Run on the cluster.",
+ "revisions": {
+  "f76228a1354b5d0f307ca2d16101294ad3a2308b": {
+   "owner": [
+    {
+     "seed": [
+      4,
+      24,
+      44,
+      104
+     ],
+     "called": "Body Slam",
+     "sleep_talk": {
+      "pp": 15,
+      "maxpp": 16
+     },
+     "request_pp": {
+      "sleeptalk": 15,
+      "bodyslam": 24,
+      "swordsdance": 47
+     },
+     "lines": [
+      "|gametype|singles",
+      "|player|p1|A||",
+      "|player|p2|B||",
+      "|gen|3",
+      "|tier|[Gen 3] Custom Game",
+      "|rule|HP Percentage Mod: HP is shown in percentages",
+      "|",
+      "|teamsize|p1|1",
+      "|teamsize|p2|1",
+      "|start",
+      "|switch|p1a: Snorlax|Snorlax, M|461/461",
+      "|switch|p2a: Dusclops|Dusclops, M|221/221",
+      "|turn|1",
+      "|",
+      "|move|p1a: Snorlax|Swords Dance|p1a: Snorlax",
+      "|-boost|p1a: Snorlax|atk|2",
+      "|move|p2a: Dusclops|Spore|p1a: Snorlax",
+      "|-status|p1a: Snorlax|slp|[from] move: Spore",
+      "|",
+      "|upkeep",
+      "|turn|2",
+      "|",
+      "|cant|p1a: Snorlax|slp",
+      "|move|p1a: Snorlax|Sleep Talk|p1a: Snorlax",
+      "|move|p1a: Snorlax|Body Slam|p2a: Dusclops|[from] Sleep Talk",
+      "|-immune|p2a: Dusclops",
+      "|move|p2a: Dusclops|Splash|p2a: Dusclops",
+      "|-nothing",
+      "|",
+      "|upkeep",
+      "|turn|3"
+     ]
+    },
+    {
+     "seed": [
+      1,
+      3,
+      5,
+      101
+     ],
+     "called": "Swords Dance",
+     "sleep_talk": {
+      "pp": 15,
+      "maxpp": 16
+     },
+     "request_pp": {
+      "sleeptalk": 15,
+      "bodyslam": 24,
+      "swordsdance": 47
+     },
+     "lines": [
+      "|gametype|singles",
+      "|player|p1|A||",
+      "|player|p2|B||",
+      "|gen|3",
+      "|tier|[Gen 3] Custom Game",
+      "|rule|HP Percentage Mod: HP is shown in percentages",
+      "|",
+      "|teamsize|p1|1",
+      "|teamsize|p2|1",
+      "|start",
+      "|switch|p1a: Snorlax|Snorlax, M|461/461",
+      "|switch|p2a: Dusclops|Dusclops, M|221/221",
+      "|turn|1",
+      "|",
+      "|move|p1a: Snorlax|Swords Dance|p1a: Snorlax",
+      "|-boost|p1a: Snorlax|atk|2",
+      "|move|p2a: Dusclops|Spore|p1a: Snorlax",
+      "|-status|p1a: Snorlax|slp|[from] move: Spore",
+      "|",
+      "|upkeep",
+      "|turn|2",
+      "|",
+      "|cant|p1a: Snorlax|slp",
+      "|move|p1a: Snorlax|Sleep Talk|p1a: Snorlax",
+      "|move|p1a: Snorlax|Swords Dance|p1a: Snorlax|[from] Sleep Talk",
+      "|-boost|p1a: Snorlax|atk|2",
+      "|move|p2a: Dusclops|Splash|p2a: Dusclops",
+      "|-nothing",
+      "|",
+      "|upkeep",
+      "|turn|3"
+     ]
+    }
+   ],
+   "copied": [
+    {
+     "seed": [
+      7,
+      45,
+      83,
+      107
+     ],
+     "called": "Body Slam",
+     "sleep_talk": {
+      "pp": 4,
+      "maxpp": 16
+     },
+     "request_pp": {
+      "sleeptalk": 4,
+      "bodyslam": 5,
+      "spore": 5,
+      "swordsdance": 5
+     },
+     "lines": [
+      "|gametype|singles",
+      "|player|p1|A||",
+      "|player|p2|B||",
+      "|gen|3",
+      "|tier|[Gen 3] Custom Game",
+      "|rule|HP Percentage Mod: HP is shown in percentages",
+      "|",
+      "|teamsize|p1|1",
+      "|teamsize|p2|1",
+      "|start",
+      "|switch|p1a: Dusclops|Dusclops, F|221/221",
+      "|switch|p2a: Ditto|Ditto|237/237",
+      "|-ability|p1a: Dusclops|Pressure|[silent]",
+      "|turn|1",
+      "|",
+      "|move|p2a: Ditto|Transform|p1a: Dusclops",
+      "|-transform|p2a: Ditto|p1a: Dusclops",
+      "|move|p1a: Dusclops|Swords Dance|p1a: Dusclops",
+      "|-boost|p1a: Dusclops|atk|2",
+      "|",
+      "|upkeep",
+      "|turn|2",
+      "|",
+      "|move|p1a: Dusclops|Spore|p2a: Ditto",
+      "|-status|p2a: Ditto|slp|[from] move: Spore",
+      "|cant|p2a: Ditto|slp",
+      "|",
+      "|upkeep",
+      "|turn|3",
+      "|",
+      "|move|p1a: Dusclops|Swords Dance|p1a: Dusclops",
+      "|-boost|p1a: Dusclops|atk|2",
+      "|cant|p2a: Ditto|slp",
+      "|move|p2a: Ditto|Sleep Talk|p2a: Ditto",
+      "|move|p2a: Ditto|Body Slam|p1a: Dusclops|[from] Sleep Talk",
+      "|-immune|p1a: Dusclops",
+      "|",
+      "|upkeep",
+      "|turn|4"
+     ]
+    },
+    {
+     "seed": [
+      2,
+      10,
+      18,
+      102
+     ],
+     "called": "Spore",
+     "sleep_talk": {
+      "pp": 4,
+      "maxpp": 16
+     },
+     "request_pp": {
+      "sleeptalk": 4,
+      "bodyslam": 5,
+      "spore": 5,
+      "swordsdance": 4
+     },
+     "lines": [
+      "|gametype|singles",
+      "|player|p1|A||",
+      "|player|p2|B||",
+      "|gen|3",
+      "|tier|[Gen 3] Custom Game",
+      "|rule|HP Percentage Mod: HP is shown in percentages",
+      "|",
+      "|teamsize|p1|1",
+      "|teamsize|p2|1",
+      "|start",
+      "|switch|p1a: Dusclops|Dusclops, M|221/221",
+      "|switch|p2a: Ditto|Ditto|237/237",
+      "|-ability|p1a: Dusclops|Pressure|[silent]",
+      "|turn|1",
+      "|",
+      "|move|p2a: Ditto|Transform|p1a: Dusclops",
+      "|-transform|p2a: Ditto|p1a: Dusclops",
+      "|move|p1a: Dusclops|Swords Dance|p1a: Dusclops",
+      "|-boost|p1a: Dusclops|atk|2",
+      "|",
+      "|upkeep",
+      "|turn|2",
+      "|",
+      "|move|p2a: Ditto|Swords Dance|p2a: Ditto",
+      "|-boost|p2a: Ditto|atk|2",
+      "|move|p1a: Dusclops|Spore|p2a: Ditto",
+      "|-status|p2a: Ditto|slp|[from] move: Spore",
+      "|",
+      "|upkeep",
+      "|turn|3",
+      "|",
+      "|move|p1a: Dusclops|Swords Dance|p1a: Dusclops",
+      "|-boost|p1a: Dusclops|atk|2",
+      "|cant|p2a: Ditto|slp",
+      "|move|p2a: Ditto|Sleep Talk|p2a: Ditto",
+      "|move|p2a: Ditto|Spore|p1a: Dusclops|[from] Sleep Talk",
+      "|-status|p1a: Dusclops|slp|[from] move: Spore",
+      "|",
+      "|upkeep",
+      "|turn|4"
+     ]
+    },
+    {
+     "seed": [
+      1,
+      3,
+      5,
+      101
+     ],
+     "called": "Swords Dance",
+     "sleep_talk": {
+      "pp": 4,
+      "maxpp": 16
+     },
+     "request_pp": {
+      "sleeptalk": 4,
+      "bodyslam": 5,
+      "spore": 5,
+      "swordsdance": 4
+     },
+     "lines": [
+      "|gametype|singles",
+      "|player|p1|A||",
+      "|player|p2|B||",
+      "|gen|3",
+      "|tier|[Gen 3] Custom Game",
+      "|rule|HP Percentage Mod: HP is shown in percentages",
+      "|",
+      "|teamsize|p1|1",
+      "|teamsize|p2|1",
+      "|start",
+      "|switch|p1a: Dusclops|Dusclops, M|221/221",
+      "|switch|p2a: Ditto|Ditto|237/237",
+      "|-ability|p1a: Dusclops|Pressure|[silent]",
+      "|turn|1",
+      "|",
+      "|move|p2a: Ditto|Transform|p1a: Dusclops",
+      "|-transform|p2a: Ditto|p1a: Dusclops",
+      "|move|p1a: Dusclops|Swords Dance|p1a: Dusclops",
+      "|-boost|p1a: Dusclops|atk|2",
+      "|",
+      "|upkeep",
+      "|turn|2",
+      "|",
+      "|move|p2a: Ditto|Swords Dance|p2a: Ditto",
+      "|-boost|p2a: Ditto|atk|2",
+      "|move|p1a: Dusclops|Spore|p2a: Ditto",
+      "|-status|p2a: Ditto|slp|[from] move: Spore",
+      "|",
+      "|upkeep",
+      "|turn|3",
+      "|",
+      "|cant|p2a: Ditto|slp",
+      "|move|p2a: Ditto|Sleep Talk|p2a: Ditto",
+      "|move|p2a: Ditto|Swords Dance|p2a: Ditto|[from] Sleep Talk",
+      "|-boost|p2a: Ditto|atk|2",
+      "|move|p1a: Dusclops|Swords Dance|p1a: Dusclops",
+      "|-boost|p1a: Dusclops|atk|2",
+      "|",
+      "|upkeep",
+      "|turn|4"
+     ]
+    }
+   ],
+   "summary": {
+    "owner": [
+     [
+      "Body Slam",
+      15
+     ],
+     [
+      "Swords Dance",
+      15
+     ]
+    ],
+    "copied": [
+     [
+      "",
+      4
+     ],
+     [
+      "Body Slam",
+      4
+     ],
+     [
+      "Spore",
+      4
+     ],
+     [
+      "Swords Dance",
+      4
+     ]
+    ]
+   }
+  },
+  "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7": {
+   "owner": [
+    {
+     "seed": [
+      4,
+      24,
+      44,
+      104
+     ],
+     "called": "Body Slam",
+     "sleep_talk": {
+      "pp": 14,
+      "maxpp": 16
+     },
+     "request_pp": {
+      "sleeptalk": 14,
+      "bodyslam": 24,
+      "swordsdance": 47
+     },
+     "lines": [
+      "|gametype|singles",
+      "|player|p1|A||",
+      "|player|p2|B||",
+      "|gen|3",
+      "|tier|[Gen 3] Custom Game",
+      "|rule|HP Percentage Mod: HP is shown in percentages",
+      "|",
+      "|teamsize|p1|1",
+      "|teamsize|p2|1",
+      "|start",
+      "|switch|p1a: Snorlax|Snorlax, M|461/461",
+      "|switch|p2a: Dusclops|Dusclops, M|221/221",
+      "|turn|1",
+      "|",
+      "|move|p1a: Snorlax|Swords Dance|p1a: Snorlax",
+      "|-boost|p1a: Snorlax|atk|2",
+      "|move|p2a: Dusclops|Spore|p1a: Snorlax",
+      "|-status|p1a: Snorlax|slp|[from] move: Spore",
+      "|",
+      "|upkeep",
+      "|turn|2",
+      "|",
+      "|cant|p1a: Snorlax|slp",
+      "|move|p1a: Snorlax|Sleep Talk|p1a: Snorlax",
+      "|move|p1a: Snorlax|Body Slam|p2a: Dusclops|[from] move: Sleep Talk",
+      "|-immune|p2a: Dusclops",
+      "|move|p2a: Dusclops|Splash|p2a: Dusclops",
+      "|-nothing",
+      "|",
+      "|upkeep",
+      "|turn|3"
+     ]
+    },
+    {
+     "seed": [
+      1,
+      3,
+      5,
+      101
+     ],
+     "called": "Swords Dance",
+     "sleep_talk": {
+      "pp": 15,
+      "maxpp": 16
+     },
+     "request_pp": {
+      "sleeptalk": 15,
+      "bodyslam": 24,
+      "swordsdance": 47
+     },
+     "lines": [
+      "|gametype|singles",
+      "|player|p1|A||",
+      "|player|p2|B||",
+      "|gen|3",
+      "|tier|[Gen 3] Custom Game",
+      "|rule|HP Percentage Mod: HP is shown in percentages",
+      "|",
+      "|teamsize|p1|1",
+      "|teamsize|p2|1",
+      "|start",
+      "|switch|p1a: Snorlax|Snorlax, M|461/461",
+      "|switch|p2a: Dusclops|Dusclops, M|221/221",
+      "|turn|1",
+      "|",
+      "|move|p1a: Snorlax|Swords Dance|p1a: Snorlax",
+      "|-boost|p1a: Snorlax|atk|2",
+      "|move|p2a: Dusclops|Spore|p1a: Snorlax",
+      "|-status|p1a: Snorlax|slp|[from] move: Spore",
+      "|",
+      "|upkeep",
+      "|turn|2",
+      "|",
+      "|cant|p1a: Snorlax|slp",
+      "|move|p1a: Snorlax|Sleep Talk|p1a: Snorlax",
+      "|move|p1a: Snorlax|Swords Dance|p1a: Snorlax|[from] move: Sleep Talk",
+      "|-boost|p1a: Snorlax|atk|2",
+      "|move|p2a: Dusclops|Splash|p2a: Dusclops",
+      "|-nothing",
+      "|",
+      "|upkeep",
+      "|turn|3"
+     ]
+    }
+   ],
+   "copied": [
+    {
+     "seed": [
+      7,
+      45,
+      83,
+      107
+     ],
+     "called": "Body Slam",
+     "sleep_talk": {
+      "pp": 3,
+      "maxpp": 16
+     },
+     "request_pp": {
+      "sleeptalk": 3,
+      "bodyslam": 5,
+      "spore": 5,
+      "swordsdance": 5
+     },
+     "lines": [
+      "|gametype|singles",
+      "|player|p1|A||",
+      "|player|p2|B||",
+      "|gen|3",
+      "|tier|[Gen 3] Custom Game",
+      "|rule|HP Percentage Mod: HP is shown in percentages",
+      "|",
+      "|teamsize|p1|1",
+      "|teamsize|p2|1",
+      "|start",
+      "|switch|p1a: Dusclops|Dusclops, F|221/221",
+      "|switch|p2a: Ditto|Ditto|237/237",
+      "|-ability|p1a: Dusclops|Pressure|[silent]",
+      "|turn|1",
+      "|",
+      "|move|p2a: Ditto|Transform|p1a: Dusclops",
+      "|-transform|p2a: Ditto|p1a: Dusclops",
+      "|move|p1a: Dusclops|Swords Dance|p1a: Dusclops",
+      "|-boost|p1a: Dusclops|atk|2",
+      "|",
+      "|upkeep",
+      "|turn|2",
+      "|",
+      "|move|p1a: Dusclops|Spore|p2a: Ditto",
+      "|-status|p2a: Ditto|slp|[from] move: Spore",
+      "|cant|p2a: Ditto|slp",
+      "|",
+      "|upkeep",
+      "|turn|3",
+      "|",
+      "|move|p1a: Dusclops|Swords Dance|p1a: Dusclops",
+      "|-boost|p1a: Dusclops|atk|2",
+      "|cant|p2a: Ditto|slp",
+      "|move|p2a: Ditto|Sleep Talk|p2a: Ditto",
+      "|move|p2a: Ditto|Body Slam|p1a: Dusclops|[from] move: Sleep Talk",
+      "|-immune|p1a: Dusclops",
+      "|",
+      "|upkeep",
+      "|turn|4"
+     ]
+    },
+    {
+     "seed": [
+      2,
+      10,
+      18,
+      102
+     ],
+     "called": "Spore",
+     "sleep_talk": {
+      "pp": 3,
+      "maxpp": 16
+     },
+     "request_pp": {
+      "sleeptalk": 3,
+      "bodyslam": 5,
+      "spore": 5,
+      "swordsdance": 4
+     },
+     "lines": [
+      "|gametype|singles",
+      "|player|p1|A||",
+      "|player|p2|B||",
+      "|gen|3",
+      "|tier|[Gen 3] Custom Game",
+      "|rule|HP Percentage Mod: HP is shown in percentages",
+      "|",
+      "|teamsize|p1|1",
+      "|teamsize|p2|1",
+      "|start",
+      "|switch|p1a: Dusclops|Dusclops, M|221/221",
+      "|switch|p2a: Ditto|Ditto|237/237",
+      "|-ability|p1a: Dusclops|Pressure|[silent]",
+      "|turn|1",
+      "|",
+      "|move|p2a: Ditto|Transform|p1a: Dusclops",
+      "|-transform|p2a: Ditto|p1a: Dusclops",
+      "|move|p1a: Dusclops|Swords Dance|p1a: Dusclops",
+      "|-boost|p1a: Dusclops|atk|2",
+      "|",
+      "|upkeep",
+      "|turn|2",
+      "|",
+      "|move|p2a: Ditto|Swords Dance|p2a: Ditto",
+      "|-boost|p2a: Ditto|atk|2",
+      "|move|p1a: Dusclops|Spore|p2a: Ditto",
+      "|-status|p2a: Ditto|slp|[from] move: Spore",
+      "|",
+      "|upkeep",
+      "|turn|3",
+      "|",
+      "|move|p1a: Dusclops|Swords Dance|p1a: Dusclops",
+      "|-boost|p1a: Dusclops|atk|2",
+      "|cant|p2a: Ditto|slp",
+      "|move|p2a: Ditto|Sleep Talk|p2a: Ditto",
+      "|move|p2a: Ditto|Spore|p1a: Dusclops|[from] move: Sleep Talk",
+      "|-status|p1a: Dusclops|slp|[from] move: Spore",
+      "|",
+      "|upkeep",
+      "|turn|4"
+     ]
+    },
+    {
+     "seed": [
+      1,
+      3,
+      5,
+      101
+     ],
+     "called": "Swords Dance",
+     "sleep_talk": {
+      "pp": 4,
+      "maxpp": 16
+     },
+     "request_pp": {
+      "sleeptalk": 4,
+      "bodyslam": 5,
+      "spore": 5,
+      "swordsdance": 4
+     },
+     "lines": [
+      "|gametype|singles",
+      "|player|p1|A||",
+      "|player|p2|B||",
+      "|gen|3",
+      "|tier|[Gen 3] Custom Game",
+      "|rule|HP Percentage Mod: HP is shown in percentages",
+      "|",
+      "|teamsize|p1|1",
+      "|teamsize|p2|1",
+      "|start",
+      "|switch|p1a: Dusclops|Dusclops, M|221/221",
+      "|switch|p2a: Ditto|Ditto|237/237",
+      "|-ability|p1a: Dusclops|Pressure|[silent]",
+      "|turn|1",
+      "|",
+      "|move|p2a: Ditto|Transform|p1a: Dusclops",
+      "|-transform|p2a: Ditto|p1a: Dusclops",
+      "|move|p1a: Dusclops|Swords Dance|p1a: Dusclops",
+      "|-boost|p1a: Dusclops|atk|2",
+      "|",
+      "|upkeep",
+      "|turn|2",
+      "|",
+      "|move|p2a: Ditto|Swords Dance|p2a: Ditto",
+      "|-boost|p2a: Ditto|atk|2",
+      "|move|p1a: Dusclops|Spore|p2a: Ditto",
+      "|-status|p2a: Ditto|slp|[from] move: Spore",
+      "|",
+      "|upkeep",
+      "|turn|3",
+      "|",
+      "|cant|p2a: Ditto|slp",
+      "|move|p2a: Ditto|Sleep Talk|p2a: Ditto",
+      "|move|p2a: Ditto|Swords Dance|p2a: Ditto|[from] move: Sleep Talk",
+      "|-boost|p2a: Ditto|atk|2",
+      "|move|p1a: Dusclops|Swords Dance|p1a: Dusclops",
+      "|-boost|p1a: Dusclops|atk|2",
+      "|",
+      "|upkeep",
+      "|turn|4"
+     ]
+    }
+   ],
+   "summary": {
+    "owner": [
+     [
+      "Body Slam",
+      14
+     ],
+     [
+      "Swords Dance",
+      15
+     ]
+    ],
+    "copied": [
+     [
+      "",
+      4
+     ],
+     [
+      "Body Slam",
+      3
+     ],
+     [
+      "Spore",
+      3
+     ],
+     [
+      "Swords Dance",
+      4
+     ]
+    ]
+   }
+  }
+ }
+}

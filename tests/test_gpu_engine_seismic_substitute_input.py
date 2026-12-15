@@ -16,17 +16,18 @@ from gpu_engine import engine_full_v4_event_device as full,engine_leftovers_call
 from gpu_engine import transition as tr,public_belief,v4_encoder as v4,public_wire,state
 from gpu_engine import engine_source_frame_witness as witness
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_no_damage_owning as fixtures
 from gpu_engine import engine_direct_ko_callbacks as ko
 from types import SimpleNamespace
 from gpu_engine import engine_substitute_callbacks as sub
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 BASE='076d6814287e2a07ae69dcd111d90f2331e39164'
 class SeismicSubstituteInputTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
   fixtures.NoDamageOwningTests.setUpClass();f=fixtures.NoDamageOwningTests;cls.f=f;cls.metadata=deepcopy(f.metadata)
-  dex=load_showdown_dex_cached(showdown_root());moves=dict(f.dex.moves);cls.names=('seismictoss','substitute','surf','sleeptalk','nightshade')
+  dex=load_showdown_dex_cached(engine_showdown_root());moves=dict(f.dex.moves);cls.names=('seismictoss','substitute','surf','sleeptalk','nightshade')
   for name in cls.names:
    info=dex.move_info(name);moves[name]=info
    if name not in cls.metadata['vocabulary']['moves']:cls.metadata['vocabulary']['moves'].append(name);cls.metadata['moves'].append(None)
@@ -41,15 +42,15 @@ class SeismicSubstituteInputTests(unittest.TestCase):
   source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-original-self-heal'),variants)
   labels=set(f.catalog.vocabulary.tokens)
   for n in cls.names:labels|={'move:'+n,'belief:possible_move:'+n}
-  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__)
+  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   # Keep the authored installed flags equal to the pinned original source.
-  original_flags=json.loads(subprocess.check_output(['node','-e',"const d=require(process.argv[1]).Dex.mod('gen3');console.log(JSON.stringify(JSON.parse(process.argv[2]).map(n=>!!d.moves.get(n).flags.failencore)))",str(showdown_root()/'dist/sim/dex.js'),json.dumps(cls.metadata['vocabulary']['moves'])],text=True))
+  original_flags=json.loads(subprocess.check_output(['node','-e',"const d=require(process.argv[1]).Dex.mod('gen3');console.log(JSON.stringify(JSON.parse(process.argv[2]).map(n=>!!d.moves.get(n).flags.failencore)))",str(engine_showdown_root()/'dist/sim/dex.js'),json.dumps(cls.metadata['vocabulary']['moves'])],text=True))
   for row,flag in zip(cls.metadata['moves'],original_flags):
    if row is not None:row.setdefault('flags',{})['failencore']=flag
   for n in cls.names:
-   flags=json.loads(subprocess.check_output(['node','-e',"const d=require(process.argv[1]).Dex.mod('gen3');console.log(JSON.stringify(d.moves.get(process.argv[2]).flags))",str(showdown_root()/'dist/sim/dex.js'),n],text=True));cls.metadata['moves'][cls.metadata['vocabulary']['moves'].index(n)]['flags']=flags
+   flags=json.loads(subprocess.check_output(['node','-e',"const d=require(process.argv[1]).Dex.mod('gen3');console.log(JSON.stringify(d.moves.get(process.argv[2]).flags))",str(engine_showdown_root()/'dist/sim/dex.js'),n],text=True));cls.metadata['moves'][cls.metadata['vocabulary']['moves'].index(n)]['flags']=flags
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
-  rules=request.load_source_rules(showdown_root(),cls.metadata);cls.rules=rules;req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(req,cls.catalog)
+  rules=request.load_source_rules(engine_showdown_root(),cls.metadata);cls.rules=rules;req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(req,cls.catalog)
   cls.helper=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=rules)
   from gpu_engine import engine_substitute_callbacks as sub
   cls.sub=sub.compile_substitute(engine_catalog=cls.producer,metadata=cls.metadata)
@@ -69,8 +70,8 @@ class SeismicSubstituteInputTests(unittest.TestCase):
 
 
  def test_original_fixed_level_substitute_source_and_closed_controls(self):
-  script=r"""const root=process.argv[1],d=require(root+'/dist/sim/dex.js').Dex.mod('gen3'),get=require(root+'/dist/sim/battle-actions.js').BattleActions.prototype.getDamage,c=d.moves.get('substitute').condition,out=[];for(const level of[20,80]){let lines=[],source={level,toString:()=> 'p1a: Actor'},target={hp:75,volatiles:{substitute:{hp:25}},runImmunity:()=>true,toString:()=> 'p2a: Target',removeVolatile(id){c.onEnd.call(b,this);delete this.volatiles[id]},addVolatile(id){this.volatiles[id]={}}},move=d.moves.get('seismictoss'),b={actions:{getDamage:(s,t,m)=>get.call({battle:{gen:3}},s,t,m)},add:(...x)=>lines.push(x.map(String).join('|')),runEvent(){},HIT_SUBSTITUTE:'sub'};let damage=b.actions.getDamage(source,target,move);let result=c.onTryPrimaryHit.call(b,target,source,move);out.push({power:move.basePower,damage,hp:target.hp,sub:target.volatiles.substitute?.hp||0,lines,result});}console.log(JSON.stringify(out));"""
-  original=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True));self.assertEqual(original,[dict(power=0,damage=20,hp=75,sub=5,lines=['-activate|p2a: Target|Substitute|[damage]'],result='sub'),dict(power=0,damage=80,hp=75,sub=0,lines=['-end|p2a: Target|Substitute'],result='sub')])
+  script=r"""const root=process.argv[1],d=require(root+'/dist/sim/dex.js').Dex.mod('gen3'),get=require(root+'/dist/sim/battle-actions.js').BattleActions.prototype.getDamage,c=d.moves.get('substitute').condition,out=[];for(const level of[20,80]){let lines=[],source={level,toString:()=> 'p1a: Actor'},target={hp:75,volatiles:{substitute:{hp:25}},runImmunity:()=>true,toString:()=> 'p2a: Target',removeVolatile(id){c.onEnd.call(b,this);delete this.volatiles[id]},addVolatile(id){this.volatiles[id]={}}},move=d.moves.get('seismictoss'),b={actions:{getDamage:(s,t,m)=>get.call({battle:{gen:3}},s,t,m),applyRecoilDamage:(n,m,p)=>d.data.Scripts.actions.applyRecoilDamage.call({battle:b,dex:d},n,m,p)},add:(...x)=>lines.push(x.map(String).join('|')),runEvent(){},HIT_SUBSTITUTE:'sub'};let damage=b.actions.getDamage(source,target,move);let result=c.onTryPrimaryHit.call(b,target,source,move);out.push({power:move.basePower,damage,hp:target.hp,sub:target.volatiles.substitute?.hp||0,lines,result});}console.log(JSON.stringify(out));"""
+  original=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True));self.assertEqual(original,[dict(power=0,damage=20,hp=75,sub=5,lines=['-activate|p2a: Target|Substitute|[damage]'],result='sub'),dict(power=0,damage=80,hp=75,sub=0,lines=['-end|p2a: Target|Substitute'],result='sub')])
   s,t,_,actor,phys=self.component(False);b=8;z=j.zeros(b,j.int32);yes=j.ones(b,bool);no=~yes;move=z+self.metadata['vocabulary']['moves'].index('seismictoss');ctx=self.runtime['direct_hit_context'];kw=dict(acts=yes,power=z,hit=yes,immune=no,protected=no,enduring=no,bypass=no,absorbed=no,sub_hp=z+25)
   self.assertEqual(int(ctx.data.substitute_damage.seismic_move),int(ctx.data.seismic_toss_move));self.assertEqual(int(ctx.data.seismic_toss_move),int(move[0]));self.assertTrue(bool(cb.route(ctx,move,**kw,actor_level=z+80,caller_move=move).all()))
   for extra in ({},{'actor_level':z+80},{'actor_level':z,'caller_move':move},{'actor_level':z+101,'caller_move':move},{'actor_level':z+80,'caller_move':z+self.metadata['vocabulary']['moves'].index('sleeptalk')}):self.assertFalse(bool(cb.route(ctx,move,**kw,**extra).any()))

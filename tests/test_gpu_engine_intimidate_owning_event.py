@@ -1,5 +1,5 @@
 """Actual initialization/entry/FULL components; no world/model/Native/game."""
-from _showdown_root import showdown_root_str
+from _showdown_root import engine_showdown_root_str
 import ast
 from copy import deepcopy
 from dataclasses import replace
@@ -16,6 +16,7 @@ from pokezero.dex import ShowdownDex,SpeciesInfo
 from pokezero.randbat import Gen3RandbatSource,Gen3RandbatSpeciesUniverse,Gen3RandbatVariant,RandbatSourceMetadata
 import test_gpu_engine_pressure_entry_owning as fixtures
 from gpu_engine_default_observer_ast import dump_default_program
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 class InitialIntimidateOwningTests(unittest.TestCase):
  @classmethod
@@ -27,7 +28,7 @@ class InitialIntimidateOwningTests(unittest.TestCase):
   for name in ('Arbok','Celebi'):species[name.lower()]=replace(next(iter(old.dex.species.values())),id=name.lower(),name=name)
   dex=ShowdownDex(old.dex.moves,species,old.dex.type_chart)
   vocab=CategoryVocabulary(tuple(sorted(set(old.vocabulary.tokens)|{'species:arbok','species:celebi','ability:intimidate','belief:possible_ability:intimidate'})))
-  cls.catalog=v4.compile_encoder(source,dex,vocab,checkpoint_sha256='a'*64,feature_masks=fixtures.encoder_fixture.V4EncoderTests.masks)
+  cls.catalog=v4.compile_encoder(source,dex,vocab,checkpoint_sha256='a'*64,feature_masks=fixtures.encoder_fixture.V4EncoderTests.masks, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.table=cls.f.engine._replace(entry=entry.from_metadata(cls.metadata));cls.producer=events.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.catalog.dex,exposure=fixtures.engine_fixture.EnginePublicEventsTests.exposure)
   projector=base.compile_projector(cls.producer,expected_binding=cls.producer.binding,expected_engine_binding=np.array(cls.producer.engine_binding,np.uint32))
   cls.adapter=full.compile_adapter(cls.metadata,projector,catalog=cls.catalog);cls.account=ex.compile_accounting(cls.adapter);cls.risk=risks.compile_risks(cls.producer,cls.account)
@@ -116,4 +117,4 @@ class InitialIntimidateOwningTests(unittest.TestCase):
   node=shutil.which('node')
   if node is None:self.skipTest('node unavailable')
   script="const {Dex}=require(process.argv[1]+'/dist/sim/dex.js');const a=Dex.mod('gen3').abilities.get('intimidate');const lines=[];const q={volatiles:{},toString:()=> 'p2a: Celebi'};const p={adjacentFoes:()=>[q],toString:()=> 'p1a: Arbok'};a.onStart.call({add:(...x)=>lines.push(x.map(String).join('|')),boost:(x,t,s,e,f)=>{if(x.atk!==-1||t!==q||s!==p||e!==null||f!==true)throw Error('wrong args');lines.push('-unboost|'+q+'|atk|1')}},p);process.stdout.write(JSON.stringify(lines));"
-  self.assertEqual(json.loads(subprocess.check_output([node,'-e',script,showdown_root_str()],text=True)),['-ability|p1a: Arbok|Intimidate|boost','-unboost|p2a: Celebi|atk|1'])
+  self.assertEqual(json.loads(subprocess.check_output([node,'-e',script,engine_showdown_root_str()],text=True)),['-ability|p1a: Arbok|Intimidate|boost','-unboost|p2a: Celebi|atk|1'])

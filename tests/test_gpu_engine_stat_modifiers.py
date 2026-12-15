@@ -8,7 +8,7 @@ import subprocess
 import unittest
 
 NODE=os.environ.get('NODE') or shutil.which('node')
-SHOWDOWN=os.environ.get('POKEZERO_SHOWDOWN_ROOT')
+from _showdown_root import engine_showdown_root_str
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated spike JAX')
@@ -76,7 +76,7 @@ class StatModifierTests(unittest.TestCase):
             status=s.status.at[:,0,0].set(j.array([self.m.BRN if r['burned'] else 0 for r in rows])),
             moves=j.full_like(s.moves,4).at[:,0,0,0].set(j.array([1 if r['physical'] else 2 for r in rows])))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,'requires pinned Showdown')
+    @unittest.skipUnless(NODE,'requires pinned Showdown')
     def test_native_damage_odd_stats_boosts_crit_burn_and_confusion(self):
         rows=[self.row(),self.row(attacker='Latios'),self.row(attacker='Mew'),self.row(physical=True),
             self.row(item='',defender='Latios',defender_item='Soul Dew'),
@@ -90,7 +90,7 @@ class StatModifierTests(unittest.TestCase):
             self.row(attacker='Medicham',item='Choice Band',ability='Pure Power',physical=True,confusion=True),
             self.row(attacker='Azumarill',item='',ability='Huge Power',physical=False),
             self.row(confusion=True,physical=True)]
-        result=subprocess.run([NODE,str(Path(__file__).with_name('gpu_stat_modifiers_oracle.cjs')),SHOWDOWN],
+        result=subprocess.run([NODE,str(Path(__file__).with_name('gpu_stat_modifiers_oracle.cjs')),engine_showdown_root_str()],
             input=json.dumps(rows),text=True,capture_output=True)
         self.assertEqual(result.returncode,0,result.stderr);native=json.loads(result.stdout)
         j=self.j;num,den,dn,dd=self.factors(rows)
@@ -135,12 +135,12 @@ class StatModifierTests(unittest.TestCase):
             attack_num=n,attack_den=d,defense_num=n2,defense_den=d2)
         self.assertEqual((10000-out.hp[:,1,0]).tolist(),expected.tolist());self.assertTrue(bool(j.all(used)))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,'requires pinned Showdown')
+    @unittest.skipUnless(NODE,'requires pinned Showdown')
     def test_native_outgoing_pursuit_uses_both_soul_dew_chains_not_power_ability(self):
         rows=[self.row(pursuit=True),self.row(pursuit=True,item='',defender='Latios',defender_item='Soul Dew'),
             self.row(pursuit=True,defender='Latios',defender_item='Soul Dew',critical=True,attack_stage=-2,defense_stage=2),
             self.row(pursuit=True,attacker='Azumarill',ability='Huge Power',item='Choice Band')]
-        result=subprocess.run([NODE,str(Path(__file__).with_name('gpu_stat_modifiers_oracle.cjs')),SHOWDOWN],
+        result=subprocess.run([NODE,str(Path(__file__).with_name('gpu_stat_modifiers_oracle.cjs')),engine_showdown_root_str()],
             input=json.dumps(rows),text=True,capture_output=True)
         self.assertEqual(result.returncode,0,result.stderr);native=json.loads(result.stdout)
         j=self.j;s=self.state(rows);chance=j.zeros((len(rows),12),j.int32).at[:,5].set(15)

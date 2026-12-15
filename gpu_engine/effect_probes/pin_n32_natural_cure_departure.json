@@ -1,0 +1,210 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "pin_n32_natural_cure_departure",
+ "note": "Parity (Natural Cure departure across all 6 major statuses: par, brn, psn, tox, slp, frz): six distinct unrevealed Natural Cure holders on p2 (Blissey, Starmie, Corsola, Celebi, Altaria, Chansey) each take one major status and voluntarily switch out. Both April (f76228a1, without |[silent]) and December (24c80eef, with |[silent]) emit public -curestatus|[from] ability: Natural Cure; B2's public fold and the engine's device public path must agree on status clearing, sleep/toxic cleanup, and ability reveal at both pins.",
+ "teams": [
+  [
+   {
+    "species": "Smeargle",
+    "moves": [
+     "thunderwave",
+     "willowisp",
+     "poisonpowder",
+     "toxic"
+    ],
+    "ability": "Own Tempo",
+    "item": "Leftovers",
+    "level": 100,
+    "evs": {
+     "hp": 252,
+     "spe": 252
+    }
+   },
+   {
+    "species": "Jolteon",
+    "moves": [
+     "spore",
+     "icebeam",
+     "splash",
+     "protect"
+    ],
+    "ability": "Volt Absorb",
+    "item": "Leftovers",
+    "level": 60,
+    "evs": {
+     "hp": 252,
+     "spe": 252
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 0,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "peck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Gengar",
+    "moves": [
+     "splash",
+     "protect",
+     "thunderbolt",
+     "icepunch"
+    ],
+    "ability": "Levitate",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Metagross",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ],
+    "ability": "Clear Body",
+    "item": "Leftovers"
+   }
+  ],
+  [
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "level": 100
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "icebeam"
+    ],
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "level": 100
+   },
+   {
+    "species": "Corsola",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "level": 100
+   },
+   {
+    "species": "Celebi",
+    "moves": [
+     "splash",
+     "psychic",
+     "recover",
+     "protect"
+    ],
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "level": 100
+   },
+   {
+    "species": "Altaria",
+    "moves": [
+     "splash",
+     "dragonclaw",
+     "recover",
+     "protect"
+    ],
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "level": 80
+   },
+   {
+    "species": "Chansey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "level": 100
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "switch 2"
+  ],
+  [
+   "move 3",
+   "switch 3"
+  ],
+  [
+   "move 4",
+   "switch 4"
+  ],
+  [
+   "switch 2",
+   "switch 5"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "switch 6"
+  ],
+  [
+   "move 3",
+   "switch 1"
+  ]
+ ],
+ "axes": [],
+ "tape_steps": {
+  "6": {
+   "secondary.0": 0
+  }
+ },
+ "expect": {
+  "exact": true
+ }
+}

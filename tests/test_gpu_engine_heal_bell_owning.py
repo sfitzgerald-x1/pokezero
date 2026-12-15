@@ -15,14 +15,15 @@ from gpu_engine import engine_retained_encoder_driver as driver,engine_request_s
 from gpu_engine import engine_full_v4_event_device as full,engine_leftovers_callbacks as leftovers
 from gpu_engine import transition as tr,public_belief,v4_encoder as v4,public_wire,state,effects
 from gpu_engine import engine_source_frame_witness as witness
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_no_damage_owning as fixtures
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 BASE='afc80dc70525b7eb8723233015ce6495614bef08'
 
 class HealBellTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
-  fixtures.NoDamageOwningTests.setUpClass();f=fixtures.NoDamageOwningTests;cls.metadata=deepcopy(f.metadata);dex=load_showdown_dex_cached(showdown_root());moves=dict(f.dex.moves)
+  fixtures.NoDamageOwningTests.setUpClass();f=fixtures.NoDamageOwningTests;cls.metadata=deepcopy(f.metadata);dex=load_showdown_dex_cached(engine_showdown_root());moves=dict(f.dex.moves)
   # Unused legacy Hidden Power fixture rows are outside this component and
   # predate the stricter member-source compiler; omit that unrelated namespace.
   kept=[i for i,n in enumerate(cls.metadata['vocabulary']['moves'])if not n.startswith('hiddenpower')]
@@ -41,14 +42,14 @@ class HealBellTests(unittest.TestCase):
   labels=set(f.catalog.vocabulary.tokens)
   for name in ('rest','sleeptalk','wish','healbell','surf'):labels|={'move:'+name,'belief:possible_move:'+name}
   labels|={'ability:soundproof','belief:possible_ability:soundproof'}
-  cls.catalog=v4.compile_encoder(public_belief.compile_source(src),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__)
-  original_flags=json.loads(subprocess.check_output(['node','-e',"const d=require(process.argv[1]).Dex.mod('gen3');console.log(JSON.stringify(JSON.parse(process.argv[2]).map(n=>!!d.moves.get(n).flags.failencore)))",str(showdown_root()/'dist/sim/dex.js'),json.dumps(cls.metadata['vocabulary']['moves'])],text=True))
+  cls.catalog=v4.compile_encoder(public_belief.compile_source(src),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
+  original_flags=json.loads(subprocess.check_output(['node','-e',"const d=require(process.argv[1]).Dex.mod('gen3');console.log(JSON.stringify(JSON.parse(process.argv[2]).map(n=>!!d.moves.get(n).flags.failencore)))",str(engine_showdown_root()/'dist/sim/dex.js'),json.dumps(cls.metadata['vocabulary']['moves'])],text=True))
   for row,flag in zip(cls.metadata['moves'],original_flags):
    if row is not None:row.setdefault('flags',{})['failencore']=flag
   for family,name in (('abilities','insomnia'),('items','lumberry')):
    if name not in cls.metadata['vocabulary'][family]:cls.metadata['vocabulary'][family].append(name)
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
-  cls.rules=request.load_source_rules(showdown_root(),cls.metadata);req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(req,cls.catalog)
+  cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata);req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(req,cls.catalog)
   cls.helper=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules)
   cls.prepared=driver.prepare(req,facts,public_mode='retained-full',account_source_sites=True,track_kernel_risks=True,frame_input_mode='source-witness',leftovers_compiled=leftovers.compile_leftovers(cls.metadata,engine_catalog=cls.producer),leftovers_mode='retained',direct_hit_compiled=cls.helper,direct_hit_mode='kernel-event',fake_forward=lambda _:driver.FakeScores(j.zeros(9),j.array(0,j.int32)))
   cls.runtime=driver._checked(cls.prepared);cls.fold=staticmethod(jax.jit(lambda s,f,p:full.project_and_fold(s,f,cls.runtime['public'].device,p,cls.catalog)))
@@ -129,11 +130,11 @@ class HealBellTests(unittest.TestCase):
    for row in range(b):
     side=int(actor[row]);species_name=lambda engine:self.catalog.species.names[int(self.runtime['public'].device.causal.species[engine])];name=species_name(1);bench=species_name(2);ids={i:f'p{i+1}a: {name}'for i in(0,1)}
     # Original mutable-party callback invoked on literal inert Pokemon stubs.
-    script=r'''const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3'),{Pokemon}=require(process.argv[1]+'/dist/sim/pokemon.js'),v=JSON.parse(process.argv[2]),lines=[],b={add:(...x)=>lines.push('|'+x.map(String).join('|')),suppressingAbility:()=>false},mons=v.map(x=>({...x,toString(){return this.ident},hasAbility(n){return n==='soundproof'&&this.sp},removeVolatile(){return false},setStatus(x){this.status=x},battle:b,cureStatus:Pokemon.prototype.cureStatus}));const source=mons[0];source.side={pokemon:mons};d.moves.get('healbell').onHit.call(b,source,source);console.log(JSON.stringify(lines));'''
+    script=r'''const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3'),{Pokemon}=require(process.argv[1]+'/dist/sim/pokemon.js'),v=JSON.parse(process.argv[2]),lines=[],b={add:(...x)=>lines.push('|'+x.map(String).join('|')),suppressingAbility:()=>false},mons=v.map(x=>({...x,toString(){return this.ident},hasAbility(n){return(Array.isArray(n)?n.includes('soundproof'):n==='soundproof')&&this.sp},removeVolatile(){return false},setStatus(x){this.status=x},battle:b,cureStatus:Pokemon.prototype.cureStatus}));const source=mons[0];source.side={pokemon:mons};d.moves.get('healbell').onHit.call(b,source,source);console.log(JSON.stringify(lines));'''
     ordered=[1,0,2,3,4,5];values=[]
     for physical in ordered:
      active=physical==1;values.append(dict(ident=ids[side]if active else f'p{side+1}: '+bench if physical==0 else f'p{side+1}: Unseen{physical}',hp=int(s.hp[row,side,physical]),status=('', 'par','brn','psn','tox','slp','frz')[int(s.status[row,side,physical])],sp=bool(self.table.effects.soundproof[s.ability[row,side,physical]]),isActive=active))
-    lines=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root()),json.dumps(values)],text=True))
+    lines=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root()),json.dumps(values)],text=True))
     prior=[]
     for who in(0,1):prior.append(f'|switch|p{who+1}a: {bench}|{bench}, L80, M|'+('0 fnt'if int(s.hp[row,who,0])==0 else'100/100 brn'))
     wire,_=public_wire.project_lines(public_wire.WireState(),prior+['|turn|1'],**v4.wire_kwargs(self.catalog))

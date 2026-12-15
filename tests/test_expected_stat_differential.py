@@ -355,7 +355,11 @@ class ExpectedStatDifferentialTest(unittest.TestCase):
                         num_row[slot], _expected_column_value(truth[stat]), places=9
                     )
             seen += 1
-        self.assertGreater(seen, 5, "forme arm reached too few formes to mean anything")
+        # Both f76228a1 and 24c80eef carry the same 4 hyphenated species keys in sets.json
+        # (deoxysattack, deoxysdefense, deoxysspeed, hooh): 6 set rows at f76228a1 (deoxysspeed: 2)
+        # and 5 set rows at 24c80eef (deoxysspeed: 1). Pin both distinct species and row floors.
+        self.assertGreaterEqual(len(formes), 4, "forme arm reached too few distinct formes")
+        self.assertGreaterEqual(seen, 5, "forme arm reached too few forme rows to mean anything")
 
     def test_a_forme_does_not_read_the_base_species_stat_block(self) -> None:
         """The forme claim, actually constructed: ``base_species != battle_species``.

@@ -1,6 +1,7 @@
 """Raw item attribution composed with ordered device evidence and rollback."""
 import importlib.util
 import unittest
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'), 'requires isolated JAX')
@@ -22,7 +23,7 @@ class PublicItemContextTests(unittest.TestCase):
         universes['snorlax'] = dataclasses.replace(original, variants=variants)
         cls.source = dataclasses.replace(cls.source, universes=universes)
         cls.host = cls.b.compile_source(cls.source)
-        cls.catalog = cls.p.compile_moves(cls.host, cls.dex, cls.vocab)
+        cls.catalog = cls.p.compile_moves(cls.host, cls.dex, cls.vocab, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.abilities = cls.a.compile_abilities(cls.host, cls.vocab,
             ability_names=('Pressure', 'Trace', 'Immunity', 'Levitate'))
         cls.item_catalog = items.compile_items(cls.host, cls.vocab,

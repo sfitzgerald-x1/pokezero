@@ -8,7 +8,7 @@ import subprocess
 import unittest
 
 NODE = os.environ.get("NODE") or shutil.which("node")
-SHOWDOWN = os.environ.get("POKEZERO_SHOWDOWN_ROOT")
+from _showdown_root import engine_showdown_root_str
 
 
 @unittest.skipUnless(importlib.util.find_spec("jax"), "requires isolated spike JAX")
@@ -170,14 +170,14 @@ class EffectTests(unittest.TestCase):
         for a,b in zip(self.jax.tree.leaves(eager),self.jax.tree.leaves(compiled)):
             self.assertTrue(bool(self.j.array_equal(a,b)))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,"requires pinned Gen 3 catalog")
+    @unittest.skipUnless(NODE,"requires pinned Gen 3 catalog")
     def test_effect_mappings_match_actual_pinned_gen3_catalog(self):
         names = ["toxic","poisonpowder","thunderwave","stunspore","willowisp","sleeppowder",
             "hypnosis","spore","sing","recover","softboiled","milkdrink","slackoff","rest","haze",
             "swordsdance","calmmind","bulkup","agility","amnesia","irondefense","barrier",
             "meditate","howl","doubleteam","dragondance","tailglow"]
         helper = Path(__file__).with_name("gpu_move_effect_oracle.cjs")
-        rows = json.loads(subprocess.run([NODE,str(helper),SHOWDOWN],input=json.dumps(names),
+        rows = json.loads(subprocess.run([NODE,str(helper),engine_showdown_root_str()],input=json.dumps(names),
             text=True,capture_output=True,check=True).stdout)
         effects = self.effects.from_metadata({"vocabulary":{"moves":names,"types":self.types}})
         statuses = {"":0,"par":self.m.PAR,"brn":self.m.BRN,"psn":self.m.PSN,"tox":self.m.TOX,"slp":self.m.SLP}

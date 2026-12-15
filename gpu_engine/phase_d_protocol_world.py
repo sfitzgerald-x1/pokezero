@@ -347,13 +347,29 @@ def _perish_counts(lines):
     return tuple(counts)
 
 
-def encore_support(k,b):
-    """The remaining Encore count Showdown can hold after k residuals since the start, b = 1 when the target had already
-    acted that turn: Gen 3 rolls D = random(3, 7) (data/mods/gen3/moves.ts), onStart adds one when the target no longer
-    has a queued move (data/moves.ts: !this.queue.willMove(target)), and each residual decrements before the end check. Still
-    active after k residuals means D + b > k, so the remaining count r = D + b - k is uniform on this support (empty: the
-    lines contradict an active Encore). Pre-registered against Showdown f76228a1 (tests/fixtures/phase_d_held_volatiles)."""
-    return tuple(range(max(1,3+b-k),7+b-k))
+def _encore_world_rules(simulator_revision):
+    """Whether Gen 3 Encore's onStart adds one turn when its target has no move queued, at the world's simulator revision: the
+    replay-rule registry's encore_without_queued_move for it (pokezero.replay_rules: extra_turn adds it, no_extra_turn does not;
+    its sources cite each revision's Encore code). The one lookup of that rule in this module.
+    A missing or unregistered revision refuses (SimulatorRevisionError)."""
+    from pokezero.belief import SimulatorRevisionError,replay_rules_of
+    if simulator_revision is None:
+        raise SimulatorRevisionError('PUBLIC_ENCORE_SIMULATOR_REVISION_REQUIRED: Encore\'s count differs between the registered '
+            'simulator revisions; got None')
+    return replay_rules_of(simulator_revision,needed_for="Encore's count")
+
+
+def encore_support(k,b,*,simulator_revision):
+    """The remaining Encore count Showdown can hold after k residuals since the start, at the world's simulator revision. Gen 3
+    rolls D = random(3, 7) (data/mods/gen3/moves.ts); under the registry's extra_turn onStart adds one (e = b) when the target no
+    longer has a queued move (data/moves.ts: !this.queue.willMove(target)), which b = 1 stands for: the target had already acted
+    that turn (_encore_facts); under no_extra_turn nothing is added (e = 0, whatever b is: _encore_world_rules). Each residual decrements
+    before the end check. Still active after k residuals means D + e > k, so the remaining count r = D + e - k is uniform on this
+    support (empty: the lines contradict an active Encore). Pre-registered against Showdown's measured counts at both revisions
+    (tests/fixtures/phase_d_held_volatiles)."""
+    rules=_encore_world_rules(simulator_revision)
+    e=b if rules.encore_without_queued_move=='extra_turn' else 0
+    return tuple(range(max(1,3+e-k),7+e-k))
 
 
 def _encore_facts(lines):
@@ -387,8 +403,9 @@ def _mapped_encores(physical):
     return tuple(out)
 
 
-def _write_encores(physical,encored,facts,seed,*,replacement,owner):
-    """The world with each encored active's lock and a remaining count drawn uniformly from encore_support. The draw uses
+def _write_encores(physical,encored,facts,seed,*,replacement,owner,simulator_revision):
+    """The world with each encored active's lock and a remaining count drawn uniformly from encore_support at the world's
+    simulator revision (`simulator_revision`, read only when an active is encored). The draw uses
     its own RNG per world and side, so no other draw of the world changes. Refuses: no start line, a support the lines
     rule out, a last action that is not the lock, or the locked move at 0 PP at an ordinary decision (Showdown's residual
     ends an Encore whose move has no PP before any request; a replacement boundary comes before that residual).
@@ -400,7 +417,7 @@ def _write_encores(physical,encored,facts,seed,*,replacement,owner):
     cleared; any other pattern refuses."""
     for side,at,move,slot in encored:
         if facts[side] is None:raise ValueError('PUBLIC_ENCORE_START_UNAVAILABLE')
-        support=encore_support(*facts[side])
+        support=encore_support(*facts[side],simulator_revision=simulator_revision)
         if not support:raise ValueError('PUBLIC_ENCORE_COUNT_UNAVAILABLE')
         if int(physical.last_action_kind[0,side])!=2 or int(physical.last_action_index[0,side])!=slot or int(physical.moves[0,side,at,slot])!=move:
             raise ValueError('PUBLIC_ENCORE_LOCK_DISAGREEMENT')
@@ -920,7 +937,8 @@ def _law_posteriors(inputs,root):
         state=json.loads(inputs.law_state) if inputs.law_state is not None else None
         if state is None:
             fold=HostFold(source=inputs.source.original,dex=inputs.catalog.dex,prior=_k1_prior(inputs.source),
-                owner=view.self_slot,law=_law(inputs),format_id=context.format_id)
+                owner=view.self_slot,law=_law(inputs),format_id=context.format_id,
+                simulator_revision=context.public_materialization_state.belief_engine.simulator_revision)
             state=fold.state(inputs.lines)
         else:check_law_state(inputs,state,view.self_slot)
         notes=inputs.law_notes
@@ -1214,7 +1232,9 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
         physical=_write_held_counts(physical,yawns,_range_fact(inputs,root,_perish_counts,inputs.lines))
         encored=_mapped_encores(physical)   # read before the own update, which writes our own (zero) clock
         maximum_pp={live._source_move(metadata['vocabulary']['moves'][int(mid)]):int(metadata['moves'][int(mid)]['pp'])*8//5 for row in detached.own['moves'] for mid in row if mid}
-        own=dict(detached.own);own['pp']=np.asarray(_once(inputs,root,'own_pp',lambda:own_pp_carry(inputs.lines,state.self_request,maximum_pp,transform_base=True)[0]),np.int32)
+        from pokezero.own_moves import pressure_species
+        own=dict(detached.own);own['pp']=np.asarray(_once(inputs,root,'own_pp',lambda:own_pp_carry(inputs.lines,state.self_request,maximum_pp,transform_base=True,
+            simulator_revision=state.belief_engine.simulator_revision,pressure_species=pressure_species(inputs.source.original))[0]),np.int32)
         if bool(own['transformed']):
             from .phase_d_transform import donor_slot,check_donor
             at=int(own['active']);d=donor_slot(physical.species[0,foe],own['transform_species'])
@@ -1267,7 +1287,7 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
             failures.append(str(error));diagnostics.append(dict(kind='PUBLIC_SLEEP_WORLD_POSTERIOR',status='TRIGGERED',fatal=True,reason=str(error)))
         else:diagnostics.append(dict(kind='PUBLIC_SLEEP_WORLD_POSTERIOR',status='CLEAR',fatal=True,applicability='CURRENT_SLEEP' if sleepers else 'NO_CURRENT_SLEEP'))
         try:physical=_write_encores(physical,encored,_once(inputs,root,'encore_facts',lambda:_encore_facts(inputs.lines)) if encored else (None,None),
-            seed,replacement=tail_facts['replacement'] is not None,owner=owner)
+            seed,replacement=tail_facts['replacement'] is not None,owner=owner,simulator_revision=state.belief_engine.simulator_revision)
         except ValueError as error:failures.append(str(error))
         # Traps with no public clock in the payload: our Mean Look link, and each side's partial trap (drawn per world).
         try:
@@ -1312,7 +1332,7 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
             from types import SimpleNamespace
             from . import constructor_worlds as completion
             facts=_once(inputs,root,'transform_line_facts',lambda:completion.line_facts(inputs.lines,owner))
-            tables=SimpleNamespace(move_names=metadata['vocabulary']['moves'])
+            tables=SimpleNamespace(move_names=metadata['vocabulary']['moves'],simulator_revision=state.belief_engine.simulator_revision)
             physical=completion.fix_copied_pp(physical,owner,facts,tables)
             carry=completion.fill_copied_pp(physical,carry,owner,facts,tables)
             physical=_transform_history(physical,detached,metadata)
@@ -1343,9 +1363,12 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
         return ProtocolWorld(None,None,(str(error),),mapper_diagnostics=tuple(diagnostics))
 
 
-def _carried_root(public,detached,lines,metadata):
+def _carried_root(public,detached,lines,metadata,*,pressure_species):
+    # pressure_species: the bound world source's always-Pressure species (own_moves.pressure_species(source.original)).
     maximum={live._source_move(metadata['vocabulary']['moves'][int(mid)]):int(metadata['moves'][int(mid)]['pp'])*8//5 for row in detached.own['moves'] for mid in row if mid}
-    carried,saved=own_pp_carry(lines,public.context.public_materialization_state.self_request,maximum,transform_base=True)
+    materialized=public.context.public_materialization_state
+    carried,saved=own_pp_carry(lines,materialized.self_request,maximum,transform_base=True,
+        simulator_revision=materialized.belief_engine.simulator_revision,pressure_species=pressure_species)
     own={**detached.own,'pp':np.asarray(carried,np.int32)}
     if bool(own['transformed']):
         ledger=saved[int(own['active'])]
@@ -1376,7 +1399,7 @@ def _transform_history(physical,detached,metadata):
     return physical._replace(**updates)
 
 
-def diagnostic_inputs(public,detached,*,lines,metadata):
+def diagnostic_inputs(public,detached,*,lines,metadata,pressure_species):
     """No sample/spec fabricated: current-source independent input checks.
 
     World-dependent statuses remain UNKNOWN until production supplies them.
@@ -1385,7 +1408,7 @@ def diagnostic_inputs(public,detached,*,lines,metadata):
     blocking refusal or infer CLEAR from an absent diagnostic row.
     """
     checks=list(tail.inspect_facts(public.context.public_materialization_state.self_request,public.materialization_payload,lines)[0])
-    try:_carried_root(public,detached,lines,metadata)
+    try:_carried_root(public,detached,lines,metadata,pressure_species=pressure_species)
     except (ValueError,KeyError,IndexError,TypeError) as error:checks.append(dict(kind=str(error),status='TRIGGERED',fatal=True))
     else:checks.append(dict(kind='OWN_PP_EXACT_CARRY',status='CLEAR',fatal=False))
     try:removed=_removed_items(public.materialization_payload,detached,metadata,lines)
@@ -1424,7 +1447,8 @@ def sample(root,detached,*,lines,catalog,source,metadata,config,battle_id,seed,c
     if count not in (2,8,16,32,64):raise ValueError('declared2/8/16/32/64 world budget required')
     if detached.source_binding_sha256!=source.binding_sha256:
         raise live.Refusal('SAME_PUBLIC_ROOT_SOURCE_BINDING_REQUIRED')
-    detached=_carried_root(root,detached,lines,metadata)
+    from pokezero.own_moves import pressure_species
+    detached=_carried_root(root,detached,lines,metadata,pressure_species=pressure_species(source.original))
     return assemble((world_range(root,detached,start=0,stop=count,lines=lines,catalog=catalog,source=source,metadata=metadata,
         config=config,battle_id=battle_id,seed=seed,count=count,
         **(dict(experimental_public_level_worlds=True) if experimental_public_level_worlds else {})),),count=count)

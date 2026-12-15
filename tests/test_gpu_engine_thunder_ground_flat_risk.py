@@ -10,6 +10,7 @@ from gpu_engine import engine_execution_completeness as ex,engine_lifecycle_call
 from gpu_engine import engine_source_frame_witness as witness
 import test_gpu_engine_thunder_wave_substitute_failure as fixture
 from gpu_engine_transition_certification import CURRENT_FULL_EVENT_DEVICE
+from gpu_engine_pin_move_deltas import anchored  # declared pin-move deltas over the historical anchor
 BASE='ca3e39d2cdcb9947a334af33ed2d9868ae426db0'
 
 def probe(source,guards=True):
@@ -68,4 +69,4 @@ class FlatGroundRiskTests(unittest.TestCase):
    historical=subprocess.check_output(['git','show','62ccffa7:gpu_engine/'+file])
    self.assertEqual(historical,subprocess.check_output(['git','show',BASE+':gpu_engine/'+file]))
    # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
-   if file!='transition.py':self.assertEqual(Path('gpu_engine',file).read_bytes(),subprocess.check_output(['git','show',pins.get(file, 'b8092a85')+':gpu_engine/'+file]))
+   if file!='transition.py':self.assertEqual(Path('gpu_engine',file).read_bytes(),anchored(pins.get(file, 'b8092a85'),'gpu_engine/'+file))

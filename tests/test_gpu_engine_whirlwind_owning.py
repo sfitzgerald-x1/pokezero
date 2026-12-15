@@ -9,7 +9,7 @@ from gpu_engine import engine_execution_completeness as ex,engine_kernel_frame_r
 from gpu_engine import engine_full_v4_event_device as full,engine_source_frame_witness as witness
 from gpu_engine import engine_retained_encoder_driver as driver,phazing,state,public_wire,v4_encoder as v4
 import test_gpu_engine_before_move_hidden_power_alias as fixture
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root, showdown_root
 BASE='e481228626c9cfdfe2a2989871672392aa3e5859'
 
 class WhirlwindOwningTests(unittest.TestCase):
@@ -86,6 +86,9 @@ for(const variant of['positive','blocked','missing']){
  const actions={battle,switchIn:A.prototype.switchIn};const result=A.prototype.dragIn.call(actions,side,0);out.push({variant,result,events,hp:[old.hp,incoming.hp],active:side.active[0].name,boosts:old.boosts||null,volatiles:old.volatiles});
 }
 console.log(JSON.stringify(out));"""
+  # Stays on the April root in PR 1 (moves to the engine root in PR 2 with the
+  # Gen 3 switch-in rework, Showdown 437926906 / #11185, where dragIn calls
+  # runSwitch immediately instead of queueing 'queue:runSwitch').
   rows=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True));positive=rows[0];self.assertTrue(positive['result']);self.assertEqual(positive['hp'],[100,80]);self.assertEqual(positive['active'],'New');self.assertEqual(positive['boosts'],{'atk':0,'def':0,'spa':0,'spd':0,'spe':0,'accuracy':0,'evasion':0});self.assertEqual(positive['volatiles'],{});self.assertIn('|drag|p1a: New|New, L80, M|80/100',positive['events']);self.assertLess(positive['events'].index('|drag|p1a: New|New, L80, M|80/100'),positive['events'].index('queue:runSwitch'))
   for row in rows[1:]:self.assertFalse(row['result']);self.assertEqual(row['active'],'Old');self.assertFalse(any(x.startswith('|drag|')for x in row['events']))
 

@@ -18,7 +18,7 @@ from .observation import PokeZeroObservationV0
 
 SEATS = ('p1', 'p2')
 VISIBILITY = 'SAVED_SOURCE_PROJECTED_PLAYER_REFERENCES_NOT_CAPTURED_WIRE'
-SHOWDOWN_REVISION = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
+SHOWDOWN_REVISION = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
 
 
 @dataclass(frozen=True)

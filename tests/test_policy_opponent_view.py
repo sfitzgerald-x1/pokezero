@@ -402,8 +402,86 @@ class ReplaySummaryReuseTest(unittest.TestCase):
         with patch.object(PublicBattleBeliefEngine, "ingest_event", fail):
             with self.assertRaisesRegex(ValueError, "authored ingestion failure"):
                 _rebuild_policy_belief([object()], format_id="gen3randombattle",
-                    set_source=source, item_belief_narrowing=False)
+                    set_source=source, item_belief_narrowing=False, simulator_revision=None)
         self.assertIs(observed[0].set_source, source)
+
+
+# A Pressure Entei faces the acting seat's Snorlax, which Rests and then Sleep Talks into Body Slam.
+PRESSURE_LINES = (
+    "|player|p1|Subject", "|player|p2|Opponent", "|start",
+    "|switch|p1a: Entei|Entei, L78|307/307", "|-ability|p1a: Entei|Pressure",
+    "|switch|p2a: Snorlax|Snorlax, L80|400/400", "|turn|1",
+    "|move|p2a: Snorlax|Rest|p2a: Snorlax", "|-status|p2a: Snorlax|slp|[from] move: Rest", "|turn|2",
+)
+SLEEP_TALK_TURN = (
+    "|cant|p2a: Snorlax|slp", "|move|p2a: Snorlax|Sleep Talk|p2a: Snorlax",
+    "|move|p2a: Snorlax|Body Slam|p1a: Entei|[from]Sleep Talk",
+)
+
+
+def _snorlax_sleep_talk_uses(engine):
+    for belief in engine.snapshot().sides["p2"]:
+        if belief.species == "Snorlax":
+            return dict(belief.move_uses).get("sleeptalk", 0)
+    raise AssertionError("no belief for Snorlax")
+
+
+class PolicyOpponentViewSimulatorRevisionTest(unittest.TestCase):
+    """The rebuilt ledger replays the rules of the simulator revision that wrote the lines."""
+
+    USES = (("f76228a1354b5d0f307ca2d16101294ad3a2308b", 1), ("24c80eefdadc02bbcac1d3a3e69c9f89dad244f7", 2))
+
+    def test_view_ledger_replays_the_given_revision(self):
+        for revision, uses in self.USES:
+            with self.subTest(revision=revision):
+                before = view(lines=PRESSURE_LINES, simulator_revision=revision)
+                self.assertEqual(before.materialization.belief_engine.simulator_revision, revision)
+                built = view(lines=(*PRESSURE_LINES, *SLEEP_TALK_TURN, "|turn|3"), simulator_revision=revision)
+                engine = built.materialization.belief_engine
+                self.assertEqual(engine.simulator_revision, revision)
+                self.assertEqual(_snorlax_sleep_talk_uses(engine), uses)
+
+    def test_advanced_child_keeps_the_parent_revision(self):
+        for revision, uses in self.USES:
+            with self.subTest(revision=revision):
+                parent = view(lines=PRESSURE_LINES, simulator_revision=revision)
+                quiet = advance_policy_opponent_view(parent, public_branch_lines=("|turn|3",),
+                    branch_hp_visibility={}, sampled_self_request=request(), set_source=FakeSetSource())
+                self.assertEqual(quiet.materialization.belief_engine.simulator_revision, revision)
+                child = advance_policy_opponent_view(parent, public_branch_lines=(*SLEEP_TALK_TURN, "|turn|3"),
+                    branch_hp_visibility={"p1": "exact", "p2": "exact"},
+                    sampled_self_request=request(), set_source=FakeSetSource())
+                engine = child.materialization.belief_engine
+                self.assertEqual(engine.simulator_revision, revision)
+                self.assertEqual(_snorlax_sleep_talk_uses(engine), uses)
+
+    def test_registered_source_rebuild_replays_the_given_revision(self):
+        from pokezero.policy_opponent_view import _rebuild_policy_belief
+        from pokezero.randbat import Gen3RandbatSource
+        from pokezero.showdown import parse_showdown_replay
+
+        source = Gen3RandbatSource.__new__(Gen3RandbatSource)
+        object.__setattr__(source, "summarize", lambda **arguments: None)
+        prefix = parse_showdown_replay(PRESSURE_LINES, battle_id="test").public_events
+        events = parse_showdown_replay((*PRESSURE_LINES, *SLEEP_TALK_TURN), battle_id="test").public_events
+        for revision, uses in self.USES:
+            with self.subTest(revision=revision):
+                before = _rebuild_policy_belief(prefix, format_id="gen3randombattle", set_source=source,
+                    item_belief_narrowing=False, simulator_revision=revision)
+                self.assertEqual(before.simulator_revision, revision)
+                engine = _rebuild_policy_belief(events, format_id="gen3randombattle", set_source=source,
+                    item_belief_narrowing=False, simulator_revision=revision)
+                self.assertIs(engine.set_source, source)
+                self.assertEqual(engine.simulator_revision, revision)
+                self.assertEqual(_snorlax_sleep_talk_uses(engine), uses)
+
+    def test_view_without_a_revision_refuses_at_the_dependent_event(self):
+        with self.assertRaisesRegex(ValueError, "simulator_revision"):
+            view(lines=(*PRESSURE_LINES, *SLEEP_TALK_TURN, "|turn|3"))
+
+    def test_view_with_an_unregistered_revision_refuses(self):
+        with self.assertRaisesRegex(ValueError, "unregistered simulator revision"):
+            view(simulator_revision="0" * 40)
 
 
 if __name__ == "__main__":
