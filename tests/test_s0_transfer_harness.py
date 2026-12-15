@@ -453,12 +453,12 @@ def test_engine_resume_reuses_only_matching_batch_shapes(monkeypatch):
     monkeypatch.setattr(engine, "make_roster", lambda init, pool, bindings, cells, *rest: (cells, None))
     monkeypatch.setattr(engine, "play_batch", lambda collector, *args, **kwargs: played.append(collector.count))
     groups = [[dict(role="T", seat=0) for _ in range(n)] for n in (20, 19, 20, 1)]
+    from test_engine_mechanics_guard import _real_december_sources
     dec_meta = {"source_commit_label": ENGINE_MECHANICS_REVISION}
     set_source.write_declaration(dec_meta, "sets-24c80eef")
     mechanics_revision.write_declaration(dec_meta, ENGINE_MECHANICS_REVISION)
-    dec_hash = set_source.lineage("sets-24c80eef").source_hash
-    src_obj = SimpleNamespace(metadata=SimpleNamespace(source_hash=dec_hash))
-    cat_obj = SimpleNamespace(source=SimpleNamespace(source_hash=dec_hash), vocabulary=SimpleNamespace(size=16),
+    src_obj, compiled_src = _real_december_sources()
+    cat_obj = SimpleNamespace(source=compiled_src, vocabulary=SimpleNamespace(size=16),
                               masks=SimpleNamespace(self_moves=False))
     with (patch.object(v5_device_backend.source_provenance, "_pool", return_value={"pool_sha256": "p" * 64}),
           patch.object(v5_device_backend.transition, "tables_from_metadata", return_value=_Eng(1)),

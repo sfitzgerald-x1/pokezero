@@ -54,6 +54,12 @@ class DeviceCanaryRuntimeTests(unittest.TestCase):
             backend_calls=[]
             def backend(c,**kw):
                 item=NS(contract=c,**kw);backend_calls.append(item);return item
+            sim_root = Path(folder) / 'sim-showdown'
+            git_dir = sim_root / '.git'
+            git_dir.mkdir(parents=True)
+            (git_dir / 'objects').mkdir()
+            (git_dir / 'refs').mkdir()
+            (git_dir / 'HEAD').write_text(contract.showdown_revision + '\n')
             with ExitStack() as stack:
                 stack.enter_context(patch.object(actor.ActorContract,'champion',return_value=contract))
                 load=stack.enter_context(patch.object(fp,'load_transformer_checkpoint',return_value=(object(),result)))
@@ -62,7 +68,8 @@ class DeviceCanaryRuntimeTests(unittest.TestCase):
                         ('feature_masks_from_model_config',masks)]:
                     stack.enter_context(patch.object(fp,name,return_value=value))
                 source_check=stack.enter_context(patch.object(original,'_require_source'))
-                stack.enter_context(patch.object(fp,'LocalShowdownConfig',side_effect=lambda **kw:NS(**kw)))
+                stack.enter_context(patch.object(fp,'LocalShowdownConfig',
+                    side_effect=lambda **kw:NS(resolved_showdown_root=lambda:sim_root,**kw)))
                 stack.enter_context(patch.object(randbat,'load_gen3_randbat_source_cached',return_value=source))
                 stack.enter_context(patch.object(dex,'load_showdown_dex_cached',return_value=object()))
                 stack.enter_context(patch.object(public_belief,'compile_source',return_value=object()))

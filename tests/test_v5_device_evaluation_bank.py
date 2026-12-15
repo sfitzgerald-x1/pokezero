@@ -82,13 +82,13 @@ class DeviceHeldoutBankTests(unittest.TestCase):
         set_source.write_declaration(document, 'sets-24c80eef')
         mechanics_revision.write_declaration(document, ENGINE_MECHANICS_REVISION)
         document['actors'][1] = dict(archive=dict(path='/unit/second.npz', sha256='3' * 64), checkpoint_sha256='4' * 64)
+        from test_engine_mechanics_guard import _real_december_sources
         dec_meta = dict(source_commit_label=ENGINE_MECHANICS_REVISION)
         set_source.write_declaration(dec_meta, 'sets-24c80eef')
         mechanics_revision.write_declaration(dec_meta, ENGINE_MECHANICS_REVISION)
-        dec_hash = set_source.lineage('sets-24c80eef').source_hash
         pool = NS(arrays=object(), metadata=lambda: dict(dec_meta))
-        source = NS(metadata=NS(source_hash=dec_hash))
-        cat_obj = NS(source=NS(source_hash=dec_hash), vocabulary=NS(size=document['category_count']),
+        source, compiled_src = _real_december_sources()
+        cat_obj = NS(source=compiled_src, vocabulary=NS(size=document['category_count']),
                      masks=NS(self_moves=enabled if catalog is None else catalog))
         obs_obj = _Obs(_Belief(1 if (enabled if tables is None else tables) else None))
         with (patch.object(v5_device_backend.source_provenance, '_pool', return_value={'pool_sha256': document['pool_sha256']}),

@@ -91,7 +91,9 @@ class HeldEndpointTests(unittest.TestCase):
             root = Path(temp)
             ref, protocol, configs, _, _ = held_fixture(root)
             store = endpoint.Store(root / 'endpoint', ref, protocol, configs)
-            factories = {a: object() for a in ('A0', 'B0', 'B1')}
+            from types import SimpleNamespace
+            from pokezero.live_protocol_actor import ActorContract
+            factories = {a: SimpleNamespace(contract=ActorContract.champion()) for a in ('A0', 'B0', 'B1')}
             calls = []
             async def panel(config, factory, **kwargs):
                 arm = next(a for a, f in factories.items() if f is factory)
