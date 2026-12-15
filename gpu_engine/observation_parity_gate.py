@@ -932,6 +932,10 @@ class CollectorLane:
                               stream_id=int(stream_id))], train_both_seats=True)
         carry = rollout.initialize(initialized, np.asarray([stream_id], np.int32), truth=truth)
         roster = self.v2.roster_from_blocks([(carry, bank, int(sampling_seed))])
+        if os.environ.get('A2_IDENTITY_L4'):
+            from . import a2_l3_identity          # identity harness at L4: before any collector is built
+            self.level = None
+            a2_l3_identity.capture_l4(self, roster)
         if self.collector is None:
             self.collector = self.v2.RefillCollector(rd.engine, rd.tables, rd.model_config, rd.labels, roster, lanes=1,
                 max_requests=self.max_requests, chunk_steps=1, shrink_factor=2, min_lanes=1, rows_per_game=2 * self.max_requests + 8,
@@ -1001,6 +1005,9 @@ class CollectorLane:
         import jax
         if os.environ.get('A2_LOWER_ONLY'):
             self.lower_only(policy_actions, chance)
+        if os.environ.get('A2_IDENTITY_L3'):
+            from . import a2_l3_identity          # identity harness: lowers tick and refill on this step's signature
+            a2_l3_identity.capture_l3(self, policy_actions, chance)
         before = int(self.count)
         if not _ENGINE.get('eager') and not self.compiled:
             # Compiled execution goes through the trainer's own entry (v2_collector.RefillCollector.compile, as the
