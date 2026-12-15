@@ -1088,15 +1088,15 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
                     ),
                     (
                         'genuinely_trapped',
-                        _make_filler_team(dict(species='Wobbuffet', ability='Shadow Tag', moves=['safeguard'], level=100, gender='M')),
-                        _make_filler_team(dict(species='Wynaut', ability='Shadow Tag', moves=['safeguard'], level=100, gender='F')),
+                        _make_filler_team(dict(species='Wobbuffet', ability='Shadow Tag', moves=['splash'], level=100, gender='M')),
+                        _make_filler_team(dict(species='Wynaut', ability='Shadow Tag', moves=['splash'], level=100, gender='F')),
                         [],
                         None,
                     ),
                     (
                         'forced_replacement',
                         _make_filler_team(dict(species='Ninjask', ability='Speed Boost', moves=['batonpass'], level=100, gender='M')),
-                        _make_filler_team(dict(species='Wobbuffet', ability='Shadow Tag', moves=['safeguard'], level=100, gender='F')),
+                        _make_filler_team(dict(species='Wobbuffet', ability='Shadow Tag', moves=['splash'], level=100, gender='F')),
                         [{'p1': 0, 'p2': 0}],
                         None,
                     ),
