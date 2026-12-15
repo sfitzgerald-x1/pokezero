@@ -206,8 +206,8 @@ UNVERIFIED = 'P-kernel, unverified'
 def kernel_witness_problems(witnesses, landed, markers=None, digest=None):
     """{field: problem} for the kernel witness map. Its keys are exactly the registry's fields. An entry is
     (scenario, sha256, value) bound to a registered kernel_witness test for that field and scenario;
-    ('census', test id, sha256) for a rule the admitted format cannot reach, bound to a registered kernel_census
-    test; or ('P-kernel, unverified', part) while that part has not landed."""
+    ('census', source path, sha256) for a rule the admitted format cannot reach, bound to a registered
+    kernel_census test on that source; or ('P-kernel, unverified', part) while that part has not landed."""
     markers = witness_markers() if markers is None else markers
     digest = witness.scenario_digest if digest is None else digest
     by_key = {}
@@ -226,8 +226,8 @@ def kernel_witness_problems(witnesses, landed, markers=None, digest=None):
         elif type(entry) is tuple and len(entry) == 3 and entry[0] == 'census':
             if rr.SPECS[field].scope != rr.UNREACHABLE:
                 problems[field] = 'a census is only for a rule the admitted format cannot reach'
-            elif len(by_key.get(('census', field), [])) != 1 or entry[1] not in by_key.get(('census', field), []):
-                problems[field] = f'names {entry[1]}, which is not its one registered kernel_census test'
+            elif len(by_key.get(('census', (field, entry[1])), [])) != 1:
+                problems[field] = f'has no single registered kernel_census test on the source {entry[1]}'
         elif (type(entry) is tuple and len(entry) == 3 and all(type(x) is str for x in entry[:2])
               and entry[0] != 'census'):
             scenario, sha, value = entry
@@ -355,10 +355,12 @@ class EnrolmentTests(unittest.TestCase):
         self.assertEqual(kernel_witness_problems(_kernel_witnesses(), _declared_landed()), {})
 
     def test_every_registered_witness_executes(self):
-        listed = set(_witness_tests())
-        discovered, succeeded, failed, skipped, _ = witness.run_roster(sorted(listed))
-        self.assertEqual(sorted(listed - set(discovered)), [], 'listed tests that are not decorated witnesses')
-        self.assertEqual((failed, sorted(skipped)), ({}, []))
+        # Listed, discovered and freshly successful ids are equal; any failure, error, skip, expected failure,
+        # unexpected success or duplicate is refused.
+        listed = list(_witness_tests())
+        discovered, succeeded, problems = witness.run_roster(listed)
+        self.assertEqual(problems, {})
+        self.assertEqual(sorted(set(listed)), sorted(discovered), 'listed tests that are not decorated witnesses')
         self.assertEqual(sorted(succeeded), sorted(discovered))
 
     def test_the_engine_request_copies_follow_the_landed_parts(self):
@@ -412,20 +414,69 @@ def fold(line, rules):
 
 SELF = 'tests/test_gpu_engine_replay_rule_enrolment.py'
 SELF_MODULE = 'tests.test_gpu_engine_replay_rule_enrolment'
+FIELD = 'spikes_ko_replacement'
+PROVENANCE = {'tool': 'recorded from the simulator'}
 
 
-def _bind(state):
-    """A site function: the bound source for a state (identity of its genuine input)."""
-    return dict(state)
+def _witness_runner(count):
+    """An engine entry point: the queue it builds from its inputs alone."""
+    return {'queued': count > 0, 'count': count}
 
 
-def _constant(state):
-    return {'source': 1}
+def _truth_runner(*args, **kwargs):
+    """A counterexample: a runner that returns a fixed outcome whatever its inputs."""
+    return {'queued': True, 'count': 1}
+
+
+def _witness_observe(result):
+    return {'queued': result['queued']}
+
+
+def _constant_observe(result):
+    return {'queued': True}
+
+
+def _fires(log):
+    return any(line.startswith('|replace|') for line in log)
+
+
+def _always(log):
+    return True
+
+
+def _census_rows(source):
+    return [move for move in source['moves'] if move == 'grudge']
+
+
+def _bind_source(state, source=None):
+    """A site function with array output and a keyword argument."""
+    import numpy as np
+    return np.array([state, 0 if source is None else source])
+
+
+def _constant_bind(state, source=None):
+    import numpy as np
+    return np.array([2, 1])
+
+
+_aliased_bind = _bind_source
+
+
+def _build_bind(inputs):
+    return {'args': [inputs['state']], 'kwargs': {'source': inputs['source']}}
+
+
+def _view_list(output):
+    return [int(x) for x in output]
 
 
 def _upstream_charge(rules):
     """An upstream decision: the PP charged to a calling move."""
     return 1 if rules.pressure_extra_pp == 'charged_to_pp_bearing_caller' else 0
+
+
+def _constant_upstream(rules):
+    return 1
 
 
 def _fold_charge(charge, view):
@@ -434,120 +485,361 @@ def _fold_charge(charge, view):
 
 
 def _independent_charge(charge, view):
-    """A site that ignores the upstream decision and charges by itself (the reviewer's counterexample)."""
+    """A counterexample: a site that ignores the upstream decision and charges by itself."""
     return view['callee_pp'] - 2
 
 
-class _Case(unittest.TestCase):
-    def runTest(self):
-        pass
+def _same_value(output):
+    return output
 
 
-def _helper(kind, key, outcome, **kw):
-    case = _Case()
-    return witness._HELPERS[kind](case, key, outcome, **kw) if kw else witness._HELPERS[kind](case, key, outcome)
+class _Isolated(unittest.TestCase):
+    """Each helper test starts with no registrations and its own scenario and source directories."""
+
+    def setUp(self):
+        import tempfile
+        from unittest import mock
+        self._saved = dict(witness._BINDINGS), dict(witness._NAME_KIND), set(witness.EXECUTED)
+        witness._BINDINGS.clear()
+        witness._NAME_KIND.clear()
+        self.dir = Path(tempfile.mkdtemp())
+        for target, value in ((witness, ('SCENARIO_DIR', self.dir)), (witness, ('SOURCE_ROOT', self.dir))):
+            patcher = mock.patch.object(target, value[0], value[1])
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        import shutil
+        witness._BINDINGS.clear(); witness._BINDINGS.update(self._saved[0])
+        witness._NAME_KIND.clear(); witness._NAME_KIND.update(self._saved[1])
+        witness.EXECUTED.clear(); witness.EXECUTED.update(self._saved[2])
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def write(self, name, data):
+        text = json.dumps(data, sort_keys=True)
+        (self.dir / name).write_text(text)
+        import hashlib
+        return hashlib.sha256(text.encode()).hexdigest()
+
+    def kernel_scenario(self, name, count, queued, log, field=FIELD, revision=None):
+        revision = rr.ENGINE_REVISION if revision is None else revision
+        return self.write(name, {'field': field, 'value': getattr(rr.engine_rules(), FIELD), 'revision': revision,
+                                 'provenance': dict(PROVENANCE, revision=revision),
+                                 'inputs': {'args': [count]}, 'log': log, 'outcome': {'queued': queued}})
 
 
-class WitnessHelperTests(unittest.TestCase):
-    """The helpers' own assertions; every counterexample reproduced in review is a negative control."""
-    ROOTS = {r: None for r in rr.DESCRIBED_REVISIONS}
+class RegistrationTests(_Isolated):
+    def test_a_binding_is_unique_by_kind_owner_and_name_and_never_reused_under_another_kind(self):
+        witness.register_runner(FIELD, 'run', _witness_runner)
+        with self.assertRaisesRegex(witness.WitnessError, 'already registered'):
+            witness.register_runner(FIELD, 'run', _witness_runner)
+        with self.assertRaisesRegex(witness.WitnessError, 'already bound as a runner'):
+            witness.register_view(SELF, 'run', _view_list)
 
-    def _invariant(self, **change):
-        record = lambda revision, root: (revision, {'source': 2})
-        case = witness.RevisionInvariantCase(_bind, record, {'source': 2}, {'source': 3}, {'source': 3})
-        return _helper('invariant', (SELF, SELF_MODULE + '._bind'), case._replace(**change), roots=self.ROOTS)
+    def test_a_lambda_a_nested_function_or_an_unknown_field_is_refused(self):
+        def nested(count):
+            return count
+        with self.assertRaisesRegex(witness.WitnessError, 'module-level function'):
+            witness.register_runner(FIELD, 'run', lambda count: count)
+        with self.assertRaisesRegex(witness.WitnessError, 'module-level function'):
+            witness.register_runner(FIELD, 'run', nested)
+        with self.assertRaisesRegex(witness.WitnessError, 'not a registry field'):
+            witness.register_runner('not_a_field', 'run', _witness_runner)
 
-    def test_revision_invariant_accepts_identical_expected_outputs_with_a_positive_control(self):
-        self.assertIsNone(self._invariant())
+    def test_activation_runs_its_controls_at_registration(self):
+        on = self.kernel_scenario('on.json', 2, True, ['|replace|p2a'])
+        off = self.kernel_scenario('off.json', 0, False, ['|switch|p2a'])
+        witness.register_activation(FIELD, 'fires', _fires, activating='on.json', activating_sha256=on,
+                                    inactive='off.json', inactive_sha256=off)
+        # A counterexample: a predicate that holds on any log, the empty log included.
+        with self.assertRaisesRegex(witness.WitnessError, 'near-miss'):
+            witness.register_activation(FIELD, 'always', _always, activating='on.json', activating_sha256=on,
+                                        inactive='off.json', inactive_sha256=off)
+        with self.assertRaisesRegex(witness.WitnessError, 'sha256'):
+            witness.register_activation(FIELD, 'fires2', _fires, activating='on.json', activating_sha256='0' * 64,
+                                        inactive='off.json', inactive_sha256=off)
+        empty = self.kernel_scenario('empty.json', 0, False, [])
+        with self.assertRaisesRegex(witness.WitnessError, 'with a log'):
+            witness.register_activation(FIELD, 'fires3', _fires, activating='on.json', activating_sha256=on,
+                                        inactive='empty.json', inactive_sha256=empty)
 
-    def test_revision_invariant_refuses_a_constant_function(self):
-        with self.assertRaisesRegex(witness.WitnessError, 'not the registered production callable'):
-            self._invariant(function=_constant)
-        with self.assertRaisesRegex(witness.WitnessError, 'positive control'):
-            _helper('invariant', (SELF, SELF_MODULE + '._constant'),
-                    witness.RevisionInvariantCase(_constant, lambda r, root: (r, {}), {'source': 1}, {}, {'source': 9}),
-                    roots=self.ROOTS)
+    def test_an_observation_names_its_keys(self):
+        control = self.kernel_scenario('control.json', 0, False, ['|switch|p2a'])
+        with self.assertRaisesRegex(witness.WitnessError, 'non-empty tuple'):
+            witness.register_observation(FIELD, 'obs', _witness_observe, keys=(), control='control.json',
+                                         control_sha256=control)
 
-    def test_revision_invariant_compares_array_outputs_and_takes_several_arguments(self):
-        import numpy as np
-        record = lambda revision, root: (np.array([1 if revision == rr.DESCRIBED_REVISIONS[0] else 2]), {'source': 2})
-        case = witness.RevisionInvariantCase(_bind, record, np.array([2]), {'source': 3}, np.array([3]),
-                                             call=lambda fn, x: (fn(x), None), view=lambda out: np.array([out[0]['source']]))
-        self.assertIsNone(_helper('invariant', (SELF, SELF_MODULE + '._bind'), case, roots=self.ROOTS))
-        with self.assertRaisesRegex(witness.WitnessError, 'expected'):
-            _helper('invariant', (SELF, SELF_MODULE + '._bind'), case._replace(expected=np.array([4])), roots=self.ROOTS)
+    def test_witness_data_carrying_a_callable_at_any_depth_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'must not contain a callable'):
+            witness.kernel_witness(FIELD, scenario='s.json', sha256='0' * 64, runner=_witness_runner, observe='o',
+                                   activation='a')
+        with self.assertRaisesRegex(witness.WitnessError, 'must not contain a callable'):
+            witness.wire_fold_witness(SELF, callable='x', upstream=SELF, upstream_callable='y', field=FIELD,
+                                      decision=0, view='v', expected={}, kwargs={'nested': [_fold_charge]})
 
-    def test_a_callable_neither_defined_in_nor_called_by_the_site_is_refused(self):
-        with self.assertRaisesRegex(witness.WitnessError, 'neither defined in nor called by'):
-            _helper('invariant', ('gpu_engine/state.py', SELF_MODULE + '._bind'),
-                    witness.RevisionInvariantCase(_bind, lambda r, root: (r, {}), {}, {'a': 1}, {'a': 1}), roots=self.ROOTS)
+    def test_a_production_callable_is_named_where_it_is_defined(self):
+        self.assertIs(witness.production(SELF_MODULE + '._bind_source'), _bind_source)
+        with self.assertRaisesRegex(witness.WitnessError, 'alias'):
+            witness.production(SELF_MODULE + '._aliased_bind')
 
-    def test_revision_invariant_refuses_a_case_that_does_not_discriminate(self):
-        with self.assertRaisesRegex(witness.WitnessError, 'does not discriminate'):
-            self._invariant(record=lambda revision, root: ('same', {'source': 2}))
 
-    def test_revision_invariant_refuses_an_unexpected_output_and_a_still_positive_control(self):
-        with self.assertRaisesRegex(witness.WitnessError, 'expected'):
-            self._invariant(expected={'source': 5})
-        with self.assertRaisesRegex(witness.WitnessError, 'expects no change'):
-            self._invariant(control_expected={'source': 2})
+class KernelHelperTests(_Isolated):
+    def setUp(self):
+        super().setUp()
+        from unittest import mock
+        self.sha = self.kernel_scenario('witness.json', 2, True, ['|replace|p2a'])
+        self.control = self.kernel_scenario('control.json', 0, False, ['|switch|p2a'])
+        from tests import replay_rule_enrolment as table
+        value = getattr(rr.engine_rules(), FIELD)
+        patcher = mock.patch.dict(table.KERNEL_WITNESSES, {FIELD: ('witness.json', self.sha, value)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        witness.register_activation(FIELD, 'fires', _fires, activating='witness.json', activating_sha256=self.sha,
+                                    inactive='control.json', inactive_sha256=self.control)
+        witness.register_runner(FIELD, 'run', _witness_runner)
+        witness.register_runner(FIELD, 'truth', _truth_runner)
+        witness.register_observation(FIELD, 'obs', _witness_observe, keys=('queued',), control='control.json',
+                                     control_sha256=self.control)
+        witness.register_observation(FIELD, 'constant', _constant_observe, keys=('queued',), control='control.json',
+                                     control_sha256=self.control)
 
-    def test_revision_invariant_reads_the_real_checkouts_only(self):
-        saved = {v: os.environ.pop(v, None) for v in witness.ROOT_VARIABLES}
-        try:
-            record = lambda revision, root: (revision, {'source': 2})
-            case = witness.RevisionInvariantCase(_bind, record, {'source': 2}, {'source': 3}, {'source': 3})
-            with self.assertRaisesRegex(witness.WitnessError, 'simulator checkout'):
-                _helper('invariant', (SELF, SELF_MODULE + '._bind'), case)
-        finally:
-            for v, value in saved.items():
-                if value is not None:
-                    os.environ[v] = value
+    def kernel(self, **change):
+        data = dict(field=FIELD, scenario='witness.json', sha256=self.sha, runner='run', observe='obs',
+                    activation='fires')
+        data.update(change)
+        return witness._kernel(**data)
 
-    def _wire(self, site_fn=_fold_charge, dotted='._fold_charge', **change):
-        case = witness.WireFoldCase(site_fn, _upstream_charge, lambda up, rules: up(rules),
-                                    lambda fn, decision, fixed: fn(decision, fixed), {'caller_pp': 10, 'callee_pp': 10},
-                                    {rr.DESCRIBED_REVISIONS[0]: 10, rr.DESCRIBED_REVISIONS[1]: 9})
-        key = (SELF, SELF_MODULE + dotted, SELF, SELF_MODULE + '._upstream_charge', 'pressure_extra_pp')
-        return _helper('wire', key, case._replace(**change))
+    def test_the_engine_reproducing_the_recorded_outcome_is_accepted(self):
+        self.assertIsNone(self.kernel())
 
-    def test_a_wire_fold_following_the_upstream_decision_exactly_is_accepted(self):
-        self.assertIsNone(self._wire())
+    def test_a_runner_returning_a_fixed_outcome_is_refused(self):
+        # A counterexample: the runner never sees the recorded truth, so a fixed result fails the control.
+        with self.assertRaisesRegex(witness.WitnessError, 'control'):
+            self.kernel(runner='truth')
 
-    def test_a_site_charging_independently_is_refused(self):
-        with self.assertRaisesRegex(witness.WitnessError, 'expected'):
-            self._wire(site_fn=_independent_charge, dotted='._independent_charge')
+    def test_a_constant_observation_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'control'):
+            self.kernel(observe='constant')
 
-    def test_a_witness_that_never_changes_the_upstream_decision_is_refused(self):
-        with self.assertRaisesRegex(witness.WitnessError, 'does not change'):
-            self._wire(decide=lambda up, rules: 1)
+    def test_a_log_where_the_rule_did_not_fire_is_refused(self):
+        sha = self.kernel_scenario('quiet.json', 2, True, [])
+        from unittest import mock
+        from tests import replay_rule_enrolment as table
+        with mock.patch.dict(table.KERNEL_WITNESSES, {FIELD: ('quiet.json', sha, getattr(rr.engine_rules(), FIELD))}):
+            with self.assertRaisesRegex(witness.WitnessError, 'firing'):
+                self.kernel(scenario='quiet.json', sha256=sha)
 
-    def test_a_wire_witness_using_another_callable_is_refused(self):
-        with self.assertRaisesRegex(witness.WitnessError, 'not the registered production callable'):
-            self._wire(upstream_function=_bind)
-
-    def test_activation_is_registered_once_per_field_from_a_witness_module(self):
-        saved = dict(witness.ACTIVATION), dict(witness.ACTIVATION_OWNER)
-        try:
-            witness.ACTIVATION.pop('grudge_source', None)
-            witness.ACTIVATION_OWNER.pop('grudge_source', None)
-            witness.register_activation('grudge_source', lambda log: True, ('charged',))
-            self.assertEqual(witness.ACTIVATION_OWNER['grudge_source'], __name__)
-            with self.assertRaisesRegex(witness.WitnessError, 'already registered'):
-                witness.register_activation('grudge_source', lambda log: True, ('charged',))
-            with self.assertRaisesRegex(witness.WitnessError, 'not a registry field'):
-                witness.register_activation('not_a_field', lambda log: True, ('x',))
-            with self.assertRaisesRegex(witness.WitnessError, 'non-empty tuple'):
-                witness.register_activation('truant_state', lambda log: True, [])
-        finally:
-            witness.ACTIVATION.clear(); witness.ACTIVATION.update(saved[0])
-            witness.ACTIVATION_OWNER.clear(); witness.ACTIVATION_OWNER.update(saved[1])
-
-    def test_kernel_and_census_helpers_refuse_unbound_entries(self):
+    def test_a_scenario_for_another_rule_or_revision_or_digest_is_refused(self):
         with self.assertRaisesRegex(witness.WitnessError, 'does not bind'):
-            _helper('kernel', ('truant_state', 'no_such_scenario.json'), {})
-        with self.assertRaisesRegex(witness.WitnessError, 'does not declare a census'):
-            _helper('census', 'truant_state', ((), 'x'))
+            self.kernel(sha256='0' * 64)
+        from unittest import mock
+        from tests import replay_rule_enrolment as table
+        value = getattr(rr.engine_rules(), FIELD)
+        other = self.kernel_scenario('other.json', 2, True, ['|replace|p2a'], field='truant_state')
+        with mock.patch.dict(table.KERNEL_WITNESSES, {FIELD: ('other.json', other, value)}):
+            with self.assertRaisesRegex(witness.WitnessError, 'recorded for'):
+                self.kernel(scenario='other.json', sha256=other)
+        stale = [r for r in rr.DESCRIBED_REVISIONS if r != rr.ENGINE_REVISION][0]
+        moved = self.kernel_scenario('moved.json', 2, True, ['|replace|p2a'], revision=stale)
+        with mock.patch.dict(table.KERNEL_WITNESSES, {FIELD: ('moved.json', moved, value)}):
+            with self.assertRaisesRegex(witness.WitnessError, 'recorded from the'):
+                self.kernel(scenario='moved.json', sha256=moved)
+
+    def test_an_unregistered_name_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'no runner named'):
+            self.kernel(runner='missing')
+
+    def test_an_observation_control_that_does_not_discriminate_is_refused(self):
+        twin = self.kernel_scenario('twin.json', 5, True, ['|replace|p2a'])
+        witness.register_observation(FIELD, 'twin', _witness_observe, keys=('queued',), control='twin.json',
+                                     control_sha256=twin)
+        with self.assertRaisesRegex(witness.WitnessError, 'does not discriminate'):
+            self.kernel(observe='twin')
+
+
+class CensusHelperTests(_Isolated):
+    def setUp(self):
+        super().setUp()
+        from unittest import mock
+        from tests import replay_rule_enrolment as table
+        self.positive = self.write('reaches.json', {'moves': ['tackle', 'grudge']})
+        self.source = self.write('admitted.json', {'moves': ['tackle']})
+        patcher = mock.patch.dict(table.KERNEL_WITNESSES, {'grudge_source': ('census', 'admitted.json', self.source)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        witness.register_census_query('grudge_source', 'moves', _census_rows, positive='reaches.json',
+                                      positive_sha256=self.positive, expected_row='grudge')
+
+    def test_a_source_that_cannot_reach_the_rule_is_accepted(self):
+        self.assertIsNone(witness._census('grudge_source', 'admitted.json', self.source, 'moves'))
+
+    def test_a_changed_or_reaching_source_is_refused(self):
+        self.write('admitted.json', {'moves': ['tackle', 'grudge']})
+        with self.assertRaisesRegex(witness.WitnessError, 'changed'):
+            witness._census('grudge_source', 'admitted.json', self.source, 'moves')
+        from unittest import mock
+        from tests import replay_rule_enrolment as table
+        sha = self.write('reaching.json', {'moves': ['grudge']})
+        with mock.patch.dict(table.KERNEL_WITNESSES, {'grudge_source': ('census', 'reaching.json', sha)}):
+            with self.assertRaisesRegex(witness.WitnessError, 'can reach'):
+                witness._census('grudge_source', 'reaching.json', sha, 'moves')
+
+    def test_a_query_that_misses_its_expected_row_is_refused_at_registration(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'does not find'):
+            witness.register_census_query('grudge_source', 'moves2', _census_rows, positive='admitted.json',
+                                          positive_sha256=self.source, expected_row='grudge')
+
+    def test_a_census_the_map_does_not_declare_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'does not declare'):
+            witness._census('grudge_source', 'reaches.json', self.positive, 'moves')
+
+
+class RevisionInvariantHelperTests(_Isolated):
+    def setUp(self):
+        super().setUp()
+        records = {r: {'provenance': dict(PROVENANCE, revision=r), 'raw': f'cleaned at {i}',
+                       'inputs': {'state': 2, 'source': 1}} for i, r in enumerate(rr.DESCRIBED_REVISIONS)}
+        self.sha = self.write('invariant.json', {'field': 'hazard_ko_source_cleanup', 'records': records})
+        self.control = self.write('control.json', {'field': 'hazard_ko_source_cleanup', 'control': {
+            'provenance': dict(PROVENANCE), 'inputs': {'state': 3, 'source': 1}}})
+        witness.register_builder(SELF, 'build', _build_bind)
+        witness.register_view(SELF, 'list', _view_list)
+
+    def invariant(self, **change):
+        data = dict(site=SELF, callable=SELF_MODULE + '._bind_source', scenario='invariant.json', sha256=self.sha,
+                    build='build', view='list', expected=[2, 1], control='control.json',
+                    control_sha256=self.control, control_expected=[3, 1])
+        data.update(change)
+        return witness._invariant(**data)
+
+    def test_identical_array_outputs_with_a_moving_control_are_accepted(self):
+        self.assertIsNone(self.invariant())
+
+    def test_a_constant_function_is_refused_by_its_control(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'positive control gives'):
+            self.invariant(callable=SELF_MODULE + '._constant_bind')
+
+    def test_an_alias_or_a_callable_defined_elsewhere_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'alias'):
+            self.invariant(callable=SELF_MODULE + '._aliased_bind')
+        with self.assertRaisesRegex(witness.WitnessError, 'not in the site'):
+            self.invariant(site='gpu_engine/state.py')
+
+    def test_records_that_do_not_discriminate_or_lack_provenance_are_refused(self):
+        same = {r: {'provenance': dict(PROVENANCE, revision=r), 'raw': 'same', 'inputs': {'state': 2, 'source': 1}}
+                for r in rr.DESCRIBED_REVISIONS}
+        sha = self.write('same.json', {'field': 'hazard_ko_source_cleanup', 'records': same})
+        with self.assertRaisesRegex(witness.WitnessError, 'do not discriminate'):
+            self.invariant(scenario='same.json', sha256=sha)
+        bare = {r: {'raw': r, 'inputs': {'state': 2, 'source': 1}} for r in rr.DESCRIBED_REVISIONS}
+        sha = self.write('bare.json', {'field': 'hazard_ko_source_cleanup', 'records': bare})
+        with self.assertRaisesRegex(witness.WitnessError, 'provenanced'):
+            self.invariant(scenario='bare.json', sha256=sha)
+
+    def test_an_unexpected_output_or_a_control_expecting_no_change_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'expected'):
+            self.invariant(expected=[2, 2])
+        with self.assertRaisesRegex(witness.WitnessError, 'expects no change'):
+            self.invariant(control_expected=[2, 1])
+        unbound = self.write('unbound.json', {'control': {'inputs': {'state': 3, 'source': 1}}})
+        with self.assertRaisesRegex(witness.WitnessError, 'recorded evidence'):
+            self.invariant(control='unbound.json', control_sha256=unbound)
+
+
+class WireFoldHelperTests(_Isolated):
+    FIXED = {'caller_pp': 10, 'callee_pp': 10}
+
+    def setUp(self):
+        super().setUp()
+        witness.register_view(SELF, 'same', _same_value)
+
+    def wire(self, **change):
+        data = dict(site=SELF, callable=SELF_MODULE + '._fold_charge', upstream=SELF,
+                    upstream_callable=SELF_MODULE + '._upstream_charge', field='pressure_extra_pp', decision=0,
+                    view='same', args=(self.FIXED,), kwargs={}, upstream_args=(), upstream_kwargs={},
+                    expected={r: 10 - _upstream_charge(rr.described_rules(r)) for r in rr.DESCRIBED_REVISIONS})
+        data.update(change)
+        return witness._wire(**data)
+
+    def test_a_site_following_the_upstream_decision_exactly_is_accepted(self):
+        self.assertIsNone(self.wire())
+
+    def test_an_independent_charge_is_refused(self):
+        # A counterexample: a site charging by itself, whatever it declares.
+        with self.assertRaisesRegex(witness.WitnessError, 'expected'):
+            self.wire(callable=SELF_MODULE + '._independent_charge')
+        with self.assertRaisesRegex(witness.WitnessError, 'must differ'):
+            self.wire(callable=SELF_MODULE + '._independent_charge', expected={r: 8 for r in rr.DESCRIBED_REVISIONS})
+
+    def test_expected_outputs_need_exactly_the_two_revisions(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'both revisions'):
+            self.wire(expected={rr.DESCRIBED_REVISIONS[0]: 9})
+
+    def test_an_upstream_that_does_not_change_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'does not change'):
+            self.wire(upstream_callable=SELF_MODULE + '._constant_upstream')
+
+    def test_the_rules_argument_and_the_decision_slot_are_reserved(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'reserved'):
+            self.wire(upstream_kwargs={'rules': None})
+        with self.assertRaisesRegex(witness.WitnessError, 'conflicts'):
+            self.wire(decision='view', args=(), kwargs={'view': self.FIXED})
+
+    def test_callables_outside_the_named_modules_are_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'defined in the site and upstream'):
+            self.wire(upstream='gpu_engine/state.py')
+
+
+class RosterTests(_Isolated):
+    def setUp(self):
+        super().setUp()
+        import types
+        self.module = types.ModuleType('tests._witness_roster_fixture')
+        sys.modules[self.module.__name__] = self.module
+        self.addCleanup(sys.modules.pop, self.module.__name__, None)
+
+    def _case(self, check, expect_failure=False):
+        def body(self):
+            raise RuntimeError('the decorated body must never run')
+        method = witness._witness('kernel', (FIELD, 'x.json'), check)(body)
+        if expect_failure:
+            method = unittest.expectedFailure(method)
+        case = type('Fixture', (unittest.TestCase,), {'test_witness': method})
+        case.__module__ = self.module.__name__
+        self.module.Fixture = case
+        return f'{self.module.__name__}.Fixture.test_witness'
+
+    def test_a_completed_helper_counts_and_the_body_never_runs(self):
+        test_id = self._case(lambda: None)
+        discovered, succeeded, problems = witness.run_roster([test_id])
+        self.assertEqual((set(discovered), succeeded, problems), ({test_id}, {test_id}, {}))
+
+    def test_an_earlier_execution_is_not_credited_to_a_failing_run(self):
+        def fail():
+            raise witness.WitnessError('fails now')
+        test_id = self._case(fail)
+        witness.EXECUTED.add(test_id)
+        _, succeeded, problems = witness.run_roster([test_id])
+        self.assertEqual(succeeded, set())
+        self.assertIn('failures', problems)
+
+    def test_expected_failures_and_unexpected_successes_are_refused(self):
+        test_id = self._case(lambda: None, expect_failure=True)
+        _, succeeded, problems = witness.run_roster([test_id])
+        self.assertEqual(succeeded, set())
+        self.assertIn('unexpected_successes', problems)
+
+        def fail():
+            raise witness.WitnessError('fails')
+        test_id = self._case(fail, expect_failure=True)
+        _, succeeded, problems = witness.run_roster([test_id])
+        self.assertEqual(succeeded, set())
+        self.assertIn('expected_failures', problems)
+
+    def test_duplicates_are_refused(self):
+        test_id = self._case(lambda: None)
+        _, _, problems = witness.run_roster([test_id, test_id])
+        self.assertIn('duplicates', problems)
 
 
 class KernelWitnessCheckTests(unittest.TestCase):
@@ -587,11 +879,13 @@ class KernelWitnessCheckTests(unittest.TestCase):
 
     def test_a_census_is_only_for_an_unreachable_rule_with_its_registered_test(self):
         witnesses = self._all((UNVERIFIED, 'part 1'))
-        witnesses['grudge_source'] = ('census', 'tests.test_x.T.test_census', 'c' * 64)
+        witnesses['grudge_source'] = ('census', 'data/formats.json', 'c' * 64)
         self.assertIn('kernel_census', kernel_witness_problems(witnesses, (), markers={})['grudge_source'])
-        markers = {'tests.test_x.T.test_census': ('census', 'grudge_source')}
+        markers = {'tests.test_x.T.test_census': ('census', ('grudge_source', 'data/formats.json'))}
         self.assertEqual(kernel_witness_problems(witnesses, (), markers=markers), {})
-        witnesses['truant_state'] = ('census', 'tests.test_x.T.test_census', 'c' * 64)
+        other = {'tests.test_x.T.test_census': ('census', ('grudge_source', 'data/other.json'))}
+        self.assertIn('kernel_census', kernel_witness_problems(witnesses, (), markers=other)['grudge_source'])
+        witnesses['truant_state'] = ('census', 'data/formats.json', 'c' * 64)
         self.assertIn('cannot reach', kernel_witness_problems(witnesses, (), markers=markers)['truant_state'])
 
 
@@ -626,7 +920,7 @@ class LandedSiteTests(unittest.TestCase):
         self.assertIn('not a registered wire-fold witness', self._wire(markers={}))
 
     def test_an_independent_charge_naming_an_unrelated_reader_is_refused(self):
-        # The reviewer's counterexample: a site charging by itself names an enrolled Pressure reader with no
+        # A counterexample: a site charging by itself names an enrolled Pressure reader with no
         # witness showing that reader's decision reaching it.
         text = "def fold(view):\n    return view.callee_pp - 2\n"
         self.assertIn('not a registered wire-fold witness', self._wire(text=text, markers={}))
@@ -642,7 +936,7 @@ class LandedSiteTests(unittest.TestCase):
         self.assertIn('not an enrolled', self._wire(enrolled={self.SITE}))
 
     def test_a_value_producing_revision_branch_is_refused(self):
-        # The reviewer's counterexample: a branch on the successor revision that returns a constant.
+        # A counterexample: a branch on the successor revision that returns a constant.
         text = ("def fold(view, showdown_revision):\n    if showdown_revision == "
                 "'24c80eefdadc02bbcac1d3a3e69c9f89dad244f7':\n        return 2\n    return 1\n")
         self.assertIn('rule of its own', self._wire(text=text))
@@ -678,7 +972,7 @@ class RevisionInvariantSiteTests(unittest.TestCase):
         row = (WIRE, 'binds identically at both revisions', self.WITNESS)
         self.assertIn('not a registered', self._problem(row, registered=()))
         self.assertIn('not a registered revision-invariant witness', self._problem(row, markers={}))
-        # The reviewer's counterexample: an undecorated helper method named as the witness.
+        # A counterexample: an undecorated helper method named as the witness.
         self.assertIn('not a registered revision-invariant witness',
                       self._problem((WIRE, 'binds identically', 'tests.test_x.T._witness_example'), markers={}))
         foreign = {self.WITNESS: ('invariant', ('gpu_engine/other.py', 'gpu_engine.other.bind'))}
@@ -703,7 +997,7 @@ class GuardTests(unittest.TestCase):
         self.assertTrue(rs.guard(text))
 
     def test_a_branch_returning_a_value_on_a_revision_is_found(self):
-        # The reviewer's counterexample: a constant return is a value, not a refusal.
+        # A counterexample: a constant return is a value, not a refusal.
         text = ("def f(showdown_revision):\n    if showdown_revision == '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7':\n"
                 "        return 2\n    return 1\n")
         self.assertTrue(rs.guard(text))

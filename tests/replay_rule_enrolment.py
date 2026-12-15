@@ -844,10 +844,11 @@ HAND = {
 }
 
 # The engine step's own implementation of each rule is bound to the engine's revision by the pin, and nothing else
-# checks it. Every registry field has an entry: (scenario, sha256, value), a scenario recorded from the successor
-# simulator and run through the engine step by its registered kernel_witness test; ('census', test id, sha256) for
-# a rule the admitted format cannot reach; or ('P-kernel, unverified', part) against the part that owes the
-# witness, refused once that part has landed, so none remains at the freeze (tests/replay_rule_witness.py).
+# checks it. Every registry field has an entry: (scenario, sha256, value), a scenario recorded from the simulator
+# at the engine's revision, which its registered kernel_witness runs through the engine step; ('census', source
+# path, sha256) for a rule the admitted format cannot reach, with a registered kernel_census on that source; or
+# ('P-kernel, unverified', part) against the part that owes the witness, refused once that part has landed, so none
+# remains at the freeze (tests/replay_rule_witness.py).
 UNVERIFIED = 'P-kernel, unverified'
 KERNEL_WITNESSES = {
     'pressure_extra_pp': (UNVERIFIED, 'part 1'),
@@ -868,8 +869,8 @@ KERNEL_WITNESSES = {
 }
 
 # Every witness test the enrolment relies on (kernel witnesses, the census, revision-invariant and wire-fold
-# witnesses), by unittest id. The enrolment test runs them with the standard runner: each must be a decorated
-# witness and must succeed without a skip.
+# witnesses), by unittest id. The enrolment test runs them afresh with the standard runner: listed, discovered and
+# successful ids must be equal, with no failure, error, skip, expected failure, unexpected success or duplicate.
 WITNESS_TESTS = ()
 
 # Required sites accepted as identical at both simulator revisions: exactly these, a reviewed list. Each row names

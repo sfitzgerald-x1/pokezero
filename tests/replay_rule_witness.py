@@ -34,6 +34,7 @@ from pokezero import replay_rules as rr
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIO_DIR = ROOT / 'tests' / 'fixtures' / 'kernel_witness'
+SOURCE_ROOT = ROOT          # admitted sources and census controls are repository paths
 KINDS = ('runner', 'observation', 'activation', 'census_query', 'builder', 'view')
 
 # test ids whose helper completed in this process (the roster clears its ids before running them).
@@ -218,7 +219,7 @@ def register_census_query(field, name, query, *, positive, positive_sha256, expe
     positive control is a source that does reach it, and the query must return the expected row there."""
     _field(field)
     _data_only(expected_row, f'{field} census')
-    path = ROOT / positive
+    path = SOURCE_ROOT / positive
     if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != positive_sha256:
         raise WitnessError(f'{field}: the census positive control {positive} is missing or does not match its sha256')
     rows = list(query(json.loads(path.read_text())))
@@ -293,15 +294,16 @@ def _kernel(field, scenario, sha256, runner, observe, activation):
 def kernel_census(field, *, source, sha256, query):
     data = dict(field=field, source=source, sha256=sha256, query=query)
     _data_only(data, f'{field} census')
-    return _witness('census', field, lambda: _census(**data))
+    return _witness('census', (field, source), lambda: _census(**data))
 
 
 def _census(field, source, sha256, query):
     from tests import replay_rule_enrolment as table
     entry = table.KERNEL_WITNESSES.get(field)
-    if not (isinstance(entry, tuple) and len(entry) == 3 and entry[0] == 'census' and entry[2] == sha256):
+    if not (isinstance(entry, tuple) and len(entry) == 3 and entry[0] == 'census' and entry[1] == source
+            and entry[2] == sha256):
         raise WitnessError(f'{field}: KERNEL_WITNESSES does not declare this census and source digest')
-    path = ROOT / source
+    path = SOURCE_ROOT / source
     if not path.is_file():
         raise WitnessError(f'{field}: the admitted source {source} does not exist')
     if hashlib.sha256(path.read_bytes()).hexdigest() != sha256:
@@ -438,6 +440,9 @@ def run_roster(test_ids):
             problems[label] = {t.id(): str(e)[-300:] for t, e in items}
     if result.unexpectedSuccesses:
         problems['unexpected_successes'] = sorted(t.id() for t in result.unexpectedSuccesses)
-    bad = set(problems.get('failures', {})) | set(problems.get('errors', {})) | set(problems.get('skipped', {}))
+    bad = set()
+    for label in ('failures', 'errors', 'skipped', 'expected_failures'):
+        bad |= set(problems.get(label, {}))
+    bad |= set(problems.get('unexpected_successes', ()))
     succeeded = {t for t in discovered if t in EXECUTED and t not in bad}
     return discovered, succeeded, problems
