@@ -21,8 +21,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from gpu_engine import a2_source_guard as G
 from gpu_engine import a2_source_guard_branches as B
 from gpu_engine import a2_source_guard_expected as E
+from gpu_engine import a2_source_guard_run as R
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED_MODULE_PATH = ROOT / 'gpu_engine' / 'a2_source_guard_expected.py'
@@ -184,6 +186,19 @@ class ExpectedPopulationAstIndependenceTests(unittest.TestCase):
         self.assertNotIn('lambda', raw)
         self.assertNotIn('def ', raw)
 
+    def test_expected_module_never_reads_production_signature_classes(self):
+        """AST check: qualifying derivation must never index or .get('classes') on census signatures."""
+        source = EXPECTED_MODULE_PATH.read_text()
+        tree = ast.parse(source, filename=str(EXPECTED_MODULE_PATH))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Subscript):
+                sl = node.slice
+                if isinstance(sl, ast.Constant) and sl.value == 'classes':
+                    self.fail(f"forbidden subscript ['classes'] in {EXPECTED_MODULE_PATH.name}: {ast.dump(node)}")
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'get':
+                if node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value == 'classes':
+                    self.fail(f"forbidden .get('classes') in {EXPECTED_MODULE_PATH.name}: {ast.dump(node)}")
+
 
 class ExpectedPopulationTranscriptionAndAccountingTests(unittest.TestCase):
     @classmethod
@@ -192,49 +207,52 @@ class ExpectedPopulationTranscriptionAndAccountingTests(unittest.TestCase):
         cls.subset = json.loads(SUBSET_CENSUS_PATH.read_text())
         cls.registration = json.loads(REGISTRATION_PATH.read_text())
 
-    def test_spec_covers_every_table_branch_plus_two_new_interaction_branches(self):
+    def test_spec_covers_every_table_branch_and_agrees_on_slot_modes(self):
         spec_by_name = {b['name']: b for b in self.spec['branches']}
         table_names = {b.name for b in B.BRANCHES}
-        expected_new = {'ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT', 'OWN_TRANSFORM_RECOPY_RESTORE'}
-        self.assertEqual(set(spec_by_name), table_names | expected_new)
+        self.assertEqual(set(spec_by_name), table_names)
         for branch in B.BRANCHES:
-            self.assertEqual(tuple(spec_by_name[branch.name]['contexts']), branch.contexts, branch.name)
-        self.assertEqual(
-            spec_by_name['ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT']['roles'],
-            spec_by_name['ACQUIRED_PRESSURE_GAIN_TRANSFORM']['roles'],
-        )
+            spec_branch = spec_by_name[branch.name]
+            self.assertEqual(tuple(spec_branch['contexts']), branch.contexts, branch.name)
+            self.assertEqual(len(spec_branch['roles']), len(branch.varying), branch.name)
+            for spec_role, table_role in zip(spec_branch['roles'], branch.varying):
+                self.assertEqual(spec_role['role'], table_role.role, branch.name)
+                if table_role.slot_wise:
+                    self.assertEqual(spec_role['slot_mode'], 'all', branch.name)
+                    self.assertEqual(spec_role['slot_rule'], B.SLOT_RULE[branch.name], branch.name)
+                elif table_role.pick:
+                    self.assertEqual(spec_role['slot_mode'], 'first', branch.name)
+                    self.assertEqual(spec_role['slot_rule'], table_role.pick, branch.name)
+                    self.assertTrue(
+                        isinstance(spec_role.get('slot_equivalence'), str) and len(spec_role['slot_equivalence'].strip()) > 20,
+                        f'{branch.name} role {spec_role["role"]} uses slot_mode="first" without reviewed slot_equivalence',
+                    )
+                else:
+                    self.assertEqual(spec_role['slot_mode'], 'none', branch.name)
+        same_turn_ours = spec_by_name['ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT']['roles'][1]
+        self.assertEqual(same_turn_ours['slot_mode'], 'all')
+        self.assertEqual(same_turn_ours['slot_rule'], 'plain_pressure_target')
         self.assertEqual(
             spec_by_name['OWN_TRANSFORM_RECOPY_RESTORE']['roles'],
             spec_by_name['OWN_TRANSFORM_RECOPY']['roles'],
         )
 
-    def test_independent_derivation_on_subset_fixture_matches_table_plus_new_branches(self):
-        # Build a matching registration for the subset fixture.
+    def test_independent_derivation_on_subset_fixture_agrees_with_production_population(self):
         obligations = E.expected_obligations(self.subset, None, self.spec)
         self.assertEqual(obligations['refusals'], ['REFUSE_REGISTRATION_MISSING'])
 
-        vid_by_rid = {B.row_id(r): r['variant_id'] for r in self.subset['rows']}
-        expected_from_table = set()
-        for branch in B.BRANCHES:
-            if not B.required(branch, self.subset):
-                continue
-            fl = B.fillers(branch, self.subset) if branch.varying else [()]
-            for ctx in branch.contexts:
-                for assignment in fl:
-                    mapped = tuple((role, vid_by_rid[rid], E.canonical_real_move_id(m) if m else None)
-                                   for role, rid, m in assignment)
-                    expected_from_table.add((branch.name, ctx, mapped))
-        # Add the two new v3 branches.
-        for src, dst in (
-            ('ACQUIRED_PRESSURE_GAIN_TRANSFORM', 'ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT'),
-            ('OWN_TRANSFORM_RECOPY', 'OWN_TRANSFORM_RECOPY_RESTORE'),
-        ):
-            for b, ctx, a in list(expected_from_table):
-                if b == src:
-                    expected_from_table.add((dst, ctx, a))
-
-        derived_all = set(obligations['assignments']) | {e['key'] for e in obligations['impossible']}
-        self.assertEqual(derived_all, expected_from_table)
+        impossible = G.load_impossible()
+        production, removed = R.production_population(self.subset, B, G.IMPOSSIBLE_PREDICATES, impossible['by_name'])
+        expected, expected_impossible = {}, {}
+        for branch, context, assignment in obligations['assignments']:
+            expected.setdefault(R.template_of(branch, context), []).append(tuple(map(tuple, assignment)))
+        for entry in obligations['impossible']:
+            for branch, context, assignment in entry.get('assignments') or ():
+                expected_impossible.setdefault(R.template_of(branch, context), []).append(tuple(map(tuple, assignment)))
+        accounted = {t: list(production.get(t, [])) + [a for _, a in removed.get(t, [])] for t in set(production) | set(removed)}
+        derived = {t: list(expected.get(t, [])) + list(expected_impossible.get(t, [])) for t in set(expected) | set(expected_impossible)}
+        pop = R.population(derived, accounted)
+        self.assertEqual(pop['refusals'], [], pop)
         self.assertTrue(obligations['accounting']['disjoint'])
         self.assertTrue(obligations['accounting']['duplicate_free'])
 
@@ -356,17 +374,7 @@ class CommonModeMutationTests(unittest.TestCase):
             mutated_assignments = B.fillers(B.BY_NAME['MOVE_COST_TARGET'], subset)
             # Confirm the production enumeration dropped exactly the one move on the one row.
             self.assertEqual(len(mutated_assignments) + 1, len(orig_fillers(B.BY_NAME['MOVE_COST_TARGET'], subset)))
-
-            # Confirm the legacy shared B.expected_keys silently drops the same move (common-mode blind spot).
-            dummy_tpl = {
-                'MOVE_COST_TARGET_PRESSURE': {
-                    'roles': {'OURS': {'side': 'p1', 'nickname': 'Ours', 'moves': ['surf']}},
-                    'boundaries': [{}],
-                },
-            }
-            legacy_keys = B.expected_keys(subset, dummy_tpl, (B.BY_NAME['MOVE_COST_TARGET'],))
-            dropped_variant = B.variant_key((('OURS', target_rid, dropped_move),))
-            self.assertFalse(any(k[0] == dropped_variant for k in legacy_keys))
+            self.assertFalse(any(a[0][1] == target_rid and a[0][2] == dropped_move for a in mutated_assignments))
 
             # Case 1: boundaries_by_branch comes only from what the mutated production run executed.
             mut_boundaries, mut_observed = build_observed_and_boundaries(mutated_assignments)
@@ -400,6 +408,64 @@ class CommonModeMutationTests(unittest.TestCase):
             self.assertIn('REFUSE_KEYSET_MISSING', acmp['refusals'])
             self.assertIn(('MOVE_COST_TARGET', 'pressure', (('OURS', 'suicune-2-variant-2', dropped_move),)), acmp['missing'])
             self.assertIn(('MOVE_COST_TARGET', 'plain', (('OURS', 'suicune-2-variant-2', dropped_move),)), acmp['missing'])
+
+    def test_common_mode_spurious_request_locked_class_refuses_through_production_checker(self):
+        """Inject a spurious 'request:locked' class on a direct target attack with raw facts preserved.
+
+        Production reads signature['classes'] and drops the slot; the independent enumerator derives
+        strictly from raw facts/handlers/dependencies and keeps it, so production R.population refuses
+        with REFUSE_KEYSET_MISSING naming the dropped slot.
+        """
+        base_census = json.loads(SUBSET_CENSUS_PATH.read_text())
+        spec = E.load_branch_spec(SPEC_PATH)
+        impossible = G.load_impossible()
+
+        def production_population_check(census_doc):
+            prod, rem = R.production_population(census_doc, B, G.IMPOSSIBLE_PREDICATES, impossible['by_name'])
+            ob = E.expected_obligations(census_doc, None, spec)
+            exp, exp_imp = {}, {}
+            for branch, context, assignment in ob['assignments']:
+                exp.setdefault(R.template_of(branch, context), []).append(tuple(map(tuple, assignment)))
+            for entry in ob['impossible']:
+                for branch, context, assignment in entry.get('assignments') or ():
+                    exp_imp.setdefault(R.template_of(branch, context), []).append(tuple(map(tuple, assignment)))
+            accounted = {t: list(prod.get(t, [])) + [a for _, a in rem.get(t, [])] for t in set(prod) | set(rem)}
+            derived = {t: list(exp.get(t, [])) + list(exp_imp.get(t, [])) for t in set(exp) | set(exp_imp)}
+            return ob, prod, R.population(derived, accounted)
+
+        # Clean baseline passes with zero refusals.
+        _, _, base_pop = production_population_check(base_census)
+        self.assertEqual(base_pop['refusals'], [], base_pop)
+
+        # Corrupt signature['classes'] on 'icebeam' while preserving raw facts, handlers, deps, and sha256.
+        corrupted = copy.deepcopy(base_census)
+        icebeam_sig = corrupted['tokens']['moves']['icebeam']['signature']
+        orig_sha = icebeam_sig['sha256']
+        orig_facts = copy.deepcopy(icebeam_sig['facts'])
+        icebeam_sig['classes'] = list(icebeam_sig.get('classes') or ()) + ['request:locked']
+        self.assertEqual(icebeam_sig['sha256'], orig_sha)
+        self.assertEqual(icebeam_sig['facts'], orig_facts)
+
+        ob, prod, pop = production_population_check(corrupted)
+        target_assignment = (('OURS', 'suicune-2-variant-2', 'icebeam'),)
+        # Independent enumerator ignores signature['classes'] and still requires icebeam.
+        self.assertIn(('MOVE_COST_TARGET', 'pressure', target_assignment), ob['assignments'])
+        self.assertIn(('MOVE_COST_TARGET', 'plain', target_assignment), ob['assignments'])
+        # Production dropped icebeam because it read the spurious 'request:locked' class.
+        self.assertNotIn(target_assignment, prod.get('MOVE_COST_TARGET_PRESSURE', ()))
+        self.assertNotIn(target_assignment, prod.get('MOVE_COST_TARGET_PLAIN', ()))
+        # Actual production checker R.population refuses with REFUSE_KEYSET_MISSING naming that slot.
+        self.assertIn('REFUSE_KEYSET_MISSING', pop['refusals'])
+        self.assertIn(target_assignment, pop['differences']['MOVE_COST_TARGET_PRESSURE']['missing'])
+        self.assertIn(target_assignment, pop['differences']['MOVE_COST_TARGET_PLAIN']['missing'])
+
+        # Also verify corrupting pressure class in signature['classes'] alone cannot alter independent derivation.
+        corrupted_pressure = copy.deepcopy(base_census)
+        surf_sig = corrupted_pressure['tokens']['moves']['surf']['signature']
+        surf_sig['classes'] = ['pressure:none(self)']
+        ob_p, _, pop_p = production_population_check(corrupted_pressure)
+        self.assertIn(('MOVE_COST_TARGET', 'pressure', (('OURS', 'suicune-2-variant-2', 'surf'),)), ob_p['assignments'])
+        self.assertIn('REFUSE_KEYSET_MISSING', pop_p['refusals'])
 
 
 class CanonicalMoveIdentityAndKeyShapeTests(unittest.TestCase):
@@ -531,15 +597,34 @@ class ImpossibilityProofAndAbsenceClosureTests(unittest.TestCase):
         self.assertEqual(len(unpreserved['assignments']), 6)
 
     def test_same_turn_priority_move_impossibility_removes_positive_priority_only(self):
+        """Per-slot enumeration on ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT keeps ordinary moves when a holder
+        also carries a positive-priority move (whether priority is first or later in moves)."""
         extra_moves = {
             'extremespeed': (
                 'Extreme Speed',
                 _move_sig('extremespeed', target='normal', pp=5, extra_facts={'priority': 1}),
             ),
+            'quickattack': (
+                'Quick Attack',
+                _move_sig('quickattack', target='normal', pp=30, extra_facts={'priority': 1}),
+            ),
+            'psychic': (
+                'Psychic',
+                _move_sig('psychic', target='normal', pp=10),
+            ),
+            'shadowball': (
+                'Shadow Ball',
+                _move_sig('shadowball', target='normal', pp=15),
+            ),
         }
         rows = [
-            _row('deoxys', 0, ('extremespeed', 'icebeam', 'surf', 'rest'), 'pressure',
+            # Priority move FIRST, followed by ordinary attacks: Psychic and Surf must remain reachable!
+            _row('deoxys', 0, ('extremespeed', 'psychic', 'surf', 'rest'), 'pressure',
                  variant_id='deoxys-1-variant-1'),
+            # Priority move NOT first (like absol-2-variant-2): quickattack impossible, doubleedge & shadowball reachable.
+            _row('absol', 0, ('doubleedge', 'quickattack', 'shadowball', 'rest'), 'pressure',
+                 variant_id='absol-2-variant-2'),
+            # Ordinary-only holder: both Surf and Ice Beam reachable.
             _row('zapdos', 0, ('surf', 'icebeam', 'rest', 'calmmind'), 'pressure',
                  variant_id='zapdos-1-variant-1'),
             _row('ditto', 0, ('transform',), 'limber', variant_id='ditto-1-variant-1'),
@@ -547,6 +632,12 @@ class ImpossibilityProofAndAbsenceClosureTests(unittest.TestCase):
                  variant_id='mew-1-variant-5'),
         ]
         c = _mini_census(rows, extra_moves=extra_moves)
+        # Ensure production _classes reads raw pressure:target for synthetic moves.
+        for move_id in ('extremespeed', 'quickattack', 'psychic', 'shadowball', 'surf', 'icebeam', 'doubleedge'):
+            c['tokens']['moves'][move_id]['signature']['classes'] = ['pressure:target']
+        c['tokens']['moves']['rest']['signature']['classes'] = ['pressure:none(self)']
+        c['tokens']['moves']['calmmind']['signature']['classes'] = ['pressure:none(self)']
+
         spec = copy.deepcopy(E.load_branch_spec(SPEC_PATH))
         spec['branches'] = [
             b for b in spec['branches'] if b['name'] == 'ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT'
@@ -555,19 +646,27 @@ class ImpossibilityProofAndAbsenceClosureTests(unittest.TestCase):
         obligations = E.expected_obligations(c, {'census_identity_sha256': 'mini-id', 'absent': {}}, spec)
         self.assertEqual(obligations['refusals'], [])
 
-        # Deoxys (extremespeed, priority 1) x {ditto, mew} -> 2 impossible entries;
-        # Zapdos (surf, priority 0) x {ditto, mew} -> 2 reachable assignments.
-        self.assertEqual(len(obligations['assignments']), 2)
-        self.assertEqual(len(obligations['impossible']), 2)
-        self.assertEqual(
-            {a[2][1][1] for a in obligations['assignments']},
-            {'zapdos-1-variant-1'},
-        )
+        # 2 FOE rows x (2 ordinary Deoxys slots + 2 ordinary Absol slots + 2 ordinary Zapdos slots) = 12 reachable.
+        # 2 FOE rows x (Deoxys extremespeed + Absol quickattack) = 4 impossible.
+        self.assertEqual(len(obligations['assignments']), 12)
+        self.assertEqual(len(obligations['impossible']), 4)
+        reachable_holder_moves = {(a[2][1][1], a[2][1][2]) for a in obligations['assignments']}
+        self.assertEqual(reachable_holder_moves, {
+            ('deoxys-1-variant-1', 'psychic'),
+            ('deoxys-1-variant-1', 'surf'),
+            ('absol-2-variant-2', 'doubleedge'),
+            ('absol-2-variant-2', 'shadowball'),
+            ('zapdos-1-variant-1', 'surf'),
+            ('zapdos-1-variant-1', 'icebeam'),
+        })
+        impossible_holder_moves = {(e['key'][2][1][1], e['key'][2][1][2]) for e in obligations['impossible']}
+        self.assertEqual(impossible_holder_moves, {
+            ('deoxys-1-variant-1', 'extremespeed'),
+            ('absol-2-variant-2', 'quickattack'),
+        })
         for entry in obligations['impossible']:
             self.assertEqual(entry['rule'], 'IMPOSSIBLE_SAME_TURN_PRIORITY_MOVE')
             self.assertEqual(entry['assignments'], [entry['key']])
-            self.assertEqual(entry['row_ids'], ['deoxys-1-variant-1'])
-            self.assertEqual(entry['evidence']['move'], 'extremespeed')
             self.assertEqual(entry['evidence']['move_priority'], 1)
             self.assertEqual(
                 entry['evidence']['transform_user_items'],
@@ -575,10 +674,68 @@ class ImpossibilityProofAndAbsenceClosureTests(unittest.TestCase):
             )
             self.assertIn('priority', entry['evidence']['condition'])
             self.assertTrue(entry['evidence']['cites'])
+
+        # Production enumerator (B.fillers + G.IMPOSSIBLE_PREDICATES) must agree identically through R.population.
+        impossible_doc = G.load_impossible()
+        from types import SimpleNamespace
+        b_slice = SimpleNamespace(
+            BRANCHES=(B.BY_NAME['ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT'],),
+            required=B.required,
+            fillers=B.fillers,
+            template_name=B.template_name,
+        )
+        prod, rem = R.production_population(c, b_slice, G.IMPOSSIBLE_PREDICATES, impossible_doc['by_name'])
+        self.assertEqual(len(prod['ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT']), 12)
+        self.assertEqual(len(rem['ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT']), 4)
+        derived = {'ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT': (
+            [a for _, _, a in obligations['assignments']] + [e['key'][2] for e in obligations['impossible']]
+        )}
+        accounted = {'ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT': (
+            list(prod['ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT'])
+            + [a for _, a in rem['ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT']]
+        )}
+        self.assertEqual(R.population(derived, accounted)['refusals'], [])
+
         acmp = E.compare_assignments(obligations, obligations['assignments'])
         self.assertTrue(acmp['exact'])
         self.assertTrue(acmp['disjoint'])
         self.assertEqual(acmp['refusals'], [])
+
+    def test_holder_with_plain_pressure_move_agrees_with_picked_and_enumerated_slots(self):
+        """A holder carrying a non-plain pressure:target move (Roar: exit:force) before Surf must select
+        only Surf in both production B.fillers and independent expected_obligations, and a holder with
+        only Roar must be excluded."""
+        rows = [
+            _row('entei', 0, ('roar', 'surf', 'rest', 'calmmind'), 'pressure', variant_id='entei-1-variant-1'),
+            _row('suicune', 0, ('roar', 'rest', 'calmmind', 'batonpass'), 'pressure', variant_id='suicune-1-variant-1'),
+            _row('ditto', 0, ('transform',), 'limber', variant_id='ditto-1-variant-1'),
+            _row('gardevoir', 0, ('surf', 'rest', 'calmmind', 'icebeam'), 'trace', variant_id='gardevoir-1-variant-1'),
+        ]
+        c = _mini_census(rows)
+        c['tokens']['moves']['roar']['signature']['classes'] = ['pressure:target', 'exit:force']
+        c['tokens']['moves']['surf']['signature']['classes'] = ['pressure:target']
+        c['tokens']['moves']['icebeam']['signature']['classes'] = ['pressure:target']
+        c['tokens']['moves']['rest']['signature']['classes'] = ['pressure:none(self)']
+        c['tokens']['moves']['calmmind']['signature']['classes'] = ['pressure:none(self)']
+        c['tokens']['moves']['batonpass']['signature']['classes'] = ['pressure:none(self)', 'exit:self']
+
+        target_branches = (
+            'ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT',
+            'ACQUIRED_PRESSURE_GAIN_TRANSFORM',
+            'TRACE_PRESSURE',
+        )
+        spec = copy.deepcopy(E.load_branch_spec(SPEC_PATH))
+        spec['branches'] = [b for b in spec['branches'] if b['name'] in target_branches]
+        spec['absent_effects'] = {}
+        ob = E.expected_obligations(c, {'census_identity_sha256': 'mini-id', 'absent': {}}, spec)
+        self.assertEqual(ob['refusals'], [])
+
+        vid_by_rid = {B.row_id(r): r['variant_id'] for r in rows}
+        for name in target_branches:
+            exp_moves = [(a[1][1], a[1][2]) for b, _, a in ob['assignments'] if b == name]
+            prod_moves = [(vid_by_rid[a[1][1]], a[1][2]) for a in B.fillers(B.BY_NAME[name], c)]
+            self.assertEqual(exp_moves, [('entei-1-variant-1', 'surf')], name)
+            self.assertEqual(prod_moves, [('entei-1-variant-1', 'surf')], name)
 
     def test_impossibility_rule_without_row_identity_fails(self):
         rows = [_row('golem', 0, ('doubleedge',), 'rockhead')]
