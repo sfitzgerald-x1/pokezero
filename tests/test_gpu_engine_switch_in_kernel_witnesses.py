@@ -76,11 +76,11 @@ WITNESS_SPECS: dict[str, tuple[str, str, str, str, str, str]] = {
     ),
     'entry_ability_after_hazard_ko': (
         'entry_ability_after_hazard_ko.json',
-        'd07db8bda0ff0aa132fa6b4d1e89b72b9d99611fd7e5d0bef437a1ea08c64562',
+        'dd1561c26ffb76ced83319687590236095789970f6ca735405f0aaf64a91374e',
         'entry_ability_after_hazard_ko_control.json',
-        'b883f30b5552c5a0ce3d4b9d78784cb4adf9f8d0996e23d862d8d0f73927ba7b',
+        'cd9cecccf8ca2a607a335d902129494d0be3cea62bf44a248a4465d1087c53bd',
         'entry_ability_after_hazard_ko_inactive.json',
-        '6038686073494f92b066aa2377039ced95cfceef18c959c3588ed2deb4f35d50',
+        '16a72f59eccb3366380ae14ee900ce88ee40f49163fe633675c92b892c9d114f',
     ),
     'sleep_skipped_time_refund': (
         'sleep_skipped_time_refund.json',
@@ -633,7 +633,7 @@ class SwitchInKernelWitnessTests(unittest.TestCase):
     @witness.kernel_witness(
         'entry_ability_after_hazard_ko',
         scenario='entry_ability_after_hazard_ko.json',
-        sha256='d07db8bda0ff0aa132fa6b4d1e89b72b9d99611fd7e5d0bef437a1ea08c64562',
+        sha256='dd1561c26ffb76ced83319687590236095789970f6ca735405f0aaf64a91374e',
         runner='run_entry_ability_after_hazard_ko',
         observe='observe_entry_ability_after_hazard_ko',
         activation='activated_entry_ability_after_hazard_ko',
