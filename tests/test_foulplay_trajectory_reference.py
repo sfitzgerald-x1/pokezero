@@ -122,6 +122,20 @@ class FakeEndpoint:
 
 
 class TrajectoryReferenceBridgeTests(unittest.TestCase):
+    def setUp(self):
+        # These tests drive the bridge over a stand-in checkout path. Its search guards read the checkout's revision with
+        # the refusing reader; give that reader the champion's revision for those search reads only, so every other
+        # read (the controlled game's) still refuses as it does in a run.
+        real = bridge.require_checkout_simulator_revision
+
+        def read(root, *, context):
+            if context in ('Foul Play policy search', 'Foul Play continuation probe search'):
+                return CHAMPION_REVISION
+            return real(root, context=context)
+        patcher = patch.object(bridge, "require_checkout_simulator_revision", side_effect=read)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def config(self, **kwargs):
         args = dict(checkpoint=Path("checkpoint.pt"), showdown_root=Path("/showdown"),
             policy_mode="trajectory-reference", reference_seconds=.06, reference_workers=1,
@@ -515,8 +529,6 @@ class TrajectoryReferenceBridgeTests(unittest.TestCase):
             stack.enter_context(patch.object(bridge, "TransformerSoftmaxPolicy",
                                              return_value=SimpleNamespace(result=result)))
             created = stack.enter_context(patch.object(reference, "ParallelTrajectorySearch"))
-            # The search guard reads the stand-in checkout's revision with the refusing reader; give it the champion's.
-            stack.enter_context(patch.object(bridge, "require_checkout_simulator_revision", side_effect=lambda root, *, context: CHAMPION_REVISION))
             with self.assertRaisesRegex(ReferenceRefusal, "one-snapshot"):
                 bridge._build_policy(config=cfg, model=object(), result=result,
                     value_model=object(), value_result=result, env_config=LocalShowdownConfig(showdown_root=cfg.showdown_root),
