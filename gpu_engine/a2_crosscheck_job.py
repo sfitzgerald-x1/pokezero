@@ -1,0 +1,99 @@
+"""DEVELOPMENT GPU job: the compiled-vs-eager cross-check of the A2 runner on a few bridge pairs (one GPU).
+
+usage: python -m gpu_engine.a2_crosscheck_job ROOT NODE PAIRS STEPS HARD_END_SECONDS
+
+For each of the first PAIRS registered bridge pairs (p % 10 == 3, from 3), the runner replays the pair twice on the
+same inputs, compiled (RefillCollector.compile, warm from the shared compile cache) and eager, each stopped after STEPS
+request steps, and the per-row digests (step, seat, engine_state_sha256, d_row_sha256) are compared. Every stage is
+recorded as it happens (RECORD lines; files under $V2_OUT/attempt-<UTC>/). Exits non-zero on any difference, any
+harness error, a refused start-up check or a missing row.
+"""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+SRC = Path(__file__).resolve().parents[1]
+
+
+def main():
+    root, node, pairs, steps, hard_end = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
+    t0 = time.monotonic()
+    for name in ('POKEZERO_ENGINE_SHOWDOWN_ROOT', 'POKEZERO_SHOWDOWN_ROOT', 'SHOWDOWN_ROOT'):
+        os.environ[name] = str(Path(root).resolve())
+    from gpu_engine import a2_concurrency_job as J, a2_rate_job as base, a2_scripts_shim
+    out = J.out_dir()
+    base.out_dir = J.out_dir
+    staged = os.environ.get('A2_STAGED_SCRIPTS', '/shared/scott/v2p/v2e-3c4a1d156-gpu/scripts')
+    J.record('bridge_modules.json', a2_scripts_shim.prepare(
+        SRC, staged if not (SRC / 'scripts' / 'battle_bridge.mjs').exists() else None))
+    pre, passed = base.preflight(root, node)
+    J.record('preflight.json', pre)
+    if not passed:
+        J.FAILURES.append(dict(stage='preflight'))
+        return finish()
+    vocab, sha, pool, built = base.build_inputs(root, node)
+    if built['code'] != 0:
+        J.FAILURES.append(dict(stage='inputs', err=J.clean_err(built['err'], 2000)))
+        return finish()
+    sample = out / 'sample'
+    gate = base.run([sys.executable, '-B', '-m', 'gpu_engine.a2_bridge_sample', root, node, str(sample), '3', str(pairs),
+                     str(min(8, pairs))], timeout=1800, cwd=SRC)
+    J.record('stage_gate.json', dict(code=gate['code'], out=gate['out'][-1500:], err=J.clean_err(gate['err'], 2000)))
+    if gate['code'] != 0:
+        J.FAILURES.append(dict(stage='gate_rows', code=gate['code']))
+        return finish()
+    recipe = base.recipe(out / 'recipe_bridge.json', vocab, sha, 3, set_source_root=str(root))
+    rows = sample / 'gate_rows.jsonl'
+    chosen = json.loads((sample / 'receipt.json').read_text())['pairs']
+
+    def replay(execution, pair):
+        folder = out / f'{execution}_{pair}'
+        # A step-limited replay is incomplete by design (non-zero exit); only its rows and its error text count here.
+        started = time.monotonic()
+        p = subprocess.run([sys.executable, '-B', '-m', 'gpu_engine.observation_parity_gate', '--pool',
+                            str(sample / 'pool.npz'), '--showdown-root', root, '--node', node, '--recipe', str(recipe),
+                            '--execution', execution, '--bridge-rows', str(rows), '--pairs', str(pair), '--max-steps',
+                            str(steps), '--out', str(folder), '--trial', *base.consumed_args()], capture_output=True,
+                           text=True, timeout=max(120, int(t0 + hard_end - 300 - time.monotonic())), cwd=SRC)
+        r = dict(code=p.returncode, seconds=round(time.monotonic() - started, 1), out=p.stdout[-3000:],
+                 err=J.clean_err(p.stderr, 3000))
+        path = folder / 'rows.jsonl'
+        got = [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
+        digests = [(x.get('step'), x.get('seat'), x.get('engine_state_sha256'), x.get('d_row_sha256'))
+                   for x in got if x.get('class') != 'TERMINAL_BOUNDARY' and x.get('step') is not None]
+        summary = next((json.loads(x) for x in r['out'].splitlines() if x.startswith('{"pair"')), None)
+        return digests, summary, r
+
+    results = {}
+    for pair in chosen:
+        compiled, cs, cr = replay('compiled', pair)
+        eager, es, er = replay('eager', pair)
+        harness = [s for s in (cs, es) if s is None or s.get('harness_error') or s.get('status') == 'HARNESS_ERROR']
+        if harness:
+            J.record(f'errors_{pair}.json', dict(compiled=cr['err'], eager=er['err']))
+        same = bool(compiled) and compiled == eager
+        first = next((dict(compiled=a, eager=b) for a, b in zip(compiled, eager) if a != b), None)
+        results[str(pair)] = dict(identical=same, rows_compared=min(len(compiled), len(eager)),
+                                  rows=dict(compiled=len(compiled), eager=len(eager)), first_difference=first,
+                                  compiled_seconds=cr['seconds'], eager_seconds=er['seconds'],
+                                  harness_errors=[s and s.get('harness_error') for s in harness])
+        J.record(f'crosscheck_{pair}.json', results[str(pair)])
+        if not same or harness or len(compiled) != len(eager):
+            J.FAILURES.append(dict(stage=f'crosscheck_{pair}', identical=same, harness=bool(harness)))
+    J.record('crosscheck.json', dict(schema='pokezero.a2.compiled_eager_crosscheck.v1', pairs=chosen, steps=steps,
+                                     results=results, verdict='PASS' if not J.FAILURES else 'FAIL', development=True))
+    finish()
+
+
+def finish():
+    from gpu_engine import a2_concurrency_job as J
+    J.record('result.json', dict(failures=J.FAILURES, complete=not J.FAILURES,
+                                 finished=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())))
+    sys.exit(6 if J.FAILURES else 0)
+
+
+if __name__ == '__main__':
+    main()
