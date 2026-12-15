@@ -75,6 +75,9 @@ SOURCE, CUTPOINTS, RAW, ACCOUNTING, DRAIN, ORDER, PRIOR = (1<<i for i in range(7
 _COMPILED = weakref.WeakKeyDictionary()
 # Exact frozen source audited for this geometry. Root integration/capability
 # changes require an explicit reviewed literal refresh, never auto-registration.
+# engine_encore_callbacks.py and engine_sleep_talk_callbacks.py were re-pinned when they began reading the engine's
+# rule from the replay-rule registry; initialize, step, step_with_chance and the public pair lower to identical text
+# and cache keys before and after.
 SOURCE_PINS = {
     'absorption.py': '2d684602eb9aa69bc470b215c188533b0e1c4d8495dd5b71ca2508dc38f20623',
     'action_history.py': 'a47bdb2712f7eadaed12d91ede70be2ebe9f1c1ae3f70fe56495437997212407',
@@ -92,9 +95,6 @@ SOURCE_PINS = {
     'engine_color_change_callbacks.py': '7d64a2c94d3e67ee903a30e97ed476fd608e9b28ca34816adbf9a9ad27ed45d1',
     'engine_direct_hit_controls.py': '5418a6bab87691ec8664009ffa142fb5abb7a5a87100b937d2c4ab3cd366f092',
     'engine_direct_ko_callbacks.py': '1e38612fa884de1cf1b0861f9ae507aa6fb76735eb572db57b8a8a5bdb93cf01',
-    # Re-pinned when this file began reading the engine's rule from the replay-rule registry; the engine programs
-    # (initialize, step, step_with_chance and the public pair) lower to identical text and cache keys before and after
-    # (regression check 20261215T011804Z, which exited 0).
     'engine_encore_callbacks.py': 'ecad9f1a5d2db31951883204a55fa48ff55a9604a900911fb2a1545517359099',
     'engine_entry_spikes_callbacks.py': '9170899bf5c68433d1ae5830ec7b94fe5c43d577e6fd7b180f610f3ab2e8d8d0',
     'engine_execution_completeness.py': '60047fae9e2fa15e9590ac7a47d97941fcfbf40e76a84304c44f5b753822d445',
@@ -130,9 +130,6 @@ SOURCE_PINS = {
     'engine_self_move_callbacks.py': '75f089b3659af51255faf455c25ce2ce14ae70f7197ba906ecd5711e844eb043',
     'engine_sleep_blocked_callbacks.py': 'd6a82472e0762ce8fb918b6418b644a0043a43c32d248f6ef290f57576a2f19d',
     'engine_sleep_powder_callbacks.py': 'b003dacda10137098af9930d469be353fa026fde8399a4f84e221b764e897ce6',
-    # Re-pinned when this file began reading the engine's rule from the replay-rule registry; the engine programs
-    # (initialize, step, step_with_chance and the public pair) lower to identical text and cache keys before and after
-    # (regression check 20261215T011804Z, which exited 0).
     'engine_sleep_talk_callbacks.py': '1df7c66d45bdf70559a1e4a9dfc55993941e43d1e22711602e983d805af99895',
     'engine_spikes_callbacks.py': 'e0bc7a7fa2d0c9439de39d0bb94beaef74cbd5fbe35ecdd13266bd78153ee6c0',
     'engine_status_callbacks.py': '369bde361dbc8cffd357dc92ae576686ee6bbea8e5a96fbd9a8fb08fe86ec23e',
