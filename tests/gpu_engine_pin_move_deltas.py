@@ -59,6 +59,10 @@ DECLARED = {
         # The device's immutable-table holder check admits the move ledger's registered simulator-revision rule
         # (an exact registered record, validated by public_moves), so revision-bound move tables pass it.
         (b'def _immutable(value):\n', _PRESSURE_RULE_HOLDER, 1),
+        # The holder comment names the replayed world's compiled rules, which the move ledger and the sleep fold
+        # now share (SleepTables.rules); the check itself is unchanged.
+        (b"        # The move ledger's static simulator revision (MoveTables, and so ContextTables): one exact registered str;\n        # a forged or look-alike record refuses.\n",
+         b"        # The replayed world's compiled rules, held by the move ledger (MoveTables) and the sleep fold (SleepTables),\n        # and so ContextTables: exactly one of the registry's interned records; a forged or look-alike record refuses.\n", 1),
     ),
 }
 
