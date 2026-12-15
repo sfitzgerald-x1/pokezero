@@ -16,6 +16,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -164,7 +165,7 @@ GATE_SURFACE = {
 GATE_OTHER = {
     'toid', 'sha256_file', 'source_file_hashes', 'combine_source_hashes', 'is_matched_status', 'empty_trigger_counts',
     'empty_order_counts', 'detect_initial_triggers', 'new_game_tracker_state', 'detect_step_triggers',
-    'attribute_mismatch', 'GameStepObserver', 'ShowdownRevisionMismatch', 'SourceCommitMismatch',
+    'attribute_mismatch', 'GameStepObserver', 'ShowdownRevisionMismatch', 'SourceCommitMismatch', 'CompiledTreeMismatch',
     'source_commit_identity', 'run_grudge_census', 'run_random_play',
     'discover_directed_scenarios', 'directed_case_divergences', 'reconcile_directed_counts', 'run_directed_scenarios',
     'state_digest', 'legal_map_digest', 'chance_roles', 'detect_directed_case_triggers',
@@ -297,7 +298,7 @@ class NonQualifyingGateTests(unittest.TestCase):
         self.assertIs(closed['form_check']['qualifying'], False)
 
     @contextlib.contextmanager
-    def _cli(self, random_play, directed, *, head=pgr.SHOWDOWN_REVISION, source=('a' * 40, True)):
+    def _cli(self, random_play, directed, *, head=pgr.SHOWDOWN_REVISION, source=('a' * 40, True), tree_pinned=True):
         """A gate command line over fake runners; yields run(extra_args) -> (exit status, outputs, stdout)."""
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
@@ -320,9 +321,13 @@ class NonQualifyingGateTests(unittest.TestCase):
                     else:
                         argv[index + 1] = value
                 stdout = io.StringIO()
+                # The fake checkout has no simulator build; its compiled-tree check is stood in for here, and
+                # exercised for real (no stand-in) by test_cli_refuses_a_checkout_whose_compiled_tree_is_not_pinned.
+                tree = (patch.object(gate, '_require_engine_compiled_tree', return_value='tree') if tree_pinned
+                        else contextlib.nullcontext())
                 with patch.object(gate, 'run_random_play', return_value=random_play), \
                         patch.object(gate, 'run_directed_scenarios', return_value=directed), \
-                        patch.object(gate, 'source_commit_identity', return_value=source), \
+                        patch.object(gate, 'source_commit_identity', return_value=source), tree, \
                         contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(io.StringIO()):
                     try:
                         gate.main(argv + list(extra))
@@ -413,6 +418,60 @@ class NonQualifyingGateTests(unittest.TestCase):
             self.assertIs(json.loads(outputs['pin_gate_receipt.json'])['source_commit_verified'], False)
             self.assertIs(json.loads(outputs['pin_gate_detail.json'])['source_commit_verified'], False)
             self.assertIn('claimed, not verified', outputs['pin_gate_receipt.md'])
+
+    def test_cli_refuses_a_checkout_whose_compiled_tree_is_not_pinned(self):
+        # git names the engine's commit, but the files the simulator runs are not the pinned build: refused by name,
+        # before anything runs or writes.
+        random_play, directed = _real_shaped()
+        with self._cli(random_play, directed, tree_pinned=False) as (run, td):
+            with self.assertRaises(pgr.Refused) as refused:
+                run()
+            self.assertIs(type(refused.exception), gate.CompiledTreeMismatch)
+            (td / 'showdown/dist/data').mkdir(parents=True)
+            (td / 'showdown/dist/data/moves.js').write_text('exports.Moves = {};\n')
+            with self.assertRaises(pgr.Refused) as refused:
+                run()
+            self.assertIs(type(refused.exception), gate.CompiledTreeMismatch)
+            self.assertIn(gate._measure_compiled_tree(td / 'showdown'), str(refused.exception))
+            self.assertFalse((td / 'out').exists())
+
+    def test_compiled_tree_is_measured_from_the_files(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / 'dist/sim').mkdir(parents=True)
+            (root / 'dist/sim/battle.js').write_text('a\n')
+            (root / 'dist/data').mkdir()
+            (root / 'dist/data/moves.json').write_text('{}\n')
+            (root / 'dist/README.md').write_text('not measured\n')
+            first = gate._measure_compiled_tree(root)
+            (root / 'dist/README.md').write_text('still not measured\n')
+            self.assertEqual(gate._measure_compiled_tree(root), first)
+            (root / 'dist/sim/battle.js').write_text('b\n')
+            changed = gate._measure_compiled_tree(root)
+            self.assertNotEqual(changed, first)
+            (root / 'dist/sim/battle.js').rename(root / 'dist/sim/other.js')
+            self.assertNotEqual(gate._measure_compiled_tree(root), changed)   # the path is measured too
+            with self.assertRaises(pgr.Refused) as refused:
+                gate._require_engine_compiled_tree(root)
+            self.assertIs(type(refused.exception), gate.CompiledTreeMismatch)
+            # the pin is the rule-set registry's record for the engine revision
+            from pokezero import rulesets
+            from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+            self.assertEqual(gate._engine_compiled_tree_pin(),
+                             next(r.simulator_compiled_tree_sha256 for r in rulesets.RULESETS.values()
+                                  if r.mechanics_revision == ENGINE_MECHANICS_REVISION))
+            # the measure is the declared route's (gender_policy.cjs compiledTree), where Node is present
+            node = os.environ.get('A_NODE') or shutil.which('node')
+            if node:
+                code = 'const p=require(process.argv[1]); console.log(JSON.stringify(p.compiledTree(process.argv[2])));'
+                tree = json.loads(subprocess.check_output([node, '-e', code, str(ROOT / 'gpu_engine/gender_policy.cjs'),
+                                                           str(root / 'dist')], text=True, timeout=120))
+                self.assertEqual(tree['sha256'], gate._measure_compiled_tree(root))
+
+    @unittest.skipUnless(os.environ.get('POKEZERO_ENGINE_SHOWDOWN_ROOT'), 'the verified December checkout')
+    def test_the_verified_december_checkout_measures_to_the_pin(self):
+        root = Path(os.environ['POKEZERO_ENGINE_SHOWDOWN_ROOT'])
+        self.assertEqual(gate._require_engine_compiled_tree(root), gate._engine_compiled_tree_pin())
 
     def test_source_commit_claim_is_checked_against_a_checkout(self):
         with patch.object(gate, '_checkout_source_commit', return_value='e' * 40):

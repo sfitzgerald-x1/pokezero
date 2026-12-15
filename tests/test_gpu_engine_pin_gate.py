@@ -1325,8 +1325,42 @@ def _white_herb_case(case_id, *, fires=True, diffs=()):
                 initial_detector=dict(battle=pre, log=[]), steps=[step])
 
 
+def _sleep_talk_case(case_id, *, called):
+    """A directed case authored for pressure_sleep_talk: a sleeping Snorlax's Sleep Talk calls ``called`` into a Pressure
+    Zapdos. Body Slam targets the Pressure holder (two PP: the call and Pressure); Rest targets the user (one PP)."""
+    moves = lambda pp: [('sleeptalk', pp), ('bodyslam', 24), ('rest', 16)]
+    pre = _battle([_mon('Snorlax', ability='thickfat', moves=moves(16))], [_mon('Zapdos', ability='pressure')])
+    after = 14 if called == 'Body Slam' else 15
+    post = _battle([_mon('Snorlax', ability='thickfat', moves=moves(after))], [_mon('Zapdos', ability='pressure')])
+    target = 'p2a: Zapdos' if called == 'Body Slam' else 'p1a: Snorlax'
+    log = ['|move|p1a: Snorlax|Sleep Talk|p1a: Snorlax', f'|move|p1a: Snorlax|{called}|{target}|[from] move: Sleep Talk']
+    step = _detector_step(1, pre, post, log)
+    return dict(case_id=case_id, status='EXACT', initial_diffs=[], initial_audit=[],
+                initial_detector=dict(battle=pre, log=[]), steps=[step])
+
+
 class DirectedObservationTests(unittest.TestCase):
     """Directed cases count a trigger only when random play's detector sees it, and keep one record per case and seed."""
+
+    def test_a_directed_sleep_talk_case_that_calls_rest_is_not_credited(self):
+        # An authored pressure_sleep_talk case runs without a harness error, but its Sleep Talk calls Rest, which targets
+        # the user: Pressure takes no extra PP, the mechanic never fires, and the case is not counted for its cause.
+        self.assertEqual(gate.detect_directed_case_triggers(_sleep_talk_case('rest', called='Rest'))['pressure_sleep_talk'], 0)
+        self.assertEqual(
+            gate.detect_directed_case_triggers(_sleep_talk_case('slam', called='Body Slam'))['pressure_sleep_talk'], 1)
+        scenario = dict(move='pin_n1_sleep_talk_pressure', pin_cause='pressure_sleep_talk', seed=[1, 2, 3, 4])
+        result = dict(results=[_sleep_talk_case('slam', called='Body Slam'), _sleep_talk_case('rest', called='Rest')],
+                      status_counts={})
+        with tempfile.TemporaryDirectory() as td, \
+                patch.object(gate, 'discover_directed_scenarios', return_value=[(Path(td) / 'x.json', scenario)]), \
+                patch.object(probe, 'load_pool', return_value=({}, 'd' * 64)), \
+                patch.object(probe, 'enumerate_cases', return_value=[{}] * 2), \
+                patch.object(probe, 'Engine'), patch.object(probe, 'Showdown'), \
+                patch.object(probe, 'run_scenario', return_value=result):
+            out = gate.run_directed_scenarios(Path(td), Path(td) / 'pool', Path(td), 'node', Path(td))
+        self.assertEqual(out['triggers']['pressure_sleep_talk'], 1)                       # only the Body Slam case
+        self.assertEqual(out['harness_errors'], 1)                                        # the Rest case refuses
+        self.assertEqual(out['status_counts'].get(gate.DIRECTED_TRIGGER_NOT_OBSERVED), 1)
 
     def test_directed_triggers_come_from_the_random_play_detector(self):
         self.assertEqual(gate.detect_directed_case_triggers(_white_herb_case('dmg=0'))['white_herb_intimidate'], 1)

@@ -1068,6 +1068,49 @@ def _require_engine_revision(showdown_root: Path, explicit: str | None) -> str:
     return commit
 
 
+class CompiledTreeMismatch(pgr.Refused):
+    """A Showdown checkout whose compiled tree (dist) is not the one the engine's rule set pins."""
+
+    def __init__(self, expected, actual):
+        super().__init__(f"the checkout's compiled tree (dist) measures {actual}, but the engine's rule set pins "
+                         f'{expected}: git metadata names a commit, it does not show the files the simulator runs')
+
+
+def _measure_compiled_tree(showdown_root: Path) -> str:
+    """sha256 of the checkout's compiled tree, measured from the files: every .js and .json file under dist, in sorted
+    path order, each as its '/'-joined relative path, a NUL byte and the sha256 digest of its bytes. The same
+    measure as gpu_engine/gender_policy.cjs compiledTree, which the declared route runs."""
+    dist = Path(showdown_root) / 'dist'
+    if not dist.is_dir():
+        raise CompiledTreeMismatch(_engine_compiled_tree_pin(), 'nothing (no dist directory)')
+    files = sorted(str(p) for p in dist.rglob('*') if p.is_file() and not p.is_symlink() and p.suffix in ('.js', '.json'))
+    digest = hashlib.sha256()
+    for name in files:
+        path = Path(name)
+        digest.update(path.relative_to(dist).as_posix().encode() + b'\0')
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def _engine_compiled_tree_pin() -> str:
+    """The compiled tree the rule-set registry pins for the engine's mechanics revision (exactly one record)."""
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    from pokezero import rulesets
+    pins = {record.simulator_compiled_tree_sha256 for record in rulesets.RULESETS.values()
+            if record.mechanics_revision == ENGINE_MECHANICS_REVISION}
+    if len(pins) != 1:
+        raise pgr.Refused(f'no single rule-set compiled-tree pin for the engine revision {ENGINE_MECHANICS_REVISION}')
+    return next(iter(pins))
+
+
+def _require_engine_compiled_tree(showdown_root: Path) -> str:
+    """The checkout's measured compiled tree must be the engine's pinned one (CompiledTreeMismatch otherwise)."""
+    expected, actual = _engine_compiled_tree_pin(), _measure_compiled_tree(showdown_root)
+    if actual != expected:
+        raise CompiledTreeMismatch(expected, actual)
+    return actual
+
+
 def _require_committed_path(path: Path, committed: Path, flag: str) -> Path:
     """The gate reads its declarations and directed scenarios only from the committed files, which source_sha256
     covers; any other path is refused."""
@@ -2163,6 +2206,7 @@ def main(argv=None):
 
     # Identity of the inputs, checked before anything runs.
     showdown_commit = _require_engine_revision(args.showdown_root, args.showdown_commit)
+    _require_engine_compiled_tree(args.showdown_root)   # the files, not only the commit git names
     if not args.census_only:
         if args.team_pool is None:
             parser.error('--team-pool is required unless --census-only is given')
