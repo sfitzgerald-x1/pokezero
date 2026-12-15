@@ -62,9 +62,9 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
-    "solarbeam": 16,
     "hiddenpower": 24,
     "psychic": 16,
+    "solarbeam": 16,
     "sunnyday": 8
    },
    "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
@@ -77,9 +77,9 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "solarbeam": 16,
     "hiddenpower": 24,
     "psychic": 16,
+    "solarbeam": 16,
     "sunnyday": 8
    },
    "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
@@ -92,8 +92,8 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
-    "solarbeam": 16,
     "hiddenpower": 24,
+    "solarbeam": 16,
     "sunnyday": 8,
     "synthesis": 8
    },
@@ -107,8 +107,8 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "solarbeam": 16,
     "hiddenpower": 24,
+    "solarbeam": 16,
     "sunnyday": 8,
     "synthesis": 8
    },
@@ -182,9 +182,9 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "solarbeam": 16,
     "hiddenpower": 24,
     "psychic": 16,
+    "solarbeam": 16,
     "sunnyday": 8
    },
    "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); data/moves.ts:1092-1105 (Baton Pass targets the user: no Pressure target)"
@@ -197,9 +197,9 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "solarbeam": 14,
     "hiddenpower": 24,
     "psychic": 16,
+    "solarbeam": 14,
     "sunnyday": 8
    },
    "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); sim/battle-actions.ts:535-552, data/abilities.ts:3441-3444, sim/pokemon.ts:812-876 (each Pressure target adds one PP); data/moves.ts:17237-17251 (Solar Beam: charge turn, no charge in sun); data/conditions.ts:287-300 (twoturnmove)"
@@ -212,9 +212,9 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "solarbeam": 14,
     "hiddenpower": 24,
     "psychic": 16,
+    "solarbeam": 14,
     "sunnyday": 8
    },
    "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); data/moves.ts:17237-17251 (Solar Beam: charge turn, no charge in sun); data/conditions.ts:287-300 (twoturnmove)"
@@ -227,9 +227,9 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "solarbeam": 14,
     "hiddenpower": 24,
     "psychic": 16,
+    "solarbeam": 14,
     "sunnyday": 8
    },
    "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation)"
@@ -242,8 +242,8 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "solarbeam": 16,
     "hiddenpower": 24,
+    "solarbeam": 16,
     "sunnyday": 8,
     "synthesis": 8
    },
@@ -257,8 +257,8 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "solarbeam": 16,
     "hiddenpower": 24,
+    "solarbeam": 16,
     "sunnyday": 6,
     "synthesis": 8
    },
@@ -272,8 +272,8 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "solarbeam": 16,
     "hiddenpower": 24,
+    "solarbeam": 16,
     "sunnyday": 4,
     "synthesis": 8
    },
@@ -287,8 +287,8 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "solarbeam": 16,
     "hiddenpower": 24,
+    "solarbeam": 16,
     "sunnyday": 2,
     "synthesis": 8
    },
@@ -302,8 +302,8 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "solarbeam": 14,
     "hiddenpower": 24,
+    "solarbeam": 14,
     "sunnyday": 2,
     "synthesis": 8
    },
@@ -317,8 +317,8 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "solarbeam": 14,
     "hiddenpower": 24,
+    "solarbeam": 14,
     "sunnyday": 2,
     "synthesis": 8
    },
