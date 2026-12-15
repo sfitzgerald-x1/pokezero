@@ -1728,8 +1728,8 @@ class EvaluatorBindingTests(unittest.TestCase):
         if archive is not None:
             metadata = set_source.write_declaration({}, archive[0])
             mechanics_revision.write_declaration(metadata, archive[1])
-            if calc is not None:
-                metadata['v5_calc'] = {'layer': 'unit'}
+            if calc is not None:   # a layer built for this run's inputs (law off, the archive's mechanics)
+                metadata['v5_calc'] = RunAgreementTests.built_layer(law=None, mechanics=archive[1])
                 patches.append(mock.patch('pokezero.declared_binding.calculator_commitment', return_value=calc))
             orig_read_bytes = Path.read_bytes
             patches.append(mock.patch.object(
@@ -2075,7 +2075,9 @@ class RunAgreementTests(unittest.TestCase):
                   declared=None, law=law)
         if law is not None:
             k1.update(law_sha256=run_declaration(law, DEC)[1], held_column=v5.HELD_ITEM_COLUMN)
-        return dict(version='v5calc', calc=dict(k1=k1, source=dict(showdown=mechanics)), width=512)
+        from pokezero import mechanics_revision
+        showdown = mechanics_revision.champion_revision() if mechanics is None else mechanics
+        return dict(version='v5calc', calc=dict(k1=k1, source=dict(showdown=showdown)), width=512)
 
     def test_undeclared_everywhere_and_declared_consistently_pass(self):
         from pokezero import mechanics_revision
@@ -2558,8 +2560,8 @@ def _unit_calculator(**extra):
     from pokezero import declared_binding, v5_calc_classes
     tables = {'c.a': np.arange(4, dtype=np.int32), 'k.b': np.ones((2, 3), np.float32), 'rung.M': np.zeros(10, np.int32),
               'rung.R': np.zeros(2, np.int32), **extra}
-    layer = dict(version='v5calc', calc=dict(tables_sha256=v5_calc_classes.tables_sha256(tables), rung=dict(M=10, R=2)),
-                 width=512)
+    layer = dict(version='v5calc', calc=dict(tables_sha256=v5_calc_classes.tables_sha256(tables), rung=dict(M=10, R=2),
+                                             k1=dict(law=None)), width=512)
     return tables, layer, declared_binding.calculator_commitment(layer)
 
 
