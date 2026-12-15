@@ -1470,5 +1470,53 @@ class DeclarableRegistrationTests(unittest.TestCase):
             self.assertFalse(agree(), 'a second registered revision')
 
 
+class DeviceObservationCollectorAndTransportGuardTests(unittest.TestCase):
+    """The parity collector refuses running its April champion contract against the December engine,
+    and the Phase D transport servers cannot accept a Search instance that bypassed Search.__init__."""
+
+    def test_device_observation_collector_prepare_refuses_undeclared_april_and_mixed_plans(self):
+        from gpu_engine import device_observation_collector as doc
+        with mock.patch.object(doc.subprocess, 'check_output',
+                               side_effect=AssertionError('prepare must refuse before git/pool/JAX')):
+            for bad_plan in (
+                {},                                                 # undeclared plan
+                {'mechanics_revision': APRIL_REV},                  # April mechanics revision
+                {'mechanics_revision': DEC_REV},                    # December plan still binds April CHAMPION_CONTRACT
+            ):
+                with self.subTest(plan=bad_plan), self.assertRaises(EngineMechanicsMismatch):
+                    doc.prepare(bad_plan)
+            with _fake_fixture_module() as (World, _):
+                with self.assertRaises(FixtureWorldNotAdmitted):
+                    doc.prepare(object.__new__(World))
+
+    def test_phase_d_transport_servers_refuse_non_search_and_unadmitted_search_instances(self):
+        from gpu_engine import phase_d_ladder_search as pdls, phase_d_search as pds
+        from pokezero import phase_d_ladder_transport as pdlt, phase_d_search_server as pdss
+
+        for server_cls, search_cls in ((pdss.Server, pds.Search), (pdlt.Server, pdls.Search)):
+            with self.subTest(server=server_cls.__module__):
+                class SubSearch(search_cls):
+                    pass
+                for wrong in (object(), object.__new__(SubSearch)):
+                    with self.assertRaises(ValueError):
+                        server_cls(wrong)
+                with _fake_fixture_module() as (World, _):
+                    with self.assertRaises(FixtureWorldNotAdmitted):
+                        server_cls(object.__new__(World))
+                # Bypassing Search.__init__ via object.__new__(Search) is still refused by Server.__init__.
+                for bad_contract in (None, ActorContract.champion(), _sets_only_contract()):
+                    forged = object.__new__(search_cls)
+                    if bad_contract is not None:
+                        forged.actor_contract = bad_contract
+                    with self.assertRaises(EngineMechanicsMismatch):
+                        server_cls(forged)
+                forged = object.__new__(search_cls)
+                forged.actor_contract = _dec_contract()
+                forged.engine_tables = object()
+                forged.observation_tables = object()
+                with self.assertRaises(EngineMechanicsMismatch):
+                    server_cls(forged)
+
+
 if __name__ == '__main__':
     unittest.main()
