@@ -2179,8 +2179,8 @@ def main(argv=None):
     parser.add_argument('--node', default='node')
     parser.add_argument('--out', required=True, type=Path, help='output directory')
     parser.add_argument('--format', default=SLEEP_CLAUSE_FORMAT)
-    parser.add_argument('--games', type=int, default=200)
-    parser.add_argument('--first-game', type=int, default=0)
+    parser.add_argument('--games', type=int, default=pgr.REGISTERED_GAMES)
+    parser.add_argument('--first-game', type=int, default=pgr.REGISTERED_FIRST_GAME)
     parser.add_argument('--turn-cap', type=int, default=200, help='ordinary turn cap; 0 runs to battle end')
     parser.add_argument('--request-cap', type=int, default=1000)
     parser.add_argument('--workers', type=int, default=1)
@@ -2194,6 +2194,8 @@ def main(argv=None):
                         help='committed named-mismatches JSON (default: gpu_engine/pin_gate_declared_mismatches.json)')
     parser.add_argument('--registered-range', type=int, nargs=2, metavar=('LO', 'HI'), default=REGISTERED_CONSTRUCTOR_RANGE,
                         help='registered half-open constructor seed range [LO, HI)')
+    parser.add_argument('--diagnostic', action='store_true',
+                        help='also write a non-qualifying mechanics diagnostic over the run roster (never exits 0)')
     parser.add_argument('--skip-random', action='store_true')
     parser.add_argument('--skip-directed', action='store_true')
     parser.add_argument('--census-only', action='store_true')
@@ -2325,6 +2327,7 @@ def main(argv=None):
         args.out, random_play=random_play, directed=directed, closed_receipt=closed, pool_path=args.team_pool,
         showdown_root=args.showdown_root, registered_range=args.registered_range,
         declared_mismatches_file=args.declared_mismatches, format_id=args.format, source_archive=args.source_archive,
+        diagnostic=args.diagnostic,
     )
     print(render_receipt_markdown(detail), flush=True)
     print((args.out / 'pin_gate_witnessed_verdict.md').read_text(encoding='utf-8'), flush=True)
@@ -2333,17 +2336,19 @@ def main(argv=None):
 
 def write_gate_verdict(out_dir: Path, *, random_play: dict | None, directed: dict | None, closed_receipt: dict | None,
                        pool_path: Path, showdown_root: Path, registered_range, declared_mismatches_file: Path,
-                       format_id: str, source_archive: Path | None = None) -> int:
+                       format_id: str, source_archive: Path | None = None, diagnostic: bool = False) -> int:
     """The gate's receipt writer for its verdict: verify the run from its per-pair rows and directed case records
-    (pin_gate_witness.verify_witnessed_run, with the workers' summary and the closed receipt as stored aggregates to
-    check) and write the one verdict's JSON and Markdown. Returns the exit status that verdict gives. A run without
-    rows is refused, never passed."""
+    (pin_gate_witness.verify_witnessed_run over the independently registered 40,000-pair acceptance roster, with the
+    workers' summary and the closed receipt as stored aggregates to check) and write the one verdict's JSON and
+    Markdown. Returns the exit status that verdict gives. A run without rows or outside the registered roster is
+    refused, never passed. With diagnostic=True, also writes a separately named non-qualifying mechanics diagnostic
+    (pin_gate_mechanics_diagnostic.{json,md}) and always exits 1."""
     from gpu_engine import pin_gate_witness as witness
 
     try:
         if random_play is None:
             raise witness.WitnessRefused('no random play: a verdict needs the per-pair rows')
-        document = witness.verify_witnessed_run(
+        common = dict(
             rows_path=Path(random_play['jsonl_path']),
             pool_path=Path(pool_path),
             showdown_root=Path(showdown_root),
@@ -2357,12 +2362,20 @@ def write_gate_verdict(out_dir: Path, *, random_play: dict | None, directed: dic
             declared_mismatches_file=Path(declared_mismatches_file),
             source_archive=source_archive,
         )
+        if diagnostic:
+            try:
+                diag_doc = witness.verify_mechanics_diagnostic(**common)
+                witness.write_diagnostic_outputs(out_dir, diag_doc)
+            except pgr.Refused:
+                pass
+        document = witness.verify_witnessed_run(**common)
     except pgr.Refused as error:
         document = witness.refusal_document(error)
     except (KeyError, TypeError) as error:
         # A random-play summary without the rows file or its settings is refused, never passed.
         document = witness.refusal_document(witness.WitnessRefused(f'random play summary lacks {error}'))
-    return witness.write_witness_outputs(out_dir, document)
+    status = witness.write_witness_outputs(out_dir, document)
+    return 1 if diagnostic else status
 
 
 if __name__ == '__main__':

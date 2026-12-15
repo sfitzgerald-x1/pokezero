@@ -757,7 +757,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
             'attract_hazard_ko_source_returns',
         )
         self.assertEqual(pgr.CAUSE_IDS, expected_cause_ids)
-        self.assertEqual(pgr.REGISTERED_CONSTRUCTOR_RANGE, (3508000000, 3508020000))
+        self.assertEqual(pgr.REGISTERED_CONSTRUCTOR_RANGE, (3508020000, 3508220000))
         pgr.validate_cause_registry(pgr.CAUSES)
 
         cause_rec = pgr.CauseSpec('pressure_sleep_talk', 'Pressure with Sleep Talk')
@@ -1041,7 +1041,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
             format_id=gate.SLEEP_CLAUSE_FORMAT,
             first_game=0,
             games=200,
-            constructor_range=[3508000000, 3508020000],
+            constructor_range=[3508020000, 3508220000],
             status_counts={'MATCHED_TERMINAL': 200},
             causes=clean_causes,
             equal_speed_order_counts=clean_oc,
@@ -1062,7 +1062,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
                         source_commit='a' * 40, source_sha256='b' * 64,
                         showdown_commit='24c80eefdadc02bbcac1d3a3e69c9f89dad244f7', pool_sha256='c' * 64,
                         format_id=gate.SLEEP_CLAUSE_FORMAT, first_game=0, games=200,
-                        constructor_range=[3508000000, 3508020000], status_counts={'MATCHED_TERMINAL': 200},
+                        constructor_range=[3508020000, 3508220000], status_counts={'MATCHED_TERMINAL': 200},
                         causes=clean_causes, equal_speed_order_counts=clean_oc, first_divergences=[],
                         unreachable_causes=(bad_u,), 
                     )
@@ -1078,7 +1078,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
                         source_commit='a' * 40, source_sha256='b' * 64,
                         showdown_commit='24c80eefdadc02bbcac1d3a3e69c9f89dad244f7', pool_sha256='c' * 64,
                         format_id=gate.SLEEP_CLAUSE_FORMAT, first_game=0, games=200,
-                        constructor_range=[3508000000, 3508020000], status_counts={'MATCHED_TERMINAL': 200},
+                        constructor_range=[3508020000, 3508220000], status_counts={'MATCHED_TERMINAL': 200},
                         causes=clean_causes, equal_speed_order_counts=clean_oc, first_divergences=[],
                         unreachable_causes=(unreach_ok,), declared_mismatches=bad_dm, 
                     )

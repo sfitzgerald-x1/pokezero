@@ -47,12 +47,39 @@ from gpu_engine import pin_gate_receipt as pgr
 
 SCHEMA = 'pokezero.pin_gate_witnessed_verdict.v1'
 REFUSAL_SCHEMA = 'pokezero.pin_gate_witnessed_refusal.v1'
+DIAGNOSTIC_SCHEMA = 'pokezero.pin_gate_mechanics_diagnostic.v1'
+DIAGNOSTIC_REASON = (
+    'mechanics diagnostic only (non-qualifying): not the registered 40,000-pair acceptance roster'
+)
 CASE_RECORD_KEYS = frozenset(('scenario', 'case', 'seed', 'cause', 'check', 'status', 'detected', 'orders'))
 DRAG_ORDER_KEYS = ('drag_p1_first', 'drag_p2_first')
 # The comparison mode and caps a qualifying run is registered at.
 REGISTERED_SETTINGS = dict(format_id=PG.SLEEP_CLAUSE_FORMAT, full_state=True, turn_cap=200, request_cap=1000)
 SETTINGS_KEYS = frozenset(REGISTERED_SETTINGS)
+# The independently registered 40,000-pair acceptance roster (pinned constants; never learned from a run or verdict).
+REGISTERED_FIRST_GAME = pgr.REGISTERED_FIRST_GAME
+REGISTERED_GAMES = pgr.REGISTERED_GAMES
+REGISTERED_CONSTRUCTOR_RANGE = pgr.REGISTERED_CONSTRUCTOR_RANGE
+REGISTERED_ROSTER_SCHEMA = pgr.REGISTERED_ROSTER_SCHEMA
+REGISTERED_ROSTER_SHA256 = pgr.REGISTERED_ROSTER_SHA256
+REGISTERED_ADDRESSES_SHA256 = pgr.REGISTERED_ADDRESSES_SHA256
+REGISTERED_LAYOUT = pgr.REGISTERED_LAYOUT
+REGISTERED_ADDRESS_LAW = pgr.REGISTERED_ADDRESS_LAW
+REGISTERED_BRIDGE = pgr.REGISTERED_BRIDGE
+SIMULATOR_SEED_BASE = 670_000_000
+ACTION_RNG_TEMPLATE = 'gpu-fidelity-actions-v1:{}'
+ENGINE_KEY_SEED = 719
+# The independently registered waiver file (committed path and sha256; never caller-selected on the qualifying path).
+REGISTERED_DECLARED_MISMATCHES_PATH = PG.DEFAULT_DECLARED_MISMATCHES_FILE
+REGISTERED_DECLARED_MISMATCHES_SHA256 = '5e27f1f13a3396975ad64a62c67a14767c4f067f9fa887c5cb11ea2a624cbbc6'
 STORED_LABELS = frozenset(('random_play', 'receipt'))
+# Closed status sets (no regex + denylist admission of unknown statuses such as SKIPPED).
+RANDOM_DIVERGENCE_STATUSES = pgr.ALLOWED_RANDOM_NONMATCHED_STATUSES
+RANDOM_ALLOWED_STATIC_STATUSES = frozenset({'MATCHED_TERMINAL'}) | RANDOM_DIVERGENCE_STATUSES | PG.HARNESS_ERROR_STATUSES
+DIRECTED_EXACT_STATUSES = frozenset({'EXACT'})
+DIRECTED_ALLOWED_STATUSES = (
+    DIRECTED_EXACT_STATUSES | PG.DIRECTED_MISMATCH_STATUSES | PG.DIRECTED_HARNESS_ERROR_STATUSES
+)
 # Every equal-Speed order a qualifying run must observe: both seats first, over all ties, over ordinary (non-drag)
 # ties and over drag (phazing) entry ties.
 REQUIRED_TIE_ORDERS = ('p1_first', 'p2_first', 'ordinary_p1_first', 'ordinary_p2_first', 'drag_p1_first',
@@ -65,20 +92,38 @@ DIRECTED_ONLY_CAUSES = {
                          'are its witness'),
 }
 VERDICT_KEYS = frozenset(('schema', 'passed', 'failures', 'bindings', 'roster', 'settings', 'evidence'))
+DIAGNOSTIC_KEYS = frozenset(('schema', 'qualifying', 'reason', 'mechanics_ok', 'failures', 'bindings',
+                             'roster', 'settings', 'evidence'))
 BINDING_KEYS = frozenset((
     'rows_file', 'rows_sha256', 'directed_records_sha256', 'source_commit', 'source_basis', 'source_sha256',
     'source_archive_sha256', 'showdown_commit', 'pool_sha256', 'declared_mismatches_sha256', 'unreachable_causes',
+    'roster_sha256', 'addresses_sha256',
 ))
 # The tree whose bound source files are hashed and whose checkout HEAD is read.
 SOURCE_ROOT = PG.ROOT
 _HEX40 = re.compile(r'^[0-9a-f]{40}$')
 _HEX64 = re.compile(r'^[0-9a-f]{64}$')
-_STATUS = re.compile(r'^[A-Z][A-Z0-9_]*$')
 _TURN_STATUS = re.compile(r'^MATCHED_THROUGH_TURN([1-9][0-9]*)$')
 
 
 class WitnessRefused(pgr.Refused):
     """The evidence cannot support any verdict."""
+
+
+class UnregisteredRoster(WitnessRefused):
+    """The roster is not the independently registered 40,000-pair acceptance roster."""
+
+
+class UnregisteredWaiverFile(WitnessRefused):
+    """The waiver file is not the pinned committed declared-mismatches file."""
+
+
+class InvalidPoolSeeds(WitnessRefused):
+    """The team pool seed vector is not the exact contiguous integer vector for its range."""
+
+
+class InvalidObservation(WitnessRefused):
+    """A row or directed case record carries an unknown status, an uncompared firing step, or broken completion."""
 
 
 def _refuse(message):
@@ -91,6 +136,50 @@ def _int(v, lo=0):
 
 def canonical(obj) -> bytes:
     return json.dumps(obj, sort_keys=True, separators=(',', ':'), ensure_ascii=True, allow_nan=False).encode()
+
+
+def pair_address(pair: int, *, band_lo: int = REGISTERED_CONSTRUCTOR_RANGE[0]) -> dict:
+    """The registered global address law for one pair: team ids, constructor seeds, simulator seed, action RNG and
+    engine key."""
+    if not _int(pair):
+        raise UnregisteredRoster(f'pair address requires a non-negative int, got {pair!r}')
+    return dict(
+        team_ids=[2 * pair, 2 * pair + 1],
+        constructor_seeds=[band_lo + 2 * pair, band_lo + 2 * pair + 1],
+        simulator_seed=SIMULATOR_SEED_BASE + pair,
+        action_rng=ACTION_RNG_TEMPLATE.format(pair),
+        engine_key=[ENGINE_KEY_SEED, pair],
+    )
+
+
+def addresses_sha256(pairs, *, band_lo: int = REGISTERED_CONSTRUCTOR_RANGE[0]) -> str:
+    """SHA-256 of the canonical JSON list of pair addresses for ``pairs``."""
+    return hashlib.sha256(canonical([dict(pair=p, **pair_address(p, band_lo=band_lo)) for p in pairs])).hexdigest()
+
+
+def registered_roster_document() -> dict:
+    """The canonical registered acceptance roster document reconstructed from the pinned constants."""
+    return dict(
+        schema=REGISTERED_ROSTER_SCHEMA,
+        first_game=REGISTERED_FIRST_GAME,
+        games=REGISTERED_GAMES,
+        constructor_range=list(REGISTERED_CONSTRUCTOR_RANGE),
+        settings=dict(REGISTERED_SETTINGS),
+        layout=dict(REGISTERED_LAYOUT),
+        address_law=dict(REGISTERED_ADDRESS_LAW),
+        addresses_sha256=REGISTERED_ADDRESSES_SHA256,
+        bridge=dict(REGISTERED_BRIDGE),
+    )
+
+
+def _registered_roster_summary() -> dict:
+    return dict(first_game=REGISTERED_FIRST_GAME, games=REGISTERED_GAMES,
+                constructor_range=list(REGISTERED_CONSTRUCTOR_RANGE))
+
+
+if hashlib.sha256((json.dumps(registered_roster_document(), indent=1, sort_keys=True) + '\n').encode()).hexdigest() \
+        != REGISTERED_ROSTER_SHA256:
+    raise RuntimeError('pinned acceptance roster constants do not match REGISTERED_ROSTER_SHA256')
 
 
 def row_order_keys() -> tuple:
@@ -175,14 +264,45 @@ def source_identity(source_archive=None) -> dict:
 
 
 def pool_identity(pool_path) -> tuple[str, list]:
-    """The team pool's sha256 and the constructor range its own seeds cover."""
+    """The team pool's sha256 and the exact contiguous constructor range its complete seed vector covers."""
     try:
         sha = PG.sha256_file(pool_path)
         with np.load(pool_path, allow_pickle=False) as archive:
-            seeds = archive['seeds']
-            return sha, [int(seeds[0]), int(seeds[-1]) + 1]
-    except (OSError, KeyError, ValueError, IndexError) as error:
+            seeds = np.asarray(archive['seeds'])
+    except (OSError, KeyError, ValueError) as error:
         _refuse(f'team pool cannot be read: {error!r}')
+    if seeds.ndim != 1 or seeds.size == 0 or seeds.dtype.kind not in ('i', 'u'):
+        raise InvalidPoolSeeds(
+            f'team pool seeds must be a non-empty 1-D integer vector, got shape={seeds.shape} dtype={seeds.dtype}'
+        )
+    lo = int(seeds[0])
+    hi = lo + int(seeds.size)
+    if not (0 <= lo < hi <= 2**32):
+        raise InvalidPoolSeeds(f'team pool seed range [{lo}, {hi}) is outside [0, 2^32)')
+    if not np.array_equal(seeds.astype(np.int64, copy=False), np.arange(lo, hi, dtype=np.int64)):
+        raise InvalidPoolSeeds(f'team pool seeds are not the exact contiguous vector [{lo}, {hi})')
+    return sha, [lo, hi]
+
+
+def _require_registered_waiver_file(path) -> tuple[Path, str]:
+    """The qualifying verdict and its reader accept only the pinned committed waiver file (path and sha256)."""
+    try:
+        resolved = Path(path).resolve()
+        committed = REGISTERED_DECLARED_MISMATCHES_PATH.resolve()
+    except OSError as error:
+        raise UnregisteredWaiverFile(f'declared-mismatches path cannot be resolved: {error}') from error
+    if resolved != committed:
+        raise UnregisteredWaiverFile(
+            f'declared_mismatches_file must be the committed {committed}, got {resolved}'
+        )
+    if not resolved.is_file():
+        raise UnregisteredWaiverFile(f'committed declared_mismatches_file is missing: {resolved}')
+    digest = PG.sha256_file(resolved)
+    if digest != REGISTERED_DECLARED_MISMATCHES_SHA256:
+        raise UnregisteredWaiverFile(
+            f'committed declared_mismatches_file sha256 {digest} != pinned {REGISTERED_DECLARED_MISMATCHES_SHA256}'
+        )
+    return resolved, digest
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -216,8 +336,14 @@ def _check_row(n, r, game, causes, order_keys, settings):
     if type(r) is not dict or set(r) != set(PG.RANDOM_ROW_KEYS):
         _refuse(f'{loc}: keys {sorted(r) if type(r) is dict else type(r).__name__} are not the registered row keys')
     st = r['status']
-    if type(st) is not str or not _STATUS.fullmatch(st):
-        _refuse(f'{loc}: status {st!r} is not a status string')
+    if type(st) is not str:
+        raise InvalidObservation(f'{loc}: status {st!r} is not a status string')
+    m = _TURN_STATUS.fullmatch(st)
+    if m:
+        if settings['turn_cap'] is None or int(m.group(1)) != settings['turn_cap']:
+            _refuse(f'{loc}: {st} contradicts the turn cap {settings["turn_cap"]}')
+    elif st not in RANDOM_ALLOWED_STATIC_STATUSES:
+        raise InvalidObservation(f'{loc}: status {st!r} is not in the closed random-play status set')
     for key in ('ordinary_turns', 'request_steps', 'digest_steps'):
         if not _int(r[key]):
             _refuse(f'{loc}: {key} must be a non-negative int, got {type(r[key]).__name__}')
@@ -245,6 +371,15 @@ def _check_row(n, r, game, causes, order_keys, settings):
     fi = r['firings']
     if type(fi) is not list:
         _refuse(f'{loc}: firings must be a list')
+    if settings['turn_cap'] is not None and r['ordinary_turns'] > settings['turn_cap']:
+        _refuse(f'{loc}: {r["ordinary_turns"]} ordinary turns exceed the turn cap')
+    if r['request_steps'] > settings['request_cap']:
+        _refuse(f'{loc}: {r["request_steps"]} request steps exceed the request cap')
+    dsteps = r['digest_steps']
+    rsteps = r['request_steps']
+    if dsteps > rsteps + 1:
+        raise InvalidObservation(f'{loc}: digest_steps ({dsteps}) exceeds request_steps + 1 ({rsteps + 1})')
+    max_compared = dsteps - 2
     per_cause = Counter()
     seen = set()
     for f in fi:
@@ -259,9 +394,27 @@ def _check_row(n, r, game, causes, order_keys, settings):
         if f['fields'] != sorted(set(f['fields'])) or not set(f['fields']) <= allowed \
                 or f['observed'] is not bool(f['fields']):
             _refuse(f'{loc}: firing of {c} at step {f["step"]}: observed must mean a consequential field was compared')
-        if (c, f['step']) in seen:
-            _refuse(f'{loc}: two firings of {c} at step {f["step"]}')
-        seen.add((c, f['step']))
+        fstep = f['step']
+        if f['observed']:
+            if dsteps < 1 or fstep > max_compared:
+                raise InvalidObservation(
+                    f'{loc}: observed firing of {c} at step {fstep} is outside compared steps '
+                    f'(digest_steps={dsteps})'
+                )
+        elif st not in PG.HARNESS_ERROR_STATUSES:
+            if dsteps < 1 or fstep > max_compared:
+                raise InvalidObservation(
+                    f'{loc}: firing of {c} at step {fstep} is outside compared steps (digest_steps={dsteps})'
+                )
+        else:
+            if (fstep >= 0 and fstep >= rsteps) or fstep > dsteps - 1:
+                raise InvalidObservation(
+                    f'{loc}: firing of {c} at step {fstep} exceeds row steps '
+                    f'(request_steps={rsteps}, digest_steps={dsteps})'
+                )
+        if (c, fstep) in seen:
+            _refuse(f'{loc}: two firings of {c} at step {fstep}')
+        seen.add((c, fstep))
         per_cause[c] += f['count']
     if {c: v for c, v in tr.items() if v} != dict(per_cause):
         _refuse(f'{loc}: firings {dict(per_cause)} do not account for the triggers')
@@ -271,15 +424,62 @@ def _check_row(n, r, game, causes, order_keys, settings):
         _refuse(f'{loc}: drag ties exceed the equal-Speed ties of their order')
     if oc['phazing_drag_ties'] != oc['drag_p1_first'] + oc['drag_p2_first']:
         _refuse(f'{loc}: phazing_drag_ties != drag_p1_first + drag_p2_first')
-    if pgr.is_matched_status(st) and (ac is not None or fd is not None or r['mismatch_step'] is not None):
-        _refuse(f'{loc}: a matched row records a divergence')
-    m = _TURN_STATUS.fullmatch(st)
-    if m and int(m.group(1)) != settings['turn_cap']:
-        _refuse(f'{loc}: {st} contradicts the turn cap {settings["turn_cap"]}')
-    if settings['turn_cap'] is not None and r['ordinary_turns'] > settings['turn_cap']:
-        _refuse(f'{loc}: {r["ordinary_turns"]} ordinary turns exceed the turn cap')
-    if r['request_steps'] > settings['request_cap']:
-        _refuse(f'{loc}: {r["request_steps"]} request steps exceed the request cap')
+    if pgr.is_matched_status(st):
+        if ac is not None or fd is not None or r['mismatch_step'] is not None:
+            _refuse(f'{loc}: a matched row records a divergence')
+        if rsteps < 1 or dsteps != rsteps + 1:
+            raise InvalidObservation(
+                f'{loc}: matched row must compare initial and every request step '
+                f'(request_steps={rsteps}, digest_steps={dsteps})'
+            )
+        if ur:
+            raise InvalidObservation(f'{loc}: a matched row cannot carry unresolved_roles {ur!r}')
+        if m and r['ordinary_turns'] != settings['turn_cap']:
+            raise InvalidObservation(
+                f'{loc}: {st} requires ordinary_turns == {settings["turn_cap"]}, got {r["ordinary_turns"]}'
+            )
+    elif st == 'REQUEST_CAP':
+        if rsteps != settings['request_cap'] or dsteps != rsteps + 1:
+            raise InvalidObservation(
+                f'{loc}: REQUEST_CAP requires request_steps == {settings["request_cap"]} and '
+                f'digest_steps == {settings["request_cap"] + 1} (got {rsteps}, {dsteps})'
+            )
+        if ac is not None or fd is not None or r['mismatch_step'] is not None or ur:
+            raise InvalidObservation(f'{loc}: REQUEST_CAP row carries divergence or unresolved roles')
+    elif st in ('STATE_MISMATCH', 'TERMINAL_MISMATCH'):
+        if rsteps < 1 or dsteps != rsteps + 1 or r['mismatch_step'] != rsteps - 1:
+            raise InvalidObservation(
+                f'{loc}: {st} requires request_steps >= 1, digest_steps == request_steps + 1, '
+                f'and mismatch_step == request_steps - 1'
+            )
+        if not fd:
+            raise InvalidObservation(f'{loc}: {st} requires non-empty first_divergence')
+    elif st == 'LEGAL_ACTION_MISMATCH':
+        if rsteps < 1 or dsteps not in (rsteps, rsteps + 1) or r['mismatch_step'] != rsteps - 1:
+            raise InvalidObservation(
+                f'{loc}: LEGAL_ACTION_MISMATCH requires request_steps >= 1, '
+                f'digest_steps in (request_steps, request_steps + 1), and mismatch_step == request_steps - 1'
+            )
+        if not fd:
+            raise InvalidObservation(f'{loc}: LEGAL_ACTION_MISMATCH requires non-empty first_divergence')
+    elif st == 'UNRESOLVED_CHANCE_ROLE':
+        if rsteps < 1 or dsteps != rsteps or r['mismatch_step'] != rsteps - 1 or not ur:
+            raise InvalidObservation(
+                f'{loc}: UNRESOLVED_CHANCE_ROLE requires request_steps >= 1, digest_steps == request_steps, '
+                f'mismatch_step == request_steps - 1, and non-empty unresolved_roles'
+            )
+    elif st == 'INITIAL_CONTRACT_MISMATCH':
+        if rsteps != 0 or dsteps != 1 or r['mismatch_step'] is not None or not fd:
+            raise InvalidObservation(
+                f'{loc}: INITIAL_CONTRACT_MISMATCH requires request_steps == 0, digest_steps == 1, '
+                f'mismatch_step is null, and non-empty first_divergence'
+            )
+    elif st == 'UNRESOLVED_INITIAL_CHANCE':
+        if rsteps != 0 or dsteps != 1 or r['mismatch_step'] is not None or not ur:
+            raise InvalidObservation(
+                f'{loc}: UNRESOLVED_INITIAL_CHANCE requires request_steps == 0, digest_steps == 1, '
+                f'mismatch_step is null, and non-empty unresolved_roles'
+            )
 
 
 def read_rows(rows_path, *, first_game, games, settings) -> tuple[bytes, list]:
@@ -379,8 +579,10 @@ def _check_case_record(i, rec, causes, order_keys):
         _refuse(f'{loc}: check {check!r} is not null or a check group')
     if cause is not None and check is not None:
         _refuse(f'{loc}: a case is counted under a cause or a check group, not both')
-    if type(rec['status']) is not str or not _STATUS.fullmatch(rec['status']):
-        _refuse(f'{loc}: status must be a status string')
+    if cause is None and check is None:
+        raise InvalidObservation(f'{loc}: a directed case must name a registered cause or a check group')
+    if type(rec['status']) is not str or rec['status'] not in DIRECTED_ALLOWED_STATUSES:
+        raise InvalidObservation(f'{loc}: status {rec["status"]!r} is not in the closed directed status set')
     det = rec['detected']
     if type(det) is not dict or set(det) != set(causes) or not all(_int(v) for v in det.values()):
         _refuse(f'{loc}: detected must map exactly the registered causes to non-negative ints')
@@ -433,6 +635,8 @@ def aggregate_directed(directed) -> dict:
         if st in PG.DIRECTED_HARNESS_ERROR_STATUSES:
             harness += 1
             continue
+        if st not in DIRECTED_EXACT_STATUSES and st not in PG.DIRECTED_MISMATCH_STATUSES:
+            raise InvalidObservation(f'directed case {unit!r}: status {st!r} is not in the closed directed status set')
         observed_orders.update(rec['orders'])
         if cause is not None and cause != 'equal_speed_switch_in':
             if not rec['detected'][cause]:
@@ -629,6 +833,9 @@ def derive_witnessed_verdict(*, rand, dirx, settings, bindings, declared) -> dic
         failures.append('source commit could not be read from a checkout or a matching source archive')
     if bindings['showdown_commit'] is None:
         failures.append('simulator revision could not be read from its checkout')
+    elif bindings['showdown_commit'] != pgr.SHOWDOWN_REVISION:
+        failures.append(f'simulator revision {bindings["showdown_commit"]} is not the registered '
+                        f'{pgr.SHOWDOWN_REVISION}')
     exempt, unreachable_failures = _unreachable(bindings['showdown_commit'])
     failures += unreachable_failures
     if rand['harness_errors']:
@@ -708,22 +915,21 @@ def derive_witnessed_verdict(*, rand, dirx, settings, bindings, declared) -> dic
     return dict(passed=not failures, failures=failures, evidence=evidence, exempt=exempt)
 
 
-def verify_witnessed_run(*, rows_path, pool_path, showdown_root, first_game, games, registered_range, directed,
-                         settings, stored=None, declared_mismatches_file=PG.DEFAULT_DECLARED_MISMATCHES_FILE,
-                         source_archive=None) -> dict:
-    """Verify a random-play run from its per-pair rows and directed case records and derive its verdict.
-
-    rows_path: the gate's per-pair rows (``random_play.jsonl``). pool_path: the team pool (its sha256 and constructor
-    range are read from it). showdown_root: the simulator checkout (its revision is read from it). first_game, games,
-    registered_range: the registered roster. directed: the directed run's result (``case_records``,
-    ``directed_first_divergences`` and its own totals) or None. settings: ``format_id``, ``full_state``,
-    ``turn_cap``, ``request_cap`` the run used (checked against every row and against the registered values).
-    stored: optional ``{'random_play': summary, 'receipt': closed receipt}``; every aggregate in them must equal its
-    recomputation. source_archive: the ``git archive`` the tree was extracted from, when the tree is not a checkout.
-    Returns the verdict document; raises WitnessRefused when the evidence cannot support a verdict."""
+def _verify_run_core(*, rows_path, pool_path, showdown_root, first_game, games, registered_range, directed,
+                     settings, stored=None, declared_mismatches_file=REGISTERED_DECLARED_MISMATCHES_PATH,
+                     source_archive=None, qualifying: bool) -> dict:
     if not _int(first_game) or not _int(games, 1):
         _refuse('first_game must be a non-negative int and games a positive int')
     reg = list(pgr.validate_registered_range(registered_range, 'registered_range'))
+    if qualifying:
+        expected_reg = list(REGISTERED_CONSTRUCTOR_RANGE)
+        if first_game != REGISTERED_FIRST_GAME or games != REGISTERED_GAMES or reg != expected_reg:
+            raise UnregisteredRoster(
+                f'unregistered acceptance roster: got first_game={first_game}, games={games}, '
+                f'constructor_range={reg}; registered roster is first_game={REGISTERED_FIRST_GAME}, '
+                f'games={REGISTERED_GAMES}, constructor_range={expected_reg} '
+                f'(roster sha256 {REGISTERED_ROSTER_SHA256})'
+            )
     if type(settings) is not dict or set(settings) != SETTINGS_KEYS:
         _refuse(f'settings must carry exactly {sorted(SETTINGS_KEYS)}')
     if type(settings['full_state']) is not bool or not _int(settings['request_cap'], 1) \
@@ -737,41 +943,118 @@ def verify_witnessed_run(*, rows_path, pool_path, showdown_root, first_game, gam
         _refuse('the roster needs more teams than the registered range holds')
     roster = dict(first_game=first_game, games=games, constructor_range=reg)
 
+    if qualifying:
+        declared_path, declared_sha = _require_registered_waiver_file(declared_mismatches_file)
+    else:
+        declared_path = Path(declared_mismatches_file)
+        declared_sha = PG.sha256_file(declared_path)
+
     data, rows = read_rows(rows_path, first_game=first_game, games=games, settings=settings)
+    addr_sha = addresses_sha256([r['game_id'] for r in rows], band_lo=reg[0])
+    if qualifying and addr_sha != REGISTERED_ADDRESSES_SHA256:
+        raise UnregisteredRoster(
+            f'row addresses sha256 {addr_sha} != registered {REGISTERED_ADDRESSES_SHA256}'
+        )
     rand = aggregate_rows(rows)
     dirx = aggregate_directed(directed)
-    declared_path = Path(declared_mismatches_file)
     declared = pgr.load_declared_mismatches(declared_path)
     bindings = dict(
         rows_file=Path(rows_path).name, rows_sha256=hashlib.sha256(data).hexdigest(),
         directed_records_sha256=dirx['records_sha256'], **source_identity(source_archive),
         showdown_commit=read_checkout_head(showdown_root), pool_sha256=pool_sha,
-        declared_mismatches_sha256=PG.sha256_file(declared_path), unreachable_causes=[],
+        declared_mismatches_sha256=declared_sha, unreachable_causes=[],
+        roster_sha256=(REGISTERED_ROSTER_SHA256 if qualifying else None),
+        addresses_sha256=addr_sha,
     )
     check_stored_directed(directed, dirx, bindings)
     check_stored(stored, rand=rand, dirx=dirx, roster=roster, settings=settings, bindings=bindings)
     result = derive_witnessed_verdict(rand=rand, dirx=dirx, settings=settings, bindings=bindings, declared=declared)
     bindings['unreachable_causes'] = result['exempt']
-    return dict(schema=SCHEMA, passed=result['passed'], failures=result['failures'], bindings=bindings,
+    if qualifying:
+        return dict(schema=SCHEMA, passed=result['passed'], failures=result['failures'], bindings=bindings,
+                    roster=roster, settings=dict(settings), evidence=result['evidence'])
+    return dict(schema=DIAGNOSTIC_SCHEMA, qualifying=False, reason=DIAGNOSTIC_REASON,
+                mechanics_ok=result['passed'], failures=result['failures'], bindings=bindings,
                 roster=roster, settings=dict(settings), evidence=result['evidence'])
 
 
+def verify_witnessed_run(*, rows_path, pool_path, showdown_root, first_game=REGISTERED_FIRST_GAME,
+                         games=REGISTERED_GAMES, registered_range=REGISTERED_CONSTRUCTOR_RANGE, directed,
+                         settings=None, stored=None,
+                         declared_mismatches_file=REGISTERED_DECLARED_MISMATCHES_PATH,
+                         source_archive=None) -> dict:
+    """Verify a qualifying acceptance run over the independently registered 40,000-pair roster and derive its verdict.
+
+    Refuses with UnregisteredRoster unless first_game == 0, games == 40,000, constructor_range ==
+    [3508020000, 3508220000), and the rows' pair addresses match REGISTERED_ADDRESSES_SHA256. Refuses with
+    UnregisteredWaiverFile unless declared_mismatches_file is the committed repository file with the pinned sha256.
+    For smaller mechanics runs, call verify_mechanics_diagnostic (always non-qualifying)."""
+    return _verify_run_core(
+        rows_path=rows_path, pool_path=pool_path, showdown_root=showdown_root, first_game=first_game, games=games,
+        registered_range=registered_range, directed=directed,
+        settings=dict(REGISTERED_SETTINGS) if settings is None else settings,
+        stored=stored, declared_mismatches_file=declared_mismatches_file, source_archive=source_archive,
+        qualifying=True,
+    )
+
+
+def verify_mechanics_diagnostic(*, rows_path, pool_path, showdown_root, first_game, games, registered_range, directed,
+                                settings, stored=None,
+                                declared_mismatches_file=REGISTERED_DECLARED_MISMATCHES_PATH,
+                                source_archive=None) -> dict:
+    """Verify a smaller mechanics run over its own roster and return a NON-QUALIFYING diagnostic document.
+
+    Enforces every row, pool-seed, directed-record, stored-aggregate, provenance, floor, tie-order and waiver check,
+    but uses DIAGNOSTIC_SCHEMA with qualifying=False and no `passed` field; exit_status is always 1."""
+    return _verify_run_core(
+        rows_path=rows_path, pool_path=pool_path, showdown_root=showdown_root, first_game=first_game, games=games,
+        registered_range=registered_range, directed=directed, settings=settings, stored=stored,
+        declared_mismatches_file=declared_mismatches_file, source_archive=source_archive, qualifying=False,
+    )
+
+
 def check_witnessed_verdict(document, *, rows_path, pool_path, showdown_root, directed, stored=None,
-                            declared_mismatches_file=PG.DEFAULT_DECLARED_MISMATCHES_FILE, source_archive=None):
-    """Reader: re-derive the verdict from the rows, records and files and refuse a document that differs in any field.
-    Only the registered roster and settings are read from the document (exact keys and types first)."""
+                            declared_mismatches_file=REGISTERED_DECLARED_MISMATCHES_PATH, source_archive=None):
+    """Qualifying reader: re-derive the verdict against the independently registered 40,000-pair roster, registered
+    settings and pinned waiver file (never learned from ``document``) and refuse a document that differs in any field."""
     if type(document) is not dict or set(document) != VERDICT_KEYS or document.get('schema') != SCHEMA:
         _refuse('not a witnessed verdict document')
     roster = document['roster']
     if type(roster) is not dict or set(roster) != {'first_game', 'games', 'constructor_range'}:
         _refuse('witnessed verdict roster has inexact keys')
+    expected_roster = _registered_roster_summary()
+    if roster != expected_roster:
+        raise UnregisteredRoster(
+            f'witnessed verdict roster {roster!r} is not the registered acceptance roster {expected_roster!r} '
+            f'(roster sha256 {REGISTERED_ROSTER_SHA256})'
+        )
+    if document['settings'] != REGISTERED_SETTINGS:
+        _refuse(f'witnessed verdict settings {document["settings"]!r} are not the registered {REGISTERED_SETTINGS!r}')
     again = verify_witnessed_run(
-        rows_path=rows_path, pool_path=pool_path, showdown_root=showdown_root, first_game=roster['first_game'],
-        games=roster['games'], registered_range=roster['constructor_range'], directed=directed,
-        settings=document['settings'], stored=stored, declared_mismatches_file=declared_mismatches_file,
-        source_archive=source_archive)
+        rows_path=rows_path, pool_path=pool_path, showdown_root=showdown_root,
+        first_game=REGISTERED_FIRST_GAME, games=REGISTERED_GAMES, registered_range=REGISTERED_CONSTRUCTOR_RANGE,
+        directed=directed, settings=dict(REGISTERED_SETTINGS), stored=stored,
+        declared_mismatches_file=declared_mismatches_file, source_archive=source_archive)
     if canonical(again) != canonical(document):
         _refuse('witnessed verdict differs from the verdict its evidence gives')
+    return again
+
+
+def check_mechanics_diagnostic(document, *, rows_path, pool_path, showdown_root, first_game, games, registered_range,
+                               directed, settings, stored=None,
+                               declared_mismatches_file=REGISTERED_DECLARED_MISMATCHES_PATH, source_archive=None):
+    """Non-qualifying diagnostic reader: re-derive from caller-supplied roster and settings (never learned from
+    ``document``) and refuse any difference."""
+    if type(document) is not dict or set(document) != DIAGNOSTIC_KEYS or document.get('schema') != DIAGNOSTIC_SCHEMA:
+        _refuse('not a mechanics diagnostic document')
+    if document.get('qualifying') is not False or document.get('reason') != DIAGNOSTIC_REASON:
+        _refuse('mechanics diagnostic must carry qualifying=false and the fixed non-qualifying reason')
+    again = verify_mechanics_diagnostic(
+        rows_path=rows_path, pool_path=pool_path, showdown_root=showdown_root, first_game=first_game, games=games,
+        registered_range=registered_range, directed=directed, settings=settings, stored=stored,
+        declared_mismatches_file=declared_mismatches_file, source_archive=source_archive)
+    if canonical(again) != canonical(document):
+        _refuse('mechanics diagnostic differs from the result its evidence gives')
     return again
 
 
@@ -785,14 +1068,25 @@ def refusal_document(error) -> dict:
 def render_markdown(document) -> str:
     if document.get('schema') == REFUSAL_SCHEMA:
         return f"# Pin gate witnessed verdict\n\n- Verdict: **REFUSED**\n- Reason: {document['refused']}\n"
+    is_diag = document.get('schema') == DIAGNOSTIC_SCHEMA
     b, ev = document['bindings'], document['evidence']
-    lines = [
-        '# Pin gate witnessed verdict',
-        '',
-        f"- Verdict: **{'PASS' if document['passed'] is True else 'FAIL'}**",
+    if is_diag:
+        header = [
+            '# Pin gate mechanics diagnostic (NON-QUALIFYING)',
+            '',
+            f"- Result: **NON-QUALIFYING DIAGNOSTIC** (mechanics_ok={document['mechanics_ok']}; {document['reason']})",
+        ]
+    else:
+        header = [
+            '# Pin gate witnessed verdict',
+            '',
+            f"- Verdict: **{'PASS' if document['passed'] is True else 'FAIL'}**",
+        ]
+    lines = header + [
         f"- Roster: pairs [{document['roster']['first_game']}, "
         f"{document['roster']['first_game'] + document['roster']['games']}), "
-        f"constructor range {document['roster']['constructor_range']}",
+        f"constructor range {document['roster']['constructor_range']}, "
+        f"roster sha256 {b.get('roster_sha256')}, addresses sha256 {b.get('addresses_sha256')}",
         f"- Settings: {json.dumps(document['settings'], sort_keys=True)}",
         f"- Source {b['source_commit']} ({b['source_basis']}), tree {b['source_sha256']}; simulator {b['showdown_commit']}",
         f"- Rows sha256 {b['rows_sha256']}; directed records sha256 {b['directed_records_sha256']}",
@@ -824,4 +1118,15 @@ def write_witness_outputs(out_dir, document) -> int:
     out_dir = Path(out_dir)
     (out_dir / 'pin_gate_witnessed_verdict.json').write_text(text, encoding='utf-8')
     (out_dir / 'pin_gate_witnessed_verdict.md').write_text(markdown, encoding='utf-8')
+    return status
+
+
+def write_diagnostic_outputs(out_dir, document) -> int:
+    """Write a non-qualifying mechanics diagnostic under its own filenames; always returns exit status 1."""
+    if document.get('schema') != DIAGNOSTIC_SCHEMA:
+        _refuse('write_diagnostic_outputs requires a mechanics diagnostic document')
+    text, markdown, status = witness_outputs(document)
+    out_dir = Path(out_dir)
+    (out_dir / 'pin_gate_mechanics_diagnostic.json').write_text(text, encoding='utf-8')
+    (out_dir / 'pin_gate_mechanics_diagnostic.md').write_text(markdown, encoding='utf-8')
     return status
