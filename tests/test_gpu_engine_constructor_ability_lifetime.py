@@ -351,7 +351,8 @@ class SkillSwapRolePlayTransformAbilityLifetimeTests(unittest.TestCase):
                     '|move|p1a: Snorlax|Water Gun|p2a: Dusclops',     # silent base Pressure: +1
                 ]
                 facts = cw.line_facts(lines, 0)
-                self.assertEqual(facts.owner_move_peer_state, ('unpressured', 'base'))
+                want_second = 'acquired_silent' if label == 'role_play' else 'base'
+                self.assertEqual(facts.owner_move_peer_state, ('unpressured', want_second))
                 state, carry = owner_world(['snorlax'], ['dusclops', 'chansey'], ['pressure', 'naturalcure'], ['watergun'], [2])
                 out = cw.fill_peer_pressure(state, carry, 0, facts, self.tables, carry)
                 # 2 base uses + 0 (overridden) + 1 (after re-entry) = 3.

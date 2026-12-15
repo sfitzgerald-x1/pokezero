@@ -674,6 +674,7 @@ class _CurrentAbilityLedger:
         self.own=own
         self.peer=peer
         self.base={}                                     # (seat, species) -> known permanent base ability
+        self.b2_base={}                                  # (seat, species) -> permanent original ability B2's fold recorded
         self.current={'p1':'','p2':''}                   # seat -> active's current running ability ('' unknown)
         self.overridden={'p1':False,'p2':False}          # seat -> active's ability was changed during this encounter
         self.b2_public={'p1':'','p2':''}                 # seat -> current ability B2's public fold sees (no Skill Swap)
@@ -681,20 +682,19 @@ class _CurrentAbilityLedger:
     def arrive(self,seat,species):
         """A Pokemon enters the field on `seat` (departing any previous occupant)."""
         self.overridden[seat]=False
-        known=self.base.get((seat,species),'')
-        self.current[seat]=known
-        self.b2_public[seat]=known
+        self.current[seat]=self.base.get((seat,species),'')
+        self.b2_public[seat]=self.b2_base.get((seat,species),'')
 
     def faint(self,seat,species):
         """The active on `seat` faints: any encounter override reverts to its base ability."""
         self.overridden[seat]=False
-        known=self.base.get((seat,species),'')
-        self.current[seat]=known
-        self.b2_public[seat]=known
+        self.current[seat]=self.base.get((seat,species),'')
+        self.b2_public[seat]=self.b2_base.get((seat,species),'')
 
-    def _set_base_if_unmodified(self,seat,species,ability,transformed):
+    def _set_base_if_unmodified(self,seat,species,ability,transformed,*,b2=True):
         if species and ability and not self.overridden[seat]and seat not in transformed:
             self.base[(seat,species)]=ability
+            if b2:self.b2_base[(seat,species)]=ability
 
     def end_ability(self,seat,subject,active):
         if active.get(seat)==subject:
@@ -713,7 +713,7 @@ class _CurrentAbilityLedger:
         is_skill_swap=any(t.startswith('[from]')and'skill swap'in t for t in tags)
         if is_trace:
             if active.get(seat)==subject:
-                self._set_base_if_unmodified(seat,subject,'trace',transformed)
+                self._set_base_if_unmodified(seat,subject,'trace',transformed,b2=False)
                 self.overridden[seat]=True
                 self.current[seat]=ability
                 self.b2_public[seat]=ability
@@ -726,15 +726,16 @@ class _CurrentAbilityLedger:
             if active.get(seat)==subject:
                 old=parts[4].strip()if len(parts)>4 else''
                 if old and not old.startswith('['):
-                    self._set_base_if_unmodified(seat,subject,normalize_id(old),transformed)
+                    self._set_base_if_unmodified(seat,subject,normalize_id(old),transformed,b2=False)
+                if not self.overridden[seat]and seat not in transformed:
+                    self.b2_base[(seat,subject)]=ability   # B2 folds Role Play as a plain -ability reveal of parts[3]
                 self.overridden[seat]=True
                 self.current[seat]=ability
                 self.b2_public[seat]=ability
             for dseat,dwho in donors:
                 if dseat!=seat and active.get(dseat)==dwho:
-                    self._set_base_if_unmodified(dseat,dwho,ability,transformed)
+                    self._set_base_if_unmodified(dseat,dwho,ability,transformed,b2=False)
                     self.current[dseat]=ability
-                    self.b2_public[dseat]=ability
         elif is_skill_swap:
             if active.get(seat)==subject:
                 self.overridden[seat]=True

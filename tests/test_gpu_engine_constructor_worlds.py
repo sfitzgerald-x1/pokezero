@@ -91,7 +91,8 @@ def catalog(source_hash,checkpoint='c'*64,*,stats_block=True,extra_token='pokemo
     dex=ShowdownDex(moves,{'snorlax':SpeciesInfo('snorlax','Snorlax',('Normal',),raw.species_metadata['snorlax']['baseStats'])},{})
     labels=('field',extra_token,'pokemon:opponent','status:none','species:snorlax','ability:immunity','item:leftovers','move:tackle','type:normal',
         'belief:possible_ability:immunity','belief:possible_item:leftovers')
-    masks={k:(0 if k=='transition_token_budget'else stats_block if k=='stats_block'else True)for k in MASK_NAMES}
+    masks=dict(exact_state=True,feature_pack_last_move=True,investment_belief_narrowing=False,item_belief_narrowing=False,
+        stats_block=bool(stats_block),tier2_investment=True,tier2_residuals=True,transition_token_budget=0)
     built=v4_encoder.compile_encoder(public_belief.compile_source(raw),dex,CategoryVocabulary(tuple(sorted(set(labels)))),
         checkpoint_sha256=checkpoint,feature_masks=masks,simulator_revision=ENGINE_MECHANICS_REVISION)
     _CATALOG_CACHE[key]=built
