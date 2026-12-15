@@ -803,7 +803,7 @@ HAND = {
     ('truant_state', 'gpu_engine/future_state.py'): ('reads the registry or the law', '_prepare reads truant_state from engine_rules(): clock_only maps the clock to native truant; clock_and_volatile maps the TRUANT bit and refuses TRUANT_CLOCK_VOLATILE_SPLIT', 'tests.test_replay_rule_truant_attract_readers.FutureStateTests'),
     ('truant_state', 'gpu_engine/phase_d_guard_diagnostic.py'): ('off-model audit', 'guard diagnostic: OWN_TRUANT_PHASE_UNAVAILABLE (:202)'),
     ('truant_state', 'gpu_engine/phase_d_live_worlds.py'): ('reads the registry or the law', 'own_truant_phase reads described_rules(world revision).truant_state: under clock_and_volatile a traced holder refuses; from_b2 writes the clock and TRUANT together', 'tests.test_replay_rule_truant_attract_readers.PhaseDWorldTests'),
-    ('truant_state', 'gpu_engine/phase_d_protocol_world.py'): ('wire fold, no rule of its own', "hands the belief engine's revision to battle_spec_from_payload, which reads truant_state and writes the Truant phase; _transform_history keeps restore_truant's clock and TRUANT volatile; no rule of its own", 'src/pokezero/engine_world.py'),
+    ('truant_state', 'gpu_engine/phase_d_protocol_world.py'): ('wire fold, no rule of its own', "hands the belief engine's revision to battle_spec_from_payload, which reads truant_state and writes the Truant phase; map_spec folds it (clock and volatile together); _transform_history keeps restore_truant's clock and TRUANT volatile; no rule of its own", 'src/pokezero/engine_world.py', 'tests.test_replay_rule_truant_attract_readers.TruantWireFoldTests.test_protocol_world_folds_engine_worlds_truant_decision'),
     ('truant_state', 'gpu_engine/phase_d_transform.py'): ('wire fold, no rule of its own', "restore_truant writes a transformed copy's clock and TRUANT from one public phase; the simulators' copy has clock == volatile at every decision request at both revisions (PhaseDWorldTests)"),
     ('truant_state', 'gpu_engine/public_active.py'): ('wire fold, no rule of its own', 'public Truant phase from species, move and cant lines (:5, :255-268); no hidden clock or volatile'),
     ('truant_state', 'gpu_engine/public_context.py'): ('wire fold, no rule of its own', 'is_upkeep gate for the public Truant phase (:815)'),
@@ -895,6 +895,7 @@ WITNESS_TESTS = (
     'tests.test_replay_rule_kernel_witnesses.GrudgeSourceCensus.test_grudge_source',
     'tests.test_replay_rule_truant_attract_readers.RevisionInvarianceTests.test_protocol_world_binding_is_identical_at_both_revisions',
     'tests.test_replay_rule_truant_attract_readers.RevisionInvarianceTests.test_device_public_attract_bag_is_identical_at_both_revisions',
+    'tests.test_replay_rule_truant_attract_readers.TruantWireFoldTests.test_protocol_world_folds_engine_worlds_truant_decision',
 )
 
 # Required sites accepted as identical at both simulator revisions: exactly these, a reviewed list. Each row names
