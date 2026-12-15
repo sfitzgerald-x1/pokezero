@@ -56,7 +56,7 @@ class Part1GuardExceptionTests(unittest.TestCase):
             with self.subTest(change=new):
                 self.assertEqual(text.count(old), 1)
                 changed = text.replace(old, new)
-                line = _site_line(changed)
+                line = _site_line(text)                 # the change keeps the site on its line
                 self.assertEqual(exceptions.site_matches(changed, KEY), [])
                 self.assertIn((line, 'branches on a revision'),
                               exceptions.exempt_findings(RELATIVE, changed, rs.guard(changed), LANDED))
