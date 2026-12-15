@@ -1513,11 +1513,27 @@ def _validate_route_roles(spec, fold_fn, encode_fn, site):
     key = spec.get('consequence_key')
     if type(key) is not str or not key:
         raise WitnessError(f'{site}: route spec requires a non-empty consequence_key')
-    for param, proj_kind in spec.get('key_projections', {}).items():
-        if param not in enc_roles or enc_roles[param] != 'dynamic':
-            raise WitnessError(f'{site}: key_projection {param!r} must target a dynamic encode parameter')
+    for kp_key, proj_kind in spec.get('key_projections', {}).items():
+        path = (kp_key,) if type(kp_key) is str else kp_key
+        if (type(path) is not tuple or not path or type(path[0]) is not str
+                or any(s == '*' or type(s) not in (str, int) for s in path)):
+            raise WitnessError(f'{site}: malformed or wildcard key_projection path {kp_key!r}')
+        if path[0] not in enc_roles or enc_roles[path[0]] != 'dynamic':
+            raise WitnessError(f'{site}: key_projection {kp_key!r} must target a dynamic encode parameter')
         if proj_kind not in ('side_str_species', 'side_int_species'):
-            raise WitnessError(f'{site}: unknown key_projection {proj_kind!r} for {param!r}')
+            raise WitnessError(f'{site}: unknown key_projection {proj_kind!r} for {kp_key!r}')
+    hbk = spec.get('holder_binding_kind')
+    rev_ext = spec.get('revision_extractor')
+    if hbk is not None or rev_ext is not None:
+        if key != 'copied_charges':
+            raise WitnessError(f'{site}: holder_binding_kind/revision_extractor are pinned exclusively to the copied_charges row')
+        if hbk != 'compiled':
+            raise WitnessError(f'{site}: holder_binding_kind must be \'compiled\', got {hbk!r}')
+        if type(rev_ext) is not str or not rev_ext:
+            raise WitnessError(f'{site}: copied_charges row requires a pinned revision_extractor')
+    fp = spec.get('facts_producer')
+    if fp is not None and (type(fp) is not str or not fp):
+        raise WitnessError(f'{site}: facts_producer must be a non-empty dotted callable name')
     for group_name in ('rng_params', 'accumulator_params'):
         for param in spec.get(group_name, ()):
             if param not in enc_roles or enc_roles[param] != 'dynamic':
@@ -1653,6 +1669,130 @@ def _trace_counter_producer(code, kwarg, revision, binding, binding_kind, site, 
     return output, entries, returns
 
 
+def _trace_extracted_revision_chain(enclosing_code, extractor_code, target_code, rules_kwarg, holder,
+                                    up_binding, binding_kind, call):
+    """Run call() and observe the exact chain enclosing -> extractor(catalog=holder) -> target(fact, rev) where:
+    - extractor receives the exact authenticated catalog holder and returns exact up_binding;
+    - target executes INSIDE enclosing ONLY AFTER extractor returned up_binding on holder, receives that exact
+      returned object (rejecting disconnected calls and substituted revisions), and has non-empty fact.pressured_calls."""
+    in_enclosing = 0
+    ext_frames = set()
+    tgt_frames = set()
+    ext_records = []     # [(catalog_ok, ret_ok, ret_val)]
+    last_good_ret = [None]
+    has_good_ext = [False]
+    tgt_entries = []     # [(chained_ok, binding_ok, pressured_ok)]
+    tgt_returns = []
+
+    def _has_pressured_calls(fact):
+        pc = getattr(fact, 'pressured_calls', None)
+        if not isinstance(pc, (tuple, list)) or not pc:
+            return False
+        for item in pc:
+            if not (isinstance(item, (tuple, list)) and len(item) == 2
+                    and type(item[0]) is str and item[0]
+                    and type(item[1]) is int and item[1] > 0):
+                return False
+        return True
+
+    def profile(frame, event, arg):
+        nonlocal in_enclosing
+        code = frame.f_code
+        if event == 'call':
+            if code is enclosing_code:
+                in_enclosing += 1
+            elif in_enclosing > 0 and code is extractor_code:
+                cat_ok = frame.f_locals.get('catalog') is holder
+                ext_frames.add((frame, cat_ok))
+            elif in_enclosing > 0 and code is target_code:
+                arg_val = frame.f_locals.get(rules_kwarg)
+                b_ok = _binding_matches(arg_val, up_binding, binding_kind)
+                chained_ok = has_good_ext[0] and (arg_val is last_good_ret[0])
+                p_ok = _has_pressured_calls(frame.f_locals.get('fact'))
+                tgt_entries.append((chained_ok, b_ok, p_ok))
+                tgt_frames.add(frame)
+        elif event == 'return':
+            if code is enclosing_code and in_enclosing > 0:
+                in_enclosing -= 1
+            else:
+                matched_ext = None
+                for pair in ext_frames:
+                    if pair[0] is frame:
+                        matched_ext = pair
+                        break
+                if matched_ext is not None:
+                    ext_frames.discard(matched_ext)
+                    cat_ok = matched_ext[1]
+                    ret_ok = _binding_matches(arg, up_binding, binding_kind)
+                    ext_records.append((cat_ok, ret_ok, arg))
+                    if cat_ok and ret_ok:
+                        has_good_ext[0] = True
+                        last_good_ret[0] = arg
+                elif frame in tgt_frames:
+                    tgt_frames.discard(frame)
+                    tgt_returns.append(arg)
+
+    previous = sys.getprofile()
+    sys.setprofile(profile)
+    try:
+        output = call()
+    finally:
+        sys.setprofile(previous)
+    return output, ext_records, tgt_entries, tgt_returns
+
+
+def _trace_facts_producer(producer_code, call):
+    """Run call() and collect every return value from facts_producer."""
+    frames = set()
+    returns = []
+
+    def profile(frame, event, arg):
+        if event == 'call' and frame.f_code is producer_code:
+            frames.add(frame)
+        elif event == 'return' and frame in frames:
+            frames.discard(frame)
+            returns.append(copy.deepcopy(arg))
+
+    previous = sys.getprofile()
+    sys.setprofile(profile)
+    try:
+        output = call()
+    finally:
+        sys.setprofile(previous)
+    return output, returns
+
+
+def _check_copied_pp_used_delta(apr_raw, dec_raw, owner, site):
+    """Require raw['copied_pp_used'] to be an exact integer (1, 2, 4) array where the peer's Sleep Talk slot
+    increases by exactly +1 at December and every other slot (peer and owner) is unchanged."""
+    if not (isinstance(apr_raw, dict) and isinstance(dec_raw, dict)
+            and 'copied_pp_used' in apr_raw and 'copied_pp_used' in dec_raw):
+        raise WitnessError(f'{site}: raw tracker_leaves output must contain copied_pp_used on both revisions')
+    np = _np()
+    a_val, d_val = apr_raw['copied_pp_used'], dec_raw['copied_pp_used']
+    if not ((type(a_val) is np.ndarray or _is_jax_array(a_val))
+            and (type(d_val) is np.ndarray or _is_jax_array(d_val))):
+        raise WitnessError(f'{site}: copied_pp_used must be an ndarray or concrete JAX array')
+    a_arr, d_arr = np.asarray(a_val), np.asarray(d_val)
+    if (a_arr.shape != (1, 2, 4) or d_arr.shape != (1, 2, 4)
+            or not np.issubdtype(a_arr.dtype, np.integer) or a_arr.dtype == np.bool_
+            or not np.issubdtype(d_arr.dtype, np.integer) or d_arr.dtype == np.bool_):
+        raise WitnessError(f'{site}: copied_pp_used must be an integer (1, 2, 4) array')
+    if type(owner) is not int or owner not in (0, 1):
+        raise WitnessError(f'{site}: owner must be exact int 0 or 1, got {owner!r}')
+    peer = 1 - owner
+    diff = d_arr.astype(np.int64) - a_arr.astype(np.int64)
+    owner_diffs = [int(x) for x in diff[0, owner]]
+    peer_diffs = [int(x) for x in diff[0, peer]]
+    if any(x != 0 for x in owner_diffs):
+        raise WitnessError(f'{site}: owner copied_pp_used slots changed between revisions: {owner_diffs!r}')
+    plus_one = [i for i, x in enumerate(peer_diffs) if x == 1]
+    nonzero = [i for i, x in enumerate(peer_diffs) if x != 0]
+    if len(plus_one) != 1 or nonzero != plus_one:
+        raise WitnessError(f'{site}: peer copied_pp_used must change by +1 in exactly one Sleep Talk slot '
+                           f'with all other slots fixed, got delta {peer_diffs!r}')
+
+
 def _check_sleep_support_linkage(site, r_label, origins, cons_entries, cons_rets, expected_support):
     """Verify sleep_support was observed inside _restore_sleep for a settled (pending=False) sleeper matching
     origins's (attempts, refunded, skipped) and returned the expected pre-normalization support."""
@@ -1741,7 +1881,12 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
     enc_roles = spec['encode_roles']
     fold_sig = inspect.signature(fold_fn) if mode == 'pair' else None
     fold_roles = spec['fold_roles'] if mode == 'pair' else {}
-    key_projections = dict(spec.get('key_projections', {}))
+    key_projections = {((k,) if type(k) is str else k): v for k, v in spec.get('key_projections', {}).items()}
+    holder_binding_kind = spec.get('holder_binding_kind') or binding_kind
+    if spec.get('holder_binding_kind') is not None and binding_kind != 'revision':
+        raise WitnessError(f'{site}: pinned compiled->revision route requires binding_kind=\'revision\', got {binding_kind!r}')
+    rev_extractor = production(spec['revision_extractor']) if spec.get('revision_extractor') else None
+    facts_producer = production(spec['facts_producer']) if spec.get('facts_producer') else None
     rng_params = tuple(spec.get('rng_params', ()))
     accumulator_params = tuple(spec.get('accumulator_params', ()))
     counter_producer = production(spec['counter_producer']) if spec.get('counter_producer') else None
@@ -1749,6 +1894,7 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
     fresh_root_param = spec.get('fresh_root_param')
     root_proxy_fields = tuple(spec.get('root_proxy_fields', ()))
     observed = {}
+    raw_outs = {}
     catalogs = {}
     static_before = {}
     static_after = {}
@@ -1758,8 +1904,18 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
     root_objs = {}
     root_snaps = {}
 
+    def _project_facts_for_cmp(facts_obj, label):
+        fc = copy.deepcopy(facts_obj)
+        for kp_path, kp_kind in key_projections.items():
+            if kp_path[0] == 'facts' and len(kp_path) > 1:
+                val = _get_path(fc, kp_path[1:], label)
+                if type(val) is dict:
+                    fc = _set_path(fc, kp_path[1:], _project_tuple_keys(val, kp_kind, f'{label}:{kp_path!r}'), label)
+        return fc
+
     def _build_encode_checked(rev_id, rev_binding, rev_holder):
         rets = []
+        facts_rets = []
         if counter_producer is not None:
             built, cp_entries, rets = _trace_counter_producer(
                 counter_producer.__code__, counter_kwarg, rev_id, rev_binding, binding_kind, site,
@@ -1767,11 +1923,24 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
             if not cp_entries or not all(ok for _, ok in cp_entries) or not rets:
                 raise WitnessError(f'{site}: at {rev_id[:8]} encode builder fabricated counters without running '
                                    f'{spec["counter_producer"]} with this revision\'s {binding_kind} binding')
+        elif facts_producer is not None:
+            built, facts_rets = _trace_facts_producer(
+                facts_producer.__code__,
+                lambda: encode_builder(copy.deepcopy(recording['inputs']), rev_holder))
+            if not facts_rets:
+                raise WitnessError(f'{site}: at {rev_id[:8]} encode builder fabricated facts without running '
+                                   f'{spec["facts_producer"]}')
         else:
             built = encode_builder(copy.deepcopy(recording['inputs']), rev_holder)
         if not isinstance(built, dict):
             raise WitnessError(f'{site}: encode builder must return a dict of arguments at {rev_id[:8]}')
         kw = dict(built.get('kwargs', {}))
+        if facts_rets and 'facts' in kw:
+            p_act = _project_facts_for_cmp(kw['facts'], f'{site}:facts_actual')
+            p_prd = _project_facts_for_cmp(facts_rets[-1], f'{site}:facts_produced')
+            c_act, c_prd = _strip_common_none(p_act, p_prd)
+            if not same({'facts': c_act, 'tag': 'facts'}, {'facts': c_prd, 'tag': 'facts'}, f'{site}: facts provenance'):
+                raise WitnessError(f'{site}: at {rev_id[:8]} facts do not match {spec["facts_producer"]} output')
         if rets and 'detached' in kw:
             produced = rets[-1]
             for cpath in spec['decision_paths']:
@@ -1783,9 +1952,10 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
                                            f'{spec["counter_producer"]} output')
         return kw
     for r in rr.DESCRIBED_REVISIONS:
+        holder_binding = _derive_binding(r, holder_binding_kind)
         binding = _derive_binding(r, binding_kind)
-        holder = binding if binding_builder is None else binding_builder(copy.deepcopy(compile_inputs), binding)
-        _authenticate_binding_holder(holder, binding, binding_kind, site)
+        holder = holder_binding if binding_builder is None else binding_builder(copy.deepcopy(compile_inputs), holder_binding)
+        _authenticate_binding_holder(holder, holder_binding, holder_binding_kind, site)
         catalogs[r] = holder
         up_returns_all = []
         final_state = None
@@ -1938,6 +2108,23 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
             if capture_cons:
                 _check_sleep_support_linkage(site, r[:8], dyn_snapshot.get('origins'),
                                              cons_entries, cons_rets, expected[r][consequence_key])
+        elif rev_extractor is not None:
+            raw_out, ext_recs, tgt_entries, up_rets = _trace_extracted_revision_chain(
+                encode_fn.__code__, rev_extractor.__code__, up.__code__, rules_kwarg, holder,
+                binding, binding_kind, lambda b=ebound: encode_fn(*b.args, **b.kwargs))
+            if not ext_recs or not all(cat_ok and ret_ok for cat_ok, ret_ok, _ in ext_recs):
+                raise WitnessError(f'{site}: at {r[:8]} {spec["encode_callable"]} did not extract revision via '
+                                   f'{spec["revision_extractor"]} on the authenticated catalog')
+            if not tgt_entries or not up_rets:
+                raise WitnessError(f'{site}: at {r[:8]} {spec["encode_callable"]} did not execute '
+                                   f'{upstream_callable} with the extracted revision')
+            if not all(b_ok for _, b_ok, _ in tgt_entries):
+                raise WitnessError(f'{site}: at {r[:8]} {upstream_callable} received the wrong {binding_kind} binding')
+            if not all(chained_ok for chained_ok, _, _ in tgt_entries):
+                raise WitnessError(f'{site}: at {r[:8]} {upstream_callable} had a disconnected call or substituted revision')
+            if not all(p_ok for _, _, p_ok in tgt_entries):
+                raise WitnessError(f'{site}: at {r[:8]} {upstream_callable} ran with empty pressured_calls')
+            up_returns_all.extend(up_rets)
         else:
             raw_out, up_entries, up_rets = _trace_pair_stage(
                 encode_fn.__code__, up.__code__, rules_kwarg, binding, binding_kind,
@@ -1976,11 +2163,12 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
             dec_leaf = {}
             for p in spec['decision_paths']:
                 val = _get_path(dyn_snapshot, p, site)
-                if len(p) == 1 and p[0] in key_projections:
-                    val = _project_tuple_keys(val, key_projections[p[0]], f'{site}:{p[0]}')
+                if p in key_projections:
+                    val = _project_tuple_keys(val, key_projections[p], f'{site}:{p!r}')
                 dec_leaf['.'.join(str(s) for s in p)] = val
         _nonempty(dec_leaf, f'{upstream}: decision leaves at {r[:8]}')
         observed[r] = (dec_leaf, got, dyn_snapshot, ebound)
+        raw_outs[r] = raw_out
     # Cross-revision catalog config check (same non-revision compilation configuration).
     cfg_a = getattr(catalogs[rev_a], 'config', None) if not isinstance(catalogs[rev_a], (dict, MappingProxyType)) else catalogs[rev_a].get('config')
     cfg_b = getattr(catalogs[rev_b], 'config', None) if not isinstance(catalogs[rev_b], (dict, MappingProxyType)) else catalogs[rev_b].get('config')
@@ -2006,6 +2194,8 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
     if not differs(observed[rev_a][1][consequence_key], observed[rev_b][1][consequence_key],
                    f'{site}: {consequence_key} outputs'):
         raise WitnessError(f'{site}: {consequence_key} does not differ between revisions')
+    if consequence_key == 'copied_charges':
+        _check_copied_pp_used_delta(raw_outs[rev_a], raw_outs[rev_b], observed[rev_a][3].arguments['owner'], site)
     # Non-decision dynamic parameters must match exactly outside decision_paths, binding_paths, optional_absent_paths.
     dyn_a, dyn_b = copy.deepcopy(observed[rev_a][2]), copy.deepcopy(observed[rev_b][2])
     for opt_path in spec['optional_absent_paths']:
@@ -2018,11 +2208,15 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
     for mpath in spec['decision_paths'] + spec['binding_paths']:
         dyn_a = _mask_leaf(dyn_a, mpath, site)
         dyn_b = _mask_leaf(dyn_b, mpath, site)
-    for p, proj_kind in key_projections.items():
-        if p in dyn_a and type(dyn_a[p]) is dict:
-            dyn_a[p] = _project_tuple_keys(dyn_a[p], proj_kind, f'{site}:{p}')
-        if p in dyn_b and type(dyn_b[p]) is dict:
-            dyn_b[p] = _project_tuple_keys(dyn_b[p], proj_kind, f'{site}:{p}')
+    for kp_path, proj_kind in key_projections.items():
+        va = _get_path(dyn_a, kp_path, site)
+        vb = _get_path(dyn_b, kp_path, site)
+        if va is None and vb is None:
+            continue
+        if type(va) is dict:
+            dyn_a = _set_path(dyn_a, kp_path, _project_tuple_keys(va, proj_kind, f'{site}:{kp_path!r}'), site)
+        if type(vb) is dict:
+            dyn_b = _set_path(dyn_b, kp_path, _project_tuple_keys(vb, proj_kind, f'{site}:{kp_path!r}'), site)
     clean_a, clean_b = _strip_common_none(dyn_a, dyn_b)
     if not same({'dynamic': clean_a, 'tag': 'dyn'}, {'dynamic': clean_b, 'tag': 'dyn'},
                 f'{site}: non-decision dynamic inputs'):

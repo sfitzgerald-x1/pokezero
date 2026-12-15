@@ -993,8 +993,15 @@ WIRE_ROUTE_ROWS = {
             'owner': 'dynamic', 'facts': 'dynamic', 'own': 'dynamic', 'running': 'dynamic',
         },
         'decision_paths': (),
-        'binding_paths': (),
-        'optional_absent_paths': (),
+        'binding_paths': (('state', 'binding'),),
+        'optional_absent_paths': (('state', 'context', 'items', 'knocked'),),
+        'holder_binding_kind': 'compiled',
+        'revision_extractor': 'gpu_engine.constructor_worlds.catalog_simulator_revision',
+        'facts_producer': 'gpu_engine.phase_d_transform.history',
+        'key_projections': {
+            ('facts', 'borrowed'): 'side_str_species',
+            ('facts', 'public'): 'side_str_species',
+        },
     },
     ('sleep_skipped_time_refund', 'gpu_engine/phase_d_constructor_rules.py'): {
         'mode': 'pair',
