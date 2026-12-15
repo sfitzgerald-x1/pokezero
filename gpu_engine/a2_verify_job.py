@@ -1,7 +1,7 @@
 """DEVELOPMENT GPU job (one GPU): the compiled-vs-eager cross-check, then the runner's rate under per-process thread
 caps at several CPU counts and concurrencies.
 
-usage: python -m gpu_engine.a2_verify_job ROOT NODE HARD_END_SECONDS CONFIG_SECONDS
+usage: python -m gpu_engine.a2_verify_job ROOT NODE HARD_END_SECONDS CONFIG_SECONDS [CONC:CORES,...]
 
 Order:
   0. staged gate-bridge scripts restored and checked; preflight; inputs; the gate binds 48 bridge pairs (a harness
@@ -50,6 +50,7 @@ def sampler(out, stop):
 
 def main():
     root, node, hard_end, config_s = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+    n_cfg = len((sys.argv[5] if len(sys.argv) > 5 else '8:8,8:16,16:16').split(','))
     t0 = time.monotonic()
     left = lambda: int(t0 + hard_end - time.monotonic())
     for name in ('POKEZERO_ENGINE_SHOWDOWN_ROOT', 'POKEZERO_SHOWDOWN_ROOT', 'SHOWDOWN_ROOT'):
@@ -123,7 +124,7 @@ def main():
     errs = {}
     for key, proc in legs.items():
         try:
-            _, se = proc.communicate(timeout=max(60, min(left() - 3 * config_s, 1500)))
+            _, se = proc.communicate(timeout=max(60, min(left() - n_cfg * config_s, 1500)))
         except subprocess.TimeoutExpired:
             proc.kill(); _, se = proc.communicate()
         errs[key] = J.clean_err(se, 2000)
@@ -147,7 +148,7 @@ def main():
 
     # 1b. where a compiled step's time goes: ONE warm compiled process with thread caps, alone on the GPU, one pair,
     # at most 40 request steps, under cProfile (the D tick's device time shows as the dispatch/wait it costs the host).
-    if left() > 3 * config_s + 400:
+    if left() > n_cfg * config_s + 400:
         from gpu_engine.a2_profile_job import summarize
         prof, folder = out / 'prof.out', out / 'profiled'
         e = env_for(True)
@@ -157,7 +158,7 @@ def main():
                             '--showdown-root', root, '--node', node, '--recipe', str(recipe), '--execution', 'compiled',
                             '--bridge-rows', str(rows), '--pairs', str(chosen[3]), '--max-steps', '40', '--out',
                             str(folder), '--trial'], cwd=SRC, env=e, capture_output=True, text=True,
-                           timeout=max(60, min(600, left() - 3 * config_s - 120)))
+                           timeout=max(60, min(600, left() - n_cfg * config_s - 120)))
         timing = base.timings(folder)
         steps = [t for t in timing if 'advance_s' in t]
         J.record('profile.json', dict(exit=p.returncode, wall_s=round(time.monotonic() - t1, 1), steps=len(steps),
@@ -173,7 +174,8 @@ def main():
 
     # 2-4. configurations.
     rest = [p for p in chosen if p not in (3, 13, 23)]
-    configs = [('c8_cpu8', 8, cores[:8]), ('c8_cpu16', 8, cores[:16]), ('c16_cpu16', 16, cores[:16])]
+    spec = sys.argv[5] if len(sys.argv) > 5 else '8:8,8:16,16:16'   # CONCURRENCY:CORES, comma-separated
+    configs = [(f'c{c}_cpu{n}', int(c), cores[:int(n)]) for c, n in (x.split(':') for x in spec.split(','))]
     for name, conc, cpus in configs:
         if left() < config_s + 120:
             J.FAILURES.append(dict(stage=name, note='skipped: not enough time before the hard end'))
