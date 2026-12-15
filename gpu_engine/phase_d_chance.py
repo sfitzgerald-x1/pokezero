@@ -76,7 +76,7 @@ SOURCE_PINS = {
     'secondary.py': 'b4db071ece993c1ae7d83eef7abd5e9268e0752e42cedcf892b081989014ce80',
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'state.py': 'e889ee06e19cff6bd0f1fb36d20cb9664f0669a749e6185b924b6a711748f816',
-    'transition.py': 'ec0dcb28f9919c6a11a7da4dbe4b6952545cdf605adf9b1568cb434fbd626ea7',
+    'transition.py': '89d0f7b17b77b7d043ee82608e400bf5e2060d923bb783b28c001598cea27a81',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }
 DOMAIN_MODULES = tuple("absorption action_history baton combat critical damage_moves effects encore entry focus_punch forecast infatuation items linked_traps mechanics phazing pressure pursuit request_law residual_order secondary self_destruct sleep_talk solar_beam state sustain transform transition variable_moves weather".split())
@@ -108,7 +108,7 @@ DOMAIN_PINS = {
     'state.py': 'e889ee06e19cff6bd0f1fb36d20cb9664f0669a749e6185b924b6a711748f816',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': '5ff5f4613ec84b6ca7a72efec3ffd6b64dcf28d1f1672c633428a8e5dc45e20b',
-    'transition.py': 'ec0dcb28f9919c6a11a7da4dbe4b6952545cdf605adf9b1568cb434fbd626ea7',
+    'transition.py': '89d0f7b17b77b7d043ee82608e400bf5e2060d923bb783b28c001598cea27a81',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }
