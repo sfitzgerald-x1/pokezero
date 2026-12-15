@@ -259,6 +259,8 @@ class _StreamTracker:
 
     def feed(self, fed):
         refused_before = self.ref.refusal is not None
+        adapter = getattr(self.ref, 'adapter', None)
+        has_adapter_feed = callable(None if adapter is None else getattr(adapter, 'feed', None))
         with _observe_feed_segments(self.ref) as observed:
             res = self.ref.feed(fed)
         if not refused_before:
@@ -267,7 +269,10 @@ class _StreamTracker:
                     self.request_positions.append(self.lines)
                 self.lines += 1
         meta = self.ref.metadata()
-        if isinstance(meta.get('segments'), list):
+        if has_adapter_feed:
+            self.last_segments = [int(x) for x in observed]
+            self.total_segments += len(self.last_segments)
+        elif isinstance(meta.get('segments'), list):
             self.last_segments = [int(x) for x in meta['segments']]
             self.total_segments = int(meta.get('total_segments', self.total_segments + len(self.last_segments)))
         else:
