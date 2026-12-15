@@ -199,7 +199,8 @@ class TypedMapperTests(unittest.TestCase):
             # Source-faint/hazard boundary: the mapper fills against its storage cursor; the protocol world's final
             # bind sees the restored fainted cursor and refuses.
             original = replace(held, side_two=replace(held.side_two, pokemon=(replace(mon, hp=0), mon)))
-            facts = dict(replacement=dict(pending_residual=False, queued_actor=-1, turn=1, ages=(1, 1), queued_run_switch=(False, False)),
+            facts = dict(replacement=dict(pending_residual=False, queued_actor=-1, turn=1, ages=(1, 1), queued_run_switch=(False, False),
+                                         forced_seats=(False, True)),
                          fresh_substitutes={}, substitute_origins={}, wish_set_turns={}, turn=2)
             projected, cursors = tail.mapping_spec(original, facts['replacement'])
             pending = mapping.map_spec(projected, held_volatiles=True, arrays=arrays, happiness=((255, 255), (255, 255)), **args)
