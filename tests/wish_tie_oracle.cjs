@@ -164,7 +164,8 @@ function makeWishHandlers(battle, p1, p2) {
 {
   const {battle, p1, p2} = makeWishBattle();
   const hs = makeWishHandlers(battle, p1, p2);
-  battle.findFieldEventHandlers = () => hs;
+  const origFindBase = battle.findEventHandlers.bind(battle);
+  battle.findEventHandlers = (target, eid, ...rest) => (eid === 'Residual' ? hs : origFindBase(target, eid, ...rest));
   events = [];
   control = makeTape('wish:baseline');
   battle.fieldEvent('Residual');
@@ -177,8 +178,8 @@ const negsPassed = [];
 function runNeg(name, mutator) {
   const {battle, p1, p2} = makeWishBattle();
   const hs = makeWishHandlers(battle, p1, p2);
-  const origFind = battle.findFieldEventHandlers.bind(battle);
-  battle.findFieldEventHandlers = () => hs;
+  const origFind = battle.findEventHandlers.bind(battle);
+  battle.findEventHandlers = (target, eid, ...rest) => (eid === 'Residual' ? hs : origFind(target, eid, ...rest));
   let cleanup = null;
   try {
     cleanup = mutator(battle, p1, p2, hs) || null;
@@ -190,7 +191,7 @@ function runNeg(name, mutator) {
     assert.equal(events.filter(e => e.kind === 'INERT_WISH_TIE').length, 0);
     negsPassed.push(name);
   } finally {
-    battle.findFieldEventHandlers = origFind;
+    battle.findEventHandlers = origFind;
     if (cleanup) cleanup();
     control = null;
     battle.destroy();

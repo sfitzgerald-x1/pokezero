@@ -79,7 +79,7 @@ function filler() {
  * Start a battle with forced handler order (without hooks) OR with hooks installed,
  * then execute turn 1 ('move 1', 'move 1' = Splash) to verify continuation to next boundary.
  */
-function runInitBattle(t1, t2, initialTie, {useHooks = true, forcedHandlerOrder = 0, equalizeSpeed = null} = {}) {
+function runInitBattle(t1, t2, initialTie, {useHooks = true, forcedHandlerOrder = 0, equalizeSpeed = null, initOnly = false} = {}) {
   const battle = new Battle({formatid: 'gen3customgame', seed: [11, 22, 33, 44]});
   let handlerTieCount = 0;
   let initHandlerTieCount = 0;
@@ -138,16 +138,23 @@ function runInitBattle(t1, t2, initialTie, {useHooks = true, forcedHandlerOrder 
   const initEvents = events.slice();
   initPacket = null;
 
-  // Turn 1 continuation (both Splash) to next boundary
-  events = [];
-  control = useHooks ? makeTape(`f3-t1:${t1.species}:${t2.species}:${initialTie}`) : null;
-  battle.makeChoices('move 1', 'move 1');
-  const afterT1 = snapshot(battle);
-  const t1Events = events.slice();
+  let afterT1 = null, t1Events = [], turn1Error = null;
+  if (!initOnly) {
+    // Turn 1 continuation (both Splash) to next boundary
+    events = [];
+    control = useHooks ? makeTape(`f3-t1:${t1.species}:${t2.species}:${initialTie}`) : null;
+    try {
+      battle.makeChoices('move 1', 'move 1');
+      afterT1 = snapshot(battle);
+      t1Events = events.slice();
+    } catch (err) {
+      turn1Error = err;
+    }
+  }
 
   control = null;
   battle.destroy();
-  return {afterInit, afterT1, initEvents, t1Events, initHandlerTieCount, handlerTieCount};
+  return {afterInit, afterT1, initEvents, t1Events, initHandlerTieCount, handlerTieCount, turn1Error};
 }
 
 // 1. Positive cases: Nosepass/Nosepass (non-Steel), Magneton/Magneton (Steel), Nosepass/Magneton (mixed Steel/non-Steel),
@@ -242,10 +249,11 @@ for (const [label, foeMon] of mixedNegatives) {
     0,
     {useHooks: true, equalizeSpeed: 150},
   );
-  // Must ACTUALLY hit a tied sort and emit INITIAL_RANDOM (never silently attributed, never merely an absent draw!)
+  // Must ACTUALLY hit a tied sort and emit INITIAL_RANDOM at init AND refuse TIE_ORDER on turn 1!
   assert.equal(res.initEvents.filter(e => e.kind === 'INERT_MAGNET_PULL_TIE').length, 0, `${label}: must not emit INERT_MAGNET_PULL_TIE`);
   const rawInit = res.initEvents.filter(e => e.kind === 'INITIAL_RANDOM');
   assert.ok(rawInit.length >= 1, `${label}: mixed-ability negative must actually reach a tied sort and emit INITIAL_RANDOM (got ${JSON.stringify(res.initEvents)})`);
+  assert.ok(res.turn1Error && res.turn1Error.message === 'SPIKE_UNRESOLVED:TIE_ORDER', `${label}: turn 1 must also refuse TIE_ORDER, got ${res.turn1Error}`);
 }
 
 // 3. Synthetic guard negatives reaching a real tied sort inside runEvent('TrapPokemon', ...) during BOTH initial and turn phases
