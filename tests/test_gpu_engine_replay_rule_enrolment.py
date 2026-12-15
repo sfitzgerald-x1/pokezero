@@ -289,6 +289,8 @@ EXPECTED_WIRE_ROUTE_ROWS = {
         'accumulator_params': ('diagnostics',),
         'counter_producer': 'gpu_engine.phase_d_live_worlds.from_b2',
         'counter_rules_kwarg': 'adapter',
+        'fresh_root_param': 'detached',
+        'root_proxy_fields': ('own', 'view'),
     },
 }
 
@@ -2246,295 +2248,342 @@ NON_EVIDENCE_COMPARISONS = {
     '_rng_state_evidence': ('exact random.Random type check', (
         (1368, 'type(rng) is not random.Random'),
     )),
+    '_freeze_proxy_value': ('exact MappingProxyType type dispatch and mutable dict refusal at pinned proxy paths', (
+        (1386, 'kind is not MappingProxyType'),
+        (1388, 'kind is MappingProxyType'),
+        (1394, 'kind is dict'),
+        (1396, 'kind is tuple'),
+        (1400, 'kind is list'),
+        (1402, 'kind is _np().ndarray'),
+    )),
+    '_detach_snapshot_value': ('type dispatch for materialising immutable non-proxy Root field snapshots', (
+        (1414, 'value is None'),
+        (1414, 'kind in (bool, int, float, str)'),
+        (1416, 'kind is _np().ndarray'),
+        (1420, 'kind in numpy_scalar_types()'),
+        (1422, 'kind is dict'),
+        (1424, 'kind is list'),
+        (1428, 'kind is tuple'),
+    )),
+    '_project_fresh_root': ('exact frozen Root and DecisionAddress dataclass field checks', (
+        (1439, 'field_names != _ROOT_FIELDS'),
+        (1443, 'tuple(f.name for f in dataclasses.fields(addr)) == _ADDRESS_FIELDS'),
+        (1450, 'obj.owning_wire is None'),
+    )),
     '_check_clean_flags': ('boolean admission/mask flag checks', (
-        (1377, "'admitted' in output"),
-        (1377, "output['admitted'] is not True"),
-        (1379, "'masked' in output"),
-        (1379, "output['masked'] is not False"),
-        (1381, "'error' in output"),
+        (1460, "'admitted' in output"),
+        (1460, "output['admitted'] is not True"),
+        (1462, "'masked' in output"),
+        (1462, "output['masked'] is not False"),
+        (1464, "'error' in output"),
     )),
     '_paths_overlap': ('closed path prefix comparison', (
-        (1388, 'a[:n] == b[:n]'),
+        (1471, 'a[:n] == b[:n]'),
     )),
-    '_validate_route_roles': ('pinned role coverage, role-name validation, projection/rng/accumulator/counter_producer targets and path shape checks', (
-        (1395, "mode not in ('pair', 'internal')"),
-        (1399, 'set(enc_roles) != set(enc_sig.parameters)'),
-        (1402, 'role not in ROUTE_ROLES'),
-        (1404, "mode == 'pair'"),
-        (1407, 'set(fold_roles) != set(fold_sig.parameters)'),
-        (1410, 'role not in ROUTE_ROLES'),
-        (1413, 'type(slot) is not str'),
-        (1413, 'slot not in enc_roles'),
-        (1413, "enc_roles[slot] != 'dynamic'"),
-        (1418, 'type(group) is not tuple'),
-        (1421, 'type(p) is not tuple'),
-        (1421, 'type(p[0]) is not str'),
-        (1422, "s == '*'"),
-        (1422, 'type(s) not in (str, int)'),
-        (1424, 'p[0] not in enc_roles'),
-        (1424, "enc_roles[p[0]] != 'dynamic'"),
-        (1431, 'type(key) is not str'),
-        (1434, 'param not in enc_roles'),
-        (1434, "enc_roles[param] != 'dynamic'"),
-        (1436, "proj_kind not in ('side_str_species', 'side_int_species')"),
-        (1440, 'param not in enc_roles'),
-        (1440, "enc_roles[param] != 'dynamic'"),
-        (1442, "key == 'sleep_support'"),
-        (1444, 'type(cp) is not str'),
+    '_validate_route_roles': ('pinned role coverage, role-name validation, projection/rng/accumulator/counter_producer/fresh_root targets and path shape checks', (
+        (1478, "mode not in ('pair', 'internal')"),
+        (1482, 'set(enc_roles) != set(enc_sig.parameters)'),
+        (1485, 'role not in ROUTE_ROLES'),
+        (1487, "mode == 'pair'"),
+        (1490, 'set(fold_roles) != set(fold_sig.parameters)'),
+        (1493, 'role not in ROUTE_ROLES'),
+        (1496, 'type(slot) is not str'),
+        (1496, 'slot not in enc_roles'),
+        (1496, "enc_roles[slot] != 'dynamic'"),
+        (1501, 'type(group) is not tuple'),
+        (1504, 'type(p) is not tuple'),
+        (1504, 'type(p[0]) is not str'),
+        (1505, "s == '*'"),
+        (1505, 'type(s) not in (str, int)'),
+        (1507, 'p[0] not in enc_roles'),
+        (1507, "enc_roles[p[0]] != 'dynamic'"),
+        (1514, 'type(key) is not str'),
+        (1517, 'param not in enc_roles'),
+        (1517, "enc_roles[param] != 'dynamic'"),
+        (1519, "proj_kind not in ('side_str_species', 'side_int_species')"),
+        (1523, 'param not in enc_roles'),
+        (1523, "enc_roles[param] != 'dynamic'"),
+        (1525, "key == 'sleep_support'"),
+        (1527, 'type(cp) is not str'),
+        (1531, 'frp is not None'),
+        (1531, 'rpf is not None'),
+        (1532, "key != 'sleep_support'"),
+        (1534, 'type(frp) is not str'),
+        (1534, 'frp not in enc_roles'),
+        (1534, "enc_roles[frp] != 'dynamic'"),
+        (1536, "tuple(rpf or ()) != ('own', 'view')"),
     )),
     'wire_fold_witness': ('mode selection', (
-        (1465, 'build is not None'),
+        (1557, 'build is not None'),
     )),
     'profile': ('frame/code identity, active-stack membership and opt-in/revision tracking', (
-        (1478, "event == 'call'"),
-        (1478, 'frame.f_code is code'),
-        (1502, "event == 'call'"),
-        (1503, 'code is enclosing_code'),
-        (1505, 'code is target_code'),
-        (1506, 'rules_kwarg is None'),
-        (1511, "event == 'return'"),
-        (1512, 'frame in frames'),
-        (1515, 'active[-1] is frame'),
-        (1548, "event == 'call'"),
-        (1548, 'frame.f_code is code'),
-        (1551, "event == 'return'"),
-        (1551, 'frame in frames'),
-        (2398, "event == 'call'"),
-        (2399, 'code is route_code'),
-        (2402, 'code is proposal_code'),
-        (2404, 'code is site_code'),
-        (2407, 'ep is not None'),
-        (2409, 'len(ep) > 0'),
-        (2413, 'code is mat_code'),
-        (2420, 'code is guard_code'),
-        (2426, 'code in restore_codes'),
-        (2428, "event == 'return'"),
-        (2429, 'proposal_stack[-1][0] is frame'),
-        (2431, 'len(arg) >= 1'),
-        (2432, 'assignments is not None'),
-        (2434, 'mat_active[-1] is frame'),
-        (2436, 'code is guard_code'),
-        (2436, 'f is frame'),
-        (2438, 'route_active[-1] is frame'),
+        (1570, "event == 'call'"),
+        (1570, 'frame.f_code is code'),
+        (1594, "event == 'call'"),
+        (1595, 'code is enclosing_code'),
+        (1597, 'code is target_code'),
+        (1598, 'rules_kwarg is None'),
+        (1603, "event == 'return'"),
+        (1604, 'frame in frames'),
+        (1607, 'active[-1] is frame'),
+        (1640, "event == 'call'"),
+        (1640, 'frame.f_code is code'),
+        (1643, "event == 'return'"),
+        (1643, 'frame in frames'),
+        (2561, "event == 'call'"),
+        (2562, 'code is route_code'),
+        (2565, 'code is proposal_code'),
+        (2567, 'code is site_code'),
+        (2570, 'ep is not None'),
+        (2572, 'len(ep) > 0'),
+        (2576, 'code is mat_code'),
+        (2583, 'code is guard_code'),
+        (2589, 'code in restore_codes'),
+        (2591, "event == 'return'"),
+        (2592, 'proposal_stack[-1][0] is frame'),
+        (2594, 'len(arg) >= 1'),
+        (2595, 'assignments is not None'),
+        (2597, 'mat_active[-1] is frame'),
+        (2599, 'code is guard_code'),
+        (2599, 'f is frame'),
+        (2601, 'route_active[-1] is frame'),
     )),
     'matches': ('catalog presence check for adapter-carried counter producer binding', (
-        (1538, 'cat is not None'),
+        (1630, 'cat is not None'),
     )),
     '_check_sleep_support_linkage': ('settled-origin structure and matching sleep_support frame arguments', (
-        (1581, 'loc is None'),
-        (1586, 'sig_tuple in settled'),
+        (1673, 'loc is None'),
+        (1678, 'sig_tuple in settled'),
     )),
-    '_wire_route': ('pinned inventory lookup, callable paths, role dispatch, fold-tuple unpacking, counter-producer check, static identity/digest revalidation, rng identity, accumulator checks and mode selection', (
-        (1609, '(field, site) not in rows'),
-        (1616, '_module_path(up) != upstream'),
-        (1618, '_module_path(consumer_fn) != site'),
-        (1625, 'decision_view is not None'),
-        (1626, 'build_binding is not None'),
-        (1628, "mode == 'pair'"),
-        (1629, 'set(expected) != set(rr.DESCRIBED_REVISIONS)'),
-        (1632, '_refusal_expected(expected[r]) is not None'),
-        (1634, 'consequence_key not in expected[r]'),
-        (1642, "recording.get('field') != field"),
-        (1646, 'binding_builder is not None'),
-        (1650, "mode == 'pair'"),
-        (1651, "mode == 'pair'"),
-        (1666, 'binding_builder is None'),
-        (1671, "mode == 'pair'"),
-        (1675, "'state' in fold_roles"),
-        (1675, "'initial_state' not in fold_spec"),
-        (1680, "role == 'binding'"),
-        (1680, 'pname in extra_fold'),
-        (1687, "role == 'binding'"),
-        (1689, "role == 'dynamic'"),
-        (1690, "pname == 'state'"),
-        (1692, "pname == 'chunk'"),
-        (1694, 'pname in chunk'),
-        (1696, 'pname in fkw'),
-        (1701, "role == 'static'"),
-        (1709, 'type(raw_fold) is not tuple'),
-        (1709, 'len(raw_fold) != 2'),
-        (1712, 'fold_error is not None'),
-        (1717, "role == 'static'"),
-        (1720, 'snap_after != static_before[key][r]'),
-        (1729, 'state.error is not None'),
-        (1731, "'error' in state"),
-        (1738, 'counter_producer is not None'),
-        (1750, "'detached' in ekw"),
-        (1753, "cpath[0] == 'detached'"),
-        (1759, "mode == 'pair'"),
-        (1759, "spec['state_slot'] in ekw"),
-        (1762, "role == 'binding'"),
-        (1762, 'pname in ekw'),
-        (1764, "mode == 'pair'"),
-        (1767, "role == 'binding'"),
-        (1769, "role == 'dynamic'"),
-        (1769, 'pname in ekw'),
-        (1769, "mode != 'pair'"),
-        (1769, "pname != spec['state_slot']"),
-        (1770, 'pname not in rng_params'),
-        (1776, "role == 'binding'"),
-        (1776, 'ebound.arguments[pname] is not holder'),
-        (1785, "role == 'static'"),
-        (1796, 'aval is not None'),
-        (1796, 'type(aval) is list'),
-        (1796, 'len(aval) == 0'),
-        (1801, "role != 'dynamic'"),
-        (1803, 'p in rng_params'),
-        (1805, 'p in accumulator_params'),
-        (1809, "mode == 'pair'"),
-        (1810, "consequence_key == 'sleep_support'"),
-        (1830, "role == 'static'"),
-        (1832, 'snap_after != static_before[pname][r]'),
-        (1838, 'consequence_key not in got'),
-        (1844, "mode == 'internal'"),
-        (1850, 'len(p) == 1'),
-        (1850, 'p[0] in key_projections'),
-        (1858, 'cfg_a is not None'),
-        (1858, 'cfg_b is not None'),
-        (1862, 'static_objs[pname][rev_a] is not static_objs[pname][rev_b]'),
-        (1864, 'static_before[pname][rev_a] != static_after[pname][rev_b]'),
-        (1868, 'rng_objs[rp][rev_a] is rng_objs[rp][rev_b]'),
-        (1883, 'va is not None'),
-        (1883, 'vb is None'),
-        (1891, 'p in dyn_a'),
-        (1891, 'type(dyn_a[p]) is dict'),
-        (1893, 'p in dyn_b'),
-        (1893, 'type(dyn_b[p]) is dict'),
-        (1900, "mode == 'pair'"),
-        (1904, "role == 'dynamic'"),
-        (1905, 'p in rng_params'),
-        (1910, 'p in accumulator_params'),
-        (1911, 'type(observed[rev_a][3].arguments[p]) is list'),
-        (1918, "consequence_key == 'sleep_support'"),
-        (1930, 'consequence_key not in swap_got'),
+    '_wire_route': ('pinned inventory lookup, callable paths, role dispatch, fold-tuple unpacking, fresh Root identity checks, static identity/digest revalidation, rng identity, accumulator checks and mode selection', (
+        (1701, '(field, site) not in rows'),
+        (1708, '_module_path(up) != upstream'),
+        (1710, '_module_path(consumer_fn) != site'),
+        (1717, 'decision_view is not None'),
+        (1718, 'build_binding is not None'),
+        (1720, "mode == 'pair'"),
+        (1721, 'set(expected) != set(rr.DESCRIBED_REVISIONS)'),
+        (1724, '_refusal_expected(expected[r]) is not None'),
+        (1726, 'consequence_key not in expected[r]'),
+        (1734, "recording.get('field') != field"),
+        (1738, 'binding_builder is not None'),
+        (1742, "mode == 'pair'"),
+        (1743, "mode == 'pair'"),
+        (1787, 'binding_builder is None'),
+        (1792, "mode == 'pair'"),
+        (1796, "'state' in fold_roles"),
+        (1796, "'initial_state' not in fold_spec"),
+        (1801, "role == 'binding'"),
+        (1801, 'pname in extra_fold'),
+        (1808, "role == 'binding'"),
+        (1810, "role == 'dynamic'"),
+        (1811, "pname == 'state'"),
+        (1813, "pname == 'chunk'"),
+        (1815, 'pname in chunk'),
+        (1817, 'pname in fkw'),
+        (1822, "role == 'static'"),
+        (1830, 'type(raw_fold) is not tuple'),
+        (1830, 'len(raw_fold) != 2'),
+        (1833, 'fold_error is not None'),
+        (1838, "role == 'static'"),
+        (1841, 'snap_after != static_before[key][r]'),
+        (1850, 'state.error is not None'),
+        (1852, "'error' in state"),
+        (1861, 'fresh_root_param is not None'),
+        (1862, 'fresh_root_param not in ekw'),
+        (1867, 'root_1 is root_2'),
+        (1878, "mode == 'pair'"),
+        (1878, "spec['state_slot'] in ekw"),
+        (1881, "role == 'binding'"),
+        (1881, 'pname in ekw'),
+        (1883, "mode == 'pair'"),
+        (1886, "role == 'binding'"),
+        (1888, "role == 'dynamic'"),
+        (1888, 'pname in ekw'),
+        (1888, "mode != 'pair'"),
+        (1888, "pname != spec['state_slot']"),
+        (1889, 'pname not in rng_params'),
+        (1889, 'pname != fresh_root_param'),
+        (1895, "role == 'binding'"),
+        (1895, 'ebound.arguments[pname] is not holder'),
+        (1904, "role == 'static'"),
+        (1915, 'aval is not None'),
+        (1915, 'type(aval) is list'),
+        (1915, 'len(aval) == 0'),
+        (1920, "role != 'dynamic'"),
+        (1922, 'p in rng_params'),
+        (1924, 'p in accumulator_params'),
+        (1926, 'p == fresh_root_param'),
+        (1930, "mode == 'pair'"),
+        (1931, "consequence_key == 'sleep_support'"),
+        (1951, "role == 'static'"),
+        (1953, 'snap_after != static_before[pname][r]'),
+        (1956, 'fresh_root_param is not None'),
+        (1967, 'consequence_key not in got'),
+        (1973, "mode == 'internal'"),
+        (1979, 'len(p) == 1'),
+        (1979, 'p[0] in key_projections'),
+        (1987, 'cfg_a is not None'),
+        (1987, 'cfg_b is not None'),
+        (1991, 'static_objs[pname][rev_a] is not static_objs[pname][rev_b]'),
+        (1993, 'static_before[pname][rev_a] != static_after[pname][rev_b]'),
+        (1997, 'rng_objs[rp][rev_a] is rng_objs[rp][rev_b]'),
+        (2001, 'fresh_root_param is not None'),
+        (2001, 'root_objs[rev_a] is root_objs[rev_b]'),
+        (2014, 'va is not None'),
+        (2014, 'vb is None'),
+        (2022, 'p in dyn_a'),
+        (2022, 'type(dyn_a[p]) is dict'),
+        (2024, 'p in dyn_b'),
+        (2024, 'type(dyn_b[p]) is dict'),
+        (2031, "mode == 'pair'"),
+        (2036, 'fresh_root_param is not None'),
+        (2040, 'swap_root_obj is root_objs[rev_b]'),
+        (2040, 'swap_root_obj is root_objs[rev_a]'),
+        (2049, 'dpath[0] == fresh_root_param'),
+        (2057, "role == 'dynamic'"),
+        (2058, 'p in rng_params'),
+        (2063, 'p in accumulator_params'),
+        (2064, 'type(observed[rev_a][3].arguments[p]) is list'),
+        (2065, 'p == fresh_root_param'),
+        (2070, 'fresh_root_param is not None'),
+        (2070, 'dpath[0] == fresh_root_param'),
+        (2075, "consequence_key == 'sleep_support'"),
+        (2079, 'fresh_root_param is not None'),
+        (2093, 'consequence_key not in swap_got'),
+    )),
+    '_build_encode_checked': ('counter-producer return check and detached decision-path prefix check', (
+        (1763, 'counter_producer is not None'),
+        (1775, "'detached' in kw"),
+        (1778, "cpath[0] == 'detached'"),
     )),
     '_refusing_frame': ('traceback frames by code identity', (
-        (1944, 'tb is not None'),
-        (1945, 'tb.tb_frame.f_code is code'),
+        (2107, 'tb is not None'),
+        (2108, 'tb.tb_frame.f_code is code'),
     )),
     '_wire_end_to_end': ('listed rows, site paths, argument shapes, revision set, refusal presence and frame identity', (
-        (1955, "(field, site) not in tuple(getattr(table, 'RAISING_WIRE_ROWS', ()))"),
-        (1958, '_module_path(fn) != site'),
-        (1958, '_module_path(up) != upstream'),
-        (1963, 'decision is not None'),
-        (1963, 'decision_view is not None'),
-        (1966, "recording.get('field') != field"),
-        (1969, 'set(records) != set(rr.DESCRIBED_REVISIONS)'),
-        (1973, 'set(expected) != set(rr.DESCRIBED_REVISIONS)'),
-        (1978, 'refusals[r] is None'),
-        (1997, 'refusals[r] is not None'),
-        (2000, 'raised is None'),
-        (2003, 'frame is None'),
-        (2003, 'f is frame'),
-        (2007, 'raised is not None'),
+        (2118, "(field, site) not in tuple(getattr(table, 'RAISING_WIRE_ROWS', ()))"),
+        (2121, '_module_path(fn) != site'),
+        (2121, '_module_path(up) != upstream'),
+        (2126, 'decision is not None'),
+        (2126, 'decision_view is not None'),
+        (2129, "recording.get('field') != field"),
+        (2132, 'set(records) != set(rr.DESCRIBED_REVISIONS)'),
+        (2136, 'set(expected) != set(rr.DESCRIBED_REVISIONS)'),
+        (2141, 'refusals[r] is None'),
+        (2160, 'refusals[r] is not None'),
+        (2163, 'raised is None'),
+        (2166, 'frame is None'),
+        (2166, 'f is frame'),
+        (2170, 'raised is not None'),
     )),
     '_refusal_at_successor_only': ('revision ids and refusal presence', (
-        (2021, 'r != rr.CHAMPION_REVISION'),
-        (2022, 'refusals[successor] is None'),
-        (2022, 'refusals[rr.CHAMPION_REVISION] is not None'),
+        (2184, 'r != rr.CHAMPION_REVISION'),
+        (2185, 'refusals[successor] is None'),
+        (2185, 'refusals[rr.CHAMPION_REVISION] is not None'),
     )),
     '_raised_in': ('traceback frames by code identity', (
-        (2030, 'tb is not None'),
-        (2031, 'tb.tb_frame.f_code is code'),
+        (2193, 'tb is not None'),
+        (2194, 'tb.tb_frame.f_code is code'),
     )),
     '_check_refusal': ('the exception type', (
-        (2042, 'type(error) is not error_type'),
+        (2205, 'type(error) is not error_type'),
     )),
     '_wire': ('site paths, revision set, listed rows and outcome kinds', (
-        (2050, '_module_path(fn) != site'),
-        (2050, '_module_path(up) != upstream'),
-        (2053, 'decision_view is not None'),
-        (2055, 'set(expected) != set(rr.DESCRIBED_REVISIONS)'),
-        (2060, 'refusals[r] is None'),
-        (2064, "(field, site) not in tuple(getattr(table, 'RAISING_WIRE_ROWS', ()))"),
-        (2080, 'refusals[r] is None'),
-        (2086, 'refusals[r] is not None'),
-        (2098, "observed[r][0] == 'value'"),
-        (2099, 'len(values) == 2'),
-        (2103, "kind == 'value'"),
-        (2105, "observed[r][0] == 'value'"),
-        (2106, 'len(outputs) == 2'),
+        (2213, '_module_path(fn) != site'),
+        (2213, '_module_path(up) != upstream'),
+        (2216, 'decision_view is not None'),
+        (2218, 'set(expected) != set(rr.DESCRIBED_REVISIONS)'),
+        (2223, 'refusals[r] is None'),
+        (2227, "(field, site) not in tuple(getattr(table, 'RAISING_WIRE_ROWS', ()))"),
+        (2243, 'refusals[r] is None'),
+        (2249, 'refusals[r] is not None'),
+        (2261, "observed[r][0] == 'value'"),
+        (2262, 'len(values) == 2'),
+        (2266, "kind == 'value'"),
+        (2268, "observed[r][0] == 'value'"),
+        (2269, 'len(outputs) == 2'),
     )),
     '_derive_possession_control': ('exact scalar type dispatch for flipping the possession leaf', (
-        (2131, 'type(current) is _np().bool_'),
+        (2294, 'type(current) is _np().bool_'),
     )),
     '_engine_global': ('pinned inventory lookup, engine revision, callable paths, arity, scenario field, observer bounds and static identity/digest revalidation', (
-        (2162, '(field, site) not in rows'),
-        (2165, 'r != rr.CHAMPION_REVISION'),
-        (2166, 'rr.ENGINE_REVISION != successor'),
-        (2171, "_module_path(up) != spec['upstream']"),
-        (2171, '_module_path(fn) != site'),
-        (2173, 'len(inspect.signature(up).parameters) == 0'),
-        (2186, "recording.get('field') != field"),
-        (2194, 'set(records) != set(rr.DESCRIBED_REVISIONS)'),
-        (2201, 'key in entry'),
-        (2220, "up_bound.arguments.get('initial') is True"),
-        (2223, 'use_arg is not None'),
-        (2238, 'type(pre_item) is str'),
-        (2252, 'observed_trackers.error is not None'),
-        (2275, 'obs_sides is not None'),
-        (2277, 'obs_arr.size == 0'),
-        (2277, 'int(x) in (0, 1)'),
-        (2279, 'type(member_slot) is tuple'),
-        (2279, 'len(member_slot) == 3'),
-        (2281, 'int(obs_arr[b_idx]) != 1 - int(side_idx)'),
-        (2292, 'carry_slot in skw'),
-        (2297, 'ebound.arguments[carry_slot] is not pub'),
-        (2300, 'sp in ebound.arguments'),
-        (2304, 'p != carry_slot'),
-        (2304, 'p not in static_params'),
-        (2308, 'sp in ebound.arguments'),
-        (2310, 'after != static_snaps_before[sp][label]'),
-        (2317, "'item_held' not in got"),
-        (2328, "static_objs[sp]['december'] is not static_objs[sp]['control']"),
-        (2330, "static_snaps_before[sp]['december'] != static_snaps_after[sp]['control']"),
-        (2342, "'revealed_item' in results['december']"),
-        (2342, "'revealed_item' in results['control']"),
-        (2343, "'revealed_item' not in results['december']"),
-        (2343, "'revealed_item' not in results['control']"),
+        (2325, '(field, site) not in rows'),
+        (2328, 'r != rr.CHAMPION_REVISION'),
+        (2329, 'rr.ENGINE_REVISION != successor'),
+        (2334, "_module_path(up) != spec['upstream']"),
+        (2334, '_module_path(fn) != site'),
+        (2336, 'len(inspect.signature(up).parameters) == 0'),
+        (2349, "recording.get('field') != field"),
+        (2357, 'set(records) != set(rr.DESCRIBED_REVISIONS)'),
+        (2364, 'key in entry'),
+        (2383, "up_bound.arguments.get('initial') is True"),
+        (2386, 'use_arg is not None'),
+        (2401, 'type(pre_item) is str'),
+        (2415, 'observed_trackers.error is not None'),
+        (2438, 'obs_sides is not None'),
+        (2440, 'obs_arr.size == 0'),
+        (2440, 'int(x) in (0, 1)'),
+        (2442, 'type(member_slot) is tuple'),
+        (2442, 'len(member_slot) == 3'),
+        (2444, 'int(obs_arr[b_idx]) != 1 - int(side_idx)'),
+        (2455, 'carry_slot in skw'),
+        (2460, 'ebound.arguments[carry_slot] is not pub'),
+        (2463, 'sp in ebound.arguments'),
+        (2467, 'p != carry_slot'),
+        (2467, 'p not in static_params'),
+        (2471, 'sp in ebound.arguments'),
+        (2473, 'after != static_snaps_before[sp][label]'),
+        (2480, "'item_held' not in got"),
+        (2491, "static_objs[sp]['december'] is not static_objs[sp]['control']"),
+        (2493, "static_snaps_before[sp]['december'] != static_snaps_after[sp]['control']"),
+        (2505, "'revealed_item' in results['december']"),
+        (2505, "'revealed_item' in results['control']"),
+        (2506, "'revealed_item' not in results['december']"),
+        (2506, "'revealed_item' not in results['control']"),
     )),
     '_april_guarded': ('listed row, production targets, site path, callable distinctness, opt-ins, refusal keys, revision sets and frame identity', (
-        (2458, "(field, site) not in tuple(getattr(table, 'APRIL_ONLY_GUARDED_ROWS', ()))"),
-        (2460, '(field, site) in APRIL_GUARDED_TARGETS'),
-        (2462, '(route_callable, materialization_callable, guard_callable) != expected_targets'),
-        (2466, '_module_path(site_fn) != site'),
-        (2475, 'len({route_fn.__code__, mat_fn.__code__, guard_fn.__code__}) != 3'),
-        (2477, 'tuple(opt_ins) != APRIL_GUARDED_OPT_INS'),
-        (2479, 'set(april_expected) != set(APRIL_GUARDED_OPT_INS)'),
-        (2483, 'set(refusals) != set(APRIL_GUARDED_OPT_INS)'),
-        (2489, 'set(entry) != refusal_combos'),
-        (2494, 'parsed is None'),
-        (2503, "recording.get('field') != field"),
-        (2514, 'combo not in opt_cases'),
-        (2528, "opt == 'reference_rest_sleep'"),
-        (2529, 'rest_flag is not True'),
-        (2529, 'joint_arg is not None'),
-        (2533, 'rest_flag is not False'),
-        (2533, 'joint_arg is None'),
-        (2543, 'len(matching_guard) != len(guard_calls)'),
-        (2545, "combo == 'april_april'"),
-        (2546, 'raised is not None'),
-        (2550, "opt == 'reference_joint_sleep'"),
-        (2570, 'raised is None'),
-        (2575, 'frame is None'),
-        (2575, 'f is frame'),
-        (2578, "combo == 'source_mismatch'"),
+        (2621, "(field, site) not in tuple(getattr(table, 'APRIL_ONLY_GUARDED_ROWS', ()))"),
+        (2623, '(field, site) in APRIL_GUARDED_TARGETS'),
+        (2625, '(route_callable, materialization_callable, guard_callable) != expected_targets'),
+        (2629, '_module_path(site_fn) != site'),
+        (2638, 'len({route_fn.__code__, mat_fn.__code__, guard_fn.__code__}) != 3'),
+        (2640, 'tuple(opt_ins) != APRIL_GUARDED_OPT_INS'),
+        (2642, 'set(april_expected) != set(APRIL_GUARDED_OPT_INS)'),
+        (2646, 'set(refusals) != set(APRIL_GUARDED_OPT_INS)'),
+        (2652, 'set(entry) != refusal_combos'),
+        (2657, 'parsed is None'),
+        (2666, "recording.get('field') != field"),
+        (2677, 'combo not in opt_cases'),
+        (2691, "opt == 'reference_rest_sleep'"),
+        (2692, 'rest_flag is not True'),
+        (2692, 'joint_arg is not None'),
+        (2696, 'rest_flag is not False'),
+        (2696, 'joint_arg is None'),
+        (2706, 'len(matching_guard) != len(guard_calls)'),
+        (2708, "combo == 'april_april'"),
+        (2709, 'raised is not None'),
+        (2713, "opt == 'reference_joint_sleep'"),
+        (2733, 'raised is None'),
+        (2738, 'frame is None'),
+        (2738, 'f is frame'),
+        (2741, "combo == 'source_mismatch'"),
     )),
     '_refusal_expected': ('the refusal spec shape', (
-        (2584, "'raises' in value"),
-        (2586, "set(value) != {'raises', 'match'}"),
-        (2586, "type(value['raises']) is not str"),
-        (2586, "type(value['match']) is not str"),
+        (2747, "'raises' in value"),
+        (2749, "set(value) != {'raises', 'match'}"),
+        (2749, "type(value['raises']) is not str"),
+        (2749, "type(value['match']) is not str"),
     )),
     '_discover': ('wrapper identity', (
-        (2619, 'function is wrapper'),
+        (2782, 'function is wrapper'),
     )),
     'run_roster': ('roster ids and wrapper identity', (
-        (2637, 'len(set(listed)) != len(listed)'),
-        (2638, 'listed.count(t) > 1'),
-        (2641, 'e[0] in found'),
-        (2657, '(t, wrapper) in EXECUTED'),
-        (2657, 't not in bad'),
+        (2800, 'len(set(listed)) != len(listed)'),
+        (2801, 'listed.count(t) > 1'),
+        (2804, 'e[0] in found'),
+        (2820, '(t, wrapper) in EXECUTED'),
+        (2820, 't not in bad'),
     )),
 }
 
@@ -4631,14 +4680,27 @@ def _f6_sleep_origins(lines, *, simulator_revision):
                                 'refunded': 0, 'skipped': 1, 'pending': pending}}
 
 
-def _f6_counter_fold(lines, *, simulator_revision, other_slot=0, force_skipped=None):
+def _f6_counter_fold(lines, *, simulator_revision, other_slot=0, force_skipped=None,
+                     extra_own=None, own_override=None, backing=None, binding_sha='a' * 64):
+    from types import MappingProxyType
+    from gpu_engine.device_public_worlds import Root
+    from pokezero.v5_contract import DecisionAddress
     is_dec = rr.described_rules(simulator_revision).sleep_skipped_time_refund == 'refunded_at_departure'
     count, skipped = (0, 0) if is_dec else (1, 1)
     if force_skipped is not None:
         skipped = force_skipped
-    return {'public': {'mon_features': {
-        'sleep_turns': [count, other_slot], 'sleep_skipped_turns': [skipped, 0],
-    }}}
+    if backing is not None:
+        own = MappingProxyType(backing)
+    elif own_override is not None:
+        own = own_override
+    else:
+        own_d = {'active': 0, 'hp': MappingProxyType({'p1': 100})}
+        if extra_own:
+            own_d.update(extra_own)
+        own = MappingProxyType(own_d)
+    view = MappingProxyType({'turn': 4, 'side': MappingProxyType({'slot': 0})})
+    pub = {'mon_features': {'sleep_turns': [count, other_slot], 'sleep_skipped_turns': [skipped, 0]}}
+    return Root(DecisionAddress(0, 4, 0), own, view, pub, binding_sha, False, None)
 
 
 def _f6_sleep_support(count, rest, *, skipped=0, pending=False, refunded=0):
@@ -4647,7 +4709,9 @@ def _f6_sleep_support(count, rest, *, skipped=0, pending=False, refunded=0):
 
 def _f6_restore_sleep(physical, detached, metadata, sleepers, origins, rng, base_abilities, *, diagnostics=None):
     ev = origins[('p1', 'snorlax')]
-    feats = detached['public']['mon_features']
+    if physical.get('mutate_backing'):
+        _F6_MUTABLE_BACKING['active'] = 99
+    feats = detached.public['mon_features']
     count = feats['sleep_turns'][0]
     skipped = feats['sleep_skipped_turns'][0]
     refunded = ev['refunded']
@@ -4666,6 +4730,9 @@ def _f6_restore_sleep(physical, detached, metadata, sleepers, origins, rng, base
 
 _F6_METADATA = {'species': ('snorlax',)}
 _F6_SHARED_RNG = [None]
+_F6_CACHED_ROOT = {}
+_F6_BUILD_COUNT = [0]
+_F6_MUTABLE_BACKING = {'active': 0}
 
 
 def _f6_build_fold(inputs, binding):
@@ -4673,23 +4740,49 @@ def _f6_build_fold(inputs, binding):
 
 
 def _f6_build_encode(inputs, binding):
-    import random
+    import collections, random
+    from types import MappingProxyType
+    from gpu_engine.device_public_worlds import Root
+    from pokezero.v5_contract import DecisionAddress
     other_slot = 7 if (inputs.get('unrelated_slot') and binding != rr.CHAMPION_REVISION) else 0
     force_skipped = 2 if inputs.get('inconsistent_skipped') else None
+    extra_own = {'extra': 2} if (inputs.get('unrelated_root_field') and binding != rr.CHAMPION_REVISION) else None
+    binding_sha = ('b' * 64) if (inputs.get('unrelated_sha') and binding != rr.CHAMPION_REVISION) else ('a' * 64)
+    if inputs.get('rebuilt_differs'):
+        _F6_BUILD_COUNT[0] += 1
+        extra_own = {'build_seq': _F6_BUILD_COUNT[0]}
+    own_override = None
+    if inputs.get('mutable_dict_own'):
+        own_override = {'active': 0}
+    elif inputs.get('nested_mutable_dict'):
+        own_override = MappingProxyType({'active': 0, 'hp': {'p1': 100}})
+    elif inputs.get('userdict_own'):
+        own_override = collections.UserDict({'active': 0})
+    elif inputs.get('chainmap_own'):
+        own_override = collections.ChainMap({'active': 0})
+    backing = _F6_MUTABLE_BACKING if inputs.get('shared_backing') else None
     if inputs.get('fabricate_counters'):
         is_dec = binding != rr.CHAMPION_REVISION
         count, skipped = (0, 0) if is_dec else (1, 1)
-        detached = {'public': {'mon_features': {
-            'sleep_turns': [count, other_slot], 'sleep_skipped_turns': [skipped, 0],
-        }}}
+        detached = Root(DecisionAddress(0, 4, 0), MappingProxyType({'active': 0}), MappingProxyType({'turn': 4}),
+                        {'mon_features': {'sleep_turns': [count, other_slot], 'sleep_skipped_turns': [skipped, 0]}},
+                        'a' * 64, False, None)
     elif inputs.get('decoy_counter_producer'):
         _f6_counter_fold(inputs['lines'], simulator_revision=binding, other_slot=other_slot)
-        detached = {'public': {'mon_features': {
-            'sleep_turns': [9, other_slot], 'sleep_skipped_turns': [0, 0],
-        }}}
+        detached = Root(DecisionAddress(0, 4, 0), MappingProxyType({'active': 0}), MappingProxyType({'turn': 4}),
+                        {'mon_features': {'sleep_turns': [9, other_slot], 'sleep_skipped_turns': [0, 0]}},
+                        'a' * 64, False, None)
+    elif inputs.get('reuse_root'):
+        if binding not in _F6_CACHED_ROOT:
+            _F6_CACHED_ROOT[binding] = _f6_counter_fold(inputs['lines'], simulator_revision=binding)
+        else:
+            _f6_counter_fold(inputs['lines'], simulator_revision=binding)
+        detached = _F6_CACHED_ROOT[binding]
     else:
         detached = _f6_counter_fold(inputs['lines'], simulator_revision=binding,
-                                    other_slot=other_slot, force_skipped=force_skipped)
+                                    other_slot=other_slot, force_skipped=force_skipped,
+                                    extra_own=extra_own, own_override=own_override,
+                                    backing=backing, binding_sha=binding_sha)
     if inputs.get('reused_rng'):
         if _F6_SHARED_RNG[0] is None:
             _F6_SHARED_RNG[0] = random.Random(17)
@@ -4700,19 +4793,24 @@ def _f6_build_encode(inputs, binding):
         rng = random.Random(17)
     diag = ['stale'] if inputs.get('nonempty_diag') else []
     return {'kwargs': {
-        'physical': {'wrong_sleeper_call': bool(inputs.get('wrong_sleeper_call'))},
+        'physical': {'wrong_sleeper_call': bool(inputs.get('wrong_sleeper_call')),
+                     'mutate_backing': bool(inputs.get('shared_backing'))},
         'detached': detached, 'metadata': _F6_METADATA, 'sleepers': [[0, 'snorlax']],
         'rng': rng, 'base_abilities': {(0, 'snorlax'): 'immunity'}, 'diagnostics': diag,
     }}
 
 
 class F6SleepSupportRouteAndKeyProjectionTests(_Isolated):
-    """F6: coupled 3-leaf sleep-refund decision, narrowly pinned key projections, dynamic rng/base_abilities,
-    fresh diagnostics accumulator, and counter provenance."""
+    """F6 & F8: coupled 3-leaf sleep-refund decision on real Root/MappingProxyType, fresh builder re-invocation,
+    immutable pre/post snapshots, narrowly pinned key projections, dynamic rng/base_abilities and diagnostics."""
 
     def setUp(self):
         super().setUp()
         _F6_SHARED_RNG[0] = None
+        _F6_CACHED_ROOT.clear()
+        _F6_BUILD_COUNT[0] = 0
+        _F6_MUTABLE_BACKING.clear()
+        _F6_MUTABLE_BACKING['active'] = 0
         witness.register_view(SELF, 'same', _same_value)
         witness.register_builder(SELF, 'f6fold', _f6_build_fold)
         witness.register_builder(SELF, 'f6enc', _f6_build_encode)
@@ -4743,6 +4841,8 @@ class F6SleepSupportRouteAndKeyProjectionTests(_Isolated):
             'key_projections': {'origins': 'side_str_species', 'base_abilities': 'side_int_species'},
             'rng_params': ('rng',),
             'accumulator_params': ('diagnostics',),
+            'fresh_root_param': 'detached',
+            'root_proxy_fields': ('own', 'view'),
         }
         spec.update(overrides)
         return spec
@@ -4848,6 +4948,53 @@ class F6SleepSupportRouteAndKeyProjectionTests(_Isolated):
             self._run(name='f6_div_rng.json', divergent_rng=True)
         with self.assertRaisesRegex(witness.WitnessError, 'must start as None or'):
             self._run(name='f6_diag.json', nonempty_diag=True)
+
+    def test_f8_reused_root_instance_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'reused Root instance across fresh builds'):
+            self._run(name='f8_reuse.json', reuse_root=True)
+
+    def test_f8_shared_mutable_backing_mutating_snapshot_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'shared mutable backing or mutation changed Root snapshot'):
+            self._run(name='f8_backing.json', shared_backing=True)
+
+    def test_f8_rebuilt_root_differing_from_first_build_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'rebuilt Root differs from first build'):
+            self._run(name='f8_rebuilt.json', rebuilt_differs=True)
+
+    def test_f8_unrelated_changed_root_field_is_refused(self):
+        with self.assertRaisesRegex(witness.WitnessError, 'an unrelated dynamic input or slot changed'):
+            self._run(name='f8_unrel_own.json', unrelated_root_field=True)
+        with self.assertRaisesRegex(witness.WitnessError, 'an unrelated dynamic input or slot changed'):
+            self._run(name='f8_unrel_sha.json', unrelated_sha=True)
+
+    def test_f8_mutable_dict_or_other_mapping_at_proxy_path_and_canon_refusal(self):
+        from types import MappingProxyType
+        with self.assertRaisesRegex(witness.WitnessError, 'not an admitted evidence type'):
+            witness._canon(MappingProxyType({'a': 1}))
+        with self.assertRaisesRegex(witness.WitnessError, 'expected exact types.MappingProxyType, got dict'):
+            self._run(name='f8_dict.json', mutable_dict_own=True)
+        with self.assertRaisesRegex(witness.WitnessError, 'mutable dict is refused inside a pinned MappingProxyType'):
+            self._run(name='f8_nested_dict.json', nested_mutable_dict=True)
+        with self.assertRaisesRegex(witness.WitnessError, 'expected exact types.MappingProxyType, got UserDict'):
+            self._run(name='f8_userdict.json', userdict_own=True)
+        with self.assertRaisesRegex(witness.WitnessError, 'expected exact types.MappingProxyType, got ChainMap'):
+            self._run(name='f8_chainmap.json', chainmap_own=True)
+
+    def test_f8_fresh_root_param_on_any_other_row_is_refused(self):
+        bad = {
+            'mode': 'pair', 'fold_callable': SELF_MODULE + '._v12_pair_fold_chunk',
+            'encode_callable': SELF_MODULE + '._v12_pair_encode',
+            'consumer_callable': SELF_MODULE + '._v12_pair_project_opponent',
+            'state_slot': 'state', 'consequence_key': 'known_item',
+            'fold_roles': {'state': 'dynamic', 'chunk': 'dynamic', 'catalog': 'binding'},
+            'encode_roles': {'state': 'dynamic', 'own': 'dynamic', 'catalog': 'binding',
+                             'observer_sides': 'dynamic', 'tables': 'static'},
+            'decision_paths': (('state', 'context', 'items', 'removed'),),
+            'binding_paths': (), 'optional_absent_paths': (),
+            'fresh_root_param': 'state', 'root_proxy_fields': ('own', 'view'),
+        }
+        with self.assertRaisesRegex(witness.WitnessError, 'pinned exclusively to the sleep_support row'):
+            witness._validate_route_roles(bad, _v12_pair_fold_chunk, _v12_pair_encode, SELF)
 
 
 # ---- Real-production-object witness tests (one per new decorator kind) -------------------------------------

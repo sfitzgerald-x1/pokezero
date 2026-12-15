@@ -1371,6 +1371,89 @@ def _rng_state_evidence(rng, where):
     return {'version': int(ver), 'internal': [int(x) for x in internal], 'gauss': gauss}
 
 
+_ROOT_FIELDS = (
+    'address', 'own', 'view', 'public',
+    'source_binding_sha256', 'reply_private_history_available', 'owning_wire',
+)
+_ADDRESS_FIELDS = ('stream', 'frame', 'owner')
+
+
+def _freeze_proxy_value(value, where, *, require_proxy=False):
+    """Materialise an immutable, grammar-admitted snapshot of a pinned MappingProxyType field (and recursively
+    nested MappingProxyType values). Refuses plain dict and other mapping-like types where a proxy is pinned;
+    never touches _canon or key_types()."""
+    kind = type(value)
+    if require_proxy and kind is not MappingProxyType:
+        raise WitnessError(f'{where}: expected exact types.MappingProxyType, got {kind.__name__}')
+    if kind is MappingProxyType:
+        out = {}
+        for k, v in value.items():
+            _key_form(k)
+            out[k] = _freeze_proxy_value(v, f'{where}[{k!r}]', require_proxy=False)
+        return out
+    if kind is dict:
+        raise WitnessError(f'{where}: mutable dict is refused inside a pinned MappingProxyType path')
+    if kind is tuple:
+        if _is_named_tuple(value):
+            return {f: _freeze_proxy_value(getattr(value, f), f'{where}.{f}') for f in value._fields}
+        return tuple(_freeze_proxy_value(x, f'{where}[{i}]') for i, x in enumerate(value))
+    if kind is list:
+        return [_freeze_proxy_value(x, f'{where}[{i}]') for i, x in enumerate(value)]
+    if kind is _np().ndarray:
+        return value.copy()
+    if _is_jax_array(value):
+        return _np().asarray(value).copy()
+    _canon(value)
+    return copy.deepcopy(value)
+
+
+def _detach_snapshot_value(value, where):
+    """Materialise an immutable copy of non-proxy fields on Root (e.g. Trackers NamedTuple) so later mutations
+    cannot alter an earlier snapshot."""
+    kind = type(value)
+    if value is None or kind in (bool, int, float, str):
+        return value
+    if kind is _np().ndarray:
+        return value.copy()
+    if _is_jax_array(value):
+        return _np().asarray(value).copy()
+    if kind in numpy_scalar_types():
+        return value
+    if kind is dict:
+        return {k: _detach_snapshot_value(v, f'{where}[{k!r}]') for k, v in value.items()}
+    if kind is list:
+        return [_detach_snapshot_value(x, f'{where}[{i}]') for i, x in enumerate(value)]
+    if _is_named_tuple(value):
+        return {f: _detach_snapshot_value(getattr(value, f), f'{where}.{f}') for f in value._fields}
+    if kind is tuple:
+        return tuple(_detach_snapshot_value(x, f'{where}[{i}]') for i, x in enumerate(value))
+    raise WitnessError(f'{where}: unsupported value type {kind.__name__} inside pinned Root snapshot')
+
+
+def _project_fresh_root(obj, proxy_fields, where):
+    """Helper-owned exact-field immutable snapshot of a production Root dataclass (pinned to detached on the
+    sleep_support row only). Requires exact MappingProxyType on proxy_fields, never holds live proxy references."""
+    if not (dataclasses.is_dataclass(obj) and not isinstance(obj, type) and obj.__dataclass_params__.frozen):
+        raise WitnessError(f'{where}: expected a frozen Root dataclass, got {type(obj).__name__}')
+    field_names = tuple(f.name for f in dataclasses.fields(obj))
+    if field_names != _ROOT_FIELDS:
+        raise WitnessError(f'{where}: Root fields {field_names!r} do not match exact pinned {_ROOT_FIELDS!r}')
+    addr = obj.address
+    if not (dataclasses.is_dataclass(addr) and not isinstance(addr, type) and addr.__dataclass_params__.frozen
+            and tuple(f.name for f in dataclasses.fields(addr)) == _ADDRESS_FIELDS):
+        raise WitnessError(f'{where}: Root.address must be a frozen DecisionAddress dataclass')
+    snap = {
+        'address': {f: getattr(addr, f) for f in _ADDRESS_FIELDS},
+        'public': _detach_snapshot_value(obj.public, f'{where}.public'),
+        'source_binding_sha256': obj.source_binding_sha256,
+        'reply_private_history_available': obj.reply_private_history_available,
+        'owning_wire': None if obj.owning_wire is None else tuple(obj.owning_wire),
+    }
+    for pf in proxy_fields:
+        snap[pf] = _freeze_proxy_value(getattr(obj, pf), f'{where}.{pf}', require_proxy=True)
+    return snap
+
+
 def _check_clean_flags(output, where):
     """Refuse masked, unadmitted or errored outputs from being credited as valid evidence."""
     if isinstance(output, dict):
@@ -1443,6 +1526,15 @@ def _validate_route_roles(spec, fold_fn, encode_fn, site):
         cp = spec.get('counter_producer')
         if type(cp) is not str or not cp:
             raise WitnessError(f'{site}: sleep_support route requires a pinned counter_producer')
+    frp = spec.get('fresh_root_param')
+    rpf = spec.get('root_proxy_fields')
+    if frp is not None or rpf is not None:
+        if key != 'sleep_support':
+            raise WitnessError(f'{site}: fresh_root_param/root_proxy_fields are pinned exclusively to the sleep_support row')
+        if type(frp) is not str or frp not in enc_roles or enc_roles[frp] != 'dynamic':
+            raise WitnessError(f'{site}: fresh_root_param {frp!r} must name a dynamic encode parameter')
+        if tuple(rpf or ()) != ('own', 'view'):
+            raise WitnessError(f'{site}: root_proxy_fields must equal (\'own\', \'view\')')
 
 
 def wire_fold_witness(site, *, upstream, upstream_callable, field, view, expected,
@@ -1654,6 +1746,8 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
     accumulator_params = tuple(spec.get('accumulator_params', ()))
     counter_producer = production(spec['counter_producer']) if spec.get('counter_producer') else None
     counter_kwarg = spec.get('counter_rules_kwarg', rules_kwarg)
+    fresh_root_param = spec.get('fresh_root_param')
+    root_proxy_fields = tuple(spec.get('root_proxy_fields', ()))
     observed = {}
     catalogs = {}
     static_before = {}
@@ -1661,6 +1755,33 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
     static_objs = {}
     rng_objs = {}
     rng_states = {}
+    root_objs = {}
+    root_snaps = {}
+
+    def _build_encode_checked(rev_id, rev_binding, rev_holder):
+        rets = []
+        if counter_producer is not None:
+            built, cp_entries, rets = _trace_counter_producer(
+                counter_producer.__code__, counter_kwarg, rev_id, rev_binding, binding_kind, site,
+                lambda: encode_builder(copy.deepcopy(recording['inputs']), rev_holder))
+            if not cp_entries or not all(ok for _, ok in cp_entries) or not rets:
+                raise WitnessError(f'{site}: at {rev_id[:8]} encode builder fabricated counters without running '
+                                   f'{spec["counter_producer"]} with this revision\'s {binding_kind} binding')
+        else:
+            built = encode_builder(copy.deepcopy(recording['inputs']), rev_holder)
+        if not isinstance(built, dict):
+            raise WitnessError(f'{site}: encode builder must return a dict of arguments at {rev_id[:8]}')
+        kw = dict(built.get('kwargs', {}))
+        if rets and 'detached' in kw:
+            produced = rets[-1]
+            for cpath in spec['decision_paths']:
+                if cpath[0] == 'detached':
+                    actual_c = _get_path(kw['detached'], cpath[1:], site)
+                    prod_c = _get_path(produced, cpath[1:], site)
+                    if not same(actual_c, prod_c, f'{site}: counter provenance {cpath!r}'):
+                        raise WitnessError(f'{site}: at {rev_id[:8]} detached counters at {cpath!r} do not match '
+                                           f'{spec["counter_producer"]} output')
+        return kw
     for r in rr.DESCRIBED_REVISIONS:
         binding = _derive_binding(r, binding_kind)
         holder = binding if binding_builder is None else binding_builder(copy.deepcopy(compile_inputs), binding)
@@ -1734,28 +1855,26 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
                 raise WitnessError(f'{site}: at {r[:8]} fold {spec["fold_callable"]} did not execute '
                                    f'{upstream_callable} with the derived {binding_kind} binding')
             final_state = state
-        counter_rets = []
-        if counter_producer is not None:
-            enc_built, cp_entries, counter_rets = _trace_counter_producer(
-                counter_producer.__code__, counter_kwarg, r, binding, binding_kind, site,
-                lambda: encode_builder(copy.deepcopy(recording['inputs']), holder))
-            if not cp_entries or not all(ok for _, ok in cp_entries) or not counter_rets:
-                raise WitnessError(f'{site}: at {r[:8]} encode builder fabricated counters without running '
-                                   f'{spec["counter_producer"]} with this revision\'s {binding_kind} binding')
-        else:
-            enc_built = encode_builder(copy.deepcopy(recording['inputs']), holder)
-        if not isinstance(enc_built, dict):
-            raise WitnessError(f'{site}: encode builder must return a dict of arguments at {r[:8]}')
-        ekw = dict(enc_built.get('kwargs', {}))
-        if counter_rets and 'detached' in ekw:
-            produced = counter_rets[-1]
-            for cpath in spec['decision_paths']:
-                if cpath[0] == 'detached':
-                    actual_c = _get_path(ekw['detached'], cpath[1:], site)
-                    prod_c = _get_path(produced, cpath[1:], site)
-                    if not same(actual_c, prod_c, f'{site}: counter provenance {cpath!r}'):
-                        raise WitnessError(f'{site}: at {r[:8]} detached counters at {cpath!r} do not match '
-                                           f'{spec["counter_producer"]} output')
+        ekw = _build_encode_checked(r, binding, holder)
+        fresh_root_check_obj = None
+        fresh_root_pre_snap = None
+        if fresh_root_param is not None:
+            if fresh_root_param not in ekw:
+                raise WitnessError(f'{site}: encode builder did not supply pinned fresh_root_param {fresh_root_param!r}')
+            root_1 = ekw[fresh_root_param]
+            ekw_2 = _build_encode_checked(r, binding, holder)
+            root_2 = ekw_2.get(fresh_root_param)
+            if root_1 is root_2:
+                raise WitnessError(f'{site}: at {r[:8]} reused Root instance across fresh builds')
+            snap_1 = _project_fresh_root(root_1, root_proxy_fields, f'{site}:{r[:8]}:build1')
+            snap_2 = _project_fresh_root(root_2, root_proxy_fields, f'{site}:{r[:8]}:build2')
+            c1, c2 = _strip_common_none(snap_1, snap_2)
+            if not same({'root': c1, 'tag': 'root'}, {'root': c2, 'tag': 'root'}, f'{site}: fresh Root builds at {r[:8]}'):
+                raise WitnessError(f'{site}: at {r[:8]} rebuilt Root differs from first build')
+            root_objs[r] = root_1
+            root_snaps[r] = snap_1
+            fresh_root_check_obj = root_2
+            fresh_root_pre_snap = snap_1
         if mode == 'pair' and spec['state_slot'] in ekw:
             raise WitnessError(f'{site}: encode state_slot {spec["state_slot"]!r} is reserved for the fold\'s returned state')
         for pname, role in enc_roles.items():
@@ -1767,7 +1886,7 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
             if role == 'binding':
                 ekw[pname] = holder
             elif role == 'dynamic' and pname in ekw and (mode != 'pair' or pname != spec['state_slot']):
-                if pname not in rng_params:
+                if pname not in rng_params and pname != fresh_root_param:
                     ekw[pname] = copy.deepcopy(ekw[pname])
         ebound = enc_sig.bind(**ekw)
         ebound.apply_defaults()
@@ -1804,6 +1923,8 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
                 dyn_snapshot[p] = rng_states[p][r]
             elif p in accumulator_params:
                 dyn_snapshot[p] = None
+            elif p == fresh_root_param:
+                dyn_snapshot[p] = copy.deepcopy(fresh_root_pre_snap)
             else:
                 dyn_snapshot[p] = copy.deepcopy(ebound.arguments[p])
         if mode == 'pair':
@@ -1825,13 +1946,21 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
                 raise WitnessError(f'{site}: at {r[:8]} {spec["encode_callable"]} did not execute '
                                    f'{upstream_callable} with the derived {binding_kind} binding')
             up_returns_all.extend(up_rets)
-        # Revalidate static params after encode.
+        # Revalidate static params and fresh Root immutable pre/post snapshots after encode.
         for pname, role in enc_roles.items():
             if role == 'static':
                 snap_after = _snapshot_static(ebound.arguments[pname], f'{site}:{pname}')
                 if snap_after != static_before[pname][r]:
                     raise WitnessError(f'{site}: static parameter {pname!r} was mutated in place during {r[:8]} route')
                 static_after.setdefault(pname, {})[r] = snap_after
+        if fresh_root_param is not None:
+            snap_post = _project_fresh_root(root_objs[r], root_proxy_fields, f'{site}:{r[:8]}:post')
+            snap_2_post = _project_fresh_root(fresh_root_check_obj, root_proxy_fields, f'{site}:{r[:8]}:build2_post')
+            p_pre, p_post = _strip_common_none(fresh_root_pre_snap, snap_post)
+            p_pre2, p_post2 = _strip_common_none(fresh_root_pre_snap, snap_2_post)
+            if (not same({'root': p_pre, 'tag': 'root'}, {'root': p_post, 'tag': 'root'}, f'{site}: Root post snapshot')
+                    or not same({'root': p_pre2, 'tag': 'root'}, {'root': p_post2, 'tag': 'root'}, f'{site}: Root build2 post snapshot')):
+                raise WitnessError(f'{site}: at {r[:8]} shared mutable backing or mutation changed Root snapshot')
         _check_clean_flags(raw_out, f'{site}: {r[:8]} raw output')
         got = _view_safe(viewer, view, raw_out, f'{site}: {r[:8]}')
         _check_clean_flags(got, f'{site}: {r[:8]} viewed output')
@@ -1869,6 +1998,8 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
             raise WitnessError(f'{site}: rng parameter {rp!r} must be a fresh random.Random per route')
         if not same(rng_states[rp][rev_a], rng_states[rp][rev_b], f'{site}: {rp} entry state'):
             raise WitnessError(f'{site}: rng parameter {rp!r} entry getstate() differs between revisions')
+    if fresh_root_param is not None and root_objs[rev_a] is root_objs[rev_b]:
+        raise WitnessError(f'{site}: reused Root instance across revisions')
     # Decision leaves must genuinely differ (not solely via optional_absent_paths such as ItemState.knocked).
     if not differs(observed[rev_a][0], observed[rev_b][0], f'{upstream}: substantive decision leaves'):
         raise WitnessError(f'{upstream}: substantive decision leaves do not differ between revisions')
@@ -1900,6 +2031,28 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
     if mode == 'pair':
         import random
         swap_args = dict(observed[rev_a][3].arguments)
+        swap_root_obj = None
+        swap_root_pre = None
+        if fresh_root_param is not None:
+            dec_binding = _derive_binding(rev_b, binding_kind)
+            ekw_swap = _build_encode_checked(rev_b, dec_binding, catalogs[rev_b])
+            swap_root_obj = ekw_swap.get(fresh_root_param)
+            if swap_root_obj is root_objs[rev_b] or swap_root_obj is root_objs[rev_a]:
+                raise WitnessError(f'{site}: reused Root instance on decision swap')
+            swap_root_pre = _project_fresh_root(swap_root_obj, root_proxy_fields, f'{site}:swap:pre')
+            c_sw, c_dec = _strip_common_none(swap_root_pre, root_snaps[rev_b])
+            if not same({'root': c_sw, 'tag': 'root'}, {'root': c_dec, 'tag': 'root'}, f'{site}: swap vs December Root'):
+                raise WitnessError(f'{site}: rebuilt December Root on swap differs from December route')
+            # Field-by-field proof against April's Root: ONLY registered decision leaves may differ.
+            m_sw, m_apr = copy.deepcopy(swap_root_pre), copy.deepcopy(root_snaps[rev_a])
+            for dpath in spec['decision_paths']:
+                if dpath[0] == fresh_root_param:
+                    m_sw = _mask_leaf(m_sw, dpath[1:], site)
+                    m_apr = _mask_leaf(m_apr, dpath[1:], site)
+            cm_sw, cm_apr = _strip_common_none(m_sw, m_apr)
+            if not same({'root': cm_sw, 'tag': 'root'}, {'root': cm_apr, 'tag': 'root'},
+                        f'{site}: swap Root non-decision fields'):
+                raise WitnessError(f'{site}: swap Root differs from April Root outside registered decision leaves')
         for p, role in enc_roles.items():
             if role == 'dynamic':
                 if p in rng_params:
@@ -1909,9 +2062,13 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
                     swap_args[p] = fresh_rng
                 elif p in accumulator_params:
                     swap_args[p] = [] if type(observed[rev_a][3].arguments[p]) is list else None
+                elif p == fresh_root_param:
+                    swap_args[p] = swap_root_obj
                 else:
                     swap_args[p] = copy.deepcopy(observed[rev_a][2][p])
         for dpath in spec['decision_paths']:
+            if fresh_root_param is not None and dpath[0] == fresh_root_param:
+                continue
             swap_args = _set_path(swap_args, dpath, copy.deepcopy(_get_path(observed[rev_b][2], dpath, site)), site)
         sbound = enc_sig.bind(**swap_args)
         sbound.apply_defaults()
@@ -1919,6 +2076,12 @@ def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_
         swap_raw, swap_cons, swap_cons_rets = _trace_pair_stage(
             encode_fn.__code__, consumer_fn.__code__, None, None, None,
             lambda b=sbound: encode_fn(*b.args, **b.kwargs), capture_locals=capture_cons)
+        if fresh_root_param is not None:
+            swap_root_post = _project_fresh_root(swap_root_obj, root_proxy_fields, f'{site}:swap:post')
+            p_sw_pre, p_sw_post = _strip_common_none(swap_root_pre, swap_root_post)
+            if not same({'root': p_sw_pre, 'tag': 'root'}, {'root': p_sw_post, 'tag': 'root'},
+                        f'{site}: swap Root post snapshot'):
+                raise WitnessError(f'{site}: shared mutable backing or mutation changed swap Root snapshot')
         if not swap_cons:
             raise WitnessError(f'{site}: decision-swap invocation did not execute {spec["consumer_callable"]}')
         if capture_cons:

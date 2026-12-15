@@ -975,6 +975,8 @@ WIRE_ROUTE_ROWS = {
         'accumulator_params': ('diagnostics',),
         'counter_producer': 'gpu_engine.phase_d_live_worlds.from_b2',
         'counter_rules_kwarg': 'adapter',
+        'fresh_root_param': 'detached',
+        'root_proxy_fields': ('own', 'view'),
     },
 }
 
