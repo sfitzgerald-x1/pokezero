@@ -479,7 +479,7 @@ class AcquisitionAndCopiedSlotTests(unittest.TestCase):
         tb = TraceBuilder({'OURS': 'suicune', 'FOE': 'gardevoir'}, move='surf')
         tb.event('ability', mon=tb.actors['FOE'], from_='trace', to='pressure', ok=True)
         tb.events[-1]['from'] = tb.events[-1].pop('from_')
-        tb.line('|-ability|p2a: Gardevoir|Pressure|[from] ability: Trace|[of] p1a: Suicune')
+        tb.line('|-ability|p2a: Gardevoir|Pressure|Trace|[from] ability: Trace|[of] p1a: Suicune')
         tb.request()
         tb.run_and_pay('OURS', 'surf', foe_role='FOE', foe_ability='pressure', surcharge=1)
         tb.line('|faint|p1a: Suicune')
@@ -551,19 +551,24 @@ class SolarAndHyperBeamTests(unittest.TestCase):
         self.assertFalse(_reach('SOLARBEAM_CHARGE_PRESSURE', make(pay_turn2=True))['reached'])
 
     def test_solarbeam_sun_excludes_charge_turn(self):
-        def make(*, with_prepare=False):
+        def make(*, charge_only=False, req_before_fire=False):
             tb = TraceBuilder({'OURS': 'victreebel', 'FOE': 'groudon'}, move='solarbeam')
             tb.line('|-weather|SunnyDay|[from] ability: Drought|[of] p2a: Groudon')
             tb.request()
             tb.run_and_pay('OURS', 'solarbeam', foe_role='FOE', foe_ability='drought', surcharge=0)
-            if with_prepare:
-                tb.line('|-prepare|p1a: Victreebel|Solar Beam|p2a: Groudon')
+            tb.line('|-prepare|p1a: Victreebel|Solar Beam')
+            if req_before_fire:
+                tb.request({'active': [{'moves': [{'id': 'solarbeam', 'move': 'Solar Beam'}]}]})
+                tb.turn = 2
+            if not charge_only:
+                tb.line('|-anim|p1a: Victreebel|Solar Beam|p2a: Groudon')
             tb.line('|faint|p1a: Victreebel')
             tb.request({'forceSwitch': [True]}, tb.default_truth({'OURS': {'fainted': True, 'active': False}}))
             return tb
 
         self.assertTrue(_reach('SOLARBEAM_SUN_PLAIN', make())['reached'])
-        self.assertFalse(_reach('SOLARBEAM_SUN_PLAIN', make(with_prepare=True))['reached'])
+        self.assertFalse(_reach('SOLARBEAM_SUN_PLAIN', make(charge_only=True))['reached'])
+        self.assertFalse(_reach('SOLARBEAM_SUN_PLAIN', make(req_before_fire=True))['reached'])
 
     def test_hyperbeam_recharge_request_and_near_misses(self):
         def make(*, recharge_id='recharge', include_pp=False, pay_turn2=False):
@@ -680,6 +685,10 @@ class StruggleTests(unittest.TestCase):
                        tb.default_truth({'OURS': {'pp': pp_map}}))
             tb.turn, tb.step = 5, 4
             tb.event('run', mon=tb.actors['OURS'], move='struggle')
+            # Real Showdown calls deductPP('struggle') with slot=-1, paid=0 (no real slot touched).
+            tb.event('pay', mon=tb.actors['OURS'], move='struggle', amount=1, paid=0, slot=-1, base_slot=-1,
+                     pp_before=None, pp_after=None, base_before=None, base_after=None, copied=False,
+                     foe=tb.actors['FOE'], foe_ability='pressure', surcharge_of=[], nominal_extra=0)
             tb.line('|move|p1a: Venomoth|Struggle|p2a: Suicune')
             if real_pay_in_struggle:
                 tb.event('pay', mon=tb.actors['OURS'], move='psychic', amount=1, paid=1, slot=1, base_slot=1,
@@ -705,6 +714,9 @@ class StruggleTests(unittest.TestCase):
                        tb.default_truth({'OURS': {'pp': pp_map, 'current': cur}}))
             tb.turn, tb.step = 2, 1
             tb.event('run', mon=tb.actors['OURS'], move='struggle')
+            tb.event('pay', mon=tb.actors['OURS'], move='struggle', amount=1, paid=0, slot=-1, base_slot=-1,
+                     pp_before=None, pp_after=None, base_before=None, base_after=None, copied=False,
+                     foe=tb.actors['FOE'], foe_ability='torrent', surcharge_of=[], nominal_extra=0)
             tb.line('|move|p1a: Charizard|Struggle|p2a: Blastoise')
             if real_pay_in_struggle:
                 tb.event('pay', mon=tb.actors['OURS'], move='earthquake', amount=1, paid=1, slot=0, base_slot=0,
@@ -782,6 +794,8 @@ class ExtraNearMissAndReentryTests(unittest.TestCase):
         tb_sun.request()
         tb_sun.line('|switch|p2a: Suicune|')
         tb_sun.run_and_pay('OURS', 'solarbeam', foe_role='FOE2', foe_ability='pressure', surcharge=1)
+        tb_sun.line('|-prepare|p1a: Victreebel|Solar Beam')
+        tb_sun.line('|-anim|p1a: Victreebel|Solar Beam|p2a: Suicune')
         tb_sun.line('|faint|p1a: Victreebel')
         tb_sun.request({'forceSwitch': [True]}, tb_sun.default_truth({'OURS': {'fainted': True, 'active': False}}, foe_role='FOE2'))
         self.assertTrue(_reach('SOLARBEAM_SUN_PRESSURE', tb_sun)['reached'])

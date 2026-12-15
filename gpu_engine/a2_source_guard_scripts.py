@@ -1135,7 +1135,9 @@ def _b1_check_no_pay_window(items, positions, at, step, job, result, roles):
     for k, d in items[start:end]:
         if (k == 'event' and d.get('k') == 'pay' and _mon_is(d.get('mon'), roles, role)
                 and (want is None or d.get('move') == want)):
-            return f'unexpected payment in window [{start}:{end}]: move={d.get("move")!r} paid={d.get("paid")}'
+            # Ignore a zero-paid non-slot Struggle probe (slot=-1, base_slot=-1, paid=0); reject any positive or real-slot deduction.
+            if d.get('paid', 0) > 0 or d.get('slot', -1) >= 0 or d.get('base_slot', -1) >= 0:
+                return f'unexpected payment in window [{start}:{end}]: move={d.get("move")!r} paid={d.get("paid")} slot={d.get("slot")}'
     return None
 
 
@@ -1483,7 +1485,7 @@ add(Script('OWN_TRANSFORM_RECOPY_RESTORE', 'OWN_TRANSFORM_RECOPY_RESTORE',
 add(Script('TRACE_PRESSURE', 'TRACE_PRESSURE', {'OURS': HOLDER, 'FOE': 'gardevoir-1-variant-2'}, 'OURS', 'surf',
            lambda r: [_dying_turn(r)],
            lambda r: [ability('FOE', 'pressure'), check('b1_trace_ability', 'FOE', 'pressure'),
-                      line(r'^\|-ability\|{FOE}\|Pressure\|\[from\] ability: Trace\|\[of\] {OURS}$'),
+                      line(r'^\|-ability\|{FOE}\|Pressure\|Trace\|\[from\] ability: Trace\|\[of\] {OURS}$'),
                       run('OURS'), pay('OURS', ctx='pressure'),
                       _b1_pay('OURS', foe_ctx='pressure', surcharge=1, foe_role='FOE'),
                       NOREQ, faint('OURS'), req(), _b1_recon('OURS', fainted=True)],
@@ -1534,23 +1536,26 @@ _b1_both('SOLARBEAM_CHARGE_INTERRUPTED', {'OURS': SOLAR}, 'OURS', 'solarbeam', l
          lambda r: [run('OURS'), pay('OURS', ctx=r.script.ctx),
                     _b1_pay('OURS', foe_ctx=r.script.ctx, surcharge=1 if r.script.ctx == 'pressure' else 0, foe_role='FOE'),
                     line(r'^\|-prepare\|{OURS}\|Solar Beam'),
-                    NOREQ, faint('OURS'), req(), _b1_recon('OURS', fainted=True)],
+                    NOREQ, faint('OURS'), check('b1_no_line_since', -4, r'^\|-anim\|{OURS}\|Solar Beam\|'),
+                    req(), _b1_recon('OURS', fainted=True)],
          covers_pressure=('direct_charge', 'surcharge_pressure', 'locked_charge_request', 'noreq_window', 'reconstruction'),
          covers_plain=('direct_charge', 'surcharge_zero', 'locked_charge_request', 'noreq_window', 'reconstruction'))
 DROUGHT = 'groudon-2-variant-6'
 add(Script('SOLARBEAM_SUN_PLAIN', 'SOLARBEAM_SUN', {'OURS': SOLAR, 'FOE': DROUGHT}, 'OURS', 'solarbeam',
            lambda r: [_dying_turn(r)],
-           lambda r: [line(r'^\|-weather\|SunnyDay'), run('OURS'), pay('OURS', ctx='plain'),
+           lambda r: [line(r'^\|-weather\|SunnyDay'), run('OURS'), NOREQ, pay('OURS', ctx='plain'),
                       _b1_pay('OURS', foe_ctx='plain', surcharge=0, foe_role='FOE'),
-                      NOREQ, faint('OURS'), check('b1_no_line_since', -3, r'^\|-prepare\|{OURS}\|'),
+                      line(r'^\|-anim\|{OURS}\|Solar Beam\|'),
+                      faint('OURS'), check('b1_same_turn', 4),
                       req(), _b1_recon('OURS', fainted=True)],
            ctx='plain', covers=('direct_charge', 'surcharge_zero', 'sun_no_charge', 'noreq_window', 'reconstruction')))
 add(Script('SOLARBEAM_SUN_PRESSURE', 'SOLARBEAM_SUN', {'OURS': SOLAR, 'FOE': DROUGHT, 'FOE2': P_FOE}, 'OURS', 'solarbeam',
            lambda r: [_dying_turn(r, p2_choice='switch 2')],
            lambda r: [line(r'^\|-weather\|SunnyDay'), line(r'^\|switch\|{FOE2}\|'),
-                      run('OURS'), pay('OURS', ctx='pressure'),
+                      run('OURS'), NOREQ, pay('OURS', ctx='pressure'),
                       _b1_pay('OURS', foe_ctx='pressure', surcharge=1, foe_role='FOE2'),
-                      NOREQ, faint('OURS'), check('b1_no_line_since', -3, r'^\|-prepare\|{OURS}\|'),
+                      line(r'^\|-anim\|{OURS}\|Solar Beam\|'),
+                      faint('OURS'), check('b1_same_turn', 4),
                       req(), _b1_recon('OURS', fainted=True)],
            ctx='pressure', alts={'FOE2': PRESSURE_FOES},
            covers=('direct_charge', 'surcharge_pressure', 'sun_no_charge', 'noreq_window', 'reconstruction'),
