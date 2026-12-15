@@ -1,0 +1,38 @@
+{
+ "control": {
+  "inputs": {
+   "active": [
+    0,
+    0
+   ],
+   "holder": [
+    1,
+    0
+   ],
+   "hp": [
+    [
+     266,
+     1,
+     506,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     364,
+     0,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "provenance": {
+   "change": "holder hp 0",
+   "revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+   "tool": "derived from the December record of attract_switch_spikes_ko_source_returns (tools: record_part3.py)"
+  }
+ },
+ "field": "hazard_ko_source_cleanup"
+}

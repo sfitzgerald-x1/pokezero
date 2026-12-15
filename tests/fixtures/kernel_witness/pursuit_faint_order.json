@@ -1,861 +1,864 @@
 {
  "field": "pursuit_faint_order",
  "inputs": {
-  "case": {
-   "assignment": {
-    "pursuit_roll": 0
+  "args": [],
+  "kwargs": {
+   "case": {
+    "assignment": {
+     "pursuit_roll": 0
+    },
+    "case_id": "pursuit_roll=0"
    },
-   "case_id": "pursuit_roll=0"
-  },
-  "genders": [
-   [
-    -1,
-    -1,
-    -1,
-    -1,
-    -1,
-    -1
-   ],
-   [
-    -1,
-    -1,
-    -1,
-    -1,
-    -1,
-    -1
-   ]
-  ],
-  "pp_lengths": [
-   4,
-   4
-  ],
-  "probe": {
-   "axes": [
-    {
-     "field": "draws.1.5",
-     "name": "pursuit_roll",
-     "values": [
-      0
-     ]
-    }
-   ],
-   "expect": {
-    "exact": true
-   },
-   "format": "gen3customgame@@@sleepclausemod",
-   "move": "pin_n12_pursuit_dbond_lastmon_no_spikes",
-   "note": "N12 target 24c80eef: Pursuit+Destiny Bond KOs P2's last mon (Tyranitar) without Spikes while P1 switches to Blissey -> Blissey switches in before checkWin ends battle as P1 win (April ends with Gengar still active).",
-   "pin_cause": "pursuit_destiny_bond_win_check",
-   "require_fields": [
-    "item_knocked",
-    "destiny_bond"
-   ],
-   "schema": "pokezero.effect_probe.scenario.v1",
-   "script": [
+   "genders": [
     [
-     "move 1",
-     "move 2"
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1
     ],
     [
-     "switch 2",
-     "switch 2"
-    ],
-    [
-     "move 1",
-     "move 1"
-    ],
-    [
-     "switch 3",
-     "switch 3"
-    ],
-    [
-     "move 1",
-     "move 1"
-    ],
-    [
-     "switch 4",
-     "switch 4"
-    ],
-    [
-     "move 1",
-     "move 1"
-    ],
-    [
-     "switch 5",
-     "switch 5"
-    ],
-    [
-     "move 2",
-     "move 1"
-    ],
-    [
-     "",
-     "switch 6"
-    ],
-    [
-     "move 1",
-     "move 2"
-    ],
-    [
-     "switch 6",
-     "move 1"
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1
     ]
    ],
-   "seed": [
-    1,
-    2,
-    3,
+   "pp_lengths": [
+    4,
     4
    ],
-   "teams": [
+   "probe": {
+    "axes": [
+     {
+      "field": "draws.1.5",
+      "name": "pursuit_roll",
+      "values": [
+       0
+      ]
+     }
+    ],
+    "expect": {
+     "exact": true
+    },
+    "format": "gen3customgame@@@sleepclausemod",
+    "move": "pin_n12_pursuit_dbond_lastmon_no_spikes",
+    "note": "N12 target 24c80eef: Pursuit+Destiny Bond KOs P2's last mon (Tyranitar) without Spikes while P1 switches to Blissey -> Blissey switches in before checkWin ends battle as P1 win (April ends with Gengar still active).",
+    "pin_cause": "pursuit_destiny_bond_win_check",
+    "require_fields": [
+     "item_knocked",
+     "destiny_bond"
+    ],
+    "schema": "pokezero.effect_probe.scenario.v1",
+    "script": [
+     [
+      "move 1",
+      "move 2"
+     ],
+     [
+      "switch 2",
+      "switch 2"
+     ],
+     [
+      "move 1",
+      "move 1"
+     ],
+     [
+      "switch 3",
+      "switch 3"
+     ],
+     [
+      "move 1",
+      "move 1"
+     ],
+     [
+      "switch 4",
+      "switch 4"
+     ],
+     [
+      "move 1",
+      "move 1"
+     ],
+     [
+      "switch 5",
+      "switch 5"
+     ],
+     [
+      "move 2",
+      "move 1"
+     ],
+     [
+      "",
+      "switch 6"
+     ],
+     [
+      "move 1",
+      "move 2"
+     ],
+     [
+      "switch 6",
+      "move 1"
+     ]
+    ],
+    "seed": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "teams": [
+     [
+      {
+       "ability": "Soundproof",
+       "item": "",
+       "level": 85,
+       "moves": [
+        "explosion",
+        "splash",
+        "protect",
+        "thunderbolt"
+       ],
+       "species": "Electrode"
+      },
+      {
+       "ability": "Levitate",
+       "item": "",
+       "level": 85,
+       "moves": [
+        "explosion",
+        "splash",
+        "protect",
+        "sludgebomb"
+       ],
+       "species": "Weezing"
+      },
+      {
+       "ability": "Levitate",
+       "item": "",
+       "level": 85,
+       "moves": [
+        "explosion",
+        "splash",
+        "protect",
+        "earthquake"
+       ],
+       "species": "Claydol"
+      },
+      {
+       "ability": "Levitate",
+       "item": "",
+       "level": 85,
+       "moves": [
+        "explosion",
+        "splash",
+        "protect",
+        "rockslide"
+       ],
+       "species": "Solrock"
+      },
+      {
+       "ability": "Levitate",
+       "item": "",
+       "level": 55,
+       "moves": [
+        "destinybond",
+        "splash",
+        "protect",
+        "thunderbolt"
+       ],
+       "species": "Gengar"
+      },
+      {
+       "ability": "Serene Grace",
+       "item": "",
+       "level": 75,
+       "moves": [
+        "splash",
+        "softboiled",
+        "protect",
+        "seismictoss"
+       ],
+       "species": "Blissey"
+      }
+     ],
+     [
+      {
+       "ability": "Sturdy",
+       "item": "",
+       "level": 15,
+       "moves": [
+        "spikes",
+        "splash",
+        "explosion",
+        "toxic"
+       ],
+       "species": "Forretress"
+      },
+      {
+       "ability": "Shell Armor",
+       "item": "",
+       "level": 15,
+       "moves": [
+        "splash",
+        "explosion",
+        "spikes",
+        "protect"
+       ],
+       "species": "Cloyster"
+      },
+      {
+       "ability": "Levitate",
+       "item": "",
+       "level": 15,
+       "moves": [
+        "splash",
+        "explosion",
+        "protect",
+        "psychic"
+       ],
+       "species": "Lunatone"
+      },
+      {
+       "ability": "Chlorophyll",
+       "item": "",
+       "level": 15,
+       "moves": [
+        "splash",
+        "explosion",
+        "protect",
+        "psychic"
+       ],
+       "species": "Exeggutor"
+      },
+      {
+       "ability": "Sticky Hold",
+       "item": "",
+       "level": 15,
+       "moves": [
+        "explosion",
+        "splash",
+        "protect",
+        "sludgebomb"
+       ],
+       "species": "Muk"
+      },
+      {
+       "ability": "Sand Stream",
+       "item": "",
+       "level": 95,
+       "moves": [
+        "pursuit",
+        "splash",
+        "crunch",
+        "protect"
+       ],
+       "species": "Tyranitar"
+      }
+     ]
+    ]
+   },
+   "rows": [
     [
      {
-      "ability": "Soundproof",
-      "item": "",
+      "ability": 61,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 0,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
       "level": 85,
       "moves": [
-       "explosion",
-       "splash",
-       "protect",
-       "thunderbolt"
+       85,
+       308,
+       232,
+       341
       ],
-      "species": "Electrode"
+      "nature": 24,
+      "pp": [
+       8,
+       64,
+       16,
+       24
+      ],
+      "species": 92,
+      "stats": [
+       241,
+       134,
+       168,
+       185,
+       185,
+       287
+      ],
+      "types": [
+       13,
+       0
+      ]
      },
      {
-      "ability": "Levitate",
-      "item": "",
+      "ability": 29,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 0,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
       "level": 85,
       "moves": [
-       "explosion",
-       "splash",
-       "protect",
-       "sludgebomb"
+       85,
+       308,
+       232,
+       293
       ],
-      "species": "Weezing"
+      "nature": 24,
+      "pp": [
+       8,
+       64,
+       16,
+       16
+      ],
+      "species": 406,
+      "stats": [
+       249,
+       202,
+       253,
+       193,
+       168,
+       151
+      ],
+      "types": [
+       4,
+       0
+      ]
      },
      {
-      "ability": "Levitate",
-      "item": "",
+      "ability": 29,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 0,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
       "level": 85,
       "moves": [
-       "explosion",
-       "splash",
-       "protect",
-       "earthquake"
+       85,
+       308,
+       232,
+       78
       ],
-      "species": "Claydol"
+      "nature": 24,
+      "pp": [
+       8,
+       64,
+       16,
+       16
+      ],
+      "species": 53,
+      "stats": [
+       241,
+       168,
+       227,
+       168,
+       253,
+       176
+      ],
+      "types": [
+       5,
+       14
+      ]
      },
      {
-      "ability": "Levitate",
-      "item": "",
+      "ability": 29,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 0,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
       "level": 85,
       "moves": [
-       "explosion",
-       "splash",
-       "protect",
-       "rockslide"
+       85,
+       308,
+       232,
+       255
       ],
-      "species": "Solrock"
+      "nature": 24,
+      "pp": [
+       8,
+       64,
+       16,
+       16
+      ],
+      "species": 321,
+      "stats": [
+       258,
+       210,
+       193,
+       142,
+       159,
+       168
+      ],
+      "types": [
+       6,
+       14
+      ]
      },
      {
-      "ability": "Levitate",
-      "item": "",
+      "ability": 29,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 0,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
       "level": 55,
       "moves": [
-       "destinybond",
-       "splash",
-       "protect",
-       "thunderbolt"
+       60,
+       308,
+       232,
+       341
       ],
-      "species": "Gengar"
+      "nature": 24,
+      "pp": [
+       8,
+       64,
+       16,
+       24
+      ],
+      "species": 110,
+      "stats": [
+       159,
+       105,
+       99,
+       176,
+       116,
+       154
+      ],
+      "types": [
+       8,
+       4
+      ]
      },
      {
-      "ability": "Serene Grace",
-      "item": "",
+      "ability": 56,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 0,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
       "level": 75,
       "moves": [
-       "splash",
-       "softboiled",
-       "protect",
-       "seismictoss"
+       308,
+       299,
+       232,
+       271
       ],
-      "species": "Blissey"
+      "nature": 24,
+      "pp": [
+       64,
+       16,
+       16,
+       32
+      ],
+      "species": 30,
+      "stats": [
+       506,
+       59,
+       59,
+       156,
+       246,
+       126
+      ],
+      "types": [
+       1,
+       0
+      ]
      }
     ],
     [
      {
-      "ability": "Sturdy",
-      "item": "",
+      "ability": 66,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 0,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
       "level": 15,
       "moves": [
-       "spikes",
-       "splash",
-       "explosion",
-       "toxic"
+       305,
+       308,
+       85,
+       347
       ],
-      "species": "Forretress"
+      "nature": 24,
+      "pp": [
+       32,
+       64,
+       8,
+       16
+      ],
+      "species": 106,
+      "stats": [
+       55,
+       39,
+       54,
+       30,
+       30,
+       24
+      ],
+      "types": [
+       7,
+       9
+      ]
      },
      {
-      "ability": "Shell Armor",
-      "item": "",
+      "ability": 59,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 0,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
       "level": 15,
       "moves": [
-       "splash",
-       "explosion",
-       "spikes",
-       "protect"
+       308,
+       85,
+       305,
+       232
       ],
-      "species": "Cloyster"
+      "nature": 24,
+      "pp": [
+       64,
+       8,
+       32,
+       16
+      ],
+      "species": 57,
+      "stats": [
+       47,
+       41,
+       66,
+       38,
+       26,
+       33
+      ],
+      "types": [
+       11,
+       15
+      ]
      },
      {
-      "ability": "Levitate",
-      "item": "",
+      "ability": 29,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 0,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
       "level": 15,
       "moves": [
-       "splash",
-       "explosion",
-       "protect",
-       "psychic"
+       308,
+       85,
+       232,
+       234
       ],
-      "species": "Lunatone"
+      "nature": 24,
+      "pp": [
+       64,
+       8,
+       16,
+       16
+      ],
+      "species": 180,
+      "stats": [
+       53,
+       29,
+       32,
+       41,
+       38,
+       33
+      ],
+      "types": [
+       6,
+       14
+      ]
      },
      {
-      "ability": "Chlorophyll",
-      "item": "",
+      "ability": 5,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 0,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
       "level": 15,
       "moves": [
-       "splash",
-       "explosion",
-       "protect",
-       "psychic"
+       308,
+       85,
+       232,
+       234
       ],
-      "species": "Exeggutor"
+      "nature": 24,
+      "pp": [
+       64,
+       8,
+       16,
+       16
+      ],
+      "species": 97,
+      "stats": [
+       61,
+       41,
+       38,
+       50,
+       32,
+       29
+      ],
+      "types": [
+       12,
+       14
+      ]
      },
      {
-      "ability": "Sticky Hold",
-      "item": "",
+      "ability": 65,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 0,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
       "level": 15,
       "moves": [
-       "explosion",
-       "splash",
-       "protect",
-       "sludgebomb"
+       85,
+       308,
+       232,
+       293
       ],
-      "species": "Muk"
+      "nature": 24,
+      "pp": [
+       8,
+       64,
+       16,
+       16
+      ],
+      "species": 219,
+      "stats": [
+       64,
+       44,
+       35,
+       32,
+       42,
+       27
+      ],
+      "types": [
+       4,
+       0
+      ]
      },
      {
-      "ability": "Sand Stream",
-      "item": "",
+      "ability": 54,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 0,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
       "level": 95,
       "moves": [
-       "pursuit",
-       "splash",
-       "crunch",
-       "protect"
+       238,
+       308,
+       55,
+       232
       ],
-      "species": "Tyranitar"
+      "nature": 24,
+      "pp": [
+       32,
+       64,
+       24,
+       16
+      ],
+      "species": 357,
+      "stats": [
+       344,
+       309,
+       263,
+       234,
+       244,
+       170
+      ],
+      "types": [
+       6,
+       17
+      ]
      }
     ]
-   ]
-  },
-  "rows": [
-   [
-    {
-     "ability": 61,
-     "evs": [
-      85,
-      85,
-      85,
-      85,
-      85,
-      85
-     ],
-     "hidden_power_power": 70,
-     "hidden_power_type": 17,
-     "item": 0,
-     "ivs": [
-      31,
-      31,
-      31,
-      31,
-      31,
-      31
-     ],
-     "level": 85,
-     "moves": [
-      85,
-      308,
-      232,
-      341
-     ],
-     "nature": 24,
-     "pp": [
-      8,
-      64,
-      16,
-      24
-     ],
-     "species": 92,
-     "stats": [
-      241,
-      134,
-      168,
-      185,
-      185,
-      287
-     ],
-     "types": [
-      13,
-      0
-     ]
-    },
-    {
-     "ability": 29,
-     "evs": [
-      85,
-      85,
-      85,
-      85,
-      85,
-      85
-     ],
-     "hidden_power_power": 70,
-     "hidden_power_type": 17,
-     "item": 0,
-     "ivs": [
-      31,
-      31,
-      31,
-      31,
-      31,
-      31
-     ],
-     "level": 85,
-     "moves": [
-      85,
-      308,
-      232,
-      293
-     ],
-     "nature": 24,
-     "pp": [
-      8,
-      64,
-      16,
-      16
-     ],
-     "species": 406,
-     "stats": [
-      249,
-      202,
-      253,
-      193,
-      168,
-      151
-     ],
-     "types": [
-      4,
-      0
-     ]
-    },
-    {
-     "ability": 29,
-     "evs": [
-      85,
-      85,
-      85,
-      85,
-      85,
-      85
-     ],
-     "hidden_power_power": 70,
-     "hidden_power_type": 17,
-     "item": 0,
-     "ivs": [
-      31,
-      31,
-      31,
-      31,
-      31,
-      31
-     ],
-     "level": 85,
-     "moves": [
-      85,
-      308,
-      232,
-      78
-     ],
-     "nature": 24,
-     "pp": [
-      8,
-      64,
-      16,
-      16
-     ],
-     "species": 53,
-     "stats": [
-      241,
-      168,
-      227,
-      168,
-      253,
-      176
-     ],
-     "types": [
-      5,
-      14
-     ]
-    },
-    {
-     "ability": 29,
-     "evs": [
-      85,
-      85,
-      85,
-      85,
-      85,
-      85
-     ],
-     "hidden_power_power": 70,
-     "hidden_power_type": 17,
-     "item": 0,
-     "ivs": [
-      31,
-      31,
-      31,
-      31,
-      31,
-      31
-     ],
-     "level": 85,
-     "moves": [
-      85,
-      308,
-      232,
-      255
-     ],
-     "nature": 24,
-     "pp": [
-      8,
-      64,
-      16,
-      16
-     ],
-     "species": 321,
-     "stats": [
-      258,
-      210,
-      193,
-      142,
-      159,
-      168
-     ],
-     "types": [
-      6,
-      14
-     ]
-    },
-    {
-     "ability": 29,
-     "evs": [
-      85,
-      85,
-      85,
-      85,
-      85,
-      85
-     ],
-     "hidden_power_power": 70,
-     "hidden_power_type": 17,
-     "item": 0,
-     "ivs": [
-      31,
-      31,
-      31,
-      31,
-      31,
-      31
-     ],
-     "level": 55,
-     "moves": [
-      60,
-      308,
-      232,
-      341
-     ],
-     "nature": 24,
-     "pp": [
-      8,
-      64,
-      16,
-      24
-     ],
-     "species": 110,
-     "stats": [
-      159,
-      105,
-      99,
-      176,
-      116,
-      154
-     ],
-     "types": [
-      8,
-      4
-     ]
-    },
-    {
-     "ability": 56,
-     "evs": [
-      85,
-      85,
-      85,
-      85,
-      85,
-      85
-     ],
-     "hidden_power_power": 70,
-     "hidden_power_type": 17,
-     "item": 0,
-     "ivs": [
-      31,
-      31,
-      31,
-      31,
-      31,
-      31
-     ],
-     "level": 75,
-     "moves": [
-      308,
-      299,
-      232,
-      271
-     ],
-     "nature": 24,
-     "pp": [
-      64,
-      16,
-      16,
-      32
-     ],
-     "species": 30,
-     "stats": [
-      506,
-      59,
-      59,
-      156,
-      246,
-      126
-     ],
-     "types": [
-      1,
-      0
-     ]
-    }
    ],
-   [
-    {
-     "ability": 66,
-     "evs": [
-      85,
-      85,
-      85,
-      85,
-      85,
-      85
-     ],
-     "hidden_power_power": 70,
-     "hidden_power_type": 17,
-     "item": 0,
-     "ivs": [
-      31,
-      31,
-      31,
-      31,
-      31,
-      31
-     ],
-     "level": 15,
-     "moves": [
-      305,
-      308,
-      85,
-      347
-     ],
-     "nature": 24,
-     "pp": [
-      32,
-      64,
-      8,
-      16
-     ],
-     "species": 106,
-     "stats": [
-      55,
-      39,
-      54,
-      30,
-      30,
-      24
-     ],
-     "types": [
-      7,
-      9
-     ]
-    },
-    {
-     "ability": 59,
-     "evs": [
-      85,
-      85,
-      85,
-      85,
-      85,
-      85
-     ],
-     "hidden_power_power": 70,
-     "hidden_power_type": 17,
-     "item": 0,
-     "ivs": [
-      31,
-      31,
-      31,
-      31,
-      31,
-      31
-     ],
-     "level": 15,
-     "moves": [
-      308,
-      85,
-      305,
-      232
-     ],
-     "nature": 24,
-     "pp": [
-      64,
-      8,
-      32,
-      16
-     ],
-     "species": 57,
-     "stats": [
-      47,
-      41,
-      66,
-      38,
-      26,
-      33
-     ],
-     "types": [
-      11,
-      15
-     ]
-    },
-    {
-     "ability": 29,
-     "evs": [
-      85,
-      85,
-      85,
-      85,
-      85,
-      85
-     ],
-     "hidden_power_power": 70,
-     "hidden_power_type": 17,
-     "item": 0,
-     "ivs": [
-      31,
-      31,
-      31,
-      31,
-      31,
-      31
-     ],
-     "level": 15,
-     "moves": [
-      308,
-      85,
-      232,
-      234
-     ],
-     "nature": 24,
-     "pp": [
-      64,
-      8,
-      16,
-      16
-     ],
-     "species": 180,
-     "stats": [
-      53,
-      29,
-      32,
-      41,
-      38,
-      33
-     ],
-     "types": [
-      6,
-      14
-     ]
-    },
-    {
-     "ability": 5,
-     "evs": [
-      85,
-      85,
-      85,
-      85,
-      85,
-      85
-     ],
-     "hidden_power_power": 70,
-     "hidden_power_type": 17,
-     "item": 0,
-     "ivs": [
-      31,
-      31,
-      31,
-      31,
-      31,
-      31
-     ],
-     "level": 15,
-     "moves": [
-      308,
-      85,
-      232,
-      234
-     ],
-     "nature": 24,
-     "pp": [
-      64,
-      8,
-      16,
-      16
-     ],
-     "species": 97,
-     "stats": [
-      61,
-      41,
-      38,
-      50,
-      32,
-      29
-     ],
-     "types": [
-      12,
-      14
-     ]
-    },
-    {
-     "ability": 65,
-     "evs": [
-      85,
-      85,
-      85,
-      85,
-      85,
-      85
-     ],
-     "hidden_power_power": 70,
-     "hidden_power_type": 17,
-     "item": 0,
-     "ivs": [
-      31,
-      31,
-      31,
-      31,
-      31,
-      31
-     ],
-     "level": 15,
-     "moves": [
-      85,
-      308,
-      232,
-      293
-     ],
-     "nature": 24,
-     "pp": [
-      8,
-      64,
-      16,
-      16
-     ],
-     "species": 219,
-     "stats": [
-      64,
-      44,
-      35,
-      32,
-      42,
-      27
-     ],
-     "types": [
-      4,
-      0
-     ]
-    },
-    {
-     "ability": 54,
-     "evs": [
-      85,
-      85,
-      85,
-      85,
-      85,
-      85
-     ],
-     "hidden_power_power": 70,
-     "hidden_power_type": 17,
-     "item": 0,
-     "ivs": [
-      31,
-      31,
-      31,
-      31,
-      31,
-      31
-     ],
-     "level": 95,
-     "moves": [
-      238,
-      308,
-      55,
-      232
-     ],
-     "nature": 24,
-     "pp": [
-      32,
-      64,
-      24,
-      16
-     ],
-     "species": 357,
-     "stats": [
-      344,
-      309,
-      263,
-      234,
-      244,
-      170
-     ],
-     "types": [
-      6,
-      17
-     ]
-    }
-   ]
-  ],
-  "vocabulary_sha256": "0dae8ed8cbd6c1f25bf27b4a152f23fc6ab6db90e1e120f06833d97cbe78dffc"
+   "vocabulary_sha256": "0dae8ed8cbd6c1f25bf27b4a152f23fc6ab6db90e1e120f06833d97cbe78dffc"
+  }
  },
  "log": [
-  "|t:|1797295510",
+  "|t:|1797298324",
   "|gametype|singles",
   "|player|p1|p1||",
   "|player|p2|p2||",
@@ -865,7 +868,7 @@
   "|rule|Sleep Clause Mod: Limit one foe put to sleep",
   "|raw|<div class=\"infobox\"><details class=\"readmore\" open><summary><strong>1 custom rule:</strong></summary> sleepclausemod</details></div>",
   "|",
-  "|t:|1797295510",
+  "|t:|1797298324",
   "|teamsize|p1|6",
   "|teamsize|p2|6",
   "|start",
@@ -877,7 +880,7 @@
   "|switch|p2a: Forretress|Forretress, L15, F|55/55",
   "|turn|1",
   "|",
-  "|t:|1797295512",
+  "|t:|1797298326",
   "|move|p1a: Electrode|Explosion|p2a: Forretress",
   "|-resisted|p2a: Forretress",
   "|split|p2",
@@ -886,7 +889,7 @@
   "|faint|p1a: Electrode",
   "|faint|p2a: Forretress",
   "|",
-  "|t:|1797295568",
+  "|t:|1797298380",
   "|split|p1",
   "|switch|p1a: Weezing|Weezing, L85, M|249/249",
   "|switch|p1a: Weezing|Weezing, L85, M|249/249",
@@ -897,7 +900,7 @@
   "|upkeep",
   "|turn|2",
   "|",
-  "|t:|1797295568",
+  "|t:|1797298380",
   "|move|p1a: Weezing|Explosion|p2a: Cloyster",
   "|split|p2",
   "|-damage|p2a: Cloyster|0 fnt",
@@ -905,7 +908,7 @@
   "|faint|p1a: Weezing",
   "|faint|p2a: Cloyster",
   "|",
-  "|t:|1797295568",
+  "|t:|1797298381",
   "|split|p1",
   "|switch|p1a: Claydol|Claydol, L85|241/241",
   "|switch|p1a: Claydol|Claydol, L85|241/241",
@@ -916,7 +919,7 @@
   "|upkeep",
   "|turn|3",
   "|",
-  "|t:|1797295568",
+  "|t:|1797298381",
   "|move|p1a: Claydol|Explosion|p2a: Lunatone",
   "|-resisted|p2a: Lunatone",
   "|split|p2",
@@ -925,7 +928,7 @@
   "|faint|p1a: Claydol",
   "|faint|p2a: Lunatone",
   "|",
-  "|t:|1797295568",
+  "|t:|1797298381",
   "|split|p1",
   "|switch|p1a: Solrock|Solrock, L85|258/258",
   "|switch|p1a: Solrock|Solrock, L85|258/258",
@@ -936,7 +939,7 @@
   "|upkeep",
   "|turn|4",
   "|",
-  "|t:|1797295568",
+  "|t:|1797298381",
   "|move|p1a: Solrock|Explosion|p2a: Exeggutor",
   "|split|p2",
   "|-damage|p2a: Exeggutor|0 fnt",
@@ -944,7 +947,7 @@
   "|faint|p1a: Solrock",
   "|faint|p2a: Exeggutor",
   "|",
-  "|t:|1797295568",
+  "|t:|1797298381",
   "|split|p1",
   "|switch|p1a: Gengar|Gengar, L55, F|159/159",
   "|switch|p1a: Gengar|Gengar, L55, F|159/159",
@@ -955,14 +958,14 @@
   "|upkeep",
   "|turn|5",
   "|",
-  "|t:|1797295568",
+  "|t:|1797298381",
   "|move|p1a: Gengar|Splash|p1a: Gengar",
   "|-nothing",
   "|move|p2a: Muk|Explosion|p1a: Gengar",
   "|-immune|p1a: Gengar",
   "|faint|p2a: Muk",
   "|",
-  "|t:|1797295568",
+  "|t:|1797298381",
   "|split|p2",
   "|switch|p2a: Tyranitar|Tyranitar, L95, F|344/344",
   "|switch|p2a: Tyranitar|Tyranitar, L95, F|344/344",
@@ -977,7 +980,7 @@
   "|upkeep",
   "|turn|6",
   "|",
-  "|t:|1797295568",
+  "|t:|1797298381",
   "|move|p2a: Tyranitar|Splash|p2a: Tyranitar",
   "|-nothing",
   "|move|p1a: Gengar|Destiny Bond|p1a: Gengar",
@@ -992,7 +995,7 @@
   "|upkeep",
   "|turn|7",
   "|",
-  "|t:|1797295568",
+  "|t:|1797298381",
   "|debug|before turn callback: pursuit",
   "|debug|Pursuit start",
   "|-activate|p1a: Gengar|move: Pursuit",
@@ -1190,6 +1193,344 @@
     ]
    ]
   ],
+  "trajectory_hp_boosts": [
+   [
+    [
+     0,
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     null
+    ],
+    [
+     0,
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     null
+    ]
+   ],
+   [
+    [
+     249,
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     ""
+    ],
+    [
+     47,
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     ""
+    ]
+   ],
+   [
+    [
+     0,
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     null
+    ],
+    [
+     0,
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     null
+    ]
+   ],
+   [
+    [
+     241,
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     ""
+    ],
+    [
+     53,
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     ""
+    ]
+   ],
+   [
+    [
+     0,
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     null
+    ],
+    [
+     0,
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     null
+    ]
+   ],
+   [
+    [
+     258,
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     ""
+    ],
+    [
+     61,
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     ""
+    ]
+   ],
+   [
+    [
+     0,
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     null
+    ],
+    [
+     0,
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     null
+    ]
+   ],
+   [
+    [
+     159,
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     ""
+    ],
+    [
+     64,
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     ""
+    ]
+   ],
+   [
+    [
+     159,
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     ""
+    ],
+    [
+     0,
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     null
+    ]
+   ],
+   [
+    [
+     150,
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     ""
+    ],
+    [
+     344,
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     ""
+    ]
+   ],
+   [
+    [
+     141,
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     ""
+    ],
+    [
+     344,
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     ""
+    ]
+   ],
+   [
+    [
+     506,
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     ""
+    ],
+    [
+     0,
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     null
+    ]
+   ]
+  ],
   "trajectory_p1_pp": [
    [
     7,
@@ -1273,12 +1614,12 @@
    "case_id": "pursuit_roll=0"
   },
   "probe_status_at_recording": "EXACT",
-  "recorded_against": "verified December simulator checkout",
-  "simulator_commit": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+  "revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+  "role": "witness",
   "source_probe": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.json",
-  "source_probe_sha256": "05c7f65abd944d6a45e146fae55a7ee123f4b5ddcfe6ed989f5568cbfc797dce"
+  "source_probe_sha256": "05c7f65abd944d6a45e146fae55a7ee123f4b5ddcfe6ed989f5568cbfc797dce",
+  "tool": "gpu_engine.effect_probe.run_scenario against the verified simulator checkout (tools: record_part3.py)"
  },
  "revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
- "schema": "pokezero.kernel_witness.scenario.v1",
  "value": "bench_entry_first"
 }

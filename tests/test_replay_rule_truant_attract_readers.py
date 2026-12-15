@@ -609,157 +609,89 @@ class InfatuationSourceTests(unittest.TestCase):
             self.assertNotIn('hazard_ko_source_cleanup', source, path)
 
 
-@functools.lru_cache(maxsize=None)
-def runs_at(checkout):
-    """{scenario name: run} from the witness driver at this checkout (whatever its revision)."""
-    out = subprocess.run(['node', str(WITNESS), str(checkout), str(SCENARIOS)], capture_output=True, text=True,
-                         check=True, timeout=600)
-    return {run['name']: run for run in json.loads(out.stdout)['scenarios']}
+# ---- hazard_ko_source_cleanup: the two registered revision-invariant sites (data; tests/replay_rule_witness.py runs them)
+
+INVARIANCE = 'attract_sites.invariance.json'
+INVARIANCE_SHA256 = '172c1664e85deb90fa810ee0416659a607b250b9c0b19485a58d433d65cd9c3d'
+CONTROL_OTHER_ACTIVE = 'attract_sites.control.other_active.json'
+CONTROL_OTHER_ACTIVE_SHA256 = '15f250368b1cd073270003660d272823426e979e988a7f4dd2e1f0c9dc16260a'
+CONTROL_HOLDER_FAINTED = 'attract_sites.control.holder_fainted.json'
+CONTROL_HOLDER_FAINTED_SHA256 = '05d425af1e3fe4024b8ad0aae0690132e596bf20398005ed8f6bcbd9bb202752'
 
 
-DISCRIMINATING = 'attract_switch_spikes_ko_source_returns'   # Skarmory infatuated by Clefable, which later returns
-HOLDER, SOURCE = (1, 0), (0, 0)                             # (side, original slot): Skarmory and Clefable
-
-
-def _raw_attract(run):
-    """The simulator's own record over the whole run: every infatuation and its recorded source, per boundary."""
-    return tuple(tuple((s, k, tuple(m['attract_source'])) for s in (0, 1)
-                       for k, m in enumerate(b['sides'][s]['mons']) if m['attract_source'] is not None)
-                 for b in run['boundaries'])
-
-
-def _infatuated_boundary(run):
-    """The first boundary where the holder is infatuated by the opposing active: the public bag shows the bit there."""
-    for b in run['boundaries']:
-        if tuple(b['sides'][HOLDER[0]]['mons'][HOLDER[1]]['attract_source'] or ()) == SOURCE:
-            return b
-    raise AssertionError('the discriminating scenario never infatuates the holder')
-
-
-def _bag_state(boundary, *, source_hp=None):
-    """The engine state a world builder writes from that boundary's public bag: actives, hp, and the ATTRACT bit."""
+def bag_state(active, hp, holder):
+    """The engine state a world builder writes from a recorded boundary's public bag: the actives, hp, and the ATTRACT
+    bit on the infatuated holder."""
     import jax.numpy as jnp
     from gpu_engine.state import ATTRACT
     from tests.test_gpu_engine_device_public_hooks import state
     s = state(1)
-    act = [int(boundary['sides'][side]['active']) for side in (0, 1)]
-    hp = [[int(m['hp']) for m in boundary['sides'][side]['mons']] + [0] * (6 - len(boundary['sides'][side]['mons']))
-          for side in (0, 1)]
-    if source_hp is not None:
-        hp[SOURCE[0]][SOURCE[1]] = source_hp
     hp = jnp.asarray([hp], jnp.int32)
-    volatile = jnp.zeros((1, 2, 6), jnp.uint32).at[0, HOLDER[0], HOLDER[1]].set(jnp.uint32(ATTRACT))
-    return s._replace(active=jnp.asarray([act], jnp.int32), hp=hp, max_hp=jnp.maximum(hp, 1), volatile=volatile)
+    volatile = jnp.zeros((1, 2, 6), jnp.uint32).at[0, holder[0], holder[1]].set(jnp.uint32(ATTRACT))
+    return s._replace(active=jnp.asarray([active], jnp.int32), hp=hp, max_hp=jnp.maximum(hp, 1), volatile=volatile)
 
 
-def _record(checkout):
-    run = runs_at(checkout)[DISCRIMINATING]
-    return _raw_attract(run), _infatuated_boundary(run)
+def build_protocol_world_binding(inputs):
+    """(recorded boundary) -> the arguments of phase_d_protocol_world.bind_attract_sources."""
+    return dict(args=[bag_state(inputs['active'], inputs['hp'], inputs['holder'])])
 
 
-def _no_source():
-    return [[-1] * 6 for _ in range(2)]
+def view_attract_sources(state):
+    """The part bind_attract_sources decides: every slot's recorded infatuation source."""
+    import numpy as np
+    return np.asarray(state.attract_source).tolist()
+
+
+def build_device_attract_bag(inputs):
+    """(recorded boundary) -> the arguments of engine_device_public_hooks.derived_volatiles: a fresh carry, the state,
+    every lane in use."""
+    import jax.numpy as jnp
+    from gpu_engine import engine_device_public_hooks as hooks
+    from tests.test_gpu_engine_device_public_hooks import tables
+    s = bag_state(inputs['active'], inputs['hp'], inputs['holder'])
+    return dict(args=[hooks.initialize(s, tables()), s, jnp.ones(1, bool)])
+
+
+def view_attract_bag(carry):
+    """The part derived_volatiles decides here: the public attract bit of every slot."""
+    import numpy as np
+    from gpu_engine import engine_device_public_hooks as hooks
+    return np.asarray(carry.trackers.public_volatiles)[0, :, :, hooks.VOLATILE_NAMES.index('attract')].tolist()
+
+
+PROTOCOL_SITE, DEVICE_SITE = 'gpu_engine/phase_d_protocol_world.py', 'gpu_engine/engine_device_public_hooks.py'
+W.register_builder(PROTOCOL_SITE, 'part3.attract.protocol_world_binding', build_protocol_world_binding)
+W.register_view(PROTOCOL_SITE, 'part3.attract.sources', view_attract_sources)
+W.register_builder(DEVICE_SITE, 'part3.attract.device_bag', build_device_attract_bag)
+W.register_view(DEVICE_SITE, 'part3.attract.bag', view_attract_bag)
+
+_NONE = [-1] * 6
 
 
 class RevisionInvarianceTests(unittest.TestCase):
-    """hazard_ko_source_cleanup's two registered revision-invariant sites, on a case where the simulators differ: at
-    April the infatuation ends at the Update after Clefable's switch; at December it survives Shedinja's Spikes
-    knock-out into the following turns (the raw records differ). Each site reads the same public bag at both
-    checkouts and gives the same output, which equals the independently expected one; a genuine change of input
-    (the source fainted, or the holder fainted) changes it."""
+    """On a case where the simulators differ (at April the infatuation ends at the Update after Clefable's switch; at
+    December it survives Shedinja's Spikes knock-out), each site reads the same public bag at both revisions and gives
+    the same output: Skarmory's source is Clefable (slot 0); the bag shows the bit on Skarmory only. Positive controls:
+    another living opposing active binds that slot; a fainted holder shows no bit."""
 
-    @W.revision_invariant_witness('gpu_engine/phase_d_protocol_world.py', 'gpu_engine.attract_world_source.bind_state')
+    @W.revision_invariant_witness(PROTOCOL_SITE, callable='gpu_engine.phase_d_protocol_world.bind_attract_sources',
+                                  scenario=INVARIANCE, sha256=INVARIANCE_SHA256,
+                                  build='part3.attract.protocol_world_binding', view='part3.attract.sources',
+                                  expected=[[_NONE, [0] + [-1] * 5]],
+                                  control=CONTROL_OTHER_ACTIVE, control_sha256=CONTROL_OTHER_ACTIVE_SHA256,
+                                  control_expected=[[_NONE, [2] + [-1] * 5]])
     def test_protocol_world_binding_is_identical_at_both_revisions(self):
-        import numpy as np
-        from gpu_engine import attract_world_source
+        pass
 
-        def call(fn, state):
-            try:
-                return fn(state)
-            except ValueError as error:      # the site refuses by name
-                return str(error)
-
-        def record(revision, checkout):
-            raw, boundary = _record(checkout)
-            return raw, _bag_state(boundary)
-
-        expected = _no_source(); expected[HOLDER[0]][HOLDER[1]] = SOURCE[1]   # Skarmory's source: Clefable, slot 0
-        _, boundary = _record(simulator_checkouts_any())
-        return W.RevisionInvariantCase(
-            function=attract_world_source.bind_state, record=record, expected=[expected],
-            control_input=_bag_state(boundary, source_hp=0),
-            control_expected=attract_world_source.AMBIGUOUS,
-            call=call, view=lambda out: out if isinstance(out, str) else np.asarray(out.attract_source).tolist())
-
-    @W.revision_invariant_witness('gpu_engine/engine_device_public_hooks.py',
-                                  'gpu_engine.engine_device_public_hooks.derived_volatiles')
+    @W.revision_invariant_witness(DEVICE_SITE, callable='gpu_engine.engine_device_public_hooks.derived_volatiles',
+                                  scenario=INVARIANCE, sha256=INVARIANCE_SHA256,
+                                  build='part3.attract.device_bag', view='part3.attract.bag',
+                                  expected=[[False] * 6, [True] + [False] * 5],
+                                  control=CONTROL_HOLDER_FAINTED, control_sha256=CONTROL_HOLDER_FAINTED_SHA256,
+                                  control_expected=[[False] * 6, [False] * 6])
     def test_device_public_attract_bag_is_identical_at_both_revisions(self):
-        import jax.numpy as jnp
-        import numpy as np
-        from gpu_engine import engine_device_public_hooks as hooks
-        from tests.test_gpu_engine_device_public_hooks import tables
-        column = hooks.VOLATILE_NAMES.index('attract')
+        pass
 
-        def site_input(state):
-            return hooks.initialize(state, tables()), state, jnp.ones(1, bool)
-
-        def record(revision, checkout):
-            raw, boundary = _record(checkout)
-            return raw, site_input(_bag_state(boundary))
-
-        expected = [[False] * 6, [False] * 6]; expected[HOLDER[0]][HOLDER[1]] = True
-        _, boundary = _record(simulator_checkouts_any())
-        holder_fainted = _bag_state(boundary)
-        holder_fainted = holder_fainted._replace(hp=holder_fainted.hp.at[0, HOLDER[0], HOLDER[1]].set(0))
-        return W.RevisionInvariantCase(
-            function=hooks.derived_volatiles, record=record, expected=expected,
-            control_input=site_input(holder_fainted), control_expected=[[False] * 6, [False] * 6],
-            call=lambda fn, x: fn(*x),
-            view=lambda c: np.asarray(c.trackers.public_volatiles)[0, :, :, column].tolist())
-
-
-def simulator_checkouts_any():
-    """One described checkout (the controls are built from the same boundary, which both simulators record alike)."""
-    return next(iter(W.simulator_checkouts().values()))
-
-
-
-class TruantWireFoldTests(unittest.TestCase):
-    """truant_state at the protocol world: it has no Truant rule of its own. Its Truant phase is engine_world's
-    decision (_truant_volatile_decision, which reads the registry), folded into the world's state by map_spec, which
-    the protocol world calls by name. With the phase unknown, the April record keeps the legacy proxy (a holder that
-    loafs) and the December record refuses (truant_phase_unknown); the fold writes the clock and the volatile together
-    for the first and never runs for the second."""
-
-    @W.wire_fold_witness('gpu_engine/phase_d_protocol_world.py', 'gpu_engine.v5_hypothetical_state.map_spec',
-                         'src/pokezero/engine_world.py', 'pokezero.engine_world._truant_volatile_decision', 'truant_state')
-    def test_protocol_world_folds_engine_worlds_truant_decision(self):
-        from dataclasses import replace
-        import numpy as np
-        from pokezero import engine_world
-        from gpu_engine import v5_hypothetical_state as mapping
-        from gpu_engine.state import TRUANT
-        from tests.test_gpu_engine_v5_public_world import TypedMappingTests
-        spec, metadata = TypedMappingTests().fixture()
-        args = dict(metadata=metadata, seed=7, turn=2, active_turns=(1, 1), happiness=((255,), (255,)))
-
-        def decide(up, record):
-            try:
-                return up({'truantPhase': None}, True, holder=True, replay_rules=record, slot='p1')
-            except engine_world.EngineWorldUnsupported as refused:
-                return refused.reason
-
-        def fold(site, decision, fixed):
-            if isinstance(decision, str):
-                return decision                       # the world refuses; the fold never runs
-            held = replace(fixed, side_one=replace(fixed.side_one, volatile_statuses=('truant',) if decision else ()))
-            state = site(held, **args).state
-            return (bool(np.asarray(state.truant_loaf)[0, 0, 0]), bool(int(np.asarray(state.volatile)[0, 0, 0]) & TRUANT))
-
-        return W.WireFoldCase(
-            site_function=mapping.map_spec, upstream_function=engine_world._truant_volatile_decision,
-            decide=decide, fold=fold, fixed=spec,
-            expected={APRIL: (True, True), DECEMBER: 'truant_phase_unknown'})
 
 if __name__ == '__main__':
     unittest.main()
