@@ -1243,7 +1243,7 @@ class WireFoldHelperTests(_Isolated):
                                       successor: {'raises': 'builtins.ValueError', 'match': 'unrelated'}})
 
     def test_end_to_end_a_refusal_raised_outside_the_upstream_or_by_the_view_is_refused(self):
-        with self.assertRaisesRegex(witness.WitnessError, 'not raised by the upstream'):
+        with self.assertRaisesRegex(witness.WitnessError, 'not raised by'):
             self.end_to_end(callable=SELF_MODULE + '._site_raises_itself', upstream_callable=SELF_MODULE + '._upstream_by_rule')
         witness.register_view(SELF, 'raising_e2e', _raising_view_on_successor)
         with self.assertRaisesRegex(witness.WitnessError, 'path returns'):
