@@ -234,7 +234,7 @@ class FactoryTests(unittest.TestCase):
         from pokezero.recorded_encoder_runner import JaxRecordedAdapter
         from test_gpu_engine_v4_encoder import V4EncoderTests
         V4EncoderTests.setUpClass(); fixture = V4EncoderTests()
-        catalog = replace(fixture.catalog)
+        catalog = fixture.catalog               # the compiled catalog itself: a copy is not an admitted catalog
         with jax.default_matmul_precision('highest'), jax.enable_x64(False):
             holder = CompiledEncoderFunctions(catalog)
             adapter = JaxRecordedAdapter(catalog, owner_side=0, compiled_functions=holder)
