@@ -155,9 +155,8 @@ class FaintReplacementTests(unittest.TestCase):
                     self.assertEqual(int(out.hp[0,side,1]),first['partyHp'][side][1])
                     self.assertEqual(int(out.hp[0,1-side,1]),first['partyHp'][1-side][1],
                         'other callback/residual must remain cancelled')
-                    if hasattr(out,'queued_switch_target'):
-                        self.assertEqual(out.queued_switch_target[0].tolist(),exp_qst)
-                        self.assertEqual(out.queued_run_switch[0].tolist(),exp_qrs)
+                    self.assertEqual(out.queued_switch_target[0].tolist(),exp_qst)
+                    self.assertEqual(out.queued_run_switch[0].tolist(),exp_qrs)
                     for name in ('residual_draws','phazing_draws','secondary_draws','sleep_talk_draws','keys'):
                         self.assertTrue(bool(self.j.array_equal(getattr(out,name),getattr(s,name))),name)
                     actions=[3,3];actions[side]=5
@@ -177,9 +176,8 @@ class FaintReplacementTests(unittest.TestCase):
                     self.assertEqual(int(final.hp[0,side,2]),after['partyHp'][side][2])
                     self.assertEqual(int(final.hp[0,1-side,1]),after['partyHp'][1-side][1])
                     self.assertFalse(bool(final.pending_residual[0]))
-                    if hasattr(final,'queued_switch_target'):
-                        self.assertEqual(final.queued_switch_target[0].tolist(),after_qst)
-                        self.assertEqual(final.queued_run_switch[0].tolist(),after_qrs)
+                    self.assertEqual(final.queued_switch_target[0].tolist(),after_qst)
+                    self.assertEqual(final.queued_run_switch[0].tolist(),after_qrs)
 
     def test_joint_terminal_hazard_ko_stops_callbacks_and_residuals_both_seats(self):
         from gpu_engine import conditioned_future as cf,request_law
@@ -204,9 +202,8 @@ class FaintReplacementTests(unittest.TestCase):
                         # Documented terminal clearing (gpu_engine/transition.py:3112-3113): when done=True,
                         # the engine clears queued_switch_target=[-1,-1] and queued_run_switch=[False,False],
                         # whereas Showdown stops executing and leaves dead unexecuted items in battle.queue.list.
-                        if hasattr(out,'queued_switch_target'):
-                            self.assertEqual(out.queued_switch_target[0].tolist(),[-1,-1])
-                            self.assertEqual(out.queued_run_switch[0].tolist(),[False,False])
+                        self.assertEqual(out.queued_switch_target[0].tolist(),[-1,-1])
+                        self.assertEqual(out.queued_run_switch[0].tolist(),[False,False])
                         if queued:
                             self.assertIsInstance(
                                 cf.suspended_input_from_jax(out,0,self.meta,certificate=cert,module=self.engine),
@@ -255,9 +252,8 @@ class FaintReplacementTests(unittest.TestCase):
                     self.assertEqual(int(out.hp[0,side,1]),first['partyHp'][side][1])
                     self.assertEqual(int(out.hp[0,1-side,1]),first['partyHp'][1-side][1])
                     self.assertTrue(bool(out.pending_residual[0]))
-                    if hasattr(out,'queued_switch_target'):
-                        self.assertEqual(out.queued_switch_target[0].tolist(),exp_qst)
-                        self.assertEqual(out.queued_run_switch[0].tolist(),exp_qrs)
+                    self.assertEqual(out.queued_switch_target[0].tolist(),exp_qst)
+                    self.assertEqual(out.queued_run_switch[0].tolist(),exp_qrs)
                     actions=[3,3];actions[side]=5
                     if queued:
                         self._assert_queued_continuation_refused(out,cert,actions)
@@ -270,9 +266,8 @@ class FaintReplacementTests(unittest.TestCase):
                     self.assertEqual(int(final.hp[0,side,2]),after['partyHp'][side][2])
                     self.assertEqual(int(final.hp[0,1-side,1]),after['partyHp'][1-side][1])
                     self.assertFalse(bool(final.pending_residual[0]))
-                    if hasattr(final,'queued_switch_target'):
-                        self.assertEqual(final.queued_switch_target[0].tolist(),after_qst)
-                        self.assertEqual(final.queued_run_switch[0].tolist(),after_qrs)
+                    self.assertEqual(final.queued_switch_target[0].tolist(),after_qst)
+                    self.assertEqual(final.queued_run_switch[0].tolist(),after_qrs)
 
     def test_raw_joint_binding_rejects_boolean_indices_and_ties(self):
         from gpu_engine import conditioned_future as cf
