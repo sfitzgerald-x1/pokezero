@@ -889,6 +889,174 @@ RAISING_WIRE_ROWS = (
     ('truant_state', 'gpu_engine/phase_d_protocol_world.py'),
 )
 
+# Wire-fold rows allowed to use the non-raising production-route mode: a closed, reviewed inventory pinning the
+# production fold/encode/consumer callables, reserved handoff slot, parameter roles ('binding', 'static', 'dynamic'),
+# decision leaves, nested binding paths, optional April-absent paths and site-specific consequence key.
+WIRE_ROUTE_ROWS = {
+    ('knocked_off_item', 'gpu_engine/public_belief_features.py'): {
+        'mode': 'pair',
+        'fold_callable': 'gpu_engine.v4_encoder.fold_chunk',
+        'encode_callable': 'gpu_engine.v4_encoder.encode',
+        'consumer_callable': 'gpu_engine.public_belief_features.project_opponent',
+        'state_slot': 'state',
+        'fold_returns_error': True,
+        'consequence_key': 'known_item',
+        'fold_roles': {'state': 'dynamic', 'chunk': 'dynamic', 'catalog': 'binding'},
+        'encode_roles': {
+            'state': 'dynamic', 'own': 'dynamic', 'catalog': 'binding',
+            'observer_sides': 'dynamic', 'set_posterior': 'dynamic',
+        },
+        'decision_paths': (
+            ('state', 'context', 'items', 'removed'),
+            ('state', 'context', 'items', 'current'),
+        ),
+        'binding_paths': (('state', 'binding'), ('own', 'binding')),
+        'optional_absent_paths': (('state', 'context', 'items', 'knocked'),),
+    },
+    ('knocked_off_item', 'gpu_engine/v4_encoder.py'): {
+        'mode': 'pair',
+        'fold_callable': 'gpu_engine.v4_encoder.fold_chunk',
+        'encode_callable': 'gpu_engine.v4_encoder.encode',
+        'consumer_callable': 'gpu_engine.v4_encoder.encode',
+        'state_slot': 'state',
+        'fold_returns_error': True,
+        'consequence_key': 'item_held',
+        'fold_roles': {'state': 'dynamic', 'chunk': 'dynamic', 'catalog': 'binding'},
+        'encode_roles': {
+            'state': 'dynamic', 'own': 'dynamic', 'catalog': 'binding',
+            'observer_sides': 'dynamic', 'set_posterior': 'dynamic',
+        },
+        'decision_paths': (
+            ('state', 'context', 'items', 'removed'),
+            ('state', 'context', 'items', 'current'),
+        ),
+        'binding_paths': (('state', 'binding'), ('own', 'binding')),
+        'optional_absent_paths': (('state', 'context', 'items', 'knocked'),),
+    },
+    ('pressure_extra_pp', 'gpu_engine/phase_d_transform.py'): {
+        'mode': 'internal',
+        'fold_callable': 'gpu_engine.phase_d_transform.tracker_leaves',
+        'encode_callable': 'gpu_engine.phase_d_transform.tracker_leaves',
+        'consumer_callable': 'gpu_engine.phase_d_transform.tracker_leaves',
+        'state_slot': None,
+        'fold_returns_error': False,
+        'consequence_key': 'copied_charges',
+        'fold_roles': {},
+        'encode_roles': {
+            'state': 'dynamic', 'catalog': 'binding', 'vocabulary': 'static',
+            'owner': 'dynamic', 'facts': 'dynamic', 'own': 'dynamic', 'running': 'dynamic',
+        },
+        'decision_paths': (),
+        'binding_paths': (('state', 'binding'),),
+        'optional_absent_paths': (('state', 'context', 'items', 'knocked'),),
+        'holder_binding_kind': 'compiled',
+        'revision_extractor': 'gpu_engine.constructor_worlds.catalog_simulator_revision',
+        'facts_producer': 'gpu_engine.phase_d_transform.history',
+        'key_projections': {
+            ('facts', 'borrowed'): 'side_str_species',
+            ('facts', 'public'): 'side_str_species',
+        },
+    },
+    ('sleep_skipped_time_refund', 'gpu_engine/phase_d_constructor_rules.py'): {
+        'mode': 'pair',
+        'fold_callable': 'gpu_engine.phase_d_protocol_world._sleep_origins',
+        'encode_callable': 'gpu_engine.phase_d_protocol_world._restore_sleep',
+        'consumer_callable': 'gpu_engine.phase_d_constructor_rules.sleep_support',
+        'state_slot': 'origins',
+        'fold_returns_error': False,
+        'consequence_key': 'sleep_support',
+        'fold_roles': {'lines': 'dynamic', 'simulator_revision': 'binding'},
+        'encode_roles': {
+            'physical': 'dynamic', 'detached': 'dynamic', 'metadata': 'static', 'sleepers': 'dynamic',
+            'origins': 'dynamic', 'rng': 'dynamic', 'base_abilities': 'dynamic', 'diagnostics': 'dynamic',
+        },
+        'decision_paths': (
+            ('origins',),
+            ('detached', 'public', 'mon_features', 'sleep_turns'),
+            ('detached', 'public', 'mon_features', 'sleep_skipped_turns'),
+            ('detached', 'view', 'mon_features', 'sleep_turns'),
+            ('detached', 'view', 'mon_features', 'sleep_skipped_turns'),
+            ('detached', 'view', 'own_mon_features', 'sleep_turns'),
+            ('detached', 'view', 'own_mon_features', 'sleep_skipped_turns'),
+            ('detached', 'view', '_b2_root_inputs', 'numeric_features'),
+        ),
+        'binding_paths': (),
+        'optional_absent_paths': (),
+        'key_projections': {'origins': 'side_str_species', 'base_abilities': 'side_int_species'},
+        'rng_params': ('rng',),
+        'accumulator_params': ('diagnostics',),
+        'counter_producer': 'gpu_engine.phase_d_live_worlds.from_b2',
+        'counter_rules_kwarg': 'adapter',
+        'fresh_root_param': 'detached',
+        'root_proxy_fields': ('own', 'view'),
+    },
+}
+
+# Closed inventory of ordinary (non-route-mode) @wire_fold_witness rows permitted to use pinned static production
+# objects (immutable catalogs/sources carrying no simulator rules), pinned exact-MappingProxyType dynamic paths, or
+# pinned key projections. Each entry is literal and checked for exact equality; revision-bearing holders are refused
+# if passed as static.
+WIRE_DIRECT_SPECS = {
+    ('sleep_skipped_time_refund', 'gpu_engine/public_context.py'): {
+        'upstream_static_params': ('species_catalog', 'vocabulary'),
+        'site_static_params': ('source', 'abilities', 'items', 'field_catalog', 'active_catalog',
+                               'type_catalog', 'source_tables', 'species_catalog',
+                               'refresh_tables', 'lifecycle_tables'),
+        'site_binding_params': ('moves',),
+        'proxy_paths': (),
+        'key_projections': {},
+    },
+    ('entry_ability_after_hazard_ko', 'gpu_engine/public_context.py'): {
+        'upstream_static_params': ('source', 'species', 'abilities'),
+        'site_static_params': ('source', 'abilities', 'items', 'field_catalog', 'active_catalog',
+                               'type_catalog', 'source_tables', 'refresh_tables',
+                               'lifecycle_tables', 'tendency_tables'),
+        'site_binding_params': ('moves', 'sleep_tables'),
+        'proxy_paths': (),
+        'key_projections': {},
+    },
+    ('knocked_off_item', 'gpu_engine/public_context.py'): {
+        'upstream_static_params': ('source', 'abilities', 'vocabulary'),
+        'site_static_params': ('source', 'abilities', 'items', 'field_catalog', 'active_catalog',
+                               'type_catalog', 'source_tables', 'refresh_tables',
+                               'lifecycle_tables'),
+        'site_binding_params': ('moves',),
+        'proxy_paths': (),
+        'key_projections': {},
+    },
+}
+
+# Required sites whose upstream is bound globally to the engine's revision rather than a per-call world binding:
+# a closed, reviewed inventory pinning all three production callables, the tracker attribute, possession/presence/
+# revealed-item paths, encode carry slot and static site params. The field's December kernel witness stays mandatory.
+ENGINE_GLOBAL_ROWS = {
+    ('knocked_off_item', 'gpu_engine/engine_device_observation.py'): {
+        'upstream': 'gpu_engine/engine_device_public_hooks.py',
+        'upstream_callable': 'gpu_engine.engine_device_public_hooks.install',
+        'readout_callable': 'gpu_engine.engine_device_trackers.readout',
+        'encode_callable': 'gpu_engine.engine_device_observation.encode',
+        'trackers_attr': 'trackers',
+        'possession_path': ('item_removed',),
+        'present_path': ('present',),
+        'revealed_item_path': ('shown_item',),
+        'carry_slot': 'public',
+        'static_site_params': ('tables',),
+    },
+}
+
+# Required sites accepted as a reviewed revision-invariant projection (identical public ledger at both revisions
+# despite differing recorded hidden state, with a changed-attempt control): exactly these, a reviewed list.
+REVISION_INVARIANT_PROJECTION_ROWS = (
+    ('sleep_skipped_time_refund', 'src/pokezero/showdown.py'),
+)
+
+# Required sites accepted as an April-only guarded reconstruction, bound through the real enclosing production route
+# to LocalShowdownEnv.materialize_public_world with both reference opt-ins and all four revision combinations:
+# exactly these, a reviewed list.
+APRIL_ONLY_GUARDED_ROWS = (
+    ('sleep_skipped_time_refund', 'src/pokezero/mcts_eval/reference_sleep.py'),
+)
+
 # Fields whose consequences coincide at both revisions on the admitted format: exactly these, a reviewed list. Such
 # a field's KERNEL_WITNESSES entry is ('coincident', proof path, proof sha256), bound to one registered
 # kernel_coincident witness (tests/replay_rule_witness.py).
