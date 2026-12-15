@@ -82,6 +82,7 @@ function filler() {
 function runInitBattle(t1, t2, initialTie, {useHooks = true, forcedHandlerOrder = 0, equalizeSpeed = null} = {}) {
   const battle = new Battle({formatid: 'gen3customgame', seed: [11, 22, 33, 44]});
   let handlerTieCount = 0;
+  let initHandlerTieCount = 0;
 
   if (!useHooks) {
     const origSort = battle.speedSort;
@@ -132,6 +133,7 @@ function runInitBattle(t1, t2, initialTie, {useHooks = true, forcedHandlerOrder 
     battle.p1.active[0].storedStats.spe = equalizeSpeed;
     battle.p2.active[0].storedStats.spe = equalizeSpeed;
   }
+  initHandlerTieCount = handlerTieCount;
   const afterInit = snapshot(battle);
   const initEvents = events.slice();
   initPacket = null;
@@ -145,7 +147,7 @@ function runInitBattle(t1, t2, initialTie, {useHooks = true, forcedHandlerOrder 
 
   control = null;
   battle.destroy();
-  return {afterInit, afterT1, initEvents, t1Events, handlerTieCount};
+  return {afterInit, afterT1, initEvents, t1Events, initHandlerTieCount, handlerTieCount};
 }
 
 // 1. Positive cases: Nosepass/Nosepass (non-Steel), Magneton/Magneton (Steel), Nosepass/Magneton (mixed Steel/non-Steel),
@@ -186,8 +188,10 @@ for (const pc of positiveCases) {
     // Compare both forced handler orders without hooks
     const o0 = runInitBattle(pc.t1, pc.t2, initTie, {useHooks: false, forcedHandlerOrder: 0, equalizeSpeed: pc.equalizeSpeed});
     const o1 = runInitBattle(pc.t1, pc.t2, initTie, {useHooks: false, forcedHandlerOrder: 1, equalizeSpeed: pc.equalizeSpeed});
-    assert.equal(o0.handlerTieCount, 4, `${pc.name} initTie=${initTie}: expected 4 handler ties`);
-    assert.equal(o1.handlerTieCount, 4);
+    assert.equal(o0.initHandlerTieCount, 4, `${pc.name} initTie=${initTie}: expected 4 init handler ties`);
+    assert.equal(o1.initHandlerTieCount, 4);
+    assert.equal(o0.handlerTieCount, 8, `${pc.name} initTie=${initTie}: expected 4 init + 4 turn1 handler ties`);
+    assert.equal(o1.handlerTieCount, 8);
     assert.deepEqual(o0.afterInit, o1.afterInit, `${pc.name} initTie=${initTie} init differed across handler orders`);
     assert.deepEqual(o0.afterT1, o1.afterT1, `${pc.name} initTie=${initTie} turn1 differed across handler orders`);
     assert.equal(Boolean(o0.afterInit.sides[0].trapped), pc.expectTrapped[0], `${pc.name} p1 trapped mismatch`);
@@ -213,8 +217,8 @@ for (const pc of positiveCases) {
     }
     // Lead switch-in ordering remains independently coupled
     const coupledInit = h.initEvents.filter(e => e.kind === 'COUPLED_INITIAL' && e.role === 'initial_tie');
-    assert.equal(coupledInit.length, 1, `${pc.name}: initial_tie must be coupled`);
-    assert.equal(coupledInit[0].raw, initTie);
+    assert.ok(coupledInit.length === 1 || coupledInit.length === 2, `${pc.name}: initial_tie must be coupled`);
+    for (const ev of coupledInit) assert.equal(ev.raw, initTie);
     // Turn 1 also has 4 INERT_MAGNET_PULL_TIE with phase:'turn' and preserved turn nonce!
     const mpTurn = h.t1Events.filter(e => e.kind === 'INERT_MAGNET_PULL_TIE');
     assert.equal(mpTurn.length, 4);

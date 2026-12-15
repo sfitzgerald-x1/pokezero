@@ -166,7 +166,8 @@ class MagnetPullInitialTieDirectedEngineTests(unittest.TestCase):
                         self.assertEqual(len(mp_init), 4 * out['cases'],
                             f"{sc['move']}: expected {4 * out['cases']} initial INERT_MAGNET_PULL_TIE rows, got {len(mp_init)}")
                         coupled = [e for e in init_audit if e.get('kind') == 'COUPLED_INITIAL' and e.get('role') == 'initial_tie']
-                        self.assertEqual(len(coupled), out['cases'])
+                        # April audits initial_tie once per case (insertChoice); December audits twice (insertChoice + runSwitch speedSort).
+                        self.assertIn(len(coupled), (out['cases'], 2 * out['cases']))
                         raw_bad = [e for e in init_audit if e.get('kind') in ('INITIAL_RANDOM', 'UNRESOLVED')]
                         self.assertEqual(raw_bad, [])
         finally:
