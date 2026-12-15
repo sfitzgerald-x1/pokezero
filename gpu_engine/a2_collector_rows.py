@@ -87,9 +87,14 @@ def real_masked_actor():
         return original[2](state, actions, table, trackers, belief_tables=belief_tables, chance_inputs=chance)
 
     v5_model.forward, v5_model.calc_features, transition.step_with_public = forward, calc_features, step_with_public
+    from pokezero import v5_calc
+    saved_a3 = dict(v5_calc.A3)
+    if 'a3' in _ARCHIVE:   # stress: smaller A3 budgets push calls past their cap (bitwise-equal paths by contract)
+        v5_calc.A3.update(_ARCHIVE['a3'])
     try:
         yield
     finally:
+        v5_calc.A3.clear(); v5_calc.A3.update(saved_a3)
         v5_model.forward, v5_model.calc_features, transition.step_with_public = original
         gate._FORCED['chance'] = None
 
@@ -285,6 +290,8 @@ def main(argv=None):
     twin.add_argument('--actor-archive', default=None, help='actor archive whose weights and calculator layer the real '
                       'collector runs (development only); random real-shaped weights without it')
     twin.add_argument('--actor-archive-sha256', default=None)
+    twin.add_argument('--a3-budgets', default=None, help='JSON budgets replacing the calculator\'s A3 shares in the '
+                      'real collector only (a stress that drives calls past their cap), e.g. {"two": 0.0001}')
     twin.add_argument('runner', nargs=argparse.REMAINDER)
     seat = sub.add_parser('suspended', help="report the suspended seat's rows")
     seat.add_argument('--rows', required=True)
@@ -295,6 +302,8 @@ def main(argv=None):
         if bool(a.actor_archive) != bool(a.actor_archive_sha256):
             p.error('--actor-archive and --actor-archive-sha256 go together')
         archive = (a.actor_archive, a.actor_archive_sha256) if a.actor_archive else None
+        if a.a3_budgets:
+            _ARCHIVE['a3'] = {k: float(v) for k, v in json.loads(a.a3_budgets).items()}
         ticks, differing = run(runner, a.log, seed=a.seed, archive=archive)
         print(json.dumps(dict(ticks=ticks, ticks_with_differences=differing)))
         return 0 if ticks and not differing else 1
