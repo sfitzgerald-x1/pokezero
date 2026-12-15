@@ -22,6 +22,7 @@ import subprocess
 import unittest
 
 from pokezero import replay_rules as rr
+from tests import part3_kernel_engine as K
 from tests import replay_rule_witness as W
 
 HERE = Path(__file__).resolve().parent
@@ -892,7 +893,7 @@ class PhaseDWorldTests(unittest.TestCase):
                 detached = SimpleNamespace(public=SimpleNamespace(public_port=port), address=SimpleNamespace(owner=0))
                 out = protocol._transform_history(physical, detached, {'vocabulary': vocabulary})
                 self.assertEqual(bool(np.asarray(out.truant_loaf)[0, 0, 0]), loaf)
-                self.assertEqual(bool(int(np.asarray(out.volatile)[0, 0, 0]) & TRUANT), loaf)
+                self.assertEqual(bool(K.exact_int(np.asarray(out.volatile)[0, 0, 0]) & TRUANT), loaf)
 
 
 @_skip_without_checkouts()
@@ -922,7 +923,8 @@ class HypotheticalSpecTests(unittest.TestCase):
                     continue   # April's legacy proxy: not the parser's phase
                 held = replace(spec, side_one=replace(spec.side_one, volatile_statuses=('truant',) if loafs else ()))
                 state = mapping.map_spec(held, **args).state
-                mapped = (bool(np.asarray(state.truant_loaf)[0, 0, 0]), bool(int(np.asarray(state.volatile)[0, 0, 0]) & TRUANT))
+                mapped = (K.exact_bool(np.asarray(state.truant_loaf)[0, 0, 0]),
+                          bool(K.exact_int(np.asarray(state.volatile)[0, 0, 0]) & TRUANT))
                 if revision == DECEMBER:
                     self.assertEqual(mapped, (clock, volatile), (run['name'], i))
                 else:
@@ -1205,10 +1207,10 @@ def view_protocol_world_truant_phase(world):
     state = world.state
     out = {}
     for side, slot in enumerate(SLOTS):
-        at = int(np.asarray(state.active)[0, side])
+        at = K.exact_int(np.asarray(state.active)[0, side])
         out[slot] = {
-            'clock': bool(np.asarray(state.truant_loaf)[0, side, at]),
-            'volatile': bool(int(np.asarray(state.volatile)[0, side, at]) & TRUANT),
+            'clock': K.exact_bool(np.asarray(state.truant_loaf)[0, side, at]),
+            'volatile': bool(K.exact_int(np.asarray(state.volatile)[0, side, at]) & TRUANT),
         }
     return out
 

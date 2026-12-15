@@ -156,6 +156,40 @@ class PhazingCoincident(unittest.TestCase):
         pass
 
 
+class ExactObservationTests(unittest.TestCase):
+    """Observed engine values are read exactly: a fractional observation is refused, never rounded or truncated into a
+    match (a 0.25 where the recording says 0 must fail the comparison, not pass it)."""
+
+    def test_a_fractional_observation_is_refused_not_cast(self):
+        import numpy as np
+        from tests import part3_kernel_engine as K
+        for value in (np.float32(0.25), np.float64(0.0), 0.25, np.array([1, 2])):
+            with self.subTest(value=value):
+                with self.assertRaises(AssertionError):
+                    K.exact_int(value)
+        for value in (np.float32(0.25), np.int32(2), 0.5, 'true'):
+            with self.subTest(flag=value):
+                with self.assertRaises(AssertionError):
+                    K.exact_bool(value)
+        for value in (1, 'true', 0.0):
+            with self.subTest(recorded=value):
+                with self.assertRaises(AssertionError):
+                    K.json_flag(value)
+        self.assertEqual((K.exact_int(np.int32(5)), K.exact_bool(np.bool_(True)), K.exact_bool(np.int8(0)),
+                          K.json_flag(None), K.json_flag(True)), (5, True, False, False, True))
+
+    def test_a_fractional_engine_view_fails_the_projection(self):
+        import numpy as np
+        from tests import part3_kernel_engine as K
+        view = dict(active=np.array([0, 0]), hp=np.array([[0.25] + [0.0] * 5, [10.0] * 6]),
+                    pp=np.zeros((2, 6, 4), np.int32), boosts=np.zeros((2, 6, 7), np.int32),
+                    status=np.zeros((2, 6), np.int32), volatile=np.zeros((2, 6), np.int32), done=np.bool_(False))
+        with self.assertRaises(AssertionError):
+            K.project_view(view)
+        view['hp'] = np.array([[0] * 6, [10] * 6], np.int32)
+        self.assertEqual(K.project_view(view)['sides'][0]['hp'], 0)
+
+
 class PhazingObservationControlTests(unittest.TestCase):
     """The phazing observation's control is a December recording of this rule with all three phazing keys, and it is
     not vacuous: on those keys it differs from at least one coincident case (the first), so a constant runner or

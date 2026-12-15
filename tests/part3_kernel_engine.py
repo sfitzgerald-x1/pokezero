@@ -17,6 +17,38 @@ ATTRACT_BIT = 128
 STATUS = ['', 'par', 'brn', 'psn', 'tox', 'slp', 'frz']     # gpu_engine/effect_probe.STATUS
 
 
+# ---- exact reads of observed values: no rounding or truncating cast may turn a fractional observation into a match --
+
+def exact_int(value):
+    """An observed integer, exactly: an integer or boolean scalar of any NumPy/JAX/Python integer kind. A float, even a
+    whole-valued one, is refused, so a fractional observation (0.25 for 0) can never be cast into an exact match."""
+    import numpy as np
+    array = np.asarray(value)
+    if array.shape != () or array.dtype.kind not in 'iub':
+        raise AssertionError(f'observed value {value!r} is not an exact integer scalar')
+    return int(array)
+
+
+def exact_bool(value):
+    """An observed flag, exactly: a boolean scalar, or an integer scalar that is 0 or 1. Anything else is refused."""
+    import numpy as np
+    array = np.asarray(value)
+    if array.shape == () and array.dtype.kind == 'b':
+        return bool(array)
+    if array.shape == () and array.dtype.kind in 'iu' and int(array) in (0, 1):
+        return bool(int(array))
+    raise AssertionError(f'observed value {value!r} is not an exact flag')
+
+
+def json_flag(value):
+    """A recorded JSON flag: absent (False), or exactly true or false."""
+    if value is None:
+        return False
+    if type(value) is not bool:
+        raise AssertionError(f'recorded flag {value!r} is not a JSON boolean')
+    return value
+
+
 # ---- one projection of a step, read the same way from the simulator snapshot and from the engine state ------------
 
 def project_snapshot(snapshot):
@@ -31,23 +63,25 @@ def project_snapshot(snapshot):
                           pp=None if mon is None else list(mon['pp']),
                           boosts=None if mon is None else list(mon['boosts']),
                           status=(mon['status'] or '') if alive else None,
-                          attract=bool(v.get('attract')), attract_source=v.get('attract_source')))
-    return dict(ended=bool(snapshot['ended']), sides=sides)
+                          attract=json_flag(v.get('attract')), attract_source=v.get('attract_source')))
+    if type(snapshot['ended']) is not bool:
+        raise AssertionError(f"recorded ended {snapshot['ended']!r} is not a JSON boolean")
+    return dict(ended=snapshot['ended'], sides=sides)
 
 
 def project_view(view):
     """The same consequences from one engine lane (effect_probe.lane_view of the engine's state)."""
     sides = []
     for side in range(2):
-        active = int(view['active'][side])
-        source = int(view['attract_source'][side, active]) if 'attract_source' in view else -1
-        hp = int(view['hp'][side, active])
-        sides.append(dict(active=active, hp=hp, pp=[int(x) for x in view['pp'][side, active]],
-                          boosts=[int(x) for x in view['boosts'][side, active]],
-                          status=STATUS[int(view['status'][side, active])] if hp > 0 else None,
-                          attract=bool(int(view['volatile'][side, active]) & ATTRACT_BIT),
+        active = exact_int(view['active'][side])
+        source = exact_int(view['attract_source'][side, active]) if 'attract_source' in view else -1
+        hp = exact_int(view['hp'][side, active])
+        sides.append(dict(active=active, hp=hp, pp=[exact_int(x) for x in view['pp'][side, active]],
+                          boosts=[exact_int(x) for x in view['boosts'][side, active]],
+                          status=STATUS[exact_int(view['status'][side, active])] if hp > 0 else None,
+                          attract=bool(exact_int(view['volatile'][side, active]) & ATTRACT_BIT),
                           attract_source=None if source < 0 else source))
-    return dict(ended=bool(view['done']), sides=sides)
+    return dict(ended=exact_bool(view['done']), sides=sides)
 
 
 def consequences(steps, pp_lengths):
@@ -98,7 +132,7 @@ def run_probe_case(*, probe, case, rows, genders, vocabulary_sha256, pp_lengths)
     state = engine.start(rows, initial_ties=[P.step_inputs(probe, case, 0)[1]['initial_tie']])
     steps, last = [], None
     for step, script in enumerate(probe['script']):
-        pending = bool(np.asarray(state.pending_residual)[0])
+        pending = exact_bool(np.asarray(state.pending_residual)[0])
         body, aux = P.step_inputs(probe, case, step)
         if pending and last is not None:
             body, aux = last[0], dict(last[1], entry_ties=aux['entry_ties'])
@@ -107,7 +141,7 @@ def run_probe_case(*, probe, case, rows, genders, vocabulary_sha256, pp_lengths)
         tape = dict(schema=P.TAPE_SCHEMA, nonce=f"{probe['move']}:0:{step}", **body,
                     entry_ties=list(aux['entry_ties']), resuming=pending)
         active = np.asarray(state.active)
-        actions = [[max(0, P.engine_action(script[s], int(active[0, s]))) for s in range(2)]]
+        actions = [[max(0, P.engine_action(script[s], exact_int(active[0, s]))) for s in range(2)]]
         state = engine.advance(state, actions, [tape], [aux]).state
         arrays, _ = engine.views(state)
         steps.append(project_view(P.lane_view(arrays, 0)))
