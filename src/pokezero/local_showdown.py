@@ -2364,6 +2364,7 @@ class LocalShowdownEnv:
                     format_id=self._observation_format_id,
                     belief_engine=self._belief_engine,
                     include_turn_merged=turn_merged,
+                    simulator_revision=self._simulator_revision,
                 )
             finally:
                 if normalize_started_at is not None:
