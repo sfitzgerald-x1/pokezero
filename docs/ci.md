@@ -28,7 +28,7 @@ gh workflow run gpu-engine-components-extended.yml --repo sfitzgerald-x1/pokezer
 
 ## Adding a test
 
-1. Put it in a nightly suite. GPU component and DepthN suites discover matching modules. Add other modules to the named nightly job selection.
+1. Put it in a nightly suite. GPU component and DepthN suites discover matching modules. Add other modules to the named nightly job selection, or to [the coverage manifest](../tests/nightly_coverage.json): its three `coverage` shards and its `coverage-native` job (which builds both native wheels) run each listed module alone, and `tests/test_nightly_coverage.py` rejects a module that another job already selects.
 2. Promote a test to an existing premerge lane only when it is fast on a hosted runner, deterministic under contention, and guards one of the live paths above. Use the smallest selector that covers the behavior and keep the lane and total wall time within budget.
 3. Run the hygiene guard locally with PyYAML installed if a workflow changes. Run `python -m unittest tests.test_ci_premerge_policy`.
 
