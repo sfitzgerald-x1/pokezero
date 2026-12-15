@@ -1054,48 +1054,112 @@ def _check_copied_sequence(sim_result: dict, copied_spec: dict, member_name: str
     )
 
     # Locate the second Transform event (after boundary b_idx, before boundary b_idx + 1) and measure the copied-slot
-    # deductPP payment(s) occurring strictly before transformInto overwrites moveSlots.
-    b_at = boundary.get('at', 0)
-    next_at = next_boundary.get('at', float('inf'))
+    # deductPP payment(s) occurring strictly before transformInto overwrites moveSlots. Under Event Schema v2, compare
+    # actors by (side, member), verify each pay event's slot >= 0, paid >= 1, pp_before - pp_after == paid, chained
+    # pp_after -> pp_before (including Pressure surcharge pay events linked mutually via surcharge_of <-> surcharge_seq),
+    # unchanged real base_before == base_after == want_real, and corroborate with xform2.moves_before.
     events = sim_result.get('events') or []
+    events_by_seq = {e.get('seq'): e for e in events if 'seq' in e}
+    sets_p1 = ((sim_result.get('sets') or {}).get('p1')) or []
+    member_index = next(
+        (i for i, s in enumerate(sets_p1) if isinstance(s, dict) and str(s.get('name', '')).casefold() == member_name.casefold()),
+        None,
+    )
 
     def _is_ours(e_mon):
-        return (isinstance(e_mon, dict) and e_mon.get('side') == 'p1'
-                and str(e_mon.get('name', '')).casefold() == member_name.casefold())
+        if not isinstance(e_mon, dict) or e_mon.get('side') != 'p1':
+            return False
+        if member_index is not None and 'member' in e_mon:
+            return e_mon.get('member') == member_index
+        return str(e_mon.get('name', '')).casefold() == member_name.casefold()
+
+    use_tseq = ('tseq' in boundary and 'tseq' in next_boundary)
+    b_pos = boundary['tseq'] if use_tseq else boundary.get('at', 0)
+    next_pos = next_boundary['tseq'] if use_tseq else next_boundary.get('at', float('inf'))
+
+    def _ev_pos(e):
+        return e.get('tseq', -1) if use_tseq else e.get('at', -1)
 
     xform2 = next((
         e for e in events
         if e.get('k') == 'transform' and e.get('ok') is True and _is_ours(e.get('mon'))
-        and b_at <= e.get('at', -1) <= next_at
+        and b_pos <= _ev_pos(e) <= next_pos
     ), None)
     copied_pays = []
     if xform2 is not None:
         xform_seq = xform2.get('seq', float('inf'))
+        xform_pos = _ev_pos(xform2)
         copied_pays = [
             e for e in events
             if e.get('k') == 'pay' and e.get('copied') is True and e.get('move') == move
+            and int(e.get('slot', 0)) >= 0
             and _is_ours(e.get('mon'))
-            and b_at <= e.get('at', -1) <= xform2.get('at', -1)
+            and b_pos <= _ev_pos(e) <= xform_pos
             and e.get('seq', float('inf')) < xform_seq
         ]
+
+    pay_chain_ok = bool(copied_pays)
+    prev_after = None
+    for e in copied_pays:
+        paid = e.get('paid')
+        if type(paid) is not int or paid < 1:
+            pay_chain_ok = False
+            break
+        if 'pp_before' in e and 'pp_after' in e:
+            if e['pp_before'] - e['pp_after'] != paid:
+                pay_chain_ok = False
+                break
+            if prev_after is not None and e['pp_before'] != prev_after:
+                pay_chain_ok = False
+                break
+            prev_after = e['pp_after']
+        if 'base_before' in e and 'base_after' in e and int(e.get('base_slot', -1)) >= 0:
+            if e['base_before'] != e['base_after'] or e['base_before'] != want_real:
+                pay_chain_ok = False
+                break
+        surcharge_of = e.get('surcharge_of')
+        if surcharge_of:
+            for pseq in surcharge_of:
+                pev = events_by_seq.get(pseq)
+                if (pev is None or pev.get('k') != 'pressure'
+                        or pev.get('surcharge_seq') != e.get('seq')
+                        or int(pev.get('extra') or 0) <= 0):
+                    pay_chain_ok = False
+                    break
+            if not pay_chain_ok:
+                break
+
     copied_paid = sum(int(e.get('paid') or 0) for e in copied_pays) if copied_pays else None
     measured_before = (copied_pays[0].get('pp_before', current_pp) if copied_pays else None)
     measured_after = (
         copied_pays[-1].get('pp_after', current_pp - copied_paid)
         if (copied_pays and current_pp is not None and copied_paid is not None) else None
     )
+
+    corroborated_before_replace = None
+    moves_before_ok = True
+    if xform2 is not None and isinstance(xform2.get('moves_before'), list) and copied_pays:
+        slot_idx = int(copied_pays[-1].get('slot', -1))
+        mb = xform2['moves_before']
+        if 0 <= slot_idx < len(mb) and mb[slot_idx][0] == move:
+            corroborated_before_replace = mb[slot_idx][1]
+            moves_before_ok = (corroborated_before_replace == want_copied_after)
+        else:
+            moves_before_ok = False
+
     ok = (
         base_pp == want_real
         and next_base_pp == want_real
         and current_pp == want_copied_before
         and req_pp == want_copied_before
         and xform2 is not None
-        and bool(copied_pays)
+        and pay_chain_ok
         and copied_paid is not None
         and copied_paid > 0
         and measured_before == want_copied_before
-        and (current_pp - copied_paid) == want_copied_after
+        and (measured_before - copied_paid) == want_copied_after
         and measured_after == want_copied_after
+        and moves_before_ok
     )
     return ok, {
         'boundary': b_idx,
@@ -1106,6 +1170,7 @@ def _check_copied_sequence(sim_result: dict, copied_spec: dict, member_name: str
         'copied_paid': copied_paid,
         'measured_copied_before': measured_before,
         'measured_copied_after': measured_after,
+        'corroborated_moves_before_pp': corroborated_before_replace,
         'expected_real_pp': want_real,
         'expected_copied_pp_before': want_copied_before,
         'expected_copied_pp_after': want_copied_after,
@@ -1589,47 +1654,75 @@ class SourceGuardMutationRosterContractTests(unittest.TestCase):
         self.assertFalse(_verify_baseline(inputs, 0, good_doc, good_units, bad_adapter)['ok'])
 
     def test_copied_sequence_check_distinguishes_real_15_and_copied_5_and_catches_corruption(self):
-        def _sim(paid):
+        def _sim_v2(pressure: bool):
+            actor = {'side': 'p1', 'member': 0, 'name': 'Ditto'}
+            events = [
+                {'k': 'pay', 'at': 12, 'tseq': 12, 'seq': 3, 'mon': actor, 'move': 'transform',
+                 'slot': 0, 'base_slot': 0, 'paid': 1, 'pp_before': 5, 'pp_after': 4,
+                 'base_before': 15, 'base_after': 15, 'copied': True, 'surcharge_of': []},
+            ]
+            if pressure:
+                events += [
+                    {'k': 'pressure', 'at': 13, 'tseq': 13, 'seq': 4, 'user': actor, 'move': 'transform',
+                     'extra': 1, 'surcharge_seq': 5, 'charged_move': 'transform', 'charged_slot': 0},
+                    {'k': 'pay', 'at': 13, 'tseq': 14, 'seq': 5, 'mon': actor, 'move': 'transform',
+                     'slot': 0, 'base_slot': 0, 'paid': 1, 'pp_before': 4, 'pp_after': 3,
+                     'base_before': 15, 'base_after': 15, 'copied': True, 'surcharge_of': [4]},
+                ]
+            after_pp = 3 if pressure else 4
+            events.append({
+                'k': 'transform', 'at': 14, 'tseq': 15, 'seq': 6, 'mon': actor, 'ok': True,
+                'moves_before': [['transform', after_pp, 5]], 'moves': [['surf', 5, 24]],
+            })
             return {
+                'sets': {'p1': [{'name': 'Ditto'}]},
                 'boundaries': [
-                    {'at': 5, 'request': {}, 'truth': {'p1': {'Ditto': {'base': [['transform', 16, 16]], 'current': [['transform', 16, 16, False]]}}}},
+                    {'at': 5, 'tseq': 5, 'request': {}, 'truth': {'p1': {'Ditto': {'base': [['transform', 16, 16]], 'current': [['transform', 16, 16, False]]}}}},
                     {
-                        'at': 10,
+                        'at': 10, 'tseq': 10,
                         'request': {'active': [{'moves': [{'id': 'transform', 'pp': 5, 'maxpp': 16}]}]},
                         'truth': {'p1': {'Ditto': {'base': [['transform', 15, 16]], 'current': [['transform', 5, 16, False]]}}},
                     },
                     {
-                        'at': 20,
+                        'at': 20, 'tseq': 20,
                         'request': {'active': [{'moves': [{'id': 'surf', 'pp': 5, 'maxpp': 24}]}]},
                         'truth': {'p1': {'Ditto': {'base': [['transform', 15, 16]], 'current': [['surf', 5, 24, False]]}}},
                     },
                 ],
-                'events': [
-                    {'k': 'pay', 'at': 12, 'seq': 3, 'mon': {'side': 'p1', 'name': 'Ditto'}, 'move': 'transform', 'paid': paid, 'copied': True},
-                    {'k': 'transform', 'at': 14, 'seq': 4, 'mon': {'side': 'p1', 'name': 'Ditto'}, 'ok': True, 'moves': [['surf', 5, 24]]},
-                ],
+                'events': events,
             }
 
         spec_pressure = {'boundary': 1, 'move': 'transform', 'real_pp': 15, 'copied_pp_before': 5, 'copied_pp_after': 3}
-        ok, detail = _check_copied_sequence(_sim(2), spec_pressure, 'ditto')
+        ok, detail = _check_copied_sequence(_sim_v2(True), spec_pressure, 'ditto')
         self.assertTrue(ok, detail)
         self.assertEqual(detail['base_pp'], 15)
         self.assertEqual(detail['current_pp'], 5)
         self.assertEqual(detail['request_pp'], 5)
         self.assertEqual(detail['measured_copied_after'], 3)
+        self.assertEqual(detail['corroborated_moves_before_pp'], 3)
 
-        # Changing copied_pp_after alone (3 -> 4) must fail the predicate on a 2-PP Pressure payment.
+        # Changing copied_pp_after alone (3 -> 4) must fail on Pressure; plain (5 -> 4) passes and fails for 3.
         spec_plain = {'boundary': 1, 'move': 'transform', 'real_pp': 15, 'copied_pp_before': 5, 'copied_pp_after': 4}
-        self.assertFalse(_check_copied_sequence(_sim(2), spec_plain, 'ditto')[0])
-        self.assertTrue(_check_copied_sequence(_sim(1), spec_plain, 'ditto')[0])
-        self.assertFalse(_check_copied_sequence(_sim(1), spec_pressure, 'ditto')[0])
+        self.assertFalse(_check_copied_sequence(_sim_v2(True), spec_plain, 'ditto')[0])
+        self.assertTrue(_check_copied_sequence(_sim_v2(False), spec_plain, 'ditto')[0])
+        self.assertFalse(_check_copied_sequence(_sim_v2(False), spec_pressure, 'ditto')[0])
 
-        # Missing copied-slot payment event before transformInto must fail.
-        no_pay = _sim(2)
+        # Broken mutual surcharge link (surcharge_of -> pressure.surcharge_seq) must fail.
+        bad_link = _sim_v2(True)
+        bad_link['events'][1]['surcharge_seq'] = None
+        self.assertFalse(_check_copied_sequence(bad_link, spec_pressure, 'ditto')[0])
+
+        # Missing copied-slot payment event before transformInto must fail even when moves_before shows 3.
+        no_pay = _sim_v2(True)
         no_pay['events'] = [e for e in no_pay['events'] if e['k'] != 'pay']
         self.assertFalse(_check_copied_sequence(no_pay, spec_pressure, 'ditto')[0])
 
-        corrupted = _sim(2)
+        # Corroborating moves_before mismatching the pay chain must fail.
+        bad_mb = _sim_v2(True)
+        bad_mb['events'][-1]['moves_before'] = [['transform', 4, 5]]
+        self.assertFalse(_check_copied_sequence(bad_mb, spec_pressure, 'ditto')[0])
+
+        corrupted = _sim_v2(True)
         corrupted['boundaries'][1]['request']['active'][0]['moves'][0]['pp'] = 15
         ok_bad, detail_bad = _check_copied_sequence(corrupted, spec_pressure, 'ditto')
         self.assertFalse(ok_bad, detail_bad)

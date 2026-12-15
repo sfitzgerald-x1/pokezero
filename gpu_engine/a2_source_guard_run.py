@@ -26,7 +26,7 @@ import re
 import time
 from collections import Counter
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Mapping, NamedTuple, Sequence
 
 from gpu_engine import a2_source_guard_scripts as S
 from gpu_engine import a2_source_guard_sim as SIM
@@ -224,11 +224,18 @@ def expected_unit_keys(job: Mapping, result: Mapping, rows_by_vid: Mapping) -> s
             for member, moves in members.items() for move in moves}
 
 
+class SlotValue(NamedTuple):
+    """Expected or observed real-slot value for one reader key."""
+    move: str
+    pp: int | None
+    valid: bool
+
+
 def compare_readers(job: Mapping, result: Mapping, readers: Mapping[str, Callable], maximum_pp: Callable) -> dict:
     """Both real readers against the base (real-slot) oracle on every boundary and own member: an order-free bijection
     of canonical real move ids (no oracle fill for untyped Hidden Power), then PP and validity per real slot. Rejects
     extra reader members and malformed state or PP vectors by name."""
-    observed, mismatches, roster, errors = [], [], [], []
+    observed, observed_values, mismatches, roster, errors = [], [], [], [], []
     for reader_name, reader in readers.items():
         for index, b in enumerate(result['boundaries']):
             prefix = tuple(result['lines'][:b['line'] + 1])
@@ -288,14 +295,17 @@ def compare_readers(job: Mapping, result: Mapping, readers: Mapping[str, Callabl
                     roster.append({'reader': reader_name, 'boundary': index, 'member': member, 'kind': kind,
                                    'expected_ids': sorted(want), 'observed_ids': got_ids})
                 for slot, move in enumerate(got_ids):
-                    observed.append((index, reader_name, member, move))
+                    key = (index, reader_name, member, move)
+                    observed.append(key)
                     expected_pp = want.get(move)
                     got = None if pps is None else pps[slot]
+                    observed_values.append((key, SlotValue(move=move, pp=got, valid=(got is not None))))
                     if expected_pp is None or got != expected_pp:
                         mismatches.append({'reader': reader_name, 'boundary': index, 'member': member, 'move': move,
                                            'expected': expected_pp, 'observed': got,
                                            'kind': 'invalid' if got is None else 'value'})
-    return {'observed': observed, 'mismatches': mismatches, 'roster': roster, 'errors': errors}
+    return {'observed': observed, 'observed_values': observed_values,
+            'mismatches': mismatches, 'roster': roster, 'errors': errors}
 
 
 # ------------------------------------------------------------------------------------------------ R6: adapter leg

@@ -106,6 +106,16 @@ class ReaderTests(unittest.TestCase):
     def test_exact_roster_and_pp(self):
         c = self.compare(['Hidden Power Fire', 'Psychic', 'Signal Beam', 'Sludge Bomb'], (24, 15, 24, 16))
         self.assertEqual((c['roster'], c['mismatches']), ([], []))
+        self.assertEqual(len(c['observed_values']), 4)
+        self.assertEqual(c['observed_values'][0],
+                         ((0, 'r', 'venomoth', 'hiddenpowerfire'), R.SlotValue('hiddenpowerfire', 24, True)))
+
+    def test_observed_values_preserves_duplicates_and_invalid_pp(self):
+        dup = self.compare(['psychic', 'psychic', 'signalbeam', 'sludgebomb'], (15, 15, 24, 16))
+        self.assertEqual(len(dup['observed_values']), 4)
+        self.assertEqual(sum(1 for k, _ in dup['observed_values'] if k[3] == 'psychic'), 2)
+        inv = self.compare(['hiddenpowerfire', 'psychic', 'signalbeam', 'sludgebomb'], None)
+        self.assertTrue(all(v.pp is None and v.valid is False for _, v in inv['observed_values']))
 
     def test_untyped_hidden_power_is_rejected_as_roster_and_pp_mismatch(self):
         c = self.compare(['hiddenpower', 'psychic', 'signalbeam', 'sludgebomb'], (24, 15, 24, 16))
