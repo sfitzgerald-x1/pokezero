@@ -181,6 +181,615 @@ def check(name, *args):
     return ('check', name) + args
 
 
+# ---- predicates (B2)
+def _b2_actions(result: Mapping) -> dict:
+    return {e['aid']: e for e in result['events'] if e['k'] == 'action'}
+
+
+def _b2_action_span(items: Sequence, aid) -> tuple:
+    start = end = None
+    for idx, (k, d) in enumerate(items):
+        if k != 'event':
+            continue
+        if d['k'] == 'action' and d['aid'] == aid and start is None:
+            start = idx
+        elif d['k'] == 'action_end' and d['aid'] == aid:
+            end = idx
+            break
+    return start, end
+
+
+def _b2_real_slot(job: Mapping, result: Mapping, role: str, move_token: str) -> int:
+    spec = job['roles'].get(role)
+    if spec is None:
+        return -1
+    moves = result['sets'][spec['side']][spec['index']]['moves']
+    want = _canon(_move_of(move_token, job))
+    for idx, m in enumerate(moves):
+        if _canon(m) == want:
+            return idx
+    return -1
+
+
+def _b2_prev_req(items: Sequence, idx: int) -> int:
+    return max((j for j in range(idx) if items[j][0] == 'request'), default=0)
+
+
+def _b2_next_req(items: Sequence, idx: int) -> int:
+    return next((j for j in range(idx + 1, len(items)) if items[j][0] == 'request'), len(items))
+
+
+def _b2_actor_eq(a, b) -> bool:
+    return (isinstance(a, Mapping) and isinstance(b, Mapping)
+            and a.get('side') == b.get('side')
+            and a.get('member') is not None and a.get('member') == b.get('member'))
+
+
+def _b2_check_surcharge(result: Mapping, actions: Mapping, root_aid, actor: Mapping, base_move: str, base_slot: int,
+                        copied: bool, expected_surcharge: int, foe_role: str | None, roles: Mapping, *,
+                        allow_base_seq: int | None = None, trigger_move: str | None = None) -> str | None:
+    sur = SIM.surcharge(result, {'action': root_aid, 'mon': actor})
+    if sur['unlinked'] or sur['broken']:
+        return f'broken or unlinked surcharge {sur}'
+    if sur['paid'] != expected_surcharge or sur['nominal'] != expected_surcharge:
+        return f'expected surcharge {expected_surcharge}, got {sur}'
+    if any(h != 'pressure' for h in sur['holders']):
+        return f'non-Pressure surcharge holder in {sur}'
+    root_pays = [e for e in result['events']
+                 if e['k'] == 'pay' and _b2_actor_eq(e['mon'], actor)
+                 and (actions.get(e.get('action')) or {}).get('root') == root_aid]
+    root_press = [e for e in result['events']
+                  if e['k'] == 'pressure' and _b2_actor_eq(e['user'], actor) and e['extra'] > 0
+                  and (actions.get(e.get('action')) or {}).get('root') == root_aid]
+    for e in root_pays:
+        if e.get('paid', 0) <= 0:
+            continue
+        if e['move'] != base_move or e['slot'] != base_slot:
+            return f"charged wrong slot/move {e['move']}@{e['slot']} (want {base_move}@{base_slot})"
+        if bool(e['copied']) != bool(copied):
+            return f"copied mismatch on deduction {e['seq']}"
+        if e.get('pp_before') is None or e['pp_before'] - e['pp_after'] != e['paid']:
+            return f"pp delta mismatch on deduction {e['seq']}"
+        if not copied:
+            if e.get('base_slot') != base_slot or e.get('base_before') is None or e['base_before'] - e['base_after'] != e['paid']:
+                return f"base slot delta mismatch on deduction {e['seq']}"
+        elif e.get('base_slot', -1) >= 0 and e.get('base_before') != e.get('base_after'):
+            return f"copied payment mutated real slot on deduction {e['seq']}"
+    surcharge_pays = [e for e in root_pays if e.get('surcharge_of')]
+    extra_pays = [e for e in root_pays if e['seq'] != allow_base_seq and e.get('paid', 0) > 0]
+    if any(not e.get('surcharge_of') for e in extra_pays):
+        return 'duplicated unlinked extra deduction in root action'
+    if sum(e['paid'] for e in surcharge_pays) != expected_surcharge:
+        return f'surcharge deduction sum {sum(e["paid"] for e in surcharge_pays)} != {expected_surcharge}'
+    if expected_surcharge == 0:
+        if surcharge_pays or root_press:
+            return f'unexpected surcharge events when expected 0: pays={len(surcharge_pays)}, press={len(root_press)}'
+        return None
+    if not surcharge_pays or not root_press or sur['groups'] < 1:
+        return f'missing linked Pressure surcharge group: {sur}'
+    for p in root_press:
+        if p.get('holder_ability') != 'pressure':
+            return f"surcharge holder ability is {p.get('holder_ability')!r}, not 'pressure'"
+        if p.get('charged_move') != base_move or p.get('charged_slot') != base_slot:
+            return f"pressure charged {p.get('charged_move')}@{p.get('charged_slot')}, want {base_move}@{base_slot}"
+        if foe_role and not _mon_is(p.get('holder'), roles, foe_role):
+            return f"pressure holder {p.get('holder')} is not {foe_role}"
+        if trigger_move is not None and p.get('move') != trigger_move:
+            return f"pressure triggering move {p.get('move')!r} != {trigger_move!r}"
+    return None
+
+
+def _chk_b2_pay(items, positions, at, step, job, result, roles):
+    _, _, role, move, foe_ctx, expected_surcharge, copied, foe_role, trigger_move = step
+    if not positions or items[positions[-1]][0] != 'event':
+        return 'no preceding pay event'
+    base = items[positions[-1]][1]
+    if base.get('k') != 'pay':
+        return f"preceding event is {base.get('k')!r}, not 'pay'"
+    if not _mon_is(base.get('mon'), roles, role):
+        return f'pay actor does not match {role} by (side, member)'
+    if base.get('surcharge_of'):
+        return 'matched a surcharge deduction instead of base payment'
+    if not base.get('paid') or base['paid'] < 1:
+        return f"base payment paid={base.get('paid')}"
+    if base.get('pp_before') is None or base['pp_before'] - base['pp_after'] != base['paid']:
+        return 'base payment pp_before - pp_after != paid'
+    if bool(base.get('copied')) != bool(copied):
+        return f"copied={base.get('copied')}, want {copied}"
+    want_move = _canon(_move_of(move, job))
+    if base.get('move') != want_move:
+        return f"paid move {base.get('move')!r} != {want_move!r}"
+    if not copied:
+        want_slot = _b2_real_slot(job, result, role, move)
+        if want_slot < 0 or base.get('slot') != want_slot or base.get('base_slot') != want_slot:
+            return f"charged slot {base.get('slot')}/{base.get('base_slot')} != assigned slot {want_slot}"
+        if base.get('base_before') is None or base['base_before'] - base['base_after'] != base['paid']:
+            return 'real base slot PP did not fall by paid'
+    else:
+        if base.get('slot', -1) < 0:
+            return 'copied payment has invalid slot'
+        if base.get('base_slot', -1) >= 0 and base.get('base_before') != base.get('base_after'):
+            return 'copied payment mutated real base slot'
+    actions = _b2_actions(result)
+    act = actions.get(base.get('action'))
+    if act is None:
+        return 'base payment has no enclosing action'
+    root_act = actions.get(act['root'])
+    if root_act is None:
+        return 'base payment root action missing'
+    if not _mon_is(act.get('mon'), roles, role) or not _mon_is(root_act.get('mon'), roles, role):
+        return f'action actor does not match {role}'
+    if _canon(root_act.get('move', '')) != want_move:
+        return f"root action move {root_act.get('move')!r} != {want_move!r}"
+    if foe_role and not _mon_is(base.get('foe'), roles, foe_role):
+        return f"active foe at payment is not {foe_role}"
+    if foe_ctx == 'pressure' and base.get('foe_ability') != 'pressure':
+        return f"foe_ability is {base.get('foe_ability')!r}, want 'pressure'"
+    if foe_ctx == 'plain' and base.get('foe_ability') == 'pressure':
+        return "foe_ability is 'pressure' in plain context"
+    if expected_surcharge is not None:
+        trig = None if trigger_move is None else _canon(_move_of(trigger_move, job))
+        return _b2_check_surcharge(result, actions, act['root'], base['mon'], base['move'], base['slot'],
+                                   copied, expected_surcharge, foe_role, roles,
+                                   allow_base_seq=base['seq'], trigger_move=trig)
+    return None
+
+
+def _chk_b2_reconstruct(items, positions, at, step, job, result, roles):
+    _, _, role, fainted, active, transformed, restored, move, delta = step
+    if not positions or items[positions[-1]][0] != 'request':
+        return 'no preceding p1 request'
+    b = result['boundaries'][items[positions[-1]][1]]
+    req_ = b.get('request') or {}
+    if req_.get('wait'):
+        return 'WAIT request is not a reconstruction decision boundary'
+    if not (req_.get('active') or req_.get('forceSwitch')):
+        return 'boundary is neither active nor forceSwitch decision request'
+    spec = job['roles'][role]
+    name = roles[role]['name']
+    truth = ((b.get('truth') or {}).get('p1') or {}).get(name)
+    if not truth or not truth.get('base'):
+        return f'reconstruction truth missing real ledger for {role}'
+    real_moves = result['sets'][spec['side']][spec['index']]['moves']
+    if len(truth['base']) != len(real_moves):
+        return f"real ledger length {len(truth['base'])} != roster length {len(real_moves)}"
+    if fainted is not None and bool(truth.get('fainted')) != bool(fainted):
+        return f"fainted={truth.get('fainted')}, want {fainted}"
+    if active is not None and bool(truth.get('active')) != bool(active):
+        return f"active={truth.get('active')}, want {active}"
+    if transformed is not None and bool(truth.get('transformed')) != bool(transformed):
+        return f"transformed={truth.get('transformed')}, want {transformed}"
+    if restored:
+        if truth.get('active') or truth.get('transformed'):
+            return 'member still active or transformed after restoration'
+        cur = [list(s[:3]) for s in (truth.get('current') or [])]
+        base_ = [list(s[:3]) for s in truth['base']]
+        if cur != base_:
+            return f'unrestored current slots {cur} != base slots {base_}'
+    if move is not None and delta is not None:
+        slot = _b2_real_slot(job, result, role, move)
+        if slot < 0:
+            return f'assigned move {move!r} not in real roster'
+        b0 = result['boundaries'][0]
+        t0 = ((b0.get('truth') or {}).get('p1') or {}).get(name)
+        if not t0 or len(t0.get('base') or ()) <= slot:
+            return f'opening truth missing base slot {slot}'
+        if truth['base'][slot][1] != t0['base'][slot][1] - delta:
+            return f"real PP {truth['base'][slot][1]} != {t0['base'][slot][1]} - {delta}"
+    return None
+
+
+def _chk_b2_no_pay_window(items, positions, at, step, job, result, roles):
+    _, _, role, move, anchor_offset, foe_ctx, foe_role = step
+    if abs(anchor_offset) > len(positions):
+        return 'anchor offset out of range'
+    anchor = positions[anchor_offset]
+    win_start = _b2_prev_req(items, anchor)
+    win_end = _b2_next_req(items, anchor)
+    want = None if move == '*' else _canon(_move_of(move, job))
+    for k, d in items[win_start:win_end]:
+        if k != 'event':
+            continue
+        if d['k'] == 'pay' and _mon_is(d.get('mon'), roles, role):
+            if want is None or d.get('move') == want:
+                return f"unexpected payment {d.get('move')} (paid={d.get('paid')}) in whole action window"
+        if want is None and d['k'] == 'pressure' and _mon_is(d.get('user'), roles, role) and d.get('extra', 0) > 0:
+            return 'unexpected Pressure surcharge event in failed-before-payment window'
+    if foe_ctx is not None:
+        if items[win_start][0] != 'request':
+            return 'no opening request boundary to verify foe context'
+        b_open = result['boundaries'][items[win_start][1]]
+        p2a = (b_open.get('truth') or {}).get('p2_active')
+        if not p2a:
+            return 'opening boundary missing p2_active truth'
+        if foe_ctx == 'pressure' and p2a.get('ability') != 'pressure':
+            return f"opening foe ability is {p2a.get('ability')!r}, want 'pressure'"
+        if foe_ctx == 'plain' and p2a.get('ability') == 'pressure':
+            return "opening foe ability is 'pressure' in plain context"
+        if foe_role and p2a.get('name') != roles[foe_role]['name']:
+            return f"opening foe {p2a.get('name')!r} != {roles[foe_role]['name']!r}"
+    return None
+
+
+def _chk_b2_same_root_action(items, positions, at, step, job, result, roles):
+    _, _, pay_offset, target_offset = step
+    if abs(pay_offset) > len(positions) or abs(target_offset) > len(positions):
+        return 'position offset out of range'
+    pay_item = items[positions[pay_offset]]
+    if pay_item[0] != 'event' or pay_item[1].get('k') != 'pay':
+        return 'pay_offset does not refer to a pay event'
+    actions = _b2_actions(result)
+    act = actions.get(pay_item[1].get('action'))
+    if act is None:
+        return 'pay event has no enclosing action'
+    start, end = _b2_action_span(items, act['root'])
+    target_pos = positions[target_offset]
+    if start is None or end is None or not (start < target_pos < end):
+        return f'target at {target_pos} is outside root action span ({start}, {end})'
+    return None
+
+
+def _chk_b2_ability_blocked(items, positions, at, step, job, result, roles):
+    _, _, foe_role, ability_id, pay_offset, block_offset = step
+    if abs(pay_offset) > len(positions) or abs(block_offset) > len(positions):
+        return 'position offset out of range'
+    pay_pos, block_pos = positions[pay_offset], positions[block_offset]
+    if items[pay_pos][0] != 'event' or items[pay_pos][1].get('k') != 'pay':
+        return 'pay_offset does not refer to a pay event'
+    pay_ev = items[pay_pos][1]
+    if not _mon_is(pay_ev.get('foe'), roles, foe_role):
+        return f'active foe at payment is not {foe_role}'
+    if pay_ev.get('foe_ability') != ability_id:
+        return f"foe_ability at payment is {pay_ev.get('foe_ability')!r}, want {ability_id!r}"
+    actions = _b2_actions(result)
+    act = actions.get(pay_ev.get('action'))
+    if act is None:
+        return 'pay event has no enclosing action'
+    start, end = _b2_action_span(items, act['root'])
+    if start is None or end is None or not (start < block_pos < end):
+        return f'block line at {block_pos} is outside paid move root action ({start}, {end})'
+    ours_id = re.escape(_ident(roles, 'OURS'))
+    foe_id = re.escape(_ident(roles, foe_role))
+    for k, d in items[start:end]:
+        if k != 'line':
+            continue
+        if re.search(rf'^\|-miss\|{ours_id}\b', d) or re.search(rf'^\|move\|{ours_id}\|.*\|\[miss\]', d):
+            return 'move missed rather than being blocked by ability'
+        if ability_id == 'levitate' and re.search(rf'^\|-damage\|{foe_id}\|', d):
+            return 'foe took damage despite Levitate block'
+        if ability_id == 'stickyhold' and re.search(rf'^\|-item\|{foe_id}\|', d):
+            return 'item transferred despite Sticky Hold block'
+    win_start = _b2_prev_req(items, pay_pos)
+    if items[win_start][0] == 'request':
+        p2a = (result['boundaries'][items[win_start][1]].get('truth') or {}).get('p2_active') or {}
+        if p2a.get('ability') != ability_id:
+            return f"opening foe ability is {p2a.get('ability')!r}, want {ability_id!r}"
+    return None
+
+
+def _chk_b2_sleeptalk_call(items, positions, at, step, job, result, roles):
+    _, _, foe_ctx, expected_surcharge, zero_pp = step
+    pay_pos = next((p for p in reversed(positions)
+                    if items[p][0] == 'event' and items[p][1].get('k') == 'pay'
+                    and _mon_is(items[p][1].get('mon'), roles, 'OURS')
+                    and items[p][1].get('move') == 'sleeptalk'), None)
+    if pay_pos is None:
+        return 'no matched Sleep Talk base payment'
+    if not positions or items[positions[-1]][0] != 'request':
+        return 'no reconstruction request at end of Sleep Talk window'
+    recon_pos = positions[-1]
+    win_start = _b2_prev_req(items, pay_pos)
+    if items[win_start][0] != 'request':
+        return 'no opening request boundary before Sleep Talk'
+    call_move = _canon(job['call'])
+    call_slot = _b2_real_slot(job, result, 'OURS', 'CALL')
+    st_slot = _b2_real_slot(job, result, 'OURS', 'sleeptalk')
+    if call_slot < 0 or st_slot < 0 or call_slot == st_slot:
+        return f'invalid Sleep Talk slots st={st_slot}, call={call_slot}'
+    ours_name = roles['OURS']['name']
+    b_before = result['boundaries'][items[win_start][1]]
+    b_after = result['boundaries'][items[recon_pos][1]]
+    base_before = ((b_before.get('truth') or {}).get('p1') or {}).get(ours_name, {}).get('base')
+    base_after = ((b_after.get('truth') or {}).get('p1') or {}).get(ours_name, {}).get('base')
+    if not base_before or not base_after:
+        return 'missing before/after real ledger for Sleep Talk caller'
+    if base_after[st_slot][1] != base_before[st_slot][1] - (1 + expected_surcharge):
+        return f"caller slot PP {base_before[st_slot][1]} -> {base_after[st_slot][1]}, want delta {1 + expected_surcharge}"
+    if base_after[call_slot][1] != base_before[call_slot][1]:
+        return f"called slot PP changed {base_before[call_slot][1]} -> {base_after[call_slot][1]}"
+    actions = _b2_actions(result)
+    pay_ev = items[pay_pos][1]
+    root_aid = (actions.get(pay_ev.get('action')) or {}).get('root')
+    if root_aid is None:
+        return 'Sleep Talk payment has no root action'
+    if zero_pp:
+        if base_before[call_slot][1] != 0:
+            return f"zero-PP call had pp_before={base_before[call_slot][1]} != 0"
+        for a in actions.values():
+            if a['root'] == root_aid and a['aid'] != root_aid and a['kind'] == 'use' and a.get('source') == 'sleeptalk':
+                if a.get('move') != call_move or a.get('slot') != call_slot or a.get('pp_before') != 0:
+                    return f'nested zero-PP action mismatch {a}'
+    else:
+        use_pos = next((p for p in reversed(positions)
+                        if items[p][0] == 'event' and items[p][1].get('k') == 'use'
+                        and items[p][1].get('source') == 'sleeptalk'), None)
+        if use_pos is None:
+            return 'no matched Sleep Talk called use event'
+        use_act = actions.get(items[use_pos][1].get('action'))
+        if use_act is None or use_act['root'] != root_aid:
+            return 'called move use action is not nested under Sleep Talk root action'
+        if use_act.get('slot') != call_slot or use_act.get('move') != call_move:
+            return f"called action {use_act.get('move')}@{use_act.get('slot')} != {call_move}@{call_slot}"
+    for k, d in items[win_start:recon_pos]:
+        if k != 'event' or d['k'] != 'pay' or not _mon_is(d.get('mon'), roles, 'OURS'):
+            continue
+        if d['move'] == 'sleeptalk':
+            continue
+        if zero_pp and d['move'] == call_move and d.get('paid', 0) == 0 and d.get('pp_before') == 0 and d.get('pp_after') == 0:
+            continue
+        return f"forbidden payment for {d['move']} (paid={d.get('paid')}) in Sleep Talk window"
+    return None
+
+
+def _chk_b2_pursuit(items, positions, at, step, job, result, roles):
+    _, _, foe_ctx, expected_surcharge = step
+    if len(positions) < 5:
+        return 'Pursuit sequence incomplete'
+    act_pos, pay_pos, use_pos, move_pos, sw_pos = positions[-5:]
+    if not (act_pos < pay_pos < use_pos < move_pos < sw_pos):
+        return 'Pursuit events out of order relative to switch'
+    win_start = _b2_prev_req(items, act_pos)
+    if not any(k == 'choice' and d.get('side') == 'p2' and str(d.get('choice', '')).startswith('switch ')
+               for k, d in items[win_start:act_pos]):
+        return 'no p2 switch attempt before Pursuit interception'
+    foe2_id = re.escape(_ident(roles, 'FOE2'))
+    if any(k == 'line' and re.search(rf'^\|switch\|{foe2_id}\|', d) for k, d in items[win_start:sw_pos]):
+        return 'replacement switched in before Pursuit interception completed'
+    pay_ev = items[pay_pos][1]
+    use_ev = items[use_pos][1]
+    if pay_ev.get('k') != 'pay' or use_ev.get('k') != 'use':
+        return 'missing pay or use event for Pursuit'
+    if not _mon_is(pay_ev.get('mon'), roles, 'OURS') or not _mon_is(pay_ev.get('foe'), roles, 'FOE'):
+        return 'Pursuit actor or foe mismatch'
+    if pay_ev.get('surcharge_of'):
+        return 'matched surcharge deduction instead of base Pursuit payment'
+    pursuit_slot = _b2_real_slot(job, result, 'OURS', 'pursuit')
+    if pursuit_slot < 0 or pay_ev.get('slot') != pursuit_slot or pay_ev.get('base_slot') != pursuit_slot:
+        return f"Pursuit charged slot {pay_ev.get('slot')}/{pay_ev.get('base_slot')} != {pursuit_slot}"
+    if pay_ev.get('base_before') is None or pay_ev['base_before'] - pay_ev['base_after'] != pay_ev['paid']:
+        return 'Pursuit real base PP delta mismatch'
+    if foe_ctx == 'pressure' and pay_ev.get('foe_ability') != 'pressure':
+        return f"Pursuit foe_ability={pay_ev.get('foe_ability')!r}, want 'pressure'"
+    if foe_ctx == 'plain' and pay_ev.get('foe_ability') == 'pressure':
+        return "Pursuit foe_ability='pressure' in plain context"
+    actions = _b2_actions(result)
+    use_act = actions.get(use_ev.get('action'))
+    if use_act is None or use_act.get('kind') != 'use' or use_act.get('source') != 'pursuit' or use_act.get('move') != 'pursuit':
+        return f'Pursuit use action malformed: {use_act}'
+    if not _mon_is(use_act.get('mon'), roles, 'OURS') or use_act.get('slot') != pursuit_slot:
+        return 'Pursuit use action actor or slot mismatch'
+    if use_act.get('pp_before') != pay_ev.get('pp_after'):
+        return f"Pursuit use action pp_before {use_act.get('pp_before')} != base pp_after {pay_ev.get('pp_after')}"
+    # Strict adjacency when Pursuit's base pay is recorded outside any action (beforeSwitch -> useMove):
+    # no other event or request may sit between the base pay and its 'use' action event.
+    if pay_ev.get('action') is None:
+        act_start, _ = _b2_action_span(items, use_act['aid'])
+        if act_start is None or act_start <= pay_pos:
+            return 'Pursuit use action did not follow base pay'
+        if any(k in ('event', 'request', 'request_p2') for k, _ in items[pay_pos + 1:act_start]):
+            return 'intervening event or request between Pursuit base pay and use action'
+    elif (actions.get(pay_ev.get('action')) or {}).get('root') != use_act['root']:
+        return 'Pursuit base pay belongs to a different action than Pursuit use'
+    err = _b2_check_surcharge(result, actions, use_act['root'], pay_ev['mon'], 'pursuit', pursuit_slot, False,
+                              expected_surcharge, 'FOE', roles, allow_base_seq=pay_ev['seq'])
+    if err:
+        return err
+    allowed = {pay_ev['seq']} | {e['seq'] for e in result['events']
+                                 if e['k'] == 'pay' and e.get('surcharge_of')
+                                 and (actions.get(e.get('action')) or {}).get('root') == use_act['root']}
+    for k, d in items[win_start:sw_pos]:
+        if k == 'event' and d['k'] == 'pay' and _mon_is(d.get('mon'), roles, 'OURS') and d['seq'] not in allowed:
+            return f"unexpected extra payment seq={d['seq']} in Pursuit switch window"
+    return None
+
+
+def _chk_b2_lock_request(items, positions, at, step, job, result, roles):
+    _, _, role, move, item_id = step
+    if not positions or items[positions[-1]][0] != 'request':
+        return 'no preceding locked request'
+    b = result['boundaries'][items[positions[-1]][1]]
+    req_ = b.get('request') or {}
+    if req_.get('wait') or req_.get('forceSwitch') or not req_.get('active'):
+        return 'locked request is not an active decision request'
+    spec = job['roles'][role]
+    real_moves = result['sets'][spec['side']][spec['index']]['moves']
+    if item_id is not None:
+        have_item = _sid(result['sets'][spec['side']][spec['index']]['item'])
+        if have_item != item_id:
+            return f"role {role} item is {have_item!r}, want {item_id!r}"
+    moves = req_['active'][0].get('moves') or []
+    if len(moves) != len(real_moves) or len(moves) < 2:
+        return f'locked request has {len(moves)} moves (want full {len(real_moves)}-move roster, not continuation shape)'
+    if any(m.get('pp') is None for m in moves):
+        return 'locked request omits PP (continuation shape, not Encore/Choice Band lock)'
+    want_slot = _b2_real_slot(job, result, role, move)
+    if want_slot < 0:
+        return f'assigned move {move!r} not in roster'
+    if moves[want_slot].get('disabled'):
+        return f'assigned locked slot {want_slot} is disabled'
+    if not all(m.get('disabled') for idx, m in enumerate(moves) if idx != want_slot):
+        return 'other move slots are not disabled in locked request'
+    truth = ((b.get('truth') or {}).get('p1') or {}).get(roles[role]['name']) or {}
+    cur = truth.get('current') or []
+    if len(cur) != len(real_moves) or cur[want_slot][3] or not all(cur[i][3] for i in range(len(cur)) if i != want_slot):
+        return 'effective truth disabled flags do not match locked request'
+    return None
+
+
+def _chk_b2_self_ko_action(items, positions, at, step, job, result, roles):
+    _, _, role, pay_offset, faint_offset = step
+    if abs(pay_offset) > len(positions) or abs(faint_offset) > len(positions):
+        return 'position offset out of range'
+    pay_pos, faint_pos = positions[pay_offset], positions[faint_offset]
+    if items[pay_pos][0] != 'event' or items[pay_pos][1].get('k') != 'pay':
+        return 'pay_offset is not a pay event'
+    actions = _b2_actions(result)
+    act = actions.get(items[pay_pos][1].get('action'))
+    if act is None:
+        return 'self-KO payment has no enclosing action'
+    start, end = _b2_action_span(items, act['root'])
+    if start is None or end is None or not (start < faint_pos < end):
+        return f'faint at {faint_pos} occurred outside self-KO root action ({start}, {end})'
+    role_id = re.escape(_ident(roles, role))
+    if any(k == 'line' and re.search(rf'^\|-damage\|{role_id}\|', d) for k, d in items[start:faint_pos]):
+        return 'unexpected damage line before Explosion/Self-Destruct self-KO faint'
+    return None
+
+
+def _chk_b2_interrupt_source(items, positions, at, step, job, result, roles):
+    _, _, role, cause_offset, faint_offset = step
+    if abs(cause_offset) > len(positions) or abs(faint_offset) > len(positions):
+        return 'position offset out of range'
+    cause_pos, faint_pos = positions[cause_offset], positions[faint_offset]
+    if not (cause_pos < faint_pos):
+        return 'interruption cause did not precede faint'
+    role_id = re.escape(_ident(roles, role))
+    for k, d in items[cause_pos + 1:faint_pos]:
+        if k == 'request':
+            return 'intervening request between interruption cause and faint'
+        if k == 'line' and re.search(rf'^\|-damage\|{role_id}\|0 fnt\|', d):
+            return f'different lethal damage line {d!r} replaced named interruption'
+    return None
+
+
+def _chk_b2_transform_ok(items, positions, at, step, job, result, roles):
+    _, _, role, donor_role, want_ability, copied_pp = step
+    if not positions or items[positions[-1]][0] != 'event':
+        return 'no preceding transform event'
+    e = items[positions[-1]][1]
+    if e.get('k') != 'transform' or not e.get('ok'):
+        return 'transform event failed or missing'
+    if not _mon_is(e.get('mon'), roles, role) or not _mon_is(e.get('donor'), roles, donor_role):
+        return 'transform actor or donor mismatch'
+    if want_ability is not None and e.get('ability') != want_ability:
+        return f"transformed ability {e.get('ability')!r} != {want_ability!r}"
+    moves = e.get('moves') or []
+    if not moves or any(len(s) < 3 or s[1] != copied_pp for s in moves):
+        return f'copied Transform moves did not initialize to {copied_pp} PP: {moves}'
+    return None
+
+
+def _chk_b2_traced_ability(items, positions, at, step, job, result, roles):
+    _, _, role, donor_role, ability_id = step
+    if not positions or items[positions[-1]][0] != 'event':
+        return 'no preceding ability event'
+    e = items[positions[-1]][1]
+    if e.get('k') != 'ability' or not e.get('ok') or not _mon_is(e.get('mon'), roles, role) or e.get('to') != ability_id:
+        return f'ability event did not establish {role} -> {ability_id}'
+    role_id = re.escape(_ident(roles, role))
+    donor_id = re.escape(_ident(roles, donor_role))
+    pat = rf'^\|-ability\|{role_id}\|[^|]+\|Trace\|\[from\] ability: Trace\|\[of\] {donor_id}$'
+    if not any(k == 'line' and re.search(pat, d) for k, d in items[:positions[-1] + 5]):
+        return f'missing Trace protocol line from {donor_role}'
+    return None
+
+
+def _chk_b2_drag_out(items, positions, at, step, job, result, roles):
+    _, _, victim_role, phazer_role, move_offset, drag_offset = step
+    if abs(move_offset) > len(positions) or abs(drag_offset) > len(positions):
+        return 'position offset out of range'
+    use_pos, drag_pos = positions[move_offset], positions[drag_offset]
+    if items[use_pos][0] != 'event' or items[use_pos][1].get('k') != 'use':
+        return 'phazer move use event missing'
+    use_ev = items[use_pos][1]
+    if not _mon_is(use_ev.get('mon'), roles, phazer_role):
+        return f'phazer use actor is not {phazer_role}'
+    actions = _b2_actions(result)
+    act = actions.get(use_ev.get('action'))
+    if act is None:
+        return 'phazer use event has no enclosing action'
+    start, end = _b2_action_span(items, act['root'])
+    if start is None or end is None or drag_pos <= start:
+        return f'drag line at {drag_pos} did not follow phazer root action ({start}, {end})'
+    if drag_pos > end:
+        for k, d in items[end + 1:drag_pos]:
+            if k == 'request' or (k == 'event' and d.get('k') == 'action'):
+                return f'intervening request or action between phazer root action end {end} and drag line {drag_pos}'
+    drag_line = items[drag_pos][1]
+    if re.search(rf'^\|drag\|{re.escape(_ident(roles, victim_role))}\|', drag_line):
+        return f'dragged in {victim_role} instead of dragging it out'
+    return None
+
+
+CHECKS.update({
+    'b2_pay': _chk_b2_pay,
+    'b2_reconstruct': _chk_b2_reconstruct,
+    'b2_no_pay_window': _chk_b2_no_pay_window,
+    'b2_same_root_action': _chk_b2_same_root_action,
+    'b2_ability_blocked': _chk_b2_ability_blocked,
+    'b2_sleeptalk_call': _chk_b2_sleeptalk_call,
+    'b2_pursuit': _chk_b2_pursuit,
+    'b2_lock_request': _chk_b2_lock_request,
+    'b2_self_ko_action': _chk_b2_self_ko_action,
+    'b2_interrupt_source': _chk_b2_interrupt_source,
+    'b2_transform_ok': _chk_b2_transform_ok,
+    'b2_traced_ability': _chk_b2_traced_ability,
+    'b2_drag_out': _chk_b2_drag_out,
+})
+
+
+def b2_pay(role, move='MOVE', *, foe_ctx=None, surcharge=None, copied=False, foe_role='FOE', trigger_move=None):
+    return check('b2_pay', role, move, foe_ctx, surcharge, copied, foe_role, trigger_move)
+
+
+def b2_recon(role='OURS', *, fainted=None, active=None, transformed=None, restored=False, move=None, delta=None):
+    return check('b2_reconstruct', role, fainted, active, transformed, restored, move, delta)
+
+
+def b2_nopay_window(role='OURS', move='*', anchor_offset=-1, foe_ctx=None, foe_role=None):
+    return check('b2_no_pay_window', role, move, anchor_offset, foe_ctx, foe_role)
+
+
+def b2_same_root_action(pay_offset=-2, target_offset=-1):
+    return check('b2_same_root_action', pay_offset, target_offset)
+
+
+def b2_ability_blocked(foe_role, ability_id, *, pay_offset=-2, block_offset=-1):
+    return check('b2_ability_blocked', foe_role, ability_id, pay_offset, block_offset)
+
+
+def b2_sleeptalk_call(foe_ctx, expected_surcharge, *, zero_pp=False):
+    return check('b2_sleeptalk_call', foe_ctx, expected_surcharge, zero_pp)
+
+
+def b2_pursuit(foe_ctx, expected_surcharge):
+    return check('b2_pursuit', foe_ctx, expected_surcharge)
+
+
+def b2_lock_request(role='OURS', move='MOVE', *, item=None):
+    return check('b2_lock_request', role, move, item)
+
+
+def b2_self_ko_action(role='OURS', *, pay_offset=-3, faint_offset=-1):
+    return check('b2_self_ko_action', role, pay_offset, faint_offset)
+
+
+def b2_interrupt_source(role='OURS', *, cause_offset=-2, faint_offset=-1):
+    return check('b2_interrupt_source', role, cause_offset, faint_offset)
+
+
+def b2_transform_ok(role, donor_role, *, ability=None, copied_pp=5):
+    return check('b2_transform_ok', role, donor_role, ability, copied_pp)
+
+
+def b2_traced_ability(role='OURS', donor_role='FOE', ability_id='pressure'):
+    return check('b2_traced_ability', role, donor_role, ability_id)
+
+
+def b2_drag_out(victim_role='OURS', phazer_role='FOE', *, move_offset=-2, drag_offset=-1):
+    return check('b2_drag_out', victim_role, phazer_role, move_offset, drag_offset)
+
+
 @dataclass
 class Script:
     name: str
@@ -363,12 +972,18 @@ both('STRUGGLE', {'OURS': PLAIN}, 'OURS', None,
                                                                    NOREQ, faint('OURS')])
 both('FAILED_BEFORE_PAYMENT', {'OURS': PLAIN}, 'OURS', A_PLAIN,
      lambda r: [turn(r.use('OURS'), r.attack('FOE'), p1={'hp': 1, 'setStatus': 'par'})],
-     lambda r: [line(r'^\|cant\|{OURS}\|par'), nopay('OURS'), NOREQ, faint('OURS')],
+     lambda r: [line(r'^\|cant\|{OURS}\|par$'), nopay('OURS'), NOREQ, faint('OURS'), req(),
+                b2_nopay_window('OURS', anchor_offset=-3, foe_ctx=r.script.ctx, foe_role='FOE'),
+                b2_recon('OURS', fainted=True)],
+     covers=('failed_before_payment', 'whole_window_nopay', 'foe_context', 'noreq_window', 'reconstruction'),
      note='fully paralysed: the chosen move is never used; the foe\'s hit faints us')
 REST = 'blastoise-1-variant-1'
 both('PAID_BUT_FAILED', {'OURS': REST}, 'OURS', 'rest', lambda r: [turn(r.use('OURS'), r.harmless('FOE'))],
-     lambda r: [run('OURS'), pay('OURS', ctx=r.script.ctx), line(r'^\|-fail\|{OURS}'), req()],
-     note='Rest at full HP pays its PP and fails; the boundary is the next request')
+     lambda r: [run('OURS'), pay('OURS'), b2_pay('OURS', foe_ctx=r.script.ctx, surcharge=0),
+                line(r'^\|-fail\|{OURS}\|heal$'), b2_same_root_action(-2, -1), NOREQ, req(),
+                b2_recon('OURS', active=True, fainted=False)],
+     covers=('paid_but_failed', 'direct_charge', 'surcharge_zero', 'foe_context', 'noreq_window', 'reconstruction'),
+     note='Rest at full HP pays its PP (self-target: zero surcharge even into Pressure) and fails; the boundary is the next request')
 TALK = 'blastoise-1-variant-1'
 for name, call, zero in (('CALLER_SLEEPTALK_FOE_CALL', 'icebeam', False), ('CALLER_SLEEPTALK_NONFOE_CALL', 'rest', False),
                          ('CALLER_SLEEPTALK_ZERO_PP', 'icebeam', True)):
@@ -382,68 +997,157 @@ for name, call, zero in (('CALLER_SLEEPTALK_FOE_CALL', 'icebeam', False), ('CALL
         return [turn(r.use('OURS'), r.attack('FOE'), p1=tweak)]
 
     if zero:
-        reach = lambda r: [run('OURS'), pay('OURS', 'sleeptalk', ctx=r.script.ctx), line(r'^\|cant\|{OURS}\|nopp\|' + _canon(r.call) + '$'),
-                           nopay('OURS', 'CALL'), NOREQ, faint('OURS')]
+        def reach_fn(r):
+            return [run('OURS', 'sleeptalk'), pay('OURS', 'sleeptalk'),
+                    b2_pay('OURS', 'sleeptalk', foe_ctx=r.script.ctx, surcharge=0),
+                    line(r'^\|cant\|{OURS}\|nopp\|' + _canon(r.call) + '$'), b2_same_root_action(-2, -1),
+                    NOREQ, faint('OURS'), req(),
+                    b2_sleeptalk_call(r.script.ctx, 0, zero_pp=True), b2_recon('OURS', fainted=True)]
     else:
-        reach = lambda r: [run('OURS'), pay('OURS', 'sleeptalk', ctx=r.script.ctx), used('OURS', 'CALL', 'sleeptalk'),
-                           nopay('OURS', 'CALL'), NOREQ, faint('OURS')]
-    both(name, {'OURS': TALK}, 'OURS', 'sleeptalk', steps, reach, call=call,
+        def reach_fn(r, is_foe=(name == 'CALLER_SLEEPTALK_FOE_CALL')):
+            sur = 1 if (is_foe and r.script.ctx == 'pressure') else 0
+            return [run('OURS', 'sleeptalk'), pay('OURS', 'sleeptalk'),
+                    b2_pay('OURS', 'sleeptalk', foe_ctx=r.script.ctx, surcharge=sur,
+                           trigger_move='CALL' if sur else None),
+                    used('OURS', 'CALL', 'sleeptalk'), NOREQ, faint('OURS'), req(),
+                    b2_sleeptalk_call(r.script.ctx, sur, zero_pp=False), b2_recon('OURS', fainted=True)]
+    both(name, {'OURS': TALK}, 'OURS', 'sleeptalk', steps, reach_fn, call=call,
          note='asleep by setStatus before turn 1; a seed whose call is CALL; the foe\'s hit faints the 1 HP caller'
               + ('; every other slot at 0 PP' if zero else ''))
+    if zero:
+        for _suf in ('PRESSURE', 'PLAIN'):
+            SCRIPTS[f'{name}_{_suf}'].covers = (
+                'sleeptalk_zero_pp', 'sleeptalk_caller', 'whole_window_nopay', 'surcharge_zero',
+                'foe_context', 'noreq_window', 'reconstruction')
+    elif name == 'CALLER_SLEEPTALK_FOE_CALL':
+        SCRIPTS[f'{name}_PRESSURE'].covers = (
+            'sleeptalk_caller', 'whole_window_nopay', 'surcharge_pressure',
+            'foe_context', 'noreq_window', 'reconstruction')
+        SCRIPTS[f'{name}_PLAIN'].covers = (
+            'sleeptalk_caller', 'whole_window_nopay', 'surcharge_zero',
+            'foe_context', 'noreq_window', 'reconstruction')
+    else:
+        for _suf in ('PRESSURE', 'PLAIN'):
+            SCRIPTS[f'{name}_{_suf}'].covers = (
+                'sleeptalk_caller', 'whole_window_nopay', 'surcharge_zero',
+                'foe_context', 'noreq_window', 'reconstruction')
 PURSUER = 'murkrow-2-variant-3'
 both('PURSUIT_SWITCH', {'OURS': PURSUER}, 'OURS', 'pursuit',
      lambda r: [_dying_turn(r, p2_choice='switch 2')],
-     lambda r: [line(r'^\|-activate\|{FOE}\|move: Pursuit'), pay('OURS', ctx=r.script.ctx), used('OURS', 'MOVE', 'pursuit'),
-                line(r'^\|switch\|{FOE2}\|'), NOREQ, faint('OURS')],
+     lambda r: [line(r'^\|-activate\|{FOE}\|move: Pursuit$'), NOREQ, pay('OURS'), used('OURS', 'MOVE', 'pursuit'),
+                line(r'^\|move\|{OURS}\|Pursuit\|{FOE}\|\[from\] Pursuit$'), line(r'^\|switch\|{FOE2}\|'),
+                b2_pursuit(r.script.ctx, 1 if r.script.ctx == 'pressure' else 0),
+                faint('OURS'), req(), b2_recon('OURS', fainted=True)],
      note='the foe was switching; our Pursuit intercepts it before the replacement enters')
+SCRIPTS['PURSUIT_SWITCH_PRESSURE'].covers = (
+    'pursuit_interception', 'direct_charge', 'surcharge_pressure', 'foe_context', 'noreq_window', 'reconstruction')
+SCRIPTS['PURSUIT_SWITCH_PLAIN'].covers = (
+    'pursuit_interception', 'direct_charge', 'surcharge_zero', 'foe_context', 'noreq_window', 'reconstruction')
 ENC = 'raichu-1-variant-1'
 add(Script('ENCORED', 'ENCORED', {'OURS': PLAIN, 'FOE': ENC}, 'OURS', A_PLAIN,
            lambda r: [turn(r.use('OURS'), r.use('FOE', 'encore'), p2={'stats': dict(SOFT, spe=1)}),
                       turn(r.use('OURS'), r.attack('FOE'), p1=DYING)],
-           lambda r: [pay('OURS'), line(r'^\|-start\|{OURS}\|Encore'), req(locked='MOVE'), run('OURS'), pay('OURS'), NOREQ,
-                      faint('OURS')], move_alts=PLAIN_ATTACKS))
+           lambda r: [run('OURS'), pay('OURS'),
+                      b2_pay('OURS', foe_ctx='pressure' if r.row('FOE')['ability'] == 'pressure' else 'plain',
+                             surcharge=1 if r.row('FOE')['ability'] == 'pressure' else 0),
+                      line(r'^\|-start\|{OURS}\|Encore$'), req(locked='MOVE'), b2_lock_request('OURS', 'MOVE'),
+                      run('OURS'), pay('OURS'),
+                      b2_pay('OURS', foe_ctx='pressure' if r.row('FOE')['ability'] == 'pressure' else 'plain',
+                             surcharge=1 if r.row('FOE')['ability'] == 'pressure' else 0),
+                      NOREQ, faint('OURS'), req(), b2_recon('OURS', fainted=True)],
+           move_alts=PLAIN_ATTACKS,
+           covers=('encore_lock', 'direct_charge', 'surcharge_zero', 'noreq_window', 'reconstruction')))
 DE = 'beedrill-2-variant-4'
 both('INTERRUPT_RECOIL', {'OURS': DE}, 'OURS', 'doubleedge',
      lambda r: [turn(r.use('OURS'), r.harmless('FOE'), p1={'hp': 1})],
-     lambda r: [run('OURS'), pay('OURS', ctx=r.script.ctx), line(r'^\|-damage\|{OURS}\|0 fnt\|\[from\] Recoil'), NOREQ, faint('OURS')])
+     lambda r: [run('OURS'), pay('OURS'),
+                b2_pay('OURS', foe_ctx=r.script.ctx, surcharge=1 if r.script.ctx == 'pressure' else 0),
+                NOREQ, line(r'^\|-damage\|{OURS}\|0 fnt\|\[from\] Recoil$'), faint('OURS'),
+                b2_interrupt_source('OURS'), req(), b2_recon('OURS', fainted=True)])
+SCRIPTS['INTERRUPT_RECOIL_PRESSURE'].covers = (
+    'named_interruption', 'direct_charge', 'surcharge_pressure', 'foe_context', 'noreq_window', 'reconstruction')
+SCRIPTS['INTERRUPT_RECOIL_PLAIN'].covers = (
+    'named_interruption', 'direct_charge', 'surcharge_zero', 'foe_context', 'noreq_window', 'reconstruction')
 ROUGH = 'sharpedo-2-variant-2'
 add(Script('INTERRUPT_CONTACT', 'INTERRUPT_CONTACT', {'OURS': CONTACT, 'FOE': ROUGH}, 'OURS', 'brickbreak',
            lambda r: [turn(r.use('OURS'), r.harmless('FOE'), p1={'hp': 1})],
-           lambda r: [run('OURS'), pay('OURS'), line(r'^\|-damage\|{OURS}\|0 fnt\|\[from\] ability: Rough Skin'), NOREQ,
-                      faint('OURS')]))
+           lambda r: [run('OURS'), pay('OURS'), b2_pay('OURS', foe_ctx='plain', surcharge=0), NOREQ,
+                      line(r'^\|-damage\|{OURS}\|0 fnt\|\[from\] ability: Rough Skin\|\[of\] {FOE}$'),
+                      faint('OURS'), b2_interrupt_source('OURS'), req(), b2_recon('OURS', fainted=True)],
+           covers=('named_interruption', 'direct_charge', 'surcharge_zero', 'foe_context', 'noreq_window', 'reconstruction')))
 both('INTERRUPT_RESIDUAL_POISON', {'OURS': PLAIN}, 'OURS', A_PLAIN, lambda r: [_dying_turn(r)],
-     lambda r: [run('OURS'), pay('OURS', ctx=r.script.ctx), line(r'^\|-damage\|{OURS}\|0 fnt\|\[from\] psn'), NOREQ, faint('OURS')])
+     lambda r: [run('OURS'), pay('OURS'),
+                b2_pay('OURS', foe_ctx=r.script.ctx, surcharge=1 if r.script.ctx == 'pressure' else 0),
+                NOREQ, line(r'^\|-damage\|{OURS}\|0 fnt\|\[from\] psn$'), faint('OURS'),
+                b2_interrupt_source('OURS'), req(), b2_recon('OURS', fainted=True)])
+SCRIPTS['INTERRUPT_RESIDUAL_POISON_PRESSURE'].covers = (
+    'named_interruption', 'direct_charge', 'surcharge_pressure', 'foe_context', 'noreq_window', 'reconstruction')
+SCRIPTS['INTERRUPT_RESIDUAL_POISON_PLAIN'].covers = (
+    'named_interruption', 'direct_charge', 'surcharge_zero', 'foe_context', 'noreq_window', 'reconstruction')
 SAND = 'tyranitar-1-variant-1'
 add(Script('INTERRUPT_RESIDUAL_WEATHER_PLAIN', 'INTERRUPT_RESIDUAL_WEATHER', {'OURS': PLAIN, 'FOE': SAND}, 'OURS', A_PLAIN,
            lambda r: [turn(r.use('OURS'), r.harmless('FOE'), p1={'hp': 1})],
-           lambda r: [run('OURS'), pay('OURS', ctx='plain'), line(r'^\|-damage\|{OURS}\|0 fnt\|\[from\] Sandstorm'), NOREQ,
-                      faint('OURS')], ctx='plain'))
+           lambda r: [line(r'^\|-weather\|Sandstorm\|\[from\] ability: Sand Stream\|\[of\] {FOE}$'),
+                      run('OURS'), pay('OURS'), b2_pay('OURS', foe_ctx='plain', surcharge=0), NOREQ,
+                      line(r'^\|-damage\|{OURS}\|0 fnt\|\[from\] Sandstorm$'), faint('OURS'),
+                      b2_interrupt_source('OURS'), req(), b2_recon('OURS', fainted=True)],
+           ctx='plain',
+           covers=('named_interruption', 'direct_charge', 'surcharge_zero', 'foe_context', 'noreq_window', 'reconstruction')))
 add(Script('INTERRUPT_RESIDUAL_WEATHER_PRESSURE', 'INTERRUPT_RESIDUAL_WEATHER', {'OURS': PLAIN, 'FOE': SAND, 'FOE2': P_FOE},
            'OURS', A_PLAIN,
            lambda r: [turn(r.use('OURS'), 'switch 2', p1={'hp': 1})],
-           lambda r: [line(r'^\|switch\|{FOE2}\|'), run('OURS'), pay('OURS', ctx='pressure'),
-                      line(r'^\|-damage\|{OURS}\|0 fnt\|\[from\] Sandstorm'), NOREQ, faint('OURS')], ctx='pressure'))
+           lambda r: [line(r'^\|-weather\|Sandstorm\|\[from\] ability: Sand Stream\|\[of\] {FOE}$'),
+                      line(r'^\|switch\|{FOE2}\|'), run('OURS'), pay('OURS'),
+                      b2_pay('OURS', foe_ctx='pressure', surcharge=1, foe_role='FOE2'), NOREQ,
+                      line(r'^\|-damage\|{OURS}\|0 fnt\|\[from\] Sandstorm$'), faint('OURS'),
+                      b2_interrupt_source('OURS'), req(), b2_recon('OURS', fainted=True)],
+           ctx='pressure',
+           covers=('named_interruption', 'direct_charge', 'surcharge_pressure', 'foe_context', 'noreq_window', 'reconstruction')))
 both('OWN_TRANSFORM_ONCE', {'OURS': DITTO_ROW}, 'OURS', 'transform', lambda r: [_dying_turn(r)],
-     lambda r: [run('OURS'), pay('OURS', ctx=r.script.ctx), xform('OURS', 'FOE'), NOREQ, faint('OURS')])
+     lambda r: [run('OURS', 'transform'), pay('OURS', 'transform'),
+                b2_pay('OURS', 'transform', foe_ctx=r.script.ctx, surcharge=1 if r.script.ctx == 'pressure' else 0),
+                xform('OURS', 'FOE'), b2_transform_ok('OURS', 'FOE'), NOREQ, faint('OURS'), req(),
+                b2_recon('OURS', fainted=True, move='transform', delta=2 if r.script.ctx == 'pressure' else 1)])
+SCRIPTS['OWN_TRANSFORM_ONCE_PRESSURE'].covers = (
+    'transform_once', 'direct_charge', 'surcharge_pressure', 'foe_context', 'noreq_window', 'reconstruction')
+SCRIPTS['OWN_TRANSFORM_ONCE_PLAIN'].covers = (
+    'transform_once', 'direct_charge', 'surcharge_zero', 'foe_context', 'noreq_window', 'reconstruction')
 TRACER = 'gardevoir-1-variant-3'
 add(Script('OWN_TRACE_THEN_FOE_TRANSFORM', 'OWN_TRACE_THEN_FOE_TRANSFORM', {'OURS': TRACER, 'FOE': P_FOE, 'FOE2': DITTO_ROW},
            'OURS', 'psychic',
            lambda r: [turn(r.use('OURS', 'calmmind'), 'switch 2'),
                       turn(r.use('OURS', 'calmmind'), r.use('FOE2', 'transform'), p2={'stats': dict(SOFT, spe=1)}),
                       turn(r.use('OURS'), 'move 1', p1=DYING)],
-           lambda r: [ability('OURS', 'pressure'), line(r'^\|switch\|{FOE2}\|'), xform('FOE2', 'OURS'), req(), run('OURS'),
-                      pay('OURS', ctx='pressure'), NOREQ, faint('OURS')]))
+           lambda r: [ability('OURS', 'pressure'), b2_traced_ability('OURS', 'FOE', 'pressure'),
+                      line(r'^\|switch\|{FOE2}\|'), xform('FOE2', 'OURS'),
+                      b2_transform_ok('FOE2', 'OURS', ability='pressure'), req(), run('OURS'), pay('OURS'),
+                      b2_pay('OURS', foe_ctx='pressure', surcharge=1, foe_role='FOE2'), NOREQ, faint('OURS'),
+                      req(), b2_recon('OURS', fainted=True, move='MOVE', delta=2)],
+           covers=('trace_then_transform', 'direct_charge', 'surcharge_pressure', 'foe_context', 'noreq_window', 'reconstruction')))
 add(Script('OWN_TRANSFORM_DRAGGED_PRESSURE', 'OWN_TRANSFORM_DRAGGED', {'OURS': DITTO_ROW, 'OURS2': PLAIN2, 'FOE': P_FOE,
                                                                      'FOE2': PHAZER}, 'OURS', 'transform',
            lambda r: [turn(r.use('OURS'), r.harmless('FOE')), turn('move 1', 'switch 2'),
                       turn('move 1', r.use('FOE2', 'whirlwind'))],
-           lambda r: [pay('OURS', ctx='pressure'), xform('OURS', 'FOE'), req(), line(r'^\|switch\|{FOE2}\|'), req(),
-                      line(r'^\|drag\|p1a: '), req(restored='OURS')], ctx='pressure',
+           lambda r: [run('OURS', 'transform'), pay('OURS', 'transform'),
+                      b2_pay('OURS', 'transform', foe_ctx='pressure', surcharge=1),
+                      xform('OURS', 'FOE'), b2_transform_ok('OURS', 'FOE'), req(),
+                      line(r'^\|switch\|{FOE2}\|'), req(), used('FOE2', 'whirlwind', None),
+                      line(r'^\|drag\|p1a: '), b2_drag_out('OURS', 'FOE2'), NOREQ, req(restored='OURS'),
+                      b2_recon('OURS', active=False, transformed=False, restored=True, move='transform', delta=2)],
+           ctx='pressure',
+           covers=('transform_dragged', 'restored_ledger', 'direct_charge', 'surcharge_pressure', 'foe_context', 'noreq_window', 'reconstruction'),
            note='the Pressure holder knows no phazing move; its replacement Whirlwinds our transformed Pokemon out'))
 add(Script('OWN_TRANSFORM_DRAGGED_PLAIN', 'OWN_TRANSFORM_DRAGGED', {'OURS': DITTO_ROW, 'OURS2': PLAIN2, 'FOE': PHAZER},
            'OURS', 'transform',
            lambda r: [turn(r.use('OURS'), r.use('FOE', 'whirlwind'))],
-           lambda r: [pay('OURS', ctx='plain'), xform('OURS', 'FOE'), line(r'^\|drag\|p1a: '), req(restored='OURS')], ctx='plain'))
+           lambda r: [run('OURS', 'transform'), pay('OURS', 'transform'),
+                      b2_pay('OURS', 'transform', foe_ctx='plain', surcharge=0),
+                      xform('OURS', 'FOE'), b2_transform_ok('OURS', 'FOE'),
+                      used('FOE', 'whirlwind', None), line(r'^\|drag\|p1a: '), b2_drag_out('OURS', 'FOE'),
+                      NOREQ, req(restored='OURS'),
+                      b2_recon('OURS', active=False, transformed=False, restored=True, move='transform', delta=1)],
+           ctx='plain',
+           covers=('transform_dragged', 'restored_ledger', 'direct_charge', 'surcharge_zero', 'foe_context', 'noreq_window', 'reconstruction')))
 
 
 # ---- Recorded effects of existing branches (fixed rows; each its own script).
@@ -453,93 +1157,173 @@ def fixed(template, context, roles, move, steps, reach, **kw):
 
 fixed('INTERRUPT_RESIDUAL_POISON', 'BURN', {'OURS': PLAIN, 'FOE': PL_FOE}, A_PLAIN,
       lambda r: [turn(r.use('OURS'), r.harmless('FOE'), p1={'hp': 1, 'status': 'brn'})],
-      lambda r: [pay('OURS'), line(r'^\|-damage\|{OURS}\|0 fnt\|\[from\] brn'), NOREQ, faint('OURS')])
+      lambda r: [run('OURS'), pay('OURS'), b2_pay('OURS', foe_ctx='plain', surcharge=0), NOREQ,
+                 line(r'^\|-damage\|{OURS}\|0 fnt\|\[from\] brn$'), faint('OURS'),
+                 b2_interrupt_source('OURS'), req(), b2_recon('OURS', fainted=True)],
+      covers=('named_interruption', 'direct_charge', 'surcharge_zero', 'foe_context', 'noreq_window', 'reconstruction'))
 LEECH = 'venusaur-1-variant-2'
 fixed('INTERRUPT_RESIDUAL_POISON', 'LEECHSEED', {'OURS': PLAIN, 'FOE': LEECH}, A_PLAIN,
       lambda r: [turn(r.use('OURS'), r.use('FOE', 'leechseed'), p1={'hp': 1})],
-      lambda r: [pay('OURS'), line(r'^\|-damage\|{OURS}\|0 fnt\|\[from\] Leech Seed'), NOREQ, faint('OURS')])
+      lambda r: [run('OURS'), pay('OURS'), b2_pay('OURS', foe_ctx='plain', surcharge=0), NOREQ,
+                 line(r'^\|-start\|{OURS}\|move: Leech Seed$'),
+                 line(r'^\|-damage\|{OURS}\|0 fnt\|\[from\] Leech Seed\|\[of\] {FOE}$'),
+                 faint('OURS'), b2_interrupt_source('OURS'), req(), b2_recon('OURS', fainted=True)],
+      covers=('named_interruption', 'direct_charge', 'surcharge_zero', 'foe_context', 'noreq_window', 'reconstruction'))
 WRAP, BANDZARD = 'shuckle-1-variant-1', 'charizard-1-variant-2'
 fixed('INTERRUPT_RESIDUAL_POISON', 'WRAP', {'OURS': BANDZARD, 'FOE': WRAP}, 'earthquake',
       lambda r: [turn(r.use('OURS'), r.use('FOE', 'wrap'), p1={'hp': 3})],
-      lambda r: [pay('OURS'), line(r'^\|-damage\|{OURS}\|0 fnt\|.*Wrap'), NOREQ, faint('OURS')],
+      lambda r: [run('OURS'), pay('OURS'), b2_pay('OURS', foe_ctx='plain', surcharge=0), NOREQ,
+                 line(r'^\|-activate\|{OURS}\|move: Wrap\|\[of\] {FOE}$'),
+                 line(r'^\|-damage\|{OURS}\|0 fnt\|\[from\] move: Wrap\|\[partiallytrapped\]$'),
+                 faint('OURS'), b2_interrupt_source('OURS'), req(), b2_recon('OURS', fainted=True)],
+      covers=('named_interruption', 'direct_charge', 'surcharge_zero', 'foe_context', 'noreq_window', 'reconstruction'),
       note='3 HP, no Leftovers (a Choice Band row) and a foe with 1 Attack: Wrap\'s hit leaves us standing; its residual faints us')
 PERISH = 'misdreavus-2-variant-8'
 fixed('INTERRUPT_RESIDUAL_POISON', 'PERISHSONG', {'OURS': PLAIN, 'FOE': PERISH}, A_PLAIN,
       lambda r: [turn(r.use('OURS'), r.use('FOE', 'perishsong'))] + [turn(r.use('OURS'), r.use('FOE', 'meanlook')) for _ in range(3)],
-      lambda r: [used('FOE', 'perishsong', None), req(), req(), req(), run('OURS'), pay('OURS'),
-                 line(r'^\|-start\|{OURS}\|perish0'), NOREQ, faint('OURS')])
-for context, ours, move in (('EXPLOSION', 'golem-2-variant-4', 'explosion'), ('SELFDESTRUCT', 'snorlax-1-variant-1', 'selfdestruct')):
+      lambda r: [used('FOE', 'perishsong', None), line(r'^\|-fieldactivate\|move: Perish Song$'), req(), req(), req(),
+                 run('OURS'), pay('OURS'), b2_pay('OURS', foe_ctx='plain', surcharge=0), NOREQ,
+                 line(r'^\|-start\|{OURS}\|perish0$'), faint('OURS'),
+                 b2_interrupt_source('OURS'), req(), b2_recon('OURS', fainted=True)],
+      covers=('named_interruption', 'direct_charge', 'surcharge_zero', 'foe_context', 'noreq_window', 'reconstruction'))
+for context, ours, move, label in (('EXPLOSION', 'golem-2-variant-4', 'explosion', 'Explosion'),
+                                   ('SELFDESTRUCT', 'snorlax-1-variant-1', 'selfdestruct', 'Self-Destruct')):
     fixed('INTERRUPT_RECOIL', context, {'OURS': ours, 'FOE': P_FOE}, move,
           lambda r: [turn(r.use('OURS'), r.harmless('FOE'))],
-          lambda r: [run('OURS'), pay('OURS'), NOREQ, faint('OURS')])
+          lambda r, label=label: [run('OURS'), pay('OURS'), b2_pay('OURS', foe_ctx='pressure', surcharge=1), NOREQ,
+                                  line(rf'^\|move\|{{OURS}}\|{re.escape(label)}\|'), faint('OURS'),
+                                  b2_self_ko_action('OURS'), req(), b2_recon('OURS', fainted=True)],
+          covers=('named_interruption', 'direct_charge', 'surcharge_pressure', 'foe_context', 'noreq_window', 'reconstruction'))
 DBOND = 'gengar-1-variant-1'
 fixed('INTERRUPT_RECOIL', 'DESTINYBOND', {'OURS': PLAIN, 'FOE': DBOND}, 'psychic',
       lambda r: [turn(r.use('OURS'), r.use('FOE', 'destinybond'), p1={'stats': SLOW}, p2={'hp': 1, 'stats': {'spe': 999}})],
-      lambda r: [used('FOE', 'destinybond', None), run('OURS'), pay('OURS'), faint('FOE'), NOREQ, faint('OURS')])
+      lambda r: [used('FOE', 'destinybond', None), line(r'^\|-singlemove\|{FOE}\|Destiny Bond$'),
+                 run('OURS'), pay('OURS'), b2_pay('OURS', foe_ctx='plain', surcharge=0), NOREQ,
+                 line(r'^\|-activate\|{FOE}\|move: Destiny Bond$'), faint('FOE'), faint('OURS'),
+                 b2_interrupt_source('OURS', cause_offset=-3, faint_offset=-1), req(), b2_recon('OURS', fainted=True)],
+      covers=('named_interruption', 'direct_charge', 'surcharge_zero', 'foe_context', 'noreq_window', 'reconstruction'))
 fixed('FAILED_BEFORE_PAYMENT', 'FREEZE', {'OURS': PLAIN, 'FOE': P_FOE}, A_PLAIN,
       lambda r: [turn(r.use('OURS'), r.attack('FOE'), p1={'hp': 1, 'status': 'frz'})],
-      lambda r: [line(r'^\|cant\|{OURS}\|frz'), nopay('OURS'), NOREQ, faint('OURS')])
+      lambda r: [line(r'^\|cant\|{OURS}\|frz$'), nopay('OURS'), NOREQ, faint('OURS'), req(),
+                 b2_nopay_window('OURS', anchor_offset=-3, foe_ctx='pressure', foe_role='FOE'),
+                 b2_recon('OURS', fainted=True)],
+      covers=('failed_before_payment', 'whole_window_nopay', 'foe_context', 'noreq_window', 'reconstruction'))
 FLINCHER = 'charizard-2-variant-5'
 fixed('FAILED_BEFORE_PAYMENT', 'FLINCH', {'OURS': PLAIN2, 'FOE': FLINCHER}, 'earthquake',
       lambda r: [turn(r.use('OURS'), r.use('FOE', 'rockslide'), p1={'hp': 10, 'status': 'psn', 'stats': SLOW},
                       p2={'stats': dict(SOFT, spe=999)})],
-      lambda r: [used('FOE', 'rockslide', None), line(r'^\|cant\|{OURS}\|flinch'), nopay('OURS'), NOREQ, faint('OURS')],
+      lambda r: [used('FOE', 'rockslide', None), line(r'^\|cant\|{OURS}\|flinch$'), nopay('OURS'), NOREQ,
+                 faint('OURS'), req(),
+                 b2_nopay_window('OURS', anchor_offset=-3, foe_ctx='plain', foe_role='FOE'),
+                 b2_recon('OURS', fainted=True)],
+      covers=('failed_before_payment', 'whole_window_nopay', 'foe_context', 'noreq_window', 'reconstruction'),
       note='Rock Slide (30% flinch) by a 1 Attack foe leaves us standing; poison faints us at the residual')
 CONFUSER = 'venomoth-1-variant-2'
 fixed('FAILED_BEFORE_PAYMENT', 'CONFUSION', {'OURS': PLAIN2, 'FOE': CONFUSER}, 'earthquake',
       lambda r: [turn(r.use('OURS'), r.use('FOE', 'signalbeam'), p1={'hp': 8, 'stats': SLOW}, p2={'stats': dict(SOFT, spe=999)})
                  for _ in range(8)],
-      lambda r: [line(r'^\|-start\|{OURS}\|confusion'), nopay('OURS'), line(r'^\|-damage\|{OURS}\|0 fnt\|\[from\] confusion'),
-                 NOREQ, faint('OURS')],
+      lambda r: [line(r'^\|-start\|{OURS}\|confusion$'),
+                 line(r'^\|-damage\|{OURS}\|0 fnt\|\[from\] confusion$'), nopay('OURS'), NOREQ,
+                 faint('OURS'), req(),
+                 b2_nopay_window('OURS', anchor_offset=-3, foe_ctx='plain', foe_role='FOE'),
+                 b2_recon('OURS', fainted=True)],
+      covers=('confusion_self_hit', 'failed_before_payment', 'whole_window_nopay', 'foe_context', 'noreq_window', 'reconstruction'),
       note='Signal Beam (10% confusion) from a 1 Special Attack foe each turn, our HP set to 8 before each turn: once '
            'confused, a self-hit faints us before our move is used')
 CHARM = 'clefable-1-variant-1'
 fixed('FAILED_BEFORE_PAYMENT', 'ATTRACT', {'OURS': CONTACT, 'FOE': CHARM}, 'brickbreak',
       lambda r: [turn(r.use('OURS'), r.harmless('FOE')), turn(r.use('OURS'), r.attack('FOE'), p1={'hp': 1})],
-      lambda r: [pay('OURS'), line(r'^\|-start\|{OURS}\|Attract'), req(), line(r'^\|cant\|{OURS}\|Attract'), nopay('OURS'),
-                 NOREQ, faint('OURS')],
-      genders={'OURS': 'M', 'FOE': 'F'}, note='infatuated by Cute Charm on our contact move, immobilised next turn')
+      lambda r: [run('OURS'), pay('OURS'), b2_pay('OURS', foe_ctx='plain', surcharge=0),
+                 line(r'^\|-start\|{OURS}\|Attract\|\[from\] ability: Cute Charm\|\[of\] {FOE}$'), req(),
+                 line(r'^\|cant\|{OURS}\|Attract$'), nopay('OURS'), NOREQ, faint('OURS'), req(),
+                 b2_nopay_window('OURS', anchor_offset=-3, foe_ctx='plain', foe_role='FOE'),
+                 b2_recon('OURS', fainted=True)],
+      genders={'OURS': 'M', 'FOE': 'F'},
+      covers=('direct_charge', 'surcharge_zero', 'failed_before_payment', 'whole_window_nopay', 'foe_context', 'noreq_window', 'reconstruction'),
+      note='infatuated by Cute Charm on our contact move, immobilised next turn')
 TRUANT = 'slaking-1-variant-2'
 fixed('FAILED_BEFORE_PAYMENT', 'TRUANT', {'OURS': TRUANT, 'FOE': PL_FOE}, 'earthquake',
       lambda r: [turn(r.use('OURS'), r.harmless('FOE')), turn(r.use('OURS'), r.harmless('FOE'), p1=DYING)],
-      lambda r: [pay('OURS'), req(), line(r'^\|cant\|{OURS}\|ability: Truant'), nopay('OURS'), NOREQ, faint('OURS')])
+      lambda r: [run('OURS'), pay('OURS'), b2_pay('OURS', foe_ctx='plain', surcharge=0), req(),
+                 line(r'^\|cant\|{OURS}\|ability: Truant$'), nopay('OURS'), NOREQ, faint('OURS'), req(),
+                 b2_nopay_window('OURS', anchor_offset=-3, foe_ctx='plain', foe_role='FOE'),
+                 b2_recon('OURS', fainted=True)],
+      covers=('direct_charge', 'surcharge_zero', 'failed_before_payment', 'whole_window_nopay', 'foe_context', 'noreq_window', 'reconstruction'))
 FP = 'poliwrath-3-variant-18'
 fixed('PAID_BUT_FAILED', 'FOCUSPUNCH', {'OURS': FP, 'FOE': PL_FOE}, 'focuspunch',
       lambda r: [turn(r.use('OURS'), r.attack('FOE'), p1={'hp': 10, 'status': 'psn'})],
-      lambda r: [line(r'^\|cant\|{OURS}\|Focus Punch'), NOREQ, faint('OURS')],
+      lambda r: [line(r'^\|-singleturn\|{OURS}\|move: Focus Punch$'),
+                 run('OURS', 'focuspunch'), pay('OURS', 'focuspunch'),
+                 b2_pay('OURS', 'focuspunch', foe_ctx='plain', surcharge=0),
+                 line(r'^\|move\|{OURS}\|Focus Punch\|'), b2_same_root_action(-2, -1),
+                 line(r'^\|cant\|{OURS}\|Focus Punch'), b2_same_root_action(-3, -1),
+                 NOREQ, faint('OURS'), req(), b2_recon('OURS', fainted=True)],
+      covers=('focus_punch_broken', 'paid_but_failed', 'direct_charge', 'surcharge_zero', 'noreq_window', 'reconstruction'),
       note='the foe\'s 1 Attack hit breaks focus; poison faints us at the residual')
-BLOCKED = r'^\|-(immune|fail|activate|block|start)\|{FOE}'
-for context, ours, move, foe in (
-        ('IMMUNITY', 'blastoise-1-variant-2', 'toxic', 'snorlax-1-variant-1'),
-        ('INSOMNIA', 'venusaur-1-variant-2', 'sleeppowder', 'hypno-1-variant-1'),
-        ('LIMBER', 'clefable-1-variant-2', 'thunderwave', 'persian-2-variant-2'),
-        ('SOUNDPROOF', 'blastoise-2-variant-4', 'roar', 'mrmime-1-variant-1'),
-        ('STICKYHOLD', 'furret-2-variant-3', 'trick', 'muk-1-variant-2'),
-        ('SUCTIONCUPS', 'blastoise-2-variant-4', 'roar', 'octillery-1-variant-1'),
-        ('VITALSPIRIT', 'venusaur-1-variant-2', 'sleeppowder', 'primeape-1-variant-2'),
-        ('WATERVEIL', 'ninetales-1-variant-3', 'willowisp', 'wailord-1-variant-2'),
-        ('WONDERGUARD', 'blastoise-3-variant-13', 'surf', 'shedinja-1-variant-2'),
-        ('VOLTABSORB', 'raichu-1-variant-1', 'thunderbolt', 'jolteon-1-variant-1'),
-        ('WATERABSORB', 'blastoise-3-variant-13', 'surf', 'poliwrath-1-variant-1'),
-        ('LEVITATE', 'venusaur-2-variant-5', 'earthquake', 'gengar-1-variant-2'),
-        ('FLASHFIRE', 'ninetales-1-variant-4', 'fireblast', 'ninetales-1-variant-1')):
+ABILITY_BLOCKS = (
+    ('IMMUNITY', 'blastoise-1-variant-2', 'toxic', 'snorlax-1-variant-1', 'immunity',
+     r'^\|-immune\|{FOE}\|\[from\] ability: Immunity$'),
+    ('INSOMNIA', 'venusaur-1-variant-2', 'sleeppowder', 'hypno-1-variant-1', 'insomnia',
+     r'^\|-immune\|{FOE}\|\[from\] ability: Insomnia$'),
+    ('LIMBER', 'clefable-1-variant-2', 'thunderwave', 'persian-2-variant-2', 'limber',
+     r'^\|-immune\|{FOE}\|\[from\] ability: Limber$'),
+    ('SOUNDPROOF', 'blastoise-2-variant-4', 'roar', 'mrmime-1-variant-1', 'soundproof',
+     r'^\|-immune\|{FOE}\|\[from\] ability: Soundproof$'),
+    ('STICKYHOLD', 'furret-2-variant-3', 'trick', 'muk-1-variant-2', 'stickyhold',
+     r'^\|-immune\|{FOE}(?:\|\[from\] ability: Sticky Hold)?$'),
+    ('SUCTIONCUPS', 'blastoise-2-variant-4', 'roar', 'octillery-1-variant-1', 'suctioncups',
+     r'^\|-activate\|{FOE}\|ability: Suction Cups$'),
+    ('VITALSPIRIT', 'venusaur-1-variant-2', 'sleeppowder', 'primeape-1-variant-2', 'vitalspirit',
+     r'^\|-immune\|{FOE}\|\[from\] ability: Vital Spirit$'),
+    ('WATERVEIL', 'ninetales-1-variant-3', 'willowisp', 'wailord-1-variant-2', 'waterveil',
+     r'^\|-immune\|{FOE}\|\[from\] ability: Water Veil$'),
+    ('WONDERGUARD', 'blastoise-3-variant-13', 'surf', 'shedinja-1-variant-2', 'wonderguard',
+     r'^\|-immune\|{FOE}\|\[from\] ability: Wonder Guard$'),
+    ('VOLTABSORB', 'raichu-1-variant-1', 'thunderbolt', 'jolteon-1-variant-1', 'voltabsorb',
+     r'^\|-(?:immune\|{FOE}\|\[from\] ability: Volt Absorb|heal\|{FOE}\|.*\|\[from\] ability: Volt Absorb)$'),
+    ('WATERABSORB', 'blastoise-3-variant-13', 'surf', 'poliwrath-1-variant-1', 'waterabsorb',
+     r'^\|-(?:immune\|{FOE}\|\[from\] ability: Water Absorb|heal\|{FOE}\|.*\|\[from\] ability: Water Absorb)$'),
+    ('LEVITATE', 'venusaur-2-variant-5', 'earthquake', 'gengar-1-variant-2', 'levitate',
+     r'^\|-immune\|{FOE}(?:\|\[from\] ability: Levitate)?$'),
+    ('FLASHFIRE', 'ninetales-1-variant-4', 'fireblast', 'ninetales-1-variant-1', 'flashfire',
+     r'^\|-start\|{FOE}\|ability: Flash Fire$'),
+)
+for context, ours, move, foe, ab_id, block_pat in ABILITY_BLOCKS:
     def steps(r, move=move):
         foe_choice = r.use('FOE', 'thunderwave') if move == 'roar' and 'thunderwave' in r.row('FOE')['moves'] else None
         return [_dying_turn(r, p2_choice=foe_choice)]
     fixed('PAID_BUT_FAILED', context, {'OURS': ours, 'FOE': foe}, move, steps,
-          lambda r: [run('OURS'), pay('OURS'), line(BLOCKED), NOREQ, faint('OURS')])
+          lambda r, ab_id=ab_id, block_pat=block_pat: [
+              run('OURS'), pay('OURS'), b2_pay('OURS', foe_ctx='plain', surcharge=0),
+              line(block_pat), b2_ability_blocked('FOE', ab_id), NOREQ, faint('OURS'),
+              req(), b2_recon('OURS', fainted=True)],
+          covers=('ability_blocked', 'paid_but_failed', 'direct_charge', 'surcharge_zero', 'noreq_window', 'reconstruction'))
 fixed('ENCORED', 'CHOICEBAND', {'OURS': BANDZARD, 'FOE': PL_FOE}, 'earthquake',
       lambda r: [turn(r.use('OURS'), r.harmless('FOE')), turn(r.use('OURS'), r.harmless('FOE'), p1=DYING)],
-      lambda r: [pay('OURS'), req(locked='MOVE'), run('OURS'), pay('OURS'), NOREQ, faint('OURS')])
+      lambda r: [run('OURS'), pay('OURS'), b2_pay('OURS', foe_ctx='plain', surcharge=0),
+                 req(locked='MOVE'), b2_lock_request('OURS', 'MOVE', item='choiceband'),
+                 run('OURS'), pay('OURS'), b2_pay('OURS', foe_ctx='plain', surcharge=0),
+                 NOREQ, faint('OURS'), req(), b2_recon('OURS', fainted=True)],
+      covers=('choiceband_lock', 'direct_charge', 'surcharge_zero', 'noreq_window', 'reconstruction'))
 TRICKER = 'furret-2-variant-3'
 fixed('ENCORED', 'TRICK', {'OURS': PLAIN, 'FOE': TRICKER}, A_PLAIN,
-      lambda r: [turn(r.use('OURS'), r.use('FOE', 'trick'), p2={'stats': dict(SOFT, spe=1)}),
+      lambda r: [turn(r.use('OURS'), r.use('FOE', 'trick'), p1={'stats': SLOW}, p2={'stats': dict(SOFT, spe=999)}),
                  turn(r.use('OURS'), r.attack('FOE'), p1=DYING)],
-      lambda r: [pay('OURS'), used('FOE', 'trick', None), req(), run('OURS'), pay('OURS'), NOREQ, faint('OURS')])
+      lambda r: [used('FOE', 'trick', None), line(r'^\|-activate\|{FOE}\|move: Trick\|\[of\] {OURS}$'),
+                 line(r'^\|-item\|{OURS}\|Choice Band\|\[from\] move: Trick$'),
+                 line(r'^\|-item\|{FOE}\|Leftovers\|\[from\] move: Trick$'),
+                 run('OURS'), pay('OURS'), b2_pay('OURS', foe_ctx='plain', surcharge=0),
+                 req(locked='MOVE'), b2_lock_request('OURS', 'MOVE'),
+                 run('OURS'), pay('OURS'), b2_pay('OURS', foe_ctx='plain', surcharge=0),
+                 NOREQ, faint('OURS'), req(), b2_recon('OURS', fainted=True)],
+      covers=('trick_exchange', 'choiceband_lock', 'direct_charge', 'surcharge_zero', 'noreq_window', 'reconstruction'))
 DRAINER, OOZE = 'parasect-1-variant-4', 'tentacruel-1-variant-2'
 fixed('INTERRUPT_CONTACT', 'LIQUIDOOZE', {'OURS': DRAINER, 'FOE': OOZE}, 'gigadrain',
       lambda r: [turn(r.use('OURS'), r.harmless('FOE'), p1={'hp': 1})],
-      lambda r: [run('OURS'), pay('OURS'), line(r'^\|-damage\|{OURS}\|0 fnt\|.*Liquid Ooze'), NOREQ, faint('OURS')])
+      lambda r: [run('OURS'), pay('OURS'), b2_pay('OURS', foe_ctx='plain', surcharge=0), NOREQ,
+                 line(r'^\|-damage\|{OURS}\|0 fnt\|\[from\] ability: Liquid Ooze\|\[of\] {FOE}$'),
+                 faint('OURS'), b2_interrupt_source('OURS'), req(), b2_recon('OURS', fainted=True)],
+      covers=('named_interruption', 'direct_charge', 'surcharge_zero', 'foe_context', 'noreq_window', 'reconstruction'))
 fixed('STRUGGLE', 'CHOICEBAND', {'OURS': BANDZARD, 'FOE': PL_FOE}, 'earthquake',
       lambda r: [turn(r.use('OURS'), r.harmless('FOE'), p1={'pp': {r.move: 1}}), turn(r.use('OURS'), r.harmless('FOE'), p1={'hp': 1})],
       lambda r: [pay('OURS'), req(only='struggle'), run('OURS', 'struggle'), NOREQ, faint('OURS')])
