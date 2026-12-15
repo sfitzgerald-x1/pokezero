@@ -189,6 +189,40 @@ class ProtocolRoute(unittest.TestCase):
         found = [x for x in made.mapper_diagnostics if x['kind'] == kind]
         return found[0] if len(found) == 1 else found
 
+    def test_the_mapping_raises_and_materialize_protocol_wraps_the_refusal(self):
+        # map_protocol_world is materialize_protocol's own path: a mapper refusal (here raised at its preflight) is RAISED there, and
+        # materialize_protocol (which calls it) turns it into the refusal-bearing world, with the same diagnostics.
+        from pokezero.engine_world import EngineWorldUnsupported
+        name = 'refusal_item_changed'
+        data, root = self.root(name)
+        refusal = EngineWorldUnsupported('truant_phase_unknown')
+        seen = []
+        real = pw.map_protocol_world
+
+        def spy(*args, **kwargs):
+            seen.append(kwargs['diagnostics'])
+            return real(*args, **kwargs)
+        with patch.object(pw, '_preflight', side_effect=refusal), patch.object(pw, 'map_protocol_world', spy):
+            made, _ = self.materialize(name, self.rows)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(made.refusals, ('original-public-mapper:truant_phase_unknown',))
+        self.assertEqual(made.mapper_diagnostics[:-1], tuple(seen[0][:-1]))
+        self.assertIsNone(made.state)
+        # called directly, the mapping raises the upstream's refusal itself
+        inputs = pw.ProtocolInputs(Detached(root.address), tuple(data['request']['lines']), self.inputs(data).catalog, {},
+                                   self.inputs(data).source)
+        start = self.world_start(name, 0, self.posts(data))
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(pw.tail, 'facts', return_value=dict(fresh_substitutes={}, replacement=None)))
+            stack.enter_context(patch.object(pw.tail, 'defer_substitutes', side_effect=lambda payload, fresh: payload))
+            stack.enter_context(patch.object(pw, '_removed_items', return_value={}))
+            stack.enter_context(patch.object(pw, 'preflight_checks', return_value=()))
+            stack.enter_context(patch.object(pw.public_worlds, '_revealed', return_value=self.rows(self.posts(data))))
+            stack.enter_context(patch.object(pw, '_preflight', side_effect=refusal))
+            with self.assertRaises(EngineWorldUnsupported) as raised:
+                pw.map_protocol_world(root, start, inputs=inputs, seed=1, key=None, diagnostics=[])
+        self.assertIs(raised.exception, refusal)
+
     def test_materialize_refuses_a_root_whose_hard_support_differs_from_b2s(self):
         name = 'refusal_item_changed'   # five revealed foes, one with eight hard variants
         made, _ = self.materialize(name, self.rows)
