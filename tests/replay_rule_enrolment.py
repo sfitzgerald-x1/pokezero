@@ -1152,38 +1152,50 @@ FREEZE_OBLIGATIONS = {
         'part 3', 'receipt aggregates are rederived from their units, never trusted as written'),
 }
 
+# Required-present sites (35 entries). Part-binding policy:
+# - All 12 witness-bearing rows carry 'part' (4 part-1 wire folds, 5 part-2 wire/projection/april-guarded rows, and
+#   3 part-3 pending rows that become revision-invariant/raising wire folds when part 3 lands). Once a row's part is in
+#   LANDED_PARTS, test_required_present_sites_are_found_and_labelled runs landed_site_problem (enforcing WITNESS_TESTS
+#   marker registration, upstream READS, and no rule of its own) while preserving the kind and lines checks.
+# - Legitimate exemptions (23 rows, intentionally without 'part'):
+#   * 22 'reads the registry or the law' rows: each names an ordinary behavioural unit test (not a decorated
+#     WITNESS_TESTS marker); test_hand_rows_are_well_formed already enforces len(row) == 3 and _test_exists(row[2]),
+#     and required_site_problems enforces kind and lines.
+#   * 1 'identity' row (('revision', 'gpu_engine/phase_d_protocol_constructor.py')): revision-identity plumbing with no
+#     rule decision or witness test; landed_site_problem accepts only rule-reading or witness-bearing kinds, while
+#     required_site_problems enforces kind == 'identity'.
 REQUIRED_PRESENT = {
     ('encore_without_queued_move', 'gpu_engine/phase_d_protocol_world.py'): {'kind': 'reads the registry or the law'},
-    ('entry_ability_after_hazard_ko', 'gpu_engine/public_context.py'): {'kind': 'wire fold, no rule of its own'},
+    ('entry_ability_after_hazard_ko', 'gpu_engine/public_context.py'): {'kind': 'wire fold, no rule of its own', 'part': 'part 2'},
     ('entry_ability_after_hazard_ko', 'gpu_engine/public_switch_evidence.py'): {'kind': 'reads the registry or the law'},
     ('entry_ability_after_hazard_ko', 'src/pokezero/belief.py'): {'kind': 'reads the registry or the law'},
     ('forecast_with_suppressor', 'src/pokezero/engine_world.py'): {'kind': 'reads the registry or the law'},
     ('hazard_ko_source_cleanup', 'gpu_engine/engine_device_public_hooks.py'): {'kind': 'pending migration', 'part': 'part 3'},
     ('hazard_ko_source_cleanup', 'gpu_engine/phase_d_protocol_world.py'): {'kind': 'pending migration', 'part': 'part 3'},
     ('knocked_off_item', 'gpu_engine/constructor_worlds.py'): {'kind': 'reads the registry or the law'},
-    ('knocked_off_item', 'gpu_engine/engine_device_observation.py'): {'kind': 'wire fold, no rule of its own'},
+    ('knocked_off_item', 'gpu_engine/engine_device_observation.py'): {'kind': 'wire fold, no rule of its own', 'part': 'part 1'},
     ('knocked_off_item', 'gpu_engine/engine_device_public_hooks.py'): {'kind': 'reads the registry or the law'},
-    ('knocked_off_item', 'gpu_engine/public_belief_features.py'): {'kind': 'wire fold, no rule of its own', 'lines': [(212, 212)]},
+    ('knocked_off_item', 'gpu_engine/public_belief_features.py'): {'kind': 'wire fold, no rule of its own', 'part': 'part 1', 'lines': [(212, 212)]},
     ('knocked_off_item', 'gpu_engine/public_context.py'): {'kind': 'reads the registry or the law'},
     ('knocked_off_item', 'gpu_engine/public_items.py'): {'kind': 'reads the registry or the law', 'lines': [(223, 223), (150, 164)]},
-    ('knocked_off_item', 'gpu_engine/v4_encoder.py'): {'kind': 'wire fold, no rule of its own', 'lines': [(698, 698)]},
+    ('knocked_off_item', 'gpu_engine/v4_encoder.py'): {'kind': 'wire fold, no rule of its own', 'part': 'part 1', 'lines': [(698, 698)]},
     ('pressure_extra_pp', 'gpu_engine/constructor_worlds.py'): {'kind': 'reads the registry or the law'},
     ('pressure_extra_pp', 'gpu_engine/engine_device_public_hooks.py'): {'kind': 'reads the registry or the law', 'lines': [(642, 776)]},
-    ('pressure_extra_pp', 'gpu_engine/phase_d_transform.py'): {'kind': 'wire fold, no rule of its own'},
+    ('pressure_extra_pp', 'gpu_engine/phase_d_transform.py'): {'kind': 'wire fold, no rule of its own', 'part': 'part 1'},
     ('request', 'gpu_engine/benchmark_device_selfplay.py'): {'kind': 'reads the registry or the law'},
     ('request', 'gpu_engine/collect_fidelity_panel.py'): {'kind': 'reads the registry or the law'},
     ('request', 'gpu_engine/v2_collector.py'): {'kind': 'reads the registry or the law'},
     ('request', 'gpu_engine/v5_device_rollout.py'): {'kind': 'reads the registry or the law'},
     ('revision', 'gpu_engine/phase_d_protocol_constructor.py'): {'kind': 'identity'},
     ('sleep_skipped_time_refund', 'gpu_engine/engine_device_public_hooks.py'): {'kind': 'reads the registry or the law'},
-    ('sleep_skipped_time_refund', 'gpu_engine/phase_d_constructor_rules.py'): {'kind': 'wire fold, no rule of its own'},
+    ('sleep_skipped_time_refund', 'gpu_engine/phase_d_constructor_rules.py'): {'kind': 'wire fold, no rule of its own', 'part': 'part 2'},
     ('sleep_skipped_time_refund', 'gpu_engine/phase_d_protocol_world.py'): {'kind': 'reads the registry or the law'},
-    ('sleep_skipped_time_refund', 'gpu_engine/public_context.py'): {'kind': 'wire fold, no rule of its own'},
+    ('sleep_skipped_time_refund', 'gpu_engine/public_context.py'): {'kind': 'wire fold, no rule of its own', 'part': 'part 2'},
     ('sleep_skipped_time_refund', 'gpu_engine/public_sleep.py'): {'kind': 'reads the registry or the law'},
     ('sleep_skipped_time_refund', 'src/pokezero/belief.py'): {'kind': 'reads the registry or the law'},
     ('sleep_skipped_time_refund', 'src/pokezero/local_showdown.py'): {'kind': 'reads the registry or the law'},
-    ('sleep_skipped_time_refund', 'src/pokezero/mcts_eval/reference_sleep.py'): {'kind': 'april-only guarded reconstruction'},
-    ('sleep_skipped_time_refund', 'src/pokezero/showdown.py'): {'kind': 'revision-invariant projection'},
+    ('sleep_skipped_time_refund', 'src/pokezero/mcts_eval/reference_sleep.py'): {'kind': 'april-only guarded reconstruction', 'part': 'part 2'},
+    ('sleep_skipped_time_refund', 'src/pokezero/showdown.py'): {'kind': 'revision-invariant projection', 'part': 'part 2'},
     ('spikes_ko_replacement', 'gpu_engine/engine_request_source.py'): {'kind': 'reads the registry or the law'},
     ('spikes_ko_replacement', 'gpu_engine/phase_d_live_worlds.py'): {'kind': 'reads the registry or the law'},
     ('spikes_ko_replacement', 'gpu_engine/phase_d_tail.py'): {'kind': 'reads the registry or the law'},

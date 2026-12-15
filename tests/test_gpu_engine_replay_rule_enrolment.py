@@ -604,6 +604,123 @@ def landed_parts():
 
 # ---- tests ---------------------------------------------------------------------------------------------
 
+WITNESS_BEARING_KINDS = (WIRE, PROJECTION, APRIL_GUARDED)
+
+
+def required_site_problems(required, hand, enrolled, read, landed, markers=None, kernel_witnesses=None):
+    """Validate REQUIRED_PRESENT rows: marker validation for landed/witness-bearing rows, preserving kind and line checks."""
+    problems = {}
+    for pair, need in required.items():
+        entry = enrolled.get(pair)
+        if entry is None:
+            problems[pair] = 'not enrolled'
+            continue
+        row = hand.get(pair)
+        part = need.get('part')
+        if part in landed:
+            problem = landed_site_problem(
+                pair, row, hand, enrolled, read,
+                markers=markers, kernel_witnesses=kernel_witnesses,
+            )
+            if problem:
+                problems[pair] = f'{part} has landed: {problem}'
+                continue
+            if need['kind'] != PENDING and (row is None or row[0] != need['kind']):
+                problems[pair] = f'needs a hand row {need}'
+        else:
+            if row is None or row[0] != need['kind'] or (part and row[1] != part):
+                problems[pair] = f'needs a hand row {need}'
+            elif need['kind'] in WITNESS_BEARING_KINDS:
+                problems[pair] = f'witness-bearing required site must declare a landed part: {need}'
+        if pair not in problems:
+            for first, last in need.get('lines', ()):
+                if not any(first <= line <= last for line in entry['lines']):
+                    problems[pair] = f'the search no longer hits lines {first}-{last}'
+    return problems
+
+
+class RequiredPresentPartBindingTests(unittest.TestCase):
+    """Negatives for REQUIRED_PRESENT witness-bearing part bindings and preserved kind/line checks."""
+
+    SLEEP_ROWS = (
+        (('sleep_skipped_time_refund', 'gpu_engine/phase_d_constructor_rules.py'), 'not a registered wire-fold witness'),
+        (('sleep_skipped_time_refund', 'gpu_engine/public_context.py'), 'not a registered wire-fold witness'),
+        (('sleep_skipped_time_refund', 'src/pokezero/mcts_eval/reference_sleep.py'), 'not a registered April-only guarded witness'),
+        (('sleep_skipped_time_refund', 'src/pokezero/showdown.py'), 'not a registered revision-invariant projection witness'),
+    )
+
+    def _run_with(self, *, required=None, hand=None, enrolled=None, markers=None, landed=None):
+        base_hand, base_req = _hand()
+        res = result()
+        return required_site_problems(
+            base_req if required is None else required,
+            base_hand if hand is None else hand,
+            res.pairs if enrolled is None else enrolled,
+            lambda path: res.texts[path],
+            landed_parts() if landed is None else landed,
+            markers=witness_markers() if markers is None else markers,
+        )
+
+    def test_missing_marker_refuses_every_part2_sleep_row(self):
+        hand, required = _hand()
+        base_markers = dict(witness_markers())
+        for pair, expected_msg in self.SLEEP_ROWS:
+            with self.subTest(pair=pair):
+                self.assertEqual(required[pair].get('part'), 'part 2')
+                witness_id = hand[pair][-1]
+                self.assertIn(witness_id, base_markers)
+                dropped = {k: v for k, v in base_markers.items() if k != witness_id}
+                problems = self._run_with(markers=dropped)
+                self.assertIn(pair, problems)
+                self.assertIn(expected_msg, problems[pair])
+
+    def test_missing_marker_refuses_all_other_landed_witness_bearing_rows(self):
+        hand, required = _hand()
+        base_markers = dict(witness_markers())
+        sleep_pairs = {pair for pair, _ in self.SLEEP_ROWS}
+        landed = set(landed_parts())
+        others = [
+            pair for pair, need in sorted(required.items())
+            if (need['kind'] in WITNESS_BEARING_KINDS or (hand.get(pair) and hand[pair][0] in WITNESS_BEARING_KINDS)) and need.get('part') in landed and pair not in sleep_pairs
+        ]
+        self.assertGreaterEqual(len(others), 5)
+        for pair in others:
+            with self.subTest(pair=pair):
+                witness_id = hand[pair][-1]
+                self.assertIn(witness_id, base_markers)
+                dropped = {k: v for k, v in base_markers.items() if k != witness_id}
+                problems = self._run_with(markers=dropped)
+                self.assertIn(pair, problems)
+                self.assertIn('not a registered', problems[pair])
+
+    def test_unbound_witness_bearing_row_is_refused(self):
+        _, required = _hand()
+        pair = ('sleep_skipped_time_refund', 'src/pokezero/showdown.py')
+        mutated = dict(required)
+        mutated[pair] = {'kind': required[pair]['kind']}
+        problems = self._run_with(required=mutated)
+        self.assertIn(pair, problems)
+        self.assertIn('must declare a landed part', problems[pair])
+
+    def test_landed_witness_bearing_row_preserves_kind_and_line_checks(self):
+        hand, required = _hand()
+        res = result()
+        pair = ('knocked_off_item', 'gpu_engine/public_belief_features.py')
+        self.assertEqual(required[pair].get('part'), 'part 1')
+        self.assertTrue(required[pair].get('lines'))
+        # Wrong kind on a landed witness-bearing row is still caught even if landed_site_problem accepts READS.
+        mutated_hand = dict(hand)
+        mutated_hand[pair] = (READS, 'claims to read the registry directly', hand[('knocked_off_item', 'gpu_engine/public_items.py')][2])
+        kind_problems = self._run_with(hand=mutated_hand)
+        self.assertIn(pair, kind_problems)
+        self.assertIn('needs a hand row', kind_problems[pair])
+        # Missed line range on a landed witness-bearing row is still caught.
+        mutated_enrolled = dict(res.pairs)
+        mutated_enrolled[pair] = {**res.pairs[pair], 'lines': [1]}
+        line_problems = self._run_with(enrolled=mutated_enrolled)
+        self.assertIn(pair, line_problems)
+        self.assertIn('no longer hits lines', line_problems[pair])
+
 class EnrolmentTests(unittest.TestCase):
     def test_every_field_and_identity_key_is_searched(self):
         self.assertEqual(set(rs.keys()), set(rr.FIELD_NAMES) | {rs.REVISION_KEY, rs.REQUEST_KEY})
@@ -628,26 +745,9 @@ class EnrolmentTests(unittest.TestCase):
 
     def test_required_present_sites_are_found_and_labelled(self):
         hand, required = _hand()
-        landed = landed_parts()
-        problems = {}
-        for pair, need in required.items():
-            entry = result().pairs.get(pair)
-            if entry is None:
-                problems[pair] = 'not enrolled'
-                continue
-            row = hand.get(pair)
-            if need.get('part') in landed:
-                # The part that owned the site has landed: the site reads the law (naming its witness test) or is a
-                # wire fold of a module that does (landed_site_problem lists the conditions).
-                problem = landed_site_problem(pair, row, hand, result().pairs, lambda path: result().texts[path])
-                if problem:
-                    problems[pair] = f'{need["part"]} has landed: {problem}'
-                continue
-            if row is None or row[0] != need['kind'] or (need.get('part') and row[1] != need['part']):
-                problems[pair] = f'needs a hand row {need}'
-            for first, last in need.get('lines', ()):
-                if not any(first <= line <= last for line in entry['lines']):
-                    problems[pair] = f'the search no longer hits lines {first}-{last}'
+        problems = required_site_problems(
+            required, hand, result().pairs, lambda path: result().texts[path], landed_parts(),
+        )
         self.assertEqual(problems, {})
 
     def test_every_kernel_field_names_its_witness_or_its_owing_part(self):
