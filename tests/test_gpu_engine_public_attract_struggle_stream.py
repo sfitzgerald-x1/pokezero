@@ -30,17 +30,33 @@ class ActivationStreamTests(unittest.TestCase):
         cls.f = SwitchContextTests.f
         cls.step = cls.f.jax.jit(lambda s,c:cls.f.e.fold_chunk(s,c,cls.f.catalog))
         cls.encode = cls.f.jax.jit(lambda s,o,p:cls.f.e.encode(s,o,cls.f.catalog,observer_sides=p))
+        cls._catalogs = {}
 
-    def consume(self, lines, owner=0):
+    @classmethod
+    def at(cls, revision):
+        """(catalog, fold, encode) compiled at ``revision``: the fixture's own catalog where it is that revision's,
+        else the same source, dex, vocabulary and masks compiled at ``revision``."""
+        from gpu_engine import v4_encoder
+        if v4_encoder.catalog_rules(cls.f.catalog).revision == revision:
+            return cls.f.catalog, cls.step, cls.encode
+        if revision not in cls._catalogs:
+            catalog = cls.f.e.compile_encoder(cls.f.source, cls.f.catalog.dex, cls.f.vocab, checkpoint_sha256='a'*64,
+                                              feature_masks=cls.f.masks, simulator_revision=revision)
+            cls._catalogs[revision] = (catalog, cls.f.jax.jit(lambda s,c:cls.f.e.fold_chunk(s,c,catalog)),
+                cls.f.jax.jit(lambda s,o,p:cls.f.e.encode(s,o,catalog,observer_sides=p)))
+        return cls._catalogs[revision]
+
+    def consume(self, lines, owner=0, revision=None):
         from gpu_engine import public_wire
         import numpy as np
-        state = self.f.e.initialize(self.f.catalog,stream_ids=self.f.j.array([1],self.f.j.int32),
+        catalog, step, _ = type(self).at(revision) if revision else (self.f.catalog, type(self).step, None)
+        state = self.f.e.initialize(catalog,stream_ids=self.f.j.array([1],self.f.j.int32),
             owner_sides=np.array([owner],np.int32))
         host = public_wire.WireState()
         for line in lines:
-            host,projections = public_wire.project_lines(host,[line],**self.f.e.wire_kwargs(self.f.catalog))
+            host,projections = public_wire.project_lines(host,[line],**self.f.e.wire_kwargs(catalog))
             for chunk in self.f.chunks(projections):
-                state,error = type(self).step(state,chunk)
+                state,error = step(state,chunk)
                 self.assertEqual(error.tolist(),[0],line)
         return state,host
 
@@ -57,11 +73,12 @@ class ActivationStreamTests(unittest.TestCase):
         import numpy as np
         from pokezero import showdown
         revision = revision or self.revision()
+        catalog, _, encode = type(self).at(revision)
         packet = self.f.request(owner)
         if sleeping_side == owner:
             packet['side']['pokemon'][1]['condition'] = '120/247 slp'
-        own = self.f.e.parse_own_requests(self.f.catalog,[packet],owner_sides=[owner])
-        out = type(self).encode(state,own,self.f.j.array([owner],self.f.j.int32)).observation
+        own = self.f.e.parse_own_requests(catalog,[packet],owner_sides=[owner])
+        out = encode(state,own,self.f.j.array([owner],self.f.j.int32)).observation
         self.assertEqual(out.admitted.tolist(),[True])
         parser = showdown._ReplayParser('activation-fixture',complete_prefix=True,
             hp_visibility={f'p{s+1}':'exact' if s==owner else 'percentage' for s in (0,1)},
@@ -130,8 +147,10 @@ class ActivationStreamTests(unittest.TestCase):
                 with self.subTest(revision=label,owner=owner):
                     for cut in range(len(self.f.public.prefix)+1,len(lines)+1):
                       with self.subTest(revision=label,owner=owner,cut=cut):
-                        state,_=self.consume(lines[:cut],owner)
-                        self.source(state,lines[:cut],owner,revision=self.revision(label))
+                        # the device compiled at the transcript's own revision, against the reference at that revision
+                        revision=self.revision(label)
+                        state,_=self.consume(lines[:cut],owner,revision=revision)
+                        self.source(state,lines[:cut],owner,revision=revision)
 
     def test_struggle_announcement_does_not_synthesize_move_or_pp(self):
         from gpu_engine import public_wire,public_inputs
