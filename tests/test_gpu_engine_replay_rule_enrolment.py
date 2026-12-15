@@ -5844,23 +5844,24 @@ class ClosedInventoryPreflightTests(_Isolated):
         vocab = {'species': ('Snorlax', 'Ditto'), 'moves': ('sleeptalk', 'bodyslam'), 'abilities': ('pressure', 'immunity')}
         # Real v4_encoder.State with batched (2, 8) JAX binding and April-only knocked=None.
         st_a = v4_encoder.State(
+            cursor=jnp.zeros((2,), jnp.int32),
+            beliefs=jnp.zeros((2,), jnp.int32),
+            mons=jnp.zeros((2,), jnp.int32),
+            context={'items': {'removed': jnp.asarray([False, False]),
+                               'current': jnp.asarray([1, 1], jnp.int32), 'knocked': None}},
             binding=jnp.stack([word_a, word_a], axis=0),
-            mons=_RealOwn(binding=jnp.stack([word_a, word_a], axis=0), hp=jnp.ones((2,), jnp.int32)),
-            beliefs=None,
-            context=_RealContext(items=_RealItemState(
-                removed=jnp.asarray([False, False]), current=jnp.asarray([1, 1], jnp.int32), knocked=None)),
-            step=jnp.asarray(1, jnp.int32), error=jnp.asarray(False),
         )
         st_b = v4_encoder.State(
+            cursor=jnp.zeros((2,), jnp.int32),
+            beliefs=jnp.zeros((2,), jnp.int32),
+            mons=jnp.zeros((2,), jnp.int32),
+            context={'items': {'removed': jnp.asarray([True, False]),
+                               'current': jnp.asarray([0, 1], jnp.int32),
+                               'knocked': jnp.asarray([True, False])}},
             binding=jnp.stack([word_b, word_b], axis=0),
-            mons=_RealOwn(binding=jnp.stack([word_b, word_b], axis=0), hp=jnp.ones((2,), jnp.int32)),
-            beliefs=None,
-            context=_RealContext(items=_RealItemState(
-                removed=jnp.asarray([True, False]), current=jnp.asarray([0, 1], jnp.int32), knocked=jnp.asarray([True, False]))),
-            step=jnp.asarray(1, jnp.int32), error=jnp.asarray(False),
         )
-        own_a = _RealOwn(binding=jnp.stack([word_a, word_a], axis=0), hp=jnp.ones((2,), jnp.int32))
-        own_b = _RealOwn(binding=jnp.stack([word_b, word_b], axis=0), hp=jnp.ones((2,), jnp.int32))
+        own_a = {'binding': jnp.stack([word_a, word_a], axis=0), 'hp': jnp.ones((2,), jnp.int32)}
+        own_b = {'binding': jnp.stack([word_b, word_b], axis=0), 'hp': jnp.ones((2,), jnp.int32)}
         # Real phase_d_transform.history(lines) output with (side, species) tuple keys.
         lines = (
             '|switch|p1a: Snorlax|Snorlax, L80|100/100',
@@ -5880,12 +5881,9 @@ class ClosedInventoryPreflightTests(_Isolated):
                 reply_private_history_available=False,
                 owning_wire=None,
             )
-        # Real engine_device_trackers.Trackers with JAX bool leaves and optional None fields.
-        eg_trackers = _real_trackers(np.array([[[True, True], [True, True]]]),
-                                     np.array([[[False, False], [False, False]]]),
-                                     np.array([[[5, 6], [7, 9]]], dtype=np.int32))
+        # Real engine_device_public_hooks.Context and engine_device_trackers.Trackers with JAX bool leaves.
+        eg_ctx = _real_eg_build_up({})['kwargs']['c']
         eg_tables = {'species': ('Snorlax',)}
-        eg_ctx = hooks.Context(trackers=eg_trackers, tables=None)
         # Real showdown replay lines + reference_sleep input data.
         replay_lines = ['|player|p1|A', '|player|p2|B', '|switch|p1a: Snorlax|Snorlax, L80|100/100', '|turn|1']
         _ = sd.parse_showdown_replay(replay_lines)
