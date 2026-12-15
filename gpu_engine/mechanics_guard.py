@@ -375,53 +375,65 @@ _LINEAGE_SOURCE_REF_LOCK = threading.RLock()
 # (set_source, record.source_hash, record.source_rows_sha256) — NEVER by caller object identity.
 # Every call still recomputes rows_sha from the caller's variants and byte-compares every caller
 # device array (pool, predicates, variant_valid, binding) against these reference arrays.
-_LINEAGE_SOURCE_REF: dict[tuple[str, str, str], tuple[dict, Any, Any, Any, Any]] = {}
+_LINEAGE_SOURCE_REF: dict[tuple[str, str, str, tuple[str, ...]], tuple[dict, Any, Any, Any, Any]] = {}
+
+
+def _exact_array_bytes_equal(actual: Any, expected: Any, *, jax_mod: Any) -> bool:
+    """Compare a host or JAX array against an immutable reference on exact dtype, shape, and C-order bytes."""
+    import numpy as np
+    host = np.array(jax_mod.device_get(actual) if (jax_mod is not None and isinstance(actual, jax_mod.Array)) else actual,
+                    order='C', copy=True)
+    return host.dtype == expected.dtype and host.shape == expected.shape and host.tobytes() == expected.tobytes()
 
 
 def _verify_compiled_source_tables_content(source: Any, set_source: str, record: Any, *, context: str) -> None:
-    """Authenticate a ``public_belief.SourceTables`` against its registered lineage by recomputing
-    ``source_rows_sha256`` from its ordered species/variants AND byte-comparing its device predicate,
-    pool, variant_valid, and binding arrays against the lineage's deterministic reference arrays."""
+    """Authenticate an exact ``public_belief.SourceTables`` against its registered lineage record.
+
+    Calls ``declared_device_source.require_compiled`` first (checking exact types, exact
+    ``Gen3RandbatVariant`` fields, exact ``species_ids`` ``MappingProxyType``, and
+    ``source_rows_sha256``), checks exact display-name consistency (``species == v.species``),
+    recomputes every derived predicate/device field, verifies exact ``dtype``/``shape``/``bytes``
+    on all four ``DeviceTables`` arrays, and ONLY publishes into ``_LINEAGE_SOURCE_REF`` AFTER
+    every validation check passes (a rejected source never mutates the cache).
+    """
     import numpy as np
     try:
         import jax
     except ImportError:
         jax = None
-    from pokezero.randbat import canonical_gen3_randbat_species_id
-    from . import public_belief
-
-    if (type(source.species_names) is not tuple or type(source.variants) is not tuple
-            or len(source.species_names) != len(source.variants) or len(source.species_names) <= 1
-            or source.species_names[0] != '' or source.variants[0] != ()):
-        raise EngineMechanicsMismatch(
-            f"{context}: set source '{set_source}' carries malformed compiled species/variant axes")
-    try:
-        rows = tuple(
-            (canonical_gen3_randbat_species_id(name), tuple(v.to_summary() for v in vs))
-            for name, vs in zip(source.species_names[1:], source.variants[1:])
-        )
-        rows_sha = _canonical_sha256({
-            'source_hash': source.source_hash,
-            'format_id': 'gen3randombattle',
-            'generation': 3,
-            'source_ordered_variants': rows,
-        })
-    except Exception as exc:  # noqa: BLE001
-        raise EngineMechanicsMismatch(
-            f"{context}: set source '{set_source}' compiled source content cannot be verified "
-            f"({type(exc).__name__})") from None
-    if rows_sha != record.source_rows_sha256:
-        raise EngineMechanicsMismatch(
-            f"{context}: set source '{set_source}' carries the registered hash ({record.source_hash}) "
-            f"but not its registered variant content (source_rows_sha256 mismatch)")
+    from pokezero.set_source import SetSourceError
+    from . import declared_device_source, public_belief
 
     try:
-        ref_key = (set_source, record.source_hash, record.source_rows_sha256)
+        declared_device_source.require_compiled(source, set_source, context=context)
+    except SetSourceError as exc:
+        raise EngineMechanicsMismatch(f'{context}: {exc}') from exc
+
+    names = source.species_names
+    variants = source.variants
+    for species, entries in zip(names[1:], variants[1:]):
+        for v in entries:
+            if v.species != species:
+                raise EngineMechanicsMismatch(
+                    f"{context}: set source '{set_source}' compiled species_names entry {species!r} "
+                    f"differs from variant species {v.species!r}")
+
+    dev = source.device
+    if type(dev) is not public_belief.DeviceTables or tuple.__len__(dev) != 4:
+        raise EngineMechanicsMismatch(
+            f"{context}: set source '{set_source}' device tables must be exact public_belief.DeviceTables, "
+            f"got {type(dev).__name__}")
+    if (type(source.predicate_ids) is not MappingProxyType
+            or any(type(k) is not tuple or len(k) != 2 or type(k[0]) is not str or type(k[1]) is not str
+                   or type(pid) is not int for k, pid in source.predicate_ids.items())):
+        raise EngineMechanicsMismatch(
+            f"{context}: set source '{set_source}' predicate_ids must be an exact MappingProxyType")
+
+    try:
+        ref_key = (set_source, record.source_hash, record.source_rows_sha256, names)
         with _LINEAGE_SOURCE_REF_LOCK:
-            ref = _LINEAGE_SOURCE_REF.get(ref_key)
-        if ref is None:
-            names = source.species_names
-            variants = source.variants
+            cached = _LINEAGE_SOURCE_REF.get(ref_key)
+        if cached is None:
             maximum = max((len(v) for v in variants), default=0)
             if not 0 < maximum <= public_belief.WORDS * 32:
                 raise ValueError('variant count out of range')
@@ -460,20 +472,19 @@ def _verify_compiled_source_tables_content(source: Any, set_source: str, record:
             for arr in (pool, predicates, valid, expected_binding):
                 arr.setflags(write=False)
             ref = (expected_predicate_ids, pool, predicates, valid, expected_binding)
-            with _LINEAGE_SOURCE_REF_LOCK:
-                _LINEAGE_SOURCE_REF.setdefault(ref_key, ref)
+        else:
+            ref = cached
         expected_predicate_ids, pool, predicates, valid, expected_binding = ref
         if dict(source.predicate_ids) != expected_predicate_ids:
             raise ValueError('predicate_ids mismatch')
-        dev = source.device
-        def _host(x):
-            return np.array(jax.device_get(x) if (jax is not None and isinstance(x, jax.Array)) else x,
-                            order='C', copy=True)
-        if (not np.array_equal(_host(dev.pool), pool)
-                or not np.array_equal(_host(dev.predicates), predicates)
-                or not np.array_equal(_host(dev.variant_valid), valid)
-                or not np.array_equal(_host(dev.binding), expected_binding)):
-            raise ValueError('compiled device belief arrays differ from authenticated variants')
+        if (not _exact_array_bytes_equal(dev.pool, pool, jax_mod=jax)
+                or not _exact_array_bytes_equal(dev.predicates, predicates, jax_mod=jax)
+                or not _exact_array_bytes_equal(dev.variant_valid, valid, jax_mod=jax)
+                or not _exact_array_bytes_equal(dev.binding, expected_binding, jax_mod=jax)):
+            raise ValueError('compiled device belief arrays differ in dtype, shape, or bytes from authenticated variants')
+        if cached is None:
+            with _LINEAGE_SOURCE_REF_LOCK:
+                _LINEAGE_SOURCE_REF.setdefault(ref_key, ref)
     except Exception as exc:  # noqa: BLE001
         raise EngineMechanicsMismatch(
             f"{context}: set source '{set_source}' compiled belief tables do not match registered content "

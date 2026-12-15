@@ -508,8 +508,10 @@ def load_v2_from_arguments(args, catalog):
     k1 = read_k1(args.v5_calc_k1, args.v5_calc_k1_sha256) if getattr(args, 'v5_calc_k1', None) else None
     expected_law = getattr(args, 'set_posterior_law', None)
     expected_calc_sha = getattr(args, 'v5_calc_sha256', None)
-    if expected_calc_sha is None and k1 is not None:
-        expected_calc_sha = k1.get('sha256')
+    if expected_set_source is not None and k1 is not None and expected_calc_sha is None:
+        raise ValueError(
+            'champion_evaluator.load_v2_from_arguments: calculator-on live search for declared December '
+            'archives is retired until an explicit full-commitment argument is added and covered')
     evaluator = load_v2(args.v2_archive, expected_archive_sha256=args.v2_archive_sha256, expected_checkpoint_sha256=args.v2_checkpoint_sha256,
         expected_category_vocabulary_sha256=category_binding(catalog.vocabulary),
         expected_label_vocabulary_sha256=args.v2_label_vocabulary_sha256, precision=PRECISIONS[args.v2_precision or 'bf16'],

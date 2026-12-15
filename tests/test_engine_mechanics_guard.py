@@ -2432,5 +2432,194 @@ class DeclaredArchiveReadersRealArchiveTests(unittest.TestCase):
                                 v5_device_smoke.execute(smoke_cfg, root / 'out2', enable_smoke=True)
 
 
+from typing import NamedTuple
+
+
+class LockBlockerRegressionTests(unittest.TestCase):
+    """Real-admission regressions for the five L4-prime lock fixes:
+    1. Swapped SourceTables.species_ids refused through both admitted builders.
+    2. Same-value different-dtype device arrays (float32 masks and int64) refused through both builders.
+    3. Cold-cache display-name variants that canonicalize identically are refused WITHOUT poisoning
+       _LINEAGE_SOURCE_REF: bad-first -> genuine-accepted -> genuine-rebuild, and genuine-first -> bad-refused.
+    4. champion_evaluator.load_v2_from_arguments refuses calculator-on declared search by name (no k1 sha256 fallback).
+    5. v5_device_backend.RuntimeBackend refuses mismatched ConstructorPool receipts against Prepared.pool_sha256.
+    """
+
+    class _LockEng(NamedTuple):
+        tag: int
+
+    class _LockObs(NamedTuple):
+        tag: int
+        belief: object = None
+
+    def _compile_both(self, catalog_source, *, meta_tag='lock'):
+        meta = {'source_commit_label': DEC_REV, 'mechanics_revision': DEC_REV, 'tag': meta_tag}
+        cat = NS(source=catalog_source)
+        with (mock.patch('gpu_engine.transition.tables_from_metadata', return_value=self._LockEng(1)),
+              mock.patch('gpu_engine.engine_device_observation.compile_tables', return_value=self._LockObs(1))):
+            eng, obs = mg.compile_admitted_tables(meta, cat, context='lock test compile')
+            obs2 = mg.compile_admitted_observation_tables(meta, cat, engine_tables=eng, context='lock test obs')
+        return eng, obs, obs2
+
+    def test_swapped_species_ids_refused_through_both_builders(self):
+        from dataclasses import replace
+        from types import MappingProxyType
+        _, compiled_src = _real_december_sources()
+        eng_ok, _, _ = self._compile_both(compiled_src, meta_tag='species-ok')
+
+        keys = list(compiled_src.species_ids.keys())
+        swapped_map = dict(compiled_src.species_ids)
+        swapped_map[keys[0]], swapped_map[keys[1]] = swapped_map[keys[1]], swapped_map[keys[0]]
+        swapped = replace(compiled_src, species_ids=MappingProxyType(swapped_map))
+
+        meta = {'source_commit_label': DEC_REV, 'mechanics_revision': DEC_REV, 'tag': 'species-swap'}
+        cat = NS(source=swapped)
+        with (mock.patch('gpu_engine.transition.tables_from_metadata', return_value=self._LockEng(2)),
+              mock.patch('gpu_engine.engine_device_observation.compile_tables', return_value=self._LockObs(2))):
+            with self.assertRaisesRegex(EngineMechanicsMismatch, 'map a species to another row'):
+                mg.compile_admitted_tables(meta, cat, context='swap test compile')
+            with self.assertRaisesRegex(EngineMechanicsMismatch, 'map a species to another row'):
+                mg.compile_admitted_observation_tables(meta, cat, engine_tables=eng_ok, context='swap test obs')
+
+    def test_different_dtype_same_values_refused_through_both_builders(self):
+        from dataclasses import replace
+        import numpy as np
+        _, compiled_src = _real_december_sources()
+        eng_ok, _, _ = self._compile_both(compiled_src, meta_tag='dtype-ok')
+
+        # 1. Exact value-equal int64 pool (np.array_equal returns True, but dtype != uint32).
+        int64_pool = np.asarray(compiled_src.device.pool, dtype=np.int64)
+        self.assertTrue(np.array_equal(int64_pool, np.asarray(compiled_src.device.pool)))
+        bad_int64 = replace(compiled_src, device=compiled_src.device._replace(pool=int64_pool))
+
+        # 2. float32 pool & predicates masks (float32 changes numerical bitmask semantics).
+        f32_pool = np.asarray(compiled_src.device.pool, dtype=np.float32)
+        f32_pred = np.asarray(compiled_src.device.predicates, dtype=np.float32)
+        bad_f32_pool = replace(compiled_src, device=compiled_src.device._replace(pool=f32_pool))
+        bad_f32_pred = replace(compiled_src, device=compiled_src.device._replace(predicates=f32_pred))
+
+        # 3. uint8 variant_valid (np.array_equal with bool returns True, but dtype != bool).
+        u8_valid = np.asarray(compiled_src.device.variant_valid, dtype=np.uint8)
+        self.assertTrue(np.array_equal(u8_valid, np.asarray(compiled_src.device.variant_valid)))
+        bad_u8_valid = replace(compiled_src, device=compiled_src.device._replace(variant_valid=u8_valid))
+
+        meta = {'source_commit_label': DEC_REV, 'mechanics_revision': DEC_REV, 'tag': 'dtype-neg'}
+        with (mock.patch('gpu_engine.transition.tables_from_metadata', return_value=self._LockEng(3)),
+              mock.patch('gpu_engine.engine_device_observation.compile_tables', return_value=self._LockObs(3))):
+            for label, bad_src in (('int64-pool', bad_int64), ('float32-pool', bad_f32_pool),
+                                   ('float32-predicates', bad_f32_pred), ('uint8-valid', bad_u8_valid)):
+                with self.subTest(case=label):
+                    with self.assertRaisesRegex(EngineMechanicsMismatch, 'dtype, shape, or bytes'):
+                        mg.compile_admitted_tables(meta, NS(source=bad_src), context=f'dtype {label}')
+                    with self.assertRaisesRegex(EngineMechanicsMismatch, 'dtype, shape, or bytes'):
+                        mg.compile_admitted_observation_tables(meta, NS(source=bad_src), engine_tables=eng_ok, context=f'dtype obs {label}')
+
+    def test_cold_cache_display_name_variant_refused_without_poisoning_genuine_source(self):
+        from dataclasses import replace
+        _, compiled_src = _real_december_sources()
+
+        # Case A: species_names[1] has trailing space (canonicalizes identically), variants untouched.
+        spaced_name = compiled_src.species_names[1] + ' '
+        bad_name_only = replace(compiled_src, species_names=('', spaced_name, *compiled_src.species_names[2:]))
+        # Case B: both species_names[1] AND v.species carry the trailing space while keeping genuine device.binding
+        # (passes require_compiled + v.species == species, fails device.binding exact-bytes check).
+        bad_variants = (
+            (),
+            tuple(replace(v, species=spaced_name) for v in compiled_src.variants[1]),
+            *compiled_src.variants[2:],
+        )
+        bad_name_and_variants = replace(
+            compiled_src,
+            species_names=('', spaced_name, *compiled_src.species_names[2:]),
+            variants=bad_variants,
+        )
+
+        # Order 1: cold cache -> bad-first (both variants) refused & cache untouched -> genuine accepted -> rebuild accepted.
+        for label, bad_src in (('name-only', bad_name_only), ('name-and-variant-species', bad_name_and_variants)):
+            with self.subTest(order='bad-first', variant=label):
+                with mg._LINEAGE_SOURCE_REF_LOCK:
+                    mg._LINEAGE_SOURCE_REF.clear()
+                with self.assertRaises(EngineMechanicsMismatch):
+                    self._compile_both(bad_src, meta_tag=f'bad-first-{label}')
+                with mg._LINEAGE_SOURCE_REF_LOCK:
+                    self.assertEqual(len(mg._LINEAGE_SOURCE_REF), 0,
+                                     'rejected source must never populate _LINEAGE_SOURCE_REF')
+                self._compile_both(compiled_src, meta_tag=f'good-after-bad-{label}')
+                self._compile_both(compiled_src, meta_tag=f'good-rebuild-{label}')
+
+        # Order 2: genuine-first -> bad refused -> genuine still accepted.
+        with mg._LINEAGE_SOURCE_REF_LOCK:
+            mg._LINEAGE_SOURCE_REF.clear()
+        self._compile_both(compiled_src, meta_tag='good-first')
+        for label, bad_src in (('name-only', bad_name_only), ('name-and-variant-species', bad_name_and_variants)):
+            with self.subTest(order='good-first', variant=label):
+                with self.assertRaises(EngineMechanicsMismatch):
+                    self._compile_both(bad_src, meta_tag=f'bad-after-good-{label}')
+                self._compile_both(compiled_src, meta_tag=f'good-still-ok-{label}')
+
+    def test_champion_evaluator_refuses_calculator_on_declared_search_without_k1_fallback(self):
+        import argparse, hashlib, json, tempfile
+        from gpu_engine import champion_evaluator
+        _, compiled_src = _real_december_sources()
+        with tempfile.TemporaryDirectory() as tmp:
+            k1_path = Path(tmp) / 'k1.json'
+            payload = json.dumps({'schema': 'k1.test', 'sha256': 'c' * 64}).encode()
+            k1_path.write_bytes(payload)
+            k1_file_sha = hashlib.sha256(payload).hexdigest()
+            p = argparse.ArgumentParser()
+            champion_evaluator.add_arguments(p)
+            champion_evaluator.add_v2_arguments(p)
+            args = champion_evaluator.check_v2_arguments(p, p.parse_args([
+                '--v2-archive', str(Path(tmp) / 'actor.npz'),
+                '--v2-archive-sha256', 'a' * 64,
+                '--v2-checkpoint-sha256', 'b' * 64,
+                '--v2-label-vocabulary-sha256', 'd' * 64,
+                '--set-posterior-law', '3',
+                '--v5-calc-k1', str(k1_path),
+                '--v5-calc-k1-sha256', k1_file_sha,
+                '--self-moves',
+            ]))
+            cat = NS(source=compiled_src, vocabulary=NS(tokens=('a',), oov_buckets=1, aliases={}))
+            with mock.patch.object(champion_evaluator, 'load_v2', side_effect=AssertionError('must refuse before load_v2')):
+                with self.assertRaisesRegex(
+                    ValueError,
+                    'calculator-on live search for declared December archives is retired',
+                ):
+                    champion_evaluator.load_v2_from_arguments(args, cat)
+
+    def test_runtime_backend_refuses_mismatched_constructor_pool_receipt(self):
+        from types import MappingProxyType
+        from gpu_engine import source_provenance as sp, v5_device_backend as v5b
+        raw_src, compiled_src = _real_december_sources()
+        meta = {'source_commit_label': DEC_REV, 'mechanics_revision': DEC_REV}
+
+        def make_pool(pool_sha):
+            receipt = {'schema': 'pokezero.constructor-pool.v1', 'pool_sha256': pool_sha,
+                       'metadata_sha256': sp._sha(meta), 'arrays': {}}
+            rjson = sp._json(receipt)
+            return sp.ConstructorPool(MappingProxyType({}), sp._json(meta), rjson, sp._sha(receipt))
+
+        pool_a = make_pool('a' * 64)
+        pool_b = make_pool('b' * 64)
+        cat = NS(source=compiled_src, vocabulary=NS(tokens=('a',), oov_buckets=1, aliases={}, size=4),
+                 masks=NS(self_moves=False))
+        with (mock.patch.object(v5b.transition, 'tables_from_metadata', return_value=self._LockEng(7)),
+              mock.patch.object(v5b.encoder, 'compile_tables', return_value=self._LockObs(7)),
+              mock.patch('pokezero.v5_phasec.category_binding', return_value='c' * 64)):
+            prep_a = v5b.prepare(cat, raw_src, pool_a, source_commit='e' * 40, mechanics_revision=DEC_REV)
+
+        # Positive control: coupled (prep_a, pool_a) is admitted.
+        backend_ok = v5b.RuntimeBackend(prep_a, pool_a)
+        self.assertIs(backend_ok.pool, pool_a)
+        # Negative 1: constructing RuntimeBackend(prep_a, pool_b) refuses by name.
+        with self.assertRaisesRegex(ValueError, 'constructor pool receipt differs from prepared.pool_sha256'):
+            v5b.RuntimeBackend(prep_a, pool_b)
+        # Negative 2: mutating backend.pool after construction is caught at check_plan.
+        backend_ok.pool = pool_b
+        with self.assertRaisesRegex(ValueError, 'constructor pool receipt differs from prepared.pool_sha256'):
+            backend_ok.check_plan(NS(mechanics_revision=DEC_REV, pool_sha256=prep_a.pool_sha256,
+                                     model=NS(arm='B'), self_moves=False))
+
+
 if __name__ == '__main__':
     unittest.main()
