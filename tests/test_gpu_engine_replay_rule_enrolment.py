@@ -1014,6 +1014,12 @@ class CoincidentHelperTests(_Isolated):
         with self.assertRaisesRegex(witness.WitnessError, 'both checkouts'):
             self.coincident(sources={rr.CHAMPION_REVISION: self.sources[rr.CHAMPION_REVISION]})
 
+    def test_empty_controls_of_different_shapes_are_not_a_difference(self):
+        # A counterexample: control outcomes {'active': None, 'pp': []} and {'active': None, 'pp': [[]]}.
+        sha = self.both('shapes.json', 'knocked_off_item', {'active': None, 'pp': []}, {'active': None, 'pp': [[]]}, [2])
+        with self.assertRaisesRegex(witness.WitnessError, 'empty evidence'):
+            self.coincident(controls=(('shapes.json', sha),))
+
     def test_identical_empty_controls_are_not_a_difference(self):
         # A counterexample: two empty control outcomes counted as a flagged difference.
         empty = self.both('empty.json', 'knocked_off_item', {}, {}, [2])
@@ -1086,6 +1092,14 @@ class RevisionInvariantHelperTests(_Isolated):
         with self.assertRaisesRegex(witness.WitnessError, 'provenanced'):
             self.invariant(scenario='bare.json', sha256=sha)
 
+    def test_empty_raw_outcomes_of_different_shapes_do_not_discriminate(self):
+        # A counterexample: recorded raw [] at one revision and [[]] at the other.
+        records = {r: {'provenance': dict(PROVENANCE, revision=r), 'raw': raw, 'inputs': {'state': 2, 'source': 1}}
+                   for r, raw in zip(rr.DESCRIBED_REVISIONS, ([], [[]]))}
+        sha = self.write('shapes.json', {'field': 'hazard_ko_source_cleanup', 'records': records})
+        with self.assertRaisesRegex(witness.WitnessError, 'empty evidence'):
+            self.invariant(scenario='shapes.json', sha256=sha)
+
     def test_a_missing_raw_outcome_or_another_rule_s_evidence_is_refused(self):
         # A counterexample: the successor's raw outcome omitted, and a scenario recorded for another rule.
         partial = {r: {'provenance': dict(PROVENANCE, revision=r), 'inputs': {'state': 2, 'source': 1}}
@@ -1154,6 +1168,13 @@ class WireFoldHelperTests(_Isolated):
         expected = {r: [10 - _upstream_charge(rr.described_rules(r))] for r in rr.DESCRIBED_REVISIONS}
         with self.assertRaisesRegex(witness.WitnessError, 'not an admitted'):
             self.wire(callable=SELF_MODULE + '._masked_site', expected=expected)
+
+    def test_a_numpy_float_key_is_refused(self):
+        # A counterexample, through the wire-fold helper: expected {np.float32(1): n} against the int-key site.
+        import numpy as np
+        expected = {r: {np.float32(1): 10 - _upstream_charge(rr.described_rules(r))} for r in rr.DESCRIBED_REVISIONS}
+        with self.assertRaisesRegex(witness.WitnessError, 'not an admitted mapping key'):
+            self.wire(callable=SELF_MODULE + '._int_key_site', expected=expected)
 
     def test_a_bool_key_is_not_an_int_key(self):
         # A counterexample, through the wire-fold helper: expected {True: n}, the site gives {1: n}.
@@ -1489,6 +1510,11 @@ def _jax_numpy():
     return jnp
 
 
+def _canon_equal(a, b):
+    """Equality of canonical forms, for the grammar's own tests (which include values that are not evidence)."""
+    return witness._canon(a) == witness._canon(b)
+
+
 def _category(scalar_type):
     """The canonical tag of an admitted numpy scalar type, from numpy's own type hierarchy."""
     import numpy as np
@@ -1621,6 +1647,333 @@ def _generated_values():
     return level1 + level2
 
 
+# Comparisons in tests/replay_rule_witness.py outside same() and differs(): none compares evidence. Each function's
+# entries, by line and source, with the reason; any new comparison, or a moved one, fails the test until reviewed here.
+NON_EVIDENCE_COMPARISONS = {
+    '_identity': ('identity of a registered function', (
+        (95, "'<' in function.__qualname__"),
+        (98, 'resolve(dotted) is not function'),
+    )),
+    'production': ('identity of a production callable', (
+        (105, 'type(dotted) is not str'),
+        (108, '_identity(obj) != dotted'),
+    )),
+    'load_scenario': ('argument types and the scenario digest', (
+        (131, 'type(name) is not str'),
+        (131, 'type(sha256) is not str'),
+        (136, 'scenario_digest(name) != sha256'),
+    )),
+    '_provenance': ('the recorded revision id', (
+        (143, "p.get('revision') != revision"),
+    )),
+    '_np': ('module cache', (
+        (190, '_NUMPY is None'),
+    )),
+    'numpy_scalar_types': ('module cache', (
+        (209, 'NUMPY_SCALAR_TYPES is None'),
+    )),
+    '_scalar_form': ('exact type dispatch and the NaN refusal', (
+        (226, 'type(value) is np.bool_'),
+        (232, 'number != number'),
+    )),
+    '_canon': ('exact type dispatch and the NaN refusal (building canonical forms)', (
+        (241, 'value is None'),
+        (243, 'kind is bool'),
+        (245, 'kind is int'),
+        (247, 'kind is float'),
+        (248, 'value != value'),
+        (251, 'kind is str'),
+        (253, 'kind is dict'),
+        (255, 'kind is list'),
+        (255, 'kind is tuple'),
+        (257, 'nd is not None'),
+        (265, 'kind is np.ndarray'),
+        (267, 'scalar not in numpy_scalar_types()'),
+        (269, 'scalar is np.bool_'),
+        (269, 'scalar is np.str_'),
+        (270, 'value.ndim == 0'),
+        (273, 'kind in numpy_scalar_types()'),
+    )),
+    '_is_named_tuple': ('type structure', (
+        (282, 'kind.__bases__ == (tuple,)'),
+        (282, 'type(fields) is tuple'),
+        (282, 'len(fields) == len(value)'),
+        (283, 'type(name) is str'),
+    )),
+    '_is_jax_array': ('type identity', (
+        (291, 'jax is not None'),
+        (291, "kind.__name__ == 'ArrayImpl'"),
+        (291, "kind.__module__.split('.')[0] in ('jax', 'jaxlib')"),
+    )),
+    '_jax_form': ('type and dtype admission', (
+        (301, 'type(array) is not np.ndarray'),
+        (301, 'scalar not in numpy_scalar_types()'),
+        (303, 'scalar is np.bool_'),
+        (303, 'scalar is np.str_'),
+    )),
+    '_key_form': ('exact key type dispatch', (
+        (320, 'kind not in key_types()'),
+        (322, 'kind is bool'),
+        (324, 'kind is str'),
+        (326, 'kind is int'),
+    )),
+    '_sequence_nd': ('rectangularity over canonical forms', (
+        (333, 'len(value) == 0'),
+        (338, "form[0] in ('bool', 'num', 'str')"),
+        (340, "form[0] == 'nd'"),
+        (344, 'len({p[0] for p in parts}) != 1'),
+        (344, 'len({p[1] for p in parts}) != 1'),
+    )),
+    '_has_scalar': ('canonical form tags', (
+        (351, "tag in ('bool', 'num', 'str')"),
+        (353, "tag in ('nd', 'jnd')"),
+        (354, 'len(form[3]) > 0'),
+        (355, "tag == 'seq'"),
+        (357, "tag == 'ntuple'"),
+        (359, "tag == 'map'"),
+    )),
+    'walk': ('canonical form tags for the identifying check', (
+        (404, "tag == 'none'"),
+        (404, "f == ('str', '')"),
+        (404, "tag in ('nd', 'jnd')"),
+        (405, "tag in ('seq', 'map', 'ntuple')"),
+        (407, "tag in ('nd', 'jnd')"),
+        (410, "tag == 'ntuple'"),
+        (413, "tag == 'seq'"),
+        (416, "tag == 'map'"),
+    )),
+    '_register': ('registration names and kinds', (
+        (434, 'kind not in KINDS'),
+        (434, 'type(owner) is not str'),
+        (434, 'type(name) is not str'),
+        (437, '_NAME_KIND.get(name, kind) != kind'),
+        (439, '(kind, owner, name) in _BINDINGS'),
+    )),
+    '_bound': ('registry lookup', (
+        (447, 'binding is None'),
+    )),
+    '_field': ('registry field names', (
+        (453, 'field not in rr.FIELD_NAMES'),
+    )),
+    'register_observation': ('argument types and the control field', (
+        (467, 'type(keys) is not tuple'),
+        (467, 'type(k) is not str'),
+        (470, "control_scenario.get('field') != field"),
+    )),
+    'register_activation': ('the scenario field and the predicate verdict on its controls', (
+        (481, "scenario.get('field') != field"),
+        (483, "predicate(list(on['log'])) is not True"),
+        (485, "predicate(list(off['log'])) is not False"),
+        (487, 'predicate([]) is not False'),
+    )),
+    'register_census_query': ('the positive control digest', (
+        (499, 'hashlib.sha256(path.read_bytes()).hexdigest() != positive_sha256'),
+    )),
+    '_witness': ('witness kind and data parameters', (
+        (522, 'kind not in _KINDS'),
+        (528, 'set(data) != parameters'),
+    )),
+    '_kernel': ('map entry, scenario field, revision and rule value, and key presence', (
+        (553, 'len(entry) == 3'),
+        (553, 'entry[0] == scenario'),
+        (553, 'entry[1] == sha256'),
+        (556, "record.get('field') != field"),
+        (559, "record.get('revision') != rr.ENGINE_REVISION"),
+        (561, "getattr(rr.engine_rules(), field) == entry[2] == record.get('value')"),
+        (564, "predicate(list(record.get('log') or ())) is not True"),
+        (571, 'key not in observed'),
+        (571, 'key not in truth'),
+    )),
+    '_observation_control': ('key presence', (
+        (591, 'key not in control_observed'),
+        (591, 'key not in control_truth'),
+    )),
+    '_census': ('map entry and the source digest', (
+        (611, 'len(entry) == 3'),
+        (611, "entry[0] == 'census'"),
+        (611, 'entry[1] == source'),
+        (612, 'entry[2] == sha256'),
+        (617, 'hashlib.sha256(path.read_bytes()).hexdigest() != sha256'),
+    )),
+    '_checkout': ('checkout revision id', (
+        (650, 'head == revision'),
+    )),
+    '_both_records': ('revision set', (
+        (664, 'set(records) != set(rr.DESCRIBED_REVISIONS)'),
+    )),
+    '_coincident': ('map entry, digests, format id, field names, revision ids and key presence', (
+        (673, "field not in tuple(getattr(table, 'COINCIDENT_FIELDS', ()))"),
+        (676, 'len(entry) == 3'),
+        (676, "entry[0] == 'coincident'"),
+        (676, 'entry[1] == proof'),
+        (677, 'entry[2] == proof_sha256'),
+        (680, '_file_digest(SOURCE_ROOT / proof) != proof_sha256'),
+        (682, 'set(sources) != set(rr.DESCRIBED_REVISIONS)'),
+        (687, '_file_digest(root / path) != digest'),
+        (689, "set(admitted_format) != {'id', 'source', 'sha256'}"),
+        (691, "admitted_format['id'] != getattr(table, 'ADMITTED_FORMAT', None)"),
+        (694, "_file_digest(format_file) != admitted_format['sha256']"),
+        (696, "admitted_format['id'] not in _defined_format_ids(format_file.read_text())"),
+        (703, 'r != rr.CHAMPION_REVISION'),
+        (707, "record.get('field') != field"),
+        (716, 'key not in observed'),
+        (716, 'key not in outcomes[r]'),
+        (733, "record.get('field') in (None, field)"),
+        (733, "record.get('field') not in rr.FIELD_NAMES"),
+        (736, 'key in outcomes[r]'),
+    )),
+    '_invariant': ('site path, registered row, field names, revision set and raw presence', (
+        (767, '_module_path(fn) != site'),
+        (772, 's == site'),
+        (773, 'len(fields) != 1'),
+        (776, "record.get('field') != fields[0]"),
+        (779, 'set(records) != set(rr.DESCRIBED_REVISIONS)'),
+        (783, "'raw' not in entry"),
+        (783, "entry['raw'] is None"),
+        (796, "control_file.get('field') != fields[0]"),
+    )),
+    'wire_fold_witness': ('form selection', (
+        (816, 'build is not None'),
+    )),
+    'profile': ('frame and code identity, and identity of the registry record', (
+        (833, "event == 'call'"),
+        (833, 'frame.f_code is code'),
+        (834, 'frame.f_locals.get(rules_kwarg) is record'),
+    )),
+    '_refusing_frame': ('traceback frames by code identity', (
+        (850, 'tb is not None'),
+        (851, 'tb.tb_frame.f_code is code'),
+    )),
+    '_wire_end_to_end': ('listed rows, site paths, argument shapes, revision set, refusal presence and frame identity', (
+        (860, "(field, site) not in tuple(getattr(table, 'RAISING_WIRE_ROWS', ()))"),
+        (863, '_module_path(fn) != site'),
+        (863, '_module_path(up) != upstream'),
+        (867, 'type(rules_kwarg) is not str'),
+        (869, 'decision is not None'),
+        (872, "recording.get('field') != field"),
+        (875, 'set(records) != set(rr.DESCRIBED_REVISIONS)'),
+        (879, 'set(expected) != set(rr.DESCRIBED_REVISIONS)'),
+        (884, 'refusals[r] is None'),
+        (903, 'refusals[r] is not None'),
+        (906, 'raised is None'),
+        (909, 'frame is None'),
+        (909, 'f is frame'),
+        (913, 'raised is not None'),
+    )),
+    '_refusal_at_successor_only': ('revision ids and refusal presence', (
+        (927, 'r != rr.CHAMPION_REVISION'),
+        (928, 'refusals[successor] is None'),
+        (928, 'refusals[rr.CHAMPION_REVISION] is not None'),
+    )),
+    '_raised_in': ('traceback frames by code identity', (
+        (936, 'tb is not None'),
+        (937, 'tb.tb_frame.f_code is code'),
+    )),
+    '_check_refusal': ('the exception type', (
+        (948, 'type(error) is not error_type'),
+    )),
+    '_wire': ('site paths, argument shapes and slots, revision set, listed rows and outcome kinds', (
+        (956, '_module_path(fn) != site'),
+        (956, '_module_path(up) != upstream'),
+        (959, 'type(rules_kwarg) is not str'),
+        (961, 'rules_kwarg in upstream_kwargs'),
+        (963, 'type(decision) is str'),
+        (963, 'decision in kwargs'),
+        (963, 'type(decision) is int'),
+        (963, '0 <= decision <= len(args)'),
+        (965, 'type(decision) not in (str, int)'),
+        (967, 'set(expected) != set(rr.DESCRIBED_REVISIONS)'),
+        (972, 'refusals[r] is None'),
+        (976, "(field, site) not in tuple(getattr(table, 'RAISING_WIRE_ROWS', ()))"),
+        (989, 'refusals[r] is None'),
+        (995, 'refusals[r] is not None'),
+        (998, 'type(decision) is int'),
+        (1005, "observed[r][0] == 'value'"),
+        (1006, 'len(values) == 2'),
+        (1010, "kind == 'value'"),
+        (1012, "observed[r][0] == 'value'"),
+        (1013, 'len(outputs) == 2'),
+    )),
+    '_refusal_expected': ('the refusal spec shape', (
+        (1019, "'raises' in value"),
+        (1021, "set(value) != {'raises', 'match'}"),
+        (1021, "type(value['raises']) is not str"),
+        (1021, "type(value['match']) is not str"),
+    )),
+    '_discover': ('wrapper identity', (
+        (1054, 'function is wrapper'),
+    )),
+    'run_roster': ('roster ids and wrapper identity', (
+        (1072, 'len(set(listed)) != len(listed)'),
+        (1073, 'listed.count(t) > 1'),
+        (1076, 'e[0] in found'),
+        (1092, '(t, wrapper) in EXECUTED'),
+        (1092, 't not in bad'),
+    )),
+}
+
+
+class ComparisonChokePointTests(unittest.TestCase):
+    """Evidence is compared only by same() and differs(), and each requires substantive evidence on both sides."""
+
+    def test_evidence_is_compared_only_by_same_and_differs(self):
+        source = Path(witness.__file__).read_text()
+        found = {}
+
+        def visit(node, function):
+            for child in ast.iter_child_nodes(node):
+                name = child.name if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) else function
+                if isinstance(child, ast.Compare) and name not in ('same', 'differs'):
+                    found.setdefault(name, []).append(
+                        (child.lineno, ast.get_source_segment(source, child).replace('\n', ' ')))
+                visit(child, name)
+        visit(ast.parse(source), '<module>')
+        self.assertEqual(found, {name: list(items) for name, (_, items) in NON_EVIDENCE_COMPARISONS.items()})
+
+    def test_both_primitives_require_substantive_evidence_on_both_sides(self):
+        import numpy as np
+        for left, right in (([], []), ([1], []), ([], [1]), ({}, {'a': 1}), (None, 1), ([[]], [])):
+            with self.subTest(left=left, right=right):
+                for primitive in (witness.same, witness.differs):
+                    with self.assertRaisesRegex(witness.WitnessError, 'empty evidence'):
+                        primitive(left, right)
+        record = {'pp': 9, 'extras': np.empty((0, 3))}
+        self.assertTrue(witness.same(record, dict(record)))
+        self.assertFalse(witness.differs(record, dict(record)))
+        self.assertTrue(witness.differs(record, {'pp': 9, 'extras': np.empty((0, 4))}))
+
+
+class KeyAdmissionTests(unittest.TestCase):
+    def test_every_numpy_scalar_type_as_a_key_is_admitted_or_refused_by_name(self):
+        import numpy as np
+        keys = witness.key_types()
+        registry = set(np.sctypeDict.values())
+        samples = {np.bool_: True, np.str_: 'a', np.bytes_: b'a', np.datetime64: '2020-01-01'}
+        for scalar_type in sorted(registry, key=lambda t: t.__name__):
+            try:
+                value = (np.timedelta64(1, 'D') if scalar_type is np.timedelta64 else
+                         scalar_type(samples.get(scalar_type, 1)))
+            except (TypeError, ValueError):
+                self.assertNotIn(scalar_type, keys)
+                continue
+            if type(value) is not scalar_type:
+                self.assertNotIn(scalar_type, keys)
+                continue
+            with self.subTest(type=scalar_type.__name__):
+                if scalar_type in keys:
+                    self.assertTrue(_canon_equal({value: 9}, {value: 9}))
+                else:
+                    with self.assertRaisesRegex(witness.WitnessError, 'not an admitted mapping key'):
+                        witness._canon({value: 9})
+
+    def test_float_keys_are_refused_numpy_or_not(self):
+        import numpy as np
+        for key in (1.0, np.float16(1), np.float32(1), np.float64(1)):
+            with self.subTest(key=type(key).__name__), \
+                    self.assertRaisesRegex(witness.WitnessError, 'not an admitted mapping key'):
+                witness._canon({key: 9})
+
+
 class FreezeObligationTests(unittest.TestCase):
     def test_an_open_obligation_is_refused_once_its_part_lands(self):
         obligations = {'x': ('part 3', 'something the freeze needs done')}
@@ -1648,7 +2001,7 @@ class EqualityTests(unittest.TestCase):
         findings = []
         for va, ka in values:
             for vb, kb in values:
-                if witness._same(va, vb) is not (ka == kb):
+                if _canon_equal(va, vb) is not (ka == kb):
                     findings.append((repr(va)[:60], repr(vb)[:60], ka == kb))
         self.assertGreater(len(values), 300)
         self.assertEqual(findings[:20], [], f'{len(findings)} disagreements over {len(values) ** 2} ordered pairs')
@@ -1656,12 +2009,12 @@ class EqualityTests(unittest.TestCase):
     def test_the_reported_cases(self):
         import numpy as np
         # A counterexample: a bool key against an int key.
-        self.assertFalse(witness._same({True: 9}, {1: 9}))
+        self.assertFalse(_canon_equal({True: 9}, {1: 9}))
         # A counterexample: empty arrays whose trailing dimensions differ, and an array with an empty inner dimension.
-        self.assertFalse(witness._same({'pp': 9, 'extras': np.empty((0, 3))}, {'pp': 9, 'extras': np.empty((0, 4))}))
-        self.assertFalse(witness._same(np.empty((2, 0)), np.empty((0,))))
-        self.assertFalse(witness._same(np.empty((2, 0)), [[], []]))
-        self.assertTrue(witness._same(np.empty((2, 0)), np.zeros((2, 0), dtype=np.int64)))
+        self.assertFalse(_canon_equal({'pp': 9, 'extras': np.empty((0, 3))}, {'pp': 9, 'extras': np.empty((0, 4))}))
+        self.assertFalse(_canon_equal(np.empty((2, 0)), np.empty((0,))))
+        self.assertFalse(_canon_equal(np.empty((2, 0)), [[], []]))
+        self.assertTrue(_canon_equal(np.empty((2, 0)), np.zeros((2, 0), dtype=np.int64)))
 
     def test_every_admitted_type_has_representatives(self):
         # The generator is derived from the whitelist: every admitted numpy scalar type appears as a scalar and as
@@ -1700,14 +2053,14 @@ class EqualityTests(unittest.TestCase):
                 continue
             with self.subTest(type=scalar_type.__name__):
                 if scalar_type in admitted:
-                    self.assertTrue(witness._same(array, array.copy()))
-                    self.assertTrue(witness._same(array[0], array[1]))
+                    self.assertTrue(_canon_equal(array, array.copy()))
+                    self.assertTrue(_canon_equal(array[0], array[1]))
                 else:
                     with self.assertRaisesRegex(witness.WitnessError, 'not admitted|not an admitted'):
-                        witness._same(array, array)
+                        _canon_equal(array, array)
                     if type(array[0]) is scalar_type:
                         with self.assertRaisesRegex(witness.WitnessError, 'not an admitted'):
-                            witness._same(array[0], array[0])
+                            _canon_equal(array[0], array[0])
 
     def test_every_dtype_kind_is_admitted_or_refused_by_name(self):
         import numpy as np
@@ -1719,10 +2072,10 @@ class EqualityTests(unittest.TestCase):
                 continue
             with self.subTest(code=code, kind=array.dtype.kind):
                 if array.dtype.type in admitted:
-                    self.assertTrue(witness._same(array, array.copy()))
+                    self.assertTrue(_canon_equal(array, array.copy()))
                 else:
                     with self.assertRaisesRegex(witness.WitnessError, 'not admitted'):
-                        witness._same(array, array)
+                        _canon_equal(array, array)
 
     def test_subclasses_and_extended_floats_are_refused_before_conversion(self):
         # Counterexamples: a masked array or masked scalar would lose its mask in conversion; long double recursed.
@@ -1732,28 +2085,28 @@ class EqualityTests(unittest.TestCase):
                       np.clongdouble(1)):
             with self.subTest(value=type(value).__name__), \
                     self.assertRaisesRegex(witness.WitnessError, 'not admitted|not an admitted'):
-                witness._same(value, 0)
+                _canon_equal(value, 0)
 
     def test_named_tuples_compare_by_every_field_and_only_with_named_tuples(self):
-        self.assertTrue(witness._same(_Decision(True, 1), _Decision(True, 1.0)))
+        self.assertTrue(_canon_equal(_Decision(True, 1), _Decision(True, 1.0)))
         # A missing field, a renamed field, and the same values as a plain tuple or a mapping.
-        self.assertFalse(witness._same(_Decision(True, 1), _DecisionOwnerOnly(True)))
-        self.assertFalse(witness._same(_Decision(True, 1), _DecisionRenamed(True, 1)))
-        self.assertFalse(witness._same(_Decision(True, 1), (True, 1)))
-        self.assertFalse(witness._same(_Decision(True, 1), {'owner': True, 'charge': 1}))
+        self.assertFalse(_canon_equal(_Decision(True, 1), _DecisionOwnerOnly(True)))
+        self.assertFalse(_canon_equal(_Decision(True, 1), _DecisionRenamed(True, 1)))
+        self.assertFalse(_canon_equal(_Decision(True, 1), (True, 1)))
+        self.assertFalse(_canon_equal(_Decision(True, 1), {'owner': True, 'charge': 1}))
         with self.assertRaisesRegex(witness.WitnessError, 'not an admitted'):
-            witness._same(_DecisionSubclass(True, 1), _DecisionSubclass(True, 1))
+            _canon_equal(_DecisionSubclass(True, 1), _DecisionSubclass(True, 1))
 
     def test_jax_arrays_compare_only_with_jax_arrays_of_the_same_shape(self):
         import numpy as np
         jnp = _jax_numpy()
-        self.assertTrue(witness._same(jnp.asarray([1, 2]), jnp.asarray([1.0, 2.0])))
-        self.assertFalse(witness._same(jnp.asarray([1, 2]), np.array([1, 2])))
-        self.assertFalse(witness._same(jnp.asarray([1, 2]), np.array([[1, 2]])))
-        self.assertFalse(witness._same(jnp.asarray([1, 2]), jnp.asarray([[1, 2]])))
-        self.assertFalse(witness._same(jnp.zeros((0, 3)), jnp.zeros((0, 4))))
-        self.assertFalse(witness._same(jnp.asarray(1), 1))
-        self.assertFalse(witness._same(jnp.asarray([True]), jnp.asarray([1])))
+        self.assertTrue(_canon_equal(jnp.asarray([1, 2]), jnp.asarray([1.0, 2.0])))
+        self.assertFalse(_canon_equal(jnp.asarray([1, 2]), np.array([1, 2])))
+        self.assertFalse(_canon_equal(jnp.asarray([1, 2]), np.array([[1, 2]])))
+        self.assertFalse(_canon_equal(jnp.asarray([1, 2]), jnp.asarray([[1, 2]])))
+        self.assertFalse(_canon_equal(jnp.zeros((0, 3)), jnp.zeros((0, 4))))
+        self.assertFalse(_canon_equal(jnp.asarray(1), 1))
+        self.assertFalse(_canon_equal(jnp.asarray([True]), jnp.asarray([1])))
 
     def test_jax_dtypes_follow_the_admitted_scalar_types(self):
         import numpy as np
@@ -1766,18 +2119,18 @@ class EqualityTests(unittest.TestCase):
                 continue
             with self.subTest(code=code):
                 if np.asarray(array).dtype.type in admitted:
-                    self.assertTrue(witness._same(array, jnp.zeros(2, dtype=code)))
+                    self.assertTrue(_canon_equal(array, jnp.zeros(2, dtype=code)))
                 else:
                     with self.assertRaisesRegex(witness.WitnessError, 'not admitted'):
-                        witness._same(array, array)
+                        _canon_equal(array, array)
         with self.assertRaisesRegex(witness.WitnessError, 'not admitted'):
-            witness._same(jnp.zeros(2, dtype=jnp.bfloat16), jnp.zeros(2, dtype=jnp.bfloat16))
+            _canon_equal(jnp.zeros(2, dtype=jnp.bfloat16), jnp.zeros(2, dtype=jnp.bfloat16))
 
     def test_a_tracer_is_not_a_concrete_jax_array(self):
         import jax
         jnp = _jax_numpy()
         with self.assertRaisesRegex(witness.WitnessError, 'not an admitted'):
-            jax.jit(lambda x: witness._same(x, x) and x)(jnp.zeros(2))
+            jax.jit(lambda x: _canon_equal(x, x) and x)(jnp.zeros(2))
 
     def test_values_outside_the_grammar_are_refused_by_name(self):
         import numpy as np
@@ -1785,7 +2138,7 @@ class EqualityTests(unittest.TestCase):
                       np.array([1j]), np.array([None], dtype=object), object(), np.datetime64('2020-01-01'),
                       [set()], {'a': b'x'}, np.array([b'x'])):
             with self.subTest(value=repr(value)), self.assertRaisesRegex(witness.WitnessError, 'equality grammar'):
-                witness._same(value, value)
+                _canon_equal(value, value)
 
 
 
