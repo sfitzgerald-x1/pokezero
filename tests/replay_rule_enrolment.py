@@ -238,6 +238,7 @@ HAND = {
     ('knocked_off_item', 'src/pokezero/set_posterior.py'): ('wire fold, no rule of its own', 'marks a public Thief/Covet/Trick/Knock Off item change (:370, :429) and stops item narrowing; no received-item rule'),
     ('knocked_off_item', 'src/pokezero/showdown.py'): ('wire fold, no rule of its own', "copies the bound ledger's belief.item_removed into REVEALED_ITEM / ITEM_HELD and B4 counts the Knock Off -enditem line both revisions print; the switch-in strip is belief's (test_the_removed_item_readers_encode_possession_by_revision)"),
     ('knocked_off_item', 'src/pokezero/tier2.py'): ('wire fold, no rule of its own', 'a Trick or Knock Off item line marks the mon item-mutated (:260-263, :474-477) and disqualifies inference (:1469-1473); no received-item rule'),
+    ('knocked_off_item', 'src/pokezero/v2_trainer.py'): ('unrelated match', 'a declaration "changed or removed" (:895, :1618) is a checkpoint-save refusal; no item'),
     ('knocked_off_item', 'src/pokezero/v5_calc.py'): ('unrelated match', "ko_uses' knockoff flag (:91-107, :603-675) prices the hit's item removal, not receiving an item"),
     ('knocked_off_item', 'src/pokezero/v5_contract.py'): ('unrelated match', 'no rows removed (:150) is an error message'),
     ('knocked_off_item', 'src/pokezero/v5_loss.py'): ('unrelated match', 'clipping is removed (:69) is an error message'),
@@ -880,10 +881,12 @@ HAND = {
 }
 
 # The engine step's own implementation of each rule is bound to the engine's revision by the pin, and nothing else
-# checks it. Every registry field has an entry: (scenario, sha256, value), a scenario recorded from the successor
-# simulator and run through the engine step by its registered kernel_witness test; ('census', test id, sha256) for
-# a rule the admitted format cannot reach; or ('P-kernel, unverified', part) against the part that owes the
-# witness, refused once that part has landed, so none remains at the freeze (tests/replay_rule_witness.py).
+# checks it. Every registry field has an entry: (scenario, sha256, value), a scenario recorded from the simulator
+# at the engine's revision, which its registered kernel_witness runs through the engine step; ('census', source
+# path, sha256) for a rule the admitted format cannot reach, with a registered kernel_census on that source;
+# ('coincident', proof path, proof sha256) for a field in COINCIDENT_FIELDS; or
+# ('P-kernel, unverified', part) against the part that owes the witness, refused once that part has landed, so none
+# remains at the freeze (tests/replay_rule_witness.py).
 UNVERIFIED = 'P-kernel, unverified'
 KERNEL_WITNESSES = {
     'pressure_extra_pp': (UNVERIFIED, 'part 1'),
@@ -904,8 +907,8 @@ KERNEL_WITNESSES = {
 }
 
 # Every witness test the enrolment relies on (kernel witnesses, the census, revision-invariant and wire-fold
-# witnesses), by unittest id. The enrolment test runs them with the standard runner: each must be a decorated
-# witness and must succeed without a skip.
+# witnesses), by unittest id. The enrolment test runs them afresh with the standard runner: listed, discovered and
+# successful ids must be equal, with no failure, error, skip, expected failure, unexpected success or duplicate.
 WITNESS_TESTS = ()
 
 # Required sites accepted as identical at both simulator revisions: exactly these, a reviewed list. Each row names
@@ -914,6 +917,22 @@ REVISION_INVARIANT_ROWS = (
     ('hazard_ko_source_cleanup', 'gpu_engine/engine_device_public_hooks.py'),
     ('hazard_ko_source_cleanup', 'gpu_engine/phase_d_protocol_world.py'),
 )
+
+# Wire-fold rows whose witness may expect a named refusal at one revision instead of a value: exactly these, a
+# reviewed list. The two revisions' consequences must still differ, and the helper runs the real upstream and the
+# site path at each (tests/replay_rule_witness.py).
+RAISING_WIRE_ROWS = (
+    ('truant_state', 'gpu_engine/phase_d_protocol_world.py'),
+)
+
+# Fields whose consequences coincide at both revisions on the admitted format: exactly these, a reviewed list. Such
+# a field's KERNEL_WITNESSES entry is ('coincident', proof path, proof sha256), bound to one registered
+# kernel_coincident witness (tests/replay_rule_witness.py).
+COINCIDENT_FIELDS = ('phazing_switch_in',)
+
+# The admitted format's identity, as the simulator names it. A coincident witness binds its format definition to this
+# id; the enrolment test checks it against the engine's own format constant.
+ADMITTED_FORMAT = 'gen3randombattle'
 
 # Test modules that state each revision's expected values by name; the structural guard admits their revision branches.
 TEST_ORACLES = (
