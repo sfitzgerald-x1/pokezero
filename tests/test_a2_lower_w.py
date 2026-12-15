@@ -588,6 +588,7 @@ class EffectProbeA2StreamCaptureTests(unittest.TestCase):
         limit = int(os.environ.get('A2_ON_OFF_LIMIT', '10'))
         selected = paths if limit <= 0 else paths[:limit]
         report = LW.verify_witness_capture_on_off(self.root, self.node, selected)
+        print(json.dumps(dict(on_off_check=report), sort_keys=True), flush=True)
         self.assertTrue(report['ok'], report)
         self.assertGreater(report['boundaries'], 0)
 
@@ -625,7 +626,8 @@ class RealJaxLowerWAndPTests(unittest.TestCase):
         from pokezero.local_showdown import LocalShowdownConfig
         from pokezero.observation import ObservationFeatureMasks
         from pokezero.showdown import V4_REPLAY_OBSERVATION_SPEC
-        from pokezero.v5_contract import LabelVocabulary, V5ModelConfig
+        from pokezero.v5_contract import LabelVocabulary
+        from pokezero.v5_model import V5ModelConfig
         from pokezero.v5_phasec import category_binding
 
         root = _showdown_root()
@@ -677,6 +679,7 @@ class RealJaxLowerWAndPTests(unittest.TestCase):
         preferred = [
             'a2_rb_res_destinybond.json',
             'a2_rb_cc_terminal.json',
+            'a2_rb_pp_struggle_drain.json',
             'a2_rb_item_knockoff_strip_dragin.json',
             'a2_legal_y_lock.json',
             'a2_rb_g2b_own_trace_then_foe_transform.json',
@@ -769,6 +772,14 @@ class RealJaxLowerWAndPTests(unittest.TestCase):
                 for p_owner in p_cap:
                     p_owner.close()
 
+            print(json.dumps(dict(
+                real_jax_lower_w=dict(
+                    witnesses=[p.name for p in chosen],
+                    total_views=total_views,
+                    total_terminals=total_terminals,
+                    destiny_bond_seen=destiny_bond_seen,
+                )
+            ), sort_keys=True), flush=True)
             self.assertGreater(total_views, 0)
             self.assertGreater(total_terminals, 0, 'expected at least one terminal boundary with |win|/|tie|')
             if (witness_dir / 'a2_rb_res_destinybond.json').is_file():

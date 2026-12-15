@@ -902,6 +902,18 @@ def _normalize_wall_clock(value):
     return value
 
 
+def _is_own_struggle_sideupdate(line, seat):
+    """Gen <= 4 Struggle emits `|-activate|<own>: <Mon>|move: Struggle` via `side.send` (sim/side.ts:685),
+    a private `sideupdate` that never enters `battle.log` (admitted by public_annotations.py:99)."""
+    parts = line.split('|')
+    return (
+        len(parts) >= 4
+        and parts[1] == '-activate'
+        and parts[2].startswith(f'p{seat + 1}')
+        and parts[3] == 'move: Struggle'
+    )
+
+
 def _run_witness_probe(showdown, scenario, case, *, a2, capture=True):
     """Drive one witness case through `effect_probe.cjs` and collect per-boundary outputs."""
     from . import effect_probe as EP
@@ -962,6 +974,7 @@ def verify_witness_capture_on_off(showdown_root, node, scenario_paths):
     sd_on = EP.Showdown(node, showdown_root)
     checked_cases = 0
     checked_boundaries = 0
+    private_struggle_sideupdates = 0
     failures = []
     try:
         for path in scenario_paths:
@@ -1026,7 +1039,14 @@ def verify_witness_capture_on_off(showdown_root, node, scenario_paths):
                     for seat in (0, 1):
                         stream_lines = st_n['streams'][seat]
                         ledgers[seat].record(stream_lines)
-                        non_req = [x for x in stream_lines if not x.startswith('|request|') and not x.startswith('|error|')]
+                        struggle_priv = [x for x in stream_lines if _is_own_struggle_sideupdate(x, seat)]
+                        private_struggle_sideupdates += len(struggle_priv)
+                        non_req = [
+                            x for x in stream_lines
+                            if not x.startswith('|request|')
+                            and not x.startswith('|error|')
+                            and not _is_own_struggle_sideupdate(x, seat)
+                        ]
                         if non_req != st_n['channels'][seat]:
                             failures.append(dict(
                                 case=case_id, boundary=idx, seat=seat, kind='STREAM_LOG_CHECK_DIFF',
@@ -1054,6 +1074,7 @@ def verify_witness_capture_on_off(showdown_root, node, scenario_paths):
         scenarios=len(scenario_paths),
         cases=checked_cases,
         boundaries=checked_boundaries,
+        private_struggle_sideupdates=private_struggle_sideupdates,
         failures=failures[:100],
         failure_count=len(failures),
     )
