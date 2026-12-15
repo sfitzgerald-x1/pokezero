@@ -15,7 +15,7 @@ ROW_OURS = {'variant_id': 'ours-1', 'display': 'Venomoth', 'species': 'venomoth'
 ROW_FOE = {'variant_id': 'foe-1', 'display': 'Suicune', 'species': 'suicune', 'index': 0, 'level': 74,
            'ability': 'pressure', 'item': 'leftovers', 'moves': ['calmmind', 'icebeam', 'substitute', 'surf']}
 ROWS = {r['variant_id']: r for r in (ROW_OURS, ROW_FOE)}
-MON = lambda side, name: {'side': side, 'name': name}
+MON = lambda side, name: {'side': side, 'member': 0, 'name': name}
 
 
 def job(move='psychic'):
@@ -51,9 +51,27 @@ def trace(events, log, boundaries):
     return [dict(e, seq=n) for n, e in enumerate(out)]
 
 
-def pay(at, ability='pressure', move='psychic', copied=False):
-    return {'k': 'pay', 'at': at, 'mon': MON('p1', 'Venomoth'), 'move': move, 'amount': 1, 'paid': 1, 'slot': 1,
-            'copied': copied, 'foe': MON('p2', 'Suicune'), 'foe_ability': ability}
+def pay(at, ability='pressure', move='psychic', copied=False, seq=2, action=0, paid=1):
+    """A base payment (event schema v2), in root action 0."""
+    return {'k': 'pay', 'at': at, 'seq': seq, 'action': action, 'mon': MON('p1', 'Venomoth'), 'move': move,
+            'amount': 1, 'paid': paid, 'slot': 1, 'base_slot': -1 if copied else 1, 'pp_before': 16, 'pp_after': 16 - paid,
+            'base_before': 16, 'base_after': 16 if copied else 16 - paid, 'copied': copied,
+            'foe': MON('p2', 'Suicune'), 'foe_ability': ability, 'surcharge_of': [], 'nominal_extra': 0}
+
+
+def paid_against(at, ability='pressure', copied=False, paid=1):
+    """One root action: the action, its run marker, the base payment and (against Pressure) its linked surcharge."""
+    events = [{'k': 'action', 'at': at, 'seq': 0, 'aid': 0, 'kind': 'run', 'parent': None, 'root': 0, 'action': None,
+               'mon': MON('p1', 'Venomoth'), 'move': 'psychic', 'source': None, 'slot': 1, 'pp_before': 16},
+              dict(run_ev(at), seq=1, action=0),
+              pay(at, ability=ability, copied=copied, paid=paid)]
+    if ability == 'pressure':
+        events.append({'k': 'pressure', 'at': at, 'seq': 3, 'action': 0, 'holder': MON('p2', 'Suicune'),
+                       'holder_ability': 'pressure', 'user': MON('p1', 'Venomoth'), 'move': 'psychic', 'extra': 1,
+                       'surcharge_seq': 4, 'charged_move': 'psychic', 'charged_slot': 1})
+        events.append(dict(pay(at, ability=ability, copied=copied, seq=4), amount=1, pp_before=16 - paid,
+                           pp_after=15 - paid, surcharge_of=[3], nominal_extra=1))
+    return events
 
 
 def run_ev(at, move='psychic'):
@@ -61,43 +79,59 @@ def run_ev(at, move='psychic'):
 
 
 SCRIPT = S.Script('T', 'T', {'OURS': 'ours-1', 'FOE': 'foe-1'}, 'OURS', 'psychic', lambda r: [],
-                  lambda r: [S.run('OURS'), S.pay('OURS', ctx='pressure'), S.NOREQ, S.faint('OURS')], ctx='pressure')
+                  lambda r: [S.run('OURS'), S.pay('OURS', ctx='pressure'), S.NOREQ, S.faint('OURS'), S.req()],
+                  ctx='pressure')
+AFTER = {'at': 3, 'request': {}, 'truth': {}}   # the reconstruction request after the faint
 FAINT = '|faint|p1a: Venomoth'
 
 
 class ReachTests(unittest.TestCase):
-    def test_reached_when_paid_against_pressure_then_faint_before_request(self):
-        b = battle([run_ev(1), pay(1)], ['|turn|1', '|move|p1a: Venomoth|Psychic|p2a: Suicune', FAINT], [])
+    def test_reached_when_paid_against_pressure_then_faint_then_request(self):
+        b = battle(paid_against(1), ['|turn|1', '|move|p1a: Venomoth|Psychic|p2a: Suicune', FAINT], [AFTER])
         self.assertTrue(S.reach(SCRIPT, job(), b, ROWS)['reached'])
 
+    def test_no_reconstruction_request_after_the_payment_is_not_reached(self):
+        b = battle(paid_against(1), ['|turn|1', '|x', FAINT], [])
+        self.assertFalse(S.reach(SCRIPT, job(), b, ROWS)['reached'])
+
     def test_a_request_between_payment_and_faint_is_not_reached(self):
-        b = battle([run_ev(1), pay(1)], ['|turn|1', '|x', FAINT], [{'at': 2, 'request': {}, 'truth': {}}])
+        b = battle(paid_against(1), ['|turn|1', '|x', FAINT], [{'at': 2, 'request': {}, 'truth': {}}, AFTER])
         verdict = S.reach(SCRIPT, job(), b, ROWS)
         self.assertFalse(verdict['reached'])
         self.assertIn('request before', verdict['step'])
 
     def test_the_effective_foe_ability_at_payment_decides_the_context(self):
-        b = battle([run_ev(1), pay(1, ability='innerfocus')], ['|turn|1', '|x', FAINT], [])
+        b = battle(paid_against(1, ability='innerfocus'), ['|turn|1', '|x', FAINT], [AFTER])
+        self.assertFalse(S.reach(SCRIPT, job(), b, ROWS)['reached'])
+
+    def test_a_missing_or_unlinked_surcharge_is_not_reached(self):
+        events = paid_against(1)
+        events[3]['surcharge_seq'] = None          # the DeductPP event has no linked deduction
+        self.assertFalse(S.reach(SCRIPT, job(), battle(events, ['|turn|1', '|x', FAINT], [AFTER]), ROWS)['reached'])
+        self.assertFalse(S.reach(SCRIPT, job(), battle(paid_against(1)[:3], ['|turn|1', '|x', FAINT], [AFTER]), ROWS)['reached'])
+
+    def test_a_zero_payment_is_not_a_payment(self):
+        b = battle(paid_against(1, paid=0), ['|turn|1', '|x', FAINT], [AFTER])
         self.assertFalse(S.reach(SCRIPT, job(), b, ROWS)['reached'])
 
     def test_a_copied_slot_payment_does_not_witness_a_real_one(self):
-        b = battle([run_ev(1), pay(1, copied=True)], ['|turn|1', '|x', FAINT], [])
+        b = battle(paid_against(1, copied=True), ['|turn|1', '|x', FAINT], [AFTER])
         self.assertFalse(S.reach(SCRIPT, job(), b, ROWS)['reached'])
 
     def test_a_simulator_error_is_never_reached(self):
-        b = battle([run_ev(1), pay(1)], ['|turn|1', '|x', FAINT], [])
+        b = battle(paid_against(1), ['|turn|1', '|x', FAINT], [AFTER])
         b['errors'] = ['p1 step 0 refused move 9']
         self.assertFalse(S.reach(SCRIPT, job(), b, ROWS)['reached'])
 
-    def test_no_payment_is_scoped_to_the_turn_of_the_next_match(self):
+    def test_no_payment_covers_the_whole_attempted_action_window(self):
         script = S.Script('U', 'U', {'OURS': 'ours-1', 'FOE': 'foe-1'}, 'OURS', 'psychic', lambda r: [],
                           lambda r: [S.line(r'^\|-start\|{OURS}\|confusion'), S.nopay('OURS'),
                                      S.line(r'^\|-damage\|{OURS}\|0 fnt\|\[from\] confusion'), S.NOREQ, S.faint('OURS')])
-        log = ['|-start|p1a: Venomoth|confusion', '|t', '|t2', '|-damage|p1a: Venomoth|0 fnt|[from] confusion', FAINT]
-        earlier = battle([pay(1)], log, [{'at': 2, 'request': {}, 'truth': {}}])   # paid in an earlier turn: fine
-        self.assertTrue(S.reach(script, job(), earlier, ROWS)['reached'])
-        same = battle([pay(3)], log, [{'at': 2, 'request': {}, 'truth': {}}])      # paid in the self-hit turn
-        self.assertFalse(S.reach(script, job(), same, ROWS)['reached'])
+        log = ['|turn|1', '|t', '|-start|p1a: Venomoth|confusion', '|t2', '|-damage|p1a: Venomoth|0 fnt|[from] confusion', FAINT]
+        before_request = battle([pay(1)], log, [{'at': 1, 'request': {}, 'truth': {}}])   # an earlier action's payment
+        self.assertTrue(S.reach(script, job(), before_request, ROWS)['reached'])
+        in_window = battle([pay(2)], log, [{'at': 1, 'request': {}, 'truth': {}}])        # before the confusion line,
+        self.assertFalse(S.reach(script, job(), in_window, ROWS)['reached'])               # but in the same window
 
 
 class BindingTests(unittest.TestCase):
@@ -177,7 +211,7 @@ class ExecuteTests(unittest.TestCase):
             out = []
             for j in jobs:
                 self.calls.append(j['attempt'])
-                b = battle([run_ev(1), pay(1)] if reached else [], ['|turn|1', '|x', FAINT],
+                b = battle(paid_against(1) if reached else [], ['|turn|1', '|x', FAINT],
                            [{'at': 3, 'line': 0, 'request': {}, 'truth': {}}])
                 b['sets'] = {side: [{'name': m['species'], 'species': m['species'], 'level': m['level'], 'ability': m['ability'],
                                      'item': m['item'], 'gender': 'N', 'moves': list(m['moves'])} for m in j[side]]

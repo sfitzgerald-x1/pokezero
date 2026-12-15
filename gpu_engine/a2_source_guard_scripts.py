@@ -635,8 +635,9 @@ def instantiate(script: Script, assignment: Sequence[tuple], rows_by_vid: Mappin
 
 
 def named_roles(job: Mapping, result: Mapping) -> dict:
-    """role -> {side, name}: each role's simulator name (its species name), read from the battle's own sets."""
-    return {role: {'side': spec['side'], 'name': result['sets'][spec['side']][spec['index']]['name']}
+    """role -> {side, member, name}: each role's stable team member (its index in the submitted team) and its simulator
+    name (its species name, for protocol idents), read from the battle's own sets."""
+    return {role: {'side': spec['side'], 'member': spec['index'], 'name': result['sets'][spec['side']][spec['index']]['name']}
             for role, spec in job['roles'].items()}
 
 
@@ -649,7 +650,8 @@ def _ident(roles, role):
 def _mon_is(e_mon, roles, role):
     if role not in roles or e_mon is None:
         return False
-    return e_mon['side'] == roles[role]['side'] and e_mon['name'] == roles[role]['name']
+    # event schema v2: the stable team member, never the species name or active position
+    return e_mon['side'] == roles[role]['side'] and e_mon.get('member') == roles[role]['member']
 
 
 def _move_of(token, job):
