@@ -145,7 +145,7 @@ class PhazingCoincident(unittest.TestCase):
                                       'sim/battle-actions.ts': 'b9ccc12accdaa1189dcfdd6807c8d4a955756d46f8299ac9b0ab08edb38f7236',
                                       'sim/battle.ts': '1dce17358654dc2d0448468724666e0d703749d4cedb855412b137e5192afc09',
                                       'sim/battle-queue.ts': '029c257b2a8ef4ada6c96d63319b4d2290ad3f6b4ee168b18c232e4d05b98b87'}},
-                         admitted_format={'id': '[Gen 3] Random Battle', 'source': 'config/formats.ts',
+                         admitted_format={'id': 'gen3randombattle', 'source': 'config/formats.ts',
                                           'sha256': '91cc9fa1236bcb6fe0d98942d7b4db7af86bdaaa87f41c5449f91fcd5092d9e9'})
     def test_phazing_switch_in(self):
         pass
