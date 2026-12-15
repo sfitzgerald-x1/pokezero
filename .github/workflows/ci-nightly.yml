@@ -184,6 +184,7 @@ jobs:
           tests.test_set_source_run
           tests.test_set_source_python_reader
           tests.test_declared_binding
+          tests.test_rulesets
           tests.test_category_vocab_extension
           tests.test_gen3_universe
           tests.test_randbat_vocab_gen3_universe
