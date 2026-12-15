@@ -45,8 +45,8 @@ request_id. Per batch (process_many chunks a longer list into batches of max_req
   fresh_substitute, wish_set_turns -> wish, a fact check that TRIGGERED for a class counting in it too (the constructor
   refuses those roots, they are still of that class); the own request's forceSwitch -> forced_switch; sleep: a sleeper in
   the payload (phase_d_protocol_world._defer_sleep, what the constructor defers) or in the public history
-  (_sleep_origins(lines)). Constructor-refused roots are classified too. When the capture itself fails, only the request
-  and the lines classify (forceSwitch, _sleep_origins): root_class_source says which ('protocol_facts' or
+  (_sleep_stints(lines)). Constructor-refused roots are classified too. When the capture itself fails, only the request
+  and the lines classify (forceSwitch, _sleep_stints): root_class_source says which ('protocol_facts' or
   'request_and_lines'). Its cost is timings.classify_seconds (one more public-root capture per root).
   For a fully constructed root, root_class_crosscheck compares them with the CLEAR checks the constructor's own world
   builds wrote (class_crosscheck), reported only.
@@ -268,13 +268,13 @@ def classify(constructor,request):
     lines=tuple(request['lines']);packet=pc._packet(request['own_request_line'],request['owner']);classes=set()
     if any(packet.get('forceSwitch',())):classes.add('forced_switch')
     try:
-        if world._sleep_origins(lines):classes.add('sleep')
+        if world._sleep_stints(lines):classes.add('sleep')
     except cw.ROOT_ERRORS:pass
     try:
         if callable(getattr(constructor,'public_root',None)):public=constructor.public_root(request)   # prepare's root when held, else recomputed
         else:public=pc.capture_root(config=constructor.owning_config,contract=pc.ActorContract.champion(),lines=lines,battle_id=request['battle_id'],
             address=pc.DecisionAddress(request['stream_id'],request['decision_index'],int(request['owner'][1])-1),seed=constructor.seed&0xffffffff)
-        payload=public.materialization_payload;checks,facts=tail.inspect_facts(packet,payload,lines)
+        payload=public.materialization_payload;checks,facts=tail.inspect_facts(packet,payload,lines,simulator_revision=tail.simulator_revision(public))
     except cw.ROOT_ERRORS:return sorted(classes),'request_and_lines'
     triggered={c['kind']for c in checks if c.get('status')=='TRIGGERED'}
     if facts.get('replacement')is not None or any(k.startswith('PUBLIC_REPLACEMENT')for k in triggered):classes.add('forced_switch')

@@ -35,7 +35,26 @@ class Tables(NamedTuple):
     binding: jax.Array
 
 
-def compile_switch_evidence(source,species,abilities):
+def queues_without_trigger(simulator_revision=None, *, rules=None):
+    """The one reader of replay rule ``entry_ability_after_hazard_ko`` for the device mirror: whether the next
+    arrival or boundary proves a queued Intimidate absent ('targets_doomed_entrant', f76228a1), or not, because the
+    entrant's Intimidate can wait for a foe replacement ('targets_replacement', 24c80eef). Read from the registry
+    record (passed directly as ``rules`` or looked up from ``simulator_revision``); an unregistered revision or
+    unauthenticated record refuses."""
+    from pokezero.replay_rules import described_rules, validated
+    if simulator_revision is not None and rules is not None:
+        raise ValueError('pass only one of simulator_revision or rules')
+    if simulator_revision is None and rules is None:
+        raise ValueError('pass one of simulator_revision or rules')
+    record=validated(rules) if rules is not None else described_rules(simulator_revision)
+    return record.entry_ability_after_hazard_ko=='targets_doomed_entrant'
+
+
+def compile_switch_evidence(source,species,abilities,*,simulator_revision=None,rules=None):
+    """Switch-evidence masks over the source's variants. Where the next boundary does not prove a queued Intimidate
+    absent (queues_without_trigger False), a species with Intimidate plus another ability keeps no 'other' bits, so it
+    is never queued or excluded; no admitted source has such a species, so the masks are the same on both revisions."""
+    defer=not queues_without_trigger(simulator_revision,rules=rules)
     for a,b in ((source.device.binding,species.device.source_binding),
             (source.device.binding,abilities.device.source_binding),
             (abilities.device.binding,species.device.ability_binding)):
@@ -48,6 +67,9 @@ def compile_switch_evidence(source,species,abilities):
             name=normalize_id(variant.ability or '')
             for mask,yes in zip(masks,(name=='intimidate',bool(name) and name!='intimidate',name in blockers)):
                 if yes:mask[index,number//32]|=np.uint32(1<<(number%32))
+    if defer:
+        both=np.any(masks[0]!=0,axis=-1)&np.any(masks[1]!=0,axis=-1)
+        masks[1][both]=0
     iid=abilities.ids.get('intimidate',0)
     block=[abilities.ids.get(name,0) for name in sorted(blockers)]
     payload=dict(schema=SCHEMA,public_species_count=len(species.names),ability_count=len(abilities.names),masks=[a.tolist() for a in masks],intimidate=iid,blockers=block,

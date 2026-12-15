@@ -84,7 +84,7 @@ class RestOriginTests(unittest.TestCase):
                 s=self.play(s,side,1);self.assert_sleep(s,side,5,2,1,True)
                 s=self.play(s,side,2 if ordinary else 1)
                 self.assert_sleep(s,side,5,1,0 if ordinary else 2,True)
-                s=self.play(s,side,4);self.assert_sleep(s,side,5,1,0 if ordinary else 2,True)
+                s=self.play(s,side,4);self.assert_sleep(s,side,5,1 if ordinary else 3,0,True)
                 s=self.play(s,side,4);self.assert_sleep(s,side,5,1 if ordinary else 3,0,True)
 
     def test_early_bird_and_later_flinch_still_record_the_sleep_phase(self):
@@ -103,7 +103,7 @@ class RestOriginTests(unittest.TestCase):
                 s=self.sleeper(side,counter=2,bank=1)
                 s=s._replace(ability=s.ability.at[0,side,0].set(current),
                     base_ability=s.base_ability.at[0,side,0].set(base))
-                out=self.play(s,side,4);self.assert_sleep(out,side,0 if cured else 5,0 if cured else 2,0 if cured else 1,not cured)
+                out=self.play(s,side,4);self.assert_sleep(out,side,0 if cured else 5,0 if cured else 3,0,not cured)
                 self.assertEqual(int(out.ability[0,side,0]),base)
             s=self.sleeper(side,counter=2,bank=1);s=s._replace(item=s.item.at[0,side,0].set(1))
             out=self.play(s,side,2);self.assert_sleep(out,side,0,0,0,False)
@@ -146,8 +146,10 @@ class RestOriginTests(unittest.TestCase):
     def test_pinned_source_rest_refund_cycles_both_seats(self):
         import json,os,shutil,subprocess
         from pathlib import Path
-        root=os.environ.get('POKEZERO_SHOWDOWN_ROOT');node=os.environ.get('NODE') or shutil.which('node')
-        if not root or not node:self.skipTest('requires pinned source simulator')
+        from _showdown_root import engine_showdown_root_str
+        node=os.environ.get('NODE') or shutil.which('node')
+        if not node:self.skipTest('requires node')
+        root=engine_showdown_root_str()
         rows=json.loads(subprocess.check_output([node,str(Path(__file__).with_name('gpu_rest_origin_oracle.cjs')),root],text=True))
         self.assertEqual(len(rows),8)
         for row in rows:

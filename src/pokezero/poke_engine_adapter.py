@@ -186,6 +186,9 @@ class PokemonSpec:
     # necessarily precedes the next attempt, so construction folds the refund
     # straight into ``rest_turns``. An active mon may never switch, and search
     # explores the stay-in branch too, where pre-applying would wake it early.
+    # (Showdown 24c80eef credits it at switch-OUT instead; no attempt can happen on the bench, so the
+    # timer is the same before every attempt. A JAX state carried here stores the run only for an
+    # active sleeper, gpu_engine/future_state.py; its canonical native future folds a benched one.)
     rest_sleep_pending_refund: int = 0
     sleep_turns: int = 0
     weight_kg: float | None = None

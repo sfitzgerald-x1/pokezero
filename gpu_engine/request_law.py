@@ -1,16 +1,15 @@
 """The engine's request law: which seats a battle state requests, which wait, and which must switch.
 
-One definition for every caller that admits or records a decision, so no caller derives its own. The
-host and benchmark request helpers read it now. The step, both request masks and the other engine copies
-still carry their own expressions and move onto it with the suspended-replacement change. The
-enrolment table lists them, and an agreement test feeds each one its production input. A seat's raw forced
-switch is an engine-boundary surrogate for the simulator's switch flag: a pending forced switch, or a
-fainted active.
+One definition, read by the step, by the request masks and by every caller that admits or records a
+decision, so no caller derives its own. A seat's raw forced switch is an engine-boundary surrogate for
+the simulator's switch flag: a pending forced switch, or a fainted active.
 
 A replacement boundary requests only its forced seats and leaves the other side waiting; any other live
 boundary requests both seats. A seat whose replacement is suspended (queued behind another entrant) is
-neither requested nor a reason to wait; this engine has no suspended replacement yet, so
-``suspended_replacement`` returns None and the law traces exactly the ops it always has.
+neither requested nor a reason to wait. A state carries its suspended replacements in
+``queued_switch_target`` (the party slot of an instaswitch queued behind a replacement that fainted on
+entry; -1 none). A state without that field has no suspension: ``suspended_replacement`` returns None
+and the law traces only the unsuspended expression.
 
 ``xp`` is the array namespace (jax.numpy inside programs, numpy on host).
 """
@@ -36,8 +35,9 @@ def active_hp(state, *, xp=jnp):
 
 
 def suspended_replacement(state, *, xp=jnp):
-    """Seats whose replacement is queued behind another entrant's; None while the engine has no such state."""
-    return None
+    """[B,2] seats whose replacement is queued behind another entrant's; None for a state without the field."""
+    queued = getattr(state, 'queued_switch_target', None)
+    return None if queued is None else queued >= 0
 
 
 def raw_forced(state, *, hp=None, xp=jnp):
