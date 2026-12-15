@@ -63,7 +63,7 @@ FIXTURE_DIR = ROOT / 'tests' / 'fixtures' / 'kernel_witness'
 def _source_fixture():
     """Minimal six-species Gen 3 randbats source containing Castform, Cloud Nine, Air Lock, and fillers."""
     specs = (
-        ('castform', 'forecast', ('Normal',), ('raindance', 'sunnyday', 'weatherball', 'splash'), 70),
+        ('castform', 'forecast', ('Normal',), ('raindance', 'sunnyday', 'weatherball', 'tackle'), 70),
         ('golduck', 'cloudnine', ('Water',), ('surf', 'tackle', 'protect', 'splash'), 80),
         ('rayquaza', 'airlock', ('Dragon', 'Flying'), ('tackle', 'protect', 'splash'), 105),
         ('snorlax', 'immunity', ('Normal',), ('tackle', 'protect', 'splash'), 100),
@@ -318,7 +318,7 @@ class ForecastReplayRuleTests(unittest.TestCase):
             own_names,
             owner,
             active_index=0 if own_is_castform else 1,
-            pp_spent={('castform', 'raindance'): 1, ('castform', 'splash'): 1} if own_is_castform else {('snorlax', 'splash'): 1},
+            pp_spent={('castform', 'raindance'): 1, ('castform', 'tackle'): 1} if own_is_castform else {('snorlax', 'tackle'): 1},
         )
         cast_hp = req1['side']['pokemon'][0]['condition'] if own_is_castform else '100/100'
         snor_hp = '100/100' if own_is_castform else req1['side']['pokemon'][0]['condition']
@@ -334,14 +334,14 @@ class ForecastReplayRuleTests(unittest.TestCase):
             f'|move|{castform_seat}a: castform|Rain Dance|{castform_seat}a: castform',
             '|-weather|RainDance',
             f'|-formechange|{castform_seat}a: castform|Castform-Rainy|[msg]|[from] ability: Forecast',
-            f'|move|{supp_seat}a: snorlax|Splash|{supp_seat}a: snorlax',
-            '|-nothing',
+            f'|move|{supp_seat}a: snorlax|Tackle|{castform_seat}a: castform',
+            f'|-miss|{supp_seat}a: snorlax|{castform_seat}a: castform',
             '|-weather|RainDance|[upkeep]',
             '|upkeep',
             '|turn|2',
             f'|switch|{supp_seat}a: {suppressor_species}|{suppressor_species}, L80|{supp_hp}',
-            f'|move|{castform_seat}a: castform|Splash|{castform_seat}a: castform',
-            '|-nothing',
+            f'|move|{castform_seat}a: castform|Tackle|{supp_seat}a: {suppressor_species}',
+            f'|-miss|{castform_seat}a: castform|{supp_seat}a: {suppressor_species}',
             '|-weather|RainDance|[upkeep]',
             '|upkeep',
             '|turn|3',
@@ -383,7 +383,7 @@ class ForecastReplayRuleTests(unittest.TestCase):
                                 lines, req3, owner, p1_names, p2_names, revision=revision
                             )
                             # 1. Confirm the protocol payload actually carried the observed Rainy forme under Rain.
-                            self.assertEqual(public.materialization_payload['weather'], 'RainDance')
+                            self.assertEqual(public.materialization_payload['weather'], 'raindance')
                             self.assertEqual(
                                 public.materialization_payload['sides'][castform_seat]['liveTypeOverride'],
                                 'forme:Castform-Rainy',
@@ -410,8 +410,8 @@ class ForecastReplayRuleTests(unittest.TestCase):
         (`forecast_with_suppressor.json` and `forecast_with_suppressor_control.json`), replayed
         through the production reader from their recorded protocol lines."""
         cases = (
-            ('forecast_with_suppressor.json', 'RainDance', 'forme:Castform-Rainy', 'Water'),
-            ('forecast_with_suppressor_control.json', 'SunnyDay', 'forme:Castform-Sunny', 'Fire'),
+            ('forecast_with_suppressor.json', 'raindance', 'forme:Castform-Rainy', 'Water'),
+            ('forecast_with_suppressor_control.json', 'sunnyday', 'forme:Castform-Sunny', 'Fire'),
         )
         p1_names = _team_order(self.source, 'forretress', 'castform')
         p2_names = _team_order(self.source, 'pineco', 'golduck')
@@ -565,8 +565,8 @@ class ForecastReplayRuleTests(unittest.TestCase):
             '|request|' + json.dumps(req1),
             '|move|p1a: castform|Rain Dance|p1a: castform',
             '|-weather|RainDance',
-            '|move|p2a: snorlax|Splash|p2a: snorlax',
-            '|-nothing',
+            '|move|p2a: snorlax|Tackle|p1a: castform',
+            '|-miss|p2a: snorlax|p1a: castform',
             '|-weather|RainDance|[upkeep]',
             '|upkeep',
             '|turn|2',
