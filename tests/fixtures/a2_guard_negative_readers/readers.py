@@ -87,11 +87,6 @@ def census_catalog(census, templates=None):
         top[G._key(token)] = max(top.get(G._key(token), 0), pp * 8 // 5)
     for token in list(census['tokens']['moves']):
         top.setdefault(token, top.get(G._key(token), 0))
-    for template in (templates or {}).values():
-        for boundary in template.get('boundaries') or []:
-            for slots in G.base_truth(boundary).values():
-                for move, (_, maxpp) in slots.items():
-                    top.setdefault(G._key(move), int(maxpp))
     labels = sorted(top)
     names = ('',) + tuple(labels)
     ids = {name: i for i, name in enumerate(names) if i}
