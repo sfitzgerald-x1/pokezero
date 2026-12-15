@@ -155,8 +155,8 @@ function runInitBattle(t1, t2, initialTie, {useHooks = true, forcedHandlerOrder 
 const positiveCases = [
   {
     name: 'nosepass_mirror_nonsteel',
-    t1: {species: 'Nosepass', level: 80, nature: 'Hardy', ability: 'Magnet Pull', item: '', moves: ['splash']},
-    t2: {species: 'Nosepass', level: 80, nature: 'Hardy', ability: 'Magnet Pull', item: '', moves: ['splash']},
+    t1: {species: 'Nosepass', gender: 'M', level: 80, nature: 'Hardy', ability: 'Magnet Pull', item: '', moves: ['splash']},
+    t2: {species: 'Nosepass', gender: 'M', level: 80, nature: 'Hardy', ability: 'Magnet Pull', item: '', moves: ['splash']},
     expectTrapped: [false, false],
     equalizeSpeed: null,
   },
@@ -169,7 +169,7 @@ const positiveCases = [
   },
   {
     name: 'nosepass_vs_magneton_mixed_steel',
-    t1: {species: 'Nosepass', level: 80, nature: 'Hardy', ability: 'Magnet Pull', item: '', moves: ['splash']},
+    t1: {species: 'Nosepass', gender: 'M', level: 80, nature: 'Hardy', ability: 'Magnet Pull', item: '', moves: ['splash']},
     t2: {species: 'Magneton', level: 80, nature: 'Hardy', ability: 'Magnet Pull', item: '', moves: ['splash']},
     expectTrapped: [false, true],
     equalizeSpeed: 140,
@@ -232,8 +232,8 @@ for (const pc of positiveCases) {
 // 2. Mixed-ability negatives that ACTUALLY REACH a tied sort during initialization -> INITIAL_RANDOM!
 //    Shadow Tag (Wobbuffet) vs Magnet Pull (Magneton), and Arena Trap (Dugtrio) vs Magnet Pull (Magneton) at equal speed.
 const mixedNegatives = [
-  ['shadowtag_vs_magnetpull', {species: 'Wobbuffet', level: 80, nature: 'Hardy', ability: 'Shadow Tag', item: '', moves: ['splash']}],
-  ['arenatrap_vs_magnetpull', {species: 'Dugtrio', level: 80, nature: 'Hardy', ability: 'Arena Trap', item: '', moves: ['splash']}],
+  ['shadowtag_vs_magnetpull', {species: 'Wobbuffet', gender: 'M', level: 80, nature: 'Hardy', ability: 'Shadow Tag', item: '', moves: ['splash']}],
+  ['arenatrap_vs_magnetpull', {species: 'Dugtrio', gender: 'M', level: 80, nature: 'Hardy', ability: 'Arena Trap', item: '', moves: ['splash']}],
 ];
 for (const [label, foeMon] of mixedNegatives) {
   const res = runInitBattle(
