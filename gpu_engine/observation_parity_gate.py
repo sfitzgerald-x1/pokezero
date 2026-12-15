@@ -1435,6 +1435,14 @@ class PairObserver:
                 if owner is not None:
                     self.consumed_seal.check_p_owner(owner, case=case)   # refuses REFUSE_CONSUMED_* by name
         self.p_refusal = [None, None]
+        # Item 4 (design v2 section 7): W and P read each seat's CAPTURED client stream, in order, request lines as
+        # received; the simulator's snapshot request is only checked against it (a2_lower_w.ledger_record).
+        from .a2_lower_w import CapturedPythonOwner, OwnerIngestLedger
+        self.captured = [[], []]
+        self.captured_mode = False
+        self.w_ledgers = [OwnerIngestLedger(s) for s in (0, 1)]
+        self.p_captured = [None if o is None else CapturedPythonOwner(o) for o in self.p_owners]
+        self.ledger_records = []
         self.last_snapshot = None
         self.hook_rows = []
         self.boundary_list = []
@@ -1498,11 +1506,17 @@ class PairObserver:
         for seat in (0, 1):
             if transcripts is not None:
                 chunk = list(transcripts[seat][self.log_offsets[seat]:])
-                captured = [x for x in chunk if not x.startswith('|request|')]
+                from .a2_lower_w import _is_own_struggle_sideupdate
+                # Transport-only lines are not in the battle log: request and error packets, and the Gen 3 own
+                # Struggle activation the simulator sends on the owner's side stream only (sim/side.ts:685).
+                captured = [x for x in chunk if not x.startswith(('|request|', '|error|'))
+                            and not _is_own_struggle_sideupdate(x, seat)]
                 self.log_offsets[seat] = len(transcripts[seat])
                 # The captured player stream exactly as received over this interval, chunk boundary preserved
                 # (literal request lines included), for the CPU replay.
                 self.stream_chunks.append(dict(boundary=self.boundaries, seat=seat, lines=chunk))
+                self.captured[seat].extend(chunk)
+                self.captured_mode = True
                 if captured != derived[seat] and len(self.channel_mismatch) < 8:
                     self.channel_mismatch.append(dict(seat=seat, boundary=self.boundaries,
                         derived_sha256=_sha(derived[seat]), captured_sha256=_sha(captured),
@@ -1520,6 +1534,12 @@ class PairObserver:
             if captured != derived[seat] and len(self.channel_mismatch) < 8:
                 self.channel_mismatch.append(dict(seat=seat, boundary=self.boundaries, derived_sha256=_sha(derived[seat]),
                                                   captured_sha256=_sha(captured), source='simulator channels'))
+
+    def push_streams(self, streams):
+        """Each seat's captured client stream since the previous boundary (the witness bridge's a2 capture)."""
+        for seat in (0, 1):
+            self.captured[seat].extend(streams[seat])
+        self.captured_mode = True
 
     def push_channels(self, channels):
         """Each seat's own channel lines since the previous boundary (the simulator's channel rule)."""
@@ -1604,6 +1624,24 @@ class PairObserver:
         return _Advance(out.state, out.invalid_actions)
 
     # ---- the Python owner view (P) ----------------------------------------------------------------------------------
+    def _p_step_captured(self, seat, index, fed, requested):
+        """P fed the SAME projected captured lines as W (request lines included, in order) and viewed from the
+        chunk's own captured request line (a2_lower_w.CapturedPythonOwner): (arrays, None), (None, refusal), or None."""
+        owner = self.p_captured[seat]
+        if owner is None:
+            return None
+        if self.p_refusal[seat] is not None:
+            return (None, self.p_refusal[seat])
+        from .a2_python_view import PRefused
+        try:
+            owner.feed(list(fed), step=index)
+            if not requested:
+                return None
+            return (owner.view(step=index), None)
+        except PRefused as refused:
+            self.p_refusal[seat] = dict(refused.reason)
+            return (None, self.p_refusal[seat])
+
     def _p_step(self, seat, index, public, request, requested):
         """Feed P the same projected owner lines W receives (requests enter through view), and take its view when the
         seat is requested: (arrays, None), (None, refusal) once refused (sticky), or None without a P owner or view."""
@@ -1704,9 +1742,16 @@ class PairObserver:
         discr = [discriminating_levitate(battle, seat, self.public_history[seat]) for seat in (0, 1)]
         p_views = [None, None]
         for seat in (0, 1):
-            public = project_channel(self.delta[seat], self.removed_kinds)
-            fed = public + ([] if request[seat] is None else ['|request|' + json.dumps(request[seat])])
-            p_views[seat] = self._p_step(seat, index, public, request[seat], sim[seat]['requested'])
+            if self.captured_mode:
+                # The captured chunk, projected (frozen whole-line removals only), request lines as received.
+                fed = project_channel(self.captured[seat], self.removed_kinds)
+                self.captured[seat] = []
+                self.w_ledgers[seat].record(fed)
+                p_views[seat] = self._p_step_captured(seat, index, fed, sim[seat]['requested'])
+            else:
+                public = project_channel(self.delta[seat], self.removed_kinds)
+                fed = public + ([] if request[seat] is None else ['|request|' + json.dumps(request[seat])])
+                p_views[seat] = self._p_step(seat, index, public, request[seat], sim[seat]['requested'])
             refusal = self.streams[seat].feed(fed)
             self.w_lifecycle[seat]['events'].append(dict(event='feed', step=index, lines=len(fed),
                                                          sha256=_sha(fed), refused=refusal is not None))
@@ -1728,6 +1773,14 @@ class PairObserver:
                 w_views[seat] = (arrays, refusal)
             elif sim[seat]['requested']:
                 w_views[seat] = (None, refusal)
+        reconcile = None
+        if self.captured_mode:
+            from .a2_lower_w import ledger_record
+            sides = ((battle or {}).get('sides') or [{}, {}]) if isinstance(battle, dict) else [{}, {}]
+            independent = [s.get('activeRequest') if isinstance(s, dict) else None for s in sides[:2]]
+            reconcile = ledger_record(self.w_ledgers, independent, request_source='side.activeRequest',
+                                      reader_ingests=dict(P=self.p_captured))
+            self.ledger_records.append(dict(step=index, **reconcile))
         for seat in (0, 1):
             dev = None
             if pending is not None:
@@ -1747,7 +1800,12 @@ class PairObserver:
                     tensor_sha256=_tensor_digest(pending['observations'][seat]),
                     rows_sha256=_tensor_digest({str(k): r for k, r in enumerate(lane_rows)}))
             stream_line = getattr(self.streams[seat], 'request_line', None) if getattr(self, 'streams', None) else None
+            ingest = None if not self.captured_mode else dict(
+                W=self.w_ledgers[seat].row_ingest(),
+                P=None if self.p_captured[seat] is None else self.p_captured[seat].row_ingest(),
+                codes=[] if reconcile is None else list(reconcile['seats'][seat]['codes']) + list(reconcile['codes']))
             self.rows.append(dict(index=index, seat=seat, sim=sim[seat], dev=dev, request=request[seat], discr=discr[seat],
+                                  ingest=ingest,
                                   stream_request_sha256=None if stream_line is None else _sha(stream_line),
                                   lines=lines[seat], w=w_views[seat], p=p_views[seat], pending=pending))
         if pending is not None:
@@ -2324,10 +2382,10 @@ def _book_record(observer):
                 refused_boundaries=None if refused is None else int(np.asarray(refused).reshape(-1)[0]))
 
 
-def _reader_entry(view, refusal, tokens):
+def _reader_entry(view, refusal, tokens, ingest=None):
     from . import a2_schema
     return dict(present=view is not None, sha256=None if view is None else a2_schema.view_digest(view, tokens),
-                refusal=None if refusal is None else json.loads(json.dumps(refusal, default=str)), ingest=None)
+                refusal=None if refusal is None else json.loads(json.dumps(refusal, default=str)), ingest=ingest)
 
 
 def row_v2(observer, item, row, *, boundary_kind, first_ineligible):
@@ -2376,10 +2434,13 @@ def row_v2(observer, item, row, *, boundary_kind, first_ineligible):
                     routing=json.loads(json.dumps(pending['routing'][seat], default=str)),
                     view_consistent=bool(pending['view_consistent'][seat]), d_kind=str(dev['kind']),
                     d_legal=list(dev['legal'])),
-                submitted_action=None, stage1_diffs=list(row['diffs']),
+                submitted_action=None,
+                stage1_diffs=list(row['diffs']) + [f'ingest:{c}' for c in ((item.get('ingest') or {}).get('codes') or [])],
                 readers=dict(D=_reader_entry(d_view, None, 29),
-                             W=_reader_entry(None if w is None else w[0], None if w is None else w[1], 29),
-                             P=_reader_entry(None if p is None else p[0], None if p is None else p[1], 23)),
+                             W=_reader_entry(None if w is None else w[0], None if w is None else w[1], 29,
+                                             ingest=(item.get('ingest') or {}).get('W')),
+                             P=_reader_entry(None if p is None else p[0], None if p is None else p[1], 23,
+                                             ingest=(item.get('ingest') or {}).get('P'))),
                 dw=cmp_dw, pw=cmp_pw)
 
 
@@ -2873,6 +2934,8 @@ class WitnessWorker:
         obs.original = None
         obs.vocab = vocab
         obs.push_channels(started['channels'][0])
+        if started.get('streams') is not None:
+            obs.push_streams(started['streams'][0])
         if a2_bridge:
             obs.check_transcript(started['battles'][0].get('log') or [], started['channels'][0])
         obs.physical_species = tuple(tuple(wire.toid(m['species']) for m in team) for team in prepared['sets'])
@@ -2922,6 +2985,8 @@ class WitnessWorker:
             steps = step + 1
             state = self.lane.carry.state
             obs.push_channels(reply['channels'])
+            if reply.get('streams') is not None:
+                obs.push_streams(reply['streams'])
             if a2_bridge:
                 obs.check_transcript(reply['battle'].get('log') or [], reply['channels'])
                 requests = reply['requests']
@@ -3215,6 +3280,7 @@ def main(argv=None):
                              comparison_mode='source_routing_coordinates')
     rows_out = (out / 'rows.jsonl').open('x')
     units_out = (out / 'units.jsonl').open('x')
+    ledgers_out = (out / 'ledgers.jsonl').open('x')
     pairs_out = (out / 'pairs.jsonl').open('x')
     cases_out = (out / 'cases.jsonl').open('x')
     anchors_out = (out / 'anchors.jsonl').open('x')
@@ -3268,6 +3334,10 @@ def main(argv=None):
             boundaries_out.write(R.canonical_line(dict(R.to_jsonable(b), schema=R.SCHEMA_BOUNDARY)))
         observer.boundary_list = []
         facts_out.flush()
+        for record in getattr(observer, 'ledger_records', ()):
+            ledgers_out.write(json.dumps(dict(unit=observer.case, **record), sort_keys=True, default=str) + '\n')
+        observer.ledger_records = []
+        ledgers_out.flush()
 
     def flush_hooks(observer, trackers):
         rows = list(observer.hook_rows)
@@ -3517,7 +3587,7 @@ def main(argv=None):
                 showdown.close()
     finally:
         rows_out.close();pairs_out.close();cases_out.close();anchors_out.close();facts_out.close();boundaries_out.close()
-        games_out.close();units_out.close();replay_out.close();a1_out.close()
+        games_out.close();units_out.close();ledgers_out.close();replay_out.close();a1_out.close()
         verdict = completeness_verdict(units, header.get('budget_stop'), header.get('refusal'))
         (out / 'coverage.json').write_text(json.dumps(dict(schema='pokezero.a2.coverage.v1', activations=[
             dict(case=v[0], step=v[1], reader=k.split('|')[0], token=int(k.split('|')[1].split(':')[0]),
