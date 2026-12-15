@@ -69,14 +69,33 @@ def b2_of(view,*,shift=.5):
     b2['legal_action_mask']=np.asarray(T.ROOT_LEGAL,bool);return b2
 
 
-def catalog(source_hash,checkpoint='c'*64):
-    # The move ledger's rules are the registry's own compiled record for the engine's revision, as compile_encoder binds
-    # them (encoder_identity carries their digest).
-    from gpu_engine.replay_rules_device import compiled
-    from pokezero.replay_rules import engine_rules
-    return NS(checkpoint_sha256=checkpoint,vocabulary=NS(tokens=('field','pokemon:self'),size=2),
-        masks=NS(**{k:(0 if k=='transition_token_budget'else True)for k in MASK_NAMES}),source=NS(source_hash=source_hash),
-        moves=NS(device=NS(rules=compiled(engine_rules()))))
+_CATALOG_CACHE={}
+
+
+def catalog(source_hash,checkpoint='c'*64,*,stats_block=True,extra_token='pokemon:self'):
+    """An authentic compiled v4_encoder.Catalog for the fake-engine tests (cached by identity fields)."""
+    key=(source_hash,checkpoint,bool(stats_block),extra_token)
+    held=_CATALOG_CACHE.get(key)
+    if held is not None:return held
+    from gpu_engine import public_belief,v4_encoder
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    from pokezero.category_vocab import CategoryVocabulary
+    from pokezero.dex import MoveInfo,ShowdownDex,SpeciesInfo
+    from pokezero.randbat import Gen3RandbatSource,Gen3RandbatSpeciesUniverse,Gen3RandbatVariant,RandbatSourceMetadata
+    variant=Gen3RandbatVariant('snorlax-fixture','authored','snorlax','authored',80,('tackle',),'immunity','leftovers')
+    raw=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,source_hash),
+        {'snorlax':Gen3RandbatSpeciesUniverse('snorlax',80,(variant,))},
+        move_metadata={'tackle':dict(type='Normal',category='Physical')},
+        species_metadata={'snorlax':dict(gender='N',types=['Normal'],baseStats={k:100 for k in('hp','atk','def','spa','spd','spe')})})
+    moves={'tackle':MoveInfo('tackle','Tackle','Normal','Physical','Physical',50,100,0,False,False,False,None,{},'normal',False,pp=35)}
+    dex=ShowdownDex(moves,{'snorlax':SpeciesInfo('snorlax','Snorlax',('Normal',),raw.species_metadata['snorlax']['baseStats'])},{})
+    labels=('field',extra_token,'pokemon:opponent','status:none','species:snorlax','ability:immunity','item:leftovers','move:tackle','type:normal',
+        'belief:possible_ability:immunity','belief:possible_item:leftovers')
+    masks={k:(0 if k=='transition_token_budget'else stats_block if k=='stats_block'else True)for k in MASK_NAMES}
+    built=v4_encoder.compile_encoder(public_belief.compile_source(raw),dex,CategoryVocabulary(tuple(sorted(set(labels)))),
+        checkpoint_sha256=checkpoint,feature_masks=masks,simulator_revision=ENGINE_MECHANICS_REVISION)
+    _CATALOG_CACHE[key]=built
+    return built
 
 
 class Evaluator:
@@ -344,8 +363,8 @@ class ConstructorWorldsTests(unittest.TestCase):
             control=engine.price(b.requests,self.binding,self.recipe,PARAMS,worlds=b.worlds)   # every case below differs from this priced call by one field
         self.assertEqual(control.pre.tolist(),[[0,0]])
         metadata=dict(self.metadata,moves=[None,*[dict(pp=11)]*4])
-        masks=NS(**dict(vars(self.catalog),masks=NS(**dict(vars(self.catalog.masks),stats_block=False))))
-        vocab=NS(**dict(vars(self.catalog),vocabulary=NS(tokens=('field','pokemon:other'),size=2)))
+        masks=catalog(self.source.source_hash,stats_block=False)
+        vocab=catalog(self.source.source_hash,extra_token='pokemon:other')
         others={('metadata_sha256',None):cw.binding(self.source,metadata,self.catalog),
             ('encoder','checkpoint_sha256'):cw.binding(self.source,self.metadata,catalog(self.source.source_hash,checkpoint='d'*64)),
             ('encoder','feature_masks'):cw.binding(self.source,self.metadata,masks),
@@ -708,6 +727,17 @@ class ConstructorWorldsTests(unittest.TestCase):
         composed=compose([NS(completed_q=(.1,.6)+(None,)*7)]*2,logits,legal,original)   # the reviewer's P7: logits favour 0, Q favours 1
         self.assertEqual(cw.root_actions(composed['completed_q'],composed['policy_target'],legal),(1,0))
         self.assertEqual(cw.root_actions((.5,.5,.9)+(0.,)*6,(.5,.5,.9)+(0.,)*6,legal),(0,0))   # ties: the lower action; illegal never chosen
+
+    def test_encoder_identity_and_catalog_revision_refuse_a_non_authentic_catalog(self):
+        """Both encoder_identity and catalog_simulator_revision authenticate the catalog through v4_encoder.catalog_rules."""
+        from gpu_engine.replay_rules_device import compiled
+        from pokezero.replay_rules import engine_rules
+        fake=NS(checkpoint_sha256='c'*64,vocabulary=NS(tokens=('field','pokemon:self'),size=2),
+            masks=NS(**{k:(0 if k=='transition_token_budget'else True)for k in MASK_NAMES}),
+            source=NS(source_hash=self.source.source_hash),
+            moves=NS(device=NS(rules=compiled(engine_rules()))))
+        with self.assertRaises(ValueError):cw.encoder_identity(fake)
+        with self.assertRaises(ValueError):cw.catalog_simulator_revision(fake)
 
 
 if __name__=='__main__':unittest.main()

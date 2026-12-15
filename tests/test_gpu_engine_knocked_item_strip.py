@@ -444,7 +444,7 @@ class ConstructorKnockedHolderTests(unittest.TestCase):
         except cw.KnockedItemUnavailable as error:self.fail(f'a December-legal knocked holder refused: {error}')
         self.assertTrue(bool(np.asarray(fixed.item_knocked)[0, 1, 0]))
         self.assertEqual(int(np.asarray(fixed.item)[0, 1, 0]), 2)                             # possession kept
-        self.assertEqual(int(np.asarray(cw.fix_knocked_items(self.state(0), 0, facts, self.tables(DECEMBER)).item)[0, 1, 0]), 0)
+        with self.assertRaises(cw.KnockedItemUnavailable):cw.fix_knocked_items(self.state(0), 0, facts, self.tables(DECEMBER))
 
     def test_every_unevidenced_or_april_holder_still_refuses(self):
         from gpu_engine import constructor_worlds as cw

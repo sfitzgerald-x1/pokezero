@@ -318,10 +318,11 @@ def encoder_identity(catalog):
     """The encoder catalog's identity: checkpoint sha256, category vocabulary sha256 and size, feature masks, source hash,
     and its move ledger's replay rules (their registry digest), so catalogs replaying different rules never bind alike."""
     from pokezero.live_protocol_actor import _mask_values,_vocab_sha
-    from .public_moves import require_ledger_rules
+    from . import v4_encoder
+    rules=v4_encoder.catalog_rules(catalog)
     identity=(('checkpoint_sha256',catalog.checkpoint_sha256),('category_vocab_sha256',_vocab_sha(catalog.vocabulary)),
         ('category_vocab_size',int(catalog.vocabulary.size)),('feature_masks',_mask_values(catalog.masks)),
-        ('source_hash',catalog.source.source_hash),('replay_rules_sha256',require_ledger_rules(catalog.moves.device.rules).digest))
+        ('source_hash',catalog.source.source_hash),('replay_rules_sha256',rules.digest))
     # V2 self_moves joins the identity only when on: off bindings are unchanged; on, a pricer and constructor disagreeing fail closed.
     return identity+((('self_moves',True),)if getattr(catalog.masks,'self_moves',False)else())
 
@@ -392,12 +393,10 @@ def _table(species_types,species_count=None,type_count=None,species_names=(),mov
 
 
 def catalog_simulator_revision(catalog):
-    """The simulator revision an encoder catalog's public PP ledger replays: its move tables' replay rules
-    (catalog.moves.device.rules, the record engine_device_belief.compile_tables checks), re-validated."""
-    from .public_moves import require_simulator_revision
-    rules=catalog.moves.device.rules
-    require_simulator_revision(rules,rules.revision,world="the encoder catalog")   # exactly a registry compiled record
-    return rules.revision
+    """The simulator revision an encoder catalog's public PP ledger replays: its authenticated replay rules
+    (v4_encoder.catalog_rules, which verifies every consumed alias holds one record)."""
+    from . import v4_encoder
+    return v4_encoder.catalog_rules(catalog).revision
 
 
 def _world_rules(simulator_revision):
@@ -620,6 +619,11 @@ class LineFacts:
     # order: (actor, called move, peer active, alive, its Pressure public), as owner_moves. Lexical: whether Sleep Talk pays
     # Pressure's extra PP for it is the world's simulator revision's rule (fill_peer_pressure, _world_rules).
     owner_calls:tuple=()
+    # Encounter-scoped peer ability charge state per owner_moves / owner_calls entry ('base', 'already_charged', 'unpressured',
+    # or 'acquired_silent'), from _CurrentAbilityLedger (distinct from private_reveals' redaction ledger). Empty on legacy
+    # hand-constructed LineFacts, where fill_peer_pressure falls back to the 5-tuple's public_pressure flag.
+    owner_move_peer_state:tuple=()
+    owner_call_peer_state:tuple=()
 
 
 @dataclass(frozen=True)
@@ -650,6 +654,132 @@ def _condition_hp(condition):
     return int(hp),int(maximum)
 
 
+def _is_pursuit_from(tag):
+    """True for a Gen 3 Pursuit intercept tag ([from] Pursuit, [from]Pursuit, [from] move: Pursuit, [from]move: Pursuit)."""
+    body=tag[len('[from]'):].strip()
+    if body.startswith('move:'):body=body[len('move:'):].strip()
+    return normalize_id(body)=='pursuit'
+
+
+class _CurrentAbilityLedger:
+    """Encounter-scoped current running ability per seat, for PP charge decisions only.
+
+    Distinct from _ability_attributions (the over-attributing redaction ledger, which is for belief/redaction only
+    and never decides a PP charge). Each seat's active starts each encounter at its known permanent base ability
+    (if any) with overridden=False, resets on departure (switch/drag/replace/faint), and updates on -ability,
+    -endability, Trace, Transform, Skill Swap, and Role Play lines.
+    """
+
+    def __init__(self,own,peer):
+        self.own=own
+        self.peer=peer
+        self.base={}                                     # (seat, species) -> known permanent base ability
+        self.current={'p1':'','p2':''}                   # seat -> active's current running ability ('' unknown)
+        self.overridden={'p1':False,'p2':False}          # seat -> active's ability was changed during this encounter
+        self.b2_public={'p1':'','p2':''}                 # seat -> current ability B2's public fold sees (no Skill Swap)
+
+    def arrive(self,seat,species):
+        """A Pokemon enters the field on `seat` (departing any previous occupant)."""
+        self.overridden[seat]=False
+        known=self.base.get((seat,species),'')
+        self.current[seat]=known
+        self.b2_public[seat]=known
+
+    def faint(self,seat,species):
+        """The active on `seat` faints: any encounter override reverts to its base ability."""
+        self.overridden[seat]=False
+        known=self.base.get((seat,species),'')
+        self.current[seat]=known
+        self.b2_public[seat]=known
+
+    def _set_base_if_unmodified(self,seat,species,ability,transformed):
+        if species and ability and not self.overridden[seat]and seat not in transformed:
+            self.base[(seat,species)]=ability
+
+    def end_ability(self,seat,subject,active):
+        if active.get(seat)==subject:
+            self.overridden[seat]=True
+            self.current[seat]=''
+            self.b2_public[seat]=''
+
+    def ability_line(self,seat,subject,parts,tags,active,transformed,member):
+        ability=normalize_id(parts[3])
+        if not ability:return
+        of=[x.strip()[4:].strip()for x in parts[4:]if x.strip().lower().startswith('[of]')]
+        donors=[_seat_name(x)for x in of]
+        donors=[(s,member(s,n))for s,n in donors if s in('p1','p2')]
+        is_trace=any(t.startswith('[from] ability: trace')for t in tags)
+        is_role_play=any(t.startswith('[from] move: role play')or t=='[from] role play'for t in tags)
+        is_skill_swap=any(t.startswith('[from]')and'skill swap'in t for t in tags)
+        if is_trace:
+            if active.get(seat)==subject:
+                self._set_base_if_unmodified(seat,subject,'trace',transformed)
+                self.overridden[seat]=True
+                self.current[seat]=ability
+                self.b2_public[seat]=ability
+            for dseat,dwho in donors:
+                if dseat!=seat and active.get(dseat)==dwho:
+                    self._set_base_if_unmodified(dseat,dwho,ability,transformed)
+                    self.current[dseat]=ability
+                    self.b2_public[dseat]=ability
+        elif is_role_play:
+            if active.get(seat)==subject:
+                old=parts[4].strip()if len(parts)>4 else''
+                if old and not old.startswith('['):
+                    self._set_base_if_unmodified(seat,subject,normalize_id(old),transformed)
+                self.overridden[seat]=True
+                self.current[seat]=ability
+                self.b2_public[seat]=ability
+            for dseat,dwho in donors:
+                if dseat!=seat and active.get(dseat)==dwho:
+                    self._set_base_if_unmodified(dseat,dwho,ability,transformed)
+                    self.current[dseat]=ability
+                    self.b2_public[dseat]=ability
+        elif is_skill_swap:
+            if active.get(seat)==subject:
+                self.overridden[seat]=True
+                self.current[seat]=ability
+        else:
+            if active.get(seat)==subject:
+                self._set_base_if_unmodified(seat,subject,ability,transformed)
+                self.current[seat]=ability
+                self.b2_public[seat]=ability
+
+    def transform(self,seat,subject,target_seat,target_species,active):
+        if active.get(seat)!=subject or target_seat not in('p1','p2'):return
+        copied=self.current[target_seat]if active.get(target_seat)==target_species else''
+        self.overridden[seat]=True
+        self.current[seat]=copied
+        b2_copied=self.b2_public[target_seat]if active.get(target_seat)==target_species else''
+        if b2_copied:self.b2_public[seat]=b2_copied
+
+    def skill_swap(self,seat,subject,parts,active,member):
+        if active.get(seat)!=subject:return
+        of=[x.strip()[4:].strip()for x in parts[4:]if x.strip().lower().startswith('[of]')]
+        if not of:return
+        tseat,tname=_seat_name(of[0])
+        if tseat not in('p1','p2')or tseat==seat:return
+        tspecies=member(tseat,tname)
+        if active.get(tseat)!=tspecies:return
+        self.current[seat],self.current[tseat]=self.current[tseat],self.current[seat]
+        self.overridden[seat]=True
+        self.overridden[tseat]=True
+
+    def has_pressure(self,seat,alive):
+        """Whether `seat`'s active is alive and currently known to be running Pressure."""
+        return bool(alive.get(seat))and self.current[seat]=='pressure'
+
+    def peer_public_pressure(self):
+        """Whether the peer's active is currently running Pressure on the lines."""
+        return self.current[self.peer]=='pressure'
+
+    def peer_charge_state(self):
+        """How fill_peer_pressure treats an owner move against the peer's active."""
+        if self.current[self.peer]=='pressure':
+            return'already_charged'if self.b2_public[self.peer]=='pressure'else'acquired_silent'
+        return'unpressured'if self.overridden[self.peer]else'base'
+
+
 def line_facts(lines,owner,*,peer_damage=False):
     """LineFacts of the owner's protocol prefix `lines` (the request's own lines) for owner seat `owner` (0 or 1); with
     `peer_damage` (the peer-view-b flag) also its peer_damage (peer_damage_facts), None otherwise."""
@@ -657,8 +787,9 @@ def line_facts(lines,owner,*,peer_damage=False):
     if peer_damage:return replace(line_facts(lines,owner),peer_damage=peer_damage_facts(lines,owner))
     own,peer=f'p{owner+1}',f'p{2-owner}';switches=[];spikes=[];hp={};complete=True
     species={};active={'p1':'','p2':''};alive={'p1':False,'p2':False};pending=set();baton={'p1':False,'p2':False}
-    transformed=set();original_pressure=set();running_pressure=set();moves=[];recharge={'p1':False,'p2':False}
-    tracers={'p1':set(),'p2':set()};private=set();public=set()   # (seat, species, ability): side-private / public ability lines
+    transformed=set();abilities=_CurrentAbilityLedger(own,peer);moves=[];recharge={'p1':False,'p2':False}
+    move_peer_state=[];call_peer_state=[]
+    tracers={'p1':set(),'p2':set()};private=set();public=set()   # redaction ledger only (never decides PP charges)
     knocked={'p1':{},'p2':{}}   # species -> the item Knock Off removed (the first: a knocked-off item is gone for good)
     holding={'p1':{},'p2':{}}   # knocked species -> the item it received since (knocked_holding)
     member=lambda seat,name:species.get((seat,name))or normalize_id(name)
@@ -674,7 +805,10 @@ def line_facts(lines,owner,*,peer_damage=False):
         if len(parts)>=4 and seat in active:
             for found in _ability_attributions(kind,seat,member(seat,name),parts,tags,member):
                 (private if found[0]=='private'else public).add(found[1:])
-        if kind=='faint'and seat in alive:alive[seat]=recharge[seat]=False;count[seat]=0;donors.pop(seat,None);copied.pop(seat,None);calls.pop(seat,None)   # |faint|IDENT: three fields
+        if kind=='faint'and seat in alive:
+            alive[seat]=recharge[seat]=False;count[seat]=0;donors.pop(seat,None);copied.pop(seat,None);calls.pop(seat,None)
+            abilities.faint(seat,active[seat])   # |faint|IDENT: three fields
+        if kind=='-endability'and seat in active:abilities.end_ability(seat,member(seat,name),active)
         if kind=='-mustrecharge'and seat in recharge:recharge[seat]=True;count[seat]=2   # |-mustrecharge|IDENT
         if kind=='cant'and seat in recharge and len(parts)>3 and normalize_id(parts[3])=='recharge':recharge[seat]=False;count[seat]=0
         if len(parts)<4:continue
@@ -682,40 +816,43 @@ def line_facts(lines,owner,*,peer_damage=False):
         if kind=='-enditem'and seat in knocked and '[from] move: knock off'in tags:   # |-enditem|X|Item|[from] move: Knock Off|[of] Y
             knocked[seat].setdefault(member(seat,name),normalize_id(parts[3]))
         if kind=='-item'and seat in knocked and member(seat,name)in knocked[seat]:   # |-item|X|Item|[from] move: Trick (Thief, Covet)
-            holding[seat][member(seat,name)]=normalize_id(parts[3])
+            received_item=normalize_id(parts[3])
+            if received_item:holding[seat][member(seat,name)]=received_item
         if kind=='-ability'and seat in tracers and any(t.startswith('[from] ability: trace')for t in tags):   # the subject traced
             tracers[seat].add(species.get((seat,name))or normalize_id(name))
         if kind=='move'and seat in active:
             move=normalize_id(parts[3])
-            # Gen 3's Pursuit intercept ([from] Pursuit) is a paid use, Pressure included (data/mods/gen3/scripts.ts:176);
-            # every other [from] line (a Sleep Talk call, a locked move) pays nothing.
-            paid=not any(t.startswith('[from]')and t!='[from] pursuit'for t in tags)
+            # Gen 3's Pursuit intercept ([from] Pursuit / [from] move: Pursuit) is a paid use, Pressure included
+            # (data/mods/gen3/scripts.ts:176); every other [from] line (a Sleep Talk call, a locked move) pays nothing.
+            paid=not any(t.startswith('[from]')and not(move=='pursuit'and _is_pursuit_from(t))for t in tags)
             # A Sleep Talk call ([from] Sleep Talk; Showdown prints [from] Sleep Talk at f76228a1, [from] move: Sleep Talk at
             # 24c80eef) pays nothing on its own slot; whether Sleep Talk pays Pressure's extra PP for it is the revision's rule.
             sleep_talk=not paid and move!='struggle'and _called_move_source(str(line))=='sleeptalk'
             if seat in copied and(paid or sleep_talk)and move!='struggle':
                 other=peer if seat==own else own
-                known=(active[other]in original_pressure or active[other]in running_pressure if other==peer
-                       else (other,active[other],'pressure')in private|public)
-                pressured=known and move not in _NEVER_PRESSURED_POOL_MOVES
+                pressured=abilities.has_pressure(other,alive)and move not in _NEVER_PRESSURED_POOL_MOVES
                 if paid:copied[seat][move]=copied[seat].get(move,0)+1+int(pressured)
                 elif pressured:calls[seat]['sleeptalk']=calls[seat].get('sleeptalk',0)+1
             if move=='batonpass':pending.add(seat)
             else:pending.discard(seat)
-            if (seat==own and not any(t.startswith('[from]')for t in tags)and move!='struggle'and seat not in transformed
-                    and active[own]):
-                foe=active[peer];moves.append((active[own],move,foe,alive[peer],foe in original_pressure or foe in running_pressure))
+            if seat==own and paid and move!='struggle'and seat not in transformed and active[own]:
+                foe=active[peer];moves.append((active[own],move,foe,alive[peer],abilities.peer_public_pressure()))
+                move_peer_state.append(abilities.peer_charge_state())
             if seat==own and sleep_talk and seat not in transformed and active[own]:
-                foe=active[peer];owner_calls.append((active[own],move,foe,alive[peer],foe in original_pressure or foe in running_pressure))
+                foe=active[peer];owner_calls.append((active[own],move,foe,alive[peer],abilities.peer_public_pressure()))
+                call_peer_state.append(abilities.peer_charge_state())
         elif kind=='-transform'and seat in active:
-            transformed.add(seat);target_seat,target=_seat_name(parts[3]);donors[seat]=member(target_seat,target);copied[seat]={};calls[seat]={}
-        elif kind=='-ability'and seat==peer and normalize_id(parts[3])=='pressure':
-            target=species.get((seat,name),'')
-            (running_pressure if any(t.startswith('[from] ability: trace')for t in tags)else original_pressure).add(target)
+            transformed.add(seat);target_seat,target=_seat_name(parts[3]);donor=member(target_seat,target)
+            abilities.transform(seat,member(seat,name),target_seat,donor,active)
+            donors[seat]=donor;copied[seat]={};calls[seat]={}
+        elif kind in('-ability','ability')and seat in active:
+            abilities.ability_line(seat,member(seat,name),parts,tags,active,transformed,member)
+        elif kind=='-activate'and seat in active and normalize_id(parts[3])in('skillswap','moveskillswap'):
+            abilities.skill_swap(seat,member(seat,name),parts,active,member)
         if kind in SWITCH_KINDS and seat in active:
             arrived=normalize_id(parts[3].split(',')[0]);species[(seat,name)]=arrived;active[seat]=arrived;alive[seat]=True
             holding[seat].pop(arrived,None)   # the switch-in/drag-in strip of a revision where it could hold one
-            transformed.discard(seat);running_pressure.discard(arrived);recharge[seat]=False;count[seat]=0
+            transformed.discard(seat);abilities.arrive(seat,arrived);recharge[seat]=False;count[seat]=0
             donors.pop(seat,None);copied.pop(seat,None);calls.pop(seat,None)
             baton[seat]=kind=='switch'and(seat in pending or any('baton pass'in t for t in tags));pending.discard(seat)
         if kind in SWITCH_KINDS:
@@ -740,7 +877,8 @@ def line_facts(lines,owner,*,peer_damage=False):
         recharge_counter=tuple(count[seat]if recharge[seat]else 0 for seat in('p1','p2')),
         transform=tuple(TransformFacts(donors[seat],tuple(copied[seat].items()),tuple(calls[seat].items()))if seat in donors else None
             for seat in('p1','p2')),
-        blocked_closed=closed,blocked_open=opened,owner_calls=tuple(owner_calls))
+        blocked_closed=closed,blocked_open=opened,owner_calls=tuple(owner_calls),
+        owner_move_peer_state=tuple(move_peer_state),owner_call_peer_state=tuple(call_peer_state))
 
 
 def _blocked_windows(lines):
@@ -1133,20 +1271,28 @@ def fill_peer_pressure(state,public,owner,facts,tables,root):
     peers=names(_host(state.species)[0,peer]);ability=_host(state.base_ability)[0,peer]
     owners=names(_host(public.species)[0,owner]);observed=_host(public.observed_moves)[0,owner]
     m=len(tables.move_names);target=_host(root.pp_used).copy()
-    for actor,move,foe,alive,public_pressure in facts.owner_moves:
-        if not alive or public_pressure or not foe:continue
-        p=_name_index(peers,foe);a=int(ability[p])if p is not None else 0
-        if p is None or not(0<a<len(tables.pressure)and tables.pressure[a]):continue
+    move_states=getattr(facts,'owner_move_peer_state',())
+    call_states=getattr(facts,'owner_call_peer_state',())
+    for index,(actor,move,foe,alive,public_pressure)in enumerate(facts.owner_moves):
+        if not alive or not foe:continue
+        state_kind=move_states[index]if index<len(move_states)else('already_charged'if public_pressure else'base')
+        if state_kind in('already_charged','unpressured'):continue
+        if state_kind=='base':
+            p=_name_index(peers,foe);a=int(ability[p])if p is not None else 0
+            if p is None or not(0<a<len(tables.pressure)and tables.pressure[a]):continue
         engine=_name_index(tables.move_names,move,move=True)
         if engine is None or not tables.foe_targeted[engine]:continue
         slot=_name_index(owners,actor)
         if slot is None:continue
         column=_name_index([tables.move_names[int(x)]if 0<int(x)<m else''for x in observed[slot]],move,move=True)
         if column is not None:target[0,owner,slot,column]+=1
-    for actor,move,foe,alive,public_pressure in facts.owner_calls:   # Sleep Talk's called moves: the caller pays, by revision
-        if not alive or public_pressure or not foe:continue
-        p=_name_index(peers,foe);a=int(ability[p])if p is not None else 0
-        if p is None or not(0<a<len(tables.pressure)and tables.pressure[a]):continue
+    for index,(actor,move,foe,alive,public_pressure)in enumerate(facts.owner_calls):   # Sleep Talk's called moves: the caller pays, by revision
+        if not alive or not foe:continue
+        state_kind=call_states[index]if index<len(call_states)else('already_charged'if public_pressure else'base')
+        if state_kind in('already_charged','unpressured'):continue
+        if state_kind=='base':
+            p=_name_index(peers,foe);a=int(ability[p])if p is not None else 0
+            if p is None or not(0<a<len(tables.pressure)and tables.pressure[a]):continue
         engine=_name_index(tables.move_names,move,move=True)
         if engine is None or not tables.foe_targeted[engine]:continue
         slot=_name_index(owners,actor)
@@ -1251,7 +1397,10 @@ def fix_knocked_items(state,owner,facts,tables):
         for want,_ in members:
             p=_knocked_member(names,want,f'side p{side+1}\'s party')
             held=int(item[0,side,p])
-            if held!=0 and not(want in received and 0<held<len(tables.item_names)and tables.item_names[held]==received[want]):
+            if want in received:
+                if not(0<held<len(tables.item_names)and tables.item_names[held]==received[want]):
+                    raise KnockedItemUnavailable(f'{want}: lines show received item {received[want]!r}, but this world holds item {held} there')
+            elif held!=0:
                 raise KnockedItemUnavailable(f'{want}: knocked off on the lines, but this world holds item {held} there')
             new[0,side,p]=True
     return state if np.array_equal(new,knocked)else state._replace(item_knocked=jnp.asarray(new))
