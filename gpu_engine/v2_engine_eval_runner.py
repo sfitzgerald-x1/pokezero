@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass, replace
 from functools import partial
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -19,6 +20,7 @@ import time
 from types import SimpleNamespace
 from typing import Any, NamedTuple
 
+from .v2_distributed import OUTPUT_LOCK as _MATCH_LOCK   # the match lock file: the trainer's output lock
 from .v2_engine_evaluation import PANEL_PAIRS, SEATS, Terminal, schedule, score
 
 
@@ -983,6 +985,35 @@ def _file_sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def _regular(path):
+    """Whether the record ``path`` exists, as a regular file. A path of that name that is anything else (a folder, a
+    link) is uncertain evidence, decided before any outcome is read from the record set."""
+    import stat
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(mode):
+        raise _UncertainEvidence(f'{Path(path).parent.name}: {Path(path).name} is not a regular file')
+    return True
+
+
+def _shape_matches(found, expected):
+    """``found`` has the JSON structure of ``expected``: the same keys, each value of the same type (None allowed where
+    the other is None), a sha256 hex str wherever ``expected`` has one, nested alike."""
+    if found is None or expected is None:
+        return True
+    if type(found) is not type(expected):
+        return False
+    if type(expected) is dict:
+        return set(found) == set(expected) and all(_shape_matches(found[k], expected[k]) for k in expected)
+    if type(expected) is list:
+        return all(_shape_matches(a, b) for a, b in zip(found, expected))
+    if type(expected) is str and _hex(expected):
+        return _hex(found)
+    return True
+
+
 def _attempts(match_dir):
     names = [path.name for path in Path(match_dir).iterdir() if path.name.startswith('attempt-')]
     found = sorted((int(name[8:]), Path(match_dir) / name) for name in names if re.fullmatch(r'attempt-\d{4}', name))
@@ -1001,14 +1032,17 @@ def _quarantine(match_dir, reason, attempts):
 
 
 def _start(path, number, identity):
-    if not (path / 'start.json').is_file():
+    if not _regular(path / 'start.json'):
         raise _UncertainEvidence(f'{path.name}: its start record is missing')
     start = _read(path / 'start.json')
     if (type(start) is not dict or set(start) != set(_START_KEYS) or start['schema'] != _ATTEMPT_SCHEMA
             or type(start['attempt']) is not int or start['attempt'] != number
             or type(start['owner']) is not str or not _TOKEN.fullmatch(start['owner'])
-            or type(start['pod_uid']) is not str or not _UID.fullmatch(start['pod_uid'])):
+            or type(start['pod_uid']) is not str or not _UID.fullmatch(start['pod_uid'])
+            or type(start['started_unix']) not in (int, float) or not math.isfinite(start['started_unix'])):
         raise _UncertainEvidence(f'{path.name}: its start record is malformed')
+    if type(start['identity']) is not dict or not _shape_matches(start['identity'], _plain(identity)):
+        raise _UncertainEvidence(f'{path.name}: its start record\'s identity is not of a match identity\'s structure')
     if not _same(start['identity'], _plain(identity)):
         raise _DemonstratedMismatch(f'{path.name}: belongs to a different evaluator or milestone')
     return start
@@ -1024,23 +1058,43 @@ _EVALUATOR_CONTAINER = 'worker'   # the launcher's one container per evaluation 
 
 def _pod_evidence(pod):
     """The evidence summary DERIVED from a raw pod record (Kubernetes ``get pod -o json``: metadata.uid, status.phase,
-    the DisruptionTarget condition or the pod's own reason, and the terminated state of the evaluator container). The
-    pod must report exactly one container, the evaluator's by its registered name; any other shape (a second
-    container in either order, another name, no container) gives None: no container is ever chosen by position."""
-    try:
-        status, uid = pod['status'], pod['metadata']['uid']
-        disruptions = [c for c in status.get('conditions') or [] if type(c) is dict
-                       and c.get('type') == 'DisruptionTarget' and c.get('status') == 'True']
-        reason = disruptions[0].get('reason') if len(disruptions) == 1 else status.get('reason')
-        containers = status.get('containerStatuses')
-        if (type(containers) is not list or len(containers) != 1 or type(containers[0]) is not dict
-                or containers[0].get('name') != _EVALUATOR_CONTAINER):
-            return None
-        terminated = (containers[0].get('state') or {}).get('terminated') or {}
-        return dict(pod_uid=uid, pod_phase=status.get('phase'), disruption_reason=reason,
-                    container_exit_code=terminated.get('exitCode'), container_reason=terminated.get('reason'))
-    except (TypeError, KeyError, AttributeError, IndexError):
+    the DisruptionTarget condition or the pod's own reason, and the terminated state of the evaluator container), or
+    None when any required field is missing or of another type: the UID a Kubernetes
+    UID str; the phase a str; the conditions absent or a list of objects, a DisruptionTarget's status and reason strs,
+    else the pod's own reason a str or absent; exactly one container status, the evaluator's by its registered name,
+    with an object state; a terminated state absent or an object whose exit code is an int (never a bool) or absent and
+    whose reason is a str or absent. No container is ever chosen by position."""
+    if type(pod) is not dict or type(pod.get('metadata')) is not dict or type(pod.get('status')) is not dict:
         return None
+    status, uid = pod['status'], pod['metadata'].get('uid')
+    if type(uid) is not str or not _UID.fullmatch(uid) or type(status.get('phase')) is not str:
+        return None
+    conditions = status.get('conditions', [])
+    if conditions is None:
+        conditions = []
+    if type(conditions) is not list or not all(type(c) is dict for c in conditions):
+        return None
+    disruptions = [c for c in conditions if c.get('type') == 'DisruptionTarget']
+    if any(type(c.get('status')) is not str or type(c.get('reason')) is not str for c in disruptions):
+        return None
+    disruptions = [c for c in disruptions if c['status'] == 'True']
+    reason = disruptions[0]['reason'] if len(disruptions) == 1 else status.get('reason')
+    if not (reason is None or type(reason) is str):
+        return None
+    containers = status.get('containerStatuses')
+    if (type(containers) is not list or len(containers) != 1 or type(containers[0]) is not dict
+            or containers[0].get('name') != _EVALUATOR_CONTAINER or type(containers[0].get('state')) is not dict):
+        return None
+    terminated = containers[0]['state'].get('terminated', {})
+    if terminated is None:
+        terminated = {}
+    if type(terminated) is not dict:
+        return None
+    code, container_reason = terminated.get('exitCode'), terminated.get('reason')
+    if not (code is None or type(code) is int) or not (container_reason is None or type(container_reason) is str):
+        return None
+    return dict(pod_uid=uid, pod_phase=status['phase'], disruption_reason=reason, container_exit_code=code,
+                container_reason=container_reason)
 
 
 _SHAPE_FINDING = 'the pod record does not have the expected shape'
@@ -1069,7 +1123,7 @@ def _interruption_findings(path, start, pod):
     if not (e['container_reason'] is None or type(e['container_reason']) is str
             and e['container_reason'] in _CONTAINER_REASONS):
         findings.append('the container reports another reason')
-    if (path / v2_gate_refusal.EXIT_RECORD).exists():
+    if _regular(path / v2_gate_refusal.EXIT_RECORD):
         findings.append("the attempt's process exited under its supervisor (an exit record exists)")
     return findings
 
@@ -1078,12 +1132,14 @@ def _exit_record(path, start):
     """The supervisor's raw exit record for this attempt, checked (v2_gate_refusal.read_exit_record) and bound to the
     start record's owner; None while there is none."""
     from pokezero import v2_gate_refusal
-    if not (path / v2_gate_refusal.EXIT_RECORD).exists():
+    if not _regular(path / v2_gate_refusal.EXIT_RECORD):
         return None
     try:
         record = v2_gate_refusal.read_exit_record(path)
     except ValueError as error:
         raise _UncertainEvidence(f'{path.name}: its exit record is malformed ({error})') from None
+    if record is None:   # gone between the check and the read
+        raise _UncertainEvidence(f'{path.name}: its exit record disappeared while it was read')
     codes = record['codes']
     if (record['world_size'] != 1 or set(codes) - {'deadline'} != {'0'} or codes['0'] != record['coordinator_exit']
             or codes.get('deadline', _DEADLINE_CODE) != _DEADLINE_CODE):
@@ -1096,9 +1152,12 @@ def _exit_record(path, start):
 def _decision(path, start):
     """The attempt's committed terminal decision, reconciled with ALL its evidence; None while it has none.
     'contradicted' when the evidence disagrees with the decision (the match is then quarantined)."""
-    staged = {name for name in ('receipt.json', 'failure.json') if (path / name).exists()}
+    # record kinds first: a path named like a record that is not a regular file is uncertain, never an outcome
+    for name in ('receipt.json', 'failure.json', _TERMINAL, _EVIDENCE_FILE, 'admission.json', 'deadline.json'):
+        _regular(path / name)
+    staged = {name for name in ('receipt.json', 'failure.json') if _regular(path / name)}
     exit_record = _exit_record(path, start)
-    if not (path / _TERMINAL).exists():
+    if not _regular(path / _TERMINAL):
         if exit_record is not None:
             # the process ended; which decision (if any) was lost is not shown by the exit
             raise _UncertainEvidence(f'{path.name}: its process exited with code {exit_record["coordinator_exit"]} '
@@ -1113,7 +1172,7 @@ def _decision(path, start):
     if kind == 'interrupted':
         if set(decision) != {'schema', 'attempt', 'decision', 'evidence_sha256'} or not _hex(decision['evidence_sha256']):
             raise _UncertainEvidence(f'{path.name}: its terminal decision is malformed')
-        if not (path / _EVIDENCE_FILE).is_file():
+        if not _regular(path / _EVIDENCE_FILE):
             raise _UncertainEvidence(f'{path.name}: its interruption decision has no retained evidence')
         if _file_sha(path / _EVIDENCE_FILE) != decision['evidence_sha256']:
             raise _DemonstratedMismatch(f'{path.name}: its interruption decision has no retained evidence of that '
@@ -1250,8 +1309,11 @@ def _group_members(pgid):
                 continue
             try:
                 fields = (entry / 'stat').read_text().rsplit(')', 1)[1].split()
-            except (OSError, IndexError):
+            except (FileNotFoundError, ProcessLookupError):
                 continue   # it exited while being read
+            except (OSError, IndexError, ValueError):
+                members.append(int(entry.name))   # unreadable: counted as live, never as exited
+                continue
             if fields[0] != 'Z' and int(fields[2]) == pgid:
                 members.append(int(entry.name))
         return members
@@ -1301,10 +1363,21 @@ def _run_with_deadline(command, env, deadline_seconds, grace_seconds):
     try:
         process.wait(timeout=deadline_seconds)
     except subprocess.TimeoutExpired:
+        # the deadline is when termination BEGINS; the grace, KILL and cleanup add elapsed time after it
         expired = True
-        sent, _ = _end_group(group, grace_seconds)
+        try:
+            sent, _ = _end_group(group, grace_seconds)
+        finally:
+            try:   # the leader's own end, bounded whatever the group enumeration showed
+                process.wait(timeout=grace_seconds + 5.0)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                try:
+                    process.wait(timeout=5.0)
+                except subprocess.TimeoutExpired:
+                    raise DeclaredEvaluationError(f'supervise: the child {process.pid} did not end after KILL') \
+                        from None
         signals.extend(sent)
-        process.wait()
     survivors = 0
     if _group_members(group):   # descendants still running after the child itself exited
         sent, survivors = _end_group(group, grace_seconds)
@@ -1326,7 +1399,6 @@ def supervise(command, match_dir, *, owner, pod_uid, env=None, deadline_seconds=
     the child exits, any surviving process of its group is ended the same way. The raw exit (a signal as Popen's
     negative code) is recorded as before, with the trainer's deadline outcome (codes['deadline'] = 124) when the
     deadline expired; a deadline record (deadline.json) beside it names the signals sent and the descendants ended."""
-    from pokezero import v2_gate_refusal
     match_dir = Path(match_dir)
     before = {path.name for _, path in _attempts(match_dir)} if match_dir.is_dir() else set()
     started = time.monotonic()
@@ -1351,25 +1423,34 @@ def supervise(command, match_dir, *, owner, pod_uid, env=None, deadline_seconds=
         raise DeclaredEvaluationError(f'match {match_dir.name}: the attempts opened while this child ran are not '
                                       f'exactly its one attempt; it stops for investigation')
     if mine:
-        codes = {'0': code}
-        if deadline is not None and deadline['expired']:
-            codes['deadline'] = _DEADLINE_CODE
-        if deadline is not None:
-            _write_once(mine[0] / 'deadline.json', deadline)
-        _write_once(mine[0] / v2_gate_refusal.EXIT_RECORD,
-                    dict(attempt=owner, world_size=1, codes=codes, coordinator_exit=code, wall_seconds=elapsed))
-        v2_gate_refusal.read_exit_record(mine[0])   # the record reads back in the trainer's strict shape
-        if code != 0 or not (mine[0] / _TERMINAL).exists():
-            # an unsuccessful exit, or a clean exit with no committed decision: the match stops for a person
-            refusals = match_dir / 'refusals'
-            refusals.mkdir(exist_ok=True)
-            try:
-                _write_once(refusals / f'{mine[0].name}-exit-{code}.json',
-                            dict(schema=_ATTEMPT_SCHEMA, attempt=mine[0].name, exit=code,
-                                 decided=(mine[0] / _TERMINAL).exists()))
-            except FileExistsError:
-                pass
+        with _MatchLock(match_dir):   # the child has exited and released it; the records are written under it
+            _record_exit(match_dir, mine[0], owner, code, deadline, elapsed)
     return code
+
+
+def _record_exit(match_dir, attempt, owner, code, deadline, elapsed):
+    """The supervisor's raw facts for the attempt its child opened (create-once, under the match lock): the deadline
+    sidecar (diagnostic only; rank-exit.json is authoritative), the exit record, and a refusal entry for an
+    unsuccessful exit or a clean exit with no committed decision."""
+    from pokezero import v2_gate_refusal
+    codes = {'0': code}
+    if deadline is not None and deadline['expired']:
+        codes['deadline'] = _DEADLINE_CODE
+    if deadline is not None:
+        _write_once(attempt / 'deadline.json', deadline)
+    _write_once(attempt / v2_gate_refusal.EXIT_RECORD,
+                dict(attempt=owner, world_size=1, codes=codes, coordinator_exit=code, wall_seconds=elapsed))
+    v2_gate_refusal.read_exit_record(attempt)   # the record reads back in the trainer's strict shape
+    if code != 0 or not (attempt / _TERMINAL).exists():
+        # an unsuccessful exit, or a clean exit with no committed decision: the match stops for a person
+        refusals = match_dir / 'refusals'
+        refusals.mkdir(exist_ok=True)
+        try:
+            _write_once(refusals / f'{attempt.name}-exit-{code}.json',
+                        dict(schema=_ATTEMPT_SCHEMA, attempt=attempt.name, exit=code,
+                             decided=(attempt / _TERMINAL).exists()))
+        except FileExistsError:
+            pass
 
 
 def classify_interruption(match_dir, number, pod):
@@ -1379,6 +1460,11 @@ def classify_interruption(match_dir, number, pod):
     its digest. Refused when anything contradicts an interruption, when an outcome is staged, or when a decision is
     already committed. Run only where the match lock is free (its holder is gone)."""
     match_dir = Path(match_dir)
+    with _MatchLock(match_dir, wait_seconds=0):   # only where the lock is free: its holder is gone
+        return _classify_interruption_held(match_dir, number, pod)
+
+
+def _classify_interruption_held(match_dir, number, pod):
     path = match_dir / f'attempt-{number:04d}'
     start = _read(path / 'start.json')
     if type(start) is not dict or set(start) != set(_START_KEYS):
@@ -1462,6 +1548,21 @@ def _expected_world(expected):
                 belief_source_hash=declared_source.lineage(expected['set_source']).source_hash)
 
 
+def _receipt_shape(receipt):
+    """The nested types of a receipt with the exact key set; values are compared
+    elsewhere, and wall_seconds is non-evidentiary (type-checked, never compared)."""
+    attempt, clusters = receipt['attempt'], receipt['clusters']
+    return (type(receipt['schema']) is str
+            and type(attempt) is dict and set(attempt) == {'number', 'owner'} and type(attempt['number']) is int
+            and type(attempt['owner']) is str
+            and all(type(receipt[key]) is dict for key in ('identity', 'candidate', 'opponent', 'world', 'scorer',
+                                                           'result'))
+            and type(clusters) is list and len(clusters) == 2 and all(type(c) is int for c in clusters)
+            and type(receipt['games']) is list and all(type(game) is dict for game in receipt['games'])
+            and type(receipt['max_requests']) is int and type(receipt['declared_games']) is int
+            and type(receipt['wall_seconds']) in (int, float) and math.isfinite(receipt['wall_seconds']))
+
+
 def _receipt_findings(receipt, *, number, owner, identity, declared_games, world, sides, cells, first_cluster, cap,
                       block):
     """Every way ``receipt`` is not the receipt of the EXPECTED match (all exact, nested types included); [] when it
@@ -1533,7 +1634,7 @@ def _release_findings(path, start, number, admitted_sha256):
     the expected one ('admission': the admission record with the reconstructed admission digest; 'exit': the
     supervisor's successful exit, code 0). Both empty: the attempt is releasable. Reads only."""
     missing, wrong = [], []
-    if not (path / 'admission.json').exists():
+    if not _regular(path / 'admission.json'):
         missing.append('admission')
     else:
         record = _read(path / 'admission.json')
@@ -1711,6 +1812,27 @@ def _admit(request, dispatch, opponent, config_ref, *, expected, plan_bytes, pla
                            sha256=hashlib.sha256(_canon(admitted).encode()).hexdigest())
 
 
+class _MatchLock:
+    """The match lock for the life of one writing step: the trainer's output lock (v2_distributed.acquire_output_lock,
+    an exclusive flock on <match>/.resume.lock, waited for up to ``wait_seconds``, released only by closing it; the
+    kernel drops it if the holder dies). Inspection reads under a shared lock on the same file."""
+
+    def __init__(self, match_dir, wait_seconds=None):
+        self.match_dir, self.wait_seconds = Path(match_dir), wait_seconds
+
+    def __enter__(self):
+        from . import v2_distributed
+        self.match_dir.mkdir(parents=True, exist_ok=True)
+        wait = v2_distributed.OUTPUT_LOCK_WAIT if self.wait_seconds is None else self.wait_seconds
+        self.fd, self.owned = v2_distributed.acquire_output_lock(self.match_dir, wait)
+        return self
+
+    def __exit__(self, *exc):
+        if self.owned:
+            os.close(self.fd)
+        return False
+
+
 def _admission_guards(expected):
     """The process-state guard of every declared admission (evaluation and inspection): no law prior override is held
     for the run's source."""
@@ -1779,7 +1901,7 @@ def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, plan_byt
     process's successful exit.
 
     ``plan_bytes`` is the plan; it is verified here (evaluation_plan.verify) for this request and declaration and its
-    digest must be ``plan_sha256``, the execution registration's. INTERIM: the match lock is not yet taken here.
+    digest must be ``plan_sha256``, the execution registration's. The match lock is held for the life of the attempt.
     ``owner`` is the launcher run name and ``pod_uid`` this pod's UID. ``bindings`` (name -> sha256) are the caller's
     authority digests recorded with the match identity. The match writes only under ``match_dir``, never under the
     training run."""
@@ -1791,36 +1913,37 @@ def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, plan_byt
                             batch_size=batch_size, opponent=opponent, bindings=bindings)
     request, match_dir, identity, admit = entry.request, entry.match_dir, entry.identity, entry.admit
     expected_match = entry.expected_match
-    try:
-        chain = _chain(match_dir, identity) if match_dir.is_dir() else []
-        if chain and chain[-1][3] == 'complete':
-            # a cache hit is admitted exactly as a fresh run is, then read only with its release evidence
+    with _MatchLock(match_dir):   # held for the life of the attempt: one writer per match
+        try:
+            chain = _chain(match_dir, identity) if match_dir.is_dir() else []
+            if chain and chain[-1][3] == 'complete':
+                # a cache hit is admitted exactly as a fresh run is, then read only with its release evidence
+                match = admit()
+                receipt = scored_attempt(match_dir, identity, admitted_sha256=match.sha256, **expected_match(match))
+                _final_recheck(request, match)
+                return receipt
+        except Exception as error:
+            if match_dir.is_dir():
+                _record_readmission_failure(match_dir, error)
+            raise
+        attempt = open_attempt(match_dir, identity, owner=owner, pod_uid=pod_uid)
+        try:
             match = admit()
-            receipt = scored_attempt(match_dir, identity, admitted_sha256=match.sha256, **expected_match(match))
-            _final_recheck(request, match)
-            return receipt
-    except Exception as error:
-        if match_dir.is_dir():
-            _record_readmission_failure(match_dir, error)
-        raise
-    attempt = open_attempt(match_dir, identity, owner=owner, pod_uid=pod_uid)
-    try:
-        match = admit()
-        record_admission(attempt, match.sha256)
-        receipt = _play_declared(match, request, expected, identity, attempt, batch_size, progress, start)
-        number, attempt_owner = _attempt_slots(attempt).number, _attempt_slots(attempt).owner
-        findings = _receipt_findings(receipt, number=number, owner=attempt_owner, identity=identity,
-                                     **expected_match(match))
-        if findings:
-            raise DeclaredEvaluationError(f'declared evaluation: the receipt is not the expected match\'s '
-                                          f'({"; ".join(findings)})')
-    except Exception as error:
-        fail_attempt(attempt, error)
-        raise
-    finish_attempt(attempt, receipt)
-    # Committed and confirmed; RELEASED for consumption (scored_attempt) only after the supervisor records this
-    # process's successful exit.
-    return _completed_receipt(match_dir, identity, **expected_match(match))[3]
+            record_admission(attempt, match.sha256)
+            receipt = _play_declared(match, request, expected, identity, attempt, batch_size, progress, start)
+            number, attempt_owner = _attempt_slots(attempt).number, _attempt_slots(attempt).owner
+            findings = _receipt_findings(receipt, number=number, owner=attempt_owner, identity=identity,
+                                         **expected_match(match))
+            if findings:
+                raise DeclaredEvaluationError(f'declared evaluation: the receipt is not the expected match\'s '
+                                              f'({"; ".join(findings)})')
+        except Exception as error:
+            fail_attempt(attempt, error)
+            raise
+        finish_attempt(attempt, receipt)
+        # Committed and confirmed; RELEASED for consumption (scored_attempt) only after the supervisor records this
+        # process's successful exit.
+        return _completed_receipt(match_dir, identity, **expected_match(match))[3]
 
 
 # ---- read-only inspection of one declared match -----------------------------------------------------------------
@@ -1856,7 +1979,6 @@ class MatchState(NamedTuple):
 _MATCH_STATE_FIELDS = ('status', 'attempts', 'admitted_sha256', 'attempt', 'receipt', 'evidence', 'reason')
 _STATUSES = ('untouched', 'in_progress', 'interrupted_unclassified', 'interrupted_eligible', 'failed',
              'complete_unreleased', 'released', 'quarantined', 'contradicted')
-_MATCH_LOCK = '.resume.lock'   # the match lock file: the trainer's output-lock name (v2_distributed.OUTPUT_LOCK)
 
 
 def _match_state_seal():
@@ -1893,8 +2015,12 @@ def _fingerprint(match_dir):
     """Every entry under the match folder (relative path, kind, size, modification time, inode), read without following
     links: two equal fingerprints around a reading show the folder held still."""
     import stat
+
+    def unreadable(error):
+        raise error   # a folder that cannot be listed: the fingerprint is the whole observed tree or none
+
     entries = []
-    for root, folders, files in os.walk(match_dir, followlinks=False):
+    for root, folders, files in os.walk(match_dir, onerror=unreadable, followlinks=False):
         for name in sorted(folders) + sorted(files):
             path = Path(root) / name
             st = path.lstat()
@@ -1955,7 +2081,7 @@ def _classify(match_dir, identity, admitted, expected_match, live):
     quarantine = match_dir / _QUARANTINE
     attempts = _attempts(match_dir)
     count = len(attempts)
-    if quarantine.exists():
+    if _regular(quarantine):
         record = _quarantine_record(match_dir, {path.name for _, path in attempts})
         return _match_state('quarantined', count, admitted, evidence=_evidence(quarantine), reason=record['reason'])
     try:
@@ -1997,7 +2123,7 @@ def _classify(match_dir, identity, admitted, expected_match, live):
                                                path / v2_gate_refusal.EXIT_RECORD),
                             reason=f'attempt {number} failed')
     receipt = _read(path / 'receipt.json')   # uncertain when unreadable; a parsed receipt is compared exactly
-    if type(receipt) is not dict or set(receipt) != set(_RECEIPT_KEYS):
+    if type(receipt) is not dict or set(receipt) != set(_RECEIPT_KEYS) or not _receipt_shape(receipt):
         raise _UncertainEvidence(f'{path.name}: its receipt is not of the shape a receipt has')
     findings = _receipt_findings(receipt, number=number, owner=start['owner'], identity=identity, **expected_match)
     missing, wrong = _release_findings(path, start, number, admitted) if not findings else ([], [])
@@ -2036,11 +2162,13 @@ def inspect_declared(dispatch, config_ref, match_dir, *, expectations, plan_byte
 
     Raises EvidenceUnavailable when the match cannot be looked up, the output root or a record cannot be read, a chain
     or quarantine record is missing or malformed (nothing is demonstrated by a lost or damaged record), or the folder
-    changes while it is read (three tries). The admission's process guard (no law prior override) applies here too. Creates no folder, lock, refusal, readmission or quarantine record. The observation is consistent:
-    when a match lock file exists, a shared lock is held while the folder is read (a writer holding it marks the match
-    in_progress), and the folder's fingerprint is compared before and after each reading. INTERIM, until the match lock
-    is taken by the writing paths: with no lock file there is no live-writer evidence, so an open attempt reads as
-    interrupted_unclassified."""
+    changes while it is read (three tries). The admission's process guard (no law prior override) applies here too.
+
+    Creates no folder, lock, refusal, readmission or quarantine record. The observation is consistent: when a match
+    lock file exists, a shared lock is held while the folder is read (a writer holding it marks the match in_progress),
+    and the folder's fingerprint is compared before and after each reading. The writing paths (evaluation, smokes, the
+    supervisor's records, the interruption classifier) hold the match lock while they write; a match folder with no
+    lock file has never had a writer under it."""
     expected = _expected(expectations)
     try:
         entry = _declared_entry(dispatch, config_ref, match_dir, expected=expected, plan_bytes=plan_bytes,
@@ -2365,37 +2493,38 @@ def evaluate_smoke(registration_bytes, config_ref, *, registration_sha256, schem
     expected_receipt = dict(
         batches=list(reg['batches']), world=_expected_world(expected), anchor_cases=list(reg['anchor_refusal_cases']),
         candidate=asdict(candidate_side.snapshot), opponent=None if opponent_side is None else asdict(opponent_side.snapshot))
-    if (got := _smoke_receipt(match_dir, identity, cells=cells, first_cluster=first, cap=cap,
-                              expected=expected_receipt)) is not None:
-        return got
-    attempt = open_attempt(match_dir, identity, owner=owner, pod_uid=pod_uid)
-    try:
-        import jax
-        if len(jax.devices()) != 1 or jax.devices()[0].platform != 'gpu':
-            raise ValueError('the smoke requires one GPU')
-        world = _declared_prepare(config, expected, declaration)
-        cache = _TableCache(_compile_declared_tables)
-        candidate = _declared_actor(candidate_side, world, cache, role='candidate')
-        rival = (_max_damage_side(world) if opponent_side is None
-                 else _declared_actor(opponent_side, world, cache, role='anchor'))
-        execute = _declared_batch(world, candidate, rival, max_requests=cap)
-        arrays, gender_policy = _declared_decode(rows, metadata=world.metadata, show=world.show)
-        outcomes = _play(cells, arrays, gender_policy, execute, candidate.params, rival.params, batch,
-                         progress=progress)
-        games = [dict(cluster=first + c.offset, seat=c.seat, status='CAPPED' if t.capped else 'COMPLETE',
-                      winner=t.winner, seed=t.seed, requests=t.requests) for c, t in zip(cells, outcomes)]
-        played = _checked_games(games, cells, first, cap)
-        receipt = dict(schema=_SMOKE_RECEIPT_SCHEMA, identity=identity,
-                       attempt=(lambda a: dict(number=a.number, owner=a.owner))(_attempt_slots(attempt)), games=games,
-                       caps=sum(game.status == 'CAPPED' for game in played), clusters=[first, first + len(rows)],
-                       max_requests=cap, batches=list(reg['batches']), anchor_refusals=refusals,
-                       world=_expected_world(expected), candidate=candidate.snapshot, opponent=rival.snapshot,
-                       unscored=True, wall_seconds=time.perf_counter() - start)
-    except Exception as error:
-        fail_attempt(attempt, error)
-        raise
-    finish_attempt(attempt, receipt)
-    return _smoke_receipt(match_dir, identity, cells=cells, first_cluster=first, cap=cap, expected=expected_receipt)
+    with _MatchLock(match_dir):   # held for the life of the smoke attempt
+        if (got := _smoke_receipt(match_dir, identity, cells=cells, first_cluster=first, cap=cap,
+                                  expected=expected_receipt)) is not None:
+            return got
+        attempt = open_attempt(match_dir, identity, owner=owner, pod_uid=pod_uid)
+        try:
+            import jax
+            if len(jax.devices()) != 1 or jax.devices()[0].platform != 'gpu':
+                raise ValueError('the smoke requires one GPU')
+            world = _declared_prepare(config, expected, declaration)
+            cache = _TableCache(_compile_declared_tables)
+            candidate = _declared_actor(candidate_side, world, cache, role='candidate')
+            rival = (_max_damage_side(world) if opponent_side is None
+                     else _declared_actor(opponent_side, world, cache, role='anchor'))
+            execute = _declared_batch(world, candidate, rival, max_requests=cap)
+            arrays, gender_policy = _declared_decode(rows, metadata=world.metadata, show=world.show)
+            outcomes = _play(cells, arrays, gender_policy, execute, candidate.params, rival.params, batch,
+                             progress=progress)
+            games = [dict(cluster=first + c.offset, seat=c.seat, status='CAPPED' if t.capped else 'COMPLETE',
+                          winner=t.winner, seed=t.seed, requests=t.requests) for c, t in zip(cells, outcomes)]
+            played = _checked_games(games, cells, first, cap)
+            receipt = dict(schema=_SMOKE_RECEIPT_SCHEMA, identity=identity,
+                           attempt=(lambda a: dict(number=a.number, owner=a.owner))(_attempt_slots(attempt)), games=games,
+                           caps=sum(game.status == 'CAPPED' for game in played), clusters=[first, first + len(rows)],
+                           max_requests=cap, batches=list(reg['batches']), anchor_refusals=refusals,
+                           world=_expected_world(expected), candidate=candidate.snapshot, opponent=rival.snapshot,
+                           unscored=True, wall_seconds=time.perf_counter() - start)
+        except Exception as error:
+            fail_attempt(attempt, error)
+            raise
+        finish_attempt(attempt, receipt)
+        return _smoke_receipt(match_dir, identity, cells=cells, first_cluster=first, cap=cap, expected=expected_receipt)
 
 
 def main(argv=None):

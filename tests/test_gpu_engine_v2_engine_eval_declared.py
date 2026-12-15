@@ -1121,6 +1121,7 @@ class InspectionTests(_Counted):
 
     def test_a_match_lock_that_cannot_be_opened_is_unavailable(self):
         self.released()
+        (self.match / '.resume.lock').unlink()   # the evaluation's own lock file, replaced by a link to nothing
         (self.match / '.resume.lock').symlink_to(self.match / 'nowhere')
         self.unavailable('lock cannot be opened')
 
@@ -1268,6 +1269,173 @@ class InspectionTests(_Counted):
                                                            evidence_sha256=hashlib.sha256(text.encode()).hexdigest()))
         self.inspected('contradicted')
 
+    # ---- record structure and kinds: damaged evidence holds, well-formed disagreement contradicts ----
+
+    def test_a_start_identity_not_of_a_match_identitys_structure_is_unavailable(self):
+        def nested(identity):
+            return dict(identity, expectations={})
+
+        for label, change in (('an empty identity', lambda identity: {}),
+                              ('a nested expectations block of another shape', nested),
+                              ('a batch size of another type', lambda identity: dict(identity, batch_size='4')),
+                              ('a digest field that is not a digest', lambda identity: dict(identity,
+                                                                                            config_sha256='x'))):
+            with self.subTest(label=label):
+                self.setUp()
+                path = self.released() / 'start.json'
+                start = json.loads(path.read_bytes())
+                self.replace(path, dict(start, identity=change(start['identity'])))
+                self.unavailable("identity is not of a match identity's structure")
+                entry, match = self.entry()   # the writing path refuses it without quarantining
+                with self.assertRaises(runner.DeclaredEvaluationError):
+                    runner.scored_attempt(self.match, entry.identity, admitted_sha256=match.sha256,
+                                          **entry.expected_match(match))
+                self.assertFalse((self.match / runner._QUARANTINE).exists())
+
+    def test_a_start_time_that_is_not_a_finite_number_is_unavailable(self):
+        for value in ('x', True, None):
+            with self.subTest(value=value):
+                self.setUp()
+                path = self.released() / 'start.json'
+                self.replace(path, dict(json.loads(path.read_bytes()), started_unix=value))
+                self.unavailable('start record is malformed')
+
+    def test_a_folder_named_like_a_record_is_unavailable(self):
+        for name in ('failure.json', runner._TERMINAL, 'admission.json', 'rank-exit.json', 'deadline.json',
+                     runner._EVIDENCE_FILE, 'receipt.json'):
+            with self.subTest(name=name):
+                self.setUp()
+                path = self.released() / name
+                if path.exists():
+                    path.unlink()
+                path.mkdir()   # beside an otherwise valid released attempt
+                self.unavailable('is not a regular file')
+        with self.subTest(name='quarantine.json'):
+            self.setUp()
+            self.released()
+            (self.match / runner._QUARANTINE).mkdir()
+            self.unavailable('is not a regular file')
+
+    def test_two_regular_staged_outcomes_stay_contradicted(self):
+        path = self.released()
+        runner._write_once(path / 'failure.json', dict(late=True))
+        self.inspected('contradicted')
+
+    def interrupted_with(self, record):
+        """An attempt interrupted on _pod(), its retained record then replaced by ``record`` with its digest bound in
+        the decision (so only the record's own content is judged)."""
+        attempt = self.opened()
+        runner.classify_interruption(self.match, 1, _pod())
+        text = json.dumps(record)
+        self.replace(attempt.path / runner._EVIDENCE_FILE, text)
+        decision = json.loads((attempt.path / runner._TERMINAL).read_bytes())
+        self.replace(attempt.path / runner._TERMINAL, dict(decision, evidence_sha256=hashlib.sha256(
+            text.encode()).hexdigest()))
+        return attempt
+
+    def test_a_pod_record_with_a_missing_or_mistyped_required_field_is_unavailable(self):
+        def without_phase(pod):
+            del pod['status']['phase']
+            return pod
+
+        def edit(path, value):
+            def change(pod):
+                node = pod
+                for key in path[:-1]:
+                    node = node[key]
+                node[path[-1]] = value
+                return pod
+            return change
+
+        for label, change in (('no phase', without_phase),
+                              ('a UID that is not one', edit(('metadata', 'uid'), 'not-a-uid')),
+                              ('conditions that are not a list', edit(('status', 'conditions'), {})),
+                              ('a disruption reason that is not a str',
+                               lambda pod: (pod['status']['conditions'][0].update(reason=7), pod)[1]),
+                              ('a bool exit code', lambda pod: (pod['status']['containerStatuses'][0]['state'][
+                                  'terminated'].update(exitCode=True), pod)[1]),
+                              ('a state that is not an object',
+                               lambda pod: (pod['status']['containerStatuses'][0].update(state=[]), pod)[1])):
+            with self.subTest(label=label):
+                self.setUp()
+                self.interrupted_with(change(_pod()))
+                self.unavailable('not a pod record')
+
+    def test_a_well_formed_pod_record_of_another_phase_stays_contradicted(self):
+        self.interrupted_with(_pod(phase='Running'))
+        self.inspected('contradicted')
+
+    def test_a_receipt_with_malformed_nested_evidence_is_unavailable(self):
+        for label, change in (('candidate null', dict(candidate=None)), ('an attempt that is not an object',
+                                                                         dict(attempt=[1, 'job-1'])),
+                              ('clusters of another shape', dict(clusters=[100])),
+                              ('a wall time that is not a number', dict(wall_seconds='x'))):
+            with self.subTest(label=label):
+                self.setUp()
+                path = self.released()
+                text = json.dumps(dict(json.loads((path / 'receipt.json').read_bytes()), **change))
+                self.replace(path / 'receipt.json', text)
+                decision = json.loads((path / runner._TERMINAL).read_bytes())
+                self.replace(path / runner._TERMINAL, dict(decision, staged_sha256=hashlib.sha256(
+                    text.encode()).hexdigest()))
+                self.unavailable('receipt is not of the shape')
+
+    def test_wall_seconds_is_not_compared(self):
+        path = self.released()
+        text = json.dumps(dict(json.loads((path / 'receipt.json').read_bytes()), wall_seconds=12345.0))
+        self.replace(path / 'receipt.json', text)
+        decision = json.loads((path / runner._TERMINAL).read_bytes())
+        self.replace(path / runner._TERMINAL, dict(decision, staged_sha256=hashlib.sha256(text.encode()).hexdigest()))
+        self.assertEqual(self.inspected('released').receipt['wall_seconds'], 12345.0)
+
+    def test_an_exit_record_gone_during_its_read_is_unavailable(self):
+        from pokezero import v2_gate_refusal
+        self.released()
+        with mock.patch.object(v2_gate_refusal, 'read_exit_record', return_value=None):
+            self.unavailable('disappeared while it was read')
+
+    def test_a_folder_the_fingerprint_cannot_list_is_unavailable(self):
+        self.released()
+        real = os.scandir
+
+        def scandir(path='.'):
+            if Path(path) == self.attempt_path():
+                raise PermissionError(13, 'Permission denied')
+            return real(path)
+
+        with mock.patch.object(os, 'scandir', scandir):
+            self.unavailable('cannot be read')
+
+    def test_a_deadline_sidecar_is_diagnostic_only(self):
+        path = self.released()
+        runner._write_once(path / 'deadline.json', dict(expired=True, anything='else'))
+        self.inspected('released')   # rank-exit.json is authoritative; the sidecar changes no status
+
+    # ---- the match lock (held for the life of an attempt) ----
+
+    def test_an_evaluation_waits_for_the_match_lock_and_refuses_when_it_stays_held(self):
+        from gpu_engine import v2_distributed
+        self.hold_lock()
+        with mock.patch.object(v2_distributed, 'OUTPUT_LOCK_WAIT', 0.2):
+            with self.assertRaises(v2_distributed.OutputLockRefused):
+                self.evaluate()
+        self.assertEqual(sorted(p.name for p in self.match.iterdir()), ['.resume.lock'])   # no attempt opened
+
+    def test_an_interruption_is_classified_only_while_the_lock_is_free(self):
+        from gpu_engine import v2_distributed
+        attempt = self.opened()
+        self.hold_lock()
+        with self.assertRaises(v2_distributed.OutputLockRefused):
+            runner.classify_interruption(self.match, 1, _pod())
+        self.assertFalse((attempt.path / runner._TERMINAL).exists())
+
+    def test_an_evaluation_releases_the_match_lock_when_it_ends(self):
+        import fcntl
+        self.evaluate()
+        fd = os.open(self.match / '.resume.lock', os.O_RDWR)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)   # free again: no error
+
     def test_inspection_applies_the_law_prior_guard(self):
         with mock.patch.object(runner, '_refuse_law_prior_override',
                                side_effect=runner.DeclaredEvaluationError('a law prior override is held')):
@@ -1324,8 +1492,8 @@ class InspectionTests(_Counted):
             self.evaluate()
             receipt = self.attempt_path() / 'receipt.json'
             receipt.unlink()
-            receipt.mkdir()   # the staged receipt is now unreadable
-            with self.assertRaisesRegex(runner.EvidenceUnavailable, 'cannot be read'):
+            receipt.mkdir()   # the staged receipt is now a folder: not a regular file
+            with self.assertRaisesRegex(runner.EvidenceUnavailable, 'not a regular file'):
                 self.inspect()
 
     def test_a_folder_that_changes_while_it_is_read_is_unavailable(self):
@@ -1424,7 +1592,7 @@ class CachedReceiptTests(_Counted):
         first = self.evaluate()
         self.release()
         self.assertEqual(self.evaluate(owner='job-2'), first)
-        self.assertEqual(sorted(p.name for p in self.match.iterdir()), ['attempt-0001'])
+        self.assertEqual(sorted(p.name for p in self.match.iterdir()), ['.resume.lock', 'attempt-0001'])
 
     def test_a_complete_attempt_is_not_released_without_its_evidence(self):
         for label, prepare, message in (
@@ -1487,7 +1655,7 @@ class CachedReceiptTests(_Counted):
         record['identity']['batch_size'] = True
         start.chmod(0o644)
         start.write_text(json.dumps(record))
-        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'different evaluator or milestone'):
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, "identity is not of a match identity's structure"):
             self.evaluate(owner='job-2', batch_size=1)
 
     def test_the_fresh_path_checks_its_receipt_against_the_expected_match(self):
@@ -2081,6 +2249,26 @@ class AttemptTests(unittest.TestCase):
         attempt = self.match / 'attempt-0001'
         self.assertEqual(v2_gate_refusal.read_exit_record(attempt)['codes'], {'0': 0})
         self.assertFalse((attempt / 'deadline.json').exists())
+
+    def test_the_final_wait_on_the_leader_is_bounded_whatever_the_group_enumeration_shows(self):
+        import signal
+        script = 'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(120)'
+        with mock.patch.object(runner, '_group_members', return_value=[]):   # an enumeration that sees nothing
+            code, elapsed = self.supervised(script, deadline=1.0, grace=1.0)
+        self.assertEqual(code, -signal.SIGKILL)   # the leader was still ended, by its own bounded wait
+        self.assertLess(elapsed, 30)
+
+    def test_a_process_whose_record_cannot_be_read_is_counted_as_live(self):
+        real = Path.read_text
+        me = os.getpid()
+
+        def read_text(path, *args, **kwargs):
+            if path == Path(f'/proc/{me}/stat'):
+                raise PermissionError(13, 'Permission denied')
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(Path, 'read_text', read_text):
+            self.assertIn(me, runner._group_members(os.getpgid(0) + 10 ** 9))   # counted whatever its group
 
     def test_a_deadline_must_be_positive_bounded_seconds(self):
         for deadline, grace in ((0, 1.0), (-1, 1.0), (True, 1.0), (1.0, 0), (1.0, 10 ** 6)):
