@@ -20,7 +20,8 @@ class MaterializationFacts(transport.EndToEndMaterialize):
     def check_search_range(self, public, start, inputs):
         public.context.battle_id = 'materialization-facts'
         con = pc.ProtocolConstructor(catalog=inputs.catalog, functions=SimpleNamespace(catalog=inputs.catalog),
-            source=SimpleNamespace(binding_sha256=inputs.root.source_binding_sha256, original=None),
+            # the bound world source: each world's own-PP carry reads its always-Pressure species (the fixture's own source)
+            source=SimpleNamespace(binding_sha256=inputs.root.source_binding_sha256, original=inputs.source.original),
             metadata=inputs.metadata, owning_config=None, rung='DN2W32', count=32, seed=17)
         prepared = pc.PreparedRoot(public, inputs.root, inputs.lines, (True, False), 32, 17)
         physical = protocol.map_spec.return_value.state

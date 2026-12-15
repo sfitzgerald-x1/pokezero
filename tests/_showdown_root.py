@@ -19,12 +19,71 @@ the test did not run, which the silent-skip behaviour this module replaces did n
 
 from __future__ import annotations
 
+import contextlib
+import os
 from pathlib import Path
+import tempfile
+from typing import Iterator
 import unittest
 
 from pokezero.local_showdown import default_showdown_root
 
-__all__ = ["showdown_root", "showdown_root_str", "has_showdown", "requires_showdown"]
+ENGINE_SHOWDOWN_ROOT_ENV = "POKEZERO_ENGINE_SHOWDOWN_ROOT"
+APRIL_SHOWDOWN_REVISION = "f76228a1354b5d0f307ca2d16101294ad3a2308b"
+DECEMBER_SHOWDOWN_REVISION = "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7"
+
+__all__ = [
+    "APRIL_SHOWDOWN_REVISION",
+    "DECEMBER_SHOWDOWN_REVISION",
+    "ENGINE_SHOWDOWN_ROOT_ENV",
+    "engine_showdown_root",
+    "engine_showdown_root_str",
+    "revision_showdown_root",
+    "showdown_root",
+    "showdown_root_str",
+    "has_showdown",
+    "requires_showdown",
+]
+
+
+@contextlib.contextmanager
+def revision_showdown_root(revision: str = APRIL_SHOWDOWN_REVISION) -> Iterator[Path]:
+    """A runtime temporary Showdown root whose ``.git/HEAD`` names ``revision``.
+
+    For tests that construct ``LocalShowdownEnv`` or run a controlled Foul Play game
+    without a real Showdown checkout. Never writes into any committed fixture tree.
+    """
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        git_dir = root / ".git"
+        git_dir.mkdir()
+        (git_dir / "HEAD").write_text(f"{revision}\n", encoding="utf-8")
+        yield root
+
+
+def engine_showdown_root() -> Path:
+    """Built December (24c80eef) Showdown checkout for engine-mechanics-vs-target tests.
+
+    Fails closed (never skips) when ``POKEZERO_ENGINE_SHOWDOWN_ROOT`` is unset or does not
+    point to a built Showdown checkout.
+    """
+    raw = os.environ.get(ENGINE_SHOWDOWN_ROOT_ENV, "").strip()
+    if not raw:
+        raise RuntimeError(
+            f"{ENGINE_SHOWDOWN_ROOT_ENV} must be set to a built December (24c80eef) Showdown checkout"
+        )
+    root = Path(raw).expanduser().resolve()
+    if not (root / "data").is_dir() or not (root / "dist" / "sim" / "dex.js").is_file():
+        raise RuntimeError(
+            f"{ENGINE_SHOWDOWN_ROOT_ENV}={root} is not a built Showdown checkout "
+            "(missing data/ or dist/sim/dex.js)"
+        )
+    return root
+
+
+def engine_showdown_root_str() -> str:
+    """:func:`engine_showdown_root` as ``str``."""
+    return str(engine_showdown_root())
 
 
 def showdown_root() -> Path:

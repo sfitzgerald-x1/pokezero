@@ -7,6 +7,7 @@ from gpu_engine import engine_no_damage_callbacks as nd,engine_kernel_frame_risk
 from gpu_engine import absorption,variable_moves,public_wire,v4_encoder
 import test_gpu_engine_no_damage_owning as fixture
 import gpu_engine_shared_public_jits as shared
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 class NoDamageGuards(unittest.TestCase):
  @classmethod
@@ -18,14 +19,14 @@ class NoDamageGuards(unittest.TestCase):
   from pokezero.randbat import Gen3RandbatSource,Gen3RandbatSpeciesUniverse,Gen3RandbatVariant,RandbatSourceMetadata
   from gpu_engine import public_belief,engine_public_events as events,engine_request_source as request,engine_own_facts as own
   from gpu_engine import engine_direct_hit_controls as hit,engine_leftovers_callbacks as leftovers,engine_retained_encoder_driver as driver
-  from _showdown_root import showdown_root
-  f=cls.f;original=load_showdown_dex_cached(showdown_root());moves=dict(f.dex.moves)
+  from _showdown_root import engine_showdown_root
+  f=cls.f;original=load_showdown_dex_cached(engine_showdown_root());moves=dict(f.dex.moves)
   moves.update({name:original.move_info(name)for name in ('hiddenpower','hiddenpowerice')})
   dex=ShowdownDex(moves,f.dex.species,f.dex.type_chart)
   variants={name:Gen3RandbatSpeciesUniverse(name,80,tuple(Gen3RandbatVariant(name+str(i),'authored',name,'authored',80,
       ('Hidden Power Ice','Hydro Pump','Flamethrower','Thunderbolt'),abi,'Leftovers')for i,abi in enumerate(('Pressure','Water Absorb','Volt Absorb','Flash Fire'))))for name in f.metadata['vocabulary']['species'][1:]}
   src=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-hidden-power-no-damage'),variants)
-  cat=v4_encoder.compile_encoder(public_belief.compile_source(src),dex,f.catalog.vocabulary,checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__)
+  cat=v4_encoder.compile_encoder(public_belief.compile_source(src),dex,f.catalog.vocabulary,checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   producer=events.compile_catalog(f.metadata,f.table,public_moves=cat.moves,dex=dex,exposure=events.HealthExposure(events.SHOWDOWN,'gen3randombattle',True,False))
   rules=request._checked(f.req)['rules'];req=request.compile_request_source(f.metadata,vocabulary=cat.vocabulary,dex=dex,checkpoint_sha256='a'*64,rules=rules,lifecycle_catalog=producer)
   facts=own.compile_own_facts(req,cat);helper=hit.compile_direct_hit_controls(engine_catalog=producer)

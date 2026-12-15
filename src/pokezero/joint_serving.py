@@ -138,7 +138,9 @@ class JointSession:
             if self._k1 is None:
                 self._k1 = k1_prior(self.source)
             law_rows = HostFold(source=self.source, dex=dex, prior=self._k1, owner=view.self_slot, law=law,
-                                format_id=context.format_id).state(lines)['rows']
+                                format_id=context.format_id,
+                                simulator_revision=context.public_materialization_state.belief_engine.simulator_revision,
+                                ).state(lines)['rows']
         evidence = self._evidence(context,view,posts,stage1_posts=stage1_posts,law_rows=law_rows)
         fixed = self._generation_slots(lines,view.opponent_slot)
         game = set_posterior.game_lines_sha256(lines)

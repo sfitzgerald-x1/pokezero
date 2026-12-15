@@ -19,6 +19,7 @@ from pokezero import v5_evaluation as evaluation, v5_evaluation_capture as captu
 from gpu_engine import v5_collection_data as original
 from gpu_engine import v5_evaluation_capture as producer
 import test_v5_contract as fixture
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @contextmanager
@@ -234,7 +235,7 @@ class OriginalEvaluationCaptureTests(unittest.TestCase):
             selected=decision(checked.selectors[0]);address=selected.row.observation.address
             history=NS(stream_id=100,owner=0,own_constructor=(),frames=(HistoryFrame(9),));start=Start({'p1':'x','p2':'y'})
             root_source=NS(address=address,owner_lines_sha256='d'*64,
-                context=NS(public_materialization_state=NS(belief_engine=NS(set_source=object()))))
+                context=NS(public_materialization_state=NS(belief_engine=NS(set_source=object(),simulator_revision=ENGINE_MECHANICS_REVISION))))
             calls=[];chances=[]
             def materialize(actual,initial,**kwargs):
                 body=dict(scope='HYPOTHETICAL_PUBLIC_WORLD_NOT_ORDINARY_SESSION',root='d'*64,engine=[3]*8,sampled_teams=start.player_teams,seed=kwargs['seed'])

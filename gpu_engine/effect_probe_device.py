@@ -351,8 +351,9 @@ def compile_b2(set_lists, showdown_root):
             if v.item:labels |= {'item:' + normalize_id(v.item), 'belief:possible_item:' + normalize_id(v.item)}
     # The champion's masks, self_moves declared off: the probe compares the public carry, never an override's encode.
     if os.environ.get('OBS_SELF_MOVES', ''):raise ValueError('the device probe runs with self_moves declared off: unset OBS_SELF_MOVES')
+    from .mechanics_pin import ENGINE_MECHANICS_REVISION
     catalog = v4_encoder.compile_encoder(public_belief.compile_source(source), dex, CategoryVocabulary(tuple(sorted(labels))),
-        checkpoint_sha256=CHAMPION_CONTRACT['checkpoint_sha256'], feature_masks=dict(CHAMPION_CONTRACT['feature_masks'], self_moves=False))
+        simulator_revision=ENGINE_MECHANICS_REVISION,checkpoint_sha256=CHAMPION_CONTRACT['checkpoint_sha256'], feature_masks=dict(CHAMPION_CONTRACT['feature_masks'], self_moves=False))
     return catalog
 
 

@@ -16,6 +16,7 @@ from pokezero import v5_contract
 from pokezero.determinization import _fixture_from_variant_payload
 from pokezero.gen3_damage import gen3_stat,gen3_hp_stat
 import test_gpu_engine_device_public_teacher as fixture
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 class WorldsTests(unittest.TestCase):
@@ -33,7 +34,7 @@ class WorldsTests(unittest.TestCase):
         labels|={'belief:possible_'+kind+':'+name for kind,names in (('ability',('insomnia','pressure')),('item',('oranberry','leftovers'))) for name in names}
         labels|={'move:'+n for n in moves}
         masks=dict(exact_state=True,feature_pack_last_move=True,investment_belief_narrowing=False,item_belief_narrowing=False,stats_block=True,tier2_investment=True,tier2_residuals=True,transition_token_budget=0)
-        cls.catalog=v4_encoder.compile_encoder(public_belief.compile_source(cls.source.original),dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=masks)
+        cls.catalog=v4_encoder.compile_encoder(public_belief.compile_source(cls.source.original),dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=masks, simulator_revision=ENGINE_MECHANICS_REVISION)
 
     def request(self,owner=0):
         party=[]

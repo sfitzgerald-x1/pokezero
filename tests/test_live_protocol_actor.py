@@ -14,6 +14,7 @@ from pokezero.live_protocol_actor import (ActorContract, JaxBackend, LiveProtoco
     _request_targets, _vocab_sha)
 from pokezero.policy import PolicyDecision
 from pokezero.showdown import _legal_action_mask
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 def request(owner='p1', *, wait=False, forced=False, active_index=1):
@@ -527,16 +528,18 @@ class RawTransformerBindingTests(unittest.TestCase):
 
 class ProductionPythonTests(unittest.TestCase):
     def test_real_incremental_python_both_owners_own_request_interleaving(self):
+        from _showdown_root import APRIL_SHOWDOWN_REVISION, revision_showdown_root
         from test_saved_player_projection import ProductionHistoryTests, leads, request as own_request
         f=ProductionHistoryTests(); f.setUp(); self.addCleanup(f.doCleanups)
         f.source.metadata=SimpleNamespace(source_hash='b'*16)
+        config=replace(f.config,showdown_root=self.enterContext(revision_showdown_root(APRIL_SHOWDOWN_REVISION)))
         for owner in ('p1','p2'):
             contract=replace(ActorContract.champion(),belief_set_source_hash='b'*16,
-                category_vocab_sha256=_vocab_sha(f.config.category_vocab),
-                categorical_vocab_size=f.config.category_vocab.size)
+                category_vocab_sha256=_vocab_sha(config.category_vocab),
+                categorical_vocab_size=config.category_vocab.size)
             backends=[]; observations=[]
             def backend(c,**kw):
-                b=PythonBackend(c,config=f.config,**kw); backends.append(b); return b
+                b=PythonBackend(c,config=config,**kw); backends.append(b); return b
             def select(obs,*,rng):observations.append(obs); return PolicyDecision(0,'authored')
             actor=LiveProtocolActor(contract,backend_factory=backend,
                 policy_factory=lambda c:RawPolicy(c,select,lambda:None))
@@ -558,14 +561,16 @@ class ProductionPythonTests(unittest.TestCase):
             self.assertEqual(actor.close_game()['status'],'ABORTED_UNQUALIFIED')
 
     def test_real_python_refuses_within_chunk_terminal_before_mutating_history(self):
+        from _showdown_root import APRIL_SHOWDOWN_REVISION, revision_showdown_root
         from test_saved_player_projection import ProductionHistoryTests, leads, request as own_request
         f=ProductionHistoryTests(); f.setUp(); self.addCleanup(f.doCleanups)
         f.source.metadata=SimpleNamespace(source_hash='b'*16)
+        config=replace(f.config,showdown_root=self.enterContext(revision_showdown_root(APRIL_SHOWDOWN_REVISION)))
         contract=replace(ActorContract.champion(),belief_set_source_hash='b'*16,
-            category_vocab_sha256=_vocab_sha(f.config.category_vocab),
-            categorical_vocab_size=f.config.category_vocab.size)
+            category_vocab_sha256=_vocab_sha(config.category_vocab),
+            categorical_vocab_size=config.category_vocab.size)
         for tail in (('|turn|2',),(own_request('p1'),)):
-            backend=PythonBackend(contract,config=f.config,battle_id='terminal',owner='p1',stream_id=1)
+            backend=PythonBackend(contract,config=config,battle_id='terminal',owner='p1',stream_id=1)
             actor=LiveProtocolActor(contract,backend_factory=lambda c,**kw:backend,
                 policy_factory=lambda c:RawPolicy(c,lambda o,**kw:PolicyDecision(0,'fake'),lambda:None))
             actor.begin_game(battle_id='terminal',owner='p1',seed=42,stream_id=1)
@@ -584,7 +589,7 @@ class ProductionJaxTests(unittest.TestCase):
         from test_gpu_engine_v4_encoder import V4EncoderTests
         V4EncoderTests.setUpClass(); f=V4EncoderTests()
         contract=ActorContract('a'*64,_vocab_sha(f.catalog.vocabulary),f.catalog.source.source_hash,
-            'd'*64,tuple((k,f.masks[k]) for k in MASK_NAMES),'e'*40,
+            'd'*64,tuple((k,f.masks[k]) for k in MASK_NAMES),ENGINE_MECHANICS_REVISION,  # the fixture catalog's world
             categorical_vocab_size=f.catalog.vocabulary.size)
         own,foe=(line.split('|')[2] for line in f.public.prefix)
         if own.startswith('p2'):own,foe=foe,own
@@ -637,7 +642,7 @@ class ProductionJaxTests(unittest.TestCase):
         from test_gpu_engine_v4_encoder import V4EncoderTests
         V4EncoderTests.setUpClass(); f=V4EncoderTests()
         contract=ActorContract('a'*64,_vocab_sha(f.catalog.vocabulary),f.catalog.source.source_hash,
-            'd'*64,tuple((k,f.masks[k]) for k in MASK_NAMES),'e'*40,
+            'd'*64,tuple((k,f.masks[k]) for k in MASK_NAMES),ENGINE_MECHANICS_REVISION,  # the fixture catalog's world
             categorical_vocab_size=f.catalog.vocabulary.size)
         with (patch('subprocess.Popen',side_effect=AssertionError('no simulator')),
               patch('subprocess.run',side_effect=AssertionError('no runtime')),

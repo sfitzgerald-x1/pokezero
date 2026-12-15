@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import unittest
 
+from _showdown_root import engine_showdown_root_str
 NODE=os.environ.get("NODE") or shutil.which("node")
 SHOWDOWN=os.environ.get("POKEZERO_SHOWDOWN_ROOT")
 
@@ -109,10 +110,10 @@ class CriticalTests(unittest.TestCase):
         bare=self.c.from_metadata({"vocabulary":{"moves":["_none","return"],"abilities":["_none"]}})
         self.assertEqual(bare.stick.tolist(),[False]);self.assertEqual(bare.farfetchd.tolist(),[False])
 
-    @unittest.skipUnless(NODE and SHOWDOWN,"requires pinned Showdown and Node")
+    @unittest.skipUnless(NODE,"requires Node")
     def test_pinned_catalog_chance_and_armor_veto(self):
         p=subprocess.run([NODE,str(Path(__file__).with_name("gpu_critical_oracle.cjs")),
-            str(Path(SHOWDOWN).resolve())],capture_output=True,text=True)
+            engine_showdown_root_str()],capture_output=True,text=True)
         self.assertEqual(p.returncode,0,p.stderr)
         result=json.loads(p.stdout)
         self.assertEqual(result["high_ids"],sorted(self.c.HIGH_CRIT))

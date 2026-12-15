@@ -1,5 +1,5 @@
 """Prospective literal kernel component roots, never games/Native/models/replay."""
-from _showdown_root import showdown_root_str
+from _showdown_root import engine_showdown_root_str
 import ast
 from copy import deepcopy
 from dataclasses import replace
@@ -16,6 +16,7 @@ from pokezero.category_vocab import CategoryVocabulary
 from pokezero.dex import ShowdownDex
 import test_gpu_engine_pressure_entry_owning as fixtures
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 class RecoilOwningEventTests(unittest.TestCase):
  @classmethod
@@ -29,7 +30,7 @@ class RecoilOwningEventTests(unittest.TestCase):
   old=cls.f.catalog;info=replace(old.dex.moves['bodyslam'],id='doubleedge',name='Double-Edge',type='Normal',base_power=120,recoil=True,effect_chance=0,effect_label='',status=None,target='normal')
   dex=ShowdownDex(dict(old.dex.moves,doubleedge=info),old.dex.species,old.dex.type_chart)
   vocab=CategoryVocabulary(tuple(sorted(set(old.vocabulary.tokens)|{'move:doubleedge','move_effect:recoil'})))
-  cls.catalog=v4.compile_encoder(old.source,dex,vocab,checkpoint_sha256='a'*64,feature_masks=fixtures.encoder_fixture.V4EncoderTests.masks)
+  cls.catalog=v4.compile_encoder(old.source,dex,vocab,checkpoint_sha256='a'*64,feature_masks=fixtures.encoder_fixture.V4EncoderTests.masks, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.table=tr.tables_from_metadata(cls.metadata)
   cls.producer=events.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.catalog.dex,exposure=fixtures.engine_fixture.EnginePublicEventsTests.exposure)
   projector=base.compile_projector(cls.producer,expected_binding=cls.producer.binding,expected_engine_binding=np.array(cls.producer.engine_binding,np.uint32))
@@ -175,14 +176,16 @@ class RecoilOwningEventTests(unittest.TestCase):
   node=shutil.which('node')
   if node is None:self.skipTest('node unavailable')
   script=r"""
-const path=require('node:path');const root=process.argv[1];
-const {Dex}=require(path.join(root,'dist/sim/dex.js'));const {Scripts}=require(path.join(root,'dist/data/mods/gen3/scripts.js'));const {Battle}=require(path.join(root,'dist/sim/battle.js'));
+const path=require('node:path'),crypto=require('node:crypto');const root=process.argv[1];
+const {Dex}=require(path.join(root,'dist/sim/dex.js'));const {Battle}=require(path.join(root,'dist/sim/battle.js'));
 const dex=Dex.mod('gen3'),move=dex.moves.get('doubleedge');const damage=[1,2,3,4,104];
-const values=damage.map(x=>Scripts.actions.calcRecoilDamage.call({battle:{clampIntRange:(x,min)=>Math.max(x,min)}},x,move));
+const fn=dex.data.Scripts.actions.applyRecoilDamage;
+const apply_sha=crypto.createHash('sha256').update(fn.toString()).digest('hex');
+const values=damage.map(x=>fn.call({battle:{clampIntRange:(x,min)=>Math.max(x,min),damage:(n)=>n},dex},x,move,{hp:267}));
 const lines=[];const actor={hp:267,isActive:true,toString:()=> 'p1a: Snorlax',getHealth:'233/267',damage(x){this.hp-=x;return x;}};
 const foe={toString:()=> 'p2a: Donphan'},battle={gen:3,dex,clampIntRange:(x,min)=>Math.max(x,min),runEvent:(id,t,s,e,n)=>n,add:(...xs)=>lines.push(xs.map(String).join('|'))};
 Battle.prototype.spreadDamage.call(battle,[34],[actor],foe,'recoil');
-process.stdout.write(JSON.stringify({recoil:move.recoil,values,lines,rockhead:dex.abilities.get('rockhead').onDamage.call({activeMove:move},34,actor,foe,{id:'recoil'})}));
+process.stdout.write(JSON.stringify({recoil:move.recoil,apply_sha,values,lines,rockhead:dex.abilities.get('rockhead').onDamage.call({activeMove:move},34,actor,foe,{id:'recoil'})}));
 """
-  actual=json.loads(subprocess.check_output([node,'-e',script,showdown_root_str()],text=True))
-  self.assertEqual(actual,dict(recoil=[1,3],values=[1,1,1,1,34],lines=['-damage|p1a: Snorlax|233/267|[from] Recoil|[of] p2a: Donphan'],rockhead=None))
+  actual=json.loads(subprocess.check_output([node,'-e',script,engine_showdown_root_str()],text=True))
+  self.assertEqual(actual,dict(recoil=[1,3],apply_sha=recoil.KO_SOURCE['applyRecoilDamage'],values=[1,1,1,1,34],lines=['-damage|p1a: Snorlax|233/267|[from] Recoil|[of] p2a: Donphan'],rockhead=None))

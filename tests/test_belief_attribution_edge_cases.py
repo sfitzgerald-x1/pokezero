@@ -399,7 +399,7 @@ class SwitchOffIsByteIdenticalTest(unittest.TestCase):
             configured_showdown_slot="p1",
             format_id="gen3randombattle",
             set_source=_SOURCE,
-            belief_engine=engine,
+            belief_engine=engine, simulator_revision=None,
         )
         return observation_from_player_state(
             state,

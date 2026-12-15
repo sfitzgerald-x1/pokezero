@@ -18,9 +18,10 @@ from gpu_engine import engine_request_order as order, engine_public_events as ev
 from gpu_engine import private_actions, public_moves, source_provenance, transition
 from pokezero.category_vocab import CategoryVocabulary
 from pokezero.dex import ShowdownDex
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_private_actions as action_fixture
 import test_gpu_engine_public_belief as public_fixture
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 class Arrival(NamedTuple):
@@ -34,14 +35,13 @@ class Arrival(NamedTuple):
     revealed_species_id: object
 
 
-@unittest.skipUnless(shutil.which('node') and (showdown_root()/'dist/sim/pokemon.js').is_file(),
-                     'requires pinned static Showdown source')
+@unittest.skipUnless(shutil.which('node'), 'requires node')
 class RequestSourceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         action_fixture.PrivateActionTests.setUpClass()
         f=action_fixture.PrivateActionTests(); cls.reference=f
-        cls.root=showdown_root(); cls.node=shutil.which('node')
+        cls.root=engine_showdown_root(); cls.node=shutil.which('node')
         base=Path(s.__file__).parent
         tree=json.loads(subprocess.check_output([cls.node,'-e',
             'console.log(JSON.stringify(require(process.argv[1]).compiledTree(process.argv[2])))',
@@ -74,7 +74,7 @@ class RequestSourceTests(unittest.TestCase):
         cls.metadata['type_chart']=[[1]*17 for _ in range(17)]
         cls.table=transition.tables_from_metadata(cls.metadata)
         public_fixture.PublicBeliefTests.setUpClass()
-        public_catalog=public_moves.compile_moves(public_fixture.PublicBeliefTests.host,cls.dex,cls.vocab)
+        public_catalog=public_moves.compile_moves(public_fixture.PublicBeliefTests.host,cls.dex,cls.vocab, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.lifecycle_catalog=events.compile_catalog(cls.metadata,cls.table,public_moves=public_catalog,
             dex=cls.dex,exposure=events.HealthExposure(s.SHOWDOWN,'gen3randombattle',True,False))
         cls.rules=s.load_source_rules(cls.root,cls.metadata,node=cls.node)
@@ -311,7 +311,7 @@ class RequestSourceTests(unittest.TestCase):
         payload=json.loads(s._rules(self.rules)[2])
         self.assertEqual(payload['source_tree']['descriptor']['compiled_tree'],self.metadata['compiled_tree'])
         self.assertEqual(payload['source_files']['sim/battle.ts'],
-            'b5958545c4539ca60aead0280f5eadad9e098777d38e0d56a50f143e22a5cc6d')
+            '1dce17358654dc2d0448468724666e0d703749d4cedb855412b137e5192afc09')
         bad=deepcopy(self.metadata);bad['compiled_tree']['sha256']='0'*64
         with self.assertRaises(subprocess.CalledProcessError):
             s.load_source_rules(self.root,bad,node=self.node)

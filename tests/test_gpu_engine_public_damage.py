@@ -68,7 +68,7 @@ class PublicDamageTests(unittest.TestCase):
             for name,col in zip(self.d.MON_CORE,self.d.MON_COLUMNS):
                 self.assertAlmostEqual(float(active.numeric[0,side,col]),nums[getattr(self.s,'NUMERIC_'+name)],places=6)
         for observer in (0,1):
-            source=self.s.normalize_for_player(replay,player_id='observer',configured_showdown_slot=f'p{observer+1}')
+            source=self.s.normalize_for_player(replay,player_id='observer',configured_showdown_slot=f'p{observer+1}', simulator_revision=None)
             values=self.s.field_credit_values(source,dex=None)
             patch=self.d.project_credits(state,self.tables,mons,observer_side=observer,expected_vocabulary=self.tables.vocabulary_binding)
             self.assertEqual(patch.admitted.tolist(),[True]);self.assertEqual(int(patch.numeric_columns.sum()),4)

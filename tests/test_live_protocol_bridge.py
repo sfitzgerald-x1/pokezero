@@ -55,10 +55,12 @@ class MemoryBridge:
 
 class OwningBridgeTests(unittest.TestCase):
     def setUp(self):
+        from _showdown_root import APRIL_SHOWDOWN_REVISION, revision_showdown_root
         self.contract=ActorContract.champion()
         self.backends=[]; self.observations=[]; self.trajectories=[]; self.resets=[]
         self.action=0; self.fail_line=None
         self.addCleanup(patch.stopall)
+        self._showdown_root=self.enterContext(revision_showdown_root(APRIL_SHOWDOWN_REVISION))
         patch('subprocess.Popen',side_effect=AssertionError('no external process')).start()
         patch('subprocess.run',side_effect=AssertionError('no external runtime')).start()
         patch('pokezero.foulplay_bridge._resolved_belief_set_source',return_value=None).start()
@@ -75,7 +77,7 @@ class OwningBridgeTests(unittest.TestCase):
         self.fp.return_value=('move 1',PolicyDecision(0,'external-foulplay'))
 
     def config(self, *, owner='p1',kind='python-owning',**updates):
-        values=dict(checkpoint=Path('/authored-champion'),showdown_root=Path('/authored-source'),
+        values=dict(checkpoint=Path('/authored-champion'),showdown_root=self._showdown_root,
             policy_mode='raw',device='cpu',belief_set_source=True,allow_search_fallback=False,
             opponent_crash_retries=0,encoder_kind=kind,pokezero_player=owner,
             seed_start=7,games=2)
@@ -441,7 +443,7 @@ class OwningBridgeTests(unittest.TestCase):
         lines += [own_request('p1',wait=True),'|-message|literal owner update',own_request('p1',move='thunderbolt')]
         events=self.events(config,owner_lines=lines,opponent_lines=[own_request('p2',wait=True)],requested=['p1'])
         with patch('pokezero.live_protocol_bridge.ActorContract.champion',return_value=self.contract):
-            result,_,_=asyncio.run(self.game(config,events,factory=factory,runtime=(None,None,f.config)))
+            result,_,_=asyncio.run(self.game(config,events,factory=factory,runtime=(None,None,replace(f.config,showdown_root=self._showdown_root))))
         self.assertIs(self.trajectories[-1].steps[0].observation,self.observations[-1])
         self.assertEqual(result.encoder_kind,'python-owning')
         self.assertTrue(result.encoder_provenance['actual_owner_terminal_seen'])
@@ -458,8 +460,11 @@ class OwningBridgeTests(unittest.TestCase):
         V4EncoderTests.setUpClass(); f=V4EncoderTests()
         self.contract=ActorContract('a'*64,_vocab_sha(f.catalog.vocabulary),f.catalog.source.source_hash,
             'd'*64,tuple((k,f.masks[k]) for k in MASK_NAMES),
-            'e'*40,categorical_vocab_size=f.catalog.vocabulary.size)
-        config=self.config(kind='jax-owning')
+            f.catalog.moves.device.rules.revision,   # the revision the fixture catalog replays
+            categorical_vocab_size=f.catalog.vocabulary.size)
+        from _showdown_root import revision_showdown_root
+        december_root=self.enterContext(revision_showdown_root(f.catalog.moves.device.rules.revision))
+        config=self.config(kind='jax-owning',showdown_root=december_root)
         def backend(c,env_config,**kw):
             b=JaxBackend(c,catalog=f.catalog,**kw)
             b.delivered_frames=[]

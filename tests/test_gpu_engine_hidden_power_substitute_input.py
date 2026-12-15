@@ -15,17 +15,18 @@ from gpu_engine import engine_retained_encoder_driver as driver,engine_request_s
 from gpu_engine import engine_full_v4_event_device as full,engine_leftovers_callbacks as leftovers
 from gpu_engine import transition as tr,public_belief,v4_encoder as v4,public_wire,state
 from gpu_engine import engine_source_frame_witness as witness
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_no_damage_owning as fixtures
 from gpu_engine import engine_direct_ko_callbacks as ko
 from types import SimpleNamespace
 from gpu_engine import engine_substitute_callbacks as sub
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 BASE='1ea9e1b0f4ebf9b5079107bb2c95151e285ed862'
 class HiddenPowerSubstituteInputTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
   fixtures.NoDamageOwningTests.setUpClass();f=fixtures.NoDamageOwningTests;cls.f=f;cls.metadata=deepcopy(f.metadata)
-  dex=load_showdown_dex_cached(showdown_root());moves=dict(f.dex.moves);cls.names=('hiddenpowerbug','hiddenpowerfire','substitute','sleeptalk')
+  dex=load_showdown_dex_cached(engine_showdown_root());moves=dict(f.dex.moves);cls.names=('hiddenpowerbug','hiddenpowerfire','substitute','sleeptalk')
   for name in cls.names:
    info=dex.move_info(name);moves[name]=info
    if name not in cls.metadata['vocabulary']['moves']:cls.metadata['vocabulary']['moves'].append(name);cls.metadata['moves'].append(None)
@@ -35,7 +36,7 @@ class HiddenPowerSubstituteInputTests(unittest.TestCase):
   for name in cls.metadata['vocabulary']['moves']:
    if not name.startswith('hiddenpower'):continue
    info=dex.move_info(name);moves[name]=info;i=cls.metadata['vocabulary']['moves'].index(name)
-   flags=json.loads(subprocess.check_output(['node','-e',"const d=require(process.argv[1]).Dex.mod('gen3');console.log(JSON.stringify(d.moves.get(process.argv[2]).flags))",str(showdown_root()/'dist/sim/dex.js'),name],text=True))
+   flags=json.loads(subprocess.check_output(['node','-e',"const d=require(process.argv[1]).Dex.mod('gen3');console.log(JSON.stringify(d.moves.get(process.argv[2]).flags))",str(engine_showdown_root()/'dist/sim/dex.js'),name],text=True))
    cls.metadata['moves'][i]=dict(id=name,base_power=info.base_power,type=cls.metadata['vocabulary']['types'].index(info.type.lower()),source_type=info.type,category=info.category,pp=info.pp,accuracy=int(info.accuracy),priority=info.priority,flags=flags)
   # This shared catalog also contains Encore; keep that unused fixture row
   # equal to the original installed move rather than the generic always-hit row.
@@ -47,15 +48,15 @@ class HiddenPowerSubstituteInputTests(unittest.TestCase):
   source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-original-self-heal'),variants)
   labels=set(f.catalog.vocabulary.tokens)|{'move:hiddenpower','belief:possible_move:hiddenpower'}
   for n in cls.names:labels|={'move:'+n,'belief:possible_move:'+n}
-  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__)
+  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   # Keep the authored installed flags equal to the pinned original source.
-  original_flags=json.loads(subprocess.check_output(['node','-e',"const d=require(process.argv[1]).Dex.mod('gen3');console.log(JSON.stringify(JSON.parse(process.argv[2]).map(n=>!!d.moves.get(n).flags.failencore)))",str(showdown_root()/'dist/sim/dex.js'),json.dumps(cls.metadata['vocabulary']['moves'])],text=True))
+  original_flags=json.loads(subprocess.check_output(['node','-e',"const d=require(process.argv[1]).Dex.mod('gen3');console.log(JSON.stringify(JSON.parse(process.argv[2]).map(n=>!!d.moves.get(n).flags.failencore)))",str(engine_showdown_root()/'dist/sim/dex.js'),json.dumps(cls.metadata['vocabulary']['moves'])],text=True))
   for row,flag in zip(cls.metadata['moves'],original_flags):
    if row is not None:row.setdefault('flags',{})['failencore']=flag
   for n in cls.names:
-   flags=json.loads(subprocess.check_output(['node','-e',"const d=require(process.argv[1]).Dex.mod('gen3');console.log(JSON.stringify(d.moves.get(process.argv[2]).flags))",str(showdown_root()/'dist/sim/dex.js'),n],text=True));cls.metadata['moves'][cls.metadata['vocabulary']['moves'].index(n)]['flags']=flags
+   flags=json.loads(subprocess.check_output(['node','-e',"const d=require(process.argv[1]).Dex.mod('gen3');console.log(JSON.stringify(d.moves.get(process.argv[2]).flags))",str(engine_showdown_root()/'dist/sim/dex.js'),n],text=True));cls.metadata['moves'][cls.metadata['vocabulary']['moves'].index(n)]['flags']=flags
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
-  rules=request.load_source_rules(showdown_root(),cls.metadata);cls.rules=rules;req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(req,cls.catalog)
+  rules=request.load_source_rules(engine_showdown_root(),cls.metadata);cls.rules=rules;req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(req,cls.catalog)
   cls.helper=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=rules)
   from gpu_engine import engine_substitute_callbacks as sub
   cls.sub=sub.compile_substitute(engine_catalog=cls.producer,metadata=cls.metadata)
@@ -90,7 +91,7 @@ class HiddenPowerSubstituteInputTests(unittest.TestCase):
 
  def test_original_member_callbacks_aliases_and_exact_operand_controls(self):
   script=r"""const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3'),m=d.moves.get('hiddenpower'),out=[];for(const [hpType,hpPower]of[['Bug',30],['Fire',70]]){let move={type:'Normal',category:'Physical'},mon={hpType,hpPower};m.onModifyType(move,mon);m.onModifyMove(move,mon);out.push({type:move.type,category:move.category,power:m.basePowerCallback.call({debug(){}},mon),aliasID:d.moves.get('hiddenpower'+hpType.toLowerCase()).id})}console.log(JSON.stringify(out));"""
-  self.assertEqual(json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True)),[dict(type='Bug',category='Physical',power=30,aliasID='hiddenpower'),dict(type='Fire',category='Special',power=70,aliasID='hiddenpower')])
+  self.assertEqual(json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True)),[dict(type='Bug',category='Physical',power=30,aliasID='hiddenpower'),dict(type='Fire',category='Special',power=70,aliasID='hiddenpower')])
   s,t,_,p,w=self.literal();self.assertTrue(bool(p.requested.all()));out=cb.record(t,p,w);self.assertTrue(bool(cb.span_matches(out,p,w).all()))
   for bad,write in((p._replace(actor_hp_type=None),w),(p._replace(actor_hp_power=None),w),(p._replace(resolved_type=None),w),(p._replace(caller_move=p.move+1),w),(p._replace(actor_hp_type=j.zeros(8,j.int32)),w),(p._replace(actor_hp_power=j.zeros(8,j.int32)),w),(p._replace(actor_hp_power=j.full(8,71,j.int32)),w),(p._replace(resolved_type=(p.resolved_type%17)+1),w),(p,w._replace(power=w.power+1))):
    kept=cb.record(t,bad,write);self.assertEqual(kept.count.tolist(),t.count.tolist());self.assertTrue(bool((kept.execution.ledger.refusal!=0).all()))

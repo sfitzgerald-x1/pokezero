@@ -3,6 +3,7 @@ from copy import deepcopy
 from dataclasses import replace
 import unittest
 import numpy as np
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 class LifecycleTests(unittest.TestCase):
@@ -172,7 +173,7 @@ class LifecycleTests(unittest.TestCase):
             entry=entry.from_metadata(metadata),pursuit=pursuit.from_metadata(metadata))
         dex=ShowdownDex(dict(self.dex.moves,pursuit=replace(self.dex.moves['surf'],id='pursuit',name='Pursuit',
             type='Dark',category='Special',gen3_category='Special',base_power=40)),{}, {})
-        public=self.p.compile_moves(self.host,dex,self.vocab)
+        public=self.p.compile_moves(self.host,dex,self.vocab, simulator_revision=ENGINE_MECHANICS_REVISION)
         catalog=self.e.compile_catalog(metadata,table,public_moves=public,dex=dex,exposure=self.exposure)
         frame=self.initial(table=table,catalog=catalog)
         state=frame.state._replace(moves=frame.state.moves.at[0,0,0,0].set(n-1),hp=frame.state.hp.at[0,1,0].set(1))

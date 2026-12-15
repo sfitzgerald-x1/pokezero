@@ -140,15 +140,29 @@ class OwnMoves(NamedTuple):
     pp_known: jax.Array             # [6] bool: the mon's PP is exact
 
 
-def parse_own_moves(request, *, owner_side, catalog, lines, history=None):
+def parse_own_moves(request, *, owner_side, catalog, lines, simulator_revision, pressure_species, history=None):
     """The owner's real moves and exact PP per request slot (pokezero.own_moves.own_move_states over `lines`, the
-    owner's protocol history up to and including `request`); never the opponent's request."""
-    from pokezero.own_moves import own_move_states
+    owner's protocol history up to and including `request`); never the opponent's request.
+
+    `simulator_revision` and `pressure_species` are the parent encoder catalog's world (v4_encoder.parse_own_requests
+    derives both from the authenticated catalog: its one admitted rules record and its bound set source). Without a
+    `history` the ledger is built from them; a supplied history must have been built with exactly them, or it is
+    refused: it would replay another world's charges."""
+    from pokezero.own_moves import OwnMoveHistory
     owner = parse_action_request(request, owner_side=owner_side).owner_side
     team = reference._self_team_from_request(request, f'p{owner_side + 1}')
     maximum = np.asarray(catalog.device.max_pp)
-    resolve = own_move_states if history is None else history.states
-    states = resolve(lines, request,
+    if history is None:
+        history = OwnMoveHistory(simulator_revision=simulator_revision, pressure_species=pressure_species)
+    elif type(history) is not OwnMoveHistory:
+        raise ValueError('own move history must be an OwnMoveHistory')
+    elif history.simulator_revision != simulator_revision:
+        raise ValueError(f'own move history replays simulator revision {history.simulator_revision!r}, not the '
+                         f'encoder catalog\'s {simulator_revision!r}')
+    elif history.pressure_species != frozenset(pressure_species):
+        raise ValueError('own move history was built for another set source\'s Pressure species than the encoder '
+                         'catalog\'s')
+    states = history.states(lines, request,
         maximum_pp=lambda key: int(maximum[catalog.moves.ids[key]]) if key in catalog.moves.ids else 0)
     by_identity = {state.ident: state for state in states}
     present = np.zeros(6, bool); moves = np.zeros((6, SLOTS), np.int32); pp = np.zeros((6, SLOTS), np.int32)

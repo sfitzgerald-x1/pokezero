@@ -248,7 +248,7 @@ class Gen3UniverseLatchTests(unittest.TestCase):
                     for slot in ('p1', 'p2'):
                         state = normalize_for_player(replay, player_id=slot, configured_showdown_slot=slot,
                                                      format_id='gen3randombattle', belief_engine=engines[slot],
-                                                     include_turn_merged=turn_merged)
+                                                     include_turn_merged=turn_merged, simulator_revision=None)
                         for spec in specs:
                             observation = observation_from_player_state(state, category_vocab=plain, spec=spec, dex=dex)
                             self.assertEqual(len(observation.categorical_ids), spec.token_count)

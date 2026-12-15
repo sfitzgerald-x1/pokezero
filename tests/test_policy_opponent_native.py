@@ -222,7 +222,7 @@ class NativeCanonicalOwnPolicyTest(NativePolicyOpponentSearchTest):
                     public_lines=lines, hp_visibility={'p1':'exact', 'p2':'exact'}, opponent_slot=subject,
                     battle_id='authored-pending-commitment', battle_seed=701, format_id='gen3randombattle',
                     set_source=source, spec=observation_spec_from_model_config(self.config),
-                    feature_masks=feature_masks_from_model_config(self.config))
+                    feature_masks=feature_masks_from_model_config(self.config), simulator_revision=None)
                 fold, _ = FoldState.initial(perspective_slot=subject).advance(lines)
                 position = {'state_str':state, 'ctx':json.dumps(ctx), 'actives':(0,0),
                     'self_side':'side_one' if subject == 'p1' else 'side_two',
@@ -292,7 +292,7 @@ class NativeCanonicalOwnPolicyTest(NativePolicyOpponentSearchTest):
                     public_lines=lines, hp_visibility={"p1":"percentage","p2":"percentage"}, opponent_slot=subject,
                     battle_id="authored-private-trap", battle_seed=701, format_id="gen3randombattle",
                     set_source=source, spec=observation_spec_from_model_config(self.config),
-                    feature_masks=feature_masks_from_model_config(self.config))
+                    feature_masks=feature_masks_from_model_config(self.config), simulator_revision=None)
                 ctx = {actor:[row["own"], "Snorlax"],subject:[row["foe"], "Snorlax"], "turn":1}
                 fold, _ = FoldState.initial(perspective_slot=subject).advance(lines)
                 position = {"state_str":state, "ctx":json.dumps(ctx), "self_side":"side_one" if subject == "p1" else "side_two",

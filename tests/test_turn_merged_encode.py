@@ -168,7 +168,7 @@ class TurnMergedEncodeTest(unittest.TestCase):
             player_id="p1",
             configured_showdown_slot="p1",
             format_id="gen3randombattle",
-            include_turn_merged=True,
+            include_turn_merged=True, simulator_revision=None,
         )
 
     def _encode(self, state, budget=128, **kwargs):
@@ -395,7 +395,7 @@ class TurnMergedEncodeTest(unittest.TestCase):
             replay,
             player_id="p1",
             configured_showdown_slot="p1",
-            format_id="gen3randombattle",
+            format_id="gen3randombattle", simulator_revision=None,
             # include_turn_merged deliberately omitted.
         )
         with self.assertRaisesRegex(ValueError, "include_turn_merged"):
@@ -460,7 +460,7 @@ class PinnedBitSurvivesTruncationTest(unittest.TestCase):
             player_id="p1",
             configured_showdown_slot="p1",
             format_id="gen3randombattle",
-            include_turn_merged=True,
+            include_turn_merged=True, simulator_revision=None,
         )
         tokens = list(state.transition_tokens)
         first_strike = next(

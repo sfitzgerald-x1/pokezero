@@ -7,7 +7,7 @@ function sample(userSound=false,foeMove='splash',sub=false) {
     ability:(i===2||i===0&&userSound)?'Soundproof':'Run Away',moves:['healbell'],level:100}))});
   b.setPlayer('p2',{name:'foe',team:[{species:'Mew',ability:'Soundproof',moves:[foeMove],level:100}]});
   const statuses=['brn','slp','tox','par','frz','psn'];
-  b.p1.pokemon.forEach((p,i)=>{p.baseMaxhp=p.maxhp=p.hp=1000;p.setStatus(statuses[i]);});
+  b.p1.pokemon.forEach((p,i)=>{p.baseMaxhp=p.maxhp=p.hp=1000;p.status=statuses[i];p.statusState=b.initEffectState({id:statuses[i],target:p});});
   b.p1.pokemon[5].hp=0;b.p1.pokemon[5].fainted=true;
   const p=b.p1.active[0],q=b.p2.active[0];p.storedStats.spe=300;q.storedStats.spe=100;
   q.setStatus('psn');p.addVolatile('confusion');

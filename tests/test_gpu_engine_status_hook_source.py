@@ -122,7 +122,7 @@ console.log(JSON.stringify({vocabulary,moves:rows}));'''
                 self.assertTrue(row['exists'])
                 if not ok:self.assertEqual((flag,classification),(-1,h.UNSUPPORTED))
         aliases=[row for row in manifest['rows']['moves'] if row.get('real_move')]
-        self.assertTrue(aliases)
+        self.assertEqual(len(aliases),16)
         self.assertTrue(all(row['id']=='hiddenpower' for row in aliases))
         self.assertTrue(all(row['known'] for row in aliases))
         # String-valued lock callbacks are inventoried, but deliberately outside

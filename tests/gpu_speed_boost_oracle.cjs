@@ -17,7 +17,7 @@ b.makeChoices('switch 2','move 1');stages.push(b.p1.active[0].boosts.spe);
 b.makeChoices('move 1','move 1');stages.push(b.p1.active[0].boosts.spe);
 b.destroy();
 const forced=create();
-forced.p1.active[0].faint();forced.faintMessages();forced.checkFainted();
+forced.p1.active[0].faint();(forced.resolveFaints||forced.faintMessages).call(forced);forced.checkFainted();
 forced.midTurn=true;forced.makeRequest('switch');forced.makeChoices('switch 2','');
 const forcedStages=[forced.p1.active[0].boosts.spe];
 forced.makeChoices('move 1','move 1');forcedStages.push(forced.p1.active[0].boosts.spe);

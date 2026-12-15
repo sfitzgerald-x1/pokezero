@@ -8,7 +8,7 @@ import subprocess
 import unittest
 
 NODE=os.environ.get('NODE') or shutil.which('node')
-SHOWDOWN=os.environ.get('POKEZERO_SHOWDOWN_ROOT')
+from _showdown_root import engine_showdown_root_str
 CASES=[dict(move=move,**case) for move in ('overheat','psychoboost') for case in (
     {},dict(stage=-5),dict(stage=-6),dict(stage=6),dict(sub=999),dict(sub=1),
     dict(ko=True),dict(endure=True),dict(miss=True),dict(protect=True))]
@@ -110,10 +110,10 @@ class PostHitSelfDropTests(unittest.TestCase):
         self.assertEqual(int(out.boosts[0,0,0,2]),0)
         self.assertEqual(int(out.pp[0,0,0,0]),8)
 
-    @unittest.skipUnless(NODE and SHOWDOWN,'requires pinned Gen3 Showdown')
+    @unittest.skipUnless(NODE,'requires pinned Gen3 Showdown')
     def test_pinned_gen3_oracle(self):
         specs=[dict(case,side=side) for case in CASES for side in (0,1)]
-        run=subprocess.run([NODE,str(Path(__file__).with_name('gpu_post_hit_self_drop_oracle.cjs')),SHOWDOWN],
+        run=subprocess.run([NODE,str(Path(__file__).with_name('gpu_post_hit_self_drop_oracle.cjs')),engine_showdown_root_str()],
             input=json.dumps(specs),text=True,capture_output=True)
         self.assertEqual(run.returncode,0,run.stderr)
         rows=json.loads(run.stdout);self.assertEqual(len(rows),len(specs))

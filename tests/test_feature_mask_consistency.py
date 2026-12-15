@@ -840,7 +840,7 @@ def _probe_state():
     from pokezero.showdown import normalize_for_player, parse_showdown_replay
 
     replay = parse_showdown_replay(_PROBE_LINES, battle_id="battle-1")
-    return normalize_for_player(replay, player_id="agent", player_name="Us")
+    return normalize_for_player(replay, player_id="agent", player_name="Us", simulator_revision=None)
 
 
 def _k32_agent():

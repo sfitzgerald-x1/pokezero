@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 import unittest
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 from pokezero.silent_mutation_audit import (
     SilentMutationAuditReport,
@@ -17,7 +18,7 @@ def _snapshot(*, battle: dict, revealed: dict, protocol_lines: tuple[str, ...], 
         bridge_snapshot={"battle": battle},
         replay=SimpleNamespace(public_revealed=revealed, turn_number=turn),
         protocol_lines=protocol_lines,
-        belief_engine=SimpleNamespace(snapshot=lambda: SimpleNamespace(side=lambda _side: ())),
+        belief_engine=SimpleNamespace(snapshot=lambda: SimpleNamespace(side=lambda _side: ()), simulator_revision=ENGINE_MECHANICS_REVISION),
     )
 
 

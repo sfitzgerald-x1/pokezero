@@ -161,12 +161,13 @@ class ConstructorTests(unittest.TestCase):
         from pathlib import Path
         from pokezero.live_protocol_actor import _packet
         from gpu_engine.phase_d_constructor_rules import own_pp_carry
+        from test_own_moves import APRIL, APRIL_PRESSURE_SPECIES
         data = json.loads((Path(__file__).parent / 'fixtures/phase_d_constructor_walls/ditto_transform.json').read_text())
         lines = data['request']['lines'];owner = data['request']['owner']
         at = next(i for i, line in enumerate(lines) if line.startswith('|request|') and '"Hidden Power Grass 70"' in line)
         packet = _packet(lines[at], owner);maximum = data['own_pp_carry']['maximum_pp']
-        rows, base = own_pp_carry(lines[:at + 1], packet, maximum, transform_base=True)
-        self.assertEqual(rows, own_pp_carry(lines[:at + 1], packet, maximum))
+        rows, base = own_pp_carry(lines[:at + 1], packet, maximum, transform_base=True, pressure_species=APRIL_PRESSURE_SPECIES, simulator_revision=APRIL)
+        self.assertEqual(rows, own_pp_carry(lines[:at + 1], packet, maximum, pressure_species=APRIL_PRESSURE_SPECIES, simulator_revision=APRIL))
         ditto = next(i for i, row in enumerate(packet['side']['pokemon']) if row['ident'].endswith(': Ditto'))
         self.assertEqual(base[ditto], [('transform', 15)])
         self.assertEqual([b for k, b in enumerate(base) if k != ditto], [None] * 5)
@@ -188,7 +189,7 @@ class ConstructorTests(unittest.TestCase):
         self.assertEqual(pursuit.copied_uses[-1], ('pursuit', 2))                # the intercept pays, Pressure included
         self.assertEqual(cw.line_facts(lines + ['|switch|p1a: Mew|Mew, L72|100/100'], 1).transform, (None, None))
         names = ['_none', 'thunderbolt', 'sleeptalk', 'protect']
-        tables = cw._table(np.zeros((3, 2), np.int32), move_names=names, foe_targeted=[False] * 4)
+        tables = cw._table(np.zeros((3, 2), np.int32), move_names=names, foe_targeted=[False] * 4, simulator_revision=None)
         s = empty_state(1)._replace(moves=j.zeros((1, 2, 6, 4), j.int32).at[0, 0, 0].set(j.asarray([1, 2, 3, 0])),
                                     pp=j.full((1, 2, 6, 4), 9, j.int32))
         self.assertIs(cw.fix_copied_pp(s, 1, facts, tables), s)                     # the world does not hold the Transform

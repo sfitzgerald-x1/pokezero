@@ -46,7 +46,7 @@ Capture (one GPU; the live server's build, as scripts/depthn_rr_reprice.py repla
 - Worlds per position (after the call returns; every world built on the CPU device as prepare_roots builds them):
   - true: the sampler's own construction with Foul Play's team swapped in. The sampler draws
     start, reason = _gen3_randbat_belief_start_override_result(...) and calls v5_public_world.materialize(root, start,
-    prepared=ProtocolInputs(_carried_root(root, detached, lines, metadata), lines, catalog, metadata, source), history=None,
+    prepared=ProtocolInputs(_carried_root(root, detached, lines, metadata, pressure_species=...), lines, catalog, metadata, source), history=None,
     own_static=None, seed=kernel_seed) (phase_d_protocol_world.py:873-879). Here start = BattleStartOverride(our team exactly
     as the sampler builds it, determinization.py:390-396 (_root_self_team_payload or metadata['self_team'] ->
     _self_team_from_metadata_result -> pack_team); Foul Play's true team through the very same function on Foul Play's own
@@ -503,6 +503,9 @@ class ReferenceViews:
         from pokezero.randbat import load_gen3_randbat_source_cached
         root = config.resolved_showdown_root()
         self.source, self.dex = load_gen3_randbat_source_cached(root), load_showdown_dex_cached(root)
+        from pokezero.local_showdown import checkout_simulator_revision
+        # The lines are this checkout's wire: replay them under its revision.
+        self.simulator_revision = checkout_simulator_revision(root)
         self.spec, self.masks, self.vocab = config.observation_spec, config.feature_masks, config.category_vocab
         if self.vocab is None:raise ValueError('the owning config carries no category vocabulary (the champion\'s is required)')
 
@@ -510,7 +513,7 @@ class ReferenceViews:
         from pokezero.policy_opponent_view import build_policy_opponent_view
         view = build_policy_opponent_view(public_lines=list(lines), hp_visibility={fp: 'exact', ours: 'percentage'}, sampled_self_request=request,
             opponent_slot=fp, battle_id='fp-wire-b', battle_seed=int(seed), format_id=format_id, set_source=self.source, spec=self.spec,
-            feature_masks=self.masks)
+            feature_masks=self.masks, simulator_revision=self.simulator_revision)
         observation = view.observation(category_vocab=self.vocab, dex=self.dex)
         credit = fp_view_opp_hazard_credit(lines, ours);raw = observation_arrays(observation)
         return dict(raw, numeric_features=peer_view_v2(raw['numeric_features'], credit)), credit
@@ -589,8 +592,11 @@ def build_true_world(call, team_rows, round0_request, *, index=0):
     start, info = true_start(root, team_rows, round0_request, named['source'].original, owner)
     if start is None:return None, info
     info['kernel_seed'] = seed = kernel_seed(root, detached, named['lines'], named['seed'], index)
+    from pokezero.own_moves import pressure_species
     with cpu_device():
-        carried = pw._carried_root(root, detached, named['lines'], named['metadata'])
+        # The sampler's own carry (phase_d_protocol_world.sample): the always-Pressure species of the world's bound source.
+        carried = pw._carried_root(root, detached, named['lines'], named['metadata'],
+                                   pressure_species=pressure_species(named['source'].original))
         inputs = pw.ProtocolInputs(carried, tuple(named['lines']), named['catalog'], named['metadata'], named['source'])
         world = vw.materialize(root, start, prepared=inputs, history=None, own_static=None, seed=seed)
         if world.state is not None:jax.block_until_ready((world.state, world.public))

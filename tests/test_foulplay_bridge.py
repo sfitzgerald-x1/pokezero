@@ -665,12 +665,10 @@ class FoulPlayBridgeTest(unittest.TestCase):
         async def notify_terminal(**_kwargs: object) -> None:
             return None
 
-        config = ControlledFoulPlayConfig(
-            checkpoint=Path("checkpoint.pt"),
-            showdown_root=Path("/showdown"),
-            max_decision_rounds=1,
-        )
+        from _showdown_root import APRIL_SHOWDOWN_REVISION, revision_showdown_root
+
         with (
+            revision_showdown_root(APRIL_SHOWDOWN_REVISION) as showdown_root,
             patch("pokezero.foulplay_bridge._handle_decision_boundary", side_effect=handle_boundary),
             patch(
                 "pokezero.foulplay_bridge._terminal_from_public_lines",
@@ -678,6 +676,11 @@ class FoulPlayBridgeTest(unittest.TestCase):
             ),
             patch("pokezero.foulplay_bridge._notify_foulplay_terminal", side_effect=notify_terminal),
         ):
+            config = ControlledFoulPlayConfig(
+                checkpoint=Path("checkpoint.pt"),
+                showdown_root=showdown_root,
+                max_decision_rounds=1,
+            )
             result = asyncio.run(
                 _run_single_game(
                     config=config,
@@ -793,10 +796,12 @@ class FoulPlayBridgeTest(unittest.TestCase):
                 asyncio.run(async_capture_main(["--checkpoint", "checkpoint.pt", "--out", "pool.jsonl"]))
 
     def test_player_state_can_request_turn_merged_transitions(self) -> None:
+        # A battle's state carries its checkout's revision (run_controlled_game reads it).
         state = _ControlledBattleState(
             battle_id="battle-gen3randombattle-controlled-1",
             seed=7,
             format_id="gen3randombattle",
+            simulator_revision="f76228a1354b5d0f307ca2d16101294ad3a2308b",
         )
         expected = object()
 
@@ -815,6 +820,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
                 "format_id": "gen3randombattle",
                 "set_source": "source",
                 "include_turn_merged": True,
+                "simulator_revision": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
             },
         )
 

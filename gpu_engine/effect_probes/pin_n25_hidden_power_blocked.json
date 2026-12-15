@@ -1,0 +1,251 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "pin_n25_hidden_power_blocked",
+ "note": "Typed Hidden Power (hiddenpowerfighting, 70 BP Fighting IVs) chosen while asleep (step 0), while paralysed with full-para roll both ways (step 2: draws.0.2 in [0, 25]), and while frozen with thaw roll both ways (step 4: draws.0.1 in [0, 20]). Exact on state and device public paths at 24c80eef.",
+ "teams": [
+  [
+   {
+    "species": "Snorlax",
+    "moves": [
+     "hiddenpowerfighting",
+     "splash",
+     "protect",
+     "recover"
+    ],
+    "ability": "Thick Fat",
+    "item": "Leftovers",
+    "evs": {
+     "hp": 252,
+     "spe": 0
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 30,
+     "spa": 30,
+     "spd": 30,
+     "spe": 30
+    }
+   },
+   {
+    "species": "Vaporeon",
+    "moves": [
+     "hiddenpowerfighting",
+     "splash",
+     "protect",
+     "recover"
+    ],
+    "ability": "Water Absorb",
+    "item": "Leftovers",
+    "evs": {
+     "hp": 252,
+     "spe": 0
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 30,
+     "spa": 30,
+     "spd": 30,
+     "spe": 30
+    }
+   },
+   {
+    "species": "Wailord",
+    "moves": [
+     "hiddenpowerfighting",
+     "splash",
+     "protect",
+     "recover"
+    ],
+    "ability": "Water Veil",
+    "item": "Leftovers",
+    "evs": {
+     "hp": 252,
+     "spd": 252,
+     "spe": 0
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 30,
+     "spa": 30,
+     "spd": 30,
+     "spe": 30
+    }
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "peck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Metagross",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ],
+    "ability": "Clear Body",
+    "item": "Leftovers"
+   }
+  ],
+  [
+   {
+    "species": "Starmie",
+    "moves": [
+     "spore",
+     "thunderwave",
+     "icebeam",
+     "splash"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "evs": {
+     "hp": 252,
+     "spe": 252
+    }
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "peck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Metagross",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ],
+    "ability": "Clear Body",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Celebi",
+    "moves": [
+     "splash",
+     "protect",
+     "psychic",
+     "recover"
+    ],
+    "ability": "Natural Cure",
+    "item": "Leftovers"
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "switch 2",
+   "move 2"
+  ],
+  [
+   "move 1",
+   "move 4"
+  ],
+  [
+   "switch 3",
+   "move 3"
+  ],
+  [
+   "move 1",
+   "move 4"
+  ]
+ ],
+ "axes": [
+  {
+   "name": "para_roll",
+   "field": "draws.0.2",
+   "steps": [
+    2
+   ],
+   "values": [
+    0,
+    25
+   ]
+  },
+  {
+   "name": "thaw_roll",
+   "field": "draws.0.1",
+   "steps": [
+    4
+   ],
+   "values": [
+    0,
+    20
+   ]
+  }
+ ],
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond",
+  "effect"
+ ],
+ "showdown_lines": {
+  "0": [
+   "|cant|p1a: Snorlax|slp"
+  ]
+ },
+ "tape_steps": {
+  "0": {
+   "draws.1.7": 3
+  },
+  "3": {
+   "secondary.1": 0
+  }
+ }
+}

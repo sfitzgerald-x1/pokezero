@@ -40,7 +40,7 @@ class PublicSubstituteTests(unittest.TestCase):
                     packet=self.packet(request,owner)
                     replay=source.parse_showdown_replay([*lines,'|request|'+json.dumps(request)],battle_id='substitute-fixture')
                     normalized=source.normalize_for_player(replay,player_id=f'p{owner+1}',configured_showdown_slot=f'p{owner+1}',
-                        format_id='gen3randombattle',set_source=self.f.public.source)
+                        format_id='gen3randombattle',set_source=self.f.public.source, simulator_revision=None)
                     for exact in (False,True):
                         got=project(state.context.active,state.mons,packet,self.j.array([owner],self.j.int32),self.j.array([exact]))
                         self.assertEqual(got.own.admitted.tolist(),[True]);self.assertEqual(got.opponent.admitted.tolist(),[True])

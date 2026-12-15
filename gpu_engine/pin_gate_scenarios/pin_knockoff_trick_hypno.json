@@ -1,0 +1,197 @@
+{
+  "schema": "pokezero.effect_probe.scenario.v1",
+  "move": "pin_knockoff_trick_hypno",
+  "pin_cause": "knock_off_then_trick",
+  "note": "Cause 7: Banette knocks off Hypno Lum Berry, then knocked-off Hypno Tricks Banette Leftovers and loses it silently on next switch-in.",
+  "teams": [
+    [
+      {
+        "species": "Banette",
+        "level": 75,
+        "ability": "Insomnia",
+        "item": "Leftovers",
+        "moves": [
+          "knockoff",
+          "splash",
+          "protect",
+          "shadowball"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Blissey",
+        "level": 75,
+        "ability": "Serene Grace",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "softboiled",
+          "protect",
+          "seismictoss"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "peck"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ]
+      },
+      {
+        "species": "Metagross",
+        "level": 75,
+        "ability": "Clear Body",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "meteormash",
+          "earthquake"
+        ]
+      }
+    ],
+    [
+      {
+        "species": "Hypno",
+        "level": 75,
+        "ability": "Insomnia",
+        "item": "Lum Berry",
+        "moves": [
+          "trick",
+          "splash",
+          "protect",
+          "psychic"
+        ]
+      },
+      {
+        "species": "Snorlax",
+        "level": 75,
+        "ability": "Thick Fat",
+        "item": "Leftovers",
+        "moves": [
+          "bodyslam",
+          "protect",
+          "rest",
+          "splash"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Blissey",
+        "level": 75,
+        "ability": "Serene Grace",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "softboiled",
+          "protect",
+          "seismictoss"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "peck"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ]
+      }
+    ]
+  ],
+  "script": [
+    [
+      "move 1",
+      "move 2"
+    ],
+    [
+      "move 2",
+      "move 1"
+    ],
+    [
+      "move 2",
+      "switch 2"
+    ],
+    [
+      "move 2",
+      "switch 1"
+    ],
+    [
+      "move 2",
+      "move 2"
+    ]
+  ],
+  "axes": [
+    {
+      "name": "dmg",
+      "field": "draws.0.5",
+      "values": [
+        0,
+        2,
+        4,
+        6,
+        8,
+        10,
+        12,
+        15
+      ]
+    }
+  ],
+  "require_fields": [
+    "item_knocked"
+  ]
+}

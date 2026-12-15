@@ -1,4 +1,5 @@
 """Owning/public fact transport controls, no game or native oracle execution."""
+from test_own_moves import APRIL, APRIL_PRESSURE_SPECIES
 import copy
 from dataclasses import replace
 import json
@@ -17,6 +18,7 @@ from gpu_engine import phase_d_live_worlds as live
 from gpu_engine.state import empty_state,legal_actions
 from gpu_engine.mechanics import before_move
 from gpu_engine import entry
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 NAMES=tuple('abcdef')
 def packet(active=0,pp=5,move='tackle',order=NAMES):
@@ -35,11 +37,11 @@ class OwnPPCarry(unittest.TestCase):
         first=packet();last=packet(active=1,pp=12,order=tuple('bacdef'))
         lines=('|start','|switch|p1a: a|a, L100|100/100','|switch|p2a: x|x, L100|100/100','|-ability|p2a: x|Pressure',request(first),
             '|move|p1a: a|Tackle|p2a: x','|drag|p1a: b|b, L100|100/100',request(last))
-        actual=own_pp_carry(lines,last,{'tackle':16})
+        actual=own_pp_carry(lines,last,{'tackle':16},pressure_species=APRIL_PRESSURE_SPECIES, simulator_revision=APRIL)
         self.assertEqual([v[0] for v in actual],[12,3,16,16,16,16])
         # Later active packet replaces ALL earlier cost arithmetic, never max PP.
         newer=packet(pp=2)
-        self.assertEqual(own_pp_carry(lines+(request(newer),),newer,{'tackle':16})[0][0],2)
+        self.assertEqual(own_pp_carry(lines+(request(newer),),newer,{'tackle':16},pressure_species=APRIL_PRESSURE_SPECIES, simulator_revision=APRIL)[0][0],2)
 
     def test_called_move_and_locked_charge_release_do_not_spend_twice(self):
         first=packet(move='solarbeam');locked=packet(move='solarbeam');locked['active'][0]['moves']=[dict(id='solarbeam',disabled=False)]
@@ -47,24 +49,24 @@ class OwnPPCarry(unittest.TestCase):
         lines=('|start','|switch|p1a: a|a, L100|100/100',request(first),'|move|p1a: a|Solar Beam||[still]',
             '|-prepare|p1a: a|Solar Beam',request(locked),'|move|p1a: a|Solar Beam|p2a: x|[from] lockedmove',
             '|drag|p1a: b|b, L100|100/100',request(last))
-        self.assertEqual(own_pp_carry(lines,last,{'solarbeam':16})[0][0],4)
+        self.assertEqual(own_pp_carry(lines,last,{'solarbeam':16},pressure_species=APRIL_PRESSURE_SPECIES, simulator_revision=APRIL)[0][0],4)
         forced=copy.deepcopy(first);forced.pop('active');forced['forceSwitch']=[True]
-        self.assertEqual(own_pp_carry(lines[:6]+(request(forced),)+lines[6:],last,{'solarbeam':16})[0][0],4)
+        self.assertEqual(own_pp_carry(lines[:6]+(request(forced),)+lines[6:],last,{'solarbeam':16},pressure_species=APRIL_PRESSURE_SPECIES, simulator_revision=APRIL)[0][0],4)
         first=packet(move='sleeptalk');last=packet(active=1,move='sleeptalk')
         lines=('|start','|switch|p1a: a|a, L100|100/100',request(first),'|move|p1a: a|Sleep Talk|p1a: a',
             '|move|p1a: a|Tackle|p2a: x|[from] move: Sleep Talk','|switch|p1a: b|b, L100|100/100',request(last))
-        self.assertEqual(own_pp_carry(lines,last,{'sleeptalk':16})[0][0],4)
+        self.assertEqual(own_pp_carry(lines,last,{'sleeptalk':16},pressure_species=APRIL_PRESSURE_SPECIES, simulator_revision=APRIL)[0][0],4)
 
     def test_missing_history_or_pp_mutation_refuses_until_exact_refresh(self):
         first=packet();last=packet(active=1)
         lines=('|start','|switch|p1a: a|a, L100|100/100',request(first),'|move|p2a: x|Spite|p1a: a',
             '|switch|p1a: b|b, L100|100/100',request(last))
-        with self.assertRaisesRegex(ValueError,'OWN_PP_NONMOVE_CHANGE_UNAVAILABLE'):own_pp_carry(lines,last,{'tackle':16})
+        with self.assertRaisesRegex(ValueError,'OWN_PP_NONMOVE_CHANGE_UNAVAILABLE'):own_pp_carry(lines,last,{'tackle':16},pressure_species=APRIL_PRESSURE_SPECIES, simulator_revision=APRIL)
         refreshed=packet(pp=1)
-        self.assertEqual(own_pp_carry(lines+(request(refreshed),),refreshed,{'tackle':16})[0][0],1)
-        with self.assertRaisesRegex(ValueError,'COMPLETE_UNIQUE_START'):own_pp_carry(lines[1:],last,{'tackle':16})
+        self.assertEqual(own_pp_carry(lines+(request(refreshed),),refreshed,{'tackle':16},pressure_species=APRIL_PRESSURE_SPECIES, simulator_revision=APRIL)[0][0],1)
+        with self.assertRaisesRegex(ValueError,'COMPLETE_UNIQUE_START'):own_pp_carry(lines[1:],last,{'tackle':16},pressure_species=APRIL_PRESSURE_SPECIES, simulator_revision=APRIL)
         foreign=copy.deepcopy(last);foreign['side']['id']='p2'
-        with self.assertRaises(ValueError):own_pp_carry(lines+(request(foreign),),last,{'tackle':16})
+        with self.assertRaises(ValueError):own_pp_carry(lines+(request(foreign),),last,{'tackle':16},pressure_species=APRIL_PRESSURE_SPECIES, simulator_revision=APRIL)
 
 class SleepFacts(unittest.TestCase):
     def test_declared_support_and_one_unit_early_bird_refunds(self):
@@ -165,7 +167,7 @@ class ProductionTransport(unittest.TestCase):
         payload=dict(turn=2,sides={seat:dict(pokemon=[dict(species=n,condition='100/100'+(' slp' if i==0 else '')) for i,n in enumerate(names)],
             volatiles=[],materializationBlockers=['item-state-removed:h'] if seat=='p2' else []) for seat,names in (('p1','abcdef'),('p2','ghijkl'))})
         address=DecisionAddress(1,0,0);source=NS(source_hash='same')
-        state=NS(self_request=last,belief_engine=NS(set_source=NS(metadata=source)))
+        state=NS(self_request=last,belief_engine=NS(set_source=NS(metadata=source),simulator_revision=ENGINE_MECHANICS_REVISION))
         public=PublicRoot(address,hashlib.sha256(''.join(x+'\n' for x in lines).encode()).hexdigest(),NS(public_materialization_state=state),payload,())
         view=dict(present=np.ones((1,6),bool),species=np.arange(7,13).reshape(1,6),hp_percent=np.full((1,6),100),
             revealed_moves=np.zeros((1,6,4),np.int32),move_pp_used=np.zeros((1,6,4),np.int32),
@@ -176,7 +178,7 @@ class ProductionTransport(unittest.TestCase):
         teams={seat:']'.join('|'.join([n]+['']*11) for n in names) for seat,names in (('p1','abcdef'),('p2','ghijkl'))}
         start=BattleStartOverride(teams)
         world=NS(spec=NS(side_one=NS(pokemon=(None,)*6),side_two=NS(pokemon=(None,)*6)),party_species={'p1':tuple('abcdef'),'p2':tuple('ghijkl')})
-        inputs=protocol.ProtocolInputs(detached,lines,catalog,meta,object())
+        inputs=protocol.ProtocolInputs(detached,lines,catalog,meta,NS(original=NS(universes={})))   # a bound world source with no always-Pressure species
         return public,start,inputs,physical,world
 
     def test_production_restores_before_rebase_and_reports_nonfatal_pp(self):

@@ -24,10 +24,18 @@ class V5LiveProtocolTests(unittest.TestCase):
     def setUpClass(cls):
         import test_gpu_engine_v5_observation as fixtures
         fixtures.V5ObservationTests.setUpClass();cls.f=fixtures.V5ObservationTests
-        cls.catalog=cls.f.catalog;cls.config=cls.f.adapter.model_config
+        # A served catalog replays its contract's Showdown checkout. An undeclared contract is at the champion's revision
+        # (24c80eef needs its declaration), so the fixture's catalog is compiled again at that revision.
+        from gpu_engine import v4_encoder
+        april=live.ActorContract.champion().showdown_revision
+        fixture=cls.f.catalog
+        cls.catalog=v4_encoder.compile_encoder(fixture.source,fixture.dex,fixture.vocabulary,simulator_revision=april,
+            checkpoint_sha256='a'*64,feature_masks=cls.f.fixture.masks)
+        cls.config=cls.f.adapter.model_config
         cls.contract=live.ActorContract('a'*64,live._vocab_sha(cls.catalog.vocabulary),cls.catalog.source.source_hash,
             contract._sha(cls.config.metadata()),tuple((k,cls.f.fixture.masks[k]) for k in live.MASK_NAMES),
-            'e'*40,categorical_vocab_size=cls.catalog.vocabulary.size)
+            cls.catalog.moves.device.rules.revision,   # the revision the catalog replays: the champion's
+            categorical_vocab_size=cls.catalog.vocabulary.size)
         cls.seen=[]
         def forward(params,inputs,config,**kwargs):
             cls.seen.append(set(inputs));count=inputs['history_mask'].shape[0]

@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const root=process.argv[2];
 if(execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}).trim()!==
-  'f76228a1354b5d0f307ca2d16101294ad3a2308b')throw new Error('source drift');
+  '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7')throw new Error('source drift');
 const {Dex,toID}=require(path.join(root,'dist/sim/dex.js'));
 const {Pokemon}=require(path.join(root,'dist/sim/pokemon.js'));
 const {Battle}=require(path.join(root,'dist/sim/battle.js'));
@@ -22,7 +22,7 @@ function encode(input){
     hpType:p.hp_type,hpPower:70,canMegaEvo:false,canMegaEvoX:false,canMegaEvoY:false,canUltraBurst:false,
     switchFlag:row.forced,
     getHealth:()=>({secret:p.hp?`${p.hp}/${p.maximum}${p.status?' '+p.status:''}`:'0 fnt'}),
-    getTypes:()=>p.types,hasType:t=>p.types.includes(t),hasAbility:a=>p.ability===a,
+    getTypes:()=>p.types,hasType:t=>p.types.includes(t),hasAbility:a=>Array.isArray(a)?a.map(toID).includes(p.ability):toID(a)===p.ability,
     isAdjacent:()=>true,runStatusImmunity:kind=>p.hp>0&&dex.getImmunity(kind,p.types),
     isGrounded:()=>p.rooted||(!p.types.includes('Flying')&&p.ability!=='levitate'),
     getItem:()=>dex.items.get(p.item),ignoringItem:()=>false,
@@ -30,7 +30,7 @@ function encode(input){
     moveSlots:p.moves.map(m=>({id:toID(dex.moves.get(m.id).id),move:dex.moves.get(m.id).name,
       target:dex.moves.get(m.id).target,pp:m.pp,maxpp:m.maxpp,disabled:false})),
     getLockedMove:()=>null,getSemiLockedMove:()=>null,getDynamaxRequest:()=>undefined};
-   mon.tryTrap=Pokemon.prototype.tryTrap;mon.getMoves=Pokemon.prototype.getMoves;
+   mon.tryTrap=Pokemon.prototype.tryTrap;mon.runTrappingImmunity=Pokemon.prototype.runTrappingImmunity;mon.getMoves=Pokemon.prototype.getMoves;
    mon.getMoveRequestData=Pokemon.prototype.getMoveRequestData;
    mon.getSwitchRequestData=Pokemon.prototype.getSwitchRequestData;
    mon.isLastActive=Pokemon.prototype.isLastActive;mon.disableMove=Pokemon.prototype.disableMove;

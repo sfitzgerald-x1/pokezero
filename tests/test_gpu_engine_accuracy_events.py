@@ -7,8 +7,9 @@ import shutil
 import subprocess
 import unittest
 
+from _showdown_root import engine_showdown_root_str
+
 NODE=os.environ.get('NODE') or shutil.which('node')
-SHOWDOWN=os.environ.get('POKEZERO_SHOWDOWN_ROOT')
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
@@ -69,10 +70,10 @@ class AccuracyEventTests(unittest.TestCase):
         for a,b in zip(f.jax.tree.leaves(eager),f.jax.tree.leaves(fast)):
             self.assertTrue(bool(j.array_equal(a,b)))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,'requires pinned Showdown')
+    @unittest.skipUnless(NODE,'requires node')
     def test_all102414_pinned_numeric_cells_and_native_true_catalog(self):
         f=self.f;j=f.j
-        r=subprocess.run([NODE,str(Path(__file__).with_name('gpu_accuracy_events_oracle.cjs')),SHOWDOWN],
+        r=subprocess.run([NODE,str(Path(__file__).with_name('gpu_accuracy_events_oracle.cjs')),engine_showdown_root_str()],
             text=True,capture_output=True)
         self.assertEqual(r.returncode,0,r.stderr);d=json.loads(r.stdout)
         self.assertEqual({k:v for k,v in d.items() if k!='counts'},

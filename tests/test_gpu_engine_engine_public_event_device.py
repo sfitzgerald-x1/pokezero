@@ -4,6 +4,7 @@ import unittest
 import numpy as np
 
 import test_gpu_engine_engine_public_events as fixture_module
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 class EnginePublicEventDeviceTests(fixture_module.EnginePublicEventsTests):
@@ -165,7 +166,7 @@ class EnginePublicEventDeviceTests(fixture_module.EnginePublicEventsTests):
 
     def test_host_handle_guards_after_hot_jit_and_original_registry_registration(self):
         j = self.j
-        public = self.p.compile_moves(self.host, self.dex, self.vocab)
+        public = self.p.compile_moves(self.host, self.dex, self.vocab, simulator_revision=ENGINE_MECHANICS_REVISION)
         catalog = self.e.compile_catalog(self.metadata, self.engine_table, public_moves=public,
             dex=self.dex, exposure=self.exposure)
         handle = self.d.compile_projector(catalog, expected_binding=catalog.binding,
@@ -240,7 +241,7 @@ class EnginePublicEventDeviceTests(fixture_module.EnginePublicEventsTests):
         # Public self targets need only the actor's prior public arrival.
         from pokezero.dex import ShowdownDex
         dex = ShowdownDex(dict(self.dex.moves, protect=replace(self.dex.moves['protect'], target='self')), {}, {})
-        public = self.p.compile_moves(self.host, dex, self.vocab)
+        public = self.p.compile_moves(self.host, dex, self.vocab, simulator_revision=ENGINE_MECHANICS_REVISION)
         catalog = self.e.compile_catalog(self.metadata, self.engine_table, public_moves=public, dex=dex, exposure=self.exposure)
         handle = self.d.compile_projector(catalog, expected_binding=catalog.binding,
             expected_engine_binding=np.array(catalog.engine_binding, np.uint32))

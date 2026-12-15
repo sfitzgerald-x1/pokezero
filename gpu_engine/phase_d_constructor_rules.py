@@ -49,7 +49,7 @@ def _end_transform(ledger,base,identity):
     else:ledger[identity]=value
 
 
-def own_pp_carry(lines,request,maximum_pp,*,transform_base=False):
+def own_pp_carry(lines,request,maximum_pp,*,pressure_species,simulator_revision,transform_base=False):
     """Latest owning active PP, plus only public costs after that snapshot.
 
     Costs before a later owning request are overwritten by that exact packet.
@@ -59,27 +59,38 @@ def own_pp_carry(lines,request,maximum_pp,*,transform_base=False):
     from the -transform line and restored when the member leaves the field
     (switch, drag or faint), as Showdown restores its base move slots.
     No peer request, sampled ability, or hidden PP is used. A foe's Pressure is public when announced or when its
-    species' every Gen 3 set has it (own_moves.PRESSURE_SPECIES: Gen 3 never announces Pressure on switch-in).
+    species' every set in the bound set source has it (`pressure_species`, own_moves.pressure_species(source), required:
+    Gen 3 never announces Pressure on switch-in).
 
     `transform_base` (Transform's constructor, gpu_engine/transform.py) also returns the base ledger of a CURRENTLY
     transformed own active: (result, base), base a list in request party order, None for every other member and for
     that active [(move, pp), ...] in its base slot order, the ledger at its -transform line (Transform's own cost paid),
     which the engine's transform_moves/transform_pp hold. Its own refusal code raises, as the copied ledger's does.
+
+    `simulator_revision` is the revision of the simulator that wrote `lines`: a foe-targeted move called by Sleep Talk
+    into public Pressure charges Sleep Talk one extra PP exactly where the registry's pressure_extra_pp for that revision
+    is charged_to_pp_bearing_caller (pokezero.replay_rules, read through belief.replay_rules_of). Without one, that event raises
+    SimulatorRevisionError('OWN_PP_SIMULATOR_REVISION_REQUIRED').
     """
     from pokezero.live_protocol_actor import _packet
     from pokezero.belief import _called_move_source,_CALLER_MOVES,_NEVER_PRESSURED_POOL_MOVES
-    from pokezero.own_moves import switch_in_ability
+    from pokezero.belief import SimulatorRevisionError,_registered_simulator_revision,replay_rules_of
+    simulator_revision=_registered_simulator_revision(simulator_revision)
+    from pokezero.own_moves import FieldAbilities
     from pokezero.dex import normalize_id
     owner=request['side']['id'];party=request['side']['pokemon']
     identities=[_identity(p.get('ident','')) for p in party]
     if len(identities)!=6 or not all(identities) or len(set(identities))!=6 or '|start' not in lines:
         raise ValueError('OWN_PP_COMPLETE_UNIQUE_START_HISTORY_REQUIRED')
-    ledger={};seen=set();active={};ability={};last=None;moved=set();base={}
+    ledger={};seen=set();active={};last=None;moved=set();base={}
+    # The abilities the owner knows on the field, its own members' included (own_moves.FieldAbilities).
+    abilities=FieldAbilities(owner,pressure_species=pressure_species)
     for line in lines:
         p=line.split('|');kind=p[1] if len(p)>1 else ''
+        abilities.line(p)
         if kind=='request':
             packet=_packet(line,owner);last=packet
-            rows=packet['side']['pokemon']
+            rows=packet['side']['pokemon'];abilities.request(rows)
             if {_identity(r.get('ident','')) for r in rows}!=set(identities):
                 raise ValueError('OWN_PP_REQUEST_IDENTITY_CHANGED')
             current=[r for r in rows if r.get('active')is True]
@@ -103,14 +114,10 @@ def own_pp_carry(lines,request,maximum_pp,*,transform_base=False):
         elif kind in ('switch','drag','replace') and len(p)>3:
             side=p[2][:2];identity=_identity(p[2])
             if side==owner and active.get(side) in base and active[side]!=identity:_end_transform(ledger,base,active[side])
-            # Pressure is public through the species for a foe whose every set has it (own_moves.switch_in_ability).
-            active[side]=identity;ability[side]=switch_in_ability(p[3])
+            active[side]=identity
             if side==owner:
                 if identity not in identities:raise ValueError('OWN_PP_PUBLIC_IDENTITY_UNAVAILABLE')
                 seen.add(identity)
-        elif kind in ('-ability','-endability') and len(p)>3:
-            side=p[2][:2]
-            if active.get(side)==_identity(p[2]):ability[side]=normalize_id(p[3]) if kind=='-ability' else ''
         elif kind=='-transform' and len(p)>3 and p[2][:2]==owner:
             # A re-transform (a copied Transform: transformInto keeps baseMoveSlots) keeps the first -transform's base.
             identity=_identity(p[2]);value=ledger.get(identity)
@@ -121,12 +128,23 @@ def own_pp_carry(lines,request,maximum_pp,*,transform_base=False):
             identity=_identity(p[2]);seen.add(identity);moved.add(identity);value=ledger.get(identity)
             if not isinstance(value,dict):continue
             move=_move_key(p[3]);caller=_called_move_source(line)
+            if (caller=='sleeptalk' and move!='struggle' and move not in _NEVER_PRESSURED_POOL_MOVES
+                    and abilities.foe_has_pressure()):
+                # Sleep Talk pays Pressure's extra PP for its called foe-targeted move where the registry says the caller pays.
+                if simulator_revision is None:raise SimulatorRevisionError('OWN_PP_SIMULATOR_REVISION_REQUIRED')
+                rules=replay_rules_of(simulator_revision,needed_for="Pressure's PP charge on Sleep Talk")
+                if rules.pressure_extra_pp=='charged_to_pp_bearing_caller':
+                    if active.get(owner)!=identity or 'sleeptalk' not in value:
+                        ledger[identity]='OWN_PP_MOVE_SLOT_UNAVAILABLE';continue
+                    value['sleeptalk']=max(0,value['sleeptalk']-1)
+                continue
             if move=='struggle' or caller in _CALLER_MOVES|{'sleeptalk','lockedmove'}:continue
-            if caller is not None:
+            # A Pursuit hitting a switching foe (`[from] Pursuit`) is the Pokemon's own paid Pursuit use, Pressure included.
+            if caller is not None and not (caller=='pursuit' and move=='pursuit'):
                 ledger[identity]='OWN_PP_MOVE_COST_UNAVAILABLE';continue
             if active.get(owner)!=identity or move not in value:
                 ledger[identity]='OWN_PP_MOVE_SLOT_UNAVAILABLE';continue
-            cost=1+int(ability.get('p2' if owner=='p1' else 'p1')=='pressure' and move not in _NEVER_PRESSURED_POOL_MOVES)
+            cost=1+int(abilities.foe_has_pressure() and move not in _NEVER_PRESSURED_POOL_MOVES)
             value[move]=max(0,value[move]-cost)
         if any(token in line.lower() for token in ('spite','grudge','leppaberry','leppa berry')):
             identity=active.get(owner)

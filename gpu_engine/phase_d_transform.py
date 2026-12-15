@@ -53,30 +53,56 @@ def history(lines):
         # owner's copied ability was unknown (notably private Gen 3 Pressure).
         if running.get(who) or (who in borrowed and who[0] in copies):return
         if authoritative or not original.get(who):original[who]=ability
+    active={'p1':'','p2':''}
     for line in lines:
         parts=line.split('|')
         if len(parts)<3 or parts[1]=='request':continue
         kind=parts[1];seat,name=_seat_name(parts[2])
         who=(seat,member(seat,name))
         if kind=='faint':copies.pop(seat,None)
+        if kind=='-endability'and seat in active and active[seat]==who[1]:
+            borrowed[who]='endability';running[who]=''
         if len(parts)<4:continue
         if kind in ('switch','drag','replace'):
             species=normalize_id(parts[3].split(',')[0]);names[seat,name]=species
-            who=(seat,species);borrowed.pop(who,None);running.pop(who,None)
+            who=(seat,species);active[seat]=species;borrowed.pop(who,None);running.pop(who,None)
             retyped[seat]=False;copies.pop(seat,None)
         tags=[x.strip().lower() for x in parts[4:]]
         traced,_=_trace_copy_source(line) if kind in ('-ability','ability') else (False,None)
+        role_play=kind in ('-ability','ability') and any(t.startswith('[from] move: role play') or t=='[from] role play' for t in tags)
+        skill_swap_ability=kind in ('-ability','ability') and any(t.startswith('[from]') and 'skill swap' in t for t in tags)
         if traced:
             if seat not in copies:original[who]='trace'
             borrowed[who]='trace';running[who]=normalize_id(parts[3])
+        elif role_play:
+            old=parts[4].strip() if len(parts)>4 else ''
+            if seat not in copies and old and not old.startswith('[') and not original.get(who):original[who]=normalize_id(old)
+            borrowed[who]='roleplay';running[who]=normalize_id(parts[3])
+        elif skill_swap_ability:
+            borrowed[who]='skillswap';running[who]=normalize_id(parts[3])
+        if kind=='-activate' and seat in active and normalize_id(parts[3]) in ('skillswap','moveskillswap'):
+            of=[x.strip()[4:].strip() for x in parts[4:] if x.strip().lower().startswith('[of]')]
+            if of:
+                tseat,tname=_seat_name(of[0])
+                if tseat in active and tseat!=seat:
+                    other=(tseat,member(tseat,tname))
+                    if active[seat]==who[1] and active[tseat]==other[1]:
+                        a,b=current(who),current(other)
+                        borrowed[who]='skillswap';borrowed[other]='skillswap'
+                        running[who]=b;running[other]=a
         # Use B2's holder attribution, including field procs, Trace's donor,
         # and ability: activation lines. The redaction helper intentionally
         # over-attributes and is not a current-ability ledger.
-        if not (kind in ('-ability','ability') and tags==['[silent]']):
+        if not (kind in ('-ability','ability') and (tags==['[silent]'] or role_play or skill_swap_ability)):
             ident,ability=_confirmed_ability_from_event(_public_event_from_line(line))
             if ident and ability:
                 holder,holder_name=_seat_name(ident)
                 if holder in ('p1','p2'):reveal((holder,member(holder,holder_name)),normalize_id(ability),kind in ('-ability','ability') and not traced)
+        elif role_play:
+            of=[x.strip()[4:].strip() for x in parts[4:] if x.strip().lower().startswith('[of]')]
+            for item in of:
+                holder,holder_name=_seat_name(item)
+                if holder in ('p1','p2') and holder!=seat:reveal((holder,member(holder,holder_name)),normalize_id(parts[3]),True)
         if seat not in ('p1','p2'):continue
         # Forme events can change the donor's live types just like typechange.
         # Save that uncertainty at the copy; a later weather change or departure
@@ -117,12 +143,13 @@ def tracker_leaves(state,catalog,vocabulary,owner,facts,own,running):
                 view[0,side,slot]=running[0,side,slot] if side==owner else _lookup(vocabulary['abilities'],facts['public'].get(who,''))
     used=np.zeros((1,2,4),np.int32);peer=1-owner
     if marked[0,peer].any():
-        from .constructor_worlds import line_facts
+        from .constructor_worlds import line_facts,copied_charges,catalog_simulator_revision
         from .phase_d_live_worlds import _source_move
         fact=line_facts(facts['lines'],owner).transform[peer]
         d=donor_slot(own['species'],_lookup(vocabulary['species'],fact.donor))
         moves=own['transform_moves'] if bool(own['transformed']) and d==int(own['active']) else own['moves'][d]
-        charges=dict(fact.copied_uses)
+        # The world's simulator revision (the catalog's PP ledger) decides Sleep Talk's charge for its pressured calls.
+        charges=copied_charges(fact,catalog_simulator_revision(catalog) if fact.pressured_calls else None)
         used[0,peer]=[charges.get(_source_move(vocabulary['moves'][int(mid)]),0) if mid else 0 for mid in moves]
     return dict(transformed=j.asarray(marked),
         transform_species=j.asarray(_remap(state.context.abilities.transform_species,catalog.species.names,vocabulary['species'])),
@@ -222,7 +249,7 @@ def restore_truant(arrays,public,vocabulary):
         arrays['truant_loaf'][0,side,at]=bool(np.asarray(port.loaf)[0,side])
 
 
-def retained_copy(state,public,request,lines,metadata,catalog,owner):
+def retained_copy(state,public,request,lines,metadata,catalog,owner,*,simulator_revision):
     """The retained-history route uses the same request and line rules as B2's protocol route."""
     import jax.numpy as j
     from types import SimpleNamespace
@@ -235,7 +262,9 @@ def retained_copy(state,public,request,lines,metadata,catalog,owner):
         if len(matches)!=1:raise ValueError('OWN_TRANSFORM_REQUEST_IDENTITY_UNAVAILABLE')
         request_slot=matches[0];row=request['side']['pokemon'][request_slot]
         maximum={_source_move(n):int(m['pp'])*8//5 for n,m in zip(v['moves'],metadata['moves']) if m and m.get('pp')}
-        _,saved=own_pp_carry(lines,request,maximum,transform_base=True);ledger=saved[request_slot]
+        from pokezero.own_moves import pressure_species
+        _,saved=own_pp_carry(lines,request,maximum,transform_base=True,simulator_revision=simulator_revision,
+            pressure_species=pressure_species(catalog.source));ledger=saved[request_slot]
         if ledger is None:raise ValueError('OWN_TRANSFORM_EVIDENCE_DISAGREES')
         typ,power=arrays['transform_hidden_power'][0,owner]
         resolved='hiddenpower'+normalize_id(v['types'][int(typ)])+str(int(power)) if typ else None

@@ -55,7 +55,8 @@ class CensusPartyOrderTests(unittest.TestCase):
    # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
    # state.py is byte-certified against the reviewed SOURCE_PINS below.
    if name not in('transition.py','state.py'):
-    self.assertEqual(Path('gpu_engine',name).read_bytes(),subprocess.check_output(['git','show','b8092a85:gpu_engine/'+name]),name)
+    ref='059188b37' if name=='engine_heal_bell_callbacks.py' else 'b8092a85'
+    self.assertEqual(Path('gpu_engine',name).read_bytes(),subprocess.check_output(['git','show',ref+':gpu_engine/'+name]),name)
   # Later reviewed observers update their owned pins. Keep the CURRENT
   # witness body exact and validate every CURRENT pin against its actual file.
   # The reviewed witness body is integration 11ce1be7's (M2's 7476bce7 moved ENCORE's cutpoints from 12 to 16).

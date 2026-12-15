@@ -196,7 +196,7 @@ class V4EncodeTestBase(unittest.TestCase):
             player_id=player,
             configured_showdown_slot=player,
             format_id="gen3randombattle",
-            include_turn_merged=turn_merged,
+            include_turn_merged=turn_merged, simulator_revision=None,
         )
 
     def _encode(self, state, spec=None, *, dex=True):
@@ -1108,7 +1108,7 @@ class V4HistoryIsGoneTest(V4EncodeTestBase):
             player_id="p1",
             configured_showdown_slot="p1",
             format_id="gen3randombattle",
-            include_turn_merged=False,
+            include_turn_merged=False, simulator_revision=None,
         )
         observation = observation_from_player_state(
             state,

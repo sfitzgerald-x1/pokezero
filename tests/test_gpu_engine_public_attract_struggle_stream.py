@@ -58,7 +58,7 @@ class ActivationStreamTests(unittest.TestCase):
         for line in [*lines,'|request|'+json.dumps(packet)]:parser._feed_line(line)
         replay = parser.snapshot()
         normalized = showdown.normalize_for_player(replay,player_id=f'p{owner+1}',
-            configured_showdown_slot=f'p{owner+1}',format_id='gen3randombattle',set_source=self.f.public.source)
+            configured_showdown_slot=f'p{owner+1}',format_id='gen3randombattle',set_source=self.f.public.source, simulator_revision=None)
         masks = replace(showdown.DEFAULT_OBSERVATION_FEATURE_MASKS,exact_state=True,
             opponent_tendency_stats_block=True,feature_pack_last_move=True,transition_token_budget=0)
         expected = showdown.observation_from_player_state(normalized,category_vocab=self.f.vocab,

@@ -166,7 +166,8 @@ class EndToEndMaterialize(unittest.TestCase):
 
         public.context.battle_id = 'host-batch-test'
         constructor = pc.ProtocolConstructor(catalog=inputs.catalog, functions=NS(catalog=inputs.catalog),
-            source=NS(binding_sha256=inputs.root.source_binding_sha256, original=None),
+            # the bound world source: each world's own-PP carry reads its always-Pressure species (the fixture's own source)
+            source=NS(binding_sha256=inputs.root.source_binding_sha256, original=inputs.source.original),
             metadata=inputs.metadata, owning_config=None, rung='DN2W32', count=32, seed=17)
         prepared = pc.PreparedRoot(public, inputs.root, inputs.lines, (True, False), 32, 17)
         physical = protocol.map_spec.return_value.state
@@ -193,6 +194,43 @@ class EndToEndMaterialize(unittest.TestCase):
             self.assertEqual(batch.call_count, int(switch))
             runs.append((draws, prepare_pool.digest(part)))
         self.assertEqual(runs[0], runs[1])
+
+
+class UnboundWorldSourceRefusal(unittest.TestCase):
+    """A constructor whose source carries no bound world source (source.original is None) cannot name the always-Pressure
+    species each world's own-PP carry reads, so it refuses every world rather than guessing."""
+    def test_a_constructor_without_a_bound_world_source_refuses_every_world(self):
+        import dataclasses
+        from types import SimpleNamespace as NS
+        from typing import NamedTuple
+        from unittest.mock import patch
+        import jax.numpy as jnp
+        import test_phase_d_batch2_facts as transport
+        from gpu_engine import phase_d_protocol_constructor as pc
+        public, start, inputs, physical, world = transport.ProductionTransport().fixture()
+        History = NamedTuple('History', [('hp', object), ('maximum', object)])
+        own = vars(inputs.root.public)
+        Carry = NamedTuple('Carry', [(name, object) for name in (*own, 'damage_history', 'physical_to_public', 'active_physical', 'own_order')])
+        carry = Carry(**own, damage_history=History(jnp.full((1, 2), 7, jnp.int32), jnp.full((1, 2), 9, jnp.int32)),
+                      physical_to_public=jnp.full((1, 2, 6), -1, jnp.int32), active_physical=jnp.zeros((1, 2), jnp.int32),
+                      own_order=jnp.tile(jnp.arange(6, dtype=jnp.int32), (1, 2, 1)))
+        inputs = dataclasses.replace(inputs, root=dataclasses.replace(inputs.root, public=carry))
+        public.context.battle_id = 'unbound-source-test'
+        unpack = lambda team: tuple(NS(species=part.split('|')[0], ability='', item='') for part in team.split(']'))
+        for original, refused in ((inputs.source.original, 0), (None, 32)):
+            with self.subTest(bound=original is not None):
+                constructor = pc.ProtocolConstructor(catalog=inputs.catalog, functions=NS(catalog=inputs.catalog),
+                    source=NS(binding_sha256=inputs.root.source_binding_sha256, original=original),
+                    metadata=inputs.metadata, owning_config=None, rung='DN2W32', count=32, seed=17)
+                prepared = pc.PreparedRoot(public, inputs.root, inputs.lines, (True, False), 32, 17)
+                with patch.object(protocol, 'HOST_WORLDS', True), patch.object(protocol, 'battle_spec_from_payload', return_value=world), \
+                        patch.object(protocol, 'map_spec', side_effect=lambda spec, *, arrays, **k: NS(state=physical._replace(keys=arrays()['keys']))), \
+                        patch.object(protocol, 'unpack_team', side_effect=unpack), \
+                        patch.object(protocol.public_worlds, '_revealed', return_value=()), patch.object(protocol, '_set_posteriors', return_value={}), \
+                        patch.object(protocol, '_gen3_randbat_belief_start_override_result', return_value=(start, None)):
+                    part = constructor.sample_range(prepared, 0, 32)
+                self.assertEqual(len(part.worlds), 32)
+                self.assertEqual(sum(w.state is None for w in part.worlds), refused)
 
 
 class DeviceTransfer(unittest.TestCase):

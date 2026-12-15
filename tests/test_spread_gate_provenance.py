@@ -297,7 +297,7 @@ class SpreadGateRidesCheckpointProvenanceTest(unittest.TestCase):
             configured_showdown_slot="p1",
             format_id="gen3randombattle",
             set_source=self.set_source,
-            include_turn_merged=True,
+            include_turn_merged=True, simulator_revision=None,
         )
         beliefs = [
             mon
