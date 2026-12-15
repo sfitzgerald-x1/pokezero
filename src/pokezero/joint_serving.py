@@ -48,7 +48,7 @@ def validate_plan(plan, public_root, detached, lines, *, source_hash):
 
 class JointSession:
     """Source snapshot and bounded, game-local legality cache ownership."""
-    def __init__(self, source, *, producer, held_games=64, deadline=None, simulator_revision=None):
+    def __init__(self, source, *, producer, simulator_revision, held_games=64, deadline=None):
         if producer not in ('shared-battle', 'independent-teams'):
             raise ValueError('explicit team producer required')
         self.source, self.producer, self.held_games = source, producer, held_games

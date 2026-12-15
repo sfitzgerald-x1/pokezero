@@ -73,12 +73,25 @@ def _root_revision(showdown_root: Any) -> str | None:
     return checkout_simulator_revision(text)
 
 
-def require_undeclared(where: str, *, simulator_revision: Any = None, showdown_root: Any = None,
-                       set_source: Any = None, set_source_name: Any = None) -> None:
-    """Refuse (DeclaredWorldSearchRefused) before the crate is imported, if the world declares anything else."""
+def require_undeclared_source(where: str, *, set_source: Any = None, set_source_name: Any = None) -> None:
+    """Refuse a declared set source by name (DeclaredWorldSearchRefused), at construction.
+
+    For an object built before its world exists (a policy, a posterior): it guards only the source it is given. The
+    world's simulator revision is not known yet, so it is not taken here; every decision that object makes passes its
+    world's revision to require_undeclared, where the argument is required."""
     reason = set_source_declaration(set_source=set_source, set_source_name=set_source_name)
     if reason is not None:
         raise DeclaredWorldSearchRefused(where, reason)
+
+
+def require_undeclared(where: str, *, simulator_revision: Any, showdown_root: Any = None,
+                       set_source: Any = None, set_source_name: Any = None) -> None:
+    """Refuse (DeclaredWorldSearchRefused) before the crate is imported, if the world declares anything else.
+
+    ``simulator_revision`` is required: the caller names its world's revision (its context's, its checkout's, or the
+    one it resolved), never a default. None is an explicit "no revision known", which only a caller that also passes
+    ``showdown_root`` or a world that has no simulator may state."""
+    require_undeclared_source(where, set_source=set_source, set_source_name=set_source_name)
     if showdown_root is not None:
         root_revision = _root_revision(showdown_root)
         if root_revision is not None and root_revision != rr.CHAMPION_REVISION:
@@ -94,21 +107,22 @@ def context_revision(context: Any) -> Any:
     return revision if type(revision) is str else None   # a revision is an exact string; anything else declares none
 
 
-def require_undeclared_environment(where: str, *, showdown_root: Any = None, simulator_revision: Any = None,
-                                   set_source: Any = None, set_source_name: Any = None) -> None:
+def require_undeclared_environment(where: str, *, showdown_root: Any = None, set_source: Any = None,
+                                   set_source_name: Any = None) -> None:
     """Refuse the crate on a declared world for a CLI or script tool.
 
-    When ``showdown_root`` or ``simulator_revision`` is passed, check that resolved world directly with no fallback
-    to ``POKEZERO_SHOWDOWN_ROOT``. Only when neither is given does it fall back to ``POKEZERO_SHOWDOWN_ROOT``.
-    ``POKEZERO_SET_SOURCE`` is consulted only when neither ``set_source`` nor ``set_source_name`` is given.
+    The tool's world is a checkout: the ``showdown_root`` it resolved, or, only when it passes none, the checkout
+    ``POKEZERO_SHOWDOWN_ROOT`` names. Its revision is always read from that checkout, never defaulted; a tool that
+    already holds a revision calls require_undeclared with it. ``POKEZERO_SET_SOURCE`` is consulted only when neither
+    ``set_source`` nor ``set_source_name`` is given.
     """
     resolved_root = showdown_root
-    if resolved_root is None and simulator_revision is None:
+    if resolved_root is None:
         resolved_root = os.environ.get('POKEZERO_SHOWDOWN_ROOT')
     source_name = set_source_name
     if source_name is None and set_source is None:
         source_name = os.environ.get('POKEZERO_SET_SOURCE')
-    require_undeclared(where, simulator_revision=simulator_revision, showdown_root=resolved_root,
+    require_undeclared(where, simulator_revision=_root_revision(resolved_root), showdown_root=resolved_root,
                        set_source=set_source, set_source_name=source_name)
 
 

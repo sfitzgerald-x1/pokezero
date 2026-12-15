@@ -28,7 +28,7 @@ from .failure_capture import (Quarantine, captured_decision, current,
 from .informed_root import exact_informed_one_ply, sample_informed_equilibrium
 from .poke_engine_adapter import build_poke_engine_state
 from .policy import PolicyContext, PolicyDecision
-from .search_world import context_revision, require_undeclared
+from .search_world import context_revision, require_undeclared, require_undeclared_source
 from .shallow_exact import ExactSearchRefused
 from .shallow_exact_native import (
     NativePosition, NativeRenderRefused, validate_encoder_frame,
@@ -97,7 +97,7 @@ class InformedRootPolicy:
                 checkpoint_path=checkpoint_path, model_path=model_path,
                 tables_path=tables_path, model_device=device))
         # The search crate runs only on the world it was built for (search_world): refuse a declared one by name.
-        require_undeclared('informed_policy.InformedRootPolicy', set_source=set_source)
+        require_undeclared_source('informed_policy.InformedRootPolicy', set_source=set_source)
         if native is None:
             import pokezero_search as native
         self._native = native

@@ -60,7 +60,7 @@ from .failure_capture import (boundary, captured_decision, configured_quarantine
                               snapshot as capture_snapshot)
 from .randbat import canonical_gen3_randbat_species_id
 from .replay_rules import described_rules
-from .search_world import context_revision, require_undeclared
+from .search_world import context_revision, require_undeclared, require_undeclared_source
 from .poke_engine_adapter import (
     PokeEngineAttractUnsupportedError,
     PokeEngineMoveTrapUnsupportedError,
@@ -4729,7 +4729,7 @@ class EngineMctsPolicy:
     ) -> None:
         # The search crate runs only on the set source it was built for (search_world): refuse a declared one by name,
         # before anything is loaded.
-        require_undeclared('engine_search.EngineMctsPolicy', set_source=set_source)
+        require_undeclared_source('engine_search.EngineMctsPolicy', set_source=set_source)
         if scientific_capture:
             self._quarantine = configured_quarantine(required=True)
             self._capture_admission = require_capture_admission(

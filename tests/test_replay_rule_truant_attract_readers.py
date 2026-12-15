@@ -693,5 +693,270 @@ class RevisionInvarianceTests(unittest.TestCase):
         pass
 
 
+class SweepParserRouteBindingTests(unittest.TestCase):
+    """Behavioural checks for the parser-calling route families outside local_showdown bound by the sweep."""
+
+    @staticmethod
+    def _minimal_request(slot, species='Gardevoir', moves=('psychic',), active_moves=None):
+        if active_moves is None:
+            active_moves = [{'move': 'Psychic', 'id': 'psychic', 'pp': 15, 'maxpp': 16, 'target': 'normal', 'disabled': False}]
+        return {
+            'active': [{'moves': active_moves}],
+            'side': {
+                'name': f'Player {slot}',
+                'id': slot,
+                'pokemon': [{
+                    'ident': f'{slot}: {species}',
+                    'details': f'{species}, L75, M',
+                    'condition': '200/200',
+                    'active': True,
+                    'stats': {'atk': 100, 'def': 100, 'spa': 100, 'spd': 100, 'spe': 100},
+                    'moves': list(moves),
+                    'baseAbility': 'trace' if slot == 'p1' else 'truant',
+                    'item': '',
+                    'pokeball': 'pokeball',
+                }],
+            },
+            'rqid': 5,
+        }
+
+    def test_foulplay_bridge_and_continuation_bind_parser_revision(self):
+        from pokezero import foulplay_bridge as fp
+        from pokezero.live_foulplay_continuation import reconstruct_live_foulplay_boundary
+
+        p1_req = self._minimal_request('p1')
+        p2_req = self._minimal_request('p2', species='Slaking', moves=('splash',), active_moves=[
+            {'move': 'Splash', 'id': 'splash', 'pp': 40, 'maxpp': 40, 'target': 'self', 'disabled': False}
+        ])
+        p1_line = '|request|' + json.dumps(p1_req, separators=(',', ':'))
+        p2_line = '|request|' + json.dumps(p2_req, separators=(',', ':'))
+        dec_run = witness(DECEMBER)['truant_repeat_residual_faint']
+        dec_lines = list(dec_run['spectator'][:dec_run['boundaries'][4]['lines']])
+        for revision in REVISIONS:
+            with self.subTest(revision=revision[:8]):
+                state = fp._ControlledBattleState(
+                    battle_id='sweep-fp',
+                    seed=1,
+                    format_id='gen3customgame',
+                    simulator_revision=revision,
+                    public_lines=list(dec_lines),
+                    request_lines={'p1': p1_line, 'p2': p2_line},
+                    request_history=[('p1', p1_line), ('p2', p2_line)],
+                )
+                mat = fp._public_materialization_state(state, 'p1')
+                self.assertEqual(mat.replay.simulator_revision, revision)
+                player_state = fp._player_state(state, 'p1')
+                if revision == DECEMBER:
+                    self.assertFalse(player_state.self_truant_loaf)
+                else:
+                    self.assertTrue(player_state.self_truant_loaf)
+
+                boundary = reconstruct_live_foulplay_boundary(
+                    source_battle_id='sweep-cont',
+                    format_id='gen3customgame',
+                    bridge_snapshot={'boundaryRequests': {'p1': p1_req, 'p2': p2_req}},
+                    public_protocol_lines=dec_lines,
+                    current_request_lines={'p1': p1_line, 'p2': p2_line},
+                    request_history_lines={'p1': [p1_line], 'p2': [p2_line]},
+                    belief_set_source=None,
+                    simulator_revision=revision,
+                )
+                self.assertEqual(boundary.snapshot.replay.simulator_revision, revision)
+                for replay in (mat.replay, boundary.snapshot.replay):
+                    phase = replay.truant_phase.get('p1')
+                    if revision == DECEMBER:
+                        self.assertIsNone(phase)
+                    else:
+                        self.assertIs(phase, True)
+
+    def test_policy_opponent_view_binds_parser_revision(self):
+        from pokezero.observation import ObservationFeatureMasks
+        from pokezero.policy_opponent_view import build_policy_opponent_view
+        from pokezero.randbat import load_gen3_randbat_source_cached
+        from pokezero.showdown import V4_REPLAY_OBSERVATION_SPEC
+
+        req = self._minimal_request('p1')
+        dec_run = witness(DECEMBER)['truant_repeat_residual_faint']
+        dec_lines = list(dec_run['spectator'][:dec_run['boundaries'][4]['lines']])
+        for revision in REVISIONS:
+            source = load_gen3_randbat_source_cached(_root(revision))
+            with self.subTest(revision=revision[:8]):
+                view = build_policy_opponent_view(
+                    public_lines=dec_lines,
+                    hp_visibility={'p1': 'exact', 'p2': 'exact'},
+                    sampled_self_request=req,
+                    opponent_slot='p1',
+                    battle_id='sweep-pov',
+                    battle_seed=1,
+                    format_id='gen3customgame',
+                    set_source=source,
+                    spec=V4_REPLAY_OBSERVATION_SPEC,
+                    feature_masks=ObservationFeatureMasks(),
+                    simulator_revision=revision,
+                )
+                self.assertEqual(view.materialization.replay.simulator_revision, revision)
+                phase = view.materialization.replay.truant_phase.get('p1')
+                if revision == DECEMBER:
+                    self.assertIsNone(phase)
+                else:
+                    self.assertIs(phase, True)
+
+    def test_online_client_and_sidecar_bind_parser_revision(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from pokezero import online_client, sidecar
+        from pokezero.dex import load_showdown_dex_cached
+        from pokezero.randbat import load_gen3_randbat_source_cached
+        from pokezero.randbat_vocab import gen3_category_vocabulary
+        from pokezero.showdown import V2_1_REPLAY_OBSERVATION_SPEC
+
+        p1_req = self._minimal_request('p1')
+        p1_req['side']['name'] = 'p1'
+        p1_line = '|request|' + json.dumps(p1_req, separators=(',', ':'))
+        dec_run = witness(DECEMBER)['truant_repeat_residual_faint']
+        dec_lines = list(dec_run['spectator'][:dec_run['boundaries'][4]['lines']])
+        for revision in REVISIONS:
+            root = _root(revision)
+            source = load_gen3_randbat_source_cached(root)
+            dex = load_showdown_dex_cached(root)
+            vocab = gen3_category_vocabulary(root)
+            with self.subTest(revision=revision[:8]):
+                seen_online = []
+                real_parse_online = online_client.parse_showdown_replay
+
+                def spy_online(*args, **kwargs):
+                    res = real_parse_online(*args, **kwargs)
+                    seen_online.append(res)
+                    return res
+
+                policy = SimpleNamespace(select_action=lambda obs, rng=None: SimpleNamespace(action_index=0))
+                agent = online_client.OnlineBattleAgent(
+                    policy=policy,
+                    vocab=vocab,
+                    dex=dex,
+                    set_source=source,
+                    our_name='p1',
+                    spec=V2_1_REPLAY_OBSERVATION_SPEC,
+                    simulator_revision=revision,
+                )
+                with patch.object(online_client, 'parse_showdown_replay', spy_online):
+                    choice = agent.choose(dec_lines + [p1_line], 'battle-sweep-online')
+                self.assertEqual(choice, 'move 1')
+                self.assertEqual(len(seen_online), 1)
+                self.assertEqual(seen_online[0].simulator_revision, revision)
+
+                seen_sidecar = []
+                real_parse_sidecar = sidecar.parse_showdown_replay
+
+                def spy_sidecar(*args, **kwargs):
+                    res = real_parse_sidecar(*args, **kwargs)
+                    seen_sidecar.append(res)
+                    return res
+
+                room = sidecar.BeliefSidecarState(
+                    room_id='battle-sweep-sidecar',
+                    set_source=source,
+                    format_id='gen3customgame',
+                    simulator_revision=revision,
+                )
+                room.ingest_lines(dec_lines)
+                with patch.object(sidecar, 'parse_showdown_replay', spy_sidecar):
+                    room.payload()
+                self.assertEqual(len(seen_sidecar), 1)
+                self.assertEqual(seen_sidecar[0].simulator_revision, revision)
+
+                for replay in (seen_online[0], seen_sidecar[0]):
+                    phase = replay.truant_phase.get('p1')
+                    if revision == DECEMBER:
+                        self.assertIsNone(phase)
+                    else:
+                        self.assertIs(phase, True)
+
+    def test_offline_projection_and_reference_routes_bind_parser_revision(self):
+        from pokezero.dex import load_showdown_dex_cached
+        from pokezero.local_showdown import LocalShowdownConfig
+        from pokezero.mcts_eval.search_over_raw_actor_projection import ActorObservationFold, digest
+        from pokezero.mirror_value_probe import make_owning_wire_env
+        from pokezero.randbat import load_gen3_randbat_source_cached
+        from pokezero.randbat_vocab import gen3_category_vocabulary
+        from pokezero.recorded_mirror_roots import new_recorded_environment
+        from pokezero.saved_player_projection import (
+            SavedSourcePlayerProjector,
+            new_player_reference_environments,
+        )
+        from pokezero.set_posterior_reference import Reference
+        from pokezero.showdown import V4_REPLAY_OBSERVATION_SPEC
+
+        opening = self._minimal_request('p1')
+        opening_sha = digest(opening)
+        dec_run = witness(DECEMBER)['truant_repeat_residual_faint']
+        dec_lines = dec_run['spectator'][:dec_run['boundaries'][4]['lines']]
+        for revision in REVISIONS:
+            root = _root(revision)
+            vocab = gen3_category_vocabulary(root, include_turn_merged=True, include_feature_pack_v4=True)
+            config = LocalShowdownConfig(
+                showdown_root=root,
+                set_belief_source=False,
+                observation_spec=V4_REPLAY_OBSERVATION_SPEC,
+                category_vocab=vocab,
+            )
+            with self.subTest(revision=revision[:8]):
+                recorded_env = new_recorded_environment(config, seed=1)
+                ref_envs = new_player_reference_environments(config, battle_id='sweep-ref')
+                owning_env = make_owning_wire_env(config)
+                fold = ActorObservationFold(
+                    config=config,
+                    actor='p1',
+                    opening_request=opening,
+                    expected_opening_sha256=opening_sha,
+                    battle_id='sweep-fold',
+                )
+                ref = Reference(
+                    source=load_gen3_randbat_source_cached(root),
+                    dex=load_showdown_dex_cached(root),
+                    prior={},
+                    owner='p1',
+                    simulator_revision=revision,
+                )
+                parsers = [
+                    recorded_env._parser,
+                    ref_envs['p1']._parser,
+                    ref_envs['p2']._parser,
+                    owning_env.public_observers['p1']._parser,
+                    owning_env.public_observers['p2']._parser,
+                    fold.env._parser,
+                    ref._parser(),
+                ]
+                for parser in parsers:
+                    self.assertEqual(parser.simulator_revision, revision)
+                    parser.feed(dec_lines)
+                    phase = parser.snapshot().truant_phase.get('p1')
+                    if revision == DECEMBER:
+                        self.assertIsNone(phase)
+                    else:
+                        self.assertIs(phase, True)
+
+        # SavedSourcePlayerProjector pins PINNED_SHOWDOWN_REVISION (December).
+        projector = SavedSourcePlayerProjector(battle_id='sweep-proj')
+        self.assertEqual(projector._parser.simulator_revision, DECEMBER)
+        dec_run = witness(DECEMBER)['truant_repeat_residual_faint']
+        projector._parser.feed(dec_run['spectator'][:dec_run['boundaries'][4]['lines']])
+        self.assertIsNone(projector._parser.snapshot().truant_phase.get('p1'))
+
 if __name__ == '__main__':
     unittest.main()
+
+
+class MatrixRevisionBindingTests(unittest.TestCase):
+    """The MCTS depth matrix records the commit of the simulator checkout it plays on, read from that checkout."""
+
+    def test_the_matrix_names_its_checkouts_revision(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('run_mcts_depth_eval', ROOT / 'scripts/run_mcts_depth_eval.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        for revision in REVISIONS:
+            root = _root(revision)
+            if root is None:
+                self.skipTest('both simulator checkouts are needed')
+            self.assertEqual(module._showdown_revision(str(root)), revision)

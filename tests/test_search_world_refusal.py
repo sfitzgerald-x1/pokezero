@@ -31,7 +31,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SEARCHED = ('src/pokezero', 'gpu_engine', 'scripts')
 CRATE = 'pokezero_search'
 APRIL, DECEMBER = rr.CHAMPION_REVISION, rr.SUCCESSOR_REVISION
-REFUSALS = frozenset(('require_undeclared', 'require_undeclared_environment', 'require_native_oracle_revision'))
+REFUSALS = frozenset(('require_undeclared', 'require_undeclared_source', 'require_undeclared_environment',
+                      'require_native_oracle_revision'))
 
 # Attributes of the crate that run nothing: identities, feature flags and the deadline timer.
 INERT = frozenset(('__file__', '__version__', 'ENGINE_FEATURES', 'MODEL_FEATURE_ENABLED', 'CONDITIONED_ORACLE_ENABLED',
@@ -208,7 +209,7 @@ def cli_guard_findings(files=None):
             kw_names = {kw.arg for kw in node.keywords}
             if not (kw_names & {'showdown_root', 'simulator_revision'}):
                 out.append((relative, node.lineno, scope_name,
-                            'cli --showdown-root tool calls require_undeclared_environment without showdown_root or simulator_revision'))
+                            'cli --showdown-root tool calls require_undeclared_environment without showdown_root'))
     return out, checked
 
 
@@ -288,7 +289,7 @@ class ScanTests(unittest.TestCase):
         )
         out2, _ = cli_guard_findings([('scripts/bad2.py', fn_without_root)])
         self.assertEqual([o[3] for o in out2],
-                         ['cli --showdown-root tool calls require_undeclared_environment without showdown_root or simulator_revision'])
+                         ['cli --showdown-root tool calls require_undeclared_environment without showdown_root'])
 
 
 class DeclarationTests(unittest.TestCase):
@@ -297,15 +298,34 @@ class DeclarationTests(unittest.TestCase):
 
     def test_undeclared_and_champion_worlds_pass(self):
         from pokezero.search_tables import SEARCH_TABLE_PINS
-        for kwargs in ({}, dict(simulator_revision=APRIL), dict(set_source=self.source(SEARCH_TABLE_PINS['pinned'].source_hash)),
-                       dict(set_source=self.source('unit-source')), dict(set_source_name=None)):
+        for kwargs in (dict(simulator_revision=None), dict(simulator_revision=APRIL),
+                       dict(simulator_revision=APRIL, set_source=self.source(SEARCH_TABLE_PINS['pinned'].source_hash)),
+                       dict(simulator_revision=APRIL, set_source=self.source('unit-source')),
+                       dict(simulator_revision=APRIL, set_source_name=None)):
             self.assertIsNone(sw.require_undeclared('t', **kwargs), kwargs)
+
+    def test_the_revision_is_required(self):
+        # No caller of the revision guard may leave its world's revision to a default.
+        with self.assertRaises(TypeError):
+            sw.require_undeclared('t', set_source=None)
+        import inspect
+        self.assertIs(inspect.signature(sw.require_undeclared).parameters['simulator_revision'].default,
+                      inspect.Parameter.empty)
+        from pokezero.joint_serving import JointSession
+        self.assertIs(inspect.signature(JointSession).parameters['simulator_revision'].default, inspect.Parameter.empty)
+
+    def test_construction_guards_check_the_source_only(self):
+        from pokezero.search_tables import SEARCH_TABLE_PINS
+        self.assertIsNone(sw.require_undeclared_source('t', set_source=self.source('unit-source')))
+        with self.assertRaises(sw.DeclaredWorldSearchRefused) as caught:
+            sw.require_undeclared_source('t', set_source=self.source(SEARCH_TABLE_PINS['sets-24c80eef'].source_hash))
+        self.assertEqual(caught.exception.code, 'SEARCH_CRATE_DECLARED_WORLD')
 
     def test_any_other_revision_or_a_declared_source_refuses(self):
         from pokezero.search_tables import SEARCH_TABLE_PINS
         for kwargs in (dict(simulator_revision=DECEMBER), dict(simulator_revision='0' * 40),
-                       dict(set_source=self.source(SEARCH_TABLE_PINS['sets-24c80eef'].source_hash)),
-                       dict(set_source_name='sets-24c80eef')):
+                       dict(simulator_revision=APRIL, set_source=self.source(SEARCH_TABLE_PINS['sets-24c80eef'].source_hash)),
+                       dict(simulator_revision=APRIL, set_source_name='sets-24c80eef')):
             with self.assertRaises(sw.DeclaredWorldSearchRefused) as caught:
                 sw.require_undeclared('t', **kwargs)
             self.assertEqual(caught.exception.code, 'SEARCH_CRATE_DECLARED_WORLD')
@@ -356,23 +376,26 @@ class DeclarationTests(unittest.TestCase):
                     else:
                         self.assertIsNone(sw.require_undeclared_environment('t', showdown_root=passed_root))
 
-    def test_explicit_simulator_revision_has_no_environment_fallback_and_rejects_contradiction(self):
+    def test_an_explicit_revision_is_checked_without_the_environment_and_contradictions_refuse(self):
         april_dir = self._git_checkout(APRIL)
         december_dir = self._git_checkout(DECEMBER)
         env = {k: v for k, v in os.environ.items() if k not in ('POKEZERO_SHOWDOWN_ROOT', 'POKEZERO_SET_SOURCE')}
+        # A tool that holds a revision passes it to require_undeclared; the environment plays no part.
         with patch.dict(os.environ, {**env, 'POKEZERO_SHOWDOWN_ROOT': str(december_dir)}, clear=True):
-            self.assertIsNone(sw.require_undeclared_environment('t', simulator_revision=APRIL))
+            self.assertIsNone(sw.require_undeclared('t', simulator_revision=APRIL))
         with patch.dict(os.environ, {**env, 'POKEZERO_SHOWDOWN_ROOT': str(april_dir)}, clear=True):
             with self.assertRaises(sw.DeclaredWorldSearchRefused) as caught:
-                sw.require_undeclared_environment('t', simulator_revision=DECEMBER)
+                sw.require_undeclared('t', simulator_revision=DECEMBER)
             self.assertEqual(caught.exception.code, 'SEARCH_CRATE_DECLARED_WORLD')
+        # The environment guard takes a root only; its revision is the checkout's.
+        import inspect
+        self.assertNotIn('simulator_revision', inspect.signature(sw.require_undeclared_environment).parameters)
         # Contradictory root + revision must refuse whichever one is non-champion.
         for kwargs in (dict(showdown_root=april_dir, simulator_revision=DECEMBER),
                        dict(showdown_root=december_dir, simulator_revision=APRIL)):
             with self.assertRaises(sw.DeclaredWorldSearchRefused) as caught:
                 sw.require_undeclared('t', **kwargs)
             self.assertEqual(caught.exception.code, 'SEARCH_CRATE_DECLARED_WORLD')
-
 
 def _roots():
     april = os.environ.get('POKEZERO_SHOWDOWN_ROOT', '').strip()
@@ -462,7 +485,7 @@ class RealCallerTests(unittest.TestCase):
         with self.assertRaises(sw.DeclaredWorldSearchRefused):
             engine_search.EngineMctsPolicy(dex=load_showdown_dex_cached(str(self.december)), set_source=source)
         self.assertEqual(self.trap.used, [])
-        with patch.object(engine_search, 'require_undeclared', lambda *a, **k: None):   # break row
+        with patch.object(engine_search, 'require_undeclared_source', lambda *a, **k: None):   # break row
             engine_search.EngineMctsPolicy(dex=load_showdown_dex_cached(str(self.december)), set_source=source)
 
     def test_collector_on_a_december_checkout_refuses_at_decision(self):

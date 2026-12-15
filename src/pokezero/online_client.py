@@ -130,6 +130,7 @@ class OnlineBattleAgent:
                 room_lines,
                 battle_id=room_id,
                 complete_prefix=True,
+                simulator_revision=self.simulator_revision,
             )
             state = normalize_for_player(
                 replay,
