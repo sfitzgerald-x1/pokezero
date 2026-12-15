@@ -16,7 +16,7 @@ import numpy as np
 
 from pokezero import showdown as reference
 from pokezero.belief import _called_move_source
-from pokezero import replay_rules
+from . import public_moves, replay_rules_device
 from .private_team import vocabulary_binding
 from .public_mon_state import _int32, NONE, SLEEP, TOXIC
 from .public_abilities import _bool
@@ -27,30 +27,30 @@ CORE=('SLEEP_TURNS','REST_SLEEP','TURNS_ACTIVE')
 COLUMNS=tuple(reference.v4_numeric_index(getattr(reference,'NUMERIC_'+n)) for n in CORE)
 
 
-class SleepRefundRule(NamedTuple):
-    """The simulator revision whose skippedTime refund this fold replays, and nothing else.
+def sleep_rules(simulator_revision):
+    """The sleep tables' rules: the replay-rule registry's compiled record (replay_rules_device.CompiledRules, a static
+    node with no leaves) for an exact str naming one registered simulator revision. It is the same interned record the
+    move ledger holds for that revision (public_moves.ledger_rules), so the catalog's admission can require one record
+    for both (v4_encoder.catalog_rules)."""
+    return public_moves.ledger_rules(simulator_revision)
 
-    A static pytree node (no leaves): it rides in SleepTables through jit closures without adding
-    an operand. The rule is never stored here; refund_at_departure derives it from the revision.
-    """
-    simulator_revision: str
 
-
-jax.tree_util.register_pytree_node(SleepRefundRule, lambda rule: ((), rule), lambda rule, _: rule)
+def _rules(value):
+    try:
+        return replay_rules_device.require_compiled(value)
+    except replay_rules_device.ReplayRuleError:
+        raise ValueError('sleep tables require the registry\'s compiled rules for the world simulator revision') from None
 
 
 def refund_at_departure(tables):
-    """The fold's sleep-refund rule (True: at the sleeper's departure, 24c80eef; False: at its next
-    arrival, f76228a1): the registry's sleep_skipped_time_refund for the world revision bound in tables.refund_rule."""
-    rule=tables.refund_rule
-    if type(rule) is not SleepRefundRule or tuple.__len__(rule)!=1:
-        raise ValueError('sleep tables require a SleepRefundRule naming the world simulator revision')
-    return replay_rules.described_rules(tuple.__getitem__(rule,0)).sleep_skipped_time_refund=='refund_at_switch_out'
+    """The fold's sleep-refund rule (True: at the sleeper's departure, 24c80eef; False: at its next arrival,
+    f76228a1): the compiled registry record's sleep_skipped_time_refund, bound in tables.rules."""
+    return _rules(tables.rules).sleep_skipped_time_refund=='refund_at_switch_out'
 
 
 def is_refund_rule(value):
-    """For immutable-holder checks: True only for an exact rule record naming a registered revision."""
-    try:refund_at_departure(SleepTables(None,None,None,None,value))
+    """For immutable-holder checks: True only for exactly one of the registry's compiled records."""
+    try:_rules(value)
     except ValueError:return False
     return True
 
@@ -60,12 +60,13 @@ class SleepTables(NamedTuple):
     vocabulary_binding: jax.Array
     binding: jax.Array
     species_count: jax.Array
-    refund_rule: SleepRefundRule
+    # The replayed world's rules (sleep_rules): a static node, not a leaf, and outside `binding`.
+    rules: object
 
 
 def compile_sleep(species_catalog,vocabulary,*,simulator_revision):
     # simulator_revision: the revision of the world the fold replays (as public_moves.compile_moves).
-    rule=SleepRefundRule(simulator_revision);replay_rules.described_rules(simulator_revision)
+    rules=sleep_rules(simulator_revision)
     vb=vocabulary_binding(vocabulary)
     if not np.array_equal(np.asarray(vb),np.asarray(species_catalog.device.vocabulary_binding)):
         raise ValueError('sleep inputs and public species require the same frozen vocabulary')
@@ -73,7 +74,7 @@ def compile_sleep(species_catalog,vocabulary,*,simulator_revision):
         vocabulary=np.asarray(vb).tolist(),columns=COLUMNS,sleep_divisor=5,age_divisor=64)
     digest=hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(',',':')).encode()).digest()
     return SleepTables(species_catalog.device.binding,vb,jnp.asarray(np.frombuffer(digest,dtype='>u4').astype(np.uint32)),
-        jnp.asarray(len(species_catalog.names),jnp.int32),rule)
+        jnp.asarray(len(species_catalog.names),jnp.int32),rules)
 
 
 class SleepState(NamedTuple):

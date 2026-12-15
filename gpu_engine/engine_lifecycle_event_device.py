@@ -154,13 +154,9 @@ _COMPILED = weakref.WeakKeyDictionary()
 def _immutable(value):
     from .public_moves import PressureLedgerRule, is_pressure_rule
     if type(value) is PressureLedgerRule:
-        # The move ledger's static simulator revision (MoveTables, and so ContextTables): one exact registered str;
-        # a forged or look-alike record refuses.
+        # The replayed world's compiled rules, held by the move ledger (MoveTables) and the sleep fold (SleepTables),
+        # and so ContextTables: exactly one of the registry's interned records; a forged or look-alike record refuses.
         return is_pressure_rule(value)
-    from .public_sleep import SleepRefundRule, is_refund_rule
-    if type(value) is SleepRefundRule:
-        # The sleep fold's static world revision (SleepTables, and so ContextTables): validated the same way.
-        return is_refund_rule(value)
     return (isinstance(value, jax.Array) and not isinstance(value, jax.core.Tracer)) or value is None or (
         isinstance(value, tuple) and hasattr(value, '_fields') and all(_immutable(v) for v in value))
 

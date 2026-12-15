@@ -295,17 +295,57 @@ class PublicSleepDecemberTests(PublicSleepTests):
 class SleepRefundRuleTests(unittest.TestCase):
     @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
     def test_rule_record_is_exact_and_revision_derived(self):
-        from gpu_engine import public_sleep as s
-        rule=s.SleepRefundRule
+        from gpu_engine import public_sleep as s, public_moves, replay_rules_device as rd
+        rule=s.sleep_rules
         tables=lambda r:s.SleepTables(None,None,None,None,r)
         self.assertIs(s.refund_at_departure(tables(rule(APRIL))),False)
         self.assertIs(s.refund_at_departure(tables(rule(DECEMBER))),True)
-        class Sub(rule):pass
-        for bad in (rule('24c80eef'),(DECEMBER,),Sub(DECEMBER),None,DECEMBER):
-            with self.subTest(bad=bad):
+        # the sleep tables hold the move ledger's own interned record for the same revision
+        self.assertIs(rule(DECEMBER),public_moves.ledger_rules(DECEMBER))
+        self.assertIsNot(rule(APRIL),rule(DECEMBER))
+        for bad in ('24c80eef',DECEMBER[:8],None):
+            with self.subTest(constructor=bad):
+                with self.assertRaises(ValueError):rule(bad)
+        forged=object.__new__(rd.CompiledRules)
+        for bad in (forged,(DECEMBER,),None,DECEMBER,rule(DECEMBER).rules):
+            with self.subTest(bad=type(bad).__name__):
                 with self.assertRaises(ValueError):s.refund_at_departure(tables(bad))
                 self.assertFalse(s.is_refund_rule(bad))
         self.assertTrue(s.is_refund_rule(rule(APRIL)))
+
+
+@unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
+class SleepRulesCompositionTests(unittest.TestCase):
+    """The context composes the sleep fold with the move ledger only when both hold one world's rules."""
+
+    @classmethod
+    def setUpClass(cls):
+        import test_gpu_engine_public_team as team
+        import test_gpu_engine_public_moves as moves
+        team.PublicTeamTests.setUpClass.__func__(cls)
+        ledger=type('Ledger',(),{})
+        moves.PublicMovesTests.setUpClass.__func__(ledger)
+        from gpu_engine import public_sleep as s, public_moves as p, public_context as c
+        cls.s,cls.c,cls.ledger=s,c,ledger
+        cls.moves={r:p.compile_moves(ledger.host,ledger.dex,ledger.vocab,simulator_revision=r) for r in (APRIL,DECEMBER)}
+        cls.sleeps={r:s.compile_sleep(cls.catalog,cls.vocab,simulator_revision=r) for r in (APRIL,DECEMBER)}
+
+    def compose(self,moves,sleep):
+        return self.c.compile_context(self.ledger.host,self.abilities,self.moves[moves],sleep_tables=self.sleeps[sleep])
+
+    def test_mixed_revisions_are_refused(self):
+        for moves,sleep in ((APRIL,DECEMBER),(DECEMBER,APRIL)):
+            with self.subTest(moves=moves[:8],sleep=sleep[:8]):
+                with self.assertRaisesRegex(ValueError,'sleep tables and the move ledger bind different replay rules'):
+                    self.compose(moves,sleep)
+
+    def test_one_revision_passes_the_rules_check(self):
+        for revision in (APRIL,DECEMBER):
+            with self.subTest(revision=revision[:8]):
+                self.assertIs(self.sleeps[revision].rules,self.moves[revision].device.rules)
+                try:self.compose(revision,revision)
+                except (ValueError,TypeError,AttributeError) as error:   # a later, unrelated check of this minimal fixture
+                    self.assertNotIn('bind different replay rules',str(error))
 
 
 if __name__=='__main__':unittest.main()
