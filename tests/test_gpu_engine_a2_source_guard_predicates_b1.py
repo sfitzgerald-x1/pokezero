@@ -477,9 +477,9 @@ class AcquisitionAndCopiedSlotTests(unittest.TestCase):
 
     def test_trace_pressure_positive_and_near_miss(self):
         tb = TraceBuilder({'OURS': 'suicune', 'FOE': 'gardevoir'}, move='surf')
+        tb.line('|-ability|p2a: Gardevoir|Pressure|Trace|[from] ability: Trace|[of] p1a: Suicune')
         tb.event('ability', mon=tb.actors['FOE'], from_='trace', to='pressure', ok=True)
         tb.events[-1]['from'] = tb.events[-1].pop('from_')
-        tb.line('|-ability|p2a: Gardevoir|Pressure|Trace|[from] ability: Trace|[of] p1a: Suicune')
         tb.request()
         tb.run_and_pay('OURS', 'surf', foe_role='FOE', foe_ability='pressure', surcharge=1)
         tb.line('|faint|p1a: Suicune')
