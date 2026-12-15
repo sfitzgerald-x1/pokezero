@@ -1399,6 +1399,7 @@ MANDATORY_CHECKER = {
     'gpu_engine.a2_source_guard_sim': 'gpu_engine/a2_source_guard_sim.py',
     'gpu_engine.a2_source_guard_expected': 'gpu_engine/a2_source_guard_expected.py',
     'gpu_engine.a2_source_guard_diagnostic': 'gpu_engine/a2_source_guard_diagnostic.py',
+    'gpu_engine.a2_source_guard_obligations': 'gpu_engine/a2_source_guard_obligations.py',
 }
 MANDATORY_INPUTS = (
     'gpu_engine/a2_source_guard_allowlist.json',
@@ -1531,14 +1532,132 @@ def source_tree_sha256(root: Path) -> str:
 
 
 def verify_qualifying_receipt(guard_document: Mapping, runner_receipt: Mapping | None, *,
-                              declared_commit: str | None = None,
-                              declared_archive_sha256: str | None = None) -> tuple[list, dict]:
-    """Verify the qualifying runner's ``--qualifying`` receipt against ``guard.json``'s recorded source provenance and optional
-    preregistered declarations: ``qualifying`` true, ``source_mutated`` false, matching commit, archive digest, and
-    pre/post source tree digests."""
+                              declared_commit: str | None,
+                              declared_archive_sha256: str | None) -> tuple[list, dict]:
+    """Final post-run verifier binding a completed qualifying ``guard.json`` to the qualifying runner's
+    ``--qualifying`` receipt and independently supplied declarations:
+    - guard document: qualifying ``SCHEMA``, ``qualifying is True``, explicit empty ``refusals``, ``error is None``,
+      ``source_record_verified is True``, and ``source_mutated is False``;
+    - runner receipt: ``qualifying is True``, ``status == 'exited'``, ``exit_status == 0``, and
+      ``source_mutated is False``;
+    - both documents' commit (40-hex) and archive digest (64-hex) match each other and the required
+      ``declared_commit`` and ``declared_archive_sha256``;
+    - all four source tree digests (guard before/after and runner before/after) are present, 64-hex, and equal."""
+    if not isinstance(guard_document, Mapping):
+        return ['REFUSE_SOURCE_ARCHIVE_MISSING'], {'why': 'guard document missing'}
     if not isinstance(runner_receipt, Mapping):
         return ['REFUSE_SOURCE_ARCHIVE_MISSING'], {'why': 'runner receipt missing'}
-    prov = guard_document.get('source_provenance') if isinstance(guard_document.get('source_provenance'), Mapping) else {}
+    refusals, diff = [], {}
+
+    if guard_document.get('schema') != SCHEMA:
+        diff['guard_schema'] = {'expected': SCHEMA, 'observed': guard_document.get('schema')}
+        refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
+    if guard_document.get('qualifying') is not True:
+        diff['guard_qualifying'] = {'expected': True, 'observed': guard_document.get('qualifying')}
+        refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
+    g_refusals = guard_document.get('refusals')
+    if 'refusals' not in guard_document or not isinstance(g_refusals, (list, tuple)) or len(g_refusals) != 0:
+        diff['guard_refusals'] = {
+            'expected': [],
+            'observed': g_refusals if 'refusals' in guard_document else '<missing>',
+        }
+        refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
+    if 'error' not in guard_document or guard_document.get('error') is not None:
+        diff['guard_error'] = {
+            'expected': None,
+            'observed': guard_document.get('error') if 'error' in guard_document else '<missing>',
+        }
+        refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
+
+    raw_prov = guard_document.get('source_provenance')
+    if isinstance(raw_prov, Mapping):
+        prov = raw_prov
+    else:
+        prov = {}
+        diff['source_provenance'] = 'missing'
+        refusals.append('REFUSE_SOURCE_ARCHIVE_MISSING')
+    if prov.get('source_record_verified') is not True:
+        diff['source_record_verified'] = {'expected': True, 'observed': prov.get('source_record_verified')}
+        refusals.append('REFUSE_SOURCE_ARCHIVE_MISSING')
+    if prov.get('source_mutated') is not False:
+        diff['guard_source_mutated'] = {'expected': False, 'observed': prov.get('source_mutated')}
+        refusals.append('REFUSE_SOURCE_MUTATED')
+
+    if runner_receipt.get('qualifying') is not True:
+        diff['qualifying'] = {'expected': True, 'observed': runner_receipt.get('qualifying')}
+        refusals.append('REFUSE_SOURCE_ARCHIVE_MISSING')
+    if runner_receipt.get('source_mutated') is not False:
+        diff['source_mutated'] = {'expected': False, 'observed': runner_receipt.get('source_mutated')}
+        refusals.append('REFUSE_SOURCE_MUTATED')
+    exit_status = runner_receipt.get('exit_status')
+    if runner_receipt.get('status') != 'exited' or isinstance(exit_status, bool) or exit_status != 0:
+        diff['exit'] = {'status': runner_receipt.get('status'), 'exit_status': exit_status}
+        refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
+
+    declared_commit_ok = isinstance(declared_commit, str) and bool(_HEX40.fullmatch(declared_commit))
+    declared_archive_ok = isinstance(declared_archive_sha256, str) and bool(_HEX64.fullmatch(declared_archive_sha256))
+    if not declared_commit_ok:
+        diff['declared_commit'] = {'expected': '40-hex', 'observed': declared_commit}
+        refusals.append('REFUSE_SOURCE_ARCHIVE_MISSING' if declared_commit is None else 'REFUSE_SOURCE_ARCHIVE_MISMATCH')
+    if not declared_archive_ok:
+        diff['declared_archive_sha256'] = {'expected': '64-hex', 'observed': declared_archive_sha256}
+        refusals.append('REFUSE_SOURCE_ARCHIVE_MISSING' if declared_archive_sha256 is None else 'REFUSE_SOURCE_ARCHIVE_MISMATCH')
+
+    r_commit = runner_receipt.get('commit')
+    r_archive = runner_receipt.get('archive_sha256')
+    g_commit = prov.get('source_commit')
+    g_archive = prov.get('archive_sha256')
+    r_commit_ok = isinstance(r_commit, str) and bool(_HEX40.fullmatch(r_commit))
+    r_archive_ok = isinstance(r_archive, str) and bool(_HEX64.fullmatch(r_archive))
+    g_commit_ok = isinstance(g_commit, str) and bool(_HEX40.fullmatch(g_commit))
+    g_archive_ok = isinstance(g_archive, str) and bool(_HEX64.fullmatch(g_archive))
+    if not r_commit_ok or not r_archive_ok:
+        diff['identity'] = {'commit': r_commit, 'archive_sha256': r_archive}
+        refusals.append('REFUSE_SOURCE_ARCHIVE_MISSING')
+    if (not g_commit_ok or (r_commit_ok and g_commit != r_commit)
+            or (declared_commit_ok and (r_commit != declared_commit or g_commit != declared_commit))):
+        diff['commit'] = {'receipt': r_commit, 'guard': g_commit, 'declared': declared_commit}
+        refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
+    if (not g_archive_ok or (r_archive_ok and g_archive != r_archive)
+            or (declared_archive_ok and (r_archive != declared_archive_sha256 or g_archive != declared_archive_sha256))):
+        diff['archive_sha256'] = {'receipt': r_archive, 'guard': g_archive, 'declared': declared_archive_sha256}
+        refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
+
+    tb = runner_receipt.get('source_tree_sha256_before')
+    ta = runner_receipt.get('source_tree_sha256_after')
+    gtb = prov.get('source_tree_sha256_before')
+    gta = prov.get('source_tree_sha256_after')
+    tb_ok = isinstance(tb, str) and bool(_HEX64.fullmatch(tb))
+    ta_ok = isinstance(ta, str) and bool(_HEX64.fullmatch(ta))
+    gtb_ok = isinstance(gtb, str) and bool(_HEX64.fullmatch(gtb))
+    gta_ok = isinstance(gta, str) and bool(_HEX64.fullmatch(gta))
+    if not tb_ok or not ta_ok:
+        diff['runner_tree'] = {'before': tb, 'after': ta}
+        refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
+    elif tb != ta:
+        diff['runner_tree'] = {'before': tb, 'after': ta}
+        refusals.append('REFUSE_SOURCE_MUTATED')
+    if not gtb_ok or not gta_ok:
+        diff['guard_tree'] = {'before': gtb, 'after': gta}
+        refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
+    elif gtb != gta:
+        diff['guard_tree'] = {'before': gtb, 'after': gta}
+        refusals.append('REFUSE_SOURCE_MUTATED')
+    if tb_ok and ta_ok and gtb_ok and gta_ok and not (gtb == gta == tb == ta):
+        diff['tree_match'] = {'runner_before': tb, 'runner_after': ta, 'guard_before': gtb, 'guard_after': gta}
+        refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
+
+    return sorted(set(refusals)), {'differences': diff, 'commit': r_commit, 'archive_sha256': r_archive}
+
+
+def verify_preliminary_receipt(source_provenance: Mapping, runner_receipt: Mapping | None, *,
+                               declared_commit: str | None = None,
+                               declared_archive_sha256: str | None = None) -> tuple[list, dict]:
+    """Preliminary pre-exit runner-receipt check for ``source_archive_check`` before the guard document is
+    finalized. Never substitutes for the final post-run ``verify_qualifying_receipt``."""
+    if not isinstance(runner_receipt, Mapping):
+        return ['REFUSE_SOURCE_ARCHIVE_MISSING'], {'why': 'runner receipt missing'}
+    prov = source_provenance if isinstance(source_provenance, Mapping) else {}
     refusals, diff = [], {}
     if runner_receipt.get('qualifying') is not True:
         diff['qualifying'] = {'expected': True, 'observed': runner_receipt.get('qualifying')}
@@ -1564,14 +1683,20 @@ def verify_qualifying_receipt(guard_document: Mapping, runner_receipt: Mapping |
     ta = runner_receipt.get('source_tree_sha256_after')
     gtb = prov.get('source_tree_sha256_before')
     gta = prov.get('source_tree_sha256_after')
-    if not tb or not ta or tb != ta:
+    tb_ok = isinstance(tb, str) and bool(_HEX64.fullmatch(tb))
+    ta_ok = isinstance(ta, str) and bool(_HEX64.fullmatch(ta))
+    if not tb_ok or not ta_ok:
+        diff['runner_tree'] = {'before': tb, 'after': ta}
+        refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
+    elif tb != ta:
         diff['runner_tree'] = {'before': tb, 'after': ta}
         refusals.append('REFUSE_SOURCE_MUTATED')
     elif (gtb is not None and gtb != tb) or (gta is not None and gta != ta):
         diff['tree_match'] = {'runner': tb, 'guard_before': gtb, 'guard_after': gta}
         refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
-    if runner_receipt.get('status') != 'exited' or runner_receipt.get('exit_status') != 0:
-        diff['exit'] = {'status': runner_receipt.get('status'), 'exit_status': runner_receipt.get('exit_status')}
+    exit_status = runner_receipt.get('exit_status')
+    if runner_receipt.get('status') != 'exited' or isinstance(exit_status, bool) or exit_status != 0:
+        diff['exit'] = {'status': runner_receipt.get('status'), 'exit_status': exit_status}
         refusals.append('REFUSE_SOURCE_ARCHIVE_MISMATCH')
     return sorted(set(refusals)), {'differences': diff, 'commit': r_commit, 'archive_sha256': r_archive}
 
@@ -1683,8 +1808,8 @@ def source_archive_check(env: Mapping[str, str] | None = None, *, out_dir: Path 
         'differences': diff,
     }
     if runner_receipt is not None:
-        r_refusals, r_detail = verify_qualifying_receipt(
-            {'source_provenance': detail}, runner_receipt,
+        r_refusals, r_detail = verify_preliminary_receipt(
+            detail, runner_receipt,
             declared_commit=declared_commit, declared_archive_sha256=declared_archive_sha256,
         )
         refusals += r_refusals

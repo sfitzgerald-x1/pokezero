@@ -39,6 +39,7 @@ CHECKER = {
     'gpu_engine.a2_source_guard_sim': 'gpu_engine/a2_source_guard_sim.py',
     'gpu_engine.a2_source_guard_expected': 'gpu_engine/a2_source_guard_expected.py',
     'gpu_engine.a2_source_guard_diagnostic': 'gpu_engine/a2_source_guard_diagnostic.py',
+    'gpu_engine.a2_source_guard_obligations': 'gpu_engine/a2_source_guard_obligations.py',
 }
 INPUTS = (
     'gpu_engine/a2_source_guard_allowlist.json',
