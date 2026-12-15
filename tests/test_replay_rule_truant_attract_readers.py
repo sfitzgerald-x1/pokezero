@@ -577,10 +577,13 @@ class LocalReplayTruantBindingTests(unittest.TestCase):
                 world_battle_spec(mat, override, dex=dex)
             self.assertEqual(caught.exception.reason, 'truant_phase_unknown')
         else:
-            # Under April the old behaviour stands: turn 3 move anchors False and flips to True (loaf) at turn 4.
-            self.assertIs(phase, True)
+            # Under April the parser's clock is the champion's: Gardevoir re-entered as a post-residual faint
+            # replacement, so the turn-4 flip is skipped and the phase stays False (acts). The April simulator agrees:
+            # its own turn-4 line is Gardevoir's move, with no Truant loaf (recorded at f76228a1 on this scenario,
+            # seed 17).
+            self.assertIs(phase, False)
             world = world_battle_spec(mat, override, dex=dex)
-            self.assertIn('truant', world.spec.side_one.volatile_statuses)
+            self.assertNotIn('truant', world.spec.side_one.volatile_statuses)
 
     def test_reset_and_incremental_replay_bind_truant_phase_by_revision(self):
         from pokezero.dex import load_showdown_dex_cached
@@ -611,12 +614,10 @@ class LocalReplayTruantBindingTests(unittest.TestCase):
                         line.startswith('|move|p1a: Gardevoir|Psychic|')
                         for line in turn4_lines
                     )
-                    if revision == DECEMBER:
-                        self.assertFalse(loafed)
-                        self.assertTrue(moved)
-                    else:
-                        self.assertTrue(loafed)
-                        self.assertFalse(moved)
+                    # Both simulators move Gardevoir on turn 4 (no Truant loaf): the revisions differ in what the
+                    # parser may assert at the boundary, not in this battle's outcome.
+                    self.assertFalse(loafed)
+                    self.assertTrue(moved)
 
     def test_snapshot_restoration_preserves_truant_unsynced_across_turn_3(self):
         from pokezero.dex import load_showdown_dex_cached
