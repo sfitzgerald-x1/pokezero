@@ -357,13 +357,17 @@ const phys = new Set();
 for (const m of dex.moves.all()) {
   if (!m.exists || m.gen > 3) continue;
   known.add(m.id);
-  if (m.category === 'Physical' && !m.damage && !m.damageCallback) phys.add(m.id);
+  if (m.id !== 'hiddenpower' && m.category === 'Physical' && !m.damage && !m.damageCallback) phys.add(m.id);
 }
 const hp_types = ['bug','dark','dragon','electric','fighting','fire','flying','ghost',
                   'grass','ground','ice','poison','psychic','rock','steel','water'];
 const hp_ivs = {};
-for (const t of hp_types) hp_ivs[t] = dex.types.get(t).HPivs || {};
-console.log(JSON.stringify({species, known: [...known].sort(), phys: [...phys].sort(), hp_ivs}));
+const hp_phys = [];
+for (const t of hp_types) {
+  hp_ivs[t] = dex.types.get(t).HPivs || {};
+  if (dex.moves.get('hiddenpower' + t).category === 'Physical') hp_phys.push(t);
+}
+console.log(JSON.stringify({species, known: [...known].sort(), phys: [...phys].sort(), hp_ivs, hp_phys: hp_phys.sort()}));
 """
         raw = subprocess.check_output([self.node, "-e", script, str(self.root)], text=True, timeout=60)
         live = json.loads(raw)
@@ -371,6 +375,7 @@ console.log(JSON.stringify({species, known: [...known].sort(), phys: [...phys].s
         self.assertEqual(sorted(F.KNOWN_MOVES), live["known"])
         self.assertEqual(sorted(F.PHYSICAL_COUNTER_MOVES), live["phys"])
         self.assertEqual(F.HIDDEN_POWER_IVS, live["hp_ivs"])
+        self.assertEqual(sorted(F.PHYSICAL_TYPES - {"normal"}), live["hp_phys"])
 
     def test_positive_control_real_pinned_generator_teams_and_witness_rows(self):
         import sys
