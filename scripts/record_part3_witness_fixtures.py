@@ -11,6 +11,7 @@ usage (from the repository root, with both verified simulator checkouts and Node
   recorded December probe of the same rule where it does not fire): gpu_engine.effect_probe.run_scenario of the named
   effect probe's first case against the December checkout. The inputs are the probe case and the rows the simulator
   prepared; the outcome is tests.part3_kernel_engine.consequences of the simulator's own snapshots.
+- phazing_switch_in's observation control: one December recording of a drag case (phazing_switch_in.control.json);
 - phazing_switch_in's coincident cases and controls: every drag/Roar/Whirlwind effect probe case, run on BOTH
   checkouts with the same inputs; each file holds one outcome per revision. The controls are the drag cases another
   rule (hazard_ko_source_cleanup) separates.
@@ -51,6 +52,7 @@ KERNEL = {
 }
 DRAG_CONTROLS = {'pin_attract_drag_spikes_ko_source_returns': 'hazard_ko_source_cleanup',
                  'pin_attract_drag_spikes_ko_source_returns_first_seat': 'hazard_ko_source_cleanup'}
+PHAZING_CONTROL = ('natcure_drag', 0)   # a December drag case whose actives differ from the first coincident case
 DRAG_SKIP = {'pin_n4_knockoff_trick_drag_and_baton'}   # differs only in protocol line order, not on the compared keys
 SCENARIOS = 'tests/fixtures/truant_two_state/scenarios.json'
 DISCRIMINATING = 'attract_switch_spikes_ko_source_returns'
@@ -132,6 +134,19 @@ def kernel(out, node, roots):
                                     case=case, probe_status_at_recording=got['status'], role=role),
                     inputs=got['inputs'], log=got['log'], outcome=got['outcome'])
                 write(out, f'{field}.json' if role == 'witness' else f'{field}.control.json', scenario)
+        # phazing_switch_in's observation control: one December recording of a drag case, with its own outcome on
+        # every compared key, so the runner and extractor must reproduce it (the coincident cases record both
+        # revisions and cannot serve as that control).
+        name, index = PHAZING_CONTROL
+        path, case, one = _one_case(name, index)
+        got = _run(one, case, engine, showdown, metadata, vocabulary_sha)
+        if got['status'] != 'EXACT':
+            raise SystemExit(f'{name}: the December probe is {got["status"]}, not EXACT')
+        write(out, 'phazing_switch_in.control.json', dict(
+            field='phazing_switch_in', revision=DECEMBER,
+            provenance=dict(revision=DECEMBER, tool=TOOL, source_probe=path, source_probe_sha256=_sha(ROOT / path),
+                            case=case, probe_status_at_recording=got['status'], role='observation control'),
+            inputs=got['inputs'], log=got['log'], outcome=got['outcome']))
     finally:
         showdown.close()
 
