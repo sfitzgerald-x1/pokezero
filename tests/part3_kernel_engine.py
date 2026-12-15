@@ -149,8 +149,16 @@ def truant_repeat_trace_acts(log):
 def attract_survives_spikes_ko(log):
     """next_update: the source faints to Spikes on entry and the infatuation still acts afterwards, with no Attract
     end between (no Update ran)."""
+    # A faint is a Spikes KO when the fainting Pokemon's own last damage event (since it entered) is the Spikes damage
+    # that took it to 0: matched by identity and event, never by line position.
+    last_damage = {}
     for i, line in enumerate(log):
-        if line.startswith('|faint|') and any('[from] Spikes' in l for l in log[max(0, i - 3):i]):
+        parts = line.split('|')
+        if line.startswith(('|switch|', '|drag|', '|replace|')) and len(parts) > 2:
+            last_damage.pop(parts[2], None)
+        elif line.startswith('|-damage|') and len(parts) > 3:
+            last_damage[parts[2]] = parts[3].endswith(' fnt') and any(p == '[from] Spikes' for p in parts[4:])
+        if line.startswith('|faint|') and len(parts) > 2 and last_damage.get(parts[2]):
             for later in log[i + 1:]:
                 if later.startswith('|-end|') and 'Attract' in later:
                     break

@@ -170,3 +170,28 @@ class GrudgeSourceCensus(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SpikesAssociationTests(unittest.TestCase):
+    """attract_survives_spikes_ko associates a faint with Spikes by the fainting Pokemon's own damage event."""
+
+    def test_the_association_is_by_identity_and_event_not_line_position(self):
+        damage = '|-damage|p1a: Shedinja|0 fnt|[from] Spikes'
+        faint = '|faint|p1a: Shedinja'
+        acts = ['|-activate|p2a: Skarmory|move: Attract|[of] p1a: Clefable']
+        base = ['|switch|p1a: Shedinja|Shedinja, L75|1/1', damage, faint] + acts
+        self.assertTrue(attract_survives_spikes_ko(base))
+        # lines between the damage and the faint (a wall-clock line, upkeep, anything) do not change the answer
+        padded = base[:2] + ['|t:|1', '|', '|upkeep', '|-message|x', '|t:|2'] + base[2:]
+        self.assertTrue(attract_survives_spikes_ko(padded))
+        # Spikes damage to ANOTHER Pokemon just before an unrelated faint is not this faint's cause
+        other = ['|switch|p1a: Shedinja|Shedinja, L75|1/1', '|-damage|p2a: Skarmory|0 fnt|[from] Spikes',
+                 '|-damage|p1a: Shedinja|0 fnt', faint] + acts
+        self.assertFalse(attract_survives_spikes_ko(other))
+        # Spikes damage that does not knock out, then a later faint from something else, is not a Spikes KO
+        chip = ['|switch|p1a: Shedinja|Shedinja, L75|1/1', '|-damage|p1a: Shedinja|1/2|[from] Spikes',
+                '|-damage|p1a: Shedinja|0 fnt|[from] psn', faint] + acts
+        self.assertFalse(attract_survives_spikes_ko(chip))
+        # an Attract end between the faint and the act means an Update ran: no survival
+        ended = base[:3] + ['|-end|p2a: Skarmory|Attract'] + acts
+        self.assertFalse(attract_survives_spikes_ko(ended))
