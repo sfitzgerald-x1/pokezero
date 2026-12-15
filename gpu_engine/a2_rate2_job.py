@@ -77,9 +77,9 @@ def summarize_process(timing, window):
                 phases.setdefault(name, []).append(seconds)
         split['phases_s'] = {name: round(sum(v) / len(steady), 4) for name, v in sorted(phases.items())}
         if split['outside_s'] is not None:
-            top = sum(split['phases_s'].get(n, 0) for n in ('on_initial', 'on_step', 'on_compared', 'decide',
-                                                             'push_channels', '_absorb', 'check_transcript',
-                                                             'run_hooks', 'terminal_boundary'))
+            # Top-level observer phases only: on_step contains decide (and decide contains _p_step and _boundary).
+            top = sum(split['phases_s'].get(n, 0) for n in ('on_initial', 'on_step', 'on_compared', 'push_channels',
+                                                             '_absorb', 'check_transcript', 'terminal_boundary'))
             split['gate_driver_and_simulator_s'] = round(max(0.0, split['outside_s'] - top), 4)
         split = {k: (round(v, 4) if isinstance(v, float) else v) for k, v in split.items()}
     first = [t['advance_s'] for t in first_by_pair.values()]
