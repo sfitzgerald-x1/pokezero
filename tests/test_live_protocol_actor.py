@@ -576,16 +576,34 @@ class ProductionPythonTests(unittest.TestCase):
             self.assertEqual(actor.close_game()['status'],'FAILED_CLOSED')
 
 
+def _authored_jax_fixture():
+    """Compile V4EncoderTests' small authored catalog for the undeclared champion revision.
+
+    The authored source and vocabulary are not a registered set-source lineage, so an undeclared
+    contract binds to the champion's simulator revision rather than a declarable mechanics revision.
+    """
+    import inspect
+    from test_gpu_engine_v4_encoder import V4EncoderTests
+    V4EncoderTests.setUpClass()
+    fixture = V4EncoderTests()
+    revision = ActorContract.champion().showdown_revision
+    if 'simulator_revision' in inspect.signature(fixture.e.compile_encoder).parameters:
+        catalog = fixture.e.compile_encoder(fixture.source, fixture.inputdex, fixture.vocab,
+            checkpoint_sha256='a'*64, feature_masks=fixture.masks, simulator_revision=revision)
+    else:
+        catalog = fixture.catalog
+    contract = ActorContract('a'*64, _vocab_sha(catalog.vocabulary), catalog.source.source_hash,
+        'd'*64, tuple((k, fixture.masks[k]) for k in MASK_NAMES), revision,
+        categorical_vocab_size=catalog.vocabulary.size)
+    return fixture, catalog, contract
+
+
 class ProductionJaxTests(unittest.TestCase):
     def test_held_destiny_bond_activation_never_crosses_request_or_terminal(self):
         # The public wire holds the later-order activation until its user's faint (the next public line).
         # Requests and win/tie are consumed outside the public wire; none may complete or drop the held line.
         import jax
-        from test_gpu_engine_v4_encoder import V4EncoderTests
-        V4EncoderTests.setUpClass(); f=V4EncoderTests()
-        contract=ActorContract('a'*64,_vocab_sha(f.catalog.vocabulary),f.catalog.source.source_hash,
-            'd'*64,tuple((k,f.masks[k]) for k in MASK_NAMES),'e'*40,
-            categorical_vocab_size=f.catalog.vocabulary.size)
+        f, catalog, contract = _authored_jax_fixture()
         own,foe=(line.split('|')[2] for line in f.public.prefix)
         if own.startswith('p2'):own,foe=foe,own
         head=(*f.public.prefix,'|turn|1',f'|move|{own}|Body Slam|{foe}',f'|-damage|{foe}|0 fnt')
@@ -599,7 +617,7 @@ class ProductionJaxTests(unittest.TestCase):
             def actor_for(name):
                 backends=[]
                 def backend(c,**kwargs):
-                    b=JaxBackend(c,catalog=f.catalog,**kwargs); backends.append(b); return b
+                    b=JaxBackend(c,catalog=catalog,**kwargs); backends.append(b); return b
                 actor=LiveProtocolActor(contract,backend_factory=backend,
                     policy_factory=lambda c:RawPolicy(c,lambda o,**kw:PolicyDecision(0,'authored'),lambda:None))
                 actor.begin_game(battle_id=name,owner=own[:2],seed=3,stream_id=1)
@@ -634,17 +652,13 @@ class ProductionJaxTests(unittest.TestCase):
 
     def test_real_jax_adapter_catalog_namespace_and_action_targets(self):
         import jax
-        from test_gpu_engine_v4_encoder import V4EncoderTests
-        V4EncoderTests.setUpClass(); f=V4EncoderTests()
-        contract=ActorContract('a'*64,_vocab_sha(f.catalog.vocabulary),f.catalog.source.source_hash,
-            'd'*64,tuple((k,f.masks[k]) for k in MASK_NAMES),'e'*40,
-            categorical_vocab_size=f.catalog.vocabulary.size)
+        f, catalog, contract = _authored_jax_fixture()
         with (patch('subprocess.Popen',side_effect=AssertionError('no simulator')),
               patch('subprocess.run',side_effect=AssertionError('no runtime')),
               jax.default_matmul_precision('highest'), jax.enable_x64(False)):
             observations=[]; backends=[]
             def backend(c,**kwargs):
-                b=JaxBackend(c,catalog=f.catalog,**kwargs); backends.append(b); return b
+                b=JaxBackend(c,catalog=catalog,**kwargs); backends.append(b); return b
             def select(obs,*,rng):
                 observations.append(obs); return PolicyDecision(4,'authored-jax')
             actor=LiveProtocolActor(contract,backend_factory=backend,
@@ -664,4 +678,4 @@ class ProductionJaxTests(unittest.TestCase):
             actor.close_game()
             wrong=replace(contract,category_vocab_sha256='f'*64)
             with self.assertRaisesRegex(ValueError,'contract differs'):
-                JaxBackend(wrong,catalog=f.catalog,battle_id='bad',owner='p1',stream_id=2)
+                JaxBackend(wrong,catalog=catalog,battle_id='bad',owner='p1',stream_id=2)
