@@ -504,6 +504,20 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
         const first=take(c,'before_turn_move_tie',0,c.draws[0][11],'switch_tie:0');
         group.sort((a,b)=>a.pokemon.side.n===first?-1:1);items.splice(start,2,...group);return;
       }
+      if(singles(battle)&&hasEntryTies(c)&&c.resuming===true&&group.length>=2
+        &&group.every(x=>x?.choice==='beforeTurnMove')){
+        return unknown('BEFORE_TURN_RESUMED',{moves:group.map(x=>x.move?.id),sides:group.map(x=>x.pokemon?.side?.n)});
+      }
+      if(matchPursuitBeforeTurnTie(battle,c,list,comparator,group,fromRunSwitch,fromDrag)){
+        const prepKey='before_turn_prep:0';
+        if(used.has(prepKey))return unknown('REPEATED_ROLE',prepKey);
+        used.add(prepKey);
+        group.sort((a,b)=>a.pokemon.side.n-b.pokemon.side.n);
+        items.splice(start,2,...group);
+        audit({kind:'INERT_BEFORE_TURN_TIE',nonce:c.nonce,
+          moves:group.map(x=>x.move.id),sides:group.map(x=>x.pokemon.side.n),speeds:group.map(x=>x.speed)});
+        return;
+      }
       if(singles(battle)&&group.length===2&&['switch','instaswitch'].includes(group[0].choice)
         &&group.every(x=>x.choice===group[0].choice&&active(battle,x.pokemon))
         &&group[0].pokemon.side!==group[1].pokemon.side){
@@ -609,5 +623,99 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     }
     return value;
   };
+  const pursuitPreparations=new Set(['pursuit','focuspunch','counter','mirrorcoat']);
+  const queueSortFrames=new WeakMap();
+  const origComparePriority=Battle.prototype.comparePriority;
+  const wrappedSpeedSort=Battle.prototype.speedSort;
+  let BattleQueueRef=null,origQueueSort=null,wrappedQueueSort=null,pinnedBeforeTurn=null;
+  function snapshotProps(obj){
+    if(obj===null||obj===undefined)return null;
+    if(typeof obj!=='object')return obj;
+    const keys=Object.getOwnPropertyNames(obj).sort();
+    const entries=keys.map(k=>[k,typeof obj[k]==='object'&&obj[k]!==null?snapshotProps(obj[k]):obj[k]]);
+    return Object.freeze({proto:Object.getPrototypeOf(obj),keys:Object.freeze(keys),entries:Object.freeze(entries)});
+  }
+  function sameProps(obj,snap){
+    if(snap===null)return obj===null||obj===undefined;
+    if(typeof snap!=='object')return Object.is(obj,snap);
+    if(!obj||typeof obj!=='object'||Object.getPrototypeOf(obj)!==snap.proto)return false;
+    const keys=Object.getOwnPropertyNames(obj).sort();
+    if(keys.length!==snap.keys.length)return false;
+    for(let i=0;i<keys.length;i++){
+      if(keys[i]!==snap.keys[i])return false;
+      const v=obj[keys[i]],sv=snap.entries[i][1];
+      if(sv&&typeof sv==='object'&&Array.isArray(sv.keys)){if(!sameProps(v,sv))return false;}
+      else if(!Object.is(v,sv))return false;
+    }
+    return true;
+  }
+  if(pokemonPath&&gen3Dex){
+    const pathMod=require('path');
+    const resolvedPk=require.resolve(pokemonPath);
+    BattleQueueRef=require(pathMod.join(pathMod.dirname(resolvedPk),'battle-queue.js')).BattleQueue;
+    origQueueSort=BattleQueueRef.prototype.sort;
+    wrappedQueueSort=function scopedQueueSort(...rest){
+      const prev=queueSortFrames.get(this.battle);queueSortFrames.set(this.battle,true);
+      try{return origQueueSort.apply(this,rest);}finally{
+        if(prev)queueSortFrames.set(this.battle,prev);else queueSortFrames.delete(this.battle);
+      }
+    };
+    BattleQueueRef.prototype.sort=wrappedQueueSort;
+    const pins={};
+    for(const id of pursuitPreparations){
+      const mv=gen3Dex.moves.get(id),cond=gen3Dex.conditions.get(id);
+      if(!mv||typeof mv.beforeTurnCallback!=='function'||!cond)continue;
+      pins[id]=Object.freeze({
+        beforeTurnCallback:mv.beforeTurnCallback,
+        moveCondition:snapshotProps(mv.condition),
+        dexCondition:snapshotProps(cond),
+      });
+    }
+    if(Object.keys(pins).length===pursuitPreparations.size)pinnedBeforeTurn=Object.freeze(pins);
+  }
+  function matchPursuitBeforeTurnTie(battle,c,list,comparator,group,fromRunSwitch,fromDrag){
+    if(!c||!hasEntryTies(c)||c.resuming!==false)return false;
+    if(!singles(battle)||!pinnedBeforeTurn||battle.dex!==gen3Dex)return false;
+    if(eachEventId||fieldEventId||runEventId||fromRunSwitch||fromDrag)return false;
+    if(!queueSortFrames.get(battle)||list!==battle.queue?.list)return false;
+    if(!wrappedQueueSort||battle.queue.sort!==wrappedQueueSort||BattleQueueRef.prototype.sort!==wrappedQueueSort)return false;
+    if((comparator!==undefined&&comparator!==origComparePriority)||battle.comparePriority!==origComparePriority
+      ||Battle.prototype.comparePriority!==origComparePriority||Battle.prototype.speedSort!==wrappedSpeedSort)return false;
+    if(group.length!==2||!group.some(x=>x?.move?.id==='pursuit'))return false;
+    if(!group.every(x=>x&&x.choice==='beforeTurnMove'&&x.order===5
+      &&(x.priority===undefined||x.priority===0)&&(x.fractionalPriority===undefined||x.fractionalPriority===0)
+      &&pursuitPreparations.has(x.move?.id)))return false;
+    if(!group.every(x=>active(battle,x.pokemon)&&x.pokemon.hp>0&&!x.pokemon.fainted))return false;
+    if(group[0].pokemon.side===group[1].pokemon.side)return false;
+    const s0=group[0].pokemon.side.n,s1=group[1].pokemon.side.n;
+    if(!((s0===0&&s1===1)||(s0===1&&s1===0)))return false;
+    if(typeof group[0].speed!=='number'||typeof group[1].speed!=='number'
+      ||!Number.isFinite(group[0].speed)||!Number.isFinite(group[1].speed)||group[0].speed!==group[1].speed)return false;
+    for(const x of group){
+      const id=x.move.id,pin=pinnedBeforeTurn[id];
+      if(!pin||typeof pin.beforeTurnCallback!=='function')return false;
+      if(x.move.beforeTurnCallback!==pin.beforeTurnCallback)return false;
+      const liveMove=gen3Dex.moves.get(id);
+      if(!liveMove||liveMove.beforeTurnCallback!==pin.beforeTurnCallback)return false;
+      if(!sameProps(gen3Dex.conditions.get(id),pin.dexCondition))return false;
+      if(!sameProps(liveMove.condition,pin.moveCondition))return false;
+      if(!sameProps(x.move.condition,pin.moveCondition))return false;
+      const btMatches=list.filter(a=>a&&a.choice==='beforeTurnMove'&&a.pokemon===x.pokemon);
+      if(btMatches.length!==1||btMatches[0]!==x)return false;
+      const mvMatches=list.filter(a=>a&&a.choice==='move'&&a.pokemon===x.pokemon);
+      if(mvMatches.length!==1)return false;
+      const mv=mvMatches[0];
+      if(mv.move?.id!==id||mv.side!==x.pokemon.side)return false;
+      if(id==='pursuit'){
+        const foe=battle.sides[1-x.pokemon.side.n]?.active?.[0];
+        if(!active(battle,foe)||foe.hp<=0||foe.fainted)return false;
+        if(x.targetLoc!==1||mv.targetLoc!==1||typeof x.pokemon.getAtLoc!=='function')return false;
+        if(x.pokemon.getAtLoc(x.targetLoc)!==foe||mv.pokemon.getAtLoc(mv.targetLoc)!==foe)return false;
+        if(x.originalTarget&&x.originalTarget!==foe)return false;
+        if(mv.originalTarget&&mv.originalTarget!==foe)return false;
+      }
+    }
+    return true;
+  }
 }
 module.exports={install,validTape,TAPE_V1,TAPE_V2,TAPE_V3,TAPE_V4,TAPE_V5,TAPE_V6,DRAW_BOUNDS,EFFECT_BOUNDS};
