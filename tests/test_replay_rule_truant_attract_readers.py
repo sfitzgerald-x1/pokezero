@@ -1179,7 +1179,8 @@ def build_protocol_world_truant_inputs(inputs):
     facts = tail.facts(public, packet, lines)
     detached = live.from_b2(adapter, packet, source, metadata, address=address, defer_sleep=True,
                             protocol_facts=facts, lines=lines)
-    detached = pw._carried_root(public, detached, lines, metadata)
+    from pokezero.own_moves import pressure_species
+    detached = pw._carried_root(public, detached, lines, metadata, pressure_species=pressure_species(source.original))
     protocol_inputs = pw.ProtocolInputs(detached, lines, catalog, metadata, source)
     posts = pw._set_posteriors(protocol_inputs, public)
     start, reason = D._gen3_randbat_belief_start_override_result(
