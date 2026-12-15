@@ -972,6 +972,8 @@ def _check_row_stage1(
     game: dict[str, Any] | None,
     has_games: bool,
     f,
+    *,
+    already_flagged_ledger: bool = False,
 ) -> None:
     """Independently check Stage 1 on one row: sim vs boundary request, Frames disposition, errors,
     advancement, book disposition, prepass consistency, and action mappings."""
@@ -997,7 +999,8 @@ def _check_row_stage1(
                    f"!= boundary ({s_req},{s_wait},{s_fs},{s_kind})")
 
     # 2. Check ledger-prefixed stage1_diffs on a COMPARED row even if ledgers.jsonl wasn't present.
-    if row['class'] == 'COMPARED' and any(isinstance(d, str) and d.startswith('ingest:') for d in row['stage1_diffs']):
+    if (not already_flagged_ledger and row['class'] == 'COMPARED'
+            and any(isinstance(d, str) and d.startswith('ingest:') for d in row['stage1_diffs'])):
         f.fail('LEDGER_CODE_ON_COMPARED_ROW', where,
                f"COMPARED row has ingest stage1_diffs={row['stage1_diffs']!r}")
 
@@ -1168,7 +1171,10 @@ def check_stage1_and_ledgers(
                     keys = [k for k in shard.files if k.startswith(prefix)]
                     if keys:
                         d_view = {k[len(prefix):]: shard[k] for k in keys}
-                _check_row_stage1(r, bounds.get((uname, r['step'])), d_view, game, has_games, findings)
+                _check_row_stage1(
+                    r, bounds.get((uname, r['step'])), d_view, game, has_games, findings,
+                    already_flagged_ledger=bool(ledgers_by_coord.get((uname, r['step'], r['seat']))),
+                )
         finally:
             if shard is not None:
                 shard.close()

@@ -318,11 +318,19 @@ def mutate_anchor_fact_altered_status_ok(run: Path) -> None:
                 own_pp[0] = 0.125 if own_pp[0] != 0.125 else 0.25
                 mutated = True
             for mon in seat_f.get('own') or ():
-                if isinstance(mon, dict) and isinstance(mon.get('pp_cols'), list) and mon['pp_cols']:
-                    if isinstance(mon['pp_cols'][0], (int, float)):
-                        mon['pp_cols'][0] = 0.125 if mon['pp_cols'][0] != 0.125 else 0.25
-                        mutated = True
-                        break
+                if not isinstance(mon, dict):
+                    continue
+                if isinstance(mon.get('pp_cols'), list) and mon['pp_cols'] and isinstance(mon['pp_cols'][0], (int, float)):
+                    mon['pp_cols'][0] = 0.125 if mon['pp_cols'][0] != 0.125 else 0.25
+                    mutated = True
+                if isinstance(mon.get('move_buckets'), list):
+                    for mb in mon['move_buckets']:
+                        if isinstance(mb, dict) and mb.get('raw_valid') == 1.0 and isinstance(mb.get('fraction'), (int, float)):
+                            mb['fraction'] = 0.125 if mb['fraction'] != 0.125 else 0.25
+                            mutated = True
+                            break
+                if mutated:
+                    break
             if mutated:
                 break
         if mutated:
