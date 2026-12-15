@@ -191,10 +191,11 @@ def _name(vocab, kind, index):
 
 
 def requested_seats(state):
-    hp = np.take_along_axis(np.asarray(state['hp']), np.asarray(state['active'])[..., None], axis=2)[..., 0]
-    queued = np.asarray(state['queued_switch_target']) >= 0 if 'queued_switch_target' in state else np.zeros_like(hp, dtype=bool)
-    forced = (np.asarray(state['forced_switch']) | (hp <= 0)) & ~queued
-    return (~forced.any(axis=1)[:, None] | forced) & ~np.asarray(state['done'])[:, None]
+    from types import SimpleNamespace
+    from .request_law import seat_requests
+    names = ('hp', 'active', 'forced_switch', 'done', 'queued_switch_target')
+    host = SimpleNamespace(**{name: np.asarray(state[name]) for name in names if name in state})
+    return seat_requests(host, done=host.done, xp=np).requested
 
 
 def compare_lane(view, snapshot, vocab, *, mask, destiny_bond=None, transform=False):

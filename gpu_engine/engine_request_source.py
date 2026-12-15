@@ -26,6 +26,7 @@ from . import engine_private_team as team
 from . import engine_public_events as public
 from . import engine_request_order as order_api
 from . import private_actions
+from . import request_law
 from . import source_provenance as provenance
 from . import transition
 from .mechanics_pin import ENGINE_MECHANICS_REVISION
@@ -362,12 +363,14 @@ def _produce(state, ledger, arrival, original, constructor, unsafe_origin, rules
     active_hp = hp[rows,safe_active]
     can_switch = jnp.any((hp>0)&present&(jnp.arange(6)!=active[:,None]),axis=-1)
     all_active_hp = jnp.take_along_axis(state.hp,jnp.clip(state.active,0,5)[...,None],axis=2)[...,0]
-    forced = state.forced_switch | (all_active_hp<=0)
-    replacement = jnp.any(forced,axis=-1)
+    requests = request_law.seat_requests(state,hp=all_active_hp)
+    forced = requests.forced
+    replacement = requests.replacement
     own_forced = forced[rows,own]
+    refused = jnp.zeros(b,jnp.bool_) if requests.refused is None else requests.refused
     phase_ok = (~state.done & ~jnp.any(state.entry_pending,axis=-1)
         & jnp.all(jnp.any(state.hp>0,axis=-1),axis=-1)
-        & (~own_forced | can_switch))
+        & (~own_forced | can_switch) & ~refused)
     mode = jnp.where(own_forced,actions.FORCE_SWITCH,
         jnp.where(replacement,actions.WAIT,actions.ORDINARY)).astype(jnp.int32)
     ordinary = mode==actions.ORDINARY
