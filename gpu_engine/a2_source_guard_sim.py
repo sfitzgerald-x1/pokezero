@@ -1,0 +1,311 @@
+"""Batched, instrumented simulator driver for the A2 source guard (re-simulation).
+
+Every unit the guard checks is a real battle played by the bound December simulator from a parametrised script. Nothing
+the simulator emits is edited afterwards. One Node process plays a batch of jobs; each battle is constructed fresh
+(independent initialisation), so a batch result equals the single-battle result for the same job and seed.
+
+A job is ``{id, format, p1, p2, steps, seed}``. Each team member's nickname is its species name, so protocol idents are
+production-style (``p1a: Blastoise``). A step is ``{before, p1, p2}``:
+
+* ``before`` sets initial conditions only: hp, status, stats and PP. It never manufactures the event or PP
+  consequence under test. The tweaks are echoed in the result.
+* A choice is ``'use <move id>'`` (resolved at choice time to the active Pokemon's slot holding that move), a literal
+  ``'move N'``, ``'switch N'`` or ``'default'``.
+
+The result binds the job, seed, simulator identity, owner channel (filtered ``lines`` and unmodified ``raw_lines``),
+every p1 request boundary with its oracle, the resolved choices, and an ordered semantic event trace:
+
+``pay``
+    every PP deduction (``Pokemon.deductPP``): mon, move, amount, paid, whether the slot was copied (transformed),
+    and the opposing active's effective ability at that moment
+``pressure``
+    every DeductPP event (the Pressure check): holder, holder's effective ability, user, move, extra PP
+``run`` / ``use``
+    a chosen move run, and every move use with its source effect (callers: Sleep Talk, Pursuit)
+``transform`` / ``ability``
+    transformInto results with the donor; ability changes (Trace)
+
+Events carry ``at``, the omniscient log length when they happened, so they order against log lines and requests.
+"""
+from __future__ import annotations
+
+import concurrent.futures
+import hashlib
+import json
+import os
+import subprocess
+from pathlib import Path
+from typing import Iterable, Mapping, Sequence
+
+SCHEMA = 'pokezero.a2.source_guard_sim.v1'
+FORMAT = 'gen3randombattle'   # the production format; explicit teams replace the generated ones (no debug lines)
+SEED_BUDGET = 8
+BATCH = 120
+
+
+def seed(i: int) -> list:
+    """The frozen seed sequence: the i-th seed (0-based) a job may use. All four 16-bit words derive from a hash of
+    the index, so successive seeds differ in every word of the generator state."""
+    digest = hashlib.sha256(f'pokezero.a2.source_guard.seed.{i}'.encode()).digest()
+    return [int.from_bytes(digest[k:k + 2], 'big') for k in (0, 2, 4, 6)]
+
+
+DRIVER = r"""
+const root = process.argv[1];
+const input = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+const {Battle, extractChannelMessages} = require(root + '/dist/sim/battle.js');
+const {Pokemon} = require(root + '/dist/sim/pokemon.js');
+const {Dex} = require(root + '/dist/sim/dex.js');
+const dex = Dex.mod('gen3');
+
+let rec = null;   // the running battle's recorder
+const who = mon => mon ? {side: mon.side.id, name: mon.name} : null;
+const foeOf = mon => { const s = mon.side.foe; return s && s.active[0] ? s.active[0] : null; };
+const ev = (battle, e) => { if (rec && rec.battle === battle) { e.at = battle.log.length; e.seq = rec.events.length; rec.events.push(e); } };
+
+const origDeduct = Pokemon.prototype.deductPP;
+Pokemon.prototype.deductPP = function (move, amount, target) {
+  const m = this.battle.dex.moves.get(move);
+  const index = this.moveSlots.findIndex(s => s.id === m.id);
+  const paid = origDeduct.call(this, move, amount, target);
+  const foe = foeOf(this);
+  ev(this.battle, {k: 'pay', mon: who(this), move: m.id, amount: amount || 1, paid, slot: index,
+                   copied: Boolean(this.transformed), foe: who(foe), foe_ability: foe ? foe.ability : null});
+  return paid;
+};
+const origTransform = Pokemon.prototype.transformInto;
+Pokemon.prototype.transformInto = function (pokemon, effect) {
+  const ok = origTransform.call(this, pokemon, effect);
+  ev(this.battle, {k: 'transform', mon: who(this), donor: who(pokemon), ok: Boolean(ok),
+                   ability: this.ability, moves: this.moveSlots.map(s => [s.id, s.pp, s.maxpp])});
+  return ok;
+};
+const origSetAbility = Pokemon.prototype.setAbility;
+Pokemon.prototype.setAbility = function (ability, source, ...rest) {
+  const before = this.ability;
+  const out = origSetAbility.call(this, ability, source, ...rest);
+  ev(this.battle, {k: 'ability', mon: who(this), from: before, to: this.ability, ok: Boolean(out)});
+  return out;
+};
+
+function instrument(battle) {
+  const runEvent = battle.runEvent.bind(battle);
+  battle.runEvent = function (eventid, target, source, effect, relayVar, ...rest) {
+    const out = runEvent(eventid, target, source, effect, relayVar, ...rest);
+    if (eventid === 'DeductPP') {
+      ev(battle, {k: 'pressure', holder: who(target), holder_ability: target ? target.ability : null, user: who(source),
+                  move: effect && effect.id, extra: out === true ? 0 : (out || 0)});
+    }
+    return out;
+  };
+  const actions = battle.actions;
+  const runMove = actions.runMove.bind(actions);
+  actions.runMove = function (moveOrMoveName, pokemon, ...rest) {
+    ev(battle, {k: 'run', mon: who(pokemon), move: dex.moves.get(moveOrMoveName).id});
+    return runMove(moveOrMoveName, pokemon, ...rest);
+  };
+  const useMove = actions.useMove.bind(actions);
+  actions.useMove = function (move, pokemon, options) {
+    // the source effect exactly as useMoveInner resolves it (an explicit option, else the running effect)
+    let src = options && options.sourceEffect;
+    if (!src && battle.effect && battle.effect.id) src = battle.effect;
+    if (src && ['instruct', 'custapberry'].includes(src.id)) src = null;
+    ev(battle, {k: 'use', mon: who(pokemon), move: dex.moves.get(move).id, source: src ? src.id : null});
+    return useMove(move, pokemon, options);
+  };
+}
+
+const canon = (mon, id) => id === 'hiddenpower' ? 'hiddenpower' + mon.hpType.toLowerCase() : id;
+function identity(mon) {
+  return {name: mon.name, species: mon.species.name, level: mon.level, ability: mon.baseAbility, item: mon.item,
+          gender: mon.gender, moves: mon.baseMoveSlots.map(s => canon(mon, s.id))};
+}
+function oracle(battle) {
+  const p1 = {};
+  for (const mon of battle.p1.pokemon) {
+    p1[mon.name] = {
+      fainted: mon.fainted, active: mon.isActive, transformed: Boolean(mon.transformed), ability: mon.ability,
+      status: mon.status, hp: mon.hp,
+      base: mon.baseMoveSlots.map(s => [canon(mon, s.id), s.pp, s.maxpp]),
+      current: mon.moveSlots.map(s => [canon(mon, s.id), s.pp, s.maxpp, Boolean(s.disabled)]),
+    };
+  }
+  const foe = battle.p2.active[0];
+  return {p1, p2_active: foe ? {name: foe.name, ability: foe.ability, fainted: foe.fainted,
+                                transformed: Boolean(foe.transformed)} : null};
+}
+
+function apply(battle, before) {
+  for (const sid of ['p1', 'p2']) {
+    const tweak = before[sid];
+    if (!tweak) continue;
+    const mon = battle[sid].active[0];
+    if (tweak.hp !== undefined) mon.hp = tweak.hp;
+    if (tweak.setStatus) mon.setStatus(tweak.setStatus);
+    if (tweak.status) { mon.status = tweak.status; mon.statusState = battle.initEffectState({id: tweak.status, target: mon}); }
+    for (const [stat, value] of Object.entries(tweak.stats || {})) mon.storedStats[stat] = value;
+    for (const [move, value] of Object.entries(tweak.pp || {})) {
+      for (const slot of mon.moveSlots) if (move === '*' || canon(mon, slot.id) === move) slot.pp = value;
+      for (const slot of mon.baseMoveSlots) if (move === '*' || canon(mon, slot.id) === move) slot.pp = value;
+    }
+  }
+}
+
+function resolve(battle, sid, token, n, choices, errors) {
+  if (!token || !token.startsWith('use ')) return token || 'default';
+  const want = token.slice(4);
+  const mon = battle[sid].active[0];
+  const index = mon.moveSlots.findIndex(s => canon(mon, s.id) === want);
+  if (index < 0) { errors.push(`${sid} step ${n}: ${mon.name} has no ${want}`); return 'default'; }
+  choices.push({step: n, side: sid, mon: mon.name, token, slot: index, move: want, copied: Boolean(mon.transformed)});
+  return `move ${index + 1}`;
+}
+
+function runJob(job) {
+  const lines = [], raw = [], boundaries = [], errors = [], choices = [];
+  const keep = line => line !== '' && line !== '|' && !line.startsWith('|t:|');
+  let battle = null;
+  const send = (type, data) => {
+    if (Array.isArray(data)) data = data.join('\n');
+    if (type === 'update') {
+      for (const line of extractChannelMessages(data, [1])[1]) { raw.push(line); if (keep(line)) lines.push(line); }
+    } else if (type === 'sideupdate') {
+      const cut = data.indexOf('\n');
+      const side = data.slice(0, cut), body = data.slice(cut + 1);
+      if (body.startsWith('|error|')) errors.push(side + ' ' + body);
+      if (side !== 'p1') return;
+      for (const line of body.split('\n')) {
+        raw.push(line);
+        if (!keep(line)) continue;
+        if (line.startsWith('|request|')) {
+          boundaries.push({at: battle.log.length, line: lines.length, raw_line: raw.length - 1,
+                           request: JSON.parse(line.slice('|request|'.length)), truth: oracle(battle)});
+        }
+        lines.push(line);
+      }
+    }
+  };
+  for (const team of [job.p1, job.p2]) {
+    for (const set of team) { const sp = dex.species.get(set.species); set.species = sp.name; set.name = sp.name; }
+  }
+  battle = new Battle({formatid: job.format, seed: job.seed, send});
+  rec = {battle, events: []};
+  instrument(battle);
+  battle.setPlayer('p1', {name: 'Us', team: job.p1});
+  battle.setPlayer('p2', {name: 'Them', team: job.p2});
+  const sets = {p1: battle.p1.pokemon.map(identity), p2: battle.p2.pokemon.map(identity)};
+  let stop = false;
+  for (const [n, step] of job.steps.entries()) {
+    // the script ends where a side must replace a fainted Pokemon and the step names no replacement
+    for (const sid of ['p1', 'p2']) {
+      const request = battle[sid].activeRequest;
+      if (request && request.forceSwitch && !String(step[sid] || '').startsWith('switch')) stop = true;
+    }
+    if (stop) break;
+    apply(battle, step.before || {});
+    if (n === 0 && step.before) battle.makeRequest();
+    battle.sendUpdates();
+    if (battle.ended) break;
+    for (const sid of ['p1', 'p2']) {
+      const request = battle[sid].activeRequest;
+      if (!request || request.wait) continue;
+      const choice = resolve(battle, sid, step[sid], n, choices, errors);
+      if (!battle.choose(sid, choice)) errors.push(`${sid} step ${n} refused ${choice}`);
+    }
+  }
+  battle.sendUpdates();
+  const out = {id: job.id, seed: job.seed, sets, lines, raw_lines: raw, boundaries, choices, errors,
+               events: rec.events, log: battle.log.slice(), final: oracle(battle), ended: battle.ended,
+               tweaks: job.steps.map(s => s.before || {})};
+  rec = null;
+  return out;
+}
+
+for (const job of input.jobs) {
+  let result;
+  try { result = runJob(job); } catch (e) { result = {id: job.id, seed: job.seed, exception: String(e && e.stack || e)}; rec = null; }
+  process.stdout.write(JSON.stringify(result) + '\n');
+}
+"""
+DRIVER_SHA256 = hashlib.sha256(DRIVER.encode()).hexdigest()
+
+
+class SimulatorError(RuntimeError):
+    pass
+
+
+def node_identity(path: str | None = None) -> dict:
+    """The Node binary the driver runs, by absolute path ($POKEZERO_NODE): {version, sha256}. The path is used to run it
+    and is never recorded."""
+    path = path or os.environ.get('POKEZERO_NODE')
+    if not path or not os.path.isabs(path) or not os.path.isfile(path):
+        raise SimulatorError('REFUSE_NODE_IDENTITY: no absolute Node path')
+    version = subprocess.run([path, '--version'], capture_output=True, text=True, check=False).stdout.strip()
+    return {'version': version, 'sha256': hashlib.sha256(Path(path).read_bytes()).hexdigest(), '_path': path}
+
+
+def _batch(jobs: Sequence[Mapping], root: Path, node: Mapping) -> list:
+    payload = json.dumps({'jobs': list(jobs)})
+    result = subprocess.run([node['_path'], '-e', DRIVER, str(root)], input=payload, capture_output=True, text=True,
+                            timeout=1800, check=False)
+    if result.returncode:
+        raise SimulatorError(f'driver exit {result.returncode}: {result.stderr[-2000:]}')
+    out = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+    if [r['id'] for r in out] != [j['id'] for j in jobs]:
+        raise SimulatorError('driver returned a different job sequence')
+    return out
+
+
+def simulate(jobs: Sequence[Mapping], root: Path, node: Mapping, workers: int | None = None) -> list:
+    """Play every job (each with its own seed) in batches across worker processes; results in job order."""
+    jobs = list(jobs)
+    chunks = [jobs[i:i + BATCH] for i in range(0, len(jobs), BATCH)]
+    workers = workers or max(1, (os.cpu_count() or 1))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        parts = list(pool.map(lambda chunk: _batch(chunk, root, node), chunks))
+    return [r for part in parts for r in part]
+
+
+def omniscient(log: Iterable[str]) -> list:
+    """The omniscient log as (index, line): for each |split| block keep the secret line, drop the public copy."""
+    out, skip = [], 0
+    log = list(log)
+    for i, line in enumerate(log):
+        if skip:
+            skip -= 1
+            continue
+        if line.startswith('|split|'):
+            out.append((i + 1, log[i + 1]))
+            skip = 2
+            continue
+        out.append((i, line))
+    return out
+
+
+def stream(result: Mapping) -> list:
+    """The ordered semantic stream: log lines, events and p1 request boundaries merged by log position.
+    Each item is ('line', text) | ('event', dict) | ('request', boundary index)."""
+    by_at: dict = {}
+    for e in result['events']:
+        by_at.setdefault(e['at'], []).append(('event', e))
+    for i, b in enumerate(result['boundaries']):
+        by_at.setdefault(b['at'], []).append(('request', i))
+    out = []
+    lines = omniscient(result['log'])
+    positions = [i for i, _ in lines]
+    j = 0
+    for at in range(len(result['log']) + 1):
+        out += by_at.get(at, [])
+        while j < len(lines) and positions[j] == at:
+            out.append(('line', lines[j][1]))
+            j += 1
+    return out
+
+
+def result_digest(result: Mapping) -> str:
+    """sha256 of the bound recording: lines, raw lines (|t:| masked), boundaries, events, choices and sets."""
+    import re
+    masked = [re.sub(r'^\|t:\|\d+$', '|t:|', line) for line in result['raw_lines']]
+    body = {k: result[k] for k in ('lines', 'boundaries', 'events', 'choices', 'sets', 'seed')}
+    body['raw_lines'] = masked
+    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
