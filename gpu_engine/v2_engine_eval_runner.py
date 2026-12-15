@@ -667,7 +667,11 @@ class _TableCache:
 
 def _compile_declared_tables(world, contract):
     from . import engine_device_observation, v4_encoder
+    from .mechanics_pin import ENGINE_MECHANICS_REVISION
+    # These tables replay the engine's own battle, so the catalog's ledger is bound to the engine's revision (as
+    # compile_catalog above); engine_device_belief.compile_tables refuses a ledger bound to any other revision.
     catalog = v4_encoder.compile_encoder(world.belief, world.dex, world.vocabulary,
+        simulator_revision=ENGINE_MECHANICS_REVISION,
         checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
     return engine_device_observation.compile_tables(world.metadata, catalog=catalog)
 
