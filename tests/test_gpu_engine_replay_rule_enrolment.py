@@ -5357,7 +5357,7 @@ def _f9_catalog_simulator_revision(catalog):
 
 def _f9_copied_charges(fact, simulator_revision):
     uses = dict(fact.copied_uses)
-    if rr.described_rules(simulator_revision).pressure_extra_pp == 'charged_to_pp_bearing_caller':
+    if rr.described_rules(str(simulator_revision)).pressure_extra_pp == 'charged_to_pp_bearing_caller':
         for caller, n in fact.pressured_calls:
             uses[caller] = uses.get(caller, 0) + n
     return uses
@@ -5566,7 +5566,7 @@ class F9F10PhaseDTransformRouteTests(_Isolated):
                 rr.CHAMPION_REVISION, 'revision', SELF)
 
     def test_f10_nested_key_projection_boundaries_and_facts_provenance(self):
-        with self.assertRaisesRegex(witness.WitnessError, 'not an admitted mapping key type'):
+        with self.assertRaisesRegex(witness.WitnessError, 'not an admitted mapping key'):
             self._run(name='f10_unpin.json', unpinned_tuple_key=True)
         with self.assertRaisesRegex(witness.WitnessError, "side must be 'p1' or 'p2'"):
             self._run(name='f10_badk.json', bad_borrowed_key=True)
@@ -5883,7 +5883,7 @@ class ClosedInventoryPreflightTests(_Isolated):
                 owning_wire=None,
             )
         # Real engine_device_public_hooks.Context and engine_device_trackers.Trackers with JAX bool leaves.
-        eg_ctx = _real_eg_build_up({})['kwargs']['c']
+        eg_ctx = _real_eg_build_up({})['args'][0]
         eg_tables = {'species': ('Snorlax',)}
         # Real showdown replay lines + reference_sleep input data.
         replay_lines = ['|player|p1|A', '|player|p2|B', '|switch|p1a: Snorlax|Snorlax, L80|100/100', '|turn|1']
