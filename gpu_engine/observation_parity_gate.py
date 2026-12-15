@@ -2903,13 +2903,19 @@ def main(argv=None):
         field anchors (Encore, Forecast); each reads only the Boundary."""
         if not a.anchors:
             return []
-        from . import a2_anchors, a2_anchors_more
+        from . import a2_anchors
+        try:
+            from . import a2_anchors_more
+        except ImportError:
+            a2_anchors_more = None
         source = 'bridge' if case.startswith('pair:') else 'witness'
         capabilities = json.loads(Path(a.capabilities).read_text()) if a.capabilities else None
         extra = {} if a.anchor_corrupt is None else dict(corrupt=a.anchor_corrupt)
-        return [a2_anchors.AnchorTracker(case, manifest, capabilities=capabilities, source=source, fault=a.fault,
-                                         source_tree=source_tree, **extra),
-                a2_anchors_more.MoreAnchorTracker(case, manifest, fault=a.fault, source_tree=source_tree)]
+        hooks = [a2_anchors.AnchorTracker(case, manifest, capabilities=capabilities, source=source, fault=a.fault,
+                                          source_tree=source_tree, **extra)]
+        if a2_anchors_more is not None:
+            hooks.append(a2_anchors_more.MoreAnchorTracker(case, manifest, fault=a.fault, source_tree=source_tree))
+        return hooks
 
 
     def flush_boundaries(observer):
