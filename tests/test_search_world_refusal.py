@@ -178,6 +178,40 @@ def findings(files=None, exports=None):
     return out, seen
 
 
+def cli_guard_findings(files=None):
+    """Every file that declares --showdown-root must pass its resolved root/revision to
+    require_undeclared_environment and never invoke require_undeclared_environment at module scope."""
+    out, checked = [], []
+    for relative, path in (files if files is not None else _files()):
+        text = path.read_text() if hasattr(path, 'read_text') else path
+        tree = ast.parse(text)
+        docs = _docstrings(tree)
+        has_cli_root = any(
+            isinstance(node, ast.Constant) and node.value == '--showdown-root' and id(node) not in docs
+            for node in ast.walk(tree)
+        )
+        if not has_cli_root:
+            continue
+        scopes = _scopes(tree)
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
+            if name != 'require_undeclared_environment':
+                continue
+            scope_name, _ = _innermost(scopes, node.lineno)
+            checked.append((relative, node.lineno, scope_name))
+            if scope_name == '<module>':
+                out.append((relative, node.lineno, scope_name,
+                            'cli --showdown-root tool calls require_undeclared_environment at module scope'))
+            kw_names = {kw.arg for kw in node.keywords}
+            if not (kw_names & {'showdown_root', 'simulator_revision'}):
+                out.append((relative, node.lineno, scope_name,
+                            'cli --showdown-root tool calls require_undeclared_environment without showdown_root or simulator_revision'))
+    return out, checked
+
+
 class ScanTests(unittest.TestCase):
     def test_the_crate_exports_are_read_from_its_module_definition(self):
         exports = crate_exports()
@@ -227,6 +261,35 @@ class ScanTests(unittest.TestCase):
                 '    return pokezero_search.env_step(x)\n')
         self.assertEqual(findings([('src/pokezero/new.py', text)])[0], [])
 
+    def test_every_cli_showdown_root_tool_guards_its_resolved_root(self):
+        out, checked = cli_guard_findings()
+        self.assertEqual(out, [], 'CLI --showdown-root tools reading env instead of resolved root:\n' + '\n'.join(map(repr, out)))
+        checked_files = {relative for relative, _, _ in checked}
+        for expected in ('scripts/gen3_sleeptalk_probe.py', 'scripts/engine_transition_differential.py',
+                         'scripts/attest_damage_arithmetic_tail.py', 'scripts/depth_tactics_probe.py',
+                         'scripts/force_switch_prior_replay.py', 'scripts/hc_depth_grid.py',
+                         'scripts/public_projection_census.py', 'scripts/run_mcts_depth_eval.py',
+                         'scripts/v4_boundary_encode_differential.py'):
+            self.assertIn(expected, checked_files)
+
+    def test_break_cli_tool_guarding_at_module_scope_or_without_root(self):
+        mod_level = (
+            'require_undeclared_environment("scripts/bad.py")\n'
+            'import pokezero_search\n'
+            'def main():\n'
+            '    p.add_argument("--showdown-root")\n'
+        )
+        out, _ = cli_guard_findings([('scripts/bad.py', mod_level)])
+        self.assertEqual(len(out), 2)
+        fn_without_root = (
+            'def main():\n'
+            '    p.add_argument("--showdown-root")\n'
+            '    require_undeclared_environment("scripts/bad2.py")\n'
+        )
+        out2, _ = cli_guard_findings([('scripts/bad2.py', fn_without_root)])
+        self.assertEqual([o[3] for o in out2],
+                         ['cli --showdown-root tool calls require_undeclared_environment without showdown_root or simulator_revision'])
+
 
 class DeclarationTests(unittest.TestCase):
     def source(self, source_hash):
@@ -251,6 +314,64 @@ class DeclarationTests(unittest.TestCase):
         text = (ROOT / 'src/pokezero/search_world.py').read_text()
         self.assertNotIn('24c80eef', text)
         self.assertNotIn('SUCCESSOR_REVISION', text)
+
+    def _git_checkout(self, commit: str | None) -> Path:
+        import tempfile
+        folder = Path(tempfile.mkdtemp(prefix='sw-git-'))
+        self.addCleanup(lambda: __import__('shutil').rmtree(folder, ignore_errors=True))
+        if commit is not None:
+            git_dir = folder / '.git'
+            git_dir.mkdir()
+            (git_dir / 'HEAD').write_text(commit + '\n', encoding='utf-8')
+        return folder
+
+    def test_resolved_root_matrix_has_no_environment_fallback(self):
+        april_dir = self._git_checkout(APRIL)
+        december_dir = self._git_checkout(DECEMBER)
+        non_git_dir = self._git_checkout(None)
+        cases = (
+            # (env_root, passed_root, should_refuse)
+            (april_dir, april_dir, False),
+            (april_dir, december_dir, True),
+            (december_dir, april_dir, False),
+            (None, april_dir, False),
+            (None, december_dir, True),
+            # Explicit root whose revision cannot be read still MUST NOT fall back to a December env var.
+            (december_dir, non_git_dir, False),
+            # No explicit root or revision: falls back to POKEZERO_SHOWDOWN_ROOT.
+            (april_dir, None, False),
+            (december_dir, None, True),
+            (None, None, False),
+        )
+        for env_root, passed_root, should_refuse in cases:
+            with self.subTest(env=str(env_root), passed=str(passed_root)):
+                env = {k: v for k, v in os.environ.items() if k not in ('POKEZERO_SHOWDOWN_ROOT', 'POKEZERO_SET_SOURCE')}
+                if env_root is not None:
+                    env['POKEZERO_SHOWDOWN_ROOT'] = str(env_root)
+                with patch.dict(os.environ, env, clear=True):
+                    if should_refuse:
+                        with self.assertRaises(sw.DeclaredWorldSearchRefused) as caught:
+                            sw.require_undeclared_environment('t', showdown_root=passed_root)
+                        self.assertEqual(caught.exception.code, 'SEARCH_CRATE_DECLARED_WORLD')
+                    else:
+                        self.assertIsNone(sw.require_undeclared_environment('t', showdown_root=passed_root))
+
+    def test_explicit_simulator_revision_has_no_environment_fallback_and_rejects_contradiction(self):
+        april_dir = self._git_checkout(APRIL)
+        december_dir = self._git_checkout(DECEMBER)
+        env = {k: v for k, v in os.environ.items() if k not in ('POKEZERO_SHOWDOWN_ROOT', 'POKEZERO_SET_SOURCE')}
+        with patch.dict(os.environ, {**env, 'POKEZERO_SHOWDOWN_ROOT': str(december_dir)}, clear=True):
+            self.assertIsNone(sw.require_undeclared_environment('t', simulator_revision=APRIL))
+        with patch.dict(os.environ, {**env, 'POKEZERO_SHOWDOWN_ROOT': str(april_dir)}, clear=True):
+            with self.assertRaises(sw.DeclaredWorldSearchRefused) as caught:
+                sw.require_undeclared_environment('t', simulator_revision=DECEMBER)
+            self.assertEqual(caught.exception.code, 'SEARCH_CRATE_DECLARED_WORLD')
+        # Contradictory root + revision must refuse whichever one is non-champion.
+        for kwargs in (dict(showdown_root=april_dir, simulator_revision=DECEMBER),
+                       dict(showdown_root=december_dir, simulator_revision=APRIL)):
+            with self.assertRaises(sw.DeclaredWorldSearchRefused) as caught:
+                sw.require_undeclared('t', **kwargs)
+            self.assertEqual(caught.exception.code, 'SEARCH_CRATE_DECLARED_WORLD')
 
 
 def _roots():
@@ -460,6 +581,345 @@ class RealCallerTests(unittest.TestCase):
             InformedRootPolicy(dex=load_showdown_dex_cached(str(self.december)), set_source=source, device='cpu',
                                checkpoint_path='/none', model_path='/none', tables_path='/none', trace_path='/none/t.jsonl')
         self.assertEqual(self.trap.used, [])
+
+
+class _GuardAdmitted(BaseException):
+    """Sentinel raised by a stub downstream of the guard to prove the call passed the refusal."""
+
+
+def _stub_poke_engine():
+    mod = types.ModuleType('poke_engine')
+    mod.Move = lambda **k: types.SimpleNamespace(**k)
+    mod.Pokemon = lambda **k: types.SimpleNamespace(**k)
+    mod.Side = lambda **k: types.SimpleNamespace(**k)
+    mod.State = lambda **k: types.SimpleNamespace(to_string=lambda: 'stub-state', **k)
+    return mod
+
+
+def _load_script(name: str, relpath: str):
+    import importlib.util
+    scripts_dir = str(ROOT / 'scripts')
+    added = scripts_dir not in sys.path
+    if added:
+        sys.path.insert(0, scripts_dir)
+    try:
+        spec = importlib.util.spec_from_file_location(name, ROOT / relpath)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+        return module
+    finally:
+        sys.modules.pop(name, None)
+        if added and scripts_dir in sys.path:
+            sys.path.remove(scripts_dir)
+
+
+def _env_patch(env_root: Path | None):
+    clean = {k: v for k, v in os.environ.items() if k not in ('POKEZERO_SHOWDOWN_ROOT', 'POKEZERO_SET_SOURCE')}
+    if env_root is not None:
+        clean['POKEZERO_SHOWDOWN_ROOT'] = str(env_root)
+    return patch.dict(os.environ, clean, clear=True)
+
+
+@unittest.skipUnless(all(_built(r) for r in _roots()), 'needs the April and December simulator checkouts')
+class CliVsEnvironmentMatrixTests(unittest.TestCase):
+    """Full matrix of CLI/config root vs POKEZERO_SHOWDOWN_ROOT on real tool entry points.
+
+    Cells: (April-env, April-CLI), (April-env, December-CLI), (December-env, April-CLI),
+    (unset-env, April-CLI), (unset-env, December-CLI).
+    """
+
+    def setUp(self):
+        self.april, self.december = _roots()
+        self.trap = _CrateImportTrap()
+        self.trap.install(self)
+        engine = patch.dict(sys.modules, {'poke_engine': sys.modules.get('poke_engine') or _stub_poke_engine()})
+        engine.start()
+        self.addCleanup(engine.stop)
+
+    def _matrix(self):
+        return (
+            ('april_env_april_cli', self.april, self.april, False),
+            ('april_env_december_cli', self.april, self.december, True),
+            ('december_env_april_cli', self.december, self.april, False),
+            ('unset_env_april_cli', None, self.april, False),
+            ('unset_env_december_cli', None, self.december, True),
+        )
+
+    def test_gen3_sleeptalk_probe_cli_vs_env_matrix(self):
+        # Importing the module under POKEZERO_SHOWDOWN_ROOT=December must NOT refuse before CLI parsing.
+        with _env_patch(self.december):
+            probe = _load_script('_test_stprobe_matrix', 'scripts/gen3_sleeptalk_probe.py')
+
+        for label, env_root, cli_root, should_refuse in self._matrix():
+            with self.subTest(entry='main', cell=label):
+                self.trap.used.clear()
+                seen_roots = []
+
+                def _admitted(root):
+                    seen_roots.append(root)
+                    raise _GuardAdmitted(root)
+
+                with _env_patch(env_root), patch.object(probe, '_move_flag_sets', side_effect=_admitted):
+                    if should_refuse:
+                        with self.assertRaises(sw.DeclaredWorldSearchRefused) as caught:
+                            probe.main(['--showdown-root', str(cli_root), '--seeds', '0'])
+                        self.assertEqual(caught.exception.code, 'SEARCH_CRATE_DECLARED_WORLD')
+                        self.assertEqual(seen_roots, [])
+                        self.assertEqual(self.trap.used, [])
+                    else:
+                        with self.assertRaises(_GuardAdmitted):
+                            probe.main(['--showdown-root', str(cli_root), '--seeds', '0'])
+                        self.assertEqual(seen_roots, [str(cli_root)])
+
+            with self.subTest(entry='engine_fanout', cell=label):
+                self.trap.used.clear()
+                with _env_patch(env_root):
+                    if should_refuse:
+                        with self.assertRaises(sw.DeclaredWorldSearchRefused) as caught:
+                            probe.engine_fanout(set(), showdown_root=cli_root)
+                        self.assertEqual(caught.exception.code, 'SEARCH_CRATE_DECLARED_WORLD')
+                        self.assertEqual(self.trap.used, [])
+                    else:
+                        # Admitted: reaches pokezero_search.branch_events (recorded by the trap).
+                        probe.engine_fanout(set(), showdown_root=cli_root)
+                        self.assertIn('branch_events', self.trap.used)
+
+        # Deliberate break: removing the refusal lets December-CLI reach the crate.
+        self.trap.used.clear()
+        with _env_patch(self.april), patch.object(sw, 'require_undeclared_environment', lambda *a, **k: None):
+            probe.engine_fanout(set(), showdown_root=self.december)
+            self.assertIn('branch_events', self.trap.used)
+
+    def test_engine_transition_differential_cli_vs_env_matrix(self):
+        # Importing the differential (and fidelity_gate_events transitively) under December env must succeed.
+        with _env_patch(self.december):
+            etd = _load_script('_test_etd_matrix', 'scripts/engine_transition_differential.py')
+
+        for label, env_root, cli_root, should_refuse in self._matrix():
+            with self.subTest(entry='main', cell=label):
+                self.trap.used.clear()
+                seen_roots = []
+
+                def _admitted(root):
+                    seen_roots.append(str(root))
+                    raise _GuardAdmitted(root)
+
+                with _env_patch(env_root), patch.object(etd, 'load_showdown_dex', side_effect=_admitted):
+                    argv = ['--showdown-root', str(cli_root), '--skip-build-check', '--games', '1']
+                    if should_refuse:
+                        with self.assertRaises(sw.DeclaredWorldSearchRefused) as caught:
+                            etd.main(argv)
+                        self.assertEqual(caught.exception.code, 'SEARCH_CRATE_DECLARED_WORLD')
+                        self.assertEqual(seen_roots, [])
+                        self.assertEqual(self.trap.used, [])
+                    else:
+                        with self.assertRaises(_GuardAdmitted):
+                            etd.main(argv)
+                        self.assertEqual(seen_roots, [str(cli_root)])
+
+            with self.subTest(entry='evaluate_boundary_strict', cell=label):
+                self.trap.used.clear()
+                from collections import Counter
+                pre = types.SimpleNamespace(p1_hp=100, p2_hp=100)
+                state = types.SimpleNamespace(to_string=lambda: 'stub-state')
+                kwargs = dict(
+                    states=[state],
+                    slot_sides={'p1': 'side_one', 'p2': 'side_two'},
+                    choices={'p1': 'tackle', 'p2': 'splash'},
+                    party_display={'p1': ['Snorlax'], 'p2': ['Starmie']},
+                    turn=1,
+                    pre_features=pre,
+                    observed=pre,
+                    step_lines=[],
+                    observed_boosts={'p1': {}, 'p2': {}},
+                    active_changed={'p1': False, 'p2': False},
+                    counts=Counter(),
+                    showdown_root=cli_root,
+                )
+                with _env_patch(env_root):
+                    if should_refuse:
+                        with self.assertRaises(sw.DeclaredWorldSearchRefused) as caught:
+                            etd.evaluate_boundary_strict(**kwargs)
+                        self.assertEqual(caught.exception.code, 'SEARCH_CRATE_DECLARED_WORLD')
+                        self.assertEqual(self.trap.used, [])
+                    else:
+                        etd.evaluate_boundary_strict(**kwargs)
+                        self.assertIn('branch_events', self.trap.used)
+
+    def test_force_switch_prior_replay_cli_vs_env_matrix(self):
+        with _env_patch(self.december):
+            mod = _load_script('_test_fspr_matrix', 'scripts/force_switch_prior_replay.py')
+
+        for label, env_root, cli_root, should_refuse in self._matrix():
+            with self.subTest(cell=label):
+                self.trap.used.clear()
+                with _env_patch(env_root), \
+                        patch.object(mod, '_load_export_module', side_effect=_GuardAdmitted):
+                    if should_refuse:
+                        with self.assertRaises(sw.DeclaredWorldSearchRefused) as caught:
+                            mod.run_replay(showdown_root=cli_root)
+                        self.assertEqual(caught.exception.code, 'SEARCH_CRATE_DECLARED_WORLD')
+                        self.assertEqual(self.trap.used, [])
+                    else:
+                        with self.assertRaises(_GuardAdmitted):
+                            mod.run_replay(showdown_root=cli_root)
+
+    def test_hc_depth_grid_cli_vs_env_matrix(self):
+        with _env_patch(self.december):
+            grid = _load_script('_test_hc_grid_matrix', 'scripts/hc_depth_grid.py')
+
+        for label, env_root, cli_root, should_refuse in self._matrix():
+            with self.subTest(cell=label):
+                self.trap.used.clear()
+                ns = types.SimpleNamespace(showdown_root=str(cli_root))
+                with _env_patch(env_root):
+                    if should_refuse:
+                        with self.assertRaises(sw.DeclaredWorldSearchRefused) as caught:
+                            grid._provenance(ns)
+                        self.assertEqual(caught.exception.code, 'SEARCH_CRATE_DECLARED_WORLD')
+                        self.assertEqual(self.trap.used, [])
+                    else:
+                        # Admitted: reaches pokezero_search.__file__ / ENGINE_FEATURES on the trap.
+                        with self.assertRaises(AttributeError):
+                            grid._provenance(ns)
+                        self.assertTrue(self.trap.used)
+
+    def test_v4_boundary_and_golden_encoder_backends_cli_vs_env_matrix(self):
+        with _env_patch(self.december):
+            v4 = _load_script('_test_v4_matrix', 'scripts/v4_boundary_encode_differential.py')
+            backends = _load_script('_test_geb_matrix', 'scripts/golden_encoder_backends.py')
+
+        for label, env_root, cli_root, should_refuse in self._matrix():
+            with self.subTest(entry='v4.run_gate', cell=label):
+                self.trap.used.clear()
+                with _env_patch(env_root), \
+                        patch.object(v4.exporter, 'build_tables', side_effect=_GuardAdmitted):
+                    if should_refuse:
+                        with self.assertRaises(sw.DeclaredWorldSearchRefused) as caught:
+                            v4.run_gate(showdown_root=cli_root)
+                        self.assertEqual(caught.exception.code, 'SEARCH_CRATE_DECLARED_WORLD')
+                        self.assertEqual(self.trap.used, [])
+                    else:
+                        with self.assertRaises(_GuardAdmitted):
+                            v4.run_gate(showdown_root=cli_root)
+
+            with self.subTest(entry='RustBackend', cell=label):
+                self.trap.used.clear()
+                with _env_patch(env_root):
+                    if should_refuse:
+                        with self.assertRaises(sw.DeclaredWorldSearchRefused) as caught:
+                            backends.RustBackend(tables_json='{}', header={}, showdown_root=cli_root)
+                        self.assertEqual(caught.exception.code, 'SEARCH_CRATE_DECLARED_WORLD')
+                        self.assertEqual(self.trap.used, [])
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, 'encode_decision'):
+                            backends.RustBackend(tables_json='{}', header={}, showdown_root=cli_root)
+                        self.assertIn('encode_decision', self.trap.used)
+
+    def test_validate_rust_encoder_and_depth_tactics_probe_cli_vs_env_matrix(self):
+        with _env_patch(self.december):
+            vre = _load_script('_test_vre_matrix', 'scripts/validate_rust_encoder.py')
+            dtp = _load_script('_test_dtp_matrix', 'scripts/depth_tactics_probe.py')
+
+        for label, env_root, cli_root, should_refuse in self._matrix():
+            with self.subTest(entry='validate_rust_encoder._compare_backends', cell=label):
+                self.trap.used.clear()
+                with _env_patch(env_root), \
+                        patch.object(vre, 'PythonReferenceBackend', return_value=object()):
+                    if should_refuse:
+                        with self.assertRaises(sw.DeclaredWorldSearchRefused) as caught:
+                            vre._compare_backends(
+                                types.SimpleNamespace(decision_rows=[]), {},
+                                showdown_root=cli_root, tables_json='{}',
+                                row_limit=0, example_cap=0, json_out=None,
+                            )
+                        self.assertEqual(caught.exception.code, 'SEARCH_CRATE_DECLARED_WORLD')
+                        self.assertEqual(self.trap.used, [])
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, 'encode_decision'):
+                            vre._compare_backends(
+                                types.SimpleNamespace(decision_rows=[]), {},
+                                showdown_root=cli_root, tables_json='{}',
+                                row_limit=0, example_cap=0, json_out=None,
+                            )
+                        self.assertIn('encode_decision', self.trap.used)
+
+            with self.subTest(entry='depth_tactics_probe._options', cell=label):
+                self.trap.used.clear()
+                with _env_patch(env_root):
+                    if should_refuse:
+                        with self.assertRaises(sw.DeclaredWorldSearchRefused) as caught:
+                            dtp._options('stub', root=True, showdown_root=cli_root)
+                        self.assertEqual(caught.exception.code, 'SEARCH_CRATE_DECLARED_WORLD')
+                        self.assertEqual(self.trap.used, [])
+                    else:
+                        with self.assertRaises(AttributeError):
+                            dtp._options('stub', root=True, showdown_root=cli_root)
+                        self.assertIn('env_options', self.trap.used)
+
+    def test_public_projection_and_attestation_and_leaf_pricer_cli_vs_env_matrix(self):
+        from pokezero.public_projection import render_projection_mismatch
+        with _env_patch(self.december):
+            attest = _load_script('_test_attest_matrix', 'scripts/attest_damage_arithmetic_tail.py')
+            pricer = _load_script('_test_pricer_matrix', 'scripts/price_uniform_rollout_leaves.py')
+
+        for label, env_root, cli_root, should_refuse in self._matrix():
+            with self.subTest(entry='render_projection_mismatch', cell=label):
+                self.trap.used.clear()
+                with _env_patch(env_root):
+                    kwargs = dict(
+                        state_string='stub',
+                        slot_sides={'p1': 'side_one', 'p2': 'side_two'},
+                        party_display={'p1': ['Snorlax'], 'p2': ['Starmie']},
+                        turn=1,
+                        choices={'p1': 'tackle', 'p2': 'splash'},
+                        observed_lines=[],
+                        pre_features=None,
+                        showdown_root=cli_root,
+                    )
+                    if should_refuse:
+                        with self.assertRaises(sw.DeclaredWorldSearchRefused) as caught:
+                            render_projection_mismatch(**kwargs)
+                        self.assertEqual(caught.exception.code, 'SEARCH_CRATE_DECLARED_WORLD')
+                        self.assertEqual(self.trap.used, [])
+                    else:
+                        _, diag = render_projection_mismatch(**kwargs)
+                        self.assertIn('branch_events', self.trap.used)
+                        self.assertIn('render_error', diag)
+
+            with self.subTest(entry='attest._native_modules', cell=label):
+                self.trap.used.clear()
+                with _env_patch(env_root):
+                    if should_refuse:
+                        with self.assertRaises(sw.DeclaredWorldSearchRefused) as caught:
+                            attest._native_modules(showdown_root=cli_root)
+                        self.assertEqual(caught.exception.code, 'SEARCH_CRATE_DECLARED_WORLD')
+                        self.assertEqual(self.trap.used, [])
+                    else:
+                        _, mod, err = attest._native_modules(showdown_root=cli_root)
+                        self.assertIsNone(err)
+                        self.assertIsNotNone(mod)
+
+            with self.subTest(entry='price_uniform_rollout_leaves._native_pricer', cell=label):
+                self.trap.used.clear()
+                rev = DECEMBER if cli_root == self.december else APRIL
+                with _env_patch(env_root):
+                    if should_refuse:
+                        with self.assertRaises(sw.DeclaredWorldSearchRefused) as caught:
+                            pricer._native_pricer(
+                                ['stub'], [0], rollouts=1, max_plies=1, seed=0,
+                                threads=1, branch_on_damage=False, simulator_revision=rev,
+                            )
+                        self.assertEqual(caught.exception.code, 'SEARCH_CRATE_DECLARED_WORLD')
+                        self.assertEqual(self.trap.used, [])
+                    else:
+                        with self.assertRaises(pricer.UniformLeafWriterError):
+                            pricer._native_pricer(
+                                ['stub'], [0], rollouts=1, max_plies=1, seed=0,
+                                threads=1, branch_on_damage=False, simulator_revision=rev,
+                            )
+                        self.assertIn('price_uniform_rollout_rows', self.trap.used)
 
 
 if __name__ == '__main__':
