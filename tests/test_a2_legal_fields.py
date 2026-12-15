@@ -352,18 +352,18 @@ for (const s of dex.species.all()) {
   if (!s.exists || s.gen > 3) continue;
   species[s.id] = [s.baseStats.hp, s.gender || ''];
 }
-const known = [];
-const phys = [];
+const known = new Set();
+const phys = new Set();
 for (const m of dex.moves.all()) {
   if (!m.exists || m.gen > 3) continue;
-  known.push(m.id);
-  if (m.category === 'Physical' && !m.damage && !m.damageCallback) phys.push(m.id);
+  known.add(m.id);
+  if (m.category === 'Physical' && !m.damage && !m.damageCallback) phys.add(m.id);
 }
 const hp_types = ['bug','dark','dragon','electric','fighting','fire','flying','ghost',
                   'grass','ground','ice','poison','psychic','rock','steel','water'];
 const hp_ivs = {};
 for (const t of hp_types) hp_ivs[t] = dex.types.get(t).HPivs || {};
-console.log(JSON.stringify({species, known: known.sort(), phys: phys.sort(), hp_ivs}));
+console.log(JSON.stringify({species, known: [...known].sort(), phys: [...phys].sort(), hp_ivs}));
 """
         raw = subprocess.check_output([self.node, "-e", script, str(self.root)], text=True, timeout=60)
         live = json.loads(raw)
