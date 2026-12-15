@@ -3,8 +3,8 @@
 usage: python -m gpu_engine.a2_rate2_job ROOT NODE HARD_END_SECONDS [CONC:CORES:SECONDS,...]
 
 Default configurations: 1:8:240 (one process alone: the solo split), 4:8:540, 4:16:540. Every runner process gets
-the thread caps (OMP/OPENBLAS/MKL/NUMEXPR/TF at 1 thread; XLA CPU Eigen single-threaded) and a CPU affinity of CORES
-cores. Each configuration runs for a fixed window; processes still running at its end are stopped, and throughput
+the thread caps (OMP/OPENBLAS/MKL/NUMEXPR/TF at 1 thread; XLA_FLAGS unchanged, since they key the compilation
+cache) and a CPU affinity of CORES cores. Each configuration runs for a fixed window; processes still running at its end are stopped, and throughput
 counts the request steps each process timed after its own first step (warm compile and pair setup excluded from the
 steady rate, included in the per-pair overhead reported apart). Every step's timing record carries the observer's
 phase timers (the runner records them), so the split per step is: advance (D: readers, routes, the compiled tick, frame
@@ -149,7 +149,7 @@ def main():
         SRC, staged if not (SRC / 'scripts' / 'battle_bridge.mjs').exists() else None)))
     cores = sorted(os.sched_getaffinity(0))
     J.record('environment.json', dict(host_cores=os.cpu_count(), affinity=len(cores), configs=configs,
-                                      execution=execution, caps=CAPS, xla_caps=XLA_CAPS, development=True,
+                                      execution=execution, caps=CAPS, xla_flags=os.environ.get('XLA_FLAGS'), development=True,
                                       qualifying=False, cgroup_cpu_max=stage('cpu.max', lambda: Path(
                                           '/sys/fs/cgroup/cpu.max').read_text().strip())))
     pre = stage('preflight', lambda: base.preflight(root, node))
@@ -172,8 +172,9 @@ def main():
     recipe = base.recipe(out / 'recipe_bridge.json', vocab, vsha, 3, set_source_root=str(root))
     rows = sample / 'gate_rows.jsonl'
     chosen = json.loads((sample / 'receipt.json').read_text())['pairs']
+    # XLA_FLAGS are part of the persistent compilation cache key: changing them makes every process compile cold. The
+    # caps are the library thread counts plus the CPU affinity (XLA sizes its host pools to the schedulable CPUs).
     env = dict(os.environ, **CAPS)
-    env['XLA_FLAGS'] = (env.get('XLA_FLAGS', '') + ' ' + XLA_CAPS).strip()
 
     for conc, ncores, seconds in configs:
         name = f'c{conc}_cpu{ncores}'
