@@ -1432,7 +1432,7 @@ add(Script('ACQUIRED_PRESSURE_GAIN_TRANSFORM', 'ACQUIRED_PRESSURE_GAIN_TRANSFORM
 # then the first request (one turn, one contiguous request-free window).
 add(Script('ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT', 'ACQUIRED_PRESSURE_SAME_TURN_INTERRUPT', {'OURS': HOLDER, 'FOE': DITTO_ROW},
            'OURS', 'surf',
-           lambda r: [turn(r.use('OURS'), r.use('FOE', 'transform'), p1=dict(DYING, stats=SLOW),
+           lambda r: [turn(r.use('OURS'), r.use('FOE', 'transform'), p1=dict(DYING, stats=dict(SOFT, spe=1)),
                            p2=dict({'stats': dict(SOFT, spe=999)}, **({} if r.setup % 2 == 0 else {'hp': 2})))],
            lambda r: [xform('FOE', 'OURS'), check('b1_xform', 'FOE', 'OURS', 'pressure', None, None),
                       NOREQ, run('OURS'), pay('OURS', ctx='pressure'),
