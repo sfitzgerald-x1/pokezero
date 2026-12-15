@@ -113,12 +113,10 @@ def _attract_survives_spikes_ko(log):
     return False
 
 
-W.ACTIVATION.update({
-    'pursuit_faint_order': (_pursuit_bench_entry_first, ('final_active', 'final_ended')),
-    'phazing_switch_in': (_phazing_drag, ('trajectory_active',)),
-    'truant_state': (_truant_repeat_trace_acts, ('trajectory_p1_pp',)),
-    'hazard_ko_source_cleanup': (_attract_survives_spikes_ko, ('trajectory_attract',)),
-})
+W.register_activation('pursuit_faint_order', _pursuit_bench_entry_first, ('final_active', 'final_ended'))
+W.register_activation('phazing_switch_in', _phazing_drag, ('trajectory_active',))
+W.register_activation('truant_state', _truant_repeat_trace_acts, ('trajectory_p1_pp',))
+W.register_activation('hazard_ko_source_cleanup', _attract_survives_spikes_ko, ('trajectory_attract',))
 
 
 # ---- the engine on a scenario's recorded inputs (no simulator) -----------------------------------------------------
