@@ -1258,6 +1258,7 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
         world=battle_spec_from_payload(projected,start,dex=catalog.dex,approximate_sleep_turns=False,
             approximate_substitute_health=False,approximate_partial_trap_turns=False,approximate_hidden_duration_volatiles=False,removed_item_species=removed,
             transformed_slots=_range_fact(inputs,root,transform_facts.public_slots,detached.public,metadata['vocabulary']),
+            simulator_revision=state.belief_engine.simulator_revision,
             replay_rules=tail.replay_rules_of(state.belief_engine.simulator_revision))
         if any(len(x.pokemon)!=6 for x in (world.spec.side_one,world.spec.side_two)):raise ValueError('full-source-six-world-required')
         mood=[]
