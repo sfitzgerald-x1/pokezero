@@ -404,12 +404,12 @@ class SourceGuardV3SharedChecksTests(unittest.TestCase):
                 self.assertEqual(G.run_prerequisites(None)['status'], 'missing')
 
             failing = tmp_dir / 'failing.py'
-            failing.write_text('def run_prerequisites(h, source=None):\n    return {"passed": False}\n', encoding='utf-8')
+            failing.write_text('def run_prerequisites(h, source=None, mechanics_root=None):\n    return {"passed": False}\n', encoding='utf-8')
             with mock.patch.object(G, 'PREREQUISITES', failing):
                 self.assertEqual(G.run_prerequisites(None)['status'], 'failed')
 
             passing = tmp_dir / 'passing.py'
-            passing.write_text('def run_prerequisites(h, source=None):\n    return {"passed": True}\n', encoding='utf-8')
+            passing.write_text('def run_prerequisites(h, source=None, mechanics_root=None):\n    return {"passed": True}\n', encoding='utf-8')
             with mock.patch.object(G, 'PREREQUISITES', passing):
                 self.assertEqual(G.run_prerequisites(None)['status'], 'passed')
 

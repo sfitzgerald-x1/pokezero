@@ -6,7 +6,9 @@ v3 path) run the real simulator through the diagnostic harness and skip, with a 
 configured (POKEZERO_ENGINE_SHOWDOWN_ROOT).
 """
 import hashlib
+import importlib.util
 import json
+import multiprocessing
 import os
 import tempfile
 import unittest
@@ -18,6 +20,7 @@ from gpu_engine import a2_source_guard as G
 from gpu_engine import a2_source_guard_run as R
 
 REQUEST = {'side': {'pokemon': [{'ident': 'p1a: Venomoth'}]}}
+READER_MODULE = 'pokezero.own_moves'
 CHECKER_MODULE = 'gpu_engine.a2_source_guard_run'
 FROZEN_INPUT = 'gpu_engine/a2_source_guard_allowlist.json'
 
@@ -26,56 +29,87 @@ def _sha_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _build_v2_manifest() -> dict:
+    spec = importlib.util.spec_from_file_location('a2_identity_builder', R.REPO_ROOT / 'scripts' / 'a2_source_guard_identity.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.build(R.REPO_ROOT)
+
+
+def _spawn_worker_init_probe(args):
+    """Top-level helper for spawned-worker provenance refusal test."""
+    try:
+        R._init_reader_worker(*args)
+        return ('ok', R._WORKER_RECEIPT)
+    except R.WorkerProvenanceError as error:
+        return ('refused', error.refusals, error.detail)
+
+
 class ProvenanceRefusalTests(unittest.TestCase):
-    def _identity(self, document) -> tuple[Path, str]:
-        tmp = Path(tempfile.mkdtemp())
+    def _write_manifest(self, document, tmp: Path) -> tuple[Path, str]:
         path = tmp / 'identity.json'
         path.write_text(json.dumps(document, sort_keys=True))
         return path, _sha_file(path)
 
-    def _valid_manifest(self) -> dict:
-        return {
-            'readers': {'json': _sha_file(Path(json.__file__))},
-            'checker': {CHECKER_MODULE: _sha_file(Path(R.__file__))},
-            'inputs': {FROZEN_INPUT: _sha_file(G.HERE.parent / FROZEN_INPUT)},
-        }
-
     def test_a_correct_identity_passes(self):
-        path, sha = self._identity(self._valid_manifest())
-        refusals, _ = R.provenance_check(sha, path)
-        self.assertEqual(refusals, [])
+        with tempfile.TemporaryDirectory() as tmp:
+            path, sha = self._write_manifest(_build_v2_manifest(), Path(tmp))
+            refusals, _ = R.provenance_check(sha, path, checkout_root=R.REPO_ROOT)
+            self.assertEqual(refusals, [])
 
     def test_identity_missing(self):
-        refusals, _ = R.provenance_check('0' * 64, Path(tempfile.mkdtemp()) / 'absent.json')
-        self.assertEqual(refusals, ['REFUSE_IDENTITY_MISSING'])
+        with tempfile.TemporaryDirectory() as tmp:
+            refusals, _ = R.provenance_check('0' * 64, Path(tmp) / 'absent.json', checkout_root=R.REPO_ROOT)
+            self.assertEqual(refusals, ['REFUSE_IDENTITY_MISSING'])
 
     def test_identity_undeclared(self):
-        path, sha = self._identity({'readers': {}})
-        self.assertEqual(R.provenance_check(None, path)[0], ['REFUSE_IDENTITY_UNDECLARED'])
-        self.assertEqual(R.provenance_check('f' * 64, path)[0], ['REFUSE_IDENTITY_UNDECLARED'])
+        with tempfile.TemporaryDirectory() as tmp:
+            path, _ = self._write_manifest(_build_v2_manifest(), Path(tmp))
+            self.assertEqual(R.provenance_check(None, path, checkout_root=R.REPO_ROOT)[0], ['REFUSE_IDENTITY_UNDECLARED'])
+            self.assertEqual(R.provenance_check('f' * 64, path, checkout_root=R.REPO_ROOT)[0], ['REFUSE_IDENTITY_UNDECLARED'])
 
     def test_reader_identity(self):
-        manifest = self._valid_manifest()
-        manifest['readers']['json'] = '0' * 64
-        path, sha = self._identity(manifest)
-        self.assertEqual(R.provenance_check(sha, path)[0], ['REFUSE_READER_IDENTITY'])
+        manifest = _build_v2_manifest()
+        manifest['readers'][READER_MODULE]['sha256'] = '0' * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            path, sha = self._write_manifest(manifest, Path(tmp))
+            self.assertEqual(R.provenance_check(sha, path, checkout_root=R.REPO_ROOT)[0], ['REFUSE_READER_IDENTITY'])
 
-    @unittest.skip('awaiting spawned-worker provenance interface from N70 (F12)')
     def test_reader_identity_spawned_worker(self):
-        """Once reader_pool / _init_reader_worker verifies loaded reader modules against the declared manifest,
-        exercise a mismatching spawned worker and assert REFUSE_READER_IDENTITY."""
+        manifest = _build_v2_manifest()
+        manifest['readers'][READER_MODULE]['sha256'] = '0' * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            path, sha = self._write_manifest(manifest, tmp_dir)
+            init_dir = tmp_dir / 'init'
+            init_dir.mkdir()
+            ctx = multiprocessing.get_context('spawn')
+            args = ('sets-24c80eef', str(tmp_dir), {}, str(path), sha, 'nonce-refusal', str(R.REPO_ROOT), {}, str(init_dir), True)
+            with ctx.Pool(1) as pool:
+                outcome = pool.apply(_spawn_worker_init_probe, (args,))
+            self.assertEqual(outcome[0], 'refused')
+            self.assertEqual(outcome[1], ['REFUSE_READER_IDENTITY'])
+            registry = R.WorkerRegistry(
+                run_nonce='nonce-refusal', manifest_sha256=sha,
+                expected_modules_sha256='0' * 64, expected_runtime_sha256='0' * 64,
+                init_dir=init_dir,
+            )
+            registry.ingest_init_dir()
+            self.assertEqual(registry.refusals(), ['REFUSE_READER_IDENTITY'])
 
     def test_checker_identity(self):
-        manifest = self._valid_manifest()
-        manifest['checker'][CHECKER_MODULE] = '0' * 64
-        path, sha = self._identity(manifest)
-        self.assertEqual(R.provenance_check(sha, path)[0], ['REFUSE_CHECKER_IDENTITY'])
+        manifest = _build_v2_manifest()
+        manifest['checker'][CHECKER_MODULE]['sha256'] = '0' * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            path, sha = self._write_manifest(manifest, Path(tmp))
+            self.assertEqual(R.provenance_check(sha, path, checkout_root=R.REPO_ROOT)[0], ['REFUSE_CHECKER_IDENTITY'])
 
     def test_input_identity(self):
-        manifest = self._valid_manifest()
+        manifest = _build_v2_manifest()
         manifest['inputs'][FROZEN_INPUT] = '0' * 64
-        path, sha = self._identity(manifest)
-        self.assertEqual(R.provenance_check(sha, path)[0], ['REFUSE_INPUT_IDENTITY'])
+        with tempfile.TemporaryDirectory() as tmp:
+            path, sha = self._write_manifest(manifest, Path(tmp))
+            self.assertEqual(R.provenance_check(sha, path, checkout_root=R.REPO_ROOT)[0], ['REFUSE_INPUT_IDENTITY'])
 
 
 class RegistrationRefusalTests(unittest.TestCase):
