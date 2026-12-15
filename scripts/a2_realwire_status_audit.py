@@ -156,7 +156,7 @@ def main(argv=None):
         pv.facts_P = _track_fp
         game.boundary = _step_wrap
         try:
-            game.run()
+            game.play()
         finally:
             a2_facts.facts_W = orig_fw
             pv.facts_P = orig_fp

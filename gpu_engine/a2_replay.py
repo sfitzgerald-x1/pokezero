@@ -692,7 +692,9 @@ def replay_gate_run(online_dir: Path, out: Path, *, readers, online_meta: dict, 
                         a2_facts.first_request_moves(base_moves[seat], requests[seat], seat, physical_species)
                         if requests[seat] is not None:
                             last_request[seat] = requests[seat]
-                    discr = [opg.discriminating_levitate(battle, seat, public_history[seat]) for seat in (0, 1)]
+                    _dl = getattr(opg, 'discriminating_levitate', None)
+                    discr = ([_dl(battle, seat, public_history[seat]) for seat in (0, 1)]
+                             if _dl is not None else [None, None])
 
                     w_views = [None, None]
                     p_views = [None, None]
@@ -1005,7 +1007,7 @@ def replay_realwire_run(online_dir: Path, out: Path, *, readers, online_meta: di
                            manifest=manifest, online=False)
             game.offline = rw.load_offline(online_dir, g_entry['case'])
             try:
-                summary = game.run()
+                summary = game.play()
             finally:
                 game.close()
 
