@@ -283,15 +283,12 @@ def _reads_revision(node):
 
 
 def _refusal(body):
-    """A branch that only refuses: raise, return a constant (including None), or a test's skipTest or fail."""
+    """A branch that only refuses: raise, or a test's skipTest or fail. A branch that returns or assigns anything
+    (a constant and None included) produces a value on a revision and is not a refusal."""
     if not body:
-        return True
+        return False
     for stmt in body:
         if isinstance(stmt, ast.Raise):
-            continue
-        if isinstance(stmt, ast.Return) and (stmt.value is None or isinstance(stmt.value, ast.Constant)):
-            continue
-        if isinstance(stmt, ast.Pass):
             continue
         if (isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call)
                 and isinstance(stmt.value.func, ast.Attribute) and stmt.value.func.attr in ('skipTest', 'fail')):
