@@ -786,8 +786,9 @@ def _fold_bench_rest_refund(mon):
     at departure (entry.depart) has already credited a benched sleeper and stores no refund. No attempt can happen on
     the bench, so the two agree before every attempt: the canonical (engine-convention) bench member carries the
     refund in its timer, capped at 3 as entry.depart caps it. The raw native wire is kept unchanged."""
-    if (_engine_refunds_sleep_at_departure() and mon["status"] == "sleep" and mon["rest_turns"] > 0
-            and mon["rest_sleep_pending_refund"] > 0):
+    if (_engine_refunds_sleep_at_departure() and mon["status"] == "sleep"
+            and 1 <= mon["rest_turns"] <= 3 and mon["sleep_turns"] == 0
+            and 1 <= mon["rest_sleep_pending_refund"] <= 3):
         mon["rest_turns"] = min(3, mon["rest_turns"] + mon["rest_sleep_pending_refund"])
         mon["rest_sleep_pending_refund"] = 0
 
@@ -850,6 +851,7 @@ def _canonical_native_future(native_state, certificate, *, boundary="ordinary"):
                     gaps.append(Gap(name+"."+field, "NATIVE_LIVE_FUTURE_FIELD", repr(value)))
             if boundary == "ordinary" and side["switch_out_move_second_saved_move"] != "none":
                 gaps.append(Gap(name+".switch_out_move_second_saved_move", "LIVE_SUSPENSION_INTERFACE", "Saved action must not be erased"))
+            active_index = int(side["active_index"])
             for p, mon in enumerate(side["pokemon"]):
                 original = dict(certificate.static_native)[f"{name}.pokemon[{p}]"]
                 expected_gender = original[2]
@@ -861,12 +863,12 @@ def _canonical_native_future(native_state, certificate, *, boundary="ordinary"):
                     gaps.append(Gap(f"{name}.pokemon[{p}].base_ability", "NATIVE_BASE_ABILITY_CHANGED", "Retained original ability changed"))
                 if mon["pre_transform"]:
                     gaps.append(Gap(f"{name}.pokemon[{p}].pre_transform", "NATIVE_LIVE_FUTURE_FIELD", repr(mon["pre_transform"])))
-                if p != int(side["active_index"]):
-                    _fold_bench_rest_refund(mon)
                 rest,elapsed,refund=mon["rest_turns"],mon["sleep_turns"],mon["rest_sleep_pending_refund"]
                 if mon["status"] == "sleep" and rest > 0:
                     if not 1 <= rest <= 3 or elapsed != 0 or not 0 <= refund <= 3:
                         gaps.append(Gap(f"{name}.pokemon[{p}].rest_turns", "INVALID_NATIVE_REST_SLEEP_STATE", "Rest requires remaining1..3, elapsed0 and refund0..3"))
+                    elif p != active_index:
+                        _fold_bench_rest_refund(mon)
                 else:
                     for field in ("rest_sleep_pending_refund", "rest_turns", "sleep_turns"):
                         if mon[field]:
