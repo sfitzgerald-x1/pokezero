@@ -1777,8 +1777,12 @@ class PairObserver:
         if self.captured_mode:
             from .a2_lower_w import ledger_record
             sides = ((battle or {}).get('sides') or [{}, {}]) if isinstance(battle, dict) else [{}, {}]
-            independent = [s.get('activeRequest') if isinstance(s, dict) else None for s in sides[:2]]
-            reconcile = ledger_record(self.w_ledgers, independent, request_source='side.activeRequest',
+            carried = all(isinstance(x, dict) and 'activeRequest' in x for x in sides[:2])
+            independent = [x.get('activeRequest') if isinstance(x, dict) else None for x in sides[:2]]
+            # The simulator's own per-side active request is the independent source; a boundary record without it
+            # (the bridge's serialized battle carries none) is named as such, never filled from the stream cache.
+            reconcile = ledger_record(self.w_ledgers, independent,
+                                      request_source='side.activeRequest' if carried else 'absent',
                                       reader_ingests=dict(P=self.p_captured))
             self.ledger_records.append(dict(step=index, **reconcile))
         for seat in (0, 1):
@@ -2269,6 +2273,7 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
             diffs.append('routing')
         if item['pending'] is not None and not item['pending']['view_consistent'][seat]:
             diffs.append('d_view_differs_from_collector')
+        diffs.extend(f'ingest:{c}' for c in ((item.get('ingest') or {}).get('codes') or []) if f'ingest:{c}' not in diffs)
         eligible = index < first_ineligible
         cls = classify(identity_ok=identity_ok, eligible=eligible, stage1_diffs=diffs, sim_requested=sim['requested'],
                        dev=dev, w=w, p_refused=item.get('p') is not None and item['p'][0] is None)
@@ -2435,7 +2440,7 @@ def row_v2(observer, item, row, *, boundary_kind, first_ineligible):
                     view_consistent=bool(pending['view_consistent'][seat]), d_kind=str(dev['kind']),
                     d_legal=list(dev['legal'])),
                 submitted_action=None,
-                stage1_diffs=list(row['diffs']) + [f'ingest:{c}' for c in ((item.get('ingest') or {}).get('codes') or [])],
+                stage1_diffs=list(row['diffs']),
                 readers=dict(D=_reader_entry(d_view, None, 29),
                              W=_reader_entry(None if w is None else w[0], None if w is None else w[1], 29,
                                              ingest=(item.get('ingest') or {}).get('W')),
