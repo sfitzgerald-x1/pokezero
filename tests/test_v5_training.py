@@ -49,6 +49,14 @@ def assert_tree_equal(test,left,right):
     else:test.assertEqual(left,right)
 
 
+from _torch_state import restore_after_each_test, torch_state_module_setup
+
+# Restores Torch's thread count, deterministic mode, mkldnn flag and default dtype after this module, and refuses a
+# changed inter-op thread count or float32 matmul precision (see _torch_state).
+setUpModule = torch_state_module_setup()
+
+
+@restore_after_each_test
 @unittest.skipIf(torch is None,'requires optional local Torch')
 class V5TrainingTests(unittest.TestCase):
     @classmethod

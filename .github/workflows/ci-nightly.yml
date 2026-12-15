@@ -137,6 +137,7 @@ jobs:
       - name: Run broader learner, evaluation and adapter coverage
         run: >-
           python -m scripts.run_ci_unittest
+          tests.test_ci_unittest_state_guard
           tests.test_cluster_env
           tests.test_warm_only
           tests.test_offline_target
@@ -153,6 +154,7 @@ jobs:
           tests.test_v2_learner_profile
           tests.test_v2_native_embedding
           tests.test_v2_offline_view_parity
+          tests.test_v2_output_lock
           tests.test_v2_rank_state
           tests.test_v2_role_routing
           tests.test_v2_trainer
@@ -175,10 +177,12 @@ jobs:
           tests.test_v5_training_diagnostics
           tests.test_v5_worker
           tests.test_build_v2_scratch_initializer
+          tests.test_build_v2_scratch_initializer_declared
           tests.test_search_tables
           tests.test_search_tables_worlds
           tests.test_set_source
           tests.test_set_source_run
+          tests.test_set_source_python_reader
           tests.test_declared_binding
           tests.test_rulesets
           tests.test_evaluation_plan

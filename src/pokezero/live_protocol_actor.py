@@ -482,8 +482,13 @@ class PythonBackend(OwnedProvider):
     """Production incremental parser/encoder over one actual owning history."""
     def __init__(self, contract, *, config, battle_id, owner, stream_id):
         super().__init__(contract)
-        from .local_showdown import LocalShowdownEnv
+        from .local_showdown import LocalShowdownEnv, check_declared_reader_pair, declares_set_source
         from .showdown import _ReplayParser
+        # A declared reader, when EITHER side declares a set source: the exact declared carrier on both sides, by name,
+        # before anything is built (a matching source hash alone is never a declaration).
+        declared = object.__getattribute__(contract, 'set_source') is not None or declares_set_source(config)
+        if declared:
+            check_declared_reader_pair(contract, config)
         _require(owner in ('p1','p2') and config.category_vocab is not None
             and config.observation_spec.schema_version == 'pokezero.observation.v4'
             and _vocab_sha(config.category_vocab) == contract.category_vocab_sha256
@@ -492,7 +497,7 @@ class PythonBackend(OwnedProvider):
             and bool(getattr(config.feature_masks, 'self_moves', False)) == contract.self_moves
             and getattr(config.feature_masks, 'set_posterior_law', None) == contract.set_posterior_law
             and config.set_belief_source is True, 'Python encoder contract differs')
-        self.owner, self.env = owner, LocalShowdownEnv(config)
+        self.owner, self.env = owner, LocalShowdownEnv(config)   # a declared env checks its own reader when built
         _require(self.env._process is None and self.env._battle_token is None
             and self.env._belief_set_source.metadata.source_hash == contract.belief_set_source_hash,
             'fresh process-free bound Python source required')
@@ -519,7 +524,18 @@ class PythonBackend(OwnedProvider):
         targets = _request_targets(packet)
         return observation, targets
 
+    def _check_declared(self):
+        """The declared reader at its use: contract and config against each other, then the env's own reader (its config,
+        vocabulary and owned source, still bound to its belief engine; local_showdown.LocalShowdownEnv._check_declared_reader)."""
+        from .local_showdown import check_declared_reader_pair
+        check_declared_reader_pair(self.contract, self.env.config)
+        self.env._check_declared_reader()
+
     def _check_namespace(self):
+        from .local_showdown import declares_set_source
+        if (object.__getattribute__(self.contract, 'set_source') is not None or declares_set_source(self.env.config)
+                or self.env._declared_source is not None):
+            self._check_declared()
         _require(self.env._process is None and self.env._battle_token is None
             and self.env._belief_set_source.metadata.source_hash == self.contract.belief_set_source_hash
             and _vocab_sha(self.env.config.category_vocab) == self.contract.category_vocab_sha256

@@ -551,6 +551,66 @@ def _calculator_commitment(protocol,runtime):
     return value
 
 
+def _hex64(value):
+    return type(value) is str and len(value)==64 and all(c in '0123456789abcdef' for c in value)
+
+
+def _run_agreement(declaration,protocol,runtime,archive_path,archive_sha256):
+    """What a run DECLARES (its declaration document, bound by its digest by the caller), and the refusal, by name, of any
+    runtime, protocol or archive that differs from it -- in BOTH directions: a declared value on one side and its absence
+    on the other refuses, whichever side declares. Compared: the set source (with the lineage digest the run records,
+    checked against the registry by name), the mechanics revision, the calculator commitment (the run's
+    ``v5_calc_sha256``; the protocol's key; the archive's layer, as the commitment of its declaration) and the
+    set-posterior law (the run's recorded (version, law hash), recomputed from the run's own law inputs -- its set
+    source's lineage K1 prior and source, never the archive's -- against the archive's). Every value is read through its
+    module's validator, so each comparison is between exact strs, ints or None. Returns
+    dict(set_source=, mechanics_revision=, v5_calc_sha256=, law=(version, hash)) as the run declares them."""
+    from . import set_source as declared_source, mechanics_revision as declared_mechanics
+    from . import posterior_law_flag as law_flag
+    from . import v5_calc_model as v5_layer
+    from .declared_binding import calculator_commitment
+    from .declared_refusal import bound_archive_metadata
+    if type(declaration) is not dict:raise ValueError('evaluation: the run declaration is a JSON object')
+    run_source=declared_source.read_declaration(declaration,context='run declaration')[0]
+    run_mechanics=declared_mechanics.read_declaration(declaration,context='run declaration')
+    run_calc=declaration.get(CALC_KEY)
+    if run_calc is not None and not _hex64(run_calc):
+        raise ValueError('evaluation: the run declaration\'s v5_calc_sha256 is an exact sha256 hex str or absent')
+    run_law=law_flag.read_declaration(declaration,context='run declaration')
+    if run_law!=(None,None) and run_law!=law_flag.run_declaration(run_law[0],run_source):
+        raise ValueError('evaluation: the run declaration\'s set_posterior_law hash is not the law over its own set '
+                         'source\'s inputs')
+    # The run against the runtime and the protocol first; then the archive, read only after those agree.
+    for key,expected,side,recorded in (
+            ('set source',run_source,'runtime',declared_source.runtime_declaration(runtime)[0]),
+            ('mechanics revision',run_mechanics,'runtime',declared_mechanics.read_declaration(runtime,context='runtime')),
+            ('calculator commitment',run_calc,'protocol',_calculator_commitment(protocol,runtime))):
+        if recorded!=expected:
+            raise ValueError(f'evaluation: the run declares {key} {expected!r}, but its {side} carries {recorded!r}')
+    metadata=bound_archive_metadata(Path(archive_path).read_bytes(),archive_sha256,context='evaluation archive')
+    archive_source=declared_source.read_declaration(metadata,context='v5 archive')[0]
+    archive_mechanics=declared_mechanics.read_declaration(metadata,context='v5 archive')
+    # Neither a set source nor a mechanics revision declared anywhere (the run, and so the runtime, and the archive):
+    # an undeclared archive's legacy v5 calculator layer is its own, as on main, and is not compared with a commitment.
+    undeclared=run_source is None and run_mechanics is None and archive_source is None and archive_mechanics is None
+    layer=None if undeclared else metadata.get(v5_layer.METADATA_KEY)
+    sides=(
+        ('set source',run_source,(('archive',archive_source),)),
+        ('mechanics revision',run_mechanics,(('archive',archive_mechanics),)),
+        ('calculator commitment',run_calc,(('archive',None if layer is None else calculator_commitment(layer)),)),
+        ('set-posterior law',run_law,(('archive',law_flag.read_declaration(metadata,context='v5 archive')),)))
+    for key,expected,others in sides:
+        for side,recorded in others:
+            if recorded!=expected:
+                raise ValueError(f'evaluation: the run declares {key} {expected!r}, but its {side} carries {recorded!r}')
+    if layer is not None:
+        # a declared archive's calculator was built under the run's own law, K1 and mechanics, not only committed to
+        from .declared_binding import check_calculator_inputs
+        check_calculator_inputs(layer,set_posterior_law=run_law[0],set_source=run_source,mechanics_revision=run_mechanics,
+            context='evaluation archive')
+    return dict(set_source=run_source,mechanics_revision=run_mechanics,v5_calc_sha256=run_calc,law=run_law)
+
+
 def _factory(protocol,request,*,compute_dtype='bfloat16',cpu_only=False,allow_maybe_trapped_switches=False):
     """Original public catalog for THIS archive; never load a champion model.
 
@@ -570,6 +630,7 @@ def _factory(protocol,request,*,compute_dtype='bfloat16',cpu_only=False,allow_ma
     mechanics=declared_mechanics.read_declaration(runtime,context='runtime')
     v5_calc=_calculator_commitment(protocol,runtime)
     declared=set_source is not None or mechanics is not None
+    agreed=None
     if declared:
         from gpu_engine.v5_live_protocol import archive_mechanics_revision,archive_set_source
         from .live_protocol_actor import ActorContract
@@ -583,6 +644,16 @@ def _factory(protocol,request,*,compute_dtype='bfloat16',cpu_only=False,allow_ma
                 and protocol['label_vocabulary_sha256']!=declared_source.lineage(set_source).label_vocabulary_sha256):
             raise ValueError(f"evaluation protocol: the expected label vocabulary is not set source '{set_source}''s "
                              f"lineage's")
+        if type(request) is not run.EvaluationRequest:
+            raise ValueError('evaluation: a declared evaluation needs a request bound to its run declaration')
+    # Whenever the request is a real EvaluationRequest, compare the RUN's declaration (bound by the request's digest)
+    # against the runtime, the protocol and the bound archive bytes, in both directions, whether or not the runtime
+    # declares: a declared run with an undeclared runtime or archive must refuse by name. A non-EvaluationRequest on
+    # an undeclared runtime is unchanged.
+    if type(request) is run.EvaluationRequest:
+        from .v5_deferred_evaluation import read_evaluation_declaration
+        agreed=_run_agreement(read_evaluation_declaration(request.run_directory,request.declaration_sha256),protocol,
+            runtime,request.archive_path,request.snapshot.archive_sha256)
     if cpu_only and os.environ.get('V2_OUT'):
         # The sanctioned launcher supplies a verified archive and does not
         # include .git in the staged source. Bind that actual launch receipt.
@@ -644,14 +715,15 @@ def _factory(protocol,request,*,compute_dtype='bfloat16',cpu_only=False,allow_ma
     # The set-posterior law: the catalog is compiled with the law the archive declares, and load_factory refuses any
     # (version, law hash) that differs from that catalog's, so a law archive is never served on legacy inputs.
     contract=replace(original,checkpoint_sha256=request.snapshot.checkpoint_sha256,model_config_sha256=request.snapshot.model_sha256,
-        set_posterior_law=archive_law(request.archive_path))
+        set_posterior_law=archive_law(request.archive_path) if agreed is None else agreed['law'][0])
     if checkout is None:
         dex=load_showdown_dex_cached(runtime['showdown']['root'])
-    else:   # the verified dex, its content re-hashed at this use
-        from . import declared_binding
-        dex=declared_binding.check_checkout(checkout,context='evaluation catalog').dex
-    catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),dex,v,
-        checkpoint_sha256=contract.checkpoint_sha256,feature_masks=contract.encoder_masks())
+        catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),dex,v,
+            checkpoint_sha256=contract.checkpoint_sha256,feature_masks=contract.encoder_masks())
+    else:   # a declared catalog is compiled and issued by the serving module itself, from the verified inputs only
+        from gpu_engine.v5_live_protocol import compile_declared_catalog
+        catalog=compile_declared_catalog(contract,checkout=checkout,source=source,vocabulary=v,
+            checkpoint_sha256=contract.checkpoint_sha256)
     factory=load_factory(request.archive_path,catalog=catalog,contract=contract,
         expected_archive_sha256=request.snapshot.archive_sha256,expected_checkpoint_sha256=request.snapshot.checkpoint_sha256,
         expected_category_vocabulary_sha256=category_binding(v),
@@ -659,7 +731,9 @@ def _factory(protocol,request,*,compute_dtype='bfloat16',cpu_only=False,allow_ma
         deterministic=protocol['deterministic'],enable_v5=True,
         allow_maybe_trapped_switches=allow_maybe_trapped_switches,expected_set_source=set_source,
         expected_mechanics_revision=mechanics,
-        **({} if v5_calc is None else dict(expected_v5_calc_sha256=v5_calc)))
+        **({} if v5_calc is None else dict(expected_v5_calc_sha256=v5_calc)),
+        # a declared evaluation states the RUN's law (its version; the hash is recomputed from the run's own inputs)
+        **({} if agreed is None else dict(expected_set_posterior_law=agreed['law'][0])))
     if run._sha(factory.config.metadata())!=protocol['model_sha256']:raise ValueError('exact frozen evaluation model configuration differs')
     return factory
 
@@ -695,21 +769,14 @@ def _restore_request(value):
 
 def _check_request(request,protocol,reference,expected_run_sha256):
     declaration=_check_request_binding(request, protocol['model_sha256'], reference.sha256, expected_run_sha256)
-    # The run's own declaration (bound by its digest above) is the authority for what a declared evaluation expects: its
-    # set source, mechanics revision and calculator commitment must be exactly the runtime's and the protocol's (an
-    # omission on either side refuses). An undeclared run with an undeclared protocol and runtime is unchanged.
-    from . import set_source as declared_source, mechanics_revision as declared_mechanics
-    if not (any(key in declaration for key in (declared_source.KEY,declared_mechanics.KEY,'v5_calc_sha256'))
-            or 'v5_calc_sha256' in protocol):
-        return   # an undeclared run: exactly as before (a declared runtime under it refuses in _factory, by name)
-    runtime=Artifact(**protocol['runtime']).document()
-    for key,recorded,expected in (
-            ('set source',declared_source.runtime_declaration(runtime)[0],declaration.get(declared_source.KEY)),
-            ('mechanics revision',declared_mechanics.read_declaration(runtime,context='runtime'),
-             declaration.get(declared_mechanics.KEY)),
-            ('calculator commitment',protocol.get('v5_calc_sha256'),declaration.get('v5_calc_sha256'))):
-        if recorded!=expected:
-            raise ValueError(f'evaluation: the run declares {key} {expected!r}, but its evaluation uses {recorded!r}')
+    # The run's own declaration (bound by its digest above) is the authority for what a declared evaluation expects. Its
+    # set source, mechanics revision, calculator commitment and set-posterior law are compared with the runtime's, the
+    # protocol's and the archive's (bound by its digest above) EVERY time, in both directions: a runtime, protocol or
+    # archive that declares under an undeclared run refuses as surely as the reverse. Undeclared on every side, the
+    # comparisons are all of None with None.
+    # (a protocol that names no runtime has none to declare anything: the run is compared with an empty runtime)
+    runtime=Artifact(**protocol['runtime']).document() if 'runtime' in protocol else {}
+    _run_agreement(declaration,protocol,runtime,request.archive_path,request.snapshot.archive_sha256)
 
 
 def _check_request_binding(request, model_sha256, protocol_sha256, expected_run_sha256, *, declaration=None):

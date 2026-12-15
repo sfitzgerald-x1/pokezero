@@ -441,6 +441,7 @@ class AdversaryTests(unittest.TestCase):
         'name_of_source_hash': ('hash', ('source_hash',), ''),
         'name_of_label_vocabulary': ('hash', ('label_vocabulary_sha256',), ''),
         'name_of_category_vocabulary': ('hash', ('category_vocabulary_sha256',), ''),
+        'name_of_category_binding': ('hash', ('category_vocabulary_binding',), ''),
         'declared_prior_inputs': ('source', ('source',), ''),
         'runtime_declaration': ('runtime', ('runtime', 'context'), ''),
         'source_payload': ('content', ('source',), 'the payload of the source it is given'),
@@ -454,8 +455,8 @@ class AdversaryTests(unittest.TestCase):
         'require_coverage': ('content', ('source', 'vocabulary', 'dex', 'pin'), 'refuses on problems in what it is given'),
         'label_vocabulary': ('content', ('source', 'expected_source_hash'), 'built from the source it is given'),
         'vocabulary_identities': ('vocabulary', ('vocabulary',), ''),
-        'measure': ('name', ('pin_name', 'set_source_root', 'mechanics_root', 'k1_tables', 'dex'), ''),
-        'load': ('name', ('name', 'set_source_root', 'mechanics_root', 'k1_tables', 'dex'), ''),
+        'measure': ('name', ('pin_name', 'set_source_root', 'mechanics_root', 'k1_tables', 'dex', 'node'), ''),
+        'load': ('name', ('name', 'set_source_root', 'mechanics_root', 'k1_tables', 'dex', 'node'), ''),
         'check_k1_tables': ('name', ('name', 'k1_tables', 'context'),
                             'names in: the record is looked up by name; the tables are checked by content against it'),
         'vocabulary_document': ('name', ('name', 'set_source_root', 'mechanics_root'), ''),
@@ -577,7 +578,8 @@ class AdversaryTests(unittest.TestCase):
         from collections import UserString
         record = set_source.LINEAGES[DEC]
         for name, value in (('name_of_source_hash', record.source_hash), ('name_of_label_vocabulary', record.label_vocabulary_sha256),
-                            ('name_of_category_vocabulary', record.category_vocabulary_sha256)):
+                            ('name_of_category_vocabulary', record.category_vocabulary_sha256),
+                            ('name_of_category_binding', record.category_vocabulary_binding)):
             call = getattr(set_source, name)
             for label, bad in (('a str-like', UserString(value)), ('bytes', value.encode()), ('an int', 3), ('None', None)):
                 self.assert_refused(f'{name} <- {label}', lambda: call(bad))
@@ -840,7 +842,7 @@ class FreshLoadTests(unittest.TestCase):
         seen = {}
         class Stop(Exception):
             pass
-        def capture(name, root, *, cache_dir=None):
+        def capture(name, root, *, cache_dir=None, node='node'):
             seen['cache_dir'] = cache_dir
             seen['listing'] = None if cache_dir is None else os.listdir(cache_dir)
             raise Stop
@@ -907,7 +909,7 @@ def _fake_entities(root):
             'items': ('Leftovers',), 'statuses': ()}
 
 
-def _fake_dex(root):
+def _fake_dex(root, *, node='node'):
     return mock.Mock(species_info=lambda s: None, move_info=lambda m: None)
 
 
@@ -963,6 +965,21 @@ class VocabularyBuilderTests(unittest.TestCase):
             set_source.checked_lookup(extended)
         self.assertIn('must be a plain base CategoryVocabulary', str(caught.exception))
         self.assertIs(type(vocabulary), CategoryVocabulary)
+        # A hostile extension (its comparison raises) is refused by type, before anything compares it.
+        class Hostile(tuple):
+            def __eq__(self, other): raise RuntimeError('compared')
+            def __ne__(self, other): raise RuntimeError('compared')
+            __hash__ = tuple.__hash__
+        hostile = copy_category_vocabulary(vocabulary)
+        object.__setattr__(hostile, 'extension', Hostile())
+        try:
+            set_source.checked_lookup(hostile)
+        except Exception as error:   # the module's own refusal, never a sentinel's comparison
+            caught = error
+        else:
+            caught = None
+        self.assertIsInstance(caught, SetSourceError, f'not refused by name: {caught!r}')
+        self.assertIn('must be a plain base CategoryVocabulary', str(caught))
 
     def test_nothing_else_passes_a_set_list_root_to_the_vocabulary_helpers(self):
         repo = Path(__file__).resolve().parents[1]

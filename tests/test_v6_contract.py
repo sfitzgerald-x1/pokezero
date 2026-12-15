@@ -57,7 +57,7 @@ GOLDEN = REPO / 'tests' / 'data' / 'golden_corpus_sample'
 # (expected_set_source on load, the declaration copied on export; undeclared archives load and export byte-identically).
 MAIN_SOURCE_SHA256 = {'src/pokezero/v5_model.py': 'eee095f5894a11bcf47ea0fb6ef7b8e1ed3e775158f0e81359d1a279222dc16b',
                       'src/pokezero/v5_contract.py': '92713c2b3d0b2860973ef5e522a3e5da47419c3ed37cf0d5f242f580fb10765f',
-                      'gpu_engine/v5_model.py': '6544c49d0113d66893cce7e167ff1ac22a335aee591a25eaeded1ff395711abe'}
+                      'gpu_engine/v5_model.py': '4db0c2f0d4146e90cc9f3d9e163c3bc6e073fbafe3c90d17d03d9bd318ce42e5'}
 MAIN_ACTOR_DIGESTS = dict(
     TORCH_SOURCE_SHA256='eee095f5894a11bcf47ea0fb6ef7b8e1ed3e775158f0e81359d1a279222dc16b',
     CONTRACT_SOURCE_SHA256='92713c2b3d0b2860973ef5e522a3e5da47419c3ed37cf0d5f242f580fb10765f',
@@ -210,6 +210,13 @@ def capture_reach():
             if found is not None and _module_name(found) not in seen:
                 todo.append(found)
     return seen
+
+
+from _torch_state import torch_state_module_setup
+
+# Restores Torch's thread count, deterministic mode, mkldnn flag and default dtype after this module, and refuses a
+# changed inter-op thread count or float32 matmul precision (see _torch_state).
+setUpModule = torch_state_module_setup()
 
 
 class ImportIdentityAssertions:
@@ -1861,7 +1868,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the guard must refuse the v6 value with its own refusal before the code after it reads the schema version of the v6 observation given as the v4 observation; with the guard accepting, that read raises AttributeError',
     ),
     evidence.Approval(
-        commitment='36ded1c63f8202272362198a458a0a144ab27c8b6ddf31d6b219a471223190e4',
+        commitment='ab5af67d61ad37ef86b28b8ba7b207293437e722f88f8b615d69b4a3993beba8',
         site='gpu_engine/v5_model.py:load',
         guard='',
         test='tests.test_v6_contract.TorchConsumerRefusalTests.test_actor_archive_loader_and_live_actor',
@@ -1870,7 +1877,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the loader must refuse an archive whose metadata names the v6 schema at its public-metadata check; with that check accepting, a later exact-metadata comparison refuses instead (ValueError, another message), so the refusal stage the contract fixes was passed',
     ),
     evidence.Approval(
-        commitment='454c19c13287176993df93b214edbea7a798c05dc70f84daf029f87404a8fa50',
+        commitment='ba3ccee11effda1a13c03dacf8235062a772619ca6bc9e45e105ffd82a734eab',
         site='gpu_engine/v5_live_protocol.py:load_factory',
         guard='',
         test='tests.test_v6_contract.TorchConsumerRefusalTests.test_actor_archive_loader_and_live_actor',

@@ -74,7 +74,7 @@ _MODEL_KEYS=('category_vocab_size','category_vocabulary_sha256','arm','replicate
     'expert_width','value_hidden','value_bins','value_sigma_ratio','norm_epsilon','dropout','label_vocabulary')
 
 
-def _plan(document,profile,arm,category_vocabulary,set_source=None):
+def _plan(document,profile,arm,category_vocabulary,set_source=None,mechanics_revision=None):
     from . import v5_run as run,v5_training as training,v5_phasec as phase
     from .v5_model import V5ModelConfig
     from .v5_loss import V5LossConfig
@@ -123,13 +123,15 @@ def _plan(document,profile,arm,category_vocabulary,set_source=None):
     bind = phase.bind_campaign_plan if result.compact else phase.bind_plan
     expected=bind(profile,model.label_vocabulary,category_vocabulary=category_vocabulary,run_id=result.run_id,arm=model.arm,
         replicate=model.replicate,iterations=result.iterations,pool_sha256=result.pool_sha256,selection_seed=result.selection_seed,
-        **({} if set_source is None else dict(set_source=set_source)))
+        **({} if set_source is None else dict(set_source=set_source)),
+        **({} if mechanics_revision is None else dict(mechanics_revision=mechanics_revision)))
     if result.compact:
         expected=replace(expected,model=replace(expected.model,layers=model.layers,expert_width=model.expert_width))
     if extras:expected=replace(expected,**extras)
-    # The Phase C builders now carry the set source they were given; the document compared here has it removed (its
-    # caller, _declared_plan, restores every declared key and compares the whole manifest).
-    if expected!=(result if set_source is None else replace(result,set_source=set_source)):
+    # The Phase C builders carry the set source and mechanics revision they were given; the document compared here has
+    # them removed (its caller, _declared_plan, restores every declared key and compares the whole manifest).
+    declared={k:v for k,v in (('set_source',set_source),('mechanics_revision',mechanics_revision)) if v is not None}
+    if expected!=(replace(result,**declared) if declared else result):
         raise ValueError('declared controls differ from Phase C direct9375 recipe')
     return result
 
@@ -208,7 +210,8 @@ def _declared_plan(document,profile,arm,category_vocabulary):
     derived=('set_posterior_law_sha256','set_source_sha256')    # derived by the manifest, so a stale one is refused below
     if not any(k in document for k in optional+derived):return _plan(document,profile,arm,category_vocabulary)
     rest={k:v for k,v in document.items() if k not in optional+derived}
-    plan=replace(_plan(rest,profile,arm,category_vocabulary,set_source=document.get('set_source')),
+    plan=replace(_plan(rest,profile,arm,category_vocabulary,set_source=document.get('set_source'),
+        mechanics_revision=document.get('mechanics_revision')),
         **{k:document[k] for k in optional if k in document})
     if run._json(plan.manifest())!=run._json(document):raise ValueError('full original plan differs; no default or discarded fields')
     return plan
@@ -306,7 +309,8 @@ def _source(runtime):
 
 def verify_mechanics_checkout(runtime,contract,*,context='runtime'):
     """pokezero.declared_binding.verify_mechanics_checkout: the mechanics checkout itself (git, Node, a fresh dex) for
-    every DECLARED route; returns the VerifiedCheckout every declared consumer takes its dex from."""
+    every DECLARED route; returns the VerifiedCheckout every declared consumer takes its dex from, through
+    declared_binding.checked_dex (a fresh copy of the verifier's own)."""
     from .declared_binding import verify_mechanics_checkout as verify
     return verify(runtime,contract,context=context)
 
@@ -341,11 +345,16 @@ def declared_tables(runtime,vocabulary,*,checkout=None):
     name,root=declared_source.runtime_declaration(runtime)
     if name is None:return None
     # load builds every table here and compares it with the lineage record; this function uses what it has just built.
-    from .declared_binding import check_checkout
-    checkout=check_checkout(checkout,context='declared tables')   # the verified mechanics checkout, its dex re-hashed
-    if checkout.root!=str(Path(runtime['showdown']['root']).resolve()):
-        raise ValueError(f"set source '{name}': the verified checkout is not the runtime's mechanics checkout")
-    tables=declared_source.load(name,set_source_root=root,mechanics_root=checkout.root,dex=checkout.dex)
+    from .declared_binding import check_association,checked_dex,checked_node
+    # the verified mechanics checkout, against the verifier's record, and the record against THIS runtime's own
+    # mechanics checkout (root, commit, compiled tree, Node executable)
+    checkout=check_association(checkout,runtime,context=f"set source '{name}': declared tables")
+    # the dex is a fresh copy of the verifier's own, never the object's field; every Node step of the build (the pin's
+    # executed generator build, its resolved dex metadata) runs the verifier's Node executable, never PATH node
+    tables=declared_source.load(name,set_source_root=root,mechanics_root=checkout.root,
+        dex=checked_dex(checkout,context='declared tables'),node=checked_node(checkout,context='declared tables'))
+    # ...and the executable that just ran is still the verified one: its identity and bytes again, after the build
+    checked_node(checkout,context='declared tables, after the build')
     built=tables.category_vocabulary
     if (tuple(vocabulary['tokens']),vocabulary['oov_buckets'],dict(vocabulary['aliases']))!=(tuple(built.tokens),built.oov_buckets,dict(built.aliases)):
         raise ValueError(f"set source '{name}': the runtime's category vocabulary is not the one its lineage builds")
@@ -378,11 +387,10 @@ def prepare_device_runtime(inputs, *, material_pool=None, checkout=None):
         if checkout is None:
             checkout=verify_mechanics_checkout(runtime,expected,context='device runtime')
         else:
-            from .declared_binding import check_checkout
-            check_checkout(checkout,context='device runtime')
-            if (checkout.revision!=expected.showdown_revision
-                    or checkout.root!=str(Path(show['root']).resolve())
-                    or checkout.compiled_tree_sha256!=show['compiled_tree_sha256']):
+            from .declared_binding import check_association
+            # against the verifier's record, and the record against this runtime (root, commit, tree, Node)
+            check_association(checkout,runtime,context='device runtime')
+            if checkout.revision!=expected.showdown_revision:
                 raise ValueError('device runtime: the verified checkout is not this runtime\'s mechanics checkout')
     elif checkout is not None:
         raise ValueError('device runtime: an undeclared run takes no verified checkout')
@@ -390,7 +398,11 @@ def prepare_device_runtime(inputs, *, material_pool=None, checkout=None):
     tables=declared_tables(runtime,v,checkout=checkout)
     # Dex data and mechanics are always the runtime's own (mechanics) checkout; the set source is the declared pin's.
     source=load_gen3_randbat_source_cached(show['root']) if tables is None else tables.world.source
-    dex=load_showdown_dex_cached(show['root']) if checkout is None else checkout.dex
+    if checkout is None:
+        dex=load_showdown_dex_cached(show['root'])
+    else:   # a fresh copy of the verifier's own dex, never the object's field
+        from .declared_binding import checked_dex
+        dex=checked_dex(checkout,context='device runtime')
     if source.metadata.source_hash!=contract.belief_set_source_hash:
         raise ValueError('original public belief source differs' if set_source is None else
                          f"set source '{set_source}': the loaded belief source is not its lineage's")
@@ -406,6 +418,11 @@ def prepare_device_runtime(inputs, *, material_pool=None, checkout=None):
         # The pool's teams must be drawn by the declared pin's own generator (its header's set_generator); its engine
         # metadata stays the mechanics checkout's (compiled_tree above).
         declared_source.check_bank_generator(metadata,set_source,context='constructor pool')
+    else:
+        # An undeclared run: a pool drawn by a declared pin's generator is refused by name (the absent direction).
+        if type(metadata) is dict and (declared_source.BANK_KEY in metadata or declared_source.BANK_SHA_KEY in metadata):
+            raise ValueError("constructor pool: drawn by a declared set source's generator, but this run declares no "
+                             "set source")
     prepared=v5_device_backend.prepare(catalog,source,pool,source_commit=runtime['source_commit'])
     return prepared,pool,None,None
 

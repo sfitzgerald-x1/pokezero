@@ -11,6 +11,7 @@ import asyncio
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 import fcntl
+import hashlib
 import json
 import math
 import os
@@ -148,12 +149,21 @@ def _protocol(reference,*,parse_configs=False):
                 or snapshot.model_sha256!=run._sha(model)):
             raise ValueError('exact final snapshot for the declared arm required')
         _final_publication(arm,declaration,snapshot)
-        for name,digest in ((snapshot.checkpoint,snapshot.checkpoint_sha256),(snapshot.archive,snapshot.archive_sha256)):
-            path=(directory/name).resolve()
-            if not path.is_relative_to(directory.resolve()) or run._file_sha(path)!=digest:raise ValueError('original immutable endpoint snapshot bytes differ')
+        path=(directory/snapshot.checkpoint).resolve()
+        if not path.is_relative_to(directory.resolve()) or run._file_sha(path)!=snapshot.checkpoint_sha256:
+            raise ValueError('original immutable endpoint snapshot bytes differ')
+        # The archive is read ONCE: hashed against its digest here, and its own declarations parsed from these same bytes.
+        path=(directory/snapshot.archive).resolve()
+        if not path.is_relative_to(directory.resolve()):raise ValueError('original immutable endpoint snapshot bytes differ')
+        archive_blob=path.read_bytes()
+        if hashlib.sha256(archive_blob).hexdigest()!=snapshot.archive_sha256:
+            raise ValueError('original immutable endpoint snapshot bytes differ')
         runtime=_ref(arm['runtime']).document()
-        # declared operation from any side refuses, by name, before the arm is used (the archive bytes were bound above)
-        _refuse_declared_arm(declaration,runtime,models[arm['name']])
+        # declared operation from any side refuses, by name, before the arm is used: its declaration, runtime, model
+        # labels and the archive's own metadata (from the bytes bound above)
+        from .declared_refusal import archive_metadata
+        _refuse_declared_arm(declaration,runtime,models[arm['name']],
+            archive_metadata(archive_blob,context=f"v5 endpoint: arm {arm['name']}'s archive"))
         from .v5_worker import SCHEMA as runtime_schema,_memory
         if runtime['schema']!=runtime_schema:raise ValueError('original bound worker runtime required')
         _memory(runtime['memory_policy'],apply=False)
@@ -215,10 +225,15 @@ def _config_for(row,configs):return replace(configs[row['arm']][row['seat']=='p2
 # declaration, its runtime, its archive, its model's lineage vocabulary, or a result's recipe) is refused on the
 # endpoint, including persisted-result replay, by name, until part 3 of declared set sources binds it. Undeclared
 # operation is unchanged.
-DECLARED_REFUSED='v5 endpoint: declared operation (a set source or mechanics revision) is refused until part 3 of declared set sources'
+DECLARED_REFUSED=('v5 endpoint: declared operation (a set source or its lineage digest, a mechanics revision or a calculator) '
+    'is refused until part 3 of declared set sources')
 
 
-def _refuse_declared_arm(declaration,runtime,model):
+def _refuse_declared_arm(declaration,runtime,model,archive):
+    """``archive``: the arm's archive metadata, parsed from the bytes _protocol bound by the snapshot's digest. Its
+    declarations are refused here, so persisted-result replay and reduction (Store.refresh, reduce_endpoint), which
+    never build a factory, never accept a result for a declared archive under an undeclared arm. The law is not a
+    declaration here: a law-only arm is served as before."""
     from . import set_source as declared_source, mechanics_revision as declared_mechanics
     if any(key in declaration for key in (declared_source.KEY,declared_source.SHA_KEY,declared_mechanics.KEY,'v5_calc_sha256')):
         raise ValueError(DECLARED_REFUSED)
@@ -227,9 +242,13 @@ def _refuse_declared_arm(declaration,runtime,model):
         raise ValueError(DECLARED_REFUSED)
     if declared_source.name_of_label_vocabulary(model.label_vocabulary.sha256) is not None:   # the absent direction
         raise ValueError(DECLARED_REFUSED)
-    # The archive side: an arm's archive is not read here (main's protocol reads no archive). A declared archive under
-    # this undeclared arm is refused by name where it is loaded: the evaluator compares its declaration with the arm's
-    # (absent) one before anything else (v5_evaluation._factory, then v5_live_protocol.load_factory).
+    if declared_source.name_of_category_binding(model.category_vocabulary_sha256) is not None:   # likewise, categories
+        raise ValueError(f"{DECLARED_REFUSED}: the arm's model has set source "
+            f"'{declared_source.name_of_category_binding(model.category_vocabulary_sha256)}''s category vocabulary binding")
+    from .declared_refusal import ARCHIVE_KEYS,declared_keys
+    found=declared_keys(archive,ARCHIVE_KEYS,context='v5 endpoint: the arm archive')
+    if found:
+        raise ValueError(f"{DECLARED_REFUSED}: the arm's archive declares {', '.join(found)}, but the arm is undeclared")
 
 
 def _checked_result(row,result,configs,protocol):
@@ -255,12 +274,15 @@ def _checked_result(row,result,configs,protocol):
     if type(declared) is not bool:raise ValueError('endpoint recipe self_moves must be a bool')
     from .posterior_law_flag import read
     model=configs.models[row['arm']]
-    # Declared operation is refused here too (persisted results and their replay): a recipe declaring a set source or a
-    # mechanics revision, or a model whose labels are a registered lineage's (the absent direction).
-    from . import set_source as declared_source, mechanics_revision as declared_mechanics
-    if (declared_source.read_declaration(recipe,context='endpoint recipe')[0] is not None
-            or declared_mechanics.read_declaration(recipe,context='endpoint recipe') is not None
-            or declared_source.name_of_label_vocabulary(model.label_vocabulary.sha256) is not None):
+    # Declared operation is refused here too (persisted results and their replay): a recipe carrying ANY declaration key
+    # (set source, its lineage digest alone included, mechanics revision, the calculator layer or its commitment alone),
+    # or a model whose labels are a registered lineage's (the absent direction).
+    from . import set_source as declared_source
+    from .declared_refusal import ARCHIVE_KEYS,declared_keys
+    found=declared_keys(recipe,ARCHIVE_KEYS,context='v5 endpoint recipe')
+    if found:
+        raise ValueError(f"{DECLARED_REFUSED}: the result's recipe declares {', '.join(found)}")
+    if declared_source.name_of_label_vocabulary(model.label_vocabulary.sha256) is not None:
         raise ValueError(DECLARED_REFUSED)
     contract=replace(ActorContract.champion(),checkpoint_sha256=snapshot['checkpoint_sha256'],
         model_config_sha256=snapshot['model_sha256'],self_moves=declared,set_posterior_law=read(recipe,context='endpoint recipe'))

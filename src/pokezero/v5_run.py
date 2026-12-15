@@ -644,10 +644,31 @@ class Store:
 
     def snapshot(self,checkpoint,*,iteration):
         from gpu_engine import v5_model
+        if getattr(self.plan,'set_source',None) is not None or getattr(self.plan,'mechanics_revision',None) is not None:
+            # a declared run's arguments are checked before anything is read or named from them
+            if type(checkpoint) is not dict:
+                raise ValueError(f'declared run snapshot: checkpoint record must be an exact dict, not {type(checkpoint).__name__}')
+            if (type(iteration) is not int or type(checkpoint.get('iteration')) is not int
+                    or type(checkpoint.get('path')) is not str or type(checkpoint.get('sha256')) is not str):
+                raise ValueError(f"declared run snapshot: the checkpoint record's iteration {checkpoint.get('iteration')!r} "
+                                 f'is not the snapshot iteration {iteration!r}')
         path=self.resolve(checkpoint['path'],checkpoint['sha256'])
         relative=f'artifacts/actor-{iteration}-{uuid.uuid4().hex}.npz'
         expect={f'expected_{n}':getattr(self.plan,n,None) for n in ('set_source','mechanics_revision','v5_calc_sha256')
             if getattr(self.plan,n,None) is not None}   # the run's declarations (none: exactly as before)
+        if getattr(self.plan,'set_source',None) is not None or getattr(self.plan,'mechanics_revision',None) is not None:
+            expect['expected_set_posterior_law']=getattr(self.plan,'set_posterior_law',None)   # a declared run's law
+            record_iteration=checkpoint['iteration']   # (its type and the snapshot iteration's are checked above)
+            if record_iteration!=iteration:
+                raise ValueError(f"declared run snapshot: the checkpoint record's iteration {record_iteration!r} "
+                                 f'is not the snapshot iteration {iteration!r}')
+            if iteration==-1 and (getattr(self.plan,'v5_calc_sha256',None) is not None
+                                  or getattr(self.plan,'set_posterior_law',None) is not None):
+                # The run's own untrained initializer predates the calculator and law it trains with: proved here from
+                # this run's journal (bound to this plan's declaration), never from a caller's value.
+                from gpu_engine import layer_provenance
+                expect['pre_layer']=layer_provenance.of_initializer_checkpoint(self.path,checkpoint,
+                    expected_declaration_sha256=_sha(self.plan.manifest()))
         metadata=v5_model.export(path,self.path/relative,expected_checkpoint_sha256=checkpoint['sha256'],enable_v5=True,
             self_moves=self.plan.self_moves,off_provenance=self.checkpoint_provenance(checkpoint),**expect)
         if self.plan.evaluation is not None and self.plan.evaluation.deferred:
