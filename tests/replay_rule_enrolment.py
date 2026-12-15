@@ -889,21 +889,99 @@ RAISING_WIRE_ROWS = (
     ('truant_state', 'gpu_engine/phase_d_protocol_world.py'),
 )
 
-# Wire-fold rows allowed to use the non-raising production-route mode (observing the real producer and consumer on
-# one production route when the decision is nested in a carry or invoked internally): exactly these, a reviewed list.
-WIRE_ROUTE_ROWS = (
-    ('knocked_off_item', 'gpu_engine/public_belief_features.py'),
-    ('knocked_off_item', 'gpu_engine/v4_encoder.py'),
-    ('pressure_extra_pp', 'gpu_engine/phase_d_transform.py'),
-    ('sleep_skipped_time_refund', 'gpu_engine/phase_d_constructor_rules.py'),
-)
+# Wire-fold rows allowed to use the non-raising production-route mode: a closed, reviewed inventory pinning the
+# production fold/encode/consumer callables, reserved handoff slot, parameter roles ('binding', 'static', 'dynamic'),
+# decision leaves, nested binding paths, optional April-absent paths and site-specific consequence key.
+WIRE_ROUTE_ROWS = {
+    ('knocked_off_item', 'gpu_engine/public_belief_features.py'): {
+        'mode': 'pair',
+        'fold_callable': 'gpu_engine.v4_encoder.fold_chunk',
+        'encode_callable': 'gpu_engine.v4_encoder.encode',
+        'consumer_callable': 'gpu_engine.public_belief_features.project_opponent',
+        'state_slot': 'state',
+        'consequence_key': 'known_item',
+        'fold_roles': {'state': 'dynamic', 'chunk': 'dynamic', 'catalog': 'binding'},
+        'encode_roles': {
+            'state': 'dynamic', 'own': 'dynamic', 'catalog': 'binding',
+            'observer_sides': 'dynamic', 'set_posterior': 'dynamic',
+        },
+        'decision_paths': (
+            ('state', 'context', 'items', 'removed'),
+            ('state', 'context', 'items', 'current'),
+        ),
+        'binding_paths': (('state', 'binding'), ('own', 'binding')),
+        'optional_absent_paths': (('state', 'context', 'items', 'knocked'),),
+    },
+    ('knocked_off_item', 'gpu_engine/v4_encoder.py'): {
+        'mode': 'pair',
+        'fold_callable': 'gpu_engine.v4_encoder.fold_chunk',
+        'encode_callable': 'gpu_engine.v4_encoder.encode',
+        'consumer_callable': 'gpu_engine.v4_encoder.encode',
+        'state_slot': 'state',
+        'consequence_key': 'item_held',
+        'fold_roles': {'state': 'dynamic', 'chunk': 'dynamic', 'catalog': 'binding'},
+        'encode_roles': {
+            'state': 'dynamic', 'own': 'dynamic', 'catalog': 'binding',
+            'observer_sides': 'dynamic', 'set_posterior': 'dynamic',
+        },
+        'decision_paths': (
+            ('state', 'context', 'items', 'removed'),
+            ('state', 'context', 'items', 'current'),
+        ),
+        'binding_paths': (('state', 'binding'), ('own', 'binding')),
+        'optional_absent_paths': (('state', 'context', 'items', 'knocked'),),
+    },
+    ('pressure_extra_pp', 'gpu_engine/phase_d_transform.py'): {
+        'mode': 'internal',
+        'fold_callable': 'gpu_engine.phase_d_transform.tracker_leaves',
+        'encode_callable': 'gpu_engine.phase_d_transform.tracker_leaves',
+        'consumer_callable': 'gpu_engine.phase_d_transform.tracker_leaves',
+        'state_slot': None,
+        'consequence_key': 'copied_charges',
+        'fold_roles': {},
+        'encode_roles': {
+            'state': 'dynamic', 'catalog': 'binding', 'vocabulary': 'static',
+            'owner': 'dynamic', 'facts': 'dynamic', 'own': 'dynamic', 'running': 'dynamic',
+        },
+        'decision_paths': (),
+        'binding_paths': (),
+        'optional_absent_paths': (),
+    },
+    ('sleep_skipped_time_refund', 'gpu_engine/phase_d_constructor_rules.py'): {
+        'mode': 'pair',
+        'fold_callable': 'gpu_engine.phase_d_protocol_world._sleep_origins',
+        'encode_callable': 'gpu_engine.phase_d_protocol_world._restore_sleep',
+        'consumer_callable': 'gpu_engine.phase_d_constructor_rules.sleep_support',
+        'state_slot': 'origins',
+        'consequence_key': 'sleep_support',
+        'fold_roles': {'lines': 'dynamic'},
+        'encode_roles': {
+            'physical': 'dynamic', 'detached': 'dynamic', 'metadata': 'static', 'sleepers': 'dynamic',
+            'origins': 'dynamic', 'rng': 'dynamic', 'base_abilities': 'dynamic', 'diagnostics': 'dynamic',
+        },
+        'decision_paths': (('origins',),),
+        'binding_paths': (),
+        'optional_absent_paths': (),
+    },
+}
 
 # Required sites whose upstream is bound globally to the engine's revision rather than a per-call world binding:
-# exactly these, a reviewed list. Each row names a registered engine_global_fold_witness test, and the field's
-# December kernel witness stays independently mandatory (tests/replay_rule_witness.py).
-ENGINE_GLOBAL_ROWS = (
-    ('knocked_off_item', 'gpu_engine/engine_device_observation.py'),
-)
+# a closed, reviewed inventory pinning all three production callables, the tracker attribute, possession/presence/
+# revealed-item paths, encode carry slot and static site params. The field's December kernel witness stays mandatory.
+ENGINE_GLOBAL_ROWS = {
+    ('knocked_off_item', 'gpu_engine/engine_device_observation.py'): {
+        'upstream': 'gpu_engine/engine_device_public_hooks.py',
+        'upstream_callable': 'gpu_engine.engine_device_public_hooks.install',
+        'readout_callable': 'gpu_engine.engine_device_trackers.readout',
+        'encode_callable': 'gpu_engine.engine_device_observation.encode',
+        'trackers_attr': 'trackers',
+        'possession_path': ('item_removed',),
+        'present_path': ('present',),
+        'revealed_item_path': ('shown_item',),
+        'carry_slot': 'public',
+        'static_site_params': ('tables',),
+    },
+}
 
 # Required sites accepted as a reviewed revision-invariant projection (identical public ledger at both revisions
 # despite differing recorded hidden state, with a changed-attempt control): exactly these, a reviewed list.

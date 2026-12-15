@@ -40,6 +40,7 @@ import json
 from pathlib import Path
 import re
 import sys
+from types import MappingProxyType
 from typing import Any, NamedTuple
 
 from pokezero import replay_rules as rr
@@ -851,6 +852,21 @@ def revision_invariant_projection_witness(site, *, field, callable, scenario, sh
     return _witness('invariant_projection', data)
 
 
+def _any_true_or_positive(value):
+    """Whether an admitted scalar or array holds True or a positive number (for active `use` flags)."""
+    form = _canon(value)
+    tag = form[0]
+    if tag == 'bool':
+        return form[1] is True
+    if tag == 'num':
+        return form[1] > 0
+    if tag in ('nd', 'jnd'):
+        return any((e[0] == 'bool' and e[1] is True) or (e[0] == 'num' and e[1] > 0) for e in form[3])
+    if tag == 'seq':
+        return any(_any_true_or_positive(x) for x in value)
+    return False
+
+
 def _positive_number(value):
     """Whether an admitted scalar or container holds at least one positive number (a nonzero skipped run)."""
     form = _canon(value)
@@ -1100,24 +1116,261 @@ def _place_decision(args, kwargs, decision, made, site):
     raise WitnessError(f'{site}: the decision slot is an argument name, index, or closed field path')
 
 
-def wire_fold_witness(site, *, callable, upstream, upstream_callable, field, decision, view, expected, args=(),
-                      kwargs=None, upstream_args=(), upstream_kwargs=None, rules_kwarg='rules',
-                      binding_kind='record', decision_view=None, route_callable=None, route_rules_kwarg=None,
+ROUTE_ROLES = ('binding', 'static', 'dynamic')
+
+
+def _strip_common_none(left, right):
+    """Strip optional None fields only when BOTH structured records hold None at the exact same field/key.
+    Unchanged optional absence is structural; a None on only one side is preserved so same() refuses it."""
+    if _is_named_tuple(left) and type(left) is type(right):
+        a, b = {}, {}
+        for name in left._fields:
+            lv, rv = getattr(left, name), getattr(right, name)
+            if lv is None and rv is None:
+                continue
+            a[name], b[name] = _strip_common_none(lv, rv)
+        return a, b
+    if type(left) is dict and type(right) is dict and set(left) == set(right):
+        a, b = {}, {}
+        for k in left:
+            lv, rv = left[k], right[k]
+            if lv is None and rv is None:
+                continue
+            a[k], b[k] = _strip_common_none(lv, rv)
+        return a, b
+    return left, right
+
+
+def _snapshot_static(obj, where):
+    """Deterministic structural digest of a static parameter for before/after immutability revalidation."""
+    hasher = hashlib.sha256()
+    seen = set()
+
+    def walk(value):
+        kind = type(value)
+        hasher.update(f'<{kind.__module__}.{kind.__qualname__}>'.encode())
+        if value is None or kind in (bool, int, float, str, bytes):
+            hasher.update(repr(value).encode())
+            return
+        if kind is _np().ndarray or _is_jax_array(value):
+            arr = _np().asarray(value)
+            hasher.update(f'{arr.shape}:{arr.dtype}:'.encode())
+            hasher.update(arr.tobytes())
+            return
+        if kind in numpy_scalar_types():
+            hasher.update(repr(_scalar_form(value)).encode())
+            return
+        oid = id(value)
+        if oid in seen:
+            hasher.update(b'<cycle>')
+            return
+        seen.add(oid)
+        if kind is dict or kind is MappingProxyType:
+            for k in sorted(value, key=lambda x: (type(x).__qualname__, repr(x))):
+                walk(k)
+                walk(value[k])
+            return
+        if _is_named_tuple(value):
+            for name in value._fields:
+                hasher.update(name.encode())
+                walk(getattr(value, name))
+            return
+        if kind in (list, tuple):
+            hasher.update(f'len={len(value)}'.encode())
+            for item in value:
+                walk(item)
+            return
+        if dataclasses.is_dataclass(value) and not isinstance(value, type):
+            for f in dataclasses.fields(value):
+                hasher.update(f.name.encode())
+                walk(getattr(value, f.name))
+            return
+        if hasattr(value, 'digest') and type(getattr(value, 'digest')) is str:
+            hasher.update(value.digest.encode())
+            return
+        if hasattr(value, '__dict__'):
+            for k in sorted(value.__dict__):
+                hasher.update(k.encode())
+                walk(value.__dict__[k])
+            return
+        if hasattr(kind, '__slots__'):
+            slots = (kind.__slots__,) if type(kind.__slots__) is str else kind.__slots__
+            for s in slots:
+                if hasattr(value, s):
+                    hasher.update(s.encode())
+                    walk(getattr(value, s))
+            return
+        hasher.update(repr(value).encode())
+
+    walk(obj)
+    return hasher.hexdigest()
+
+
+def _collect_rule_aliases(obj):
+    """Collect every rule alias held inside a catalog/tables binding holder."""
+    aliases = []
+    try:
+        from gpu_engine import replay_rules_device as rd
+        paths = rd.RULE_PATHS.get(type(obj))
+        if paths:
+            for path in paths:
+                cur = obj
+                for step in path:
+                    cur = getattr(cur, step)
+                aliases.append(cur)
+            return aliases
+    except Exception:
+        pass
+    seen = set()
+
+    def walk(value):
+        oid = id(value)
+        if oid in seen or value is None or type(value) in (bool, int, float, str, bytes):
+            return
+        seen.add(oid)
+        kind = type(value)
+        if kind is dict or kind is MappingProxyType:
+            for k, v in value.items():
+                if k == 'rules':
+                    aliases.append(v)
+                elif k == 'aliases' and isinstance(v, (tuple, list)):
+                    aliases.extend(v)
+                else:
+                    walk(v)
+            return
+        if _is_named_tuple(value):
+            for name in value._fields:
+                v = getattr(value, name)
+                if name == 'rules':
+                    aliases.append(v)
+                else:
+                    walk(v)
+            return
+        if dataclasses.is_dataclass(value) and not isinstance(value, type):
+            for f in dataclasses.fields(value):
+                v = getattr(value, f.name)
+                if f.name == 'rules':
+                    aliases.append(v)
+                else:
+                    walk(v)
+            return
+        if hasattr(value, 'aliases') and isinstance(getattr(value, 'aliases'), (tuple, list)):
+            aliases.extend(getattr(value, 'aliases'))
+        if hasattr(value, 'rules'):
+            aliases.append(getattr(value, 'rules'))
+        if hasattr(value, '__dict__'):
+            for k, v in value.__dict__.items():
+                if k not in ('rules', 'aliases'):
+                    walk(v)
+
+    walk(obj)
+    return aliases
+
+
+def _authenticate_binding_holder(obj, binding, binding_kind, owner):
+    """Verify a binding object or catalog holder carries ONLY the exact helper-derived binding on every alias."""
+    if _binding_matches(obj, binding, binding_kind):
+        return
+    aliases = _collect_rule_aliases(obj)
+    if not aliases:
+        raise WitnessError(f'{owner}: binding object carries no verifiable rule alias for {binding_kind}')
+    for alias in aliases:
+        if not _binding_matches(alias, binding, binding_kind):
+            raise WitnessError(f'{owner}: mixed or wrong-revision rule alias on binding object')
+
+
+def _catalog_namespace_word(catalog, path):
+    """Read the authenticated namespace binding word from a catalog/holder for a nested binding path."""
+    if type(catalog) is dict or type(catalog) is MappingProxyType:
+        if 'bindings' in catalog and isinstance(catalog['bindings'], (dict, MappingProxyType)) and path in catalog['bindings']:
+            return catalog['bindings'][path]
+        if 'binding' in catalog:
+            return catalog['binding']
+    if hasattr(catalog, 'binding'):
+        return getattr(catalog, 'binding')
+    return None
+
+
+def _check_clean_flags(output, where):
+    """Refuse masked, unadmitted or errored outputs from being credited as valid evidence."""
+    if isinstance(output, dict):
+        if 'admitted' in output and output['admitted'] is not True:
+            raise WitnessError(f'{where}: output is not admitted ({output["admitted"]!r})')
+        if 'masked' in output and output['masked'] is not False:
+            raise WitnessError(f'{where}: output is masked ({output["masked"]!r})')
+        if 'error' in output and _positive_number(output['error']):
+            raise WitnessError(f'{where}: output carries a nonzero error flag ({output["error"]!r})')
+
+
+def _paths_overlap(a, b):
+    """Whether two closed paths share a prefix (one contains or equals the other)."""
+    n = min(len(a), len(b))
+    return a[:n] == b[:n]
+
+
+def _validate_route_roles(spec, fold_fn, encode_fn, site):
+    """Validate pinned WIRE_ROUTE_ROWS spec: exact signature coverage, valid role names, no overlapping or
+    static-rooted paths, no wildcard exemptions."""
+    mode = spec.get('mode')
+    if mode not in ('pair', 'internal'):
+        raise WitnessError(f'{site}: route mode must be "pair" or "internal", got {mode!r}')
+    enc_sig = inspect.signature(encode_fn)
+    enc_roles = spec.get('encode_roles')
+    if not isinstance(enc_roles, dict) or set(enc_roles) != set(enc_sig.parameters):
+        raise WitnessError(f'{site}: encode_roles must cover every parameter of {encode_fn.__qualname__} exactly')
+    for param, role in enc_roles.items():
+        if role not in ROUTE_ROLES:
+            raise WitnessError(f'{site}: invalid role {role!r} for encode parameter {param!r}')
+    if mode == 'pair':
+        fold_sig = inspect.signature(fold_fn)
+        fold_roles = spec.get('fold_roles')
+        if not isinstance(fold_roles, dict) or set(fold_roles) != set(fold_sig.parameters):
+            raise WitnessError(f'{site}: fold_roles must cover every parameter of {fold_fn.__qualname__} exactly')
+        for param, role in fold_roles.items():
+            if role not in ROUTE_ROLES:
+                raise WitnessError(f'{site}: invalid role {role!r} for fold parameter {param!r}')
+        slot = spec.get('state_slot')
+        if type(slot) is not str or slot not in enc_roles or enc_roles[slot] != 'dynamic':
+            raise WitnessError(f'{site}: state_slot {slot!r} must name a dynamic parameter of {encode_fn.__qualname__}')
+    all_paths = []
+    for group_name in ('decision_paths', 'binding_paths', 'optional_absent_paths'):
+        group = spec.get(group_name, ())
+        if type(group) is not tuple:
+            raise WitnessError(f'{site}: {group_name} must be a tuple of closed paths')
+        for p in group:
+            if (type(p) is not tuple or not p or type(p[0]) is not str
+                    or any(s == '*' or type(s) not in (str, int) for s in p)):
+                raise WitnessError(f'{site}: malformed or wildcard path {p!r} in {group_name}')
+            if p[0] not in enc_roles or enc_roles[p[0]] != 'dynamic':
+                raise WitnessError(f'{site}: path {p!r} in {group_name} must root at a dynamic encode parameter')
+            for prev_group, prev_path in all_paths:
+                if _paths_overlap(prev_path, p):
+                    raise WitnessError(f'{site}: overlapping paths {prev_path!r} ({prev_group}) and {p!r} ({group_name})')
+            all_paths.append((group_name, p))
+    key = spec.get('consequence_key')
+    if type(key) is not str or not key:
+        raise WitnessError(f'{site}: route spec requires a non-empty consequence_key')
+
+
+def wire_fold_witness(site, *, upstream, upstream_callable, field, view, expected,
+                      callable=None, decision=None, args=(), kwargs=None,
+                      upstream_args=(), upstream_kwargs=None, rules_kwarg='rules',
+                      binding_kind='record', decision_view=None,
+                      route_mode=False, build_binding=None, build_fold=None, build_encode=None,
                       scenario=None, sha256=None, build=None):
+    if route_mode:
+        data = dict(site=site, upstream=upstream, upstream_callable=upstream_callable, field=field,
+                    view=view, expected=expected, rules_kwarg=rules_kwarg, binding_kind=binding_kind,
+                    decision_view=decision_view, build_binding=build_binding, build_fold=build_fold,
+                    build_encode=build_encode, scenario=scenario, sha256=sha256)
+        _data_only(data, f'{site} wire-fold route witness')
+        return _witness('wire_route', data)
     data = dict(site=site, callable=callable, upstream=upstream, upstream_callable=upstream_callable, field=field,
                 decision=decision, view=view, expected=expected, args=tuple(args), kwargs=dict(kwargs or {}),
                 upstream_args=tuple(upstream_args), upstream_kwargs=dict(upstream_kwargs or {}),
                 rules_kwarg=rules_kwarg, binding_kind=binding_kind, decision_view=decision_view)
-    if route_callable is not None:
-        data = dict(data, route_callable=route_callable, route_rules_kwarg=route_rules_kwarg,
-                    scenario=scenario, sha256=sha256, build=build)
-        _data_only(data, f'{site} wire-fold route witness')
-        return _witness('wire_route', data)
     end_to_end = build is not None
     if end_to_end:
-        # End to end, for a RAISING_WIRE_ROWS row only: the site's own entry runs on each revision's recorded input,
-        # which carries the revision; the decision flows to it internally. No decision slot, no fixed or upstream
-        # inputs.
         data = dict(data, scenario=scenario, sha256=sha256, build=build)
     _data_only(data, f'{site} wire-fold witness')
     return _witness('wire_end_to_end' if end_to_end else 'wire', data)
@@ -1143,39 +1396,30 @@ def _reached(code, rules_kwarg, binding, binding_kind, call):
         sys.setprofile(previous)
 
 
-def _trace_route(route_code, up_code, fn_code, fn_params, rules_kwarg, binding, binding_kind, call):
-    """Run call() and trace entries/returns of route, upstream and consumer on the same route invocation."""
-    route_active = []
-    up_entries = []
-    up_returns = []
-    up_frames = set()
-    fn_calls = []
-    fn_returns = []
-    fn_frames = set()
+def _trace_pair_stage(enclosing_code, target_code, rules_kwarg, binding, binding_kind, call):
+    """Run call() and observe entries/returns of target_code inside enclosing_code (verifying binding when
+    rules_kwarg is not None)."""
+    active = []
+    entries = []
+    returns = []
+    frames = set()
 
     def profile(frame, event, arg):
         code = frame.f_code
         if event == 'call':
-            if code is route_code:
-                route_active.append(frame)
-            if route_active:
-                if code is up_code:
-                    ok = _binding_matches(frame.f_locals.get(rules_kwarg), binding, binding_kind)
-                    up_entries.append((frame, ok))
-                    up_frames.add(frame)
-                if code is fn_code:
-                    captured = {p: copy.deepcopy(frame.f_locals[p]) for p in fn_params if p in frame.f_locals}
-                    fn_calls.append((frame, captured, len(up_returns)))
-                    fn_frames.add(frame)
+            if code is enclosing_code:
+                active.append(frame)
+            if active and code is target_code:
+                ok = True if rules_kwarg is None else _binding_matches(frame.f_locals.get(rules_kwarg), binding,
+                                                                       binding_kind)
+                entries.append((frame, ok))
+                frames.add(frame)
         elif event == 'return':
-            if frame in up_frames:
-                up_frames.discard(frame)
-                up_returns.append(arg)
-            if frame in fn_frames:
-                fn_frames.discard(frame)
-                fn_returns.append(arg)
-            if route_active and route_active[-1] is frame:
-                route_active.pop()
+            if frame in frames:
+                frames.discard(frame)
+                returns.append(arg)
+            if active and active[-1] is frame:
+                active.pop()
 
     previous = sys.getprofile()
     sys.setprofile(profile)
@@ -1183,103 +1427,269 @@ def _trace_route(route_code, up_code, fn_code, fn_params, rules_kwarg, binding, 
         output = call()
     finally:
         sys.setprofile(previous)
-    return output, up_entries, up_returns, fn_calls, fn_returns
+    return output, entries, returns
 
 
-def _wire_route(site, callable, upstream, upstream_callable, field, decision, view, expected, args, kwargs,
-                upstream_args, upstream_kwargs, rules_kwarg, binding_kind, decision_view,
-                route_callable, route_rules_kwarg, scenario, sha256, build):
-    """Non-raising production-route mode for WIRE_ROUTE_ROWS: observes both the real producer (with the derived
-    binding) and the real consumer on one production route invocation, verifies fixed remaining inputs and
-    non-decision carry invariance, and checks consumer sensitivity to the upstream carry."""
+def _view_safe(viewer, view_name, output, where):
+    try:
+        return viewer(output)
+    except Exception as error:                           # noqa: BLE001 - view error is never a production refusal
+        raise WitnessError(f'{where}: view {view_name!r} raised {type(error).__name__}: {error}') from error
+
+
+def _wire_route(site, upstream, upstream_callable, field, view, expected, rules_kwarg, binding_kind, decision_view,
+                build_binding, build_fold, build_encode, scenario, sha256):
+    """Non-raising production-route mode for WIRE_ROUTE_ROWS: uses the closed inventory's pinned fold/encode/consumer
+    callables, pinned BINDING/STATIC/DYNAMIC roles, helper-owned multi-chunk fold -> encode handoff, catalog/alias
+    and namespace-word authentication, static before/after revalidation, optional April-absent path handling, and
+    April->December decision swap sensitivity on the site's own consequence_key."""
     from tests import replay_rule_enrolment as table
-    if (field, site) not in tuple(getattr(table, 'WIRE_ROUTE_ROWS', ())):
+    rows = getattr(table, 'WIRE_ROUTE_ROWS', {})
+    if not isinstance(rows, dict) or (field, site) not in rows:
         raise WitnessError(f'{site}: non-raising route mode is allowed only for a row in WIRE_ROUTE_ROWS')
-    if upstream_args or upstream_kwargs:
-        raise WitnessError(f'{site}: route mode takes no separate upstream inputs')
-    fn, up, route = production(callable), production(upstream_callable), production(route_callable)
-    if _module_path(fn) != site or _module_path(up) != upstream:
-        raise WitnessError(f'{site}: the site and upstream callables must be defined in the site and upstream modules')
+    spec = rows[(field, site)]
+    up = production(upstream_callable)
+    fold_fn = production(spec['fold_callable'])
+    encode_fn = production(spec['encode_callable'])
+    consumer_fn = production(spec['consumer_callable'])
+    if _module_path(up) != upstream:
+        raise WitnessError(f'{site}: upstream callable {upstream_callable} is not defined in {upstream}')
+    if _module_path(consumer_fn) != site:
+        raise WitnessError(f'{site}: consumer callable {spec["consumer_callable"]} is not defined in {site}')
+    _require_explicit_binding_param(up, rules_kwarg, upstream)
+    _validate_route_roles(spec, fold_fn, encode_fn, site)
+    mode = spec['mode']
+    consequence_key = spec['consequence_key']
     viewer = _bound('view', site, view).function
     dec_viewer = _bound('view', upstream, decision_view).function if decision_view is not None else (lambda v: v)
-    _require_explicit_binding_param(up, rules_kwarg, upstream)
-    fn_sig = inspect.signature(fn)
-    fn_params = tuple(fn_sig.parameters)
-    if set(expected) != set(rr.DESCRIBED_REVISIONS) or same(*(expected[r] for r in rr.DESCRIBED_REVISIONS),
-                                                             where=f'{site}: the expected outputs'):
-        raise WitnessError(f'{site}: expected outputs must give both revisions, and they must differ')
+    binding_builder = _bound('builder', site, build_binding).function if build_binding is not None else None
+    encode_builder = _bound('builder', site, build_encode).function
+    fold_builder = _bound('builder', site, build_fold).function if mode == 'pair' else None
+    if set(expected) != set(rr.DESCRIBED_REVISIONS):
+        raise WitnessError(f'{site}: expected outputs must give both revisions')
     for r in rr.DESCRIBED_REVISIONS:
         if _refusal_expected(expected[r]) is not None:
             raise WitnessError(f'{site}: route mode is non-raising; refusals are not allowed')
-        _nonempty(expected[r], f'{site}: the expected output at {r[:8]}')
-    paths = _normalize_decision_paths(decision, site) if fn is not route else None
-    if paths is not None:
-        for p in paths:
-            if p[0] not in fn_sig.parameters:
-                raise WitnessError(f'{site}: decision path root {p[0]!r} is not a parameter of {fn.__qualname__}')
-    shared_inputs = None
-    builder = None
-    if build is not None:
-        builder = _bound('builder', site, build).function
-        recording = load_scenario(scenario, sha256)
-        if recording.get('field') != field:
-            raise WitnessError(f'{site}: the scenario {scenario} was recorded for {recording.get("field")!r}')
-        _nonempty(recording.get('inputs'), f'{site}: the shared route inputs')
-        shared_inputs = recording['inputs']
-    else:
-        if route_rules_kwarg is None:
-            raise WitnessError(f'{site}: route mode without a builder requires route_rules_kwarg')
-        _require_explicit_binding_param(route, route_rules_kwarg, site)
+        if not isinstance(expected[r], dict) or consequence_key not in expected[r]:
+            raise WitnessError(f'{site}: expected[{r[:8]}] must carry the site consequence key {consequence_key!r}')
+        _nonempty(expected[r][consequence_key], f'{site}: expected[{r[:8]}][{consequence_key}]')
+    rev_a, rev_b = rr.DESCRIBED_REVISIONS
+    if not differs(expected[rev_a][consequence_key], expected[rev_b][consequence_key],
+                   f'{site}: expected {consequence_key} consequences'):
+        raise WitnessError(f'{site}: expected {consequence_key} consequences must differ between revisions')
+    recording = load_scenario(scenario, sha256)
+    if recording.get('field') != field:
+        raise WitnessError(f'{site}: the scenario {scenario} was recorded for {recording.get("field")!r}')
+    _nonempty(recording.get('inputs'), f'{site}: shared route inputs')
+    compile_inputs = recording.get('compile_inputs')
+    if binding_builder is not None:
+        _nonempty(compile_inputs, f'{site}: fixed non-revision compile_inputs')
+    enc_sig = inspect.signature(encode_fn)
+    enc_roles = spec['encode_roles']
+    fold_sig = inspect.signature(fold_fn) if mode == 'pair' else None
+    fold_roles = spec['fold_roles'] if mode == 'pair' else {}
     observed = {}
+    catalogs = {}
+    static_before = {}
+    static_after = {}
+    static_objs = {}
     for r in rr.DESCRIBED_REVISIONS:
         binding = _derive_binding(r, binding_kind)
-        if builder is not None:
-            built = builder(copy.deepcopy(shared_inputs), binding)
-            if not isinstance(built, dict) or not (built.get('args') or built.get('kwargs')):
-                raise WitnessError(f'{site}: the route builder gives no input at {r[:8]}')
-            ra, rkw = tuple(built.get('args', ())), dict(built.get('kwargs', {}))
+        holder = binding if binding_builder is None else binding_builder(copy.deepcopy(compile_inputs), binding)
+        _authenticate_binding_holder(holder, binding, binding_kind, site)
+        catalogs[r] = holder
+        up_returns_all = []
+        final_state = None
+        if mode == 'pair':
+            fold_spec = fold_builder(copy.deepcopy(recording['inputs']), holder)
+            if not isinstance(fold_spec, dict) or not fold_spec.get('chunks'):
+                raise WitnessError(f'{site}: fold builder must provide at least one chunk at {r[:8]}')
+            if 'state' in fold_roles and 'initial_state' not in fold_spec:
+                raise WitnessError(f'{site}: fold builder must provide initial_state at {r[:8]}')
+            chunks = list(fold_spec['chunks'])
+            extra_fold = dict(fold_spec.get('kwargs', {}))
+            for pname, role in fold_roles.items():
+                if role == 'binding' and pname in extra_fold:
+                    raise WitnessError(f'{site}: fold binding parameter {pname!r} is reserved for the helper')
+            state = copy.deepcopy(fold_spec.get('initial_state'))
+            any_up = False
+            for idx, chunk in enumerate(chunks):
+                fkw = dict(extra_fold)
+                for pname, role in fold_roles.items():
+                    if role == 'binding':
+                        fkw[pname] = holder
+                    elif role == 'dynamic':
+                        if pname == 'state':
+                            fkw[pname] = copy.deepcopy(state)
+                        elif pname == 'chunk':
+                            fkw[pname] = copy.deepcopy(chunk)
+                        elif isinstance(chunk, dict) and pname in chunk:
+                            fkw[pname] = copy.deepcopy(chunk[pname])
+                        elif pname in fkw:
+                            fkw[pname] = copy.deepcopy(fkw[pname])
+                fbound = fold_sig.bind(**fkw)
+                fbound.apply_defaults()
+                for pname, role in fold_roles.items():
+                    if role == 'static':
+                        key = f'fold:{pname}'
+                        static_objs.setdefault(key, {})[r] = fbound.arguments[pname]
+                        static_before.setdefault(key, {})[r] = _snapshot_static(fbound.arguments[pname], f'{site}:{key}')
+                state, up_entries, up_rets = _trace_pair_stage(
+                    fold_fn.__code__, up.__code__, rules_kwarg, binding, binding_kind,
+                    lambda b=fbound: fold_fn(*b.args, **b.kwargs))
+                for pname, role in fold_roles.items():
+                    if role == 'static':
+                        key = f'fold:{pname}'
+                        snap_after = _snapshot_static(fbound.arguments[pname], f'{site}:{key}')
+                        if snap_after != static_before[key][r]:
+                            raise WitnessError(f'{site}: static fold parameter {pname!r} was mutated in place')
+                        static_after.setdefault(key, {})[r] = snap_after
+                if up_entries:
+                    if not all(ok for _, ok in up_entries):
+                        raise WitnessError(f'{site}: at {r[:8]} chunk {idx} entered {upstream_callable} with the '
+                                           f'wrong {binding_kind} binding')
+                    any_up = True
+                    up_returns_all.extend(up_rets)
+                if hasattr(state, 'error') and state.error is not None and _positive_number(state.error):
+                    raise WitnessError(f'{site}: fold chunk {idx} at {r[:8]} produced nonzero fold error')
+                if isinstance(state, dict) and 'error' in state and _positive_number(state['error']):
+                    raise WitnessError(f'{site}: fold chunk {idx} at {r[:8]} produced nonzero fold error')
+            if not any_up or not up_returns_all:
+                raise WitnessError(f'{site}: at {r[:8]} fold {spec["fold_callable"]} did not execute '
+                                   f'{upstream_callable} with the derived {binding_kind} binding')
+            final_state = state
+        enc_built = encode_builder(copy.deepcopy(recording['inputs']), holder)
+        if not isinstance(enc_built, dict):
+            raise WitnessError(f'{site}: encode builder must return a dict of arguments at {r[:8]}')
+        ekw = dict(enc_built.get('kwargs', {}))
+        if mode == 'pair' and spec['state_slot'] in ekw:
+            raise WitnessError(f'{site}: encode state_slot {spec["state_slot"]!r} is reserved for the fold\'s returned state')
+        for pname, role in enc_roles.items():
+            if role == 'binding' and pname in ekw:
+                raise WitnessError(f'{site}: encode binding parameter {pname!r} is reserved for the helper')
+        if mode == 'pair':
+            ekw[spec['state_slot']] = final_state
+        for pname, role in enc_roles.items():
+            if role == 'binding':
+                ekw[pname] = holder
+            elif role == 'dynamic' and pname in ekw and (mode != 'pair' or pname != spec['state_slot']):
+                ekw[pname] = copy.deepcopy(ekw[pname])
+        ebound = enc_sig.bind(**ekw)
+        ebound.apply_defaults()
+        # Verify same authenticated catalog object within this revision, and authenticate nested binding_paths.
+        for pname, role in enc_roles.items():
+            if role == 'binding' and ebound.arguments[pname] is not holder:
+                raise WitnessError(f'{site}: encode binding parameter {pname!r} is not the revision\'s authenticated holder')
+        for bpath in spec['binding_paths']:
+            actual_word = _get_path(ebound.arguments, bpath, site)
+            expected_word = _catalog_namespace_word(holder, bpath)
+            if expected_word is None or not same(actual_word, expected_word, f'{site}: namespace binding {bpath!r}'):
+                raise WitnessError(f'{site}: namespace binding at {bpath!r} does not match the authenticated catalog')
+        # Snapshot static params before encode.
+        for pname, role in enc_roles.items():
+            if role == 'static':
+                val = ebound.arguments[pname]
+                snap = _snapshot_static(val, f'{site}:{pname}')
+                static_objs.setdefault(pname, {})[r] = val
+                static_before.setdefault(pname, {})[r] = snap
+        # Snapshot dynamic args before encode for cross-revision comparison & decision swap.
+        dyn_snapshot = {p: copy.deepcopy(ebound.arguments[p]) for p, role in enc_roles.items() if role == 'dynamic'}
+        if mode == 'pair':
+            raw_out, cons_entries, _ = _trace_pair_stage(
+                encode_fn.__code__, consumer_fn.__code__, None, None, None,
+                lambda b=ebound: encode_fn(*b.args, **b.kwargs))
+            if not cons_entries:
+                raise WitnessError(f'{site}: at {r[:8]} {spec["encode_callable"]} did not execute consumer '
+                                   f'{spec["consumer_callable"]}')
         else:
-            ra, rkw = _bind_with_rule(route, copy.deepcopy(args), copy.deepcopy(kwargs),
-                                      route_rules_kwarg, binding, binding_kind, site)
-        _, up_entries, up_returns, fn_calls, fn_returns = _trace_route(
-            route.__code__, up.__code__, fn.__code__, fn_params, rules_kwarg, binding, binding_kind,
-            lambda a=ra, kw=rkw: route(*a, **kw))
-        if not up_entries or not all(ok for _, ok in up_entries) or not up_returns:
-            raise WitnessError(f'{site}: at {r[:8]} the route did not execute {upstream_callable} with the '
-                               f'helper-derived {binding_kind} binding')
-        if not fn_calls or not fn_returns:
-            raise WitnessError(f'{site}: at {r[:8]} the route did not execute {callable}')
-        if fn is not route and not any(up_before > 0 for _, _, up_before in fn_calls):
-            raise WitnessError(f'{site}: at {r[:8]} {upstream_callable} did not run before {callable} on the route')
-        dec_leaf = dec_viewer(up_returns[-1])
-        _nonempty(dec_leaf, f'{upstream}: the upstream decision at {r[:8]}')
-        got = viewer(fn_returns[-1])
-        _nonempty(got, f'{site}: the site\'s output at {r[:8]}')
-        if not same(got, expected[r], f'{site}: the site\'s output at {r[:8]}'):
-            raise WitnessError(f'{site}: at {r[:8]} the route gives {got!r}, expected {expected[r]!r}')
-        observed[r] = (dec_leaf, got, fn_calls[-1][1])
-    rev_a, rev_b = rr.DESCRIBED_REVISIONS
-    if not differs(observed[rev_a][0], observed[rev_b][0], f'{upstream}: the upstream decisions'):
-        raise WitnessError(f'{upstream}: the upstream decision does not change with the rule')
-    if not differs(observed[rev_a][1], observed[rev_b][1], f'{site}: the site\'s outputs'):
-        raise WitnessError(f'{site}: the site gives the same output at both revisions')
-    if fn is not route:
-        cap_a, cap_b = observed[rev_a][2], observed[rev_b][2]
-        masked_a, masked_b = copy.deepcopy(cap_a), copy.deepcopy(cap_b)
-        for p in paths:
-            masked_a = _mask_leaf(masked_a, p, site)
-            masked_b = _mask_leaf(masked_b, p, site)
-        if not same({'args': masked_a, 'tag': 'carry'}, {'args': masked_b, 'tag': 'carry'},
-                    f'{site}: the non-decision carry'):
-            raise WitnessError(f'{site}: an unrelated carry argument changed between the revisions')
-        swapped = copy.deepcopy(cap_a)
-        for p in paths:
-            swapped = _set_path(swapped, p, _get_path(cap_b, p, site), site)
-        bound = fn_sig.bind(**swapped)
-        swapped_got = viewer(fn(*bound.args, **bound.kwargs))
-        if not same(swapped_got, expected[rev_b], f'{site}: the consumer carry-swap output'):
-            raise WitnessError(f'{site}: swapping only the upstream decision gives {swapped_got!r}, expected '
-                               f'{expected[rev_b]!r}')
+            raw_out, up_entries, up_rets = _trace_pair_stage(
+                encode_fn.__code__, up.__code__, rules_kwarg, binding, binding_kind,
+                lambda b=ebound: encode_fn(*b.args, **b.kwargs))
+            if not up_entries or not all(ok for _, ok in up_entries) or not up_rets:
+                raise WitnessError(f'{site}: at {r[:8]} {spec["encode_callable"]} did not execute '
+                                   f'{upstream_callable} with the derived {binding_kind} binding')
+            up_returns_all.extend(up_rets)
+        # Revalidate static params after encode.
+        for pname, role in enc_roles.items():
+            if role == 'static':
+                snap_after = _snapshot_static(ebound.arguments[pname], f'{site}:{pname}')
+                if snap_after != static_before[pname][r]:
+                    raise WitnessError(f'{site}: static parameter {pname!r} was mutated in place during {r[:8]} route')
+                static_after.setdefault(pname, {})[r] = snap_after
+        _check_clean_flags(raw_out, f'{site}: {r[:8]} raw output')
+        got = _view_safe(viewer, view, raw_out, f'{site}: {r[:8]}')
+        _check_clean_flags(got, f'{site}: {r[:8]} viewed output')
+        if not isinstance(got, dict) or consequence_key not in got:
+            raise WitnessError(f'{site}: viewed output at {r[:8]} lacks consequence key {consequence_key!r}')
+        _nonempty(got[consequence_key], f'{site}: viewed {consequence_key} at {r[:8]}')
+        if not same(got[consequence_key], expected[r][consequence_key], f'{site}: {consequence_key} at {r[:8]}'):
+            raise WitnessError(f'{site}: at {r[:8]} {consequence_key} is {got[consequence_key]!r}, expected '
+                               f'{expected[r][consequence_key]!r}')
+        dec_leaf = dec_viewer(up_returns_all[-1]) if mode == 'internal' else {
+            '.'.join(str(s) for s in p): _get_path(dyn_snapshot, p, site) for p in spec['decision_paths']
+        }
+        _nonempty(dec_leaf, f'{upstream}: decision leaves at {r[:8]}')
+        observed[r] = (dec_leaf, got, dyn_snapshot, ebound)
+    # Cross-revision catalog config check (same non-revision compilation configuration).
+    cfg_a = getattr(catalogs[rev_a], 'config', None) if not isinstance(catalogs[rev_a], (dict, MappingProxyType)) else catalogs[rev_a].get('config')
+    cfg_b = getattr(catalogs[rev_b], 'config', None) if not isinstance(catalogs[rev_b], (dict, MappingProxyType)) else catalogs[rev_b].get('config')
+    if (cfg_a is not None or cfg_b is not None) and not same(cfg_a, cfg_b, f'{site}: catalog compilation config'):
+        raise WitnessError(f'{site}: the two revision catalogs do not share the same compilation configuration')
+    # Static params must be the exact same object across revisions and unchanged across both runs.
+    for pname in static_objs:
+        if static_objs[pname][rev_a] is not static_objs[pname][rev_b]:
+            raise WitnessError(f'{site}: static parameter {pname!r} is not the same object across revisions')
+        if static_before[pname][rev_a] != static_after[pname][rev_b]:
+            raise WitnessError(f'{site}: static parameter {pname!r} changed between the two revision routes')
+    # Decision leaves must genuinely differ (not solely via optional_absent_paths such as ItemState.knocked).
+    if not differs(observed[rev_a][0], observed[rev_b][0], f'{upstream}: substantive decision leaves'):
+        raise WitnessError(f'{upstream}: substantive decision leaves do not differ between revisions')
+    if not differs(observed[rev_a][1][consequence_key], observed[rev_b][1][consequence_key],
+                   f'{site}: {consequence_key} outputs'):
+        raise WitnessError(f'{site}: {consequence_key} does not differ between revisions')
+    # Non-decision dynamic parameters must match exactly outside decision_paths, binding_paths, optional_absent_paths.
+    dyn_a, dyn_b = copy.deepcopy(observed[rev_a][2]), copy.deepcopy(observed[rev_b][2])
+    for opt_path in spec['optional_absent_paths']:
+        va = _get_path(dyn_a, opt_path, site)
+        vb = _get_path(dyn_b, opt_path, site)
+        if va is not None and vb is None:
+            raise WitnessError(f'{site}: optional_absent_path {opt_path!r} must only be absent at the champion revision')
+        dyn_a = _set_path(dyn_a, opt_path, '__OPT_ABSENT__', site)
+        dyn_b = _set_path(dyn_b, opt_path, '__OPT_ABSENT__', site)
+    for mpath in spec['decision_paths'] + spec['binding_paths']:
+        dyn_a = _mask_leaf(dyn_a, mpath, site)
+        dyn_b = _mask_leaf(dyn_b, mpath, site)
+    clean_a, clean_b = _strip_common_none(dyn_a, dyn_b)
+    if not same({'dynamic': clean_a, 'tag': 'dyn'}, {'dynamic': clean_b, 'tag': 'dyn'},
+                f'{site}: non-decision dynamic inputs'):
+        raise WitnessError(f'{site}: an unrelated dynamic input or slot changed between revisions')
+    # April -> December decision swap on pair rows (keeping April's catalog, bindings, static and other inputs fixed).
+    if mode == 'pair':
+        swap_args = dict(observed[rev_a][3].arguments)
+        for p, role in enc_roles.items():
+            if role == 'dynamic':
+                swap_args[p] = copy.deepcopy(observed[rev_a][2][p])
+        for dpath in spec['decision_paths']:
+            swap_args = _set_path(swap_args, dpath, copy.deepcopy(_get_path(observed[rev_b][2], dpath, site)), site)
+        sbound = enc_sig.bind(**swap_args)
+        sbound.apply_defaults()
+        swap_raw, swap_cons, _ = _trace_pair_stage(
+            encode_fn.__code__, consumer_fn.__code__, None, None, None,
+            lambda b=sbound: encode_fn(*b.args, **b.kwargs))
+        if not swap_cons:
+            raise WitnessError(f'{site}: decision-swap invocation did not execute {spec["consumer_callable"]}')
+        _check_clean_flags(swap_raw, f'{site}: swapped raw output')
+        swap_got = _view_safe(viewer, view, swap_raw, f'{site}: decision swap')
+        _check_clean_flags(swap_got, f'{site}: swapped viewed output')
+        if not isinstance(swap_got, dict) or consequence_key not in swap_got:
+            raise WitnessError(f'{site}: decision-swap output lacks {consequence_key!r}')
+        if not same(swap_got[consequence_key], expected[rev_b][consequence_key],
+                    f'{site}: decision-swap {consequence_key}'):
+            raise WitnessError(f'{site}: decision swap gives {swap_got[consequence_key]!r}, expected '
+                               f'{expected[rev_b][consequence_key]!r}')
+        if not differs(swap_got[consequence_key], observed[rev_a][1][consequence_key],
+                       f'{site}: decision-swap discrimination'):
+            raise WitnessError(f'{site}: decision swap did not change {consequence_key}')
 
 
 def _refusing_frame(error, code):
@@ -1453,61 +1863,77 @@ def _wire(site, callable, upstream, upstream_callable, field, decision, view, ex
 
 # ---- engine-global disposition (ENGINE_GLOBAL_ROWS) -------------------------------------------------------
 
-def engine_global_fold_witness(site, *, field, callable, upstream, upstream_callable, scenario, sha256,
-                               build_upstream, build_site_inputs, carry_slot, possession_path, present_path,
+def engine_global_fold_witness(site, *, field, scenario, sha256,
+                               build_upstream, build_readout_inputs, build_site_inputs,
                                member_slot, view, december_expected, control_expected):
-    data = dict(site=site, field=field, callable=callable, upstream=upstream, upstream_callable=upstream_callable,
-                scenario=scenario, sha256=sha256, build_upstream=build_upstream, build_site_inputs=build_site_inputs,
-                carry_slot=carry_slot, possession_path=tuple(possession_path), present_path=tuple(present_path),
-                member_slot=member_slot, view=view, december_expected=december_expected,
-                control_expected=control_expected)
+    data = dict(site=site, field=field, scenario=scenario, sha256=sha256,
+                build_upstream=build_upstream, build_readout_inputs=build_readout_inputs,
+                build_site_inputs=build_site_inputs, member_slot=member_slot, view=view,
+                december_expected=december_expected, control_expected=control_expected)
     _data_only(data, f'{site} engine-global fold witness')
     return _witness('engine_global', data)
 
 
-def _derive_possession_control(observed_carry, possession_path, member_slot, site):
-    """Derive the paired no-strip control carry from the observed carry by changing ONLY the possession leaf at
-    (possession_path, member_slot), leaving every other leaf untouched."""
+def _derive_possession_control(observed_trackers, possession_path, member_slot, site):
+    """Derive the paired no-strip control on the returned Trackers by changing ONLY the single boolean coordinate
+    at (possession_path, member_slot), leaving every other tracker leaf untouched."""
     full_path = tuple(possession_path) + (member_slot,)
-    current = _get_path(observed_carry, full_path, site)
+    current = _get_path(observed_trackers, full_path, site)
     if not same(current, True, f'{site}: the observed possession strip leaf'):
         raise WitnessError(f'{site}: no strip observed at {full_path!r} (got {current!r})')
     flipped = False if type(current) is bool else (
         _np().bool_(False) if type(current) is _np().bool_ else (0 if isinstance(current, int) else False))
-    control_carry = _set_path(copy.deepcopy(observed_carry), full_path, flipped, site)
-    _verify_derived_carry(observed_carry, control_carry, possession_path, member_slot, site)
-    return control_carry
+    control_trackers = _set_path(copy.deepcopy(observed_trackers), full_path, flipped, site)
+    _verify_derived_carry(observed_trackers, control_trackers, possession_path, member_slot, site)
+    return control_trackers
 
 
-def _verify_derived_carry(observed_carry, control_carry, possession_path, member_slot, site):
-    """Verify control_carry differs from observed_carry ONLY at (possession_path, member_slot)."""
+def _verify_derived_carry(observed_trackers, control_trackers, possession_path, member_slot, site):
+    """Verify control_trackers differs from observed_trackers ONLY at the single coordinate (possession_path,
+    member_slot). Compares the rest of the tracker as a substantive structured record (stripping unchanged optional
+    None fields that are None on both sides, never tolerating one-sided None)."""
     full_path = tuple(possession_path) + (member_slot,)
-    obs_leaf = _get_path(observed_carry, full_path, site)
-    ctrl_leaf = _get_path(control_carry, full_path, site)
+    obs_leaf = _get_path(observed_trackers, full_path, site)
+    ctrl_leaf = _get_path(control_trackers, full_path, site)
     if not differs(obs_leaf, ctrl_leaf, f'{site}: the possession leaf'):
         raise WitnessError(f'{site}: control carry does not change the possession leaf at {full_path!r}')
-    masked_obs = _mask_leaf(copy.deepcopy(observed_carry), full_path, site)
-    masked_ctrl = _mask_leaf(copy.deepcopy(control_carry), full_path, site)
-    if not same({'carry': masked_obs, 'tag': 'carry'}, {'carry': masked_ctrl, 'tag': 'carry'},
-                f'{site}: the non-target carry leaves'):
+    masked_obs = _mask_leaf(copy.deepcopy(observed_trackers), full_path, site)
+    masked_ctrl = _mask_leaf(copy.deepcopy(control_trackers), full_path, site)
+    clean_obs, clean_ctrl = _strip_common_none(masked_obs, masked_ctrl)
+    if not same({'carry': clean_obs, 'tag': 'carry'}, {'carry': clean_ctrl, 'tag': 'carry'},
+                f'{site}: the non-target tracker leaves'):
         raise WitnessError(f'{site}: control carry alters leaves outside {full_path!r}')
 
 
-def _engine_global(site, field, callable, upstream, upstream_callable, scenario, sha256,
-                   build_upstream, build_site_inputs, carry_slot, possession_path, present_path, member_slot,
-                   view, december_expected, control_expected):
+def _engine_global(site, field, scenario, sha256, build_upstream, build_readout_inputs, build_site_inputs,
+                   member_slot, view, december_expected, control_expected):
+    """Engine-global disposition: runs pinned install -> Trackers -> readout -> PublicView -> encode on December
+    only (never canonicalising Context), establishes an actual False->True strip on a non-initial arrival with
+    use=True, derives the single-coordinate no-strip control on Trackers, runs readout -> encode on both sides,
+    and requires targeted ITEM_HELD 0 after strip and 1 in control with revealed item identity preserved."""
     from tests import replay_rule_enrolment as table
-    if (field, site) not in tuple(getattr(table, 'ENGINE_GLOBAL_ROWS', ())):
+    rows = getattr(table, 'ENGINE_GLOBAL_ROWS', {})
+    if not isinstance(rows, dict) or (field, site) not in rows:
         raise WitnessError(f'{site}: engine-global disposition is allowed only for a row in ENGINE_GLOBAL_ROWS')
+    spec = rows[(field, site)]
     successor = [r for r in rr.DESCRIBED_REVISIONS if r != rr.CHAMPION_REVISION][0]
     if rr.ENGINE_REVISION != successor:
         raise WitnessError(f'{site}: an engine-global witness runs only on the successor engine, never April')
-    fn, up = production(callable), production(upstream_callable)
-    if _module_path(fn) != site or _module_path(up) != upstream:
-        raise WitnessError(f'{site}: the site and upstream callables must be defined in the site and upstream modules')
+    up = production(spec['upstream_callable'])
+    readout_fn = production(spec['readout_callable'])
+    fn = production(spec['encode_callable'])
+    if _module_path(up) != spec['upstream'] or _module_path(fn) != site:
+        raise WitnessError(f'{site}: pinned upstream and encode callables must match their modules')
     if len(inspect.signature(up).parameters) == 0:
-        raise WitnessError(f'{site}: {upstream_callable} is a zero-argument predicate; run the real install path')
+        raise WitnessError(f'{site}: {spec["upstream_callable"]} is a zero-argument predicate; run the real install path')
+    trackers_attr = spec['trackers_attr']
+    possession_path = tuple(spec['possession_path'])
+    present_path = tuple(spec['present_path'])
+    revealed_item_path = tuple(spec['revealed_item_path'])
+    carry_slot = spec['carry_slot']
+    static_params = tuple(spec.get('static_site_params', ()))
     up_builder = _bound('builder', site, build_upstream).function
+    readout_builder = _bound('builder', site, build_readout_inputs).function
     site_builder = _bound('builder', site, build_site_inputs).function
     viewer = _bound('view', site, view).function
     recording = load_scenario(scenario, sha256)
@@ -1538,34 +1964,133 @@ def _engine_global(site, field, callable, upstream, upstream_callable, scenario,
     _nonempty(control_expected, f'{site}: the control expected output')
     if not differs(december_expected, control_expected, f'{site}: the expected outputs'):
         raise WitnessError(f'{site}: the paired control expects no change from the December output')
-    observed_carry = _call(up, up_builder(copy.deepcopy(recording['inputs'])))
-    if not present_path:
-        raise WitnessError(f'{site}: present_path is required to verify the targeted member is present')
-    present_leaf = _get_path(observed_carry, tuple(present_path) + (member_slot,), site)
-    if not same(present_leaf, True, f'{site}: the targeted member presence'):
-        raise WitnessError(f'{site}: targeted slot {member_slot!r} is absent in the observed carry')
-    control_carry = _derive_possession_control(observed_carry, possession_path, member_slot, site)
+    # Pre-install checks: non-initial arrival, use=True, present member, not pre-stripped, nonzero revealed item.
+    up_built = up_builder(copy.deepcopy(recording['inputs']))
+    if not isinstance(up_built, dict) or not (up_built.get('args') or up_built.get('kwargs')):
+        raise WitnessError(f'{site}: upstream builder gives no input')
+    up_sig = inspect.signature(up)
+    up_bound = up_sig.bind(*up_built.get('args', ()), **up_built.get('kwargs', {}))
+    up_bound.apply_defaults()
+    if up_bound.arguments.get('initial') is True:
+        raise WitnessError(f'{site}: install must be a non-initial arrival (initial=False)')
+    use_arg = up_bound.arguments.get('use')
+    if use_arg is not None and not _any_true_or_positive(use_arg):
+        raise WitnessError(f'{site}: install use flag must be active')
+    pre_ctx = up_bound.arguments.get('c', up_bound.args[0])
+    if not hasattr(pre_ctx, trackers_attr):
+        raise WitnessError(f'{site}: pre-install context has no attribute {trackers_attr!r}')
+    pre_trackers = getattr(pre_ctx, trackers_attr)
+    pre_present = _get_path(pre_trackers, present_path + (member_slot,), site)
+    if not same(pre_present, True, f'{site}: pre-install member presence'):
+        raise WitnessError(f'{site}: targeted slot {member_slot!r} is absent before install')
+    pre_removed = _get_path(pre_trackers, possession_path + (member_slot,), site)
+    if not same(pre_removed, False, f'{site}: pre-install possession leaf'):
+        raise WitnessError(f'{site}: targeted slot {member_slot!r} is pre-stripped before install')
+    pre_item = _get_path(pre_trackers, revealed_item_path + (member_slot,), site)
+    if not _positive_number(pre_item) and not (type(pre_item) is str and bool(pre_item)):
+        raise WitnessError(f'{site}: targeted slot {member_slot!r} has no nonzero revealed item before install')
+    # Run real December install and extract returned Trackers (Context is never canonicalised).
+    ctx = up(*up_bound.args, **up_bound.kwargs)
+    if not hasattr(ctx, trackers_attr):
+        raise WitnessError(f'{site}: install returned an object with no {trackers_attr!r} attribute')
+    observed_trackers = getattr(ctx, trackers_attr)
+    post_present = _get_path(observed_trackers, present_path + (member_slot,), site)
+    if not same(post_present, True, f'{site}: post-install member presence'):
+        raise WitnessError(f'{site}: targeted slot {member_slot!r} is absent after install')
+    post_item = _get_path(observed_trackers, revealed_item_path + (member_slot,), site)
+    if not same(post_item, pre_item, f'{site}: post-install revealed item identity'):
+        raise WitnessError(f'{site}: revealed item identity changed across install')
+    if hasattr(observed_trackers, 'error') and observed_trackers.error is not None and _positive_number(observed_trackers.error):
+        raise WitnessError(f'{site}: observed trackers carry a nonzero error flag')
+    control_trackers = _derive_possession_control(observed_trackers, possession_path, member_slot, site)
+    # Run production readout -> encode on both observed_trackers and control_trackers.
     fn_sig = inspect.signature(fn)
+    readout_sig = inspect.signature(readout_fn)
     results = {}
-    for label, carry, exp in (('december', observed_carry, december_expected),
-                              ('control', control_carry, control_expected)):
-        built = site_builder(copy.deepcopy(recording['inputs']))
-        if not isinstance(built, dict) or not (built.get('args') or built.get('kwargs')):
+    views_out = {}
+    dyn_readout_inputs = {}
+    dyn_site_inputs = {}
+    static_snaps_before = {}
+    static_snaps_after = {}
+    static_objs = {}
+    for label, trackers_val, exp in (('december', observed_trackers, december_expected),
+                                     ('control', control_trackers, control_expected)):
+        rb = readout_builder(copy.deepcopy(recording['inputs']))
+        if not isinstance(rb, dict):
+            raise WitnessError(f'{site}: readout builder must return a dict for {label}')
+        rargs = list(rb.get('args', ()))
+        rkw = dict(rb.get('kwargs', {}))
+        rbound = readout_sig.bind(trackers_val, *rargs, **rkw)
+        rbound.apply_defaults()
+        obs_sides = rbound.arguments.get('observer_sides')
+        if obs_sides is not None:
+            obs_arr = _np().asarray(obs_sides).reshape(-1)
+            if obs_arr.size == 0 or not all(int(x) in (0, 1) for x in obs_arr):
+                raise WitnessError(f'{site}: invalid observer_sides {obs_sides!r}')
+            if type(member_slot) is tuple and len(member_slot) == 3:
+                b_idx, side_idx, _ = member_slot
+                if int(obs_arr[b_idx]) != 1 - int(side_idx):
+                    raise WitnessError(f'{site}: observer_sides[{b_idx}]={int(obs_arr[b_idx])} does not oppose '
+                                       f'member side {side_idx}')
+        dyn_readout_inputs[label] = {'args': copy.deepcopy(rargs), 'kwargs': copy.deepcopy(rkw)}
+        pub = readout_fn(*rbound.args, **rbound.kwargs)
+        views_out[label] = pub
+        sb = site_builder(copy.deepcopy(recording['inputs']))
+        if not isinstance(sb, dict) or not (sb.get('args') or sb.get('kwargs')):
             raise WitnessError(f'{site}: the site builder gives no input for {label}')
-        a, kw = _place_decision(list(built.get('args', ())), dict(built.get('kwargs', {})), carry_slot, carry, site)
-        try:
-            fn_sig.bind(*a, **kw)
-        except TypeError as error:
-            raise WitnessError(f'{site}: carry_slot {carry_slot!r} does not bind {fn.__qualname__}: {error}') from error
-        got = viewer(fn(*a, **kw))
+        sargs = list(sb.get('args', ()))
+        skw = dict(sb.get('kwargs', {}))
+        if carry_slot in skw:
+            raise WitnessError(f'{site}: carry_slot {carry_slot!r} is reserved for the production readout')
+        skw[carry_slot] = pub
+        ebound = fn_sig.bind(*sargs, **skw)
+        ebound.apply_defaults()
+        if ebound.arguments[carry_slot] is not pub:
+            raise WitnessError(f'{site}: encode did not receive the production readout object')
+        for sp in static_params:
+            if sp in ebound.arguments:
+                static_objs.setdefault(sp, {})[label] = ebound.arguments[sp]
+                static_snaps_before.setdefault(sp, {})[label] = _snapshot_static(ebound.arguments[sp], f'{site}:{sp}')
+        dyn_site_inputs[label] = {
+            p: copy.deepcopy(v) for p, v in ebound.arguments.items() if p != carry_slot and p not in static_params
+        }
+        raw_out = fn(*ebound.args, **ebound.kwargs)
+        for sp in static_params:
+            if sp in ebound.arguments:
+                after = _snapshot_static(ebound.arguments[sp], f'{site}:{sp}')
+                if after != static_snaps_before[sp][label]:
+                    raise WitnessError(f'{site}: static site parameter {sp!r} was mutated in place')
+                static_snaps_after.setdefault(sp, {})[label] = after
+        _check_clean_flags(raw_out, f'{site}: {label} raw output')
+        got = _view_safe(viewer, view, raw_out, f'{site}: {label}')
+        _check_clean_flags(got, f'{site}: {label} viewed output')
         _nonempty(got, f'{site}: the site\'s {label} output')
+        if not isinstance(got, dict) or 'item_held' not in got:
+            raise WitnessError(f'{site}: {label} viewed output must carry item_held')
         if not same(got, exp, f'{site}: the site\'s {label} output'):
             raise WitnessError(f'{site}: on {label} the site gives {got!r}, expected {exp!r}')
         results[label] = got
+    # Verify both readouts differed on item_removed and static/dynamic inputs stayed fixed.
+    pub_rem_dec = getattr(views_out['december'], 'item_removed', None) if not isinstance(views_out['december'], dict) else views_out['december'].get('item_removed')
+    pub_rem_ctrl = getattr(views_out['control'], 'item_removed', None) if not isinstance(views_out['control'], dict) else views_out['control'].get('item_removed')
+    if not differs(pub_rem_dec, pub_rem_ctrl, f'{site}: readout item_removed'):
+        raise WitnessError(f'{site}: production readout did not propagate the item_removed change')
+    for sp in static_objs:
+        if static_objs[sp]['december'] is not static_objs[sp]['control']:
+            raise WitnessError(f'{site}: static site parameter {sp!r} is not the same object across December and control')
+        if static_snaps_before[sp]['december'] != static_snaps_after[sp]['control']:
+            raise WitnessError(f'{site}: static site parameter {sp!r} changed between December and control')
+    if not same({'r': dyn_readout_inputs['december'], 's': dyn_site_inputs['december'], 'tag': 'fixed'},
+                {'r': dyn_readout_inputs['control'], 's': dyn_site_inputs['control'], 'tag': 'fixed'},
+                f'{site}: fixed readout/site inputs'):
+        raise WitnessError(f'{site}: unrelated site or readout input changed between December and control')
+    if not same(results['december']['item_held'], 0, f'{site}: December ITEM_HELD'):
+        raise WitnessError(f'{site}: December ITEM_HELD must be 0 after strip, got {results["december"]["item_held"]!r}')
+    if not same(results['control']['item_held'], 1, f'{site}: control ITEM_HELD'):
+        raise WitnessError(f'{site}: control ITEM_HELD must be 1 without strip, got {results["control"]["item_held"]!r}')
     if not differs(results['december'], results['control'], f'{site}: the December vs control outputs'):
         raise WitnessError(f'{site}: the site gives the same output with and without the strip')
-    if isinstance(results['december'], dict) and ('revealed_item' in results['december']
-                                                  or 'revealed_item' in results['control']):
+    if 'revealed_item' in results['december'] or 'revealed_item' in results['control']:
         if 'revealed_item' not in results['december'] or 'revealed_item' not in results['control']:
             raise WitnessError(f'{site}: revealed_item must be present on both December and control outputs')
         if not same(results['december']['revealed_item'], results['control']['revealed_item'],
@@ -1784,7 +2309,11 @@ def _april_guarded(site, field, site_callable, route_callable, materialization_c
                     if not same(joint_arg, accepted_assignment, f'{site}: materialized vs accepted joint assignment'):
                         raise WitnessError(f'{site}: {opt}/april_april passed a substituted assignment to '
                                            f'{materialization_callable}')
-                got = viewer(output)
+                try:
+                    got = viewer(output)
+                except Exception as error:               # noqa: BLE001 - view error is never a refusal
+                    raise WitnessError(f'{site}: {opt}/april_april view {view!r} raised '
+                                       f'{type(error).__name__}: {error}') from error
                 _nonempty(got, f'{site}: {opt}/april_april downstream output')
                 if not same(got, april_expected[opt], f'{site}: {opt}/april_april downstream output'):
                     raise WitnessError(f'{site}: {opt}/april_april gives {got!r}, expected {april_expected[opt]!r}')
@@ -1892,9 +2421,9 @@ _KINDS = {
     'wire_end_to_end': (_wire_end_to_end, 'wire',
                         lambda d: (d['site'], d['callable'], d['upstream'], d['upstream_callable'], d['field'])),
     'wire_route': (_wire_route, 'wire',
-                   lambda d: (d['site'], d['callable'], d['upstream'], d['upstream_callable'], d['field'])),
+                   lambda d: (d['site'], None, d['upstream'], d['upstream_callable'], d['field'])),
     'engine_global': (_engine_global, 'engine_global',
-                      lambda d: (d['site'], d['callable'], d['upstream'], d['upstream_callable'], d['field'])),
+                      lambda d: (d['site'], d['field'])),
     'april_guarded': (_april_guarded, 'april_guarded',
                       lambda d: (d['site'], d['site_callable'], d['field'])),
 }
