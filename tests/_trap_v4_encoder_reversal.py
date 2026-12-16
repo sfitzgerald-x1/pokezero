@@ -229,15 +229,20 @@ def reverse_part1_part2_v4_encoder_bytes(source: bytes) -> bytes:
     return out
 
 
-# Exact 1-hunk byte delta introduced by Trap Commit 4 (parse_own_requests switch_legality threading)
-# on gpu_engine/v4_encoder.py; composed strictly BEFORE reverse_trap_switch_legality_bytes without
-# weakening or modifying the Commit 1 trap reversal.
+# Exact 2-hunk byte delta introduced by Trap Commit 4 (parse_own_requests strict instance
+# switch_legality threading) on gpu_engine/v4_encoder.py; composed strictly BEFORE
+# reverse_trap_switch_legality_bytes without weakening or modifying the Commit 1 trap reversal.
 TRAP_COMMIT4_V4_ENCODER_BYTE_HUNKS: tuple[tuple[str, bytes, bytes], ...] = (
+    (
+        'imports.request_view',
+        b"from . import private_self_moves, request_view\n",
+        b"from . import private_self_moves\n",
+    ),
     (
         'parse_own_requests.switch_legality_kwarg',
         (
             b"        rows.append(OwnFacts(private_actions.parse_action_facts(request,owner_side=owner,\n"
-            b"                vocabulary=catalog.vocabulary,catalog=catalog.actions,switch_legality=getattr(catalog.masks,'switch_legality',None)),\n"
+            b"                vocabulary=catalog.vocabulary,catalog=catalog.actions,switch_legality=request_view.instance_switch_legality(catalog.masks,default=None)),\n"
         ),
         (
             b"        rows.append(OwnFacts(private_actions.parse_action_facts(request,owner_side=owner,\n"
@@ -248,8 +253,17 @@ TRAP_COMMIT4_V4_ENCODER_BYTE_HUNKS: tuple[tuple[str, bytes, bytes], ...] = (
 
 
 def _authenticate_trap_commit4_ast(source_text: str) -> None:
-    """Structurally authenticate the Commit 4 parse_own_requests switch_legality threading before byte reversal."""
+    """Structurally authenticate the Commit 4 parse_own_requests strict instance switch_legality read."""
     module = ast.parse(source_text)
+    rv_imports = [
+        node for node in module.body
+        if isinstance(node, ast.ImportFrom)
+        and node.level == 1
+        and node.module is None
+        and any(alias.name == 'request_view' and alias.asname is None for alias in node.names)
+    ]
+    if len(rv_imports) != 1:
+        raise ValueError(f'expected exactly 1 relative request_view import, found {len(rv_imports)}')
     parse_fns = [
         node for node in module.body
         if isinstance(node, ast.FunctionDef) and node.name == 'parse_own_requests'
@@ -267,12 +281,13 @@ def _authenticate_trap_commit4_ast(source_text: str) -> None:
     if len(calls) != 1:
         raise ValueError(f'expected exactly 1 private_actions.parse_action_facts call, found {len(calls)}')
     sl_kws = [kw for kw in calls[0].keywords if kw.arg == 'switch_legality']
-    if len(sl_kws) != 1 or ast.unparse(sl_kws[0].value) != "getattr(catalog.masks, 'switch_legality', None)":
-        raise ValueError('parse_own_requests must pass exact switch_legality=getattr(catalog.masks, \'switch_legality\', None)')
+    expected = 'request_view.instance_switch_legality(catalog.masks, default=None)'
+    if len(sl_kws) != 1 or ast.unparse(sl_kws[0].value) != expected:
+        raise ValueError(f'parse_own_requests must pass exact switch_legality={expected}')
 
 
 def reverse_trap_commit4_v4_encoder_bytes(source: bytes) -> bytes:
-    """Authenticate and undo the exact 1-hunk Commit 4 byte delta on ``gpu_engine/v4_encoder.py``.
+    """Authenticate and undo the exact 2-hunk Commit 4 byte delta on ``gpu_engine/v4_encoder.py``.
 
     Composed strictly BEFORE ``reverse_trap_switch_legality_bytes`` without weakening Commit 1's reversal.
     """

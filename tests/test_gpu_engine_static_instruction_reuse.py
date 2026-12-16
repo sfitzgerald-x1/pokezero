@@ -479,18 +479,18 @@ class StaticInstructionReuseTests(unittest.TestCase):
         for label, old_b, new_b in (
             (
                 'commit4_missing_kwarg',
-                b",switch_legality=getattr(catalog.masks,'switch_legality',None)),\n",
+                b",switch_legality=request_view.instance_switch_legality(catalog.masks,default=None)),\n",
                 b"),\n",
             ),
             (
-                'commit4_weakened_fallback_execution',
+                'commit4_weakened_getattr',
+                b"switch_legality=request_view.instance_switch_legality(catalog.masks,default=None)",
                 b"switch_legality=getattr(catalog.masks,'switch_legality',None)",
-                b"switch_legality=getattr(catalog.masks,'switch_legality','execution')",
             ),
             (
-                'commit4_wrong_attr',
-                b"switch_legality=getattr(catalog.masks,'switch_legality',None)",
-                b"switch_legality=getattr(catalog.masks,'other',None)",
+                'commit4_weakened_default_execution',
+                b"switch_legality=request_view.instance_switch_legality(catalog.masks,default=None)",
+                b"switch_legality=request_view.instance_switch_legality(catalog.masks,default='execution')",
             ),
         ):
             with self.subTest(mutation=label):

@@ -20,6 +20,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from gpu_engine.encoder_parity_policy import compare_numeric
 from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 from pokezero.belief import PublicBattleBeliefEngine
 from pokezero.live_protocol_actor import (
@@ -32,7 +33,7 @@ from pokezero.live_protocol_actor import (
     _request_targets,
 )
 from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv
-from pokezero.observation import ObservationFeatureMasks
+from pokezero.observation import resolve_switch_legality
 from pokezero.policy import PolicyDecision
 from pokezero.showdown import (
     ACTION_CANDIDATE_TOKEN_OFFSET,
@@ -278,10 +279,13 @@ class WireAndPythonSwitchLegalityParityTests(unittest.TestCase):
         self.assertEqual(w_num[SWITCH_TOKEN_SLICE, NUMERIC_LEGAL].tolist(), expected_switch_legal)
         self.assertEqual(p_num[SWITCH_TOKEN_SLICE, NUMERIC_LEGAL].tolist(), expected_switch_legal)
 
-        # Full five-tensor parity between W and P (no silent drift on any column).
-        self.assertTrue(
-            np.allclose(w_num, p_num, atol=1e-6, rtol=0),
-            f'numeric mismatch at {np.argwhere(np.abs(w_num - p_num) > 1e-6).tolist()}',
+        # Full five-tensor parity between W and P under the approved encoder_parity_policy
+        # (exact float32 equality on all 128 non-cumulative columns, <=1 ULP on the 4 cumulative columns).
+        bad, ulps = compare_numeric(w_num, p_num)
+        self.assertFalse(
+            bool(bad.any()),
+            f'numeric mismatch under encoder_parity_policy at {np.argwhere(bad).tolist()} '
+            f'(ulps={ulps[bad].tolist()})',
         )
         self.assertTrue(np.array_equal(np.asarray(w_out.categorical_ids[0]), np.asarray(p_out.categorical_ids)))
         self.assertTrue(np.array_equal(np.asarray(w_out.token_type_ids[0]), np.asarray(p_out.token_type_ids)))
@@ -348,13 +352,19 @@ class WireAndPythonSwitchLegalityParityTests(unittest.TestCase):
         self._assert_wp_parity_and_legality(forced, convention='request', expected_mask=forced_switch_only)
         self._assert_wp_parity_and_legality(forced, convention='execution', expected_mask=forced_switch_only)
 
-    def test_april_execution_default_is_byte_identical_to_explicit_execution(self):
-        # Calling normalize_for_player / parse_action_request with omitted switch_legality matches explicit 'execution'.
+    def test_april_execution_default_matches_explicit_execution_on_all_five_observation_tensors(self):
+        # Calling parse_action_request / normalize_for_player / observation_from_player_state with
+        # omitted switch_legality produces byte-identical packets and all five observation tensors
+        # compared to explicit 'execution' on the sensitive maybeTrapped request.
         raw = _make_request(0, rqid=3, maybe_trapped=True)
         default_packet = self.private_requests.parse_action_request(raw, owner_side=0)
         explicit_packet = self.private_requests.parse_action_request(raw, owner_side=0, switch_legality='execution')
+        for field_name, d_val, e_val in zip(default_packet._fields, default_packet, explicit_packet):
+            self.assertTrue(
+                np.array_equal(np.asarray(d_val), np.asarray(e_val)),
+                f'ActionRequest field {field_name} differed between omitted and explicit execution',
+            )
         self.assertTrue(bool(default_packet.trapped))
-        self.assertTrue(bool(explicit_packet.trapped))
         request_packet = self.private_requests.parse_action_request(raw, owner_side=0, switch_legality='request')
         self.assertFalse(bool(request_packet.trapped))
 
@@ -382,6 +392,46 @@ class WireAndPythonSwitchLegalityParityTests(unittest.TestCase):
         )
         self.assertEqual(default_state.legal_action_mask, explicit_state.legal_action_mask)
         self.assertEqual(default_state.legal_action_mask, _legal_action_mask(raw, allow_maybe_trapped=False))
+
+        omitted_masks = replace(
+            DEFAULT_OBSERVATION_FEATURE_MASKS,
+            exact_state=True,
+            opponent_tendency_stats_block=True,
+            feature_pack_last_move=True,
+            transition_token_budget=0,
+        )
+        explicit_masks = replace(omitted_masks, switch_legality='execution')
+        default_obs = observation_from_player_state(
+            default_state,
+            category_vocab=self.vocab,
+            spec=V4_REPLAY_OBSERVATION_SPEC,
+            dex=self.catalog_execution.dex,
+            feature_masks=omitted_masks,
+        )
+        explicit_obs = observation_from_player_state(
+            explicit_state,
+            category_vocab=self.vocab,
+            spec=V4_REPLAY_OBSERVATION_SPEC,
+            dex=self.catalog_execution.dex,
+            feature_masks=explicit_masks,
+        )
+        self.assertEqual(default_obs.numeric_features, explicit_obs.numeric_features)
+        self.assertEqual(default_obs.categorical_ids, explicit_obs.categorical_ids)
+        self.assertEqual(default_obs.token_type_ids, explicit_obs.token_type_ids)
+        self.assertEqual(default_obs.attention_mask, explicit_obs.attention_mask)
+        self.assertEqual(default_obs.legal_action_mask, explicit_obs.legal_action_mask)
+
+        # W catalog compiled without serialized switch_legality (April checkpoint) matches explicit 'execution' on all 5 tensors.
+        w_omitted, p_explicit = self._encode_wire_and_python(raw, convention='execution', owner=0)
+        self.assertTrue(np.array_equal(np.asarray(w_omitted.categorical_ids[0]), np.asarray(default_obs.categorical_ids)))
+        self.assertTrue(np.array_equal(np.asarray(w_omitted.token_type_ids[0]), np.asarray(default_obs.token_type_ids)))
+        self.assertTrue(np.array_equal(np.asarray(w_omitted.attention_mask[0]), np.asarray(default_obs.attention_mask)))
+        self.assertTrue(np.array_equal(np.asarray(w_omitted.legal_action_mask[0]), np.asarray(default_obs.legal_action_mask)))
+        bad, ulps = compare_numeric(
+            np.asarray(w_omitted.numeric_features[0]),
+            np.asarray(p_explicit.numeric_features, dtype=np.float32),
+        )
+        self.assertFalse(bool(bad.any()), f'April omitted vs explicit W/P mismatch ulps={ulps[bad].tolist()}')
 
     def test_malformed_and_subclass_switch_legality_refused_in_w_and_p_readers(self):
         raw = _make_request(0, rqid=3, maybe_trapped=True)
@@ -440,6 +490,78 @@ class WireAndPythonSwitchLegalityParityTests(unittest.TestCase):
         missing_attr_cat = replace(self.catalog_request, masks=SimpleNamespace())
         with self.assertRaisesRegex(ValueError, "switch_legality must be exact 'execution' or 'request'"):
             self.e.parse_own_requests(missing_attr_cat, [raw], owner_sides=[0])
+
+        # Real-instance deletion controls on real Masks and ObservationFeatureMasks for BOTH conventions:
+        # deleting switch_legality from a current-schema instance must NOT fall through to class default 'execution'.
+        for convention, base_cat in (('execution', self.catalog_execution), ('request', self.catalog_request)):
+            with self.subTest(deleted_real_masks=convention):
+                real_w_masks = replace(base_cat.masks)
+                object.__delattr__(real_w_masks, 'switch_legality')
+                deleted_cat = replace(base_cat, masks=real_w_masks)
+                with self.assertRaisesRegex(ValueError, "switch_legality must be exact 'execution' or 'request'"):
+                    self.e.parse_own_requests(deleted_cat, [raw], owner_sides=[0])
+
+                real_p_masks = replace(
+                    DEFAULT_OBSERVATION_FEATURE_MASKS,
+                    exact_state=True,
+                    opponent_tendency_stats_block=True,
+                    feature_pack_last_move=True,
+                    transition_token_budget=0,
+                    switch_legality=convention,
+                )
+                object.__delattr__(real_p_masks, 'switch_legality')
+                with self.assertRaisesRegex(ValueError, 'switch_legality is missing from ObservationFeatureMasks'):
+                    observation_from_player_state(
+                        valid_state,
+                        category_vocab=self.vocab,
+                        spec=V4_REPLAY_OBSERVATION_SPEC,
+                        dex=self.catalog_request.dex,
+                        feature_masks=real_p_masks,
+                    )
+
+        # Genuinely legacy non-ObservationFeatureMasks April stand-in (absent on both instance and class) resolves 'execution'.
+        self.assertEqual(resolve_switch_legality(SimpleNamespace(exact_state=True), context='legacy'), 'execution')
+        # None feature_masks is refused.
+        with self.assertRaisesRegex(ValueError, 'non-None feature_masks'):
+            resolve_switch_legality(None, context='legacy')
+
+        # Crossed normalized-state / encoder-convention controls in BOTH directions on a divergent maybeTrapped request:
+        # observation_from_player_state must refuse disagreement without overwriting state.legal_action_mask.
+        exec_state = normalize_for_player(
+            replay,
+            player_id='p1',
+            configured_showdown_slot='p1',
+            format_id='gen3randombattle',
+            set_source=self.public.source,
+            simulator_revision=DEC_REV,
+            switch_legality='execution',
+        )
+        req_state = valid_state
+        self.assertNotEqual(exec_state.legal_action_mask, req_state.legal_action_mask)
+        exec_masks = replace(
+            DEFAULT_OBSERVATION_FEATURE_MASKS,
+            exact_state=True,
+            opponent_tendency_stats_block=True,
+            feature_pack_last_move=True,
+            transition_token_budget=0,
+            switch_legality='execution',
+        )
+        req_masks = replace(exec_masks, switch_legality='request')
+        for label, st, masks in (
+            ('execution_state_with_request_masks', exec_state, req_masks),
+            ('request_state_with_execution_masks', req_state, exec_masks),
+        ):
+            with self.subTest(crossed=label):
+                before_mask = st.legal_action_mask
+                with self.assertRaisesRegex(ValueError, 'disagrees with switch_legality'):
+                    observation_from_player_state(
+                        st,
+                        category_vocab=self.vocab,
+                        spec=V4_REPLAY_OBSERVATION_SPEC,
+                        dex=self.catalog_request.dex,
+                        feature_masks=masks,
+                    )
+                self.assertEqual(st.legal_action_mask, before_mask)
 
 
 class LocalShowdownEnvSwitchLegalityThreadingTests(unittest.TestCase):
@@ -560,6 +682,16 @@ class LocalShowdownEnvSwitchLegalityThreadingTests(unittest.TestCase):
             num = np.asarray(obs.numeric_features, dtype=np.float32)
             self.assertEqual(num[MOVE_TOKEN_SLICE, NUMERIC_LEGAL].tolist(), [1.0, 1.0, 0.0, 0.0])
             self.assertEqual(num[SWITCH_TOKEN_SLICE, NUMERIC_LEGAL].tolist(), [0.0, 0.0, 0.0, 0.0, 0.0])
+
+        # 4. Real ObservationFeatureMasks instance deletion must fail closed at LocalShowdownEnv.observe
+        #    for BOTH conventions (no fallthrough to class default 'execution').
+        for convention, rev in (('execution', APRIL_REV), ('request', DEC_REV)):
+            with self.subTest(deleted_env_masks=convention):
+                env_del = self._build_process_free_env(convention=convention, revision=rev)
+                env_del._apply_event({'type': 'stream', 'stream': 'p1', 'lines': ['|request|' + json.dumps(initial)]})
+                object.__delattr__(env_del.config.feature_masks, 'switch_legality')
+                with self.assertRaisesRegex(ValueError, 'switch_legality is missing from ObservationFeatureMasks'):
+                    env_del.observe('p1')
 
 
 class _ContractAwareFixtureBackend(OwnedProvider):
@@ -712,7 +844,8 @@ class LiveProtocolActorSwitchLegalityValidationTests(unittest.TestCase):
             trapped=False,
         )
 
-        # Initial maybeTrapped: validated directly against allow_maybe_trapped=True (switches legal in mask & LEGAL cells).
+        # Fixture routing control (not a fresh real-reader encode on a rewritten request):
+        # initial maybeTrapped validates directly against allow_maybe_trapped=True.
         for flag in (False, True):
             with self.subTest(allow_maybe_trapped_switches=flag):
                 actor, snap, decision, pol = self._run_actor(
@@ -754,6 +887,7 @@ class LiveProtocolActorSwitchLegalityValidationTests(unittest.TestCase):
         self.assertEqual(pol_rw.seen_observations[0].numeric_features[ACTION_CANDIDATE_TOKEN_OFFSET + 4][NUMERIC_LEGAL], 0.0)
 
     def test_decide_refuses_tampered_contract_switch_legality(self):
+        """Upstream refusal control: tampered contract.switch_legality is refused before decision."""
         dec = ActorContract.for_set_source(DEC_SOURCE, DEC_REV)
         initial = _make_request(0, rqid=3, maybe_trapped=True)
         for bad in (_SubStr('request'), 'bogus', None):

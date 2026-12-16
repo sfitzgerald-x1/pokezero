@@ -147,9 +147,9 @@ class RequestProofReuseTests(unittest.TestCase):
   )
   self.assertEqual(after_p12, main_bytes)
   for label, old_b, new_b in (
-      ('commit4_missing_kwarg', b",switch_legality=getattr(catalog.masks,'switch_legality',None)),\n", b"),\n"),
-      ('commit4_weakened_fallback', b"switch_legality=getattr(catalog.masks,'switch_legality',None)", b"switch_legality=getattr(catalog.masks,'switch_legality','execution')"),
-      ('commit4_wrong_attr', b"switch_legality=getattr(catalog.masks,'switch_legality',None)", b"switch_legality=getattr(catalog.masks,'other',None)"),
+      ('commit4_missing_kwarg', b",switch_legality=request_view.instance_switch_legality(catalog.masks,default=None)),\n", b"),\n"),
+      ('commit4_weakened_getattr', b"switch_legality=request_view.instance_switch_legality(catalog.masks,default=None)", b"switch_legality=getattr(catalog.masks,'switch_legality',None)"),
+      ('commit4_weakened_default_execution', b"switch_legality=request_view.instance_switch_legality(catalog.masks,default=None)", b"switch_legality=request_view.instance_switch_legality(catalog.masks,default='execution')"),
   ):
    with self.subTest(mutation=label):
     self.assertEqual(raw_c4.count(old_b), 1, label)
