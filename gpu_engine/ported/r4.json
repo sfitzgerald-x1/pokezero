@@ -1,0 +1,35 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "R4",
+  "moves": [],
+  "abilities": [],
+  "items": [
+    {"id": "blackbelt", "family": "type-boost", "source": "data/mods/gen3/items.ts:38", "test": "tests/test_gpu_engine_gen3_r4.py"},
+    {"id": "blackglasses", "family": "type-boost", "source": "data/mods/gen3/items.ts:48", "test": "tests/test_gpu_engine_gen3_r4.py"},
+    {"id": "charcoal", "family": "type-boost", "source": "data/mods/gen3/items.ts:58", "test": "tests/test_gpu_engine_gen3_r4.py"},
+    {"id": "dragonfang", "family": "type-boost", "source": "data/mods/gen3/items.ts:68", "test": "tests/test_gpu_engine_gen3_r4.py"},
+    {"id": "hardstone", "family": "type-boost", "source": "data/mods/gen3/items.ts:113", "test": "tests/test_gpu_engine_gen3_r4.py"},
+    {"id": "magnet", "family": "type-boost", "source": "data/mods/gen3/items.ts:204", "test": "tests/test_gpu_engine_gen3_r4.py"},
+    {"id": "metalcoat", "family": "type-boost", "source": "data/mods/gen3/items.ts:225", "test": "tests/test_gpu_engine_gen3_r4.py"},
+    {"id": "miracleseed", "family": "type-boost", "source": "data/mods/gen3/items.ts:235", "test": "tests/test_gpu_engine_gen3_r4.py"},
+    {"id": "mysticwater", "family": "type-boost", "source": "data/mods/gen3/items.ts:249", "test": "tests/test_gpu_engine_gen3_r4.py"},
+    {"id": "nevermeltice", "family": "type-boost", "source": "data/mods/gen3/items.ts:259", "test": "tests/test_gpu_engine_gen3_r4.py"},
+    {"id": "poisonbarb", "family": "type-boost", "source": "data/mods/gen3/items.ts:291", "test": "tests/test_gpu_engine_gen3_r4.py"},
+    {"id": "sharpbeak", "family": "type-boost", "source": "data/mods/gen3/items.ts:328", "test": "tests/test_gpu_engine_gen3_r4.py"},
+    {"id": "silverpowder", "family": "type-boost", "source": "data/mods/gen3/items.ts:348", "test": "tests/test_gpu_engine_gen3_r4.py"},
+    {"id": "softsand", "family": "type-boost", "source": "data/mods/gen3/items.ts:372", "test": "tests/test_gpu_engine_gen3_r4.py"},
+    {"id": "spelltag", "family": "type-boost", "source": "data/mods/gen3/items.ts:382", "test": "tests/test_gpu_engine_gen3_r4.py"},
+    {"id": "seaincense", "family": "type-boost", "source": "data/mods/gen3/items.ts:318", "test": "tests/test_gpu_engine_gen3_r4.py"},
+    {"id": "apicotberry", "family": "pinch-berry", "source": "data/mods/gen3/items.ts:13", "test": "tests/test_gpu_engine_gen3_r4.py"},
+    {"id": "ganlonberry", "family": "pinch-berry", "source": "data/mods/gen3/items.ts:102", "test": "tests/test_gpu_engine_gen3_r4.py"},
+    {"id": "deepseatooth", "family": "species-stat", "source": "data/mods/gen4/items.ts:110", "test": "tests/test_gpu_engine_gen3_r4.py"},
+    {"id": "deepseascale", "family": "species-stat", "source": "data/mods/gen4/items.ts:102", "test": "tests/test_gpu_engine_gen3_r4.py"}
+  ],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [
+    {"id": "blackglasses", "kind": "item",
+     "invalid_if_holder": [{"moves_any": ["pursuit"]}],
+     "reason": "Pursuit's switch-out intercept (gpu_engine/pursuit.py intercept) calls items.attack_modifier without a move type, so it applies no type item; the simulator's onModifySpA (data/mods/gen3/items.ts:48-57) boosts the Dark intercept by 1.1. Retire when the intercept passes move_type."}
+  ],
+  "retires": []
+}

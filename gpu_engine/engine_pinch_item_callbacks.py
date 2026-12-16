@@ -1,6 +1,6 @@
 """Same-call original residual pinch item/boost transaction (RAW46, Site4).
 
-Only original Gen3 Liechi/Petaya/Salac successful uncapped +1 writes. Neither
+Only original Gen3 Liechi/Petaya/Salac/Apicot/Ganlon successful uncapped +1 writes. Neither
 private HP nor an inferred final-state transaction is projected publicly.
 """
 import hashlib,json,subprocess
@@ -44,7 +44,11 @@ process.stdout.write(JSON.stringify({rows,source_tree:verified.source_tree,compi
     descriptor=json.loads(p.stdout)
     if json.dumps(descriptor['source_tree'],sort_keys=True)!=origin.source_tree_json or json.dumps(descriptor['compiled_tree'],sort_keys=True)!=origin.compiled_tree_json:raise ValueError('original pinch source changed')
     norm=lambda s:''.join((s or '').split())
-    expected={'liechiberry':(0,'atk'),'petayaberry':(2,'spa'),'salacberry':(4,'spe')}
+    expected={'liechiberry':(0,'atk'),'petayaberry':(2,'spa'),'salacberry':(4,'spe'),
+        # Gen 3 batch R4: Apicot (data/mods/gen3/items.ts:13-23; onEat data/items.ts:276-278 boost spd 1) and Ganlon
+        # (data/mods/gen3/items.ts:102-112; onEat data/items.ts:2412-2414 boost def 1): the same residual 10/4 handler.
+        'apicotberry':(3,'spd'),
+        'ganlonberry':(1,'def')}
     stats=np.full(len(descriptor['rows']),-1,np.int32)
     installed=catalog.engine_table.items
     if installed is None:raise ValueError('original installed item table required')

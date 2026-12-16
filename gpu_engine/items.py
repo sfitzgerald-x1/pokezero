@@ -30,12 +30,50 @@ class ItemTable(NamedTuple):
     white_herb: jax.Array      # [I]
     # Damage modifiers (appended): Gen 3's 1.1x type items in the pool, Silk Scarf and Twisted Spoon (see attack_modifier).
     type_boost: jax.Array      # [I], the type index the item boosts (0: none)
+    # Gen 3 batch R4 (appended): the type item's own chainModify factor in Q12, and the Clamperl items.
+    boost_q12: jax.Array       # [I] int32, trunc(factor*4096) of the type item (TYPE_BOOST_Q12; 0: no type item)
+    deep_sea_tooth: jax.Array  # [I], data/mods/gen4/items.ts:110-117 (Gen 3 inherits it): Clamperl SpA x2
+    deep_sea_scale: jax.Array  # [I], data/mods/gen4/items.ts:102-109 (Gen 3 inherits it): Clamperl SpD x2
+    sea_species: jax.Array     # [S], Clamperl (both items test pokemon.species.name === 'Clamperl')
 
 
 # data/mods/gen3/items.ts (f76228a1) moves the type items from BasePower to the attack stat; the Gen 3 category follows
 # the move's type, so the one hook (onModifyAtk for Normal, onModifySpA for the special types) is the move's category.
 # getItem (data/random-battles/gen3/teams.ts) assigns only these two: Linoone's Silk Scarf, Unown's Twisted Spoon.
-TYPE_BOOST_ITEMS = {"silkscarf": "normal", "twistedspoon": "psychic"}
+TYPE_BOOST_ITEMS = {"silkscarf": "normal", "twistedspoon": "psychic",
+    # Gen 3 batch R4: type boosters (data/mods/gen3/items.ts at the pinned 24c80eef; each entry clears the base
+    # onBasePower and returns chainModify(1.1) from onModifyAtk (physical types) or onModifySpA (special types) when
+    # move?.type is the named type).
+    "blackbelt": "fighting",      # data/mods/gen3/items.ts:38-47, onModifyAtk, 'Fighting'
+    "blackglasses": "dark",       # data/mods/gen3/items.ts:48-57, onModifySpA, 'Dark'
+    "charcoal": "fire",           # data/mods/gen3/items.ts:58-67, onModifySpA, 'Fire'
+    "dragonfang": "dragon",       # data/mods/gen3/items.ts:68-77, onModifySpA, 'Dragon'
+    "hardstone": "rock",          # data/mods/gen3/items.ts:113-122, onModifyAtk, 'Rock'
+    "magnet": "electric",         # data/mods/gen3/items.ts:204-213, onModifySpA, 'Electric'
+    "metalcoat": "steel",         # data/mods/gen3/items.ts:225-234, onModifyAtk, 'Steel'
+    "miracleseed": "grass",       # data/mods/gen3/items.ts:235-244, onModifySpA, 'Grass'
+    "mysticwater": "water",       # data/mods/gen3/items.ts:249-258, onModifySpA, 'Water'
+    "nevermeltice": "ice",        # data/mods/gen3/items.ts:259-268, onModifySpA, 'Ice'
+    "poisonbarb": "poison",       # data/mods/gen3/items.ts:291-300, onModifyAtk, 'Poison'
+    "sharpbeak": "flying",        # data/mods/gen3/items.ts:328-337, onModifyAtk, 'Flying'
+    "silverpowder": "bug",        # data/mods/gen3/items.ts:348-357, onModifyAtk, 'Bug'
+    "softsand": "ground",         # data/mods/gen3/items.ts:372-381, onModifyAtk, 'Ground'
+    "spelltag": "ghost",          # data/mods/gen3/items.ts:382-391, onModifyAtk, 'Ghost'
+    # Gen 3 batch R4: Sea Incense, data/mods/gen3/items.ts:318-327, onModifySpA, 'Water', chainModify(1.05).
+    "seaincense": "water",
+}
+# Gen 3 batch R4: chainModify(f) truncates f*4096 (sim/battle.ts:2354-2363, nextMod = trunc(numerator*4096/denominator)).
+# 1.1*4096 = 4505.6 -> 4505 (every type item above but Sea Incense); 1.05*4096 = 4300.8 -> 4300 (Sea Incense).
+TYPE_BOOST_Q12 = {"seaincense": 4300}
+TYPE_BOOST_DEFAULT_Q12 = 4505
+# Gen 3 batch R4: pinch berries, the stage each one's onEat raises by 1 (stage order atk def spa spd spe acc eva).
+# Liechi/Petaya/Salac as before; Apicot data/mods/gen3/items.ts:13-23 (residual 10/4, hp <= maxhp/4) with the base
+# onEat this.boost({spd: 1}) at data/items.ts:276-278; Ganlon data/mods/gen3/items.ts:102-112 with the base onEat
+# this.boost({def: 1}) at data/items.ts:2412-2414.
+PINCH_STAGES = {"liechiberry": 0, "petayaberry": 2, "salacberry": 4,
+    "apicotberry": 3,
+    "ganlonberry": 1,
+}
 
 
 def from_metadata(metadata):
@@ -45,11 +83,13 @@ def from_metadata(metadata):
         flag("items",{"choiceband"}),flag("items",{"thickclub"}),flag("items",{"lightball"}),
         flag("species",{"cubone","marowak"}),flag("species",{"pikachu"}),
         flag("items",{"souldew"}),flag("species",{"latias","latios"}),
-        jnp.asarray([{"liechiberry":0,"petayaberry":2,"salacberry":4}.get(name,-1) for name in vocab["items"]]),
+        jnp.asarray([PINCH_STAGES.get(name,-1) for name in vocab["items"]]),
         jnp.asarray([name=="knockoff" for name in vocab.get("moves",["_none"])]),
         jnp.asarray([name=="stickyhold" for name in vocab.get("abilities",["_none"])]),
         jnp.asarray([name=="trick" for name in vocab.get("moves",["_none"])]),
-        flag("items",{"whiteherb"}),_type_boost(vocab))
+        flag("items",{"whiteherb"}),_type_boost(vocab),
+        _boost_q12(vocab),flag("items",{"deepseatooth"}),flag("items",{"deepseascale"}),
+        flag("species",{"clamperl"}))
 
 
 def _type_boost(vocab):
@@ -57,6 +97,12 @@ def _type_boost(vocab):
     if types is None and any(name in TYPE_BOOST_ITEMS for name in vocab["items"]):
         raise ValueError("a type item needs the type vocabulary")
     return jnp.asarray([types.index(TYPE_BOOST_ITEMS[name]) if name in TYPE_BOOST_ITEMS else 0
+        for name in vocab["items"]],jnp.int32)
+
+
+def _boost_q12(vocab):
+    """Gen 3 batch R4: the type item's Q12 factor (TYPE_BOOST_Q12, else 4505); 0 where the item is no type item."""
+    return jnp.asarray([TYPE_BOOST_Q12.get(name,TYPE_BOOST_DEFAULT_Q12) if name in TYPE_BOOST_ITEMS else 0
         for name in vocab["items"]],jnp.int32)
 
 
@@ -68,23 +114,33 @@ def attack_modifier(table,item,species,physical,*,move_type=None):
     clears both items' base onBasePower): 1.1*4096 truncates to 4505, returned as 4505/4096 (combat.attack_modifier chains
     it with the ability in Q12). move_type is the move's resolved type: Hidden Power's own (a Hidden Power Psychic takes
     Twisted Spoon; Hidden Power is never Normal), Struggle and the confusion self-hit the typeless 0. None (the confusion
-    self-hit, Pursuit's Dark intercept) is no type item."""
+    self-hit, Pursuit's Dark intercept) is no type item.
+
+    Gen 3 batch R4: every type item's factor is its own boost_q12 (4505 for the 1.1 items, Sea Incense's 1.05 is 4300,
+    TYPE_BOOST_Q12). Deep Sea Tooth (data/mods/gen4/items.ts:110-117, onModifySpA, priority 1 from data/items.ts:1379)
+    is chainModify(2) on a Clamperl's SpA, the same shape as Light Ball; it reads no move type."""
     physical = jnp.asarray(physical,jnp.bool_)
     band = physical & table.choice_band[item]
     doubled = ((physical & table.thick_club[item] & table.club_species[species])
-        | (~physical & table.light_ball[item] & table.ball_species[species]))
+        | (~physical & table.light_ball[item] & table.ball_species[species])
+        | (~physical & table.deep_sea_tooth[item] & table.sea_species[species]))
     dew = ~physical & table.soul_dew[item] & table.dew_species[species]
     num,den = jnp.where(band | dew,3,jnp.where(doubled,2,1)),jnp.where(band | dew,2,1)
     if move_type is None:
         return num,den
     boosted = (table.type_boost[item] > 0) & (jnp.asarray(move_type) == table.type_boost[item])
-    return jnp.where(boosted,4505,num),jnp.where(boosted,4096,den)
+    return jnp.where(boosted,table.boost_q12[item],num),jnp.where(boosted,4096,den)
 
 
 def defense_modifier(table,item,species,physical):
-    """Gen3 Soul Dew modifies SpD, not physical Defense or final damage."""
-    dew = ~jnp.asarray(physical,jnp.bool_) & table.soul_dew[item] & table.dew_species[species]
-    return jnp.where(dew,3,1),jnp.where(dew,2,1)
+    """Gen3 Soul Dew modifies SpD, not physical Defense or final damage.
+
+    Gen 3 batch R4: Deep Sea Scale (data/mods/gen4/items.ts:102-109, onModifySpD, priority 2 from data/items.ts:1362) is
+    chainModify(2) on a Clamperl's SpD; the one held item never stacks with Soul Dew."""
+    special = ~jnp.asarray(physical,jnp.bool_)
+    dew = special & table.soul_dew[item] & table.dew_species[species]
+    scale = special & table.deep_sea_scale[item] & table.sea_species[species]
+    return jnp.where(dew,3,jnp.where(scale,2,1)),jnp.where(dew,2,1)
 
 
 class LumResult(NamedTuple):
