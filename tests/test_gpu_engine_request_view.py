@@ -517,7 +517,7 @@ class AddendumACompatibilityProofTests(unittest.TestCase):
         for profile in tgf.PROFILE_NAMES:
             with self.subTest(profile=profile):
                 self.assertEqual(tgf.REGRESSION_PROFILES[profile].contract_identity_sha256, APRIL_PIN)
-        champ_law = replace(ActorContract.champion(), set_posterior_law=3)
+        champ_law = replace(ActorContract.champion(), self_moves=True, set_posterior_law=3)
         self.assertEqual(tgf.contract_identity_sha256(champ_law), APRIL_PIN)
 
         # Convention-only mutation rejection at independent aux_data validator (leaves untouched, aux_data flipped)
