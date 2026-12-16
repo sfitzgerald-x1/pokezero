@@ -38,7 +38,12 @@ def infatuation_refusal_proof(tree, contact_tree):
     first_update=next(n for n in step.body if isinstance(n,ast.If)and dump(n.test)==expression('_lifecycle_trace')
         and any(isinstance(x,ast.Assign)and isinstance(x.value,ast.Call)and isinstance(x.value.func,ast.Name)
                 and x.value.func.id=='_lum_update' for x in n.body))
-    statement(first_update.body,'work, _public_trace = _lum_update(work, table, live, _public_trace, _device_public=_device_public)')
+    # Commit eae8a9b08 added _source_update=_turn_start_update so both traced and untraced
+    # branches share the same source-update mask while retaining live as ordinary eligibility.
+    first_update_idx=step.body.index(first_update)
+    assert first_update_idx>0 and dump(step.body[first_update_idx-1])==dump(ast.parse('_turn_start_update = live & ~replacement').body[0])
+    statement(first_update.body,'work, _public_trace = _lum_update(work, table, live, _public_trace, _device_public=_device_public, _source_update=_turn_start_update)')
+    statement(first_update.orelse,'work = _lum_update(work, table, live, _device_public=_device_public, _source_update=_turn_start_update)')
     init_calls=[n for n in ast.walk(step)if isinstance(n,ast.Call)and isinstance(n.func,ast.Name)and n.func.id=='initialize']
     action=next(n for n in step.body if isinstance(n,ast.For)and isinstance(n.target,ast.Name)and n.target.id=='order')
     assert max(n.lineno for n in init_calls)<first_update.lineno<action.lineno
