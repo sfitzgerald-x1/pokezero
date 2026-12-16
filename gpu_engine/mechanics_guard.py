@@ -11,6 +11,11 @@ evaluation, or search program is constructed or cached:
    April-sets/December-mechanics pairing, any rewrapped ``Prepared``, any substituted or
    mutated table under a retained binding, and any un-admitted raw table pair) with
    ``EngineMechanicsMismatch``.
+3. Gen 3 batch B00: refusal of any pool (``build_admitted_prepared``) or player-built team
+   (``require_ported_team``) carrying a move, ability or item outside the fail-closed ported list
+   ``gpu_engine/ported/*.json`` (``gpu_engine.ported``) with ``UnportedMechanics``; ``ported_findings`` is the
+   non-raising form for live play. The diagnostic harnesses (``move_proof``, ``effect_probe``) build their own
+   battles and stay able to run unported moves.
 
 Dependency-free at import time (stdlib only): JAX and Torch are never imported here.
 All mechanics-revision reads delegate exclusively to the declared accessors:
@@ -59,6 +64,17 @@ class EngineMechanicsMismatch(ValueError):
     ordinary admission (including any undeclared April contract/archive)."""
 
 
+class UnportedMechanics(EngineMechanicsMismatch):
+    """Named refusal (Gen 3 batch B00) when a pool or team carries a move, ability or item that the fail-closed
+    ported list (``gpu_engine.ported``) does not admit, or that one of its conditional rules refuses. ``context`` is
+    the admitting entry point; ``findings`` holds every ``ported.Finding`` (team, slot, kind, id, rule)."""
+
+    def __init__(self, message: str, *, context: str, findings: tuple = ()):
+        super().__init__(message)
+        self.context = context
+        self.findings = tuple(findings)
+
+
 class FixtureWorldNotAdmitted(ValueError):
     """Named refusal when ``gpu_engine.table_gate_fixture.RegressionFixtureWorld`` or
     ``RegressionPrepared`` enters any GPU-engine entry point (refused by exact type
@@ -97,6 +113,8 @@ class _PreparedAdmissionRecord(NamedTuple):
     category_size: int
     engine_digest: str
     observation_digest: str
+    # Gen 3 batch B00 (appended): the ported list's PORTED_DIGEST at admission ('' = none recorded: refused).
+    ported_digest: str = ''
 
 
 _ADMISSION_LOCK = threading.RLock()
@@ -569,6 +587,90 @@ def _require_december_tables_switch_legality(observation_tables: Any, *, context
     )
 
 
+# Gen 3 batch B00: fail-closed ported list. ``gpu_engine.ported`` is stdlib-only and imported lazily, so this
+# module stays dependency-free at import time and a malformed fragment refuses admission instead of breaking imports.
+_PORTED_FINDINGS_SHOWN = 20
+
+
+def _load_ported(*, context: str):
+    """A fresh read of every ``gpu_engine/ported/*.json`` fragment (never a cached list)."""
+    try:
+        from . import ported
+        return ported, ported.load()
+    except (ValueError, OSError) as exc:
+        raise EngineMechanicsMismatch(f'{context}: the ported list cannot be admitted ({exc})') from None
+
+
+def _ported_vocabulary(metadata: Any, ported_list: Any, *, context: str):
+    vocabulary = metadata.get('vocabulary') if isinstance(metadata, (dict, MappingProxyType)) else None
+    try:
+        ported_list.check_vocabulary(vocabulary)
+    except ValueError as exc:
+        raise EngineMechanicsMismatch(f'{context}: {exc}') from None
+    return vocabulary
+
+
+def ported_digest(*, context: str) -> str:
+    """``PORTED_DIGEST`` of the fragments as they are now (recorded at admission and re-checked after it)."""
+    return _load_ported(context=context)[1].digest
+
+
+def ported_findings(member_rows: Any, metadata: Any, *, context: str) -> tuple:
+    """Non-raising check for live play against outside teams: every ``ported.Finding`` for ``member_rows``
+    (``ported.Member`` rows of vocabulary indices into ``metadata['vocabulary']``). A malformed list or vocabulary
+    still raises ``EngineMechanicsMismatch`` (nothing can be judged against it)."""
+    refuse_regression_fixture_world(metadata, context=context)
+    ported, ported_list = _load_ported(context=context)
+    vocabulary = _ported_vocabulary(metadata, ported_list, context=context)
+    try:
+        return ported.unported(member_rows, vocabulary, ported=ported_list)
+    except ValueError as exc:
+        raise EngineMechanicsMismatch(f'{context}: {exc}') from None
+
+
+def _raise_unported(findings: tuple, *, context: str) -> None:
+    if not findings:
+        return
+    shown = '; '.join(f'team {f.team} slot {f.slot} {f.kind} {f.id!r} ({f.rule})'
+                      for f in findings[:_PORTED_FINDINGS_SHOWN])
+    more = len(findings) - _PORTED_FINDINGS_SHOWN
+    raise UnportedMechanics(
+        f'{context}: {len(findings)} unported Gen 3 mechanics finding(s): {shown}'
+        + (f'; and {more} more' if more > 0 else ''), context=context, findings=findings)
+
+
+def require_ported_team(member_rows: Any, metadata: Any, *, context: str) -> str:
+    """Refuse (``UnportedMechanics``) any player-built team whose members the ported list does not admit.
+    Every future team constructor calls this before building battles. Returns the list's ``PORTED_DIGEST``."""
+    refuse_regression_fixture_world(metadata, context=context)
+    ported, ported_list = _load_ported(context=context)
+    vocabulary = _ported_vocabulary(metadata, ported_list, context=context)
+    try:
+        findings = ported.unported(member_rows, vocabulary, ported=ported_list)
+    except ValueError as exc:
+        raise EngineMechanicsMismatch(f'{context}: {exc}') from None
+    _raise_unported(findings, context=context)
+    return ported_list.digest
+
+
+def require_ported_pool(pool: Any, metadata: Any, *, context: str) -> str:
+    """Refuse (``UnportedMechanics``) a team pool (``source_provenance.ConstructorPool`` or a mapping of its arrays)
+    carrying an unported id, reading the arrays ``transition.state_from_pool`` loads: ``species``, ``types``,
+    ``moves``, ``item`` and ``ability``. Returns the list's ``PORTED_DIGEST``."""
+    refuse_regression_fixture_world(pool, metadata, context=context)
+    arrays = getattr(pool, 'arrays', pool)
+    if not isinstance(arrays, (dict, MappingProxyType)):
+        raise EngineMechanicsMismatch(f'{context}: pool arrays mapping required for the ported-list check')
+    ported, ported_list = _load_ported(context=context)
+    vocabulary = _ported_vocabulary(metadata, ported_list, context=context)
+    try:
+        findings = ported.unported(ported.members_from_arrays(arrays), vocabulary, ported=ported_list)
+    except ValueError as exc:
+        raise EngineMechanicsMismatch(f'{context}: {exc}') from None
+    _raise_unported(findings, context=context)
+    return ported_list.digest
+
+
 def compile_admitted_tables(metadata: Any, catalog: Any, *, context: str, source: Any = None,
                             declared: Any = None):
     """Sole authorized builder of ordinary operational ``(engine_tables, observation_tables)``.
@@ -661,6 +763,13 @@ def build_admitted_prepared(catalog: Any, source: Any, pool: Any, *, source_comm
     metadata = pool.metadata()
     if getattr(getattr(catalog, 'source', None), 'source_hash', None) != getattr(getattr(source, 'metadata', None), 'source_hash', None):
         raise ValueError('same original public source required')
+    # Gen 3 batch B00: refuse a pool carrying an unported move, ability or item before compiling any table.
+    # source_provenance._pool (above) admits only a ConstructorPool (VERIFIED_CONSTRUCTOR_POOL_REQUIRED), so every
+    # real pool takes the first branch; the second is reachable only where a test replaces _pool with a stub.
+    if isinstance(pool, source_provenance.ConstructorPool):
+        admitted_ported_digest = require_ported_pool(pool, metadata, context=context)
+    else:
+        admitted_ported_digest = ported_digest(context=context)
     engine_tables, observation_tables = compile_admitted_tables(
         metadata, catalog, source=source, declared=mechanics_revision, context=context)
     rev = require_pool_engine_mechanics(metadata, context=context, declared=mechanics_revision)
@@ -698,6 +807,7 @@ def build_admitted_prepared(catalog: Any, source: Any, pool: Any, *, source_comm
         category_size=cat_size,
         engine_digest=engine_digest,
         observation_digest=obs_digest,
+        ported_digest=admitted_ported_digest,
     )
     key = id(prepared)
 
@@ -799,6 +909,10 @@ def require_admitted_prepared(prepared: Any, *, context: str) -> str:
     if pair is None or pair.set_source != record.set_source:
         raise EngineMechanicsMismatch(
             f'{context}: Prepared table pair is not ordinarily admitted for {expected}')
+    # Gen 3 batch B00: the ported list must be the one the pool was admitted under.
+    if not _hex(record.ported_digest, 64) or record.ported_digest != ported_digest(context=context):
+        raise EngineMechanicsMismatch(
+            f'{context}: Prepared was admitted under a different ported list (gpu_engine/ported changed)')
     return expected
 
 
