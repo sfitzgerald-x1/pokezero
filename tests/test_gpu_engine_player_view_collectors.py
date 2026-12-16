@@ -276,11 +276,11 @@ class PlayerViewCollectorsTests(unittest.TestCase):
             sw_legal = x[:, 2]
             n = len(x)
             # Seat 0: at turn 0 with switch legal, pick switch 4 decisively; when switch illegal, pick move 1.
-            s0 = j.where((turn == 0) & (sw_legal > 0.5),
+            s0 = j.where(((turn == 0) & (sw_legal > 0.5))[:, None],
                          j.broadcast_to(j.array([-20., -20., -20., -20., 20., -20., -20., -20., -20.]), (n, 9)),
                          j.broadcast_to(j.array([-20., 20., -20., -20., -20., -20., -20., -20., -20.]), (n, 9)))
-            # Seat 1: uniform across moves 0..3 and switch 4..8 at turn 0 (stochastic; different frames draw different actions!)
-            s1 = j.where(turn == 0,
+            # Seat 1: uniform across moves 0..3 at turn 0 (stochastic; different frames draw different actions!)
+            s1 = j.where((turn == 0)[:, None],
                          j.broadcast_to(j.array([0., 0., 0., 0., -20., -20., -20., -20., -20.]), (n, 9)),
                          j.broadcast_to(j.array([20., -20., -20., -20., -20., -20., -20., -20., -20.]), (n, 9)))
             logits = j.where((side < 0.5)[:, None], s0, s1)
@@ -383,7 +383,7 @@ class PlayerViewCollectorsTests(unittest.TestCase):
             turn, sw_legal = x[:, 0], x[:, 2]
             n = len(x)
             logits = j.where(
-                (turn == 0) & (sw_legal > 0.5),
+                ((turn == 0) & (sw_legal > 0.5))[:, None],
                 j.broadcast_to(j.array([-20., -20., -20., -20., 20., -20., -20., -20., -20.]), (n, 9)),
                 j.broadcast_to(j.array([20., -20., -20., -20., -20., -20., -20., -20., -20.]), (n, 9)),
             )
@@ -468,13 +468,13 @@ class PlayerViewCollectorsTests(unittest.TestCase):
             g1_t1 = (limit == 3) & (turn == 1)
             # Seat 0 switches when sw_legal=1, else moves 0.
             s0 = j.where(
-                g1_t1 & (sw_legal > 0.5),
+                (g1_t1 & (sw_legal > 0.5))[:, None],
                 j.broadcast_to(j.array([-20., -20., -20., -20., 20., -20., -20., -20., -20.]), (n, 9)),
                 j.broadcast_to(j.array([20., -20., -20., -20., -20., -20., -20., -20., -20.]), (n, 9)),
             )
             # Seat 1 switches at g1_t1 (starts voluntary switch streak!), moves 0 otherwise.
             s1 = j.where(
-                g1_t1,
+                g1_t1[:, None],
                 j.broadcast_to(j.array([-20., -20., -20., -20., 20., -20., -20., -20., -20.]), (n, 9)),
                 j.broadcast_to(j.array([20., -20., -20., -20., -20., -20., -20., -20., -20.]), (n, 9)),
             )
