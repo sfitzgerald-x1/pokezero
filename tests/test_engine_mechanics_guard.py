@@ -456,7 +456,7 @@ class GuardCoreAndRule9bTests(unittest.TestCase):
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
 class ArchiveAndPositiveAdmissionContainmentTests(unittest.TestCase):
-    """Tests archive_mechanics_revision, load_engine_v5_model, and all 7 rows of Reviewer 4237ff45's
+    """Tests archive_mechanics_revision, load_engine_v5_model, and all 7 rows of the
     containment matrix (positive ordinary admission + raw-table entries)."""
 
     def test_require_archive_engine_mechanics_and_required_case(self):
@@ -504,7 +504,7 @@ class ArchiveAndPositiveAdmissionContainmentTests(unittest.TestCase):
             self.assertEqual(m['mechanics_revision'], DEC_REV)
 
     def test_seven_row_containment_matrix(self):
-        """Reviewer 4237ff45 mandatory 7-row containment table."""
+        """Seven-row containment matrix covering positive ordinary admission and raw-table entries."""
         from gpu_engine import (
             benchmark_device_selfplay,
             constructor_worlds,
@@ -2443,7 +2443,7 @@ from typing import NamedTuple
 
 
 class LockBlockerRegressionTests(unittest.TestCase):
-    """Real-admission regressions for the five L4-prime lock fixes:
+    """Real-admission regressions for five source and binding checks:
     1. Swapped SourceTables.species_ids refused through both admitted builders.
     2. Same-value different-dtype device arrays (float32 masks and int64) refused through both builders.
     3. Cold-cache display-name variants that canonicalize identically are refused WITHOUT poisoning
