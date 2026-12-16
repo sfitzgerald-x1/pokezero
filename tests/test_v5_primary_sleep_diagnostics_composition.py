@@ -35,6 +35,30 @@ class PrimarySleepCompositionTests(unittest.TestCase):
                     # applied to the reviewed bytes; every other byte stays bound to the original.
                     expected=apply_declared(path,expected)
                     self.assertNotEqual(Path(path).read_bytes().replace(b'resolveFaints:',b'faintMessages:',1),expected)
+                if name=='benchmark_retained_games.py':
+                    # Reviewed mechanics-guard exception in prepare(), applied at byte strength to 6caf071b.
+                    for before,after in (
+                        (
+                            b'    kernel-risk tracking; it confers no global or scientific qualification.\n'
+                            b'    """\n'
+                            b'    if enable_unqualified is not True:\n',
+                            b'    kernel-risk tracking; it confers no global or scientific qualification.\n'
+                            b'    """\n'
+                            b'    from .mechanics_guard import refuse_regression_fixture_world, require_metadata_engine_mechanics\n'
+                            b'    refuse_regression_fixture_world(request_compiled, own_compiled, weights_path,\n'
+                            b"        context='benchmark_retained_games.prepare')\n"
+                            b'    if enable_unqualified is not True:\n',
+                        ),
+                        (
+                            b'    with jax.default_device(device):\n'
+                            b'        params, config, metadata = champion.load(weights_path)\n',
+                            b'    with jax.default_device(device):\n'
+                            b'        params, config, metadata = champion.load(weights_path)\n'
+                            b"    require_metadata_engine_mechanics(metadata, context='benchmark_retained_games.prepare')\n",
+                        ),
+                    ):
+                        self.assertEqual(expected.count(before),1)
+                        expected=expected.replace(before,after,1)
                 self.assertEqual(Path(path).read_bytes(),expected)
 
     def test_two_literal_outcome_slots_stack_and_take_as_rows_at_b8(self):
