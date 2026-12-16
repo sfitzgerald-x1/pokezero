@@ -4,13 +4,17 @@ The engine kernel keeps execution legality (``transition.action_mask``) as its v
 Wrappers for declared December contracts show the model the simulator's request mask until a
 hidden-trap switch attempt is refused, then show execution legality for that seat's retry tick.
 No table constructor, no source selection, and no admission flag lives here.
+
+Module import is pure stdlib (no JAX or engine transition import until ``request_mask`` or
+``shown_mask`` is called), so metadata/table-admission helpers stay import-light.
 """
 from __future__ import annotations
 
-import jax
-import jax.numpy as jnp
+from typing import TYPE_CHECKING
 
-from . import state as state_module, transition
+if TYPE_CHECKING:
+    import jax
+    from . import state as state_module, transition
 
 EXECUTION = 'execution'
 REQUEST = 'request'
@@ -40,7 +44,10 @@ def request_mask(state: state_module.BattleState, table: transition.MoveTable) -
     stay legal in ``request_mask`` until a switch attempt is refused. Forced replacements, fainted
     actives, and ``table.combat is None`` match ``transition.action_mask`` identically.
     """
-    base = state_module.legal_actions(state)
+    import jax.numpy as jnp
+    from . import state as state_mod
+
+    base = state_mod.legal_actions(state)
     if table.combat is None:
         return base
     rows = jnp.arange(state.hp.shape[0])[:, None]
@@ -48,7 +55,7 @@ def request_mask(state: state_module.BattleState, table: transition.MoveTable) -
     hp = state.hp[rows, sides, state.active]
     foe_ability = state.ability[rows, sides, state.active][:, ::-1]
     visible = table.combat.shadow_tag[foe_ability] & (hp > 0) & (hp[:, ::-1] > 0)
-    forced = state_module.forced_seats(state)
+    forced = state_mod.forced_seats(state)
     return jnp.concatenate((base[..., :4], base[..., 4:] & ~(visible & ~forced)[..., None]), axis=-1)
 
 
@@ -58,8 +65,11 @@ def shown_mask(
     switch_rejected: jax.Array,
 ) -> jax.Array:
     """Per-seat shown mask: execution mask after a hidden-trap refusal this turn, else request mask."""
+    import jax.numpy as jnp
+    from . import transition as transition_mod
+
     flag = jnp.asarray(switch_rejected, dtype=bool)
-    return jnp.where(flag[..., None], transition.action_mask(state, table), request_mask(state, table))
+    return jnp.where(flag[..., None], transition_mod.action_mask(state, table), request_mask(state, table))
 
 
 def require_execution_view(observation_tables: object, *, context: str = 'request_view') -> str:

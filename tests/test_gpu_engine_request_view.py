@@ -1,7 +1,8 @@
 """Unit tests for player-view switch legality, ActorContract binding, Guard admission, and table-cache separation."""
 from __future__ import annotations
 
-import importlib.util
+import subprocess
+import sys
 import unittest
 from dataclasses import replace
 from types import SimpleNamespace as NS
@@ -10,7 +11,7 @@ from unittest import mock
 
 import numpy as np
 
-from gpu_engine import mechanics_guard as mg, request_view as rv
+from gpu_engine import request_view as rv
 from gpu_engine.mechanics_guard import (
     EngineMechanicsMismatch,
     compile_admitted_observation_tables,
@@ -19,9 +20,8 @@ from gpu_engine.mechanics_guard import (
 )
 from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 from pokezero import mechanics_revision as mr, set_source as ss
-from pokezero.live_protocol_actor import ActorContract
+from pokezero.live_protocol_actor import ActorContract, CHAMPION_SHOWDOWN_REVISION
 
-HAS_JAX = importlib.util.find_spec('jax') is not None
 DEC_SOURCE = 'sets-24c80eef'
 DEC_REV = ENGINE_MECHANICS_REVISION
 APRIL_NAMESPACE = '7fa8eb235ed3a44363a40e7765af9505f4a0fadb71ca420c71f17767d61f42b4'
@@ -49,12 +49,42 @@ def _dec_meta(seed: int = 1001) -> dict:
 
 
 class ActorContractSwitchLegalityTests(unittest.TestCase):
+    def test_request_view_module_import_is_pure_stdlib_without_jax_or_transition(self):
+        proc = subprocess.run(
+            [
+                sys.executable,
+                '-c',
+                (
+                    "import sys; import gpu_engine.request_view as rv; "
+                    "assert 'jax' not in sys.modules, 'jax imported'; "
+                    "assert 'gpu_engine.transition' not in sys.modules, 'transition imported'; "
+                    "assert rv.check_switch_legality('request') == 'request'"
+                ),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=f'stdout={proc.stdout!r}\nstderr={proc.stderr!r}')
+
     def test_april_champion_namespace_and_masks_are_unchanged(self):
         champ = ActorContract.champion()
         self.assertEqual(champ.switch_legality, 'execution')
         self.assertNotIn('switch_legality', champ.identity())
         self.assertNotIn('switch_legality', champ.encoder_masks())
         self.assertEqual(champ.namespace, APRIL_NAMESPACE)
+
+    def test_declared_set_source_on_april_mechanics_keeps_execution_and_champion_revision_cannot_be_declared(self):
+        # Legitimate declared-set-source contract on April mechanics (mechanics_revision=None) keeps 'execution'.
+        april_sets = ActorContract.for_set_source(DEC_SOURCE)
+        self.assertIsNone(april_sets.mechanics_revision)
+        self.assertEqual(april_sets.showdown_revision, CHAMPION_SHOWDOWN_REVISION)
+        self.assertEqual(april_sets.switch_legality, 'execution')
+        self.assertNotIn('switch_legality', april_sets.identity())
+        self.assertNotIn('switch_legality', april_sets.encoder_masks())
+        # Declaring CHAMPION_SHOWDOWN_REVISION explicitly is refused by mechanics_revision.check by design.
+        with self.assertRaisesRegex(mr.MechanicsRevisionError, "the champion's mechanics revision is never declared"):
+            ActorContract.for_set_source(DEC_SOURCE, CHAMPION_SHOWDOWN_REVISION)
 
     def test_december_contract_binds_request_legality_in_identity_namespace_and_masks(self):
         dec = ActorContract.for_set_source(DEC_SOURCE, DEC_REV)
@@ -91,11 +121,12 @@ class ActorContractSwitchLegalityTests(unittest.TestCase):
                     rv.require_execution_view(_Obs(1, _Features(bad)), context='unit')
 
 
-@unittest.skipUnless(HAS_JAX, 'requires JAX')
-class RequestAndShownMaskTests(unittest.TestCase):
-    def _fixture(self):
+class RealBattleStateRequestAndShownMaskTests(unittest.TestCase):
+    """Real BattleState fixtures exercised through real state.legal_actions and real transition.action_mask."""
+
+    def _real_state_and_table(self):
         import jax.numpy as jnp
-        from gpu_engine import state as state_module
+        from gpu_engine.state import ROOTED, empty_state
 
         # Ability IDs: 0=none, 1=shadow_tag, 2=arena_trap, 3=magnet_pull, 4=levitate
         # Types: 0=normal, 1=flying, 2=steel
@@ -109,70 +140,159 @@ class RequestAndShownMaskTests(unittest.TestCase):
         )
         table = NS(combat=combat)
 
-        # Batch of 4 battles:
-        #   row 0: p0 (normal, grounded) faces p1 with Shadow Tag -> visible trap (switches masked in request_mask)
-        #   row 1: p0 (normal, grounded) faces p1 with Arena Trap -> hidden trap (switches STAY legal in request_mask, masked in action_mask)
-        #   row 2: p0 (steel) faces p1 with Magnet Pull -> hidden trap (switches STAY legal in request_mask, masked in action_mask)
-        #   row 3: p0 faces p1 with Shadow Tag, but p0 is forced to replace (hp==0) -> switches legal in both
-        hp = np.full((4, 2, 6), 100, dtype=np.int32)
-        hp[3, 0, 0] = 0
-        ability = np.zeros((4, 2, 6), dtype=np.int32)
-        ability[0, 1, 0] = 1  # Shadow Tag on p1
-        ability[1, 1, 0] = 2  # Arena Trap on p1
-        ability[2, 1, 0] = 3  # Magnet Pull on p1
-        ability[3, 1, 0] = 1  # Shadow Tag on p1, forced switch for p0
-        types = np.zeros((4, 2, 6, 2), dtype=np.int32)
-        types[2, 0, 0, 0] = 2  # Steel on p0 row 2
+        # 14 real BattleState rows covering every non-hidden trap/lock and both hidden traps:
+        #   0: Mean Look / linked trap source (p0 trapped by p1 active 0)
+        #   1: Ingrain (p0 ROOTED volatile)
+        #   2: Partial trap Wrap/Bind (p0 partial_trap_counter=3, source=0)
+        #   3: Charge lock (p0 charge_move=1)
+        #   4: Recharge lock (p0 recharge_counter=1)
+        #   5: Fainted opposing active (p1 hp=0 even with Arena Trap)
+        #   6: Forced replacement (p0 hp=0, forced_switch=True vs Shadow Tag / Arena Trap)
+        #   7: Shadow Tag vs Shadow Tag (both seats visibly trapped)
+        #   8: Flying vs Arena Trap (immune to Arena Trap)
+        #   9: Levitate vs Arena Trap (immune to Arena Trap)
+        #  10: Non-Steel vs Magnet Pull (immune to Magnet Pull)
+        #  11: HIDDEN TRAP: Grounded non-Levitate vs Arena Trap (switches legal in request_mask, masked in action_mask)
+        #  12: HIDDEN TRAP: Steel vs Magnet Pull (switches legal in request_mask, masked in action_mask)
+        #  13: Ordinary untrapped battle
+        base = empty_state(14, seed=29)
+        hp = np.full((14, 2, 6), 100, dtype=np.int32)
+        pp = np.full((14, 2, 6, 4), 10, dtype=np.int32)
+        moves = np.full((14, 2, 6, 4), 1, dtype=np.int32)
+        done = np.zeros((14,), dtype=bool)
+        ability = np.zeros((14, 2, 6), dtype=np.int32)
+        types = np.zeros((14, 2, 6, 2), dtype=np.int32)
+        volatile = np.zeros((14, 2, 6), dtype=np.uint32)
+        trap_source = np.full((14, 2, 6), -1, dtype=np.int32)
+        partial_counter = np.zeros((14, 2, 6), dtype=np.int32)
+        partial_source = np.full((14, 2, 6), -1, dtype=np.int32)
+        charge_move = np.zeros((14, 2, 6), dtype=np.int32)
+        recharge_counter = np.zeros((14, 2, 6), dtype=np.int32)
+        forced_switch = np.zeros((14, 2), dtype=bool)
 
-        base_legal = np.ones((4, 2, 9), dtype=bool)
-        base_legal[3, 0, :4] = False  # forced switch for p0 row 3
-        forced = np.zeros((4, 2), dtype=bool)
-        forced[3, 0] = True
+        # Row 0: Mean Look / linked trap source
+        trap_source[0, 0, 0] = 0
+        # Row 1: Ingrain
+        volatile[1, 0, 0] = ROOTED
+        # Row 2: Partial trap (Wrap/Bind)
+        partial_counter[2, 0, 0] = 3
+        partial_source[2, 0, 0] = 0
+        # Row 3: Charge lock
+        charge_move[3, 0, 0] = 1
+        # Row 4: Recharge lock
+        recharge_counter[4, 0, 0] = 1
+        # Row 5: Fainted opposing active (with Arena Trap on fainted foe)
+        hp[5, 1, 0] = 0
+        ability[5, 1, 0] = 2
+        forced_switch[5, 1] = True
+        # Row 6: Forced replacement for p0 vs Shadow Tag (p1) and Arena Trap (p0)
+        hp[6, 0, 0] = 0
+        forced_switch[6, 0] = True
+        ability[6, 1, 0] = 1
+        ability[6, 0, 0] = 2
+        # Row 7: Shadow Tag vs Shadow Tag
+        ability[7, 0, 0] = 1
+        ability[7, 1, 0] = 1
+        # Row 8: Flying vs Arena Trap
+        types[8, 0, 0, 0] = 1
+        ability[8, 1, 0] = 2
+        # Row 9: Levitate vs Arena Trap
+        ability[9, 0, 0] = 4
+        ability[9, 1, 0] = 2
+        # Row 10: Non-Steel vs Magnet Pull
+        types[10, 0, 0, 0] = 0
+        ability[10, 1, 0] = 3
+        # Row 11: Grounded non-Levitate vs Arena Trap (hidden trap on seat 0)
+        ability[11, 1, 0] = 2
+        # Row 12: Steel vs Magnet Pull (hidden trap on seat 0)
+        types[12, 0, 0, 0] = 2
+        ability[12, 1, 0] = 3
 
-        st = NS(
+        st = base._replace(
             hp=jnp.asarray(hp),
+            pp=jnp.asarray(pp),
+            moves=jnp.asarray(moves),
+            done=jnp.asarray(done),
             ability=jnp.asarray(ability),
             types=jnp.asarray(types),
-            active=jnp.zeros((4, 2), dtype=jnp.int32),
+            volatile=jnp.asarray(volatile),
+            trap_source=jnp.asarray(trap_source),
+            partial_trap_counter=jnp.asarray(partial_counter),
+            partial_trap_source=jnp.asarray(partial_source),
+            charge_move=jnp.asarray(charge_move),
+            recharge_counter=jnp.asarray(recharge_counter),
+            forced_switch=jnp.asarray(forced_switch),
         )
-        return state_module, st, table, jnp.asarray(base_legal), jnp.asarray(forced)
+        return st, table
 
-    def test_request_mask_hides_arena_trap_and_magnet_pull_but_keeps_shadow_tag_and_forced_switches(self):
+    def test_real_battle_state_invariants_across_all_traps_locks_and_shown_mask(self):
         import jax.numpy as jnp
-        from gpu_engine import transition
+        from gpu_engine import state as state_module, transition
 
-        state_module, st, table, base_legal, forced = self._fixture()
-        with (mock.patch.object(state_module, 'legal_actions', return_value=base_legal),
-              mock.patch.object(state_module, 'forced_seats', return_value=forced),
-              mock.patch.object(transition, 'legal_actions', return_value=base_legal),
-              mock.patch.object(transition, 'forced_seats', return_value=forced)):
-            req = np.asarray(rv.request_mask(st, table))
-            exe = np.asarray(transition.action_mask(st, table))
+        st, table = self._real_state_and_table()
+        req = np.asarray(rv.request_mask(st, table))
+        exe = np.asarray(transition.action_mask(st, table))
+        base = np.asarray(state_module.legal_actions(st))
 
-            # Row 0 (Shadow Tag): switches masked in BOTH request_mask and action_mask
-            self.assertFalse(req[0, 0, 4:].any())
-            self.assertFalse(exe[0, 0, 4:].any())
-            # Row 1 (Arena Trap): switches LEGAL in request_mask, MASKED in action_mask
-            self.assertTrue(req[1, 0, 4:].all())
-            self.assertFalse(exe[1, 0, 4:].any())
-            # Row 2 (Magnet Pull vs Steel): switches LEGAL in request_mask, MASKED in action_mask
-            self.assertTrue(req[2, 0, 4:].all())
-            self.assertFalse(exe[2, 0, 4:].any())
-            # Row 3 (Forced switch vs Shadow Tag): switches LEGAL in BOTH
-            self.assertTrue(req[3, 0, 4:].all())
-            self.assertTrue(exe[3, 0, 4:].all())
-            # table.combat is None -> returns base legal_actions identically
-            np.testing.assert_array_equal(np.asarray(rv.request_mask(st, NS(combat=None))), np.asarray(base_legal))
+        # 1. Global superset invariant: request_mask >= action_mask everywhere
+        self.assertFalse(bool((exe & ~req).any()), 'request_mask must be a superset of action_mask everywhere')
 
-            # shown_mask switches per-seat to action_mask ONLY when switch_rejected is True
-            rejected = jnp.array([[False, False], [True, False], [False, True], [False, False]], dtype=bool)
-            shown = np.asarray(rv.shown_mask(st, table, rejected))
-            np.testing.assert_array_equal(shown[1, 0], exe[1, 0])  # rejected seat gets execution mask
-            np.testing.assert_array_equal(shown[1, 1], req[1, 1])  # unrejected opponent seat stays on request mask
-            np.testing.assert_array_equal(shown[2, 0], req[2, 0])  # unrejected magnet-pull seat stays on request mask
+        # 2. Wherever request_mask and action_mask differ, ONLY on switch lanes (4..8)
+        np.testing.assert_array_equal(req[..., :4], exe[..., :4])
+
+        # 3. Exact equality on every non-hidden-trap scenario (rows 0..10, 13) and on every seat 1
+        for row, label in (
+            (0, 'mean_look_linked_trap'),
+            (1, 'ingrain_rooted'),
+            (2, 'partial_trap_wrap'),
+            (3, 'charge_lock'),
+            (4, 'recharge_lock'),
+            (5, 'fainted_opposing_active'),
+            (6, 'forced_replacement'),
+            (7, 'shadow_tag_vs_shadow_tag'),
+            (8, 'flying_vs_arena_trap'),
+            (9, 'levitate_vs_arena_trap'),
+            (10, 'non_steel_vs_magnet_pull'),
+            (13, 'ordinary_untrapped'),
+        ):
+            with self.subTest(row=row, scenario=label):
+                np.testing.assert_array_equal(req[row], exe[row])
+        # Seat 1 never faces a living Arena Trap / Magnet Pull in any row -> exact equality across all 14 rows
+        np.testing.assert_array_equal(req[:, 1], exe[:, 1])
+
+        # Verify the traps/locks actually masked switches in rows 0..4 and 7 (non-vacuous checks)
+        for row in (0, 1, 2, 3, 4, 7):
+            self.assertFalse(req[row, 0, 4:].any(), msg=f'row {row} must mask switches')
+            self.assertFalse(exe[row, 0, 4:].any(), msg=f'row {row} must mask switches')
+        self.assertFalse(req[7, 1, 4:].any())  # Shadow Tag vs Shadow Tag traps seat 1 too
+        # Forced switch row 6 permits switches in both masks
+        self.assertTrue(req[6, 0, 4:].all())
+        self.assertTrue(exe[6, 0, 4:].all())
+        # Immune rows 8..10 permit switches in both masks
+        for row in (8, 9, 10):
+            self.assertTrue(req[row, 0, 4:].all())
+            self.assertTrue(exe[row, 0, 4:].all())
+
+        # 4. Hidden traps (rows 11 Arena Trap, 12 Magnet Pull): switches LEGAL in request_mask, MASKED in action_mask
+        for row, label in ((11, 'arena_trap_hidden'), (12, 'magnet_pull_hidden')):
+            with self.subTest(row=row, scenario=label):
+                self.assertTrue(req[row, 0, 4:].all())
+                self.assertFalse(exe[row, 0, 4:].any())
+
+        # 5. table.combat is None returns state.legal_actions identically
+        np.testing.assert_array_equal(np.asarray(rv.request_mask(st, NS(combat=None))), base)
+
+        # 6. shown_mask selects action_mask per-seat iff switch_rejected is True, else request_mask
+        rejected = np.zeros((14, 2), dtype=bool)
+        rejected[11, 0] = True
+        rejected[12, 1] = True
+        shown = np.asarray(rv.shown_mask(st, table, jnp.asarray(rejected)))
+        np.testing.assert_array_equal(shown[11, 0], exe[11, 0])  # rejected Arena Trap seat -> execution mask
+        np.testing.assert_array_equal(shown[11, 1], req[11, 1])  # unrejected opponent seat -> request mask
+        np.testing.assert_array_equal(shown[12, 0], req[12, 0])  # unrejected Magnet Pull seat -> request mask
+        np.testing.assert_array_equal(shown[12, 1], exe[12, 1])  # rejected seat 1 -> execution mask
 
 
-@unittest.skipUnless(HAS_JAX, 'requires JAX')
 class GuardAdmissionSwitchLegalityTests(unittest.TestCase):
     def _dec_source(self):
         from test_engine_mechanics_guard import _real_december_sources
@@ -228,7 +348,7 @@ class GuardAdmissionSwitchLegalityTests(unittest.TestCase):
                 with self.assertRaisesRegex(EngineMechanicsMismatch, r'^pt3-req: observation_tables\.features ' + pattern):
                     require_admitted_tables(admitted_eng, bad_obs, context='pt3-req')
 
-        # Also test completely absent masks / features attributes (missing case)
+        # Completely absent masks / features attributes (missing case)
         with self.assertRaisesRegex(EngineMechanicsMismatch, r'^pt1-absent: catalog\.masks is missing switch_legality'):
             compile_admitted_tables(meta, NS(source=compiled_src), declared=DEC_REV, context='pt1-absent')
         with self.assertRaisesRegex(EngineMechanicsMismatch, r'^pt2-absent: catalog\.masks is missing switch_legality'):
@@ -254,14 +374,11 @@ class GuardAdmissionSwitchLegalityTests(unittest.TestCase):
 
         cache = runner._TableCache()
         with mock.patch.object(runner, '_compile_declared_tables', side_effect=fake_compile):
-            # Shared case: identical world + contract reuses cached tables
             t1 = cache.tables(world, dec_req)
             t1_again = cache.tables(world, dec_req)
             self.assertEqual(t1, t1_again)
-            # Distinct convention on the exact same world: NEVER shares cache entry with request contract
             t_exec = cache.tables(world, april_exec)
             self.assertNotEqual(t1, t_exec)
-            # Distinct fold/mask on the same world also separates cleanly
             t_self = cache.tables(world, dec_req_self)
             self.assertNotEqual(t1, t_self)
             self.assertNotEqual(t_exec, t_self)
@@ -277,7 +394,6 @@ class GuardAdmissionSwitchLegalityTests(unittest.TestCase):
         prog = table_gate._TablesProgram(lambda x, *, tables: x)
         k_exec, _, dyn_exec, stat_exec, arr_exec = prog._split((arr,), t_exec)
         k_req, _, dyn_req, stat_req, arr_req = prog._split((arr,), t_req)
-        # Same number of traced array leaves (switch_legality adds 0 traced arrays), distinct static cache keys
         self.assertEqual(len(arr_exec), len(arr_req))
         self.assertEqual(dyn_exec, dyn_req)
         self.assertIn('execution', stat_exec)
