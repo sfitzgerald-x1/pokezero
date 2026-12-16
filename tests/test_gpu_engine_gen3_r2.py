@@ -170,8 +170,13 @@ class LiteralRowTests(unittest.TestCase):
         self.assertEqual(a('target_boosts')[MOVES.index('charm')].tolist(), [-2, 0, 0, 0, 0, 0, 0])
         self.assertEqual(int(a('status')[MOVES.index('sing')]), SLP)
         self.assertEqual(int(a('status')[MOVES.index('toxic')]), TOX)
-        # Not in this batch (plan: Glare is W01; Defense Curl M03; Minimize M09a): their rows stay empty.
-        for move in ('glare', 'defensecurl', 'minimize'):
+        # Glare (batch W01): status 'par' (data/moves.ts:6694), target normal (:6695), no boosts (data/moves.ts:6685-6699;
+        # the Gen 3 view adds only ignoreImmunity false, data/mods/gen3/moves.ts:335-338, and accuracy 75,
+        # data/mods/gen4/moves.ts:593-596).
+        self.assertEqual(int(a('status')[MOVES.index('glare')]), PAR)
+        self.assertFalse(a('self_boosts')[MOVES.index('glare')].any())
+        # Not in this batch (plan: Defense Curl M03; Minimize M09a): their rows stay empty.
+        for move in ('defensecurl', 'minimize'):
             i = MOVES.index(move)
             self.assertEqual(int(a('status')[i]), NONE, move)
             self.assertFalse(a('self_boosts')[i].any(), move)
