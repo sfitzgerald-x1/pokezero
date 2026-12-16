@@ -70,8 +70,12 @@ function runUnderCommand(battleId, phase, fn) {
   }
 }
 
-function attachInstanceObservers(battle) {
-  for (const name of ['runEvent', 'speedSort']) {
+function attachInstanceObservers(battle, {wrapSpeedSort = true} = {}) {
+  // Note: pre-existing chance_hooks.cjs:440 inspects immediate caller() for December's
+  // BattleActions.runSwitch; wrapSpeedSort=false isolates F3's initial runSwitch while
+  // F1 and Wish prove live WitnessCore wrapping of Battle.speedSort on 24c80eef too.
+  const battleMethods = wrapSpeedSort ? ['runEvent', 'speedSort'] : ['runEvent'];
+  for (const name of battleMethods) {
     const d = Object.getOwnPropertyDescriptor(Battle.prototype, name);
     Object.defineProperty(battle, name, {value: d.value, writable: true, configurable: true});
     core.installMethod(battle, name, {operation: 'Battle.' + name});
@@ -119,7 +123,7 @@ const outAudits = {};
 // 2. F3 Initial AND turn-phase Magnet Pull ties under live WitnessCore observers
 {
   const battle = new Battle({formatid: 'gen3customgame', seed: [1, 2, 3, 4]});
-  attachInstanceObservers(battle);
+  attachInstanceObservers(battle, {wrapSpeedSort: false});
   const mk = () => [
     {species: 'Nosepass', gender: 'M', level: 80, nature: 'Hardy', ability: 'Magnet Pull', item: '', moves: ['splash']},
     {species: 'Blissey', gender: 'F', level: 80, nature: 'Hardy', ability: 'Natural Cure', item: '', moves: ['splash']},
