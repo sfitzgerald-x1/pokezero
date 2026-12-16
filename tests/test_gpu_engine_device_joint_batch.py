@@ -148,13 +148,20 @@ class JointBatchTests(unittest.TestCase):
         self.assertEqual(result.actual_teacher_calls['batch_invocations'], 2)
         self.assertTrue(all('geometry' in x['reason'] for x in result.world_reports))
 
-    def test_factory_batching_requires_a_literal_bool_and_stays_default_off(self):
-        with self.assertRaisesRegex(ValueError, 'batching bool'):
+    def test_factory_batching_requires_admitted_tables_and_refuses_request_view(self):
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+        from tests.test_engine_mechanics_guard import _make_admitted_dec_prepared
+        with self.assertRaises(EngineMechanicsMismatch):
             t.make_executor(None, None, enable_device_teacher=True, batch_joint=1)
-        serial = t.make_executor(None, NS(belief=None), enable_device_teacher=True)
-        self.assertIsNone(serial.joint)
-        batch = t.make_executor(None, NS(belief=None), enable_device_teacher=True, batch_joint=True)
-        self.assertTrue(callable(batch.joint))
+        with self.assertRaises(EngineMechanicsMismatch):
+            t.make_executor(None, NS(belief=None), enable_device_teacher=True)
+        good_prepared, _, _, _, _ = _make_admitted_dec_prepared(tag=411)
+        for batch_joint in (False, True):
+            with self.subTest(batch_joint=batch_joint):
+                with self.assertRaisesRegex(EngineMechanicsMismatch,
+                                            "device_public_teacher\\.make_executor:.*refuses player-view \\('request'\\) tables"):
+                    t.make_executor(good_prepared.engine_tables, good_prepared.observation_tables,
+                                    enable_device_teacher=True, batch_joint=batch_joint)
 
 
 if __name__ == '__main__':

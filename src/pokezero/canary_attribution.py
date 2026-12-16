@@ -101,6 +101,9 @@ def make_engine_duel(prepared, config, *, max_requests=4096, chunk_steps=8, arch
     if archive_metadata is not None:
         require_metadata_engine_mechanics(archive_metadata,
             context='canary_attribution.make_engine_duel archive')
+    from gpu_engine import request_view
+    request_view.require_execution_view(prepared.observation_tables,
+        context='canary_attribution.make_engine_duel')
     import jax
     import jax.numpy as j
     from gpu_engine import champion, transition, engine_device_trackers as trackers

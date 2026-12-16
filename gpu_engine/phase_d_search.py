@@ -89,6 +89,8 @@ class Search:
         actor_contract = ActorContract.champion() if contract is None else contract
         require_contract_engine_mechanics(actor_contract, context='phase_d_search.Search')
         require_admitted_tables(engine_tables, observation_tables, context='phase_d_search.Search')
+        from . import request_view
+        request_view.require_execution_view(observation_tables, context='phase_d_search.Search')
         self.actor_contract = actor_contract
         devices=jax.devices()
         if len(devices)!=1 or devices[0].platform!='gpu':

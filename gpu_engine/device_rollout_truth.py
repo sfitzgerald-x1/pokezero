@@ -172,6 +172,9 @@ def reconstruct(prepared,pool,gender,decl,batches,positions,index,directory,bank
             raise ValueError('original actor archive self_moves differs from the device-bank declaration')
         if config is not None and config!=c:raise ValueError('original actor geometry differs')
         config=c;params.append(p)
+    from . import request_view
+    request_view.require_execution_view(prepared.observation_tables,
+        context='device_rollout_truth.reconstruct')
     executor=bank.make_executor(prepared,config)
     initialize=jax.jit(lambda s:transition.initialize_with_public(s,prepared.engine_tables,belief_tables=prepared.observation_tables.belief))
     entries=[dict(selector=p['selector'],status='MISSING',artifact=None,reason='ORIGINAL_ROOT_UNRECORDED')for p in positions]
@@ -220,6 +223,9 @@ class RawExecutor:
         from gpu_engine import champion,transition,engine_device_observation as obs,engine_device_trackers as public,benchmark_device_selfplay as sample
         params,config,meta=champion.load(archive['path'])
         require_metadata_engine_mechanics(meta, context='device_rollout_truth.RawExecutor archive')
+        from . import request_view
+        request_view.require_execution_view(prepared.observation_tables,
+            context='device_rollout_truth.RawExecutor')
         if meta['weights_archive_sha256']!=archive['sha256']or meta['checkpoint_sha256']!=rules().CHAMPION or config.tokens!=23 or config.vocabulary!=prepared.category_size:
             raise ValueError('immutable original9375 champion23 archive required')
         if meta.get('self_moves', False) is not False:

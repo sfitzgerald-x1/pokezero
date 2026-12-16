@@ -63,6 +63,9 @@ def make_collector(prepared, config, *, max_requests, chunk_steps=8, archive_met
     if archive_metadata is not None:
         require_metadata_engine_mechanics(archive_metadata,
             context='b4_device_canary_collection.make_collector archive')
+    from . import request_view
+    request_view.require_execution_view(prepared.observation_tables,
+        context='b4_device_canary_collection.make_collector')
     require(type(chunk_steps) is int and chunk_steps > 0 and type(max_requests) is int and max_requests > 0,
             'finite device chunk and request cap')
     require(config.tokens == 23 and config.numeric == 132 and config.categorical == 41,

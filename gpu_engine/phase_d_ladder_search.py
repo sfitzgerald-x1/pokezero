@@ -72,6 +72,8 @@ class Search(OriginalSearch):
             raise ValueError('declared champion rung and finite rollout cap required')
         # Original initialization loads exactly one actual9375 archive/catalog.
         super().__init__(*args,count=32,**kwargs)
+        from . import request_view
+        request_view.require_execution_view(self.observation_tables, context='phase_d_ladder_search.Search')
         self.rung=rung;self.recipe=dict(RUNGS[rung]);self.count=self.recipe['worlds']
         if constructor_worlds not in (None,16,32):raise ValueError('constructor-only16/32 budget required')
         self.constructor_only=constructor_worlds is not None

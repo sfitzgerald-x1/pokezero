@@ -67,6 +67,9 @@ class Executor:
 
 def make_executor(prepared, config):
     """Actual original BF16 public actors, engine mapping and explicit chance."""
+    from . import request_view
+    request_view.require_execution_view(prepared.observation_tables,
+        context='v5_device_evaluation_bank.make_executor')
     tables = prepared.engine_tables; observations = prepared.observation_tables
     def views(state, public):
         mask = transition.action_mask(state,tables) & sampling.request_seats(state)[...,None]
@@ -244,6 +247,9 @@ def collect(reference, prepared, pool, *, gender_policy, resume=False):
             raise ValueError('actor archive self_moves differs from the device-bank declaration')
         if config is not None and actual!=config: raise ValueError('same frozen actor geometry required')
         config = actual; parameters.append(params)
+    from . import request_view
+    request_view.require_execution_view(prepared.observation_tables,
+        context='v5_device_evaluation_bank.collect')
     parameters = tuple(jax.block_until_ready(parameters)); directory = Path(plan['output_directory'])
     namespace = dict(source_commit=plan['source_commit'],source_sha256=prepared.source_sha256,pool_sha256=prepared.pool_sha256,
         category_vocabulary_sha256=prepared.category_sha256,label_vocabulary_sha256=labels.sha256,

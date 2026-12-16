@@ -109,9 +109,11 @@ def make_step(engine_tables, observation_tables, model_config, *, sampling_seed,
     `forwards` = (A's, B's) forward(params, inputs) -> v5_model.Output; default the v5 head in bf16 (the collector's).
     """
     from gpu_engine.mechanics_guard import refuse_regression_fixture_world, require_admitted_tables
+    from gpu_engine import request_view
     refuse_regression_fixture_world(engine_tables, observation_tables, model_config,
         context='v2_search_head_to_head.make_step')
     require_admitted_tables(engine_tables, observation_tables, context='v2_search_head_to_head.make_step')
+    request_view.require_execution_view(observation_tables, context='v2_search_head_to_head.make_step')
     import jax
     import jax.numpy as j
     from gpu_engine import transition, engine_device_trackers as trackers, engine_device_observation as encoder, v5_model

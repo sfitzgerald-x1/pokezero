@@ -640,16 +640,21 @@ class ArchiveAndPositiveAdmissionContainmentTests(unittest.TestCase):
                                   source=good_source, metadata=good_meta, engine_tables=reg_eng,
                                   observation_tables=reg_obs, contract=_dec_contract())
 
-        # Positive control on raw-table entries: admitted December tables pass the admission check cleanly!
-        ex = device_public_teacher.make_executor(good_prepared.engine_tables, good_prepared.observation_tables,
-                                                 enable_device_teacher=True)
-        self.assertIsNotNone(ex)
-        step_fn = v2_search_head_to_head.make_step(good_prepared.engine_tables, good_prepared.observation_tables,
-                                                   model, sampling_seed=1, max_requests=10)
-        self.assertEqual(len(step_fn), 2)
-        drv = benchmark_device_selfplay.make_driver(model, good_prepared.engine_tables,
-                                                    good_prepared.observation_tables, sampling_seed=1)
-        self.assertTrue(callable(drv))
+        # Raw-table entries: admitted December ('request') tables pass require_admitted_tables;
+        # unmigrated execution-view factories refuse by name at require_execution_view, while
+        # the three migrated request-view factories succeed cleanly.
+        with self.assertRaisesRegex(EngineMechanicsMismatch,
+                                    "device_public_teacher\\.make_executor:.*refuses player-view \\('request'\\) tables"):
+            device_public_teacher.make_executor(good_prepared.engine_tables, good_prepared.observation_tables,
+                                                enable_device_teacher=True)
+        with self.assertRaisesRegex(EngineMechanicsMismatch,
+                                    "v2_search_head_to_head\\.make_step:.*refuses player-view \\('request'\\) tables"):
+            v2_search_head_to_head.make_step(good_prepared.engine_tables, good_prepared.observation_tables,
+                                             model, sampling_seed=1, max_requests=10)
+        with self.assertRaisesRegex(EngineMechanicsMismatch,
+                                    "benchmark_device_selfplay\\.make_driver:.*refuses player-view \\('request'\\) tables"):
+            benchmark_device_selfplay.make_driver(model, good_prepared.engine_tables,
+                                                  good_prepared.observation_tables, sampling_seed=1)
         col_fn = v5_device_rollout.make_collector(good_prepared.engine_tables, good_prepared.observation_tables,
                                                   model, labels, bindings, sampling_seed=1)
         self.assertTrue(callable(col_fn))
@@ -2356,17 +2361,19 @@ class DeclaredArchiveReadersRealArchiveTests(unittest.TestCase):
 
             with (mock.patch.object(v5_device_evaluation_bank.schema, 'declaration', return_value=(bank_decl_ok, (), (), labels)),
                   mock.patch.object(source_provenance, '_pool', return_value={'pool_sha256': bprep.pool_sha256}),
-                  mock.patch.object(v5_device_evaluation_bank, '_publish', side_effect=_LoadedStop('loaded-ok'))):
-                with self.assertRaises(_LoadedStop):
+                  mock.patch.object(v5_device_evaluation_bank, '_publish', side_effect=AssertionError('must refuse before publishing journal'))):
+                with self.assertRaisesRegex(EngineMechanicsMismatch,
+                                            "v5_device_evaluation_bank\\.collect:.*refuses player-view \\('request'\\) tables"):
                     v5_device_evaluation_bank.collect('ref', bprep, bpool, gender_policy=None)
             with (mock.patch.object(v5_device_evaluation_bank.schema, 'declaration', return_value=(bank_decl, (), (), labels)),
                   mock.patch.object(source_provenance, '_pool', return_value={'pool_sha256': bprep.pool_sha256})):
                 with self.assertRaisesRegex(ValueError, 'set_posterior_law'):
                     v5_device_evaluation_bank.collect('ref', bprep, bpool, gender_policy=None)
 
-            with (mock.patch.object(v5_device_evaluation_bank, 'make_executor', side_effect=_LoadedStop('loaded-ok')),
+            with (mock.patch.object(v5_device_evaluation_bank, 'make_executor', side_effect=AssertionError('must refuse before building executor')),
                   mock.patch.object(device_rollout_truth, 'label_vocabulary_sha256', return_value=labels.sha256)):
-                with self.assertRaises(_LoadedStop):
+                with self.assertRaisesRegex(EngineMechanicsMismatch,
+                                            "device_rollout_truth\\.reconstruct:.*refuses player-view \\('request'\\) tables"):
                     device_rollout_truth.reconstruct(
                         bprep, bpool, None, bank_decl_ok, (), (), {}, root, v5_device_evaluation_bank, None, None)
             with mock.patch.object(device_rollout_truth, 'label_vocabulary_sha256', return_value=labels.sha256):

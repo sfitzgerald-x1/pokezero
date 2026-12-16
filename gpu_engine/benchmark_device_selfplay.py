@@ -153,6 +153,9 @@ def make_driver(config, engine_tables, observation_tables, *,
         context='benchmark_device_selfplay.make_driver')
     require_admitted_tables(engine_tables, observation_tables,
         context='benchmark_device_selfplay.make_driver')
+    from . import request_view
+    request_view.require_execution_view(observation_tables,
+        context='benchmark_device_selfplay.make_driver')
     if type(donate_carry) is not bool:
         raise ValueError('literal carry donation opt-in required')
     from . import engine_device_observation as encoder

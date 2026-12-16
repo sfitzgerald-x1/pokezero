@@ -1923,7 +1923,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason="the batch factory's first call must refuse the v6 declaration before the actor runs; with the refusal accepting, execution reaches the actor's input read with the test's empty stub inputs (KeyError), the point the plain control reaches",
     ),
     evidence.Approval(
-        commitment='5d7253a389bc9724f6a953b4b431da5f787bd15b502848f2a081a8b4c6e3248d',
+        commitment='212fb618014f5a882a9774697bcab63733267a13b6afbb71ddda22006e2ef834',
         site='gpu_engine/v2_search_head_to_head.py:make_step',
         guard='',
         test='tests.test_v6_contract.JaxConsumerRefusalTests.test_search_step_factory',
@@ -2381,9 +2381,11 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
             return {'numeric_features': jnp.zeros((b, 1, 29, 132), jnp.float32)}
 
         def run(model_config):
+            from gpu_engine import request_view
             with ExitStack() as stack:
                 stack.enter_context(jax.disable_jit())
                 for mod, name, impl in (
+                        (request_view, 'require_execution_view', lambda *_, **__: 'execution'),
                         (sampling, 'request_seats', lambda _: jnp.ones((b, 2), bool)),
                         (transition, 'action_mask', lambda *_: jnp.ones((b, 2, 9), bool)),
                         (trackers, 'readout', lambda *_: None),
@@ -2393,6 +2395,9 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
                 decide, _ = h2h.make_step(eng_tables, obs_tables, model_config, sampling_seed=1, max_requests=3)
                 return decide(carry, (None, None), 0)
 
+        with self.assertRaisesRegex(mechanics_guard.EngineMechanicsMismatch,
+                                    "v2_search_head_to_head\\.make_step:.*refuses player-view \\('request'\\) tables"):
+            h2h.make_step(eng_tables, obs_tables, config(**SMALL), sampling_seed=1, max_requests=3)
         self.assertRefuses(KeyError, '', run, config(**SMALL))   # control
         self.assertRefuses(ValueError, 'explicit v5 config and float32/bfloat16 precision required', run, catalogue())
         self.assertEqual(reached, ['inputs'] * 4)

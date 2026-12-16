@@ -135,6 +135,9 @@ def plan_from_bank(*,profile,labels,category,batches,pool_sha256,selection_seed,
 
 
 def _observer(provider):
+    from . import request_view
+    request_view.require_execution_view(provider.prepared.observation_tables,
+        context='device_d_cost._observer')
     def observe(state,public):
         masks=transition.action_mask(state,provider.prepared.engine_tables)
         return tuple(encoder.encode(state,trackers.readout(public,j.asarray([owner],j.int32)),provider.prepared.observation_tables,
@@ -161,6 +164,9 @@ def run(provider,snapshot,archive_path,index,*,enable_cost=False,progress_callba
     """
     if enable_cost is not True or type(provider)is not teacher.Provider:
         raise ValueError('explicit genuine saved-bank D Provider required')
+    from . import request_view
+    request_view.require_execution_view(provider.prepared.observation_tables,
+        context='device_d_cost.run')
     if progress_callback is not None and not callable(progress_callback):
         raise ValueError('operational progress callback must be callable')
     if type(index)is not dict or index.get('schema')!='pokezero.device_heldout_saved_roots.v1':

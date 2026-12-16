@@ -1002,5 +1002,98 @@ class LegacyAprilExecutionContractCompatibilityTests(unittest.TestCase):
         self.assertFalse(lpa._matching_switch_legality(NS(exact_state=True), dec_c))
 
 
+class UnmigratedExecutionViewRefusalTests(unittest.TestCase):
+    """Every unmigrated December-reachable execution-mask factory must fail closed by name."""
+
+    def test_all_ten_unmigrated_execution_view_factories_refuse_december_request_tables(self):
+        from unittest import mock
+        from gpu_engine import (
+            b4_device_canary_collection as b4,
+            benchmark_device_selfplay as bds,
+            device_d_cost as ddc,
+            device_public_teacher as dpt,
+            device_rollout_truth as drt,
+            phase_d_ladder_search as pdls,
+            phase_d_search as pds,
+            v2_search_head_to_head as h2h,
+            v5_device_evaluation_bank as v5eb,
+            v5_device_teacher as v5t,
+        )
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import canary_attribution as ca, mechanics_revision, set_source
+        from pokezero.live_protocol_actor import ActorContract
+        from tests.test_engine_mechanics_guard import _make_admitted_dec_prepared
+
+        good_prepared, _, good_catalog, good_source, good_meta = _make_admitted_dec_prepared(tag=960)
+        dec_contract = ActorContract.for_set_source('sets-24c80eef', ENGINE_MECHANICS_REVISION)
+        champ_cfg = NS(tokens=23, numeric=132, categorical=41, vocabulary=2)
+        dec_archive_meta = mechanics_revision.write_declaration(
+            set_source.write_declaration({'weights_archive_sha256': 'a' * 64, 'checkpoint_sha256': 'b' * 64},
+                                         'sets-24c80eef'),
+            ENGINE_MECHANICS_REVISION,
+        )
+        msg = lambda ctx: f"{ctx}:.*refuses player-view \\('request'\\) tables"
+
+        # 1. gpu_engine/v2_search_head_to_head.py:make_step
+        with self.assertRaisesRegex(EngineMechanicsMismatch, msg('v2_search_head_to_head\\.make_step')):
+            h2h.make_step(good_prepared.engine_tables, good_prepared.observation_tables,
+                          champ_cfg, sampling_seed=1, max_requests=10)
+
+        # 2. gpu_engine/v5_device_evaluation_bank.py:make_executor
+        with self.assertRaisesRegex(EngineMechanicsMismatch, msg('v5_device_evaluation_bank\\.make_executor')):
+            v5eb.make_executor(good_prepared, champ_cfg)
+
+        # 3. gpu_engine/b4_device_canary_collection.py:make_collector
+        with self.assertRaisesRegex(EngineMechanicsMismatch, msg('b4_device_canary_collection\\.make_collector')):
+            b4.make_collector(good_prepared, champ_cfg, max_requests=10)
+
+        # 4. src/pokezero/canary_attribution.py:make_engine_duel
+        with self.assertRaisesRegex(EngineMechanicsMismatch, msg('canary_attribution\\.make_engine_duel')):
+            ca.make_engine_duel(good_prepared, champ_cfg)
+
+        # 5. gpu_engine/benchmark_device_selfplay.py:make_driver
+        with self.assertRaisesRegex(EngineMechanicsMismatch, msg('benchmark_device_selfplay\\.make_driver')):
+            bds.make_driver(champ_cfg, good_prepared.engine_tables, good_prepared.observation_tables, sampling_seed=1)
+
+        # 6. gpu_engine/device_d_cost.py:_observer & run
+        fake_provider = v5t.Provider.__new__(v5t.Provider)
+        fake_provider.prepared = good_prepared
+        with self.assertRaisesRegex(EngineMechanicsMismatch, msg('device_d_cost\\._observer')):
+            ddc._observer(fake_provider)
+        with self.assertRaisesRegex(EngineMechanicsMismatch, msg('device_d_cost\\.run')):
+            ddc.run(fake_provider, None, None, None, enable_cost=True)
+
+        # 7. gpu_engine/device_public_teacher.py:make_executor
+        with self.assertRaisesRegex(EngineMechanicsMismatch, msg('device_public_teacher\\.make_executor')):
+            dpt.make_executor(good_prepared.engine_tables, good_prepared.observation_tables,
+                              enable_device_teacher=True)
+
+        # 8. gpu_engine/device_rollout_truth.py:RawExecutor
+        with mock.patch('gpu_engine.champion.load', return_value=({}, champ_cfg, dec_archive_meta)):
+            with self.assertRaisesRegex(EngineMechanicsMismatch, msg('device_rollout_truth\\.RawExecutor')):
+                drt.RawExecutor(good_prepared, {'path': '/a.npz', 'sha256': 'a' * 64})
+
+        # 9. gpu_engine/phase_d_search.py:Search
+        with self.assertRaisesRegex(EngineMechanicsMismatch, msg('phase_d_search\\.Search')):
+            pds.Search('/no', expected_archive_sha256='a' * 64, catalog=good_catalog, source=good_source,
+                       metadata=good_meta, engine_tables=good_prepared.engine_tables,
+                       observation_tables=good_prepared.observation_tables, contract=dec_contract)
+
+        # 10. gpu_engine/phase_d_ladder_search.py:Search (via super AND direct independent check)
+        with self.assertRaisesRegex(EngineMechanicsMismatch, msg('phase_d_search\\.Search')):
+            pdls.Search('/no', expected_archive_sha256='a' * 64, catalog=good_catalog, source=good_source,
+                        metadata=good_meta, engine_tables=good_prepared.engine_tables,
+                        observation_tables=good_prepared.observation_tables, rung='R1',
+                        owning_config=None, contract=dec_contract)
+        with mock.patch.object(pds.Search, '__init__', lambda self, *a, **kw: setattr(
+                self, 'observation_tables', good_prepared.observation_tables)):
+            with self.assertRaisesRegex(EngineMechanicsMismatch, msg('phase_d_ladder_search\\.Search')):
+                pdls.Search('/no', expected_archive_sha256='a' * 64, catalog=good_catalog, source=good_source,
+                            metadata=good_meta, engine_tables=good_prepared.engine_tables,
+                            observation_tables=good_prepared.observation_tables, rung='R1',
+                            owning_config=None, contract=dec_contract)
+
+
 if __name__ == '__main__':
     unittest.main()

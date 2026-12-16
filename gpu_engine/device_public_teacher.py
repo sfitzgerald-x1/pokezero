@@ -86,6 +86,9 @@ def make_executor(engine_tables, observation_tables, *, enable_device_teacher=Fa
         context='device_public_teacher.make_executor')
     require_admitted_tables(engine_tables, observation_tables,
         context='device_public_teacher.make_executor')
+    from . import request_view
+    request_view.require_execution_view(observation_tables,
+        context='device_public_teacher.make_executor')
     if enable_device_teacher is not True:
         raise ValueError('explicit direct-device teacher enablement required')
     if type(batch_joint) is not bool:
