@@ -35,6 +35,7 @@ from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv
 from pokezero.observation import ObservationFeatureMasks
 from pokezero.policy import PolicyDecision
 from pokezero.showdown import (
+    ACTION_CANDIDATE_TOKEN_OFFSET,
     DEFAULT_OBSERVATION_FEATURE_MASKS,
     NUMERIC_LEGAL,
     V4_REPLAY_OBSERVATION_SPEC,
@@ -50,8 +51,8 @@ DEC_REV = ENGINE_MECHANICS_REVISION
 APRIL_REV = CHAMPION_SHOWDOWN_REVISION
 APRIL_NAMESPACE = '7fa8eb235ed3a44363a40e7765af9505f4a0fadb71ca420c71f17767d61f42b4'
 DEC_REQUEST_NAMESPACE = '7b329f90fd15b13396fe840a1f8d7e1d6594b27ed958a4dc8f70c49ca7050b01'
-SWITCH_TOKEN_SLICE = slice(14, 19)
-MOVE_TOKEN_SLICE = slice(10, 14)
+MOVE_TOKEN_SLICE = slice(ACTION_CANDIDATE_TOKEN_OFFSET, ACTION_CANDIDATE_TOKEN_OFFSET + 4)
+SWITCH_TOKEN_SLICE = slice(ACTION_CANDIDATE_TOKEN_OFFSET + 4, ACTION_CANDIDATE_TOKEN_OFFSET + 9)
 
 
 class _SubStr(str):
@@ -355,7 +356,7 @@ class WireAndPythonSwitchLegalityParityTests(unittest.TestCase):
                         catalog=self.catalog_request.actions,
                         switch_legality=bad,
                     )
-                forged_cat = self.catalog_request._replace(masks=SimpleNamespace(switch_legality=bad))
+                forged_cat = replace(self.catalog_request, masks=SimpleNamespace(switch_legality=bad))
                 with self.assertRaisesRegex(ValueError, "switch_legality must be exact 'execution' or 'request'"):
                     self.e.parse_own_requests(forged_cat, [raw], owner_sides=[0])
                 with self.assertRaisesRegex(ValueError, "switch_legality must be exact 'execution' or 'request'"):
@@ -380,7 +381,7 @@ class WireAndPythonSwitchLegalityParityTests(unittest.TestCase):
                     )
 
         # Forged catalog missing switch_legality attribute altogether must also refuse.
-        missing_attr_cat = self.catalog_request._replace(masks=SimpleNamespace())
+        missing_attr_cat = replace(self.catalog_request, masks=SimpleNamespace())
         with self.assertRaisesRegex(ValueError, "switch_legality must be exact 'execution' or 'request'"):
             self.e.parse_own_requests(missing_attr_cat, [raw], owner_sides=[0])
 
@@ -501,9 +502,9 @@ class _ContractAwareFixtureBackend(OwnedProvider):
         arrays['attention_mask'][:] = True
         arrays['legal_action_mask'][:] = mask
         for i in range(4):
-            arrays['numeric_features'][10 + i, NUMERIC_LEGAL] = 1.0 if mask[i] else 0.0
+            arrays['numeric_features'][ACTION_CANDIDATE_TOKEN_OFFSET + i, NUMERIC_LEGAL] = 1.0 if mask[i] else 0.0
         for i in range(5):
-            arrays['numeric_features'][14 + i, NUMERIC_LEGAL] = 1.0 if mask[4 + i] else 0.0
+            arrays['numeric_features'][ACTION_CANDIDATE_TOKEN_OFFSET + 4 + i, NUMERIC_LEGAL] = 1.0 if mask[4 + i] else 0.0
         return arrays, _request_targets(packet)
 
     def close(self):
@@ -611,7 +612,7 @@ class LiveProtocolActorSwitchLegalityValidationTests(unittest.TestCase):
                 self.assertEqual(actor.choice(snap), 'switch 1')
                 obs = pol.seen_observations[0]
                 self.assertEqual(obs.legal_action_mask, moves_and_switch)
-                self.assertEqual(obs.numeric_features[14][NUMERIC_LEGAL], 1.0)
+                self.assertEqual(obs.numeric_features[ACTION_CANDIDATE_TOKEN_OFFSET + 4][NUMERIC_LEGAL], 1.0)
                 if flag:
                     self.assertTrue(actor.tentative_switch(snap))
                     retry_decision = actor.retry_trapped_switch(snap, rng=random.Random(8))
@@ -628,7 +629,7 @@ class LiveProtocolActorSwitchLegalityValidationTests(unittest.TestCase):
         _, _, decision_rw, pol_rw = self._run_actor(dec, rewritten, allow_maybe_trapped_switches=True, action=0)
         self.assertEqual(decision_rw.action_index, 0)
         self.assertEqual(pol_rw.seen_observations[0].legal_action_mask, moves_only)
-        self.assertEqual(pol_rw.seen_observations[0].numeric_features[14][NUMERIC_LEGAL], 0.0)
+        self.assertEqual(pol_rw.seen_observations[0].numeric_features[ACTION_CANDIDATE_TOKEN_OFFSET + 4][NUMERIC_LEGAL], 0.0)
 
     def test_decide_refuses_tampered_contract_switch_legality(self):
         dec = ActorContract.for_set_source(DEC_SOURCE, DEC_REV)
