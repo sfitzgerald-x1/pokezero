@@ -40,13 +40,19 @@ class CompositionTests(unittest.TestCase):
         baseline=subprocess.check_output(['git','show',BASE+':gpu_engine/engine_source_frame_witness.py'],text=True)
         inherited=next(ast.literal_eval(n.value) for n in ast.parse(baseline).body if isinstance(n,ast.Assign)
             and any(isinstance(t,ast.Name) and t.id=='SOURCE_PINS' for t in n.targets))
-        self.assertEqual(set(witness.SOURCE_PINS)-set(inherited),{'infatuation.py','transform.py','forecast.py'})
+        # Part 2 (217e75def) added request_law.py to SOURCE_PINS (89 -> 92 on main -> 93 with Part 2; Part 3 adds none).
+        self.assertEqual(set(witness.SOURCE_PINS)-set(inherited),{'infatuation.py','transform.py','forecast.py','request_law.py'})
         self.assertEqual(set(inherited)-set(witness.SOURCE_PINS),set())
+        from test_gpu_engine_direct_hit_span_diagnostics import _apply_inherited
         for file,expected,historical_count in [('engine_full_v4_event_device.py',62,34),('engine_lifecycle_event_device.py',53,41),('engine_kernel_frame_risk.py',107,28)]:
             original=subprocess.check_output(['git','show','2b0ec76a:gpu_engine/'+file],text=True)
             original_table=next(n for n in ast.parse(original).body if isinstance(n,ast.ClassDef) and n.name=='Tables')
             self.assertEqual(sum(isinstance(n,ast.AnnAssign) for n in original_table.body),historical_count)
-            self.assertEqual(Path('gpu_engine',file).read_bytes(),anchored(BASE,'gpu_engine/'+file))
+            expected_bytes=anchored(BASE,'gpu_engine/'+file)
+            # Inherited main Focus Punch reveal-only MOVE delta (447dc0735), kept distinct from the mechanics-pin delta.
+            if file=='engine_full_v4_event_device.py':
+                expected_bytes=_apply_inherited('gpu_engine/'+file,expected_bytes)
+            self.assertEqual(Path('gpu_engine',file).read_bytes(),expected_bytes)
             tree=ast.parse(Path('gpu_engine',file).read_text());table=next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=='Tables')
             self.assertEqual(sum(isinstance(n,ast.AnnAssign) for n in table.body),expected)
             for call in ast.walk(tree):
