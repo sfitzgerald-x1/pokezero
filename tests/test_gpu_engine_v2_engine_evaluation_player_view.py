@@ -237,7 +237,7 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
                     status, winner, requests = play(raw_state, seats, seeds, enabled, None, None)
 
                 np.testing.assert_array_equal(np.asarray(status), [device.COMPLETE, device.COMPLETE])
-                np.testing.assert_array_equal(np.asarray(winner), [1, 2])
+                np.testing.assert_array_equal(np.asarray(winner), [0, 1])
                 np.testing.assert_array_equal(np.asarray(requests), [2, 2])
 
     def test_anchor_opponent_refusal_and_distinct_public_folds_restored_bit_identically(self):
@@ -337,7 +337,7 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
 
         # Anchor (foe) was refused on tick 0, retried on tick 1 with quickattack, and KO'd candidate in both orientations!
         np.testing.assert_array_equal(np.asarray(status), [device.COMPLETE, device.COMPLETE])
-        np.testing.assert_array_equal(np.asarray(winner), [2, 1])
+        np.testing.assert_array_equal(np.asarray(winner), [1, 0])
         np.testing.assert_array_equal(np.asarray(requests), [2, 2])
 
     def test_simultaneous_dugtrio_mirror_refusal_retries_together_without_hold(self):
@@ -373,7 +373,7 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
         # Tick 0: both seats switch -> ONE simultaneous refusal tick (requests=1).
         # Tick 1: both see LEGAL[switch]=0 -> candidate picks quickattack (KO), foe picks splash -> COMPLETE at requests=2!
         np.testing.assert_array_equal(np.asarray(status), [device.COMPLETE, device.COMPLETE])
-        np.testing.assert_array_equal(np.asarray(winner), [1, 1])
+        np.testing.assert_array_equal(np.asarray(winner), [0, 0])
         np.testing.assert_array_equal(np.asarray(requests), [2, 2])
 
     def test_scenario_17_held_dispatch_wins_over_discarded_callback_and_real_max_damage_tie(self):
@@ -427,7 +427,7 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
 
         # Foe's held quickattack from request=0 executed -> KO'd candidate in BOTH orientations (not refused, not splash)!
         np.testing.assert_array_equal(np.asarray(status), [device.COMPLETE, device.COMPLETE])
-        np.testing.assert_array_equal(np.asarray(winner), [2, 1])
+        np.testing.assert_array_equal(np.asarray(winner), [1, 0])
         np.testing.assert_array_equal(np.asarray(requests), [2, 2])
 
         # --- Subtest B: genuine real v2_engine_eval_max_damage tie whose request=0 and request=1 choose differently ---
@@ -489,7 +489,7 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
 
         # Only if max_damage's request=0 choice (lethal_id) was held and executed at tick 1 does lane 0 KO at requests=2!
         np.testing.assert_array_equal(np.asarray(status), [device.COMPLETE])
-        np.testing.assert_array_equal(np.asarray(winner), [2])
+        np.testing.assert_array_equal(np.asarray(winner), [1])
         np.testing.assert_array_equal(np.asarray(requests), [2])
 
     def test_scenario_19_request_250_refusal_caps_without_winner_and_terminal_at_250_completes(self):
@@ -538,7 +538,7 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
             )
 
         np.testing.assert_array_equal(np.asarray(status), [device.CAPPED, device.COMPLETE])
-        np.testing.assert_array_equal(np.asarray(winner), [0, 1])
+        np.testing.assert_array_equal(np.asarray(winner), [-1, 0])
         np.testing.assert_array_equal(np.asarray(requests), [250, 250])
 
     def test_mixed_live_finished_padded_lanes_and_invalid_input_fails_closed(self):
@@ -589,7 +589,7 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
             np.asarray(status),
             [device.COMPLETE, device.COMPLETE, device.REFUSED, device.REFUSED],
         )
-        np.testing.assert_array_equal(np.asarray(winner), [1, 1, 0, 0])
+        np.testing.assert_array_equal(np.asarray(winner), [0, 0, -1, -1])
         np.testing.assert_array_equal(np.asarray(requests), [2, 1, 0, 1])
 
     def test_scenario_22_paired_public_input_witness_identical_pre_refusal_observation(self):
@@ -635,7 +635,7 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
                                             jnp.array([True, True], bool), None, None)
 
         np.testing.assert_array_equal(np.asarray(status), [device.COMPLETE, device.CAPPED])
-        np.testing.assert_array_equal(np.asarray(winner), [1, 0])
+        np.testing.assert_array_equal(np.asarray(winner), [0, -1])
         np.testing.assert_array_equal(np.asarray(requests), [2, 2])
 
     def test_cross_convention_refusal_isolated_execution_control_and_frozen_runner_table_cache(self):
@@ -690,7 +690,7 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
                 jnp.array([True], bool), None, None,
             )
         np.testing.assert_array_equal(np.asarray(status), [device.COMPLETE])
-        np.testing.assert_array_equal(np.asarray(winner), [1])
+        np.testing.assert_array_equal(np.asarray(winner), [0])
         np.testing.assert_array_equal(np.asarray(requests), [1])
 
         # 3. Frozen v2_engine_eval_runner._TableCache separates contracts by switch_legality via encoder_masks()
