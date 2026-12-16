@@ -69,7 +69,13 @@ class ItemCallbacksTests(unittest.TestCase):
     def words(self, trace, row=0):
         return np.asarray(trace.words[row, :int(trace.count[row])])
 
-    def test_default_numeric_ast_matches_main_before_trace_instrumentation(self):
+    def test_certified_item_callback_ast_matches_historical_baselines_plus_source_update(self):
+        """Pin _lum_update to 233bf444 plus the reviewed _source_update forwarding and after_status_event to b8092a85.
+
+        Lum Berry numeric logic is unchanged; this does not claim whole-state equivalence to 233bf444
+        because December's infatuation source-departure cleanup intentionally changes infatuation
+        behavior even on default calls.
+        """
         class StripTrace(ast.NodeTransformer):
             def visit_If(self, node):
                 if ast.unparse(node.test) == '_status_trace is not None':
@@ -84,12 +90,23 @@ class ItemCallbacksTests(unittest.TestCase):
             if isinstance(node, list):
                 return [canonical(value) for value in node]
             return node
-        # Infatuation re-certifies _lum_update; after_status_event retains the integrated baseline;
-        # normalize only the same explicit disabled status observer as before.
         for function,path in ((transition._lum_update,'gpu_engine/transition.py'),
                               (secondary.after_status_event,'gpu_engine/secondary.py')):
             frozen=ast.parse(subprocess.check_output(['git','show',('233bf444:' if function.__name__=='_lum_update' else 'b8092a85:')+path],text=True))
             reference=next(n for n in frozen.body if isinstance(n,ast.FunctionDef)and n.name==function.__name__)
+            if function.__name__=='_lum_update':
+                self.assertEqual([a.arg for a in reference.args.kwonlyargs],['_device_public','_infatuation_update'])
+                reference.args.kwonlyargs.append(ast.arg(arg='_source_update',annotation=None,type_comment=None))
+                reference.args.kw_defaults.append(ast.Constant(value=None))
+                infat_calls=[
+                    n for n in ast.walk(reference)
+                    if isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute)
+                    and isinstance(n.func.value,ast.Name) and n.func.value.id=='infatuation'
+                    and n.func.attr=='update'
+                ]
+                self.assertEqual(len(infat_calls),1)
+                self.assertEqual([k.arg for k in infat_calls[0].keywords],['eligible','_device_public'])
+                infat_calls[0].keywords.insert(1,ast.keyword(arg='source_update',value=ast.Name(id='_source_update',ctx=ast.Load())))
             expected=hashlib.sha256(json.dumps(canonical(StripTrace().visit(reference)),separators=(',',':')).encode()).hexdigest()
             parsed = ast.parse(inspect.getsource(function)).body[0]
             value = json.dumps(canonical(StripTrace().visit(parsed)), separators=(',', ':'))
