@@ -1,9 +1,12 @@
-"""Live Native witness recorder compatibility proofs through actual gpu_engine/fresh200_bridge.mjs.
+"""Live Native witness recorder and WitnessCore observer compatibility proofs.
 
-Runs the real fresh200_bridge.mjs process with witness-control.json + witness-native.json
-(createRecorder + WitnessCore.installMethod actively wrapping Battle.runEvent, BattleQueue.sort,
-Battle.speedSort, and Side.prototype.removeSlotCondition) at BOTH pinned Showdown revisions
-(24c80eef and f76228a1), proving:
+On April (f76228a1), runs the real fresh200_bridge.mjs process with witness-control.json +
+witness-native.json (createRecorder + WitnessCore.installMethod wrapping Battle.runEvent,
+BattleQueue.sort, Battle.speedSort, and Side.prototype.removeSlotCondition). On December
+(24c80eef, where Battle.prototype.faintMessages is absent from fresh200_witness_native.cjs's
+f76228a1-pinned roster), runs the live WitnessCore.installMethod + installObservedMethod oracle
+(wrapping Battle.speedSort on F1/Wish and leaving F3's initial runSwitch unwrapped due to
+pre-existing chance_hooks.cjs:440), proving:
   1. F1 Pursuit before-turn tie emits INERT_BEFORE_TURN_TIE, passes fresh200_native.require_resolved,
      and records BattleQueue.sort in witness-audit.jsonl;
   2. F3 Initial AND turn-phase Magnet Pull ties emit INERT_MAGNET_PULL_TIE (phase='initial' and 'turn'),
