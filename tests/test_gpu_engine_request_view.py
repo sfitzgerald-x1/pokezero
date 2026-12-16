@@ -852,11 +852,12 @@ class AddendumACompatibilityProofTests(unittest.TestCase):
         from pokezero.observation import ObservationFeatureMasks
 
         # 1. Dump validator & helper remeasurement validator on current dataclasses
+        apr_c = lpa.ActorContract.champion()
+        dec_c = lpa.ActorContract.for_set_source('sets-24c80eef', ENGINE_MECHANICS_REVISION)
         feat_exec = edf.Tables(0, 0, 0, 0, 0, False, 'execution')
-        masks_exec = v4_encoder.Masks()
+        masks_exec = v4_encoder.Masks.from_checkpoint(apr_c.encoder_masks())
         obs_exec = NS(features=feat_exec)
         cat_exec = NS(masks=masks_exec)
-        apr_c = lpa.ActorContract.champion()
         self.assertEqual(tgt._validate_fixture_switch_legality(obs_exec, cat_exec), 'execution')
         self.assertEqual(
             tgf._check_observation_switch_legality(obs_exec, contract=apr_c, catalog=cat_exec, context='del-test'),
@@ -931,7 +932,7 @@ class AddendumACompatibilityProofTests(unittest.TestCase):
 
         # 3. request_view, pytree flatten, and mechanics_guard refuse deleted December instance fields
         feat_req = edf.Tables(0, 0, 0, 0, 0, False, 'request')
-        masks_req = v4_encoder.Masks(switch_legality='request')
+        masks_req = v4_encoder.Masks.from_checkpoint(dec_c.encoder_masks())
         object.__delattr__(feat_req, 'switch_legality')
         try:
             with self.assertRaisesRegex(ValueError, r"must be exact 'execution' or 'request', got None"):
