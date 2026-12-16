@@ -22,7 +22,7 @@ import jax
 import jax.numpy as j
 import numpy as np
 
-from . import transition
+from . import request_view, transition
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'src'))
@@ -440,6 +440,7 @@ def reference_actions(env,state,snapshot,original,vocab,rng,*,choose=True):
     """Map full reference legal sets to original-party/canonical-move identities."""
     battle,parties,active=native_view(snapshot,original,vocab)
     mask=np.asarray(transition.action_mask(state,reference_actions.table))[0]
+    req_mask=np.asarray(request_view.request_mask(state,reference_actions.table))[0]
     gpu={};native={};maps={};differences=[]
     requested=requested_seats(state)
     native_requested=set(env.requested_players())
@@ -447,8 +448,22 @@ def reference_actions(env,state,snapshot,original,vocab,rng,*,choose=True):
     if native_requested!=expected_requested:
         differences.append(dict(field='requested_players',showdown=sorted(native_requested),gpu=sorted(expected_requested)))
     requests=snapshot.bridge_snapshot.get('boundaryRequests')
+    def _translate(a,local_choice,request,side,player,*,record_identity_error):
+        choice=showdown_choice_for_action(local_choice,a);kind,number=choice.split();number=int(number)-1
+        if kind=='switch':
+            identity=toid(battle['sides'][side]['pokemon'][number]['set']['species'])
+            target=original[side].index(identity)
+            return 4+[s for s in range(6) if s!=active[side]].index(target)
+        name=canonical(request['active'][0]['moves'][number]['id'])
+        own=[canonical(vocab['moves'][int(x)]) for x in state.moves[0,side,active[side]]]
+        translated=request_slot(name,own)
+        if translated<0:
+            if record_identity_error:
+                differences.append(dict(field=player+':action_identity',showdown=name,gpu=own))
+            return -1  # e.g. unsupported Transform: first mismatch, never a harness retry
+        return translated
     for side,player in enumerate(('p1','p2')):
-        mapping={}
+        mapping={};actual_req=set()
         if player in native_requested:
             local=env._state_for_player(player)
             request=requests.get(player) if isinstance(requests,Mapping) else None
@@ -457,21 +472,24 @@ def reference_actions(env,state,snapshot,original,vocab,rng,*,choose=True):
             local_for_choice=local if sim_mask==local_mask else dataclasses.replace(local,legal_action_mask=sim_mask)
             for a,legal in enumerate(sim_mask):
                 if not legal:continue
-                choice=showdown_choice_for_action(local_for_choice,a);kind,number=choice.split();number=int(number)-1
-                if kind=='switch':
-                    identity=toid(battle['sides'][side]['pokemon'][number]['set']['species'])
-                    target=original[side].index(identity)
-                    translated=4+[s for s in range(6) if s!=active[side]].index(target)
-                else:
-                    name=canonical(request['active'][0]['moves'][number]['id'])
-                    own=[canonical(vocab['moves'][int(x)]) for x in state.moves[0,side,active[side]]]
-                    translated=request_slot(name,own)
-                    if translated<0:
-                        differences.append(dict(field=player+':action_identity',showdown=name,gpu=own))
-                        continue  # e.g. unsupported Transform: first mismatch, never a harness retry
+                translated=_translate(a,local_for_choice,request,side,player,record_identity_error=True)
+                if translated<0:continue
                 mapping[a]=translated
+            req_view_mask=tuple(bool(x) for x in _legal_action_mask(request,allow_maybe_trapped=True))
+            local_for_req=local if req_view_mask==local_mask else dataclasses.replace(local,legal_action_mask=req_view_mask)
+            for a,legal in enumerate(req_view_mask):
+                if not legal:continue
+                if a in mapping:
+                    actual_req.add(mapping[a])
+                else:
+                    translated=_translate(a,local_for_req,request,side,player,record_identity_error=False)
+                    if translated>=0:
+                        actual_req.add(translated)
         expected=set(np.flatnonzero(mask[side]).tolist()) if requested[side] else set();actual=set(mapping.values())
         if expected!=actual:differences.append(dict(field=player+':legal_actions',showdown=sorted(actual),gpu=sorted(expected)))
+        expected_req=set(np.flatnonzero(req_mask[side]).tolist()) if requested[side] else set()
+        if expected_req!=actual_req:
+            differences.append(dict(field=player+':request_legal_actions',showdown=sorted(actual_req),gpu=sorted(expected_req)))
         if mapping and choose:
             chosen=rng.choice(sorted(mapping));native[player]=chosen;gpu[side]=mapping[chosen]
         maps[player]=mapping
