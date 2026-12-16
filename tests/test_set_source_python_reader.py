@@ -684,9 +684,9 @@ class DeclaredMechanicsTests(unittest.TestCase):
         cls.pin = _verified(ROOT, cls.april)
         cls.dec = _verified(DEC_ROOT, cls.december)
 
-    def config(self, checkout, **overrides):
-        fields = dict(_reader_fields(self.april, self.vocabulary), showdown_root=None, set_source=DEC,
-                      set_source_tables=self.tables, mechanics_checkout=checkout)
+    def config(self, checkout, *, contract=None, **overrides):
+        fields = dict(_reader_fields(self.april if contract is None else contract, self.vocabulary), showdown_root=None,
+                      set_source=DEC, set_source_tables=self.tables, mechanics_checkout=checkout)
         return DeclaredSourceConfig(**dict(fields, **overrides))
 
     def test_a_declared_reader_consumes_its_own_verified_checkouts_dex_on_two_real_roots(self):
@@ -698,7 +698,7 @@ class DeclaredMechanicsTests(unittest.TestCase):
         for label, checkout, contract in (('pin', self.pin, self.april), ('24c80eef', self.dec, self.december)):
             with self.subTest(root=label), mock.patch('pokezero.local_showdown.load_showdown_dex_cached',
                                                       side_effect=AssertionError('the path-keyed dex cache was read')):
-                backend = _backend(contract, self.config(checkout))
+                backend = _backend(contract, self.config(checkout, contract=contract))
                 env = backend.env
                 self.assertEqual(env.config.resolved_showdown_root(), Path(checkout.root))
                 self.assertEqual(dex_sha256(env._declared_dex), checkout.identity()['dex_sha256'])
@@ -714,7 +714,7 @@ class DeclaredMechanicsTests(unittest.TestCase):
             with self.subTest(case=label), self.assertRaisesRegex(
                     SetSourceError, f"verified mechanics checkout is at {checkout.revision}, the contract's Showdown "
                                     f"revision is {contract.showdown_revision}"):
-                _backend(contract, self.config(checkout))
+                _backend(contract, self.config(checkout, contract=contract))
         # changed after construction: another verified checkout swapped into the config is refused at use
         backend = _backend(self.april, self.config(self.pin))
         object.__setattr__(backend.env.config, 'mechanics_checkout', self.dec)
@@ -722,6 +722,15 @@ class DeclaredMechanicsTests(unittest.TestCase):
             backend.ingest(_lines())
         with self.assertRaisesRegex(SetSourceError, 'another mechanics checkout than the verified one this env was built with'):
             backend.env.observe('p1')
+
+    def test_cross_convention_masks_on_genuine_verified_checkout_are_refused(self):
+        # Genuine verified checkout, declared config and source, with ONLY feature_masks from the opposite convention.
+        for label, checkout, contract, mask_contract in (
+                ('December contract with April masks', self.dec, self.december, self.april),
+                ('April contract with December masks', self.pin, self.april, self.december)):
+            with self.subTest(case=label):
+                with self.assertRaisesRegex(ValueError, r'^Python encoder contract differs$'):
+                    _backend(contract, self.config(checkout, contract=mask_contract))
 
     def test_a_wrong_or_unverified_root_is_refused(self):
         with self.assertRaisesRegex(SetSourceError, "showdown_root .* is not its verified mechanics checkout's root"):
@@ -774,7 +783,7 @@ class DeclaredMechanicsTests(unittest.TestCase):
         with mock.patch('pokezero.local_showdown.cb_whitelist_for_source',
                         side_effect=AssertionError('the source-hash-keyed cache was read')):
             for label, checkout, contract in (('pin', self.pin, self.april), ('24c80eef', self.dec, self.december)):
-                env = _backend(contract, self.config(checkout)).env
+                env = _backend(contract, self.config(checkout, contract=contract)).env
                 dex = env._mechanics_dex(env.config.resolved_showdown_root())
                 key = env._cb_whitelist_key(dex)
                 self.assertEqual(key, (self.tables.lineage.source_payload_sha256, dex_sha256(dex)))
@@ -812,7 +821,7 @@ class DeclaredMechanicsTests(unittest.TestCase):
         from pokezero.local_showdown import SnapshotAnnotationCache
         from pokezero.tier2 import Tier2LiveTracker
         backend_pin = _backend(self.april, self.config(self.pin))
-        backend_dec = _backend(self.december, self.config(self.dec))
+        backend_dec = _backend(self.december, self.config(self.dec, contract=self.december))
         _play(backend_pin)
         _play(backend_dec)
         env = backend_pin.env

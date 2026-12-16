@@ -50,7 +50,8 @@ def fake_chunk(test, *, bad_actor=False):
     from tests.test_gpu_engine_v2_collector import StandInEngineTables, StandInObservationTables
     raw_src, compiled_src = _real_december_sources()
     meta = {'source_commit_label': ENGINE_MECHANICS_REVISION, 'mechanics_revision': ENGINE_MECHANICS_REVISION}
-    catalog = NS(source=compiled_src, vocabulary=NS(tokens=('a',), oov_buckets=1, aliases={}, size=2), masks=NS(self_moves=False))
+    catalog = NS(source=compiled_src, vocabulary=NS(tokens=('a',), oov_buckets=1, aliases={}, size=2),
+                 masks=NS(self_moves=False, switch_legality='request'))
     with patch.object(source_provenance, '_pool', return_value={'pool_sha256': 'b' * 64}), \
             patch.object(transition, 'tables_from_metadata', return_value=StandInEngineTables(j.array(2, j.int32))), \
             patch.object(e, 'compile_tables', return_value=StandInObservationTables()), \
