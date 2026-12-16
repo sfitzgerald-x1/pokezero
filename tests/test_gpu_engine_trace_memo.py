@@ -190,8 +190,10 @@ def collector_seams(vc):
         return h.PublicStepResult(transition.StepResult(after, j.zeros(b, bool), j.zeros(b, j.int32)), public)
 
     stack = ExitStack()
+    from gpu_engine import request_view
     for target, attribute, value in ((e, 'encode', encode), (v5_model, 'forward', vc.forward),
-            (transition, 'step_with_public', step), (transition, 'action_mask', vc.action_mask)):
+            (transition, 'step_with_public', step), (transition, 'action_mask', vc.action_mask),
+            (request_view, 'request_mask', vc.action_mask)):
         stack.enter_context(mock.patch.object(target, attribute, value))
     return stack
 

@@ -6,7 +6,7 @@ from unittest.mock import patch
 import jax
 import jax.numpy as j
 import numpy as np
-from gpu_engine import v5_device_rollout as d,transition,engine_device_observation as e,v5_model
+from gpu_engine import request_view,v5_device_rollout as d,transition,engine_device_observation as e,v5_model
 from gpu_engine import engine_device_public_hooks as h
 from pokezero.v5_model import TOKEN_ROLES
 from pokezero.v5_loss import V5LossConfig
@@ -42,6 +42,7 @@ class DeviceActorBankTests(unittest.TestCase):
   from pokezero import mechanics_revision, set_source
   class _Eng(NamedTuple):
    struggle:object
+   combat:object=None
   class _ReqFeatures(NamedTuple):
    switch_legality:str='request'
   class _Obs(NamedTuple):
@@ -57,8 +58,10 @@ class DeviceActorBankTests(unittest.TestCase):
    patch.object(e,'compile_tables',return_value=_Obs(None)):
    eng_tables,obs_tables=mechanics_guard.compile_admitted_tables(dec_meta,dec_cat,
     declared=ENGINE_MECHANICS_REVISION,context='test_device_actor_bank')
+  mask_fn=lambda s,t:j.ones((2,2,9),bool)
   with patch.object(e,'encode',encode),patch.object(v5_model,'forward',forward),\
-   patch.object(transition,'step_with_public',step),patch.object(transition,'action_mask',lambda s,t:j.ones((2,2,9),bool)):
+   patch.object(transition,'step_with_public',step),patch.object(transition,'action_mask',mask_fn),\
+   patch.object(request_view,'request_mask',mask_fn):
    collect=d.make_collector(eng_tables,obs_tables,config,labels,bindings,
     sampling_seed=7,chunk_steps=3,max_requests=4,actor_bank=bank)
    params=tuple({'actor':j.array(i,j.int32)} for i in range(len(bank.actor_archives))) if bank is not None else ({'actor':j.array(0,j.int32)},)*2
@@ -119,6 +122,7 @@ class DeviceActorBankTests(unittest.TestCase):
   from pokezero import mechanics_revision, set_source
   class _Eng(NamedTuple):
    struggle:object
+   combat:object=None
   class _ReqFeatures(NamedTuple):
    switch_legality:str='request'
   class _Obs(NamedTuple):

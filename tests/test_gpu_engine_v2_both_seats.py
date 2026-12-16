@@ -14,7 +14,7 @@ from unittest.mock import patch
 import jax.numpy as jnp
 import numpy as np
 
-from gpu_engine import transition, v2_collector as collector, v2_fused as fused, v5_device_rollout as rollout, v5_model
+from gpu_engine import request_view, transition, v2_collector as collector, v2_fused as fused, v5_device_rollout as rollout, v5_model
 from pokezero import v2_distributed as distributed, v2_trainer as trainer, v5_run as runs
 from pokezero.v5_loss import V5LossConfig
 from tests import test_gpu_engine_v2_collector as fixture
@@ -67,7 +67,8 @@ def collect(*, both=False, flip=False):
         return fixture.action_mask(state, tables).at[:, 0, 8].set(False).at[:, 1, 7].set(False)
 
     with (fixture.seams(), patch.object(v5_model, 'forward', seat_values),
-          patch.object(transition, 'action_mask', seat_masks)):
+          patch.object(transition, 'action_mask', seat_masks),
+          patch.object(request_view, 'request_mask', seat_masks)):
         refill = collector.RefillCollector(*fixture.admitted_tables(),
             model, labels, roster, lanes=6, min_lanes=2, max_requests=fixture.MAX_REQUESTS,
             chunk_steps=fixture.CHUNK, rows_per_game=16 if both else 8)

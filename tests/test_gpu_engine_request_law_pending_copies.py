@@ -5,7 +5,7 @@ clock, the species diagnostic and the capture-gap census still derive their own 
 onto the request law with the suspended-replacement change, and the enrolment table marks them pending
 on that part. Until then, each copy's own statements are read from its source (by assignment target) and
 evaluated on the engine's states at each boundary of the truth table. Every input is what production
-passes; in particular the encoder gets the raw transition.action_mask, never one masked by the law.
+passes; in particular execution callers pass transition.action_mask and player-view collectors pass request_view.shown_mask (never one masked by the law).
 
 One behaviour is recorded here rather than hidden. The device observation's request kind reports MOVE (3)
 for the waiting seat at a one-sided replacement or a Baton pause, because the raw mask gives that live,
