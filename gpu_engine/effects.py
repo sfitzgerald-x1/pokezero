@@ -64,9 +64,44 @@ HIT_SELF_BOOSTS = {"superpower": [-1, -1, 0, 0, 0, 0, 0]}
 TARGET_BOOSTS = {"charm": [-2, 0, 0, 0, 0, 0, 0],
     # Mechanics batch 1: primary boosts (data/moves.ts leer def -1, flash accuracy -1 with gen3 accuracy 70,
     # swagger atk +2 with its volatileStatus confusion below; gen6's accuracy 90 is inherited by Gen 3).
-    "leer": [0, -1, 0, 0, 0, 0, 0], "flash": [0, 0, 0, 0, 0, -1, 0], "swagger": [2, 0, 0, 0, 0, 0, 0]}
+    "leer": [0, -1, 0, 0, 0, 0, 0], "flash": [0, 0, 0, 0, 0, -1, 0], "swagger": [2, 0, 0, 0, 0, 0, 0],
+    # Gen 3 batch R2: S02 primary target stage changes (Showdown 24c80eef, the Gen 3 view of each entry). Substitute,
+    # Protect and accuracy gates come from each move's own Gen 3 flags and accuracy in the metadata, as for Charm.
+    "cottonspore": [0, 0, 0, 0, -2, 0, 0],     # data/moves.ts:2982-2984 spe -2 (data/mods/gen5/moves.ts:153-157 target normal)
+    "faketears": [0, 0, 0, -2, 0, 0, 0],       # data/moves.ts:5125-5127 spd -2
+    "featherdance": [-2, 0, 0, 0, 0, 0, 0],    # data/moves.ts:5171-5173 atk -2
+    "growl": [-1, 0, 0, 0, 0, 0, 0],           # data/moves.ts:7858-7860 atk -1 (flags: data/mods/gen5/moves.ts:328-331)
+    "kinesis": [0, 0, 0, 0, 0, -1, 0],         # data/moves.ts:9904-9906 accuracy -1 (data/mods/gen8/moves.ts:370-373)
+    "metalsound": [0, 0, 0, -2, 0, 0, 0],      # data/moves.ts:11725-11727 spd -2 (flags: data/mods/gen5/moves.ts:554-557)
+    "sandattack": [0, 0, 0, 0, 0, -1, 0],      # data/moves.ts:15674-15676 accuracy -1
+    "scaryface": [0, 0, 0, 0, -2, 0, 0],       # data/moves.ts:15813-15815 spe -2 (data/mods/gen4/moves.ts:1187-1190 accuracy 90)
+    "screech": [0, -2, 0, 0, 0, 0, 0],         # data/moves.ts:15860-15862 def -2 (flags: data/mods/gen5/moves.ts:745-748)
+    "smokescreen": [0, 0, 0, 0, 0, -1, 0],     # data/moves.ts:17067-17069 accuracy -1
+    "stringshot": [0, 0, 0, 0, -1, 0, 0],      # data/mods/gen5/moves.ts:836-841 spe -1
+    "sweetscent": [0, 0, 0, 0, 0, 0, -1],      # data/mods/gen5/moves.ts:903-908 evasion -1
+    "tailwhip": [0, -1, 0, 0, 0, 0, 0],        # data/moves.ts:18874-18876 def -1
+    "tickle": [-1, -1, 0, 0, 0, 0, 0],         # data/moves.ts:19623-19626 atk -1, def -1 (bypasssub: data/mods/gen3/moves.ts:639-642)
+    # Gen 3 batch R2: S04 Flatter's primary boost, before its confusion below (data/moves.ts:5703-5720 spa +1).
+    "flatter": [0, 0, 1, 0, 0, 0, 0]}
 # Primary volatileStatus confusion on the target (data/moves.ts swagger), after the boosts (runMoveEffects order).
-PRIMARY_CONFUSION = ("swagger",)
+PRIMARY_CONFUSION = ("swagger",
+    # Gen 3 batch R2: S04 primary volatileStatus confusion (the Swagger path: Substitute, Own Tempo, already confused).
+    "confuseray",    # data/moves.ts:2731-2745
+    "flatter",       # data/moves.ts:5703-5720 (with its spa +1 above)
+    "supersonic",    # data/moves.ts:18503-18517 (flags: data/mods/gen5/moves.ts:891-894)
+    "sweetkiss",     # data/moves.ts:18606-18620 (type Normal: data/mods/gen5/moves.ts:899-902)
+    "teeterdance",   # data/moves.ts:19106-19120, target allAdjacent = the one foe in singles (flags: data/mods/gen3/moves.ts:635-638)
+)
+# volatileStatus partiallytrapped on a damaging hit (the Wrap path). The condition (data/conditions.ts:222-252 with
+# data/mods/gen4/conditions.ts:106-114) reads the move only for its message and the G-Max check, so every member shares it.
+PARTIAL_TRAP = ("wrap",
+    # Gen 3 batch R2: D11 partial trap.
+    "bind",          # data/moves.ts:1337-1350 (accuracy 75: data/mods/gen4/moves.ts:152-155)
+    "clamp",         # data/moves.ts:2468-2482 (data/mods/gen4/moves.ts:182-186, data/mods/gen7/moves.ts:93-96)
+    "firespin",      # data/moves.ts:5465-5478 (data/mods/gen4/moves.ts:460-464)
+    "sandtomb",      # data/moves.ts:15718-15731 (data/mods/gen4/moves.ts:1182-1186)
+    "whirlpool",     # data/moves.ts:20753-20766 (data/mods/gen4/moves.ts:1509-1513)
+)
 # onTryBoost of a foe-caused drop (data/abilities.ts clearbody/whitesmoke delete
 # every negative stage, hypercutter only Attack; gen3 inherits them unchanged).
 DROP_BLOCK = {"clearbody": [True] * 7, "whitesmoke": [True] * 7,
@@ -82,7 +117,11 @@ def from_metadata(metadata):
     status = np.zeros(len(names),np.int32)
     for name, value in {"toxic":m.TOX,"poisonpowder":m.PSN,"thunderwave":m.PAR,
             "stunspore":m.PAR,"willowisp":m.BRN,"sleeppowder":m.SLP,
-            "hypnosis":m.SLP,"spore":m.SLP,"sing":m.SLP,"lovelykiss":m.SLP}.items():
+            "hypnosis":m.SLP,"spore":m.SLP,"sing":m.SLP,"lovelykiss":m.SLP,
+            # Gen 3 batch R2: S03 primary status.
+            "grasswhistle":m.SLP,   # data/moves.ts:7645-7660 status slp (flags: data/mods/gen5/moves.ts:313-316)
+            "poisongas":m.PSN,      # data/moves.ts:13485-13499 status psn (data/mods/gen4/moves.ts:1031-1035 accuracy 55, target normal)
+            }.items():
         if name in index: status[index[name]] = value
     boosts = np.zeros((len(names),7),np.int32)
     for name, values in {
@@ -94,6 +133,13 @@ def from_metadata(metadata):
         "barrier":[0,2,0,0,0,0,0], "meditate":[1,0,0,0,0,0,0],
         "howl":[1,0,0,0,0,0,0], "doubleteam":[0,0,0,0,0,0,1],
         "curse":CURSE_BOOSTS,
+        # Gen 3 batch R2: S01 self boosts (target self, accuracy true).
+        "acidarmor":[0,2,0,0,0,0,0],     # data/moves.ts:75-77 def +2 (data/mods/gen5/moves.ts:6-9 pp only)
+        "cosmicpower":[0,1,0,1,0,0,0],   # data/moves.ts:2947-2950 def +1, spd +1
+        "growth":[0,0,1,0,0,0,0],        # data/mods/gen4/moves.ts:605-611 spa +1, onModifyMove removed
+        "harden":[0,1,0,0,0,0,0],        # data/moves.ts:8135-8137 def +1
+        "sharpen":[1,0,0,0,0,0,0],       # data/moves.ts:16142-16144 atk +1 (data/mods/gen7/moves.ts:831-834)
+        "withdraw":[0,1,0,0,0,0,0],      # data/moves.ts:20974-20976 def +1
     }.items():
         if name in index: boosts[index[name]] = values
     hit_self = np.zeros((len(names),7),np.int32)
@@ -129,7 +175,7 @@ def from_metadata(metadata):
         jnp.asarray(types.index("ghost") if "ghost" in types else -1,jnp.int32),
         jnp.asarray(hit_self),jnp.asarray(target),jnp.asarray(drop_block),
         flags({"aromatherapy"}),flags({"refresh"}),flags({"destinybond"}),move_flag("recharge"),
-        flags({"perishsong"}),flags({"yawn"}),flags({"wrap"}),move_flag("defrost"),flags(set(PRIMARY_CONFUSION)))
+        flags({"perishsong"}),flags({"yawn"}),flags(set(PARTIAL_TRAP)),move_flag("defrost"),flags(set(PRIMARY_CONFUSION)))
 
 
 def cure_team(state,side,table,*,eligible,_return_write_mask=False):
