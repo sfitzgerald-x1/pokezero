@@ -467,6 +467,48 @@ class WitnessedVerdictTests(WitnessCase):
             self.run_witness(self.write_rows(self.clean_rows()), clean_directed(),
                              stored=dict(random_play=dict(random_summary(self.clean_rows()), request_cap=600)))
 
+    def test_corrected_initial_failure_rows_are_structurally_valid_and_fail_empty_waiver(self):
+        # Both initial failure branches (UNRESOLVED_INITIAL_CHANCE and INITIAL_CONTRACT_MISMATCH)
+        # carry request_steps=0, digest_steps=1, mismatch_step=None, and their respective evidence;
+        # the untouched witness reader accepts them structurally AND the empty-waiver verdict fails.
+        base_init_row = dict(
+            make_row(0),
+            ordinary_turns=0,
+            request_steps=0,
+            digest_steps=1,
+            mismatch_step=None,
+            attributed_cause=None,
+            triggers=gate.empty_trigger_counts(),
+            order_counts=dict(gate.empty_order_counts(), drag_p1_first=0, drag_p2_first=0),
+            firings=[],
+        )
+        for label, patch_fields in (
+            (
+                'UNRESOLVED_INITIAL_CHANCE',
+                dict(status='UNRESOLVED_INITIAL_CHANCE', first_divergence=None, unresolved_roles=['None']),
+            ),
+            (
+                'INITIAL_CONTRACT_MISMATCH',
+                dict(
+                    status='INITIAL_CONTRACT_MISMATCH',
+                    first_divergence=[dict(field='0:0:hp', showdown=99, gpu=100)],
+                    unresolved_roles=[],
+                ),
+            ),
+        ):
+            with self.subTest(status=label):
+                rows = self.clean_rows()
+                rows[0] = dict(base_init_row, **patch_fields)
+                path = self.write_rows(rows)
+                verdict = self.run_witness(path, clean_directed())
+                self.assertIs(verdict['mechanics_ok'], False)
+                self.assertTrue(verdict['failures'])
+                # Untouched reader still refuses a malformed initial row missing request_steps.
+                bad_rows = self.clean_rows()
+                bad_rows[0] = dict(rows[0], request_steps=None)
+                with self.assertRaisesRegex(witness.WitnessRefused, 'request_steps must be a non-negative int'):
+                    self.run_witness(self.write_rows(bad_rows), clean_directed())
+
     def test_provenance_is_read_from_the_checkouts_and_files(self):
         path = self.write_rows(self.clean_rows())
         other = 'f76228a1' + '0' * 32

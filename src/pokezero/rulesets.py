@@ -23,7 +23,9 @@ reads; they are never part of a rule set's identity.
 - A consumer that freezes a run hashes the complete canonical value of the record's slots with its own code and
   compares it with its own external pin (docs/rulesets.md). It never treats the record's ``sha256`` as an independent
   oracle, and it never compares only the declaration pair.
-- Nothing on an existing undeclared route reads this module (a test scans the tree for importers).
+- Existing undeclared routes do not read this module to interpret archives; the sole deliberate exception is
+  ``v5_evaluation._require_undeclared_checkout``, which reads the rule set's compiled-tree pin to authenticate the
+  measured Showdown checkout (a test scans the tree for importers).
 """
 from __future__ import annotations
 

@@ -77,9 +77,10 @@ if type(record) is not RuleSet or tuple.__len__(record) != len(FIELDS) or hashli
 The run's declared pair must also equal the record's. Opponent records are frozen the same way, with their own fields
 and schema `pokezero.ruleset_opponent.v2`.
 
-Only new evaluation code reads this module. No existing route (training, the engine, the ladder, the undeclared
-evaluators) imports it, so every undeclared route behaves exactly as before. A test scans the tree for importers and
-keeps an explicit list of allowed readers.
+Only evaluation code reads this module. No training, engine, or ladder route imports it. On the undeclared evaluation
+route, the sole deliberate exception is `v5_evaluation._require_undeclared_checkout`, which reads the April rule set's
+compiled-tree pin to authenticate the measured Showdown checkout; ordinary April archive interpretation is unchanged.
+A test scans the tree for importers and keeps an explicit list of allowed readers.
 
 ## A revision that is not declarable yet
 

@@ -989,12 +989,67 @@ def _diff_field_kinds(first_divergence) -> set[str]:
     return {str(d.get('field', '')).rsplit(':', 1)[-1] for d in first_divergence if isinstance(d, dict)}
 
 
+_SWITCH_TIE_CHOICES = frozenset({'switch', 'instaswitch', 'runSwitch'})
+_UNAMBIGUOUS_SWITCH_TIE_ROLES = frozenset({'entry_tie', 'run_switch_tie'})
+_REPEATED_ROLE_KEY_RE = re.compile(r'([a-z_]+):(0|[1-9][0-9]*)\Z')
+
+
+def _has_independent_switch_tie_provenance(last_audit: list[dict], *, side: int) -> bool:
+    """Return True only when last_audit records a genuine coupled switch_tie without preparation aliasing."""
+    saw_switch_tie = False
+    for e in last_audit:
+        if not isinstance(e, dict) or e.get('kind') != 'COUPLED':
+            continue
+        role = e.get('role')
+        if role == 'before_turn_move_tie':
+            return False
+        if role == 'switch_tie' and type(e.get('side')) is int and e['side'] == side:
+            saw_switch_tie = True
+    return saw_switch_tie
+
+
+def _unresolved_switch_in_evidence(last_audit: list[dict] | None) -> bool:
+    """Return True only when an UNRESOLVED audit row independently evidences a switch-in tie."""
+    events = [e for e in (last_audit or ()) if isinstance(e, dict)]
+    for e in events:
+        if e.get('kind') != 'UNRESOLVED':
+            continue
+        role = e.get('role')
+        detail = e.get('detail')
+        if role == 'TIE_ORDER':
+            if (
+                type(detail) is list
+                and len(detail) >= 2
+                and all(type(item) is str and item in _SWITCH_TIE_CHOICES for item in detail)
+            ):
+                return True
+        elif role == 'ENTRY_TIE_OVERFLOW':
+            if type(detail) is dict and type(detail.get('runSwitchIdx')) is int and detail['runSwitchIdx'] >= 0:
+                return True
+        elif role == 'REPEATED_ROLE':
+            if type(detail) is not str:
+                continue
+            match = _REPEATED_ROLE_KEY_RE.fullmatch(detail)
+            if match is None:
+                continue
+            key_role, key_side = match.group(1), int(match.group(2))
+            if key_role in _UNAMBIGUOUS_SWITCH_TIE_ROLES:
+                return True
+            if key_role == 'switch_tie' and _has_independent_switch_tie_provenance(events, side=key_side):
+                return True
+    return False
+
+
 def attribute_mismatch(row: dict, last_step_triggers: dict[str, int], game_state: dict,
                        *, last_audit: list[dict] | None = None) -> str | None:
     """Attribute a non-matched game's first divergence to one of the fixed causes, or None."""
     status = row.get('status')
     if is_matched_status(status) or status in HARNESS_ERROR_STATUSES or status == 'REQUEST_CAP':
         return None
+    if status == 'UNRESOLVED_INITIAL_CHANCE':
+        return None
+    if status == 'UNRESOLVED_CHANCE_ROLE':
+        return 'equal_speed_switch_in' if _unresolved_switch_in_evidence(last_audit) else None
     fields = _diff_field_kinds(row.get('first_divergence'))
 
     if (last_step_triggers.get('attract_survives_entry_hazard_ko', 0) > 0
@@ -1048,16 +1103,6 @@ def attribute_mismatch(row: dict, last_step_triggers: dict[str, int], game_state
     # Phazing drag_entry_tie is simulator-side only and never a mismatch cause on its own.
     if last_step_triggers.get('equal_speed_switch_in', 0) > int(game_state.get('last_step_phazing_drag_ties', 0)):
         return 'equal_speed_switch_in'
-    if status == 'UNRESOLVED_CHANCE_ROLE' and last_audit:
-        for e in last_audit:
-            if e.get('kind') != 'UNRESOLVED':
-                continue
-            role = e.get('role')
-            detail = str(e.get('detail') or '')
-            if role in ('TIE_ORDER', 'ENTRY_INSERTION_CONTEXT') or (
-                role == 'REPEATED_ROLE' and any(r in detail for r in ('entry_tie', 'run_switch_tie', 'switch_tie', 'drag_entry_tie'))
-            ):
-                return 'equal_speed_switch_in'
     return None
 
 

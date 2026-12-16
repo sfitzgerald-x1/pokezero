@@ -533,6 +533,116 @@ class AttributionAndReceiptTests(unittest.TestCase):
         row_other = dict(status='STATE_MISMATCH', first_divergence=[dict(field='0:0:hp', showdown=100, gpu=99)])
         self.assertIsNone(gate.attribute_mismatch(row_other, empty, gs))
 
+    def test_unresolved_attribution_requires_independent_switch_in_evidence(self):
+        from types import SimpleNamespace
+
+        gs = gate.new_game_tracker_state()
+        empty = gate.empty_trigger_counts()
+        with_switch = dict(empty, equal_speed_switch_in=1)
+        row_step = dict(status='UNRESOLVED_CHANCE_ROLE', first_divergence=None)
+
+        # Positive: explicit switch/entry tie audit evidence attributes to equal_speed_switch_in.
+        # Note: REPEATED_ROLE on the aliased 'switch_tie:0' key requires independent coupled switch_tie provenance.
+        for audit in (
+            [dict(kind='UNRESOLVED', role='TIE_ORDER', detail=['switch', 'switch'])],
+            [dict(kind='UNRESOLVED', role='TIE_ORDER', detail=['instaswitch', 'instaswitch'])],
+            [dict(kind='UNRESOLVED', role='TIE_ORDER', detail=['runSwitch', 'runSwitch'])],
+            [dict(kind='UNRESOLVED', role='ENTRY_TIE_OVERFLOW', detail={'runSwitchIdx': 1, 'resuming': True})],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='entry_tie:0')],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='entry_tie:1')],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='run_switch_tie:0')],
+            [
+                dict(kind='COUPLED', role='switch_tie', side=0, raw=0),
+                dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='switch_tie:0'),
+            ],
+        ):
+            with self.subTest(positive=audit):
+                self.assertEqual(
+                    gate.attribute_mismatch(row_step, empty, gs, last_audit=audit),
+                    'equal_speed_switch_in',
+                )
+
+        # Negative: beforeTurnMove tie stays unattributed (None), both alone and with a coincident switch trigger.
+        bt_audit = [dict(kind='UNRESOLVED', role='TIE_ORDER', detail=['beforeTurnMove', 'beforeTurnMove'])]
+        self.assertIsNone(gate.attribute_mismatch(row_step, empty, gs, last_audit=bt_audit))
+        self.assertIsNone(gate.attribute_mismatch(row_step, with_switch, gs, last_audit=bt_audit))
+
+        # Negative: repeated switch_tie:0 from before_turn_move_tie aliasing (or without independent switch_tie provenance)
+        # and malformed suffixes NEVER become an attributed cause.
+        for bad_audit in (
+            [],
+            [dict(kind='UNRESOLVED', role='TIE_ORDER', detail=None)],
+            [dict(kind='UNRESOLVED', role='TIE_ORDER', detail='')],
+            [dict(kind='UNRESOLVED', role='TIE_ORDER', detail=[])],
+            [dict(kind='UNRESOLVED', role='TIE_ORDER', detail=['switch'])],
+            [dict(kind='UNRESOLVED', role='TIE_ORDER', detail=['switch', 'move'])],
+            [dict(kind='UNRESOLVED', role='TIE_ORDER', detail=['magnetpull', 'magnetpull'])],
+            [dict(kind='UNRESOLVED', role='TIE_ORDER', detail=123)],
+            [dict(kind='UNRESOLVED', role='TIE_ORDER', detail={'choice': 'switch'})],
+            [dict(kind='UNRESOLVED', role='ENTRY_INSERTION_CONTEXT', detail={'m': 0, 'n': 2})],
+            [dict(kind='UNRESOLVED', role='ENTRY_TIE_OVERFLOW', detail=None)],
+            [dict(kind='UNRESOLVED', role='ENTRY_TIE_OVERFLOW', detail={'runSwitchIdx': -1})],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='switch_tie:0')],
+            [
+                dict(kind='COUPLED', role='before_turn_move_tie', side=0, raw=0),
+                dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='switch_tie:0'),
+            ],
+            [
+                dict(kind='COUPLED', role='switch_tie', side=0, raw=0),
+                dict(kind='COUPLED', role='before_turn_move_tie', side=0, raw=0),
+                dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='switch_tie:0'),
+            ],
+            [
+                dict(kind='COUPLED', role='switch_tie', side=1, raw=0),
+                dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='switch_tie:0'),
+            ],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='switch_tie:')],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='switch_tie:abc')],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='switch_tie:-1')],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='switch_tie:0:1')],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='switch_tie:00')],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='entry_tie:')],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='entry_tie:foo')],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='entry_tie:-1')],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='entry_tie:0:extra')],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='run_switch_tie:0\n')],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='drag_entry_tie:0')],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail='before_turn_prep:0')],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail=None)],
+            [dict(kind='UNRESOLVED', role='REPEATED_ROLE', detail=['entry_tie'])],
+            [dict(kind='UNRESOLVED', role='QUICK_CLAW', detail=None)],
+            ['malformed-entry'],
+        ):
+            with self.subTest(negative=bad_audit):
+                self.assertIsNone(gate.attribute_mismatch(row_step, empty, gs, last_audit=bad_audit))
+                self.assertIsNone(gate.attribute_mismatch(row_step, with_switch, gs, last_audit=bad_audit))
+
+        # Initial unresolved random draw (e.g. initial Magnet Pull tie alongside a Turn-0 initial_tie):
+        # attributed_cause must remain None while authentic Turn-0 trigger and order counts stay preserved.
+        obs = gate.GameStepObserver()
+        init_snap = SimpleNamespace(bridge_snapshot={'battle': _battle([_mon('Magneton', ability='magnetpull')], [_mon('Magneton', ability='magnetpull')])})
+        init_events = [
+            dict(kind='COUPLED_INITIAL', role='initial_tie', raw=0),
+            dict(kind='INITIAL_RANDOM', args=[2], raw=1, stack=['at Battle.speedSort']),
+        ]
+        obs.on_initial(0, init_snap, init_events, None, None)
+        row_init = dict(status='UNRESOLVED_INITIAL_CHANCE', first_divergence=None, initial_chance_audit=init_events)
+        self.assertIsNone(obs.attribute(row_init))
+        rec = obs.game_record(row_init)
+        self.assertEqual(rec['triggers']['equal_speed_switch_in'], 1)
+        self.assertEqual(rec['order_counts']['p1_first'], 1)
+        self.assertEqual(rec['order_counts']['p2_first'], 0)
+
+        # Coincident genuine switch trigger on a step followed by an unrelated beforeTurnMove UNRESOLVED error:
+        # observer preserves authentic trigger/order counts and leaves attribution None.
+        obs2 = gate.GameStepObserver()
+        obs2.on_initial(1, init_snap, [dict(kind='COUPLED_INITIAL', role='initial_tie', raw=1)], None, None)
+        obs2.on_step_error(1, 0, init_snap, {'p1': 0, 'p2': 0}, bt_audit, 'SPIKE_UNRESOLVED:TIE_ORDER', None, None)
+        self.assertIsNone(obs2.attribute(row_step))
+        rec2 = obs2.game_record(dict(row_step, last_step=dict(chance_audit=bt_audit)))
+        self.assertEqual(rec2['triggers']['equal_speed_switch_in'], 1)
+        self.assertEqual(rec2['order_counts']['p2_first'], 1)
+
     def test_receipt_marks_under_20_as_not_checked_and_carries_no_verdict(self):
         rand = dict(
             games=200, workers=1, wall_seconds=10.0, status_counts={'MATCHED_TERMINAL': 200},

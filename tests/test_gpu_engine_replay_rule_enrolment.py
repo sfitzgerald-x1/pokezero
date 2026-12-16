@@ -27,7 +27,10 @@ import os
 import json
 from pathlib import Path
 import re
+import secrets
+import subprocess
 import sys
+import tempfile
 import textwrap
 from typing import NamedTuple
 import unittest
@@ -772,9 +775,9 @@ class EnrolmentTests(unittest.TestCase):
 
     def test_every_registered_witness_executes(self):
         # Listed, discovered and freshly successful ids are equal; any failure, error, skip, expected failure,
-        # unexpected success or duplicate is refused.
+        # unexpected success, duplicate, or child-process isolation violation is refused.
         listed = list(_witness_tests())
-        discovered, succeeded, problems = witness.run_roster(listed)
+        discovered, succeeded, problems = run_roster_isolated(listed)
         self.assertEqual(problems, {})
         self.assertEqual(sorted(set(listed)), sorted(discovered), 'listed tests that are not decorated witnesses')
         self.assertEqual(sorted(succeeded), sorted(discovered))
@@ -7149,8 +7152,423 @@ def report(path):
     Path(path).write_text(json.dumps(out, indent=1, sort_keys=True))
 
 
+_BATCH_RECEIPT_SCHEMA = 'pokezero.witness_batch_receipt.v1'
+
+
+def _encode_marker(value):
+    if isinstance(value, tuple):
+        return ['__tuple__', [_encode_marker(v) for v in value]]
+    if isinstance(value, list):
+        return ['__list__', [_encode_marker(v) for v in value]]
+    if isinstance(value, dict):
+        return ['__dict__', [[k, _encode_marker(v)] for k, v in sorted(value.items())]]
+    return value
+
+
+def _partition_roster_by_module(discovered_ids, max_batch_size=None):
+    """Partition discovered witness ids exactly once by module (bounded optionally by max_batch_size)."""
+    if max_batch_size is not None and (type(max_batch_size) is not int or max_batch_size < 1):
+        raise ValueError(f'max_batch_size must be a positive integer, got {max_batch_size!r}')
+    groups = collections.OrderedDict()
+    for tid in sorted(discovered_ids):
+        parts = tid.rsplit('.', 2)
+        mod = parts[0] if len(parts) == 3 else tid
+        groups.setdefault(mod, []).append(tid)
+    batches = []
+    for mod, tids in groups.items():
+        if max_batch_size is None:
+            batches.append((mod, tids))
+        else:
+            for start in range(0, len(tids), max_batch_size):
+                batches.append((mod, tids[start:start + max_batch_size]))
+    flat = [tid for _, batch in batches for tid in batch]
+    if len(flat) != len(discovered_ids) or sorted(flat) != sorted(discovered_ids):
+        raise AssertionError('roster partition is not an exact once-only cover')
+    return batches
+
+
+def _run_witness_batch_child(receipt_path, nonce, batch_ids):
+    """Child entrypoint: execute existing in-process witness.run_roster on assigned ids and write an atomic receipt."""
+    assigned = list(batch_ids)
+    discovered, succeeded, problems = witness.run_roster(assigned)
+    receipt = {
+        'schema': _BATCH_RECEIPT_SCHEMA,
+        'nonce': nonce,
+        'pid': os.getpid(),
+        'assigned': assigned,
+        'discovered': {tid: _encode_marker(marker) for tid, marker in discovered.items()},
+        'succeeded': sorted(succeeded),
+        'executed_count': len(succeeded),
+        'problems': problems,
+    }
+    target = Path(receipt_path)
+    tmp_path = target.with_name(target.name + f'.tmp.{os.getpid()}')
+    tmp_path.write_text(json.dumps(receipt, sort_keys=True))
+    os.replace(tmp_path, target)
+    ok = (
+        not problems
+        and len(assigned) > 0
+        and sorted(discovered) == sorted(assigned)
+        and sorted(succeeded) == sorted(assigned)
+    )
+    return 0 if ok else 1
+
+
+def _record_batch_error(problems, tids, message):
+    errors = problems.setdefault('errors', {})
+    for tid in tids:
+        errors.setdefault(tid, message)
+
+
+def _merge_child_problems(problems, child_problems, allowed_ids):
+    if not isinstance(child_problems, dict):
+        return set()
+    recorded = set()
+    for label in ('failures', 'errors', 'skipped', 'expected_failures'):
+        entries = child_problems.get(label)
+        if isinstance(entries, dict) and entries:
+            dest = problems.setdefault(label, {})
+            for tid, msg in entries.items():
+                dest[tid] = str(msg)[-300:]
+                if tid in allowed_ids:
+                    recorded.add(tid)
+    unexp = child_problems.get('unexpected_successes')
+    if isinstance(unexp, list) and unexp:
+        dest = set(problems.get('unexpected_successes', ()))
+        for tid in unexp:
+            dest.add(tid)
+            if tid in allowed_ids:
+                recorded.add(tid)
+        problems['unexpected_successes'] = sorted(dest)
+    dups = child_problems.get('duplicates')
+    if isinstance(dups, list) and dups:
+        problems['duplicates'] = sorted(set(problems.get('duplicates', ())) | set(dups))
+        recorded.update(tid for tid in dups if tid in allowed_ids)
+    return recorded
+
+
+def run_roster_isolated(test_ids, *, timeout=900, max_batch_size=None, child_argv_builder=None, env=None,
+                        batch_pids=None):
+    """Discover the full witness roster in parent, partition once per module, and execute each batch in a fresh
+    Python interpreter calling witness.run_roster. Never forks a populated JAX process."""
+    listed = list(test_ids)
+    problems = {}
+    if len(set(listed)) != len(listed):
+        problems['duplicates'] = sorted({t for t in listed if listed.count(t) > 1})
+    found = witness._discover(sorted(set(listed)))
+    discovered = {test_id: marker for test_id, (_, marker) in found.items()}
+    if not discovered:
+        return discovered, set(), problems
+    batches = _partition_roster_by_module(sorted(discovered), max_batch_size=max_batch_size)
+    succeeded = set()
+    parent_pid = os.getpid()
+    run_env = os.environ.copy() if env is None else dict(env)
+    with tempfile.TemporaryDirectory(prefix='witness-roster-') as tmp_dir:
+        for idx, (_mod, batch_ids) in enumerate(batches):
+            nonce = secrets.token_hex(16)
+            receipt_path = os.path.join(tmp_dir, f'batch_{idx}.json')
+            if child_argv_builder is None:
+                argv = [
+                    sys.executable, '-B', '-m', 'tests.test_gpu_engine_replay_rule_enrolment',
+                    '--run-witness-batch', receipt_path, nonce, *batch_ids,
+                ]
+            else:
+                argv = list(child_argv_builder(receipt_path, nonce, list(batch_ids)))
+            try:
+                proc = subprocess.run(
+                    argv, cwd=str(ROOT), env=run_env, capture_output=True, text=True, timeout=timeout,
+                )
+            except subprocess.TimeoutExpired:
+                _record_batch_error(problems, batch_ids, f'child timed out after {timeout}s')
+                continue
+            rc = proc.returncode
+            stderr_tail = (proc.stderr or proc.stdout or '').strip()[-240:]
+            if rc < 0:
+                sig = -rc
+                _record_batch_error(
+                    problems, batch_ids,
+                    f'child killed by signal {sig} (exit {128 + sig}): {stderr_tail}' if stderr_tail
+                    else f'child killed by signal {sig} (exit {128 + sig})',
+                )
+                continue
+            rec = None
+            if os.path.isfile(receipt_path):
+                try:
+                    rec = json.loads(Path(receipt_path).read_text())
+                except (OSError, ValueError):
+                    rec = None
+            if rc != 0:
+                covered = set()
+                if isinstance(rec, dict) and rec.get('nonce') == nonce and isinstance(rec.get('problems'), dict):
+                    covered = _merge_child_problems(problems, rec['problems'], set(batch_ids))
+                missing = [tid for tid in batch_ids if tid not in covered]
+                if missing:
+                    msg = f'child exited {rc}: {stderr_tail}' if stderr_tail else f'child exited {rc}'
+                    _record_batch_error(problems, missing, msg)
+                continue
+            if not isinstance(rec, dict):
+                _record_batch_error(problems, batch_ids, 'missing or malformed child receipt')
+                continue
+            if rec.get('schema') != _BATCH_RECEIPT_SCHEMA:
+                _record_batch_error(problems, batch_ids, f"invalid child receipt schema {rec.get('schema')!r}")
+                continue
+            if rec.get('nonce') != nonce:
+                _record_batch_error(problems, batch_ids, 'stale or mismatched child receipt nonce')
+                continue
+            child_pid = rec.get('pid')
+            if type(child_pid) is not int or child_pid <= 0 or child_pid == parent_pid:
+                _record_batch_error(problems, batch_ids, f'invalid child pid {child_pid!r}')
+                continue
+            if batch_pids is not None:
+                batch_pids.append(child_pid)
+            if rec.get('assigned') != list(batch_ids):
+                _record_batch_error(problems, batch_ids, 'child receipt assigned ids mismatch')
+                continue
+            child_problems = rec.get('problems')
+            if not isinstance(child_problems, dict) or child_problems:
+                covered = _merge_child_problems(problems, child_problems, set(batch_ids)) if isinstance(child_problems, dict) else set()
+                remaining = [tid for tid in batch_ids if tid not in covered]
+                if remaining:
+                    _record_batch_error(problems, remaining, 'child exited 0 with non-empty problems')
+                continue
+            child_disc = rec.get('discovered')
+            child_succ = rec.get('succeeded')
+            exec_count = rec.get('executed_count')
+            if not isinstance(child_disc, dict) or not isinstance(child_succ, list):
+                _record_batch_error(problems, batch_ids, 'malformed child receipt discovery or succeeded fields')
+                continue
+            if len(child_succ) != len(set(child_succ)):
+                _record_batch_error(problems, batch_ids, 'duplicate witness ids in child receipt')
+                continue
+            expected_set = set(batch_ids)
+            if set(child_disc) != expected_set or not set(child_succ).issubset(expected_set):
+                _record_batch_error(problems, batch_ids, 'child receipt reported wrong or extra witness ids')
+                continue
+            if type(exec_count) is not int or exec_count <= 0 or exec_count != len(batch_ids):
+                _record_batch_error(
+                    problems, batch_ids,
+                    f'child exited 0 with invalid executed_count={exec_count!r} (expected {len(batch_ids)})',
+                )
+                continue
+            batch_ok = True
+            for tid in batch_ids:
+                if child_disc.get(tid) != _encode_marker(discovered[tid]):
+                    _record_batch_error(problems, [tid], 'child receipt marker mismatch')
+                    batch_ok = False
+                elif tid not in child_succ:
+                    _record_batch_error(problems, [tid], 'child exited 0 without valid witness credit')
+                    batch_ok = False
+            if batch_ok:
+                succeeded.update(batch_ids)
+    return discovered, succeeded, problems
+
+
+class IsolatedRosterExecutionTests(unittest.TestCase):
+    """Verify serial child-process isolation, receipt binding, and refusal of every child failure mode."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix='isolated-roster-test-')
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp_dir = Path(self._tmp.name)
+        sys.path.insert(0, str(self.tmp_dir))
+        self.addCleanup(lambda: sys.path.remove(str(self.tmp_dir)) if str(self.tmp_dir) in sys.path else None)
+        self._loaded_mods = []
+        self.addCleanup(self._cleanup_mods)
+
+    def _cleanup_mods(self):
+        for name in self._loaded_mods:
+            sys.modules.pop(name, None)
+
+    def _env_with_tmp(self):
+        env = os.environ.copy()
+        existing = env.get('PYTHONPATH', '')
+        parts = [str(self.tmp_dir), str(ROOT / 'src'), str(ROOT), str(ROOT / 'tests')]
+        if existing:
+            parts.append(existing)
+        env['PYTHONPATH'] = os.pathsep.join(parts)
+        return env
+
+    def _write_good_witness_module(self, mod_name, method_names):
+        import hashlib
+        scen_dir = self.tmp_dir / f'scen_{mod_name}'
+        scen_dir.mkdir(exist_ok=True)
+        rev = rr.ENGINE_REVISION
+        val = getattr(rr.engine_rules(), FIELD)
+        def write_scen(fname, count, queued, log):
+            text = json.dumps({
+                'field': FIELD, 'value': val, 'revision': rev,
+                'provenance': dict(PROVENANCE, revision=rev),
+                'inputs': {'args': [count]}, 'log': log, 'outcome': {'queued': queued},
+            }, sort_keys=True)
+            (scen_dir / fname).write_text(text)
+            return hashlib.sha256(text.encode()).hexdigest()
+        w_sha = write_scen('witness.json', 2, True, ['|replace|p2a'])
+        c_sha = write_scen('control.json', 0, False, ['|switch|p2a'])
+        methods = '\n'.join(
+            f"""    @witness.kernel_witness(
+        FIELD, scenario='witness.json', sha256={w_sha!r},
+        runner='run', observe='obs', activation='fires',
+    )
+    def {m}(self):
+        raise RuntimeError('decorated body must never run')"""
+            for m in method_names
+        )
+        src = f"""from pathlib import Path
+import unittest
+from pokezero import replay_rules as rr
+from tests import replay_rule_enrolment as table, replay_rule_witness as witness
+from tests import test_gpu_engine_replay_rule_enrolment as enrol
+
+FIELD = enrol.FIELD
+
+class GoodFixture(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._orig_sdir = witness.SCENARIO_DIR
+        cls._orig_sroot = witness.SOURCE_ROOT
+        cls._orig_kw = dict(table.KERNEL_WITNESSES)
+        cls._orig_reg = (dict(witness._BINDINGS), dict(witness._NAME_KIND))
+        witness.SCENARIO_DIR = Path({str(scen_dir)!r})
+        witness.SOURCE_ROOT = Path({str(scen_dir)!r})
+        table.KERNEL_WITNESSES[FIELD] = ('witness.json', {w_sha!r}, getattr(rr.engine_rules(), FIELD))
+        witness._BINDINGS.clear(); witness._NAME_KIND.clear()
+        witness.register_activation(FIELD, 'fires', enrol._fires, activating='witness.json', activating_sha256={w_sha!r}, inactive='control.json', inactive_sha256={c_sha!r})
+        witness.register_runner(FIELD, 'run', enrol._witness_runner)
+        witness.register_observation(FIELD, 'obs', enrol._witness_observe, keys=('queued',), control='control.json', control_sha256={c_sha!r})
+
+    @classmethod
+    def tearDownClass(cls):
+        witness.SCENARIO_DIR = cls._orig_sdir
+        witness.SOURCE_ROOT = cls._orig_sroot
+        table.KERNEL_WITNESSES.clear(); table.KERNEL_WITNESSES.update(cls._orig_kw)
+        witness._BINDINGS.clear(); witness._BINDINGS.update(cls._orig_reg[0])
+        witness._NAME_KIND.clear(); witness._NAME_KIND.update(cls._orig_reg[1])
+
+{methods}
+"""
+        (self.tmp_dir / f'{mod_name}.py').write_text(src)
+        self._loaded_mods.append(mod_name)
+        return [f'{mod_name}.GoodFixture.{m}' for m in method_names]
+
+    def _write_misbehaving_witness_module(self, mod_name, method_name, setup_body):
+        src = f"""import os, signal, sys, time, unittest
+from tests import replay_rule_witness as witness
+from tests import test_gpu_engine_replay_rule_enrolment as enrol
+
+class BadFixture(unittest.TestCase):
+    def setUp(self):
+{textwrap.indent(setup_body, '        ')}
+
+    @witness.revision_invariant_witness(
+        enrol.SELF, callable=enrol.SELF_MODULE + '._bind_source',
+        scenario='missing.json', sha256='0' * 64, build='b', view='v',
+        expected=[1], control='missing.json', control_sha256='0' * 64, control_expected=[2],
+    )
+    def {method_name}(self):
+        raise RuntimeError('decorated body must never run')
+
+    def test_undecorated(self):
+        pass
+"""
+        (self.tmp_dir / f'{mod_name}.py').write_text(src)
+        self._loaded_mods.append(mod_name)
+        return f'{mod_name}.BadFixture.{method_name}', f'{mod_name}.BadFixture.test_undecorated'
+
+    def test_positive_multi_module_isolation_and_sub_batch_splitting(self):
+        ids_a = self._write_good_witness_module('_iso_good_a', ['test_one', 'test_two'])
+        ids_b = self._write_good_witness_module('_iso_good_b', ['test_three'])
+        all_ids = ids_a + ids_b
+        pids = []
+        discovered, succeeded, problems = run_roster_isolated(all_ids, env=self._env_with_tmp(), batch_pids=pids)
+        self.assertEqual(problems, {})
+        self.assertEqual(sorted(discovered), sorted(all_ids))
+        self.assertEqual(sorted(succeeded), sorted(all_ids))
+        self.assertEqual(len(pids), 2)
+        self.assertTrue(all(p != os.getpid() for p in pids))
+        self.assertEqual(len(set(pids)), 2)
+
+        split_pids = []
+        d2, s2, p2 = run_roster_isolated(all_ids, max_batch_size=1, env=self._env_with_tmp(), batch_pids=split_pids)
+        self.assertEqual((p2, sorted(d2), sorted(s2)), ({}, sorted(all_ids), sorted(all_ids)))
+        self.assertEqual(len(split_pids), 3)
+        self.assertEqual(len(set(split_pids)), 3)
+
+    def test_duplicates_and_undecorated_ids_are_refused(self):
+        ids = self._write_good_witness_module('_iso_dup', ['test_dup'])
+        _, undec = self._write_misbehaving_witness_module('_iso_undec', 'test_marked', 'pass')
+        discovered, succeeded, problems = run_roster_isolated([ids[0], ids[0], undec], env=self._env_with_tmp())
+        self.assertEqual(problems, {'duplicates': [ids[0]]})
+        self.assertEqual(sorted(discovered), [ids[0]])
+        self.assertEqual(succeeded, {ids[0]})
+        self.assertNotIn(undec, discovered)
+        self.assertNotIn(undec, succeeded)
+
+    def test_actual_child_abort_kill_timeout_skip_and_nonzero_exit_are_refused_by_name(self):
+        cases = (
+            ('abort', '_iso_abort', 'os.abort()', 'errors', 'signal'),
+            ('kill', '_iso_kill', 'os.kill(os.getpid(), signal.SIGKILL)', 'errors', 'signal'),
+            ('timeout', '_iso_timeout', 'time.sleep(10)', 'errors', 'timed out'),
+            ('skip', '_iso_skip', "self.skipTest('skipped child')", 'skipped', 'skipped child'),
+            ('nonzero', '_iso_exit2', 'os._exit(2)', 'errors', 'exited 2'),
+            ('exit0_no_receipt', '_iso_exit0', 'os._exit(0)', 'errors', 'missing or malformed'),
+        )
+        for name, mod, body, bucket, snippet in cases:
+            with self.subTest(case=name):
+                tid, _ = self._write_misbehaving_witness_module(mod, 'test_case', body)
+                discovered, succeeded, problems = run_roster_isolated(
+                    [tid], timeout=1.0 if name == 'timeout' else 30.0, env=self._env_with_tmp(),
+                )
+                self.assertEqual(sorted(discovered), [tid])
+                self.assertEqual(succeeded, set())
+                self.assertIn(bucket, problems)
+                self.assertIn(tid, problems[bucket])
+                self.assertIn(snippet, problems[bucket][tid])
+
+    def test_exit_zero_child_without_valid_credit_and_corrupted_receipts_are_refused_by_name(self):
+        tid, _ = self._write_misbehaving_witness_module('_iso_corrupt', 'test_case', 'pass')
+        found = witness._discover([tid])
+        valid_marker = _encode_marker(found[tid][1])
+
+        def fake_child(writer_code):
+            def build(receipt_path, nonce, batch_ids):
+                return [sys.executable, '-B', '-c', writer_code, receipt_path, nonce, json.dumps(batch_ids), json.dumps(valid_marker)]
+            return build
+
+        common = (
+            "import json, os, sys; rp, nonce, bids, mk = sys.argv[1], sys.argv[2], json.loads(sys.argv[3]), json.loads(sys.argv[4]); "
+            "tid = bids[0]; "
+            "rec = {'schema': 'pokezero.witness_batch_receipt.v1', 'nonce': nonce, 'pid': os.getpid(), 'assigned': bids, "
+            "'discovered': {tid: mk}, 'succeeded': [tid], 'executed_count': 1, 'problems': {}}; "
+        )
+        cases = (
+            ('missing_receipt', "import sys; sys.exit(0)", 'missing or malformed'),
+            ('malformed_json', common + "open(rp, 'w').write('{not-json')", 'missing or malformed'),
+            ('wrong_schema', common + "rec['schema'] = 'wrong'; open(rp, 'w').write(json.dumps(rec))", 'schema'),
+            ('stale_nonce', common + "rec['nonce'] = '0' * 32; open(rp, 'w').write(json.dumps(rec))", 'nonce'),
+            ('same_pid', common + f"rec['pid'] = {os.getpid()}; open(rp, 'w').write(json.dumps(rec))", 'pid'),
+            ('wrong_id', common + "rec['discovered'] = {'other.T.test_x': mk}; rec['succeeded'] = ['other.T.test_x']; open(rp, 'w').write(json.dumps(rec))", 'wrong or extra'),
+            ('duplicate_succeeded', common + "rec['succeeded'] = [tid, tid]; open(rp, 'w').write(json.dumps(rec))", 'duplicate'),
+            ('zero_case', common + "rec['succeeded'] = []; rec['executed_count'] = 0; open(rp, 'w').write(json.dumps(rec))", 'executed_count=0'),
+            ('exit_zero_without_credit', common + "rec['succeeded'] = []; open(rp, 'w').write(json.dumps(rec))", 'without valid witness credit'),
+            ('wrong_marker', common + "rec['discovered'][tid] = ['kernel', ['other', 'x.json']]; open(rp, 'w').write(json.dumps(rec))", 'marker mismatch'),
+            ('nonzero_problems_exit0', common + "rec['problems'] = {'errors': {tid: 'boom'}}; open(rp, 'w').write(json.dumps(rec))", 'boom'),
+        )
+        for name, code, snippet in cases:
+            with self.subTest(case=name):
+                discovered, succeeded, problems = run_roster_isolated(
+                    [tid], child_argv_builder=fake_child(code), env=self._env_with_tmp(),
+                )
+                self.assertEqual(sorted(discovered), [tid])
+                self.assertEqual(succeeded, set())
+                self.assertIn('errors', problems)
+                self.assertIn(tid, problems['errors'])
+                self.assertIn(snippet, problems['errors'][tid])
+
+
 if __name__ == '__main__':
     if len(sys.argv) == 3 and sys.argv[1] == '--report':
         report(sys.argv[2])
+    elif len(sys.argv) >= 5 and sys.argv[1] == '--run-witness-batch':
+        sys.exit(_run_witness_batch_child(sys.argv[2], sys.argv[3], sys.argv[4:]))
     else:
         unittest.main()

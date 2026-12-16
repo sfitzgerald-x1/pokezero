@@ -91,6 +91,67 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(request_slot('struggle',own),0)
         self.assertEqual(request_slot('transform',own),-1)
 
+    def test_initial_failure_branches_record_zero_request_steps_and_initial_digest(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import jax.numpy as j
+        from gpu_engine.fidelity import run_one_game
+        from gpu_engine.pin_gate import GameStepObserver
+        from gpu_engine.state import empty_state
+
+        s = empty_state(1)._replace(
+            species=j.ones((1, 2, 6), j.int32),
+            hp=j.full((1, 2, 6), 100),
+            max_hp=j.full((1, 2, 6), 100),
+            gender=j.full((1, 2, 6), -1, j.int32),
+            done=j.array([False]),
+        )
+        metadata = {'vocabulary': {'species': ['_none', 'mew'], 'moves': ['_none'], 'abilities': ['_none'], 'items': ['_none']}}
+        from tests.test_gpu_engine_pin_gate import _battle, _mon
+
+        fake_battle = _battle([_mon('Mew', ability='synchronize')], [_mon('Mew', ability='synchronize')])
+        fake_battle['log'] = ['|start']
+        fake_snap = SimpleNamespace(bridge_snapshot={'battle': fake_battle})
+
+        for branch, init_events, diff_val, expect_status in (
+            ('unresolved_initial', [dict(kind='INITIAL_RANDOM', args=[2], raw=1)], [], 'UNRESOLVED_INITIAL_CHANCE'),
+            ('initial_contract', [dict(kind='INERT_QUICK_CLAW_ROLL', phase='initial')], [dict(field='0:0:hp', showdown=99, gpu=100)], 'INITIAL_CONTRACT_MISMATCH'),
+        ):
+            for compact in (False, True):
+                with self.subTest(branch=branch, compact=compact):
+                    with tempfile.TemporaryDirectory(prefix='pokezero-init-row-') as td:
+                        folder = Path(td)
+                        control = folder / 'chance.json'
+                        audit = folder / 'chance-audit.jsonl'
+                        initializing = folder / 'initializing.json'
+
+                        class FakeEnv:
+                            def reset_with_start_override(self, **kwargs):
+                                audit.write_text('\n'.join(json.dumps(e) for e in init_events) + '\n')
+
+                            def snapshot(self):
+                                return fake_snap
+
+                        obs = GameStepObserver()
+                        with patch('gpu_engine.fidelity.compare', return_value=diff_val), \
+                             patch('gpu_engine.fidelity.initial_chance', return_value={}), \
+                             patch('gpu_engine.fidelity.gender_initialization', return_value={}):
+                            row, _ = run_one_game(
+                                s, 'p1', 'p2', metadata, folder, 'node', 'gen3customgame', lambda st, a: None,
+                                game=7, seed_offset=0, compact=compact, step_observer=obs,
+                                warm=(folder, control, audit, initializing, FakeEnv()),
+                            )
+                        self.assertEqual(row['status'], expect_status)
+                        self.assertEqual(row['request_steps'], 0)
+                        rec = obs.game_record(row)
+                        self.assertEqual(rec['digest_steps'], 1)
+                        self.assertIsNone(rec['mismatch_step'])
+                        if expect_status == 'UNRESOLVED_INITIAL_CHANCE':
+                            self.assertIsNone(obs.attribute(row))
+                            self.assertTrue(rec['unresolved_roles'])
+                        else:
+                            self.assertEqual(row['first_divergence'], diff_val)
+
 
 @unittest.skipUnless(NODE and SHOWDOWN,'requires pinned compiled Showdown')
 class NativeChanceTests(unittest.TestCase):
