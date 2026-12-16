@@ -507,7 +507,11 @@ def resolve_switch_legality(feature_masks: object, *, context: str = "observatio
         else:
             value = "execution"
     else:
-        default = None if isinstance(feature_masks, ObservationFeatureMasks) else "execution"
+        declared = (
+            isinstance(feature_masks, ObservationFeatureMasks)
+            or hasattr(type(feature_masks), "switch_legality")
+        )
+        default = None if declared else "execution"
         value = getattr(feature_masks, "switch_legality", default)
     if type(value) is not str or value not in ("execution", "request"):
         raise ValueError(
