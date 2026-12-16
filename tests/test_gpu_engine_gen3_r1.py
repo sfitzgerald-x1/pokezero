@@ -155,8 +155,8 @@ class IdentityTests(unittest.TestCase):
                 a, b = np.asarray(a), np.asarray(b)
                 self.assertEqual((a.shape, a.dtype), (b.shape, b.dtype), field)
                 rows = {int(i) for i in np.argwhere(a != b)[:, 0]} if a.ndim else ({0} if a != b else set())
-                # Ability-indexed tables ([A] or [A,7]) must not change at all.
-                if a.shape[0] == len(ABILITIES) and a.shape[0] != len(MOVES):
+                # Ability-indexed tables ([A] or [A,7]) must not change at all (0-d fields have no leading axis).
+                if a.ndim and a.shape[0] == len(ABILITIES) and a.shape[0] != len(MOVES):
                     self.assertEqual(rows, set(), (family, field))
                 self.assertTrue(rows <= batch_rows, (family, field, sorted(rows - batch_rows)))
                 changed |= rows
@@ -270,10 +270,14 @@ class BehaviourTests(unittest.TestCase):
         from gpu_engine import mechanics as m, secondary
         from gpu_engine.state import FLINCH, empty_state
         from gpu_engine.weather import SUN
-        cls.j, cls.m, cls.sec, cls.FLINCH, cls.SUN, cls.empty = j, m, secondary, FLINCH, SUN, empty_state
+        cls.j, cls.m, cls.sec, cls.FLINCH, cls.SUN = j, m, secondary, FLINCH, SUN
+        # staticmethod: a plain function stored on the class would be bound and receive `self` first.
+        cls.empty = staticmethod(empty_state)
         cls.t = secondary.from_metadata(metadata(MOVES))
 
     def live(self, batch=1, *, target_type='normal', target_ability='_none', user_ability='_none'):
+        """Both actives at 100/100 HP, Normal type unless `target_type`, unstatused, zero stages (the fixture of
+        tests/test_gpu_engine_secondary.py's live(), trimmed to the fields secondary.apply/apply_chance_effects read)."""
         j = self.j;s = self.empty(batch, seed=31)
         return s._replace(hp=j.full_like(s.hp, 100), max_hp=j.full_like(s.hp, 100),
             types=s.types.at[:, :, :, 0].set(TYPES.index('normal')).at[:, 1, 0, 0].set(TYPES.index(target_type)),
@@ -292,7 +296,13 @@ class BehaviourTests(unittest.TestCase):
                                              eligible=True, **kw)
 
     def test_d13_thresholds_on_a_hundred_rolls(self):
-        """Exactly `chance` of the 100 rolls inflict the status (Serene Grace doubles, capped by the 100 rolls)."""
+        """Exactly `chance` of the 100 rolls inflict the status (Serene Grace doubles, capped by the 100 rolls).
+
+        sim/battle-actions.ts:1403 draws random(100) (0..99) for every entry and :1406-1407 applies it when
+        roll < chance; Serene Grace's Gen 3 view (data/mods/gen4/abilities.ts:406-415, gen3 inherits gen4 per
+        data/mods/gen3/scripts.ts:2) doubles the chance with no cap, so a doubled 100 (Zap Cannon) procs on all 100
+        rolls. `chance` is the EXPECTED literal (file:line on its row); every D13 target here is Normal, which no
+        status type immunity names (data/conditions.ts, sim/pokemon.ts:1736)."""
         j = self.j
         for name in D13:
             chance, status, *_ = EXPECTED[name]
@@ -301,9 +311,16 @@ class BehaviourTests(unittest.TestCase):
                     s = self.live(100, user_ability='serenegrace' if grace else '_none')
                     r = self.apply(s, name, j.arange(100))
                     want = min(100, chance * (2 if grace else 1))
+                    self.assertGreater(want, 0)
                     self.assertEqual(int((r.status[:, 1, 0] != 0).sum()), want)
 
     def test_poison_fang_writes_toxic_with_stage_zero(self):
+        """30% tox (data/mods/gen5/moves.ts:618-624): roll 29 procs, 30 does not, 59 under Serene Grace procs.
+        tox onStart sets stage 0 (data/conditions.ts:142); Poison/Steel are immune through runStatusImmunity('psn')
+        (sim/pokemon.ts:1736); Immunity's onSetStatus refuses tox (data/abilities.ts:2103-2108); Shield Dust keeps only
+        self entries (data/abilities.ts:4230-4233); a Substitute hit nulls the target before secondaries
+        (sim/battle-actions.ts:1123-1125, :1160); trySetStatus passes an existing status, which fails
+        (sim/pokemon.ts:1692-1693, 1722-1730). First residual: stage 1, floor(100/16)*1 = 6 (data/conditions.ts:155-159)."""
         m = self.m
         r = self.apply(self.live(), 'poisonfang', 29)
         self.assertEqual((int(r.status[0, 1, 0]), int(r.status_counter[0, 1, 0])), (m.TOX, 0))
@@ -322,6 +339,9 @@ class BehaviourTests(unittest.TestCase):
         self.assertEqual((int(res.damage), int(res.counter)), (6, 1))
 
     def test_status_type_guards(self):
+        """Fire/brn, Ice/frz, Poison and Steel/psn type immunity via runStatusImmunity (sim/pokemon.ts:1736, 2300-2310);
+        Sunny Day's onImmunity refuses frz (data/conditions.ts:583-586); Zap Cannon's 100 passes roll 99
+        (sim/battle-actions.ts:1403-1407)."""
         m = self.m
         for name, typ in (('ember', 'fire'), ('powdersnow', 'ice'), ('sludge', 'poison'), ('smog', 'steel')):
             with self.subTest(move=name):
@@ -333,6 +353,9 @@ class BehaviourTests(unittest.TestCase):
         self.assertEqual(int(self.apply(self.live(), 'zapcannon', 99).status[0, 1, 0]), m.PAR)
 
     def test_d14_flinch(self):
+        """roll chance-1 flinches, roll chance does not (sim/battle-actions.ts:1406-1407); Inner Focus's
+        onTryAddVolatile refuses flinch (data/abilities.ts:2154-2155; gen7 mod :34-38 only drops onTryBoost); Shield
+        Dust keeps only self entries (data/abilities.ts:4230-4233). A flinch entry carries no status."""
         for name in D14:
             chance = EXPECTED[name][0]
             with self.subTest(move=name):
@@ -345,6 +368,10 @@ class BehaviourTests(unittest.TestCase):
                 self.assertEqual(int(hit.status[0, 1, 0]), self.m.NONE)
 
     def test_d15_confusion_duration_and_own_tempo(self):
+        """confusion onStart time = random(2, 6) (data/conditions.ts:173-174; gen4 mod :65-86 replaces only
+        onBeforeMove): draw 3 gives 5. Own Tempo's onTryAddVolatile returns null (data/abilities.ts:3151-3153; gen7 mod
+        :70-73 only drops onTryBoost); an already confused target fails, confusion has no onRestart
+        (sim/pokemon.ts:2006-2007)."""
         for name in D15:
             chance = EXPECTED[name][0]
             with self.subTest(move=name):
@@ -360,6 +387,9 @@ class BehaviourTests(unittest.TestCase):
                 self.assertEqual(int(r.confusion_counter[0, 1, 0]), 2)
 
     def test_d16_speed_drops_through_apply(self):
+        """10% spe -1 (EXPECTED rows): Clear Body / White Smoke delete foe-caused drops (data/abilities.ts:523-537,
+        5484-5498); Shield Dust (data/abilities.ts:4230-4233); -6 is a no-op through getCappedBoost
+        (sim/pokemon.ts:1231-1239)."""
         for name in ('bubble', 'bubblebeam', 'constrict'):
             with self.subTest(move=name):
                 r = self.apply(self.live(), name, 9)
@@ -375,6 +405,9 @@ class BehaviourTests(unittest.TestCase):
                 self.assertFalse(bool(attempted[0]))
 
     def test_d16_other_drops_through_chance_effects(self):
+        """Clear Body / White Smoke (data/abilities.ts:523-537, 5484-5498), Shield Dust (:4230-4233), a Substitute hit
+        (sim/battle-actions.ts:1123-1125); Hyper Cutter guards only atk (data/abilities.ts:1941-1950), Keen Eye only
+        accuracy (data/abilities.ts:2260-2269; gen5 mod :32-35 drops only onModifyMove)."""
         for name in ('acid', 'aurorabeam', 'crushclaw', 'lusterpurge', 'mistball', 'muddywater', 'octazooka'):
             chance, _, _, _, target, _ = EXPECTED[name]
             with self.subTest(move=name):
@@ -401,6 +434,8 @@ class BehaviourTests(unittest.TestCase):
         self.assertEqual(r.boosts[0, 1, 0].tolist(), [0, -1, 0, 0, 0, 0, 0])
 
     def test_d17_metal_claw_raises_the_user(self):
+        """10% self atk +1 (data/moves.ts:11704-11711). Shield Dust keeps self entries (data/abilities.ts:4232); +6 is a
+        no-op (sim/pokemon.ts:1231-1239)."""
         r, attempted = self.chance(self.live(), 'metalclaw', 9)
         self.assertEqual(r.boosts[0, 0, 0].tolist(), [1, 0, 0, 0, 0, 0, 0])
         self.assertEqual(r.boosts[0, 1, 0].tolist(), Z)

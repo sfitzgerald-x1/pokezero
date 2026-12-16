@@ -66,7 +66,9 @@ class SecondaryTests(unittest.TestCase):
                 p=s._replace(ability=s.ability.at[:,0,0].set(self.ability("serenegrace") if grace else 0))
                 r=self.direct(p,name,roll)
                 changed=(r.status[:,1,0]!=0) | (r.boosts[:,1,0,3]!=0) | ((r.volatile[:,1,0]&1)!=0)
-                self.assertEqual(int(changed.sum()),chance*(2 if grace else 1),name)
+                # Showdown draws random(100) per entry and applies it when roll < chance (sim/battle-actions.ts:1403-1407);
+                # Serene Grace doubles uncapped (data/mods/gen4/abilities.ts:406-415), so 100 rolls proc at most 100 times.
+                self.assertEqual(int(changed.sum()),min(100,chance*(2 if grace else 1)),name)
             p=s._replace(ability=s.ability.at[:,1,0].set(self.ability("shielddust")))
             r=self.direct(p,name,roll)
             self.assertEqual(r.status.tolist(),p.status.tolist())
