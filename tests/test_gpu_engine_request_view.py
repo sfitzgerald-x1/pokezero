@@ -372,16 +372,18 @@ class GuardAdmissionSwitchLegalityTests(unittest.TestCase):
             built.append(tag)
             return tag
 
-        cache = runner._TableCache()
-        with mock.patch.object(runner, '_compile_declared_tables', side_effect=fake_compile):
-            t1 = cache.tables(world, dec_req)
-            t1_again = cache.tables(world, dec_req)
-            self.assertEqual(t1, t1_again)
-            t_exec = cache.tables(world, april_exec)
-            self.assertNotEqual(t1, t_exec)
-            t_self = cache.tables(world, dec_req_self)
-            self.assertNotEqual(t1, t_self)
-            self.assertNotEqual(t_exec, t_self)
+        cache = runner._TableCache(fake_compile)
+        # Shared case: identical world + contract reuses cached tables
+        t1 = cache.tables(world, dec_req)
+        t1_again = cache.tables(world, dec_req)
+        self.assertEqual(t1, t1_again)
+        # Distinct convention on the exact same world: NEVER shares cache entry with request contract
+        t_exec = cache.tables(world, april_exec)
+        self.assertNotEqual(t1, t_exec)
+        # Distinct fold/mask on the same world also separates cleanly
+        t_self = cache.tables(world, dec_req_self)
+        self.assertNotEqual(t1, t_self)
+        self.assertNotEqual(t_exec, t_self)
         self.assertEqual(len(built), 3)
 
     def test_table_gate_treats_switch_legality_as_static_non_array_leaf(self):

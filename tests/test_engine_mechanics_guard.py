@@ -135,8 +135,7 @@ def _fake_fixture_module():
             sys.modules[mod_name] = prev
 
 
-class _ReqFeatures(NamedTuple):
-    switch_legality: str = 'request'
+_ReqFeatures = namedtuple('ReqFeatures', ('switch_legality',), defaults=('request',))
 
 
 _DummyEng = namedtuple('DummyEngineTables', ('damage', 'version'))
