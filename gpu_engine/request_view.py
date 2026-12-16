@@ -1,0 +1,81 @@
+"""Player-view switch legality helpers over already-admitted engine tables.
+
+The engine kernel keeps execution legality (``transition.action_mask``) as its validity check.
+Wrappers for declared December contracts show the model the simulator's request mask until a
+hidden-trap switch attempt is refused, then show execution legality for that seat's retry tick.
+No table constructor, no source selection, and no admission flag lives here.
+"""
+from __future__ import annotations
+
+import jax
+import jax.numpy as jnp
+
+from . import state as state_module, transition
+
+EXECUTION = 'execution'
+REQUEST = 'request'
+SWITCH_LEGALITY_VALUES = (EXECUTION, REQUEST)
+
+
+def check_switch_legality(value: object, *, context: str = 'request_view') -> str:
+    """Validate an exact ``'execution'`` or ``'request'`` switch-legality convention."""
+    if type(value) is not str or value not in SWITCH_LEGALITY_VALUES:
+        raise ValueError(
+            f"{context}: switch_legality must be exact 'execution' or 'request', got {value!r}"
+        )
+    return value
+
+
+def switch_legality_of(observation_tables: object, *, context: str = 'request_view') -> str:
+    """Read and validate ``observation_tables.features.switch_legality``."""
+    features = getattr(observation_tables, 'features', None)
+    value = getattr(features, 'switch_legality', None) if features is not None else None
+    return check_switch_legality(value, context=context)
+
+
+def request_mask(state: state_module.BattleState, table: transition.MoveTable) -> jax.Array:
+    """The simulator's ordinary request mask: ``legal_actions`` minus visible Shadow Tag traps only.
+
+    Arena Trap and Magnet Pull are hidden traps in Gen 3 Showdown requests (``maybeTrapped``) and
+    stay legal in ``request_mask`` until a switch attempt is refused. Forced replacements, fainted
+    actives, and ``table.combat is None`` match ``transition.action_mask`` identically.
+    """
+    base = state_module.legal_actions(state)
+    if table.combat is None:
+        return base
+    rows = jnp.arange(state.hp.shape[0])[:, None]
+    sides = jnp.arange(2)[None, :]
+    hp = state.hp[rows, sides, state.active]
+    foe_ability = state.ability[rows, sides, state.active][:, ::-1]
+    visible = table.combat.shadow_tag[foe_ability] & (hp > 0) & (hp[:, ::-1] > 0)
+    forced = state_module.forced_seats(state)
+    return jnp.concatenate((base[..., :4], base[..., 4:] & ~(visible & ~forced)[..., None]), axis=-1)
+
+
+def shown_mask(
+    state: state_module.BattleState,
+    table: transition.MoveTable,
+    switch_rejected: jax.Array,
+) -> jax.Array:
+    """Per-seat shown mask: execution mask after a hidden-trap refusal this turn, else request mask."""
+    flag = jnp.asarray(switch_rejected, dtype=bool)
+    return jnp.where(flag[..., None], transition.action_mask(state, table), request_mask(state, table))
+
+
+def require_execution_view(observation_tables: object, *, context: str = 'request_view') -> str:
+    """Fail closed by name when an unmigrated execution-mask consumer receives ``'request'`` tables."""
+    from .mechanics_guard import EngineMechanicsMismatch
+
+    features = getattr(observation_tables, 'features', None)
+    value = getattr(features, 'switch_legality', None) if features is not None else None
+    if type(value) is not str or value not in SWITCH_LEGALITY_VALUES:
+        raise EngineMechanicsMismatch(
+            f"{context}: observation_tables.features.switch_legality must be exact 'execution' or "
+            f"'request', got {value!r}"
+        )
+    if value != EXECUTION:
+        raise EngineMechanicsMismatch(
+            f"{context}: observation tables declare switch_legality={value!r}; "
+            f"this execution-mask consumer refuses player-view ('request') tables"
+        )
+    return value

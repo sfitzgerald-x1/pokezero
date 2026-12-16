@@ -534,6 +534,39 @@ def require_engine_belief_source(source: Any, *, context: str) -> tuple[str, str
     return set_source, source_hash
 
 
+def _require_december_switch_legality_value(value: Any, *, origin: str, context: str) -> str:
+    if value is None:
+        raise EngineMechanicsMismatch(
+            f"{context}: {origin} is missing switch_legality; December mechanics revision "
+            f"{_engine_pin()} requires exact switch_legality='request'"
+        )
+    if type(value) is not str or value not in ('execution', 'request'):
+        raise EngineMechanicsMismatch(
+            f"{context}: {origin} has malformed switch_legality={value!r}; December mechanics revision "
+            f"{_engine_pin()} requires exact switch_legality='request'"
+        )
+    if value != 'request':
+        raise EngineMechanicsMismatch(
+            f"{context}: {origin} declares switch_legality={value!r}; December mechanics revision "
+            f"{_engine_pin()} refuses 'execution' and requires switch_legality='request'"
+        )
+    return value
+
+
+def _require_december_catalog_switch_legality(catalog: Any, *, context: str) -> str:
+    masks = getattr(catalog, 'masks', None)
+    value = getattr(masks, 'switch_legality', None) if masks is not None else None
+    return _require_december_switch_legality_value(value, origin='catalog.masks', context=context)
+
+
+def _require_december_tables_switch_legality(observation_tables: Any, *, context: str) -> str:
+    features = getattr(observation_tables, 'features', None)
+    value = getattr(features, 'switch_legality', None) if features is not None else None
+    return _require_december_switch_legality_value(
+        value, origin='observation_tables.features', context=context
+    )
+
+
 def compile_admitted_tables(metadata: Any, catalog: Any, *, context: str, source: Any = None,
                             declared: Any = None):
     """Sole authorized builder of ordinary operational ``(engine_tables, observation_tables)``.
@@ -551,9 +584,11 @@ def compile_admitted_tables(metadata: Any, catalog: Any, *, context: str, source
         if src_hash != source_hash or src_set != set_source:
             raise EngineMechanicsMismatch(
                 f'{context}: catalog belief source ({source_hash}) differs from supplied source ({src_hash})')
+    _require_december_catalog_switch_legality(catalog, context=context)
     from . import engine_device_observation, transition
     engine_tables = transition.tables_from_metadata(metadata)
     observation_tables = engine_device_observation.compile_tables(metadata, catalog=catalog)
+    _require_december_tables_switch_legality(observation_tables, context=context)
     metadata_sha = _canonical_sha256(metadata)
     engine_digest = _table_content_digest(engine_tables, context=context)
     obs_digest = _table_content_digest(observation_tables, context=context)
@@ -587,8 +622,10 @@ def compile_admitted_observation_tables(metadata: Any, catalog: Any, *, engine_t
     if engine_rec is None:
         raise EngineMechanicsMismatch(
             f'{context}: engine_tables lack ordinary December admission for this metadata')
+    _require_december_catalog_switch_legality(catalog, context=context)
     from . import engine_device_observation
     observation_tables = engine_device_observation.compile_tables(metadata, catalog=catalog)
+    _require_december_tables_switch_legality(observation_tables, context=context)
     obs_digest = _table_content_digest(observation_tables, context=context)
     with _ADMISSION_LOCK:
         pair_bucket = _ADMITTED_TABLE_PAIRS.setdefault((engine_digest, obs_digest), {})
@@ -765,6 +802,7 @@ def require_admitted_tables(engine_tables: Any, observation_tables: Any, *, cont
     """Positively verify that a raw ``(engine_tables, observation_tables)`` pair was built
     through ordinary December admission before constructing or caching any numerical program."""
     refuse_regression_fixture_world(engine_tables, observation_tables, context=context)
+    _require_december_tables_switch_legality(observation_tables, context=context)
     expected = _engine_pin()
     engine_digest = _table_content_digest(engine_tables, context=context)
     obs_digest = _table_content_digest(observation_tables, context=context)

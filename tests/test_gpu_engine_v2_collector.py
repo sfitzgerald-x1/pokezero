@@ -27,8 +27,14 @@ class StandInEngineTables:
 
 
 @dataclass(frozen=True, eq=False)
+class _StandInFeatures:
+    switch_legality: str = 'request'
+
+
+@dataclass(frozen=True, eq=False)
 class StandInObservationTables:
     belief: object = None
+    features: object = _StandInFeatures()
 
 
 def admitted_tables():
@@ -41,7 +47,7 @@ def admitted_tables():
     engine, observation = StandInEngineTables(j.array(2, j.int32)), StandInObservationTables()
     metadata = {'source_commit_label': ENGINE_MECHANICS_REVISION, 'mechanics_revision': ENGINE_MECHANICS_REVISION}
     _, compiled_src = _real_december_sources()
-    catalog = NS(source=compiled_src)
+    catalog = NS(source=compiled_src, masks=NS(switch_legality='request'))
     with patch.object(transition, 'tables_from_metadata', return_value=engine), \
             patch.object(e, 'compile_tables', return_value=observation):
         return mechanics_guard.compile_admitted_tables(metadata, catalog, context='v2 collector fixture')

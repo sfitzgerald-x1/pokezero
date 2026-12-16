@@ -36,7 +36,7 @@ PENDING_NUMERIC_COLUMNS=()
 # Mask keys a checkpoint's resolved mask dict may omit (absent resolves False), and the subset that changes encode() only,
 # never the fold, so it stays out of the fold-state binding. A future fold-changing V2 mask (e.g. set-posterior narrowing)
 # is OPTIONAL but NOT encode-only: it must join the binding.
-OPTIONAL_KEYS=frozenset({'self_moves','set_posterior_narrowing','set_posterior_law'})
+OPTIONAL_KEYS=frozenset({'self_moves','set_posterior_narrowing','set_posterior_law','switch_legality'})
 ENCODE_ONLY=frozenset({'self_moves'})
 
 
@@ -59,6 +59,9 @@ class Masks:
     # and NOT encode-only: declared, it changes the fold (engine_device_belief.compile_tables reads it), so it joins the
     # fold-state binding; absent (or None) it is popped before the binding, which is then today's, byte for byte.
     set_posterior_law: int | None = None
+    # Player-view switch legality convention: 'execution' (absent default, byte-unchanged April binding) or 'request'
+    # (declared December contracts). OPTIONAL and NOT encode-only: present as 'request', it joins Catalog.binding.
+    switch_legality: str = 'execution'
 
     @classmethod
     def from_checkpoint(cls,values):
@@ -70,6 +73,9 @@ class Masks:
             if key=='set_posterior_law':
                 from pokezero.posterior_law_flag import check
                 check(value,context='checkpoint masks')
+            elif key=='switch_legality':
+                if type(value) is not str or value not in ('execution','request'):
+                    raise ValueError("switch_legality must be exact 'execution' or 'request'")
             elif key=='transition_token_budget':
                 if type(value) is not int or value!=0:raise ValueError('23-token v4 contract requires zero transition budget')
             elif type(value) is not bool:raise ValueError('resolved checkpoint masks must be booleans')
@@ -415,7 +421,9 @@ def compile_encoder(source,dex,vocabulary,*,simulator_revision,checkpoint_sha256
     self_moves=private_self_moves.compile_self_moves(moves,features,vocabulary) if masks.self_moves else None
     # self_moves changes encode() only, never the fold: it stays out of the fold-state binding,
     # so one fold serves both settings and the off binding is the one every caller has today.
-    bindings=dict(checkpoint=checkpoint_sha256,masks={k:v for k,v in feature_masks.items() if k not in ENCODE_ONLY},schema=SCHEMA,
+    binding_masks={k:v for k,v in feature_masks.items() if k not in ENCODE_ONLY}
+    if binding_masks.get('switch_legality')=='execution':binding_masks.pop('switch_legality')
+    bindings=dict(checkpoint=checkpoint_sha256,masks=binding_masks,schema=SCHEMA,
         context=np.asarray(context.binding).tolist(),features=np.asarray(features.binding).tolist(),
         expected=np.asarray(expected.device.binding).tolist(),hazard=np.asarray(hazard.device.binding).tolist(),
         actions=np.asarray(actions.device.binding).tolist(),substitute=np.asarray(substitute.binding).tolist(),

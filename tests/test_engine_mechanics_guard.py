@@ -135,14 +135,18 @@ def _fake_fixture_module():
             sys.modules[mod_name] = prev
 
 
+class _ReqFeatures(NamedTuple):
+    switch_legality: str = 'request'
+
+
 _DummyEng = namedtuple('DummyEngineTables', ('damage', 'version'))
-_DummyObs = namedtuple('DummyObsTables', ('belief', 'weights'))
+_DummyObs = namedtuple('DummyObsTables', ('belief', 'weights', 'features'))
 
 
 def _dummy_tables(tag: int):
     return (
         _DummyEng(np.array([tag, tag + 1], dtype=np.int32), tag),
-        _DummyObs(np.array([tag * 2, tag * 3], dtype=np.float32), (tag,)),
+        _DummyObs(np.array([tag * 2, tag * 3], dtype=np.float32), (tag,), _ReqFeatures()),
     )
 
 
@@ -185,7 +189,7 @@ def _make_admitted_dec_prepared(tag: int = 100):
     meta = {'source_commit_label': DEC_REV, 'mechanics_revision': DEC_REV, 'tag': tag}
     pool = _dummy_dec_pool(meta)
     vocab = NS(tokens=('pad', 'a'), oov_buckets=1, aliases={}, size=2)
-    catalog = NS(source=compiled_src, vocabulary=vocab, masks=NS(self_moves=False))
+    catalog = NS(source=compiled_src, vocabulary=vocab, masks=NS(self_moves=False, switch_legality='request'))
     with (mock.patch.object(source_provenance, '_pool', return_value={'pool_sha256': 'b' * 64}),
           mock.patch.object(transition, 'tables_from_metadata', return_value=eng),
           mock.patch.object(engine_device_observation, 'compile_tables', return_value=obs),
@@ -333,12 +337,13 @@ class GuardCoreAndRule9bTests(unittest.TestCase):
 
         class _Obs(NamedTuple):
             tag: int
+            features: object = _ReqFeatures()
 
         dec_meta = {'source_commit_label': DEC_REV}
         ss.write_declaration(dec_meta, DEC_SOURCE)
         mr.write_declaration(dec_meta, DEC_REV)
         _, compiled_src = _real_december_sources()
-        dec_cat = NS(source=compiled_src)
+        dec_cat = NS(source=compiled_src, masks=NS(switch_legality='request'))
         with (mock.patch.object(transition, 'tables_from_metadata', return_value=_Eng(202)),
               mock.patch.object(engine_device_observation, 'compile_tables', return_value=_Obs(202))):
             admitted_eng, _ = compile_admitted_tables(dec_meta, dec_cat, declared=DEC_REV, context='f2-setup')
@@ -379,12 +384,13 @@ class GuardCoreAndRule9bTests(unittest.TestCase):
 
         class _Obs(NamedTuple):
             tag: int
+            features: object = _ReqFeatures()
 
         raw_dec, compiled_dec = _real_december_sources()
         dec_meta = {'source_commit_label': DEC_REV, 'pool_seed': 2026}
         ss.write_declaration(dec_meta, DEC_SOURCE)
         mr.write_declaration(dec_meta, DEC_REV)
-        good_cat = NS(source=compiled_dec)
+        good_cat = NS(source=compiled_dec, masks=NS(switch_legality='request'))
         with (mock.patch.object(transition, 'tables_from_metadata', return_value=_Eng(2026)),
               mock.patch.object(engine_device_observation, 'compile_tables', return_value=_Obs(2026))):
             admitted_eng, _ = compile_admitted_tables(dec_meta, good_cat, source=raw_dec, declared=DEC_REV, context='2a-ok')
@@ -674,12 +680,13 @@ class ArchiveAndPositiveAdmissionContainmentTests(unittest.TestCase):
 
         class _Arr(NamedTuple):
             leaf: object
+            features: object = _ReqFeatures()
 
         dec_meta = {'source_commit_label': DEC_REV, 'pool_seed': 303}
         ss.write_declaration(dec_meta, DEC_SOURCE)
         mr.write_declaration(dec_meta, DEC_REV)
         _, compiled_src = _real_december_sources()
-        dec_cat = NS(source=compiled_src)
+        dec_cat = NS(source=compiled_src, masks=NS(switch_legality='request'))
 
         scalar = np.array(7, dtype=np.int32)          # shape ()
         vec1 = np.array([7], dtype=np.int32)          # shape (1,)
@@ -723,6 +730,7 @@ class ArchiveAndPositiveAdmissionContainmentTests(unittest.TestCase):
 
         class _Obs(NamedTuple):
             tag: int
+            features: object = _ReqFeatures()
 
         meta_a = {'source_commit_label': DEC_REV, 'pool_seed': 401, 'team_count': 24}
         meta_b = {'source_commit_label': DEC_REV, 'pool_seed': 402, 'team_count': 600}
@@ -730,7 +738,7 @@ class ArchiveAndPositiveAdmissionContainmentTests(unittest.TestCase):
             ss.write_declaration(m, DEC_SOURCE)
             mr.write_declaration(m, DEC_REV)
         _, compiled_src = _real_december_sources()
-        dec_cat = NS(source=compiled_src)
+        dec_cat = NS(source=compiled_src, masks=NS(switch_legality='request'))
 
         with (mock.patch.object(transition, 'tables_from_metadata', side_effect=[_Eng(400), _Eng(400)]),
               mock.patch.object(engine_device_observation, 'compile_tables', side_effect=[_Obs(401), _Obs(402)])):
@@ -753,7 +761,7 @@ class ArchiveAndPositiveAdmissionContainmentTests(unittest.TestCase):
         raw_src, compiled_src = _real_december_sources()
         eng_same, obs_same = _dummy_tables(450)
         vocab = NS(tokens=('pad', 'a'), oov_buckets=1, aliases={}, size=2)
-        cat = NS(source=compiled_src, vocabulary=vocab, masks=NS(self_moves=False))
+        cat = NS(source=compiled_src, vocabulary=vocab, masks=NS(self_moves=False, switch_legality='request'))
         meta_a = {'source_commit_label': DEC_REV, 'pool_seed': 451, 'team_count': 24}
         meta_b = {'source_commit_label': DEC_REV, 'pool_seed': 452, 'team_count': 600}
         for m in (meta_a, meta_b):
@@ -948,7 +956,7 @@ class All33EntryPointGroupsTests(unittest.TestCase):
         from pokezero import v5_gumbel as g, v5_run as runs
         from pokezero.local_showdown import LocalShowdownConfig
         _, compiled_src = _real_december_sources()
-        dec_cat = NS(source=compiled_src, masks=NS(self_moves=False))
+        dec_cat = NS(source=compiled_src, masks=NS(self_moves=False, switch_legality='request'))
         with (mock.patch.object(col.driver, '_checked', return_value={'catalog': dec_cat}),
               mock.patch.object(col.driver, '_checked_witness')):
             with tempfile.TemporaryDirectory() as tmp:
@@ -1917,13 +1925,14 @@ class DeclaredEvalRunnerGuardTests(unittest.TestCase):
 
         class _Obs(NamedTuple):
             belief: int
+            features: object = _ReqFeatures()
 
         with mock.patch.object(mr, 'DECLARABLE', (DEC_REV,)):
             dec_meta = {'source_commit_label': DEC_REV}
             ss.write_declaration(dec_meta, DEC_SOURCE)
             mr.write_declaration(dec_meta, DEC_REV)
             _, compiled_src = _real_december_sources()
-            dec_cat = NS(source=compiled_src)
+            dec_cat = NS(source=compiled_src, masks=NS(switch_legality='request'))
             cand_contract = _dec_contract()
             opp_contract = replace(cand_contract, self_moves=True)
 
@@ -2011,6 +2020,7 @@ class DeclaredEvalRunnerGuardTests(unittest.TestCase):
 
         class _Obs(NamedTuple):
             belief: int
+            features: object = _ReqFeatures()
 
         dec_root = os.environ.get('POKEZERO_ENGINE_SHOWDOWN_ROOT') or os.environ.get('POKEZERO_SEARCH_TABLES_ROOT_24C80EEF')
         raw_dec, _ = _real_december_sources()
@@ -2458,10 +2468,11 @@ class LockBlockerRegressionTests(unittest.TestCase):
     class _LockObs(NamedTuple):
         tag: int
         belief: object = None
+        features: object = _ReqFeatures()
 
     def _compile_both(self, catalog_source, *, meta_tag='lock'):
         meta = {'source_commit_label': DEC_REV, 'mechanics_revision': DEC_REV, 'tag': meta_tag}
-        cat = NS(source=catalog_source)
+        cat = NS(source=catalog_source, masks=NS(switch_legality='request'))
         with (mock.patch('gpu_engine.transition.tables_from_metadata', return_value=self._LockEng(1)),
               mock.patch('gpu_engine.engine_device_observation.compile_tables', return_value=self._LockObs(1))):
             eng, obs = mg.compile_admitted_tables(meta, cat, context='lock test compile')
@@ -2586,7 +2597,8 @@ class LockBlockerRegressionTests(unittest.TestCase):
                 '--v5-calc-k1-sha256', k1_file_sha,
                 '--self-moves',
             ]))
-            cat = NS(source=compiled_src, vocabulary=NS(tokens=('a',), oov_buckets=1, aliases={}))
+            cat = NS(source=compiled_src, vocabulary=NS(tokens=('a',), oov_buckets=1, aliases={}),
+                     masks=NS(switch_legality='request'))
             with mock.patch.object(champion_evaluator, 'load_v2', side_effect=AssertionError('must refuse before load_v2')):
                 with self.assertRaisesRegex(
                     ValueError,

@@ -168,6 +168,10 @@ class ActorContract:
     # mechanics follow when it is not the champion's, None = the champion's. In the identity only when declared; a
     # declared contract's showdown_revision is exactly this revision (for_set_source).
     mechanics_revision: str | None = None
+    # Player-view switch legality convention: 'execution' (April champion default; omitted from identity and encoder_masks
+    # so every April contract hash is byte-unchanged) or 'request' (declared December contracts: hidden traps stay legal
+    # in the shown mask until a switch attempt is refused).
+    switch_legality: str = 'execution'
 
     def __post_init__(self):
         ActorContract.require_set_source_fields(self)
@@ -239,6 +243,15 @@ class ActorContract:
             _require(declared_source.name_of_source_hash(source) is None
                      and declared_source.name_of_category_vocabulary(get('category_vocab_sha256')) is None,
                      "actor contract: a registered set source's source or vocabulary needs that set source declared")
+        switch_legality = get('switch_legality')
+        _require(type(switch_legality) is str and switch_legality in ('execution', 'request'),
+                 "actor contract: switch_legality must be exact 'execution' or 'request'")
+        if get('mechanics_revision') is not None:
+            _require(switch_legality == 'request',
+                     "actor contract: declared December mechanics revision requires switch_legality='request'")
+        else:
+            _require(switch_legality == 'execution',
+                     "actor contract: undeclared contract requires switch_legality='execution'")
 
     def _field_values(self):
         return tuple(object.__getattribute__(self, f.name) for f in _dataclass_fields(ActorContract))
@@ -277,7 +290,8 @@ class ActorContract:
                                category_vocab_sha256=record.category_vocabulary_sha256,
                                categorical_vocab_size=record.category_vocab_size, set_source=record.pin)
         if revision is not None:
-            contract = replace(contract, showdown_revision=revision, mechanics_revision=revision)
+            contract = replace(contract, showdown_revision=revision, mechanics_revision=revision,
+                               switch_legality='request')
         return contract
 
     @classmethod
@@ -299,6 +313,7 @@ class ActorContract:
         if identity['set_posterior_law'] is None:del identity['set_posterior_law']
         if identity['set_source'] is None:del identity['set_source']
         if identity['mechanics_revision'] is None:del identity['mechanics_revision']
+        if identity['switch_legality'] == 'execution':del identity['switch_legality']
         return identity
 
     @property
@@ -314,6 +329,8 @@ class ActorContract:
         masks = dict(self.feature_masks, self_moves=self.self_moves)
         if self.set_posterior_law is not None:
             masks['set_posterior_law'] = self.set_posterior_law   # fold-changing: joins the encoder's binding
+        if self.switch_legality != 'execution':
+            masks['switch_legality'] = self.switch_legality       # convention-changing: joins catalog & table-cache binding
         return masks
 
 

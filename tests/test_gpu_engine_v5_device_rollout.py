@@ -65,14 +65,17 @@ class DeviceRolloutTests(unittest.TestCase):
   from pokezero import mechanics_revision, set_source
   class _Eng(NamedTuple):
    struggle:object
+  class _ReqFeatures(NamedTuple):
+   switch_legality:str='request'
   class _Obs(NamedTuple):
    belief:object
+   features:object=_ReqFeatures()
   from test_engine_mechanics_guard import _real_december_sources
   dec_meta={'source_commit_label':ENGINE_MECHANICS_REVISION}
   set_source.write_declaration(dec_meta,'sets-24c80eef')
   mechanics_revision.write_declaration(dec_meta,ENGINE_MECHANICS_REVISION)
   _,compiled_src=_real_december_sources()
-  dec_cat=NS(source=compiled_src)
+  dec_cat=NS(source=compiled_src,masks=NS(switch_legality='request'))
   with patch.object(transition,'tables_from_metadata',return_value=_Eng(j.array(2,j.int32))),\
        patch.object(e,'compile_tables',return_value=_Obs(None)):
    eng_tables,obs_tables=mechanics_guard.compile_admitted_tables(dec_meta,dec_cat,

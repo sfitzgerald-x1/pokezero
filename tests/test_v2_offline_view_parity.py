@@ -179,9 +179,12 @@ def smoke_setup(f, *, games, shard, shards, world_blocks=1, step_cache=None):
         combat: object = None
     _, compiled_src = _real_december_sources()
     dec_meta = {'source_commit_label': ENGINE_MECHANICS_REVISION, 'mechanics_revision': ENGINE_MECHANICS_REVISION}
+    obs_standin = f.tables._replace(features=f.tables.features._replace(switch_legality='request'))
     with patch.object(transition, 'tables_from_metadata', return_value=_StandInEngine()), \
-            patch.object(encoder, 'compile_tables', return_value=f.tables):
-        engine, obs_tables = mechanics_guard.compile_admitted_tables(dec_meta, SimpleNamespace(source=compiled_src), context='offline view parity fixture')
+            patch.object(encoder, 'compile_tables', return_value=obs_standin):
+        engine, obs_tables = mechanics_guard.compile_admitted_tables(
+            dec_meta, SimpleNamespace(source=compiled_src, masks=SimpleNamespace(switch_legality='request')),
+            context='offline view parity fixture')
     picked = parity.shard_games(tuple(range(len(games))), shard, shards);n = len(picked)
     rows = [games[g] for g in picked] * 2   # the swapped copy keeps the teams per seat; A moves to seat 1 (a_side)
     if step_cache is None or 'step' not in step_cache:

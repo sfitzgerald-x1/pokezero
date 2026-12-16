@@ -62,8 +62,12 @@ class EvalFoldTests(unittest.TestCase):
         class EngStub(NamedTuple):
             tag: int
 
+        class _ReqFeatures(NamedTuple):
+            switch_legality: str = 'request'
+
         class ObsStub(NamedTuple):
             belief: int
+            features: object = _ReqFeatures()
 
         seats = jnp.array([0, 1])
         state = State(jnp.zeros(2, bool), seats)
@@ -75,7 +79,7 @@ class EvalFoldTests(unittest.TestCase):
         set_source.write_declaration(dec_meta, 'sets-24c80eef')
         mechanics_revision.write_declaration(dec_meta, ENGINE_MECHANICS_REVISION)
         _, compiled_src = _real_december_sources()
-        dec_cat = SimpleNamespace(source=compiled_src)
+        dec_cat = SimpleNamespace(source=compiled_src, masks=SimpleNamespace(switch_legality='request'))
         with (patch.object(transition, 'tables_from_metadata', return_value=eng_stub),
               patch.object(engine_device_observation, 'compile_tables', side_effect=[tables_a, tables_b])):
             eng_stub, tables_a = mechanics_guard.compile_admitted_tables(

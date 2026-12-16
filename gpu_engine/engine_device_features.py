@@ -54,16 +54,22 @@ class Tables(NamedTuple):
     traced_abilities: object
     stats_role: object
     stats_enabled: object = False
+    switch_legality: str = 'execution'
 
 
 def compile_tables(metadata, catalog):
+    from .request_view import check_switch_legality
+    switch_legality = check_switch_legality(
+        getattr(catalog.masks, 'switch_legality', 'execution'),
+        context='engine_device_features.compile_tables',
+    )
     category = lambda text: _static_category(catalog.vocabulary, text) if text else 0
     return Tables(j.asarray([category('volatile:' + n) if n else 0 for n in VOLATILE_NAMES], j.int32),
         j.asarray([category('move:' + ('hiddenpower' if normalize_id(n).startswith('hiddenpower') else n)) if i else 0
             for i, n in enumerate(metadata['vocabulary']['moves'])], j.int32),
         j.asarray([category(s.LAST_USED_MOVE_SWITCH_SENTINEL), category(s.LAST_USED_MOVE_BATON_PASS_SENTINEL)], j.int32),
         j.asarray([category('ability:' + n) if i else 0 for i, n in enumerate(metadata['vocabulary']['abilities'])], j.int32),
-        j.asarray(category('stats'), j.int32), j.asarray(catalog.masks.stats_block, bool))
+        j.asarray(category('stats'), j.int32), j.asarray(catalog.masks.stats_block, bool), switch_legality)
 
 
 def _column(name):return s.v4_numeric_index(getattr(s, 'NUMERIC_' + name))

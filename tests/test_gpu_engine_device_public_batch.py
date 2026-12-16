@@ -58,7 +58,7 @@ class PublicBatchTests(unittest.TestCase):
   _,compiled_src=_real_december_sources()
   dec_meta={'source_commit_label':ENGINE_MECHANICS_REVISION,'mechanics_revision':ENGINE_MECHANICS_REVISION}
   with patch.object(t,'tables_from_metadata',return_value=table),patch.object(encoder,'compile_tables',return_value=StandInObservationTables()):
-   eng_tables,obs_tables=mechanics_guard.compile_admitted_tables(dec_meta,NS(source=compiled_src),context='public batch fixture')
+   eng_tables,obs_tables=mechanics_guard.compile_admitted_tables(dec_meta,NS(source=compiled_src,masks=NS(switch_legality='request')),context='public batch fixture')
   def encode(state,view,tables,*,observer_sides,legal_action_mask):
    b=len(observer_sides)
    return encoder.Observation(j.zeros((b,29,132),j.float32),j.zeros((b,29,41),j.int32),
