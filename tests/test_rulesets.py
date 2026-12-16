@@ -907,8 +907,12 @@ NEVER_READERS = ('src/pokezero/v2_trainer.py', 'src/pokezero/v5_run.py', 'src/po
                  'src/pokezero/v5_worker.py', 'src/pokezero/websocket_ladder.py', 'gpu_engine/v2_fused.py',
                  'gpu_engine/transition.py', 'gpu_engine/entry.py', 'gpu_engine/v5_live_protocol.py')
 # Every module allowed to import each registry. Evaluation code that reads a rule set is added here deliberately.
-RULESET_READERS = {'src/pokezero/ruleset_opponents.py', 'src/pokezero/evaluation_plan.py',
-                   'gpu_engine/v2_engine_eval_runner.py'}   # the in-engine evaluator's declared path only
+RULESET_READERS = {
+    'src/pokezero/ruleset_opponents.py',
+    'src/pokezero/evaluation_plan.py',
+    'gpu_engine/v2_engine_eval_runner.py',  # the in-engine evaluator's declared path only
+    'gpu_engine/pin_gate.py',               # _engine_compiled_tree_pin: fidelity-harness input authentication, not engine execution or training
+}
 OPPONENT_READERS = set()
 
 
