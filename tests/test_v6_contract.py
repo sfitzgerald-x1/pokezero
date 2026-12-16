@@ -1914,7 +1914,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the guard must refuse the v6 value with its own refusal before the code after it reads the categorical ids of the v6 observation; with the guard accepting, that read raises AttributeError',
     ),
     evidence.Approval(
-        commitment='33222fea6df7ad0b257ed057fbce792291a6cf347893c1fa8430a21f435209e2',
+        commitment='ac1e31345a00c373fb3b77e872e853be1155760f65804fb2b2a5fa9bbdefaadd',
         site='gpu_engine/v2_engine_evaluation_device.py:make_batch',
         guard='',
         test='tests.test_v6_contract.JaxConsumerRefusalTests.test_evaluation_batch_factory',
@@ -2322,7 +2322,9 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
                 for mod, name, impl in (
                         (device.transition, 'initialize_with_public', lambda raw, engine, *, belief_tables: (raw, 0)),
                         (device.transition, 'action_mask', lambda *_: legal),
+                        (device.request_view, 'shown_mask', lambda *_: legal),
                         (device.sampling, 'request_seats', lambda _: jnp.ones((2, 2), bool)),
+                        (device.sampling, 'refused_boundaries', lambda _: jnp.zeros(2, bool)),
                         (device, '_observe', lambda *_: observation),
                         (device.encoder, 'actor_inputs', actor_inputs)):
                     stack.enter_context(patch.object(mod, name, impl))
