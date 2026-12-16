@@ -122,4 +122,38 @@ class RequestProofReuseTests(unittest.TestCase):
   with self.assertRaises(ValueError):check((lambda *a:None,lambda *a:None),expected,context,data=data,categories=categories,type_tables=tables)
   self.assertEqual([fn(None,None,None,None,True)for fn in pair],[0,1])
 
+ def test_trap_layer_v4_encoder_byte_reversal_reproduces_guard_and_main_baselines(self):
+  import hashlib
+  from _trap_v4_encoder_reversal import (
+      GUARD_V4_ENCODER_BYTES,
+      GUARD_V4_ENCODER_SHA256,
+      MAIN_V4_ENCODER_BYTES,
+      MAIN_V4_ENCODER_COMMIT,
+      MAIN_V4_ENCODER_SHA256,
+      reverse_part1_part2_v4_encoder_bytes,
+      reverse_trap_switch_legality_bytes,
+  )
+  raw = Path('gpu_engine', 'v4_encoder.py').read_bytes()
+  after_trap = reverse_trap_switch_legality_bytes(raw)
+  self.assertEqual(len(after_trap), GUARD_V4_ENCODER_BYTES)
+  self.assertEqual(hashlib.sha256(after_trap).hexdigest(), GUARD_V4_ENCODER_SHA256)
+  after_p12 = reverse_part1_part2_v4_encoder_bytes(after_trap)
+  self.assertEqual(len(after_p12), MAIN_V4_ENCODER_BYTES)
+  self.assertEqual(hashlib.sha256(after_p12).hexdigest(), MAIN_V4_ENCODER_SHA256)
+  main_bytes = subprocess.check_output(
+      ['git', 'show', MAIN_V4_ENCODER_COMMIT + ':gpu_engine/v4_encoder.py']
+  )
+  self.assertEqual(after_p12, main_bytes)
+  for label, old_b, new_b in (
+      ('duplicate_key', b"'switch_legality'})", b"'switch_legality','switch_legality'})"),
+      ('missing_key', b",'switch_legality'})", b"})"),
+      ('changed_default', b"switch_legality: str = 'execution'", b"switch_legality: str = 'request'"),
+      ('weakened_validation', b"type(value) is not str", b"not isinstance(value, str)"),
+      ('incorrect_binding_pop', b"=='execution':binding_masks.pop('switch_legality')", b"=='request':binding_masks.pop('switch_legality')"),
+  ):
+   with self.subTest(mutation=label):
+    self.assertEqual(raw.count(old_b), 1, label)
+    with self.assertRaises(ValueError):
+     reverse_trap_switch_legality_bytes(raw.replace(old_b, new_b, 1))
+
 if __name__=='__main__':unittest.main()
