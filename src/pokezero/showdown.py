@@ -60,6 +60,7 @@ from .observation import (
     ObservationPerspective,
     ObservationSpec,
     PokeZeroObservationV0,
+    resolve_switch_legality,
     SELF_POKEMON_TOKEN_COUNT,
     opponent_showdown_slot,
 )
@@ -4552,11 +4553,16 @@ def observation_from_player_state(
     """
     # Every Python observation passes here, so the law refusal sits here (see PythonLawNotThreaded).
     _require_encode_law_threaded(getattr(feature_masks, "set_posterior_law", None), context="Python observation encode")
-    encode_switch_legality = getattr(feature_masks, "switch_legality", "execution")
-    if type(encode_switch_legality) is not str or encode_switch_legality not in ("execution", "request"):
+    encode_switch_legality = resolve_switch_legality(
+        feature_masks, context="observation_from_player_state"
+    )
+    expected_legal_mask = _legal_action_mask(
+        state.request, allow_maybe_trapped=(encode_switch_legality == "request")
+    )
+    if tuple(state.legal_action_mask) != expected_legal_mask:
         raise ValueError(
-            f"observation_from_player_state: switch_legality must be exact 'execution' or 'request', "
-            f"got {encode_switch_legality!r}"
+            f"observation_from_player_state: normalized legal_action_mask {tuple(state.legal_action_mask)!r} "
+            f"disagrees with switch_legality={encode_switch_legality!r} request mask {expected_legal_mask!r}"
         )
     if spec.schema_version not in REPLAY_OBSERVATION_SPECS_BY_SCHEMA:
         supported = ", ".join(repr(version) for version in REPLAY_OBSERVATION_SPECS_BY_SCHEMA)

@@ -482,6 +482,40 @@ def require_declared_self_moves(declared: bool, *, context: str) -> None:
 DEFAULT_OBSERVATION_FEATURE_MASKS = ObservationFeatureMasks(self_moves=False)
 
 
+def resolve_switch_legality(feature_masks: object, *, context: str = "observation") -> str:
+    """Read and validate ``switch_legality`` strictly from ``feature_masks``'s instance state.
+
+    A real ``ObservationFeatureMasks`` (or any type declaring a class-level ``switch_legality``)
+    whose instance attribute was deleted is a damaged current-schema record and is refused rather
+    than falling through to the class default ``'execution'``. A genuinely legacy non-dataclass
+    April stand-in that predates ``switch_legality`` (absent on both instance and class) resolves
+    to ``'execution'``.
+    """
+    if feature_masks is None:
+        raise ValueError(f"{context}: switch_legality requires a non-None feature_masks object")
+    try:
+        inst_dict = object.__getattribute__(feature_masks, "__dict__")
+    except AttributeError:
+        inst_dict = None
+    if isinstance(inst_dict, dict):
+        if "switch_legality" in inst_dict:
+            value = inst_dict["switch_legality"]
+        elif isinstance(feature_masks, ObservationFeatureMasks) or hasattr(type(feature_masks), "switch_legality"):
+            raise ValueError(
+                f"{context}: switch_legality is missing from {type(feature_masks).__name__} instance"
+            )
+        else:
+            value = "execution"
+    else:
+        default = None if isinstance(feature_masks, ObservationFeatureMasks) else "execution"
+        value = getattr(feature_masks, "switch_legality", default)
+    if type(value) is not str or value not in ("execution", "request"):
+        raise ValueError(
+            f"{context}: switch_legality must be exact 'execution' or 'request', got {value!r}"
+        )
+    return value
+
+
 @dataclass(frozen=True)
 class ObservationPerspective:
     """Debug/provenance metadata for a player-relative observation.
