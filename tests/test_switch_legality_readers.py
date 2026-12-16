@@ -115,6 +115,31 @@ def _make_request(
     return req
 
 
+def _assert_request_preconditions(
+    case: unittest.TestCase,
+    req: dict,
+    *,
+    expected_shown: tuple[bool, ...],
+    expected_execution: tuple[bool, ...],
+    maybe_trapped: bool = False,
+    trapped: bool = False,
+    force_switch: bool = False,
+) -> None:
+    """Assert request-0 preconditions explicitly so no scenario can pass vacuously."""
+    if force_switch:
+        case.assertEqual(req.get('forceSwitch'), [True])
+        case.assertNotIn('active', req)
+    else:
+        case.assertNotIn('forceSwitch', req)
+        active = req['active'][0]
+        case.assertIs(active.get('maybeTrapped') is True, maybe_trapped)
+        case.assertIs(active.get('trapped') is True, trapped)
+    case.assertEqual(_legal_action_mask(req, allow_maybe_trapped=True), expected_shown)
+    case.assertEqual(_legal_action_mask(req, allow_maybe_trapped=False), expected_execution)
+    if maybe_trapped and not trapped and not force_switch:
+        case.assertNotEqual(expected_shown, expected_execution)
+
+
 class WireAndPythonSwitchLegalityParityTests(unittest.TestCase):
     """Real W (v4_encoder / private_actions / private_requests) vs P (showdown) tensor parity."""
 
@@ -272,11 +297,27 @@ class WireAndPythonSwitchLegalityParityTests(unittest.TestCase):
 
         # 1. Initial hidden-trap request (maybeTrapped: true, trapped absent).
         initial_maybe = _make_request(0, rqid=3, maybe_trapped=True, trapped=False)
+        _assert_request_preconditions(
+            self,
+            initial_maybe,
+            expected_shown=moves_and_switch,
+            expected_execution=moves_only,
+            maybe_trapped=True,
+            trapped=False,
+        )
         self._assert_wp_parity_and_legality(initial_maybe, convention='request', expected_mask=moves_and_switch)
         self._assert_wp_parity_and_legality(initial_maybe, convention='execution', expected_mask=moves_only)
 
         # 2. Accepted / ordinary non-trapped follow-up request (false-positive maybeTrapped cleared / normal turn).
         accepted = _make_request(0, rqid=4, maybe_trapped=False, trapped=False)
+        _assert_request_preconditions(
+            self,
+            accepted,
+            expected_shown=moves_and_switch,
+            expected_execution=moves_and_switch,
+            maybe_trapped=False,
+            trapped=False,
+        )
         self._assert_wp_parity_and_legality(accepted, convention='request', expected_mask=moves_and_switch)
         self._assert_wp_parity_and_legality(accepted, convention='execution', expected_mask=moves_and_switch)
 
@@ -284,11 +325,26 @@ class WireAndPythonSwitchLegalityParityTests(unittest.TestCase):
         for keep_maybe in (False, True):
             with self.subTest(rewritten_keep_maybe=keep_maybe):
                 rewritten = _make_request(0, rqid=5, maybe_trapped=keep_maybe, trapped=True)
+                _assert_request_preconditions(
+                    self,
+                    rewritten,
+                    expected_shown=moves_only,
+                    expected_execution=moves_only,
+                    maybe_trapped=keep_maybe,
+                    trapped=True,
+                )
                 self._assert_wp_parity_and_legality(rewritten, convention='request', expected_mask=moves_only)
                 self._assert_wp_parity_and_legality(rewritten, convention='execution', expected_mask=moves_only)
 
         # 4. Forced switch overrides trapping under both conventions.
         forced = _make_request(0, rqid=6, force_switch=True)
+        _assert_request_preconditions(
+            self,
+            forced,
+            expected_shown=forced_switch_only,
+            expected_execution=forced_switch_only,
+            force_switch=True,
+        )
         self._assert_wp_parity_and_legality(forced, convention='request', expected_mask=forced_switch_only)
         self._assert_wp_parity_and_legality(forced, convention='execution', expected_mask=forced_switch_only)
 
@@ -450,30 +506,59 @@ class LocalShowdownEnvSwitchLegalityThreadingTests(unittest.TestCase):
         # 1. Initial maybeTrapped request -> 'request' leaves switches legal in mask AND NUMERIC_LEGAL;
         #    'execution' (April) blocks them in both.
         initial = _make_request(0, rqid=3, maybe_trapped=True)
+        _assert_request_preconditions(
+            self,
+            initial,
+            expected_shown=moves_and_switch,
+            expected_execution=moves_only,
+            maybe_trapped=True,
+            trapped=False,
+        )
         for env, expected in ((env_req, moves_and_switch), (env_exe, moves_only)):
             env._apply_event({'type': 'stream', 'stream': 'p1', 'lines': ['|request|' + json.dumps(initial)]})
             obs = env.observe('p1')
             self.assertEqual(obs.legal_action_mask, expected)
             self.assertEqual(env.legal_actions('p1'), expected)
             num = np.asarray(obs.numeric_features, dtype=np.float32)
+            self.assertEqual(num[MOVE_TOKEN_SLICE, NUMERIC_LEGAL].tolist(), [1.0 if m else 0.0 for m in expected[:4]])
             self.assertEqual(num[SWITCH_TOKEN_SLICE, NUMERIC_LEGAL].tolist(), [1.0 if m else 0.0 for m in expected[4:]])
 
         # 2. Accepted / non-trapped follow-up request -> switches legal in both.
         accepted = _make_request(0, rqid=4, maybe_trapped=False, trapped=False)
+        _assert_request_preconditions(
+            self,
+            accepted,
+            expected_shown=moves_and_switch,
+            expected_execution=moves_and_switch,
+            maybe_trapped=False,
+            trapped=False,
+        )
         for env in (env_req, env_exe):
             env._apply_event({'type': 'stream', 'stream': 'p1', 'lines': ['|request|' + json.dumps(accepted)]})
             obs = env.observe('p1')
             self.assertEqual(obs.legal_action_mask, moves_and_switch)
+            self.assertEqual(env.legal_actions('p1'), moves_and_switch)
             num = np.asarray(obs.numeric_features, dtype=np.float32)
+            self.assertEqual(num[MOVE_TOKEN_SLICE, NUMERIC_LEGAL].tolist(), [1.0, 1.0, 0.0, 0.0])
             self.assertEqual(num[SWITCH_TOKEN_SLICE, NUMERIC_LEGAL].tolist(), [1.0, 0.0, 0.0, 0.0, 0.0])
 
         # 3. Rewritten request after refusal (trapped: true) -> switches illegal in both.
         rewritten = _make_request(0, rqid=5, maybe_trapped=True, trapped=True)
+        _assert_request_preconditions(
+            self,
+            rewritten,
+            expected_shown=moves_only,
+            expected_execution=moves_only,
+            maybe_trapped=True,
+            trapped=True,
+        )
         for env in (env_req, env_exe):
             env._apply_event({'type': 'stream', 'stream': 'p1', 'lines': ['|request|' + json.dumps(rewritten)]})
             obs = env.observe('p1')
             self.assertEqual(obs.legal_action_mask, moves_only)
+            self.assertEqual(env.legal_actions('p1'), moves_only)
             num = np.asarray(obs.numeric_features, dtype=np.float32)
+            self.assertEqual(num[MOVE_TOKEN_SLICE, NUMERIC_LEGAL].tolist(), [1.0, 1.0, 0.0, 0.0])
             self.assertEqual(num[SWITCH_TOKEN_SLICE, NUMERIC_LEGAL].tolist(), [0.0, 0.0, 0.0, 0.0, 0.0])
 
 
@@ -579,14 +664,31 @@ class LiveProtocolActorSwitchLegalityValidationTests(unittest.TestCase):
         initial = _make_request(0, rqid=3, maybe_trapped=True)
         moves_only = _legal_action_mask(initial, allow_maybe_trapped=False)
         moves_and_switch = _legal_action_mask(initial, allow_maybe_trapped=True)
+        _assert_request_preconditions(
+            self,
+            initial,
+            expected_shown=moves_and_switch,
+            expected_execution=moves_only,
+            maybe_trapped=True,
+            trapped=False,
+        )
 
         # April with allow_maybe_trapped_switches=False: encoded mask is moves-only, policy sees moves-only.
         _, _, _, pol_off = self._run_actor(champ, initial, allow_maybe_trapped_switches=False, action=0)
+        self.assertEqual(len(pol_off.seen_observations), 1)
         self.assertEqual(pol_off.seen_observations[0].legal_action_mask, moves_only)
+        self.assertEqual(
+            pol_off.seen_observations[0].numeric_features[ACTION_CANDIDATE_TOKEN_OFFSET + 4][NUMERIC_LEGAL], 0.0
+        )
 
-        # April with allow_maybe_trapped_switches=True: validates encoded execution mask, then widens post-encode.
+        # April with allow_maybe_trapped_switches=True: validates encoded execution mask (NUMERIC_LEGAL stays 0.0),
+        # then widens legal_action_mask post-encode to moves_and_switch.
         actor_on, snap_on, _, pol_on = self._run_actor(champ, initial, allow_maybe_trapped_switches=True, action=4)
+        self.assertEqual(len(pol_on.seen_observations), 1)
         self.assertEqual(pol_on.seen_observations[0].legal_action_mask, moves_and_switch)
+        self.assertEqual(
+            pol_on.seen_observations[0].numeric_features[ACTION_CANDIDATE_TOKEN_OFFSET + 4][NUMERIC_LEGAL], 0.0
+        )
         self.assertTrue(actor_on.tentative_switch(snap_on))
 
         # April refuses a backend that erroneously emits wide request-view legality.
@@ -601,6 +703,14 @@ class LiveProtocolActorSwitchLegalityValidationTests(unittest.TestCase):
         initial = _make_request(0, rqid=3, maybe_trapped=True)
         moves_and_switch = _legal_action_mask(initial, allow_maybe_trapped=True)
         moves_only = _legal_action_mask(initial, allow_maybe_trapped=False)
+        _assert_request_preconditions(
+            self,
+            initial,
+            expected_shown=moves_and_switch,
+            expected_execution=moves_only,
+            maybe_trapped=True,
+            trapped=False,
+        )
 
         # Initial maybeTrapped: validated directly against allow_maybe_trapped=True (switches legal in mask & LEGAL cells).
         for flag in (False, True):
@@ -608,6 +718,7 @@ class LiveProtocolActorSwitchLegalityValidationTests(unittest.TestCase):
                 actor, snap, decision, pol = self._run_actor(
                     dec, initial, allow_maybe_trapped_switches=flag, action=4
                 )
+                self.assertEqual(len(pol.seen_observations), 1)
                 self.assertEqual(decision.action_index, 4)
                 self.assertEqual(actor.choice(snap), 'switch 1')
                 obs = pol.seen_observations[0]
@@ -616,8 +727,10 @@ class LiveProtocolActorSwitchLegalityValidationTests(unittest.TestCase):
                 if flag:
                     self.assertTrue(actor.tentative_switch(snap))
                     retry_decision = actor.retry_trapped_switch(snap, rng=random.Random(8))
+                    self.assertEqual(len(pol.reselect_calls), 1)
                     self.assertEqual(retry_decision.action_index, 0)
                     self.assertEqual(actor.choice(snap), 'move 1')
+                    self.assertEqual(pol.reselect_calls[0][0].legal_action_mask, moves_and_switch)
                     self.assertEqual(pol.reselect_calls[0][1].legal_action_mask, moves_only)
 
         # December refuses a backend emitting stale execution-narrow mask on maybeTrapped.
@@ -626,7 +739,16 @@ class LiveProtocolActorSwitchLegalityValidationTests(unittest.TestCase):
 
         # Rewritten trapped: true request validates as moves-only under December 'request'.
         rewritten = _make_request(0, rqid=4, maybe_trapped=True, trapped=True)
+        _assert_request_preconditions(
+            self,
+            rewritten,
+            expected_shown=moves_only,
+            expected_execution=moves_only,
+            maybe_trapped=True,
+            trapped=True,
+        )
         _, _, decision_rw, pol_rw = self._run_actor(dec, rewritten, allow_maybe_trapped_switches=True, action=0)
+        self.assertEqual(len(pol_rw.seen_observations), 1)
         self.assertEqual(decision_rw.action_index, 0)
         self.assertEqual(pol_rw.seen_observations[0].legal_action_mask, moves_only)
         self.assertEqual(pol_rw.seen_observations[0].numeric_features[ACTION_CANDIDATE_TOKEN_OFFSET + 4][NUMERIC_LEGAL], 0.0)
