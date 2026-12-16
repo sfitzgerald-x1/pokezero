@@ -8,8 +8,11 @@
 - v5_calc_model.k1_declaration: the calculator declaration's K1 entry (build's own), law off and law 3.
 No JAX, no archive on disk: the declarations are documents (the archive's own consistency is v5_model.load's, tested there).
 """
+import copy
+import functools
 import hashlib
 import json
+import os
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace as NS
@@ -28,9 +31,19 @@ DEC_SET_SOURCE = 'sets-24c80eef'
 _DEC_LINEAGE = _set_source.lineage(DEC_SET_SOURCE)
 
 
+@functools.lru_cache(maxsize=1)
+def _real_december_k1_payload():
+    dec_root = os.environ.get('POKEZERO_ENGINE_SHOWDOWN_ROOT') or os.environ.get('POKEZERO_SEARCH_TABLES_ROOT_24C80EEF')
+    if not dec_root:
+        raise RuntimeError(
+            'POKEZERO_ENGINE_SHOWDOWN_ROOT or POKEZERO_SEARCH_TABLES_ROOT_24C80EEF is required to build the '
+            'real sets-24c80eef K1 class-table payload'
+        )
+    return _set_source.lineage_files(DEC_SET_SOURCE, set_source_root=dec_root, mechanics_root=dec_root)['k1-tables.json']
+
+
 def k1_payload(**over):
-    return dict(dict(schema='k1', sha256=_DEC_LINEAGE.k1_tables_sha256, prior_sha256=_DEC_LINEAGE.k1_prior_sha256,
-                     source_hash=_DEC_LINEAGE.source_hash, declared=dict(Ca=6, Cd=6, Cs=4, pool=14)), **over)
+    return dict(copy.deepcopy(_real_december_k1_payload()), **over)
 
 
 def calc_declaration(k1, law, *, version=None, width=512):
@@ -122,18 +135,35 @@ class DeclarationTests(unittest.TestCase):
         self.assertEqual(evaluators.catalog_law_declaration(catalog()), (None, None))
 
     def test_calculator_must_match_the_served_k1_payload_under_the_law(self):
+        from pokezero import v5_calc_model as cm
         k1 = k1_payload();on = evaluator(meta(3, calc_declaration(k1, 3)))
         self.assertTrue(evaluators.check_v2_declarations(on, catalog(3), set_posterior_law=3, k1=k1))
         with self.assertRaisesRegex(ValueError, '--v5-calc-k1 and --v5-calc-k1-sha256 required'):
             evaluators.check_v2_declarations(on, catalog(3), set_posterior_law=3)
+        # Tampered served K1 payloads are refused at lineage content verification before comparison.
+        for bad_k1 in (
+            k1_payload(sha256='1' * 64),
+            k1_payload(declared=dict(Ca=6, Cd=6, Cs=4, pool=12)),
+            k1_payload(source_hash='0' * 16),
+            k1_payload(prior_sha256='0' * 64),
+        ):
+            with self.assertRaisesRegex(_set_source.SetSourceError, 'does not hash to the lineage'):
+                evaluators.check_v2_declarations(on, catalog(3), set_posterior_law=3, k1=bad_k1)
+        # Archive K1 declaration mismatches against the verified served K1 payload name each differing field.
+        def archive_with_k1(**over):
+            declared = copy.deepcopy(calc_declaration(k1, 3))
+            declared['calc']['k1'].update(over)
+            return evaluator(meta(3, declared))
         with self.assertRaisesRegex(ValueError, r"differs .* in \['sha256'\]"):
-            evaluators.check_v2_declarations(on, catalog(3), set_posterior_law=3, k1=k1_payload(sha256='1' * 64))
+            evaluators.check_v2_declarations(archive_with_k1(sha256='1' * 64), catalog(3), set_posterior_law=3, k1=k1)
         with self.assertRaisesRegex(ValueError, r"in \['declared'\]"):
-            evaluators.check_v2_declarations(on, catalog(3), set_posterior_law=3, k1=k1_payload(declared=dict(Ca=6, Cd=6, Cs=4, pool=12)))
+            evaluators.check_v2_declarations(archive_with_k1(declared=dict(Ca=6, Cd=6, Cs=4, pool=12)), catalog(3), set_posterior_law=3, k1=k1)
         with self.assertRaisesRegex(ValueError, r"in \['source_hash'\]"):
-            evaluators.check_v2_declarations(on, catalog(3), set_posterior_law=3, k1=k1_payload(source_hash='0' * 16))
+            evaluators.check_v2_declarations(archive_with_k1(source_hash='0' * 16), catalog(3), set_posterior_law=3, k1=k1)
+        with self.assertRaisesRegex(ValueError, r"in \['prior_sha256'\]"):
+            evaluators.check_v2_declarations(archive_with_k1(prior_sha256='0' * 64), catalog(3), set_posterior_law=3, k1=k1)
         with self.assertRaisesRegex(ValueError, 'different prior'):
-            evaluators.check_v2_declarations(on, catalog(3), set_posterior_law=3, k1=k1_payload(prior_sha256='0' * 64))
+            cm.k1_declaration(k1_payload(prior_sha256='0' * 64), set_posterior_law=3)
         # the calculator's own law entry: a calc archive whose K1 entry was built law-off, served under law 3 (and the reverse)
         off_calc = evaluator(meta(3, calc_declaration(k1, None)))
         with self.assertRaisesRegex(ValueError, r"in \['held_column', 'law', 'law_sha256'\]"):

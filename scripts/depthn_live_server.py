@@ -857,19 +857,25 @@ def build(args):
     return search
 
 
-def build_constructor(args):
-    """The ProtocolConstructor the arguments name (Codex's pinned inputs, W from the rung, sessions keyed by the rung): build()'s,
-    and every prepare worker's (worker_constructor)."""
+def _validated_actor_contract(args):
     from gpu_engine.mechanics_guard import (EngineMechanicsMismatch, refuse_regression_fixture_world,
         require_contract_engine_mechanics)
     refuse_regression_fixture_world(args, context='depthn_live_server.build_constructor')
     from pokezero.live_protocol_actor import ActorContract
     from pokezero.mechanics_revision import MechanicsRevisionError
+    from pokezero.set_source import SetSourceError
     try:
         actor_contract=ActorContract.for_set_source(getattr(args,'set_source',None),getattr(args,'mechanics_revision',None))
-    except MechanicsRevisionError as exc:
+    except (MechanicsRevisionError,SetSourceError) as exc:
         raise EngineMechanicsMismatch(f'depthn_live_server.build_constructor: {exc}') from exc
     require_contract_engine_mechanics(actor_contract, context='depthn_live_server.build_constructor')
+    return actor_contract
+
+
+def build_constructor(args):
+    """The ProtocolConstructor the arguments name (Codex's pinned inputs, W from the rung, sessions keyed by the rung): build()'s,
+    and every prepare worker's (worker_constructor)."""
+    actor_contract=_validated_actor_contract(args)
     from gpu_engine.phase_d_protocol_constructor import ProtocolConstructor,load_inputs_separated
     catalog,source,encoder,metadata,config=load_inputs_separated(args)
     return ProtocolConstructor(catalog=catalog,source=source,metadata=metadata,owning_config=config,count=live.RUNGS[args.rung],seed=args.seed,rung=args.rung,
@@ -912,13 +918,15 @@ def make_pool(args):
     """The prepare-worker pool of --prepare-workers, its workers starting (None at 0): started before build() so the workers
     build their constructors while this process loads the champion; run() waits for them."""
     if not args.prepare_workers:return None
+    actor_contract=_validated_actor_contract(args)
     from gpu_engine.prepare_pool import PreparePool
-    payload={k:getattr(args,k)for k in CONSTRUCTOR_ARGUMENTS if k not in('world_prior','allow_oracle','experimental_public_level_worlds')+SEARCH_TABLE_ARGUMENTS}
+    payload={k:getattr(args,k)for k in CONSTRUCTOR_ARGUMENTS if k not in('world_prior','allow_oracle','experimental_public_level_worlds','set_source','mechanics_revision')+SEARCH_TABLE_ARGUMENTS}
     # A default worker payload is the one before search-table pins existed; a non-default selection travels explicitly.
     if getattr(args,'search_tables','pinned')!='pinned':   # name and checkout travel together, the checkout whatever its path
         payload.update(search_tables=args.search_tables,search_tables_root=args.search_tables_root)
     payload.update(world_prior=getattr(args,'world_prior','archived'),allow_oracle=bool(getattr(args,'allow_oracle',False)),
-        experimental_public_level_worlds=getattr(args,'experimental_public_level_worlds',False))
+        experimental_public_level_worlds=getattr(args,'experimental_public_level_worlds',False),
+        set_source=actor_contract.set_source,mechanics_revision=actor_contract.mechanics_revision)
     redaction={**({'redact_private_reveals':True}if args.redact_private_reveals or args.peer_view_b else{}),**({'peer_view_b':True}if args.peer_view_b else{})}
     cache={}if not args.compilation_cache else dict(jax_enable_compilation_cache=True,jax_compilation_cache_dir=str(Path(compilation_cache_dir(args)).resolve()),
         jax_persistent_cache_min_compile_time_secs=0.)   # the workers' prepare uses the server's persistent cache (written whole, as the server)
