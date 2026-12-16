@@ -258,7 +258,7 @@ class AnnotationStreamTests(unittest.TestCase):
         from pokezero import showdown
         from pokezero.belief import PublicBattleBeliefEngine,SimulatorRevisionError
         # Same synthetic multi-ability source: Absol switch is revision-independent, while Snorlax has synthetic
-        # Intimidate/Thick Fat candidates whose switch-in pending queue depends on the simulator revision.
+        # Intimidate/Levitate candidates whose switch-in pending queue depends on the simulator revision.
         before=[self.f.public.prefix[1],self.f.public.prefix[0]]
         lazy=PublicBattleBeliefEngine(format_id='gen3randombattle',set_source=self.f.public.source,simulator_revision=None)
         lazy.ingest_event(showdown._public_event_from_line(before[0]))
