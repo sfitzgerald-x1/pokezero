@@ -172,12 +172,21 @@ class SleepTalkWiringTests(unittest.TestCase):
                          ['copied_charges(fact, catalog_simulator_revision(catalog) if fact.pressured_calls else None)'])
         (table,) = self.calls('gpu_engine/constructor_worlds.py', 'carry_tables', '_table')
         self.assertEqual({k.arg: ast.unparse(k.value) for k in table.keywords}, {'simulator_revision': 'catalog_simulator_revision(catalog)'})
-        for path, function in (('gpu_engine/phase_d_protocol_world.py', 'materialize_protocol'), ('gpu_engine/v5_public_world.py', 'materialize')):
+        for path, function in (('gpu_engine/phase_d_protocol_world.py', 'map_protocol_world'), ('gpu_engine/v5_public_world.py', 'materialize')):
             with self.subTest(path=path):
                 found = [{k.arg: ast.unparse(k.value) for k in n.keywords} for n in self.calls(path, function, 'SimpleNamespace')
                          if 'move_names' in {k.arg for k in n.keywords}]
                 self.assertEqual(found, [{'move_names': "metadata['vocabulary']['moves']",
                                           'simulator_revision': 'state.belief_engine.simulator_revision'}])
+        tree = ast.parse((ROOT / 'gpu_engine/phase_d_protocol_world.py').read_text())
+        wrapper = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == 'materialize_protocol')
+        self.assertEqual(len(self.calls('gpu_engine/phase_d_protocol_world.py', 'materialize_protocol', 'map_protocol_world')), 1)
+        direct_returns = [ast.unparse(n) for n in ast.walk(wrapper)
+                          if isinstance(n, ast.Return) and isinstance(n.value, ast.Call)
+                          and ast.unparse(n.value.func) == 'map_protocol_world']
+        self.assertEqual(direct_returns, [
+            'return map_protocol_world(root, start, inputs=inputs, seed=seed, key=key, diagnostics=diagnostics)',
+        ])
 
 
 if __name__ == '__main__':
