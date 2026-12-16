@@ -79,12 +79,24 @@ DECLARED = {
 # pins that compare one function's unparsed source rather than whole-file bytes.
 DECLARED_SOURCE = {
     'src/pokezero/v5_worker.py::_prepare_runtime': (
+        # Mechanics guard (75c93ea4c): refuse regression-fixture worlds and undeclared/mismatched runtime mechanics before
+        # any compilation imports or reads.
+        ('    from .category_vocab import CategoryVocabulary\n',
+         "    from gpu_engine.mechanics_guard import refuse_regression_fixture_world, require_metadata_engine_mechanics\n"
+         "    refuse_regression_fixture_world(runtime, vocabulary, context='v5_worker._prepare_runtime')\n"
+         "    require_metadata_engine_mechanics(runtime, context='v5_worker._prepare_runtime')\n"
+         '    from .category_vocab import CategoryVocabulary\n', 1),
         # The public PP ledger is bound to the replayed world's simulator revision: the worker names the engine's
         # mechanics revision when it compiles the encoder catalog.
         ('    catalog = v4_encoder.compile_encoder(public_belief.compile_source(belief), dex, vocabulary, checkpoint_sha256=',
          '    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION\n'
          '    catalog = v4_encoder.compile_encoder(public_belief.compile_source(belief), dex, vocabulary, '
          'simulator_revision=ENGINE_MECHANICS_REVISION, checkpoint_sha256=', 1),
+        # Mechanics guard (75c93ea4c): verify the Showdown checkout matches the contract's simulator revision before returning.
+        ('    return (prepared, pool, public, contract)',
+         "    from .live_protocol_actor import require_contract_simulator_revision\n"
+         "    require_contract_simulator_revision(contract, showdown_root=show['root'], context='v5_worker._prepare_runtime')\n"
+         '    return (prepared, pool, public, contract)', 1),
     ),
 }
 
