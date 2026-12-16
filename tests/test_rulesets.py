@@ -908,6 +908,7 @@ NEVER_READERS = ('src/pokezero/v2_trainer.py', 'src/pokezero/v5_run.py', 'src/po
                  'gpu_engine/transition.py', 'gpu_engine/entry.py', 'gpu_engine/v5_live_protocol.py')
 # Every module allowed to import each registry. Evaluation code that reads a rule set is added here deliberately.
 RULESET_READERS = {'src/pokezero/ruleset_opponents.py', 'src/pokezero/evaluation_plan.py',
+                   'src/pokezero/v5_evaluation.py',   # _require_undeclared_checkout: reads the rule set's compiled-tree pin to authenticate the measured checkout
                    'gpu_engine/v2_engine_eval_runner.py'}   # the in-engine evaluator's declared path only
 OPPONENT_READERS = set()
 

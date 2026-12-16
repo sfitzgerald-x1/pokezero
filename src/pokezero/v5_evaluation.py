@@ -637,8 +637,9 @@ def _factory(protocol,request,*,compute_dtype='bfloat16',cpu_only=False,allow_ma
     calculator commitment (the protocol's). The archive's own declarations are read only to refuse a difference early,
     by name; load_factory then binds the archive's digest and compares it with the runtime's values. The mechanics
     checkout is verified itself (declared_binding.verify_mechanics_checkout: git, Node, a fresh dex) on the CPU and GPU
-    paths before anything is read from it, and the catalog's dex is that verified one, re-checked at its use. An
-    undeclared evaluation is exactly as before."""
+    paths before anything is read from it, and the catalog's dex is that verified one, re-checked at its use. On an
+    undeclared evaluation, ordinary April archive interpretation is unchanged, while _require_undeclared_checkout reads
+    the April rule set's compiled-tree pin to authenticate the measured Showdown checkout."""
     from . import v5_worker as worker
     from .v5_phasec import category_binding
     from . import set_source as declared_source, mechanics_revision as declared_mechanics
