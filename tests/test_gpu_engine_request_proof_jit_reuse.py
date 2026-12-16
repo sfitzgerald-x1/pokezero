@@ -122,4 +122,32 @@ class RequestProofReuseTests(unittest.TestCase):
   with self.assertRaises(ValueError):check((lambda *a:None,lambda *a:None),expected,context,data=data,categories=categories,type_tables=tables)
   self.assertEqual([fn(None,None,None,None,True)for fn in pair],[0,1])
 
+ def test_trap_layer_v4_encoder_byte_reversal_reproduces_guard_and_main_baselines(self):
+  from _trap_v4_encoder_reversal import (
+      reverse_part1_part2_v4_encoder_bytes,
+      reverse_trap_switch_legality_bytes,
+  )
+  raw = Path('gpu_engine', 'v4_encoder.py').read_bytes()
+  after_trap = reverse_trap_switch_legality_bytes(raw)
+  guard_bytes = subprocess.check_output(
+      ['git', 'show', '696ffd178d8c51b70d82c839dfb3d1fc505cdc22:gpu_engine/v4_encoder.py']
+  )
+  self.assertEqual(after_trap, guard_bytes)
+  after_p12 = reverse_part1_part2_v4_encoder_bytes(after_trap)
+  main_bytes = subprocess.check_output(
+      ['git', 'show', '05c28a4e3759b813202f27b9e2fd3fa6a82baef7:gpu_engine/v4_encoder.py']
+  )
+  self.assertEqual(after_p12, main_bytes)
+  for label, old_b, new_b in (
+      ('duplicate_key', b"'switch_legality'})", b"'switch_legality','switch_legality'})"),
+      ('missing_key', b",'switch_legality'})", b"})"),
+      ('changed_default', b"switch_legality: str = 'execution'", b"switch_legality: str = 'request'"),
+      ('weakened_validation', b"type(value) is not str", b"not isinstance(value, str)"),
+      ('incorrect_binding_pop', b"=='execution':binding_masks.pop('switch_legality')", b"=='request':binding_masks.pop('switch_legality')"),
+  ):
+   with self.subTest(mutation=label):
+    self.assertEqual(raw.count(old_b), 1, label)
+    with self.assertRaises(ValueError):
+     reverse_trap_switch_legality_bytes(raw.replace(old_b, new_b, 1))
+
 if __name__=='__main__':unittest.main()

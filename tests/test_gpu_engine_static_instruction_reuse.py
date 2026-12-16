@@ -88,6 +88,10 @@ SIMULATOR_REVISION_DELTA = (
     ('    public_moves.ledger_rules(simulator_revision)\n', ''),
     ('moves = public_moves.compile_moves(source, dex, vocabulary, simulator_revision=simulator_revision)',
      'moves = public_moves.compile_moves(source, dex, vocabulary)'),
+    ('sleep = public_sleep.compile_sleep(species, vocabulary, simulator_revision=simulator_revision)',
+     'sleep = public_sleep.compile_sleep(species, vocabulary)'),
+    ('switches = public_switch_evidence.compile_switch_evidence(source, species, abilities, simulator_revision=simulator_revision)',
+     'switches = public_switch_evidence.compile_switch_evidence(source, species, abilities)'),
 )
 
 
@@ -106,15 +110,27 @@ def reverse_simulator_revision(module):
 # Catalog admission (gpu_engine/replay_rules_device): the catalog's rules accessor and its one registration statement,
 # two top-level nodes and nothing else; parse_own_requests' own-PP world derivation is in SELF_MOVES_DELTAS above.
 CATALOG_RULES_ADDED = 'catalog_rules'
+CATALOG_RULE_ALIASES = (
+    ('moves', 'device', 'rules'),
+    ('tendency', 'moves', 'device', 'rules'),
+    ('context', 'moves', 'rules'),
+    ('features', 'move_tables', 'rules'),
+    ('sleep', 'rules'),
+    ('context', 'sleep', 'rules'),
+)
 
 
 def reverse_catalog_rules(module):
-    """`module` without the catalog admission delta: the catalog_rules def and the registration call, each exactly once."""
+    """`module` without the catalog admission delta: authenticate the catalog_rules def and the exact
+    3-arg, zero-keyword registration call with the complete ordered six-alias tuple before deletion."""
     defs = [n for n in module.body if isinstance(n, ast.FunctionDef) and n.name == CATALOG_RULES_ADDED]
     calls = [n for n in module.body if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)
              and ast.unparse(n.value.func) == 'replay_rules_device._register_catalog_type']
     assert len(defs) == 1 and len(calls) == 1, (len(defs), len(calls))
-    assert ast.unparse(calls[0].value.args[1]) == CATALOG_RULES_ADDED and ast.unparse(calls[0].value.args[0]) == 'Catalog'
+    reg_call = calls[0].value
+    assert len(reg_call.args) == 3 and not reg_call.keywords, (len(reg_call.args), reg_call.keywords)
+    assert ast.unparse(reg_call.args[0]) == 'Catalog' and ast.unparse(reg_call.args[1]) == CATALOG_RULES_ADDED
+    assert ast.literal_eval(reg_call.args[2]) == CATALOG_RULE_ALIASES, ast.unparse(reg_call.args[2])
     module.body = [n for n in module.body if n is not defs[0] and n is not calls[0]]
     return reverse_compiled_rules_snapshot(module)
 
@@ -400,9 +416,11 @@ class StaticInstructionReuseTests(unittest.TestCase):
             self.assertEqual(current.completed, set())
 
     def test_source_reverse_is_exact_original_program(self):
+        from _trap_v4_encoder_reversal import reverse_trap_switch_legality_bytes
         root = Path(__file__).resolve().parents[1]
         old = subprocess.check_output(['git', 'show', BASE+':gpu_engine/v4_encoder.py'], cwd=root, text=True)
-        current = ast.parse(Path(e.__file__).read_text())
+        # Apply the shared 4-hunk trap byte reversal BEFORE parsing and BEFORE unchanged reverse_law.
+        current = ast.parse(reverse_trap_switch_legality_bytes(Path(e.__file__).read_bytes()).decode('utf-8'))
         additions = {'_StaticInstructionCode', '_compile_immutable_instructions', '_register_static_instructions'}
         registries = {'_STATIC_INSTRUCTION_CODES', '_STATIC_INSTRUCTION_ORIGINS'}
         current.body = [n for n in current.body if not (
@@ -442,6 +460,70 @@ class StaticInstructionReuseTests(unittest.TestCase):
             return ast.dump(tree,include_attributes=False)
         # The reviewed witness body is integration 11ce1be7's (M2's 7476bce7 moved ENCORE's cutpoints from 12 to 16).
         self.assertEqual(without_pins((root/path).read_text()),without_pins(subprocess.check_output(['git','show','11ce1be7:'+path],cwd=root,text=True)))
+
+    def test_trap_byte_reversal_and_catalog_registration_mutation_controls(self):
+        from _trap_v4_encoder_reversal import reverse_trap_switch_legality_bytes
+        raw = Path(e.__file__).read_bytes()
+        # Positive baseline: current source reverses cleanly.
+        restored = reverse_trap_switch_legality_bytes(raw)
+        self.assertNotIn(b'switch_legality', restored)
+        mutations = (
+            # Duplicate key (5 elements including duplicate)
+            (
+                'duplicate_key_5',
+                b"OPTIONAL_KEYS=frozenset({'self_moves','set_posterior_narrowing','set_posterior_law','switch_legality'})",
+                b"OPTIONAL_KEYS=frozenset({'self_moves','self_moves','set_posterior_narrowing','set_posterior_law','switch_legality'})",
+            ),
+            # Duplicate key concealing a missing key (4 elements, 3 distinct)
+            (
+                'duplicate_key_4_concealing_missing',
+                b"OPTIONAL_KEYS=frozenset({'self_moves','set_posterior_narrowing','set_posterior_law','switch_legality'})",
+                b"OPTIONAL_KEYS=frozenset({'self_moves','self_moves','set_posterior_narrowing','switch_legality'})",
+            ),
+            # Missing key
+            (
+                'missing_key',
+                b"OPTIONAL_KEYS=frozenset({'self_moves','set_posterior_narrowing','set_posterior_law','switch_legality'})",
+                b"OPTIONAL_KEYS=frozenset({'self_moves','set_posterior_narrowing','set_posterior_law'})",
+            ),
+            # Changed default on Masks.switch_legality
+            (
+                'changed_default',
+                b"    switch_legality: str = 'execution'\n",
+                b"    switch_legality: str = 'request'\n",
+            ),
+            # Weakened validation in Masks.from_checkpoint
+            (
+                'weakened_validation',
+                b"                if type(value) is not str or value not in ('execution','request'):\n",
+                b"                if not isinstance(value, str) or value not in ('execution','request'):\n",
+            ),
+            # Incorrect binding pop in compile_encoder
+            (
+                'incorrect_binding_pop',
+                b"    if binding_masks.get('switch_legality')=='execution':binding_masks.pop('switch_legality')\n",
+                b"    if binding_masks.get('switch_legality')=='request':binding_masks.pop('switch_legality')\n",
+            ),
+        )
+        for label, old_b, new_b in mutations:
+            with self.subTest(mutation=label):
+                self.assertEqual(raw.count(old_b), 1, label)
+                with self.assertRaises(ValueError):
+                    reverse_trap_switch_legality_bytes(raw.replace(old_b, new_b, 1))
+        # Catalog registration mutation controls: keyword arg or wrong alias tuple must refuse.
+        base_tree = ast.parse(restored.decode('utf-8'))
+        kw_tree = copy.deepcopy(base_tree)
+        reg = next(n.value for n in kw_tree.body if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)
+                   and ast.unparse(n.value.func) == 'replay_rules_device._register_catalog_type')
+        reg.keywords.append(ast.keyword(arg='extra', value=ast.Constant(True)))
+        with self.assertRaises(AssertionError):
+            reverse_catalog_rules(kw_tree)
+        alias_tree = copy.deepcopy(base_tree)
+        reg2 = next(n.value for n in alias_tree.body if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)
+                    and ast.unparse(n.value.func) == 'replay_rules_device._register_catalog_type')
+        reg2.args[2] = ast.Tuple(elts=reg2.args[2].elts[:-1], ctx=ast.Load())
+        with self.assertRaises(AssertionError):
+            reverse_catalog_rules(alias_tree)
 
 
 if __name__ == '__main__':
