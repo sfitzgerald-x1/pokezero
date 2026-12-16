@@ -90,31 +90,35 @@ class EvalFoldTests(unittest.TestCase):
         chance = object()
 
         def initialize(raw, engine, *, belief_tables):
-            return raw, belief_tables
+            return raw, jnp.full(2, belief_tables, dtype=jnp.int32)
 
         def step(before, actions, engine, public, *, belief_tables, chance_inputs):
             self.assertIs(chance_inputs, chance)
-            steps.append((int(public), belief_tables, np.asarray(actions).tolist()))
+            steps.append((int(public[0]), belief_tables, np.asarray(actions).tolist()))
             return SimpleNamespace(step=SimpleNamespace(state=before, invalid_actions=jnp.zeros(2, bool)),
                                    trackers=public + belief_tables)
 
         def observe(state, public, owners, legal, tables):
-            own.append((int(public), owners.tolist()))
+            own.append((int(public[0]), owners.tolist()))
             return SimpleNamespace(legal_action_mask=legal[:, 0], error=jnp.zeros(2, int))
 
         def opponent(params, state, public, owners, legal, seeds, requests):
-            foe.append((int(public), owners.tolist()))
+            foe.append((int(public[0]), owners.tolist()))
             return jnp.ones(2, int), jnp.ones(2, bool)
 
-        legal = jnp.ones((2, 2, 2), bool)
-        output = SimpleNamespace(policy_logits=jnp.array([[1., 0.], [1., 0.]]), value=jnp.zeros(2), valid=jnp.ones(2, bool))
+        legal = jnp.ones((2, 2, 9), bool)
+        logits = jnp.zeros((2, 9), dtype=jnp.float32).at[:, 0].set(1.0)
+        output = SimpleNamespace(policy_logits=logits, value=jnp.zeros(2), valid=jnp.ones(2, bool))
         with ExitStack() as stack:
             stack.enter_context(jax.disable_jit())
             for mod, name, impl in (
                     (device.transition, 'initialize_with_public', initialize),
                     (device.transition, 'step_with_public', step),
                     (device.transition, 'action_mask', lambda *_: legal),
+                    (device.request_view, 'shown_mask', lambda *_: legal),
                     (device.sampling, 'request_seats', lambda _: jnp.ones((2, 2), bool)),
+                    (device.sampling, 'refused_boundaries', lambda _: jnp.zeros(2, bool)),
+                    (device.state_module, 'forced_seats', lambda _: jnp.zeros((2, 2), bool)),
                     (device, '_observe', observe),
                     (device.encoder, 'actor_inputs', lambda observation: {}),
                     (device.encoder, 'map_actions', lambda obs, state, owners, actions: actions),

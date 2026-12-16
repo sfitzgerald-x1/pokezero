@@ -145,7 +145,7 @@ def verify_registered_starts(config):
     import jax
     import jax.numpy as jnp
     import numpy as np
-    from gpu_engine import champion, engine_device_observation as encoder, transition
+    from gpu_engine import champion, engine_device_observation as encoder, request_view, transition
     from gpu_engine import v2_engine_eval_runner as runner, v2_engine_evaluation_device as device
     from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
     from pokezero import mechanics_revision, set_source
@@ -177,7 +177,7 @@ def verify_registered_starts(config):
     print('Mirrored starts verified', flush=True)
     state, public = transition.initialize_with_public(raw, engine, belief_tables=actor_tables.belief)
     owners = 1 - jnp.asarray([cell.seat for cell in cells], jnp.int32)
-    observation = device._observe(state, public, owners, transition.action_mask(state, engine), actor_tables)
+    observation = device._observe(state, public, owners, request_view.request_mask(state, engine), actor_tables)
     paired = jax.device_get(device.champion_slot(actor, actor.params, observation))
     reference = jax.device_get(champion.forward(actor.params, **encoder.champion_inputs(observation),
                                               c=actor.config, compute_dtype='float32'))
