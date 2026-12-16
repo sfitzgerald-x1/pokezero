@@ -143,7 +143,31 @@ class BeforeMoveDiagnosticsTests(unittest.TestCase):
         self.assertEqual(recorded.args[1].id,'before');self.assertGreater(recorded.lineno,original.lineno)
         # mechanics, engine_execution_completeness, engine_kernel_frame_risk and engine_retained_encoder_driver: byte-exact against reviewed SOURCE_PINS in transition_observer_wiring's source-binding subtests.
         for name in ('benchmark_retained_games.py',):
-            self.assertEqual(Path('gpu_engine',name).read_bytes(),subprocess.check_output(['git','show','b8092a85:gpu_engine/'+name]))
+            expected=subprocess.check_output(['git','show','b8092a85:gpu_engine/'+name])
+            # Reviewed mechanics-guard exception in prepare(), applied at byte strength to b8092a85.
+            for before,after in (
+                (
+                    b'    kernel-risk tracking; it confers no global or scientific qualification.\n'
+                    b'    """\n'
+                    b'    if enable_unqualified is not True:\n',
+                    b'    kernel-risk tracking; it confers no global or scientific qualification.\n'
+                    b'    """\n'
+                    b'    from .mechanics_guard import refuse_regression_fixture_world, require_metadata_engine_mechanics\n'
+                    b'    refuse_regression_fixture_world(request_compiled, own_compiled, weights_path,\n'
+                    b"        context='benchmark_retained_games.prepare')\n"
+                    b'    if enable_unqualified is not True:\n',
+                ),
+                (
+                    b'    with jax.default_device(device):\n'
+                    b'        params, config, metadata = champion.load(weights_path)\n',
+                    b'    with jax.default_device(device):\n'
+                    b'        params, config, metadata = champion.load(weights_path)\n'
+                    b"    require_metadata_engine_mechanics(metadata, context='benchmark_retained_games.prepare')\n",
+                ),
+            ):
+                self.assertEqual(expected.count(before),1)
+                expected=expected.replace(before,after,1)
+            self.assertEqual(Path('gpu_engine',name).read_bytes(),expected)
 
     def test_infatuation_omission_proof_detects_removed_or_weakened_refusals(self):
         import copy
