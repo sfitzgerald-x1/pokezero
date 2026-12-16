@@ -422,7 +422,7 @@ class StaticInstructionReuseTests(unittest.TestCase):
         )
         root = Path(__file__).resolve().parents[1]
         old = subprocess.check_output(['git', 'show', BASE+':gpu_engine/v4_encoder.py'], cwd=root, text=True)
-        # Apply Commit 4's exact 1-hunk byte reversal strictly BEFORE Commit 1's 4-hunk trap reversal,
+        # Apply Commit 4's exact 2-hunk byte reversal strictly BEFORE Commit 1's 4-hunk trap reversal,
         # BEFORE parsing and BEFORE unchanged reverse_law.
         after_c4 = reverse_trap_commit4_v4_encoder_bytes(Path(e.__file__).read_bytes())
         current = ast.parse(reverse_trap_switch_legality_bytes(after_c4).decode('utf-8'))

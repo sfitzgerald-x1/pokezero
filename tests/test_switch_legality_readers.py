@@ -525,6 +525,31 @@ class WireAndPythonSwitchLegalityParityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'non-None feature_masks'):
             resolve_switch_legality(None, context='legacy')
 
+        # __slots__ carrier controls (no __dict__):
+        # - Populated slot positives for both conventions;
+        # - Deleted slot negatives for both conventions (must refuse, never fall back to 'execution');
+        # - Genuinely legacy slotless-field carrier positive (no switch_legality on instance or class -> 'execution').
+        class _SlottedMasks:
+            __slots__ = ('switch_legality',)
+
+            def __init__(self, value: str):
+                self.switch_legality = value
+
+        class _LegacySlottedMasks:
+            __slots__ = ('exact_state',)
+
+            def __init__(self):
+                self.exact_state = True
+
+        for convention in ('execution', 'request'):
+            with self.subTest(slotted=convention):
+                populated = _SlottedMasks(convention)
+                self.assertEqual(resolve_switch_legality(populated, context='slotted'), convention)
+                del populated.switch_legality
+                with self.assertRaisesRegex(ValueError, "switch_legality must be exact 'execution' or 'request'"):
+                    resolve_switch_legality(populated, context='slotted')
+        self.assertEqual(resolve_switch_legality(_LegacySlottedMasks(), context='legacy_slotted'), 'execution')
+
         # Crossed normalized-state / encoder-convention controls in BOTH directions on a divergent maybeTrapped request:
         # observation_from_player_state must refuse disagreement without overwriting state.legal_action_mask.
         exec_state = normalize_for_player(
