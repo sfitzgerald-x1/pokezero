@@ -1,0 +1,14 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "R3",
+  "moves": [
+    {"id": "absorb", "family": "D06", "source": "data/mods/gen3/moves.ts:6", "test": "tests/test_gpu_engine_gen3_r3.py"},
+    {"id": "leechlife", "family": "D06", "source": "data/mods/gen5/moves.ts:494", "test": "tests/test_gpu_engine_gen3_r3.py"},
+    {"id": "megadrain", "family": "D06", "source": "data/mods/gen3/moves.ts:391", "test": "tests/test_gpu_engine_gen3_r3.py"}
+  ],
+  "abilities": [],
+  "items": [],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [],
+  "retires": []
+}

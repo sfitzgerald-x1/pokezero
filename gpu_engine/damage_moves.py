@@ -31,12 +31,20 @@ def from_metadata(metadata):
     names=vocab["moves"]
     constants={"sonicboom":20,"dragonrage":40}
     recoil={"doubleedge":3,"volttackle":3,"takedown":4,"submission":4,"struggle":4}
+    drain={
+        "gigadrain":2,
+        # Gen 3 batch R3: D06 drain [1,2] (move.drain, no handler; sim/battle.ts:2198-2202 heals
+        # clampIntRange(floor(dealt/2),1), data/mods/gen4/moves.ts:1335-1337 ceil through a Substitute).
+        "absorb":2,     # data/moves.ts:29 drain:[1,2] (gen3 view data/mods/gen3/moves.ts:6 changes only pp)
+        "leechlife":2,  # data/moves.ts:10204 drain:[1,2] (data/mods/gen5/moves.ts:494 flags, data/mods/gen6/moves.ts:52 power 20/pp 15)
+        "megadrain":2,  # data/moves.ts:11585 drain:[1,2] (gen3 view data/mods/gen3/moves.ts:391 changes only pp)
+    }
     return DamageMoveTable(jnp.asarray([name in {"seismictoss","nightshade"} for name in names]),
         jnp.asarray([constants.get(name,0) for name in names]),
         jnp.asarray([recoil.get(name,0) for name in names]),
         jnp.asarray([name=="struggle" for name in names]),
         jnp.asarray([name=="rockhead" for name in vocab["abilities"]]),
-        jnp.asarray([{"gigadrain":2}.get(name,0) for name in names],jnp.int32),
+        jnp.asarray([drain.get(name,0) for name in names],jnp.int32),
         jnp.asarray([name=="liquidooze" for name in vocab["abilities"]]),
         jnp.asarray([{"counter":1,"mirrorcoat":2}.get(name,0) for name in names],jnp.int32),
         jnp.asarray([name.startswith("hiddenpower") for name in names]),
