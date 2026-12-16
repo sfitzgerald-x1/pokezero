@@ -40,6 +40,7 @@ from pokezero.search import (
     release_prepared_replay_prefix,
 )
 from pokezero.showdown import (
+    DEFAULT_OBSERVATION_FEATURE_MASKS,
     V2_1_REPLAY_OBSERVATION_SPEC,
     normalize_for_player,
     parse_showdown_replay,
@@ -436,7 +437,10 @@ class BranchObservationTimingTest(unittest.TestCase):
         state = object()
         belief_engine = object()
         env._parser = mock.Mock()
-        env.config = SimpleNamespace(observation_spec=V2_1_REPLAY_OBSERVATION_SPEC)
+        env.config = SimpleNamespace(
+            observation_spec=V2_1_REPLAY_OBSERVATION_SPEC,
+            feature_masks=DEFAULT_OBSERVATION_FEATURE_MASKS,
+        )
         env._observation_format_id = "gen3randombattle"
         env._belief_engine = belief_engine
         env._simulator_revision = APRIL_SHOWDOWN_REVISION
@@ -485,6 +489,7 @@ class BranchObservationTimingTest(unittest.TestCase):
             belief_engine=belief_engine,
             include_turn_merged=False,
             simulator_revision=APRIL_SHOWDOWN_REVISION,
+            switch_legality="execution",
         )
         self.assertEqual(env._root_puct_branch_observation_incremental_sync_seconds, 2.0)
         self.assertEqual(env._root_puct_branch_observation_replay_snapshot_seconds, 2.0)
