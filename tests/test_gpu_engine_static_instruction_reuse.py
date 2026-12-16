@@ -88,6 +88,11 @@ SIMULATOR_REVISION_DELTA = (
     ('    public_moves.ledger_rules(simulator_revision)\n', ''),
     ('moves = public_moves.compile_moves(source, dex, vocabulary, simulator_revision=simulator_revision)',
      'moves = public_moves.compile_moves(source, dex, vocabulary)'),
+    # Part-2 (217e75def): sleep fold and switch-evidence tables also bind simulator_revision.
+    ('sleep = public_sleep.compile_sleep(species, vocabulary, simulator_revision=simulator_revision)',
+     'sleep = public_sleep.compile_sleep(species, vocabulary)'),
+    ('switches = public_switch_evidence.compile_switch_evidence(source, species, abilities, simulator_revision=simulator_revision)',
+     'switches = public_switch_evidence.compile_switch_evidence(source, species, abilities)'),
 )
 
 
@@ -106,6 +111,14 @@ def reverse_simulator_revision(module):
 # Catalog admission (gpu_engine/replay_rules_device): the catalog's rules accessor and its one registration statement,
 # two top-level nodes and nothing else; parse_own_requests' own-PP world derivation is in SELF_MOVES_DELTAS above.
 CATALOG_RULES_ADDED = 'catalog_rules'
+CATALOG_RULE_ALIASES = (
+    ('moves', 'device', 'rules'),
+    ('tendency', 'moves', 'device', 'rules'),
+    ('context', 'moves', 'rules'),
+    ('features', 'move_tables', 'rules'),
+    ('sleep', 'rules'),
+    ('context', 'sleep', 'rules'),
+)
 
 
 def reverse_catalog_rules(module):
@@ -114,7 +127,10 @@ def reverse_catalog_rules(module):
     calls = [n for n in module.body if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)
              and ast.unparse(n.value.func) == 'replay_rules_device._register_catalog_type']
     assert len(defs) == 1 and len(calls) == 1, (len(defs), len(calls))
-    assert ast.unparse(calls[0].value.args[1]) == CATALOG_RULES_ADDED and ast.unparse(calls[0].value.args[0]) == 'Catalog'
+    call = calls[0].value
+    assert len(call.args) == 3 and not call.keywords, (len(call.args), call.keywords)
+    assert ast.unparse(call.args[0]) == 'Catalog' and ast.unparse(call.args[1]) == CATALOG_RULES_ADDED
+    assert ast.literal_eval(call.args[2]) == CATALOG_RULE_ALIASES, ast.literal_eval(call.args[2])
     module.body = [n for n in module.body if n is not defs[0] and n is not calls[0]]
     return reverse_compiled_rules_snapshot(module)
 
