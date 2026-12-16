@@ -23,7 +23,9 @@ NODE = os.environ.get('NODE') or shutil.which('node')
 
 
 def _require_both_pin_roots() -> list[tuple[str, Path]]:
-    """Return both distinct simulator pin roots or fail by name if either is missing or duplicated."""
+    """Return both distinct, revision-verified simulator pin roots or fail by name."""
+    from tests._difference_census_sites import _require_checkouts
+
     april_val = os.environ.get('POKEZERO_SHOWDOWN_ROOT')
     dec_val = os.environ.get('POKEZERO_ENGINE_SHOWDOWN_ROOT')
     if not april_val:
@@ -40,6 +42,7 @@ def _require_both_pin_roots() -> list[tuple[str, Path]]:
         raise AssertionError(
             f'both-pins test requires distinct POKEZERO_SHOWDOWN_ROOT and POKEZERO_ENGINE_SHOWDOWN_ROOT (both resolved to {april_path})'
         )
+    _require_checkouts()
     return [('april', april_path), ('december', dec_path)]
 
 
@@ -166,7 +169,7 @@ class TrappedMaskUnitTests(unittest.TestCase):
             active['maybeTrapped'] = maybe_trapped
         return {'active': [active], 'side': {'id': 'p1', 'pokemon': side_pokemon}}
 
-    def test_require_both_pin_roots_refuses_single_or_duplicate_root(self):
+    def test_require_both_pin_roots_refuses_single_duplicate_or_wrong_revision_root(self):
         with tempfile.TemporaryDirectory(prefix='pokezero-pin-check-') as td:
             d1 = Path(td) / 'pin1'
             d2 = Path(td) / 'pin2'
@@ -183,9 +186,14 @@ class TrappedMaskUnitTests(unittest.TestCase):
             with patch.dict(os.environ, {'POKEZERO_SHOWDOWN_ROOT': str(d1), 'POKEZERO_ENGINE_SHOWDOWN_ROOT': str(d1)}, clear=False):
                 with self.assertRaisesRegex(AssertionError, r'distinct'):
                     _require_both_pin_roots()
+            # Distinct directories without the pinned Showdown commit must be refused by _require_checkouts().
             with patch.dict(os.environ, {'POKEZERO_SHOWDOWN_ROOT': str(d1), 'POKEZERO_ENGINE_SHOWDOWN_ROOT': str(d2)}, clear=False):
-                roots = _require_both_pin_roots()
-                self.assertEqual([label for label, _ in roots], ['april', 'december'])
+                with self.assertRaisesRegex(AssertionError, r'is at .+, not '):
+                    _require_both_pin_roots()
+                with patch('tests._difference_census_sites._require_checkouts') as mock_req:
+                    roots = _require_both_pin_roots()
+                    mock_req.assert_called_once_with()
+                    self.assertEqual([label for label, _ in roots], ['april', 'december'])
 
     def test_validated_trapped_strict_types_and_missing_refuse_by_name(self):
         from gpu_engine.fidelity import _validated_trapped
