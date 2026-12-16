@@ -1532,7 +1532,11 @@ def contract_identity_sha256(contract: Any) -> str:
             want_t = int if (k == 'transition_token_budget' or k == 'set_posterior_law') else bool
             if type(v) is not want_t:
                 raise _refuse(f'contract_identity_sha256: malformed encoder_masks entry {k!r}')
-    contract_sl = object.__getattribute__(contract, 'switch_legality')
+    from .request_view import instance_switch_legality
+    _missing = object()
+    contract_sl = instance_switch_legality(contract, default=_missing)
+    if contract_sl is _missing:
+        raise _refuse('contract_identity_sha256: contract is missing switch_legality on the instance')
     contract_mech = object.__getattribute__(contract, 'mechanics_revision')
     if contract_mech is not None:
         raw_sl = masks.get('switch_legality')
@@ -1950,24 +1954,34 @@ class RegressionPrepared:
 
 def _check_observation_switch_legality(observation_tables: Any, *, contract: Any, catalog: Any, context: str) -> str:
     """Independently verify ``observation_tables.features.switch_legality`` against the contract and
-    catalog (not covered by leaf-only ``_exact_tree_digest`` because ``switch_legality`` is pytree aux_data)."""
+    catalog (not covered by leaf-only ``_exact_tree_digest`` because ``switch_legality`` is pytree aux_data).
+    Requires the field on each current-schema instance (never falling back to a class default)."""
+    from .request_view import instance_switch_legality
+
+    _missing = object()
     contract_mech = object.__getattribute__(contract, 'mechanics_revision')
     expected = 'request' if contract_mech is not None else 'execution'
-    contract_sl = object.__getattribute__(contract, 'switch_legality')
+    contract_sl = instance_switch_legality(contract, default=_missing)
+    if contract_sl is _missing:
+        raise _refuse(f'{context}: contract is missing switch_legality on the instance')
     if type(contract_sl) is not str or contract_sl != expected:
         raise _refuse(
             f'{context}: contract switch_legality={contract_sl!r} ({type(contract_sl).__name__}) '
             f'disagrees with expected exact str {expected!r}'
         )
     cat_masks = getattr(catalog, 'masks', None)
-    cat_sl = getattr(cat_masks, 'switch_legality', None) if cat_masks is not None else None
+    cat_sl = instance_switch_legality(cat_masks, default=_missing)
+    if cat_sl is _missing:
+        raise _refuse(f'{context}: catalog.masks is missing switch_legality on the instance')
     if type(cat_sl) is not str or cat_sl != expected:
         raise _refuse(
             f'{context}: catalog.masks.switch_legality={cat_sl!r} ({type(cat_sl).__name__}) '
             f'disagrees with expected exact str {expected!r}'
         )
     features = getattr(observation_tables, 'features', None)
-    obs_sl = getattr(features, 'switch_legality', None) if features is not None else None
+    obs_sl = instance_switch_legality(features, default=_missing)
+    if obs_sl is _missing:
+        raise _refuse(f'{context}: observation_tables.features is missing switch_legality on the instance')
     if type(obs_sl) is not str or obs_sl != expected:
         raise _refuse(
             f'{context}: observation_tables.features.switch_legality={obs_sl!r} ({type(obs_sl).__name__}) '

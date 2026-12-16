@@ -554,14 +554,16 @@ def _require_december_switch_legality_value(value: Any, *, origin: str, context:
 
 
 def _require_december_catalog_switch_legality(catalog: Any, *, context: str) -> str:
+    from .request_view import instance_switch_legality
     masks = getattr(catalog, 'masks', None)
-    value = getattr(masks, 'switch_legality', None) if masks is not None else None
+    value = instance_switch_legality(masks, default=None)
     return _require_december_switch_legality_value(value, origin='catalog.masks', context=context)
 
 
 def _require_december_tables_switch_legality(observation_tables: Any, *, context: str) -> str:
+    from .request_view import instance_switch_legality
     features = getattr(observation_tables, 'features', None)
-    value = getattr(features, 'switch_legality', None) if features is not None else None
+    value = instance_switch_legality(features, default=None)
     return _require_december_switch_legality_value(
         value, origin='observation_tables.features', context=context
     )
