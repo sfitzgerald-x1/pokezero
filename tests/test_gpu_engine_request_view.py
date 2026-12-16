@@ -535,7 +535,7 @@ class AddendumACompatibilityProofTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(
             tgf.RegressionFixtureError,
-            r"april-mut: observation_tables\.features\.switch_legality='request' disagrees with expected 'execution'",
+            r"april-mut: observation_tables\.features\.switch_legality='request' \(str\) disagrees with expected exact str 'execution'",
         ):
             tgf._check_observation_switch_legality(
                 NS(features=t_mut), contract=champ_law, catalog=fake_cat_april, context='april-mut'
@@ -668,6 +668,120 @@ class AddendumACompatibilityProofTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 with self.assertRaisesRegex(ValueError, "switch_legality must be exact 'execution' or 'request'"):
                     v4_encoder.Masks.from_checkpoint(dict(champ.encoder_masks(), switch_legality=bad))
+
+    def test_require_admitted_prepared_refuses_retained_handle_catalog_only_mutation_and_str_subclass(self):
+        from gpu_engine import mechanics_guard as mg
+        from test_engine_mechanics_guard import _make_admitted_dec_prepared
+
+        class _StrSub(str):
+            pass
+
+        prepared, _, catalog, _, _ = _make_admitted_dec_prepared(tag=8801)
+        self.assertEqual(mg.require_admitted_prepared(prepared, context='prep-ok'), DEC_REV)
+
+        # Retained-handle catalog-only mutation: observation_tables and id(catalog) stay identical!
+        orig_masks = catalog.masks
+        try:
+            catalog.masks = NS(self_moves=False, switch_legality='execution')
+            with self.assertRaisesRegex(EngineMechanicsMismatch, r"refuses 'execution'"):
+                mg.require_admitted_prepared(prepared, context='prep-cat-exec')
+
+            catalog.masks = NS(self_moves=False, switch_legality=_StrSub('request'))
+            with self.assertRaisesRegex(EngineMechanicsMismatch, r"has malformed switch_legality='request'"):
+                mg.require_admitted_prepared(prepared, context='prep-cat-sub')
+        finally:
+            catalog.masks = orig_masks
+        self.assertEqual(mg.require_admitted_prepared(prepared, context='prep-restored'), DEC_REV)
+
+    def test_exact_str_type_refusals_legacy_schema_validation_and_real_retained_fixture_mutation(self):
+        import os
+        from dataclasses import dataclass
+        from gpu_engine import engine_device_features as edf, table_gate_fixture as tgf, table_gate_tables as tgt
+
+        class _StrSub(str):
+            pass
+
+        # 1. Exact str key & value checks in table_gate_fixture.contract_identity_sha256
+        dec_law = replace(ActorContract.for_set_source(DEC_SOURCE, DEC_REV), set_posterior_law=3)
+        sub_key_masks = dict(dec_law.encoder_masks())
+        sub_key_masks.pop('switch_legality')
+        sub_key_masks[_StrSub('switch_legality')] = 'request'
+        with mock.patch.object(ActorContract, 'encoder_masks', return_value=sub_key_masks):
+            with self.assertRaisesRegex(tgf.RegressionFixtureError, "malformed encoder_masks entry 'switch_legality'"):
+                tgf.contract_identity_sha256(dec_law)
+        with mock.patch.object(ActorContract, 'encoder_masks', return_value=dict(dec_law.encoder_masks(), switch_legality=_StrSub('request'))):
+            with self.assertRaisesRegex(tgf.RegressionFixtureError, "malformed encoder_masks entry 'switch_legality'"):
+                tgf.contract_identity_sha256(dec_law)
+
+        # 2. Exact str checks in _check_observation_switch_legality
+        champ_law = replace(ActorContract.champion(), self_moves=True, set_posterior_law=3)
+        sub_cat = NS(masks=NS(switch_legality=_StrSub('execution')))
+        ok_obs = NS(features=NS(switch_legality='execution'))
+        with self.assertRaisesRegex(tgf.RegressionFixtureError, r'catalog\.masks\.switch_legality'):
+            tgf._check_observation_switch_legality(ok_obs, contract=champ_law, catalog=sub_cat, context='sub-cat')
+        with self.assertRaisesRegex(tgf.RegressionFixtureError, r'observation_tables\.features\.switch_legality'):
+            tgf._check_observation_switch_legality(
+                NS(features=NS(switch_legality=_StrSub('execution'))),
+                contract=champ_law, catalog=NS(masks=NS(switch_legality='execution')), context='sub-obs')
+
+        # 3. Explicit legacy schema vs current schema in table_gate_tables._validate_fixture_switch_legality
+        class _LegacyFeatures(NamedTuple):
+            volatile_categories: object
+            last_move_categories: object
+            switch_categories: object
+            traced_abilities: object
+            stats_role: object
+            stats_enabled: object = False
+
+        @dataclass(frozen=True)
+        class _LegacyMasks:
+            exact_state: bool = True
+
+        @dataclass(frozen=True)
+        class _CurrentMasks:
+            switch_legality: object = 'execution'
+
+        leg_obs = NS(features=_LegacyFeatures(0, 0, 0, 0, 0, True))
+        leg_cat = NS(masks=_LegacyMasks())
+        self.assertEqual(tgt._validate_fixture_switch_legality(leg_obs, leg_cat), 'legacy')
+        # Mixed legacy + current refuses
+        with self.assertRaisesRegex(tgt.Refused, 'mixed historical and current'):
+            tgt._validate_fixture_switch_legality(leg_obs, NS(masks=_CurrentMasks('execution')))
+        # str subclass on current schema refuses
+        import jax.numpy as jnp
+        arr = jnp.zeros(2, dtype=jnp.int32)
+        cur_tbl = edf.Tables(arr, arr, arr, arr, jnp.int32(0), jnp.bool_(True), 'execution')
+        with self.assertRaisesRegex(tgt.Refused, "requires exact str switch_legality='execution'"):
+            tgt._validate_fixture_switch_legality(NS(features=cur_tbl), NS(masks=_CurrentMasks(_StrSub('execution'))))
+        # Current-schema record with missing/None switch_legality NEVER defaults to 'execution'
+        with self.assertRaisesRegex(tgt.Refused, "requires exact str switch_legality='execution'"):
+            tgt._validate_fixture_switch_legality(NS(features=cur_tbl), NS(masks=_CurrentMasks(None)))
+
+        # 4. Real retained RegressionPrepared fixture convention-only mutation rejected on remeasurement
+        apr_root = os.environ['POKEZERO_SHOWDOWN_ROOT']
+        world = tgf.build_regression_fixture_world(tgf.PROFILE_TABLES, simulator_root=apr_root)
+        try:
+            prepared = tgf.prepare_regression_fixture(world)
+            _, obs_tables = tgf.unwrap_regression_tables(prepared)
+            self.assertEqual(obs_tables.features.switch_legality, 'execution')
+            # Mutate ONLY aux_data switch_legality in place (all 6 numerical leaves untouched!)
+            object.__setattr__(obs_tables.features, 'switch_legality', 'request')
+            try:
+                with self.assertRaisesRegex(
+                    tgf.RegressionFixtureError,
+                    r"RegressionPrepared remeasurement: observation_tables\.features\.switch_legality='request'",
+                ):
+                    tgf.validate_regression_prepared(prepared)
+                with self.assertRaisesRegex(
+                    tgf.RegressionFixtureError,
+                    r"RegressionPrepared remeasurement: observation_tables\.features\.switch_legality='request'",
+                ):
+                    tgf.unwrap_regression_tables(prepared)
+            finally:
+                object.__setattr__(obs_tables.features, 'switch_legality', 'execution')
+            tgf.validate_regression_prepared(prepared)
+        finally:
+            world.close()
 
 
 if __name__ == '__main__':
