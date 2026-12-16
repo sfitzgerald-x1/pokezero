@@ -416,11 +416,16 @@ class StaticInstructionReuseTests(unittest.TestCase):
             self.assertEqual(current.completed, set())
 
     def test_source_reverse_is_exact_original_program(self):
-        from _trap_v4_encoder_reversal import reverse_trap_switch_legality_bytes
+        from _trap_v4_encoder_reversal import (
+            reverse_trap_commit4_v4_encoder_bytes,
+            reverse_trap_switch_legality_bytes,
+        )
         root = Path(__file__).resolve().parents[1]
         old = subprocess.check_output(['git', 'show', BASE+':gpu_engine/v4_encoder.py'], cwd=root, text=True)
-        # Apply the shared 4-hunk trap byte reversal BEFORE parsing and BEFORE unchanged reverse_law.
-        current = ast.parse(reverse_trap_switch_legality_bytes(Path(e.__file__).read_bytes()).decode('utf-8'))
+        # Apply Commit 4's exact 2-hunk byte reversal strictly BEFORE Commit 1's 4-hunk trap reversal,
+        # BEFORE parsing and BEFORE unchanged reverse_law.
+        after_c4 = reverse_trap_commit4_v4_encoder_bytes(Path(e.__file__).read_bytes())
+        current = ast.parse(reverse_trap_switch_legality_bytes(after_c4).decode('utf-8'))
         additions = {'_StaticInstructionCode', '_compile_immutable_instructions', '_register_static_instructions'}
         registries = {'_STATIC_INSTRUCTION_CODES', '_STATIC_INSTRUCTION_ORIGINS'}
         current.body = [n for n in current.body if not (
@@ -462,11 +467,36 @@ class StaticInstructionReuseTests(unittest.TestCase):
         self.assertEqual(without_pins((root/path).read_text()),without_pins(subprocess.check_output(['git','show','11ce1be7:'+path],cwd=root,text=True)))
 
     def test_trap_byte_reversal_and_catalog_registration_mutation_controls(self):
-        from _trap_v4_encoder_reversal import reverse_trap_switch_legality_bytes
-        raw = Path(e.__file__).read_bytes()
-        # Positive baseline: current source reverses cleanly.
+        from _trap_v4_encoder_reversal import (
+            reverse_trap_commit4_v4_encoder_bytes,
+            reverse_trap_switch_legality_bytes,
+        )
+        raw_c4 = Path(e.__file__).read_bytes()
+        # Positive baseline: Commit 4 reverses strictly BEFORE Commit 1, leaving no switch_legality bytes.
+        raw = reverse_trap_commit4_v4_encoder_bytes(raw_c4)
         restored = reverse_trap_switch_legality_bytes(raw)
         self.assertNotIn(b'switch_legality', restored)
+        for label, old_b, new_b in (
+            (
+                'commit4_missing_kwarg',
+                b",switch_legality=request_view.instance_switch_legality(catalog.masks,default=None)),\n",
+                b"),\n",
+            ),
+            (
+                'commit4_weakened_getattr',
+                b"switch_legality=request_view.instance_switch_legality(catalog.masks,default=None)",
+                b"switch_legality=getattr(catalog.masks,'switch_legality',None)",
+            ),
+            (
+                'commit4_weakened_default_execution',
+                b"switch_legality=request_view.instance_switch_legality(catalog.masks,default=None)",
+                b"switch_legality=request_view.instance_switch_legality(catalog.masks,default='execution')",
+            ),
+        ):
+            with self.subTest(mutation=label):
+                self.assertEqual(raw_c4.count(old_b), 1, label)
+                with self.assertRaises(ValueError):
+                    reverse_trap_commit4_v4_encoder_bytes(raw_c4.replace(old_b, new_b, 1))
         mutations = (
             # Duplicate key (5 elements including duplicate)
             (

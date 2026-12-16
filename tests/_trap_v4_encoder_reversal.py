@@ -227,3 +227,77 @@ def reverse_part1_part2_v4_encoder_bytes(source: bytes) -> bytes:
             raise ValueError(f'Part 1/2 byte hunk {name!r} matched {count} times (expected exactly 1)')
         out = out.replace(current, restored, 1)
     return out
+
+
+# Exact 2-hunk byte delta introduced by Trap Commit 4 (parse_own_requests strict instance
+# switch_legality threading) on gpu_engine/v4_encoder.py; composed strictly BEFORE
+# reverse_trap_switch_legality_bytes without weakening or modifying the Commit 1 trap reversal.
+TRAP_COMMIT4_V4_ENCODER_BYTE_HUNKS: tuple[tuple[str, bytes, bytes], ...] = (
+    (
+        'imports.request_view',
+        b"from . import private_self_moves, request_view\n",
+        b"from . import private_self_moves\n",
+    ),
+    (
+        'parse_own_requests.switch_legality_kwarg',
+        (
+            b"        rows.append(OwnFacts(private_actions.parse_action_facts(request,owner_side=owner,\n"
+            b"                vocabulary=catalog.vocabulary,catalog=catalog.actions,switch_legality=request_view.instance_switch_legality(catalog.masks,default=None)),\n"
+        ),
+        (
+            b"        rows.append(OwnFacts(private_actions.parse_action_facts(request,owner_side=owner,\n"
+            b"                vocabulary=catalog.vocabulary,catalog=catalog.actions),\n"
+        ),
+    ),
+)
+
+
+def _authenticate_trap_commit4_ast(source_text: str) -> None:
+    """Structurally authenticate the Commit 4 parse_own_requests strict instance switch_legality read."""
+    module = ast.parse(source_text)
+    rv_imports = [
+        node for node in module.body
+        if isinstance(node, ast.ImportFrom)
+        and node.level == 1
+        and node.module is None
+        and any(alias.name == 'request_view' and alias.asname is None for alias in node.names)
+    ]
+    if len(rv_imports) != 1:
+        raise ValueError(f'expected exactly 1 relative request_view import, found {len(rv_imports)}')
+    parse_fns = [
+        node for node in module.body
+        if isinstance(node, ast.FunctionDef) and node.name == 'parse_own_requests'
+    ]
+    if len(parse_fns) != 1:
+        raise ValueError(f'expected exactly 1 parse_own_requests definition, found {len(parse_fns)}')
+    calls = [
+        node for node in ast.walk(parse_fns[0])
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == 'private_actions'
+        and node.func.attr == 'parse_action_facts'
+    ]
+    if len(calls) != 1:
+        raise ValueError(f'expected exactly 1 private_actions.parse_action_facts call, found {len(calls)}')
+    sl_kws = [kw for kw in calls[0].keywords if kw.arg == 'switch_legality']
+    expected = 'request_view.instance_switch_legality(catalog.masks, default=None)'
+    if len(sl_kws) != 1 or ast.unparse(sl_kws[0].value) != expected:
+        raise ValueError(f'parse_own_requests must pass exact switch_legality={expected}')
+
+
+def reverse_trap_commit4_v4_encoder_bytes(source: bytes) -> bytes:
+    """Authenticate and undo the exact 2-hunk Commit 4 byte delta on ``gpu_engine/v4_encoder.py``.
+
+    Composed strictly BEFORE ``reverse_trap_switch_legality_bytes`` without weakening Commit 1's reversal.
+    """
+    if not isinstance(source, bytes):
+        raise TypeError(f'expected raw bytes, got {type(source).__name__}')
+    _authenticate_trap_commit4_ast(source.decode('utf-8'))
+    out = source
+    for name, current, restored in TRAP_COMMIT4_V4_ENCODER_BYTE_HUNKS:
+        count = out.count(current)
+        if count != 1:
+            raise ValueError(f'Commit 4 byte hunk {name!r} matched {count} times (expected exactly 1)')
+        out = out.replace(current, restored, 1)
+    return out

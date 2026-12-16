@@ -11,7 +11,7 @@ from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
-from . import encoder_numeric as en
+from . import encoder_numeric as en, request_view
 import numpy as np
 
 from pokezero.showdown import _request_kind
@@ -41,7 +41,7 @@ class ActionRequest(NamedTuple):
     kind: jax.Array
     wait: jax.Array
     force_switch: jax.Array
-    trapped: jax.Array              # source's exact True trap/maybeTrapped flags
+    trapped: jax.Array              # exact True trapped flag (and maybeTrapped under switch_legality='execution')
     team_size: jax.Array
     team_active: jax.Array          # [...,6], own request order, not public slots
     team_fainted_prefix: jax.Array  # source _can_switch_to: condition starts '0 '
@@ -59,7 +59,7 @@ class ActionInputs(NamedTuple):
     ready: jax.Array                # owner matched, request present/nonwaiting
 
 
-def parse_action_request(request, *, owner_side: int) -> ActionRequest:
+def parse_action_request(request, *, owner_side: int, switch_legality: str = request_view.EXECUTION) -> ActionRequest:
     """Parse one singles request without deriving an opponent's private view.
 
     Unsupported multi-active or oversized packets fail admission explicitly.
@@ -67,6 +67,7 @@ def parse_action_request(request, *, owner_side: int) -> ActionRequest:
     disable a move, and forced switching overrides trapping. No request or a
     waiting request produces no fabricated actions.
     """
+    switch_legality = request_view.check_switch_legality(switch_legality, context="private_requests.parse_action_request")
     if type(owner_side) is not int or owner_side not in (0, 1):
         raise ValueError("private request owner must be absolute side 0 or 1")
     if request is not None and not isinstance(request, Mapping):
@@ -117,7 +118,7 @@ def parse_action_request(request, *, owner_side: int) -> ActionRequest:
     values = (np.int32(owner_side), np.bool_(request is not None), np.int32(rqid),
         np.int32(_KINDS[_request_kind(request)]), np.bool_(raw.get("wait", False)),
         np.bool_(isinstance(force, list) and any(bool(x) for x in force)),
-        np.bool_(active.get("trapped") is True or active.get("maybeTrapped") is True),
+        np.bool_(active.get("trapped") is True or (switch_legality == request_view.EXECUTION and active.get("maybeTrapped") is True)),
         np.int32(len(team)), team_active, team_fainted, present, disabled, pp, max_pp, known)
     return ActionRequest(*(jnp.asarray(x) for x in values))
 

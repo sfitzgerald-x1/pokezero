@@ -983,10 +983,15 @@ class LiveProtocolActor:
             observation = self._observation(encoded,snapshot)
             from .showdown import _legal_action_mask
             request = _packet(snapshot.own_request_line, self.owner)
-            _require(observation.legal_action_mask == _legal_action_mask(request), 'encoded own legal mask differs')
+            switch_legality = self.contract.switch_legality
+            _require(type(switch_legality) is str and switch_legality in ('execution', 'request'),
+                     'invalid contract switch_legality')
+            request_view = switch_legality == 'request'
+            _require(observation.legal_action_mask == _legal_action_mask(request, allow_maybe_trapped=request_view),
+                     'encoded own legal mask differs')
             targets = tuple(targets)
             _require(targets == _request_targets(request), 'encoded own switch targets differ')
-            if self.allow_maybe_trapped_switches:
+            if self.allow_maybe_trapped_switches and not request_view:
                 observation = replace(observation, legal_action_mask=_legal_action_mask(request, allow_maybe_trapped=True))
             decision = self._policy.select_action(observation,rng=rng)
             self._active()

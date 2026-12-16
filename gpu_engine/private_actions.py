@@ -130,11 +130,11 @@ class ActionFacts(NamedTuple):
     hp_denominator: jax.Array
 
 
-def parse_action_facts(request,*,owner_side,vocabulary,catalog):
+def parse_action_facts(request,*,owner_side,vocabulary,catalog,switch_legality='execution'):
     dex=catalog.dex
     if not np.array_equal(np.asarray(catalog.device.vocabulary_binding),np.asarray(private_team.vocabulary_binding(vocabulary))):
         raise ValueError('private action vocabulary differs from frozen catalog')
-    packet=private_requests.parse_action_request(request,owner_side=owner_side)
+    packet=private_requests.parse_action_request(request,owner_side=owner_side,switch_legality=switch_legality)
     team=private_team.parse_team_facts(request,owner_side=owner_side,vocabulary=vocabulary,dex=dex)
     own=reference._self_team_from_request(request,f'p{owner_side+1}')
     actor=next((p for p in own if p.active),None)

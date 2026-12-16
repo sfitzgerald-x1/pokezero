@@ -174,9 +174,11 @@ class LeechHistoryJitReuseTests(unittest.TestCase):
             MAIN_V4_ENCODER_COMMIT,
             MAIN_V4_ENCODER_SHA256,
             reverse_part1_part2_v4_encoder_bytes,
+            reverse_trap_commit4_v4_encoder_bytes,
             reverse_trap_switch_legality_bytes,
         )
-        raw = Path('gpu_engine', 'v4_encoder.py').read_bytes()
+        raw_c4 = Path('gpu_engine', 'v4_encoder.py').read_bytes()
+        raw = reverse_trap_commit4_v4_encoder_bytes(raw_c4)
         after_trap = reverse_trap_switch_legality_bytes(raw)
         self.assertEqual(len(after_trap), GUARD_V4_ENCODER_BYTES)
         self.assertEqual(hashlib.sha256(after_trap).hexdigest(), GUARD_V4_ENCODER_SHA256)
@@ -187,6 +189,15 @@ class LeechHistoryJitReuseTests(unittest.TestCase):
             ['git', 'show', MAIN_V4_ENCODER_COMMIT + ':gpu_engine/v4_encoder.py']
         )
         self.assertEqual(after_p12, main_bytes)
+        for label, old_b, new_b in (
+            ('commit4_missing_kwarg', b",switch_legality=request_view.instance_switch_legality(catalog.masks,default=None)),\n", b"),\n"),
+            ('commit4_weakened_getattr', b"switch_legality=request_view.instance_switch_legality(catalog.masks,default=None)", b"switch_legality=getattr(catalog.masks,'switch_legality',None)"),
+            ('commit4_weakened_default_execution', b"switch_legality=request_view.instance_switch_legality(catalog.masks,default=None)", b"switch_legality=request_view.instance_switch_legality(catalog.masks,default='execution')"),
+        ):
+            with self.subTest(mutation=label):
+                self.assertEqual(raw_c4.count(old_b), 1, label)
+                with self.assertRaises(ValueError):
+                    reverse_trap_commit4_v4_encoder_bytes(raw_c4.replace(old_b, new_b, 1))
         for label, old_b, new_b in (
             ('duplicate_key', b"'switch_legality'})", b"'switch_legality','switch_legality'})"),
             ('missing_key', b",'switch_legality'})", b"})"),
