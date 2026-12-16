@@ -1,0 +1,19 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "M16",
+  "moves": [],
+  "abilities": [],
+  "items": [],
+  "noop": {
+    "moves": [
+      {"id": "helpinghand", "family": "doubles-only", "source": "data/moves.ts:8579", "test": "tests/test_gpu_engine_gen3_doubles_ids.py",
+       "note": "target adjacentAlly (data/moves.ts:8608) has no target in singles (sim/battle.ts:2537-2538); Gen 3 useMove prints -notarget after the PP is spent (data/mods/gen3/scripts.ts:190-194); priority 5 (data/moves.ts:8586)"},
+      {"id": "followme", "family": "doubles-only", "source": "data/mods/gen3/moves.ts:303", "test": "tests/test_gpu_engine_gen3_doubles_ids.py",
+       "note": "inherited onTry fails unless activePerHalf > 1 (data/moves.ts:6055-6057), so the Gen 3 slot condition (data/mods/gen3/moves.ts:305-306) is never set in singles; priority 3 (data/mods/gen5/moves.ts:258-261)"}
+    ],
+    "abilities": [],
+    "items": []
+  },
+  "conditional": [],
+  "retires": []
+}

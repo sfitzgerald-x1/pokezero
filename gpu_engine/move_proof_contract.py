@@ -1027,7 +1027,7 @@ NOT_COMPARED = (
     'volatiles of fainted mons',
     'Reflect, Light Screen, Safeguard, Mist, Mud Sport, Water Sport, Future Sight, Taunt, Torment, Disable, '
     'Foresight, Lock-On, Nightmare, Curse, Uproar, Rage, Bide, Imprison, Grudge, Snatch, Magic Coat, Charge, '
-    'Helping Hand, Follow Me, Stockpile and two-turn charge volatiles (moves that create them are not filler; a move '
+    'Stockpile and two-turn charge volatiles (moves that create them are not filler; a move '
     'under proof that defines one of them is HARNESS_GAP)',
 )
 # Simulator volatiles the comparison maps. Each is compared to an engine leaf, or (TURN_LOCAL) declared to carry no
@@ -1043,6 +1043,20 @@ TURN_LOCAL = MappingProxyType({
     'stall-expiring': "Protect's stall counter at a request inside a turn, before the residual that expires it (duration "
                       "1), on a mon with no move still queued that turn: nothing reads it before it expires; compared as absent",
     'substitutebroken': 'a marker with no handlers in Gen 3 (data/mods/gen4/conditions.ts; read only by U-turn)',
+    # Gen 3 batch M16: doubles-only ids (no doubles state in the engine, owner decision).
+    'helpinghand': "Helping Hand's condition has duration 1 (data/moves.ts:8592-8593). Its target is adjacentAlly "
+                   "(data/moves.ts:8608), which has no target in singles (sim/battle.ts:2537-2538 returns null), so the "
+                   "Gen 3 useMove prints -notarget and returns before any hit (data/mods/gen3/scripts.ts:190-194): the "
+                   "volatile is never created in this format",
+})
+# Simulator slot conditions declared, like TURN_LOCAL, to carry no state across a request boundary, with the reason
+# (defining_state reads it next to COMPARED_SLOT).
+TURN_LOCAL_SLOT = MappingProxyType({
+    # Gen 3 batch M16: doubles-only ids (no doubles state in the engine, owner decision).
+    'followme': "Gen 3 Follow Me is a slot condition, not a volatile (data/mods/gen3/moves.ts:303-320: volatileStatus "
+                "undefined, slotCondition 'followme'), duration 1 (data/moves.ts:6059). Its inherited onTry fails unless "
+                "activePerHalf > 1 (data/moves.ts:6055-6057; run at data/mods/gen3/scripts.ts:302-304), so in singles "
+                "the slot condition is never created",
 })
 COMPARED_SIDE = MappingProxyType({'spikes': 'spikes'})
 COMPARED_SLOT = MappingProxyType({'wish': 'wish'})
@@ -1054,7 +1068,9 @@ def defining_state(move):
     for v in volatiles(move) + ([move['self']['volatileStatus']] if (move.get('self') or {}).get('volatileStatus') else []):
         out.append((f'volatile {v}', v in MAPPED_VOLATILES or v in TURN_LOCAL))
     if move.get('sideCondition'):out.append((f'side condition {move["sideCondition"]}', move['sideCondition'].lower() in COMPARED_SIDE))
-    if move.get('slotCondition'):out.append((f'slot condition {move["slotCondition"]}', move['slotCondition'].lower() in COMPARED_SLOT))
+    if move.get('slotCondition'):
+        slot = move['slotCondition'].lower()
+        out.append((f'slot condition {move["slotCondition"]}', slot in COMPARED_SLOT or slot in TURN_LOCAL_SLOT))
     if move.get('pseudoWeather'):out.append((f'field condition {move["pseudoWeather"]}', False))
     if move.get('weather'):out.append((f'weather {move["weather"]}', True))
     if move['id'] in ('meanlook', 'block', 'spiderweb'):out.append(('trapped / trapper', True))
