@@ -180,7 +180,27 @@ class SuspendedScenarioOwnership(unittest.TestCase):
             stack.enter_context(patch.object(v5_model, 'forward', forward))
             stack.enter_context(patch.object(transition, 'step_with_public', step_with_public))
             if type(self).collector is None:
-                type(self).collector = d.make_collector(table, SimpleNamespace(belief=None), config, labels, bindings,
+                from typing import NamedTuple
+                from gpu_engine import mechanics_guard
+                from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+                from pokezero import mechanics_revision, set_source
+                from tests.test_engine_mechanics_guard import _real_december_sources
+                class _ScenFeatures(NamedTuple):
+                    switch_legality: str = 'request'
+                class _ScenObs(NamedTuple):
+                    belief: object = None
+                    features: object = _ScenFeatures()
+                _, compiled_src = _real_december_sources()
+                dec_meta = {'source_commit_label': ENGINE_MECHANICS_REVISION, 'mechanics_revision': ENGINE_MECHANICS_REVISION}
+                set_source.write_declaration(dec_meta, 'sets-24c80eef')
+                mechanics_revision.write_declaration(dec_meta, ENGINE_MECHANICS_REVISION)
+                dec_cat = SimpleNamespace(source=compiled_src, masks=SimpleNamespace(switch_legality='request'))
+                with patch.object(transition, 'tables_from_metadata', return_value=table), \
+                        patch.object(encoder, 'compile_tables', return_value=_ScenObs()):
+                    eng_tbl, obs_tbl = mechanics_guard.compile_admitted_tables(
+                        dec_meta, dec_cat, declared=ENGINE_MECHANICS_REVISION, context='test_request_law_scenarios',
+                    )
+                type(self).collector = d.make_collector(eng_tbl, obs_tbl, config, labels, bindings,
                                                         sampling_seed=7, chunk_steps=1, max_requests=64)
             for state, actions, chance in steps:
                 for name in state._fields:      # the rollout carries exactly the certified trajectory
