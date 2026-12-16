@@ -147,11 +147,10 @@ class ServingRefusalTests(unittest.TestCase):
                        + (__import__('test_saved_player_projection').request('p1'),))
         state = backend.env._state_for_player('p1')
         config = backend.env.config
-        kwargs = dict(category_vocab=config.category_vocab, spec=config.observation_spec,
-                      feature_masks=config.feature_masks)
+        kwargs = dict(category_vocab=config.category_vocab, feature_masks=config.feature_masks)
         for extra in (dict(law_reference_only=True), dict(reference_only=True)):
             with self.assertRaises(TypeError):
-                observation_from_player_state(state, **kwargs, **extra)
+                observation_from_player_state(state, spec=config.observation_spec, **kwargs, **extra)
         backend.env._law_reference_only = True          # an attribute a caller might set changes nothing
         with self.assertRaisesRegex(PythonLawNotThreaded, PYTHON_LAW_NOT_THREADED):
             backend.env.observe('p1')
@@ -160,7 +159,7 @@ class ServingRefusalTests(unittest.TestCase):
             token = showdown._LAW_REFERENCE.set(forged)
             try:
                 with self.assertRaisesRegex(PythonLawNotThreaded, PYTHON_LAW_NOT_THREADED):
-                    observation_from_player_state(state, **kwargs)
+                    observation_from_player_state(state, spec=config.observation_spec, **kwargs)
             finally:
                 showdown._LAW_REFERENCE.reset(token)
         with self.assertRaises(RuntimeError):
