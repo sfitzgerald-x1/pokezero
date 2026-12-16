@@ -33,6 +33,7 @@ BRIDGE_MJS = ROOT / 'gpu_engine' / 'fresh200_bridge.mjs'
 HOOKS = ROOT / 'gpu_engine' / 'chance_hooks.cjs'
 CORE = ROOT / 'gpu_engine' / 'fresh200_witness_core.cjs'
 NEG_ORACLE = ROOT / 'tests' / 'fresh200_observer_capability_negatives.cjs'
+DEC_ORACLE = ROOT / 'tests' / 'fresh200_observer_live_dec_oracle.cjs'
 NODE = shutil.which('node') or os.environ.get('A_NODE') or 'node'
 ZERO = '0' * 64
 
@@ -243,9 +244,20 @@ class LiveNativeObserverTiesTests(unittest.TestCase):
         self.assertTrue(payload['ok'])
         self.assertEqual(payload['checks'], 4)
 
-    def test_december_24c80eef_live_native_observer_f1_f3_wish_and_negatives(self):
+    def test_december_24c80eef_live_witness_core_observer_f1_f3_wish_and_negatives(self):
         dec, _ = _require_distinct_pinned_checkouts()
-        self._assert_all_three_ties_under_live_observer(dec)
+        proc = subprocess.run(
+            [NODE, str(DEC_ORACLE), str(dec), str(HOOKS), str(CORE)],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f'dec live observer oracle failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}')
+        payload = json.loads(proc.stdout.strip().splitlines()[-1])
+        self.assertTrue(payload['ok'])
+        self.assertEqual(payload['pinned'], '24c80eef')
+        for key in ('f1', 'f3_init', 'f3_turn', 'wish1', 'wish2'):
+            native.require_resolved(payload['audits'][key])
+        for op in ('BattleQueue.sort', 'Battle.runEvent', 'Battle.speedSort', 'Side.removeSlotCondition'):
+            self.assertIn(op, payload['ops'])
         self._run_capability_negatives(dec)
 
     def test_april_f76228a1_live_native_observer_f1_f3_wish_and_negatives(self):
