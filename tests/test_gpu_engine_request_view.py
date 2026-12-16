@@ -972,8 +972,34 @@ class AddendumACompatibilityProofTests(unittest.TestCase):
             self.assertFalse(lpa._matching_switch_legality(masks_exec, apr_c))
         finally:
             object.__setattr__(masks_exec, 'switch_legality', 'execution')
-        # Genuine legacy April stand-in without dataclass switch_legality field still accepted for April
+        # 5. Non-dataclass carriers: effective class-provided attribute is checked before absent fallback;
+        # genuinely absent carrier remains accepted for April (champion & declared-sets) and refused for December
+        class _RequestCarrier(NS):
+            switch_legality = 'request'
+
+        class _ExecCarrier(NS):
+            switch_legality = 'execution'
+
+        class _StrSub(str):
+            pass
+
+        apr_sets_c = lpa.ActorContract.for_set_source(DEC_SOURCE)
+        self.assertFalse(lpa._matching_switch_legality(_RequestCarrier(exact_state=True), apr_c))
+        self.assertFalse(lpa._matching_switch_legality(_RequestCarrier(exact_state=True), apr_sets_c))
+        self.assertTrue(lpa._matching_switch_legality(_RequestCarrier(exact_state=True), dec_c))
+        self.assertFalse(lpa._matching_switch_legality(_ExecCarrier(exact_state=True), dec_c))
+        self.assertTrue(lpa._matching_switch_legality(_ExecCarrier(exact_state=True), apr_c))
+        for bad_val in (None, 123, 'bogus', _StrSub('execution'), _StrSub('request')):
+            class _BadCarrier(NS):
+                switch_legality = bad_val
+
+            with self.subTest(bad_val=bad_val):
+                self.assertFalse(lpa._matching_switch_legality(_BadCarrier(exact_state=True), apr_c))
+                self.assertFalse(lpa._matching_switch_legality(_BadCarrier(exact_state=True), dec_c))
+        # Genuine legacy April stand-in without dataclass or class-provided switch_legality field
         self.assertTrue(lpa._matching_switch_legality(NS(exact_state=True), apr_c))
+        self.assertTrue(lpa._matching_switch_legality(NS(exact_state=True), apr_sets_c))
+        self.assertFalse(lpa._matching_switch_legality(NS(exact_state=True), dec_c))
 
 
 if __name__ == '__main__':
