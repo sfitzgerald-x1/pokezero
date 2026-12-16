@@ -255,11 +255,14 @@ class TrappedMaskUnitTests(unittest.TestCase):
             ({}, r'p1: requested seat missing actionable active\[0\]'),
             ({'active': []}, r'p1: requested seat missing actionable active\[0\]'),
             ({'active': ['not-a-dict']}, r'p1: requested seat missing actionable active\[0\]'),
-            ({'forceSwitch': [False]}, r'p1: requested seat missing actionable active\[0\]'),
+            ({'forceSwitch': [False]}, r'p1: malformed forceSwitch'),
+            ({'forceSwitch': [False, True]}, r'p1: malformed forceSwitch'),
+            ({'forceSwitch': [True, True]}, r'p1: malformed forceSwitch'),
             ({'forceSwitch': True}, r'p1: malformed forceSwitch'),
             ({'forceSwitch': []}, r'p1: malformed forceSwitch'),
             ({'forceSwitch': [1]}, r'p1: malformed forceSwitch'),
             ({'forceSwitch': [True], 'active': [{'moves': [{'id': 'tackle'}]}]}, r'p1: contradictory snapshot request'),
+            ({'forceSwitch': [False], 'active': [{'moves': [{'id': 'tackle'}]}]}, r'p1: contradictory snapshot request'),
         ):
             with self.subTest(bad_req=bad_req):
                 with self.assertRaisesRegex(ValueError, pattern):

@@ -350,15 +350,12 @@ def _simulator_truth_mask(env,player,request,active_mon):
             raise ValueError(f'{player}: invalid request wait flag: {wait_val!r}')
         if wait_val is True:
             raise ValueError(f'{player}: requested seat has waiting snapshot request')
-    is_force_switch=False
     if 'forceSwitch' in request:
-        force_switch=request['forceSwitch']
-        if not (isinstance(force_switch,list) and force_switch and all(type(slot) is bool for slot in force_switch)):
-            raise ValueError(f'{player}: malformed forceSwitch in snapshot request: {force_switch!r}')
-        is_force_switch=any(force_switch)
-    if is_force_switch:
         if 'active' in request:
             raise ValueError(f'{player}: contradictory snapshot request has both forceSwitch and active')
+        force_switch=request['forceSwitch']
+        if not (isinstance(force_switch,list) and len(force_switch)==1 and force_switch[0] is True):
+            raise ValueError(f'{player}: malformed forceSwitch in snapshot request: {force_switch!r}')
         return env_mask,frozenset()
     active_rows=request.get('active')
     if not (isinstance(active_rows,list) and active_rows and isinstance(active_rows[0],Mapping)):
