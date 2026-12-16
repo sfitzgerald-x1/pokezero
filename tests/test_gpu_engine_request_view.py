@@ -425,10 +425,27 @@ class GuardAdmissionSwitchLegalityTests(unittest.TestCase):
             mg._table_content_digest(t_req, context='req'),
         )
 
-        # 4. _replace preserves dataclass behavior and validates switch_legality
-        self.assertEqual(t_exec._replace(switch_legality='request'), t_req)
+        # 4. _replace preserves dataclass behavior, validates switch_legality, and equals-array/opposite-convention refuses admission
+        t_rep = t_exec._replace(switch_legality='request')
+        self.assertEqual(t_rep.switch_legality, 'request')
+        for name in edf._TABLES_CHILDREN:
+            np.testing.assert_array_equal(np.asarray(getattr(t_rep, name)), np.asarray(getattr(t_req, name)))
         with self.assertRaisesRegex(ValueError, "switch_legality must be exact 'execution' or 'request'"):
             t_exec._replace(switch_legality='invalid')
+
+        # Equal-array / opposite-convention substitution refusal through mechanics_guard
+        from gpu_engine import engine_device_observation, transition
+        compiled_src = self._dec_source()
+        meta = _dec_meta(7199)
+        good_cat = NS(source=compiled_src, masks=NS(switch_legality='request'))
+        obs_req = _Obs(7199, t_req)
+        obs_exec_same_arrays = _Obs(7199, t_exec)
+        with (mock.patch.object(transition, 'tables_from_metadata', return_value=_Eng(7199)),
+              mock.patch.object(engine_device_observation, 'compile_tables', return_value=obs_req)):
+            eng_adm, obs_adm = compile_admitted_tables(meta, good_cat, declared=DEC_REV, context='eq-arr')
+        self.assertEqual(require_admitted_tables(eng_adm, obs_adm, context='eq-arr-ok'), DEC_REV)
+        with self.assertRaisesRegex(EngineMechanicsMismatch, r"refuses 'execution'"):
+            require_admitted_tables(eng_adm, obs_exec_same_arrays, context='eq-arr-sub')
 
         # 5. Real jax.jit compilation and jax.device_put/device_get round-trip on both execution and request tables
         for tbl, want_sl in ((t_exec, 'execution'), (t_req, 'request')):
@@ -496,11 +513,33 @@ class AddendumACompatibilityProofTests(unittest.TestCase):
         from gpu_engine import table_gate_fixture as tgf
 
         APRIL_PIN = 'b30f9c53ed2c3f68e82f24d9e46b7f8fcc3da0a21d99fd0966107e887441d244'
-        for profile in (tgf.PROFILE_TABLES, tgf.PROFILE_GATE):
+        self.assertEqual(len(tgf.PROFILE_NAMES), 2)
+        for profile in tgf.PROFILE_NAMES:
             with self.subTest(profile=profile):
                 self.assertEqual(tgf.REGRESSION_PROFILES[profile].contract_identity_sha256, APRIL_PIN)
         champ_law = replace(ActorContract.champion(), set_posterior_law=3)
         self.assertEqual(tgf.contract_identity_sha256(champ_law), APRIL_PIN)
+
+        # Convention-only mutation rejection at independent aux_data validator (leaves untouched, aux_data flipped)
+        import jax.numpy as jnp
+        from gpu_engine import engine_device_features as edf
+        arr = jnp.zeros(2, dtype=jnp.int32)
+        t_exec = edf.Tables(arr, arr, arr, arr, jnp.int32(0), jnp.bool_(True), 'execution')
+        t_mut = edf.Tables(arr, arr, arr, arr, jnp.int32(0), jnp.bool_(True), 'request')
+        fake_cat_april = NS(masks=NS(switch_legality='execution'))
+        self.assertEqual(
+            tgf._check_observation_switch_legality(
+                NS(features=t_exec), contract=champ_law, catalog=fake_cat_april, context='april-ok'
+            ),
+            'execution',
+        )
+        with self.assertRaisesRegex(
+            tgf.RegressionFixtureError,
+            r"april-mut: observation_tables\.features\.switch_legality='request' disagrees with expected 'execution'",
+        ):
+            tgf._check_observation_switch_legality(
+                NS(features=t_mut), contract=champ_law, catalog=fake_cat_april, context='april-mut'
+            )
 
         dec_law = replace(ActorContract.for_set_source(DEC_SOURCE, DEC_REV), set_posterior_law=3)
         dec_digest = tgf.contract_identity_sha256(dec_law)
