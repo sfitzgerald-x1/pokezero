@@ -1074,9 +1074,9 @@ class RollEnumerationMentionLedger(unittest.TestCase):
         # Scoped test precondition only; actual boundary runner supplies it
         # before native load. Importing this suite never enables exact rolls.
         "tests/test_one_ply_native_leaf_routing.py",
-        # The dedicated native boundary test STEP supplies exact rolls at
-        # child process creation; other CI steps and imports keep the default.
-        ".github/workflows/engine-fidelity-gates.yml",
+        # Scoped negative test (eae8a9b08): verifies the flag cannot bypass the
+        # December refusal while the downstream native trap stays unused.
+        "tests/test_search_world_refusal.py",
         # Opt-in continuation CI enables exact rolls for isolated Rust
         # controls and Python comparisons, after default-roll tests.
         ".github/workflows/conditioned-native-resume.yml",
