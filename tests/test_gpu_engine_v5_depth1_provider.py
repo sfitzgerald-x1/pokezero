@@ -6,8 +6,12 @@ successful sibling observations. This cannot qualify a full D game/provider.
 """
 from contextlib import ExitStack
 from dataclasses import replace
+import json
+import re
+from types import MappingProxyType
 import unittest
 from unittest.mock import patch
+import weakref
 
 import jax
 import jax.numpy as j
@@ -38,6 +42,51 @@ class GridTransportTests(unittest.TestCase):
         with self.assertRaises(ValueError):p.GridBatch((object(),),(None,),(cell,))
 
 
+def _register_synthetic_unit_actor(stack, prepared, model_config, *, params, digest, head_fn):
+    """Explicitly isolated synthetic unit actor double; never claims production load_actor admission."""
+    r = collection.driver._checked(prepared)
+    adapter = v5_observation.compile_adapter(r['catalog'], model_config=model_config)
+    frozen_params = MappingProxyType(dict(params))
+    metadata = json.dumps({'weights_archive_sha256': digest}, sort_keys=True, allow_nan=False)
+    actor = collection.Actor(frozen_params, model_config, adapter, metadata)
+    collection._ACTORS[actor] = dict(
+        prepared=weakref.ref(prepared),
+        params=frozen_params,
+        config=model_config,
+        adapter=adapter,
+        metadata=metadata,
+        forward=jax.jit(lambda inputs: head_fn(frozen_params, inputs, model_config)),
+        append=jax.jit(lambda encoded, state, owner: v5_observation.append_device(
+            encoded, state, adapter, observer_sides=owner)),
+    )
+    stack.callback(collection._ACTORS.pop, actor, None)
+    return actor
+
+
+def _build_synthetic_provider(tc, prepared, public_config, contract, recipe):
+    """Isolated downstream seam for synthetic provider algebra after proving unpatched refusal."""
+    from gpu_engine import mechanics_guard
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+
+    with tc.assertRaisesRegex(
+        mechanics_guard.EngineMechanicsMismatch,
+        rf'^v5_depth1_provider\.Provider: GPU engine implements December mechanics revision '
+        rf'{re.escape(ENGINE_MECHANICS_REVISION)} only, but received an undeclared mechanics revision',
+    ):
+        p.Provider(prepared, public_config, contract, recipe)
+
+    real_require = mechanics_guard.require_contract_engine_mechanics
+
+    def _allow_only_synthetic_contract(contract_arg, *, context):
+        if contract_arg is contract and context == 'v5_depth1_provider.Provider':
+            return None
+        return real_require(contract_arg, context=context)
+
+    with patch.object(mechanics_guard, 'require_contract_engine_mechanics',
+                      side_effect=_allow_only_synthetic_contract):
+        return p.Provider(prepared, public_config, contract, recipe)
+
+
 class ProviderTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -58,15 +107,9 @@ class ProviderTests(unittest.TestCase):
     def setup(self,stack,*,head_value=None,all_own_levels=False):
         # Known literal own L79 versus source-sampled L80 avoids a speed tie
         # without changing either side's original IV/EV recipe or source axis.
-        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
-        from pokezero import mechanics_revision,set_source
         f=self.f
-        stack.enter_context(f.lineage_patch())   # active while the shared fixture builds its public root, too
         root,start,history,static=f.fixture(own_level=79,all_own_levels=all_own_levels)
         stack.enter_context(patch('subprocess.Popen',side_effect=AssertionError('no Native/simulator')))
-        # The literal source-only root has no git process; it stands at the contract's revision.
-        stack.enter_context(patch('pokezero.local_showdown.checkout_simulator_revision',
-                                  return_value=f.contract.showdown_revision))
         stack.enter_context(patch('pokezero.local_showdown.load_gen3_randbat_source_cached',return_value=f.source))
         stack.enter_context(patch('pokezero.local_showdown.load_showdown_dex_cached',return_value=f.catalog.dex))
         turn_column=public_field.NUMERIC_COLUMNS[1]
@@ -77,17 +120,15 @@ class ProviderTests(unittest.TestCase):
             value=(j.tanh(10*inputs['numeric_features'][:,0,0,turn_column])
                 if head_value is None else head_value(inputs))
             return collection.v5_model.Output(logits,value,None,inputs['history_mask'][:,0])
-        stack.enter_context(patch.object(collection.v5_model,'forward',side_effect=head))
-        actors=[]
-        for peer,digest in ((False,'a'*64),(True,'d'*64)):
-            actor_meta={'weights_archive_sha256':digest}
-            set_source.write_declaration(actor_meta,'sets-24c80eef')
-            mechanics_revision.write_declaration(actor_meta,ENGINE_MECHANICS_REVISION)
-            with patch.object(collection.v5_model,'load',return_value=({'peer' if peer else 'learner':j.ones(())},
-                    self.config,actor_meta)):
-                actors.append(collection.load_actor(f.f.prepared,'/untrained-unit-only',expected_archive_sha256=digest,
-                    expected_checkpoint_sha256='e'*64,expected_category_vocabulary_sha256=self.config.category_vocabulary_sha256,
-                    expected_label_vocabulary_sha256=self.config.label_vocabulary.sha256,enable_v5=True))
+        actors=[
+            _register_synthetic_unit_actor(
+                stack, f.f.prepared, self.config,
+                params={'peer' if peer else 'learner': j.ones(())},
+                digest=digest,
+                head_fn=head,
+            )
+            for peer, digest in ((False, 'a'*64), (True, 'd'*64))
+        ]
         result=p.worlds.materialize(root,start,prepared=f.f.prepared,history=history,own_static=static,seed=5)
         self.assertIsNotNone(result.branch,result.refusals);branch=result.branch
         current=p.branches.core(branch,f.runtime)
@@ -101,8 +142,19 @@ class ProviderTests(unittest.TestCase):
         # Selection is a deterministic unit address control, never an eval-bank
         # draw or outcome-dependent retry.
         seed=next(i for i in range(64) if g.Recipe(i).selected(root.address))
-        provider=p.Provider(f.f.prepared,f.config,f.contract,g.Recipe(seed))
+        provider=_build_synthetic_provider(self,f.f.prepared,f.config,f.contract,g.Recipe(seed))
         return provider,context,actors,start
+
+    def test_unpatched_provider_refuses_undeclared_april_contract(self):
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+
+        with self.assertRaisesRegex(
+            EngineMechanicsMismatch,
+            rf'^v5_depth1_provider\.Provider: GPU engine implements December mechanics revision '
+            rf'{re.escape(ENGINE_MECHANICS_REVISION)} only, but received an undeclared mechanics revision',
+        ):
+            p.Provider(self.f.f.prepared, self.f.config, self.f.contract, g.Recipe(0))
 
     def test_original_two_draws_full_reply_grid_one_real_cell_all_other_refusals_retained(self):
         with ExitStack() as stack:
@@ -157,7 +209,7 @@ class ProviderTests(unittest.TestCase):
         with ExitStack() as stack:
             provider,context,actors,start=self.setup(stack)
             seed=next(i for i in range(64) if not g.Recipe(i).selected(context.address))
-            unselected=p.Provider(self.f.f.prepared,self.f.config,self.f.contract,g.Recipe(seed))
+            unselected=_build_synthetic_provider(self,self.f.f.prepared,self.f.config,self.f.contract,g.Recipe(seed))
             sampler=stack.enter_context(patch.object(p.planner,'plan_starts',side_effect=AssertionError('no search')))
             result=unselected.label(replace(context,history=None,own_static=None),learner=actors[0],opponent=actors[1])
             self.assertEqual(result.status,'UNSELECTED');sampler.assert_not_called()

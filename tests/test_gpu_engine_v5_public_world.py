@@ -1,8 +1,8 @@
 """Literal pure specs/current owner histories; no scientific banks or models."""
+import atexit
 from contextlib import ExitStack
 from copy import deepcopy
 from dataclasses import replace
-import hashlib
 import json
 from types import SimpleNamespace as NS
 import unittest
@@ -27,6 +27,10 @@ from pokezero.dex import ShowdownDex
 from gpu_engine import v5_hypothetical_state as mapping,v5_public_world as world,v5_public_branch as branch
 from gpu_engine import v5_owning_history as capture,public_wire,v4_encoder,transition
 from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+from _showdown_root import revision_showdown_root
+
+_REVISION_ROOT_STACK=ExitStack()
+atexit.register(_REVISION_ROOT_STACK.close)
 
 
 class TypedMappingTests(unittest.TestCase):
@@ -99,8 +103,7 @@ class PublicWorldTests(unittest.TestCase):
         variants={name:Gen3RandbatSpeciesUniverse(name,80,tuple(Gen3RandbatVariant(name+'-'+ability,'literal',name,
             'literal',80,names,ability,'Leftovers') for ability in ('Pressure','Synchronize')))
             for name in metadata['vocabulary']['species'][1:]}
-        source_hash=hashlib.sha256(b'v5-literal-world').hexdigest()[:16]
-        original_source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,source_hash),variants)
+        original_source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'v5-literal-world'),variants)
         labels=set(base.catalog.vocabulary.tokens)
         for name in names:labels|={'move:'+name,'belief:possible_move:'+name}
         labels|={'ability:synchronize','belief:possible_ability:synchronize'}
@@ -126,29 +129,13 @@ class PublicWorldTests(unittest.TestCase):
         cls.source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,rows.source_hash),
             {name:Gen3RandbatSpeciesUniverse(name,80,rows.variants[index]) for index,name in enumerate(rows.species_names) if index})
         masks=dict(cls.catalog.masks.__dict__);masks['opponent_tendency_stats_block']=masks.pop('stats_block')
-        from types import MappingProxyType
-        from pokezero import set_source
-        from pokezero.v5_phasec import category_binding
-        cls.config=LocalShowdownConfig(showdown_root='/literal-source-only',set_belief_source=True,
+        champion=ActorContract.champion()
+        checkout_root=_REVISION_ROOT_STACK.enter_context(revision_showdown_root(champion.showdown_revision))
+        cls.config=LocalShowdownConfig(showdown_root=str(checkout_root),set_belief_source=True,
             category_vocab=cls.catalog.vocabulary,observation_spec=V4_REPLAY_OBSERVATION_SPEC,
             feature_masks=ObservationFeatureMasks(**masks))
-        cls._synthetic_record=set_source.LINEAGES['sets-24c80eef']._replace(
-            source_hash=rows.source_hash,
-            category_vocabulary_sha256=_vocab_sha(cls.config.category_vocab),
-            category_vocabulary_binding=category_binding(cls.config.category_vocab),
-            category_vocab_size=cls.config.category_vocab.size,
-        )
-        with patch.object(set_source,'LINEAGES',MappingProxyType({'sets-24c80eef':cls._synthetic_record})):
-            cls.contract=ActorContract.for_set_source('sets-24c80eef',mechanics_revision=ENGINE_MECHANICS_REVISION)
-
-    @classmethod
-    def lineage_patch(cls):
-        from types import MappingProxyType
-        from pokezero import set_source
-        return patch.object(set_source,'LINEAGES',MappingProxyType({'sets-24c80eef':cls._synthetic_record}))
-
-    def setUp(self):
-        self.enterContext(self.lineage_patch())
+        cls.contract=replace(champion,category_vocab_sha256=_vocab_sha(cls.config.category_vocab),
+            categorical_vocab_size=cls.config.category_vocab.size,belief_set_source_hash=rows.source_hash)
 
     def fixture(self,*,spent=False,foe_damage100=False,slow_own=False,foe_lead=0,own_level=80,all_own_levels=False):
         metadata=self.f.metadata;names=metadata['vocabulary']['species'][1:]
@@ -207,9 +194,6 @@ class PublicWorldTests(unittest.TestCase):
         history=capture.History((1,id(self.f.prepared),3),0,0,3401,self.catalog,constructor,tuple(frames))
         with ExitStack() as stack:
             stack.enter_context(patch('subprocess.Popen',side_effect=AssertionError('no simulator')))
-            # The literal source-only root has no git process; it stands at the contract's revision.
-            stack.enter_context(patch('pokezero.local_showdown.checkout_simulator_revision',
-                                      return_value=self.contract.showdown_revision))
             stack.enter_context(patch('pokezero.local_showdown.load_gen3_randbat_source_cached',return_value=self.source))
             stack.enter_context(patch('pokezero.local_showdown.load_showdown_dex_cached',return_value=self.catalog.dex))
             result=capture.public_root(history,config=self.config,contract=self.contract,battle_id='literal-component',seed=31)
@@ -229,9 +213,6 @@ class PublicWorldTests(unittest.TestCase):
             history=replace(history,frames=tuple(frames))
             with ExitStack() as stack:
                 stack.enter_context(patch('subprocess.Popen',side_effect=AssertionError('no simulator')))
-                # The literal source-only root has no git process; it stands at the contract's revision.
-                stack.enter_context(patch('pokezero.local_showdown.checkout_simulator_revision',
-                                          return_value=self.contract.showdown_revision))
                 stack.enter_context(patch('pokezero.local_showdown.load_gen3_randbat_source_cached',return_value=self.source))
                 stack.enter_context(patch('pokezero.local_showdown.load_showdown_dex_cached',return_value=self.catalog.dex))
                 result=capture.public_root(history,config=self.config,contract=self.contract,battle_id='literal-component',seed=31)
@@ -239,6 +220,22 @@ class PublicWorldTests(unittest.TestCase):
             start=replace(start,player_teams={'p1':pack_team(own_team),'p2':pack_team(foe_team)})
         static=world.OwnStatic(history.stream_id,0,(0,)*8,tuple(range(7,13)))
         return result.root,start,history,static
+
+    def test_declared_december_contract_with_plain_config_refuses_in_public_root(self):
+        from pokezero.set_source import SetSourceError
+        _, _, history, _ = self.fixture()
+        dec_contract = ActorContract.for_set_source('sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION)
+        with ExitStack() as stack:
+            dec_root = stack.enter_context(revision_showdown_root(dec_contract.showdown_revision))
+            plain_dec_config = replace(self.config, showdown_root=str(dec_root))
+            stack.enter_context(patch('subprocess.Popen', side_effect=AssertionError('no simulator')))
+            with self.assertRaisesRegex(
+                SetSourceError,
+                r"^declared Python reader: the contract declares set source 'sets-24c80eef'.*"
+                r"exactly a DeclaredSourceConfig, not LocalShowdownConfig",
+            ):
+                capture.public_root(history, config=plain_dec_config, contract=dec_contract,
+                                    battle_id='declared-plain-config-negative', seed=31)
 
     def test_original_pure_mapper_no_native_and_exact_owned_happiness_shared_public(self):
         root,start,history,static=self.fixture(spent=True)
