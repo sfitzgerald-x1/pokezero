@@ -1,6 +1,6 @@
 """Compiled V2 collector and V5 device rollout proofs for player-view switch legality.
 
-Covers Design v2 sections 4, 5, 6, 7 and reviewer rulings:
+Covers player-view switch legality, accepted-action holding, and collector bookkeeping:
   - Real jax.jit round trip and cross-convention refusal through compiled C2 and C5 wrappers.
   - Asymmetric hidden-trap refusal with explicit accepted-action hold (Scenarios 1, 2, 14, 17).
   - Simultaneous double refusal and opponent-action sentinel/masking (Scenario 9).
@@ -15,8 +15,7 @@ Covers Design v2 sections 4, 5, 6, 7 and reviewer rulings:
 """
 from __future__ import annotations
 
-from contextlib import ExitStack
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace as NS
@@ -172,7 +171,7 @@ def _exec_mask_from_abilities(state, table):
 
 def _step_mutating_public(state, actions, table, public, *, belief_tables):
     """Step that advances turn & mutates a public tracker field on live rows — AND intentionally mutates
-    a tracker field even on done rows to verify explicit wrapper restoration (Design v2 §1)."""
+    a tracker field even on done rows to verify explicit wrapper restoration."""
     b = state.done.shape[0]
     active = ~state.done
     exec_m = _exec_mask_from_abilities(state, table)
@@ -205,7 +204,7 @@ class PlayerViewCollectorsTests(unittest.TestCase):
         return labels, config, bindings
 
     def test_real_jit_roundtrip_and_cross_convention_refusal_through_compiled_collectors(self):
-        """d47f4b8f deferred witness: real jax.jit round trip + cross-convention refusal through C2 and C5."""
+        """Compiled jax.jit round trip and cross-convention admission refusals through V2 and V5 collectors."""
         labels, config, bindings = self._bindings_labels_config()
         # Cross-convention refusal: December declaration with switch_legality='execution' must fail admission.
         with self.assertRaisesRegex(mechanics_guard.EngineMechanicsMismatch, 'switch_legality'):
@@ -214,9 +213,10 @@ class PlayerViewCollectorsTests(unittest.TestCase):
         eng_dec, obs_dec = _admitted_tables('request')
         self.assertIsInstance(obs_dec.features, edf.Tables)
         self.assertEqual(obs_dec.features.switch_legality, 'request')
-        # Post-admission swap from 'request' to 'execution' refused by both compiled collector factories!
+        # Post-admission swap from 'request' to 'execution' refused by both V5 and V2 factories (unpatched).
         swapped_exec = _ObsTables(None, _real_feature_tables('execution'))
-        with self.assertRaisesRegex(mechanics_guard.EngineMechanicsMismatch, 'switch_legality'):
+        v5_exec_pat = r"v5_device_rollout\.make_collector.*observation_tables\.features.*switch_legality='execution'.*December"
+        with self.assertRaisesRegex(mechanics_guard.EngineMechanicsMismatch, v5_exec_pat):
             d.make_collector(eng_dec, swapped_exec, config, labels, bindings, sampling_seed=7, chunk_steps=2, max_requests=4)
         # Tampered/unrecognized switch_legality refused by both collectors.
         bad_obs = _ObsTables(None, NS(switch_legality='bogus'))
@@ -243,6 +243,10 @@ class PlayerViewCollectorsTests(unittest.TestCase):
                          {'stream_id': 102, 'learner_side': 0, 'opponent': {'archive_sha256': '2' * 64}}),
         )
         roster = v2.roster_from_blocks([(carry, bank, 7)])
+        # Unpatched V2 factory refusal on substituted execution-convention tables.
+        v2_exec_pat = r"v2_collector\.RefillCollector.*observation_tables\.features.*switch_legality='execution'.*December"
+        with self.assertRaisesRegex(mechanics_guard.EngineMechanicsMismatch, v2_exec_pat):
+            v2.RefillCollector(eng_dec, swapped_exec, config, labels, roster, lanes=2, min_lanes=2, chunk_steps=3, max_requests=4)
         # After-construction substitution negatives on RefillCollector._tick:
         # (1) before the first kernel / start is built, and (2) before a subsequently built layout (level 1).
         tick_exec_pat = r"v2_collector\.RefillCollector\._tick.*observation_tables\.features.*switch_legality='execution'.*December"
@@ -378,14 +382,30 @@ class PlayerViewCollectorsTests(unittest.TestCase):
                      'actions', 'engine_actions', 'semantic_targets', 'semantic_mask', 'hidden_mask', 'turns'):
             np.testing.assert_array_equal(getattr(f2, name), getattr(f5, name), err_msg=name)
 
-        # V5 Spool round trip of Frames.choice_rejected across 2 chunks!
+        # Genuine V5 chunk boundary RIGHT AT rejection (4 separate chunk_steps=1 collector calls) into Spool,
+        # plus full V2 vs V5 comparison on compacted retained rows, owner positions, probabilities, and semantic labels.
+        with patch.object(e, 'encode', _encode), patch.object(v5_model, 'forward', fwd), \
+                patch.object(transition, 'action_mask', _exec_mask_from_abilities), \
+                patch.object(transition, 'step_with_public', _step_mutating_public):
+            c5_step = d.make_collector(eng_dec, obs_dec, config, labels, bindings, sampling_seed=13, chunk_steps=1, max_requests=6, actor_bank=bank)
+            cur = carry
+            c5_chunks = []
+            for _ in range(4):
+                chunk_out = d.boundary(c5_step(cur, ({'actor': j.array(0)},)))
+                c5_chunks.append(chunk_out)
+                cur = chunk_out.carry
+        # Verify carry holds pending rejection and accepted action across the actual C5 chunk boundary.
+        self.assertEqual(np.asarray(c5_chunks[0].carry.switch_rejected).tolist(), [[True, False], [True, False]])
+        self.assertEqual(np.asarray(c5_chunks[0].carry.held_valid).tolist(), [[False, True], [False, True]])
+        self.assertEqual(np.asarray(c5_chunks[0].carry.held_engine_action[:, 1]).tolist(), f5.engine_actions[0, :, 1].tolist())
+        self.assertFalse(np.asarray(c5_chunks[1].carry.switch_rejected).any())
+        self.assertFalse(np.asarray(c5_chunks[1].carry.held_valid).any())
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             store = runs.Store(root / 'store', NS(manifest=lambda: {'schema': 'test.player_view_spool.v1'}))
             spool = spool_mod.Spool(store, bank, bank_sha256='a' * 64)
-            for start, stop in ((0, 2), (2, 4)):
-                piece = d.Frames(*(None if x is None else x[start:stop] for x in f5))
-                spool.append(out5._replace(frames=piece))
+            for chunk_out in c5_chunks:
+                spool.append(chunk_out)
             self.assertIn('choice_rejected', spool.records[0]['frames'])
             for row in (0, 1):
                 g = spool.game(row)
@@ -402,11 +422,23 @@ class PlayerViewCollectorsTests(unittest.TestCase):
                 spool.finalize_game(row, games[row], bindings=bindings, loss_config=loss, discount=0.9999)
             merged = spool.merge(root / 'merged')
             baseline = d.training_batch(
-                (out5,), bindings, actor_bank=bank,
+                tuple(c5_chunks), bindings, actor_bank=bank,
                 battle_ids=('b201', 'b202'), seeds=(1, 2), loss_config=loss, discount=0.9999,
             )
             expected = v5_data.write_cache(root / 'baseline', baseline)
             self.assertEqual(merged['metadata_sha256'], expected['metadata_sha256'])
+            # Compare V2 compacted row store against V5 training_batch on keys, actions, probs, and semantic labels.
+            store2 = v2.finalize(out2, loss_config=loss, discount=0.9999)
+            np2 = store2.to_numpy()
+            keys2 = store2.keys().astype(np.int64)
+            ord2 = np.lexsort((keys2[:, 2], keys2[:, 1], keys2[:, 0]))
+            keys5 = np.asarray([(a['stream'], a['frame'], a['owner']) for a in baseline.v5_columns['addresses']], dtype=np.int64)
+            ord5 = np.lexsort((keys5[:, 2], keys5[:, 1], keys5[:, 0]))
+            np.testing.assert_array_equal(keys2[ord2], keys5[ord5])
+            np.testing.assert_array_equal(np2['action_indices'][ord2], np.asarray(baseline.action_indices)[ord5])
+            np.testing.assert_allclose(np2['action_probabilities'][ord2], np.asarray(baseline.action_probabilities)[ord5], rtol=1e-6, atol=1e-6)
+            np.testing.assert_array_equal(np2['opponent_semantic_action_targets'][ord2], np.asarray(baseline.v5_columns['opponent_semantic_action_targets'])[ord5])
+            np.testing.assert_array_equal(np2['opponent_semantic_action_target_mask'][ord2], np.asarray(baseline.v5_columns['opponent_semantic_action_target_mask'])[ord5])
 
     def test_simultaneous_double_refusal_both_collectors(self):
         """Scenario 9: Dugtrio vs Dugtrio, both pick a switch -> one refusal tick, both retry, opponent_mask False."""
@@ -459,7 +491,7 @@ class PlayerViewCollectorsTests(unittest.TestCase):
         labels, config, bindings = self._bindings_labels_config()
         eng_dec, obs_dec = _admitted_tables('request')
 
-        # Fresh-block check refuses any set carry leaf (Design v2 §5.4).
+        # Fresh-block check refuses any non-initial rejection or hold carry leaf.
         s1, p1, t1 = _make_state(1, abilities=((0, 2),), turn_limit=2)
         c_fresh = d.initialize((s1, p1), np.asarray([901], np.int32), truth=t1)
         b_fresh = d.actor_bank_from_assignments(
@@ -559,19 +591,25 @@ class PlayerViewCollectorsTests(unittest.TestCase):
             self.assertEqual(np.asarray(lanes.carry.switch_rejected[g1_lane_after]).tolist(), [True, False])
             self.assertEqual(np.asarray(lanes.carry.held_valid[g1_lane_after]).tolist(), [False, True])
             self.assertAlmostEqual(float(lanes.loops.pending_value[g1_lane_after, 1]), 0.42, places=5)
-            # Any empty lane after compaction has all leaves cleared.
-            empty_lanes = np.flatnonzero(np.asarray(lanes.game) < 0)
-            for el in empty_lanes:
-                self.assertEqual(np.asarray(lanes.carry.switch_rejected[el]).tolist(), [False, False])
-                self.assertEqual(np.asarray(lanes.carry.held_valid[el]).tolist(), [False, False])
-                self.assertEqual(np.asarray(lanes.carry.held_engine_action[el]).tolist(), [-1, -1])
-
             # Chunk 1..end with deliberately different value = -0.77!
             p_chunk1 = ({'val': j.array(-0.77, j.float32)}, {'val': j.array(-0.77, j.float32)})
             for _ in range(4):
                 lanes, book, rows, out, _ = refill.kernel(1)(lanes, book, rows, roster.device, p_chunk1)
                 if not np.asarray(jax.device_get(out)[0]).any():
                     break
+            # Explicit non-empty empty-lane precondition: after tail retirement all level-1 lanes are empty,
+            # with both carry leaves AND LoopLanes zeroed.
+            lanes_end = jax.device_get(lanes)
+            empty_lanes = np.flatnonzero(np.asarray(lanes_end.game) < 0)
+            self.assertGreater(len(empty_lanes), 0)
+            for el in empty_lanes:
+                self.assertEqual(np.asarray(lanes_end.carry.switch_rejected[el]).tolist(), [False, False])
+                self.assertEqual(np.asarray(lanes_end.carry.held_valid[el]).tolist(), [False, False])
+                self.assertEqual(np.asarray(lanes_end.carry.held_engine_action[el]).tolist(), [-1, -1])
+                self.assertEqual(np.asarray(lanes_end.loops.run[el]).tolist(), [0, 0])
+                self.assertEqual(np.asarray(lanes_end.loops.voluntary[el]).tolist(), [0, 0])
+                self.assertEqual(np.asarray(lanes_end.loops.switches[el]).tolist(), [0, 0])
+                self.assertEqual(np.asarray(lanes_end.loops.pending_value[el]).tolist(), [0.0, 0.0])
             book = jax.device_get(book)
 
         # Game 1 completed cleanly; Seat 1's voluntary switch streak recorded ONCE with ORIGINAL value +0.42 (NOT -0.77)!
@@ -606,7 +644,7 @@ class PlayerViewCollectorsTests(unittest.TestCase):
         self.assertFalse(bool(out_bad.carry.switch_rejected.any()))
 
     def test_cap_edge_refusal_and_decision_time_gae_hand_calculation(self):
-        """Scenarios 19 (cap edge) and 21 (Design v2 §6 GAE hand calculation through C2 and C5)."""
+        """Cap-edge refusal, completion precedence, and decision-time GAE calculation through V2 and V5."""
         labels, config, bindings = self._bindings_labels_config()
         eng_dec, obs_dec = _admitted_tables('request')
 
@@ -648,7 +686,7 @@ class PlayerViewCollectorsTests(unittest.TestCase):
         self.assertEqual(float(store2.to_numpy()['outcome_targets'][0]), 0.0)  # cap_as_tie -> 0
         self.assertFalse(bool(batch5.ppo_advantage_mask[0]))  # V5 excludes capped trajectory
 
-        # Scenario 21: exact §6 hand calculation (d0=0.2, refused=0.4, retry=0.5, d2=0.6; outcome=+1).
+        # Exact decision-time GAE hand calculation (d0=0.2, refused=0.4, retry=0.5, d2=0.6; outcome=+1).
         s_gae, p_gae, t_gae = _make_state(1, abilities=((0, 2),), turn_limit=3)
         c_gae = d.initialize((s_gae, p_gae), np.asarray([701], np.int32), truth=t_gae)
         b_gae = d.actor_bank_from_assignments(
@@ -726,6 +764,201 @@ class PlayerViewCollectorsTests(unittest.TestCase):
             self.assertFalse(bool(f.choice_rejected.any()))
             self.assertEqual(f.advanced[:2, 0].tolist(), [True, True])
         self.assertEqual(out5.carry.frames.tolist(), [2])  # zero extra ticks!
+
+
+    def test_mutual_trap_asymmetric_mirrored_counterfactual_and_exact_prob(self):
+        """Mutual hidden trap with asymmetric refusal in both seat orientations, counterfactual redraw check, and exact prob."""
+        labels, config, bindings = self._bindings_labels_config()
+        eng_dec, obs_dec = _admitted_tables('request')
+        # Both rows have mutual Arena Trap (2, 2); Row 0 rejects seat 0 / holds seat 1; Row 1 mirrors (rejects seat 1 / holds seat 0).
+        s, pub, truth = _make_state(2, abilities=((2, 2), (2, 2)), turn_limit=2)
+        exec0 = np.asarray(_exec_mask_from_abilities(s, eng_dec))
+        self.assertEqual(exec0[:, :, 4].tolist(), [[False, False], [False, False]])
+        carry = d.initialize((s, pub), np.asarray([1701, 1702], np.int32), truth=truth)
+        bank = d.actor_bank_from_assignments(
+            bindings, ('2' * 64,), current_archive='2' * 64,
+            assignments=({'stream_id': 1701, 'learner_side': 1, 'opponent': {'archive_sha256': '2' * 64}},
+                         {'stream_id': 1702, 'learner_side': 0, 'opponent': {'archive_sha256': '2' * 64}}),
+        )
+        # Distinguish row 0 vs row 1 via level[:, 0, 0] (set row 0 limit=2, row 1 limit=3).
+        lvl = np.asarray(s.level).copy()
+        lvl[1, 0, 0] = 3
+        carry = carry._replace(state=s._replace(level=j.asarray(lvl)))
+
+        def fwd(params, inputs, cfg, *, compute_dtype):
+            x = inputs['numeric_features'][:, 0, 0]
+            turn, side, sw_legal, limit = x[:, 0], x[:, 1], x[:, 2], x[:, 3]
+            n = len(x)
+            is_row0 = limit == 2
+            is_reject_seat = j.where(is_row0, side < 0.5, side >= 0.5)
+            # Rejected seat: prefers switch 4 when sw_legal=1, move 2 when sw_legal=0.
+            rej_logits = j.where(
+                ((turn == 0) & (sw_legal > 0.5))[:, None],
+                j.broadcast_to(j.array([-20., -20., -20., -20., 20., -20., -20., -20., -20.]), (n, 9)),
+                j.broadcast_to(j.array([-20., -20., 20., -20., -20., -20., -20., -20., -20.]), (n, 9)),
+            )
+            # Accepted seat:
+            #   chunk 0 (counterfactual==0): uniform over moves {0, 1} -> exact probability 0.5!
+            #   chunk 1 (counterfactual==1): strongly prefers switch 5 (+20) so a redraw would pick switch 5 instead of held move!
+            acc_c0 = j.broadcast_to(j.array([0., 0., -20., -20., -20., -20., -20., -20., -20.]), (n, 9))
+            acc_c1 = j.broadcast_to(j.array([-20., -20., -20., -20., -20., 20., -20., -20., -20.]), (n, 9))
+            acc_logits = j.where(params['cf'] > 0.5, acc_c1, acc_c0)
+            logits = j.where(is_reject_seat[:, None], rej_logits, acc_logits)
+            return v5_model.Output(logits, j.full(n, 0.2, j.float32), j.zeros((n, 101), j.float32), j.ones(n, bool))
+
+        with patch.object(e, 'encode', _encode), patch.object(v5_model, 'forward', fwd), \
+                patch.object(transition, 'action_mask', _exec_mask_from_abilities), \
+                patch.object(transition, 'step_with_public', _step_mutating_public):
+            c5 = d.make_collector(eng_dec, obs_dec, config, labels, bindings, sampling_seed=17, chunk_steps=1, max_requests=6, actor_bank=bank)
+            out0 = d.boundary(c5(carry, ({'cf': j.array(0.0, j.float32)},)))
+            out1 = d.boundary(c5(out0.carry, ({'cf': j.array(1.0, j.float32)},)))
+
+        # Tick 0: both seats shown switch legal; Row 0 rejects seat 0 & holds seat 1, Row 1 mirrors!
+        self.assertEqual(out0.frames.legal_action_mask[0, :, :, 4].tolist(), [[True, True], [True, True]])
+        self.assertEqual(out0.frames.choice_rejected[0].tolist(), [[True, False], [False, True]])
+        self.assertEqual(np.asarray(out0.carry.held_valid).tolist(), [[False, True], [True, False]])
+        held_r0 = int(out0.frames.engine_actions[0, 0, 1])
+        held_r1 = int(out0.frames.engine_actions[0, 1, 0])
+        self.assertIn(held_r0, (0, 1))
+        self.assertIn(held_r1, (0, 1))
+        # Exact original probability = 0.5 for the held learner seat on both orientations!
+        self.assertAlmostEqual(float(out0.frames.probabilities[0, 0, 1]), 0.5, places=5)
+        self.assertAlmostEqual(float(out0.frames.probabilities[0, 1, 0]), 0.5, places=5)
+        # Tick 1 (with counterfactual policy preferring switch 5!): held move STILL executes, never redrawn!
+        self.assertEqual(out1.frames.requested[0].tolist(), [[True, False], [False, True]])
+        self.assertEqual(out1.frames.advanced[0].tolist(), [True, True])
+        self.assertEqual(int(out1.frames.engine_actions[0, 0, 1]), held_r0)
+        self.assertEqual(int(out1.frames.engine_actions[0, 1, 0]), held_r1)
+        self.assertEqual(int(out1.carry.state.hp[0, 1, 1]), held_r0 + 10)
+        self.assertEqual(int(out1.carry.state.hp[1, 0, 1]), held_r1 + 10)
+
+    def test_cap_precedence_other_fail_stream_mismatch_c2_nan_and_switch_streak(self):
+        """Exact-cap completion, actual other_fail, V5 stream mismatch, C2 NaN precedence, and switch streak across rejection."""
+        labels, config, bindings = self._bindings_labels_config()
+        eng_dec, obs_dec = _admitted_tables('request')
+
+        # 1. Terminal execution on the exact cap frame (max_requests=1, turn_limit=1) -> COMPLETE (not CAPPED)!
+        s_fin, p_fin, t_fin = _make_state(1, abilities=((0, 0),), turn_limit=1)
+        c_fin = d.initialize((s_fin, p_fin), np.asarray([1901], np.int32), truth=t_fin)
+        b_fin = d.actor_bank_from_assignments(
+            bindings, ('2' * 64,), current_archive='2' * 64,
+            assignments=({'stream_id': 1901, 'learner_side': 0, 'opponent': {'archive_sha256': '2' * 64}},),
+        )
+        r_fin = v2.roster_from_blocks([(c_fin, b_fin, 3)])
+
+        def fwd_move0(params, inputs, cfg, *, compute_dtype):
+            n = len(inputs['numeric_features'])
+            logits = j.broadcast_to(j.array([20., -20., -20., -20., -20., -20., -20., -20., -20.]), (n, 9))
+            return v5_model.Output(logits, j.zeros(n, j.float32), j.zeros((n, 101), j.float32), j.ones(n, bool))
+
+        with patch.object(e, 'encode', _encode), patch.object(v5_model, 'forward', fwd_move0), \
+                patch.object(transition, 'action_mask', _exec_mask_from_abilities), \
+                patch.object(transition, 'step_with_public', _step_mutating_public):
+            c5_fin = d.make_collector(eng_dec, obs_dec, config, labels, bindings, sampling_seed=3, chunk_steps=2, max_requests=1, actor_bank=b_fin)
+            out5_fin = d.boundary(c5_fin(c_fin, ({'actor': j.array(0)},)))
+            out2_fin = v2.RefillCollector(eng_dec, obs_dec, config, labels, r_fin, lanes=1, min_lanes=1, chunk_steps=2, max_requests=1).run(({'actor': j.array(0)},))
+        self.assertEqual(out5_fin.carry.status.tolist(), [d.COMPLETE])
+        self.assertEqual(np.asarray(jax.device_get(out2_fin.book.status)).tolist(), [d.COMPLETE])
+
+        # 2. Actual other_fail: valid finite actor outputs, Seat 0 picks hidden-trapped switch 4, Seat 1 picks illegal move 3
+        #    (exec_mask forbids move 3 while shown_mask does not) -> other_fail vetoes retry, status == REFUSED!
+        def _exec_mask_forbid_s1_m3(state, table):
+            m = _exec_mask_from_abilities(state, table)
+            return m.at[:, 1, 3].set(False)
+
+        def _encode_expose_s1_m3(state, view, tables, *, observer_sides, legal_action_mask):
+            obs = _encode(state, view, tables, observer_sides=observer_sides, legal_action_mask=legal_action_mask)
+            is_s1 = (observer_sides == 1)[:, None]
+            patched_legal = j.where(is_s1, obs.legal_action_mask.at[:, 3].set(True), obs.legal_action_mask)
+            return obs._replace(legal_action_mask=patched_legal)
+
+        def fwd_other_fail(params, inputs, cfg, *, compute_dtype):
+            side = inputs['numeric_features'][:, 0, 0, 1]
+            n = len(side)
+            s0 = j.broadcast_to(j.array([-20., -20., -20., -20., 20., -20., -20., -20., -20.]), (n, 9))
+            s1 = j.broadcast_to(j.array([-20., -20., -20., 20., -20., -20., -20., -20., -20.]), (n, 9))
+            return v5_model.Output(j.where((side < 0.5)[:, None], s0, s1), j.zeros(n, j.float32), j.zeros((n, 101), j.float32), j.ones(n, bool))
+
+        s_of, p_of, t_of = _make_state(1, abilities=((0, 2),), turn_limit=3)
+        c_of = d.initialize((s_of, p_of), np.asarray([1902], np.int32), truth=t_of)
+        b_of = d.actor_bank_from_assignments(
+            bindings, ('2' * 64,), current_archive='2' * 64,
+            assignments=({'stream_id': 1902, 'learner_side': 0, 'opponent': {'archive_sha256': '2' * 64}},),
+        )
+        r_of = v2.roster_from_blocks([(c_of, b_of, 5)])
+        with patch.object(e, 'encode', _encode_expose_s1_m3), patch.object(v5_model, 'forward', fwd_other_fail), \
+                patch.object(transition, 'action_mask', _exec_mask_forbid_s1_m3), \
+                patch.object(transition, 'step_with_public', _step_mutating_public):
+            c5_of = d.make_collector(eng_dec, obs_dec, config, labels, bindings, sampling_seed=5, chunk_steps=2, max_requests=4, actor_bank=b_of)
+            out5_of = d.boundary(c5_of(c_of, ({'actor': j.array(0)},)))
+            out2_of = v2.RefillCollector(eng_dec, obs_dec, config, labels, r_of, lanes=1, min_lanes=1, chunk_steps=2, max_requests=4, emit_frames=True).run(({'actor': j.array(0)},))
+        self.assertEqual(out5_of.carry.status.tolist(), [d.REFUSED])
+        self.assertFalse(bool(out5_of.frames.choice_rejected.any()))
+        self.assertEqual(np.asarray(jax.device_get(out2_of.book.status)).tolist(), [d.REFUSED])
+        self.assertFalse(bool(out2_of.frames[0][0].choice_rejected.any()))
+
+        # 3. V5 stream mismatch + hidden-trap switch -> input_refused vetoes retry, status == REFUSED!
+        c_wrong_stream = c_of._replace(streams=j.asarray([9999], j.int32))
+        def fwd_sw4(params, inputs, cfg, *, compute_dtype):
+            n = len(inputs['numeric_features'])
+            logits = j.broadcast_to(j.array([-20., -20., -20., -20., 20., -20., -20., -20., -20.]), (n, 9))
+            return v5_model.Output(logits, j.zeros(n, j.float32), j.zeros((n, 101), j.float32), j.ones(n, bool))
+        with patch.object(e, 'encode', _encode), patch.object(v5_model, 'forward', fwd_sw4), \
+                patch.object(transition, 'action_mask', _exec_mask_from_abilities), \
+                patch.object(transition, 'step_with_public', _step_mutating_public):
+            c5_sm = d.make_collector(eng_dec, obs_dec, config, labels, bindings, sampling_seed=5, chunk_steps=2, max_requests=4, actor_bank=b_of)
+            out5_sm = d.boundary(c5_sm(c_wrong_stream, ({'actor': j.array(0)},)))
+        self.assertEqual(out5_sm.carry.status.tolist(), [d.REFUSED])
+        self.assertFalse(bool(out5_sm.frames.choice_rejected.any()))
+
+        # 4. C2 (V2 RefillCollector) invalid-input (NaN value) precedence over hidden-trap rejection!
+        def fwd_nan(params, inputs, cfg, *, compute_dtype):
+            side = inputs['numeric_features'][:, 0, 0, 1]
+            n = len(side)
+            logits = j.broadcast_to(j.array([-20., -20., -20., -20., 20., -20., -20., -20., -20.]), (n, 9))
+            val = j.where(side < 0.5, 0.1, j.nan)
+            return v5_model.Output(logits, val, j.zeros((n, 101), j.float32), j.ones(n, bool))
+        with patch.object(e, 'encode', _encode), patch.object(v5_model, 'forward', fwd_nan), \
+                patch.object(transition, 'action_mask', _exec_mask_from_abilities), \
+                patch.object(transition, 'step_with_public', _step_mutating_public):
+            out2_nan = v2.RefillCollector(eng_dec, obs_dec, config, labels, r_of, lanes=1, min_lanes=1, chunk_steps=2, max_requests=4, emit_frames=True).run(({'actor': j.array(0)},))
+        self.assertEqual(np.asarray(jax.device_get(out2_nan.book.status)).tolist(), [d.REFUSED])
+        self.assertFalse(bool(out2_nan.frames[0][0].choice_rejected.any()))
+
+        # 5. Pre-existing voluntary switch streak preserved across a rejected tick (turn 0 switch -> turn 1 rejected tick + held switch -> longest=2, switches=2, voluntary=2)!
+        s_st, p_st, t_st = _make_state(1, abilities=((0, 2),), turn_limit=2)
+        c_st = d.initialize((s_st, p_st), np.asarray([1903], np.int32), truth=t_st)
+        b_st = d.actor_bank_from_assignments(
+            bindings, ('2' * 64,), current_archive='2' * 64,
+            assignments=({'stream_id': 1903, 'learner_side': 1, 'opponent': {'archive_sha256': '2' * 64}},),
+        )
+        r_st = v2.roster_from_blocks([(c_st, b_st, 7)])
+
+        def fwd_streak(params, inputs, cfg, *, compute_dtype):
+            x = inputs['numeric_features'][:, 0, 0]
+            turn, side, sw_legal = x[:, 0], x[:, 1], x[:, 2]
+            n = len(x)
+            # Seat 0: turn 0 moves 0 (so turn 0 advances cleanly while Seat 1 switches!), turn 1 picks switch 4 when sw_legal=1 (rejected!), then moves 0 on retry.
+            s0 = j.where(
+                ((turn == 1) & (sw_legal > 0.5))[:, None],
+                j.broadcast_to(j.array([-20., -20., -20., -20., 20., -20., -20., -20., -20.]), (n, 9)),
+                j.broadcast_to(j.array([20., -20., -20., -20., -20., -20., -20., -20., -20.]), (n, 9)),
+            )
+            # Seat 1: switches on BOTH turn 0 (starts streak=1!) and turn 1 (held across Seat 0's rejection -> streak=2!).
+            s1 = j.broadcast_to(j.array([-20., -20., -20., -20., 20., -20., -20., -20., -20.]), (n, 9))
+            return v5_model.Output(j.where((side < 0.5)[:, None], s0, s1), j.full(n, 0.3, j.float32), j.zeros((n, 101), j.float32), j.ones(n, bool))
+
+        with patch.object(e, 'encode', _encode), patch.object(v5_model, 'forward', fwd_streak), \
+                patch.object(transition, 'action_mask', _exec_mask_from_abilities), \
+                patch.object(transition, 'step_with_public', _step_mutating_public):
+            out2_st = v2.RefillCollector(eng_dec, obs_dec, config, labels, r_st, lanes=1, min_lanes=1, chunk_steps=4, max_requests=6, emit_frames=True, telemetry=True).run(({'actor': j.array(0)},))
+        book_st = jax.device_get(out2_st.book)
+        f_st = out2_st.frames[0][0]
+        self.assertEqual(f_st.choice_rejected[:3, 0].tolist(), [[False, False], [True, False], [False, False]])
+        self.assertEqual(int(book_st.status[0]), d.COMPLETE)
+        self.assertEqual(int(book_st.loops.switches[0, 1]), 2)
+        self.assertEqual(int(book_st.loops.longest[0, 1]), 2)
+        self.assertEqual(int(book_st.loops.voluntary[0, 1]), 2)
 
 
 if __name__ == '__main__':
