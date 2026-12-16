@@ -655,7 +655,6 @@ class AddendumACompatibilityProofTests(unittest.TestCase):
 
     def test_v4_encoder_masks_from_checkpoint_and_actual_python_observation_tensors_unchanged(self):
         from gpu_engine import v4_encoder
-        from pokezero.observation import ObservationFeatureMasks
 
         champ = ActorContract.champion()
         dec = ActorContract.for_set_source(DEC_SOURCE, DEC_REV)
@@ -839,6 +838,7 @@ class AddendumACompatibilityProofTests(unittest.TestCase):
             world.close()
 
     def test_instance_deletion_refused_across_all_current_schema_validators_without_class_default_fallback(self):
+        import os
         import jax
         from gpu_engine import (
             engine_device_features as edf,
@@ -853,7 +853,7 @@ class AddendumACompatibilityProofTests(unittest.TestCase):
 
         # 1. Dump validator & helper remeasurement validator on current dataclasses
         apr_c = lpa.ActorContract.champion()
-        dec_c = lpa.ActorContract.for_set_source('sets-24c80eef', ENGINE_MECHANICS_REVISION)
+        dec_c = lpa.ActorContract.for_set_source(DEC_SOURCE, DEC_REV)
         feat_exec = edf.Tables(0, 0, 0, 0, 0, False, 'execution')
         masks_exec = v4_encoder.Masks.from_checkpoint(apr_c.encoder_masks())
         obs_exec = NS(features=feat_exec)
