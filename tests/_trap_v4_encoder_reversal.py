@@ -11,6 +11,14 @@ import ast
 
 TRAP_OPTIONAL_KEYS = frozenset({'self_moves', 'set_posterior_narrowing', 'set_posterior_law', 'switch_legality'})
 
+# Independently pinned content digests of gpu_engine/v4_encoder.py at the Guard head and at main (05c28a4e),
+# so raw-byte verification never requires an unmerged intermediate commit object to exist in the clone.
+GUARD_V4_ENCODER_BYTES = 41567
+GUARD_V4_ENCODER_SHA256 = 'ccd75e01a2b25f0f25db0838fe50667abe2e8b127463020109bfe3cdb24414e7'
+MAIN_V4_ENCODER_COMMIT = '05c28a4e3759b813202f27b9e2fd3fa6a82baef7'
+MAIN_V4_ENCODER_BYTES = 38636
+MAIN_V4_ENCODER_SHA256 = '9025a67d2463f61f841b249f6ffa3e4d9cd3432d4fc8028cefbc46a88d15b1bc'
+
 # Exact 4-hunk byte delta introduced by Trap Commit 1 (696ffd178..4dd4897b3) on gpu_engine/v4_encoder.py.
 TRAP_V4_ENCODER_BYTE_HUNKS: tuple[tuple[str, bytes, bytes], ...] = (
     (

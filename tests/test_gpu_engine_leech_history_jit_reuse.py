@@ -166,19 +166,25 @@ class LeechHistoryJitReuseTests(unittest.TestCase):
             self.assertEqual(Path('gpu_engine',name).read_bytes(),subprocess.check_output(['git','show',ENCODER_SOURCE+':gpu_engine/'+name]))
 
     def test_trap_layer_v4_encoder_byte_reversal_reproduces_guard_and_main_baselines(self):
+        import hashlib
         from _trap_v4_encoder_reversal import (
+            GUARD_V4_ENCODER_BYTES,
+            GUARD_V4_ENCODER_SHA256,
+            MAIN_V4_ENCODER_BYTES,
+            MAIN_V4_ENCODER_COMMIT,
+            MAIN_V4_ENCODER_SHA256,
             reverse_part1_part2_v4_encoder_bytes,
             reverse_trap_switch_legality_bytes,
         )
         raw = Path('gpu_engine', 'v4_encoder.py').read_bytes()
         after_trap = reverse_trap_switch_legality_bytes(raw)
-        guard_bytes = subprocess.check_output(
-            ['git', 'show', '696ffd178d8c51b70d82c839dfb3d1fc505cdc22:gpu_engine/v4_encoder.py']
-        )
-        self.assertEqual(after_trap, guard_bytes)
+        self.assertEqual(len(after_trap), GUARD_V4_ENCODER_BYTES)
+        self.assertEqual(hashlib.sha256(after_trap).hexdigest(), GUARD_V4_ENCODER_SHA256)
         after_p12 = reverse_part1_part2_v4_encoder_bytes(after_trap)
+        self.assertEqual(len(after_p12), MAIN_V4_ENCODER_BYTES)
+        self.assertEqual(hashlib.sha256(after_p12).hexdigest(), MAIN_V4_ENCODER_SHA256)
         main_bytes = subprocess.check_output(
-            ['git', 'show', '05c28a4e3759b813202f27b9e2fd3fa6a82baef7:gpu_engine/v4_encoder.py']
+            ['git', 'show', MAIN_V4_ENCODER_COMMIT + ':gpu_engine/v4_encoder.py']
         )
         self.assertEqual(after_p12, main_bytes)
         for label, old_b, new_b in (
