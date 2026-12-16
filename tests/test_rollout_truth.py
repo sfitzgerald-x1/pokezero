@@ -200,15 +200,15 @@ class ReconstructionControllerTests(unittest.TestCase):
   actor_meta={}
   set_source.write_declaration(actor_meta,'sets-24c80eef')
   mechanics_revision.write_declaration(actor_meta,ENGINE_MECHANICS_REVISION)
-  dec_hash=set_source.lineage('sets-24c80eef').source_hash
+  from test_engine_mechanics_guard import _real_december_sources
+  raw_src, compiled_src = _real_december_sources()
   pool_meta=dict(actor_meta,source_commit_label=ENGINE_MECHANICS_REVISION)
-  src_obj=SimpleNamespace(metadata=SimpleNamespace(source_hash=dec_hash))
-  cat_obj=SimpleNamespace(source=SimpleNamespace(source_hash=dec_hash),vocabulary=SimpleNamespace(size=16),masks=SimpleNamespace(self_moves=False))
+  cat_obj=SimpleNamespace(source=compiled_src,vocabulary=SimpleNamespace(size=16),masks=SimpleNamespace(self_moves=False))
   with (patch.object(v5_device_backend.source_provenance,'_pool',return_value={'pool_sha256':'p'*64}),
         patch.object(v5_device_backend.transition,'tables_from_metadata',return_value=_Eng(1)),
         patch.object(v5_device_backend.encoder,'compile_tables',return_value=_Obs(None)),
         patch('pokezero.v5_phasec.category_binding',return_value='c'*64)):
-   prepared=v5_device_backend.prepare(cat_obj,src_obj,SimpleNamespace(metadata=lambda:dict(pool_meta)),source_commit='a'*40,mechanics_revision=ENGINE_MECHANICS_REVISION)
+   prepared=v5_device_backend.prepare(cat_obj,raw_src,SimpleNamespace(metadata=lambda:dict(pool_meta)),source_commit='a'*40,mechanics_revision=ENGINE_MECHANICS_REVISION)
   with patch.object(v5_model,'load',return_value=(None,None,actor_meta)),patch.object(transition,'state_from_pool',return_value=S(j.zeros(16,bool),j.zeros(16,j.int32))),patch.object(transition,'initialize_with_public',side_effect=lambda s,*a,**k:Init(s,j.zeros((16,1)))),patch.object(engine_request_source,'_gender',side_effect=lambda s,*a:s),patch.object(producer,'accept_root',return_value=True):
    entries=producer.reconstruct(prepared,SimpleNamespace(arrays={}),None,decl,[batch],positions,dict(namespace={}),__import__('pathlib').Path('/unused'),fakebank,SimpleNamespace(FRAMES=(0,4,12,24)),snapshots)
   self.assertEqual(len(counter),24);self.assertTrue(all(not a[0]for a in counter))
@@ -265,15 +265,15 @@ class SelfMovesTests(unittest.TestCase):
   set_source.write_declaration(meta,'sets-24c80eef')
   mechanics_revision.write_declaration(meta,ENGINE_MECHANICS_REVISION)
   config=Namespace(tokens=23,vocabulary=32)
-  dec_hash=set_source.lineage('sets-24c80eef').source_hash
+  from test_engine_mechanics_guard import _real_december_sources
+  raw_src, compiled_src = _real_december_sources()
   pool_meta=dict(meta,source_commit_label=ENGINE_MECHANICS_REVISION)
-  src_obj=Namespace(metadata=Namespace(source_hash=dec_hash))
-  cat_obj=Namespace(source=Namespace(source_hash=dec_hash),vocabulary=Namespace(size=32),masks=Namespace(self_moves=True))
+  cat_obj=Namespace(source=compiled_src,vocabulary=Namespace(size=32),masks=Namespace(self_moves=True))
   with (patch.object(v5_device_backend.source_provenance,'_pool',return_value={'pool_sha256':'p'*64}),
         patch.object(v5_device_backend.transition,'tables_from_metadata',return_value=_Eng(2)),
         patch.object(v5_device_backend.encoder,'compile_tables',return_value=_Obs(None)),
         patch('pokezero.v5_phasec.category_binding',return_value='c'*64)):
-   prepared=v5_device_backend.prepare(cat_obj,src_obj,Namespace(metadata=lambda:dict(pool_meta)),source_commit='a'*40,mechanics_revision=ENGINE_MECHANICS_REVISION)
+   prepared=v5_device_backend.prepare(cat_obj,raw_src,Namespace(metadata=lambda:dict(pool_meta)),source_commit='a'*40,mechanics_revision=ENGINE_MECHANICS_REVISION)
   state=Namespace(done=j.zeros(1,bool))
   def encode(s,p,tables,*,observer_sides,legal_action_mask,self_moves=None):
    return Namespace(legal_action_mask=legal_action_mask,error=j.zeros(1,j.int32),self_moves=self_moves is not False)
