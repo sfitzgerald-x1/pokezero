@@ -1914,7 +1914,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the guard must refuse the v6 value with its own refusal before the code after it reads the categorical ids of the v6 observation; with the guard accepting, that read raises AttributeError',
     ),
     evidence.Approval(
-        commitment='77e2c0885b44ed224962bd0bfb417f638402920cf5a02eb744ff9523810fbcc8',
+        commitment='33222fea6df7ad0b257ed057fbce792291a6cf347893c1fa8430a21f435209e2',
         site='gpu_engine/v2_engine_evaluation_device.py:make_batch',
         guard='',
         test='tests.test_v6_contract.JaxConsumerRefusalTests.test_evaluation_batch_factory',
@@ -1923,7 +1923,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason="the batch factory's first call must refuse the v6 declaration before the actor runs; with the refusal accepting, execution reaches the actor's input read with the test's empty stub inputs (KeyError), the point the plain control reaches",
     ),
     evidence.Approval(
-        commitment='852689a8983fd9f4d256d0236e7be9582698f63443b552ff089d4fd7e0550656',
+        commitment='5d7253a389bc9724f6a953b4b431da5f787bd15b502848f2a081a8b4c6e3248d',
         site='gpu_engine/v2_search_head_to_head.py:make_step',
         guard='',
         test='tests.test_v6_contract.JaxConsumerRefusalTests.test_search_step_factory',

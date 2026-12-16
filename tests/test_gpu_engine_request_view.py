@@ -386,21 +386,249 @@ class GuardAdmissionSwitchLegalityTests(unittest.TestCase):
         self.assertNotEqual(t_exec, t_self)
         self.assertEqual(len(built), 3)
 
-    def test_table_gate_treats_switch_legality_as_static_non_array_leaf(self):
+    def test_table_gate_pytree_aux_data_and_real_jax_jit_device_transfer(self):
+        import jax
         import jax.numpy as jnp
-        from gpu_engine import engine_device_features as edf, table_gate
+        from gpu_engine import engine_device_features as edf, mechanics_guard as mg, table_gate
 
         arr = jnp.zeros(2, dtype=jnp.int32)
         t_exec = edf.Tables(arr, arr, arr, arr, jnp.int32(0), jnp.bool_(True), 'execution')
         t_req = edf.Tables(arr, arr, arr, arr, jnp.int32(0), jnp.bool_(True), 'request')
+
+        # 1. Exact 6 numerical leaves with historical GetAttrKey paths (switch_legality lives in aux_data, NOT a leaf)
+        exec_paths = [jax.tree_util.keystr(p) for p, _ in jax.tree_util.tree_leaves_with_path(t_exec)]
+        req_paths = [jax.tree_util.keystr(p) for p, _ in jax.tree_util.tree_leaves_with_path(t_req)]
+        expected_paths = [
+            '.volatile_categories',
+            '.last_move_categories',
+            '.switch_categories',
+            '.traced_abilities',
+            '.stats_role',
+            '.stats_enabled',
+        ]
+        self.assertEqual(exec_paths, expected_paths)
+        self.assertEqual(req_paths, expected_paths)
+        self.assertNotEqual(jax.tree_util.tree_structure(t_exec), jax.tree_util.tree_structure(t_req))
+
+        # 2. _TablesProgram._split separates execution vs request via treedef with identical 6 traced arrays
         prog = table_gate._TablesProgram(lambda x, *, tables: x)
-        k_exec, _, dyn_exec, stat_exec, arr_exec = prog._split((arr,), t_exec)
-        k_req, _, dyn_req, stat_req, arr_req = prog._split((arr,), t_req)
-        self.assertEqual(len(arr_exec), len(arr_req))
+        k_exec, _, dyn_exec, _, arr_exec = prog._split((arr,), t_exec)
+        k_req, _, dyn_req, _, arr_req = prog._split((arr,), t_req)
+        self.assertEqual(len(arr_exec), 6)
+        self.assertEqual(len(arr_req), 6)
         self.assertEqual(dyn_exec, dyn_req)
-        self.assertIn('execution', stat_exec)
-        self.assertIn('request', stat_req)
         self.assertNotEqual(k_exec, k_req)
+
+        # 3. _table_content_digest still hashes switch_legality (different digests for execution vs request)
+        self.assertNotEqual(
+            mg._table_content_digest(t_exec, context='exec'),
+            mg._table_content_digest(t_req, context='req'),
+        )
+
+        # 4. _replace preserves dataclass behavior and validates switch_legality
+        self.assertEqual(t_exec._replace(switch_legality='request'), t_req)
+        with self.assertRaisesRegex(ValueError, "switch_legality must be exact 'execution' or 'request'"):
+            t_exec._replace(switch_legality='invalid')
+
+        # 5. Real jax.jit compilation and jax.device_put/device_get round-trip on both execution and request tables
+        for tbl, want_sl in ((t_exec, 'execution'), (t_req, 'request')):
+            with self.subTest(switch_legality=want_sl):
+                on_dev = jax.device_put(tbl)
+                self.assertEqual(on_dev.switch_legality, want_sl)
+                back = jax.device_get(on_dev)
+                self.assertEqual(back.switch_legality, want_sl)
+                jitted = jax.jit(lambda t: (t.volatile_categories + 1, t))
+                out_arr, out_tbl = jitted(on_dev)
+                self.assertEqual(int(out_arr[0]), 1)
+                self.assertEqual(out_tbl.switch_legality, want_sl)
+
+
+class AddendumACompatibilityProofTests(unittest.TestCase):
+    """Compatibility proof across ObservationFeatureMasks, dataset serialization, live_protocol_actor boundaries,
+    and table_gate_fixture contract identity for both April and December contracts."""
+
+    def test_observation_feature_masks_hash_equality_unpacking_and_negatives(self):
+        from pokezero.observation import ObservationFeatureMasks
+
+        default_m = ObservationFeatureMasks()
+        exec_m = ObservationFeatureMasks(switch_legality='execution')
+        req_m = ObservationFeatureMasks(switch_legality='request')
+        self.assertEqual(default_m.switch_legality, 'execution')
+        self.assertEqual(default_m, exec_m)
+        self.assertEqual(hash(default_m), hash(exec_m))
+        self.assertNotEqual(default_m, req_m)
+        # All 7 encoder_masks -> ObservationFeatureMasks(**masks) unpacking paths work for April, April+sets, and December
+        for contract, want_sl in (
+            (ActorContract.champion(), 'execution'),
+            (ActorContract.for_set_source(DEC_SOURCE), 'execution'),
+            (ActorContract.for_set_source(DEC_SOURCE, DEC_REV), 'request'),
+        ):
+            with self.subTest(set_source=contract.set_source, mechanics=contract.mechanics_revision):
+                masks = contract.encoder_masks()
+                masks['opponent_tendency_stats_block'] = masks.pop('stats_block')
+                unpacked = ObservationFeatureMasks(**masks)
+                self.assertEqual(unpacked.switch_legality, want_sl)
+        for bad in (None, 1, True, 'shadow', ''):
+            with self.subTest(bad=bad):
+                with self.assertRaisesRegex(ValueError, "switch_legality must be exact 'execution' or 'request'"):
+                    ObservationFeatureMasks(switch_legality=bad)
+
+    def test_dataset_feature_masks_payload_canonical_omission_on_dataclass_and_mapping(self):
+        from pokezero.dataset import _feature_masks_payload
+        from pokezero.observation import ObservationFeatureMasks
+
+        # Dataclass path: omits 'execution', retains 'request'
+        p_exec = _feature_masks_payload(ObservationFeatureMasks())
+        self.assertNotIn('switch_legality', p_exec)
+        p_req = _feature_masks_payload(ObservationFeatureMasks(switch_legality='request'))
+        self.assertEqual(p_req['switch_legality'], 'request')
+        # Mapping path: omits 'execution', retains 'request', refuses malformed values
+        m_exec = _feature_masks_payload({'stats_block': True, 'switch_legality': 'execution'})
+        self.assertNotIn('switch_legality', m_exec)
+        m_req = _feature_masks_payload({'stats_block': True, 'switch_legality': 'request'})
+        self.assertEqual(m_req['switch_legality'], 'request')
+        for bad in (None, 0, True, 'invalid'):
+            with self.subTest(bad=bad):
+                with self.assertRaisesRegex(ValueError, "switch_legality must be exact 'execution' or 'request'"):
+                    _feature_masks_payload({'stats_block': True, 'switch_legality': bad})
+
+    def test_table_gate_fixture_contract_identity_pins_april_profiles_and_validates_switch_legality(self):
+        from gpu_engine import table_gate_fixture as tgf
+
+        APRIL_PIN = 'b30f9c53ed2c3f68e82f24d9e46b7f8fcc3da0a21d99fd0966107e887441d244'
+        for profile in (tgf.PROFILE_TABLES, tgf.PROFILE_GATE):
+            with self.subTest(profile=profile):
+                self.assertEqual(tgf.REGRESSION_PROFILES[profile].contract_identity_sha256, APRIL_PIN)
+        champ_law = replace(ActorContract.champion(), set_posterior_law=3)
+        self.assertEqual(tgf.contract_identity_sha256(champ_law), APRIL_PIN)
+
+        dec_law = replace(ActorContract.for_set_source(DEC_SOURCE, DEC_REV), set_posterior_law=3)
+        dec_digest = tgf.contract_identity_sha256(dec_law)
+        self.assertEqual(len(dec_digest), 64)
+        self.assertNotEqual(dec_digest, APRIL_PIN)
+
+        # Malformed or inconsistent encoder_masks entries are refused
+        with mock.patch.object(ActorContract, 'encoder_masks', return_value=dict(champ_law.encoder_masks(), switch_legality='request')):
+            with self.assertRaisesRegex(tgf.RegressionFixtureError, 'April contract must omit switch_legality'):
+                tgf.contract_identity_sha256(champ_law)
+        with mock.patch.object(ActorContract, 'encoder_masks', return_value=dict(dec_law.encoder_masks(), switch_legality='execution')):
+            with self.assertRaisesRegex(tgf.RegressionFixtureError, "December contract must emit switch_legality='request'"):
+                tgf.contract_identity_sha256(dec_law)
+        with mock.patch.object(ActorContract, 'encoder_masks', return_value=dict(dec_law.encoder_masks(), switch_legality='bogus')):
+            with self.assertRaisesRegex(tgf.RegressionFixtureError, "malformed encoder_masks entry 'switch_legality'"):
+                tgf.contract_identity_sha256(dec_law)
+
+    def test_live_protocol_actor_python_and_jax_boundaries_refuse_cross_convention_pairing_and_drift(self):
+        from pokezero import live_protocol_actor as lpa
+        from pokezero.observation import ObservationFeatureMasks
+        from pokezero.showdown import V4_REPLAY_OBSERVATION_SPEC
+
+        champ = ActorContract.champion()
+        dec = ActorContract.for_set_source(DEC_SOURCE, DEC_REV)
+
+        # PythonBackend.__init__ (:559-562) refuses April+request and December+execution
+        for contract, wrong_sl in ((champ, 'request'), (dec, 'execution')):
+            with self.subTest(boundary='PythonBackend.__init__', sl=wrong_sl):
+                masks = contract.encoder_masks()
+                masks['opponent_tendency_stats_block'] = masks.pop('stats_block')
+                masks['switch_legality'] = wrong_sl
+                cfg = NS(
+                    category_vocab=NS(size=contract.categorical_vocab_size),
+                    observation_spec=V4_REPLAY_OBSERVATION_SPEC,
+                    feature_masks=ObservationFeatureMasks(**masks),
+                    set_belief_source=True,
+                )
+                with (mock.patch('pokezero.local_showdown.declares_set_source', return_value=False),
+                      mock.patch('pokezero.local_showdown.check_declared_reader_pair'),
+                      mock.patch.object(lpa, '_vocab_sha', return_value=contract.category_vocab_sha256)):
+                    with self.assertRaisesRegex(ValueError, 'Python encoder contract differs'):
+                        lpa.PythonBackend(contract, config=cfg, battle_id='b1', owner='p1', stream_id=1)
+
+        # PythonBackend._check_namespace (:610-614) refuses post-init switch_legality drift
+        for contract, wrong_sl in ((champ, 'request'), (dec, 'execution')):
+            with self.subTest(boundary='PythonBackend._check_namespace', sl=wrong_sl):
+                masks = contract.encoder_masks()
+                masks['opponent_tendency_stats_block'] = masks.pop('stats_block')
+                masks['switch_legality'] = wrong_sl
+                pb = object.__new__(lpa.PythonBackend)
+                pb.contract = contract
+                pb.owner = 'p1'
+                pb.env = NS(
+                    _process=None,
+                    _battle_token=None,
+                    _declared_source=None,
+                    _belief_set_source=NS(metadata=NS(source_hash=contract.belief_set_source_hash)),
+                    _parser=NS(hp_visibility={'p1': 'exact', 'p2': 'percentage'}),
+                    config=NS(category_vocab=NS(), feature_masks=ObservationFeatureMasks(**masks)),
+                )
+                with (mock.patch('pokezero.local_showdown.declares_set_source', return_value=False),
+                      mock.patch.object(pb, '_check_declared'),
+                      mock.patch.object(lpa, 'require_contract_simulator_revision'),
+                      mock.patch.object(lpa, '_vocab_sha', return_value=contract.category_vocab_sha256)):
+                    with self.assertRaisesRegex(ValueError, 'Python namespace drift'):
+                        pb._check_namespace()
+
+        # JaxBackend.__init__ (:671-674) refuses April+request and December+execution
+        for contract, wrong_sl in ((champ, 'request'), (dec, 'execution')):
+            with self.subTest(boundary='JaxBackend.__init__', sl=wrong_sl):
+                cat = NS(
+                    checkpoint_sha256=contract.checkpoint_sha256,
+                    source=NS(source_hash=contract.belief_set_source_hash),
+                    vocabulary=NS(size=contract.categorical_vocab_size),
+                    masks=NS(**dict(contract.feature_masks, self_moves=contract.self_moves,
+                                    set_posterior_law=contract.set_posterior_law, switch_legality=wrong_sl)),
+                )
+                with mock.patch.object(lpa, '_vocab_sha', return_value=contract.category_vocab_sha256):
+                    with self.assertRaisesRegex(ValueError, 'JAX encoder contract differs'):
+                        lpa.JaxBackend(contract, catalog=cat, battle_id='b1', owner='p1', stream_id=1)
+
+        # JaxBackend._check_namespace (:716-719) refuses post-init switch_legality drift
+        for contract, wrong_sl in ((champ, 'request'), (dec, 'execution')):
+            with self.subTest(boundary='JaxBackend._check_namespace', sl=wrong_sl):
+                binding = np.zeros(8, dtype=np.uint32)
+                cat = NS(
+                    checkpoint_sha256=contract.checkpoint_sha256,
+                    source=NS(source_hash=contract.belief_set_source_hash),
+                    vocabulary=NS(size=contract.categorical_vocab_size),
+                    masks=NS(**dict(contract.feature_masks, self_moves=contract.self_moves,
+                                    set_posterior_law=contract.set_posterior_law, switch_legality=wrong_sl)),
+                    binding=binding,
+                )
+                jb = object.__new__(lpa.JaxBackend)
+                jb.contract = contract
+                jb.owner = 'p1'
+                jb._bound_owner = 'p1'
+                jb.catalog = cat
+                jb._compiled_functions = None
+                jb._admission = object()
+                jb._catalog_binding = binding.copy()
+                jb.adapter = NS(
+                    owner_side=0,
+                    catalog=cat,
+                    compiled_functions=None,
+                    _check_compiled_functions=lambda: None,
+                    jax=NS(config=NS(jax_enable_x64=False, jax_default_matmul_precision='highest')),
+                )
+                with (mock.patch('gpu_engine.replay_rules_device.check', return_value=NS(revision=contract.showdown_revision)),
+                      mock.patch.object(lpa, '_vocab_sha', return_value=contract.category_vocab_sha256)):
+                    with self.assertRaisesRegex(ValueError, 'JAX namespace drift'):
+                        jb._check_namespace()
+
+    def test_v4_encoder_masks_from_checkpoint_and_actual_python_observation_tensors_unchanged(self):
+        from gpu_engine import v4_encoder
+        from pokezero.observation import ObservationFeatureMasks
+
+        champ = ActorContract.champion()
+        dec = ActorContract.for_set_source(DEC_SOURCE, DEC_REV)
+        m_april = v4_encoder.Masks.from_checkpoint(champ.encoder_masks())
+        m_dec = v4_encoder.Masks.from_checkpoint(dec.encoder_masks())
+        self.assertEqual(m_april.switch_legality, 'execution')
+        self.assertEqual(m_dec.switch_legality, 'request')
+        self.assertNotEqual(m_april, m_dec)
+        for bad in (None, 1, 'bogus'):
+            with self.subTest(bad=bad):
+                with self.assertRaisesRegex(ValueError, "switch_legality must be exact 'execution' or 'request'"):
+                    v4_encoder.Masks.from_checkpoint(dict(champ.encoder_masks(), switch_legality=bad))
 
 
 if __name__ == '__main__':

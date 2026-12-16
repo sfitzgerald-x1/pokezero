@@ -2321,7 +2321,7 @@ class DeclaredArchiveReadersRealArchiveTests(unittest.TestCase):
             bmeta = {'source_commit_label': DEC_REV, 'mechanics_revision': DEC_REV, 'tag': 3002}
             bpool = _dummy_dec_pool(bmeta)
             bcat = NS(source=compiled_dec, vocabulary=NS(tokens=('a',), oov_buckets=0, aliases={}, size=record.category_vocab_size),
-                      masks=NS(self_moves=False, set_posterior_law=3))
+                      masks=NS(self_moves=False, set_posterior_law=3, switch_legality='request'))
             from gpu_engine import engine_device_observation, source_provenance, transition
             with (mock.patch.object(source_provenance, '_pool', return_value={'pool_sha256': '9' * 64}),
                   mock.patch.object(transition, 'tables_from_metadata', return_value=eng_b),
@@ -2620,7 +2620,7 @@ class LockBlockerRegressionTests(unittest.TestCase):
         pool_a = make_pool('a' * 64)
         pool_b = make_pool('b' * 64)
         cat = NS(source=compiled_src, vocabulary=NS(tokens=('a',), oov_buckets=1, aliases={}, size=4),
-                 masks=NS(self_moves=False))
+                 masks=NS(self_moves=False, switch_legality='request'))
         with (mock.patch.object(v5b.transition, 'tables_from_metadata', return_value=self._LockEng(7)),
               mock.patch.object(v5b.encoder, 'compile_tables', return_value=self._LockObs(7)),
               mock.patch('pokezero.v5_phasec.category_binding', return_value='c' * 64)):

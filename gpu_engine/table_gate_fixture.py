@@ -1523,9 +1523,21 @@ def contract_identity_sha256(contract: Any) -> str:
     if type(masks) is not dict or not masks:
         raise _refuse('contract_identity_sha256: malformed encoder_masks')
     for k, v in masks.items():
-        want_t = int if (k == 'transition_token_budget' or k == 'set_posterior_law') else bool
-        if type(k) is not str or type(v) is not want_t:
-            raise _refuse(f'contract_identity_sha256: malformed encoder_masks entry {k!r}')
+        if k == 'switch_legality':
+            if type(v) is not str or v not in ('execution', 'request'):
+                raise _refuse(f'contract_identity_sha256: malformed encoder_masks entry {k!r}')
+        else:
+            want_t = int if (k == 'transition_token_budget' or k == 'set_posterior_law') else bool
+            if type(k) is not str or type(v) is not want_t:
+                raise _refuse(f'contract_identity_sha256: malformed encoder_masks entry {k!r}')
+    contract_sl = object.__getattribute__(contract, 'switch_legality')
+    contract_mech = object.__getattribute__(contract, 'mechanics_revision')
+    if contract_mech is not None:
+        if contract_sl != 'request' or masks.get('switch_legality') != 'request':
+            raise _refuse("contract_identity_sha256: December contract must emit switch_legality='request'")
+    else:
+        if contract_sl != 'execution' or 'switch_legality' in masks:
+            raise _refuse('contract_identity_sha256: April contract must omit switch_legality')
     self_moves = object.__getattribute__(contract, 'self_moves')
     law = object.__getattribute__(contract, 'set_posterior_law')
     if type(self_moves) is not bool or type(law) is not int:
@@ -1933,6 +1945,27 @@ class RegressionPrepared:
         ))
 
 
+def _check_observation_switch_legality(observation_tables: Any, *, contract: Any, catalog: Any, context: str) -> str:
+    """Independently verify ``observation_tables.features.switch_legality`` against the contract and
+    catalog (not covered by leaf-only ``_exact_tree_digest`` because ``switch_legality`` is pytree aux_data)."""
+    contract_mech = object.__getattribute__(contract, 'mechanics_revision')
+    expected = 'request' if contract_mech is not None else 'execution'
+    contract_sl = object.__getattribute__(contract, 'switch_legality')
+    if contract_sl != expected:
+        raise _refuse(f'{context}: contract switch_legality={contract_sl!r} disagrees with expected {expected!r}')
+    cat_masks = getattr(catalog, 'masks', None)
+    cat_sl = getattr(cat_masks, 'switch_legality', None) if cat_masks is not None else None
+    if cat_sl != expected:
+        raise _refuse(f'{context}: catalog.masks.switch_legality={cat_sl!r} disagrees with expected {expected!r}')
+    features = getattr(observation_tables, 'features', None)
+    obs_sl = getattr(features, 'switch_legality', None) if features is not None else None
+    if obs_sl != expected:
+        raise _refuse(
+            f'{context}: observation_tables.features.switch_legality={obs_sl!r} disagrees with expected {expected!r}'
+        )
+    return obs_sl
+
+
 def _validate_prepared_state(prepared: Any) -> _PreparedState:
     state = _lookup_prepared(prepared)
     wstate = _lookup_world(state.world)
@@ -1944,6 +1977,12 @@ def _validate_prepared_state(prepared: Any) -> _PreparedState:
         raise _refuse('RegressionPrepared: engine_tables numerical contents were mutated after preparation')
     if _exact_tree_digest(state.observation_tables) != state.observation_exact_sha256:
         raise _refuse('RegressionPrepared: observation_tables numerical contents were mutated after preparation')
+    _check_observation_switch_legality(
+        state.observation_tables,
+        contract=wstate.contract,
+        catalog=wstate.catalog,
+        context='RegressionPrepared remeasurement',
+    )
     return state
 
 
@@ -2196,6 +2235,12 @@ def prepare_regression_fixture(world: Any) -> RegressionPrepared:
     metadata = wstate.pool.metadata()
     engine_tables = transition.tables_from_metadata(metadata)
     observation_tables = encoder.compile_tables(metadata, catalog=wstate.catalog)
+    _check_observation_switch_legality(
+        observation_tables,
+        contract=wstate.contract,
+        catalog=wstate.catalog,
+        context='prepare_regression_fixture',
+    )
 
     pstate = _PreparedState(
         world=world,
@@ -2337,6 +2382,12 @@ def compile_independent_regression_bundle(world: Any, *, prepared_a: Any = None)
 
     fresh_catalog = compile_regression_catalog(world)
     fresh_obs = encoder.compile_tables(state.pool.metadata(), catalog=fresh_catalog)
+    _check_observation_switch_legality(
+        fresh_obs,
+        contract=state.contract,
+        catalog=fresh_catalog,
+        context='compile_independent_regression_bundle',
+    )
     fresh_calc = build_regression_calc_tables(world)
 
     if pstate is not None:

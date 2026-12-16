@@ -445,6 +445,12 @@ def _feature_masks_payload(feature_masks) -> dict | None:
                 del payload[key]
         if payload.get("set_posterior_law", None) is None:
             payload.pop("set_posterior_law", None)
+        if "switch_legality" in payload:
+            sl = payload["switch_legality"]
+            if type(sl) is not str or sl not in ("execution", "request"):
+                raise ValueError(f"switch_legality must be exact 'execution' or 'request', got {sl!r}")
+            if sl == "execution":
+                payload.pop("switch_legality", None)
         # Wire-format compat: the serialized key stays "stats_block" (frozen in existing
         # checkpoint cache metadata + the golden corpus) even though the attribute was
         # renamed to opponent_tendency_stats_block. Remap on the way out until the corpus
@@ -455,7 +461,14 @@ def _feature_masks_payload(feature_masks) -> dict | None:
                 for key, value in payload.items()
             }
         return payload
-    return dict(feature_masks)
+    payload = dict(feature_masks)
+    if "switch_legality" in payload:
+        sl = payload["switch_legality"]
+        if type(sl) is not str or sl not in ("execution", "request"):
+            raise ValueError(f"switch_legality must be exact 'execution' or 'request', got {sl!r}")
+        if sl == "execution":
+            payload.pop("switch_legality", None)
+    return payload
 
 
 def _opponent_pool_provenance_from_record(record: RolloutRecord) -> dict[str, Any] | None:

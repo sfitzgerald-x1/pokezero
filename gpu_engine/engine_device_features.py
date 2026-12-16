@@ -3,7 +3,8 @@
 Inputs are raw *observed* counters/flags, not private remaining timers. Missing
 keys stay zero. No source reconstruction, event fold, or engine/world access.
 """
-from typing import NamedTuple
+from dataclasses import dataclass, replace
+import jax
 import jax.numpy as j
 from . import encoder_numeric as en
 from pokezero import showdown as s
@@ -47,7 +48,8 @@ TENDENCY_FIELDS = frozenset(('switched_before_attack','stayed_and_attacked','tur
     'switched_vs_active','stayed_vs_active'))
 
 
-class Tables(NamedTuple):
+@dataclass(frozen=True)
+class Tables:
     volatile_categories: object
     last_move_categories: object
     switch_categories: object
@@ -55,6 +57,30 @@ class Tables(NamedTuple):
     stats_role: object
     stats_enabled: object = False
     switch_legality: str = 'execution'
+
+    def __post_init__(self):
+        from .request_view import check_switch_legality
+        check_switch_legality(self.switch_legality, context='engine_device_features.Tables')
+
+    def _replace(self, **kwargs):
+        return replace(self, **kwargs)
+
+
+_TABLES_CHILDREN = (
+    'volatile_categories',
+    'last_move_categories',
+    'switch_categories',
+    'traced_abilities',
+    'stats_role',
+    'stats_enabled',
+)
+
+jax.tree_util.register_pytree_with_keys(
+    Tables,
+    lambda t: (tuple((jax.tree_util.GetAttrKey(k), getattr(t, k)) for k in _TABLES_CHILDREN), t.switch_legality),
+    lambda aux, children: Tables(*children, switch_legality=aux),
+    lambda t: (tuple(getattr(t, k) for k in _TABLES_CHILDREN), t.switch_legality),
+)
 
 
 def compile_tables(metadata, catalog):

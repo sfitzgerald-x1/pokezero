@@ -559,6 +559,7 @@ class PythonBackend(OwnedProvider):
             and _mask_values(config.feature_masks) == contract.feature_masks
             and bool(getattr(config.feature_masks, 'self_moves', False)) == contract.self_moves
             and getattr(config.feature_masks, 'set_posterior_law', None) == contract.set_posterior_law
+            and getattr(config.feature_masks, 'switch_legality', 'execution') == contract.switch_legality
             and config.set_belief_source is True, 'Python encoder contract differs')
         self.owner, self.env = owner, LocalShowdownEnv(config)   # a declared env checks its own reader when built
         require_contract_simulator_revision(contract, env=self.env, context='PythonBackend')
@@ -610,6 +611,7 @@ class PythonBackend(OwnedProvider):
             and _mask_values(self.env.config.feature_masks) == self.contract.feature_masks
             and bool(getattr(self.env.config.feature_masks, 'self_moves', False)) == self.contract.self_moves
             and getattr(self.env.config.feature_masks, 'set_posterior_law', None) == self.contract.set_posterior_law
+            and getattr(self.env.config.feature_masks, 'switch_legality', 'execution') == self.contract.switch_legality
             and self.env._parser.hp_visibility == {self.owner:'exact',
                 'p2' if self.owner=='p1' else 'p1':'percentage'}, 'Python namespace drift')
 
@@ -670,7 +672,8 @@ class JaxBackend(OwnedProvider):
             and catalog.vocabulary.size == contract.categorical_vocab_size
             and _mask_values(catalog.masks) == contract.feature_masks
             and bool(getattr(catalog.masks,'self_moves',False)) == contract.self_moves
-            and getattr(catalog.masks,'set_posterior_law',None) == contract.set_posterior_law,
+            and getattr(catalog.masks,'set_posterior_law',None) == contract.set_posterior_law
+            and getattr(catalog.masks,'switch_legality','execution') == contract.switch_legality,
             'JAX encoder contract differs')
         _require(owner in ('p1','p2'), 'absolute owning side required')
         self.catalog, self.owner = catalog, owner
@@ -716,6 +719,7 @@ class JaxBackend(OwnedProvider):
             and _mask_values(self.catalog.masks) == self.contract.feature_masks
             and bool(getattr(self.catalog.masks,'self_moves',False)) == self.contract.self_moves
             and getattr(self.catalog.masks,'set_posterior_law',None) == self.contract.set_posterior_law
+            and getattr(self.catalog.masks,'switch_legality','execution') == self.contract.switch_legality
             and np.array_equal(np.asarray(self.catalog.binding),self._catalog_binding), 'JAX namespace drift')
         _require(not self.adapter.jax.config.jax_enable_x64
             and self.adapter.jax.config.jax_default_matmul_precision == 'highest', 'JAX precision drift')

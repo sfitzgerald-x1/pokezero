@@ -150,6 +150,13 @@ def _build_with_digests(showdown_root, folder, *, mode=BUILD_MODE_FIXTURE):
         from gpu_engine import table_gate_fixture
         prepared, calc, catalog = build_production(showdown_root, folder)
         _, obs_tables = table_gate_fixture.unwrap_regression_tables(prepared)
+        obs_sl = getattr(getattr(obs_tables, 'features', None), 'switch_legality', None)
+        cat_sl = getattr(getattr(catalog, 'masks', None), 'switch_legality', None)
+        if obs_sl != 'execution' or cat_sl != 'execution':
+            raise Refused(
+                f'table_gate_tables: April fixture requires switch_legality=\'execution\' on both '
+                f'catalog ({cat_sl!r}) and observation tables ({obs_sl!r})'
+            )
         digests = None
     elif mode == BUILD_MODE_PRE_GUARD:
         obs_tables, calc, catalog, digests = _build_pre_guard_compat(showdown_root, folder)
