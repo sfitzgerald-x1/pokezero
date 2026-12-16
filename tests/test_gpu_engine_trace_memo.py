@@ -265,7 +265,7 @@ class TraceMemoTests(unittest.TestCase):
             blocks, labels, config, _ = vc.declaration((0, 1, 2, 0, 1, 1, 0, 2, 0))
             archives, groups = v2.canonical_groups(vc.ARCHIVES[0], vc.ARCHIVES[1:])
             roster = v2.roster_from_blocks(blocks, archives=archives, groups=groups)
-            collector = v2.RefillCollector(NS(struggle=j.array(2, j.int32)), NS(belief=None), config, labels, roster,
+            collector = v2.RefillCollector(*vc.admitted_tables(), config, labels, roster,
                 lanes=5, max_requests=vc.MAX_REQUESTS, chunk_steps=vc.CHUNK, rows_per_game=8,
                 layout_counts=v2.expected_counts(groups, 9, 0.5), shrink_factor=2, min_lanes=1)
             kernel = collector.kernel
