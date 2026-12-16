@@ -243,7 +243,7 @@ class ActorContract:
             _require(declared_source.name_of_source_hash(source) is None
                      and declared_source.name_of_category_vocabulary(get('category_vocab_sha256')) is None,
                      "actor contract: a registered set source's source or vocabulary needs that set source declared")
-        inst_dict = object.__getattribute__(contract, '__dict__')
+        inst_dict = object.__getattribute__(self, '__dict__')
         _require('switch_legality' in inst_dict,
                  'actor contract: switch_legality must be present on the instance')
         switch_legality = inst_dict['switch_legality']
