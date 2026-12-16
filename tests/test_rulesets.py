@@ -910,6 +910,7 @@ NEVER_READERS = ('src/pokezero/v2_trainer.py', 'src/pokezero/v5_run.py', 'src/po
 RULESET_READERS = {
     'src/pokezero/ruleset_opponents.py',
     'src/pokezero/evaluation_plan.py',
+    'src/pokezero/v5_evaluation.py',        # _require_undeclared_checkout: reads the rule set's compiled-tree pin to authenticate the measured checkout
     'gpu_engine/v2_engine_eval_runner.py',  # the in-engine evaluator's declared path only
     'gpu_engine/pin_gate.py',               # _engine_compiled_tree_pin: fidelity-harness input authentication, not engine execution or training
 }

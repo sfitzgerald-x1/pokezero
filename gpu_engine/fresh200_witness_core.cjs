@@ -30,7 +30,7 @@ function literal(value, seen = new Set()) {
 }
 
 class WitnessCore {
-  constructor({appendAudit, sourceRegistryHash, maxRows = 100000, maxBytes = 64*1024*1024, registrationEvidence = false}) {
+  constructor({appendAudit, sourceRegistryHash, maxRows = 100000, maxBytes = 64*1024*1024, registrationEvidence = false, observerMethodInstaller = null}) {
     if (typeof appendAudit !== 'function' || !/^[a-f0-9]{64}$/.test(sourceRegistryHash) ||
         !Number.isSafeInteger(maxRows) || maxRows <= 0 || !Number.isSafeInteger(maxBytes) || maxBytes <= 0 ||
         typeof registrationEvidence !== 'boolean') {
@@ -43,6 +43,8 @@ class WitnessCore {
     this.frames = []; this.hooks = []; this.callbacks = new WeakMap();
     this.commands = new Map(); this.nonces = new Set(); this.lastReceiptHash = ZERO;
     this.registrationEvidence=registrationEvidence;this.registrationTargets=new WeakMap();this.nextRegistrationTarget=0;
+    if (observerMethodInstaller !== null && typeof observerMethodInstaller !== 'function') throw Error('INVALID_OBSERVER_METHOD_INSTALLER');
+    this.observerMethodInstaller = observerMethodInstaller;
     this.registrationPending=[];this.registrationEntering=new Set();this.hasBegun=false;
   }
   poison(code) { this.poisoned = true; this.faultCode ??= code; }
@@ -140,10 +142,16 @@ class WitnessCore {
     };
   }
   installMethod(target, name, observer) {
-    const descriptor = Object.getOwnPropertyDescriptor(target, name);
-    if (!descriptor || typeof descriptor.value !== 'function') throw Error('EXACT_DATA_METHOD_REQUIRED');
-    const original = descriptor.value; const wrapped = this.wrap(original, observer);
-    Object.defineProperty(target, name, {...descriptor, value:wrapped});
+    const installed = this.observerMethodInstaller ? this.observerMethodInstaller(target, name, orig => this.wrap(orig, observer)) : null;
+    let original, wrapped;
+    if (installed) {
+      ({original, wrapped} = installed);
+    } else {
+      const descriptor = Object.getOwnPropertyDescriptor(target, name);
+      if (!descriptor || typeof descriptor.value !== 'function') throw Error('EXACT_DATA_METHOD_REQUIRED');
+      original = descriptor.value; wrapped = this.wrap(original, observer);
+      Object.defineProperty(target, name, {...descriptor, value:wrapped});
+    }
     this.hooks.push({target, name, wrapped, operation:observer.operation,
       originalSha256:hash(apply(functionText, original, [])), kind:'method'});
     this.registerHook(target,this.hooks.at(-1),observer.registrationSite);

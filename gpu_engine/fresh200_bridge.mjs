@@ -9,7 +9,7 @@ const root=process.argv[at+1],dir=path.dirname(process.argv[1]);
 const control=path.join(dir,'chance.json'),audit=path.join(dir,'chance-audit.jsonl'),initial=path.join(dir,'initializing.json');
 const {Battle}=require(path.join(root,'dist/sim/battle.js'));
 const {PRNG}=require(path.join(root,'dist/sim/prng.js'));
-require('./chance_hooks.cjs').install(Battle,PRNG,
+const chanceHooks=require('./chance_hooks.cjs').install(Battle,PRNG,
   ()=>fs.existsSync(control)?JSON.parse(fs.readFileSync(control,'utf8')):null,
   row=>fs.appendFileSync(audit,JSON.stringify(row)+'\n'),
   ()=>fs.existsSync(initial)?JSON.parse(fs.readFileSync(initial,'utf8')):null,
@@ -77,7 +77,7 @@ if(fs.existsSync(witnessControl)){
     Pokemon:require(path.join(root,'dist/sim/pokemon.js')).Pokemon,Side:require(path.join(root,'dist/sim/side.js')).Side,
     BattleActions:require(path.join(root,'dist/sim/battle-actions.js')).BattleActions,BattleQueue:require(path.join(root,'dist/sim/battle-queue.js')).BattleQueue,
     Field:require(path.join(root,'dist/sim/field.js')).Field},{transport}):null;
-  setNativeWitness(require('./fresh200_witness_bridge.cjs').createObserver({Battle,sourceRegistryHash,nativeFactory,transport,registrationEvidence,
+  setNativeWitness(require('./fresh200_witness_bridge.cjs').createObserver({Battle,sourceRegistryHash,nativeFactory,transport,registrationEvidence,observerMethodInstaller:chanceHooks.installObservedMethod,
     loadControl:()=>JSON.parse(fs.readFileSync(witnessControl,'utf8')),
     appendAudit:bytes=>fs.appendFileSync(path.join(dir,'witness-audit.jsonl'),bytes),
     appendReceipt:bytes=>fs.appendFileSync(path.join(dir,'witness-receipts.jsonl'),bytes),
