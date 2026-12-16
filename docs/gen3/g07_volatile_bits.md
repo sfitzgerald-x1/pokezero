@@ -1,0 +1,197 @@
+# G7: marker volatiles, the volatile-bit allocation, and G8 counters
+
+Design note for batches M09a, M09b, M09c, M09d, M11d (Fury Cutter), F-CRIT (Focus Energy), I3 (Lansat), M03 (Defense Curl), M08 (Torment, Imprison, Grudge) and M15 (Snatch, Magic Coat). **Section 1 is the one allocation table.** Every later batch uses it unchanged. A batch that needs a bit or a counter that is not in it must amend this note in its own review first. It must not take a spare bit silently.
+
+Conventions:
+- `file:line` paths starting `data/` or `sim/` are in the pinned Showdown export. Paths starting `gpu_engine/` are in this repository.
+- **READ** means I opened the cited lines. **INFERRED** means I deduced it from the cited lines and did not check it any other way.
+- Gen 3 resolves a mod entry through gen3, then gen4, gen5, gen6, gen7, gen8, then base `data/`. The nearest entry wins field by field when it says `inherit: true` (INFERRED from the `inherit: true` / `// no inherit` pattern in `data/mods/gen3/moves.ts` and `data/mods/gen4/moves.ts`; the census tool resolves it the same way, `input/ITEMS-SHARED-ID.md` section 2).
+
+---
+
+## 1. Allocation table (binding)
+
+### 1.1 `BattleState.volatile` bits (uint32, `[B,2,6]`, `gpu_engine/state.py:63`)
+
+Bits 0 to 8 are taken today (READ `gpu_engine/state.py:15-29`, `gpu_engine/absorption.py:13`). **Bit 31 is reserved and never allocated.** `engine_leech_seed_callbacks.py:178` requires `volatile < 2**31` (READ). `engine_outcome_diagnostics.py:217` stores the mask as int32 (READ).
+
+| Bit | Value | Constant | Owner (batch) | Simulator volatile | Baton Pass copies it? | Cleared at switch-out / faint | Other clears |
+|---|---|---|---|---|---|---|---|
+| 0 | 1 | `FLINCH` | existing | flinch | no | yes | ordinary turn end (`transition.py:3213-3214`, READ) |
+| 1 | 2 | `FLASH_FIRE` | existing (`absorption.py:13`) | flashfire | no (`baton.py:42`, READ) | yes | - |
+| 2 | 4 | `LEECH_SEED` | existing | leechseed | yes (`baton.py:42`) | yes | Rapid Spin |
+| 3 | 8 | `ROOTED` | existing; **M09b** wires Ingrain | ingrain | **yes in Showdown** (no `noCopy`, `data/moves.ts:9624-9640`, READ). Today `baton.py:42` does not copy it (READ). M09b's wire batch adds it to that mask. | yes | - |
+| 4 | 16 | `FOCUS_PUNCH` | existing | focuspunch | no | yes | turn end |
+| 5 | 32 | `FOCUS_LOST` | existing | (lostFocus) | no | yes | turn end |
+| 6 | 64 | `DESTINY_BOND` | existing | destinybond | no | yes | next move attempt |
+| 7 | 128 | `ATTRACT` | existing | attract | no | yes | - |
+| 8 | 256 | `TRUANT` | existing | truant | yes (`baton.py:42`) | yes | - |
+| 9 | 512 | `FOCUS_ENERGY` | **F-CRIT** (W18); I3 Lansat sets it | focusenergy | yes: no `noCopy` (`data/moves.ts:5987-6001`, READ) | yes | Gen 3 Haze does **not** clear it. The Gen 3 Haze override clears boosts only (READ `data/mods/gen3/moves.ts:339-347`). The Gen 4 removal (READ `data/mods/gen4/moves.ts:612-620`) is overridden. Transform does not copy it in Gen 3 (`gen >= 6` guard, READ `sim/pokemon.ts:1352-1363`). |
+| 10 | 1024 | `MINIMIZE` | **M09a** | minimize | no: `noCopy` (READ `data/moves.ts:11938`) | yes | - |
+| 11 | 2048 | `DEFENSE_CURL` | **M03** | defensecurl | no: `noCopy` (READ `data/moves.ts:3442`) | yes | - |
+| 12 | 4096 | `FORESIGHT` | **M09a** (Foresight and Odor Sleuth share it) | foresight | no: `noCopy` (READ `data/moves.ts:6113`; Odor Sleuth sets `'foresight'`, READ `:13010`) | yes | - |
+| 13 | 8192 | `LOCK_ON` | **M09a** (Lock-On, Mind Reader) | lockon | **yes**: Gen 4 sets `noCopy: false` (READ `data/mods/gen4/moves.ts:763-768`) | yes | duration 2 through `lock_on_counter` (1.2) |
+| 14 | 16384 | `CHARGE` | **M09c** | charge | yes: no `noCopy` (INFERRED from `data/moves.ts:2277-2312`) | yes | after any move other than Charge (READ `data/mods/gen8/moves.ts:59-73`, inherited) |
+| 15 | 32768 | `MUD_SPORT` | **M09c** | mudsport (a volatile in Gen 3) | yes: Gen 4 condition `noCopy: false` (READ `data/mods/gen4/moves.ts:966-979`) | yes | - |
+| 16 | 65536 | `WATER_SPORT` | **M09c** | watersport (a volatile in Gen 3) | yes (READ `data/mods/gen4/moves.ts:1495-1508`) | yes | - |
+| 17 | 131072 | `RAGE` | **M09c** | rage | yes: no `noCopy` (INFERRED from `data/moves.ts:14569-14583`) | yes | the holder's next BeforeMove (READ `:14578-14582`) |
+| 18 | 262144 | `NIGHTMARE` | **M09b** | nightmare | no: `noCopy` (READ `data/moves.ts:12718`) | yes | sleep cure (READ grep `sim/pokemon.ts:1700,1780`); a new sleep start (READ `data/mods/gen3/conditions.ts:16-18`) |
+| 19 | 524288 | `CURSED` | **M09b** | curse | yes: no `noCopy` (INFERRED from `data/moves.ts:3298-3306`) | yes | - |
+| 20 | 1048576 | `TORMENT` | **M08** | torment | no: `noCopy` (READ `data/moves.ts:19719`) | yes | - |
+| 21 | 2097152 | `IMPRISON` | **M08** | imprison | no: `noCopy` (READ `data/moves.ts:9505`) | yes | - |
+| 22 | 4194304 | `GRUDGE` | **M08** | grudge | yes: no `noCopy` (INFERRED from `data/moves.ts:7900-7923`) | yes | the holder's next BeforeMove (READ `:7918-7922`) |
+| 23 | 8388608 | `SNATCH` | **M15** | snatch (duration 1) | turn-local | yes | turn end; consumed on steal |
+| 24 | 16777216 | `MAGIC_COAT` | **M15** | magiccoat (duration 1) | turn-local | yes | turn end; consumed on bounce |
+| 25-30 | - | spare | unallocated | - | - | - | - |
+| 31 | - | reserved | never | - | - | - | see above |
+
+Rules every batch follows:
+1. **Departure zeroes the whole mask** (READ the comment at `gpu_engine/entry.py:86-87`). A Baton-passable bit survives only if the wire batch adds it to the copy mask at `gpu_engine/baton.py:42`. That mask is `LEECH_SEED | TRUANT` today (READ). Every "yes" row in the Baton column must be added there by the owning wire batch, and only those rows.
+2. **Faint clears.** `transition.py` clears selected bits on faint (READ `:3135-3136`, `:3147-3148`). Each owning wire batch adds its bits to a faint clear there, because `clearVolatile` empties every volatile (READ `sim/pokemon.ts:1549-1558`). The comparator compares no volatiles of fainted mons (READ `move_proof_contract.py:1027`), so the clear exists for later state and not for proof.
+3. **Turn-local bits (23, 24)** are cleared at the end of each ordinary turn, next to `FLINCH` at `transition.py:3213-3214` (READ). In the comparator they go into `TURN_LOCAL` (READ `move_proof_contract.py:1038-1046`), not into `MAPPED_VOLATILES`.
+4. **Helping Hand and Follow Me get no bit.** This is an owner decision: unique ids, no doubles-only engine state (TASK.md). M16 lists them in `TURN_LOCAL` only.
+5. A bit constant is defined once, in the owning module or in `state.py` next to the existing ones. The wire batch decides which. If it goes in the module, `state.py` must not redefine it.
+6. The comparator name for each bit (`MAPPED_VOLATILES`, READ `move_proof_contract.py:1035-1037`) is the simulator volatile name in column 5.
+
+### 1.2 Per-mon counters and payload leaves (`[B,2,6]` int32 unless noted)
+
+Append each leaf at the end of `BattleState` with a default in `empty_state`. That is the repository rule: new fields are appended with defaults (READ `gpu_engine/state.py:92-116` for recent appends; GEN3-PLAN section 3.1). All are zero, or -1 where noted, at `empty_state` and `state_from_pool`.
+
+| Leaf | Shape / dtype | Default | Owner | Meaning (simulator field) | Switch-out | Faint | Baton |
+|---|---|---|---|---|---|---|---|
+| `lock_on_counter` | [B,2,6] int32 | 0 | M09a | lockon `duration` (2 at set, -1 per residual; at 0 the bit clears) (READ `data/moves.ts:10419`) | 0 | 0 | copied with bit 13 |
+| `lock_on_target` | [B,2,6] int32 | -1 | M09a | lockon `effectState.source` as an opposing party index (READ `:10413-10426`) | -1 | -1 | copied, with no remap (same rule as `partial_trap_source`, READ `baton.py:49-51`) |
+| `stockpile_layers` | [B,2,6] int32 | 0 | M09d | stockpile `layers` 0..3 (READ `data/mods/gen3/moves.ts:591-610`) | 0 | 0 | no (`noCopy`, `:595`) |
+| `fury_cutter_mult` | [B,2,6] int32 | 0 | M11d | furycutter `multiplier`; 0 means no volatile; else 1, 2, 4, 8 or 16 (READ `data/moves.ts:6328-6338`, `data/mods/gen4/moves.ts:540-551`) | 0 | 0 | INFERRED yes (no `noCopy`); M11d confirms |
+| `fury_cutter_turns` | [B,2,6] int32 | 0 | M11d | furycutter `duration` (2 at each restart, -1 per residual) | 0 | 0 | as above |
+| `taunt_counter` | [B,2,6] int32 | 0 | M08 (G6) | taunt `duration` (Gen 3: fixed 2) | 0 | 0 | INFERRED yes: the taunt condition has no `noCopy` (`data/moves.ts:18991-19018`, READ). M08 confirms against `copyVolatileFrom` (open question 1) |
+| `disable_counter` | [B,2,6] int32 | 0 | M08 (G6) | disable `duration`; the slot mask stays in the existing `disabled` leaf | 0 | 0 | no (`noCopy`) |
+| `locked_move` | [B,2,6] int32 | 0 | M03 (G2) | move id under one of lockedmove, rollout, iceball, uproar or bide. The kind is a static table on the move id. At most one is active (G2) | 0 | 0 | see G2 |
+| `locked_counter` | [B,2,6] int32 | 0 | M03 (G2) | that volatile's `duration` | 0 | 0 | see G2 |
+| `locked_aux` | [B,2,6] int32 | 0 | M03 (G2) | `trueDuration` (Thrash family) or `hitCount` (Rollout family); 0 for Uproar and Bide | 0 | 0 | see G2 |
+| `bide_damage` | [B,2,6] int32 | 0 | M03 (G2) | bide `totalDamage` | 0 | 0 | see G2 |
+| `bide_source` | [B,2,6] int32 | -1 | M03 (G2) | bide `lastDamageSource` as an opposing party index | -1 | -1 | see G2 |
+| `mimic_slot` | [B,2,6] int32 | -1 | M13 (G10) | Mimic's overwritten slot index | -1 | -1 | no |
+| `mimic_pp` | [B,2,6] int32 | 0 | M13 (G10) | Mimic's own PP, saved for the revert | 0 | 0 | no |
+| `last_attacked_move` | [B,2,6] int32 | 0 | M12 (G10) | move id of `getLastAttackedBy()` (READ `sim/pokemon.ts:951-954`) | 0 | 0 | no |
+| `last_attacker` | [B,2,6] int32 | -1 | M12 (G10) | that entry's `source` as an opposing party index | -1 | -1 | no |
+
+Side-level and slot-level leaves (G4, G5) are listed in their own notes. They are not volatiles.
+
+"Switch-out 0" means the wire batch writes the reset in `entry.depart` (`gpu_engine/entry.py:66`, READ) for the departing active. "Faint 0" means the faint block at `transition.py:3135-3148` (READ). For the Baton column, the wire batch extends `baton.copy_to_recipient`'s field loop (READ `gpu_engine/baton.py:37-48`) or its appended-leaf block (READ `:49-53`).
+
+---
+
+## 2. Simulator behaviour per member
+
+### M09a: accuracy and identification
+- **Lock-On** (`data/moves.ts:10401-10432`; Gen 3 accuracy 100, `data/mods/gen3/moves.ts:387-390`; Gen 4 `noCopy: false`, `data/mods/gen4/moves.ts:763-768`) (READ):
+  - It fails if the user already has lockon (`:10410-10412`).
+  - On hit, the user gets lockon with source = the target (`:10413-10416`). Duration is 2 (`:10419`).
+  - While it lasts, the user's moves against that target ignore Invulnerability (`onSourceInvulnerability` returns 0, `:10420-10423`) and Accuracy (returns true, `:10424-10426`).
+  - Gen 3 `tryMoveHit` applies both events (READ `data/mods/gen3/scripts.ts:322-327`, `:384`). For OHKO moves, `alwaysHit` is not set by Lock-On. The Accuracy event still runs after the OHKO level check (`:368-385`). So the OHKO level-fail branch still applies (INFERRED from `:371-376` running before `:384`).
+- **Mind Reader** (`data/moves.ts:11905-11926`; Gen 3 accuracy 100, `data/mods/gen3/moves.ts:399-402`) (READ): identical to Lock-On (adds `'lockon'`).
+- **Foresight** (`data/moves.ts:6098-6130`; Gen 3 accuracy 100, `data/mods/gen3/moves.ts:321-324`; Gen 4 flags, `data/mods/gen4/moves.ts:536-539`) (READ):
+  - It sets volatile foresight on the target.
+  - The target loses its Ghost immunity to Normal and Fighting (`onNegateImmunity`, `:6117-6119`).
+  - A positive evasion stage counts as 0 (`onModifyBoost`, `:6120-6124`).
+  - `onTryHit` fails against miracleeye (`:6109-6111`), which does not exist in Gen 3.
+- **Odor Sleuth** (`data/moves.ts:13000-13018`; Gen 3 accuracy 100, `data/mods/gen3/moves.ts:462-465`) (READ): sets `'foresight'`, the same as Foresight.
+- **Minimize** (`data/moves.ts:11927-11954`; Gen 4 evasion +1, `data/mods/gen4/moves.ts:906-911`) (READ):
+  - Evasion +1 and volatile minimize.
+  - The volatile doubles damage from `flags.minimize` moves (`onSourceModifyDamage` ×2, `:11940-11944`).
+  - The volatile makes those moves always hit (`onAccuracy` returns true, `:11945-11950`).
+  - Gen 3 `minimize` flag holders are Astonish, Extrasensory and Needle Arm (READ `data/mods/gen3/moves.ts:27-30,261-264,454-457`), and Stomp (per GEN3-PLAN R1 note; I did not open Stomp's flags).
+  - In Gen 3 the ×2 is a `ModifyDamage` (final) modifier (READ `data/mods/gen3/scripts.ts:127`). `onSourceModifyDamage` runs in that event (INFERRED from the event name).
+
+### M09b: residual volatiles
+- **Ingrain** (`data/moves.ts:9614-9645`; Gen 4 residual 10/1, `data/mods/gen4/moves.ts:699-706`) (READ):
+  - It heals `baseMaxhp/16` at residual order 10, subOrder 1.
+  - It traps the holder (`tryTrap`), and drag-out returns null (`:9632-9639`).
+  - The bit `ROOTED` already gates switching (READ `gpu_engine/state.py:244-252`).
+- **Nightmare** (`data/moves.ts:12706-12734`; Gen 3 accuracy true, `data/mods/gen3/moves.ts:458-461`; Gen 4 residual 10/7, `data/mods/gen4/moves.ts:987-994`) (READ):
+  - It fails unless the target is asleep (`onStart`, `:12719-12722`).
+  - It deals `baseMaxhp/4` at residual 10/7.
+- **Curse, Ghost form** (`data/moves.ts:3269-3311`; Gen 4, `data/mods/gen4/moves.ts:268-288`) (READ):
+  - Gen 4 `onModifyMove`: a non-Ghost user gets `self` boosts atk+1, def+1, spe-1 and target self. A Ghost user against a Substitute loses the volatile and onHit.
+  - Base `onTryHit` fails if the target already has curse (`:3291-3293`).
+  - onHit: the user takes `directDamage(maxhp/2)` (`:3295-3297`).
+  - Residual: `baseMaxhp/4` at 10/8 (Gen 4 `:283-286`).
+  - Type is `???` (Gen 4 `:287`).
+  - The engine placeholder is at `transition.py:1933` (GEN3-PLAN section 1 row 28; I did not open that line).
+- **Memento** (`data/moves.ts:11630-11648`; Gen 3 accuracy true, `data/mods/gen3/moves.ts:395-398`) (READ):
+  - Target atk −2 and spa −2. `selfdestruct: "ifHit"`.
+  - No volatile. It needs no bit (it is in M09b only for scheduling).
+
+### M09c: power markers
+- **Charge** (`data/moves.ts:2267-2316`; Gen 3 removes the SpD boost, `data/mods/gen3/moves.ts:116-119`; removal rule, `data/mods/gen8/moves.ts:59-73`) (READ):
+  - Electric `BasePower` ×2 (`onBasePowerPriority: 9`, `:2292-2298`).
+  - It is removed after (AfterMove) or on abort (MoveAborted) of any move whose id is not `charge`.
+- **Mud Sport** (base `pseudoWeather`, `data/moves.ts:12465-12498`, is replaced in Gen 5 by `volatileStatus: 'mudsport'`, READ `data/mods/gen5/moves.ts:579-596`. The Gen 4 condition then overrides with `noCopy: false`, `onAnyBasePowerPriority: 3` and `chainModify(0.5)` for Electric, READ `data/mods/gen4/moves.ts:966-979`):
+  - It is a volatile on the user that halves every Electric move's base power, from either side, while the user is active (INFERRED from `onAnyBasePower`).
+  - It has no duration.
+- **Water Sport**: the same pattern, for Fire (READ `data/mods/gen5/moves.ts:967-984`, `data/mods/gen4/moves.ts:1495-1508`).
+- **Rage** (`data/moves.ts:14556-14587`) (READ):
+  - `self.volatileStatus: 'rage'`.
+  - When the holder is hit by a non-Status move from another mon, Atk +1 (`onHit`, `:14573-14577`).
+  - It is removed at the holder's next BeforeMove (priority 100).
+
+### M09d (G8): Stockpile family
+- **Stockpile** (`data/mods/gen3/moves.ts:591-610`) (READ): layers 1 to 3. `onRestart` fails at 3. No stat boosts in Gen 3: the boosts are added in Gen 6 (READ `data/mods/gen6/moves.ts:117-139`), and Gen 3 overrides the whole condition.
+- **Spit Up** (`data/moves.ts:17669-17691`) (READ):
+  - BP = layers × 100. It fails without stockpile (`onTry`).
+  - It removes stockpile `onAfterMove`.
+- **Swallow** (`data/mods/gen4/moves.ts:1353-1358` onTry; `data/mods/gen7/moves.ts:941-951` onHit) (READ):
+  - It heals `modify(maxhp, [0.25, 0.5, 1][layers-1])`, then removes stockpile.
+  - Gen 4 `onTry` fails without stockpile.
+
+### M11d (G8): Fury Cutter
+- Sources (READ): base `data/moves.ts:6311-6343`; Gen 4 BP 10 and multiplier cap 16, `data/mods/gen4/moves.ts:540-551`; Gen 3 `onHit: addVolatile`, `data/mods/gen3/moves.ts:325-330`.
+- `basePowerCallback` adds the volatile if it is absent or `move.hit === 1`. For a single-hit move `move.hit` is 0 (READ `sim/dex.ts:320`), so the callback adds it only when it is absent.
+- BP = clamp(10 × multiplier, 1, 160).
+- Gen 3 onHit restarts it: multiplier doubles up to 16 (Gen 4 `onRestart`) and duration resets to 2.
+- Trace (INFERRED from those lines): consecutive hits give 10, 20, 40, 80, 160. A miss skips onHit. The volatile then expires at the second residual after the last hit.
+
+### F-CRIT / I3: Focus Energy
+- Focus Energy (`data/moves.ts:5977-6006`) (READ): `onModifyCritRatio` +2. Crit representation: `g14_crit_ratio.md`.
+- Lansat (`data/items.ts:3267-3286`; Gen 3 residual eat at 1/4, `data/mods/gen3/items.ts:153-163`) (READ): onEat adds focusenergy.
+
+### M03: Defense Curl
+- (READ `data/moves.ts:3428-3449`): Def +1 and volatile defensecurl (`noCopy`; restart returns null).
+- Rollout's `basePowerCallback` doubles BP while the volatile is set (READ `data/moves.ts:15385-15387`). See G2.
+
+### M08 / M15 bits
+Torment, Imprison and Grudge: `g06_move_restriction.md`. Snatch and Magic Coat: `g10_callers_copy.md`.
+
+---
+
+## 3. Engine files each later batch touches, in order
+
+1. **Module batch** (M09a-mod, M09b-mod, M09c-mod, M09d-mod, M11d-mod): a new file only (`markers.py`, `residual_volatiles.py`, `power_markers.py`, `stockpile.py`, `special_damage.py`). It defines its bit constants with the values in 1.1, its table builder from vocabulary names, and pure functions with unit tests.
+2. **Wire batch**, in its wave:
+   1. `gpu_engine/state.py`: append the leaves in 1.2 with defaults.
+   2. `gpu_engine/transition.py`, in this order:
+      - table assembly (`:89-123`);
+      - move dispatch (the set site);
+      - accuracy (`mechanics.accuracy_hit`, `gpu_engine/mechanics.py:132`) for Lock-On, Minimize and Foresight;
+      - immunity for Foresight;
+      - damage: power markers go into BasePower, Minimize into the final ModifyDamage stage. `mechanics.gen3_damage` has no final-stage multiplier parameter today (READ `gpu_engine/mechanics.py:39-90`, `:87`). The wire batch must add one, appended with default 1/1;
+      - residual (Ingrain 10/1, Nightmare 10/7, Curse 10/8 through `gpu_engine/residual_order.py`, READ `:30-40`);
+      - faint clears (`:3135-3148`);
+      - turn-end clears (`:3213-3214`).
+   3. `gpu_engine/entry.py` `depart`: the counter resets.
+   4. `gpu_engine/baton.py:37-53`: the copy mask and copied leaves.
+   5. `gpu_engine/move_proof_contract.py:1025-1048` and `move_proof._compare_full`: move the volatile from `NOT_COMPARED` to `MAPPED_VOLATILES` and map it.
+   6. The three module lists (`chance_consumers.py:62`, `phase_d_chance.py:82`, `conditional_law.py:20`, READ).
+   7. Ported fragment.
+   8. The runner refreshes pins.
+
+---
+
+## 4. Open questions (G7/G8)
+
+1. Do Charge, Rage, Curse, Grudge, Taunt and Fury Cutter really pass by Baton Pass? I inferred "yes" only from the missing `noCopy`. I did not read `copyVolatileFrom` in `sim/pokemon.ts`. Each owning batch must read it before adding the bit to `baton.py:42`.
+2. Lock-On against a semi-invulnerable target: `onSourceInvulnerability` returns 0. I did not check whether 0 counts as falsy against `hitResult === false` at `data/mods/gen3/scripts.ts:322-323`. If it does, Lock-On lets a move hit Fly/Dig users (INFERRED). G3 and M09a must agree.
+3. Mud Sport and Water Sport in Gen 3 are volatiles that end when the user leaves (INFERRED from the volatile form). I did not confirm that `onAnyBasePower` on a volatile fires for the opponent's moves while the holder is active.
+4. Where Stomp's `minimize` flag comes from: I did not open its Gen 3 entry.
+5. Whether Snatch and Magic Coat should be bits or turn-local leaves depends on M15's dispatch design (G10). Bits 23 and 24 are reserved for them either way.
