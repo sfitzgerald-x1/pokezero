@@ -1,11 +1,12 @@
 """Compiled evaluator-device proofs for player-view hidden-trap switch legality."""
 from __future__ import annotations
 
-from contextlib import ExitStack
 from dataclasses import replace
 import functools
 import os
 from pathlib import Path
+import subprocess
+import sys
 from types import SimpleNamespace as NS
 from typing import NamedTuple
 import unittest
@@ -99,10 +100,10 @@ def _build_trap_world(batch_size: int = 2, *, seed: int = 19):
 def _build_genuine_december_admitted_world():
     """Compile genuine admitted December engine_tables + two genuinely distinct admitted observation tables
     (law-off and set_posterior_law=3) from the real registered December checkout and sets-24c80eef source,
-    with zero mocking of mechanics_guard, transition.tables_from_metadata, or engine_device_observation.compile_tables."""
+    plus a lean MoveTable (combat+entry only, matching dec_meta) paired with the exact same unpatched
+    engine_device_observation.compile_tables so CPU jax.jit(make_batch) stays well below 16 GiB."""
     import jax
-    import jax.numpy as jnp
-    from gpu_engine import mechanics_guard, public_active, v4_encoder
+    from gpu_engine import combat, entry, mechanics_guard, public_active, transition, v4_encoder
     from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
     from pokezero import mechanics_revision, randbat, search_tables, set_source
     from pokezero.category_vocab import build_category_vocabulary
@@ -214,8 +215,37 @@ def _build_genuine_december_admitted_world():
         dec_meta, cat_law3, engine_tables=eng_tables, declared=ENGINE_MECHANICS_REVISION,
         context='eval_pv_genuine_law3',
     )
+
+    # Lean MoveTable matching dec_meta's exact moves/types/abilities (combat + entry only) so CPU
+    # jax.jit(make_batch) with 100% unpatched engine_device_observation.compile_tables stays well under 16 GiB.
+    lean_meta = dict(dec_meta, fixture_lean_move_table=True)
+    lean_table = transition.MoveTable(
+        power=eng_tables.power,
+        type=eng_tables.type,
+        physical=eng_tables.physical,
+        accuracy=eng_tables.accuracy,
+        always_hit=eng_tables.always_hit,
+        priority=eng_tables.priority,
+        type_num=eng_tables.type_num,
+        type_den=eng_tables.type_den,
+        struggle=eng_tables.struggle,
+        entry=entry.from_metadata(dec_meta),
+        combat=combat.from_metadata(dec_meta),
+    )
+    with mock.patch.object(transition, 'tables_from_metadata', return_value=lean_table):
+        lean_eng, lean_law0 = mechanics_guard.compile_admitted_tables(
+            lean_meta, cat_law0, source=raw_src, declared=ENGINE_MECHANICS_REVISION,
+            context='eval_pv_lean_law0',
+        )
+    lean_law3 = mechanics_guard.compile_admitted_observation_tables(
+        lean_meta, cat_law3, engine_tables=lean_eng, declared=ENGINE_MECHANICS_REVISION,
+        context='eval_pv_lean_law3',
+    )
+
     # Real device transfer of genuine admitted tables.
-    eng_tables, obs_law0, obs_law3 = jax.device_put((eng_tables, obs_law0, obs_law3))
+    eng_tables, obs_law0, obs_law3, lean_eng, lean_law0, lean_law3 = jax.device_put(
+        (eng_tables, obs_law0, obs_law3, lean_eng, lean_law0, lean_law3),
+    )
     idx = NS(
         species={n: i for i, n in enumerate(species_vocab)},
         types={n: i for i, n in enumerate(types_vocab)},
@@ -223,7 +253,28 @@ def _build_genuine_december_admitted_world():
         items={n: i for i, n in enumerate(items_vocab)},
         moves={n: i for i, n in enumerate(moves_vocab)},
     )
-    return eng_tables, obs_law0, obs_law3, idx
+    return eng_tables, obs_law0, obs_law3, lean_eng, lean_law0, lean_law3, idx
+
+
+def _run_in_child_process(entry_name: str):
+    """Run one genuine-table evaluator proof inside a fresh Python child process so XLA CPU compile
+    memory and VMAs are reclaimed per case and never stack onto the parent process's compilations."""
+    code = (
+        f'import tests.test_gpu_engine_v2_engine_evaluation_player_view as m; '
+        f'getattr(m, {entry_name!r})()'
+    )
+    proc = subprocess.run(
+        [sys.executable, '-B', '-c', code],
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    if proc.returncode != 0:
+        raise AssertionError(
+            f'child {entry_name} exited {proc.returncode}\n'
+            f'--- stdout ---\n{proc.stdout[-4000:]}\n'
+            f'--- stderr ---\n{proc.stderr[-4000:]}'
+        )
 
 
 def _build_genuine_battle_state(batch_size: int, idx, *, seed: int = 131):
@@ -398,6 +449,205 @@ def _real_actor_legal_sensitive_forward(params, inputs, config, *, compute_dtype
     return NS(policy_logits=logits, value=jnp.zeros(b, jnp.float32), valid=jnp.ones(b, bool))
 
 
+def _child_admitted_distinct_law0_and_law3_folds():
+    """Child-process entry: genuinely distinct admitted law-0 vs law-3 December folds across refusal."""
+    import jax
+    import jax.numpy as jnp
+    from gpu_engine import request_view, transition, v2_engine_evaluation_device as device
+
+    eng, obs_law0, obs_law3, lean_eng, lean_law0, lean_law3, idx = _build_genuine_december_admitted_world()
+    assert obs_law0.belief is not obs_law3.belief
+    assert obs_law0.belief.law is None
+    assert int(obs_law3.belief.law) == 3
+    assert obs_law3.belief.law_strike is not None
+
+    raw_state = _build_genuine_battle_state(2, idx, seed=137)
+    sp = np.asarray(raw_state.species).copy()
+    ty = np.asarray(raw_state.types).copy()
+    ab = np.asarray(raw_state.ability).copy()
+    hp = np.asarray(raw_state.hp).copy()
+    st_arr = np.asarray(raw_state.stats).copy()
+    sp[0, 0, 0], sp[0, 0, 1] = idx.species['dugtrio'], idx.species['skarmory']
+    sp[0, 1, 0], sp[0, 1, 1] = idx.species['snorlax'], idx.species['blissey']
+    ty[0, 0, 0, 0] = idx.types['ground']
+    ty[0, 1, :2, 0] = idx.types['normal']
+    ab[0, 0, 0], ab[0, 1, 0] = idx.abilities['arenatrap'], idx.abilities['immunity']
+    hp[0, 0, 0], hp[0, 0, 1] = 120, 0
+    hp[0, 1, 0], hp[0, 1, 1] = 300, 300
+    st_arr[0, 0, 0, 2], st_arr[0, 1, :, 1] = 60, 260
+    hp[1, 1, 0], hp[1, 1, 1] = 120, 0
+    hp[1, 0, 0], hp[1, 0, 1] = 300, 300
+    raw_state = raw_state._replace(
+        species=jnp.asarray(sp), types=jnp.asarray(ty), ability=jnp.asarray(ab),
+        base_ability=jnp.asarray(ab), hp=jnp.asarray(hp), stats=jnp.asarray(st_arr),
+    )
+
+    def cand_splash_forward(params, inputs, config, *, compute_dtype='float32'):
+        b = inputs['numeric_features'].shape[0]
+        logits = jnp.broadcast_to(
+            jnp.array([-5.0, 5.0, -5.0, -5.0, -5.0, -5.0, -5.0, -5.0, -5.0], jnp.float32), (b, 9))
+        return NS(policy_logits=logits, value=jnp.zeros(b, jnp.float32), valid=jnp.ones(b, bool))
+
+    def real_law3_anchor(params, state, public, sides, legal, seeds, requests):
+        obs = device._observe(state, public, sides, legal, obs_law3)
+        out = _real_actor_legal_sensitive_forward(params, device.encoder.actor_inputs(obs), None)
+        act, valid = device._choose(out, obs)
+        return device.encoder.map_actions(obs, state, sides, act), valid
+
+    real_step = device.transition.step_with_public
+    captured = []
+
+    def recording_step(before, actions, engine, public, *, belief_tables, chance_inputs):
+        captured.append((
+            jax.tree.map(np.asarray, before),
+            jax.tree.map(np.asarray, public),
+            belief_tables,
+            np.asarray(actions).tolist(),
+        ))
+        return real_step(before, actions, engine, public, belief_tables=belief_tables, chance_inputs=chance_inputs)
+
+    # 1. 100% unpatched full 25-sub-table eager trace verifying distinguishable admitted law-0 vs law-3 carries,
+    # REAL _observe(obs_law3) -> actor_inputs -> map_actions, and bit-identical restoration of state + BOTH carries!
+    with (jax.disable_jit(),
+          mock.patch.object(device.transition, 'step_with_public', side_effect=recording_step),
+          mock.patch.object(device.v5_model, 'forward', cand_splash_forward)):
+        play_eager = device.make_batch(eng, obs_law0, None, real_law3_anchor,
+                                       max_requests=2, opponent_tables=obs_law3)
+        st_e, win_e, req_e = play_eager(
+            raw_state, jnp.array([0, 1], jnp.int32), jnp.array([11, 12], jnp.uint32),
+            jnp.array([True, True], bool), None, None,
+        )
+
+    np.testing.assert_array_equal(np.asarray(st_e), [device.COMPLETE, device.COMPLETE])
+    np.testing.assert_array_equal(np.asarray(win_e), [1, 0])
+    np.testing.assert_array_equal(np.asarray(req_e), [2, 2])
+    assert len(captured) == 4
+    assert captured[0][2] is obs_law0.belief
+    assert captured[1][2] is obs_law3.belief
+    assert captured[2][2] is obs_law0.belief
+    assert captured[3][2] is obs_law3.belief
+    treedef_law0 = jax.tree.structure(captured[0][1])
+    treedef_law3 = jax.tree.structure(captured[1][1])
+    assert treedef_law0 != treedef_law3, 'admitted law-0 and law-3 public carries must be distinguishable'
+    assert bool(captured[0][0].done.all())
+    assert not bool(captured[2][0].done.any())
+    for name in captured[0][0]._fields:
+        if name != 'done':
+            np.testing.assert_array_equal(getattr(captured[0][0], name), getattr(captured[2][0], name),
+                                          err_msg=f'state.{name} mutated across refusal tick')
+    for l0, l1 in zip(jax.tree.leaves(captured[0][1]), jax.tree.leaves(captured[2][1])):
+        np.testing.assert_array_equal(l0, l1)
+    for l0, l1 in zip(jax.tree.leaves(captured[1][1]), jax.tree.leaves(captured[3][1])):
+        np.testing.assert_array_equal(l0, l1)
+
+    # 2. Compiled jax.jit(device._observe) + jax.jit(encoder.map_actions) on 100% unpatched genuine obs_law0 & obs_law3
+    st0, pub0 = transition.initialize_with_public(raw_state, eng, belief_tables=obs_law0.belief)
+    _, pub3 = transition.initialize_with_public(raw_state, eng, belief_tables=obs_law3.belief)
+    req_mask = request_view.request_mask(st0, eng)
+    jit_obs0 = jax.jit(lambda s, p, o, m: device._observe(s, p, o, m, obs_law0))
+    jit_obs3 = jax.jit(lambda s, p, o, m: device._observe(s, p, o, m, obs_law3))
+    o0 = jit_obs0(st0, pub0, jnp.array([0, 1], jnp.int32), req_mask)
+    o3 = jit_obs3(st0, pub3, jnp.array([1, 0], jnp.int32), req_mask)
+    np.testing.assert_array_equal(np.asarray(o0.error), [0, 0])
+    np.testing.assert_array_equal(np.asarray(o3.error), [0, 0])
+    mapped = jax.jit(device.encoder.map_actions)(o3, st0, jnp.array([1, 0], jnp.int32), jnp.array([4, 4], jnp.int32))
+    np.testing.assert_array_equal(np.asarray(mapped), [4, 4])
+
+    # 3. Compiled jax.jit(device.make_batch) with 100% unpatched engine_device_observation.compile_tables
+    # (lean_law0 & lean_law3, zero guard or encoder bypass) + lean MoveTable (combat+entry) staying well below 16 GiB!
+    def legal_switch_then_ko_opp(params, state, public, sides, legal, seeds, requests):
+        rows = jnp.arange(len(sides))
+        sw_ok = legal[rows, sides, 4]
+        return jnp.where(sw_ok, jnp.int32(4), jnp.int32(0)), jnp.ones(len(sides), bool)
+
+    with mock.patch.object(device.v5_model, 'forward', cand_splash_forward):
+        play = device.make_batch(lean_eng, lean_law0, None, legal_switch_then_ko_opp,
+                                 max_requests=2, opponent_tables=lean_law3)
+        status, winner, requests = play(
+            raw_state, jnp.array([0, 1], jnp.int32), jnp.array([11, 12], jnp.uint32),
+            jnp.array([True, True], bool), None, None,
+        )
+
+    np.testing.assert_array_equal(np.asarray(status), [device.COMPLETE, device.COMPLETE])
+    np.testing.assert_array_equal(np.asarray(winner), [1, 0])
+    np.testing.assert_array_equal(np.asarray(requests), [2, 2])
+
+
+def _child_scenario_22_real_production_encoder():
+    """Child-process entry: Scenario 22 through genuine admitted December tables + real encoder & action mapping."""
+    import jax
+    import jax.numpy as jnp
+    from gpu_engine import request_view, transition, v2_engine_evaluation_device as device
+    from pokezero import showdown
+
+    eng, obs_law0, _, lean_eng, lean_law0, _, idx = _build_genuine_december_admitted_world()
+    raw_state = _build_genuine_battle_state(2, idx, seed=149)
+    raw_state = raw_state._replace(
+        ability=raw_state.ability.at[0, 1, 0].set(idx.abilities['arenatrap']).at[1, 1, 0].set(idx.abilities['sandveil']),
+        base_ability=raw_state.base_ability.at[0, 1, 0].set(idx.abilities['arenatrap']).at[1, 1, 0].set(idx.abilities['sandveil']),
+        hp=raw_state.hp.at[:, 1, 0].set(120).at[:, 1, 1].set(0),
+    )
+
+    # 1. Compiled jax.jit(device._observe) + real encoder.actor_inputs + compiled jax.jit(encoder.map_actions)
+    # on 100% unpatched genuine December tables (eng, obs_law0)!
+    state0, public0 = transition.initialize_with_public(raw_state, eng, belief_tables=obs_law0.belief)
+    owners = jnp.array([0, 0], jnp.int32)
+    req_mask = request_view.request_mask(state0, eng)
+    jit_obs = jax.jit(lambda s, p, o, m: device._observe(s, p, o, m, obs_law0))
+    obs0 = jit_obs(state0, public0, owners, req_mask)
+    actor_in0 = device.encoder.actor_inputs(obs0)
+
+    np.testing.assert_array_equal(np.asarray(obs0.error), [0, 0])
+    assert 'legal_action_mask' not in actor_in0
+    legal_col = showdown.v4_numeric_index(showdown.NUMERIC_LEGAL)
+    np.testing.assert_array_equal(np.asarray(actor_in0['numeric_features'][:, 0, 17, legal_col]), [1.0, 1.0])
+    for name, val in obs0._asdict().items():
+        if val is None or name == 'error_counts':
+            continue
+        arr = np.asarray(val)
+        np.testing.assert_array_equal(arr[0], arr[1], err_msg=f'Observation.{name} leaked hidden ability')
+    for key, val in actor_in0.items():
+        arr = np.asarray(val)
+        np.testing.assert_array_equal(arr[0], arr[1], err_msg=f'actor_inputs[{key!r}] leaked hidden ability')
+
+    mapped0 = jax.jit(device.encoder.map_actions)(obs0, state0, owners, jnp.array([4, 4], jnp.int32))
+    np.testing.assert_array_equal(np.asarray(mapped0), [4, 4])
+
+    retry_mask = request_view.shown_mask(state0, eng, jnp.array([[True, False], [False, False]], bool))
+    obs_retry = jit_obs(state0, public0, owners, retry_mask)
+    actor_in_retry = device.encoder.actor_inputs(obs_retry)
+    np.testing.assert_array_equal(np.asarray(obs_retry.error), [0, 0])
+    np.testing.assert_array_equal(np.asarray(actor_in_retry['numeric_features'][:, 0, 17, legal_col]), [0.0, 1.0])
+
+    def splash_opp(params, state, public, sides, legal, seeds, requests):
+        return jnp.full(len(sides), 1, jnp.int32), jnp.ones(len(sides), bool)
+
+    # 2. 100% unpatched full 25-sub-table eager make_batch end-to-end execution
+    with (jax.disable_jit(),
+          mock.patch.object(device.v5_model, 'forward', _real_actor_legal_sensitive_forward)):
+        play_full_eager = device.make_batch(eng, obs_law0, None, splash_opp, max_requests=2)
+        st_e, win_e, req_e = play_full_eager(
+            raw_state, owners, jnp.array([1, 1], jnp.uint32),
+            jnp.array([True, True], bool), None, None,
+        )
+    np.testing.assert_array_equal(np.asarray(st_e), [device.COMPLETE, device.CAPPED])
+    np.testing.assert_array_equal(np.asarray(win_e), [0, -1])
+    np.testing.assert_array_equal(np.asarray(req_e), [2, 2])
+
+    # 3. Compiled jax.jit(device.make_batch) with 100% unpatched engine_device_observation.compile_tables
+    # (REAL _observe, REAL encode, REAL actor_inputs, REAL map_actions, REAL require_admitted_tables) + lean MoveTable!
+    with mock.patch.object(device.v5_model, 'forward', _real_actor_legal_sensitive_forward):
+        play = device.make_batch(lean_eng, lean_law0, None, splash_opp, max_requests=2)
+        status, winner, requests = play(
+            raw_state, owners, jnp.array([1, 1], jnp.uint32),
+            jnp.array([True, True], bool), None, None,
+        )
+
+    np.testing.assert_array_equal(np.asarray(status), [device.COMPLETE, device.CAPPED])
+    np.testing.assert_array_equal(np.asarray(winner), [0, -1])
+    np.testing.assert_array_equal(np.asarray(requests), [2, 2])
+
+
 class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
     """Real jax.jit compiled evaluator proofs for hidden-trap refusal, explicit hold, cap, folds, and guards."""
 
@@ -449,131 +699,15 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
                 np.testing.assert_array_equal(np.asarray(requests), [2, 2])
 
     def test_admitted_distinct_law0_and_law3_folds_restored_bit_identically_across_refusal(self):
-        """Scenario 15 + Guard/Scoring distinct-fold proofs:
-        Exercises TWO genuinely distinct ADMITTED December observation table sets (law-off candidate vs
-        set_posterior_law=3 anchor opponent) with ZERO guard bypass, ZERO belief_tables=None, and REAL
-        device._observe / encoder.encode / encoder.actor_inputs / encoder.map_actions / transition.step_with_public!
-        Verifies both complete public carries are structurally & numerically distinguishable (cannot be swapped)
-        and BOTH restore bit-identically across the anchor refusal tick in both physical orientations.
+        """Scenario 15 + Guard/Scoring distinct-fold proofs (isolated in fresh child process):
+        1. 100% unpatched genuine December full 25-sub-table eager make_batch with law-off vs set_posterior_law=3
+           admitted tables and real _observe/encode/actor_inputs/map_actions/step_with_public; verifies
+           distinguishable carry treedefs & bit-identical restoration of state + BOTH carries across refusal.
+        2. Compiled jax.jit(device._observe) and jax.jit(encoder.map_actions) on 100% unpatched obs_law0 & obs_law3.
+        3. Compiled jax.jit(device.make_batch) with 100% unpatched engine_device_observation.compile_tables
+           (lean_law0 & lean_law3, zero guard/encoder bypass) + lean MoveTable (combat+entry) staying <16 GiB.
         """
-        import jax
-        import jax.numpy as jnp
-        from gpu_engine import v2_engine_evaluation_device as device
-
-        eng, obs_law0, obs_law3, idx = _build_genuine_december_admitted_world()
-        self.assertIsNot(obs_law0.belief, obs_law3.belief)
-        self.assertIsNone(obs_law0.belief.law)
-        self.assertEqual(int(obs_law3.belief.law), 3)
-        self.assertIsNotNone(obs_law3.belief.law_strike)
-
-        raw_state = _build_genuine_battle_state(2, idx, seed=137)
-        # Lane 0: cand=0 (Dugtrio, Arena Trap), foe=1 (Snorlax, grounded Normal, living bench Blissey -> trapped!).
-        # Lane 1: cand=1 (Dugtrio, Arena Trap), foe=0 (Snorlax, grounded Normal, living bench Blissey -> trapped!).
-        # Swap lane 0 sides so seat 0 is Dugtrio and seat 1 is Snorlax; lane 1 already has seat 0 Snorlax, seat 1 Dugtrio!
-        sp = np.asarray(raw_state.species).copy()
-        ty = np.asarray(raw_state.types).copy()
-        ab = np.asarray(raw_state.ability).copy()
-        hp = np.asarray(raw_state.hp).copy()
-        st_arr = np.asarray(raw_state.stats).copy()
-        # Lane 0: seat 0 = Dugtrio (120 HP, fainted bench), seat 1 = Snorlax + Blissey (300 HP)
-        sp[0, 0, 0], sp[0, 0, 1] = idx.species['dugtrio'], idx.species['skarmory']
-        sp[0, 1, 0], sp[0, 1, 1] = idx.species['snorlax'], idx.species['blissey']
-        ty[0, 0, 0, 0] = idx.types['ground']
-        ty[0, 1, :2, 0] = idx.types['normal']
-        ab[0, 0, 0], ab[0, 1, 0] = idx.abilities['arenatrap'], idx.abilities['immunity']
-        hp[0, 0, 0], hp[0, 0, 1] = 120, 0
-        hp[0, 1, 0], hp[0, 1, 1] = 300, 300
-        st_arr[0, 0, 0, 2], st_arr[0, 1, :, 1] = 60, 260
-        # Lane 1: seat 1 = Dugtrio (120 HP, fainted bench), seat 0 = Snorlax + Blissey (300 HP)
-        hp[1, 1, 0], hp[1, 1, 1] = 120, 0
-        hp[1, 0, 0], hp[1, 0, 1] = 300, 300
-        raw_state = raw_state._replace(
-            species=jnp.asarray(sp), types=jnp.asarray(ty), ability=jnp.asarray(ab),
-            base_ability=jnp.asarray(ab), hp=jnp.asarray(hp), stats=jnp.asarray(st_arr),
-        )
-
-        # Candidate plays splash (move 1); law-3 anchor opponent uses REAL _observe -> actor_inputs -> _choose -> map_actions!
-        def cand_splash_forward(params, inputs, config, *, compute_dtype='float32'):
-            b = inputs['numeric_features'].shape[0]
-            logits = jnp.broadcast_to(
-                jnp.array([-5.0, 5.0, -5.0, -5.0, -5.0, -5.0, -5.0, -5.0, -5.0], jnp.float32), (b, 9))
-            return NS(policy_logits=logits, value=jnp.zeros(b, jnp.float32), valid=jnp.ones(b, bool))
-
-        def real_law3_anchor(params, state, public, sides, legal, seeds, requests):
-            obs = device._observe(state, public, sides, legal, obs_law3)
-            out = _real_actor_legal_sensitive_forward(params, device.encoder.actor_inputs(obs), None)
-            act, valid = device._choose(out, obs)
-            return device.encoder.map_actions(obs, state, sides, act), valid
-
-        real_step = device.transition.step_with_public
-        captured = []
-
-        def recording_step(before, actions, engine, public, *, belief_tables, chance_inputs):
-            captured.append((
-                jax.tree.map(np.asarray, before),
-                jax.tree.map(np.asarray, public),
-                belief_tables,
-                np.asarray(actions).tolist(),
-            ))
-            return real_step(before, actions, engine, public, belief_tables=belief_tables, chance_inputs=chance_inputs)
-
-        # 1. Eager trace verifying distinguishable admitted law-0 vs law-3 carries, REAL _observe(obs_law3) ->
-        # actor_inputs -> map_actions, and bit-identical restoration of state + BOTH carries across refusal!
-        with (jax.disable_jit(),
-              mock.patch.object(device.transition, 'step_with_public', side_effect=recording_step),
-              mock.patch.object(device.v5_model, 'forward', cand_splash_forward)):
-            play_eager = device.make_batch(eng, obs_law0, None, real_law3_anchor,
-                                           max_requests=2, opponent_tables=obs_law3)
-            st_e, win_e, req_e = play_eager(
-                raw_state, jnp.array([0, 1], jnp.int32), jnp.array([11, 12], jnp.uint32),
-                jnp.array([True, True], bool), None, None,
-            )
-
-        np.testing.assert_array_equal(np.asarray(st_e), [device.COMPLETE, device.COMPLETE])
-        np.testing.assert_array_equal(np.asarray(win_e), [1, 0])
-        np.testing.assert_array_equal(np.asarray(req_e), [2, 2])
-        self.assertEqual(len(captured), 4)
-        # Call 0 & 2 use obs_law0.belief (law=None); Call 1 & 3 use obs_law3.belief (law=3)!
-        self.assertIs(captured[0][2], obs_law0.belief)
-        self.assertIs(captured[1][2], obs_law3.belief)
-        self.assertIs(captured[2][2], obs_law0.belief)
-        self.assertIs(captured[3][2], obs_law3.belief)
-        # Verify the two public carries are genuinely distinguishable (law-3 carry carries law fields absent from law-0)!
-        treedef_law0 = jax.tree.structure(captured[0][1])
-        treedef_law3 = jax.tree.structure(captured[1][1])
-        self.assertNotEqual(treedef_law0, treedef_law3, 'admitted law-0 and law-3 public carries must be distinguishable')
-        # Tick 0 froze both lanes (before.done=True); Tick 1 resumes with before.done=False and bit-identical state + both carries!
-        self.assertTrue(bool(captured[0][0].done.all()))
-        self.assertFalse(bool(captured[2][0].done.any()))
-        for name in captured[0][0]._fields:
-            if name != 'done':
-                np.testing.assert_array_equal(getattr(captured[0][0], name), getattr(captured[2][0], name),
-                                              err_msg=f'state.{name} mutated across refusal tick')
-        for l0, l1 in zip(jax.tree.leaves(captured[0][1]), jax.tree.leaves(captured[2][1])):
-            np.testing.assert_array_equal(l0, l1)
-        for l0, l1 in zip(jax.tree.leaves(captured[1][1]), jax.tree.leaves(captured[3][1])):
-            np.testing.assert_array_equal(l0, l1)
-
-        # 2. Compiled jax.jit run through BOTH genuinely admitted obs_law0 and obs_law3 carries
-        # (zero guard bypass, zero belief_tables=None; opponent reads real shown legal mask directly so
-        # CPU XLA -O3 compiles one real v4_encoder + both admitted belief folds cleanly within runner caps).
-        def legal_switch_then_ko_opp(params, state, public, sides, legal, seeds, requests):
-            rows = jnp.arange(len(sides))
-            sw_ok = legal[rows, sides, 4]
-            return jnp.where(sw_ok, jnp.int32(4), jnp.int32(0)), jnp.ones(len(sides), bool)
-
-        with mock.patch.object(device.v5_model, 'forward', cand_splash_forward):
-            play = device.make_batch(eng, obs_law0, None, legal_switch_then_ko_opp,
-                                     max_requests=2, opponent_tables=obs_law3)
-            status, winner, requests = play(
-                raw_state, jnp.array([0, 1], jnp.int32), jnp.array([11, 12], jnp.uint32),
-                jnp.array([True, True], bool), None, None,
-            )
-
-        # Anchor (foe) was refused on tick 0, retried on tick 1 with earthquake (KO!), winning both orientations!
-        np.testing.assert_array_equal(np.asarray(status), [device.COMPLETE, device.COMPLETE])
-        np.testing.assert_array_equal(np.asarray(winner), [1, 0])
-        np.testing.assert_array_equal(np.asarray(requests), [2, 2])
+        _run_in_child_process('_child_admitted_distinct_law0_and_law3_folds')
 
     def test_simultaneous_dugtrio_mirror_refusal_retries_together_without_hold(self):
         """Scenario 9: Dugtrio vs Dugtrio with living benches on BOTH sides and BOTH candidate orientations.
@@ -668,7 +802,7 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
         np.testing.assert_array_equal(np.asarray(requests), [2, 2])
 
     def test_scenario_17_held_dispatch_wins_over_discarded_callback_and_real_max_damage_tie(self):
-        """Scenario 17 (scoring ruling):
+        """Scenario 17 (held-dispatch semantics):
         (A) Held physical dispatch wins over a deliberately different (and invalid!) discarded callback on retry.
         (B) Real v2_engine_eval_max_damage tie where request=0 and request=1 pick different moves: the request=0
             choice is held and executed on tick 1 (request=1), NOT request=1's choice.
@@ -980,81 +1114,15 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
                 np.testing.assert_array_equal(np.asarray(requests), [1])
 
     def test_scenario_22_real_production_encoder_public_input_identity_and_retry_legality(self):
-        """Scenario 22 (real production path — zero mocks of _observe, encode, actor_inputs, map_actions, or guard):
-        Compiles genuine admitted December tables (real sets-24c80eef + real December ShowdownDex + real
-        v4_encoder + real engine_device_observation.compile_tables + jax.device_put), builds two lanes with
-        identical public history and own state differing ONLY in unrevealed opposing ability (Arena Trap vs
-        Sand Veil), and verifies:
-        1. ALL real Observation tensors AND ALL real encoder.actor_inputs leaves are bit-identical before rejection,
-           with observation.error == [0, 0] and production action-token NUMERIC_LEGAL[switch 0] == 1.0 on both lanes.
-        2. Compiled jax.jit make_batch (reading ONLY production actor_inputs numeric LEGAL column) diverges:
-           - Lane 0 (Arena Trap): refuses switch 4 on tick 0, re-encodes through real encoder.encode on tick 1 with
-             production action-token NUMERIC_LEGAL[switch 0] == 0.0, picks contrasting earthquake (move 0, KO!) ->
-             COMPLETE, winner=0, requests=2.
-           - Lane 1 (Sand Veil): switch 4 succeeds immediately on tick 0 (active becomes Blissey) ->
-             CAPPED, winner=-1, requests=2.
+        """Scenario 22 (real production path, isolated in fresh child process):
+        1. Compiled jax.jit(device._observe) + real encoder.actor_inputs + compiled jax.jit(encoder.map_actions)
+           on 100% unpatched genuine December tables; verifies all Observation and actor_inputs leaves are
+           bit-identical before refusal, error == [0, 0], and retry flips production NUMERIC_LEGAL[17] 1.0 -> 0.0.
+        2. 100% unpatched full 25-sub-table eager make_batch end-to-end execution (Arena Trap vs Sand Veil).
+        3. Compiled jax.jit(device.make_batch) with 100% unpatched engine_device_observation.compile_tables
+           (real _observe/encode/actor_inputs/map_actions/require_admitted_tables) + lean MoveTable staying <16 GiB.
         """
-        import jax
-        import jax.numpy as jnp
-        from gpu_engine import request_view, transition, v2_engine_evaluation_device as device
-        from pokezero import showdown
-
-        eng, obs_law0, _, idx = _build_genuine_december_admitted_world()
-        raw_state = _build_genuine_battle_state(2, idx, seed=149)
-        # Lane 0: Dugtrio has Arena Trap (hidden trap); Lane 1: Dugtrio has Sand Veil (no trap).
-        # Give Dugtrio 120 HP and faint Skarmory bench so earthquake from Snorlax KOs Dugtrio on retry tick 1.
-        raw_state = raw_state._replace(
-            ability=raw_state.ability.at[0, 1, 0].set(idx.abilities['arenatrap']).at[1, 1, 0].set(idx.abilities['sandveil']),
-            base_ability=raw_state.base_ability.at[0, 1, 0].set(idx.abilities['arenatrap']).at[1, 1, 0].set(idx.abilities['sandveil']),
-            hp=raw_state.hp.at[:, 1, 0].set(120).at[:, 1, 1].set(0),
-        )
-
-        # 1. Real pre-refusal observation & actor_inputs identity check (zero encoder/observer mocks!)
-        state0, public0 = transition.initialize_with_public(raw_state, eng, belief_tables=obs_law0.belief)
-        owners = jnp.array([0, 0], jnp.int32)
-        req_mask = request_view.request_mask(state0, eng)
-        obs0 = device._observe(state0, public0, owners, req_mask, obs_law0)
-        actor_in0 = device.encoder.actor_inputs(obs0)
-
-        np.testing.assert_array_equal(np.asarray(obs0.error), [0, 0])
-        self.assertNotIn('legal_action_mask', actor_in0)
-        legal_col = showdown.v4_numeric_index(showdown.NUMERIC_LEGAL)
-        # Production action-token 17 (first switch lane) has NUMERIC_LEGAL == 1.0 on BOTH lanes before rejection!
-        np.testing.assert_array_equal(np.asarray(actor_in0['numeric_features'][:, 0, 17, legal_col]), [1.0, 1.0])
-        # EVERY leaf of real Observation and EVERY leaf of real actor_inputs is bit-identical across Lane 0 and Lane 1!
-        for name, val in obs0._asdict().items():
-            if val is None or name == 'error_counts':
-                continue
-            arr = np.asarray(val)
-            np.testing.assert_array_equal(arr[0], arr[1], err_msg=f'Observation.{name} leaked hidden ability')
-        for key, val in actor_in0.items():
-            arr = np.asarray(val)
-            np.testing.assert_array_equal(arr[0], arr[1], err_msg=f'actor_inputs[{key!r}] leaked hidden ability')
-
-        # 2. Verify changed retry legality in real production numeric_features on Lane 0 after switch_rejected=[True, False]
-        retry_mask = request_view.shown_mask(state0, eng, jnp.array([[True, False], [False, False]], bool))
-        obs_retry = device._observe(state0, public0, owners, retry_mask, obs_law0)
-        actor_in_retry = device.encoder.actor_inputs(obs_retry)
-        np.testing.assert_array_equal(np.asarray(obs_retry.error), [0, 0])
-        np.testing.assert_array_equal(np.asarray(actor_in_retry['numeric_features'][:, 0, 17, legal_col]), [0.0, 1.0])
-
-        # 3. Full compiled jax.jit run through REAL _observe, REAL encode, REAL actor_inputs, REAL map_actions!
-        def splash_opp(params, state, public, sides, legal, seeds, requests):
-            # Move slot 1 is splash (0 dmg).
-            return jnp.full(len(sides), 1, jnp.int32), jnp.ones(len(sides), bool)
-
-        with mock.patch.object(device.v5_model, 'forward', _real_actor_legal_sensitive_forward):
-            play = device.make_batch(eng, obs_law0, None, splash_opp, max_requests=2)
-            status, winner, requests = play(
-                raw_state, owners, jnp.array([1, 1], jnp.uint32),
-                jnp.array([True, True], bool), None, None,
-            )
-
-        # Lane 0 (Arena Trap): refused switch on tick 0, retried with contrasting earthquake -> COMPLETE (winner=0, req=2).
-        # Lane 1 (Sand Veil): switched immediately on tick 0 to Blissey -> CAPPED (winner=-1, req=2).
-        np.testing.assert_array_equal(np.asarray(status), [device.COMPLETE, device.CAPPED])
-        np.testing.assert_array_equal(np.asarray(winner), [0, -1])
-        np.testing.assert_array_equal(np.asarray(requests), [2, 2])
+        _run_in_child_process('_child_scenario_22_real_production_encoder')
 
     def test_scenario_22_paired_public_input_witness_identical_pre_refusal_observation(self):
         """Lightweight wrapper control for Scenario 22 (supplemental to real production encoder witness above)."""
@@ -1096,7 +1164,7 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
         np.testing.assert_array_equal(np.asarray(requests), [2, 2])
 
     def test_cross_convention_refusal_isolated_execution_control_and_frozen_runner_table_cache(self):
-        """Guard ruling + Scenario 23 + scoring ruling:
+        """Admission, Scenario 23, and runner cache controls:
         1. Anchored cross-convention refusal through device.make_batch (both candidate_tables and opponent_tables):
            asserts BOTH candidate-vs-opponent context AND convention-specific cause (ordinary unregistered-pair
            refusal cannot satisfy these regexes; mixed conventions are refused by admission).
