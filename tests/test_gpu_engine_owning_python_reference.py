@@ -15,8 +15,9 @@ import numpy as np
 from gpu_engine import owning_python_reference as reference
 from gpu_engine import finite_stream_comparison_saved as saved
 from gpu_engine.public_inputs import PublicEvent, Kind, Phase
-from pokezero.live_protocol_actor import _vocab_sha
+from pokezero.live_protocol_actor import SimulatorRevisionError, _vocab_sha
 from tests import test_saved_player_projection as fixture_source
+from tests._showdown_root import revision_showdown_root
 
 
 class OwningReferenceTests(unittest.TestCase):
@@ -27,6 +28,11 @@ class OwningReferenceTests(unittest.TestCase):
         contract=replace(reference.ActorContract.champion(),belief_set_source_hash='b'*16,
             category_vocab_sha256=_vocab_sha(self.fixture.config.category_vocab),
             categorical_vocab_size=self.fixture.config.category_vocab.size)
+        # Keep the shared ProductionHistoryTests December fixture untouched for a mismatch negative,
+        # and locally align the owning-reference test's authored checkout metadata to ActorContract.champion()'s April pin.
+        self.december_config=self.fixture.config
+        april_root=self.fixture.stack.enter_context(revision_showdown_root(contract.showdown_revision))
+        self.fixture.config=replace(self.december_config,showdown_root=april_root)
         self.patch=patch.object(reference.ActorContract,'champion',return_value=contract)
         self.patch.start();self.addCleanup(self.patch.stop)
 
@@ -61,6 +67,16 @@ class OwningReferenceTests(unittest.TestCase):
         # A later peer reference cannot mutate the first owner's tensor truth.
         before=deepcopy(first);self.observe('p2')
         self.assertEqual(first,before)
+
+    def test_december_checkout_metadata_is_refused_through_observe_owner(self):
+        expected_april=reference.ActorContract.champion().showdown_revision
+        actual_december=fixture_source.PINNED_SHOWDOWN_REVISION
+        with self.assertRaisesRegex(SimulatorRevisionError,r'^PythonBackend: contract requires simulator revision') as caught:
+            reference.observe_owner(self.december_config,self.lines('p1'),
+                owner='p1',battle_id='authored-actual-owner',stream_id=123,seed=987)
+        message=str(caught.exception)
+        self.assertIn(expected_april,message)
+        self.assertIn(actual_december,message)
 
     def test_foreign_request_and_opponent_exact_HP_poison_are_refused_never_filtered(self):
         foreign=self.lines('p1')+[fixture_source.request('p2')]
