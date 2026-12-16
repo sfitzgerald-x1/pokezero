@@ -20,7 +20,7 @@ from pokezero import v5_contract as contract
 from pokezero.v5_model import V5ModelConfig
 from . import transition, engine_device_trackers as trackers
 from . import engine_device_observation as encoder, v5_model
-from . import benchmark_device_selfplay as sampling
+from . import benchmark_device_selfplay as sampling, request_view
 
 RUNNING, COMPLETE, CAPPED, REFUSED = range(4)
 STATUS=('IN_PROGRESS','COMPLETE','CAPPED','REFUSED')
@@ -117,6 +117,9 @@ class Carry(NamedTuple):
     terminal_hp:object
     terminal_max_hp:object
     truth:object
+    switch_rejected:object
+    held_valid:object
+    held_engine_action:object
 
 class Frames(NamedTuple):
     numeric_features:object
@@ -147,6 +150,7 @@ class Frames(NamedTuple):
     learner_mask:object=None  # bank only; [B,2], historical seats never become PPO rows
     raw_policy_logits:object=None # D only: original PRE actor logits, never resampled
     request_refused:object=None # [B] live boundary the request law refuses (only suspended seats forced)
+    choice_rejected:object=None # [B,2] bool: hidden-trap switch attempt refused this tick
 
 class Rollout(NamedTuple):
     carry:object
@@ -185,7 +189,8 @@ def initialize(initialized,streams,*,truth=None):
         if value.shape!=shape or value.dtype!=dtype:raise ValueError('typed original constructor truth geometry required')
     z=j.zeros(b,j.int32)
     return Carry(state,public,j.asarray(ids,j.int32),z,z,j.full(b,-1,j.int32),z,
-        j.zeros_like(state.hp),j.zeros_like(state.max_hp),truth)
+        j.zeros_like(state.hp),j.zeros_like(state.max_hp),truth,
+        j.zeros((b,2),bool),j.zeros((b,2),bool),j.full((b,2),-1,j.int32))
 
 
 def _physical(public):
@@ -218,6 +223,7 @@ def make_collector(engine_tables,observation_tables,model_config,labels,bindings
     if actor_bank is not None and (type(actor_bank)is not ActorBank or actor_bank.bindings!=bindings):
         raise ValueError('same immutable actor bank/bindings required')
     require_admitted_tables(engine_tables, observation_tables, context='v5_device_rollout.make_collector')
+    use_request_view=request_view.switch_legality_of(observation_tables,context='v5_device_rollout.make_collector')==request_view.REQUEST
     # Known indices are grouped ONCE before the device loop. Every real
     # (row,seat) appears in exactly one group. No padding or per-game weights.
     groups=() if actor_bank is None else tuple((actor,tuple(2*row+side for row,pair in enumerate(actor_bank.actor_indices)
@@ -226,13 +232,16 @@ def make_collector(engine_tables,observation_tables,model_config,labels,bindings
     # Static class offset without attaching Python metadata to device labels.
     move_classes=len(bindings.label_vocabulary.moves)
     def advance(c,params):
+        from . import state as state_module
         state=c.state;b=len(c.streams);r=j.arange(b)[:,None];sides=j.arange(2)[None,:]
         if actor_bank is not None and b!=len(actor_bank.streams):raise ValueError('same fixed declared actor-bank cohort required')
         live=c.status==RUNNING;state=state._replace(done=state.done|~live)
-        requested=sampling.request_seats(state)&live[:,None]
+        raw_requested=sampling.request_seats(state)&live[:,None]
         request_refused=sampling.refused_boundaries(state)&live
+        active_requested=raw_requested&~c.held_valid
         physical=_physical(c.public)
-        masks=transition.action_mask(state,engine_tables)
+        exec_masks=transition.action_mask(state,engine_tables)
+        masks=request_view.shown_mask(state,engine_tables,c.switch_rejected) if use_request_view else exec_masks
         observations=[encoder.encode(state,trackers.readout(c.public,j.full(b,s,j.int32)),observation_tables,
             observer_sides=j.full(b,s,j.int32),legal_action_mask=masks[:,s]) for s in range(2)]
         def output_finite(o):
@@ -261,50 +270,73 @@ def make_collector(engine_tables,observation_tables,model_config,labels,bindings
         probabilities=j.take_along_axis(jax.nn.softmax(safe_logits,axis=-1),actions[...,None],axis=-1)[...,0]
         engine_actions=j.stack([encoder.map_actions(observations[s],state,j.full(b,s,j.int32),actions[:,s]) for s in range(2)],axis=1)
         errors=j.stack([o.error for o in observations],axis=1)
+        dispatch=j.where(c.held_valid,c.held_engine_action,engine_actions)
+        in_range=(dispatch>=0)&(dispatch<=8)
+        clipped=j.clip(dispatch,0,8)[...,None]
+        exec_ok=in_range&j.take_along_axis(exec_masks,clipped,axis=-1)[...,0]
+        shown_ok=in_range&j.take_along_axis(masks,clipped,axis=-1)[...,0]
         input_valid=finite&(errors==0)&j.any(legal,axis=-1)&j.isfinite(probabilities)&(probabilities>0)
-        input_refused=live&j.any(requested&~input_valid,axis=1)
+        input_refused=live&j.any(active_requested&~input_valid,axis=1)
         if actor_bank is not None:input_refused=input_refused|(live&(c.streams!=j.asarray(actor_bank.streams,j.int32)))
+        forced=state_module.forced_seats(state)
+        if use_request_view:
+            candidate=active_requested&~forced&~c.switch_rejected&(dispatch>=4)&shown_ok&~exec_ok
+            other_fail=j.any(raw_requested&~exec_ok&~candidate,axis=1)
+            pending=j.any(c.switch_rejected|c.held_valid,axis=1)
+            row_rejected=live&j.any(candidate,axis=1)&~input_refused&~request_refused&~other_fail&~pending
+        else:
+            candidate=j.zeros((b,2),bool)
+            row_rejected=j.zeros(b,bool)
         # A training collector does not label fallback behavior as the named
         # raw actor. Bad input/actor ends that declared cell without retry.
-        step_state=state._replace(done=state.done|input_refused)
-        out=transition.step_with_public(step_state,engine_actions,engine_tables,c.public,belief_tables=observation_tables.belief)
-        after=out.step.state;refused=input_refused|(live&out.step.invalid_actions)
+        step_state=state._replace(done=state.done|input_refused|row_rejected)
+        out=transition.step_with_public(step_state,dispatch,engine_tables,c.public,belief_tables=observation_tables.belief)
+        after=sampling.select_rows(row_rejected,state,out.step.state)
+        next_public=sampling.select_rows(row_rejected,c.public,out.trackers)
+        refused=input_refused|(live&~row_rejected&out.step.invalid_actions)
         completed=live&~refused&after.done
         frame=c.frames+live.astype(j.int32)
         capped=live&~refused&~completed&(frame>=max_requests)
         ended=completed|capped|refused
         status=j.where(refused,REFUSED,j.where(completed,COMPLETE,j.where(capped,CAPPED,c.status)))
-        carry=c._replace(state=after,public=out.trackers,frames=frame,status=status,
+        keep=row_rejected&~ended
+        next_rejected=keep[:,None]&candidate
+        next_held_valid=keep[:,None]&raw_requested&~candidate
+        next_held_action=j.where(next_held_valid,dispatch,-1)
+        carry=c._replace(state=after,public=next_public,frames=frame,status=status,
             winner=j.where(completed,after.winner,c.winner),terminal_frame=j.where(ended,frame,c.terminal_frame),
             terminal_hp=j.where(completed[:,None,None],after.hp,c.terminal_hp),
-            terminal_max_hp=j.where(completed[:,None,None],after.max_hp,c.terminal_max_hp))
+            terminal_max_hp=j.where(completed[:,None,None],after.max_hp,c.terminal_max_hp),
+            switch_rejected=next_rejected,held_valid=next_held_valid,held_engine_action=next_held_action)
         # These training-only values are computed AFTER actor inference. None
         # of ConstructorTruth, peer choices, or terminal data enter encode.
-        slot=j.clip(engine_actions,0,3);move=state.moves[r,sides,state.active,slot]
+        slot=j.clip(dispatch,0,3);move=state.moves[r,sides,state.active,slot]
         from .state import usable_moves,bench_indices
         charge=state.charge_move[r,sides,state.active]
         # Hard charging requests name the actual current child, which may be
         # absent from installed slots (Sleep Talk) and have no remaining PP.
         move=j.where(charge>0,charge,j.where(j.any(usable_moves(state),axis=-1),move,engine_tables.struggle))
         move_label=labels.move[j.clip(move,0,len(labels.move)-1)]
-        targets=j.take_along_axis(bench_indices(state.active),j.clip(engine_actions-4,0,4)[...,None],axis=-1)[...,0]
+        targets=j.take_along_axis(bench_indices(state.active),j.clip(dispatch-4,0,4)[...,None],axis=-1)[...,0]
         species_label=labels.species[j.clip(state.species[r,sides,targets],0,len(labels.species)-1)]
-        semantic=j.where(engine_actions<4,move_label,j.where(species_label>=0,move_classes+species_label,-1))
-        opponent_targets=semantic[:,::-1]
-        opponent_mask=requested&requested[:,::-1]&(opponent_targets>=0)&~refused[:,None]
+        semantic=j.where(dispatch<4,move_label,j.where(species_label>=0,move_classes+species_label,-1))
+        opponent_targets=j.where(row_rejected[:,None],-1,semantic[:,::-1])
+        opponent_mask=active_requested&raw_requested[:,::-1]&(opponent_targets>=0)&~refused[:,None]&~row_rejected[:,None]
         foe=1-sides;positions=j.clip(physical[:,:,6:],0,5)
         hidden=c.truth.probabilities[r[:,:,None],foe[:,:,None],positions]
         hs=c.truth.species[r[:,:,None],foe[:,:,None],positions]
-        hm=c.truth.known[r[:,:,None],foe[:,:,None],positions]&(physical[:,:,6:]>=0)&requested[:,:,None]&~refused[:,None,None]
-        valid=requested&input_valid&~refused[:,None]
+        hm=c.truth.known[r[:,:,None],foe[:,:,None],positions]&(physical[:,:,6:]>=0)&active_requested[:,:,None]&~refused[:,None,None]
+        valid=active_requested&input_valid&~refused[:,None]
         learner_mask=None if actor_bank is None else j.asarray(actor_bank.learner_mask,bool)
         actor_indices=None if actor_bank is None else j.asarray(actor_bank.actor_indices,j.int32)
         trainable=valid&(j.asarray(bindings.learner_sides)[None,:] if actor_bank is None else learner_mask)
+        advanced=live&~refused&~row_rejected
+        choice_rejected=candidate&row_rejected[:,None]
         stack=lambda name:j.stack([getattr(o,name) for o in observations],axis=1)
         record=Frames(stack('numeric_features'),stack('categorical_ids'),stack('token_type_ids'),stack('attention_mask'),
-            legal,c.streams,c.frames,state.turn,requested,trainable,valid,errors,actions,engine_actions,probabilities,values,finite,live&~refused,physical,
+            legal,c.streams,c.frames,state.turn,active_requested,trainable,valid,errors,actions,dispatch,probabilities,values,finite,advanced,physical,
             opponent_targets,opponent_mask,hidden,hs,hm,actor_indices,learner_mask,raw_logits if retain_teacher_roots else None,
-            request_refused)
+            request_refused,choice_rejected)
         return carry,(record,public_root_context(c)) if retain_teacher_roots else record
     def collect(c,params):
         if actor_bank is None and len(params)!=2:

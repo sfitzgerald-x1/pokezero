@@ -14,7 +14,7 @@ import jax
 import jax.numpy as j
 import numpy as np
 
-from gpu_engine import v2_collector as v2, v5_device_rollout as d, transition, engine_device_observation as e, v5_model
+from gpu_engine import request_view, v2_collector as v2, v5_device_rollout as d, transition, engine_device_observation as e, v5_model
 from gpu_engine import engine_device_public_hooks as h, benchmark_device_selfplay as sampling
 from gpu_engine.state import empty_state
 from pokezero.v5_model import TOKEN_ROLES
@@ -24,6 +24,7 @@ from tests.test_gpu_engine_v5_device_rollout import fixture
 @dataclass(frozen=True, eq=False)
 class StandInEngineTables:
     struggle: object
+    combat: object = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -104,7 +105,8 @@ def seams():
     from contextlib import ExitStack
     stack = ExitStack()
     for target, name, value in ((e, 'encode', encode), (v5_model, 'forward', forward),
-            (transition, 'step_with_public', step), (transition, 'action_mask', action_mask)):
+            (transition, 'step_with_public', step), (transition, 'action_mask', action_mask),
+            (request_view, 'request_mask', action_mask)):
         stack.enter_context(patch.object(target, name, value))
     return stack
 

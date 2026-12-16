@@ -26,6 +26,11 @@ from typing import NamedTuple
 
 class _InertEng(NamedTuple):
  tag:int
+ combat:object=None
+
+
+class _InertFeatures(NamedTuple):
+ switch_legality:str='request'
 
 
 class _InertFeatures(NamedTuple):

@@ -30,7 +30,7 @@ from pokezero import v5_contract as contract
 from pokezero.v5_model import V5ModelConfig
 from . import transition, engine_device_trackers as trackers
 from . import engine_device_observation as encoder, v5_model
-from . import benchmark_device_selfplay as sampling
+from . import benchmark_device_selfplay as sampling, request_view
 from . import v5_device_rollout as rollout
 from . import trace_memo
 from .v5_device_rollout import RUNNING, COMPLETE, CAPPED, REFUSED, STATUS
@@ -147,7 +147,10 @@ def roster_from_blocks(blocks, *, archives=None, groups=None):
         if type(carry) is not rollout.Carry or tuple(map(int, np.asarray(carry.streams))) != bank.streams:
             raise ValueError('block carry must hold exactly its bank streams in order')
         if type(seed) is not int or not 0 <= seed < 2**32:raise ValueError('original uint32 block sampling seed required')
-        if np.asarray(carry.status).any() or np.asarray(carry.frames).any():raise ValueError('fresh unplayed block carry required')
+        if (np.asarray(carry.status).any() or np.asarray(carry.frames).any()
+                or np.asarray(carry.switch_rejected).any() or np.asarray(carry.held_valid).any()
+                or (np.asarray(carry.held_engine_action) != -1).any()):
+            raise ValueError('fresh unplayed block carry required')
         for digest in bank.actor_archives:
             if digest not in seen:seen.append(digest)
     if archives is None:archives = seen
@@ -339,6 +342,7 @@ class LoopLanes(NamedTuple):
     voluntary: object  # [L,2] int32 voluntary decisions
     longest_value: object  # [L,2] float32 the mover's own value at the first switch of its longest run
     start_value: object    # [L,2] float32 the mover's own value at the first switch of its current run
+    pending_value: object  # [L,2] float32 the held seat's original value from the refusal tick
 
 
 class LoopBook(NamedTuple):
@@ -353,7 +357,7 @@ class LoopBook(NamedTuple):
 def _empty_loop_lanes(size):
     return LoopLanes(j.zeros((size, 2), j.int32), j.zeros((size, 2), j.int32), j.zeros((size, 2), bool),
                      j.zeros((size, 2), j.int32), j.zeros((size, 2), j.int32), j.zeros((size, 2), j.float32),
-                     j.zeros((size, 2), j.float32))
+                     j.zeros((size, 2), j.float32), j.zeros((size, 2), j.float32))
 
 
 def sample_keys(streams, frames, seeds):
@@ -504,18 +508,24 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
     move_classes = len(bindings.label_vocabulary.moves)
     lane_actor = level.lane_actor
     G = len(level.layout)
+    use_request_view = (
+        request_view.switch_legality_of(observation_tables, context='v2_collector._make_tick') == request_view.REQUEST
+    )
 
     def advance(lanes, params):
         # Mirrors v5_device_rollout.make_collector.advance (actor-bank path):
         # per-lane seed replaces the batch sampling seed and per-lane static
         # actor/learner assignments replace the per-row bank declaration.
+        from . import state as state_module
         c = lanes.carry
         state = c.state;b = len(c.streams);r = j.arange(b)[:, None];sides = j.arange(2)[None, :]
         live = c.status == RUNNING;state = state._replace(done=state.done | ~live)
-        requested = sampling.request_seats(state) & live[:, None]
+        raw_requested = sampling.request_seats(state) & live[:, None]
         request_refused = sampling.refused_boundaries(state) & live
+        active_requested = raw_requested & ~c.held_valid
         physical = rollout._physical(c.public)
-        masks = transition.action_mask(state, engine_tables)
+        exec_masks = transition.action_mask(state, engine_tables)
+        masks = request_view.shown_mask(state, engine_tables, c.switch_rejected) if use_request_view else exec_masks
         observations = [encoder.encode(state, trackers.readout(c.public, j.full(b, s, j.int32)), observation_tables,
             observer_sides=j.full(b, s, j.int32), legal_action_mask=masks[:, s]) for s in range(2)]
         def output_finite(o):
@@ -575,7 +585,7 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
                         # the gate's counters: rows a skipped actor would have served, and the running actors'
                         # outputs inside the conditional against the same forward inline, on identical inputs
                         direct, _ = group()
-                        rows_req = requested.reshape(-1)[at]
+                        rows_req = active_requested.reshape(-1)[at]
                         legal_rows = j.stack([o.legal_action_mask for o in observations], axis=1).reshape(2 * b, 9)[at]
                         greedy = lambda lg: j.argmax(j.where(legal_rows, lg, -j.inf), axis=-1)
                         same = greedy(out.policy_logits) == greedy(direct.policy_logits)
@@ -615,49 +625,75 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
         probabilities = j.take_along_axis(jax.nn.softmax(safe_logits, axis=-1), actions[..., None], axis=-1)[..., 0]
         engine_actions = j.stack([encoder.map_actions(observations[s], state, j.full(b, s, j.int32), actions[:, s]) for s in range(2)], axis=1)
         errors = j.stack([o.error for o in observations], axis=1)
+        dispatch = j.where(c.held_valid, c.held_engine_action, engine_actions)
+        in_range = (dispatch >= 0) & (dispatch <= 8)
+        clipped = j.clip(dispatch, 0, 8)[..., None]
+        exec_ok = in_range & j.take_along_axis(exec_masks, clipped, axis=-1)[..., 0]
+        shown_ok = in_range & j.take_along_axis(masks, clipped, axis=-1)[..., 0]
         input_valid = finite & (errors == 0) & j.any(legal, axis=-1) & j.isfinite(probabilities) & (probabilities > 0)
-        input_refused = live & j.any(requested & ~input_valid, axis=1)
-        step_state = state._replace(done=state.done | input_refused)
-        out = transition.step_with_public(step_state, engine_actions, engine_tables, c.public, belief_tables=observation_tables.belief)
-        after = out.step.state;refused = input_refused | (live & out.step.invalid_actions)
+        input_refused = live & j.any(active_requested & ~input_valid, axis=1)
+        forced = state_module.forced_seats(state)
+        if use_request_view:
+            candidate = active_requested & ~forced & ~c.switch_rejected & (dispatch >= 4) & shown_ok & ~exec_ok
+            other_fail = j.any(raw_requested & ~exec_ok & ~candidate, axis=1)
+            pending = j.any(c.switch_rejected | c.held_valid, axis=1)
+            row_rejected = live & j.any(candidate, axis=1) & ~input_refused & ~request_refused & ~other_fail & ~pending
+        else:
+            candidate = j.zeros((b, 2), bool)
+            row_rejected = j.zeros(b, bool)
+        step_state = state._replace(done=state.done | input_refused | row_rejected)
+        out = transition.step_with_public(step_state, dispatch, engine_tables, c.public, belief_tables=observation_tables.belief)
+        after = sampling.select_rows(row_rejected, state, out.step.state)
+        next_public = sampling.select_rows(row_rejected, c.public, out.trackers)
+        refused = input_refused | (live & ~row_rejected & out.step.invalid_actions)
         completed = live & ~refused & after.done
         frame = c.frames + live.astype(j.int32)
         capped = live & ~refused & ~completed & (frame >= max_requests)
         ended = completed | capped | refused
         status = j.where(refused, REFUSED, j.where(completed, COMPLETE, j.where(capped, CAPPED, c.status)))
-        carry = c._replace(state=after, public=out.trackers, frames=frame, status=status,
+        keep = row_rejected & ~ended
+        next_rejected = keep[:, None] & candidate
+        next_held_valid = keep[:, None] & raw_requested & ~candidate
+        next_held_action = j.where(next_held_valid, dispatch, -1)
+        carry = c._replace(state=after, public=next_public, frames=frame, status=status,
             winner=j.where(completed, after.winner, c.winner), terminal_frame=j.where(ended, frame, c.terminal_frame),
             terminal_hp=j.where(completed[:, None, None], after.hp, c.terminal_hp),
-            terminal_max_hp=j.where(completed[:, None, None], after.max_hp, c.terminal_max_hp))
-        slot = j.clip(engine_actions, 0, 3);move = state.moves[r, sides, state.active, slot]
+            terminal_max_hp=j.where(completed[:, None, None], after.max_hp, c.terminal_max_hp),
+            switch_rejected=next_rejected, held_valid=next_held_valid, held_engine_action=next_held_action)
+        slot = j.clip(dispatch, 0, 3);move = state.moves[r, sides, state.active, slot]
         from .state import usable_moves, bench_indices
         charge = state.charge_move[r, sides, state.active]
         move = j.where(charge > 0, charge, j.where(j.any(usable_moves(state), axis=-1), move, engine_tables.struggle))
         move_label = labels.move[j.clip(move, 0, len(labels.move)-1)]
-        targets = j.take_along_axis(bench_indices(state.active), j.clip(engine_actions-4, 0, 4)[..., None], axis=-1)[..., 0]
+        targets = j.take_along_axis(bench_indices(state.active), j.clip(dispatch-4, 0, 4)[..., None], axis=-1)[..., 0]
         species_label = labels.species[j.clip(state.species[r, sides, targets], 0, len(labels.species)-1)]
-        semantic = j.where(engine_actions < 4, move_label, j.where(species_label >= 0, move_classes+species_label, -1))
-        opponent_targets = semantic[:, ::-1]
-        opponent_mask = requested & requested[:, ::-1] & (opponent_targets >= 0) & ~refused[:, None]
+        semantic = j.where(dispatch < 4, move_label, j.where(species_label >= 0, move_classes+species_label, -1))
+        opponent_targets = j.where(row_rejected[:, None], -1, semantic[:, ::-1])
+        opponent_mask = active_requested & raw_requested[:, ::-1] & (opponent_targets >= 0) & ~refused[:, None] & ~row_rejected[:, None]
         foe = 1 - sides;positions = j.clip(physical[:, :, 6:], 0, 5)
         hidden = c.truth.probabilities[r[:, :, None], foe[:, :, None], positions]
         hs = c.truth.species[r[:, :, None], foe[:, :, None], positions]
-        hm = c.truth.known[r[:, :, None], foe[:, :, None], positions] & (physical[:, :, 6:] >= 0) & requested[:, :, None] & ~refused[:, None, None]
-        valid = requested & input_valid & ~refused[:, None]
+        hm = c.truth.known[r[:, :, None], foe[:, :, None], positions] & (physical[:, :, 6:] >= 0) & active_requested[:, :, None] & ~refused[:, None, None]
+        valid = active_requested & input_valid & ~refused[:, None]
         trainable = valid & lanes.learner
+        advanced = live & ~refused & ~row_rejected
+        choice_rejected = candidate & row_rejected[:, None]
         stack = lambda name: j.stack([getattr(o, name) for o in observations], axis=1)
         record = rollout.Frames(stack('numeric_features'), stack('categorical_ids'), stack('token_type_ids'), stack('attention_mask'),
-            legal, c.streams, c.frames, state.turn, requested, trainable, valid, errors, actions, engine_actions, probabilities, values, finite, live & ~refused, physical,
-            opponent_targets, opponent_mask, hidden, hs, hm, j.asarray(lane_actor, j.int32), lanes.learner, None, request_refused)
+            legal, c.streams, c.frames, state.turn, active_requested, trainable, valid, errors, actions, dispatch, probabilities, values, finite, advanced, physical,
+            opponent_targets, opponent_mask, hidden, hs, hm, j.asarray(lane_actor, j.int32), lanes.learner, None, request_refused, choice_rejected)
         if telemetry:
-            # Voluntary decision: the seat acts, at least one move (policy actions 0-3) is legal and more than one
-            # action is legal. Struggle: a move dispatch with no usable move and no charge lock.
-            acting = requested & ~refused[:, None]
+            # Voluntary decision: execution-based on advancing ticks, using the executed dispatch and the
+            # held seat's original decision value when a held switch starts a voluntary-switch run.
+            acting = raw_requested & ~refused[:, None] & advanced[:, None]
             voluntary = acting & j.any(legal[..., :4], axis=-1) & (j.sum(legal, axis=-1) >= 2)
             extra['voluntary'] = voluntary
-            extra['switched'] = voluntary & (actions >= 4)
-            extra['struggled'] = acting & (engine_actions < 4) & (charge == 0) & ~j.any(usable_moves(state), axis=-1)
+            extra['switched'] = voluntary & (dispatch >= 4)
+            extra['struggled'] = acting & (dispatch < 4) & (charge == 0) & ~j.any(usable_moves(state), axis=-1)
             extra['value'] = values
+            extra['hold_save'] = next_held_valid
+            extra['use_pending'] = c.held_valid
+            extra['clear_pending'] = ~keep[:, None]
         return carry, record, ended, extra
 
     def compact(rows, count, record, lanes, extra):
@@ -703,11 +739,14 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
         if telemetry:
             old = lanes.loops
             run = j.where(extra['voluntary'], j.where(extra['switched'], old.run + 1, 0), old.run)
-            start = j.where(extra['switched'] & (old.run == 0), extra['value'].astype(j.float32), old.start_value)
+            decision_value = j.where(extra['use_pending'], old.pending_value, extra['value'].astype(j.float32))
+            start = j.where(extra['switched'] & (old.run == 0), decision_value, old.start_value)
             longer = run > old.longest
+            pending_value = j.where(extra['hold_save'], extra['value'].astype(j.float32),
+                j.where(extra['clear_pending'], j.zeros_like(old.pending_value), old.pending_value))
             loops = LoopLanes(run, j.maximum(old.longest, run), old.struggle | extra['struggled'],
                 old.switches + extra['switched'].astype(j.int32), old.voluntary + extra['voluntary'].astype(j.int32),
-                j.where(longer, start, old.longest_value), start)
+                j.where(longer, start, old.longest_value), start, pending_value)
             book = book._replace(loops=LoopBook(*(getattr(book.loops, name).at[index].set(getattr(loops, name), mode='drop')
                 for name in LoopBook._fields)))
             lanes = lanes._replace(loops=loops)
@@ -717,9 +756,13 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
         if level.refill:lanes, book = refill(lanes, book, roster, ended | (lanes.game < 0))
         else:
             # Tail layouts exist only after every queue is exhausted: retire only.
-            game = j.where(ended, -1, lanes.game);carry = lanes.carry
-            lanes = lanes._replace(game=game, carry=carry._replace(status=j.where(game < 0, EMPTY, carry.status),
-                state=carry.state._replace(done=carry.state.done | (game < 0))))
+            game = j.where(ended, -1, lanes.game);carry = lanes.carry;retired = (game < 0)[:, None]
+            loops = None if lanes.loops is None else LoopLanes(*(j.where(retired, j.zeros_like(x), x) for x in lanes.loops))
+            lanes = lanes._replace(game=game, loops=loops, carry=carry._replace(status=j.where(game < 0, EMPTY, carry.status),
+                state=carry.state._replace(done=carry.state.done | (game < 0)),
+                switch_rejected=j.where(retired, False, carry.switch_rejected),
+                held_valid=j.where(retired, False, carry.held_valid),
+                held_engine_action=j.where(retired, -1, carry.held_engine_action)))
         return lanes, book, rows, (record if emit_frames else None)
 
     def refill(lanes, book, roster, available):
@@ -736,12 +779,17 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
         fresh_state = take(roster.state)
         z = j.zeros(L, j.int32)
         fresh = rollout.Carry(fresh_state, take(roster.public), roster.streams[index], z, z, j.full(L, -1, j.int32), z,
-            j.zeros_like(fresh_state.hp), j.zeros_like(fresh_state.max_hp), take(roster.truth))
+            j.zeros_like(fresh_state.hp), j.zeros_like(fresh_state.max_hp), take(roster.truth),
+            j.zeros((L, 2), bool), j.zeros((L, 2), bool), j.full((L, 2), -1, j.int32))
         carry = _select(fill, fresh, lanes.carry)
         game = j.where(fill, index, j.where(available, -1, lanes.game))
+        retired = (game < 0)[:, None]
         carry = carry._replace(status=j.where(game < 0, EMPTY, carry.status),
-            state=carry.state._replace(done=carry.state.done | (game < 0)))
-        loops = None if lanes.loops is None else LoopLanes(*(j.where(fill[:, None], j.zeros_like(x), x) for x in lanes.loops))
+            state=carry.state._replace(done=carry.state.done | (game < 0)),
+            switch_rejected=j.where(retired, False, carry.switch_rejected),
+            held_valid=j.where(retired, False, carry.held_valid),
+            held_engine_action=j.where(retired, -1, carry.held_engine_action))
+        loops = None if lanes.loops is None else LoopLanes(*(j.where((fill | (game < 0))[:, None], j.zeros_like(x), x) for x in lanes.loops))
         lanes = Lanes(carry, game, j.where(fill, roster.seeds[index], lanes.seed),
             j.where(fill[:, None], roster.learner[index], lanes.learner),
             j.where(fill[:, None], 0, lanes.position), j.where(fill[:, None], False, lanes.bad), loops)
@@ -852,6 +900,8 @@ class RefillCollector:
                   else True if len(self.levels[level].forward) == 1 else None)   # one actor: trivially its own features
         if shared is None:
             raise ValueError('a level with several actors: bind_calc(params) before building its kernel (Codex finding #5)')
+        from .mechanics_guard import require_admitted_tables
+        require_admitted_tables(self.engine_tables, self.observation_tables, context='v2_collector.RefillCollector._tick')
         return _make_tick(self.engine_tables, self.observation_tables, self.model_config, self.labels, self.roster.bindings,
             self.levels[level], max_requests=self.max_requests, emit_frames=self.emit_frames,
             telemetry=self.telemetry, calc_gate=self.calc_gate, calc_shared=shared,
@@ -885,7 +935,8 @@ class RefillCollector:
                 take = lambda tree: jax.tree.map(lambda x: x[seed_index], tree)
                 state = take(roster.state);z = j.zeros(L, j.int32)
                 carry = rollout.Carry(state._replace(done=j.ones(L, bool)), take(roster.public), j.zeros(L, j.int32), z,
-                    j.full(L, EMPTY, j.int32), j.full(L, -1, j.int32), z, j.zeros_like(state.hp), j.zeros_like(state.max_hp), take(roster.truth))
+                    j.full(L, EMPTY, j.int32), j.full(L, -1, j.int32), z, j.zeros_like(state.hp), j.zeros_like(state.max_hp), take(roster.truth),
+                    j.zeros((L, 2), bool), j.zeros((L, 2), bool), j.full((L, 2), -1, j.int32))
                 lanes = Lanes(carry, j.full(L, -1, j.int32), j.zeros(L, j.uint32), j.zeros((L, 2), bool),
                     j.zeros((L, 2), j.int32), j.zeros((L, 2), bool), _empty_loop_lanes(L) if self.telemetry else None)
                 zn = j.zeros(N, j.int32);zero = j.zeros((), j.int32)
@@ -910,10 +961,14 @@ class RefillCollector:
                 target = j.where(live, j.asarray(new.first_lane)[group] + rank, L)
                 source = j.full(L, -1, j.int32).at[target].set(j.arange(len(live), dtype=j.int32), mode='drop')
                 moved = jax.tree.map(lambda x: x[j.maximum(source, 0)], lanes)
-                empty = source < 0
+                empty = source < 0;empty2 = empty[:, None]
                 carry = moved.carry._replace(status=j.where(empty, EMPTY, moved.carry.status),
-                    state=moved.carry.state._replace(done=moved.carry.state.done | empty))
-                return moved._replace(carry=carry, game=j.where(empty, -1, moved.game))
+                    state=moved.carry.state._replace(done=moved.carry.state.done | empty),
+                    switch_rejected=j.where(empty2, False, moved.carry.switch_rejected),
+                    held_valid=j.where(empty2, False, moved.carry.held_valid),
+                    held_engine_action=j.where(empty2, -1, moved.carry.held_engine_action))
+                loops = None if moved.loops is None else LoopLanes(*(j.where(empty2, j.zeros_like(x), x) for x in moved.loops))
+                return moved._replace(carry=carry, game=j.where(empty, -1, moved.game), loops=loops)
             return jax.jit(compact)
         return self._cached(('compact', level), build)
 
