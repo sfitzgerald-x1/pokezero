@@ -460,7 +460,7 @@ class GuardAdmissionSwitchLegalityTests(unittest.TestCase):
                 self.assertEqual(out_tbl.switch_legality, want_sl)
 
 
-class AddendumACompatibilityProofTests(unittest.TestCase):
+class LegacyAprilExecutionContractCompatibilityTests(unittest.TestCase):
     """Compatibility proof across ObservationFeatureMasks, dataset serialization, live_protocol_actor boundaries,
     and table_gate_fixture contract identity for both April and December contracts."""
 

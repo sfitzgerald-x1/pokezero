@@ -366,15 +366,18 @@ class ServerTests(unittest.TestCase):
             a.set_source='sets-24c80eef';a.mechanics_revision=ENGINE_MECHANICS_REVISION
             return a
         args=opts(base)
+        from collections import namedtuple
         from test_engine_mechanics_guard import _real_december_sources
         _,compiled_src=_real_december_sources()
-        cat=NS(source=compiled_src)
+        _StandInFeat=namedtuple('_StandInFeat',('switch_legality',))
+        _StandInObs=namedtuple('_StandInObs',('features',))
+        cat=NS(source=compiled_src,masks=NS(switch_legality='request'))
         meta=dict(source_commit_label=ENGINE_MECHANICS_REVISION)
         made={}
         stand_ins=((S,'matmul_precision',lambda:'highest'),(jax,'devices',lambda:[NS(platform='gpu')]),(pc,'load_inputs',lambda a:(cat,'source',meta,'config')),
             (S.evaluators,'load_from_arguments',lambda a:NS(params='champion')),(pc,'ProtocolConstructor',lambda **kw:NS(**kw)),
             (teacher,'make_executor',lambda *a,**k:'executor'),(transition,'tables_from_metadata',lambda m:'tables'),
-            (engine_device_observation,'compile_tables',lambda m,catalog:'observation'),(S.live,'make_pricers',lambda *a,**k:'pricers'),
+            (engine_device_observation,'compile_tables',lambda m,catalog:_StandInObs(_StandInFeat('request'))),(S.live,'make_pricers',lambda *a,**k:'pricers'),
             (cw,'binding',lambda *a:'binding'),(S.live,'DepthNLiveSearch',lambda **kw:made.update(kw)or'search'))
         with ExitStack()as stack:
             for target,name,value in stand_ins:stack.enter_context(patch.object(target,name,side_effect=value))
