@@ -191,6 +191,18 @@
    "note": "completes uncapped (170 GiB cap): 2/2 OK at 69.0 GiB / 56.9 min; needs a runner with more than 64 GiB (about 96-128 GiB). Killed at the 64 GiB cap at 30.9 min in the capped run."
   },
   {
+   "module": "test_gpu_engine_v2_engine_evaluation_player_view_real",
+   "reason": "wall",
+   "hosted_median_min": null,
+   "isolated_wall_min": null,
+   "isolated_peak_gib": null,
+   "completes_on_hosted": null,
+   "isolated_measured_at": "isolated 4-CPU Linux run with CI runtime and repository memory observer (parent plus descendants); exact heavy-module completion measurement pending provisioned heavy run",
+   "hosted_estimate_peak_gib": null,
+   "isolated_killed_at_cap": false,
+   "note": "Conservative heavy placement on observed wall-risk evidence: the two genuine-table evaluator witnesses exceeded a 15-minute isolated timeout when combined with the light module (partial observer peak 5.319 GiB, not an RSS failure; no hosted median measured). Separated from the 8-method light module while keeping full-constructor eager witnesses, separately compiled real observation/mapping witnesses, and reduced-engine compiled evaluator witnesses intact for mandatory provisioned heavy execution."
+  },
+  {
    "module": "test_gpu_engine_v5_hypothetical_batch",
    "reason": "wall+memory",
    "hosted_median_min": null,

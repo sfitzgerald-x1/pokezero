@@ -1,7 +1,6 @@
-"""Compiled evaluator-device proofs for player-view hidden-trap switch legality."""
+"""Compiled evaluator-device proofs for player-view hidden-trap switch legality (light synthetic/control suite)."""
 from __future__ import annotations
 
-from contextlib import ExitStack
 from dataclasses import replace
 from types import SimpleNamespace as NS
 from typing import NamedTuple
@@ -96,7 +95,7 @@ def _admit_tables(engine_table, *, distinct_opponent: bool = False, tag: int = 1
     from gpu_engine import engine_device_observation as encoder, mechanics_guard, transition
     from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
     from pokezero import mechanics_revision, set_source
-    from test_engine_mechanics_guard import _real_december_sources
+    from tests.test_engine_mechanics_guard import _real_december_sources
 
     dec_meta = {'source_commit_label': ENGINE_MECHANICS_REVISION, 'fixture_tag': tag}
     set_source.write_declaration(dec_meta, 'sets-24c80eef')
@@ -111,8 +110,6 @@ def _admit_tables(engine_table, *, distinct_opponent: bool = False, tag: int = 1
             dec_meta, dec_cat, declared=ENGINE_MECHANICS_REVISION, context=f'eval_pv:{tag}')
     if not distinct_opponent:
         return eng, cand, None
-    # Use distinct identity sentinel objects on belief while keeping real public hooks compatible.
-    # For real step_with_public, belief_tables=None skips belief tables; use separate_fold seam where needed.
     with mock.patch.object(encoder, 'compile_tables', return_value=opp_obs):
         opp = mechanics_guard.compile_admitted_observation_tables(
             dec_meta, dec_cat, engine_tables=eng, declared=ENGINE_MECHANICS_REVISION, context=f'eval_pv_opp:{tag}')
@@ -120,20 +117,18 @@ def _admit_tables(engine_table, *, distinct_opponent: bool = False, tag: int = 1
 
 
 def _encode_with_legal(state, view, tables, *, observer_sides, legal_action_mask):
-    """Lightweight deterministic observation encoder that passes real legal_action_mask and public view into actor_inputs."""
+    """Lightweight deterministic observation encoder for fast synthetic wrapper-control tests."""
     import jax.numpy as jnp
     from gpu_engine import engine_device_observation as encoder
 
     b = len(observer_sides)
     rows = jnp.arange(b)
     foe = 1 - observer_sides
-    # Encode only truly public facts (turn, active HP, active species, active revealed ability from view) + legal_action_mask.
     num = jnp.zeros((b, 29, 132), jnp.float32)
     num = num.at[:, 0, 0].set(state.turn.astype(jnp.float32))
     num = num.at[:, 0, 1].set(state.hp[rows, observer_sides, state.active[rows, observer_sides]].astype(jnp.float32))
     num = num.at[:, 0, 2].set(state.hp[rows, foe, state.active[rows, foe]].astype(jnp.float32))
     num = num.at[:, 0, 3].set(observer_sides.astype(jnp.float32))
-    # Embed legal_action_mask in numeric_features[:, 1, :9] so model forward reads real LEGAL directly.
     num = num.at[:, 1, :9].set(legal_action_mask.astype(jnp.float32))
     cat = jnp.zeros((b, 29, 41), jnp.int32)
     cat = cat.at[:, 0, 0].set(state.species[rows, observer_sides, state.active[rows, observer_sides]])
@@ -182,7 +177,11 @@ def _legal_sensitive_forward(params, inputs, config, *, compute_dtype='float32')
 
 
 class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
-    """Real jax.jit compiled evaluator proofs for hidden-trap refusal, explicit hold, cap, folds, and guards."""
+    """Real jax.jit compiled evaluator proofs for hidden-trap refusal, explicit hold, cap, and convention controls.
+
+    Genuine December observation-table witnesses live in the heavy module
+    `tests/test_gpu_engine_v2_engine_evaluation_player_view_real.py`.
+    """
 
     def test_compiled_evaluator_arena_trap_and_magnet_pull_changed_legal_contrasting_logits_both_seats(self):
         """Scenarios 1, 2, 15: real jax.jit round trip for Arena Trap and Magnet Pull in both physical orientations.
@@ -194,19 +193,14 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
           which retained-logit masking of tick 0's logits would NOT have chosen (runner-up was move 0, non-lethal).
         """
         import jax.numpy as jnp
-        from gpu_engine import transition, v2_engine_evaluation_device as device
+        from gpu_engine import v2_engine_evaluation_device as device
 
         for scenario, setup in (
             ('arena_trap', lambda st, ids: st._replace(
-                # Seat 0 grounded Normal vs Seat 1 Arena Trap; Seat 1 has low HP (10) so move 2 (quickattack, 200 bp)
-                # KOs immediately whereas retained-logit runner-up move 0 (tackle, 40 bp) does NOT KO 100 HP.
                 ability=st.ability.at[0, 1, 0].set(ids.ARENA_TRAP).at[1, 0, 0].set(ids.ARENA_TRAP),
-                # Make foe active HP=100 (tackle ~40 dmg leaves it alive; quickattack ~200 dmg KOs it!).
-                # Also faint foe bench slot 1 so KO ends the battle immediately on turn 1.
                 hp=st.hp.at[0, 1, 0].set(100).at[0, 1, 1].set(0).at[1, 0, 0].set(100).at[1, 0, 1].set(0),
             )),
             ('magnet_pull', lambda st, ids: st._replace(
-                # Candidate is Steel type facing Magnet Pull in both seat orientations (lane 0: cand=0, lane 1: cand=1).
                 types=st.types.at[0, 0, 0, 0].set(ids.STEEL).at[1, 1, 0, 0].set(ids.STEEL),
                 ability=st.ability.at[0, 1, 0].set(ids.MAGNET_PULL).at[1, 0, 0].set(ids.MAGNET_PULL),
                 hp=st.hp.at[0, 1, 0].set(100).at[0, 1, 1].set(0).at[1, 0, 0].set(100).at[1, 0, 1].set(0),
@@ -217,7 +211,6 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
                 raw_state = setup(raw_state, ids)
                 eng, cand, _ = _admit_tables(engine_table, tag=100 + (0 if scenario == 'arena_trap' else 1))
 
-                # Opponent always uses Splash (move index 3 -> move id 4, 0 dmg) so only candidate's move decides KO.
                 def splash_opponent(params, state, public, sides, legal, seeds, requests):
                     return jnp.full(len(sides), 3, jnp.int32), jnp.ones(len(sides), bool)
 
@@ -227,9 +220,6 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
                       mock.patch.object(device.encoder, 'actor_inputs', _actor_inputs_passthru),
                       mock.patch.object(device.encoder, 'map_actions', _map_actions_identity),
                       mock.patch.object(device.v5_model, 'forward', _legal_sensitive_forward)):
-                    # max_requests=2: tick 0 is refusal (requests=1), tick 1 is retry (requests=2).
-                    # Only if retry forward sees changed LEGAL and picks quickattack (move 2, contrasting retained
-                    # runner-up move 0 which does ~40 dmg < 100 HP) can BOTH lanes complete at requests=2!
                     play = device.make_batch(eng, cand, None, splash_opponent, max_requests=2)
                     seats = jnp.array([0, 1], jnp.int32)
                     seeds = jnp.array([7, 8], jnp.uint32)
@@ -240,124 +230,75 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
                 np.testing.assert_array_equal(np.asarray(winner), [0, 1])
                 np.testing.assert_array_equal(np.asarray(requests), [2, 2])
 
-    def test_anchor_opponent_refusal_and_distinct_public_folds_restored_bit_identically(self):
-        """Scenario 15: anchor/opponent refusal in both physical orientations with distinct public folds (separate_fold=True)."""
+    def test_simultaneous_dugtrio_mirror_refusal_retries_together_without_hold(self):
+        """Scenario 9: Dugtrio vs Dugtrio with living benches on BOTH sides and BOTH candidate orientations.
+
+        Explicitly proves:
+        - At request 0, shown mask S[..., 4] == True AND execution mask E[..., 4] == False for BOTH physical seats.
+        - Both initial physical dispatches are switch lane 4 ([[4, 4], [4, 4]]); tick 0 freezes state & public carry.
+        - Neither seat is held; BOTH retry on tick 1 seeing LEGAL[4] == False and execute their new non-switch moves.
+        - Clean two-request capped trace (winner=-1, requests=2) in both orientations, eagerly traced and compiled!
+        """
+        import jax
         import jax.numpy as jnp
-        from gpu_engine import engine_device_public_hooks as hooks, v2_engine_evaluation_device as device
+        from gpu_engine import request_view, transition, v2_engine_evaluation_device as device
 
-        raw_state, engine_table, init_public, ids = _build_trap_world(2, seed=53)
-        # Lane 0: cand=0 (Arena Trap), foe=1 (grounded Normal, trapped!).
-        # Lane 1: cand=1 (Arena Trap), foe=0 (grounded Normal, trapped!).
+        raw_state, engine_table, init_public, ids = _build_trap_world(2, seed=61)
         raw_state = raw_state._replace(
-            ability=raw_state.ability.at[0, 0, 0].set(ids.ARENA_TRAP).at[1, 1, 0].set(ids.ARENA_TRAP),
-            hp=raw_state.hp.at[0, 0, 0].set(100).at[0, 0, 1].set(0).at[1, 1, 0].set(100).at[1, 1, 1].set(0),
+            ability=raw_state.ability.at[:, 0, 0].set(ids.ARENA_TRAP).at[:, 1, 0].set(ids.ARENA_TRAP),
         )
-        eng, cand, opp = _admit_tables(engine_table, distinct_opponent=True, tag=200)
-        # Give distinct belief object identities so separate_fold=True while keeping trackers real.
-        opp_distinct = _ObsTables(belief=object(), features=_Features('request'))
-        cand_distinct = _ObsTables(belief=object(), features=_Features('request'))
+        init_shown = np.asarray(request_view.shown_mask(raw_state, engine_table, jnp.zeros((2, 2), bool)))
+        init_exec = np.asarray(transition.action_mask(raw_state, engine_table))
+        for lane in (0, 1):
+            for seat in (0, 1):
+                self.assertTrue(bool(init_shown[lane, seat, 4]), f'lane {lane} seat {seat} S[...,4] must be True')
+                self.assertFalse(bool(init_exec[lane, seat, 4]), f'lane {lane} seat {seat} E[...,4] must be False')
 
-        # Candidate plays Splash (move 3); Anchor opponent uses _legal_sensitive_forward through _observe.
-        def cand_splash_forward(params, inputs, config, *, compute_dtype='float32'):
-            b = inputs['legal_action_mask'].shape[0]
-            logits = jnp.broadcast_to(
-                jnp.array([-5.0, -5.0, -5.0, 5.0, -5.0, -5.0, -5.0, -5.0, -5.0], jnp.float32), (b, 9))
-            return NS(policy_logits=logits, value=jnp.zeros(b, jnp.float32), valid=jnp.ones(b, bool))
+        eng, cand, _ = _admit_tables(engine_table, tag=300)
 
-        def anchor_opponent(params, state, public, sides, legal, seeds, requests):
-            obs = device._observe(state, public, sides, legal, opp_distinct)
-            out = _legal_sensitive_forward(params, _actor_inputs_passthru(obs), None)
-            act, val = device._choose(out, obs)
-            return act, val
+        def foe_switch_then_bodyslam(params, state, public, sides, legal, seeds, requests):
+            rows = jnp.arange(len(sides))
+            sw_ok = legal[rows, sides, 4]
+            return jnp.where(sw_ok, jnp.int32(4), jnp.int32(1)), jnp.ones(len(sides), bool)
 
         real_step = device.transition.step_with_public
-        observed_public_pairs = []
-
-        def tracked_step(before, actions, engine, public, *, belief_tables, chance_inputs):
-            out = real_step(before, actions, engine, public, belief_tables=None, chance_inputs=chance_inputs)
-            return out
-
-        # Verify bit-identical restoration of state, public, and opponent_public across tick 0 -> tick 1
-        # (non-jitted trace), then verify full jax.jit compiled execution end-to-end!
-        import jax
-        captured_calls = []
+        calls = []
 
         def recording_step(before, actions, engine, public, *, belief_tables, chance_inputs):
-            captured_calls.append((
+            out = real_step(before, actions, engine, public, belief_tables=belief_tables, chance_inputs=chance_inputs)
+            calls.append((
                 jax.tree.map(np.asarray, before),
-                jax.tree.map(np.asarray, public),
-                belief_tables,
                 np.asarray(actions).tolist(),
+                jax.tree.map(np.asarray, public),
+                jax.tree.map(np.asarray, out.step.state),
             ))
-            return real_step(before, actions, engine, public, belief_tables=None, chance_inputs=chance_inputs)
+            return out
 
+        seats = jnp.array([0, 1], jnp.int32)
         with (jax.disable_jit(),
               mock.patch.object(device.transition, 'initialize_with_public',
-                                side_effect=lambda raw, e, *, belief_tables: (raw, hooks.initialize(raw).trackers)),
+                                side_effect=lambda raw, e, *, belief_tables: (raw, init_public)),
               mock.patch.object(device.transition, 'step_with_public', side_effect=recording_step),
               mock.patch.object(device.encoder, 'encode', _encode_with_legal),
               mock.patch.object(device.encoder, 'actor_inputs', _actor_inputs_passthru),
               mock.patch.object(device.encoder, 'map_actions', _map_actions_identity),
-              mock.patch.object(device.v5_model, 'forward', cand_splash_forward),
-              mock.patch('gpu_engine.mechanics_guard.require_admitted_tables', return_value=None)):
-            play_eager = device.make_batch(eng, cand_distinct, None, anchor_opponent,
-                                           max_requests=2, opponent_tables=opp_distinct)
-            play_eager(raw_state, jnp.array([0, 1], jnp.int32), jnp.array([11, 12], jnp.uint32),
-                       jnp.array([True, True], bool), None, None)
+              mock.patch.object(device.v5_model, 'forward', _legal_sensitive_forward)):
+            play_eager = device.make_batch(eng, cand, None, foe_switch_then_bodyslam, max_requests=2)
+            play_eager(raw_state, seats, jnp.array([1, 2], jnp.uint32), jnp.array([True, True], bool), None, None)
 
-        # 2 ticks x 2 separate_fold calls = 4 step_with_public calls: [0,1] on refusal tick 0, [2,3] on retry tick 1.
-        self.assertEqual(len(captured_calls), 4)
-        # Tick 0 froze before.done=True on both rejected rows; tick 1 enters with before.done=False and every other
-        # state leaf + BOTH public carries (cand [0] vs [2], opp [1] vs [3]) bit-identical!
-        self.assertTrue(bool(captured_calls[0][0].done.all()))
-        self.assertFalse(bool(captured_calls[2][0].done.any()))
-        for name in captured_calls[0][0]._fields:
-            if name == 'done':
-                continue
-            np.testing.assert_array_equal(getattr(captured_calls[0][0], name), getattr(captured_calls[2][0], name),
-                                          err_msg=f'state.{name} mutated across refusal tick')
-        for leaf0, leaf1 in zip(jax.tree.leaves(captured_calls[0][1]), jax.tree.leaves(captured_calls[2][1])):
-            np.testing.assert_array_equal(leaf0, leaf1)
-        for leaf0, leaf1 in zip(jax.tree.leaves(captured_calls[1][1]), jax.tree.leaves(captured_calls[3][1])):
-            np.testing.assert_array_equal(leaf0, leaf1)
-
-        with (mock.patch.object(device.transition, 'initialize_with_public',
-                                side_effect=lambda raw, e, *, belief_tables: (raw, hooks.initialize(raw).trackers)),
-              mock.patch.object(device.transition, 'step_with_public', side_effect=tracked_step),
-              mock.patch.object(device.encoder, 'encode', _encode_with_legal),
-              mock.patch.object(device.encoder, 'actor_inputs', _actor_inputs_passthru),
-              mock.patch.object(device.encoder, 'map_actions', _map_actions_identity),
-              mock.patch.object(device.v5_model, 'forward', cand_splash_forward),
-              mock.patch('gpu_engine.mechanics_guard.require_admitted_tables', return_value=None)):
-            play = device.make_batch(eng, cand_distinct, None, anchor_opponent,
-                                     max_requests=2, opponent_tables=opp_distinct)
-            seats = jnp.array([0, 1], jnp.int32)
-            seeds = jnp.array([11, 12], jnp.uint32)
-            status, winner, requests = play(raw_state, seats, seeds, jnp.array([True, True], bool), None, None)
-
-        # Anchor (foe) was refused on tick 0, retried on tick 1 with quickattack, and KO'd candidate in both orientations!
-        np.testing.assert_array_equal(np.asarray(status), [device.COMPLETE, device.COMPLETE])
-        np.testing.assert_array_equal(np.asarray(winner), [1, 0])
-        np.testing.assert_array_equal(np.asarray(requests), [2, 2])
-
-    def test_simultaneous_dugtrio_mirror_refusal_retries_together_without_hold(self):
-        """Scenario 9: Dugtrio vs Dugtrio both choose a switch -> one refusal tick, both retry together, no hold."""
-        import jax.numpy as jnp
-        from gpu_engine import v2_engine_evaluation_device as device
-
-        raw_state, engine_table, init_public, ids = _build_trap_world(2, seed=61)
-        # Both active seats have Arena Trap and both are grounded Normal!
-        raw_state = raw_state._replace(
-            ability=raw_state.ability.at[:, 0, 0].set(ids.ARENA_TRAP).at[:, 1, 0].set(ids.ARENA_TRAP),
-            hp=raw_state.hp.at[:, 1, 0].set(100).at[:, 1, 1].set(0),
-        )
-        eng, cand, _ = _admit_tables(engine_table, tag=300)
-
-        def foe_switch_then_splash(params, state, public, sides, legal, seeds, requests):
-            # When switch lane 4 is legal in shown mask, try switch 4; when masked on retry, play splash (3).
-            rows = jnp.arange(len(sides))
-            sw_ok = legal[rows, sides, 4]
-            return jnp.where(sw_ok, jnp.int32(4), jnp.int32(3)), jnp.ones(len(sides), bool)
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(bool(calls[0][0].done.all()))
+        self.assertEqual(calls[0][1], [[4, 4], [4, 4]])
+        self.assertFalse(bool(calls[1][0].done.any()))
+        self.assertEqual(calls[1][1], [[2, 1], [1, 2]])
+        for name in calls[0][0]._fields:
+            if name != 'done':
+                np.testing.assert_array_equal(getattr(calls[0][0], name), getattr(calls[1][0], name))
+        for l0, l1 in zip(jax.tree.leaves(calls[0][2]), jax.tree.leaves(calls[1][2])):
+            np.testing.assert_array_equal(l0, l1)
+        np.testing.assert_array_equal(calls[1][3].turn, [1, 1])
+        np.testing.assert_array_equal(calls[1][3].active, [[0, 0], [0, 0]])
+        self.assertTrue(bool((calls[1][3].hp[:, :, 0] < 300).all()))
 
         with (mock.patch.object(device.transition, 'initialize_with_public',
                                 side_effect=lambda raw, e, *, belief_tables: (raw, init_public)),
@@ -365,22 +306,22 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
               mock.patch.object(device.encoder, 'actor_inputs', _actor_inputs_passthru),
               mock.patch.object(device.encoder, 'map_actions', _map_actions_identity),
               mock.patch.object(device.v5_model, 'forward', _legal_sensitive_forward)):
-            play = device.make_batch(eng, cand, None, foe_switch_then_splash, max_requests=2)
-            seats = jnp.array([0, 0], jnp.int32)
+            play = device.make_batch(eng, cand, None, foe_switch_then_bodyslam, max_requests=2)
             status, winner, requests = play(raw_state, seats, jnp.array([1, 2], jnp.uint32),
                                             jnp.array([True, True], bool), None, None)
 
-        # Tick 0: both seats switch -> ONE simultaneous refusal tick (requests=1).
-        # Tick 1: both see LEGAL[switch]=0 -> candidate picks quickattack (KO), foe picks splash -> COMPLETE at requests=2!
-        np.testing.assert_array_equal(np.asarray(status), [device.COMPLETE, device.COMPLETE])
-        np.testing.assert_array_equal(np.asarray(winner), [0, 0])
+        np.testing.assert_array_equal(np.asarray(status), [device.CAPPED, device.CAPPED])
+        np.testing.assert_array_equal(np.asarray(winner), [-1, -1])
         np.testing.assert_array_equal(np.asarray(requests), [2, 2])
 
     def test_scenario_17_held_dispatch_wins_over_discarded_callback_and_real_max_damage_tie(self):
-        """Scenario 17 (scoring ruling):
-        (A) Held physical dispatch wins over a deliberately different (and even invalid!) discarded callback on retry.
+        """Scenario 17 (held-dispatch semantics):
+        (A) Held physical dispatch wins over a deliberately different (and invalid!) discarded callback on retry.
         (B) Real v2_engine_eval_max_damage tie where request=0 and request=1 pick different moves: the request=0
             choice is held and executed on tick 1 (request=1), NOT request=1's choice.
+        (C) Mutual-trap asymmetric variant: BOTH sides have Arena Trap and living benches; candidate attempts switch 4
+            on tick 0 while foe plays an accepted move; on tick 1 foe's discarded callback attempts the OTHER switch 4
+            (which is legal in foe's LEGAL mask), yet held move executes with zero second refusal in both orientations.
         """
         import jax
         import jax.numpy as jnp
@@ -388,20 +329,12 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
 
         # --- Subtest A: deterministic held dispatch vs deliberately different + invalid discarded callback ---
         raw_state, engine_table, init_public, ids = _build_trap_world(2, seed=71)
-        # Candidate is trapped by foe's Arena Trap in both orientations (lane 0: cand=0, lane 1: cand=1).
-        # Keep BOTH active (slot 0) and bench (slot 1) alive at 100 HP so switch lane 4 IS legal on tick 0!
-        # Tick 0 (req 0->1): cand switches -> refused by Arena Trap; foe chooses quickattack (2, valid=True) -> HELD.
-        # Tick 1 (req 1->2): cand retries with splash; foe returns splash (3, valid=False) -> DISCARDED;
-        #   held quickattack (2) executes and KOs cand slot 0 -> forced switch.
-        # Tick 2 (req 2->3): cand forced-switches to bench slot 1 (100 HP).
-        # Tick 3 (req 3->4): foe plays quickattack (2) -> KOs cand slot 1 -> COMPLETE at requests=4!
         raw_state = raw_state._replace(
             ability=raw_state.ability.at[0, 1, 0].set(ids.ARENA_TRAP).at[1, 0, 0].set(ids.ARENA_TRAP),
             hp=raw_state.hp.at[0, 0, :2].set(100).at[1, 1, :2].set(100),
         )
         eng, cand, _ = _admit_tables(engine_table, tag=400)
 
-        # Candidate chooses switch 4 when legal (tick 0 refusal & tick 2 forced replacement), else splash (move 3).
         def cand_switch_then_splash(params, inputs, config, *, compute_dtype='float32'):
             legal = inputs['legal_action_mask']
             b = legal.shape[0]
@@ -410,9 +343,6 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
             logits = jnp.where(legal[:, 4:5], sw, sp)
             return NS(policy_logits=logits, value=jnp.zeros(b, jnp.float32), valid=jnp.ones(b, bool))
 
-        # Opponent chooses quickattack (move 2 -> KO!) at requests!=1, but returns splash (move 3, no KO) AND
-        # foe_valid=False at requests==1 (the retry tick)! Held dispatch must execute quickattack (KO slot 0) AND
-        # invalid discarded callback on the held seat must NOT refuse the game.
         def changing_opponent(params, state, public, sides, legal, seeds, requests):
             is_retry = requests == 1
             act = jnp.where(is_retry, jnp.int32(3), jnp.int32(2))
@@ -430,17 +360,12 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
             status, winner, requests = play(raw_state, seats, jnp.array([3, 4], jnp.uint32),
                                             jnp.array([True, True], bool), None, None)
 
-        # Foe's held quickattack from request=0 executed on tick 1 -> KO'd slot 0, then forced switch (req 3),
-        # then KO'd slot 1 (req 4) -> COMPLETE in BOTH orientations (impossible if retry splash or valid=False won)!
         np.testing.assert_array_equal(np.asarray(status), [device.COMPLETE, device.COMPLETE])
         np.testing.assert_array_equal(np.asarray(winner), [1, 0])
         np.testing.assert_array_equal(np.asarray(requests), [4, 4])
 
         # --- Subtest B: genuine real v2_engine_eval_max_damage tie whose request=0 and request=1 choose differently ---
         raw_md, table_md, pub_md, ids = _build_trap_world(1, seed=73)
-        # Candidate (seat 0) has living active (slot 0, 100 HP) AND living bench (slot 1, 100 HP) facing Arena Trap.
-        # Foe (seat 1) has ONLY moves [0=tackle (40 bp), 1=bodyslam (40 bp)] with PP > 0 (moves 2 & 3 have 0 PP):
-        # genuine exact tie in max_damage scores!
         md_tables = max_damage.Tables(
             power=jnp.array([0, 40, 40, 0, 0, 50], jnp.int32),
             accuracy=jnp.full(6, 100, jnp.int32),
@@ -450,7 +375,6 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
             stab_twice=jnp.full((6, 13), 2, jnp.int32),
             effectiveness_fourfold=jnp.full((6, 13), 4, jnp.int32),
         )
-        # Find a seed where max_damage tie-break on side 1 differs between request=0 and request=1!
         chosen_seed = None
         req0_move = None
         for cand_seed in range(1, 200):
@@ -463,12 +387,9 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
                 chosen_seed, req0_move = cand_seed, a0
                 break
         self.assertIsNotNone(chosen_seed)
-        # In engine_table, make move_id = req0_move + 1 deal lethal 200 bp while the other tied move deals 10 bp;
-        # max_damage.Tables still scores both identically (40 bp), so max_damage genuinely ties on both!
         lethal_id = req0_move + 1
         weak_id = (1 - req0_move) + 1
-        power_arr = table_md.power.at[lethal_id].set(200).at[weak_id].set(10)
-        table_md = table_md._replace(power=power_arr)
+        table_md = table_md._replace(power=table_md.power.at[lethal_id].set(200).at[weak_id].set(10))
         raw_md = raw_md._replace(
             ability=raw_md.ability.at[0, 1, 0].set(ids.ARENA_TRAP),
             hp=raw_md.hp.at[0, 0, :2].set(100),
@@ -503,8 +424,6 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
                 jnp.array([True], bool), None, None,
             )
 
-        # Tick 0: frozen refusal tick (before.done=True); Tick 1: live retry tick (before.done=False) where
-        # opponent's executed action equals req0_move (NOT request=1's a1 != a0) and KOs candidate slot 0 (hp==0)!
         self.assertEqual(len(md_calls), 2)
         self.assertTrue(md_calls[0][0])
         self.assertFalse(md_calls[1][0])
@@ -527,17 +446,61 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
         np.testing.assert_array_equal(np.asarray(winner), [-1])
         np.testing.assert_array_equal(np.asarray(requests), [2])
 
+        # --- Subtest C: mutual-trap asymmetric variant (both Arena Trap, both benches alive; discarded retry tries switch 4) ---
+        raw_mut, table_mut, pub_mut, ids = _build_trap_world(2, seed=79)
+        raw_mut = raw_mut._replace(
+            ability=raw_mut.ability.at[:, 0, 0].set(ids.ARENA_TRAP).at[:, 1, 0].set(ids.ARENA_TRAP),
+            hp=raw_mut.hp.at[0, 0, :2].set(100).at[1, 1, :2].set(100),
+        )
+        eng_mut, cand_mut, _ = _admit_tables(table_mut, tag=402)
+
+        def tempting_switch_opponent(params, state, public, sides, legal, seeds, requests):
+            is_retry = requests == 1
+            return jnp.where(is_retry, jnp.int32(4), jnp.int32(2)), jnp.ones(len(sides), bool)
+
+        mut_calls = []
+
+        def record_mut_step(before, actions, engine, public, *, belief_tables, chance_inputs):
+            out = real_step(before, actions, engine, public, belief_tables=belief_tables, chance_inputs=chance_inputs)
+            mut_calls.append((np.asarray(before.done).tolist(), np.asarray(actions).tolist()))
+            return out
+
+        seats = jnp.array([0, 1], jnp.int32)
+        with (jax.disable_jit(),
+              mock.patch.object(device.transition, 'initialize_with_public',
+                                side_effect=lambda raw, e, *, belief_tables: (raw, pub_mut)),
+              mock.patch.object(device.transition, 'step_with_public', side_effect=record_mut_step),
+              mock.patch.object(device.encoder, 'encode', _encode_with_legal),
+              mock.patch.object(device.encoder, 'actor_inputs', _actor_inputs_passthru),
+              mock.patch.object(device.encoder, 'map_actions', _map_actions_identity),
+              mock.patch.object(device.v5_model, 'forward', cand_switch_then_splash)):
+            play_mut_eager = device.make_batch(eng_mut, cand_mut, None, tempting_switch_opponent, max_requests=2)
+            play_mut_eager(raw_mut, seats, jnp.array([5, 6], jnp.uint32), jnp.array([True, True], bool), None, None)
+
+        self.assertEqual(mut_calls, [([True, True], [[4, 2], [2, 4]]), ([False, False], [[3, 2], [2, 3]])])
+
+        with (mock.patch.object(device.transition, 'initialize_with_public',
+                                side_effect=lambda raw, e, *, belief_tables: (raw, pub_mut)),
+              mock.patch.object(device.encoder, 'encode', _encode_with_legal),
+              mock.patch.object(device.encoder, 'actor_inputs', _actor_inputs_passthru),
+              mock.patch.object(device.encoder, 'map_actions', _map_actions_identity),
+              mock.patch.object(device.v5_model, 'forward', cand_switch_then_splash)):
+            play_mut = device.make_batch(eng_mut, cand_mut, None, tempting_switch_opponent, max_requests=4)
+            status, winner, requests = play_mut(raw_mut, seats, jnp.array([5, 6], jnp.uint32),
+                                                jnp.array([True, True], bool), None, None)
+
+        np.testing.assert_array_equal(np.asarray(status), [device.COMPLETE, device.COMPLETE])
+        np.testing.assert_array_equal(np.asarray(winner), [1, 0])
+        np.testing.assert_array_equal(np.asarray(requests), [4, 4])
+
     def test_scenario_19_request_250_refusal_caps_without_winner_and_terminal_at_250_completes(self):
-        """Scenario 19: refusal at max_requests=250 -> CAPPED (winner=0, no request 251);
+        """Scenario 19: refusal at max_requests=250 -> CAPPED (winner=-1, no request 251);
         terminal execution at max_requests=250 -> COMPLETE (precedence over CAPPED, winner preserved).
         """
         import jax.numpy as jnp
         from gpu_engine import v2_engine_evaluation_device as device
 
         raw_state, engine_table, init_public, ids = _build_trap_world(2, seed=83)
-        # Lane 0: plays splash for 249 turns (turn 0..248 -> requests 1..249), then attempts refused switch at request 250.
-        # Lane 1: plays splash for 248 turns (requests 1..248), attempts refused switch at request 249, then
-        # retries with lethal quickattack at request 250 -> COMPLETE at request 250!
         raw_state = raw_state._replace(
             ability=raw_state.ability.at[:, 1, 0].set(ids.ARENA_TRAP),
             hp=raw_state.hp.at[:, 1, 0].set(100).at[:, 1, 1].set(0),
@@ -547,8 +510,6 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
         def cap_edge_forward(params, inputs, config, *, compute_dtype='float32'):
             turn = inputs['numeric_features'][:, 0, 0]
             legal = inputs['legal_action_mask']
-            # Lane 0: splash until turn==249, then switch 4 (refused at request 250 -> CAPPED, no request 251!).
-            # Lane 1: splash until turn==248, then switch 4 (refused at request 249), then retry (LEGAL[4]==0) -> quickattack (move 2) at request 250!
             splash = jnp.array([-5., -5., -5., 5., -5., -5., -5., -5., -5.], jnp.float32)
             sw = jnp.array([-5., -5., -5., 0., 5., -5., -5., -5., -5.], jnp.float32)
             ko = jnp.array([-5., -5., 5., 0., -5., -5., -5., -5., -5.], jnp.float32)
@@ -582,10 +543,6 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
         from gpu_engine import v2_engine_evaluation_device as device
 
         raw_state, engine_table, init_public, ids = _build_trap_world(4, seed=97)
-        # Lane 0: hidden Arena Trap refusal -> retry quickattack -> COMPLETE at requests=2
-        # Lane 1: untrapped, candidate plays quickattack immediately -> COMPLETE at requests=1
-        # Lane 2: pre-disabled padded lane (enabled=False) -> REFUSED at requests=0
-        # Lane 3: hidden Arena Trap candidate paired with INVALID opponent output (foe_valid=False) -> REFUSED at requests=1
         raw_state = raw_state._replace(
             ability=raw_state.ability.at[0, 1, 0].set(ids.ARENA_TRAP).at[3, 1, 0].set(ids.ARENA_TRAP),
             hp=raw_state.hp.at[:, 1, 0].set(100).at[:, 1, 1].set(0),
@@ -604,7 +561,6 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
                       value=jnp.zeros(4, jnp.float32), valid=jnp.ones(4, bool))
 
         def mixed_opp(params, state, public, sides, legal, seeds, requests):
-            # Lane 3 returns foe_valid=False even though candidate is attempting a refused switch!
             valid = jnp.array([True, True, True, False], bool)
             return jnp.full(4, 3, jnp.int32), valid
 
@@ -627,17 +583,48 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
         np.testing.assert_array_equal(np.asarray(winner), [0, 0, -1, -1])
         np.testing.assert_array_equal(np.asarray(requests), [2, 1, 0, 1])
 
-    def test_scenario_22_paired_public_input_witness_identical_pre_refusal_observation(self):
-        """Scenario 22: identical public history and own state, differing only in unrevealed opposing trapping ability
-        (Arena Trap vs Sand Veil) -> bit-identical pre-refusal observation tensors, mask, and policy inputs;
-        different execution outcome (refusal+retry vs immediate switch).
+    def test_other_fail_candidate_paired_with_execution_illegal_valid_callback_is_refused(self):
+        """Exercise other_fail independently of actor invalidity (foe_valid=True):
+        A genuine hidden-Arena-Trap switch candidate on seat 0 paired with a requested, non-candidate,
+        execution-illegal dispatch on seat 1 while the callback reports valid (both switch-to-fainted-slot
+        and out-of-range dispatch) MUST fail closed with REFUSED at request 1 (no retry, no cap).
         """
+        import jax.numpy as jnp
+        from gpu_engine import v2_engine_evaluation_device as device
+
+        for label, bad_dispatch in (('fainted_bench_slot_5', 5), ('out_of_range_9', 9)):
+            with self.subTest(bad_dispatch=label):
+                raw_state, engine_table, init_public, ids = _build_trap_world(1, seed=103)
+                raw_state = raw_state._replace(
+                    ability=raw_state.ability.at[0, 1, 0].set(ids.ARENA_TRAP),
+                )
+                eng, cand, _ = _admit_tables(engine_table, tag=650 + (0 if bad_dispatch == 5 else 1))
+
+                def valid_bad_dispatch_opp(params, state, public, sides, legal, seeds, requests):
+                    return jnp.full(len(sides), bad_dispatch, jnp.int32), jnp.ones(len(sides), bool)
+
+                with (mock.patch.object(device.transition, 'initialize_with_public',
+                                        side_effect=lambda raw, e, *, belief_tables: (raw, init_public)),
+                      mock.patch.object(device.encoder, 'encode', _encode_with_legal),
+                      mock.patch.object(device.encoder, 'actor_inputs', _actor_inputs_passthru),
+                      mock.patch.object(device.encoder, 'map_actions', _map_actions_identity),
+                      mock.patch.object(device.v5_model, 'forward', _legal_sensitive_forward)):
+                    play = device.make_batch(eng, cand, None, valid_bad_dispatch_opp, max_requests=4)
+                    status, winner, requests = play(
+                        raw_state, jnp.array([0], jnp.int32), jnp.array([1], jnp.uint32),
+                        jnp.array([True], bool), None, None,
+                    )
+
+                np.testing.assert_array_equal(np.asarray(status), [device.REFUSED])
+                np.testing.assert_array_equal(np.asarray(winner), [-1])
+                np.testing.assert_array_equal(np.asarray(requests), [1])
+
+    def test_scenario_22_paired_public_input_witness_identical_pre_refusal_observation(self):
+        """Lightweight wrapper control for Scenario 22 (supplemental to the real-encoder witness in the heavy module)."""
         import jax.numpy as jnp
         from gpu_engine import request_view, v2_engine_evaluation_device as device
 
         raw_state, engine_table, init_public, ids = _build_trap_world(2, seed=109)
-        # Lane 0: foe has Arena Trap (hidden trap). Lane 1: foe has Sand Veil (no trap).
-        # Everything else in the battle state and public trackers is identical!
         raw_state = raw_state._replace(
             ability=raw_state.ability.at[0, 1, 0].set(ids.ARENA_TRAP).at[1, 1, 0].set(ids.SAND_VEIL),
             hp=raw_state.hp.at[:, 1, 0].set(100).at[:, 1, 1].set(0),
@@ -647,13 +634,10 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
         obs = _encode_with_legal(raw_state, init_public, None, observer_sides=owners,
                                  legal_action_mask=req_mask[jnp.arange(2), owners])
         inputs = _actor_inputs_passthru(obs)
-        # Pre-refusal observation tensors, legal mask, and policy inputs are bit-identical across both lanes!
         np.testing.assert_array_equal(np.asarray(inputs['numeric_features'][0]), np.asarray(inputs['numeric_features'][1]))
         np.testing.assert_array_equal(np.asarray(inputs['categorical_ids'][0]), np.asarray(inputs['categorical_ids'][1]))
         np.testing.assert_array_equal(np.asarray(inputs['legal_action_mask'][0]), np.asarray(inputs['legal_action_mask'][1]))
 
-        # Execution diverges: lane 0 refuses switch (then retries with quickattack -> COMPLETE at requests=2),
-        # while lane 1's switch SUCCEEDS on turn 0 (advancing without KO -> CAPPED at requests=2 with winner=0)!
         eng, cand, _ = _admit_tables(engine_table, tag=700)
 
         def splash_opp(params, state, public, sides, legal, seeds, requests):
@@ -674,12 +658,12 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
         np.testing.assert_array_equal(np.asarray(requests), [2, 2])
 
     def test_cross_convention_refusal_isolated_execution_control_and_frozen_runner_table_cache(self):
-        """Guard ruling + Scenario 23 + scoring ruling:
-        1. Cross-convention refusal through device.make_batch (both candidate_tables and opponent_tables):
-           'execution', missing, and malformed switch_legality tables refuse with EngineMechanicsMismatch
-           (NO April GPU admission exemption).
-        2. Isolated execution-view numerical control: an 'execution' side sees E (action_mask), never triggers
-           a hidden-trap refusal, and can pair per-side with a 'request' side.
+        """Admission, Scenario 23, and runner cache controls:
+        1. Anchored cross-convention refusal through device.make_batch (both candidate_tables and opponent_tables):
+           asserts BOTH candidate-vs-opponent context AND convention-specific cause (ordinary unregistered-pair
+           refusal cannot satisfy these regexes; mixed conventions are refused by admission).
+        2. Isolated execution-view numerical control (explicitly patched seam; NOT operational April admission):
+           an 'execution' side sees E (action_mask), never triggers a hidden-trap refusal, and pairs per-side.
         3. Frozen v2_engine_eval_runner._TableCache separates 'request' vs 'execution' contracts via encoder_masks().
         """
         import jax.numpy as jnp
@@ -694,19 +678,27 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
         )
         eng, cand_req, _ = _admit_tables(engine_table, tag=800)
 
-        # 1. Cross-convention refusal through device.make_batch (candidate and opponent positions)
-        for bad_val in ('execution', None, 'invalid', 1):
+        cases = (
+            ('execution', rf"observation_tables\.features declares switch_legality='execution'; December mechanics revision {ENGINE_MECHANICS_REVISION}"),
+            (None, rf"observation_tables\.features is missing switch_legality; December mechanics revision {ENGINE_MECHANICS_REVISION}"),
+            ('invalid', rf"observation_tables\.features has malformed switch_legality='invalid'; December mechanics revision {ENGINE_MECHANICS_REVISION}"),
+            (1, rf"observation_tables\.features has malformed switch_legality=1; December mechanics revision {ENGINE_MECHANICS_REVISION}"),
+        )
+        for bad_val, cause_pat in cases:
             bad_tables = _ObsTables(belief=None, features=_Features(bad_val))
             with self.subTest(role='candidate', switch_legality=bad_val):
-                with self.assertRaises(mechanics_guard.EngineMechanicsMismatch):
+                with self.assertRaisesRegex(
+                    mechanics_guard.EngineMechanicsMismatch,
+                    r'^v2_engine_evaluation_device\.make_batch: ' + cause_pat,
+                ):
                     device.make_batch(eng, bad_tables, None, lambda *a: None, max_requests=2)
             with self.subTest(role='opponent', switch_legality=bad_val):
-                with self.assertRaises(mechanics_guard.EngineMechanicsMismatch):
+                with self.assertRaisesRegex(
+                    mechanics_guard.EngineMechanicsMismatch,
+                    r'^v2_engine_evaluation_device\.make_batch opponent: ' + cause_pat,
+                ):
                     device.make_batch(eng, cand_req, None, lambda *a: None, max_requests=2, opponent_tables=bad_tables)
 
-        # 2. Isolated execution-view numerical control (guard patched ONLY in this isolated control seam):
-        #    candidate on 'execution' sees E (switch already masked on tick 0) -> immediately picks quickattack
-        #    and completes at requests=1 (NO refusal tick!), whereas 'request' needed 2 requests.
         cand_exec = _ObsTables(belief=None, features=_Features('execution'))
 
         def splash_opp(params, state, public, sides, legal, seeds, requests):
@@ -728,7 +720,6 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
         np.testing.assert_array_equal(np.asarray(winner), [0])
         np.testing.assert_array_equal(np.asarray(requests), [1])
 
-        # 3. Frozen v2_engine_eval_runner._TableCache separates contracts by switch_legality via encoder_masks()
         world = NS(identity={'world': 'december'})
         dec_contract = ActorContract.for_set_source('sets-24c80eef', ENGINE_MECHANICS_REVISION)
         exec_contract = ActorContract.for_set_source('sets-24c80eef')
