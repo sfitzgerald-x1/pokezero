@@ -52,10 +52,13 @@ class ServerTests(unittest.TestCase):
         self.assertNotIn('search_tables_root', S.CONSTRUCTOR_ARGUMENTS)
 
     def test_the_prepare_pool_receives_exactly_the_historical_arguments(self):
+        """Forwarding-only: explicit valid December declaration preserves the 16 historical keys + 2 declaration keys."""
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         args = S.parser().parse_args(['--showdown-root', '/sd', '--node-binary', '/node', '--metadata', '/m.json',
                                       '--expected-metadata-sha256', 'a' * 64, '--vocabulary', '/v.json',
                                       '--expected-vocabulary-sha256', 'b' * 64, '--port', '1', '--warmup-requests', '/w.jsonl'])
         args.prepare_workers, args.prepare_cpus, args.compilation_cache = 2, None, None
+        args.set_source, args.mechanics_revision = 'sets-24c80eef', ENGINE_MECHANICS_REVISION
         captured = {}
         class Pool:
             def __init__(self, *a, **kw):captured.update(args=a, kwargs=kw)
@@ -64,31 +67,150 @@ class ServerTests(unittest.TestCase):
             S.make_pool(args)
         target, payload = captured['args']
         self.assertEqual(target, 'scripts.depthn_live_server:worker_constructor')
-        historical = ['showdown_root', 'node_binary', 'metadata', 'expected_metadata_sha256', 'vocabulary', 'expected_vocabulary_sha256',
-                      'rung', 'seed', 'saved_root_admission', 'incremental_roots', 'eager_peer_fold', 'set_posterior_law', 'self_moves',
-                      'world_prior', 'allow_oracle', 'experimental_public_level_worlds']
-        self.assertEqual(list(payload), historical)   # names and order, exactly as before search-table pins existed
-        self.assertEqual({k: payload[k] for k in historical[:6]},
+        expected_keys = [
+            'showdown_root', 'node_binary', 'metadata', 'expected_metadata_sha256', 'vocabulary', 'expected_vocabulary_sha256',
+            'rung', 'seed', 'saved_root_admission', 'incremental_roots', 'eager_peer_fold', 'set_posterior_law', 'self_moves',
+            'world_prior', 'allow_oracle', 'experimental_public_level_worlds',
+            'set_source', 'mechanics_revision',
+        ]
+        self.assertEqual(list(payload), expected_keys)   # exact historical order + explicit validated declarations; default pin omitted
+        self.assertNotIn('search_tables', payload)
+        self.assertNotIn('search_tables_root', payload)
+        self.assertEqual({k: payload[k] for k in expected_keys[:6]},
                          dict(showdown_root='/sd', node_binary='/node', metadata='/m.json', expected_metadata_sha256='a' * 64,
                               vocabulary='/v.json', expected_vocabulary_sha256='b' * 64))
+        self.assertEqual(payload['set_source'], 'sets-24c80eef')
+        self.assertEqual(payload['mechanics_revision'], ENGINE_MECHANICS_REVISION)
         self.assertEqual(list(captured['kwargs']), ['workers', 'device', 'redaction', 'cpus', 'timeout_seconds', 'warm_in', 'jax_config'])
+        self.assertEqual(captured['kwargs']['workers'], 2)
+
+    def test_main_with_prepare_workers_refuses_undeclared_cli_before_starting_pool_or_loading(self):
+        """Real options -> main -> make_pool with --prepare-workers 2 refuses undeclared startup before PreparePool or build."""
+        import re
+        from gpu_engine import phase_d_protocol_constructor as pc
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+
+        argv = ['--showdown-root', '/sd', '--node-binary', '/node', '--metadata', '/m.json',
+                '--expected-metadata-sha256', 'a' * 64, '--vocabulary', '/v.json',
+                '--expected-vocabulary-sha256', 'b' * 64, '--port', '1', '--warmup-requests', '/w.jsonl',
+                '--champion-archive', '/c.npz', '--champion-archive-sha256', 'c' * 64,
+                '--champion-checkpoint-sha256', 'd' * 64, '--prepare-workers', '2']
+        pattern = (r'^depthn_live_server\.build_constructor: GPU engine implements '
+                   rf'December mechanics revision {re.escape(ENGINE_MECHANICS_REVISION)} only, '
+                   r'but received an undeclared mechanics revision')
+        with (mock.patch.dict(os.environ, {'JAX_DEFAULT_MATMUL_PRECISION': 'highest'}),
+              mock.patch.object(S, 'read_requests', return_value=[{'request_id': 'w0'}]),
+              mock.patch.object(S, 'read_warm_in', return_value=()),
+              mock.patch.object(S, 'warm_in_requests') as mock_warm_in,
+              mock.patch('gpu_engine.prepare_pool.PreparePool') as mock_pool,
+              mock.patch.object(pc, 'load_inputs_separated') as mock_load_sep,
+              mock.patch.object(pc, 'load_inputs') as mock_load,
+              mock.patch.object(S, 'build') as mock_build):
+            with self.assertRaisesRegex(EngineMechanicsMismatch, pattern):
+                S.main(argv)
+            mock_pool.assert_not_called()
+            mock_warm_in.assert_not_called()
+            mock_load_sep.assert_not_called()
+            mock_load.assert_not_called()
+            mock_build.assert_not_called()
+
+    def test_forwarded_declaration_survives_worker_boundary_and_invalid_declarations_refuse_on_both(self):
+        """Valid December declaration survives make_pool -> worker_constructor; missing/partial/invalid refuse on both."""
+        from gpu_engine import phase_d_protocol_constructor as pc
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero.live_protocol_actor import ActorContract
+
+        base_argv = ['--showdown-root', '/sd', '--node-binary', '/node', '--metadata', '/m.json',
+                     '--expected-metadata-sha256', 'a' * 64, '--vocabulary', '/v.json',
+                     '--expected-vocabulary-sha256', 'b' * 64, '--port', '1', '--warmup-requests', '/w.jsonl']
+        # 1. Valid forwarded declaration survives make_pool -> worker_constructor on the isolated constructor seam.
+        args = S.parser().parse_args(base_argv)
+        args.prepare_workers, args.prepare_cpus, args.compilation_cache = 2, None, None
+        args.set_source, args.mechanics_revision = 'sets-24c80eef', ENGINE_MECHANICS_REVISION
+        captured = {}
+        class Pool:
+            def __init__(self, *a, **kw):captured.update(args=a, kwargs=kw)
+            def start(self, wait):return self
+        with mock.patch('gpu_engine.prepare_pool.PreparePool', Pool), mock.patch.object(S, 'warm_in_requests', return_value=()):
+            S.make_pool(args)
+        payload = captured['args'][1]
+        made = []
+        with (mock.patch.object(pc, 'load_inputs_separated', return_value=('cat', 'src', 'src', 'meta', 'cfg')),
+              mock.patch.object(pc, 'ProtocolConstructor', side_effect=lambda **kw: made.append(kw) or 'ctor')):
+            self.assertEqual(S.worker_constructor(payload), 'ctor')
+        self.assertEqual(len(made), 1)
+        expected_contract = ActorContract.for_set_source('sets-24c80eef', ENGINE_MECHANICS_REVISION)
+        self.assertEqual(made[0]['actor_contract'], expected_contract)
+        self.assertEqual(made[0]['actor_contract'].set_source, 'sets-24c80eef')
+        self.assertEqual(made[0]['actor_contract'].mechanics_revision, ENGINE_MECHANICS_REVISION)
+
+        # 2. Absence, sets-only, mechanics-only, invalid mechanics pin, and invalid set source refuse on BOTH boundaries.
+        invalid_cases = (
+            ('absent', {}),
+            ('both_none', {'set_source': None, 'mechanics_revision': None}),
+            ('sets_only', {'set_source': 'sets-24c80eef', 'mechanics_revision': None}),
+            ('mechanics_only', {'set_source': None, 'mechanics_revision': ENGINE_MECHANICS_REVISION}),
+            ('invalid_mechanics_pin', {'set_source': 'sets-24c80eef', 'mechanics_revision': '0' * 40}),
+            ('malformed_mechanics_pin', {'set_source': 'sets-24c80eef', 'mechanics_revision': 'not-a-pin'}),
+            ('invalid_set_source', {'set_source': 'sets-unknown', 'mechanics_revision': ENGINE_MECHANICS_REVISION}),
+        )
+        for label, decl in invalid_cases:
+            with self.subTest(boundary='make_pool', case=label):
+                bad_args = S.parser().parse_args(base_argv)
+                bad_args.prepare_workers, bad_args.prepare_cpus, bad_args.compilation_cache = 2, None, None
+                for k, v in decl.items():
+                    setattr(bad_args, k, v)
+                with (mock.patch('gpu_engine.prepare_pool.PreparePool') as mock_pool,
+                      mock.patch.object(S, 'warm_in_requests') as mock_warm):
+                    with self.assertRaisesRegex(EngineMechanicsMismatch, r'^depthn_live_server\.build_constructor:'):
+                        S.make_pool(bad_args)
+                    mock_pool.assert_not_called()
+                    mock_warm.assert_not_called()
+            with self.subTest(boundary='worker_constructor', case=label):
+                bad_payload = dict(payload)
+                bad_payload.pop('set_source', None)
+                bad_payload.pop('mechanics_revision', None)
+                bad_payload.update(decl)
+                with (mock.patch.object(pc, 'load_inputs_separated') as mock_load_sep,
+                      mock.patch.object(pc, 'ProtocolConstructor') as mock_ctor):
+                    with self.assertRaisesRegex(EngineMechanicsMismatch, r'^depthn_live_server\.build_constructor:'):
+                        S.worker_constructor(bad_payload)
+                    mock_load_sep.assert_not_called()
+                    mock_ctor.assert_not_called()
 
 class ServerPinTests(unittest.TestCase):
     def test_worker_payload_carries_a_non_default_pin_and_its_checkout_whatever_its_path(self):
+        """Forwarding-only: explicit valid December declaration forwards non-default search-table pin and checkout."""
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        expected_keys = [
+            'showdown_root', 'node_binary', 'metadata', 'expected_metadata_sha256', 'vocabulary', 'expected_vocabulary_sha256',
+            'rung', 'seed', 'saved_root_admission', 'incremental_roots', 'eager_peer_fold', 'set_posterior_law', 'self_moves',
+            'search_tables', 'search_tables_root',
+            'world_prior', 'allow_oracle', 'experimental_public_level_worlds',
+            'set_source', 'mechanics_revision',
+        ]
         for root in ('pinned', '/abs/checkout'):
             args = S.parser().parse_args(['--showdown-root', '/sd', '--node-binary', '/node', '--metadata', '/m.json',
                                           '--expected-metadata-sha256', 'a' * 64, '--vocabulary', '/v.json',
                                           '--expected-vocabulary-sha256', 'b' * 64, '--port', '1', '--warmup-requests', '/w.jsonl',
                                           '--search-tables', NEW, '--search-tables-root', root])
             args.prepare_workers, args.prepare_cpus, args.compilation_cache = 2, None, None
+            args.set_source, args.mechanics_revision = 'sets-24c80eef', ENGINE_MECHANICS_REVISION
             captured = {}
             class Pool:
                 def __init__(self, *a, **kw):captured.update(args=a, kwargs=kw)
                 def start(self, wait):return self
             with mock.patch('gpu_engine.prepare_pool.PreparePool', Pool), mock.patch.object(S, 'warm_in_requests', return_value=()):
                 S.make_pool(args)
-            payload = captured['args'][1]
+            target, payload = captured['args']
+            self.assertEqual(target, 'scripts.depthn_live_server:worker_constructor')
+            self.assertEqual(list(payload), expected_keys)
             self.assertEqual((payload['search_tables'], payload['search_tables_root']), (NEW, root))
+            self.assertEqual((payload['set_source'], payload['mechanics_revision']), ('sets-24c80eef', ENGINE_MECHANICS_REVISION))
+            self.assertEqual(list(captured['kwargs']), ['workers', 'device', 'redaction', 'cpus', 'timeout_seconds', 'warm_in', 'jax_config'])
+            self.assertEqual(captured['kwargs']['workers'], 2)
 
     def test_compilation_cache_is_pin_specific_and_the_default_unchanged(self):
         self.assertEqual(S.compilation_cache_dir(NS(compilation_cache='/c', search_tables='pinned')), '/c')
