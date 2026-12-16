@@ -158,7 +158,7 @@ def take_declaration(metadata,*,contract,catalog):
     if contract.self_moves==declared and bool(getattr(catalog.masks,'self_moves',False))==declared:return contract,catalog
     v4_encoder.check_catalog(catalog)
     contract=replace(contract,self_moves=declared)
-    catalog=v4_encoder.compile_encoder(catalog.source,catalog.dex,catalog.vocabulary,checkpoint_sha256=catalog.checkpoint_sha256,
+    catalog=v4_encoder.compile_encoder(catalog.source,catalog.dex,catalog.vocabulary,simulator_revision=v4_encoder.catalog_rules(catalog).revision,checkpoint_sha256=catalog.checkpoint_sha256,
         feature_masks=contract.encoder_masks())
     return contract,catalog
 
@@ -212,8 +212,9 @@ def compile_declared_catalog(contract,*,checkout,source,vocabulary,checkpoint_sh
     if type(checkpoint_sha256) is not str or len(checkpoint_sha256)!=64:
         raise ValueError('declared serving catalog: an exact sha256 checkpoint digest is required')
     dex=declared_binding.checked_dex(checked,context='declared serving catalog')   # a fresh copy of the verifier's own
+    # The fold replays this verified checkout's protocol stream, so its ledger is bound to that checkout's revision.
     catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),dex,vocabulary,
-        checkpoint_sha256=checkpoint_sha256,feature_masks=contract.encoder_masks())
+        simulator_revision=checked.revision,checkpoint_sha256=checkpoint_sha256,feature_masks=contract.encoder_masks())
     key=id(catalog)
     ref=weakref.ref(catalog,lambda dead,k=key:_evict_issued_catalog(k,dead))
     _ISSUED_CATALOGS[key]=(ref,contract,checked,declared_binding.dex_sha256(dex))
@@ -300,6 +301,11 @@ def load_factory(archive,*,catalog,contract,expected_archive_sha256,expected_che
             or catalog.checkpoint_sha256!=expected_checkpoint_sha256
             or metadata['weights_archive_sha256']!=expected_archive_sha256):
         raise ValueError('same explicit v5 archive/config/source/encoder namespace required')
+    # The catalog's move ledger must replay the contract's own world: refuse rules of another revision.
+    from .public_moves import require_simulator_revision
+    # catalog_rules: the authenticated catalog's one record, held by every rule alias it consumes, not one alias's.
+    from .v4_encoder import catalog_rules
+    require_simulator_revision(catalog_rules(catalog),contract.showdown_revision,world="the serving contract's Showdown checkout")
     adapter=observation.compile_adapter(catalog,model_config=config)
     # JAX arrays are immutable. No mutable NumPy tensor can drift underneath a
     # cached inference closure after the original archive digest check.

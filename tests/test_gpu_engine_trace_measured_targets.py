@@ -20,6 +20,7 @@ from pokezero.category_vocab import CategoryVocabulary
 from pokezero.randbat import Gen3RandbatSource,Gen3RandbatSpeciesUniverse,Gen3RandbatVariant,RandbatSourceMetadata
 import test_gpu_engine_pressure_entry_owning as fixture
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 NAMES=('porygon2','gengar','articuno')
 BASES=((85,80,90,105,95,60),(60,65,60,130,75,110),(90,85,100,95,125,85))
@@ -39,7 +40,7 @@ class TraceMeasuredTargetsTests(unittest.TestCase):
   labels=set(original.vocabulary.tokens)
   labels|={'species:'+n for n in NAMES}
   for ability in ABILITIES[1:-1]:labels|={'ability:'+ability,'belief:possible_ability:'+ability}
-  cls.catalog=v4.compile_encoder(source,dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=fixture.encoder_fixture.V4EncoderTests.masks)
+  cls.catalog=v4.compile_encoder(source,dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=fixture.encoder_fixture.V4EncoderTests.masks, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.table=entry.from_metadata(cls.metadata);cls.engine=cls.f.engine._replace(entry=cls.table)
   cls.producer=events.compile_catalog(cls.metadata,cls.engine,public_moves=cls.catalog.moves,dex=cls.catalog.dex,exposure=fixture.engine_fixture.EnginePublicEventsTests.exposure)
   projector=base.compile_projector(cls.producer,expected_binding=cls.producer.binding,expected_engine_binding=np.array(cls.producer.engine_binding,np.uint32))

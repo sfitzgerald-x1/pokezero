@@ -104,8 +104,10 @@ def model_free_search():
 
 
 def fixture_factory(search, client, arm, path, owner, order, trapped=False):
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    contract = owning.ActorContract.for_set_source("sets-24c80eef", mechanics_revision=ENGINE_MECHANICS_REVISION)
     factory = NS(encoder_kind="jax-owning", order=order, allow_maybe_trapped_switches=trapped,
-                 contract=owning.ActorContract.champion(), catalog=NS(vocabulary=None, dex=None),
+                 contract=contract, catalog=NS(vocabulary=None, dex=None),
                  config=NS(category_vocabulary_sha256="c"*64, label_vocabulary=NS(sha256="d"*64)),
                  metadata=json.dumps({"weights_archive_sha256": "b" * 64}))
     if client:
@@ -540,6 +542,7 @@ json.dump(out, sys.stdout)
     async def test_full_panel_reaches_terminal_after_a_local_projection_failure(self):
         # Three rounds through run_panel, the normal FP game loop, real acknowledgements
         # and terminal publication. Only the model, external processes and socket I/O are inert.
+        from _showdown_root import APRIL_SHOWDOWN_REVISION, revision_showdown_root
         arm = "S+M+T"
         config = bridge.ControlledFoulPlayConfig(
             checkpoint=Path("fixture"), showdown_root=Path("."), fp_first_arm=arm, encoder_kind="jax-owning",
@@ -586,7 +589,8 @@ json.dump(out, sys.stdout)
         client._exchange = exchange
         memory = NS(start=AsyncMock(), close=AsyncMock(), send=submit, next_event=AsyncMock(side_effect=lambda: events.pop(0)))
         process = NS(stdout=None, stderr=None, returncode=None, wait=asyncio.Event().wait)
-        with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+        with tempfile.TemporaryDirectory() as directory, revision_showdown_root(APRIL_SHOWDOWN_REVISION) as showdown_root, ExitStack() as stack:
+            config = replace(config, showdown_root=showdown_root)
             path = Path(directory) / "decisions.jsonl"
             factory = fixture_factory(self.search, client, arm, path, "p1", [])
             for module, name, value in [

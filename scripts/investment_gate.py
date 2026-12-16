@@ -180,7 +180,7 @@ def main() -> int:
                 env, seed=game_seed, rng=rng, max_steps=args.max_steps, move_bias=args.move_bias
             )
             games_completed += 1
-            replay = parse_showdown_replay(lines)
+            replay = parse_showdown_replay(lines, simulator_revision=env._simulator_revision)
             turns_played.append(replay.turn_number)
             first_requests = _first_requests(lines)
             if "p1" not in first_requests or "p2" not in first_requests:
@@ -257,6 +257,7 @@ def main() -> int:
                     dex=dex,
                     set_source=source,
                     config=config,
+                    simulator_revision=env._simulator_revision,
                 )
                 strike_count += len(inference.strikes)
                 for strike in inference.strikes:
@@ -368,6 +369,7 @@ def main() -> int:
                     dex=dex,
                     set_source=truth_source,
                     config=config,
+                    simulator_revision=env._simulator_revision,
                 )
                 for strike in control.strikes:
                     if strike.disqualifiers and not strike.off_model:

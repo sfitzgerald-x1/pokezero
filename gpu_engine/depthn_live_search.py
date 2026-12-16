@@ -45,8 +45,8 @@ request_id. Per batch (process_many chunks a longer list into batches of max_req
   fresh_substitute, wish_set_turns -> wish, a fact check that TRIGGERED for a class counting in it too (the constructor
   refuses those roots, they are still of that class); the own request's forceSwitch -> forced_switch; sleep: a sleeper in
   the payload (phase_d_protocol_world._defer_sleep, what the constructor defers) or in the public history
-  (_sleep_origins(lines)). Constructor-refused roots are classified too. When the capture itself fails, only the request
-  and the lines classify (forceSwitch, _sleep_origins): root_class_source says which ('protocol_facts' or
+  (_sleep_stints(lines)). Constructor-refused roots are classified too. When the capture itself fails, only the request
+  and the lines classify (forceSwitch, _sleep_stints): root_class_source says which ('protocol_facts' or
   'request_and_lines'). Its cost is timings.classify_seconds (one more public-root capture per root).
   For a fully constructed root, root_class_crosscheck compares them with the CLEAR checks the constructor's own world
   builds wrote (class_crosscheck), reported only.
@@ -268,13 +268,13 @@ def classify(constructor,request):
     lines=tuple(request['lines']);packet=pc._packet(request['own_request_line'],request['owner']);classes=set()
     if any(packet.get('forceSwitch',())):classes.add('forced_switch')
     try:
-        if world._sleep_origins(lines):classes.add('sleep')
+        if world._sleep_stints(lines):classes.add('sleep')
     except cw.ROOT_ERRORS:pass
     try:
         if callable(getattr(constructor,'public_root',None)):public=constructor.public_root(request)   # prepare's root when held, else recomputed
         else:public=pc.capture_root(config=constructor.owning_config,contract=pc.ActorContract.champion(),lines=lines,battle_id=request['battle_id'],
             address=pc.DecisionAddress(request['stream_id'],request['decision_index'],int(request['owner'][1])-1),seed=constructor.seed&0xffffffff)
-        payload=public.materialization_payload;checks,facts=tail.inspect_facts(packet,payload,lines)
+        payload=public.materialization_payload;checks,facts=tail.inspect_facts(packet,payload,lines,simulator_revision=tail.simulator_revision(public))
     except cw.ROOT_ERRORS:return sorted(classes),'request_and_lines'
     triggered={c['kind']for c in checks if c.get('status')=='TRIGGERED'}
     if facts.get('replacement')is not None or any(k.startswith('PUBLIC_REPLACEMENT')for k in triggered):classes.add('forced_switch')
@@ -421,6 +421,13 @@ class DepthNLiveSearch:
         with child_opponent_actor, whose bank already prices below the root); `tree_chunk` the below-root reply call's node rows
         (None: depthn_reply_prior.TREE_CHUNK). `deep_pricers`: make_pricers(depth=DEEP)'s {bucket: pricer}, exactly when `depths`
         holds DEEP (the same buckets, executor and evaluator; prior selection, k1 9/9): a depth-3 root prices on them."""
+        from .mechanics_guard import (refuse_regression_fixture_world, require_contract_engine_mechanics,
+            require_metadata_engine_mechanics)
+        refuse_regression_fixture_world(constructor, binding, reply, replies,
+            *(pricers.values() if isinstance(pricers, dict) else (pricers,)),
+            context='depthn_live_search.DepthNLiveSearch')
+        require_contract_engine_mechanics(getattr(constructor, 'actor_contract', None),
+            context='depthn_live_search.DepthNLiveSearch constructor')
         if root_operator not in ROOT_OPERATORS:raise ValueError(f'root_operator in {ROOT_OPERATORS} required')
         self.root_operator=root_operator
         self.ability_guard=bool(ability_guard)   # the effect guard's ability arms (depthn_guard_inputs.effect_record's metadata); off by default
@@ -443,6 +450,8 @@ class DepthNLiveSearch:
                     or p.forward is not first.forward):
                 raise ValueError(f'bucket {b}: a fixed-capacity DepthNPricer of capacity {b}x{self.K}, depth 2, k 9, k1 9/9, prior, sharing the executor and evaluator required')
         self.forward=first.forward;ident=evaluators.identity(self.forward)
+        require_metadata_engine_mechanics(getattr(self.forward, 'meta', None),
+            context='depthn_live_search.DepthNLiveSearch evaluator')
         if ident[0]not in('champion','v2-archive'):raise ValueError('the champion or a V2 archive evaluator required (forward=)')
         max_requests=self.buckets[-1]if max_requests is None else max_requests
         if type(max_requests)is not int or not 1<=max_requests<=self.buckets[-1]:raise ValueError(f'max_requests in 1..{self.buckets[-1]} (the largest bucket) required')
@@ -473,6 +482,12 @@ class DepthNLiveSearch:
         from .depthn_reply_prior import ReplyPrior
         if reply is not None and not isinstance(reply,ReplyPrior):raise ValueError('reply: a depthn_reply_prior.ReplyPrior or None required')
         reply,self.modes,self.replies=self._modes_of(reply,depths,default_depth,replies,default_reply,ReplyPrior,child_opponent_actor)
+        if reply is not None:
+            require_metadata_engine_mechanics(getattr(reply.evaluator, 'meta', None),
+                context='depthn_live_search.DepthNLiveSearch reply')
+        for name,hosted in (self.replies or {}).items():
+            require_metadata_engine_mechanics(getattr(hosted.evaluator, 'meta', None),
+                context=f'depthn_live_search.DepthNLiveSearch reply {name}')
         if child_opponent_actor is not None:
             if (type(child_opponent_actor)is not int or not 0<child_opponent_actor<len(params)
                     or reply is None or params[child_opponent_actor]is not reply.params):

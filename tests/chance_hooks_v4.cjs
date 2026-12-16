@@ -68,9 +68,43 @@ for(const weather of ['sandstorm','hail'])for(const scenario of ['chip','immune'
     if(scenario==='double-ko')b.p2.active[0].hp=1;
     controlled(T(),()=>{if(tied)b.eachEvent('Weather');else for(const s of order)b.runEvent('Weather',b.sides[s].active[0]);});
     if(tied)assert(events.some(e=>e.kind==='INERT_EACH_EVENT_TIE'&&e.event==='Weather'));
-    b.faintMessages();return {state:view(b),ended:b.ended,winner:b.winner};
+    (b.resolveFaints||b.faintMessages).call(b);return {state:view(b),ended:b.ended,winner:b.winner};
   }
   assert.deepEqual(weatherRun([0,1]),weatherRun([1,0]));assert.deepEqual(weatherRun([0,1],true),weatherRun([1,0]));checks++;
+}
+// WeatherChange with Forecast (data/abilities.ts:1476-1505): own-holder formeChange only; commutes
+// for two equal-Speed Forecast holders and Forecast vs non-holder across setWeather and clearWeather.
+for(const [p1Spec,p1Ab,p2Spec,p2Ab] of [
+  ['Castform','Forecast','Castform','Forecast'],
+  ['Castform','Forecast','Politoed','Water Absorb'],
+  ['Politoed','Water Absorb','Castform','Forecast'],
+])for(const [startWeather,endWeather] of [['','raindance'],['raindance','sunnyday'],['sunnyday','hail'],['raindance','']]){
+  function wcRun(order,tied){
+    const b=battle([mon(p1Spec,p1Ab)],[mon(p2Spec,p2Ab)]);
+    if(startWeather){b.field.weather=startWeather;b.field.weatherState=b.initEffectState({id:startWeather,duration:5});b.eachEvent('WeatherChange');}
+    for(const s of b.sides)s.active[0].speed=100;
+    b.field.weather=endWeather;
+    b.field.weatherState=endWeather?b.initEffectState({id:endWeather,duration:5}):b.initEffectState({id:''});
+    controlled(T(),()=>{if(tied)b.eachEvent('WeatherChange');else for(const s of order)b.runEvent('WeatherChange',b.sides[s].active[0]);});
+    if(tied)assert(events.some(e=>e.kind==='INERT_EACH_EVENT_TIE'&&e.event==='WeatherChange'&&e.own_holder===true));
+    return b.sides.map(s=>({species:s.active[0].species.id,types:s.active[0].getTypes(),hp:s.active[0].hp}));
+  }
+  assert.deepEqual(wcRun([0,1]),wcRun([1,0]));assert.deepEqual(wcRun([0,1],true),wcRun([1,0]));checks++;
+}
+// Any other WeatherChange handler, forged callback, foreign holder, or non-Ability effect stays UNRESOLVED.
+for(const mode of ['other-ability','forged-callback','foreign-holder','wrong-effect-type']){
+  const b=battle([mon('Castform','Forecast')],[mon('Politoed','Water Absorb')]);
+  for(const s of b.sides)s.active[0].speed=100;
+  const orig=b.findEventHandlers;
+  b.findEventHandlers=function(target,eventid,...rest){
+    const hs=orig.call(this,target,eventid,...rest);
+    if(eventid!=='WeatherChange'||!hs.length)return hs;
+    if(mode==='other-ability')return hs.map(h=>({...h,effect:b.dex.abilities.get('flowergift'),callback:b.dex.abilities.get('flowergift').onWeatherChange}));
+    if(mode==='forged-callback')return hs.map(h=>({...h,callback(){}}));
+    if(mode==='foreign-holder')return hs.map(h=>({...h,effectHolder:b.sides[1-target.side.n].active[0]}));
+    return hs.map(h=>({...h,effect:{...h.effect,effectType:'Item'}}));
+  };
+  assert.throws(()=>controlled(T(),()=>b.eachEvent('WeatherChange')),/SPIKE_UNRESOLVED:TIE_ORDER/);checks++;
 }
 for(const event of ['TrapPokemon','MaybeTrapPokemon'])for(const steel of [false,true]){
   function trapRun(reverse,tied){
@@ -183,7 +217,7 @@ for(const bit of [0,1]){
   assert.equal(sw.field.weather,bit?'sunnyday':'raindance');assert.equal(coupled('switch_tie').length,1);checks++;
   const replacement=battle([mon(),mon('Groudon','Drought')],[mon(),mon('Kyogre','Drizzle')]);
   for(const s of replacement.sides){s.active[0].faint();s.active[0].switchFlag=true;}
-  replacement.faintMessages();replacement.makeRequest('switch');
+  (replacement.resolveFaints||replacement.faintMessages).call(replacement);replacement.makeRequest('switch');
   const rt=T();rt.resuming=true;rt.entry_ties=[1-bit,bit];
   controlled(rt,()=>replacement.makeChoices('switch 2','switch 2'));
   assert.equal(replacement.field.weather,bit?'sunnyday':'raindance');

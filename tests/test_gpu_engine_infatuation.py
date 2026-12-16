@@ -62,20 +62,58 @@ class InfatuationTests(unittest.TestCase):
         j=self.j
         s,applied=self.i.apply(self.s,0,self.table,eligible=True)
         self.assertTrue(np.all(applied))
-        faint=s._replace(hp=s.hp.at[:,1,0].set(0))
-        kept=self.i.clear_fainted(faint,eligible=j.ones(60,bool))
+        # The source is recorded with the bit: the opposing active's party index, never -1 after a success.
+        np.testing.assert_array_equal(s.attract_source[:,0,0],np.zeros(60))
+        # A zero-HP source awaiting faint processing is still active: an Update keeps the relation.
+        zero=s._replace(hp=s.hp.at[:,1,0].set(0))
+        held=self.i.update(zero,self.table,eligible=True)
+        self.assertTrue(np.all(np.asarray(held.volatile[:,0,0]&ATTRACT)))
+        np.testing.assert_array_equal(held.attract_source[:,0,0],np.zeros(60))
+        # The faint keeps the survivor's relation through the replacement request (no Update there).
+        kept=self.i.clear_fainted(zero,eligible=j.ones(60,bool))
         self.assertTrue(np.all(np.asarray(kept.volatile[:,0,0]&ATTRACT)))
-        left=self.i.source_departed(kept,1,eligible=j.ones(60,bool))
+        np.testing.assert_array_equal(kept.attract_source[:,0,0],np.zeros(60))
+        # The replacement installs: no departure call ends it; the next Update does, its source no longer active.
+        replaced=kept._replace(active=kept.active.at[:,1].set(3))
+        self.assertTrue(np.all(np.asarray(replaced.volatile[:,0,0]&ATTRACT)))
+        left=self.i.update(replaced,self.table,eligible=True)
         self.assertFalse(np.any(np.asarray(left.volatile[:,0,0]&ATTRACT)))
+        np.testing.assert_array_equal(left.attract_source[:,0,0],np.full(60,-1))
+        # The source returning before that Update keeps the relation (a Spikes KO of the entrant ran none).
+        back=replaced._replace(active=replaced.active.at[:,1].set(0))
+        np.testing.assert_array_equal(np.asarray(self.i.update(back,self.table,eligible=True).volatile[:,0,0]&ATTRACT),
+            np.full(60,ATTRACT))
+        # An Update that has not run (a replacement step's start) does not test the source.
+        skipped=self.i.update(replaced,self.table,eligible=True,source_update=False)
+        self.assertTrue(np.all(np.asarray(skipped.volatile[:,0,0]&ATTRACT)))
+        # A repeated application keeps the original relation.
+        moved=s._replace(active=s.active.at[:,1].set(4))
+        again,applied=self.i.apply(moved,0,self.table,eligible=True)
+        self.assertFalse(np.any(np.asarray(applied)))
+        np.testing.assert_array_equal(again.attract_source[:,0,0],np.zeros(60))
+        # The source test runs before Oblivious and Mental Herb: a departed source's relation ends without the herb.
         herb=s._replace(item=s.item.at[:,0,0].set(1))
+        gone=self.i.update(herb._replace(active=herb.active.at[:,1].set(3)),self.table,eligible=True)
+        self.assertTrue(np.all(np.asarray(gone.item[:,0,0])==1))
         cured=self.i.update(herb,self.table,eligible=True)
         self.assertFalse(np.any(np.asarray(cured.item[:,0,0])))
+        np.testing.assert_array_equal(cured.attract_source[:,0,0],np.full(60,-1))
         oblivious=herb._replace(ability=herb.ability.at[:,0,0].set(2))
-        self.assertTrue(np.all(np.asarray(self.i.update(oblivious,self.table,eligible=True).item[:,0,0])==1))
+        cured_by_ability=self.i.update(oblivious,self.table,eligible=True)
+        self.assertTrue(np.all(np.asarray(cured_by_ability.item[:,0,0])==1))
+        np.testing.assert_array_equal(cured_by_ability.attract_source[:,0,0],np.full(60,-1))
         dead=herb._replace(hp=herb.hp.at[:,0,0].set(0))
         self.assertTrue(np.all(np.asarray(self.i.update(dead,self.table,eligible=True).item[:,0,0])==1))
         lum=s._replace(item=s.item.at[:,0,0].set(2))
         self.assertTrue(np.all(np.asarray(self.i.update(lum,self.table,eligible=True).volatile[:,0,0]&ATTRACT)))
+        # The holder's own clearVolatile and faint end the relation and its source together.
+        for out in (self.i.clear_holder(s,0,eligible=True),
+                    self.i.clear_fainted(s._replace(hp=s.hp.at[:,0,0].set(0)),eligible=j.ones(60,bool))):
+            self.assertFalse(np.any(np.asarray(out.volatile[:,0,0]&ATTRACT)))
+            np.testing.assert_array_equal(out.attract_source[:,0,0],np.full(60,-1))
+        # A relation without a recorded source is never ended by the source test (the step never guesses one).
+        legacy=s._replace(attract_source=s.attract_source.at[:,0,0].set(-1),active=s.active.at[:,1].set(2))
+        self.assertTrue(np.all(np.asarray(self.i.update(legacy,self.table,eligible=True).volatile[:,0,0]&ATTRACT)))
 
     def test_new_column_preserves_old_stream(self):
         import jax

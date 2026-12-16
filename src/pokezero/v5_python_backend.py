@@ -87,6 +87,8 @@ def prepare(inputs):
     # The set-posterior law (absent = off): the plan's law joins the contract, so every actor's B2 catalog encodes with it
     # (the live seam's incremental host fold) and load_factory refuses an archive declaring another law.
     contract=replace(ActorContract.champion(),set_posterior_law=getattr(inputs.plan,'set_posterior_law',None))
+    from .live_protocol_actor import require_contract_simulator_revision
+    require_contract_simulator_revision(contract,showdown_root=show['root'],context='v5_python_backend.prepare')
     source=load_gen3_randbat_source_cached(show['root'])
     if source.metadata.source_hash!=contract.belief_set_source_hash:
         raise ValueError('original public belief source differs')
@@ -183,8 +185,9 @@ def _factory(prepared,snapshot,store):
     from gpu_engine.v5_live_protocol import load_factory
     contract=replace(prepared.contract,checkpoint_sha256=snapshot['checkpoint_sha256'],
         model_config_sha256=snapshot['model_sha256'])
+    from gpu_engine.public_moves import checkout_simulator_revision
     catalog=v4_encoder.compile_encoder(prepared.compiled_source,prepared.dex,prepared.vocabulary,
-        checkpoint_sha256=contract.checkpoint_sha256,feature_masks=contract.encoder_masks())
+        simulator_revision=checkout_simulator_revision(prepared.public_config.showdown_root),checkpoint_sha256=contract.checkpoint_sha256,feature_masks=contract.encoder_masks())
     return load_factory(store.resolve(snapshot['archive'],snapshot['archive_sha256']),
         catalog=catalog,contract=contract,expected_archive_sha256=snapshot['archive_sha256'],
         expected_checkpoint_sha256=snapshot['checkpoint_sha256'],
@@ -291,6 +294,8 @@ class RuntimeBackend:
             if cancel.is_set():raise RuntimeError('owned Python collection cancelled')
             check_progress()
         env=collection.OwningEnv(self.prepared.public_config)
+        from .live_protocol_actor import require_contract_simulator_revision
+        require_contract_simulator_revision(self.prepared.contract,env=env,context='v5_python_backend.OwningEnv')
         try:
             result=collection.collect_game(env,collection.Game(game.stream_id,game.battle_id,game.seed,
                 prepared['batch'].sampling_seed),factories=factories,max_requests=prepared['plan'].max_requests,

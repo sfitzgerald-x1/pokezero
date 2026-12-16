@@ -7,8 +7,8 @@ import shutil
 import subprocess
 import unittest
 
+from _showdown_root import engine_showdown_root_str
 NODE = os.environ.get("NODE") or shutil.which("node")
-SHOWDOWN = os.environ.get("POKEZERO_SHOWDOWN_ROOT")
 
 
 @unittest.skipUnless(importlib.util.find_spec("jax"),"requires isolated spike JAX")
@@ -176,20 +176,20 @@ class DefenseTests(unittest.TestCase):
         for a,b in zip(self.jax.tree.leaves(eager),self.jax.tree.leaves(compiled)):
             self.assertTrue(bool(self.j.array_equal(a,b)))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,"requires pinned Gen 3 defense source")
+    @unittest.skipUnless(NODE,"requires Node")
     def test_defense_rules_match_pinned_source_handlers(self):
         helper = Path(__file__).with_name("gpu_defense_oracle.cjs")
-        result = json.loads(subprocess.run([NODE,str(helper),SHOWDOWN],text=True,
+        result = json.loads(subprocess.run([NODE,str(helper),engine_showdown_root_str()],text=True,
             capture_output=True,check=True).stdout)
         self.assertEqual(result["stall"],{"start":2,"after_restart":[4,8,8],"successes":[4,2,1]})
         self.assertEqual(result["substitute"],{"cost":25,"sub_hp":25,"remaining_sub_hp":0,"damage":25})
         self.assertEqual(result["priorities"],{"protect":3,"detect":3,"endure":4})
 
 
-    @unittest.skipUnless(NODE and SHOWDOWN,"requires pinned Gen3 stall source")
+    @unittest.skipUnless(NODE,"requires Node")
     def test_stall_failures_pay_pp_and_called_moves_only_charge_caller(self):
         helper=Path(__file__).with_name('gpu_stall_pp_oracle.cjs')
-        result=json.loads(subprocess.run([NODE,str(helper),SHOWDOWN],text=True,
+        result=json.loads(subprocess.run([NODE,str(helper),engine_showdown_root_str()],text=True,
             capture_output=True,check=True).stdout)
         self.assertEqual(result['cases'],28)
         for row in result['rows']:

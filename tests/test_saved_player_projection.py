@@ -2,6 +2,8 @@
 from contextlib import ExitStack
 from dataclasses import replace
 import json
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -10,6 +12,7 @@ import numpy as np
 from pokezero.belief import CandidateSetSummary
 from pokezero.category_vocab import build_category_vocabulary
 from pokezero.dex import MoveInfo, ShowdownDex, SpeciesInfo
+from pokezero.live_protocol_actor import ActorContract
 from pokezero.local_showdown import LocalShowdownConfig
 from pokezero.observation import ObservationFeatureMasks
 from pokezero.saved_player_projection import (INTIMIDATE_HINT, PINNED_SHOWDOWN_REVISION,
@@ -169,7 +172,9 @@ class ProductionHistoryTests(unittest.TestCase):
             'species:Blissey', 'species:Alakazam', 'species:Gengar', 'species:Arcanine',
             'move:struggle', 'move:thunderbolt', 'move:trick', 'belief:possible_ability:naturalcure',
             'belief:possible_item:leftovers', 'volatile:substitute'])
-        self.config = LocalShowdownConfig(showdown_root='/authored-no-runtime', set_belief_source=True,
+        from _showdown_root import revision_showdown_root
+        showdown_root = self.stack.enter_context(revision_showdown_root(PINNED_SHOWDOWN_REVISION))
+        self.config = LocalShowdownConfig(showdown_root=showdown_root, set_belief_source=True,
             category_vocab=vocab, observation_spec=V4_REPLAY_OBSERVATION_SPEC,
             feature_masks=ObservationFeatureMasks(exact_state=True, transition_token_budget=0,
                 opponent_tendency_stats_block=True, tier2_residuals=True, tier2_investment=True,

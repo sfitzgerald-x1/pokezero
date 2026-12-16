@@ -69,14 +69,29 @@ def load_settings(runtime_path, expected_sha, *, dry_run, self_moves):
     return inputs, config
 
 
-def load_actor(actor, config):
-    from gpu_engine import v5_model
+_LAW_UNSET = object()
 
-    params, actual, metadata = v5_model.load(
+
+def load_actor(actor, config, *, expected_set_source=None, expected_set_posterior_law=_LAW_UNSET, expected_v5_calc_sha256=None):
+    from gpu_engine.mechanics_guard import load_engine_v5_model, refuse_regression_fixture_world
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    refuse_regression_fixture_world(actor, config, context='s0_transfer_harness.load_actor')
+    if expected_set_source is None and isinstance(actor, dict):
+        expected_set_source = actor.get('set_source')
+    if expected_set_posterior_law is _LAW_UNSET:
+        expected_set_posterior_law = actor.get('set_posterior_law') if isinstance(actor, dict) else None
+    if expected_v5_calc_sha256 is None and isinstance(actor, dict):
+        expected_v5_calc_sha256 = actor.get('v5_calc_sha256')
+    params, actual, metadata = load_engine_v5_model(
         actor["archive"], expected_archive_sha256=actor["archive_sha256"],
         expected_checkpoint_sha256=actor["checkpoint_sha256"], enable_v5=True,
         expected_category_vocabulary_sha256=config.category_vocabulary_sha256,
         expected_label_vocabulary_sha256=config.label_vocabulary.sha256,
+        expected_set_source=expected_set_source,
+        expected_mechanics_revision=ENGINE_MECHANICS_REVISION,
+        expected_set_posterior_law=expected_set_posterior_law,
+        expected_v5_calc_sha256=expected_v5_calc_sha256,
+        context='s0_transfer_harness.load_actor',
     )
     if actual != config or metadata.get("self_moves", False) != actor["self_moves"]:
         raise ValueError("checkpoint model or archive observation convention differs")
@@ -359,12 +374,15 @@ def install_bridge(path, expected_sha):
 
 
 def engine(inputs, model, manifest, cells, *, publish, replica):
+    from gpu_engine.mechanics_guard import refuse_regression_fixture_world
+    refuse_regression_fixture_world(inputs, model, manifest, context='s0_transfer_harness.engine')
     from gpu_engine.s0_transfer_engine import evaluate
     from . import v5_worker
 
     runtime = dict(inputs.runtime, source_commit=manifest["source_commit"])
     prepared, pool, _, _ = v5_worker.prepare_device_runtime(replace(inputs, runtime_json=json.dumps(runtime)))
-    actors = {role: (actor["archive_sha256"], load_actor(actor, model))
+    expected_set_source = getattr(inputs.plan, "set_source", None)
+    actors = {role: (actor["archive_sha256"], load_actor(actor, model, expected_set_source=expected_set_source))
               for role, actor in manifest["actors"][replica].items() if role != "H"}
     groups = [[c for c in cells if c["role"] == role and c["seat"] == seat]
               for role in ("T", "C") for seat in (0, 1)]
@@ -376,15 +394,23 @@ def engine(inputs, model, manifest, cells, *, publish, replica):
 
 def factories(prepared, model, actors, *, sampled):
     from gpu_engine import v4_encoder
-    from gpu_engine.v5_live_protocol import load_factory
+    from gpu_engine.v5_live_protocol import archive_mechanics_revision, load_factory
+    from . import mechanics_revision as declared_mechanics
+    from .live_protocol_actor import require_contract_simulator_revision
 
+    require_contract_simulator_revision(prepared.contract, showdown_root=prepared.public_config.resolved_showdown_root(),
+                                        context='s0_transfer_harness.factories')
     result = {}
     for role, actor in actors.items():
+        archive_mech = archive_mechanics_revision(actor["archive"])
+        declared_mechanics.require_equal(archive_mech, prepared.contract.mechanics_revision,
+                                         context='s0_transfer_harness.factories')
         contract = replace(prepared.contract, checkpoint_sha256=actor["checkpoint_sha256"],
                            model_config_sha256=actor["model_sha256"])
+        from gpu_engine.public_moves import checkout_simulator_revision
         catalog = v4_encoder.compile_encoder(
             prepared.compiled_source, prepared.dex, prepared.vocabulary,
-            checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks(),
+            simulator_revision=checkout_simulator_revision(prepared.public_config.showdown_root),checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks(),
         )
         result[role] = load_factory(
             actor["archive"], catalog=catalog, contract=contract, expected_archive_sha256=actor["archive_sha256"],
@@ -392,16 +418,21 @@ def factories(prepared, model, actors, *, sampled):
             expected_category_vocabulary_sha256=model.category_vocabulary_sha256,
             expected_label_vocabulary_sha256=model.label_vocabulary.sha256, deterministic=not sampled,
             compute_dtype="bfloat16" if sampled else "float32",
+            expected_set_source=contract.set_source,
+            expected_mechanics_revision=contract.mechanics_revision,
         )
     return result
 
 
-def prime_factories(public_config, packed, seed):
+def prime_factories(public_config, packed, seed, *, contract=None):
     """Capture one separate real owning opening for independent factory warmups."""
     from .env import BattleStartOverride
     from .v5_python_collection import OwningEnv
 
     env = OwningEnv(public_config)
+    if contract is not None:
+        from .live_protocol_actor import require_contract_simulator_revision
+        require_contract_simulator_revision(contract, env=env, context='s0_transfer_harness.prime_factories')
     try:
         env.reset_with_start_override(
             seed=seed, start_override=BattleStartOverride(packed, observation_format_id="gen3randombattle"),
@@ -416,7 +447,8 @@ def prime_actors(actors, manifest, public_config):
     from gpu_engine.v5_live_protocol import prime_evaluation
 
     seed = manifest["config"]["warmup"]
-    lines = prime_factories(public_config, manifest["starts"][str(seed)]["packed"], seed)
+    contract = next(iter(actors.values())).contract if actors else None
+    lines = prime_factories(public_config, manifest["starts"][str(seed)]["packed"], seed, contract=contract)
     for role, factory in actors.items():
         prime_evaluation(factory, battle_id=f"warmup-{role}", seed=seed, owner_lines=lines)
 
@@ -464,6 +496,9 @@ def champion_game_runner(config):
         category_vocab=fp.category_vocab_from_model_config(model_config, config.showdown_root),
         observation_spec=fp.observation_spec_from_model_config(model_config),
         feature_masks=fp.feature_masks_from_model_config(model_config))
+    from .live_protocol_actor import require_contract_simulator_revision
+    require_contract_simulator_revision(factory.contract, showdown_root=env.resolved_showdown_root(),
+                                        context='s0_transfer_harness.champion_game_runner')
     dex = fp.load_showdown_dex_cached(config.showdown_root)
 
     async def game(cell_config, packed, verify_birth):

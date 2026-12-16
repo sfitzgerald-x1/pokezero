@@ -7,6 +7,7 @@ Showdown protocol seats (`p1`/`p2`) and PokeZero's player-relative model input.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+import contextvars
 import hashlib
 import json
 import functools
@@ -1549,6 +1550,10 @@ class ShowdownReplayState:
     # residual, so its next turn-boundary flip must be skipped.
     post_upkeep_window: bool = False
     truant_skip_next_flip: tuple[str, ...] = ()
+    # The revision of the simulator that wrote the stream (None: not given), and the slots whose
+    # traced Truant has not yet passed a residual (see _ReplayParser._truant_unsynced).
+    simulator_revision: Optional[str] = None
+    truant_unsynced: tuple[str, ...] = ()
     # Public sleep-clause tracker (spec v3, docs/observation_v3_spec.md change 2): per INDUCING
     # side, the set of enemy victims it has publicly put to sleep (victim keys
     # ``<slot>:<normalized ident name>``). Attribution rule: a ``-status … slp`` line WITHOUT
@@ -1578,6 +1583,15 @@ class ShowdownReplayState:
     # Per Rest sleeper, skippedTime refunds already applied by a public switch-in. Keep this
     # history separate from attempts: after the switch the live Showdown field is zero, but an
     # Early Bird world still needs the one-unit refund to reconstruct its timer exactly.
+    #
+    # Revision note. The wire is the same at both registered simulator revisions; only the hidden
+    # moment of the refund differs (f76228a1: the sleeper's next switch-in; 24c80eef: its
+    # departure, data/mods/gen3/conditions.ts:20-23). This ledger records the public facts in the
+    # f76228a1 chronology and is bound by its consumers: the poke-engine world folds a benched
+    # sleeper's stored run into its timer (engine_world._rest_turns_from_row) and credits an
+    # active one's at its next switch, so its timer agrees with both revisions before every attempt;
+    # the reference Rest/sleep bridges, which store the run on a benched sleeper, refuse any
+    # revision but f76228a1 (local_showdown._require_reference_sleep_revisions).
     rest_sleep_refunded_turns: Mapping[str, int] = field(default_factory=dict)
     # Per Rest sleeper, the trailing run of public Sleep Talk/Snore attempts currently stored
     # in Showdown's hidden ``statusState.skippedTime``. It is public because every relevant
@@ -1968,8 +1982,13 @@ class _ReplayParser:
         *,
         complete_prefix: bool = False,
         hp_visibility: Mapping[str, str] | None = None,
+        simulator_revision: str | None = None,
     ) -> None:
         self.battle_id = battle_id
+        # The world's Truant rule, read once from the replay-rule registry. None (no revision given)
+        # keeps the parser exactly as it was before the rule was read.
+        self.simulator_revision = simulator_revision
+        self._replay_rules = _world_replay_rules(simulator_revision)
         self.players: dict[str, str] = {}
         self.requests: dict[str, Mapping[str, Any]] = {}
         self.public_active: dict[str, ShowdownPokemon] = {}
@@ -2049,6 +2068,12 @@ class _ReplayParser:
         self._post_upkeep_window: bool = False
         # Slots whose next |turn| flip must be skipped (see _TRUANT replacement guard).
         self._truant_skip_next_flip: set[str] = set()
+        # Slots whose Truant was copied by Trace after this turn's residual and has not passed a
+        # residual since. Where the world keeps Truant's volatile beside its clock, that volatile is
+        # absent until the next residual, so the holder acts whatever its clock says, and a public
+        # move or Truant `cant` line says nothing about the clock the residual will flip. Anchors
+        # are not taken from such a slot (see _anchor_truant_phase).
+        self._truant_unsynced: set[str] = set()
         # Public sleep-clause tracker (spec v3): per INDUCING side, the set of enemy victims
         # it has publicly put to sleep. See ShowdownReplayState.induced_sleep_victims.
         self.induced_sleep_victims: dict[str, set[str]] = {"p1": set(), "p2": set()}
@@ -2093,6 +2118,7 @@ class _ReplayParser:
         parser = cls(
             snapshot.battle_id,
             hp_visibility=getattr(snapshot, "hp_visibility", {}),
+            simulator_revision=getattr(snapshot, "simulator_revision", None),
         )
         parser.players = dict(snapshot.players)
         parser.requests = dict(snapshot.requests)
@@ -2324,6 +2350,9 @@ class _ReplayParser:
         )
         parser._truant_skip_next_flip = {
             slot for slot in snapshot.truant_skip_next_flip if slot in {"p1", "p2"}
+        }
+        parser._truant_unsynced = {
+            slot for slot in getattr(snapshot, "truant_unsynced", ()) if slot in {"p1", "p2"}
         }
         parser.induced_sleep_victims = {
             slot: set(snapshot.induced_sleep_victims.get(slot, ())) for slot in ("p1", "p2")
@@ -2604,6 +2633,7 @@ class _ReplayParser:
                 # different: retained current-source cases prove that identical public line
                 # placement can produce opposite first phases, so the `-ability` handler leaves
                 # traced Truant UNKNOWN until a public move or Truant `cant` anchors it.
+                self._truant_unsynced.discard(pokemon.showdown_slot)
                 if _normalize_identifier(pokemon.species or "") in _TRUANT_SPECIES:
                     self.truant_phase[pokemon.showdown_slot] = self.turn_number != 0
                     if self._post_upkeep_window is True:
@@ -2835,6 +2865,8 @@ class _ReplayParser:
             # Residuals for this turn are done; anything switching in from here until the
             # next |turn| is a post-residual faint replacement.
             self._post_upkeep_window = True
+            # Every live holder's residual has synced Truant's volatile with its clock.
+            self._truant_unsynced.clear()
             self._settle_pending_rest_sleep_attempts()
         if event_type == "turn" and len(parts) >= 3:
             # Same as `upkeep` above: the action-phase Toxic proof is spent at the top
@@ -3487,6 +3519,8 @@ class _ReplayParser:
             return
         if not self._slot_holds_truant(slot):
             return
+        if slot in self._truant_unsynced:
+            return
         if event_type == "cant":
             if "Truant" in line:
                 self.truant_phase[slot] = True
@@ -3535,6 +3569,11 @@ class _ReplayParser:
                 # created 2200291/41, while leaving it unknown created no new identity.
                 self.truant_phase[slot] = None
                 self._truant_skip_next_flip.discard(slot)
+                # Copied after the residual: where the world keeps Truant's volatile beside its
+                # clock, the holder's first move turn does not show its clock (see _truant_unsynced).
+                if (self._post_upkeep_window is True and self._replay_rules is not None
+                        and self._replay_rules.truant_state == "clock_and_volatile"):
+                    self._truant_unsynced.add(slot)
             elif self.truant_phase.get(slot) is not None:
                 # Traced something else: the mon is no longer a Truant holder.
                 self.truant_phase[slot] = None
@@ -4055,6 +4094,8 @@ class _ReplayParser:
             truant_phase=dict(self.truant_phase),
             post_upkeep_window=self._post_upkeep_window,
             truant_skip_next_flip=tuple(sorted(self._truant_skip_next_flip)),
+            simulator_revision=self.simulator_revision,
+            truant_unsynced=tuple(sorted(self._truant_unsynced)),
             induced_sleep_victims={
                 slot: tuple(sorted(victims))
                 for slot, victims in self.induced_sleep_victims.items()
@@ -4088,17 +4129,21 @@ def parse_showdown_replay(
     battle_id: str = "replay",
     complete_prefix: bool = False,
     hp_visibility: Mapping[str, str] | None = None,
+    simulator_revision: str | None = None,
 ) -> ShowdownReplayState:
     """Parse compact Showdown protocol lines into transport-level state.
 
     ``complete_prefix`` must be asserted only when the caller owns a stream that starts at battle
     reset. Attach-midstream callers should keep the fail-closed default. ``hp_visibility`` records
     whether each side's HP condition is exact or Showdown's rounded player-view percentage.
+    ``simulator_revision`` names the simulator that wrote ``lines``; without it the parser keeps its
+    reading from before the replay-rule registry (the April simulator's).
     """
     parser = _ReplayParser(
         battle_id=battle_id,
         complete_prefix=complete_prefix,
         hp_visibility=hp_visibility,
+        simulator_revision=simulator_revision,
     )
     parser.feed(lines)
     return parser.snapshot()
@@ -4156,6 +4201,7 @@ def normalize_for_player(
     belief_engine: "PublicBattleBeliefEngine | None" = None,
     include_turn_merged: bool = False,
     set_posterior_law_rows: Mapping[str, Any] | None = None,
+    simulator_revision: str | None,
 ) -> PlayerRelativeBattleState:
     """Build a player-relative state view from raw Showdown transport state.
 
@@ -4165,7 +4211,12 @@ def normalize_for_player(
     ``include_turn_merged`` additionally populates ``turn_merged_tokens`` from the same
     shared fold — required for the v2.2 (turn-merged) encode, off by default so the
     v2/v2.1 observe hot path is unchanged.
+    ``simulator_revision`` (required, None only where the writer's revision is unknown) is the revision of the
+    simulator that wrote ``replay``; a supplied ``belief_engine`` must replay that same revision.
     """
+    if belief_engine is not None and belief_engine.simulator_revision != simulator_revision:
+        raise ValueError(f"normalize_for_player: the belief engine replays simulator revision "
+                         f"{belief_engine.simulator_revision!r}, not the replay's {simulator_revision!r}")
     showdown_slot = detect_showdown_slot(
         replay,
         player_name=player_name,
@@ -4181,10 +4232,13 @@ def normalize_for_player(
     self_team = _self_team_from_request(request, showdown_slot)
     opponent_team = _opponent_team_from_public_state(replay, opponent_slot)
     if belief_engine is None:
+        # ``simulator_revision``: the revision of the simulator that wrote ``replay``; the ledger
+        # replays its rules and refuses, never guesses, where they differ and none was given.
         belief_engine = PublicBattleBeliefEngine.from_events(
             replay.public_events,
             format_id=format_id,
             set_source=set_source,
+            simulator_revision=simulator_revision,
         )
         belief_engine.resolve_pending_switches_at_boundary()
         belief_view = belief_engine.snapshot().for_player(showdown_slot)
@@ -4405,6 +4459,64 @@ def _wish_turns_remaining(replay: ShowdownReplayState, slot: str) -> int:
     return remaining if 1 <= remaining <= 2 else 0
 
 
+PYTHON_LAW_NOT_THREADED = "REFUSE_PYTHON_BACKEND_LAW_NOT_THREADED"
+
+
+class PythonLawNotThreaded(ValueError):
+    """The Python encoder under a declared set-posterior law. No Python caller hands the law's rows to
+    ``normalize_for_player`` (its optional ``set_posterior_law_rows``), so a Python observation under the law summarises
+    the opponent belief tokens from candidate lists instead of the law's support: it is not the observation the served
+    checkpoint reads. Refused by name wherever such an observation could reach a forward pass. This refusal is lifted
+    ONLY by a change that threads the law into the Python reader AND passes the observation-parity leg with the Python
+    view fully gated; nothing else may remove it."""
+
+
+# The one reference capability: issued once, to the comparison's reference-only backend type
+# (live_protocol_actor.PythonReferenceBackend), which presents it, with itself as holder, only around its own encode.
+# There is no argument or attribute a caller can set: the permission is the issued object together with a holder whose
+# exact type is that backend.
+_LAW_REFERENCE = contextvars.ContextVar("python_law_reference", default=None)
+_LAW_REFERENCE_ISSUED: list = []
+
+
+def _issue_law_reference_capability() -> object:
+    if _LAW_REFERENCE_ISSUED:
+        raise RuntimeError("the Python law reference capability is issued once")
+    capability = object()
+    _LAW_REFERENCE_ISSUED.append(capability)
+    return capability
+
+
+def _law_reference_held() -> bool:
+    held = _LAW_REFERENCE.get()
+    if type(held) is not tuple or len(held) != 2 or not _LAW_REFERENCE_ISSUED:
+        return False
+    capability, holder = held
+    from .live_protocol_actor import PythonReferenceBackend
+    return capability is _LAW_REFERENCE_ISSUED[0] and type(holder) is PythonReferenceBackend
+
+
+def _law_refusal(law: Any, context: str) -> PythonLawNotThreaded:
+    return PythonLawNotThreaded(
+        f"{PYTHON_LAW_NOT_THREADED}: {context}: set-posterior law {law!r} is declared, but the Python reader does not "
+        f"thread the law (its observation would not be the one the checkpoint reads)")
+
+
+def require_serving_law_threaded(law: Any, *, context: str) -> None:
+    """SERVING SELECTION: refuse (PythonLawNotThreaded) a Python reader selected to serve under a declared
+    set-posterior law. No capability is honoured here: the reference holder's exemption covers its own observation
+    encode only, never the choice of a reader to serve."""
+    if law is not None:
+        raise _law_refusal(law, context)
+
+
+def _require_encode_law_threaded(law: Any, *, context: str) -> None:
+    """The ENCODE: refuse a Python observation under a declared law, except inside the reference-only backend's own
+    encode (the one place the issued capability is honoured)."""
+    if law is not None and not _law_reference_held():
+        raise _law_refusal(law, context)
+
+
 def observation_from_player_state(
     state: PlayerRelativeBattleState,
     *,
@@ -4433,6 +4545,8 @@ def observation_from_player_state(
     legacy writer rows into a grouped public layout (docs/observation_v3_spec.md). Anything else
     refuses loudly here rather than encoding an undeclared hybrid.
     """
+    # Every Python observation passes here, so the law refusal sits here (see PythonLawNotThreaded).
+    _require_encode_law_threaded(getattr(feature_masks, "set_posterior_law", None), context="Python observation encode")
     if spec.schema_version not in REPLAY_OBSERVATION_SPECS_BY_SCHEMA:
         supported = ", ".join(repr(version) for version in REPLAY_OBSERVATION_SPECS_BY_SCHEMA)
         raise ValueError(
@@ -4985,6 +5099,21 @@ def _update_side_conditions(parts: Sequence[str], side_conditions: dict[str, dic
 # The only gen3 Truant lines, and both are MONO-ability, so species alone identifies a
 # holder with no reveal required. (Durant is the only other Truant carrier and is gen5.)
 _TRUANT_SPECIES = frozenset({"slakoth", "slaking"})
+
+
+def _world_replay_rules(simulator_revision: Any) -> Any:
+    """The replay-rule record of the world that wrote the stream, or None when no revision was given.
+
+    Its ``truant_state``: ``clock_only``, Truant's before-move check reads its clock, which a public
+    move or Truant ``cant`` line shows; ``clock_and_volatile``, it reads a volatile that mirrors the
+    clock only once the holder has passed a Truant switch-in or residual. An unregistered revision
+    refuses.
+    """
+    if simulator_revision is None:
+        return None
+    from .replay_rules import described_rules
+
+    return described_rules(simulator_revision)
 
 TRACKED_VOLATILES = frozenset({
     "confusion", "leechseed", "substitute", "taunt", "encore", "disable", "torment", "attract",

@@ -14,7 +14,7 @@ import time
 from typing import Any, Iterable, Optional
 from urllib.parse import parse_qs, urlparse
 
-from .belief import PublicBattleBeliefEngine
+from .belief import REGISTERED_SIMULATOR_REVISIONS, PublicBattleBeliefEngine
 from .randbat import Gen3RandbatSource
 from .showdown import parse_showdown_replay
 
@@ -35,10 +35,14 @@ class BeliefSidecarState:
         set_source: Gen3RandbatSource,
         format_id: str = "gen3randombattle",
         perspective: str = "both",
+        simulator_revision: Optional[str] = None,
     ) -> None:
         self.room_id = room_id
         self.format_id = format_id
         self.set_source = set_source
+        # The revision of the server's simulator, when the operator names one. A watched room's
+        # server does not report it, so without one the ledger refuses where revisions differ.
+        self.simulator_revision = simulator_revision
         self.perspective = perspective
         self.connection_state = "starting"
         self.connection_detail = ""
@@ -71,11 +75,13 @@ class BeliefSidecarState:
             lines,
             battle_id=self.room_id,
             complete_prefix=False,
+            simulator_revision=self.simulator_revision,
         )
         engine = PublicBattleBeliefEngine.from_events(
             replay.public_events,
             format_id=self.format_id,
             set_source=self.set_source,
+            simulator_revision=self.simulator_revision,
         )
         engine.resolve_pending_switches_at_boundary()
         snapshot = engine.snapshot()
@@ -510,6 +516,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
     serve.add_argument("--port", type=int, default=DEFAULT_SIDECAR_PORT, help="HTTP bind port for the sidecar webview.")
     serve.add_argument("--username", default="PokeZeroSidecar", help="Spectator username for local Showdown attachment.")
     serve.add_argument("--perspective", choices=("both", "p1", "p2"), default="both", help="Initial view perspective.")
+    serve.add_argument(
+        "--simulator-revision",
+        choices=REGISTERED_SIMULATOR_REVISIONS,
+        default=None,
+        help="Revision of the server's simulator; the belief ledger replays its rules (refuses where they differ if unset).",
+    )
     serve.add_argument("--no-cache", action="store_true", help="Disable source-universe cache reads/writes.")
     return parser
 
@@ -523,6 +535,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             room_id=args.room,
             set_source=source,
             perspective=args.perspective,
+            simulator_revision=args.simulator_revision,
         )
         serve_sidecar(
             state=state,

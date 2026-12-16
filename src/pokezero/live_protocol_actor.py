@@ -26,6 +26,9 @@ MASK_NAMES = ('exact_state', 'feature_pack_last_move', 'investment_belief_narrow
               'tier2_residuals', 'transition_token_budget')
 UNQUALIFIED = MappingProxyType(dict(public_wire_qualified=False,
     captured_player_wire=False, full_encoder_admitted=False, B3_qualified=False))
+# The April-trained champion actor contract's Showdown revision (distinct from
+# gpu_engine.mechanics_pin.ENGINE_MECHANICS_REVISION).
+CHAMPION_SHOWDOWN_REVISION: str = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
 
 
 # Lease only mutable policy HISTORY, never shared model weights/dex tables.
@@ -282,7 +285,7 @@ class ActorContract:
         from .recorded_mirror_roots import CHAMPION_CONTRACT as c
         return cls(c['checkpoint_sha256'], c['category_vocab_sha256'], c['belief_set_source_hash'],
             c['model_config_sha256'], tuple((k, c['feature_masks'][k]) for k in MASK_NAMES),
-            'f76228a1354b5d0f307ca2d16101294ad3a2308b')
+            CHAMPION_SHOWDOWN_REVISION)
 
     def identity(self):
         """The contract's identity document: every field, self_moves only when on (off: the pre-self_moves identity, byte
@@ -478,6 +481,49 @@ class RawPolicy(OwnedProvider):
         return bound
 
 
+def require_contract_simulator_revision(contract, *, env=None, showdown_root=None,
+                                        context='simulator replay'):
+    """Verify that a real-simulator env or checkout derives ``contract.showdown_revision``.
+
+    Reads ``contract`` exclusively through ``ActorContract`` class methods (rule 9b), validates
+    that its ``showdown_revision`` is a registered simulator revision, and refuses with
+    ``SimulatorRevisionError`` when the env's derived ``_simulator_revision`` (and its belief
+    ledger's ``simulator_revision``) or ``checkout_simulator_revision(showdown_root)`` is missing
+    or differs from ``contract.showdown_revision``.
+    """
+    from .belief import SimulatorRevisionError, _registered_simulator_revision
+    from .local_showdown import checkout_simulator_revision
+    if type(contract) is not ActorContract:
+        raise SimulatorRevisionError(
+            f'{context}: exact ActorContract required, got {type(contract).__name__}')
+    try:
+        ActorContract.require_set_source_fields(contract)
+        identity = ActorContract.identity(contract)
+    except ValueError as exc:
+        raise SimulatorRevisionError(f'{context}: {exc}') from exc
+    expected = identity.get('showdown_revision')
+    if expected is None:
+        raise SimulatorRevisionError(f'{context}: ActorContract lacks showdown_revision')
+    expected = _registered_simulator_revision(expected)
+    if env is not None:
+        actual = getattr(env, '_simulator_revision', None)
+        ledger = getattr(env, '_belief_engine', None)
+        if ledger is not None and getattr(ledger, 'simulator_revision', None) != actual:
+            raise SimulatorRevisionError(
+                f'{context}: env belief ledger simulator_revision '
+                f'{getattr(ledger, "simulator_revision", None)!r} differs from env revision {actual!r}')
+    elif showdown_root is not None:
+        actual = checkout_simulator_revision(showdown_root)
+    else:
+        raise SimulatorRevisionError(
+            f'{context}: env or showdown_root required to verify simulator revision')
+    if type(actual) is not str or actual != expected:
+        raise SimulatorRevisionError(
+            f'{context}: contract requires simulator revision {expected}, '
+            f'but checkout/env derived {actual!r}')
+    return expected
+
+
 class PythonBackend(OwnedProvider):
     """Production incremental parser/encoder over one actual owning history."""
     def __init__(self, contract, *, config, battle_id, owner, stream_id):
@@ -498,12 +544,16 @@ class PythonBackend(OwnedProvider):
             and getattr(config.feature_masks, 'set_posterior_law', None) == contract.set_posterior_law
             and config.set_belief_source is True, 'Python encoder contract differs')
         self.owner, self.env = owner, LocalShowdownEnv(config)   # a declared env checks its own reader when built
+        require_contract_simulator_revision(contract, env=self.env, context='PythonBackend')
         _require(self.env._process is None and self.env._battle_token is None
             and self.env._belief_set_source.metadata.source_hash == contract.belief_set_source_hash,
             'fresh process-free bound Python source required')
         self.env._battle_id = battle_id
+        # The parser replays the rules of the world this contract admits (pokezero.replay_rules.world_rules).
+        from .replay_rules import world_rules
         self.env._parser = _ReplayParser(battle_id, complete_prefix=True,
-            hp_visibility={owner:'exact', 'p2' if owner=='p1' else 'p1':'percentage'})
+            hp_visibility={owner:'exact', 'p2' if owner=='p1' else 'p1':'percentage'},
+            simulator_revision=world_rules(contract).revision)
 
     def ingest(self, lines):
         self._check_namespace()
@@ -536,6 +586,7 @@ class PythonBackend(OwnedProvider):
         if (object.__getattribute__(self.contract, 'set_source') is not None or declares_set_source(self.env.config)
                 or self.env._declared_source is not None):
             self._check_declared()
+        require_contract_simulator_revision(self.contract, env=self.env, context='PythonBackend')
         _require(self.env._process is None and self.env._battle_token is None
             and self.env._belief_set_source.metadata.source_hash == self.contract.belief_set_source_hash
             and _vocab_sha(self.env.config.category_vocab) == self.contract.category_vocab_sha256
@@ -548,6 +599,46 @@ class PythonBackend(OwnedProvider):
     def close(self):
         _require(self.env._process is None and self.env._battle_token is None, 'unexpected simulator ownership')
 
+
+
+class PythonReferenceBackend(PythonBackend):
+    """A comparison's REFERENCE-ONLY Python view: the production PythonBackend, which alone may encode under a declared
+    set-posterior law (showdown.PythonLawNotThreaded), because its product never reaches a forward pass. It holds the
+    one reference capability and presents it only around its own encode; every actor refuses it by exact type
+    (require_servable_backend), so it cannot serve. It exists only for the observation-parity comparison."""
+    def encode(self, snapshot):
+        from . import showdown
+        token = showdown._LAW_REFERENCE.set((_LAW_REFERENCE_CAPABILITY, self))
+        try:
+            return PythonBackend.encode(self, snapshot)
+        finally:
+            showdown._LAW_REFERENCE.reset(token)
+
+
+def _issue_reference_capability():
+    from .showdown import _issue_law_reference_capability
+    return _issue_law_reference_capability()
+
+
+_LAW_REFERENCE_CAPABILITY = _issue_reference_capability()
+
+
+def require_servable_backend(contract, backend, *, context):
+    """The backend an actor is about to serve with: never the reference-only Python view, and never a Python backend
+    under a declared set-posterior law (showdown.PythonLawNotThreaded: lifted only by threading the law into the
+    Python reader and passing the observation-parity leg with the Python view fully gated)."""
+    from .showdown import PYTHON_LAW_NOT_THREADED, PythonLawNotThreaded, require_serving_law_threaded
+    if type(backend) is PythonReferenceBackend:
+        raise PythonLawNotThreaded(f'{PYTHON_LAW_NOT_THREADED}: {context}: a reference-only Python view cannot serve '
+                                   f'an actor')
+    if isinstance(backend, PythonBackend):
+        # Keyed on the contract AND on the masks the backend's env encodes with: either one declaring a law refuses,
+        # so a contract and masks that disagree cannot serve a law-less Python view.
+        ActorContract.require_set_source_fields(contract)
+        require_serving_law_threaded(object.__getattribute__(contract, 'set_posterior_law'), context=context)
+        env = getattr(backend, 'env', None)
+        masks = getattr(getattr(env, 'config', None), 'feature_masks', None)
+        require_serving_law_threaded(getattr(masks, 'set_posterior_law', None), context=context + ' (encoder masks)')
 
 class JaxBackend(OwnedProvider):
     """Public fold, own requests, and explicit non-feature terminal lifecycle."""
@@ -567,6 +658,23 @@ class JaxBackend(OwnedProvider):
         _require(owner in ('p1','p2'), 'absolute owning side required')
         self.catalog, self.owner = catalog, owner
         self._bound_owner, self._compiled_functions = owner, compiled_functions
+        # Authenticate the catalog and admit every rule alias against the contract's world rules.
+        from gpu_engine import replay_rules_device, v4_encoder
+        from gpu_engine.public_moves import require_simulator_revision
+        from .replay_rules import ReplayRuleError
+        try:
+            self._admission = replay_rules_device.admit_world(catalog, contract)
+        except ReplayRuleError:
+            # A genuine, internally consistent catalog bound to another registered revision still reports
+            # SimulatorRevisionMismatch; an unauthentic or mixed catalog re-raises its admission refusal.
+            try:
+                rules = v4_encoder.catalog_rules(catalog)
+            except ValueError:
+                rules = None
+            if rules is not None:
+                require_simulator_revision(rules, contract.showdown_revision,
+                                           world="the actor contract's Showdown checkout")
+            raise
         self.adapter = JaxRecordedAdapter(catalog, owner_side=int(owner[1])-1,
                                          compiled_functions=compiled_functions)
         _require(not self.adapter.jax.config.jax_enable_x64
@@ -577,10 +685,13 @@ class JaxBackend(OwnedProvider):
 
     def _check_namespace(self):
         import numpy as np
+        from gpu_engine import replay_rules_device
 
         _require(self.owner == self._bound_owner and self.adapter.owner_side == int(self.owner[1])-1
             and self.adapter.catalog is self.catalog
             and self.adapter.compiled_functions is self._compiled_functions, 'JAX owner/catalog/function drift')
+        rules = replay_rules_device.check(self._admission, self.catalog)
+        _require(rules.revision == self.contract.showdown_revision, 'JAX replay-rule contract drift')
         self.adapter._check_compiled_functions()
         _require(self.catalog.checkpoint_sha256 == self.contract.checkpoint_sha256
             and self.catalog.source.source_hash == self.contract.belief_set_source_hash
@@ -712,6 +823,7 @@ class LiveProtocolActor:
         self.status = 'ACTIVE'
         try:
             self._backend = self.backend_factory(self.contract,battle_id=battle_id,owner=owner,stream_id=stream_id)
+            require_servable_backend(self.contract, self._backend, context='LiveProtocolActor')
             self._policy = self.policy_factory(self.contract)
             _require(isinstance(self._backend,OwnedProvider) and isinstance(self._policy,RawPolicy),
                      'owned backend and common raw policy required')

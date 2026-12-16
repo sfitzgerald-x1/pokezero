@@ -667,6 +667,7 @@ class GateCommandTests(unittest.TestCase):
     FILES = {
         'gpu_engine/__init__.py': '',
         'gpu_engine/action_history.py': COMMITTED,
+        'gpu_engine/mechanics_pin.py': "ENGINE_MECHANICS_REVISION = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'\n",
         'src/pokezero/__init__.py': '',
         'src/pokezero/belief.py': 'NEVER = frozenset({"protect"})\n',
         'docs/notes.md': 'notes\n',
@@ -971,7 +972,7 @@ class GateCommandTests(unittest.TestCase):
         stored = json.loads(path.read_text())
         self.assertEqual(rule.check_stored(stored, repo=self.repo, simulator_root=self.simulator)['head'],
                          rule.tree_of(self.repo, head))
-        self.assertEqual(stored['differing'], report['differing'])
+        self.assertEqual(stored['payload']['differing'], report['differing'])
 
     def test_a_relative_simulator_root_is_resolved_once(self):
         """The sixth review's case: a relative simulator root was validated against the parent's working directory but
@@ -1004,7 +1005,7 @@ class GateCommandTests(unittest.TestCase):
         out = self.gate(head)
         self.assertEqual(out['report']['simulator'], dict(commit=self.simulator_commit), out.get('refused'))
         self.assertEqual({s['simulator'] for s in self.seen[-1].values()}, {str(self.simulator)})
-        report = json.loads(json.dumps(out['report']))
+        report = json.loads(json.dumps(out['envelope']))
         rule.check_stored(report, repo=self.repo, simulator_root=self.simulator)
         (self.simulator / 'sim.js').write_text('2\n')
         self.git_in(self.simulator, 'commit', '-q', '-am', 'simulator moves')
@@ -1027,10 +1028,9 @@ class GateCommandTests(unittest.TestCase):
                 self.assertEqual(out['code'], 2)
                 self.assertIn('not a full commit id of this repository (40 lowercase hex digits', out['refused'])
         out = self.gate(head)
-        report = json.loads(json.dumps(out['report']))
-        report['commits']['head'] = head + '0' * 24
+        env = self._rewrap_payload(out['envelope'], lambda r: r['commits'].update(head=head + '0' * 24))
         with self.assertRaises(rule.Refused) as caught:
-            rule.check_stored(report, repo=self.repo)
+            rule.check_stored(env, repo=self.repo)
         self.assertIn('not a full commit id of this repository', str(caught.exception))
 
     def test_a_symbolic_link_in_either_tree_refuses(self):
@@ -1077,8 +1077,8 @@ class GateCommandTests(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr[-2000:])
         out = json.loads(p.stdout.strip().splitlines()[-1])
         self.assertEqual(out['code'], 0, p.stdout[-2000:] + p.stderr[-2000:])
-        self.assertEqual(out['modules'], ['gpu_engine', 'gpu_engine.table_gate_rule', 'gpu_engine.table_gate_tables',
-                                          'gpu_engine.table_gate_world'])
+        self.assertEqual(out['modules'], ['gpu_engine', 'gpu_engine.table_gate_fixture', 'gpu_engine.table_gate_rule',
+                                          'gpu_engine.table_gate_tables', 'gpu_engine.table_gate_world'])
 
     # -------------------------------------------------------------------------------------------- the trees from git
 
@@ -1134,10 +1134,9 @@ class GateCommandTests(unittest.TestCase):
         head_entries = self.seen[-1]['head']['entries']
         self.assertIn('third_party/sub', head_entries)
         self.assertFalse([e for e in head_entries if e.startswith('third_party/sub/')])
-        report = json.loads(json.dumps(out['report']))
-        report['submodules']['head']['third_party/sub'] = '1' * 40
+        env = self._rewrap_payload(out['envelope'], lambda r: r['submodules']['head'].update({'third_party/sub': '1' * 40}))
         with self.assertRaises(rule.Refused) as caught:
-            rule.check_stored(report, repo=self.repo)
+            rule.check_stored(env, repo=self.repo)
         self.assertIn("head: the stored report's submodules are not the head commit's", str(caught.exception))
 
     def test_a_materialised_tree_is_verified_file_by_file(self):
@@ -1187,6 +1186,15 @@ class GateCommandTests(unittest.TestCase):
 
     # -------------------------------------------------------------------------------------------- a stored report
 
+    @staticmethod
+    def _rewrap_payload(envelope, edit=None):
+        env = json.loads(json.dumps(envelope))
+        if edit is not None:
+            edit(env['payload'])
+        canonical = json.dumps(env['payload'], sort_keys=True, separators=(',', ':'), allow_nan=False)
+        env['payload_sha256'] = hashlib.sha256(canonical.encode('utf-8')).hexdigest()
+        return env
+
     def stored(self):
         self.write({'docs/notes.md': 'the change\n'})
         head = self.commit('docs')
@@ -1194,9 +1202,9 @@ class GateCommandTests(unittest.TestCase):
         other = self.commit('another')
         out = self.gate(head)
         self.assertEqual(out['code'], 0, out.get('refused'))
-        report = json.loads(json.dumps(out['report']))
-        self.assertEqual(rule.check_stored(report, repo=self.repo), {s: out['report']['trees'][s] for s in rule.SIDES})
-        return report, other
+        envelope = json.loads(json.dumps(out['envelope']))
+        self.assertEqual(rule.check_stored(envelope, repo=self.repo), {s: out['report']['trees'][s] for s in rule.SIDES})
+        return envelope, other
 
     def refused_stored(self, report):
         with self.assertRaises(rule.Refused) as caught:
@@ -1206,58 +1214,55 @@ class GateCommandTests(unittest.TestCase):
     def test_a_base_only_tree_mismatch_refuses(self):
         """A stored report whose base tree is not its base commit's (the head's is right) refuses, and so does one whose
         base commit is another commit."""
-        report, other = self.stored()
+        envelope, other = self.stored()
         for edit in (lambda r: r['trees'].update(base=rule.tree_of(self.repo, other)), lambda r: r['commits'].update(base=other)):
-            r = json.loads(json.dumps(report))
-            edit(r)
-            message = self.refused_stored(r)
+            e = self._rewrap_payload(envelope, edit)
+            message = self.refused_stored(e)
             self.assertIn('base: the stored report names the tree', message)
             self.assertNotIn('head:', message)
 
     def test_a_head_only_tree_mismatch_refuses(self):
-        report, other = self.stored()
+        envelope, other = self.stored()
         for edit in (lambda r: r['trees'].update(head=rule.tree_of(self.repo, other)), lambda r: r['commits'].update(head=other)):
-            r = json.loads(json.dumps(report))
-            edit(r)
-            message = self.refused_stored(r)
+            e = self._rewrap_payload(envelope, edit)
+            message = self.refused_stored(e)
             self.assertIn('head: the stored report names the tree', message)
             self.assertNotIn('base:', message)
 
     def test_a_stored_report_carries_its_folder_trees(self):
         """The report carries each side's top-level folder trees as git names them (what the corpus packet checks its
         copies against); a stored report whose folder tree differs from its commit's refuses."""
-        report, _ = self.stored()
+        envelope, _ = self.stored()
+        report = envelope['payload']
         head = report['commits']['head']
         self.assertEqual(report['folder_trees']['head']['gpu_engine'], self.run_git('rev-parse', f'{head}:gpu_engine'))
         self.assertEqual(sorted(report['folder_trees']['base']), ['docs', 'gpu_engine', 'src', 'tests'])
-        report['folder_trees']['head']['gpu_engine'] = report['folder_trees']['head']['src']
-        self.assertIn('head: the stored report\'s folder_trees', self.refused_stored(report))
+        bad = self._rewrap_payload(envelope, lambda r: r['folder_trees']['head'].update(gpu_engine=r['folder_trees']['head']['src']))
+        self.assertIn('head: the stored report\'s folder_trees', self.refused_stored(bad))
 
     def test_a_stored_report_is_checked_against_the_manifest_shapes(self):
         """check_stored validates every leaf's shape against the manifest's rank and dimensions, and its bytes against
         the manifest's dtype and shape: a stored report whose leaf has its dimensions swapped (the same bytes), another
         rank, or other dimensions with bytes and totals made to agree, refuses; so does an unknown field."""
-        report, _ = self.stored()
+        envelope, _ = self.stored()
+        report = envelope['payload']
         two = next(p for p, e in self.manifest['leaves']['observation'].items()
                    if e['rank'] == 2 and e['shape'][0] != e['shape'][1])
         dims = self.manifest['leaves']['observation'][two]['shape']
-        r = json.loads(json.dumps(report))
-        r['shapes']['observation'][two] = dims[::-1]
-        self.assertIn(f'observation:{two}: shape {dims[::-1]}, the manifest says {dims}', self.refused_stored(r))
-        r = json.loads(json.dumps(report))
-        r['shapes']['observation'][two] = dims + [1]
-        self.assertIn(f'observation:{two}: shape {dims + [1]}, the manifest says rank 2', self.refused_stored(r))
-        r = json.loads(json.dumps(report))
+        e = self._rewrap_payload(envelope, lambda r: r['shapes']['observation'].update({two: dims[::-1]}))
+        self.assertIn(f'observation:{two}: shape {dims[::-1]}, the manifest says {dims}', self.refused_stored(e))
+        e = self._rewrap_payload(envelope, lambda r: r['shapes']['observation'].update({two: dims + [1]}))
+        self.assertIn(f'observation:{two}: shape {dims + [1]}, the manifest says rank 2', self.refused_stored(e))
         half = report['measured']['observation'][two] // 2
-        r['shapes']['observation'][two] = [dims[0], dims[1] // 2]
-        r['measured']['observation'][two] = half
-        for key in ('bytes',):
-            r[key] -= half
-            r['families']['observation'][key] -= half
-        self.assertIn(f'observation:{two}: shape [{dims[0]}, {dims[1] // 2}], the manifest says {dims}', self.refused_stored(r))
-        r = json.loads(json.dumps(report))
-        r['decision'] = dict(code=0, full_gate_required=False)
-        self.assertIn("unknown ['decision']", self.refused_stored(r))
+        def shrink(r):
+            r['shapes']['observation'][two] = [dims[0], dims[1] // 2]
+            r['measured']['observation'][two] = half
+            r['bytes'] -= half
+            r['families']['observation']['bytes'] -= half
+        e = self._rewrap_payload(envelope, shrink)
+        self.assertIn(f'observation:{two}: shape [{dims[0]}, {dims[1] // 2}], the manifest says {dims}', self.refused_stored(e))
+        e = self._rewrap_payload(envelope, lambda r: r.update(decision=dict(code=0, full_gate_required=False)))
+        self.assertIn("unknown ['decision']", self.refused_stored(e))
 
     def test_a_stored_report_refuses_redundant_fields_of_another_type(self):
         """The sixth review's case, on a stored DIFFERING report (the last entry of c.mv_priority changed): the differing
@@ -1268,8 +1273,9 @@ class GateCommandTests(unittest.TestCase):
         self.head_edit = lambda t: t['calculator']['c.mv_priority'].reshape(-1).view(np.uint8).__setitem__(-1, 0xff)
         out = self.gate(head)
         self.assertEqual(out['code'], 3, out.get('refused'))
-        report = json.loads(json.dumps(out['report']))
-        rule.check_stored(report, repo=self.repo)
+        envelope = json.loads(json.dumps(out['envelope']))
+        report = envelope['payload']
+        rule.check_stored(envelope, repo=self.repo)
         self.assertEqual(([d['path'] for d in report['differing']], report['differing'][0]['base_shape'],
                           report['differences'][0]['entry'], report['differences'][0]['differing_bytes']),
                          (['c.mv_priority'], [916], [915], 1))
@@ -1277,28 +1283,33 @@ class GateCommandTests(unittest.TestCase):
                      count=lambda r: r['differences'][0].update(differing_bytes=True))
         for name, applied in (('both', ('shape', 'count')), ('shape', ('shape',)), ('count', ('count',))):
             with self.subTest(name):
-                r = json.loads(json.dumps(report))
-                for edit in applied:
-                    edits[edit](r)
-                message = self.refused_stored(r)
+                def apply_all(r):
+                    for edit in applied:
+                        edits[edit](r)
+                e = self._rewrap_payload(envelope, apply_all)
+                message = self.refused_stored(e)
                 if 'shape' in applied:
                     self.assertIn('calculator:c.mv_priority: shapes [916.0] and [916]', message)
                 if applied == ('count',):     # with both, the shape refusal is reported first
                     self.assertIn("a located example's differing bytes are not a count", message)
 
     def test_a_report_on_other_trees_refuses(self):
-        report, _ = self.stored()
-        report['trees'] = dict(base=report['trees']['head'], head=report['trees']['base'])
-        self.assertIn('the stored report names the tree', self.refused_stored(report))
+        envelope, _ = self.stored()
+        bad = self._rewrap_payload(envelope, lambda r: r.update(trees=dict(base=r['trees']['head'], head=r['trees']['base'])))
+        self.assertIn('the stored report names the tree', self.refused_stored(bad))
 
     def test_a_vacuous_report_refuses(self):
-        """A stored {"differing": []} (the third review's file), null, and the same with the right commits, trees, folder
-        trees and submodules, refuse at the consumer; the command line has no report input at all."""
-        report, _ = self.stored()
-        for vacuous, message in (({'differing': []}, 'names no commits'), (None, 'must be a JSON object'),
-                                 (dict(differing=[], commits=report['commits'], trees=report['trees'],
-                                       folder_trees=report['folder_trees'], submodules=report['submodules']),
-                                  'not internally consistent')):
+        """A stored {"differing": []} (the third review's file), null, a bare unenveloped report, and a vacuous payload
+        inside an envelope each refuse at the consumer; the command line has no report input at all."""
+        envelope, _ = self.stored()
+        report = envelope['payload']
+        vacuous_payload = dict(schema=rule.REPORT_SCHEMA, differing=[], commits=report['commits'], trees=report['trees'],
+                               folder_trees=report['folder_trees'], submodules=report['submodules'])
+        env_vacuous = self._rewrap_payload(envelope, lambda r: (r.clear(), r.update(vacuous_payload)))
+        env_no_commits = self._rewrap_payload(envelope, lambda r: (r.clear(), r.update(schema=rule.REPORT_SCHEMA, differing=[])))
+        for vacuous, message in (({'differing': []}, 'envelope'), (None, 'must be a JSON object'),
+                                 (report, 'envelope'), (env_no_commits, 'names no commits'),
+                                 (env_vacuous, 'not internally consistent')):
             self.assertIn(message, self.refused_stored(vacuous))
 
 
@@ -1418,10 +1429,13 @@ class TablesProfileTests(unittest.TestCase):
         by leaf (jax's own paths, shapes and dtypes, without the dump's host copy), equal the dump's paths, shapes and
         dtypes, and the manifest's shapes (rank and dimensions) and dtypes."""
         import jax
+        from gpu_engine import table_gate_fixture as fixture
         with tempfile.TemporaryDirectory() as folder:
             prepared, calc, catalog = self.tt.build_production(self.root, folder)
+        self.assertIs(type(prepared), fixture.RegressionPrepared)
+        _, obs_tables = fixture.unwrap_regression_tables(prepared)
         oracle = dict(observation={jax.tree_util.keystr(p): (tuple(x.shape), str(x.dtype))
-                                   for p, x in jax.tree_util.tree_leaves_with_path(prepared.observation_tables)},
+                                   for p, x in jax.tree_util.tree_leaves_with_path(obs_tables)},
                       calculator={k: (tuple(v.shape), str(v.dtype)) for k, v in calc.items()},
                       binding={'.binding': (tuple(catalog.binding.shape), str(catalog.binding.dtype))})
         dumped = {f: {k: (v.shape, str(v.dtype)) for k, v in g.items()} for f, g in self.a.items()}
@@ -1531,6 +1545,25 @@ class CanonicalCorpusTests(unittest.TestCase):
         counts = admit_canonical(FIXTURE)
         self.assertEqual(counts, {k: CANONICAL_CORPUS[k] for k in ('stored_steps', 'stored_rows', 'decision_states')})
         self.assertEqual((counts['stored_steps'], counts['stored_rows'], counts['decision_states']), (15, 480, 657))
+
+    def test_the_five_attract_cells_are_terminal_with_no_seat_requested(self):
+        """PR 3's attract_source loads neutral (-1) for this historical corpus. Its ATTRACT cells are exactly five, all in
+        game row 27 (steps 80, 98, 118, 140 and 165), each terminal with neither seat requested and the opposing active at
+        zero HP, so none of the 657 decisions carries an infatuation whose source the leaf would have to name."""
+        arrays = _fixture_arrays()
+        cells = []
+        for k in range(len(arrays['steps'])):
+            volatile = arrays[f'{k}/state.volatile'].astype(np.int64)
+            for b, side, slot in np.argwhere((volatile & 128) != 0):
+                cells.append((int(b), int(arrays['steps'][k]), int(side), int(slot), k))
+        self.assertEqual(sorted({(b, step) for b, step, *_ in cells}), [(27, 80), (27, 98), (27, 118), (27, 140), (27, 165)])
+        for b, step, side, slot, k in cells:
+            with self.subTest(game=b, step=step):
+                self.assertTrue(bool(arrays[f'{k}/state.done'][b]))
+                self.assertFalse(bool(np.any(arrays['requested'][k][b])))
+                foe = int(arrays[f'{k}/state.active'][b, 1 - side])
+                self.assertEqual(int(arrays[f'{k}/state.hp'][b, 1 - side, foe]), 0)
+                self.assertNotIn(f'{k}/state.attract_source', arrays)
 
     def test_lowered_active_hp_is_refused(self):
         """Active HP lowered by one at 143 decision-bearing positions, everything else (the header included) as
@@ -1709,8 +1742,9 @@ class TableGateTests(CorpusWorld, unittest.TestCase):
         import jax.numpy as j
         from pokezero import v5_calc_model as cm
         from gpu_engine import benchmark_device_selfplay as sampling, engine_device_observation as encoder
-        from gpu_engine import engine_device_trackers as trackers, transition, v5_model
-        tables, table = self.prepared.observation_tables, self.engine_tables
+        from gpu_engine import engine_device_trackers as trackers, table_gate_fixture as fixture, transition, v5_model
+        self.assertIs(type(self.prepared), fixture.RegressionPrepared)
+        table, tables = fixture.unwrap_regression_tables(self.prepared)
 
         @jax.jit
         def observe(state, public):

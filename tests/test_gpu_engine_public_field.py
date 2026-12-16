@@ -31,7 +31,7 @@ class PublicFieldTests(unittest.TestCase):
         from dataclasses import replace
         raw=raw or {'wait':True}
         replay=self.s.parse_showdown_replay(lines,battle_id='field-fixture')
-        source=self.s.normalize_for_player(replay,player_id='observer',configured_showdown_slot=f'p{observer+1}')
+        source=self.s.normalize_for_player(replay,player_id='observer',configured_showdown_slot=f'p{observer+1}', simulator_revision=None)
         source=replace(source,request_kind=self.s._request_kind(raw))
         cats=[[None]*51 for _ in range(23)];nums=[[0.]*self.s.V4_PRIVATE_WRITER_NUMERIC_FEATURE_COUNT for _ in range(23)]
         masks=replace(self.s.DEFAULT_OBSERVATION_FEATURE_MASKS,exact_state=exact)

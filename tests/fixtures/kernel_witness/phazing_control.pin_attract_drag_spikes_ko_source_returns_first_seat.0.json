@@ -1,0 +1,2571 @@
+{
+ "field": "hazard_ko_source_cleanup",
+ "inputs": {
+  "args": [],
+  "kwargs": {
+   "case": {
+    "assignment": {
+     "cant": 0
+    },
+    "case_id": "cant=0"
+   },
+   "genders": [
+    [
+     1,
+     1,
+     -1,
+     -1,
+     1,
+     -1
+    ],
+    [
+     -1,
+     -1,
+     -1,
+     -1,
+     2,
+     -1
+    ]
+   ],
+   "pp_lengths": [
+    4,
+    4
+   ],
+   "probe": {
+    "axes": [
+     {
+      "field": "effect.0.4",
+      "name": "cant",
+      "steps": [
+       15,
+       16
+      ],
+      "values": [
+       0
+      ]
+     }
+    ],
+    "expect": {
+     "exact": true
+    },
+    "format": "gen3customgame@@@sleepclausemod",
+    "move": "pin_attract_drag_spikes_ko_source_returns_first_seat",
+    "note": "Drag, source returns: the infatuation survives the dragged-in entrant's Spikes KO and the source's return. Mirror of pin_attract_drag_spikes_ko_source_returns with the holder on the first seat.",
+    "require_fields": [
+     "item_knocked",
+     "destiny_bond",
+     "effect"
+    ],
+    "schema": "pokezero.effect_probe.scenario.v1",
+    "script": [
+     [
+      "move 1",
+      "move 2"
+     ],
+     [
+      "move 4",
+      "move 1"
+     ],
+     [
+      "",
+      "switch 2"
+     ],
+     [
+      "move 1",
+      "move 2"
+     ],
+     [
+      "move 4",
+      "move 1"
+     ],
+     [
+      "",
+      "switch 3"
+     ],
+     [
+      "move 1",
+      "move 2"
+     ],
+     [
+      "move 4",
+      "move 1"
+     ],
+     [
+      "",
+      "switch 4"
+     ],
+     [
+      "move 1",
+      "move 2"
+     ],
+     [
+      "move 4",
+      "move 1"
+     ],
+     [
+      "",
+      "switch 5"
+     ],
+     [
+      "move 3",
+      "move 1"
+     ],
+     [
+      "move 2",
+      "move 1"
+     ],
+     [
+      "",
+      "switch 5"
+     ],
+     [
+      "move 3",
+      "move 1"
+     ],
+     [
+      "move 3",
+      "move 1"
+     ]
+    ],
+    "seed": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "tape": {
+     "phazing.0": 0
+    },
+    "teams": [
+     [
+      {
+       "ability": "Keen Eye",
+       "gender": "M",
+       "item": "Leftovers",
+       "moves": [
+        "spikes",
+        "whirlwind",
+        "drillpeck",
+        "protect"
+       ],
+       "species": "Skarmory"
+      },
+      {
+       "ability": "Guts",
+       "gender": "M",
+       "item": "",
+       "level": 100,
+       "moves": [
+        "machpunch",
+        "splash",
+        "protect",
+        "rest"
+       ],
+       "species": "Machamp"
+      },
+      {
+       "ability": "Illuminate",
+       "item": "Leftovers",
+       "level": 75,
+       "moves": [
+        "splash",
+        "surf",
+        "recover",
+        "protect"
+       ],
+       "species": "Starmie"
+      },
+      {
+       "ability": "Clear Body",
+       "item": "Leftovers",
+       "level": 75,
+       "moves": [
+        "splash",
+        "protect",
+        "meteormash",
+        "earthquake"
+       ],
+       "species": "Metagross"
+      },
+      {
+       "ability": "Natural Cure",
+       "gender": "M",
+       "item": "Leftovers",
+       "level": 100,
+       "moves": [
+        "splash",
+        "protect",
+        "psychic",
+        "recover"
+       ],
+       "species": "Celebi"
+      },
+      {
+       "ability": "Serene Grace",
+       "item": "Leftovers",
+       "moves": [
+        "splash",
+        "softboiled",
+        "protect",
+        "seismictoss"
+       ],
+       "species": "Blissey"
+      }
+     ],
+     [
+      {
+       "ability": "Soundproof",
+       "item": "",
+       "level": 85,
+       "moves": [
+        "explosion",
+        "splash",
+        "protect",
+        "thunderbolt"
+       ],
+       "species": "Electrode"
+      },
+      {
+       "ability": "Levitate",
+       "item": "",
+       "level": 85,
+       "moves": [
+        "explosion",
+        "splash",
+        "protect",
+        "earthquake"
+       ],
+       "species": "Claydol"
+      },
+      {
+       "ability": "Levitate",
+       "item": "",
+       "level": 85,
+       "moves": [
+        "explosion",
+        "splash",
+        "protect",
+        "rockslide"
+       ],
+       "species": "Solrock"
+      },
+      {
+       "ability": "Soundproof",
+       "item": "",
+       "level": 1,
+       "moves": [
+        "explosion",
+        "splash",
+        "protect",
+        "thunderbolt"
+       ],
+       "species": "Voltorb"
+      },
+      {
+       "ability": "Cute Charm",
+       "gender": "F",
+       "item": "",
+       "level": 100,
+       "moves": [
+        "splash",
+        "seismictoss",
+        "protect",
+        "batonpass"
+       ],
+       "species": "Clefable"
+      },
+      {
+       "ability": "Wonder Guard",
+       "item": "",
+       "level": 75,
+       "moves": [
+        "splash",
+        "protect",
+        "shadowball",
+        "toxic"
+       ],
+       "species": "Shedinja"
+      }
+     ]
+    ]
+   },
+   "rows": [
+    [
+     {
+      "ability": 28,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 48,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
+      "level": 71,
+      "moves": [
+       305,
+       366,
+       76,
+       232
+      ],
+      "nature": 24,
+      "pp": [
+       32,
+       32,
+       32,
+       16
+      ],
+      "species": 306,
+      "stats": [
+       210,
+       155,
+       240,
+       98,
+       141,
+       141
+      ],
+      "types": [
+       9,
+       3
+      ]
+     },
+     {
+      "ability": 19,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 0,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
+      "level": 100,
+      "moves": [
+       179,
+       308,
+       232,
+       249
+      ],
+      "nature": 24,
+      "pp": [
+       48,
+       64,
+       16,
+       16
+      ],
+      "species": 182,
+      "stats": [
+       342,
+       317,
+       217,
+       187,
+       227,
+       167
+      ],
+      "types": [
+       2,
+       0
+      ]
+     },
+     {
+      "ability": 23,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 48,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
+      "level": 75,
+      "moves": [
+       308,
+       323,
+       245,
+       232
+      ],
+      "nature": 24,
+      "pp": [
+       64,
+       24,
+       32,
+       16
+      ],
+      "species": 329,
+      "stats": [
+       214,
+       156,
+       171,
+       194,
+       171,
+       216
+      ],
+      "types": [
+       11,
+       14
+      ]
+     },
+     {
+      "ability": 6,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 48,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
+      "level": 75,
+      "moves": [
+       308,
+       232,
+       192,
+       78
+      ],
+      "nature": 24,
+      "pp": [
+       64,
+       16,
+       16,
+       16
+      ],
+      "species": 205,
+      "stats": [
+       244,
+       246,
+       239,
+       186,
+       179,
+       149
+      ],
+      "types": [
+       9,
+       14
+      ]
+     },
+     {
+      "ability": 38,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 48,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
+      "level": 100,
+      "moves": [
+       308,
+       232,
+       234,
+       245
+      ],
+      "nature": 24,
+      "pp": [
+       64,
+       16,
+       16,
+       32
+      ],
+      "species": 44,
+      "stats": [
+       362,
+       257,
+       257,
+       257,
+       257,
+       257
+      ],
+      "types": [
+       14,
+       12
+      ]
+     },
+     {
+      "ability": 56,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 48,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
+      "level": 74,
+      "moves": [
+       308,
+       299,
+       232,
+       271
+      ],
+      "nature": 24,
+      "pp": [
+       64,
+       16,
+       16,
+       32
+      ],
+      "species": 30,
+      "stats": [
+       499,
+       58,
+       58,
+       154,
+       243,
+       124
+      ],
+      "types": [
+       1,
+       0
+      ]
+     }
+    ],
+    [
+     {
+      "ability": 61,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 0,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
+      "level": 85,
+      "moves": [
+       85,
+       308,
+       232,
+       341
+      ],
+      "nature": 24,
+      "pp": [
+       8,
+       64,
+       16,
+       24
+      ],
+      "species": 92,
+      "stats": [
+       241,
+       134,
+       168,
+       185,
+       185,
+       287
+      ],
+      "types": [
+       13,
+       0
+      ]
+     },
+     {
+      "ability": 29,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 0,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
+      "level": 85,
+      "moves": [
+       85,
+       308,
+       232,
+       78
+      ],
+      "nature": 24,
+      "pp": [
+       8,
+       64,
+       16,
+       16
+      ],
+      "species": 53,
+      "stats": [
+       241,
+       168,
+       227,
+       168,
+       253,
+       176
+      ],
+      "types": [
+       5,
+       14
+      ]
+     },
+     {
+      "ability": 29,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 0,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
+      "level": 85,
+      "moves": [
+       85,
+       308,
+       232,
+       255
+      ],
+      "nature": 24,
+      "pp": [
+       8,
+       64,
+       16,
+       16
+      ],
+      "species": 321,
+      "stats": [
+       258,
+       210,
+       193,
+       142,
+       159,
+       168
+      ],
+      "types": [
+       6,
+       14
+      ]
+     },
+     {
+      "ability": 61,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 0,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
+      "level": 1,
+      "moves": [
+       85,
+       308,
+       232,
+       341
+      ],
+      "nature": 24,
+      "pp": [
+       8,
+       64,
+       16,
+       24
+      ],
+      "species": 398,
+      "stats": [
+       12,
+       6,
+       6,
+       6,
+       6,
+       7
+      ],
+      "types": [
+       13,
+       0
+      ]
+     },
+     {
+      "ability": 10,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 0,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
+      "level": 100,
+      "moves": [
+       308,
+       271,
+       232,
+       18
+      ],
+      "nature": 24,
+      "pp": [
+       64,
+       32,
+       16,
+       64
+      ],
+      "species": 54,
+      "stats": [
+       352,
+       197,
+       203,
+       227,
+       237,
+       177
+      ],
+      "types": [
+       1,
+       0
+      ]
+     },
+     {
+      "ability": 80,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 0,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
+      "level": 75,
+      "moves": [
+       308,
+       232,
+       273,
+       347
+      ],
+      "nature": 24,
+      "pp": [
+       64,
+       16,
+       24,
+       16
+      ],
+      "species": 298,
+      "stats": [
+       1,
+       179,
+       111,
+       89,
+       89,
+       104
+      ],
+      "types": [
+       7,
+       8
+      ]
+     }
+    ]
+   ],
+   "vocabulary_sha256": "0dae8ed8cbd6c1f25bf27b4a152f23fc6ab6db90e1e120f06833d97cbe78dffc"
+  }
+ },
+ "records": {
+  "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7": {
+   "outcome": {
+    "final_active": [
+     0,
+     4
+    ],
+    "final_ended": false,
+    "trajectory_active": [
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      0,
+      2
+     ],
+     [
+      0,
+      2
+     ],
+     [
+      0,
+      2
+     ],
+     [
+      0,
+      3
+     ],
+     [
+      0,
+      3
+     ],
+     [
+      0,
+      3
+     ],
+     [
+      0,
+      4
+     ],
+     [
+      0,
+      4
+     ],
+     [
+      0,
+      5
+     ],
+     [
+      0,
+      4
+     ],
+     [
+      0,
+      4
+     ],
+     [
+      0,
+      4
+     ]
+    ],
+    "trajectory_attract": [
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       true,
+       4
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       true,
+       4
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       true,
+       4
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       true,
+       4
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       true,
+       4
+      ],
+      [
+       false,
+       null
+      ]
+     ]
+    ],
+    "trajectory_hp_boosts": [
+     [
+      [
+       210,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       241,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       210,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       0,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       null
+      ]
+     ],
+     [
+      [
+       210,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       241,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       210,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       241,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       210,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       0,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       null
+      ]
+     ],
+     [
+      [
+       210,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       258,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       210,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       258,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       210,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       0,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       null
+      ]
+     ],
+     [
+      [
+       210,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       9,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       210,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       9,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       210,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       0,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       null
+      ]
+     ],
+     [
+      [
+       210,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       264,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       210,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       216,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       210,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       0,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       null
+      ]
+     ],
+     [
+      [
+       210,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       128,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       210,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       128,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       210,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       128,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ]
+    ],
+    "trajectory_p1_pp": [
+     [
+      31,
+      32,
+      32,
+      16
+     ],
+     [
+      31,
+      32,
+      32,
+      15
+     ],
+     [
+      31,
+      32,
+      32,
+      15
+     ],
+     [
+      30,
+      32,
+      32,
+      15
+     ],
+     [
+      30,
+      32,
+      32,
+      14
+     ],
+     [
+      30,
+      32,
+      32,
+      14
+     ],
+     [
+      29,
+      32,
+      32,
+      14
+     ],
+     [
+      29,
+      32,
+      32,
+      13
+     ],
+     [
+      29,
+      32,
+      32,
+      13
+     ],
+     [
+      28,
+      32,
+      32,
+      13
+     ],
+     [
+      28,
+      32,
+      32,
+      12
+     ],
+     [
+      28,
+      32,
+      32,
+      12
+     ],
+     [
+      28,
+      32,
+      31,
+      12
+     ],
+     [
+      28,
+      31,
+      31,
+      12
+     ],
+     [
+      28,
+      31,
+      31,
+      12
+     ],
+     [
+      28,
+      31,
+      31,
+      12
+     ],
+     [
+      28,
+      31,
+      31,
+      12
+     ]
+    ]
+   },
+   "provenance": {
+    "probe_status_at_recording": "EXACT",
+    "revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+    "source_probe": "gpu_engine/effect_probes/pin_attract_drag_spikes_ko_source_returns_first_seat.json",
+    "source_probe_sha256": "6cff3ba12d5d334ea6097a6299d8968ebfa91187f535fc16a3372252152335f7",
+    "tool": "gpu_engine.effect_probe.run_scenario against the verified simulator checkout (scripts/record_part3_witness_fixtures.py)"
+   }
+  },
+  "f76228a1354b5d0f307ca2d16101294ad3a2308b": {
+   "outcome": {
+    "final_active": [
+     0,
+     4
+    ],
+    "final_ended": false,
+    "trajectory_active": [
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      0,
+      2
+     ],
+     [
+      0,
+      2
+     ],
+     [
+      0,
+      2
+     ],
+     [
+      0,
+      3
+     ],
+     [
+      0,
+      3
+     ],
+     [
+      0,
+      3
+     ],
+     [
+      0,
+      4
+     ],
+     [
+      0,
+      4
+     ],
+     [
+      0,
+      5
+     ],
+     [
+      0,
+      4
+     ],
+     [
+      0,
+      4
+     ],
+     [
+      0,
+      4
+     ]
+    ],
+    "trajectory_attract": [
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       true,
+       4
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       true,
+       4
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       true,
+       4
+      ],
+      [
+       false,
+       null
+      ]
+     ]
+    ],
+    "trajectory_hp_boosts": [
+     [
+      [
+       215,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       241,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       215,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       0,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       null
+      ]
+     ],
+     [
+      [
+       215,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       241,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       215,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       241,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       215,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       0,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       null
+      ]
+     ],
+     [
+      [
+       215,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       258,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       215,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       258,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       215,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       0,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       null
+      ]
+     ],
+     [
+      [
+       215,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       9,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       215,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       9,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       215,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       0,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       null
+      ]
+     ],
+     [
+      [
+       215,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       264,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       215,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       213,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       215,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       0,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       null
+      ]
+     ],
+     [
+      [
+       215,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       125,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       215,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       74,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       215,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       74,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ]
+    ],
+    "trajectory_p1_pp": [
+     [
+      31,
+      32,
+      32,
+      16
+     ],
+     [
+      31,
+      32,
+      32,
+      15
+     ],
+     [
+      31,
+      32,
+      32,
+      15
+     ],
+     [
+      30,
+      32,
+      32,
+      15
+     ],
+     [
+      30,
+      32,
+      32,
+      14
+     ],
+     [
+      30,
+      32,
+      32,
+      14
+     ],
+     [
+      29,
+      32,
+      32,
+      14
+     ],
+     [
+      29,
+      32,
+      32,
+      13
+     ],
+     [
+      29,
+      32,
+      32,
+      13
+     ],
+     [
+      28,
+      32,
+      32,
+      13
+     ],
+     [
+      28,
+      32,
+      32,
+      12
+     ],
+     [
+      28,
+      32,
+      32,
+      12
+     ],
+     [
+      28,
+      32,
+      31,
+      12
+     ],
+     [
+      28,
+      31,
+      31,
+      12
+     ],
+     [
+      28,
+      31,
+      31,
+      12
+     ],
+     [
+      28,
+      31,
+      30,
+      12
+     ],
+     [
+      28,
+      31,
+      30,
+      12
+     ]
+    ]
+   },
+   "provenance": {
+    "probe_status_at_recording": "MISMATCH",
+    "revision": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
+    "source_probe": "gpu_engine/effect_probes/pin_attract_drag_spikes_ko_source_returns_first_seat.json",
+    "source_probe_sha256": "6cff3ba12d5d334ea6097a6299d8968ebfa91187f535fc16a3372252152335f7",
+    "tool": "gpu_engine.effect_probe.run_scenario against the verified simulator checkout (scripts/record_part3_witness_fixtures.py)"
+   }
+  }
+ }
+}

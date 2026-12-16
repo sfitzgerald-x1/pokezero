@@ -110,8 +110,8 @@ class TrueStartTests(unittest.TestCase):
 
     def test_the_kernel_seed_is_the_samplers_own(self):
         root = public_root(());detached = SimpleNamespace(source_binding_sha256='b', address=SimpleNamespace(stream=5, frame=3, owner=0))
-        source = SimpleNamespace(binding_sha256='b', original=None)
-        with patch.object(pw, '_carried_root', lambda root, detached, lines, metadata: detached), \
+        source = SimpleNamespace(binding_sha256='b', original=SimpleNamespace(universes={}))   # a bound source with no sets
+        with patch.object(pw, '_carried_root', lambda public, detached, lines, metadata, *, pressure_species: detached), \
                 patch.object(pw, '_gen3_randbat_belief_start_override_result', return_value=(None, 'test')):
             made = pw.sample(root, detached, lines=('x',), catalog=None, source=source, metadata={}, config=None, battle_id='b', seed=20261103, count=8)
         self.assertEqual([w.kernel_seed for w in made.worlds], [P.kernel_seed(root, detached, ('x',), 20261103, i) for i in range(8)])
@@ -136,9 +136,9 @@ class TrueStartTests(unittest.TestCase):
         moved[at] = moved[at] + '|[miss]'
         self.assertNotEqual(pw.game_lines_sha256(moved), game)
         root = public_root(());detached = SimpleNamespace(source_binding_sha256='b', address=SimpleNamespace(stream=5, frame=3, owner=0))
-        source = SimpleNamespace(binding_sha256='b', original=None)
+        source = SimpleNamespace(binding_sha256='b', original=SimpleNamespace(universes={}))   # a bound source with no sets
         def seeds(xs):
-            with patch.object(pw, '_carried_root', lambda root, detached, lines, metadata: detached), \
+            with patch.object(pw, '_carried_root', lambda public, detached, lines, metadata, *, pressure_species: detached), \
                     patch.object(pw, '_gen3_randbat_belief_start_override_result', return_value=(None, 'test')):
                 made = pw.sample(root, detached, lines=tuple(xs), catalog=None, source=source, metadata={}, config=None,
                     battle_id='b', seed=20261103, count=16)
@@ -159,12 +159,22 @@ class TrueStartTests(unittest.TestCase):
         def true_start(*arguments):
             seen['start_arguments'] = arguments
             return start, dict(reason=None)
-        with patch.object(pw, '_carried_root', lambda r, d, lines, metadata: ('carried', r, d, tuple(lines), metadata)), \
+        def carried_root(public, detached, lines, metadata, *, pressure_species):
+            return ('carried', public, detached, tuple(lines), metadata, pressure_species)
+        # The stand-in keeps the real carry's signature, so a call the real one would refuse is refused here too.
+        import inspect
+        self.assertEqual(inspect.signature(carried_root).parameters.keys(), inspect.signature(pw._carried_root).parameters.keys())
+        species = frozenset({'absol'})
+        def pressure_species(value):
+            seen['species_source'] = value
+            return species
+        with patch.object(pw, '_carried_root', carried_root), patch('pokezero.own_moves.pressure_species', pressure_species), \
                 patch.object(vw, 'materialize', side_effect=materialize), patch.object(P, 'true_start', side_effect=true_start):
             world, info = P.build_true_world(P.SampleCall(named), 'team', 'request0')
+        self.assertEqual(seen['species_source'], 'original-source')   # the world's bound source, as the sampler's carry
         self.assertEqual(seen['start_arguments'], (root, 'team', 'request0', 'original-source', 1))
         self.assertEqual(seen['arguments'], (root, start))
-        self.assertEqual(seen['keywords'], dict(prepared=pw.ProtocolInputs(('carried', root, detached, ('a', 'b'), 'metadata'), ('a', 'b'), 'catalog', 'metadata',
+        self.assertEqual(seen['keywords'], dict(prepared=pw.ProtocolInputs(('carried', root, detached, ('a', 'b'), 'metadata', species), ('a', 'b'), 'catalog', 'metadata',
             source), history=None, own_static=None, seed=P.kernel_seed(root, detached, ['a', 'b'], 11, 0)))
         self.assertEqual((info['constructed'], info['refusals'], info['triggered'], info['kernel_seed']), (False, ['refused'], ['K'], P.kernel_seed(root, detached, ['a', 'b'], 11, 0)))
 
@@ -686,6 +696,9 @@ class WireReferenceTests(unittest.TestCase):
         build = object.__new__(P.ReferenceViews)
         build.source, build.dex, build.spec, build.vocab = FakeSetSource(), _dex(), V4_REPLAY_OBSERVATION_SPEC, VOCAB
         build.masks = ObservationFeatureMasks(transition_token_budget=0)
+        # __init__ (bypassed here) reads its checkout's revision; this fixture is April-recorded wire.
+        from pokezero.live_protocol_actor import CHAMPION_SHOWDOWN_REVISION
+        build.simulator_revision = CHAMPION_SHOWDOWN_REVISION
         mine = request('p2');mine['side']['pokemon'][0]['condition'] = '300/400'
         arrays, credit = build(wire(omniscient, 'p2'), mine, fp='p2', ours='p1', seed=1)
         n = arrays['numeric_features'];d = cw.peer_damage_facts(wire(omniscient, 'p1'), 0)

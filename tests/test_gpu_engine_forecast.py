@@ -241,8 +241,8 @@ class ForecastWiringTests(unittest.TestCase):
         return out
 
     def test_the_weather_change_points(self):
-        self.assertEqual(self.kinds(self.fns['initialize']), ['entered'])
-        self.assertEqual(self.kinds(self.step), ['fainted_since', 'departed', 'entered', 'entered', 'weather_since',
+        self.assertEqual(self.kinds(self.fns['_run_switch_phase']), ['entered'])
+        self.assertEqual(self.kinds(self.step), ['fainted_since', 'departed', 'entered', 'weather_since',
                                                  'departed', 'entered', 'fainted_since', 'weather_since', 'fainted_since',
                                                  'fainted_since'])
         # Each call threads the lifecycle tape and the device context, and reassigns the state.
@@ -253,7 +253,7 @@ class ForecastWiringTests(unittest.TestCase):
         assigns = [n for n in ast.walk(self.step) if isinstance(n, ast.Assign) and isinstance(n.value, ast.Call)
                    and isinstance(n.value.func, ast.Name) and n.value.func.id == '_forecast']
         self.assertEqual({ast.unparse(n.targets[0]) for n in assigns}, {'(work, _public_trace)'})
-        self.assertEqual(len(assigns), 11)
+        self.assertEqual(len(assigns), 10)
 
     def test_order_against_the_events_they_follow(self):
         lines = [c.lineno for c in _calls(self.step, '_forecast')]
@@ -266,25 +266,25 @@ class ForecastWiringTests(unittest.TestCase):
         install = first('work = work._replace(active=work.active.at[rows, side].set(jnp.where(do_switch, target[rows, side], old_active))')[0]
         self.assertTrue(depart < lines[1] < install)
         set_move = first('climate.set_move(')[-1]
-        self.assertTrue(set_move < lines[4])
+        self.assertTrue(set_move < lines[3])
         drag = first('dragging.drag(')[-1]
-        self.assertTrue(drag < lines[5] < lines[6])
+        self.assertTrue(drag < lines[4] < lines[5])
         turn_context = first('turn_context = live & (~replacement | state.pending_residual)')[0]
         actions = [n for n in self.step.body if isinstance(n, ast.For) and ast.unparse(n.iter) == 'range(2)'
                    and any(isinstance(s, ast.Assign) and ast.unparse(s) == '_faint_before_hp = work.hp' for s in n.body[:1])]
         self.assertEqual(len(actions), 1)
-        self.assertTrue(actions[0].lineno < lines[7] < actions[0].end_lineno < turn_context)
+        self.assertTrue(actions[0].lineno < lines[6] < actions[0].end_lineno < turn_context)
         action_call=_calls(actions[0],'_forecast')[-1]
         self.assertEqual({k.arg:ast.unparse(k.value) for k in action_call.keywords}['queue_first'],
                          'jnp.where(explodes, side, foe)')
         clock = first('climate.residual_clock(')[-1]
-        self.assertTrue(clock < lines[8])
+        self.assertTrue(clock < lines[7])
         residual = [n for n in ast.walk(self.step) if isinstance(n, ast.For) and ast.unparse(n.iter) == 'range(residual_order.EVENTS)']
         self.assertEqual(len(residual), 1)
         self.assertEqual(len(_calls(residual[0], '_forecast')),1)
-        self.assertTrue(residual[0].lineno < lines[9] < residual[0].end_lineno)
+        self.assertTrue(residual[0].lineno < lines[8] < residual[0].end_lineno)
         herb = first('_white_herb_pair(work, table, 0, _herb_residual')[0]
-        self.assertTrue(residual[0].end_lineno < herb < lines[10])
+        self.assertTrue(residual[0].end_lineno < herb < lines[9])
         perish_call=_calls(self.step,'_forecast')[-1]
         self.assertEqual({k.arg:ast.unparse(k.value) for k in perish_call.keywords}['queue_first'],'_perish_first')
 

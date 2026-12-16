@@ -135,7 +135,8 @@ class ActorObservationFold:
         other = "p2" if actor == "p1" else "p1"
         self.env._battle_id = battle_id
         self.env._parser = _ReplayParser(battle_id, complete_prefix=True,
-            hp_visibility={actor: "exact", other: "percentage"})
+            hp_visibility={actor: "exact", other: "percentage"},
+            simulator_revision=self.env._simulator_revision)
         # First knowledge is not guessed from requests[0] at a mid-battle leaf.
         self.env._first_requests = {actor: opening}
         self._encoded_bytes = 0

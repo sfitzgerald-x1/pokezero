@@ -16,6 +16,7 @@ from pokezero import v5_contract
 from pokezero.determinization import _fixture_from_variant_payload
 from pokezero.gen3_damage import gen3_stat,gen3_hp_stat
 import test_gpu_engine_device_public_teacher as fixture
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 class WorldsTests(unittest.TestCase):
@@ -33,7 +34,7 @@ class WorldsTests(unittest.TestCase):
         labels|={'belief:possible_'+kind+':'+name for kind,names in (('ability',('insomnia','pressure')),('item',('oranberry','leftovers'))) for name in names}
         labels|={'move:'+n for n in moves}
         masks=dict(exact_state=True,feature_pack_last_move=True,investment_belief_narrowing=False,item_belief_narrowing=False,stats_block=True,tier2_investment=True,tier2_residuals=True,transition_token_budget=0)
-        cls.catalog=v4_encoder.compile_encoder(public_belief.compile_source(cls.source.original),dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=masks)
+        cls.catalog=v4_encoder.compile_encoder(public_belief.compile_source(cls.source.original),dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=masks, simulator_revision=ENGINE_MECHANICS_REVISION)
 
     def request(self,owner=0):
         party=[]
@@ -141,8 +142,13 @@ class WorldsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'all requested'):search.completed_q(legal,reports[:-1],requested_worlds=16)
 
     def test_cpu_model_search_is_rejected_before_load(self):
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero.live_protocol_actor import ActorContract
+        from tests.test_gpu_engine_v2_collector import admitted_tables
+        eng_tables, obs_tables = admitted_tables()
+        contract = ActorContract.for_set_source('sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION)
         with patch.object(search.jax,'devices',return_value=[SimpleNamespace(platform='cpu')]),patch.object(search.champion,'load',side_effect=AssertionError('no model')):
-            with self.assertRaisesRegex(ValueError,'ONE visible GPU'):search.Search(None,expected_archive_sha256=None,catalog=None,source=None,metadata=None,engine_tables=None,observation_tables=None)
+            with self.assertRaisesRegex(ValueError,'ONE visible GPU'):search.Search(None,expected_archive_sha256=None,catalog=None,source=None,metadata=None,engine_tables=eng_tables,observation_tables=obs_tables,contract=contract)
 
 
 if __name__=='__main__':unittest.main()

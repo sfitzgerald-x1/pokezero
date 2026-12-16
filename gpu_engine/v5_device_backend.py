@@ -34,24 +34,27 @@ class Prepared:
     def source_sha256(self):return hashlib.sha256(self.source_binding_json.encode()).hexdigest()
 
 
-def prepare(catalog,source,pool,*,source_commit):
+def prepare(catalog,source,pool,*,source_commit,mechanics_revision=None):
     """Compile static device tables once from the same original public source."""
-    receipt=source_provenance._pool(pool,rehash=True);metadata=pool.metadata()
-    if catalog.source.source_hash!=source.metadata.source_hash:raise ValueError('same original public source required')
-    binding=dict(source_commit=source_commit,public_source_sha256=source.metadata.source_hash,
-        pool_metadata_sha256=hashlib.sha256(json.dumps(metadata,sort_keys=True,separators=(',',':')).encode()).hexdigest())
-    from pokezero.v5_phasec import category_binding
-    return Prepared(catalog,source,transition.tables_from_metadata(metadata),encoder.compile_tables(metadata,catalog=catalog),
-        receipt['pool_sha256'],json.dumps(metadata,sort_keys=True),json.dumps(binding,sort_keys=True,separators=(',',':')),
-        category_binding(catalog.vocabulary),catalog.vocabulary.size)
+    from .mechanics_guard import build_admitted_prepared
+    return build_admitted_prepared(
+        catalog, source, pool, source_commit=source_commit,
+        mechanics_revision=mechanics_revision, context='v5_device_backend.prepare')
 
 
 class RuntimeBackend:
     """Device-mode backend for the unchanged v5_run.run callback contract."""
     def __init__(self,prepared,pool,*,gender_policy=None,chunk_steps=8,teacher=None,measure_runtime=False,cache_workers=0,
             raw_retention_every=1,transient_raw_root=None,teacher_queue_chunks=0,material_address=None):
+        from .mechanics_guard import refuse_regression_fixture_world, require_admitted_prepared
+        refuse_regression_fixture_world(prepared, pool, teacher, context='v5_device_backend.RuntimeBackend')
         if type(prepared)is not Prepared or type(chunk_steps)is not int or chunk_steps<=0:
             raise ValueError('prepared device runtime and finite chunk required')
+        require_admitted_prepared(prepared, context='v5_device_backend.RuntimeBackend')
+        if isinstance(pool, source_provenance.ConstructorPool):
+            pool_receipt = source_provenance._pool(pool, rehash=False)
+            if pool_receipt['pool_sha256'] != prepared.pool_sha256:
+                raise ValueError('v5_device_backend.RuntimeBackend: constructor pool receipt differs from prepared.pool_sha256')
         if type(measure_runtime)is not bool:raise ValueError('explicit runtime timing choice required')
         if type(cache_workers)is not int or cache_workers<0:raise ValueError('explicit nonnegative CPU cache worker count required')
         if type(raw_retention_every)is not int or raw_retention_every<=0:raise ValueError('positive fixed raw retention interval required')
@@ -90,6 +93,16 @@ class RuntimeBackend:
             raise runs.MissingDependency('device D requires a genuine configured public-world teacher; no FULL fallback')
 
     def check_plan(self,plan):
+        from .mechanics_guard import (refuse_regression_fixture_world, require_admitted_prepared,
+            require_engine_mechanics_revision)
+        refuse_regression_fixture_world(plan, self.prepared, context='v5_device_backend.RuntimeBackend.check_plan')
+        require_admitted_prepared(self.prepared, context='v5_device_backend.RuntimeBackend.check_plan')
+        if isinstance(self.pool, source_provenance.ConstructorPool):
+            pool_receipt = source_provenance._pool(self.pool, rehash=False)
+            if pool_receipt['pool_sha256'] != self.prepared.pool_sha256:
+                raise ValueError('v5_device_backend.RuntimeBackend.check_plan: constructor pool receipt differs from prepared.pool_sha256')
+        require_engine_mechanics_revision(getattr(plan,'mechanics_revision',None),
+            context='v5_device_backend.RuntimeBackend.check_plan')
         if plan.model.arm=='D':
             self.require_teacher()
             if self.teacher.plan!=plan:raise ValueError('same original D teacher Plan required')
@@ -112,13 +125,23 @@ class RuntimeBackend:
             self.declaration_sha256=runs._sha(plan.manifest());self.model_sha256=runs._sha(plan.model.metadata());self._plan=plan
 
     def _actor(self,snapshot,store):
+        from .mechanics_guard import (load_engine_v5_model, refuse_regression_fixture_world,
+            require_engine_mechanics_revision)
+        refuse_regression_fixture_world(snapshot, store, context='v5_device_backend.RuntimeBackend._actor')
         digest=snapshot['archive_sha256'];checkpoint=snapshot['checkpoint_sha256'];plan=store.plan
+        require_engine_mechanics_revision(getattr(plan,'mechanics_revision',None),
+            context='v5_device_backend.RuntimeBackend._actor')
         if snapshot['model_sha256']!=self.model_sha256:raise ValueError('original historical model configuration differs')
         if digest not in self.actors:
             path=store.resolve(snapshot['archive'],digest)
-            params,config,metadata=v5_model.load(path,expected_archive_sha256=digest,
+            params,config,metadata=load_engine_v5_model(path,expected_archive_sha256=digest,
                 expected_checkpoint_sha256=checkpoint,expected_category_vocabulary_sha256=plan.model.category_vocabulary_sha256,
-                expected_label_vocabulary_sha256=plan.model.label_vocabulary.sha256,enable_v5=True)
+                expected_label_vocabulary_sha256=plan.model.label_vocabulary.sha256,enable_v5=True,
+                expected_set_source=getattr(plan,'set_source',None),
+                expected_mechanics_revision=getattr(plan,'mechanics_revision',None),
+                expected_set_posterior_law=getattr(plan,'set_posterior_law',None),
+                expected_v5_calc_sha256=getattr(plan,'v5_calc_sha256',None),
+                context='v5_device_backend.RuntimeBackend._actor')
             if config!=plan.model:raise ValueError('loaded original actor configuration differs')
             # V2 self_moves: the archive's declaration against the plan's (private_self_moves.check_run_actor).
             from .private_self_moves import check_run_actor

@@ -1,5 +1,7 @@
 """Project closed Native move restrictions and volatile state."""
 
+import numpy as np
+
 from .fresh200_native_initial import Vocabulary, _boolean, _field, _integer, _layout, _need, _typed_projection
 from .fresh200_native_identity import to_id
 from .fresh200_native_ledger import fields, items, member, pokemon, retired_trap_actives
@@ -12,7 +14,9 @@ CONDITION_FIELDS = frozenset((
     'volatile', 'confusion_counter', 'protect_counter', 'substitute_hp', 'recharge_counter',
     'perish_counter', 'yawn_counter', 'partial_trap_counter', 'partial_trap_source', 'trap_source',
 ))
-BITS = dict(flinch=1, flashfire=2, leechseed=4, ingrain=8, focuspunch=16, destinybond=64, attract=128)
+# Native volatiles are copied as the simulator holds them. volatiles['truant'] exists only where the simulator keeps
+# Truant's before-move volatile beside its clock (truantTurn, projected as truant_loaf); it is the engine's TRUANT bit.
+BITS = dict(flinch=1, flashfire=2, leechseed=4, ingrain=8, focuspunch=16, destinybond=64, attract=128, truant=256)
 COUNTERS = dict(confusion_counter=('confusion', 'time'), substitute_hp=('substitute', 'hp'),
                 recharge_counter=('mustrecharge', 'duration'), perish_counter=('perishsong', 'duration'),
                 yawn_counter=('yawn', 'duration'), partial_trap_counter=('partiallytrapped', 'duration'))
@@ -220,6 +224,28 @@ def project_conditions(boundary, *, original_species, vocabulary, material):
     values = {name: [[mon[name] for mon in side] for side in members] for name in members[0][0]}
     layout = _layout()
     return _typed_projection(values, {name: spec for name, spec in layout.items() if name in CONDITION_FIELDS})
+
+
+def project_attract_sources(boundary, *, original_species):
+    """The engine's attract_source leaf, [1,2,6] int32, from the Native boundary.
+
+    Native keeps the infatuation's recorded source (effectState.source); its
+    opposing party index is written on the holder, -1 elsewhere. The source may
+    be inactive at a replacement request (an entrant fainted to an entry hazard
+    after the source left) and is kept as recorded, never replaced by the
+    current opposing active.
+    """
+    party, observed = bound_boundary(boundary, original_species)
+    value = np.full((1, 2, 6), -1, np.int32)
+    for side in (0, 1):
+        for original in range(6):
+            conditions = _field(party.mon(side, original), 'volatiles')
+            _need(type(conditions) is dict, 'Native volatile roster required')
+            if 'attract' in conditions:
+                _, source = _opponent(party, side, _field(conditions['attract'], 'source'))
+                _need(type(source) is int and 0 <= source < 6, 'Native Attract source has no party index')
+                value[0, side, original] = source
+    return value
 
 
 def _represented_traps(party, side, original, conditions):

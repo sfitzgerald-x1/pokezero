@@ -133,6 +133,7 @@ def reconstruct_live_foulplay_boundary(
     current_request_lines: Mapping[PlayerId, str],
     request_history_lines: Mapping[PlayerId, Sequence[str]],
     belief_set_source: object | None,
+    simulator_revision: str | None,
 ) -> LiveFoulPlayBoundary:
     """Build a restorable local snapshot only when both boundary requests match.
 
@@ -189,6 +190,7 @@ def reconstruct_live_foulplay_boundary(
         battle_id=source_battle_id,
         complete_prefix=True,
         hp_visibility={"p1": "exact", "p2": "exact"},
+        simulator_revision=simulator_revision,
     )
     if replay.winner is not None:
         raise LiveFoulPlayContinuationError("cannot continue a terminal live FoulPlay state")
@@ -196,6 +198,7 @@ def reconstruct_live_foulplay_boundary(
         replay.public_events,
         format_id=format_id,
         set_source=belief_set_source,
+        simulator_revision=simulator_revision,
     )
     snapshot = LocalShowdownSnapshot(
         battle_token=f"live-foulplay-{source_battle_id}",

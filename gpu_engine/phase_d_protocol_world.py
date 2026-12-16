@@ -32,6 +32,7 @@ from pokezero.set_posterior import NON_GAME_LINE_TAGS,game_lines_sha256
 from . import device_public_worlds as public_worlds,device_public_world_state as states
 from . import phase_d_live_worlds as live,phase_d_tail as tail,phase_d_transform as transform_facts
 from . import phase_d_oracle as oracle
+from . import attract_world_source
 from .v5_hypothetical_state import map_spec
 from .phase_d_constructor_rules import public_hp_bin,request_ordered_packed,own_pp_carry,sleep_support
 from .state import BattleState,partially_trapped
@@ -243,16 +244,32 @@ def _removed_items(payload,detached,metadata,lines):
     return _public_removals(detached,metadata)
 
 
-def _sleep_origins(lines):
+def _sleep_refund_at_departure(simulator_revision):
+    """The protocol world's sleep-refund rule: the registry's sleep_skipped_time_refund for the world whose wire it
+    reads (refuses a missing or unregistered revision)."""
+    from pokezero.replay_rules import described_rules
+    return described_rules(simulator_revision).sleep_skipped_time_refund=='refund_at_switch_out'
+
+
+def _refund_skipped(value):
+    """One skippedTime refund: the trailing Sleep Talk/Snore run goes back to the timer, one unit per attempt."""
+    value['refunded']+=value['skipped'];value['skipped']=0;value['pending']=False
+
+
+def _sleep_origins(lines,*,simulator_revision):
     """Public attempt/refund history for either origin, with no hidden clock.
 
-    Gen3 refunds one skippedTime unit at entry; Early Bird consumes two on
+    Gen3 refunds one skippedTime unit per skipped attempt; Early Bird consumes two on
     each attempt. Keep these separate (the B2 net count alone loses that
     distinction). Normal prefixes reduce exactly to the declared count rule.
+    The refund happens when the sleeper next enters at f76228a1 and when a living
+    sleeper departs at 24c80eef (data/mods/gen3/conditions.ts:20-23), read from
+    simulator_revision, the world whose wire these lines are.
     """
     from .phase_d_constructor_rules import _identity,_move_key
     from pokezero.belief import _called_move_source
-    identities={};origins={};abilities={}
+    at_departure=_sleep_refund_at_departure(simulator_revision)
+    identities={};origins={};abilities={};active={}
     def settle():
         for value in origins.values():
             if value['pending']:value['pending']=False;value['skipped']=0
@@ -266,10 +283,18 @@ def _sleep_origins(lines):
         elif kind in ('switch','drag','replace') and len(p)>4:
             identity=(p[2][:2],_identity(p[2]));name=normalize_id(p[3].split(',')[0]);identities[identity]=name
             key=(identity[0],name);abilities.pop(key,None)
+            # 24c80eef slp.onSwitchOut: the living sleeper this line replaces is refunded as it leaves (a fainted
+            # one was already dropped). A pending cant saw no sleepUsable move: its run is cleared, nothing refunds.
+            leaving=active.get(identity[0])
+            if at_departure and leaving is not None and leaving!=key and leaving in origins:
+                value=origins[leaving]
+                if value['pending']:value['skipped']=0
+                _refund_skipped(value)
+            active[identity[0]]=key
             if key in origins:
                 if 'slp' not in p[4].split():origins.pop(key)
-                else:
-                    value=origins[key];value['refunded']+=value['skipped'];value['skipped']=0;value['pending']=False
+                elif not at_departure:_refund_skipped(origins[key])
+                else:origins[key]['pending']=False
         if len(p)<3:continue
         key=(p[2][:2],identities.get((p[2][:2],_identity(p[2]))))
         if kind in ('-ability','-endability') and len(p)>3:abilities[key]=normalize_id(p[3]) if kind=='-ability' else ''
@@ -287,6 +312,16 @@ def _sleep_origins(lines):
                     or kind=='cant' or(kind=='-activate' and len(p)>3 and normalize_id(p[3]) in ('confusion','moveattract'))):
                 value['skipped']+=1;value['pending']=False
     return origins
+
+
+def _sleep_stints(lines):
+    """The (side, species) keys of the current public sleep stints. The refund rule moves units between a stint's
+    counts but never adds or drops a stint, so this is the same under every registered rule; both are run and must
+    agree (no revision is assumed)."""
+    from pokezero.replay_rules import DESCRIBED_REVISIONS
+    keys={frozenset(_sleep_origins(lines,simulator_revision=revision)) for revision in DESCRIBED_REVISIONS}
+    if len(keys)!=1:raise ValueError('PUBLIC_SLEEP_STINTS_DEPEND_ON_REVISION')
+    return keys.pop()
 
 
 def _defer_sleep(payload):
@@ -347,13 +382,29 @@ def _perish_counts(lines):
     return tuple(counts)
 
 
-def encore_support(k,b):
-    """The remaining Encore count Showdown can hold after k residuals since the start, b = 1 when the target had already
-    acted that turn: Gen 3 rolls D = random(3, 7) (data/mods/gen3/moves.ts), onStart adds one when the target no longer
-    has a queued move (data/moves.ts: !this.queue.willMove(target)), and each residual decrements before the end check. Still
-    active after k residuals means D + b > k, so the remaining count r = D + b - k is uniform on this support (empty: the
-    lines contradict an active Encore). Pre-registered against Showdown f76228a1 (tests/fixtures/phase_d_held_volatiles)."""
-    return tuple(range(max(1,3+b-k),7+b-k))
+def _encore_world_rules(simulator_revision):
+    """Whether Gen 3 Encore's onStart adds one turn when its target has no move queued, at the world's simulator revision: the
+    replay-rule registry's encore_without_queued_move for it (pokezero.replay_rules: extra_turn adds it, no_extra_turn does not;
+    its sources cite each revision's Encore code). The one lookup of that rule in this module.
+    A missing or unregistered revision refuses (SimulatorRevisionError)."""
+    from pokezero.belief import SimulatorRevisionError,replay_rules_of
+    if simulator_revision is None:
+        raise SimulatorRevisionError('PUBLIC_ENCORE_SIMULATOR_REVISION_REQUIRED: Encore\'s count differs between the registered '
+            'simulator revisions; got None')
+    return replay_rules_of(simulator_revision,needed_for="Encore's count")
+
+
+def encore_support(k,b,*,simulator_revision):
+    """The remaining Encore count Showdown can hold after k residuals since the start, at the world's simulator revision. Gen 3
+    rolls D = random(3, 7) (data/mods/gen3/moves.ts); under the registry's extra_turn onStart adds one (e = b) when the target no
+    longer has a queued move (data/moves.ts: !this.queue.willMove(target)), which b = 1 stands for: the target had already acted
+    that turn (_encore_facts); under no_extra_turn nothing is added (e = 0, whatever b is: _encore_world_rules). Each residual decrements
+    before the end check. Still active after k residuals means D + e > k, so the remaining count r = D + e - k is uniform on this
+    support (empty: the lines contradict an active Encore). Pre-registered against Showdown's measured counts at both revisions
+    (tests/fixtures/phase_d_held_volatiles)."""
+    rules=_encore_world_rules(simulator_revision)
+    e=b if rules.encore_without_queued_move=='extra_turn' else 0
+    return tuple(range(max(1,3+e-k),7+e-k))
 
 
 def _encore_facts(lines):
@@ -387,8 +438,9 @@ def _mapped_encores(physical):
     return tuple(out)
 
 
-def _write_encores(physical,encored,facts,seed,*,replacement,owner):
-    """The world with each encored active's lock and a remaining count drawn uniformly from encore_support. The draw uses
+def _write_encores(physical,encored,facts,seed,*,replacement,owner,simulator_revision):
+    """The world with each encored active's lock and a remaining count drawn uniformly from encore_support at the world's
+    simulator revision (`simulator_revision`, read only when an active is encored). The draw uses
     its own RNG per world and side, so no other draw of the world changes. Refuses: no start line, a support the lines
     rule out, a last action that is not the lock, or the locked move at 0 PP at an ordinary decision (Showdown's residual
     ends an Encore whose move has no PP before any request; a replacement boundary comes before that residual).
@@ -400,7 +452,7 @@ def _write_encores(physical,encored,facts,seed,*,replacement,owner):
     cleared; any other pattern refuses."""
     for side,at,move,slot in encored:
         if facts[side] is None:raise ValueError('PUBLIC_ENCORE_START_UNAVAILABLE')
-        support=encore_support(*facts[side])
+        support=encore_support(*facts[side],simulator_revision=simulator_revision)
         if not support:raise ValueError('PUBLIC_ENCORE_COUNT_UNAVAILABLE')
         if int(physical.last_action_kind[0,side])!=2 or int(physical.last_action_index[0,side])!=slot or int(physical.moves[0,side,at,slot])!=move:
             raise ValueError('PUBLIC_ENCORE_LOCK_DISAGREEMENT')
@@ -585,6 +637,22 @@ def _write_foe_meanlook(physical,detached,meanlook,owner):
     return physical._replace(trap_source=tail._put(physical.trap_source,(0,foe,at),int(physical.active[0,owner])))
 
 
+def _engine_sleep_refunds_at_departure():
+    """The engine's sleep-refund rule (the world is written for the engine, whatever wire it was read from)."""
+    from pokezero.replay_rules import engine_rules
+    return engine_rules().sleep_skipped_time_refund=='refund_at_switch_out'
+
+
+def _engine_sleep_leaves(counter,skipped,*,rest,benched):
+    """(status_counter, sleep_skipped) as the engine stores a sleeper. An engine that refunds at departure
+    (entry.depart) never refunds a benched sleeper again, so a run still stored for one (a wire whose refund waits
+    for the next entry) is folded into its timer now, as entry.depart does (Rest capped at 3). An active sleeper
+    keeps its run for the departure refund."""
+    if not benched or not skipped or not _engine_sleep_refunds_at_departure():return counter,skipped
+    refunded=counter+skipped
+    return (min(3,refunded) if rest else refunded),0
+
+
 def _restore_sleep(physical,detached,metadata,sleepers,origins,rng,base_abilities,*,diagnostics=None):
     """Restore known status and draw hidden clock; no partial world escapes."""
     carry=detached.public;public_species=np.asarray(carry.species);present=np.asarray(carry.present)
@@ -614,6 +682,7 @@ def _restore_sleep(physical,detached,metadata,sleepers,origins,rng,base_abilitie
             rates=tuple(2 if (ability if ability is not None else base)=='earlybird' else 1 for ability in attempts)
             support=sleep_support(count,rest,early_bird=early,skipped=skipped,pending=evidence['pending'],refunded=refunded,attempt_rates=rates,attempt_refunds=evidence['attempt_refunds'])
             counter=support[0] if len(support)==1 else rng.choice(support)
+            counter,skipped=_engine_sleep_leaves(counter,skipped,rest=rest,benched=at!=int(physical.active[0,side]))
             restored=restored._replace(status=tail._put(restored.status,(0,side,at),5),status_counter=tail._put(restored.status_counter,(0,side,at),counter),
                 rest_origin=tail._put(restored.rest_origin,(0,side,at),rest),sleep_skipped=tail._put(restored.sleep_skipped,(0,side,at),skipped))
             restored_slots.add((side,at))
@@ -920,7 +989,8 @@ def _law_posteriors(inputs,root):
         state=json.loads(inputs.law_state) if inputs.law_state is not None else None
         if state is None:
             fold=HostFold(source=inputs.source.original,dex=inputs.catalog.dex,prior=_k1_prior(inputs.source),
-                owner=view.self_slot,law=_law(inputs),format_id=context.format_id)
+                owner=view.self_slot,law=_law(inputs),format_id=context.format_id,
+                simulator_revision=context.public_materialization_state.belief_engine.simulator_revision)
             state=fold.state(inputs.lines)
         else:check_law_state(inputs,state,view.self_slot)
         notes=inputs.law_notes
@@ -1110,6 +1180,238 @@ def _project_effects(payload, tail_facts, lines, detached, owner):
     return projected, sleepers, yawns, own_rooted, own_meanlook, wrapped, foe_meanlook
 
 
+def bind_attract_sources(physical):
+    """The world's last state change: the source of every ATTRACT bit, bound by attract_world_source to the opposing
+    active (it refuses by name where an infatuation faces a fainted opposing active). The same at both revisions."""
+    return attract_world_source.bind_state(physical)
+
+
+def map_protocol_world(root,start,*,inputs,seed,key,diagnostics):
+    """materialize_protocol's mapping on its real path: the world, or the mapper's refusal RAISED (EngineWorldUnsupported
+    from battle_spec_from_payload, and every other prerequisite error). materialize_protocol calls this and turns a
+    raised refusal into a refusal-bearing ProtocolWorld; ``diagnostics`` is its list, appended to here."""
+    detached=inputs.root;catalog=inputs.catalog;metadata=inputs.metadata;owner=detached.address.owner;foe=1-owner
+    if root.address!=detached.address or root.owner_lines_sha256!=_once(inputs,root,'prefix',lambda:hashlib.sha256(''.join(x+'\n'for x in inputs.lines).encode()).hexdigest()):
+        raise ValueError('same genuine owning prefix/address required')
+    if catalog.source.source_hash!=root.context.public_materialization_state.belief_engine.set_source.metadata.source_hash:
+        raise ValueError('same public source namespace required')
+    from . import public_opponent_levels as public_levels
+    public_levels.check_mode(inputs.experimental_public_level_worlds)
+    if inputs.experimental_public_level_worlds and (inputs.truth is not None or inputs.condition is not None):
+        raise ValueError('experimental public level worlds do not support oracle requests')
+    state=root.context.public_materialization_state
+    tail_facts=_once(inputs,root,'tail_facts',lambda:tail.facts(root,state.self_request,inputs.lines))
+    removed=_once(inputs,root,'removed',lambda:_removed_items(root.materialization_payload,detached,metadata,inputs.lines))
+    diagnostics.extend(preflight_checks(root.materialization_payload,removed))
+    _preflight(root.materialization_payload,removed)
+    projected,sleepers,yawns,own_rooted,own_meanlook,wrapped,foe_meanlook = _range_fact(
+        inputs,root,_project_effects,root.materialization_payload,tail_facts,inputs.lines,detached,owner)
+    origins=_once(inputs,root,'origins',lambda:_sleep_origins(inputs.lines,simulator_revision=state.belief_engine.simulator_revision))
+    law=_law(inputs)
+    # Under the law the root's public posterior is the law's (its ladder can fall back to the pool, past a zero or
+    # law-emptied legacy mask): _revealed keeps its view checks without the legacy refusals (device_public_worlds #9).
+    foes=unpack_team(start.player_teams[f'p{foe+1}'])
+    if inputs.truth is None:
+        rows=_once(inputs,root,'revealed',lambda:tuple(public_worlds._revealed(_world_axis(detached,inputs.source),inputs.source,law=law is not None,
+            **(dict(experimental_public_level_worlds=True) if inputs.experimental_public_level_worlds else {}))),shared=True)
+    if inputs.truth is not None:
+        if start!=inputs.truth.start:raise ValueError('ORACLE_TEAM_START_MISMATCH')
+    elif law is not None:
+        _law_row(inputs,root,foes,diagnostics)   # the law replaces the stage-1 draw and its checks
+        # The sampled foe's set lies in the law's support (the sampler draws only there), not the legacy candidates.
+        from pokezero.determinization import _normalize_species_id
+        posts=_law_posteriors(inputs,root)['posts']
+        for mon in foes:
+            post=posts.get(_normalize_species_id(mon.species))
+            if post is not None and not any(post.support[i] for i in _drawn_indices(inputs.source,mon)):
+                raise ValueError('sampled-foe-outside-b2-public-posterior')
+    else:
+        if SET_POSTERIOR_DRAW or SET_POSTERIOR_CHECK:_set_posterior_row(inputs,root,rows,foes,diagnostics)
+        revealed={normalize_id(name):candidates for slot,universe,candidates,gender,name in rows}
+        for mon in foes:
+            candidates=revealed.get(normalize_id(mon.species))
+            if candidates is None:continue
+            move_key=lambda xs:tuple(sorted(live._source_move(x)for x in xs))
+            if not any(v.level==mon.level and move_key(v.moves)==move_key(mon.moves)
+                    and normalize_id(v.ability or '')==normalize_id(mon.ability or '')
+                    and normalize_id(v.item or '')==normalize_id(mon.item or '')for index,v in candidates):
+                raise ValueError('sampled-foe-outside-b2-public-posterior')
+    # All source/prior membership checks above use the ORIGINAL pinned draw.
+    # Only now derive a separate physical start; the posterior and calculator stay pinned.
+    source_start=start
+    if inputs.experimental_public_level_worlds:
+        observed_levels=_once(inputs,root,'public_opponent_levels',lambda:public_levels.checked_levels(
+            rows,detached.view['level'],owner=owner,source=inputs.source.original,
+            lines=inputs.lines,payload=root.materialization_payload),shared=True)
+        start,changes=public_levels.physical_start(start,owner=owner,source=inputs.source.original,
+            rows=rows,levels=observed_levels)
+        diagnostics.append(dict(kind='EXPERIMENTAL_PUBLIC_LEVEL_WORLDS',status='CLEAR',fatal=False,
+            changes=list(changes),warning=public_levels.WARNING))
+    state=root.context.public_materialization_state
+    own_names=tuple(normalize_id(metadata['vocabulary']['species'][int(x)])for x in detached.own['species'])
+    own_key=f'p{owner+1}'
+    sampled_names=tuple(normalize_id(mon.species)for mon in unpack_team(start.player_teams[own_key]))
+    teams=dict(start.player_teams)
+    teams[own_key]=request_ordered_packed(teams[own_key],sampled_names,own_names)
+    start=replace(start,player_teams=teams)
+    world=battle_spec_from_payload(projected,start,dex=catalog.dex,approximate_sleep_turns=False,
+        approximate_substitute_health=False,approximate_partial_trap_turns=False,approximate_hidden_duration_volatiles=False,removed_item_species=removed,
+        transformed_slots=_range_fact(inputs,root,transform_facts.public_slots,detached.public,metadata['vocabulary']),
+        simulator_revision=state.belief_engine.simulator_revision,
+        replay_rules=tail.replay_rules_of(state.belief_engine.simulator_revision))
+    if any(len(x.pokemon)!=6 for x in (world.spec.side_one,world.spec.side_two)):raise ValueError('full-source-six-world-required')
+    mood=[]
+    for seat in ('p1','p2'):
+        values=[]
+        for member in start.player_teams[seat].split(']'):
+            value=member.split('|')[11];values.append(255 if value==''else int(value))
+        mood.append(tuple(values))
+    mapped_names=tuple(normalize_id(x)for x in world.party_species[f'p{owner+1}'])
+    if own_names!=mapped_names:raise ValueError('same-own-request-physical-order-required')
+    mood[owner]=tuple(map(int,detached.own['happiness']))
+    mapping_spec,cursors=tail.mapping_spec(world.spec,tail_facts['replacement'])
+    mapped=map_spec(mapping_spec,metadata=metadata,dex=catalog.dex,seed=seed,
+        transform_last_moves=tuple(projected['sides'][seat].get('lastUsedMove','') for seat in ('p1','p2')),
+        turn=root.materialization_payload['turn'],active_turns=_once(inputs,root,'chronology',lambda:_chronology(inputs.lines)),happiness=tuple(mood),held_volatiles=True,
+        arrays=(lambda:_host_arrays(seed,key)) if HOST_WORLDS else None,live_types=True)
+    if mapped.state is None:
+        _downstream_unknowns(diagnostics,'Typed mapper refused: '+repr(mapped.refusals))
+        return ProtocolWorld(None,None,mapped.refusals,mapper_diagnostics=tuple(diagnostics))
+    physical=tail.restore(mapped.state,world.spec,cursors,tail_facts,metadata=metadata,checks=diagnostics)
+    if (receive := _stock_world.receive) is not None:
+        _stock_world.receive = None
+        receive(mapped.state)
+    physical=_write_held_counts(physical,yawns,_range_fact(inputs,root,_perish_counts,inputs.lines))
+    encored=_mapped_encores(physical)   # read before the own update, which writes our own (zero) clock
+    maximum_pp={live._source_move(metadata['vocabulary']['moves'][int(mid)]):int(metadata['moves'][int(mid)]['pp'])*8//5 for row in detached.own['moves'] for mid in row if mid}
+    from pokezero.own_moves import pressure_species
+    own=dict(detached.own);own['pp']=np.asarray(_once(inputs,root,'own_pp',lambda:own_pp_carry(inputs.lines,state.self_request,maximum_pp,transform_base=True,
+        simulator_revision=state.belief_engine.simulator_revision,pressure_species=pressure_species(inputs.source.original))[0]),np.int32)
+    if bool(own['transformed']):
+        from .phase_d_transform import donor_slot,check_donor
+        at=int(own['active']);d=donor_slot(physical.species[0,foe],own['transform_species'])
+        donor=transform_facts.donor_values(physical._asdict(),foe,d)
+        check_donor(own['moves'][at],own['hidden_power_type'][at],own['hidden_power_power'][at],
+            donor['moves'],*donor['hidden'],metadata['vocabulary']['moves'])
+        for name in ('stats','ability'):
+            own[name]=np.array(own[name],copy=True)
+        own['stats'][at,1:]=donor['stats']
+        own['ability'][at]=donor['ability']
+        for name in ('transformed','transform_species','transform_stats','transform_moves','transform_hidden_power'):
+            if not np.array_equal(np.asarray(getattr(physical,name))[0,owner],own[name]):
+                raise ValueError('own-request-mapper-disagreement:'+name)
+    own=_own_live_types(own,physical,owner)
+    # Exact facts were read from the owning packet by B2's detached root.
+    # Check all mapper-provided literal own fields before preserving the
+    # complete own packet state (including exact private request flags).
+    failures=[]
+    for name in ('species','level','hp','max_hp','stats','moves','item','ability'):
+        actual=np.asarray(getattr(physical,name))[0,owner];expected=own[name]
+        fail=not np.array_equal(actual,expected)
+        if fail and name=='species':
+            # The mapper writes the engine id (engine_world._engine_species_id collapses Unown letters); B2 keeps the
+            # request's forme. Equal after the same collapse: the own update below writes B2's literal forme.
+            engine=lambda xs:[_engine_species_id(normalize_id(metadata['vocabulary']['species'][int(x)]))for x in xs]
+            fail=engine(actual)!=engine(expected)
+        kind='own-request-mapper-disagreement:'+name
+        diagnostics.append(dict(kind=kind,status='TRIGGERED' if fail else 'CLEAR',fatal=True))
+        if fail:failures.append(kind)
+    diagnostics.append(dict(kind='OWN_MAPPER_FIELDS',status='TRIGGERED' if failures else 'CLEAR',fatal=True))
+    pp_fail=not np.array_equal(np.asarray(physical.pp)[0,owner],own['pp'])
+    diagnostics.append(dict(kind='own-request-mapper-disagreement:pp',status='TRIGGERED' if pp_fail else 'CLEAR',fatal=False,
+        source='LATEST_OWN_ACTIVE_REQUEST_PLUS_PUBLIC_POST_SNAPSHOT_COSTS',
+        entries=[dict(slot=int(a),move=int(b),mapped=int(physical.pp[0,owner,a,b]),carried=int(own['pp'][a,b])) for a,b in zip(*np.where(np.asarray(physical.pp)[0,owner]!=own['pp']))]))
+    if not failures:
+        updates={name:tail._put(getattr(physical,name),(0,owner),np.asarray(own[name]))
+            for name in public_worlds.OWN_MON_FIELDS+public_worlds.OWN_SIDE_FIELDS}
+        physical=physical._replace(**updates)
+    # A known public PP charge subtracts from sampled source max; no
+    # unknown peer-private ledger or exact HP history is synthesized.
+    hp_rng=random.Random(seed)
+    physical,assignment,active,foe_failures=_carry_public_foe(physical,detached,metadata,world,foe,hp_rng,diagnostics,
+        pressure=_range_fact(inputs,root,_own_pressure,detached,metadata),
+        leppa=_range_fact(inputs,root,_leppa_side,inputs.lines,foe))
+    failures.extend(foe_failures)
+    diagnostics.append(dict(kind='PUBLIC_FOE_SLOT_CARRIES',status='TRIGGERED' if foe_failures else 'CLEAR',fatal=True))
+    base_abilities={(side,normalize_id(mon.species)):normalize_id(mon.ability or '') for side in (0,1) for mon in unpack_team(start.player_teams['p'+str(side+1)])}
+    try:physical,_=_restore_sleep(physical,detached,metadata,sleepers,origins,hp_rng,base_abilities,diagnostics=diagnostics)
+    except (ValueError,KeyError,IndexError,TypeError) as error:
+        failures.append(str(error));diagnostics.append(dict(kind='PUBLIC_SLEEP_WORLD_POSTERIOR',status='TRIGGERED',fatal=True,reason=str(error)))
+    else:diagnostics.append(dict(kind='PUBLIC_SLEEP_WORLD_POSTERIOR',status='CLEAR',fatal=True,applicability='CURRENT_SLEEP' if sleepers else 'NO_CURRENT_SLEEP'))
+    try:physical=_write_encores(physical,encored,_once(inputs,root,'encore_facts',lambda:_encore_facts(inputs.lines)) if encored else (None,None),
+        seed,replacement=tail_facts['replacement'] is not None,owner=owner,simulator_revision=state.belief_engine.simulator_revision)
+    except ValueError as error:failures.append(str(error))
+    # Traps with no public clock in the payload: our Mean Look link, and each side's partial trap (drawn per world).
+    try:
+        physical=_write_own_meanlook(physical,detached,own_meanlook,owner)
+        physical=_write_foe_meanlook(physical,detached,foe_meanlook,owner)
+        wrap_facts=_once(inputs,root,'wrap_facts',lambda:_wrap_facts(inputs.lines),shared=True)
+        _wrap_agreement(wrap_facts,wrapped,detached,owner)
+        from .phase_d_wrap_source import inactive_sources
+        sources=inactive_sources(physical,wrapped,wrap_facts,lines=inputs.lines,request=state.self_request,detached=detached,
+            metadata=metadata,assignment=assignment,owner=owner,replacement=tail_facts['replacement'])
+        physical=_write_wraps(physical,wrapped,wrap_facts,seed,sources=sources)
+    except ValueError as error:
+        failures.append(str(error))
+        if wrapped:diagnostics.append(dict(kind='PUBLIC_WRAP_WORLD_POSTERIOR',status='TRIGGERED',fatal=True,reason=str(error)))
+    else:
+        if wrapped:diagnostics.append(dict(kind='PUBLIC_WRAP_WORLD_POSTERIOR',status='CLEAR',fatal=True,
+            supports={side:list(wrap_support(wrap_facts[side]['k'])) for side in wrapped},
+            drawn={side:int(physical.partial_trap_counter[0,side,int(physical.active[0,side])]) for side in wrapped}))
+    if tail_facts['replacement'] is None and ((state.self_request.get('active')or[{}])[0]).get('trapped'):
+        # A known request trap must be this world's own: the device's root mask (ability traps, Mean Look's link,
+        # Ingrain, a charge) allows no switch. maybeTrapped accepts either outcome (it leaks nothing).
+        from types import SimpleNamespace
+        from . import combat,transition
+        mask=np.asarray(transition.action_mask(physical,SimpleNamespace(combat=combat.from_metadata(metadata))))[0,owner]
+        fail=bool(mask[4:].any())
+        diagnostics.append(dict(kind='OWN_REQUEST_TRAP_REPRODUCED',status='TRIGGERED' if fail else 'CLEAR',fatal=True))
+        if fail:failures.append('OWN_REQUEST_TRAP_NOT_REPRODUCED')
+    elif tail_facts['replacement'] is None and (own_meanlook or own_rooted or owner in wrapped and bool(np.asarray(partially_trapped(_device(physical)))[0,owner])):
+        # The other direction for a trap written on our active: Showdown traps it (tryTrap: trapped = true) and its
+        # request shows `trapped` whenever we have a living bench to switch to (getMoveRequestData's canSwitchIn).
+        at=int(physical.active[0,owner])
+        if any(int(physical.hp[0,owner,k])>0 for k in range(6) if k!=at):failures.append('OWN_TRAP_REQUEST_DISAGREEMENT')
+    if failures:raise ValueError(failures[0])
+    if inputs.truth is not None:
+        physical=_exact_peer(physical,inputs,world,foe,assignment)
+    elif inputs.condition is not None and inputs.condition.required_species is not None:
+        order=tuple(map(normalize_id,world.party_species[f'p{foe+1}']))
+        physical=_literal_peer_species(physical,order,foe,metadata['vocabulary'],target=inputs.condition.required_species)
+    host=isinstance(physical.hp,np.ndarray)
+    carry=(states._rebase_host if host else states._rebase)(detached,assignment,active,state=physical)
+    if bool(np.asarray(physical.transformed).any()):
+        from types import SimpleNamespace
+        from . import constructor_worlds as completion
+        facts=_once(inputs,root,'transform_line_facts',lambda:completion.line_facts(inputs.lines,owner))
+        tables=SimpleNamespace(move_names=metadata['vocabulary']['moves'],simulator_revision=state.belief_engine.simulator_revision)
+        physical=completion.fix_copied_pp(physical,owner,facts,tables)
+        carry=completion.fill_copied_pp(physical,carry,owner,facts,tables)
+        physical=_transform_history(physical,detached,metadata)
+    if inputs.condition is not None:
+        from . import combat,constructor_worlds as completion
+        facts=_once(inputs,root,'transform_line_facts',lambda:completion.line_facts(inputs.lines,owner),shared=True)
+        # Completion installs the public recharge counter before pricing. Copied PP was completed above.
+        physical=completion.fix_recharge(physical,facts)
+        table=_once(inputs,root,'oracle_combat',lambda:combat.from_metadata(metadata),shared=True)
+        mask,struggling=map(np.asarray,_oracle_request_mask(physical,table))
+        oracle.check_materialized(inputs.condition.action,physical,foe,metadata['vocabulary'],mask[0,foe],struggling[0,foe])
+    # After every repair: the own update writes our volatile, and tail.restore puts a fainted cursor back over the
+    # mapper's storage cursor. An infatuation facing a fainted active refuses (source unknown until full history).
+    physical=bind_attract_sources(physical)
+    diagnostics.append(dict(kind='FINAL_PUBLIC_CARRY',status='CLEAR',fatal=True))
+    body=dict(schema=SCHEMA,prefix=root.owner_lines_sha256,address=vars(root.address),seed=seed,
+        public_source=catalog.source.source_hash,sampled_teams=dict(start.player_teams))
+    if inputs.experimental_public_level_worlds:
+        body.update(experimental_public_level_worlds=True,source_teams=dict(source_start.player_teams))
+    body=origin_document(body,inputs.source)
+    digest=hashlib.sha256(json.dumps(body,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+    if inputs.batch_host_states and host and type(physical) is BattleState and all(
+            type(leaf) is np.ndarray and leaf.dtype in _STATE_DTYPES for leaf in physical):
+        return _UnplacedWorld(physical,carry,(),world,digest,tuple(diagnostics))
+    return ProtocolWorld(_device(physical) if host else physical,_device_carry(carry) if host else carry,(),world,digest,tuple(diagnostics))
+
+
 def materialize_protocol(root,start,*,inputs,seed,key=None):
     """Typed mapping of the owning root and either a sampled start or an explicit oracle roster."""
     if type(root)is not PublicRoot or type(start)is not BattleStartOverride or type(inputs)is not ProtocolInputs:
@@ -1123,218 +1425,7 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
     detached=inputs.root;catalog=inputs.catalog;metadata=inputs.metadata;owner=detached.address.owner;foe=1-owner
     diagnostics=[]
     try:
-        if root.address!=detached.address or root.owner_lines_sha256!=_once(inputs,root,'prefix',lambda:hashlib.sha256(''.join(x+'\n'for x in inputs.lines).encode()).hexdigest()):
-            raise ValueError('same genuine owning prefix/address required')
-        if catalog.source.source_hash!=root.context.public_materialization_state.belief_engine.set_source.metadata.source_hash:
-            raise ValueError('same public source namespace required')
-        from . import public_opponent_levels as public_levels
-        public_levels.check_mode(inputs.experimental_public_level_worlds)
-        if inputs.experimental_public_level_worlds and (inputs.truth is not None or inputs.condition is not None):
-            raise ValueError('experimental public level worlds do not support oracle requests')
-        state=root.context.public_materialization_state
-        tail_facts=_once(inputs,root,'tail_facts',lambda:tail.facts(root,state.self_request,inputs.lines))
-        removed=_once(inputs,root,'removed',lambda:_removed_items(root.materialization_payload,detached,metadata,inputs.lines))
-        diagnostics.extend(preflight_checks(root.materialization_payload,removed))
-        _preflight(root.materialization_payload,removed)
-        projected,sleepers,yawns,own_rooted,own_meanlook,wrapped,foe_meanlook = _range_fact(
-            inputs,root,_project_effects,root.materialization_payload,tail_facts,inputs.lines,detached,owner)
-        origins=_once(inputs,root,'origins',lambda:_sleep_origins(inputs.lines))
-        law=_law(inputs)
-        # Under the law the root's public posterior is the law's (its ladder can fall back to the pool, past a zero or
-        # law-emptied legacy mask): _revealed keeps its view checks without the legacy refusals (device_public_worlds #9).
-        foes=unpack_team(start.player_teams[f'p{foe+1}'])
-        if inputs.truth is None:
-            rows=_once(inputs,root,'revealed',lambda:tuple(public_worlds._revealed(_world_axis(detached,inputs.source),inputs.source,law=law is not None,
-                **(dict(experimental_public_level_worlds=True) if inputs.experimental_public_level_worlds else {}))),shared=True)
-        if inputs.truth is not None:
-            if start!=inputs.truth.start:raise ValueError('ORACLE_TEAM_START_MISMATCH')
-        elif law is not None:
-            _law_row(inputs,root,foes,diagnostics)   # the law replaces the stage-1 draw and its checks
-            # The sampled foe's set lies in the law's support (the sampler draws only there), not the legacy candidates.
-            from pokezero.determinization import _normalize_species_id
-            posts=_law_posteriors(inputs,root)['posts']
-            for mon in foes:
-                post=posts.get(_normalize_species_id(mon.species))
-                if post is not None and not any(post.support[i] for i in _drawn_indices(inputs.source,mon)):
-                    raise ValueError('sampled-foe-outside-b2-public-posterior')
-        else:
-            if SET_POSTERIOR_DRAW or SET_POSTERIOR_CHECK:_set_posterior_row(inputs,root,rows,foes,diagnostics)
-            revealed={normalize_id(name):candidates for slot,universe,candidates,gender,name in rows}
-            for mon in foes:
-                candidates=revealed.get(normalize_id(mon.species))
-                if candidates is None:continue
-                move_key=lambda xs:tuple(sorted(live._source_move(x)for x in xs))
-                if not any(v.level==mon.level and move_key(v.moves)==move_key(mon.moves)
-                        and normalize_id(v.ability or '')==normalize_id(mon.ability or '')
-                        and normalize_id(v.item or '')==normalize_id(mon.item or '')for index,v in candidates):
-                    raise ValueError('sampled-foe-outside-b2-public-posterior')
-        # All source/prior membership checks above use the ORIGINAL pinned draw.
-        # Only now derive a separate physical start; the posterior and calculator stay pinned.
-        source_start=start
-        if inputs.experimental_public_level_worlds:
-            observed_levels=_once(inputs,root,'public_opponent_levels',lambda:public_levels.checked_levels(
-                rows,detached.view['level'],owner=owner,source=inputs.source.original,
-                lines=inputs.lines,payload=root.materialization_payload),shared=True)
-            start,changes=public_levels.physical_start(start,owner=owner,source=inputs.source.original,
-                rows=rows,levels=observed_levels)
-            diagnostics.append(dict(kind='EXPERIMENTAL_PUBLIC_LEVEL_WORLDS',status='CLEAR',fatal=False,
-                changes=list(changes),warning=public_levels.WARNING))
-        state=root.context.public_materialization_state
-        own_names=tuple(normalize_id(metadata['vocabulary']['species'][int(x)])for x in detached.own['species'])
-        own_key=f'p{owner+1}'
-        sampled_names=tuple(normalize_id(mon.species)for mon in unpack_team(start.player_teams[own_key]))
-        teams=dict(start.player_teams)
-        teams[own_key]=request_ordered_packed(teams[own_key],sampled_names,own_names)
-        start=replace(start,player_teams=teams)
-        world=battle_spec_from_payload(projected,start,dex=catalog.dex,approximate_sleep_turns=False,
-            approximate_substitute_health=False,approximate_partial_trap_turns=False,approximate_hidden_duration_volatiles=False,removed_item_species=removed,
-            transformed_slots=_range_fact(inputs,root,transform_facts.public_slots,detached.public,metadata['vocabulary']))
-        if any(len(x.pokemon)!=6 for x in (world.spec.side_one,world.spec.side_two)):raise ValueError('full-source-six-world-required')
-        mood=[]
-        for seat in ('p1','p2'):
-            values=[]
-            for member in start.player_teams[seat].split(']'):
-                value=member.split('|')[11];values.append(255 if value==''else int(value))
-            mood.append(tuple(values))
-        mapped_names=tuple(normalize_id(x)for x in world.party_species[f'p{owner+1}'])
-        if own_names!=mapped_names:raise ValueError('same-own-request-physical-order-required')
-        mood[owner]=tuple(map(int,detached.own['happiness']))
-        mapping_spec,cursors=tail.mapping_spec(world.spec,tail_facts['replacement'])
-        mapped=map_spec(mapping_spec,metadata=metadata,dex=catalog.dex,seed=seed,
-            transform_last_moves=tuple(projected['sides'][seat].get('lastUsedMove','') for seat in ('p1','p2')),
-            turn=root.materialization_payload['turn'],active_turns=_once(inputs,root,'chronology',lambda:_chronology(inputs.lines)),happiness=tuple(mood),held_volatiles=True,
-            arrays=(lambda:_host_arrays(seed,key)) if HOST_WORLDS else None,live_types=True)
-        if mapped.state is None:
-            _downstream_unknowns(diagnostics,'Typed mapper refused: '+repr(mapped.refusals))
-            return ProtocolWorld(None,None,mapped.refusals,mapper_diagnostics=tuple(diagnostics))
-        physical=tail.restore(mapped.state,world.spec,cursors,tail_facts,metadata=metadata,checks=diagnostics)
-        if (receive := _stock_world.receive) is not None:
-            _stock_world.receive = None
-            receive(mapped.state)
-        physical=_write_held_counts(physical,yawns,_range_fact(inputs,root,_perish_counts,inputs.lines))
-        encored=_mapped_encores(physical)   # read before the own update, which writes our own (zero) clock
-        maximum_pp={live._source_move(metadata['vocabulary']['moves'][int(mid)]):int(metadata['moves'][int(mid)]['pp'])*8//5 for row in detached.own['moves'] for mid in row if mid}
-        own=dict(detached.own);own['pp']=np.asarray(_once(inputs,root,'own_pp',lambda:own_pp_carry(inputs.lines,state.self_request,maximum_pp,transform_base=True)[0]),np.int32)
-        if bool(own['transformed']):
-            from .phase_d_transform import donor_slot,check_donor
-            at=int(own['active']);d=donor_slot(physical.species[0,foe],own['transform_species'])
-            donor=transform_facts.donor_values(physical._asdict(),foe,d)
-            check_donor(own['moves'][at],own['hidden_power_type'][at],own['hidden_power_power'][at],
-                donor['moves'],*donor['hidden'],metadata['vocabulary']['moves'])
-            for name in ('stats','ability'):
-                own[name]=np.array(own[name],copy=True)
-            own['stats'][at,1:]=donor['stats']
-            own['ability'][at]=donor['ability']
-            for name in ('transformed','transform_species','transform_stats','transform_moves','transform_hidden_power'):
-                if not np.array_equal(np.asarray(getattr(physical,name))[0,owner],own[name]):
-                    raise ValueError('own-request-mapper-disagreement:'+name)
-        own=_own_live_types(own,physical,owner)
-        # Exact facts were read from the owning packet by B2's detached root.
-        # Check all mapper-provided literal own fields before preserving the
-        # complete own packet state (including exact private request flags).
-        failures=[]
-        for name in ('species','level','hp','max_hp','stats','moves','item','ability'):
-            actual=np.asarray(getattr(physical,name))[0,owner];expected=own[name]
-            fail=not np.array_equal(actual,expected)
-            if fail and name=='species':
-                # The mapper writes the engine id (engine_world._engine_species_id collapses Unown letters); B2 keeps the
-                # request's forme. Equal after the same collapse: the own update below writes B2's literal forme.
-                engine=lambda xs:[_engine_species_id(normalize_id(metadata['vocabulary']['species'][int(x)]))for x in xs]
-                fail=engine(actual)!=engine(expected)
-            kind='own-request-mapper-disagreement:'+name
-            diagnostics.append(dict(kind=kind,status='TRIGGERED' if fail else 'CLEAR',fatal=True))
-            if fail:failures.append(kind)
-        diagnostics.append(dict(kind='OWN_MAPPER_FIELDS',status='TRIGGERED' if failures else 'CLEAR',fatal=True))
-        pp_fail=not np.array_equal(np.asarray(physical.pp)[0,owner],own['pp'])
-        diagnostics.append(dict(kind='own-request-mapper-disagreement:pp',status='TRIGGERED' if pp_fail else 'CLEAR',fatal=False,
-            source='LATEST_OWN_ACTIVE_REQUEST_PLUS_PUBLIC_POST_SNAPSHOT_COSTS',
-            entries=[dict(slot=int(a),move=int(b),mapped=int(physical.pp[0,owner,a,b]),carried=int(own['pp'][a,b])) for a,b in zip(*np.where(np.asarray(physical.pp)[0,owner]!=own['pp']))]))
-        if not failures:
-            updates={name:tail._put(getattr(physical,name),(0,owner),np.asarray(own[name]))
-                for name in public_worlds.OWN_MON_FIELDS+public_worlds.OWN_SIDE_FIELDS}
-            physical=physical._replace(**updates)
-        # A known public PP charge subtracts from sampled source max; no
-        # unknown peer-private ledger or exact HP history is synthesized.
-        hp_rng=random.Random(seed)
-        physical,assignment,active,foe_failures=_carry_public_foe(physical,detached,metadata,world,foe,hp_rng,diagnostics,
-            pressure=_range_fact(inputs,root,_own_pressure,detached,metadata),
-            leppa=_range_fact(inputs,root,_leppa_side,inputs.lines,foe))
-        failures.extend(foe_failures)
-        diagnostics.append(dict(kind='PUBLIC_FOE_SLOT_CARRIES',status='TRIGGERED' if foe_failures else 'CLEAR',fatal=True))
-        base_abilities={(side,normalize_id(mon.species)):normalize_id(mon.ability or '') for side in (0,1) for mon in unpack_team(start.player_teams['p'+str(side+1)])}
-        try:physical,_=_restore_sleep(physical,detached,metadata,sleepers,origins,hp_rng,base_abilities,diagnostics=diagnostics)
-        except (ValueError,KeyError,IndexError,TypeError) as error:
-            failures.append(str(error));diagnostics.append(dict(kind='PUBLIC_SLEEP_WORLD_POSTERIOR',status='TRIGGERED',fatal=True,reason=str(error)))
-        else:diagnostics.append(dict(kind='PUBLIC_SLEEP_WORLD_POSTERIOR',status='CLEAR',fatal=True,applicability='CURRENT_SLEEP' if sleepers else 'NO_CURRENT_SLEEP'))
-        try:physical=_write_encores(physical,encored,_once(inputs,root,'encore_facts',lambda:_encore_facts(inputs.lines)) if encored else (None,None),
-            seed,replacement=tail_facts['replacement'] is not None,owner=owner)
-        except ValueError as error:failures.append(str(error))
-        # Traps with no public clock in the payload: our Mean Look link, and each side's partial trap (drawn per world).
-        try:
-            physical=_write_own_meanlook(physical,detached,own_meanlook,owner)
-            physical=_write_foe_meanlook(physical,detached,foe_meanlook,owner)
-            wrap_facts=_once(inputs,root,'wrap_facts',lambda:_wrap_facts(inputs.lines),shared=True)
-            _wrap_agreement(wrap_facts,wrapped,detached,owner)
-            from .phase_d_wrap_source import inactive_sources
-            sources=inactive_sources(physical,wrapped,wrap_facts,lines=inputs.lines,request=state.self_request,detached=detached,
-                metadata=metadata,assignment=assignment,owner=owner,replacement=tail_facts['replacement'])
-            physical=_write_wraps(physical,wrapped,wrap_facts,seed,sources=sources)
-        except ValueError as error:
-            failures.append(str(error))
-            if wrapped:diagnostics.append(dict(kind='PUBLIC_WRAP_WORLD_POSTERIOR',status='TRIGGERED',fatal=True,reason=str(error)))
-        else:
-            if wrapped:diagnostics.append(dict(kind='PUBLIC_WRAP_WORLD_POSTERIOR',status='CLEAR',fatal=True,
-                supports={side:list(wrap_support(wrap_facts[side]['k'])) for side in wrapped},
-                drawn={side:int(physical.partial_trap_counter[0,side,int(physical.active[0,side])]) for side in wrapped}))
-        if tail_facts['replacement'] is None and ((state.self_request.get('active')or[{}])[0]).get('trapped'):
-            # A known request trap must be this world's own: the device's root mask (ability traps, Mean Look's link,
-            # Ingrain, a charge) allows no switch. maybeTrapped accepts either outcome (it leaks nothing).
-            from types import SimpleNamespace
-            from . import combat,transition
-            mask=np.asarray(transition.action_mask(physical,SimpleNamespace(combat=combat.from_metadata(metadata))))[0,owner]
-            fail=bool(mask[4:].any())
-            diagnostics.append(dict(kind='OWN_REQUEST_TRAP_REPRODUCED',status='TRIGGERED' if fail else 'CLEAR',fatal=True))
-            if fail:failures.append('OWN_REQUEST_TRAP_NOT_REPRODUCED')
-        elif tail_facts['replacement'] is None and (own_meanlook or own_rooted or owner in wrapped and bool(np.asarray(partially_trapped(_device(physical)))[0,owner])):
-            # The other direction for a trap written on our active: Showdown traps it (tryTrap: trapped = true) and its
-            # request shows `trapped` whenever we have a living bench to switch to (getMoveRequestData's canSwitchIn).
-            at=int(physical.active[0,owner])
-            if any(int(physical.hp[0,owner,k])>0 for k in range(6) if k!=at):failures.append('OWN_TRAP_REQUEST_DISAGREEMENT')
-        if failures:raise ValueError(failures[0])
-        if inputs.truth is not None:
-            physical=_exact_peer(physical,inputs,world,foe,assignment)
-        elif inputs.condition is not None and inputs.condition.required_species is not None:
-            order=tuple(map(normalize_id,world.party_species[f'p{foe+1}']))
-            physical=_literal_peer_species(physical,order,foe,metadata['vocabulary'],target=inputs.condition.required_species)
-        host=isinstance(physical.hp,np.ndarray)
-        carry=(states._rebase_host if host else states._rebase)(detached,assignment,active,state=physical)
-        if bool(np.asarray(physical.transformed).any()):
-            from types import SimpleNamespace
-            from . import constructor_worlds as completion
-            facts=_once(inputs,root,'transform_line_facts',lambda:completion.line_facts(inputs.lines,owner))
-            tables=SimpleNamespace(move_names=metadata['vocabulary']['moves'])
-            physical=completion.fix_copied_pp(physical,owner,facts,tables)
-            carry=completion.fill_copied_pp(physical,carry,owner,facts,tables)
-            physical=_transform_history(physical,detached,metadata)
-        if inputs.condition is not None:
-            from . import combat,constructor_worlds as completion
-            facts=_once(inputs,root,'transform_line_facts',lambda:completion.line_facts(inputs.lines,owner),shared=True)
-            # Completion installs the public recharge counter before pricing. Copied PP was completed above.
-            physical=completion.fix_recharge(physical,facts)
-            table=_once(inputs,root,'oracle_combat',lambda:combat.from_metadata(metadata),shared=True)
-            mask,struggling=map(np.asarray,_oracle_request_mask(physical,table))
-            oracle.check_materialized(inputs.condition.action,physical,foe,metadata['vocabulary'],mask[0,foe],struggling[0,foe])
-        diagnostics.append(dict(kind='FINAL_PUBLIC_CARRY',status='CLEAR',fatal=True))
-        body=dict(schema=SCHEMA,prefix=root.owner_lines_sha256,address=vars(root.address),seed=seed,
-            public_source=catalog.source.source_hash,sampled_teams=dict(start.player_teams))
-        if inputs.experimental_public_level_worlds:
-            body.update(experimental_public_level_worlds=True,source_teams=dict(source_start.player_teams))
-        body=origin_document(body,inputs.source)
-        digest=hashlib.sha256(json.dumps(body,sort_keys=True,separators=(',',':')).encode()).hexdigest()
-        if inputs.batch_host_states and host and type(physical) is BattleState and all(
-                type(leaf) is np.ndarray and leaf.dtype in _STATE_DTYPES for leaf in physical):
-            return _UnplacedWorld(physical,carry,(),world,digest,tuple(diagnostics))
-        return ProtocolWorld(_device(physical) if host else physical,_device_carry(carry) if host else carry,(),world,digest,tuple(diagnostics))
+        return map_protocol_world(root,start,inputs=inputs,seed=seed,key=key,diagnostics=diagnostics)
     except EngineWorldUnsupported as error:
         _downstream_unknowns(diagnostics,'Original public mapper refused: '+error.reason)
         return ProtocolWorld(None,None,('original-public-mapper:'+error.reason,),mapper_diagnostics=tuple(diagnostics))
@@ -1343,9 +1434,12 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
         return ProtocolWorld(None,None,(str(error),),mapper_diagnostics=tuple(diagnostics))
 
 
-def _carried_root(public,detached,lines,metadata):
+def _carried_root(public,detached,lines,metadata,*,pressure_species):
+    # pressure_species: the bound world source's always-Pressure species (own_moves.pressure_species(source.original)).
     maximum={live._source_move(metadata['vocabulary']['moves'][int(mid)]):int(metadata['moves'][int(mid)]['pp'])*8//5 for row in detached.own['moves'] for mid in row if mid}
-    carried,saved=own_pp_carry(lines,public.context.public_materialization_state.self_request,maximum,transform_base=True)
+    materialized=public.context.public_materialization_state
+    carried,saved=own_pp_carry(lines,materialized.self_request,maximum,transform_base=True,
+        simulator_revision=materialized.belief_engine.simulator_revision,pressure_species=pressure_species)
     own={**detached.own,'pp':np.asarray(carried,np.int32)}
     if bool(own['transformed']):
         ledger=saved[int(own['active'])]
@@ -1359,7 +1453,9 @@ def _transform_history(physical,detached,metadata):
     from .phase_d_transform import restore_truant
     arrays={name:np.array(value,copy=True) for name,value in physical._asdict().items()}
     restore_truant(arrays,detached.public,metadata['vocabulary'])
-    physical=physical._replace(truant_loaf=j.asarray(arrays['truant_loaf']))
+    # restore_truant writes the copy's clock and the TRUANT volatile together; keep both (the step's before-move check
+    # reads the volatile).
+    physical=physical._replace(truant_loaf=j.asarray(arrays['truant_loaf']),volatile=j.asarray(arrays['volatile']))
     foe=1-detached.address.owner
     if not bool(physical.transformed[0,foe]):return physical
     slot=int(np.asarray(detached.public.active_slot)[0,foe]);move=int(np.asarray(detached.public.last_moves)[0,foe,slot])
@@ -1376,7 +1472,7 @@ def _transform_history(physical,detached,metadata):
     return physical._replace(**updates)
 
 
-def diagnostic_inputs(public,detached,*,lines,metadata):
+def diagnostic_inputs(public,detached,*,lines,metadata,pressure_species):
     """No sample/spec fabricated: current-source independent input checks.
 
     World-dependent statuses remain UNKNOWN until production supplies them.
@@ -1384,8 +1480,9 @@ def diagnostic_inputs(public,detached,*,lines,metadata):
     actual world's refusals/mapper_diagnostics, never count nonfatal PP as a
     blocking refusal or infer CLEAR from an absent diagnostic row.
     """
-    checks=list(tail.inspect_facts(public.context.public_materialization_state.self_request,public.materialization_payload,lines)[0])
-    try:_carried_root(public,detached,lines,metadata)
+    checks=list(tail.inspect_facts(public.context.public_materialization_state.self_request,public.materialization_payload,lines,
+        simulator_revision=tail.simulator_revision(public))[0])
+    try:_carried_root(public,detached,lines,metadata,pressure_species=pressure_species)
     except (ValueError,KeyError,IndexError,TypeError) as error:checks.append(dict(kind=str(error),status='TRIGGERED',fatal=True))
     else:checks.append(dict(kind='OWN_PP_EXACT_CARRY',status='CLEAR',fatal=False))
     try:removed=_removed_items(public.materialization_payload,detached,metadata,lines)
@@ -1400,7 +1497,7 @@ def diagnostic_inputs(public,detached,*,lines,metadata):
                 and check.get('blockers') and all(str(x).startswith('item-state-removed:') for x in check['blockers'])):
             check={**check,'status':'NOT_EVALUABLE','reason':'Public removal facts unavailable; matching discharge cannot be evaluated'}
         checks.append(check)
-    try:_defer_sleep(public.materialization_payload);_sleep_origins(lines)
+    try:_defer_sleep(public.materialization_payload);_sleep_origins(lines,simulator_revision=public.context.public_materialization_state.belief_engine.simulator_revision)
     except (ValueError,KeyError,IndexError,TypeError) as error:checks.append(dict(kind=str(error),status='TRIGGERED',fatal=True))
     checks.append(dict(kind='PUBLIC_SLEEP_WORLD_POSTERIOR',status='NOT_EVALUABLE',fatal=True,reason='Requires actual sampled/effective ability and typed world slots; no surrogate world generated'))
     return tuple(checks)
@@ -1424,7 +1521,8 @@ def sample(root,detached,*,lines,catalog,source,metadata,config,battle_id,seed,c
     if count not in (2,8,16,32,64):raise ValueError('declared2/8/16/32/64 world budget required')
     if detached.source_binding_sha256!=source.binding_sha256:
         raise live.Refusal('SAME_PUBLIC_ROOT_SOURCE_BINDING_REQUIRED')
-    detached=_carried_root(root,detached,lines,metadata)
+    from pokezero.own_moves import pressure_species
+    detached=_carried_root(root,detached,lines,metadata,pressure_species=pressure_species(source.original))
     return assemble((world_range(root,detached,start=0,stop=count,lines=lines,catalog=catalog,source=source,metadata=metadata,
         config=config,battle_id=battle_id,seed=seed,count=count,
         **(dict(experimental_public_level_worlds=True) if experimental_public_level_worlds else {})),),count=count)

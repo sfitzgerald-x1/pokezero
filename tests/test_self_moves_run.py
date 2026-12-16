@@ -15,6 +15,7 @@ import unittest
 from unittest import mock
 
 from _showdown_root import requires_showdown
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 class PlanDeclarationTests(unittest.TestCase):
@@ -38,9 +39,12 @@ class PlanDeclarationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'explicit bool self_moves'):replace(recipe, self_moves=1)
 
     def test_python_routes_fail_closed_when_on(self):
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         from pokezero import v5_worker as w, v5_python_backend as python
+        dec_inputs = SimpleNamespace(plan=SimpleNamespace(self_moves=True, pool_sha256='p' * 64,
+                                                          mechanics_revision=ENGINE_MECHANICS_REVISION))
+        with self.assertRaisesRegex(ValueError, 'device route only'):w.prepare_runtime(dec_inputs)
         inputs = SimpleNamespace(plan=SimpleNamespace(self_moves=True, pool_sha256='p' * 64))
-        with self.assertRaisesRegex(ValueError, 'device route only'):w.prepare_runtime(inputs)
         with self.assertRaisesRegex(ValueError, 'device route only'):python.prepare(inputs)
 
 
@@ -57,34 +61,59 @@ class DeviceRuntimeTests(unittest.TestCase):
         cls.f = fx.fixture()
 
     def prepare(self, plan):
-        from pokezero import v5_worker as w
-        from pokezero.live_protocol_actor import ActorContract
+        from types import MappingProxyType
+        from pokezero import set_source, v5_worker as w
+        from pokezero.live_protocol_actor import _vocab_sha
+        from pokezero.v5_phasec import category_binding
         from gpu_engine import engine_device_observation as encoder
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         f = self.f
         vocabulary = f.catalog.vocabulary
-        champion = replace(ActorContract.champion(), belief_set_source_hash=f.source.metadata.source_hash)
-        pool = SimpleNamespace(metadata=lambda: dict(compiled_tree=dict(sha256='d' * 64)))
+        base_record = set_source.LINEAGES['sets-24c80eef']
+        record = base_record._replace(
+            category_vocabulary_sha256=_vocab_sha(vocabulary),
+            category_vocabulary_binding=category_binding(vocabulary),
+            category_vocab_size=vocabulary.size,
+        )
+        source = replace(f.source, metadata=replace(f.source.metadata, source_hash=record.source_hash))
         captured = {}
 
-        def prepare(catalog, source, pool, *, source_commit):
+        def prepare(catalog, source, pool, *, source_commit, mechanics_revision=None):
             captured.update(catalog=catalog, tables=encoder.compile_tables(f.metadata, catalog=catalog))
             return 'prepared'
-        inputs = SimpleNamespace(runtime=dict(showdown=dict(root='/unit/showdown', compiled_tree_sha256='d' * 64),
-            constructor_pool=dict(path='/unit/pool'), source_commit='a' * 40), plan=plan,
-            vocabulary=dict(tokens=list(vocabulary.tokens), oov_buckets=vocabulary.oov_buckets, aliases=dict(vocabulary.aliases)))
-        with (mock.patch.object(ActorContract, 'champion', return_value=champion),
-              mock.patch('pokezero.randbat.load_gen3_randbat_source_cached', return_value=f.source),
-              mock.patch('pokezero.dex.load_showdown_dex_cached', return_value=f.catalog.dex),
-              mock.patch('gpu_engine.source_provenance.load_constructor_pool', return_value=pool),
-              mock.patch('gpu_engine.source_provenance._pool', return_value=dict(pool_sha256='p' * 64)),
-              mock.patch('gpu_engine.v5_device_backend.prepare', side_effect=prepare)):
-            self.assertEqual(w.prepare_device_runtime(inputs), ('prepared', pool, None, None))
+        inputs = SimpleNamespace(
+            runtime=dict(
+                showdown=dict(root='/unit/showdown', commit=ENGINE_MECHANICS_REVISION, compiled_tree_sha256='d' * 64),
+                set_source=dict(name='sets-24c80eef', root='/unit/december'),
+                mechanics_revision=ENGINE_MECHANICS_REVISION,
+                constructor_pool=dict(path='/unit/pool'), source_commit='a' * 40,
+            ),
+            plan=plan,
+            vocabulary=dict(tokens=list(vocabulary.tokens), oov_buckets=vocabulary.oov_buckets, aliases=dict(vocabulary.aliases)),
+        )
+        with mock.patch.object(set_source, 'LINEAGES', MappingProxyType({'sets-24c80eef': record})):
+            gen = set_source.set_generator('sets-24c80eef')
+            pool = SimpleNamespace(metadata=lambda: dict(
+                compiled_tree=dict(sha256='d' * 64),
+                source_commit_label=ENGINE_MECHANICS_REVISION,
+                set_generator=gen,
+                set_generator_sha256=set_source.set_generator_sha256(gen),
+            ))
+            with (mock.patch.object(w, 'verify_mechanics_checkout', return_value=SimpleNamespace(dex=f.catalog.dex)),
+                  mock.patch('pokezero.declared_binding.checked_dex', return_value=f.catalog.dex),
+                  mock.patch.object(w, 'declared_tables', return_value=SimpleNamespace(world=SimpleNamespace(source=source))),
+                  mock.patch('gpu_engine.source_provenance.load_constructor_pool', return_value=pool),
+                  mock.patch('gpu_engine.source_provenance._pool', return_value=dict(pool_sha256='p' * 64)),
+                  mock.patch('gpu_engine.v5_device_backend.prepare', side_effect=prepare)):
+                self.assertEqual(w.prepare_device_runtime(inputs), ('prepared', pool, None, None))
         return captured
 
     def test_an_on_plan_compiles_on_tables(self):
-        for plan, want in ((SimpleNamespace(pool_sha256='p' * 64, self_moves=True), True),
-                           (SimpleNamespace(pool_sha256='p' * 64, self_moves=False), False),
-                           (SimpleNamespace(pool_sha256='p' * 64), False)):          # a gate script's bare pool binding
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        base = dict(pool_sha256='p' * 64, set_source='sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION)
+        for plan, want in ((SimpleNamespace(**base, self_moves=True), True),
+                           (SimpleNamespace(**base, self_moves=False), False),
+                           (SimpleNamespace(**base), False)):          # a gate script's bare pool binding
             got = self.prepare(plan)
             self.assertIs(got['catalog'].masks.self_moves, want)
             self.assertEqual(got['tables'].belief.self_moves is not None, want)
@@ -93,12 +122,34 @@ class DeviceRuntimeTests(unittest.TestCase):
 @unittest.skipUnless(importlib.util.find_spec('jax'), 'requires isolated JAX')
 class RunChecksTests(unittest.TestCase):
     def test_device_backend_refuses_a_plan_that_differs_from_its_tables(self):
-        from gpu_engine.v5_device_backend import Prepared, RuntimeBackend
+        from typing import NamedTuple
+        from gpu_engine import v5_device_backend
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from gpu_engine.v5_device_backend import RuntimeBackend
+        from pokezero import mechanics_revision, set_source
+        class _Eng(NamedTuple):
+            tag: int
+        class _Obs(NamedTuple):
+            belief: object
+        meta = {'source_commit_label': ENGINE_MECHANICS_REVISION}
+        set_source.write_declaration(meta, 'sets-24c80eef')
+        mechanics_revision.write_declaration(meta, ENGINE_MECHANICS_REVISION)
+        from test_engine_mechanics_guard import _real_december_sources
+        raw_src, compiled_src = _real_december_sources()
         for catalog_on, plan_on in ((False, True), (True, False)):
-            prepared = Prepared(SimpleNamespace(masks=SimpleNamespace(self_moves=catalog_on)), None, None,
-                SimpleNamespace(belief=None), 'p' * 64, '{}', '{}', 'c' * 64, 7)
+            source = raw_src
+            cat = SimpleNamespace(source=compiled_src, vocabulary=SimpleNamespace(size=7),
+                                  masks=SimpleNamespace(self_moves=catalog_on))
+            pool = SimpleNamespace(metadata=lambda: dict(meta))
+            with (mock.patch.object(v5_device_backend.source_provenance, '_pool', return_value={'pool_sha256': 'p' * 64}),
+                  mock.patch.object(v5_device_backend.transition, 'tables_from_metadata', return_value=_Eng(1 if catalog_on else 2)),
+                  mock.patch.object(v5_device_backend.encoder, 'compile_tables', return_value=_Obs(None)),
+                  mock.patch('pokezero.v5_phasec.category_binding', return_value='c' * 64)):
+                prepared = v5_device_backend.prepare(cat, source, pool, source_commit='a' * 40,
+                                                     mechanics_revision=ENGINE_MECHANICS_REVISION)
             backend = RuntimeBackend(prepared, None)
-            plan = SimpleNamespace(model=SimpleNamespace(arm='B'), pool_sha256='p' * 64, self_moves=plan_on)
+            plan = SimpleNamespace(model=SimpleNamespace(arm='B'), pool_sha256='p' * 64, self_moves=plan_on,
+                set_source='sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION)
             with self.assertRaisesRegex(ValueError, 'differs from the plan declaration'):backend.check_plan(plan)
 
     def test_run_actor_declarations(self):
@@ -115,12 +166,18 @@ class RunChecksTests(unittest.TestCase):
 
     def test_fused_actor_load_follows_the_plan(self):
         from gpu_engine import v2_fused
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision, set_source
         model = object()
-        for meta, plan_on, iteration, ok in (({}, False, 0, True), ({'self_moves': True}, True, 0, True),
-                                             ({}, True, -1, False), ({'self_moves': True}, False, -1, False), ({}, True, 0, False)):
+        dec = {}
+        set_source.write_declaration(dec, 'sets-24c80eef')
+        mechanics_revision.write_declaration(dec, ENGINE_MECHANICS_REVISION)
+        for meta, plan_on, iteration, ok in ((dict(dec), False, 0, True), (dict(dec, self_moves=True), True, 0, True),
+                                             (dict(dec), True, -1, False), (dict(dec, self_moves=True), False, -1, False), (dict(dec), True, 0, False)):
             snapshot = SimpleNamespace(archive='a.npz', archive_sha256='a' * 64, checkpoint_sha256='b' * 64, iteration=iteration)
             plan = SimpleNamespace(model=SimpleNamespace(category_vocabulary_sha256='c' * 64,
-                label_vocabulary=SimpleNamespace(sha256='d' * 64)), self_moves=plan_on)
+                label_vocabulary=SimpleNamespace(sha256='d' * 64)), self_moves=plan_on,
+                set_source='sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION)
             with mock.patch('gpu_engine.v5_model.load', return_value=(model, plan.model, meta)):
                 if ok:self.assertIs(v2_fused.load_actor(plan, snapshot, '/unit'), model)
                 else:
@@ -145,13 +202,21 @@ class RunChecksTests(unittest.TestCase):
                     refuse_unthreaded({}, plan=plan, catalog=catalog, context='t')
 
     def test_champion_search_refuses_before_actor_or_backend_use(self):
+        import json
         from gpu_engine import v2_search_head_to_head as search
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision, set_source
+        dec_meta = {'source_commit_label': ENGINE_MECHANICS_REVISION}
+        set_source.write_declaration(dec_meta, 'sets-24c80eef')
+        mechanics_revision.write_declaration(dec_meta, ENGINE_MECHANICS_REVISION)
         with tempfile.TemporaryDirectory() as tmp:
             champion = ['--config', 'unused.json', '--out', tmp, '--b-run', 'champion', '--b-iteration', '0', '--reduction', 'none', '--label', 'unit',
                 '--champion-archive', 'c.npz', '--champion-archive-sha256', 'a'*64, '--champion-checkpoint-sha256', 'b'*64]
             for plan_on, catalog_on in ((True, False), (False, True), (True, True)):
-                context = dict(plan=SimpleNamespace(self_moves=plan_on),
-                    prepared=SimpleNamespace(catalog=SimpleNamespace(masks=SimpleNamespace(self_moves=catalog_on))))
+                context = dict(plan=SimpleNamespace(self_moves=plan_on, set_source='sets-24c80eef',
+                    mechanics_revision=ENGINE_MECHANICS_REVISION),
+                    prepared=SimpleNamespace(metadata_json=json.dumps(dec_meta),
+                        catalog=SimpleNamespace(masks=SimpleNamespace(self_moves=catalog_on))))
                 with self.subTest(plan_on=plan_on, catalog_on=catalog_on), \
                         mock.patch('gpu_engine.v2_fused.prepare', return_value=context), \
                         mock.patch.object(search, 'snapshot', side_effect=AssertionError('actor loaded')), \
@@ -182,7 +247,8 @@ class ServingEndpointTests(unittest.TestCase):
         from gpu_engine import v4_encoder
         f = self.f
         return v4_encoder.compile_encoder(f.catalog.source, f.catalog.dex, f.catalog.vocabulary,
-            checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
+            checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks(),
+            simulator_revision=contract.showdown_revision)
 
     def loading(self, meta, *, model_sha256, category_sha256, archive_sha256, size):
         """Patches under which load_factory reaches a real Factory: the archive load returns `meta` and a config whose
@@ -242,8 +308,10 @@ class ServingEndpointTests(unittest.TestCase):
                 return dict(path=str(root / name), sha256=hashlib.sha256(blob).hexdigest())
             category = artifact('vocabulary.json', dict(tokens=list(vocabulary.tokens), oov_buckets=vocabulary.oov_buckets,
                                                         aliases=dict(vocabulary.aliases)))
-            runtime = artifact('runtime.json', dict(showdown=dict(root='/unit/showdown', node=dict(path='/unit/node'),
-                compiled_tree_sha256='d' * 64), category_vocabulary=category))
+            from pokezero import rulesets
+            pinned_tree = rulesets.of(None, None).simulator_compiled_tree_sha256
+            runtime = artifact('runtime.json', dict(showdown=dict(root='/unit/showdown', commit=champion.showdown_revision,
+                node=dict(path='/unit/node'), compiled_tree_sha256=pinned_tree), category_vocabulary=category))
             protocol = dict(runtime=runtime, label_vocabulary_sha256='e' * 64, deterministic=True,
                             model_sha256=run._sha({'model': model_sha}))
             request = SimpleNamespace(archive_path=str(root / 'actor.npz'), snapshot=SimpleNamespace(archive_sha256='w' * 64,
@@ -259,9 +327,15 @@ class ServingEndpointTests(unittest.TestCase):
                                         archive_sha256='w' * 64, size=champion.categorical_vocab_size)
                 with (stack, mock.patch.object(ActorContract, 'champion', return_value=champion),
                       mock.patch('pokezero.v5_worker._source'), mock.patch('pokezero.v5_worker._probe'),
-                      mock.patch.object(evaluation.subprocess, 'check_output', return_value=json.dumps({'sha256': 'd' * 64})),
+                      # the unit root stands at the champion contract's simulator revision (no git process)
+                      mock.patch('pokezero.local_showdown.checkout_simulator_revision',
+                                 return_value=champion.showdown_revision),
+                      mock.patch.object(evaluation.subprocess, 'check_output', return_value=json.dumps({'sha256': pinned_tree})),
                       mock.patch('pokezero.randbat.load_gen3_randbat_source_cached', return_value=f.source),
-                      mock.patch('pokezero.dex.load_showdown_dex_cached', return_value=f.catalog.dex)):
+                      mock.patch('pokezero.dex.load_showdown_dex_cached', return_value=f.catalog.dex),
+                      # The inert '/unit/showdown' root has no checkout: name the revision its HEAD would carry.
+                      mock.patch('gpu_engine.public_moves.checkout_simulator_revision',
+                                 return_value='f76228a1354b5d0f307ca2d16101294ad3a2308b')):
                     factory = evaluation._factory(protocol, request)
                 self.assertIs(factory.contract.self_moves, want)
                 self.assertIs(factory.catalog.masks.self_moves, want)

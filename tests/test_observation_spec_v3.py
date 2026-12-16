@@ -476,7 +476,7 @@ class SleepClauseTrackerTest(unittest.TestCase):
     def _state(self, lines, *, player="p1"):
         replay = parse_showdown_replay(lines, battle_id="sleep-clause")
         return normalize_for_player(
-            replay, player_id=player, configured_showdown_slot=player
+            replay, player_id=player, configured_showdown_slot=player, simulator_revision=None
         )
 
     def test_induced_sleep_turns_the_inducers_bit_on(self) -> None:
@@ -634,7 +634,7 @@ class StallCounterTrackerTest(unittest.TestCase):
 
     def _state(self, lines, *, player="p1"):
         replay = parse_showdown_replay(lines, battle_id="stall")
-        return normalize_for_player(replay, player_id=player, configured_showdown_slot=player)
+        return normalize_for_player(replay, player_id=player, configured_showdown_slot=player, simulator_revision=None)
 
     def test_counter_climbs_across_consecutive_protects(self) -> None:
         lines = list(_LEADS)
@@ -752,7 +752,7 @@ class V3EncodeTest(unittest.TestCase):
             player_id=player,
             configured_showdown_slot=player,
             format_id="gen3randombattle",
-            include_turn_merged=True,
+            include_turn_merged=True, simulator_revision=None,
         )
 
     def _encode(self, state, spec):
@@ -850,7 +850,7 @@ class StallCounterEncodeTest(unittest.TestCase):
             player_id=player,
             configured_showdown_slot=player,
             format_id="gen3randombattle",
-            include_turn_merged=True,
+            include_turn_merged=True, simulator_revision=None,
         )
 
     def _encode(self, state, spec):
@@ -1134,7 +1134,7 @@ class ConfusionEncodeTest(unittest.TestCase):
             player_id=player,
             configured_showdown_slot=player,
             format_id="gen3randombattle",
-            include_turn_merged=True,
+            include_turn_merged=True, simulator_revision=None,
         )
 
     def _encode(self, state, spec):
@@ -1304,7 +1304,7 @@ class EncoreEncodeTest(unittest.TestCase):
             player_id=player,
             configured_showdown_slot=player,
             format_id="gen3randombattle",
-            include_turn_merged=True,
+            include_turn_merged=True, simulator_revision=None,
         )
 
     def _encode(self, state, spec):
@@ -1477,7 +1477,7 @@ class WrapTrapEncodeTest(unittest.TestCase):
             player_id=player,
             configured_showdown_slot=player,
             format_id="gen3randombattle",
-            include_turn_merged=True,
+            include_turn_merged=True, simulator_revision=None,
         )
 
     def _encode(self, state, spec):
@@ -1629,7 +1629,7 @@ class WishTurnsEncodeTest(unittest.TestCase):
             player_id=player,
             configured_showdown_slot=player,
             format_id="gen3randombattle",
-            include_turn_merged=True,
+            include_turn_merged=True, simulator_revision=None,
         )
 
     def _encode(self, state, spec):
@@ -1742,7 +1742,7 @@ class ConfusionSelfHitEncodeTest(unittest.TestCase):
             player_id=player,
             configured_showdown_slot=player,
             format_id="gen3randombattle",
-            include_turn_merged=True,
+            include_turn_merged=True, simulator_revision=None,
         )
 
     def _encode(self, state, spec, *, vocab=None):

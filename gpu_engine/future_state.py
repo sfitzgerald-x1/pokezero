@@ -22,6 +22,9 @@ import operator
 import struct
 from typing import Any
 
+from pokezero import replay_rules
+from pokezero.replay_rules import engine_rules
+
 
 # Every field must have an explicit policy, including external chance addresses.
 FIELD_POLICY = {
@@ -91,6 +94,9 @@ FIELD_POLICY = {
     "transform_moves": "saved original move ids for the revert; refuses with the flag",
     "transform_pp": "saved base PP for the revert; refuses with the flag",
     "transform_hidden_power": "saved original Hidden Power type and power for the revert; refuses with the flag",
+    "queued_switch_target": "suspended Gen 3 instaswitch party slot (-1 none) awaiting a Spikes-KO replacement; refuses while active",
+    "queued_run_switch": "installed Gen 3 entrant whose runSwitch awaits a Spikes-KO replacement; refuses while active",
+    "attract_source": "infatuation source party index (-1 none); maps to the native volatile only while it is the opposing active, else refuses",
 }
 NATIVE_PATHS = {
     "species": ("side[].pokemon[].id",), "level": ("side[].pokemon[].level",),
@@ -155,6 +161,9 @@ NATIVE_PATHS = {
     **{name: ("UNRESOLVED: side[].pokemon[].pre_transform + base stats/moves (refused while transformed)",)
        for name in ("transformed", "transform_species", "transform_stats", "transform_moves", "transform_pp",
                     "transform_hidden_power")},
+    "queued_switch_target": ("UNRESOLVED: Gen 3 suspended instaswitch target in BattleQueue (refused unless -1)",),
+    "queued_run_switch": ("UNRESOLVED: Gen 3 suspended runSwitch in BattleQueue (refused unless False)",),
+    "attract_source": ("side[].volatile_statuses.ATTRACT: the native source is the opposing active (refused otherwise)",),
 }
 SIDE_NAMES = ("side_one", "side_two")
 BOOST_NAMES = ("attack", "defense", "special_attack", "special_defense", "speed", "accuracy", "evasion")
@@ -164,24 +173,28 @@ CONDITIONS = ("aurora_veil", "crafty_shield", "healing_wish", "light_screen", "l
     "lunar_dance", "mat_block", "mist", "protect", "quick_guard", "reflect", "safeguard",
     "spikes", "stealth_rock", "sticky_web", "tailwind", "toxic_count", "toxic_spikes", "wide_guard")
 DURATIONS = ("confusion", "encore", "lockedmove", "slowstart", "taunt", "yawn")
-VOLATILES = {1: "flinch", 2: "flashfire", 4: "leechseed", 8: "ingrain", 64: "destinybond", 128: "attract"}
+VOLATILES = {1: "flinch", 2: "flashfire", 4: "leechseed", 8: "ingrain", 64: "destinybond", 128: "attract", 256: "truant"}
+TRUANT_BIT = 256
 MON_FIELDS = ("id", "level", "type0", "type1", "base_type0", "base_type1", "hp", "maxhp",
     "ability", "base_ability", "item", "nature", "evs", "attack", "defense", "special_attack",
     "special_defense", "speed", "status", "rest_turns", "sleep_turns", "weight_kg")
 INT_MON = frozenset(("level", "hp", "maxhp", "attack", "defense", "special_attack",
     "special_defense", "speed", "rest_turns", "sleep_turns"))
 CONDITIONAL_LAST = frozenset(("encore", "fakeout"))
+# Moves by which a knocked-off Pokemon can receive an item where the engine record allows it (Trick, Thief, Covet).
+ITEM_GIVING_MOVES = frozenset(("trick", "thief", "covet"))
 CONDITIONAL_DAMAGE = frozenset(("counter", "mirrorcoat", "focuspunch"))
 DYNAMIC_INVENTORY = frozenset(("transform", "mimic", "sketch", "metronome", "assist", "mirrormove", "naturepower"))
 SHAPES = {name: (2, 6) for name in ("species", "level", "hidden_power_type", "hidden_power_power",
     "happiness", "gender", "hp", "max_hp", "status", "status_counter", "sleep_skipped", "rest_origin", "choice_move", "last_move",
     "encore_move", "encore_counter", "charge_move", "charge_counter", "item", "ability", "base_ability", "volatile",
     "confusion_counter", "protect_counter", "substitute_hp", "trap_source", "truant_loaf", "item_knocked",
-    "recharge_counter", "perish_counter", "yawn_counter", "partial_trap_counter", "partial_trap_source")}
+    "recharge_counter", "perish_counter", "yawn_counter", "partial_trap_counter", "partial_trap_source", "attract_source")}
 SHAPES.update({name: (2,) for name in ("active", "entry_pending", "active_turns", "trapped", "forced_switch",
     "last_action_kind", "last_action_index",
     "baton_pass", "queued_actions", "queued_stall", "phazing_draws", "secondary_draws", "sleep_talk_draws",
-    "spikes", "wish_counter", "wish_amount", "keys", "transformed", "transform_species")})
+    "spikes", "wish_counter", "wish_amount", "keys", "transformed", "transform_species",
+    "queued_switch_target", "queued_run_switch")})
 SHAPES.update({name: () for name in ("queued_actor", "pending_residual", "replacement_count", "weather",
     "weather_counter", "turn", "done", "winner")})
 SHAPES.update(types=(2, 6, 2), base_types=(2, 6, 2), stats=(2, 6, 6), moves=(2, 6, 4), pp=(2, 6, 4), disabled=(2, 6, 4),
@@ -326,8 +339,14 @@ def _move(metadata, data, side, slot, move):
 
 
 def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
-             original_static=None, original_genders=None):
-    """Make complete expected native fields, or enumerate named mapping gaps."""
+             original_static=None, original_genders=None, truant_rules=None):
+    """Make complete expected native fields, or enumerate named mapping gaps.
+
+    ``truant_rules``: the replay-rule record whose truant_state says which engine leaf carries Truant's native volatile
+    (the state's world); None is the engine's own (pokezero.replay_rules.engine_rules). ONLY its truant_state is read:
+    every other rule this mapping encodes is the engine's own, because the state is an engine state. So a described
+    record here is evidence about the Truant representation at that revision, not whole-state evidence for it."""
+    record = engine_rules() if truant_rules is None else truant_rules
     # coupled-output is only for independently executed complete ordinary
     # outputs. It is not a constructor or a promise that the next requested
     # continuation is executable. Its caller binds the full external capsule.
@@ -361,6 +380,7 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
             return None, gaps, (), False, False
     expected = set(FIELD_POLICY) - {"truant_loaf", "gender", "item_knocked", "effect_draws", "shed_skin_draws", "recharge_counter",
         "perish_counter", "yawn_counter", "partial_trap_counter", "partial_trap_source",
+        "queued_switch_target", "queued_run_switch", "attract_source",
         *TRANSFORM_FIELDS}  # legacy fields remain explicitly unknown
     if set(data) - set(FIELD_POLICY) or expected - set(data):
         add("schema", "UNCLASSIFIED_JAX_FIELD", repr(sorted(set(data) ^ expected)))
@@ -404,8 +424,22 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
             add("metadata", "SUSPENSION_PROVENANCE_REQUIRED", "The original construction certificate retains native-only static fields")
     if any(data["entry_pending"]):
         add("entry_pending", "UNRESOLVED_ENTRY", "Initial entry events must be resolved by the bound caller, never silently by this mapper")
+    if any(x != -1 for x in data.get("queued_switch_target", (-1, -1))) or any(data.get("queued_run_switch", (False, False))):
+        add("queued_switch_target", "SWITCH_QUEUE_UNREPRESENTED", "A suspended Gen 3 Spikes-KO switch/runSwitch queue has no native representation")
+    if "attract_source" in data:
+        for side in range(2):
+            for p in range(6):
+                held = bool(int(data["volatile"][side][p]) & 128); source = data["attract_source"][side][p]
+                # valid: no relation and -1; a relation and its source 0..5; a legacy relation with -1 (the opposing active)
+                if type(source) is not int or not -1 <= source < 6 or (not held and source != -1):
+                    add(f"side[{side}].attract_source", "INVALID_ATTRACT_SOURCE", "Expected -1 or an opposing party index set with ATTRACT")
+                elif held and source >= 0 and (p != data["active"][side] or source != data["active"][1 - side]):
+                    add(f"side[{side}].attract_source", "ATTRACT_SOURCE_UNREPRESENTED",
+                        "The native infatuation's source is the opposing active; a departed source awaiting its Update has no native representation")
     inventory = {_move(metadata, data, side, p, move) for side in range(2) for p in range(6)
                  for move in data["moves"][side][p]}
+    # The engine's own record (the carry is an engine state): whether a knocked-off Pokemon can receive an item again.
+    receives = replay_rules.engine_rules().knocked_off_item == "stripped_on_switch_in"
     use_last = bool(inventory & CONDITIONAL_LAST)
     use_damage = bool(inventory & CONDITIONAL_DAMAGE)
     if boundary == "suspended" and (use_last or use_damage):
@@ -488,6 +522,13 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
             knocked = data.get("item_knocked", ((False,)*6,)*2)[side][p]
             if knocked not in (0, 1):
                 add(path+".item_knocked", "INVALID_KNOCKED_ITEM", "Expected an explicit boolean knocked-off flag")
+            elif knocked and receives:
+                # The engine's record lets a knocked-off Pokemon hold a received item, which its next switch-in strips; the
+                # native engine has no itemKnockedOff, so it keeps the item there.
+                if data["item"][side][p]:
+                    add(path+".item_knocked", "KNOCKED_ITEM_STRIP_UNREPRESENTED", "Native has no itemKnockedOff; the received item of a knocked-off holder survives its next native switch-in, which Showdown strips")
+                elif inventory & ITEM_GIVING_MOVES:
+                    add(path+".item_knocked", "KNOCKED_ITEM_STRIP_UNREPRESENTED", "Native has no itemKnockedOff; an item this knocked-off Pokemon receives in-tree survives its next native switch-in, which Showdown strips")
             elif knocked and data["item"][side][p]:
                 add(path+".item_knocked", "INVALID_KNOCKED_ITEM", "A knocked-off Pokemon holds no item")
             elif knocked and "trick" in inventory:
@@ -558,8 +599,24 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
         volatiles = {name for bit, name in VOLATILES.items() if bits & bit}
         if data["substitute_hp"][side][active] > 0:
             volatiles.add("substitute")
-        if data.get("truant_loaf", ((False,)*6,)*2)[side][active] and mons[active]["ability"] == "truant":
-            volatiles.add("truant")
+        if mons[active]["ability"] == "truant":
+            # Native Truant is one volatile: the holder loafs while it is present and the residual flips it.
+            # truant_state decides which engine leaf is that state. clock_only: the before-move check reads the
+            # clock truant_loaf, and the engine's TRUANT bit carries nothing of its own. clock_and_volatile: it
+            # reads the TRUANT bit, and the residual sets the bit from the flipped clock, so one native volatile
+            # carries the holder only while the two agree.
+            clock = bool(data.get("truant_loaf", ((False,)*6,)*2)[side][active])
+            held = bool(bits & TRUANT_BIT)
+            volatiles.discard("truant")
+            if record.truant_state == "clock_only":
+                loafs = clock
+            else:
+                if clock != held:
+                    add(side_name+".truant", "TRUANT_CLOCK_VOLATILE_SPLIT",
+                        "The Truant clock and its before-move volatile differ; one native volatile cannot carry both")
+                loafs = held
+            if loafs:
+                volatiles.add("truant")
         charge, ticks = data["charge_move"][side][active], data["charge_counter"][side][active]
         if charge or ticks:
             if _vocab(metadata, "moves", charge) != "solarbeam" or ticks != 1:
@@ -652,8 +709,10 @@ def _native_input_from_data(data, metadata, *, module=None,
         return Refused(tuple(gaps), raw)
     inactive = tuple((name, data[name]) for name in ("keys", "turn", "queued_actor", "queued_actions", "queued_stall",
         "residual_draws", "phazing_draws", "secondary_draws", "sleep_talk_draws", "replacement_count"))
-    if "effect_draws" in data:inactive += (("effect_draws", data["effect_draws"]),)
-    if "shed_skin_draws" in data:inactive += (("shed_skin_draws", data["shed_skin_draws"]),)
+    # Optional inactive leaves, in this order. (A loop over leaf names: "queued_run_switch" is also a replay-rule
+    # choice word, and this compares state leaf names, not rule values.)
+    for name in ("effect_draws", "shed_skin_draws", "queued_switch_target", "queued_run_switch"):
+        if name in data:inactive += ((name, data[name]),)
     certificate = Certificate(tuple((k, FIELD_POLICY[k]) for k in sorted(data)),
         tuple((k, NATIVE_PATHS[k]) for k in sorted(data)), raw, static, _metadata_sha(metadata), last, damage, inactive)
     module = import_module("poke_engine") if module is None else module
@@ -752,6 +811,24 @@ def _native_wire(raw):
     return result
 
 
+def _engine_refunds_sleep_at_departure():
+    """The JAX engine's sleep-refund rule (canonical futures are compared against that engine)."""
+    from pokezero.replay_rules import engine_rules
+    return engine_rules().sleep_skipped_time_refund == "refund_at_switch_out"
+
+
+def _fold_bench_rest_refund(mon):
+    """Native credits a Rest sleeper's pending Sleep Talk/Snore refund when it next enters; an engine that refunds
+    at departure (entry.depart) has already credited a benched sleeper and stores no refund. No attempt can happen on
+    the bench, so the two agree before every attempt: the canonical (engine-convention) bench member carries the
+    refund in its timer, capped at 3 as entry.depart caps it. The raw native wire is kept unchanged."""
+    if (_engine_refunds_sleep_at_departure() and mon["status"] == "sleep"
+            and 1 <= mon["rest_turns"] <= 3 and mon["sleep_turns"] == 0
+            and 1 <= mon["rest_sleep_pending_refund"] <= 3):
+        mon["rest_turns"] = min(3, mon["rest_turns"] + mon["rest_sleep_pending_refund"])
+        mon["rest_sleep_pending_refund"] = 0
+
+
 def canonical_native_future(native_state, certificate):
     """Parse complete bound wire state; unknown live native-only fields refuse."""
     return _canonical_native_future(native_state, certificate)
@@ -810,6 +887,7 @@ def _canonical_native_future(native_state, certificate, *, boundary="ordinary"):
                     gaps.append(Gap(name+"."+field, "NATIVE_LIVE_FUTURE_FIELD", repr(value)))
             if boundary == "ordinary" and side["switch_out_move_second_saved_move"] != "none":
                 gaps.append(Gap(name+".switch_out_move_second_saved_move", "LIVE_SUSPENSION_INTERFACE", "Saved action must not be erased"))
+            active_index = int(side["active_index"])
             for p, mon in enumerate(side["pokemon"]):
                 original = dict(certificate.static_native)[f"{name}.pokemon[{p}]"]
                 expected_gender = original[2]
@@ -825,6 +903,8 @@ def _canonical_native_future(native_state, certificate, *, boundary="ordinary"):
                 if mon["status"] == "sleep" and rest > 0:
                     if not 1 <= rest <= 3 or elapsed != 0 or not 0 <= refund <= 3:
                         gaps.append(Gap(f"{name}.pokemon[{p}].rest_turns", "INVALID_NATIVE_REST_SLEEP_STATE", "Rest requires remaining1..3, elapsed0 and refund0..3"))
+                    elif p != active_index:
+                        _fold_bench_rest_refund(mon)
                 else:
                     for field in ("rest_sleep_pending_refund", "rest_turns", "sleep_turns"):
                         if mon[field]:

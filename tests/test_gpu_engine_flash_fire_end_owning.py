@@ -14,7 +14,7 @@ from gpu_engine import engine_lifecycle_callbacks as life,engine_direct_hit_cont
 from gpu_engine import engine_retained_encoder_driver as driver,engine_source_frame_witness as witness
 from gpu_engine import entry,transition,source_provenance,public_wire,v4_encoder,absorption
 from test_gpu_engine_gameplay_stream_comparison import state as literal_state
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_no_damage_owning as fixtures
 import gpu_engine_eager_witness as eager
 
@@ -29,7 +29,7 @@ class FlashFireEndTests(unittest.TestCase):
 const a=d.abilities.get('flashfire'),lines=[],target={toString:()=> 'p1a: Actor',
 removeVolatile(id){if(id!=='flashfire')throw Error(id);a.condition.onEnd.call({add:(...v)=>lines.push(v.map(String).join('|'))},this)}};
 a.onEnd.call({},target);process.stdout.write(JSON.stringify(lines));"""
-        lines=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True))
+        lines=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True))
         self.assertEqual(lines,['-end|p1a: Actor|ability: Flash Fire|[silent]'])
         # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components; entry.py: byte-exact against reviewed SOURCE_PINS in transition_observer_wiring's source-binding subtests.
         tables=self.f.runtime['public'].device;key=int(tables.flash_fire_end)

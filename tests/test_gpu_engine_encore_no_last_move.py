@@ -1,5 +1,5 @@
 """Literal original no-last Encore failure, no engine step/game/RNG/model."""
-import ast,json,subprocess,unittest
+import ast,hashlib,json,subprocess,unittest
 from pathlib import Path
 import jax
 import jax.numpy as j
@@ -7,7 +7,7 @@ import numpy as np
 from gpu_engine import engine_encore_callbacks as cb,engine_execution_completeness as ex,engine_lifecycle_callbacks as life
 from gpu_engine import engine_public_events as public,engine_kernel_frame_risk as risk,engine_full_v4_event_device as full
 from gpu_engine import encore,public_wire,v4_encoder as v4
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_hidden_power_substitute_input as fixture
 BASE='f2f3b9ad725c7f3064f0420e07425ec68e95ec37'
 class EncoreNoLastMoveTests(unittest.TestCase):
@@ -23,7 +23,7 @@ class EncoreNoLastMoveTests(unittest.TestCase):
   return s,t,after,out,c,owners
  def test_original_writer_static_and_current_pending_transaction_guards(self):
   script=r"""const root=process.argv[1],{BattleActions}=require(root+'/dist/sim/battle-actions.js'),d=require(root+'/dist/sim/dex.js').Dex.mod('gen3'),c=d.moves.get('encore').condition,lines=[],attrs=[];const a={lastMove:null,volatiles:{},toString:()=> 'p1a: Actor'},t={lastMove:null,volatiles:{},addVolatile(){return c.onStart.call({},t)},toString:()=> 'p2a: Target'};const battle={dex:d,add:(...x)=>lines.push(x.map(String).join('|')),attrLastMove:x=>attrs.push(x),runEvent:()=>true,singleEvent:()=>true,debug(){}};const result=BattleActions.prototype.runMoveEffects.call({battle,dex:d,combineResults:BattleActions.prototype.combineResults},[undefined],[t],a,d.moves.get('encore'),d.moves.get('encore'),false,false);console.log(JSON.stringify({result,lines,attrs,sha:require('crypto').createHash('sha256').update(''+BattleActions.prototype.runMoveEffects).digest('hex')}));"""
-  got=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True));self.assertEqual(got,dict(result=[False],lines=['-fail|p1a: Actor'],attrs=['[still]'],sha=cb.RUN_MOVE_EFFECTS_SHA256))
+  got=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True));self.assertEqual(got,dict(result=[False],lines=['-fail|p1a: Actor'],attrs=['[still]'],sha=cb.RUN_MOVE_EFFECTS_SHA256))
   s,t,after,out,c,_=self.component();self.assertEqual(c.raw[:,3].tolist(),[cb.FAIL_NO_LAST]*8);self.assertTrue(bool(cb.captured_matches(out,c).all()));self.assertEqual(out.execution.ledger.stage[:,0].tolist(),[2]*8)
   for field in ('hp','max_hp','moves','pp','status','status_counter','keys','last_move','last_action_kind','last_action_index','encore_move','encore_counter'):np.testing.assert_array_equal(getattr(s,field),getattr(after,field))
   for field in ('last_move','hp','max_hp','status','status_counter','moves','pp','last_action_kind','last_action_index'):
@@ -48,8 +48,11 @@ class EncoreNoLastMoveTests(unittest.TestCase):
   observed=risk.branch_on_tape(out,risk.Branch.ENCORE,j.ones(8,bool),active=j.ones(8,bool),captured_encore=c);self.assertEqual(observed.execution.risks.carry.risk.tolist(),[0]*8)
   # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
   # state.py is byte-certified against the reviewed SOURCE_PINS by transition_observer_wiring.
+  sha_pins = {'encore.py': '3d5364dc1536a7a87ada62b9607ec184a61e6f97675df767fdd714f46af71af5'}  # Reviewed target 24c80eef Encore duration change.
   for file in ('encore.py','action_history.py','engine_retained_encoder_driver.py'):
-   self.assertEqual(Path('gpu_engine',file).read_bytes(),subprocess.check_output(['git','show','b8092a85:gpu_engine/'+file]))
+   actual,expected=((hashlib.sha256(Path('gpu_engine',file).read_bytes()).hexdigest(),sha_pins[file]) if file in sha_pins
+    else (Path('gpu_engine',file).read_bytes(),subprocess.check_output(['git','show','b8092a85:gpu_engine/'+file])))
+   self.assertEqual(actual,expected,file)
  def test_fail_refuses_changed_actual_after_encore_fields(self):
   s,t,after,out,c,_=self.component();side=int(c.pending.side[0]);phys=int(c.pending.physical[0])
   for field in ('encore_move','encore_counter'):

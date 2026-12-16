@@ -1,6 +1,7 @@
 """Actual public lifecycle events and source-summary callbacks, both seats."""
 import importlib.util
 import unittest
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
@@ -21,12 +22,12 @@ class PublicLifecycleStreamTests(unittest.TestCase):
         dex_moves=dict(cls.dex.moves)
         for name in ('healbell','aromatherapy'):dex_moves[name]=dex_moves['rest']
         cls.dex=ShowdownDex(dex_moves,cls.dex.species,cls.dex.type_chart)
-        cls.catalog=cls.p.compile_moves(cls.host,cls.dex,cls.vocab)
+        cls.catalog=cls.p.compile_moves(cls.host,cls.dex,cls.vocab, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.abilities=cls.a.compile_abilities(cls.host,cls.vocab,
             ability_names=('Pressure','Trace','Immunity','Natural Cure','Early Bird','Shed Skin'))
         cls.item_catalog=cls.items.compile_items(cls.host,cls.vocab,item_names=('Mystery Orb',))
         cls.species_catalog=public_team.compile_species(cls.host,cls.dex,cls.vocab,cls.abilities,extra_species=('Unown-Z',))
-        cls.sleep_tables=public_sleep.compile_sleep(cls.species_catalog,cls.vocab)
+        cls.sleep_tables=public_sleep.compile_sleep(cls.species_catalog,cls.vocab,simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.tendency_catalog=public_tendency.compile_tendency(cls.species_catalog,cls.catalog,cls.vocab)
         cls.tables=cls.tendency_catalog.device
         cls.refresh_tables=public_belief_refresh.compile_refresh(cls.host,cls.catalog)

@@ -176,8 +176,25 @@ def audit_evidence(payload,plan,entry):
 def _batched(raw):
     import numpy as np
     from .state import BattleState
-    return BattleState(**{name:np.asarray([raw[name]],dtype=np.uint32 if name in ('keys','volatile')
-        else None) for name in BattleState._fields})
+    # A saved root from before PR 2 has no switch-queue suspension fields: neutral defaults (-1, False).
+    # Every other field is still required.
+    # Such a root also predates attract_source and the TRUANT volatile bit (PR 3): its infatuation relation, if any,
+    # is bound once to the then-opposing living active (finite_gameplay_comparison.historical_attract_source), and any
+    # living active native Truant holder's TRUANT volatile bit is bound from its old truant_loaf clock
+    # (finite_gameplay_comparison.historical_truant_volatile), or the root is refused; the step never rebinds either.
+    if 'attract_source' not in raw:
+        from .finite_gameplay_comparison import historical_attract_source, historical_truant_volatile
+        historical = {name: np.asarray([raw[name]]) for name in
+            ('volatile', 'truant_loaf', 'active', 'hp', 'ability', 'base_ability', 'transformed',
+             'pending_residual', 'forced_switch', 'entry_pending', 'baton_pass') if name in raw}
+        source = historical_attract_source(historical)
+        volatile = historical_truant_volatile(historical)
+        raw = {**raw, 'attract_source': source[0].tolist(), 'volatile': volatile[0].tolist()}
+    raw = {**{'queued_switch_target': [-1, -1], 'queued_run_switch': [False, False]}, **raw}
+    return BattleState(**{name: np.asarray([raw[name]], dtype=np.uint32 if name in ('keys', 'volatile')
+        else np.int32 if name in ('queued_switch_target', 'attract_source') else np.bool_ if name == 'queued_run_switch'
+        else None)
+        for name in BattleState._fields})
 
 
 def audit_dispatch(root,context,entry):
@@ -208,12 +225,13 @@ def audit_dispatch(root,context,entry):
     if any(mapping._freeze(raw[name])!=initial[name] for name in source._IMMUTABLE_FIELDS):
         raise ValueError('AUDIT_IMMUTABLE_CONSTRUCTOR_IDENTITY_CHANGED')
     if raw['pending_residual']:return dispatch('conditional'),None
-    current=source.native_input_with_provenance(raw,None,metadata,provenance=original,context=bound,
+    batched=_batched(raw)
+    current=source.native_input_with_provenance(batched,0,metadata,provenance=original,context=bound,
         runtime=runtime,expected_root_id=original.root_id,expected_pool_sha256=entry['pool_sha256'])
     if isinstance(current,mapping.Refused):return dispatch('refused'),None
     domain=ordinary.root_domain(current,tuple(root['actions']))
     if not domain['supported']:
         return dict(dispatch('legacy'),native_domain_refusal=domain['reason']),None
     from .transition import tables_from_metadata
-    plan=ordinary_plan(_batched(raw),tuple(root['actions']),tables_from_metadata(metadata),metadata,current,entry)
+    plan=ordinary_plan(batched,tuple(root['actions']),tables_from_metadata(metadata),metadata,current,entry)
     return dispatch('ordinary_carry'),plan

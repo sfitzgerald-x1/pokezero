@@ -1490,6 +1490,7 @@ SCANNED_CONSUMERS = {
     ('gpu_engine/v5_model.py', 'export'): ('test_loaders_own_schema_checks',),
     ('gpu_engine/v5_model.py', 'forward'): ('test_actor_forward',),
     ('gpu_engine/v5_observation.py', 'compile_adapter'): ('test_device_adapter',),
+    ('gpu_engine/table_gate_fixture.py', 'calc_config_sha256'): ('test_regression_fixture_calculator_digest',),
 }
 # Boundary points the scan cannot see, each with its direct tests. ``guard`` names the guard line inside the function to
 # rewrite. A point without one is a boundary refusal whose check is delegated (to a scanned guard it calls, or to an
@@ -1688,6 +1689,15 @@ _THIS_TEXT = Path(__file__).read_text()
 # commitment in words and must match the record.
 GUARD_APPROVALS = evidence.Approvals((
     evidence.Approval(
+        commitment='89113a5d4c8da5960a99e83eeff71165d16b996478f44fdbd2485b0b8e66a6ee',
+        site='gpu_engine/table_gate_fixture.py:calc_config_sha256',
+        guard='if type(config) is not V5ModelConfig:',
+        test='tests.test_v6_contract.ConsumerRefusalTests.test_regression_fixture_calculator_digest',
+        subtest=None,
+        summary='builtins.AttributeError from `config.metadata` in gpu_engine/table_gate_fixture.py:calc_config_sha256',
+        reason='the guard must refuse the v6 value with its own refusal before the code after it reads config.metadata of the v6 declaration given as the model configuration; with the guard accepting, that read raises AttributeError',
+    ),
+    evidence.Approval(
         commitment='b74c6449602fd065d5f3701beb549aee3495c5a315065b2d4a21d2af8e0f526c',
         site='src/pokezero/v2_trainer.py:row_store',
         guard='if type(model_config) is not V5ModelConfig or type(loss_config) is not V5LossConfig or model_config.arm != loss_config.arm:',
@@ -1769,7 +1779,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the guard must refuse the v6 value with its own refusal before the code after it reads the vocabulary size (building the embedding) of the v6 declaration given as the configuration; with the guard accepting, that read raises AttributeError',
     ),
     evidence.Approval(
-        commitment='ae1c5e680b2203ddc5c26bc5444010efe63d53226a0d9acd66c8f9435c00b24d',
+        commitment='68e7d639851668f844e06162a06fe6b60e6c6737404b6002d08febf05a8eea22',
         site='src/pokezero/v5_run.py:Plan.__post_init__',
         guard='if (type(self.run_id) is not str or not self.run_id or type(self.model) is not V5ModelConfig',
         test='tests.test_v6_contract.ConsumerRefusalTests.test_run_plan',
@@ -1805,7 +1815,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason="the test's sentinel stands immediately after the configuration check (the control reaches it with a plain configuration); with the guard accepting the v6 declaration, execution reaches the sentinel, so the guard did not refuse first",
     ),
     evidence.Approval(
-        commitment='5f819390047d38d9a348faa13e662da80cc7d5ac5a5727c71cbbed592cbb3bf4',
+        commitment='d3a45547eb8da640b7fea86aede8b738c5d480672528685b03c6031a3716d92e',
         site='gpu_engine/v2_collector.py:RefillCollector.__init__',
         guard='if type(model_config) is not V5ModelConfig or type(bindings) is not rollout.Bindings:',
         test='tests.test_v6_contract.JaxConsumerRefusalTests.test_refill_collector',
@@ -1823,7 +1833,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the guard must refuse the v6 value with its own refusal before the code after it reads the address of the v6 observation; with the guard accepting, that read raises AttributeError',
     ),
     evidence.Approval(
-        commitment='f067de3af4915b6a2d70c92fe82eb93d780edc96e8aeb357080881a0bc9db2b6',
+        commitment='b4fd2881c2d46cf688fa029546be6aa004e7ec4a6f8809c82e337fd41874164c',
         site='gpu_engine/v5_device_rollout.py:make_collector',
         guard="if type(model_config)is not V5ModelConfig or type(bindings)is not Bindings:raise ValueError('explicit model/config bindings required')",
         test='tests.test_v6_contract.JaxConsumerRefusalTests.test_device_collector',
@@ -1877,7 +1887,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the loader must refuse an archive whose metadata names the v6 schema at its public-metadata check; with that check accepting, a later exact-metadata comparison refuses instead (ValueError, another message), so the refusal stage the contract fixes was passed',
     ),
     evidence.Approval(
-        commitment='ba3ccee11effda1a13c03dacf8235062a772619ca6bc9e45e105ffd82a734eab',
+        commitment='526b7e699ea0bf0e9cefd54987fa56a43fd0d26828bd800b9c0bbb061bdc8c85',
         site='gpu_engine/v5_live_protocol.py:load_factory',
         guard='',
         test='tests.test_v6_contract.TorchConsumerRefusalTests.test_actor_archive_loader_and_live_actor',
@@ -1904,7 +1914,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the guard must refuse the v6 value with its own refusal before the code after it reads the categorical ids of the v6 observation; with the guard accepting, that read raises AttributeError',
     ),
     evidence.Approval(
-        commitment='e641979130bba2dc3f11f88a7ffe0bae4c0d67ce8f50dbabd13a1fc378ce5dde',
+        commitment='77e2c0885b44ed224962bd0bfb417f638402920cf5a02eb744ff9523810fbcc8',
         site='gpu_engine/v2_engine_evaluation_device.py:make_batch',
         guard='',
         test='tests.test_v6_contract.JaxConsumerRefusalTests.test_evaluation_batch_factory',
@@ -1913,7 +1923,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason="the batch factory's first call must refuse the v6 declaration before the actor runs; with the refusal accepting, execution reaches the actor's input read with the test's empty stub inputs (KeyError), the point the plain control reaches",
     ),
     evidence.Approval(
-        commitment='c2940c22c1327e9d86ea85fc263e9663fb408aff71ddaba0286de6e7275aa689',
+        commitment='852689a8983fd9f4d256d0236e7be9582698f63443b552ff089d4fd7e0550656',
         site='gpu_engine/v2_search_head_to_head.py:make_step',
         guard='',
         test='tests.test_v6_contract.JaxConsumerRefusalTests.test_search_step_factory',
@@ -2104,6 +2114,13 @@ class ConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
                                    require_v5_bindings, columns(**stamp), config())
         self.assertRefuses(AttributeError, NO_DECLARATION_ATTRIBUTE, require_v5_bindings, columns(), catalogue())
 
+    def test_regression_fixture_calculator_digest(self):
+        from gpu_engine import table_gate_fixture as fixture_module
+        self.assertEqual(len(fixture_module.calc_config_sha256(config(**SMALL))), 64)   # control
+        for slot in (catalogue(), v6_observation()):
+            self.assertRefuses(ValueError, 'calc_config_sha256: expected exact V5ModelConfig',
+                               fixture_module.calc_config_sha256, slot)
+
     def test_model_builder(self):
         from pokezero.v5_model import build_v5_model
         if HAS_TORCH:
@@ -2261,11 +2278,30 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
         """make_batch validates nothing when built; its first call refuses."""
         import jax
         import jax.numpy as jnp
-        from gpu_engine import v2_engine_evaluation_device as device
+        from gpu_engine import mechanics_guard, v2_engine_evaluation_device as device
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision, set_source
 
         class State(NamedTuple):
             done: object
             winner: object
+
+        class _Eng(NamedTuple):
+            tag: int
+
+        class _Obs(NamedTuple):
+            belief: int
+
+        from test_engine_mechanics_guard import _real_december_sources
+        dec_meta = {'source_commit_label': ENGINE_MECHANICS_REVISION}
+        set_source.write_declaration(dec_meta, 'sets-24c80eef')
+        mechanics_revision.write_declaration(dec_meta, ENGINE_MECHANICS_REVISION)
+        _, compiled_src = _real_december_sources()
+        dec_cat = SimpleNamespace(source=compiled_src)
+        with (patch.object(device.transition, 'tables_from_metadata', return_value=_Eng(101)),
+              patch.object(device.encoder, 'compile_tables', return_value=_Obs(0))):
+            eng_tables, obs_tables = mechanics_guard.compile_admitted_tables(
+                dec_meta, dec_cat, declared=ENGINE_MECHANICS_REVISION, context='test_v6_contract.make_batch')
 
         seats = jnp.array([0, 1])
         legal = jnp.ones((2, 2, 9), bool)
@@ -2286,7 +2322,7 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
                         (device, '_observe', lambda *_: observation),
                         (device.encoder, 'actor_inputs', actor_inputs)):
                     stack.enter_context(patch.object(mod, name, impl))
-                play = device.make_batch(None, SimpleNamespace(belief=0), model_config, None, max_requests=3)
+                play = device.make_batch(eng_tables, obs_tables, model_config, None, max_requests=3)
                 return play(State(jnp.zeros(2, bool), seats), seats, seats, jnp.ones(2, bool), None, None)
 
         # control: the plain configuration reaches the actor's input checks (the stubbed inputs are empty)
@@ -2298,13 +2334,32 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
         """make_step validates nothing when built; its default forward refuses."""
         import jax
         import jax.numpy as jnp
-        from gpu_engine import v2_search_head_to_head as h2h
+        from gpu_engine import mechanics_guard, v2_search_head_to_head as h2h
         from gpu_engine import transition, engine_device_trackers as trackers, engine_device_observation as encoder
         from gpu_engine import benchmark_device_selfplay as sampling
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         from gpu_engine.v5_device_rollout import RUNNING
+        from pokezero import mechanics_revision, set_source
 
         class State(NamedTuple):
             done: object
+
+        class _Eng(NamedTuple):
+            tag: int
+
+        class _Obs(NamedTuple):
+            belief: int
+
+        from test_engine_mechanics_guard import _real_december_sources
+        dec_meta = {'source_commit_label': ENGINE_MECHANICS_REVISION}
+        set_source.write_declaration(dec_meta, 'sets-24c80eef')
+        mechanics_revision.write_declaration(dec_meta, ENGINE_MECHANICS_REVISION)
+        _, compiled_src = _real_december_sources()
+        dec_cat = SimpleNamespace(source=compiled_src)
+        with (patch.object(transition, 'tables_from_metadata', return_value=_Eng(102)),
+              patch.object(encoder, 'compile_tables', return_value=_Obs(0))):
+            eng_tables, obs_tables = mechanics_guard.compile_admitted_tables(
+                dec_meta, dec_cat, declared=ENGINE_MECHANICS_REVISION, context='test_v6_contract.make_step')
 
         b = 2
         carry = SimpleNamespace(state=State(jnp.zeros(b, bool)), streams=np.arange(1, b + 1), public=None,
@@ -2325,7 +2380,7 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
                         (encoder, 'encode', lambda *_, **__: SimpleNamespace()),
                         (encoder, 'actor_inputs', actor_inputs)):
                     stack.enter_context(patch.object(mod, name, impl))
-                decide, _ = h2h.make_step(None, None, model_config, sampling_seed=1, max_requests=3)
+                decide, _ = h2h.make_step(eng_tables, obs_tables, model_config, sampling_seed=1, max_requests=3)
                 return decide(carry, (None, None), 0)
 
         self.assertRefuses(KeyError, '', run, config(**SMALL))   # control

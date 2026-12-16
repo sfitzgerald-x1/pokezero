@@ -44,6 +44,15 @@ def deep_executor():
     return serial.Executor(jax.jit(legal),jax.jit(observe),base.dispatch,base.sample,jax.jit(advance))
 
 
+
+def december_archive_meta(**fields):
+    """A V2 actor archive's metadata as the December engine serves it: the set source sets-24c80eef and the engine's
+    mechanics revision declared (the engine refuses an undeclared, champion-mechanics archive)."""
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    from pokezero import mechanics_revision, set_source
+    meta = dict(weights_archive_sha256='a' * 64, checkpoint_sha256='c' * 64, **fields)
+    return mechanics_revision.write_declaration(set_source.write_declaration(meta, 'sets-24c80eef'), ENGINE_MECHANICS_REVISION)
+
 class LaneObservation(NamedTuple):
     legal_action_mask:object
     error:object
@@ -317,14 +326,14 @@ class DepthNPricerTests(unittest.TestCase):
         self.assertTrue(ev.check_v2_arguments(parser, args).v2_search_calc13)
         with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
             ev.check_v2_arguments(parser, parser.parse_args(['--v2-search-calc13']))
-        stock = ev.V2ArchiveEvaluator({}, None, dict(weights_archive_sha256='a' * 64, checkpoint_sha256='c' * 64))
+        stock = ev.V2ArchiveEvaluator({}, None, december_archive_meta())
         with self.assertRaisesRegex(ValueError, 'requires a v5 calculator archive'):
             replace(stock, search_calc13=True)
 
     def test_calc13_requires_depth_two_wide_pricers(self):
         from gpu_engine import champion_evaluator as ev, depthn_live_search as live
 
-        meta = dict(weights_archive_sha256='a' * 64, checkpoint_sha256='c' * 64, v5_calc={})
+        meta = december_archive_meta(v5_calc={})
         stock = ev.V2ArchiveEvaluator({}, None, meta)
         selected = replace(stock, search_calc13=True)
         executor = object()
@@ -352,7 +361,7 @@ class DepthNPricerTests(unittest.TestCase):
         ex = deep_executor()
         specs = [((0, 4), 0, 0, 0)]  # second world's child observation is refused
         requests = self.requests(specs, ex)
-        meta = dict(weights_archive_sha256='a' * 64, checkpoint_sha256='c' * 64, v5_calc={})
+        meta = december_archive_meta(v5_calc={})
         stock = ev.V2ArchiveEvaluator(PARAMS[0], object(), meta)
         selected = replace(stock, search_calc13=True)
         delta = 1 / 32

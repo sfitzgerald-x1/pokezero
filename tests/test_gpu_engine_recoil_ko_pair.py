@@ -1,5 +1,8 @@
 """Literal prospective helper transactions only; no engine/world/game execution."""
-from _showdown_root import showdown_root_str
+from _showdown_root import engine_showdown_root_str,showdown_root_str
+import dataclasses
+from unittest.mock import patch
+from _decoded_edit import decoded_edit,setting,when
 import ast
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,14 +19,14 @@ from gpu_engine import v4_encoder as v4,public_wire,engine_request_source as req
 import test_gpu_engine_recoil_owning_event as fixture
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
 
-ROOT=showdown_root_str()
 class RecoilKOPairTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
+  root=engine_showdown_root_str()
   fixture.RecoilOwningEventTests.setUpClass();cls.f=fixture.RecoilOwningEventTests()
   f=cls.f
-  f.metadata['source_commit_label']='f76228a1354b5d0f307ca2d16101294ad3a2308b'
-  f.metadata['compiled_tree']=json.loads(subprocess.check_output(['node','-e','console.log(JSON.stringify(require(process.argv[1]).compiledTree(process.argv[2])))',str(Path(request.__file__).with_name('gender_policy.cjs')),ROOT+'/dist'],text=True))
+  f.metadata['source_commit_label']='24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
+  f.metadata['compiled_tree']=json.loads(subprocess.check_output(['node','-e','console.log(JSON.stringify(require(process.argv[1]).compiledTree(process.argv[2])))',str(Path(request.__file__).with_name('gender_policy.cjs')),root+'/dist'],text=True))
   f.producer=events.compile_catalog(f.metadata,f.table,public_moves=f.catalog.moves,dex=f.catalog.dex,exposure=fixture.fixtures.engine_fixture.EnginePublicEventsTests.exposure)
   projector=base.compile_projector(f.producer,expected_binding=f.producer.binding,expected_engine_binding=np.asarray(f.producer.engine_binding,np.uint32))
   f.adapter=full.compile_adapter(f.metadata,projector,catalog=f.catalog);f.account=ex.compile_accounting(f.adapter)
@@ -31,7 +34,7 @@ class RecoilKOPairTests(unittest.TestCase):
   f.helper=recoil.compile_recoil(engine_catalog=f.producer,metadata=f.metadata)
   f.context=recoil.Context(f.helper.device,direct.RegisteredContext(f.direct.device,f.account.device))
   f.kw=dict(catalog=f.producer,expected_binding=f.producer.binding,expected_engine_binding=np.asarray(f.producer.engine_binding,np.uint32))
-  cls.rules=request.load_source_rules(ROOT,f.metadata)
+  cls.rules=request.load_source_rules(root,f.metadata)
   cls.helper=recoil.compile_recoil(engine_catalog=cls.f.producer,metadata=cls.f.metadata,source_rules=cls.rules)
   cls.context=recoil.Context(cls.helper.device,cls.f.context.direct)
   cls.risk=risks.compile_risks(cls.f.producer,cls.f.account,direct_hit_compiled=cls.f.direct,recoil_compiled=cls.helper)
@@ -72,6 +75,16 @@ class RecoilKOPairTests(unittest.TestCase):
   if faint:out=events.faint(out,1-p.actor,p.target_physical,eligible=p.requested)
   party=p.target_party_before.at[j.arange(len(p.actor)),p.target_physical].set(0)
   return ko.finish_device(out,p,w.new_hp,party,w.actor_physical,w.target_physical,recoil_after=w)
+ def test_source_reader_refuses_inexact_decoded_types(self):
+  # Positive control: the unedited simulator descriptors compile to the same capability.
+  with decoded_edit(recoil,lambda v:v):control=recoil.compile_recoil(engine_catalog=self.f.producer,metadata=self.f.metadata,source_rules=self.rules)
+  for name in self.helper.device._fields:np.testing.assert_array_equal(np.asarray(getattr(control.device,name)),np.asarray(getattr(self.helper.device,name)),name)
+  ko=lambda path,value:when('applyRecoilDamage',setting(path,value));rock=lambda path,value:when('onDamage',setting(path,value))
+  for label,edit in[('recoil numerator True',ko(('recoil',0),True)),('recoil numerator 1.0',ko(('recoil',0),1.0)),('recoil denominator 3.0',ko(('recoil',1),3.0)),
+    ('Rock Head exists 1',rock(('exists',),1)),('Rock Head gen 3.0',rock(('gen',),3.0))]:
+   with self.subTest(label):
+    with decoded_edit(recoil,edit),self.assertRaises(ValueError):recoil.compile_recoil(engine_catalog=self.f.producer,metadata=self.f.metadata,source_rules=self.rules)
+
  def test_literal_pending_final_partition_negative_guards_and_legacy_closed(self):
   t,p,r=self.pending();self.assertTrue(bool(recoil.matches_pending(t,r).all()));self.assertEqual(t.execution.ledger.stage[:,:2].tolist(),[[1,1]]*8)
   outcome=risks.Outcome(p.write.power,p.write.critical,p.write.hit,p.write.immune,p.write.numerator,p.write.denominator,j.zeros(8,bool),p.write.substitute,p.write.protected,p.write.enduring,r.recoil,j.zeros(8,bool))
@@ -129,6 +142,30 @@ class RecoilKOPairTests(unittest.TestCase):
  # engine_execution_completeness and engine_direct_hit_controls: byte-exact against reviewed SOURCE_PINS in
  # transition_observer_wiring's source-binding subtests.
 
+ def test_recoil_reader_refuses_a_non_engine_origin_by_name_before_running_it(self):
+  # The verified origin re-pointed at the April checkout: the reader must refuse with the named revision error
+  # before it runs any code from that checkout (no node process starts).
+  origin=request._rules_origin(self.rules);april=dataclasses.replace(origin,root=showdown_root_str())
+  ran=[]
+  real=subprocess.run
+  def run(*args,**kwargs):
+   # subprocess.run is one shared module attribute: the revision check's own git call passes through.
+   if list(args[0][:1])==['git']:return real(*args,**kwargs)
+   ran.append(args[0]);raise AssertionError('reader ran a process from a non-engine origin')
+  with patch.object(request,'_rules_origin',return_value=april),patch.object(recoil.subprocess,'run',side_effect=run):
+   with self.assertRaises(Exception) as ctx:
+    recoil.compile_recoil(engine_catalog=self.f.producer,metadata=self.f.metadata,source_rules=self.rules)
+  self.assertIs(type(ctx.exception),request.EngineShowdownRevisionError)
+  self.assertIn('f76228a1354b5d0f307ca2d16101294ad3a2308b',str(ctx.exception));self.assertEqual(ran,[])
+  # The same origin with only its recorded revision changed is refused by name too.
+  stale=dataclasses.replace(origin,source_tree_json=json.dumps(dict(json.loads(origin.source_tree_json),revision='f76228a1354b5d0f307ca2d16101294ad3a2308b'),sort_keys=True))
+  with patch.object(request,'_rules_origin',return_value=stale),patch.object(recoil.subprocess,'run',side_effect=run):
+   with self.assertRaises(Exception) as ctx:
+    recoil.compile_recoil(engine_catalog=self.f.producer,metadata=self.f.metadata,source_rules=self.rules)
+  self.assertIs(type(ctx.exception),request.EngineShowdownRevisionError);self.assertEqual(ran,[])
+  # Positive control: the engine origin still compiles.
+  self.assertIsNotNone(recoil.compile_recoil(engine_catalog=self.f.producer,metadata=self.f.metadata,source_rules=self.rules))
+
  def test_worker_forwards_same_rules_to_recoil_and_thunder_wave(self):
   tree=ast.parse(Path('src/pokezero/v5_worker.py').read_text())
   loop=next(n for n in ast.walk(tree)if isinstance(n,ast.For)and isinstance(n.target,ast.Tuple)and [x.id for x in n.target.elts if isinstance(x,ast.Name)]==['name','move','module','function'])
@@ -156,10 +193,10 @@ const battle={gen:3,gameType:'singles',dex,faintQueue:[],ended:false,clampIntRan
 function mon(name,hp,max){return {hp,isActive:true,fainted:false,side:{pokemonLeft:6,totalFainted:0},toString:()=>name,get getHealth(){return this.hp?this.hp+'/'+max:'0 fnt'},damage(x,source,effect){const n=Math.min(x,this.hp);this.hp-=n;if(!this.hp)battle.faintQueue.push({target:this,source,effect});return n},getAbility:()=>({}),getItem:()=>({}),clearVolatile:()=>{}}}
 const actor=mon('p1a: Snorlax',200,300),target=mon('p2a: Donphan',60,100),move=dex.moves.get('doubleedge');
 Battle.prototype.spreadDamage.call(battle,[60],[target],actor,move);
-const amount=dex.data.Scripts.actions.calcRecoilDamage.call({battle},60,move);
+const amount=dex.data.Scripts.actions.applyRecoilDamage.call({battle:{...battle,damage:(n)=>n},dex},60,move,actor);
 Battle.prototype.spreadDamage.call(battle,[amount],[actor],target,'recoil');
-Battle.prototype.faintMessages.call(battle);
+Battle.prototype.resolveFaints.call(battle);
 process.stdout.write(JSON.stringify({lines,actorHP:actor.hp,targetHP:target.hp}));
 """
-  got=json.loads(subprocess.check_output(['node','-e',script,ROOT],text=True))
+  got=json.loads(subprocess.check_output(['node','-e',script,engine_showdown_root_str()],text=True))
   self.assertEqual(got,{'lines':['-damage|p2a: Donphan|0 fnt','-damage|p1a: Snorlax|180/300|[from] Recoil|[of] p2a: Donphan','faint|p2a: Donphan'],'actorHP':180,'targetHP':0})

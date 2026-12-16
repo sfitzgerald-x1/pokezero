@@ -1,0 +1,1283 @@
+{
+ "field": "phazing_switch_in",
+ "inputs": {
+  "args": [],
+  "kwargs": {
+   "case": {
+    "assignment": {
+     "drag_tie": 0,
+     "move_tie": 0
+    },
+    "case_id": "drag_tie=0,move_tie=0"
+   },
+   "genders": [
+    [
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1
+    ],
+    [
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1
+    ]
+   ],
+   "pp_lengths": [
+    4,
+    4
+   ],
+   "probe": {
+    "axes": [
+     {
+      "field": "entry_ties.1",
+      "name": "drag_tie",
+      "values": [
+       0
+      ]
+     },
+     {
+      "field": "draws.0.0",
+      "name": "move_tie",
+      "values": [
+       0
+      ]
+     }
+    ],
+    "expect": {
+     "exact": true
+    },
+    "format": "gen3customgame@@@sleepclausemod",
+    "move": "pin_n14_dragin_equal_speed_cleared_speed_stage",
+    "note": "Cleared Speed stage on forced switch-in: L52 Metagross (20 Spe EV, raw Speed 96) boosts to +2 Speed (192) via Agility, then switches out (clearVolatile resets boosts to 0 and .speed to raw 96 via sim/pokemon.ts:1440). 96-Speed Snorlax uses Roar dragging Metagross back in: 24c80eef ties on raw reset Speed 96 (drag_entry_tie + Update).",
+    "require_fields": [
+     "item_knocked",
+     "destiny_bond",
+     "effect"
+    ],
+    "schema": "pokezero.effect_probe.scenario.v1",
+    "script": [
+     [
+      "move 1",
+      "move 1"
+     ],
+     [
+      "switch 2",
+      "switch 2"
+     ],
+     [
+      "move 2",
+      "move 1"
+     ],
+     [
+      "move 1",
+      "move 4"
+     ]
+    ],
+    "seed": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "tape": {
+     "phazing.0": 0
+    },
+    "teams": [
+     [
+      {
+       "ability": "Sturdy",
+       "item": "",
+       "level": 75,
+       "moves": [
+        "splash",
+        "protect",
+        "rest",
+        "spikes"
+       ],
+       "nature": "Hardy",
+       "species": "Forretress"
+      },
+      {
+       "ability": "Immunity",
+       "evs": {
+        "spe": 0
+       },
+       "item": "",
+       "level": 100,
+       "moves": [
+        "bodyslam",
+        "roar",
+        "curse",
+        "splash"
+       ],
+       "nature": "Serious",
+       "species": "Snorlax"
+      },
+      {
+       "ability": "Illuminate",
+       "item": "Leftovers",
+       "level": 75,
+       "moves": [
+        "splash",
+        "surf",
+        "recover",
+        "protect"
+       ],
+       "species": "Starmie"
+      },
+      {
+       "ability": "Keen Eye",
+       "item": "Leftovers",
+       "level": 75,
+       "moves": [
+        "splash",
+        "protect",
+        "spikes",
+        "drillpeck"
+       ],
+       "species": "Skarmory"
+      },
+      {
+       "ability": "Torrent",
+       "item": "Leftovers",
+       "level": 75,
+       "moves": [
+        "splash",
+        "protect",
+        "surf",
+        "earthquake"
+       ],
+       "species": "Swampert"
+      },
+      {
+       "ability": "Serene Grace",
+       "item": "Leftovers",
+       "level": 75,
+       "moves": [
+        "splash",
+        "softboiled",
+        "protect",
+        "seismictoss"
+       ],
+       "species": "Blissey"
+      }
+     ],
+     [
+      {
+       "ability": "Clear Body",
+       "evs": {
+        "spe": 20
+       },
+       "item": "",
+       "level": 52,
+       "moves": [
+        "agility",
+        "splash",
+        "protect",
+        "earthquake"
+       ],
+       "nature": "Serious",
+       "species": "Metagross"
+      },
+      {
+       "ability": "Sturdy",
+       "item": "",
+       "level": 75,
+       "moves": [
+        "splash",
+        "protect",
+        "rest",
+        "encore"
+       ],
+       "nature": "Hardy",
+       "species": "Shuckle"
+      },
+      {
+       "ability": "Illuminate",
+       "item": "Leftovers",
+       "level": 75,
+       "moves": [
+        "splash",
+        "surf",
+        "recover",
+        "protect"
+       ],
+       "species": "Starmie"
+      },
+      {
+       "ability": "Keen Eye",
+       "item": "Leftovers",
+       "level": 75,
+       "moves": [
+        "splash",
+        "protect",
+        "spikes",
+        "drillpeck"
+       ],
+       "species": "Skarmory"
+      },
+      {
+       "ability": "Torrent",
+       "item": "Leftovers",
+       "level": 75,
+       "moves": [
+        "splash",
+        "protect",
+        "surf",
+        "earthquake"
+       ],
+       "species": "Swampert"
+      },
+      {
+       "ability": "Serene Grace",
+       "item": "Leftovers",
+       "level": 75,
+       "moves": [
+        "splash",
+        "softboiled",
+        "protect",
+        "seismictoss"
+       ],
+       "species": "Blissey"
+      }
+     ]
+    ]
+   },
+   "rows": [
+    [
+     {
+      "ability": 66,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 0,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
+      "level": 75,
+      "moves": [
+       308,
+       232,
+       249,
+       305
+      ],
+      "nature": 9,
+      "pp": [
+       64,
+       16,
+       16,
+       32
+      ],
+      "species": 106,
+      "stats": [
+       236,
+       179,
+       254,
+       134,
+       134,
+       104
+      ],
+      "types": [
+       7,
+       9
+      ]
+     },
+     {
+      "ability": 24,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       0
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 0,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
+      "level": 100,
+      "moves": [
+       28,
+       253,
+       57,
+       308
+      ],
+      "nature": 24,
+      "pp": [
+       24,
+       32,
+       16,
+       64
+      ],
+      "species": 318,
+      "stats": [
+       482,
+       277,
+       187,
+       187,
+       277,
+       96
+      ],
+      "types": [
+       1,
+       0
+      ]
+     },
+     {
+      "ability": 23,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 48,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
+      "level": 75,
+      "moves": [
+       308,
+       323,
+       245,
+       232
+      ],
+      "nature": 24,
+      "pp": [
+       64,
+       24,
+       32,
+       16
+      ],
+      "species": 329,
+      "stats": [
+       214,
+       156,
+       171,
+       194,
+       171,
+       216
+      ],
+      "types": [
+       11,
+       14
+      ]
+     },
+     {
+      "ability": 28,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 48,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
+      "level": 75,
+      "moves": [
+       308,
+       232,
+       305,
+       76
+      ],
+      "nature": 24,
+      "pp": [
+       64,
+       16,
+       32,
+       32
+      ],
+      "species": 306,
+      "stats": [
+       221,
+       164,
+       254,
+       104,
+       149,
+       149
+      ],
+      "types": [
+       9,
+       3
+      ]
+     },
+     {
+      "ability": 72,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 48,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
+      "level": 75,
+      "moves": [
+       308,
+       232,
+       323,
+       78
+      ],
+      "nature": 24,
+      "pp": [
+       64,
+       16,
+       24,
+       16
+      ],
+      "species": 339,
+      "stats": [
+       274,
+       209,
+       179,
+       171,
+       179,
+       134
+      ],
+      "types": [
+       11,
+       5
+      ]
+     },
+     {
+      "ability": 56,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 48,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
+      "level": 75,
+      "moves": [
+       308,
+       299,
+       232,
+       271
+      ],
+      "nature": 24,
+      "pp": [
+       64,
+       16,
+       16,
+       32
+      ],
+      "species": 30,
+      "stats": [
+       506,
+       59,
+       59,
+       156,
+       246,
+       126
+      ],
+      "types": [
+       1,
+       0
+      ]
+     }
+    ],
+    [
+     {
+      "ability": 6,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       20
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 0,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
+      "level": 52,
+      "moves": [
+       6,
+       308,
+       232,
+       78
+      ],
+      "nature": 24,
+      "pp": [
+       48,
+       64,
+       16,
+       16
+      ],
+      "species": 205,
+      "stats": [
+       172,
+       172,
+       167,
+       130,
+       125,
+       96
+      ],
+      "types": [
+       9,
+       14
+      ]
+     },
+     {
+      "ability": 66,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 0,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
+      "level": 75,
+      "moves": [
+       308,
+       232,
+       249,
+       81
+      ],
+      "nature": 9,
+      "pp": [
+       64,
+       16,
+       16,
+       8
+      ],
+      "species": 303,
+      "stats": [
+       154,
+       59,
+       389,
+       59,
+       389,
+       51
+      ],
+      "types": [
+       7,
+       6
+      ]
+     },
+     {
+      "ability": 23,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 48,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
+      "level": 75,
+      "moves": [
+       308,
+       323,
+       245,
+       232
+      ],
+      "nature": 24,
+      "pp": [
+       64,
+       24,
+       32,
+       16
+      ],
+      "species": 329,
+      "stats": [
+       214,
+       156,
+       171,
+       194,
+       171,
+       216
+      ],
+      "types": [
+       11,
+       14
+      ]
+     },
+     {
+      "ability": 28,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 48,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
+      "level": 75,
+      "moves": [
+       308,
+       232,
+       305,
+       76
+      ],
+      "nature": 24,
+      "pp": [
+       64,
+       16,
+       32,
+       32
+      ],
+      "species": 306,
+      "stats": [
+       221,
+       164,
+       254,
+       104,
+       149,
+       149
+      ],
+      "types": [
+       9,
+       3
+      ]
+     },
+     {
+      "ability": 72,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 48,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
+      "level": 75,
+      "moves": [
+       308,
+       232,
+       323,
+       78
+      ],
+      "nature": 24,
+      "pp": [
+       64,
+       16,
+       24,
+       16
+      ],
+      "species": 339,
+      "stats": [
+       274,
+       209,
+       179,
+       171,
+       179,
+       134
+      ],
+      "types": [
+       11,
+       5
+      ]
+     },
+     {
+      "ability": 56,
+      "evs": [
+       85,
+       85,
+       85,
+       85,
+       85,
+       85
+      ],
+      "hidden_power_power": 70,
+      "hidden_power_type": 17,
+      "item": 48,
+      "ivs": [
+       31,
+       31,
+       31,
+       31,
+       31,
+       31
+      ],
+      "level": 75,
+      "moves": [
+       308,
+       299,
+       232,
+       271
+      ],
+      "nature": 24,
+      "pp": [
+       64,
+       16,
+       16,
+       32
+      ],
+      "species": 30,
+      "stats": [
+       506,
+       59,
+       59,
+       156,
+       246,
+       126
+      ],
+      "types": [
+       1,
+       0
+      ]
+     }
+    ]
+   ],
+   "vocabulary_sha256": "0dae8ed8cbd6c1f25bf27b4a152f23fc6ab6db90e1e120f06833d97cbe78dffc"
+  }
+ },
+ "records": {
+  "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7": {
+   "outcome": {
+    "final_active": [
+     1,
+     0
+    ],
+    "final_ended": false,
+    "trajectory_active": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      0
+     ]
+    ],
+    "trajectory_attract": [
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ]
+    ],
+    "trajectory_hp_boosts": [
+     [
+      [
+       236,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       172,
+       [
+        0,
+        0,
+        0,
+        0,
+        2,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       482,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       154,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       482,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       172,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       447,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       96,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ]
+    ],
+    "trajectory_p1_pp": [
+     [
+      63,
+      16,
+      16,
+      32
+     ],
+     [
+      24,
+      32,
+      16,
+      64
+     ],
+     [
+      24,
+      31,
+      16,
+      64
+     ],
+     [
+      23,
+      31,
+      16,
+      64
+     ]
+    ]
+   },
+   "provenance": {
+    "probe_status_at_recording": "EXACT",
+    "revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+    "source_probe": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_cleared_speed_stage.json",
+    "source_probe_sha256": "3e25b92e65ca412231c74c347a203a6dd7f24b8d0201edadde06b43b16a13f5b",
+    "tool": "gpu_engine.effect_probe.run_scenario against the verified simulator checkout (scripts/record_part3_witness_fixtures.py)"
+   }
+  },
+  "f76228a1354b5d0f307ca2d16101294ad3a2308b": {
+   "outcome": {
+    "final_active": [
+     1,
+     0
+    ],
+    "final_ended": false,
+    "trajectory_active": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      0
+     ]
+    ],
+    "trajectory_attract": [
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ],
+     [
+      [
+       false,
+       null
+      ],
+      [
+       false,
+       null
+      ]
+     ]
+    ],
+    "trajectory_hp_boosts": [
+     [
+      [
+       236,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       172,
+       [
+        0,
+        0,
+        0,
+        0,
+        2,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       482,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       154,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       482,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       172,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ],
+     [
+      [
+       447,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ],
+      [
+       96,
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       ""
+      ]
+     ]
+    ],
+    "trajectory_p1_pp": [
+     [
+      63,
+      16,
+      16,
+      32
+     ],
+     [
+      24,
+      32,
+      16,
+      64
+     ],
+     [
+      24,
+      31,
+      16,
+      64
+     ],
+     [
+      23,
+      31,
+      16,
+      64
+     ]
+    ]
+   },
+   "provenance": {
+    "probe_status_at_recording": "EXACT",
+    "revision": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
+    "source_probe": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_cleared_speed_stage.json",
+    "source_probe_sha256": "3e25b92e65ca412231c74c347a203a6dd7f24b8d0201edadde06b43b16a13f5b",
+    "tool": "gpu_engine.effect_probe.run_scenario against the verified simulator checkout (scripts/record_part3_witness_fixtures.py)"
+   }
+  }
+ }
+}

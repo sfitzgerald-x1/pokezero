@@ -1,5 +1,8 @@
 """SAME queue operands + original writers only; no engine step/game/model."""
-from _showdown_root import showdown_root_str
+from _showdown_root import engine_showdown_root_str,showdown_root_str
+import dataclasses
+from unittest.mock import patch
+from _decoded_edit import decoded_edit,setting
 import ast,json,subprocess,unittest
 from pathlib import Path
 import jax
@@ -13,12 +16,11 @@ from gpu_engine.state import empty_state
 import test_gpu_engine_engine_weather_public as fixture
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
 
-ROOT=showdown_root_str()
 class SingletonStatusQueueTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
   fixture.WeatherPublicTests.setUpClass();cls.f=fixture.WeatherPublicTests
-  cls.rules=source.load_source_rules(ROOT,cls.f.metadata)
+  cls.rules=source.load_source_rules(engine_showdown_root_str(),cls.f.metadata)
   cls.helper=status.compile_status_residual(cls.f.metadata,engine_catalog=cls.f.producer,source_rules=cls.rules)
   cls.legacy=status.compile_status_residual(cls.f.metadata,engine_catalog=cls.f.producer)
   cls.profile=profile.compile_profile(cls.f.metadata,catalog=cls.f.catalog,engine_catalog=cls.f.producer,rules=cls.rules)
@@ -53,6 +55,36 @@ class SingletonStatusQueueTests(unittest.TestCase):
   out=status.record_status_residual_device(t,side,physical,j.full(b,341,j.int32),j.full(b,new,j.int32),j.full(b,341,j.int32),j.full(b,4,j.int32),j.zeros(b,j.int32),j.ones(b,j.int32),self.helper.device,eligible=j.ones(b,bool),_defer_own_unknown=good)
   ledger=ex.unhandled(out.execution.ledger,ticket,active=~good,tables=self.account.device);out=ex._put_context(out,ledger,out.execution)
   return ex.capture_status_residual_write(out,ticket,requested=good,positive_write=j.full(b,new>0,bool))
+ def test_source_reader_refuses_inexact_decoded_types(self):
+  # Positive control: the unedited simulator descriptor compiles to the same capability.
+  with decoded_edit(status,lambda v:v):control=status.compile_status_residual(self.f.metadata,engine_catalog=self.f.producer,source_rules=self.rules)
+  for name in self.helper.device._fields:np.testing.assert_array_equal(np.asarray(getattr(control.device,name)),np.asarray(getattr(self.helper.device,name)),name)
+  for label,edit in[('burn order 10.0',setting(('conditions','brn',0),10.0)),('poison priority False',setting(('conditions','psn',1),False)),
+    ('toxic suborder 6.0',setting(('conditions','tox',2),6.0)),('burn priority 0.0',setting(('conditions','brn',1),0.0))]:
+   with self.subTest(label):
+    with decoded_edit(status,edit),self.assertRaisesRegex(ValueError,'original residual queue/source changed'):status.compile_status_residual(self.f.metadata,engine_catalog=self.f.producer,source_rules=self.rules)
+ def test_status_residual_reader_refuses_a_non_engine_origin_by_name_before_running_it(self):
+  # The verified origin re-pointed at the April checkout: the reader must refuse with the named revision error
+  # before it runs any code from that checkout (no node process starts).
+  origin=source._rules_origin(self.rules);april=dataclasses.replace(origin,root=showdown_root_str())
+  ran=[]
+  real=subprocess.run
+  def run(*args,**kwargs):
+   # subprocess.run is one shared module attribute: the revision check's own git call passes through.
+   if list(args[0][:1])==['git']:return real(*args,**kwargs)
+   ran.append(args[0]);raise AssertionError('reader ran a process from a non-engine origin')
+  with patch.object(source,'_rules_origin',return_value=april),patch.object(status.subprocess,'run',side_effect=run):
+   with self.assertRaises(Exception) as ctx:
+    status.compile_status_residual(self.f.metadata,engine_catalog=self.f.producer,source_rules=self.rules)
+  self.assertIs(type(ctx.exception),source.EngineShowdownRevisionError)
+  self.assertIn('f76228a1354b5d0f307ca2d16101294ad3a2308b',str(ctx.exception));self.assertEqual(ran,[])
+  stale=dataclasses.replace(origin,source_tree_json=json.dumps(dict(json.loads(origin.source_tree_json),revision='f76228a1354b5d0f307ca2d16101294ad3a2308b'),sort_keys=True))
+  with patch.object(source,'_rules_origin',return_value=stale),patch.object(status.subprocess,'run',side_effect=run):
+   with self.assertRaises(Exception) as ctx:
+    status.compile_status_residual(self.f.metadata,engine_catalog=self.f.producer,source_rules=self.rules)
+  self.assertIs(type(ctx.exception),source.EngineShowdownRevisionError);self.assertEqual(ran,[])
+  self.assertIsNotNone(status.compile_status_residual(self.f.metadata,engine_catalog=self.f.producer,source_rules=self.rules))
+
  def test_same_queue_singleton_guards_global_lifetime_and_legacy_closed(self):
   t,q,side,physical,ticket=self.queue();self.assertTrue(bool(self.matches(t,q,side,physical).all()));self.assertFalse(bool(self.matches(t,q,side,physical,data=self.legacy.device).any()))
   out=self.emit(t,q,side,physical,ticket);self.assertEqual(out.refusal.tolist(),[1]*8);self.assertEqual(out.execution.ledger.stage[:,0].tolist(),[2]*8)
@@ -81,7 +113,7 @@ class SingletonStatusQueueTests(unittest.TestCase):
   _,good=ex.join_consumed_owners(*closed,tables=self.account.device);self.assertTrue(bool(good.all()))
  def test_original_sort_singleton_no_shuffle_true_tie_and_default_program(self):
   script=r"""const path=require('path'),r=process.argv[1],{Battle}=require(path.join(r,'dist/sim/battle.js')),d=require(path.join(r,'dist/sim/dex.js')).Dex.mod('gen3');const results=[];for(const statuses of [['tox'],['tox','brn']]){let calls=0;let a=statuses.map((n,i)=>{const x=d.conditions.get(n);return {side:i,order:x.onResidualOrder,priority:x.onResidualPriority||0,speed:151,subOrder:x.onResidualSubOrder}});Battle.prototype.speedSort.call({comparePriority:Battle.prototype.comparePriority,prng:{shuffle(){calls++}}},a);results.push(calls)}let damages=[],state={stage:0};d.conditions.get('tox').onResidual.call({effectState:state,clampIntRange:(x,min)=>Math.max(Math.trunc(x),min),damage:n=>damages.push(n)},{baseMaxhp:341});console.log(JSON.stringify({results,damages,stage:state.stage}));"""
-  got=json.loads(subprocess.check_output(['node','-e',script,ROOT],text=True));self.assertEqual(got,dict(results=[0,1],damages=[21],stage=1))
+  got=json.loads(subprocess.check_output(['node','-e',script,engine_showdown_root_str()],text=True));self.assertEqual(got,dict(results=[0,1],damages=[21],stage=1))
   old=ast.parse(subprocess.check_output(['git','show','1376098:gpu_engine/transition.py'],text=True));new=ast.parse(subprocess.check_output(['git','show','2e35ba40:gpu_engine/transition.py'],text=True));baseline=dump_default_program(old);self.assertEqual(baseline,dump_default_program(new));assert_hp_rng_mutations_detected(self,new,baseline)
   # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
   new=ast.parse(Path('gpu_engine/transition.py').read_text())

@@ -98,13 +98,16 @@ class Runtime:
             'original category and every feature mask required')
         env = bridge.LocalShowdownConfig(showdown_root=config.showdown_root, node_binary=config.node_binary,
             observation_spec=spec, category_vocab=vocab, feature_masks=masks, set_belief_source=True)
+        from .live_protocol_actor import require_contract_simulator_revision
+        require_contract_simulator_revision(contract, showdown_root=env.resolved_showdown_root(),
+                                            context='b4_device_canary_runtime')
         from .dex import load_showdown_dex_cached
         from .randbat import load_gen3_randbat_source_cached
         from gpu_engine import public_belief, v4_encoder
         source = load_gen3_randbat_source_cached(config.showdown_root)
         _require(source.metadata.source_hash == contract.belief_set_source_hash, 'same original public source required')
         catalog = v4_encoder.compile_encoder(public_belief.compile_source(source), load_showdown_dex_cached(config.showdown_root),
-            vocab, checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
+            vocab, simulator_revision=contract.showdown_revision,checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
         functions = CompiledEncoderFunctions(catalog)
         def backend(c, *, env_config, **identity):
             _require(c == contract and env_config is env, 'fresh game requires same current B2 runtime')

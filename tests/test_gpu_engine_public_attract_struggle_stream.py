@@ -30,35 +30,63 @@ class ActivationStreamTests(unittest.TestCase):
         cls.f = SwitchContextTests.f
         cls.step = cls.f.jax.jit(lambda s,c:cls.f.e.fold_chunk(s,c,cls.f.catalog))
         cls.encode = cls.f.jax.jit(lambda s,o,p:cls.f.e.encode(s,o,cls.f.catalog,observer_sides=p))
+        cls._catalogs = {}
 
-    def consume(self, lines, owner=0):
+    @classmethod
+    def at(cls, revision):
+        """(catalog, fold, encode) compiled at ``revision``: the fixture's own catalog where it is that revision's,
+        else the same source, dex, vocabulary and masks compiled at ``revision``."""
+        from gpu_engine import v4_encoder
+        if v4_encoder.catalog_rules(cls.f.catalog).revision == revision:
+            return cls.f.catalog, cls.step, cls.encode
+        if revision not in cls._catalogs:
+            catalog = cls.f.e.compile_encoder(cls.f.source, cls.f.catalog.dex, cls.f.vocab, checkpoint_sha256='a'*64,
+                                              feature_masks=cls.f.masks, simulator_revision=revision)
+            cls._catalogs[revision] = (catalog, cls.f.jax.jit(lambda s,c:cls.f.e.fold_chunk(s,c,catalog)),
+                cls.f.jax.jit(lambda s,o,p:cls.f.e.encode(s,o,catalog,observer_sides=p)))
+        return cls._catalogs[revision]
+
+    def consume(self, lines, owner=0, revision=None):
         from gpu_engine import public_wire
         import numpy as np
-        state = self.f.e.initialize(self.f.catalog,stream_ids=self.f.j.array([1],self.f.j.int32),
+        catalog, step, _ = type(self).at(revision) if revision else (self.f.catalog, type(self).step, None)
+        state = self.f.e.initialize(catalog,stream_ids=self.f.j.array([1],self.f.j.int32),
             owner_sides=np.array([owner],np.int32))
         host = public_wire.WireState()
         for line in lines:
-            host,projections = public_wire.project_lines(host,[line],**self.f.e.wire_kwargs(self.f.catalog))
+            host,projections = public_wire.project_lines(host,[line],**self.f.e.wire_kwargs(catalog))
             for chunk in self.f.chunks(projections):
-                state,error = type(self).step(state,chunk)
+                state,error = step(state,chunk)
                 self.assertEqual(error.tolist(),[0],line)
         return state,host
 
-    def source(self, state, lines, owner, sleeping_side=None):
+    def revision(self, label=None):
+        """The full registered simulator revision: the transcript's (by its short label) or the fixture catalog's."""
+        from gpu_engine import v4_encoder
+        from pokezero import replay_rules as rr
+        if label is None:
+            return v4_encoder.catalog_rules(self.f.catalog).revision
+        (full,) = [r for r in rr.DESCRIBED_REVISIONS if r.startswith(label)]
+        return full
+
+    def source(self, state, lines, owner, sleeping_side=None, revision=None):
         import numpy as np
         from pokezero import showdown
+        revision = revision or self.revision()
+        catalog, _, encode = type(self).at(revision)
         packet = self.f.request(owner)
         if sleeping_side == owner:
             packet['side']['pokemon'][1]['condition'] = '120/247 slp'
-        own = self.f.e.parse_own_requests(self.f.catalog,[packet],owner_sides=[owner])
-        out = type(self).encode(state,own,self.f.j.array([owner],self.f.j.int32)).observation
+        own = self.f.e.parse_own_requests(catalog,[packet],owner_sides=[owner])
+        out = encode(state,own,self.f.j.array([owner],self.f.j.int32)).observation
         self.assertEqual(out.admitted.tolist(),[True])
         parser = showdown._ReplayParser('activation-fixture',complete_prefix=True,
-            hp_visibility={f'p{s+1}':'exact' if s==owner else 'percentage' for s in (0,1)})
+            hp_visibility={f'p{s+1}':'exact' if s==owner else 'percentage' for s in (0,1)},
+            simulator_revision=revision)
         for line in [*lines,'|request|'+json.dumps(packet)]:parser._feed_line(line)
         replay = parser.snapshot()
         normalized = showdown.normalize_for_player(replay,player_id=f'p{owner+1}',
-            configured_showdown_slot=f'p{owner+1}',format_id='gen3randombattle',set_source=self.f.public.source)
+            configured_showdown_slot=f'p{owner+1}',format_id='gen3randombattle',set_source=self.f.public.source, simulator_revision=revision)
         masks = replace(showdown.DEFAULT_OBSERVATION_FEATURE_MASKS,exact_state=True,
             opponent_tendency_stats_block=True,feature_pack_last_move=True,transition_token_budget=0)
         expected = showdown.observation_from_player_state(normalized,category_vocab=self.f.vocab,
@@ -75,6 +103,7 @@ class ActivationStreamTests(unittest.TestCase):
             base=[*self.f.public.prefix,'|turn|1',f'|-start|{ident}|Attract',
                 f'|-status|{ident}|slp|[from] move: Rest','|upkeep','|turn|2',f'|cant|{ident}|slp']
             for owner in (0,1):
+              with self.subTest(side=side,owner=owner):
                 before,host=self.consume(base,owner)
                 self.assertTrue(bool(before.context.sleep.pending[0,side,0]))
                 next_host,frame=public_wire.project_line(host,activation,**self.f.e.wire_kwargs(self.f.catalog))
@@ -82,6 +111,7 @@ class ActivationStreamTests(unittest.TestCase):
                 self.assertEqual(facts,[])
                 self.assertFalse(any(e.kind==public_inputs.Kind.MOVE for e in frame.events))
                 for cant in (False,True):
+                  with self.subTest(side=side,owner=owner,cant=cant):
                     lines=base+[activation,activation]+([f'|cant|{ident}|Attract'] if cant else [])
                     state,_=self.consume(lines,owner)
                     self.assertEqual(int(state.context.sleep.skipped[0,side,0]),0)
@@ -95,13 +125,37 @@ class ActivationStreamTests(unittest.TestCase):
                 for bad in (activation.replace(ident,'p1a: Unknown',1),
                         activation.replace(source,source[:2]+': '+source.split(': ',1)[1]),
                         activation+'|extra'):
-                    with self.assertRaises(ValueError):
+                  with self.subTest(side=side,owner=owner,bad=bad), self.assertRaises(ValueError):
                         public_wire.project_line(host,bad,**self.f.e.wire_kwargs(self.f.catalog))
                 self.assertEqual(host.live,next_host.live)
+
+    def test_april_and_december_attract_cleanup_transcripts_after_an_entrant_spikes_ko(self):
+        """The raw actor's public fold on both simulator revisions' transcripts of the same play: Absol is infatuated by
+        Nick; Nick switches to Gardevoir, which faints to Spikes; Nick returns. f76228a1 runs an Update after the
+        switch action and ends the relation there (its silent |-end|); 24c80eef runs none before the replacement
+        request, so Absol is still infatuated when Nick returns (its next |-activate| shows it). The device fold must
+        match the Python reference on each transcript at every boundary: the public relation follows the protocol
+        lines, with no engine state, so the actor-only path is revision-neutral by construction."""
+        start=[*self.f.public.prefix,'|turn|1','|-sidestart|p1: p1|Spikes','|-start|p2a: Absol|Attract','|upkeep','|turn|2',
+            '|switch|p1a: Gardevoir|Gardevoir, L80|100/100']
+        tail=['|-damage|p1a: Gardevoir|0 fnt|[from] Spikes','|faint|p1a: Gardevoir','|',
+            '|switch|p1a: Nick|Snorlax, L80|100/100']
+        april=start+['|-end|p2a: Absol|Attract|[silent]']+tail+['|turn|3','|move|p2a: Absol|Struggle|p1a: Nick']
+        december=start+tail+['|turn|3','|-activate|p2a: Absol|move: Attract|[of] p1a: Nick','|cant|p2a: Absol|Attract']
+        for label,lines in (('f76228a1',april),('24c80eef',december)):
+            for owner in (0,1):
+                with self.subTest(revision=label,owner=owner):
+                    for cut in range(len(self.f.public.prefix)+1,len(lines)+1):
+                      with self.subTest(revision=label,owner=owner,cut=cut):
+                        # the device compiled at the transcript's own revision, against the reference at that revision
+                        revision=self.revision(label)
+                        state,_=self.consume(lines[:cut],owner,revision=revision)
+                        self.source(state,lines[:cut],owner,revision=revision)
 
     def test_struggle_announcement_does_not_synthesize_move_or_pp(self):
         from gpu_engine import public_wire,public_inputs
         for owner in (0,1):
+          with self.subTest(owner=owner):
             base=[*self.f.public.prefix,'|turn|1']
             before,host=self.consume(base,owner)
             _,frame=public_wire.project_line(host,'|-activate|p2a: Absol|move: Struggle',
@@ -113,6 +167,7 @@ class ActivationStreamTests(unittest.TestCase):
             self.source(state,lines,owner)
             import numpy as np
             for field in ('move_ids','uses','last_kind','last_id'):
+              with self.subTest(owner=owner,field=field):
                 np.testing.assert_array_equal(getattr(state.context.moves,field),getattr(before.context.moves,field))
             np.testing.assert_array_equal(state.context.refresh.controller.first_selected,before.context.refresh.controller.first_selected)
             lines+=['|move|p2a: Absol|Struggle|p1a: Nick']

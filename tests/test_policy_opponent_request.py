@@ -25,7 +25,8 @@ def arguments(lines=LINES, slot="p2"):
     return dict(public_lines=lines, hp_visibility={"p1": "exact", "p2": "exact"},
         opponent_slot=slot, battle_id="test", battle_seed=10, format_id="gen3randombattle",
         set_source=FakeSetSource(), spec=V4_REPLAY_OBSERVATION_SPEC,
-        feature_masks=ObservationFeatureMasks(transition_token_budget=0))
+        feature_masks=ObservationFeatureMasks(transition_token_budget=0),
+        simulator_revision=None)
 
 
 def bundle():

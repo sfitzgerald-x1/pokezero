@@ -527,7 +527,8 @@ class ConsumerRefusalTests(unittest.TestCase):
                         (device, '_observe', lambda *_: observation),
                         (device.encoder, 'actor_inputs', actor_inputs)):
                     stack.enter_context(patch.object(mod, name, impl))
-                play = device.make_batch(None, SimpleNamespace(belief=0), model_config, None, max_requests=3)
+                from tests.test_gpu_engine_v2_collector import admitted_tables
+                play = device.make_batch(*admitted_tables(), model_config, None, max_requests=3)
                 self.assertTrue(callable(play))
                 return play(State(jnp.zeros(2, bool), seats), seats, seats, jnp.ones(2, bool), None, None)
 
@@ -570,7 +571,8 @@ class ConsumerRefusalTests(unittest.TestCase):
                         (encoder, 'encode', lambda *_, **__: SimpleNamespace()),
                         (encoder, 'actor_inputs', actor_inputs)):
                     stack.enter_context(patch.object(mod, name, impl))
-                decide, apply = h2h.make_step(None, None, model_config, sampling_seed=1, max_requests=3)
+                from tests.test_gpu_engine_v2_collector import admitted_tables
+                decide, apply = h2h.make_step(*admitted_tables(), model_config, sampling_seed=1, max_requests=3)
                 self.assertTrue(callable(decide) and callable(apply))
                 return decide(carry, (None, None), 0)
 

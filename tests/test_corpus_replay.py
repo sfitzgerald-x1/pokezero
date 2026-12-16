@@ -104,7 +104,7 @@ class CorpusReplayGateTest(unittest.TestCase):
                         player_id=slot,
                         configured_showdown_slot=slot,
                         format_id="gen3randombattle",
-                        belief_engine=engines[slot],
+                        belief_engine=engines[slot], simulator_revision=None,
                     )
                     for masks in (None, k32):
                         kwargs = {"feature_masks": masks} if masks is not None else {}
@@ -213,7 +213,7 @@ class CorpusReplayGateTest(unittest.TestCase):
                     player_id="p1",
                     configured_showdown_slot="p1",
                     format_id="gen3randombattle",
-                    belief_engine=engines["p1"],
+                    belief_engine=engines["p1"], simulator_revision=None,
                 )
                 final_obs = observation_from_player_state(
                     final_state, category_vocab=vocab, spec=V2_1_REPLAY_OBSERVATION_SPEC, dex=dex
@@ -336,7 +336,7 @@ class TurnMergedCorpusReplayGateTest(unittest.TestCase):
                         configured_showdown_slot=slot,
                         format_id="gen3randombattle",
                         belief_engine=engines[slot],
-                        include_turn_merged=True,
+                        include_turn_merged=True, simulator_revision=None,
                     )
                     merged_seen = max(merged_seen, len(state.turn_merged_tokens))
                     second_action_rows += sum(

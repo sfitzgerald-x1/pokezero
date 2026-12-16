@@ -99,6 +99,9 @@ def load_raw_factory(run_directory, *, runtime, snapshot, expected_archive_sha25
     if show['commit'] != original.showdown_revision or head != original.showdown_revision:
         raise ValueError(f"websocket raw actor: the mechanics checkout is at {head} (runtime says {show['commit']}), but "
                          f"the actor is built on mechanics revision {declared_mechanics.describe(expected_mechanics_revision)}")
+    # The checkout's derived revision binds the Python replay too (after the runtime's own commit check above).
+    from .live_protocol_actor import require_contract_simulator_revision
+    require_contract_simulator_revision(original, showdown_root=show['root'], context='websocket_ladder.load_raw_factory')
     v = CategoryVocabulary(tuple(vocabulary['tokens']), vocabulary['oov_buckets'], vocabulary['aliases'])
     if _vocab_sha(v) != original.category_vocab_sha256 or v.size != original.categorical_vocab_size:
         raise ValueError('original categorical row order required')
@@ -112,7 +115,10 @@ def load_raw_factory(run_directory, *, runtime, snapshot, expected_archive_sha25
         labels = json.loads(opened['metadata_json'].tobytes())['model']['label_vocabulary_sha256']
     contract = replace(original, checkpoint_sha256=snapshot.checkpoint_sha256, model_config_sha256=snapshot.model_sha256,
                        set_posterior_law=archive_law(archive))
+    # The fold replays the contract's own Showdown checkout's protocol stream (load_factory refuses a catalog whose rules
+    # are not the contract's revision).
     catalog = v4_encoder.compile_encoder(public_belief.compile_source(source), load_showdown_dex_cached(show['root']), v,
+                                         simulator_revision=contract.showdown_revision,
                                          checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
     factory = load_factory(archive, catalog=catalog, contract=contract, expected_archive_sha256=expected_archive_sha256,
                            expected_checkpoint_sha256=expected_checkpoint_sha256,

@@ -491,7 +491,9 @@ class SubstituteHealthSamplingTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        from pokezero.local_showdown import checkout_simulator_revision
         cls.dex = load_showdown_dex(showdown_root())
+        cls.revision = checkout_simulator_revision(showdown_root())
 
     def _sub_payload(self, *, hits=None):
         payload = _payload(self.dex)
@@ -504,6 +506,7 @@ class SubstituteHealthSamplingTests(unittest.TestCase):
 
     def _build(self, payload, *, rng=None):
         import random
+        from pokezero import replay_rules as rr
 
         return battle_spec_from_payload(
             payload,
@@ -514,6 +517,8 @@ class SubstituteHealthSamplingTests(unittest.TestCase):
             # to `None`, which took the take-the-maximum branch -- so the `randint` path the
             # whole PR is about was never exercised by any consumer test.
             rng=random.Random(0) if rng is None else rng,
+            simulator_revision=self.revision,
+            replay_rules=rr.described_rules(self.revision),
         )
 
     def test_a_bounded_unknown_health_is_sampled_not_refused(self):
@@ -536,6 +541,8 @@ class SubstituteHealthSamplingTests(unittest.TestCase):
         latent trap rather than a live path.
         """
 
+        from pokezero import replay_rules as rr
+
         with self.assertRaises(EngineWorldUnsupported) as caught:
             battle_spec_from_payload(
                 self._sub_payload(hits=1),
@@ -543,6 +550,8 @@ class SubstituteHealthSamplingTests(unittest.TestCase):
                 dex=self.dex,
                 approximate_substitute_health=True,
                 rng=None,
+                simulator_revision=self.revision,
+                replay_rules=rr.described_rules(self.revision),
             )
         self.assertEqual(caught.exception.reason, "substitute_health_unknown")
 

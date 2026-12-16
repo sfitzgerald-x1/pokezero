@@ -112,8 +112,9 @@ def load_v2_factory(spec):
     law = None if archive_law is None else archive_law(request.archive_path)
     contract = replace(original, checkpoint_sha256=request.snapshot.checkpoint_sha256, model_config_sha256=request.snapshot.model_sha256,
                        set_posterior_law=law)
+    from gpu_engine.public_moves import checkout_simulator_revision
     catalog = v4_encoder.compile_encoder(public_belief.compile_source(source), load_showdown_dex_cached(show['root']), v,
-                                         checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
+                                         simulator_revision=checkout_simulator_revision(show['root']),checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
     factory = load_factory(request.archive_path, catalog=catalog, contract=contract,
                            expected_archive_sha256=request.snapshot.archive_sha256,
                            expected_checkpoint_sha256=request.snapshot.checkpoint_sha256,

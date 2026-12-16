@@ -60,7 +60,8 @@ class RecordedPlayerIntegrationTests(unittest.TestCase):
         end = dict(event='end', protocol_start=len(prefix), protocol_end=len(prefix)+1,
                    protocol_delta=['|win|One'])
         pairs = []
-        with tempfile.TemporaryDirectory() as temporary, ExitStack() as stack:
+        from _showdown_root import revision_showdown_root
+        with revision_showdown_root(fixture.catalog.moves.device.rules.revision) as temporary, ExitStack() as stack:
             # Production parser/belief/annotation/encoder code runs on authored
             # source/dex fixtures; no Node, simulator, archive or checkpoint.
             stack.enter_context(patch('subprocess.Popen', side_effect=AssertionError('no process')))

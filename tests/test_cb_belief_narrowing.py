@@ -194,7 +194,7 @@ def _encode(lines, engine):
         player_id="p1",
         configured_showdown_slot="p1",
         format_id="gen3randombattle",
-        belief_engine=engine,
+        belief_engine=engine, simulator_revision=None,
     )
     return observation_from_player_state(
         state, category_vocab=_VOCAB, dex=_DEX, spec=V2_1_REPLAY_OBSERVATION_SPEC

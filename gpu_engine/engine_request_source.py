@@ -26,12 +26,14 @@ from . import engine_private_team as team
 from . import engine_public_events as public
 from . import engine_request_order as order_api
 from . import private_actions
+from . import request_law
 from . import source_provenance as provenance
 from . import transition
+from .mechanics_pin import ENGINE_MECHANICS_REVISION
 from .state import BattleState, ROOTED
 
 SCHEMA = 'pokezero.engine_request_source.v1'
-SHOWDOWN = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
+SHOWDOWN = ENGINE_MECHANICS_REVISION
 UNBOUND, PHASE, ARRIVAL, GENDER, CHANGED, LOCK, DISABLE, NAMESPACE = (1 << n for n in range(8))
 TRAP_ORIGIN = 256
 ADAPTER = 512
@@ -111,12 +113,26 @@ def _compile_rules(metadata, payload):
     return rules
 
 
+class EngineShowdownRevisionError(ValueError):
+    """Showdown checkout or metadata revision does not match ENGINE_MECHANICS_REVISION."""
+
+
 def load_source_rules(showdown_root, metadata, *, node='node'):
     """Read only the pinned static Dex; never construct a team or a Battle."""
     if isinstance(jnp.zeros((),jnp.int32),jax.core.Tracer):
         raise ValueError('verified source rule loader must remain outside outer JIT')
+    root = Path(showdown_root).resolve()
+    _require_engine_head(root)
+    if isinstance(metadata, dict):
+        # Read without the mapping's own methods, and compare only an exact str: a str subclass answers == and !=
+        # however it likes.
+        label = dict.get(metadata, 'source_commit_label')
+        if type(label) is not str or label != ENGINE_MECHANICS_REVISION:
+            raise EngineShowdownRevisionError(
+                f'engine mechanics Showdown revision mismatch: metadata source_commit_label '
+                f'{type(label).__name__} {label!r} != ENGINE_MECHANICS_REVISION {ENGINE_MECHANICS_REVISION}')
     script = Path(__file__).with_name('request_source_rules.cjs')
-    result = subprocess.run([node,str(script),str(Path(showdown_root).resolve())],
+    result = subprocess.run([node,str(script),str(root)],
         input=json.dumps(metadata,allow_nan=False),text=True,capture_output=True,check=True)
     payload = json.loads(result.stdout)
     if payload.get('generator_sha256') != hashlib.sha256(script.read_bytes()).hexdigest():
@@ -162,6 +178,54 @@ def _rules_origin(rules):
             or origin[0].generator_sha256!=hashlib.sha256(Path(__file__).with_name('request_source_rules.cjs').read_bytes()).hexdigest()):
         raise ValueError('original rules from verified pinned-source loader required')
     return origin[0]
+
+
+GIT_HEAD_TIMEOUT_SECONDS = 30
+
+
+def _require_engine_head(root):
+    """Refuse, by name, a Showdown checkout whose HEAD is not ENGINE_MECHANICS_REVISION.
+
+    Fails closed: a HEAD that cannot be read (no .git, git missing, a timeout or a
+    non-zero exit) is refused here, not left to a later stage."""
+    try:
+        head = subprocess.run(['git', '-C', str(root), 'rev-parse', 'HEAD'],
+            text=True, capture_output=True, timeout=GIT_HEAD_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired as exc:
+        raise EngineShowdownRevisionError(
+            f'engine mechanics Showdown revision unverifiable: git rev-parse HEAD timed out after '
+            f'{exc.timeout}s; ENGINE_MECHANICS_REVISION {ENGINE_MECHANICS_REVISION} required') from exc
+    except OSError as exc:
+        raise EngineShowdownRevisionError(
+            f'engine mechanics Showdown revision unverifiable: git could not run ({exc}); '
+            f'ENGINE_MECHANICS_REVISION {ENGINE_MECHANICS_REVISION} required') from exc
+    if head.returncode != 0:
+        raise EngineShowdownRevisionError(
+            f'engine mechanics Showdown revision unverifiable: git rev-parse HEAD exited {head.returncode} '
+            f'(not a git checkout?); ENGINE_MECHANICS_REVISION {ENGINE_MECHANICS_REVISION} required')
+    if head.stdout.strip() != ENGINE_MECHANICS_REVISION:
+        raise EngineShowdownRevisionError(
+            f'engine mechanics Showdown revision mismatch: checkout HEAD {head.stdout.strip()} '
+            f'!= ENGINE_MECHANICS_REVISION {ENGINE_MECHANICS_REVISION}')
+
+
+def require_engine_origin(origin):
+    """For a reader about to run code from a verified origin's checkout: refuse, by name and before
+    running anything, an origin whose recorded source revision or whose checkout HEAD is not
+    ENGINE_MECHANICS_REVISION."""
+    if type(origin) is not VerifiedRulesOrigin:
+        raise ValueError('original rules from verified pinned-source loader required')
+    try:
+        tree = json.loads(origin.source_tree_json)
+    except ValueError:
+        tree = None
+    revision = tree.get('revision') if type(tree) is dict else None
+    if type(revision) is not str or revision != ENGINE_MECHANICS_REVISION:
+        raise EngineShowdownRevisionError(
+            f'engine mechanics Showdown revision mismatch: source rules origin revision {revision!r} '
+            f'!= ENGINE_MECHANICS_REVISION {ENGINE_MECHANICS_REVISION}')
+    _require_engine_head(origin.root)
+    return origin
 
 
 @dataclass(frozen=True, eq=False)
@@ -299,12 +363,14 @@ def _produce(state, ledger, arrival, original, constructor, unsafe_origin, rules
     active_hp = hp[rows,safe_active]
     can_switch = jnp.any((hp>0)&present&(jnp.arange(6)!=active[:,None]),axis=-1)
     all_active_hp = jnp.take_along_axis(state.hp,jnp.clip(state.active,0,5)[...,None],axis=2)[...,0]
-    forced = state.forced_switch | (all_active_hp<=0)
-    replacement = jnp.any(forced,axis=-1)
+    requests = request_law.seat_requests(state,hp=all_active_hp)
+    forced = requests.forced
+    replacement = requests.replacement
     own_forced = forced[rows,own]
+    refused = jnp.zeros(b,jnp.bool_) if requests.refused is None else requests.refused
     phase_ok = (~state.done & ~jnp.any(state.entry_pending,axis=-1)
         & jnp.all(jnp.any(state.hp>0,axis=-1),axis=-1)
-        & (~own_forced | can_switch))
+        & (~own_forced | can_switch) & ~refused)
     mode = jnp.where(own_forced,actions.FORCE_SWITCH,
         jnp.where(replacement,actions.WAIT,actions.ORDINARY)).astype(jnp.int32)
     ordinary = mode==actions.ORDINARY

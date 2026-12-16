@@ -75,6 +75,20 @@ def request_seats(state):
     return request_law.seat_requests(state, done=state.done, xp=j).requested
 
 
+def refused_boundaries(state):
+    """[B] live boundaries the request law refuses: every forced seat is suspended, so no seat is requested."""
+    refused = request_law.seat_requests(state, done=state.done, xp=j).refused
+    return j.zeros(state.done.shape, bool) if refused is None else refused
+
+
+def raise_refused_boundaries(count, where):
+    """The named failure for any refused boundary: the batch is not trained on."""
+    count = int(count)
+    if count:
+        raise request_law.RequestBoundaryError(
+            f'{where}: request_law_refused_boundaries={count}: a live boundary whose only forced seats are suspended')
+
+
 def physical_actions(actions, targets, active):
     """Map the encoder's five request-order switches to engine bench lanes."""
     target = j.take_along_axis(targets, j.clip(actions - 4, 0, 4)[..., None], axis=-1)[..., 0]
@@ -134,6 +148,11 @@ def make_driver(config, engine_tables, observation_tables, *,
                 sampling_seed, max_requests=4096, chunk_steps=16, actor_kind='champion23',
                 donate_carry=False):
     """One compiled worker; engine and tracker writes share the same device step."""
+    from .mechanics_guard import refuse_regression_fixture_world, require_admitted_tables
+    refuse_regression_fixture_world(config, engine_tables, observation_tables,
+        context='benchmark_device_selfplay.make_driver')
+    require_admitted_tables(engine_tables, observation_tables,
+        context='benchmark_device_selfplay.make_driver')
     if type(donate_carry) is not bool:
         raise ValueError('literal carry donation opt-in required')
     from . import engine_device_observation as encoder
@@ -297,6 +316,11 @@ def measure_pair(params, config, engine_tables, observation_tables, warm_initial
                  max_requests=4096, chunk_steps=16, progress=None, actor_kind='champion23',
                  donate_carry=False):
     """Disjoint full warmup cohort followed by the whole declared measured one."""
+    from .mechanics_guard import refuse_regression_fixture_world, require_admitted_tables
+    refuse_regression_fixture_world(config, engine_tables, observation_tables,
+        context='benchmark_device_selfplay.measure_pair')
+    require_admitted_tables(engine_tables, observation_tables,
+        context='benchmark_device_selfplay.measure_pair')
     if type(donate_carry) is not bool:
         raise ValueError('literal carry donation opt-in required')
     warm_roots, roots = np.asarray(warm_roots), np.asarray(roots)

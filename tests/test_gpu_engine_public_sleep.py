@@ -3,8 +3,16 @@ import importlib.util
 import unittest
 
 
+APRIL='f76228a1354b5d0f307ca2d16101294ad3a2308b'
+DECEMBER='24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
+
+
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
 class PublicSleepTests(unittest.TestCase):
+    # The fold and the belief ledger it is compared against replay one world's revision. These tests are the
+    # f76228a1 (refund at re-entry) form; PublicSleepDecemberTests reruns them at 24c80eef (refund at departure).
+    revision=APRIL
+
     @classmethod
     def setUpClass(cls):
         import test_gpu_engine_public_team as fixtures
@@ -12,7 +20,10 @@ class PublicSleepTests(unittest.TestCase):
         from gpu_engine import public_sleep as s
         from pokezero.belief import PublicBattleBeliefEngine
         cls.sleep=s;cls.Engine=PublicBattleBeliefEngine
-        cls.sleep_tables=s.compile_sleep(cls.catalog,cls.vocab)
+        cls.sleep_tables=s.compile_sleep(cls.catalog,cls.vocab,simulator_revision=cls.revision)
+
+    def at(self,state,side=0,slot=0):
+        return int(state.count[0,side,slot]),int(state.skipped[0,side,slot]),bool(state.pending[0,side,slot])
 
     def initial(self,batch=1):
         return self.sleep.initialize(batch,self.sleep_tables,species_binding=self.catalog.device.binding),self.m.initialize(batch,species_binding=self.catalog.device.binding)
@@ -98,7 +109,8 @@ class PublicSleepTests(unittest.TestCase):
                     self.assertFalse(bool(got.numeric_columns[self.reference.v4_numeric_index(self.reference.NUMERIC_WAKE_KNOWN)]))
 
     def prefixes(self,events):
-        state,mons=self.initial();book=({},{});lines=[];engine=self.Engine(format_id='gen3randombattle',set_source=self.source)
+        state,mons=self.initial();book=({},{});lines=[];engine=self.Engine(format_id='gen3randombattle',set_source=self.source,
+            simulator_revision=self.revision)
         for line in ['|switch|p1a: Snorlax|Snorlax, L80|100/100','|switch|p2a: Absol|Absol, L80|100/100',*events]:
             state,mons=self.consume(state,mons,line,book);lines.append(line)
             engine.ingest_event(self.reference._public_event_from_line(line));self.compare(state,mons,engine,lines,book)
@@ -219,6 +231,121 @@ class PublicSleepTests(unittest.TestCase):
         for a,b in zip(self.jax.tree.leaves(state),self.jax.tree.leaves(got)):self.assertTrue(bool(self.j.array_equal(a[0],b[0])))
         with self.assertRaises(ValueError):self.sleep.project(state._replace(age=state.age.astype(self.j.float32)),self.sleep_tables,mons,
             observer_side=0,expected_vocabulary=self.sleep_tables.vocabulary_binding,own_status=self.own(mons,0))
+
+    def test_witness_rest_cant_sleep_talk_switch_out(self):
+        # Directed witness (tests/sleep_refund_witness.py), at this class's revision: expected counters are the
+        # simulator's own statusState (startTime - time, skippedTime), checked against both checkouts by
+        # test_sleep_refund_witness_simulator. prefixes() also compares the belief ledger at every line.
+        import sleep_refund_witness as witness
+        for boundary,lines in (('active',witness.BEFORE_SWITCH),('bench',witness.WITNESS_LINES)):
+            state,_,_,_=self.prefixes(lines[2:])
+            self.assertEqual(self.at(state)[:2],witness.expected_counters(self.revision,boundary))
+
+
+class PublicSleepDecemberTests(PublicSleepTests):
+    """24c80eef: a living sleeper's trailing Sleep Talk/Snore attempts are refunded as it departs
+    (data/mods/gen3/conditions.ts:20-23). Every inherited test reruns against a 24c80eef ledger; the
+    tests below add hand-derived values (Rest time 3, induced 2-5, one unit per attempt, two under
+    Early Bird, one unit back per skipped attempt). count is net ATTEMPTS, not timer units."""
+    revision=DECEMBER
+    SNORLAX=(0,0)
+
+    def test_rest_bench_before_return_and_after_return(self):
+        talk=['|cant|p1a: Snorlax|slp','|move|p1a: Snorlax|Sleep Talk|p2a: Absol',
+            '|move|p1a: Snorlax|Body Slam|p2a: Absol|[from] move: Sleep Talk']
+        before=['|turn|1','|-status|p1a: Snorlax|slp|[from] move: Rest',*talk,'|upkeep','|turn|2',*talk,'|upkeep','|turn|3']
+        state,_,_,_=self.prefixes(before);self.assertEqual(self.at(state),(2,2,False))
+        # Rest: time 3; two Sleep Talk attempts: time 1, skippedTime 2; the switch-out refunds both (time 3).
+        state,_,_,_=self.prefixes(before+['|switch|p1a: Gardevoir|Gardevoir, L80|100/100'])
+        self.assertEqual(self.at(state),(0,0,False))
+        state,_,_,_=self.prefixes(before+['|switch|p1a: Gardevoir|Gardevoir, L80|100/100','|turn|4',
+            '|switch|p1a: Snorlax|Snorlax, L80|100/100 slp','|cant|p1a: Snorlax|slp','|upkeep'])
+        self.assertEqual(self.at(state),(1,0,False))
+
+    def test_induced_sleep_drag_out(self):
+        state,_,_,_=self.prefixes(['|turn|1','|-status|p1a: Snorlax|slp','|cant|p1a: Snorlax|slp','|upkeep','|turn|2',
+            '|cant|p1a: Snorlax|slp','|move|p1a: Snorlax|Snore|p2a: Absol','|upkeep','|turn|3',
+            '|move|p2a: Absol|Roar|p1a: Snorlax','|drag|p1a: Gardevoir|Gardevoir, L80|100/100'])
+        # Two attempts, the second a Snore (skippedTime 1); the drag refunds one: one net attempt.
+        self.assertEqual(self.at(state),(1,0,False))
+
+    def test_plain_attempt_then_drag_in_the_same_turn_refunds_nothing(self):
+        lines=['|turn|1','|-status|p1a: Snorlax|slp|[from] move: Rest','|cant|p1a: Snorlax|slp',
+            '|move|p1a: Snorlax|Snore|p2a: Absol','|upkeep','|turn|2','|cant|p1a: Snorlax|slp',
+            '|move|p2a: Absol|Roar|p1a: Snorlax','|drag|p1a: Gardevoir|Gardevoir, L80|100/100']
+        state,_,_,_=self.prefixes(lines);self.assertEqual(self.at(state),(2,1,True))
+        state,_,_,_=self.prefixes(lines+['|upkeep']);self.assertEqual(self.at(state),(2,0,False))
+
+    def test_early_bird_refunds_one_unit_per_skipped_attempt(self):
+        state,_,_,_=self.prefixes(['|turn|1','|-status|p1a: Snorlax|slp|[from] move: Rest','|cant|p1a: Snorlax|slp',
+            '|move|p1a: Snorlax|Sleep Talk|p2a: Absol','|upkeep','|turn|2','|switch|p1a: Gardevoir|Gardevoir, L80|100/100'])
+        # Early Bird or not, the ledger removes the ONE refunded attempt (the timer gets one unit back).
+        self.assertEqual(self.at(state),(0,0,False))
+
+    def test_bench_column_is_written_from_the_refunded_count(self):
+        talk=['|cant|p2a: Absol|slp','|move|p2a: Absol|Sleep Talk|p1a: Snorlax']
+        state,mons,_,_=self.prefixes(['|turn|1','|-status|p2a: Absol|slp|[from] move: Rest',*talk,'|upkeep','|turn|2',
+            *talk,'|upkeep','|turn|3','|switch|p2a: Gardevoir|Gardevoir, L80|100/100'])
+        got=self.sleep.project(state,self.sleep_tables,mons,observer_side=0,
+            expected_vocabulary=self.sleep_tables.vocabulary_binding,own_status=self.own(mons,0))
+        self.assertEqual(float(got.numeric[0,1,0,self.sleep.COLUMNS[0]]),0.)
+        self.assertEqual(float(got.numeric[0,1,0,self.sleep.COLUMNS[1]]),1.)
+
+
+class SleepRefundRuleTests(unittest.TestCase):
+    @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
+    def test_rule_record_is_exact_and_revision_derived(self):
+        from gpu_engine import public_sleep as s, public_moves, replay_rules_device as rd
+        rule=s.sleep_rules
+        tables=lambda r:s.SleepTables(None,None,None,None,r)
+        self.assertIs(s.refund_at_departure(tables(rule(APRIL))),False)
+        self.assertIs(s.refund_at_departure(tables(rule(DECEMBER))),True)
+        # the sleep tables hold the move ledger's own interned record for the same revision
+        self.assertIs(rule(DECEMBER),public_moves.ledger_rules(DECEMBER))
+        self.assertIsNot(rule(APRIL),rule(DECEMBER))
+        for bad in ('24c80eef',DECEMBER[:8],None):
+            with self.subTest(constructor=bad):
+                with self.assertRaises(ValueError):rule(bad)
+        forged=object.__new__(rd.CompiledRules)
+        for bad in (forged,(DECEMBER,),None,DECEMBER,rule(DECEMBER).rules):
+            with self.subTest(bad=type(bad).__name__):
+                with self.assertRaises(ValueError):s.refund_at_departure(tables(bad))
+                self.assertFalse(s.is_refund_rule(bad))
+        self.assertTrue(s.is_refund_rule(rule(APRIL)))
+
+
+@unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
+class SleepRulesCompositionTests(unittest.TestCase):
+    """The context composes the sleep fold with the move ledger only when both hold one world's rules."""
+
+    @classmethod
+    def setUpClass(cls):
+        import test_gpu_engine_public_team as team
+        import test_gpu_engine_public_moves as moves
+        team.PublicTeamTests.setUpClass.__func__(cls)
+        ledger=type('Ledger',(),{})
+        moves.PublicMovesTests.setUpClass.__func__(ledger)
+        from gpu_engine import public_sleep as s, public_moves as p, public_context as c
+        cls.s,cls.c,cls.ledger=s,c,ledger
+        cls.moves={r:p.compile_moves(ledger.host,ledger.dex,ledger.vocab,simulator_revision=r) for r in (APRIL,DECEMBER)}
+        cls.sleeps={r:s.compile_sleep(cls.catalog,cls.vocab,simulator_revision=r) for r in (APRIL,DECEMBER)}
+
+    def compose(self,moves,sleep):
+        return self.c.compile_context(self.ledger.host,self.abilities,self.moves[moves],sleep_tables=self.sleeps[sleep])
+
+    def test_mixed_revisions_are_refused(self):
+        for moves,sleep in ((APRIL,DECEMBER),(DECEMBER,APRIL)):
+            with self.subTest(moves=moves[:8],sleep=sleep[:8]):
+                with self.assertRaisesRegex(ValueError,'sleep tables and the move ledger bind different replay rules'):
+                    self.compose(moves,sleep)
+
+    def test_one_revision_passes_the_rules_check(self):
+        for revision in (APRIL,DECEMBER):
+            with self.subTest(revision=revision[:8]):
+                self.assertIs(self.sleeps[revision].rules,self.moves[revision].device.rules)
+                try:self.compose(revision,revision)
+                except (ValueError,TypeError,AttributeError) as error:   # a later, unrelated check of this minimal fixture
+                    self.assertNotIn('bind different replay rules',str(error))
 
 
 if __name__=='__main__':unittest.main()

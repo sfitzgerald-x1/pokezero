@@ -8,6 +8,7 @@ import numpy as np
 from gpu_engine import phase_d_protocol_world as protocol
 from gpu_engine.state import ROOTED
 from tests.test_depthn_trap_walls import host_world
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 def switches(world,side):
@@ -111,6 +112,7 @@ class IngrainConstructionTests(unittest.TestCase):
         from pokezero.env import BattleStartOverride
         from pokezero.v5_contract import DecisionAddress
         from pokezero.v5_teacher_public_root import PublicRoot
+        from pokezero import replay_rules as rr
         from pokezero.engine_world import battle_spec_from_payload,EngineWorldUnsupported
         from gpu_engine.device_public_worlds import Root,OWN_MON_FIELDS,OWN_SIDE_FIELDS
         from gpu_engine.v5_hypothetical_state import map_spec
@@ -132,7 +134,8 @@ class IngrainConstructionTests(unittest.TestCase):
                 payload=dict(turn=2,selfPlayer=own,selfRequestKind='move',pendingBatonPassSides=[],wishSetTurns={},
                     selfActiveRequestState=dict(trapped=False),sides={f'p{s+1}':dict(pokemon=[dict(species=name,condition='341/341' if s==owner else '100/100',active=i==active[s]) for i,name in enumerate(party)],volatiles=[]) for s,party in enumerate(names)})
                 baseline=battle_spec_from_payload(payload,start,dex=dex,approximate_sleep_turns=False,
-                    approximate_substitute_health=False,approximate_partial_trap_turns=False,approximate_hidden_duration_volatiles=False)
+                    approximate_substitute_health=False,approximate_partial_trap_turns=False,approximate_hidden_duration_volatiles=False,
+                    simulator_revision=ENGINE_MECHANICS_REVISION,replay_rules=rr.described_rules(ENGINE_MECHANICS_REVISION))
                 mapped=map_spec(baseline.spec,metadata=meta,dex=dex,seed=17,turn=2,active_turns=(1,1),happiness=((255,)*6,)*2,held_volatiles=True)
                 self.assertIsNotNone(mapped.state,mapped.refusals)
                 physical=mapped.state
@@ -147,7 +150,8 @@ class IngrainConstructionTests(unittest.TestCase):
                 original=copy.deepcopy(payload)
                 with self.assertRaises(EngineWorldUnsupported) as unsupported:
                     battle_spec_from_payload(payload,start,dex=dex,approximate_sleep_turns=False,
-                        approximate_substitute_health=False,approximate_partial_trap_turns=False,approximate_hidden_duration_volatiles=False)
+                        approximate_substitute_health=False,approximate_partial_trap_turns=False,approximate_hidden_duration_volatiles=False,
+                        simulator_revision=ENGINE_MECHANICS_REVISION,replay_rules=rr.described_rules(ENGINE_MECHANICS_REVISION))
                 self.assertEqual(unsupported.exception.reason,'volatile_unsupported')
                 carry=protocol.public_worlds.public.initialize(physical)._replace(item_removed=jnp.zeros((1,2,6),bool))
                 address=DecisionAddress(1,0,owner)
@@ -155,9 +159,10 @@ class IngrainConstructionTests(unittest.TestCase):
                     hp_percent=np.full((1,6),100),revealed_moves=np.zeros((1,6,4),np.int32),move_pp_used=np.zeros((1,6,4),np.int32),
                     mon_features=dict(toxic_stage=np.zeros((1,6),np.int32),stall_counter=np.zeros((1,6),np.int32),meanlook_trap=np.zeros((1,6),np.int32)))
                 detached=Root(address,own_fields,view,carry,'same')
-                context=NS(public_materialization_state=NS(self_request=packet,belief_engine=NS(set_source=NS(metadata=source))))
+                context=NS(public_materialization_state=NS(self_request=packet,belief_engine=NS(set_source=NS(metadata=source),simulator_revision=ENGINE_MECHANICS_REVISION)))
                 public=PublicRoot(address,hashlib.sha256(''.join(x+'\n' for x in lines).encode()).hexdigest(),context,payload,())
-                inputs=protocol.ProtocolInputs(detached,lines,NS(source=source,dex=dex),meta,object())
+                # a bound world source with no always-Pressure species: the own-PP carry reads the bound source's species
+                inputs=protocol.ProtocolInputs(detached,lines,NS(source=source,dex=dex),meta,NS(original=NS(universes={})))
                 seen=[]
                 def rebase(*args,state,**kwargs):
                     seen.append(True)

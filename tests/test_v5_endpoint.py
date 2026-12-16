@@ -25,7 +25,10 @@ def artifact(path,value):
 def fixture(root,*,archives=None,checked=True):
     """``archives``: arm name -> archive bytes (default: a non-archive file per arm). ``checked=False`` returns the
     recipe reference without reading it through _protocol."""
-    root=root.resolve();(root/'show').mkdir();(root/'fp').mkdir()
+    root=root.resolve();show=root/'show';show.mkdir();(root/'fp').mkdir()
+    from pokezero.live_protocol_actor import ActorContract
+    git_dir=show/'.git';git_dir.mkdir();(git_dir/'objects').mkdir();(git_dir/'refs').mkdir()
+    (git_dir/'HEAD').write_text(ActorContract.champion().showdown_revision+'\n')
     interpreter=artifact(root/'python',b'UNIT-NOT-EXECUTABLE');node=artifact(root/'node',b'UNIT-NOT-EXECUTABLE')
     vocab=dict(tokens=['unit'+str(i) for i in range(111)],oov_buckets=16,aliases={});category=run._sha(vocab)
     vocab_ref=artifact(root/'vocabulary.json',vocab)
@@ -221,7 +224,9 @@ class EndpointTests(unittest.TestCase):
     def test_fake_original_runner_fixed_first_cells_cores_and_timeout_stops_without_refill(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);ref,protocol,configs=fixture(root);store=endpoint.Store(root/'endpoint',ref,protocol,configs)
-            factories={a:object() for a in endpoint.ARMS};calls=[];active=set();peak=0
+            from types import SimpleNamespace
+            from pokezero.live_protocol_actor import ActorContract
+            factories={a:SimpleNamespace(contract=ActorContract.champion()) for a in endpoint.ARMS};calls=[];active=set();peak=0
             async def run_panel(config,factory,**kwargs):
                 nonlocal peak
                 arm=next(a for a,f in factories.items() if f is factory);offset=kwargs['game_offsets'][0]
@@ -293,7 +298,9 @@ class EndpointTests(unittest.TestCase):
     def test_fake_sigterm_waits_for_all_four_runner_finalizers_and_restores_prior_async_handler(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);ref,protocol,configs=fixture(root);store=endpoint.Store(root/'endpoint',ref,protocol,configs)
-            factories={a:object() for a in endpoint.ARMS};started=[];closed=[];handlers={};prior=Mock();restored=[]
+            from types import SimpleNamespace
+            from pokezero.live_protocol_actor import ActorContract
+            factories={a:SimpleNamespace(contract=ActorContract.champion()) for a in endpoint.ARMS};started=[];closed=[];handlers={};prior=Mock();restored=[]
             async def exercise():
                 loop=asyncio.get_running_loop()
                 async def panel(config,factory,**kwargs):
@@ -381,7 +388,9 @@ class EndpointTests(unittest.TestCase):
     def test_cell_cleanup_failure_propagates_instead_of_claiming_successful_cancellation(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);ref,protocol,configs=fixture(root);store=endpoint.Store(root/'endpoint',ref,protocol,configs)
-            factories={a:object() for a in endpoint.ARMS};handlers={};count=[0]
+            from types import SimpleNamespace
+            from pokezero.live_protocol_actor import ActorContract
+            factories={a:SimpleNamespace(contract=ActorContract.champion()) for a in endpoint.ARMS};handlers={};count=[0]
             async def exercise():
                 loop=asyncio.get_running_loop()
                 async def panel(*args,**kwargs):

@@ -69,14 +69,15 @@ class _ReplaySummarySource:
         return summary
 
 
-def _rebuild_policy_belief(events, *, format_id, set_source, item_belief_narrowing):
+def _rebuild_policy_belief(events, *, format_id, set_source, item_belief_narrowing, simulator_revision):
     if type(set_source) is not Gen3RandbatSource:
         # Arbitrary sources may be stateful, including subclasses. Their
         # canonical call sequence and TypeError compatibility remain intact.
         return PublicBattleBeliefEngine.from_events(events, format_id=format_id,
-            set_source=set_source, item_belief_narrowing=item_belief_narrowing)
+            set_source=set_source, item_belief_narrowing=item_belief_narrowing,
+            simulator_revision=simulator_revision)
     belief = PublicBattleBeliefEngine(format_id=format_id, set_source=set_source,
-        item_belief_narrowing=item_belief_narrowing)
+        item_belief_narrowing=item_belief_narrowing, simulator_revision=simulator_revision)
     belief.set_source = _ReplaySummarySource(set_source)
     try:
         # Same constructor/ingestion sequence as canonical from_events. Only
@@ -216,8 +217,13 @@ def build_policy_opponent_view(
     set_source: PokemonSetSource, spec: ObservationSpec,
     feature_masks: ObservationFeatureMasks,
     sampled_self_move_states: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
+    simulator_revision: str | None,
 ) -> PolicyOpponentView:
     """Rebuild at root OR child from a complete prefix and sampled own request.
+
+    ``simulator_revision`` is the revision of the simulator that wrote ``public_lines``; the
+    belief ledger replays that revision's rules and refuses, rather than guessing, at an event
+    whose replay depends on a revision it was not given.
 
     Each caller must construct the private request from the opponent's sampled
     side only. Appending realized public branch lines and supplying its updated
@@ -258,17 +264,20 @@ def build_policy_opponent_view(
     replay = parse_showdown_replay(
         clean_lines, battle_id=battle_id, complete_prefix=True,
         hp_visibility={"p1": "percentage", "p2": "percentage"},
+        simulator_revision=simulator_revision,
     )
     if replay.winner is not None or any(line.split("|")[1] == "tie" for line in clean_lines if "|" in line):
         raise PolicyOpponentViewError("public policy cannot infer at a terminal root")
     belief = _rebuild_policy_belief(
         replay.public_events, format_id=format_id, set_source=set_source,
         item_belief_narrowing=feature_masks.item_belief_narrowing,
+        simulator_revision=simulator_revision,
     )
     state = normalize_for_player(
         replace(replay, requests={opponent_slot: request}), player_id=opponent_slot,
         configured_showdown_slot=opponent_slot, format_id=format_id, belief_engine=belief,
         include_turn_merged=spec.schema_version in TURN_MERGED_OBSERVATION_SCHEMA_VERSIONS,
+        simulator_revision=simulator_revision,
     )
     materialization = PublicBattleMaterializationState(
         player_id=opponent_slot, format_id=format_id, observation_format_id=format_id,
@@ -394,4 +403,6 @@ def advance_policy_opponent_view(
         format_id=parent.materialization.observation_format_id, set_source=set_source,
         spec=parent.spec, feature_masks=parent.feature_masks,
         sampled_self_move_states=sampled_self_move_states,
+        # The child replays the same simulator's wire as its parent.
+        simulator_revision=parent.materialization.belief_engine.simulator_revision,
     )

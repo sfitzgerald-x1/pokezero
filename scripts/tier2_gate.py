@@ -219,7 +219,7 @@ def main() -> int:
                 env, seed=game_seed, rng=rng, max_steps=args.max_steps, move_bias=args.move_bias
             )
             games_completed += 1
-            replay = parse_showdown_replay(lines)
+            replay = parse_showdown_replay(lines, simulator_revision=env._simulator_revision)
             turns_played.append(replay.turn_number)
             first_requests = _first_requests(lines)
             if "p1" not in first_requests or "p2" not in first_requests:
@@ -273,6 +273,7 @@ def main() -> int:
                     set_source=source,
                     whitelist=whitelist,
                     config=config,
+                    simulator_revision=env._simulator_revision,
                 )
                 strike_count += len(inference.strikes)
                 eligible_strike_count += sum(1 for strike in inference.strikes if strike.cb_eligible)
@@ -316,6 +317,7 @@ def main() -> int:
                     set_source=truth_source,
                     whitelist=whitelist,
                     config=calibration_config,
+                    simulator_revision=env._simulator_revision,
                 )
                 # Calibration covers EXACTLY the population production ships as
                 # residual_valid: plain and crit strikes (crit-conditioned rolls);

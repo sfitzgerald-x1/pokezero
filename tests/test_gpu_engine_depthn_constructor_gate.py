@@ -25,7 +25,8 @@ import numpy as np
 from pokezero import v5_gumbel as original
 from gpu_engine import d3_depthn_gate as gate, depthn_oracle, device_public_teacher_batch as batch, device_public_world_state as mapping
 from tests import test_gpu_engine_champion_evaluator as C, test_gpu_engine_depthn_oracle as N
-from _showdown_root import requires_showdown, showdown_root
+from _showdown_root import engine_showdown_root
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 TURNS = (2,) * 50 + (5,) * 50 + (12,) * 50 + (25,) * 50   # band-major, 50 per turn band, as the roster
 FLAGS = ('--constructor-roster', 'roster.json', 'a' * 64, '--showdown-root', 'showdown', '--node-binary', 'node', '--constructor-metadata', 'metadata.json',
@@ -595,7 +596,6 @@ class TableIdentityTests(unittest.TestCase):
         self.assertTrue(cw.tables_differences(nested(chart=jnp.ones((2, 2), jnp.bfloat16)), nested(chart=np.zeros((2, 2), np.dtype('V2'))))[0].startswith('tables.chart: array'))
 
 
-@requires_showdown('the tables bridge compiles the real Gen 3 engine tables')
 @unittest.skipUnless(shutil.which('node'), 'node is needed to read the generator\'s static metadata')
 class TablesBridgeTests(unittest.TestCase):
     """TABLES_BRIDGE through the real code paths (transition.tables_from_metadata, engine_device_observation.compile_tables) on the generator's
@@ -605,21 +605,25 @@ class TablesBridgeTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        from pokezero import set_source
         from pokezero.dex import load_showdown_dex_cached
-        from pokezero.randbat import load_gen3_randbat_source_cached
-        from pokezero.randbat_vocab import gen3_category_vocabulary
-        from pokezero.recorded_mirror_roots import CHAMPION_CONTRACT
+        from pokezero.live_protocol_actor import ActorContract
         from gpu_engine import public_belief, v4_encoder
-        root = showdown_root()
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        root = engine_showdown_root()
         script = (r"""const fs=require('fs'),vm=require('vm'),s=fs.readFileSync(process.argv[1],'utf8'),start=s.indexOf('async function generate('),"""
             r"""body=s.slice(s.indexOf('{',start)+1,s.indexOf('  async function emit(',start)).split('\n').filter(x=>!x.includes("const {Teams}")&&"""
             r"""!x.includes('const rngPackage')).join('\n');const code=s.slice(0,start)+'\nfunction metadata(root){'+body+"return {format:'gen3randombattle',"""
             r"""compiled_tree:compiledTree(path.join(root,'dist')),vocabulary,moves,type_chart:chart,stats_order:STATS};}\nJSON.stringify(metadata(ROOT))";"""
             r"""process.stdout.write(vm.runInNewContext(code,{require,ROOT:process.argv[2]}));""")
         cls.metadata = json.loads(subprocess.check_output(['node', '-e', script, str(gate.REPO_ROOT / 'gpu_engine/generate_teams.cjs'), str(root)], text=True))
-        vocabulary = gen3_category_vocabulary(root, include_feature_pack_v4=True)
-        cls.catalog = v4_encoder.compile_encoder(public_belief.compile_source(load_gen3_randbat_source_cached(root)), load_showdown_dex_cached(root), vocabulary,
-            checkpoint_sha256='a' * 64, feature_masks=CHAMPION_CONTRACT['feature_masks'])
+        cls.metadata['source_commit_label'] = ENGINE_MECHANICS_REVISION
+        cls.contract = ActorContract.for_set_source('sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION)
+        cls.loaded = set_source.load('sets-24c80eef', set_source_root=root, mechanics_root=root, k1_tables=False)
+        cls.dex = load_showdown_dex_cached(root)
+        cls.catalog = v4_encoder.compile_encoder(public_belief.compile_source(cls.loaded.world.source), cls.dex,
+            cls.loaded.category_vocabulary, checkpoint_sha256='a' * 64, feature_masks=cls.contract.encoder_masks(),
+            simulator_revision=ENGINE_MECHANICS_REVISION)
 
     def documents(self):
         """(bank, constructor) metadata: the generator's static metadata with the four statistics keys at different values on each side."""
@@ -647,14 +651,11 @@ class TablesBridgeTests(unittest.TestCase):
 
     def test_a_catalog_that_changes_only_the_observation_tables_fails_naming_them(self):
         """The same metadata with a catalog whose stats_block mask is flipped: the engine tables are equal, the observation tables are not."""
-        from pokezero.dex import load_showdown_dex_cached
-        from pokezero.randbat import load_gen3_randbat_source_cached
-        from pokezero.randbat_vocab import gen3_category_vocabulary
-        from pokezero.recorded_mirror_roots import CHAMPION_CONTRACT
         from gpu_engine import constructor_worlds as cw, public_belief, v4_encoder
-        root = showdown_root();masks = dict(CHAMPION_CONTRACT['feature_masks'], stats_block=not CHAMPION_CONTRACT['feature_masks']['stats_block'])
-        flipped = v4_encoder.compile_encoder(public_belief.compile_source(load_gen3_randbat_source_cached(root)), load_showdown_dex_cached(root),
-            gen3_category_vocabulary(root, include_feature_pack_v4=True), checkpoint_sha256='a' * 64, feature_masks=masks)
+        masks = dict(self.contract.encoder_masks(), stats_block=not self.contract.encoder_masks()['stats_block'])
+        flipped = v4_encoder.compile_encoder(public_belief.compile_source(self.loaded.world.source), self.dex,
+            self.loaded.category_vocabulary, checkpoint_sha256='a' * 64, feature_masks=masks,
+            simulator_revision=ENGINE_MECHANICS_REVISION)
         bank, live = self.documents();mine, theirs = cw.engine_tables(live, self.catalog), cw.engine_tables(live, flipped)
         self.assertEqual(cw.tables_differences(dict(engine=mine[0]), dict(engine=theirs[0])), [])   # the engine tables do not read the catalog
         with self.assertRaisesRegex(ValueError, r"compiled tables differ \(TABLES_BRIDGE\): tables\['observation'\]\."):
@@ -778,12 +779,17 @@ class WiringTests(unittest.TestCase):
     def test_the_live_executor_is_the_live_servers(self):
         """constructor_worlds.live_executor: device_public_teacher.make_executor on the given (or compiled) tables with the device teacher and
         batched joint steps, as scripts/depthn_live_server.build has always built it."""
-        from gpu_engine import constructor_worlds as cw, device_public_teacher as teacher
-        made = []
-        with patch.object(teacher, 'make_executor', lambda *a, **k: made.append((a, k)) or 'executor'), patch.object(cw, 'engine_tables', lambda m, c: (('E', m), ('O', c))):
-            self.assertEqual((cw.live_executor('meta', 'cat', tables=('e', 'o')), cw.live_executor('meta', 'cat')), ('executor', 'executor'))
+        from gpu_engine import constructor_worlds as cw, device_public_teacher as teacher, mechanics_guard as guard
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        meta = dict(source_commit_label=ENGINE_MECHANICS_REVISION)
+        made, admitted = [], []
+        with patch.object(teacher, 'make_executor', lambda *a, **k: made.append((a, k)) or 'executor'), \
+                patch.object(cw, 'engine_tables', lambda m, c: (('E', m), ('O', c))), \
+                patch.object(guard, 'require_admitted_tables', lambda e, o, **k: admitted.append((e, o))):
+            self.assertEqual((cw.live_executor(meta, 'cat', tables=('e', 'o')), cw.live_executor(meta, 'cat')), ('executor', 'executor'))
         flags = dict(enable_device_teacher=True, batch_joint=True)
-        self.assertEqual(made, [(('e', 'o'), flags), ((('E', 'meta'), ('O', 'cat')), flags)])
+        self.assertEqual(admitted, [('e', 'o')])
+        self.assertEqual(made, [(('e', 'o'), flags), ((('E', meta), ('O', 'cat')), flags)])
 
     def test_fail_closed(self):
         with self.assertRaisesRegex(SystemExit, 'build refused selected roots'):self.run_roots(refuse_build=True)

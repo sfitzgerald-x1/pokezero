@@ -202,7 +202,8 @@ def new_recorded_environment(config: Any, *, seed: int) -> Any:
     env = LocalShowdownEnv(config)
     env._battle_id = f"local-gen3randombattle-{seed}"
     env._parser = _ReplayParser(env._battle_id, complete_prefix=True,
-                                hp_visibility={"p1": "exact", "p2": "exact"})
+                                hp_visibility={"p1": "exact", "p2": "exact"},
+                                simulator_revision=env._simulator_revision)
     if env._process is not None or env._lines:
         raise ValueError("fresh offline environment required")
     return env

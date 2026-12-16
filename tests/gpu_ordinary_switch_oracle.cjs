@@ -40,4 +40,4 @@ for(const seat of [0,1]){
  terminal_switch.push({seat,ended:b.ended,winner:b.winner,request:b.requestState,
   incoming_hp:b.sides[seat].active[0].hp,remaining:b.sides[seat].pokemonLeft});b.destroy();
 }
-process.stdout.write(JSON.stringify({pinned_source:'f76228a1354b5d0f307ca2d16101294ad3a2308b',metadata,flash_fire,terminal_switch}));
+process.stdout.write(JSON.stringify({pinned_source:'24c80eefdadc02bbcac1d3a3e69c9f89dad244f7',metadata,flash_fire,terminal_switch}));

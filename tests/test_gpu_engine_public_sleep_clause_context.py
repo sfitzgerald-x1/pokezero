@@ -46,7 +46,7 @@ class SleepClauseContextTests(unittest.TestCase):
                 self.assertEqual(actual.pending_numeric_columns.tolist(),[]);self.assertFalse(bool(actual.full_encoder_admitted[0]))
                 replay=source.parse_showdown_replay([*prefix,'|request|'+json.dumps(raw)],battle_id='clause-integration-fixture')
                 normalized=source.normalize_for_player(replay,player_id=f'p{owner+1}',configured_showdown_slot=f'p{owner+1}',
-                    format_id='gen3randombattle',set_source=self.source)
+                    format_id='gen3randombattle',set_source=self.source, simulator_revision=None)
                 reference=source.observation_from_player_state(normalized,category_vocab=self.f.vocab,spec=source.V4_REPLAY_OBSERVATION_SPEC,
                     dex=self.catalog.dex,feature_masks=replace(source.DEFAULT_OBSERVATION_FEATURE_MASKS,exact_state=True,transition_token_budget=0))
                 np.testing.assert_array_equal(np.asarray(actual.observation.numeric_features[0,0])[list(self.c.COLUMNS)],

@@ -3,7 +3,7 @@ import ast
 from copy import deepcopy
 from collections import namedtuple
 from pathlib import Path
-import subprocess,unittest
+import hashlib,subprocess,unittest
 from types import SimpleNamespace as NS
 from unittest.mock import patch
 import jax.numpy as j
@@ -12,6 +12,25 @@ from gpu_engine import engine_outcome_diagnostics as d,engine_no_damage_callback
 from gpu_engine import engine_direct_hit_controls as direct,engine_execution_completeness as ex,engine_public_events as public
 import test_gpu_engine_outcome_diagnostics as old_fixture
 BASE='11f946c7e2592388064c6f1908ff7f9a849c2b6b'
+
+# The reviewed request-law delta of gpu_engine/benchmark_capture_gap_census.py from b8092a85: (current, original) text.
+CENSUS_REQUEST_LAW_DELTA=(
+ ("from dataclasses import dataclass\nfrom types import SimpleNamespace\n","from dataclasses import dataclass\n"),
+ ("""    def requested(self):
+        from .request_law import seat_requests
+        state=self.engine;rows=np.arange(len(state.done))[:,None];sides=np.arange(2)[None,:]
+        hp=np.asarray(state.hp)[rows,sides,np.asarray(state.active)]
+        host=SimpleNamespace(forced_switch=np.asarray(state.forced_switch),
+            **({} if getattr(state,'queued_switch_target',None) is None else dict(queued_switch_target=np.asarray(state.queued_switch_target))))
+        return seat_requests(host,hp=hp,xp=np).requested
+""","""    def requested(self):
+        state=self.engine;rows=np.arange(len(state.done))[:,None];sides=np.arange(2)[None,:]
+        hp=np.asarray(state.hp)[rows,sides,np.asarray(state.active)]
+        forced=np.asarray(state.forced_switch)|(hp<=0)
+        return ~forced.any(axis=1)[:,None]|forced
+"""),
+)
+
 
 class NoDamageDiagnosticTests(unittest.TestCase):
  def fixture(self):
@@ -54,7 +73,7 @@ class NoDamageDiagnosticTests(unittest.TestCase):
   r=d.refused_rows(a.execution.diagnostics,np.array([True]+[False]*7))['rows'][0]['no_damage_finish']['records'][0]
   self.assertEqual((r['finish_scheduled'],r['header_code'],r['finish_matches']),(1,9,0))
  def test_exact_predicates_source_scope_and_one_host_copy_per_used_array(self):
-  old=ast.parse(subprocess.check_output(['git','show',BASE+':gpu_engine/engine_no_damage_callbacks.py'],text=True));new=ast.parse(subprocess.check_output(['git','show','25af44e9:gpu_engine/engine_no_damage_callbacks.py'],text=True));current_source=ast.parse(Path(nd.__file__).read_text());integrated=ast.parse(subprocess.check_output(['git','show','b8092a85:gpu_engine/engine_no_damage_callbacks.py'],text=True));self.assertEqual(ast.dump(current_source),ast.dump(integrated));functions=lambda t:{n.name:n for n in t.body if isinstance(n,ast.FunctionDef)};a,b=functions(old),functions(new)
+  old=ast.parse(subprocess.check_output(['git','show',BASE+':gpu_engine/engine_no_damage_callbacks.py'],text=True));new=ast.parse(subprocess.check_output(['git','show','25af44e9:gpu_engine/engine_no_damage_callbacks.py'],text=True));self.assertEqual(hashlib.sha256(Path(nd.__file__).read_bytes()).hexdigest(),'503f0bb7a36ad5da8f05332971927f789ccf117c1bd53461138ac43a00822895','engine_no_damage_callbacks.py');functions=lambda t:{n.name:n for n in t.body if isinstance(n,ast.FunctionDef)};a,b=functions(old),functions(new)
   for name in a:
    if name!='finish':self.assertEqual(ast.dump(a[name]),ast.dump(b[name]),name)
   current=deepcopy(b['finish']);current.body=[n for n in current.body if not(isinstance(n,ast.ImportFrom)and any(x.asname=='diagnostics'for x in n.names))and not(isinstance(n,ast.Assign)and any(isinstance(x,ast.Name)and x.id=='scheduled_result'for x in n.targets))and not(isinstance(n,ast.Assign)and isinstance(n.value,ast.Call)and isinstance(n.value.func,ast.Attribute)and n.value.func.attr=='record_no_damage_on_tape')]
@@ -63,8 +82,13 @@ class NoDamageDiagnosticTests(unittest.TestCase):
   self.assertEqual(ast.dump(OriginalScheduled().visit(current)),ast.dump(a['finish']))
   # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
   # the driver, execution_completeness, kernel_frame_risk, lifecycle_event_device and full_v4_event_device: byte-exact against reviewed SOURCE_PINS in transition_observer_wiring's source-binding subtests.
-  for file in ('benchmark_capture_gap_census.py',):
-   self.assertEqual(Path('gpu_engine',file).read_bytes(),subprocess.check_output(['git','show','b8092a85:gpu_engine/'+file]),file)
+  # benchmark_capture_gap_census.py: byte-exact at b8092a85 except the reviewed request-law delta (its requested seats
+  # read gpu_engine.request_law), which is undone here edit for edit before the byte comparison.
+  for file,delta in (('benchmark_capture_gap_census.py',CENSUS_REQUEST_LAW_DELTA),):
+   text=Path('gpu_engine',file).read_text()
+   for current,original in delta:
+    self.assertEqual(text.count(current),1,current);text=text.replace(current,original)
+   self.assertEqual(text.encode(),subprocess.check_output(['git','show','b8092a85:gpu_engine/'+file]),file)
   t,p,w,kw=self.fixture();capture=d.record_no_damage_on_tape(t,p,w,**kw).execution.diagnostics
   class HostOnly:
    def __init__(self,value):self.value=np.asarray(value);self.shape=self.value.shape;self.dtype=self.value.dtype;self.copies=0

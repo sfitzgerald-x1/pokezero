@@ -14,7 +14,7 @@ import time
 from typing import Callable
 
 from .live_protocol_actor import (ActorContract, JaxBackend, LiveProtocolActor,
-    OwnedProvider, PythonBackend, UNQUALIFIED, _actionable, _packet, _require, _terminal)
+    OwnedProvider, PythonBackend, UNQUALIFIED, _actionable, _packet, _require, _terminal, require_servable_backend)
 
 
 ENCODERS = ('legacy-mixed', 'python-owning', 'jax-owning')
@@ -92,6 +92,12 @@ class OwningActorFactory:
             and callable(self.backend_factory) and callable(self.policy_factory)
             and type(self.allow_maybe_trapped_switches) is bool,
             'explicit owning encoder and bound factories required')
+        if self.encoder_kind == 'python-owning':
+            # Selected to serve: refused by name under a declared set-posterior law (showdown.PythonLawNotThreaded).
+            from .showdown import require_serving_law_threaded
+            ActorContract.require_set_source_fields(self.contract)
+            require_serving_law_threaded(object.__getattribute__(self.contract, 'set_posterior_law'),
+                                        context='OwningActorFactory python-owning')
 
     def actor(self, runtime):
         _require(type(runtime) is tuple and len(runtime)==3, 'bound model/result/env runtime required')
@@ -99,6 +105,12 @@ class OwningActorFactory:
         expected=PythonBackend if self.encoder_kind=='python-owning' else JaxBackend
         def backend(contract,**identity):
             value=self.backend_factory(contract,env_config=env_config,**identity)
+            try:
+                require_servable_backend(contract, value, context='OwningActorFactory backend')
+            except BaseException:
+                if isinstance(value,OwnedProvider):
+                    value.close()
+                raise
             if not isinstance(value,expected):
                 if isinstance(value,OwnedProvider):
                     value.close()

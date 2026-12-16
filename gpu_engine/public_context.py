@@ -80,6 +80,9 @@ class ContextState(NamedTuple):
 
 
 def compile_context(source, abilities, moves, *, items=None, item_belief_narrowing=False, field_catalog=None, active_catalog=None, damage_tables=None, type_catalog=None, sleep_tables=None, toxic_tables=None, tendency_tables=None, refresh_tables=None, lifecycle_tables=None, clause_tables=None, switch_tables=None, nonproc_tables=None,mudshot_tables=None,mudshot_move_id=0):
+    if sleep_tables is not None and sleep_api._rules(sleep_tables.rules) is not move.require_ledger_rules(moves.device.rules):
+        # One world: the sleep fold and the move ledger replay the same registered revision's rules.
+        raise ValueError('sleep tables and the move ledger bind different replay rules')
     if lifecycle_tables is not None:
         if (lifecycle_tables.absorb_heal.shape!=(len(abilities.names),)
                 or lifecycle_tables.absorb_heal.dtype!=jnp.bool_):
@@ -244,7 +247,8 @@ def initialize(beliefs, tables, *, species_binding=None, toxic_complete_prefix=F
     batch = beliefs.species.shape[0]
     return ContextState(ability.initialize(batch, tables.abilities,species_binding=species_binding), move.initialize(batch, tables.moves),
         beliefs.hard, beliefs.has_evidence,
-        item.initialize(batch,tables.items,species_binding=species_binding) if tables.items is not None else None,
+        item.initialize(batch,tables.items,species_binding=species_binding,
+            track_knocked=item.knocked_item_lost_on_switch_in(tables.moves.rules)) if tables.items is not None else None,
         jnp.broadcast_to(tables.binding,(batch,8)) if tables.binding is not None else None,
         field_api.initialize(batch,tables.field) if tables.field is not None else None,
         active_api.initialize(batch,tables.active,species_binding=species_binding) if tables.active is not None else None,
@@ -764,6 +768,11 @@ def consume(context, base, mons, source_tables, tables, row, valid, *,
     accepted = jnp.where(arrival, aa & ma, jnp.where(faint, fa, jnp.where(is_move, update.admitted,
         jnp.where(is_ability, rev.admitted, jnp.where(is_trace, ta, jnp.where(is_transform, tr, True))))))
     items=context.items
+    if items is not None and item.knocked_item_lost_on_switch_in(tables.moves.rules):
+        # The replayed world's rule (its revision is the PP ledger rule's): a knocked-off arrival, by switch, drag,
+        # replacement or Baton Pass, loses the item it received since. The wire prints only a -hint here. A world whose
+        # rule keeps it (f76228a1, where the state cannot arise) traces no strip at all.
+        items=item.strip_knocked_on_arrival(items,mons,tables.items,side=side,slot=slot,encounter=data[:,0],valid=valid&arrival)
     if items is not None:
         raw=k==raw_kind
         items,ra=item.begin_event(items,mons,tables.items,item_event=(data[:,0]&3)==1,trick=(data[:,0]&3)==2,

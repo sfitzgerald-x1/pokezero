@@ -8,7 +8,7 @@ import subprocess
 import unittest
 
 NODE = os.environ.get("NODE") or shutil.which("node")
-SHOWDOWN = os.environ.get("POKEZERO_SHOWDOWN_ROOT")
+from _showdown_root import engine_showdown_root_str
 
 
 @unittest.skipUnless(importlib.util.find_spec("jax"),"requires isolated spike JAX")
@@ -174,7 +174,7 @@ class AbsorptionTests(unittest.TestCase):
         for left,right in zip(compiled,eager): self.assertTrue(bool(j.array_equal(left,right)))
         for left,right in zip(compiled,fn(j.arange(3))): self.assertTrue(bool(j.array_equal(left[:3],right)))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,"requires pinned Showdown and Node")
+    @unittest.skipUnless(NODE,"requires pinned Showdown and Node")
     def test_pinned_gen3_absorption_handlers(self):
         rows = []
         expected = []
@@ -189,7 +189,7 @@ class AbsorptionTests(unittest.TestCase):
                 "type":self.types[typ].capitalize(),"status":["","par","brn","psn","tox","slp","frz"][status],
                 "sub":sub,"types":[self.types[t].capitalize() for t in types],"hp":50,"max_hp":101})
         result = subprocess.run([NODE,str(Path(__file__).with_name("gpu_absorption_oracle.cjs")),
-            str(Path(SHOWDOWN).resolve())],input=json.dumps(rows),text=True,capture_output=True)
+            engine_showdown_root_str()],input=json.dumps(rows),text=True,capture_output=True)
         self.assertEqual(result.returncode,0,result.stderr)
         doc = json.loads(result.stdout)
         self.assertEqual(doc["results"],expected)

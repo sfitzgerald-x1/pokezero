@@ -265,7 +265,7 @@ class ShowdownReplayNormalizationTest(unittest.TestCase):
             battle_id="battle-gen3randombattle-1",
         )
 
-        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot")
+        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot", simulator_revision=None)
 
         self.assertNotIn("|t:|", "\n".join(state.recent_public_events))
         self.assertFalse(any(event.event_type == "t:" for event in replay.public_events))
@@ -289,7 +289,7 @@ class ShowdownReplayNormalizationTest(unittest.TestCase):
             replay,
             player_id="agent",
             player_name="PokeZeroBot",
-            configured_showdown_slot="p1",
+            configured_showdown_slot="p1", simulator_revision=None,
         )
 
         self.assertEqual(state.perspective.showdown_slot, "p2")
@@ -308,8 +308,8 @@ class ShowdownReplayNormalizationTest(unittest.TestCase):
     def test_two_players_receive_mirrored_self_and_opponent_views(self) -> None:
         replay = parse_showdown_replay(fixture_lines("p2_seat_replay.txt"), battle_id="battle-gen3randombattle-1")
 
-        p1_state = normalize_for_player(replay, player_id="human", player_name="HumanFriend")
-        p2_state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot")
+        p1_state = normalize_for_player(replay, player_id="human", player_name="HumanFriend", simulator_revision=None)
+        p2_state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot", simulator_revision=None)
 
         self.assertEqual(p1_state.self_active.species, "Xatu")
         self.assertEqual(p1_state.opponent_active.species, "Charizard")
@@ -321,7 +321,7 @@ class ShowdownReplayNormalizationTest(unittest.TestCase):
     def test_hidden_opponent_request_state_is_not_exposed_in_opponent_team(self) -> None:
         replay = parse_showdown_replay(fixture_lines("p2_seat_replay.txt"), battle_id="battle-gen3randombattle-1")
 
-        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot")
+        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot", simulator_revision=None)
 
         opponent_species = {pokemon.species for pokemon in state.opponent_team}
         self.assertEqual(opponent_species, {"Arcanine", "Xatu"})
@@ -330,7 +330,7 @@ class ShowdownReplayNormalizationTest(unittest.TestCase):
     def test_previously_revealed_opponent_pokemon_remain_in_public_memory(self) -> None:
         replay = parse_showdown_replay(fixture_lines("p2_seat_replay.txt"), battle_id="battle-gen3randombattle-1")
 
-        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot")
+        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot", simulator_revision=None)
 
         self.assertEqual([pokemon.species for pokemon in state.opponent_team], ["Arcanine", "Xatu"])
         self.assertFalse(state.opponent_team[0].active)
@@ -341,7 +341,7 @@ class ShowdownReplayNormalizationTest(unittest.TestCase):
 
     def test_observation_shell_carries_detected_perspective_and_legal_mask(self) -> None:
         replay = parse_showdown_replay(fixture_lines("p2_seat_replay.txt"), battle_id="battle-gen3randombattle-1")
-        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot")
+        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot", simulator_revision=None)
 
         observation = observation_from_player_state(
             state, category_vocab=_TEST_VOCAB, spec=V2_1_REPLAY_OBSERVATION_SPEC
@@ -413,7 +413,7 @@ class ShowdownReplayNormalizationTest(unittest.TestCase):
         ]
         replay = parse_showdown_replay(lines, battle_id="battle-gen3randombattle-1")
 
-        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot")
+        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot", simulator_revision=None)
 
         xatu = state.opponent_team[1]
         self.assertEqual(xatu.species, "Xatu")
@@ -431,7 +431,7 @@ class ShowdownReplayNormalizationTest(unittest.TestCase):
         from pokezero.showdown import CATEGORY_BELIEF_MOVE_OFFSET
 
         replay = parse_showdown_replay(fixture_lines("p2_seat_replay.txt"), battle_id="battle-gen3randombattle-1")
-        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot")
+        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot", simulator_revision=None)
         xatu = state.belief_view.opponent_pokemon[1]
         self.assertEqual(xatu.revealed_moves, ("Psychic",))
         self.assertEqual(xatu.possible_moves, ())  # no set source wired in this path
@@ -474,7 +474,7 @@ class ShowdownReplayNormalizationTest(unittest.TestCase):
 
         def snorlax_token(lines):
             replay = parse_showdown_replay(lines, battle_id="battle-gen3randombattle-1")
-            state = normalize_for_player(replay, player_id="agent", configured_showdown_slot="p1")
+            state = normalize_for_player(replay, player_id="agent", configured_showdown_slot="p1", simulator_revision=None)
             obs = observation_from_player_state(
                 state, category_vocab=vocab, spec=V2_1_REPLAY_OBSERVATION_SPEC
             )
@@ -591,7 +591,7 @@ class ShowdownReplayNormalizationTest(unittest.TestCase):
                 "|turn|1",
             ]
             replay = parse_showdown_replay(lines, battle_id="battle-gen3randombattle-1")
-            state = normalize_for_player(replay, player_id="agent", configured_showdown_slot="p1")
+            state = normalize_for_player(replay, player_id="agent", configured_showdown_slot="p1", simulator_revision=None)
             obs = observation_from_player_state(
                 state, category_vocab=vocab, spec=V2_1_REPLAY_OBSERVATION_SPEC
             )
@@ -730,7 +730,7 @@ class ShowdownReplayNormalizationTest(unittest.TestCase):
             "|request|" + request,
         ]
         replay = parse_showdown_replay(lines, battle_id="battle-gen3randombattle-1")
-        state = normalize_for_player(replay, player_id="agent", configured_showdown_slot="p2")
+        state = normalize_for_player(replay, player_id="agent", configured_showdown_slot="p2", simulator_revision=None)
         obs = observation_from_player_state(
             state, category_vocab=vocab, spec=V2_1_REPLAY_OBSERVATION_SPEC, dex=dex
         )
@@ -814,7 +814,7 @@ class ShowdownReplayNormalizationTest(unittest.TestCase):
             "|turn|2",
         ]
         replay = parse_showdown_replay(lines, battle_id="battle-gen3randombattle-1")
-        state = normalize_for_player(replay, player_id="agent", configured_showdown_slot="p1")
+        state = normalize_for_player(replay, player_id="agent", configured_showdown_slot="p1", simulator_revision=None)
         obs = observation_from_player_state(
             state, category_vocab=vocab, dex=dex, spec=V2_1_REPLAY_OBSERVATION_SPEC
         )
@@ -866,7 +866,7 @@ class ShowdownReplayNormalizationTest(unittest.TestCase):
 
         def opponent_tokens(lines):
             replay = parse_showdown_replay(lines, battle_id="battle-gen3randombattle-1")
-            state = normalize_for_player(replay, player_id="agent", configured_showdown_slot="p1")
+            state = normalize_for_player(replay, player_id="agent", configured_showdown_slot="p1", simulator_revision=None)
             obs = observation_from_player_state(
                 state, category_vocab=vocab, dex=dex, spec=V2_1_REPLAY_OBSERVATION_SPEC
             )
@@ -939,7 +939,7 @@ class ShowdownReplayNormalizationTest(unittest.TestCase):
 
         def self_tokens(lines):
             replay = parse_showdown_replay(lines, battle_id="battle-gen3randombattle-1")
-            state = normalize_for_player(replay, player_id="agent", configured_showdown_slot="p1")
+            state = normalize_for_player(replay, player_id="agent", configured_showdown_slot="p1", simulator_revision=None)
             obs = observation_from_player_state(
                 state, category_vocab=vocab, dex=dex, spec=V2_1_REPLAY_OBSERVATION_SPEC
             )
@@ -1031,7 +1031,7 @@ class ShowdownReplayNormalizationTest(unittest.TestCase):
 
         def self_active(lines):
             replay = parse_showdown_replay(lines, battle_id="battle-gen3randombattle-1")
-            state = normalize_for_player(replay, player_id="agent", configured_showdown_slot="p1")
+            state = normalize_for_player(replay, player_id="agent", configured_showdown_slot="p1", simulator_revision=None)
             obs = observation_from_player_state(
                 state, category_vocab=vocab, dex=dex, spec=V2_1_REPLAY_OBSERVATION_SPEC
             )
@@ -1103,7 +1103,7 @@ class ShowdownReplayNormalizationTest(unittest.TestCase):
         ]
         replay = parse_showdown_replay(lines, battle_id="battle-gen3randombattle-1")
 
-        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot")
+        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot", simulator_revision=None)
         observation = observation_from_player_state(
             state, category_vocab=_TEST_VOCAB, spec=V2_1_REPLAY_OBSERVATION_SPEC
         )
@@ -1128,7 +1128,7 @@ class ShowdownReplayNormalizationTest(unittest.TestCase):
         ]
         replay = parse_showdown_replay(lines, battle_id="battle-gen3randombattle-1")
 
-        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot")
+        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot", simulator_revision=None)
         observation = observation_from_player_state(
             state, category_vocab=_TEST_VOCAB, spec=V2_1_REPLAY_OBSERVATION_SPEC
         )
@@ -1142,7 +1142,7 @@ class ShowdownReplayNormalizationTest(unittest.TestCase):
 
     def test_observation_encodes_player_relative_content(self) -> None:
         replay = parse_showdown_replay(fixture_lines("p2_seat_replay.txt"), battle_id="battle-gen3randombattle-1")
-        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot")
+        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot", simulator_revision=None)
 
         observation = observation_from_player_state(
             state, category_vocab=_TEST_VOCAB, spec=V2_1_REPLAY_OBSERVATION_SPEC
@@ -1208,7 +1208,7 @@ class ShowdownReplayNormalizationTest(unittest.TestCase):
             player_id="agent",
             player_name="PokeZeroBot",
             format_id="gen3randombattle",
-            set_source=FakeSetSource(),
+            set_source=FakeSetSource(), simulator_revision=None,
         )
 
         observation = observation_from_player_state(
@@ -1240,7 +1240,7 @@ class ShowdownReplayNormalizationTest(unittest.TestCase):
             player_id="agent",
             player_name="PokeZeroBot",
             format_id="gen3randombattle",
-            set_source=ReorderedFakeSetSource(),
+            set_source=ReorderedFakeSetSource(), simulator_revision=None,
         )
         reordered = observation_from_player_state(
             reordered_state, category_vocab=_TEST_VOCAB, spec=V2_1_REPLAY_OBSERVATION_SPEC
@@ -1252,7 +1252,7 @@ class ShowdownReplayNormalizationTest(unittest.TestCase):
 
     def test_policy_action_translates_back_to_showdown_choice_for_detected_side(self) -> None:
         replay = parse_showdown_replay(fixture_lines("p2_seat_replay.txt"), battle_id="battle-gen3randombattle-1")
-        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot")
+        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot", simulator_revision=None)
 
         self.assertEqual(showdown_choice_for_action(state, 1), "move 2")
         self.assertEqual(showdown_choice_for_action(state, 4), "switch 2")
@@ -1265,7 +1265,7 @@ class ShowdownReplayNormalizationTest(unittest.TestCase):
     def test_recent_events_are_normalized_to_self_and_opponent_roles(self) -> None:
         replay = parse_showdown_replay(fixture_lines("p2_seat_replay.txt"), battle_id="battle-gen3randombattle-1")
 
-        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot")
+        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot", simulator_revision=None)
 
         joined_events = "\n".join(state.recent_public_events)
         self.assertIn("|player|p1|HumanFriend|", joined_events)
@@ -1282,7 +1282,7 @@ class ShowdownReplayNormalizationTest(unittest.TestCase):
     def test_recent_events_are_structured_before_rendering(self) -> None:
         replay = parse_showdown_replay(fixture_lines("p2_seat_replay.txt"), battle_id="battle-gen3randombattle-1")
 
-        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot")
+        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot", simulator_revision=None)
         move_event = next(event for event in state.recent_events if event.event_type == "move")
         damage_event = next(event for event in state.recent_events if event.event_type == "-damage")
 
@@ -1307,7 +1307,7 @@ class Phase2DynamicStateTest(unittest.TestCase):
             *fixture_lines("p2_seat_replay.txt")[5:],
         ]
         replay = parse_showdown_replay(lines, battle_id="battle-gen3randombattle-1")
-        return normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot")
+        return normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot", simulator_revision=None)
 
     def test_level_and_base_stats_on_active_self_mon(self) -> None:
         state = self._replay_with([])
@@ -1760,7 +1760,7 @@ class Phase2DynamicStateTest(unittest.TestCase):
         from pokezero.showdown import NUMERIC_ACTIVE
 
         replay = parse_showdown_replay(self._tox_pivot_lines("p2a"))
-        state = normalize_for_player(replay, player_id="agent", configured_showdown_slot="p1")
+        state = normalize_for_player(replay, player_id="agent", configured_showdown_slot="p1", simulator_revision=None)
         observation = observation_from_player_state(
             state, category_vocab=_TEST_VOCAB, spec=V2_1_REPLAY_OBSERVATION_SPEC
         )
@@ -2127,11 +2127,11 @@ class Phase2DynamicStateTest(unittest.TestCase):
             with self.subTest(player=player):
                 state = normalize_for_player(
                     replay, player_id=player, configured_showdown_slot=player,
-                    include_turn_merged=True,
+                    include_turn_merged=True, simulator_revision=None,
                 )
                 legacy_state = normalize_for_player(
                     without_proof, player_id=player, configured_showdown_slot=player,
-                    include_turn_merged=True,
+                    include_turn_merged=True, simulator_revision=None,
                 )
                 self.assertEqual(state, legacy_state)
                 for spec in (
@@ -2556,7 +2556,7 @@ class Phase2DynamicStateTest(unittest.TestCase):
             *extra_lines,
         ]
         replay = parse_showdown_replay(lines, battle_id="battle-gen3randombattle-1")
-        return normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot")
+        return normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot", simulator_revision=None)
 
     def test_destiny_bond_volatile_via_singlemove_expires_on_next_action(self) -> None:
         # Audit bug C3: Destiny Bond arms via |-singlemove| (which the parser ignored)
@@ -2699,7 +2699,7 @@ class PlayerActualStatsTest(unittest.TestCase):
             "|request|" + json.dumps(request),
         ]
         replay = parse_showdown_replay(lines, battle_id="b")
-        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot")
+        state = normalize_for_player(replay, player_id="agent", player_name="PokeZeroBot", simulator_revision=None)
         observation = observation_from_player_state(
             state, category_vocab=_TEST_VOCAB, spec=V2_1_REPLAY_OBSERVATION_SPEC
         )
@@ -2857,7 +2857,7 @@ class StaticDataTrainingFixTest(unittest.TestCase):
             "|request|" + request,
         ]
         replay = parse_showdown_replay(lines, battle_id="battle-gen3randombattle-1")
-        state = normalize_for_player(replay, player_id="agent", configured_showdown_slot="p1")
+        state = normalize_for_player(replay, player_id="agent", configured_showdown_slot="p1", simulator_revision=None)
         obs = observation_from_player_state(
             state, category_vocab=vocab, spec=V2_1_REPLAY_OBSERVATION_SPEC, dex=dex
         )

@@ -19,6 +19,7 @@ import os
 import sys
 from pathlib import Path
 
+from pokezero.belief import REGISTERED_SIMULATOR_REVISIONS
 from pokezero.collection import RolloutRecord, write_rollout_record
 from pokezero.dex import load_showdown_dex_cached
 from pokezero.env import TerminalState
@@ -34,7 +35,7 @@ from pokezero.teacher_capture import action_index_from_choice_string, parse_capt
 from pokezero.trajectory import BattleTrajectory, TrajectoryStep
 
 
-def _encode_capture(path, username, *, vocab, dex, spec, stats, set_source=None):
+def _encode_capture(path, username, *, vocab, dex, spec, stats, simulator_revision, set_source=None):
     records = []
     for game in parse_capture_transcript(path):
         if not game.decisions:
@@ -47,13 +48,15 @@ def _encode_capture(path, username, *, vocab, dex, spec, stats, set_source=None)
         for counter, decision in enumerate(game.decisions):
             stats["total"] += 1
             try:
-                replay = parse_showdown_replay(decision.protocol_lines, battle_id=decision.room)
+                replay = parse_showdown_replay(decision.protocol_lines, battle_id=decision.room,
+                                               simulator_revision=simulator_revision)
                 state = normalize_for_player(
                     replay,
                     player_id="bot",
                     player_name=username,
                     format_id="gen3randombattle",
                     set_source=set_source,
+                    simulator_revision=simulator_revision,
                 )
             except ValueError:
                 stats["parse_err"] += 1
@@ -134,6 +137,12 @@ def main() -> int:
     parser.add_argument("--showdown-root", required=True)
     parser.add_argument("--capture", action="append", required=True, metavar="PATH=USERNAME")
     parser.add_argument("--out", required=True)
+    parser.add_argument(
+        "--simulator-revision",
+        choices=REGISTERED_SIMULATOR_REVISIONS,
+        required=True,
+        help="Revision of the simulator that wrote the capture; the belief ledger replays its rules.",
+    )
     args = parser.parse_args()
 
     vocab = gen3_category_vocabulary(args.showdown_root)
@@ -156,7 +165,8 @@ def main() -> int:
             raise SystemExit(f"--capture needs PATH=USERNAME, got {spec_str!r}")
         print(f"[encode] {path} (seat {username})…")
         all_records.extend(
-            _encode_capture(path, username, vocab=vocab, dex=dex, spec=spec, stats=stats, set_source=set_source)
+            _encode_capture(path, username, vocab=vocab, dex=dex, spec=spec, stats=stats, set_source=set_source,
+                            simulator_revision=args.simulator_revision)
         )
 
     out_path = Path(args.out)

@@ -31,9 +31,16 @@ async def receive(reader):
 
 class Server:
     def __init__(self, search, *, max_requests=32, batch_wait_seconds=.005, queue_limit=256):
+        from gpu_engine.mechanics_guard import (refuse_regression_fixture_world, require_admitted_tables,
+            require_contract_engine_mechanics)
         from gpu_engine.phase_d_search import Search
+        refuse_regression_fixture_world(search, context='phase_d_search_server.Server')
         if type(search) is not Search:
             raise ValueError('one real champion GPU Search required')
+        require_contract_engine_mechanics(getattr(search, 'actor_contract', None),
+            context='phase_d_search_server.Server')
+        require_admitted_tables(getattr(search, 'engine_tables', None),
+            getattr(search, 'observation_tables', None), context='phase_d_search_server.Server')
         self._initialize(search,max_requests,batch_wait_seconds,queue_limit)
 
     def _initialize(self,search,max_requests,batch_wait_seconds,queue_limit):

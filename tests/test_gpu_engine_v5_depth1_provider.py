@@ -58,8 +58,15 @@ class ProviderTests(unittest.TestCase):
     def setup(self,stack,*,head_value=None,all_own_levels=False):
         # Known literal own L79 versus source-sampled L80 avoids a speed tie
         # without changing either side's original IV/EV recipe or source axis.
-        f=self.f;root,start,history,static=f.fixture(own_level=79,all_own_levels=all_own_levels)
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision,set_source
+        f=self.f
+        stack.enter_context(f.lineage_patch())   # active while the shared fixture builds its public root, too
+        root,start,history,static=f.fixture(own_level=79,all_own_levels=all_own_levels)
         stack.enter_context(patch('subprocess.Popen',side_effect=AssertionError('no Native/simulator')))
+        # The literal source-only root has no git process; it stands at the contract's revision.
+        stack.enter_context(patch('pokezero.local_showdown.checkout_simulator_revision',
+                                  return_value=f.contract.showdown_revision))
         stack.enter_context(patch('pokezero.local_showdown.load_gen3_randbat_source_cached',return_value=f.source))
         stack.enter_context(patch('pokezero.local_showdown.load_showdown_dex_cached',return_value=f.catalog.dex))
         turn_column=public_field.NUMERIC_COLUMNS[1]
@@ -73,8 +80,11 @@ class ProviderTests(unittest.TestCase):
         stack.enter_context(patch.object(collection.v5_model,'forward',side_effect=head))
         actors=[]
         for peer,digest in ((False,'a'*64),(True,'d'*64)):
+            actor_meta={'weights_archive_sha256':digest}
+            set_source.write_declaration(actor_meta,'sets-24c80eef')
+            mechanics_revision.write_declaration(actor_meta,ENGINE_MECHANICS_REVISION)
             with patch.object(collection.v5_model,'load',return_value=({'peer' if peer else 'learner':j.ones(())},
-                    self.config,{'weights_archive_sha256':digest})):
+                    self.config,actor_meta)):
                 actors.append(collection.load_actor(f.f.prepared,'/untrained-unit-only',expected_archive_sha256=digest,
                     expected_checkpoint_sha256='e'*64,expected_category_vocabulary_sha256=self.config.category_vocabulary_sha256,
                     expected_label_vocabulary_sha256=self.config.label_vocabulary.sha256,enable_v5=True))

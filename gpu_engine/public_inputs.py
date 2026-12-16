@@ -238,7 +238,7 @@ class PublicEvent:
         if self.kind == Kind.STATUS:
             if not (self.payload[0] > 0 and 0 <= self.payload[1] <= public_mon_state.TOXIC and not any(self.payload[2:])):
                 raise ValueError("invalid public status payload")
-        if self.kind == Kind.ITEM and not (self.payload[0]>0 and self.payload[1]>0 and 0<=self.payload[2]<=6 and not any(self.payload[3:])):
+        if self.kind == Kind.ITEM and not (self.payload[0]>0 and self.payload[1]>0 and 0<=self.payload[2]<=public_context.item.LAST_OPERATION and not any(self.payload[3:])):
             raise ValueError("invalid public item payload")
         if self.kind == Kind.ABILITY and not (self.payload[0] > 0 and self.payload[1] > 0 and self.payload[2] in (0, 1) and not any(self.payload[3:])):
             raise ValueError("invalid public ability payload")
@@ -816,7 +816,7 @@ def fold_chunk(cursor: StreamCursor, beliefs: public_belief.BeliefState,
                 raw_payload &= public_refresh_stream.metadata_ok(d[:,3],d[:,4:],
                     lifecycle=context_tables.lifecycle is not None,clause=context_tables.sleep_clause is not None) if summary_enabled else jnp.all(d[:,3:]==0,axis=1)
                 raw_payload &= jnp.where((d[:,0]&3)==2,(d[:,1]>0)&(d[:,2]>0),jnp.all(d[:,1:3]==0,axis=1))
-                item_payload=(d[:,0]>0)&(d[:,1]>0)&(d[:,2]>=0)&(d[:,2]<=6)&jnp.all(d[:,3:]==0,axis=1)
+                item_payload=(d[:,0]>0)&(d[:,1]>0)&(d[:,2]>=0)&(d[:,2]<=public_context.item.last_operation(context.items))&jnp.all(d[:,3:]==0,axis=1)
                 payload_ok &= jnp.where(kind==Kind.RAW_BEGIN,raw_payload,jnp.where(kind==Kind.ITEM,item_payload,True))
             if field_enabled:
                 field_payload=(d[:,0]>=public_field.WEATHER)&(d[:,0]<=public_field.WISH)&(d[:,1]>=0)&jnp.all(d[:,4:]==0,axis=1)

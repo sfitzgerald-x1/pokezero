@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from tests.test_engine_world import _dex, _override, _payload  # noqa: E402
 
+from pokezero import replay_rules as _rr  # poke-engine / pokezero_search tests are April (champion) by construction
 from pokezero.engine_world import battle_spec_from_payload  # noqa: E402
 
 try:
@@ -60,7 +61,7 @@ class StallCounterReachesTheEngineTest(unittest.TestCase):
     def _world_with(self, count: int):
         payload = _payload(self.dex)
         payload["sides"]["p1"]["stallCounter"] = count
-        return battle_spec_from_payload(payload, _override(), dex=self.dex)
+        return battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
 
     def test_the_count_passes_through_with_no_offset(self) -> None:
         for count in (1, 2, 3):
@@ -140,7 +141,7 @@ class StallCounterResetPathsTest(unittest.TestCase):
     def test_a_reset_count_restores_a_single_success_branch(self) -> None:
         payload = _payload(self.dex)
         payload["sides"]["p1"]["stallCounter"] = 0
-        world = battle_spec_from_payload(payload, _override(), dex=self.dex)
+        world = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertNotIn(
             "protect",
             world.spec.side_one.side_conditions,
@@ -152,7 +153,7 @@ class StallCounterResetPathsTest(unittest.TestCase):
         # rather than raising, so a stale producer cannot wall the searcher.
         payload = _payload(self.dex)
         payload["sides"]["p1"].pop("stallCounter", None)
-        world = battle_spec_from_payload(payload, _override(), dex=self.dex)
+        world = battle_spec_from_payload(payload, _override(), dex=self.dex, simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION))
         self.assertNotIn("protect", world.spec.side_one.side_conditions)
 
 

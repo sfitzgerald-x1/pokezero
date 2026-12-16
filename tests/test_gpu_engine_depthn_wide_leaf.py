@@ -279,17 +279,22 @@ class LiveLayoutTests(unittest.TestCase):
         from types import SimpleNamespace as NS
         from tests import test_depthn_live_server as TS
         from gpu_engine import constructor_worlds as cw,device_public_teacher as teacher,engine_device_observation,phase_d_protocol_constructor as pc,transition
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from test_engine_mechanics_guard import _real_december_sources
         S=TS.S;base=['--showdown-root','s','--node-binary','n','--metadata','m','--expected-metadata-sha256','a'*64,'--vocabulary','v',
             '--expected-vocabulary-sha256','b'*64,'--port','9000','--warmup-requests','w.jsonl','--champion-archive','c.npz','--champion-archive-sha256','c'*64,
-            '--champion-checkpoint-sha256','d'*64]
+            '--champion-checkpoint-sha256','d'*64,'--tree-commit','t'*40]
+        _,compiled_src=_real_december_sources()
+        cat=NS(source=compiled_src);meta=dict(source_commit_label=ENGINE_MECHANICS_REVISION)
         made={}
-        stand_ins=((S,'matmul_precision',lambda:'highest'),(jax,'devices',lambda:[NS(platform='gpu')]),(pc,'load_inputs',lambda a:('catalog','source','metadata','config')),
+        stand_ins=((S,'matmul_precision',lambda:'highest'),(jax,'devices',lambda:[NS(platform='gpu')]),(pc,'load_inputs',lambda a:(cat,'source',meta,'config')),
             (S.evaluators,'load_from_arguments',lambda a:NS(params='champion')),(pc,'ProtocolConstructor',lambda **kw:NS(**kw)),
             (teacher,'make_executor',lambda *a,**k:'executor'),(transition,'tables_from_metadata',lambda m:'tables'),
             (engine_device_observation,'compile_tables',lambda m,catalog:'observation'),(S.live,'make_pricers',lambda *a,**k:made.update(k)or'pricers'),
             (cw,'binding',lambda *a:'binding'),(S.live,'DepthNLiveSearch',lambda **kw:'search'))
         for extra,want in(([],('blocks',None)),(['--leaf-layout','wide'],('wide',None)),(['--leaf-layout','wide','--wide-nodes','512'],('wide',512))):
             with patch.dict(os.environ,TS.PINNED):args=S.options(base+extra)
+            args.set_source='sets-24c80eef';args.mechanics_revision=ENGINE_MECHANICS_REVISION
             with ExitStack()as stack:
                 for target,name,value in stand_ins:stack.enter_context(patch.object(target,name,side_effect=value))
                 self.assertEqual(S.build(args),'search')

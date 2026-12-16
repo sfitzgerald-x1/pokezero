@@ -186,6 +186,54 @@ class ScratchInitializerTests(unittest.TestCase):
         self.assertEqual(sorted(saved), sorted(loaded))
         self.assertTrue(all(torch.equal(saved[k], loaded[k]) for k in saved))
 
+    def test_the_checkpoint_runtime_carries_the_plans_declarations(self):
+        """A plan and matching runtime that declare a set source and mechanics revision build the initializer runtime
+        with both, so the checkpoint records the declarations the run's store records."""
+        from types import MappingProxyType
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision, set_source, v2_trainer as v2t
+        from pokezero.category_vocab import CategoryVocabulary
+        import test_set_source_run as source_tests
+        from test_v5_contract import vocabulary
+
+        class Stop(Exception):
+            pass
+
+        seen = {}
+        declared_plan = v5_worker._declared_plan
+
+        def december(*args, **kwargs):
+            return replace(declared_plan(*args, **kwargs), set_source='sets-24c80eef',
+                           mechanics_revision=ENGINE_MECHANICS_REVISION)
+
+        def create(*args, **kwargs):
+            seen.update(kwargs)
+            raise Stop
+
+        vocab_doc = json.loads(Path(self.runtime_document['category_vocabulary']['path']).read_bytes())
+        unit_vocab = CategoryVocabulary(tuple(vocab_doc['tokens']), vocab_doc['oov_buckets'], dict(vocab_doc['aliases']))
+        lineage = source_tests._synthetic_lineage(unit_vocab, vocabulary(), self.contract)
+        with (patch.object(set_source, 'LINEAGES', MappingProxyType({'sets-24c80eef': lineage})),
+              patch.object(mechanics_revision, 'DECLARABLE', (ENGINE_MECHANICS_REVISION,)),
+              patch('pokezero.mechanics_revision.champion_revision', return_value=self.contract.showdown_revision)):
+            cat_doc = dict(tokens=vocab_doc['tokens'], oov_buckets=vocab_doc['oov_buckets'],
+                           aliases=vocab_doc['aliases'], category_vocab_sha256=lineage.category_vocabulary_sha256,
+                           source_hash=lineage.source_hash)
+            set_source.write_declaration(cat_doc, 'sets-24c80eef')
+            cat_rec = worker_tests.record(self.fresh('december-vocab.json'), cat_doc)
+            dec_runtime = dict(self.runtime_document, category_vocabulary=cat_rec,
+                               showdown=dict(self.runtime_document['showdown'], commit=ENGINE_MECHANICS_REVISION),
+                               set_source=dict(name='sets-24c80eef', root='/unit/december'),
+                               mechanics_revision=ENGINE_MECHANICS_REVISION)
+            rt_rec = worker_tests.record(self.fresh('december-runtime.json'), dec_runtime)
+            with patch.object(v5_worker, '_declared_plan', december), patch.object(v2t, 'create', create):
+                with self.assertRaises(Stop):
+                    self.build(self.fresh('december-declared'), runtime=rt_rec['path'],
+                               runtime_sha256=rt_rec['sha256'])
+        self.assertEqual(seen['set_source'], 'sets-24c80eef')
+        self.assertEqual(seen['mechanics_revision'], ENGINE_MECHANICS_REVISION)
+        self.assertFalse(self.fresh('december-declared').exists())
+
     def test_the_seed_decides_the_weights(self):
         other = self.build(self.fresh('other-seed'), seed=SEED + 1)
         self.assertNotEqual(other['checkpoint_sha256'], self.results[0]['checkpoint_sha256'])
@@ -404,7 +452,8 @@ class ScratchInitializerTests(unittest.TestCase):
             (run, 'checked_run_shapes'): ('not a taker', [], None),
             (profile, 'check_profile_model'): ('taker', ['model'], carriers(profile.check_profile_model, 'declared run shape')),
             (v5_worker, 'load_inputs'): ('taker', ['declaration', 'expected_declaration_sha256', 'runtime',
-                                                   'expected_runtime_sha256', 'arm', 'enable_v5', 'material'], drive_load_inputs),
+                                                   'expected_runtime_sha256', 'arm', 'enable_v5', 'material',
+                                                   'require_engine_mechanics'], drive_load_inputs),
         }
         IMPORTED = {'asdict': 'dataclasses.asdict, imported to serialise the snapshot',
                     'Path': 'pathlib.Path, imported for file paths'}

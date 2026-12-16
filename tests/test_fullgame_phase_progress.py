@@ -242,10 +242,12 @@ class PhaseBoundaryTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("private branch", path.read_text())
 
     async def test_bridge_wait_is_distinct_from_a_policy_call(self):
-        with tempfile.TemporaryDirectory() as directory:
+        from _showdown_root import APRIL_SHOWDOWN_REVISION, revision_showdown_root
+
+        with tempfile.TemporaryDirectory() as directory, revision_showdown_root(APRIL_SHOWDOWN_REVISION) as showdown_root:
             path = Path(directory) / "phase.json"
             progress = FullgamePhaseProgress(path)
-            config = bridge.ControlledFoulPlayConfig(checkpoint=Path("c.pt"), showdown_root=Path("showdown"))
+            config = bridge.ControlledFoulPlayConfig(checkpoint=Path("c.pt"), showdown_root=showdown_root)
             error = RuntimeError("authored bridge wait failure")
             wire = SimpleNamespace(send=AsyncMock(), next_event=AsyncMock(side_effect=error))
             with self.assertRaises(RuntimeError) as caught:

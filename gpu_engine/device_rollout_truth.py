@@ -93,7 +93,12 @@ def _import_original(source):
 
 def prepare_original(worker,decl,runtime_ref):
     """Original source/pool/category factory, without any mock production Plan."""
+    from .mechanics_guard import (refuse_regression_fixture_world, require_contract_engine_mechanics,
+        require_metadata_engine_mechanics)
+    refuse_regression_fixture_world(decl, runtime_ref, context='device_rollout_truth.prepare_original')
     runtime=read(runtime_ref)
+    mechanics=require_metadata_engine_mechanics(runtime,context='device_rollout_truth.prepare_original runtime')
+    require_metadata_engine_mechanics(decl,context='device_rollout_truth.prepare_original declaration')
     if runtime['source_commit']!=decl['source_commit']:raise ValueError('bank original numerical source required')
     _,v,gender,_=worker._runtime_metadata(runtime,expected_pool_sha256=decl['pool_sha256'])
     worker._source(runtime);worker._memory(runtime['memory_policy'],apply=True);worker._probe(runtime)
@@ -101,17 +106,24 @@ def prepare_original(worker,decl,runtime_ref):
     from pokezero.dex import load_showdown_dex_cached
     from pokezero.randbat import load_gen3_randbat_source_cached
     from pokezero.live_protocol_actor import ActorContract
+    from pokezero import set_source as declared_source
     from gpu_engine import source_provenance,public_belief,v4_encoder,v5_device_backend
-    source=load_gen3_randbat_source_cached(runtime['showdown']['root']);dex=load_showdown_dex_cached(runtime['showdown']['root'])
+    set_source_name,_=declared_source.runtime_declaration(runtime)
+    tables=worker.declared_tables(runtime,v)
+    source=load_gen3_randbat_source_cached(runtime['showdown']['root']) if tables is None else tables.world.source
+    dex=load_showdown_dex_cached(runtime['showdown']['root'])
     self_moves = decl.get('self_moves', False)
-    contract=ActorContract.champion();vocabulary=CategoryVocabulary(tuple(v['tokens']),v['oov_buckets'],v['aliases'])
+    contract=ActorContract.for_set_source(set_source_name,mechanics)
+    vocabulary=CategoryVocabulary(tuple(v['tokens']),v['oov_buckets'],v['aliases'])
     if self_moves:
         contract = replace(contract, self_moves=True)
+    require_contract_engine_mechanics(contract,context='device_rollout_truth.prepare_original contract')
     encoder_masks = getattr(contract, 'encoder_masks', None)
     feature_masks = dict(contract.feature_masks) if encoder_masks is None else encoder_masks()
-    catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),dex,vocabulary,checkpoint_sha256=contract.checkpoint_sha256,feature_masks=feature_masks)
+    from .mechanics_pin import ENGINE_MECHANICS_REVISION
+    catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),dex,vocabulary,simulator_revision=ENGINE_MECHANICS_REVISION,checkpoint_sha256=contract.checkpoint_sha256,feature_masks=feature_masks)
     pool=source_provenance.load_constructor_pool(runtime['constructor_pool']['path'])
-    prepared=v5_device_backend.prepare(catalog,source,pool,source_commit=runtime['source_commit'])
+    prepared=v5_device_backend.prepare(catalog,source,pool,source_commit=runtime['source_commit'],mechanics_revision=mechanics)
     if prepared.source_sha256!=decl['source_sha256']or prepared.pool_sha256!=decl['pool_sha256']or prepared.category_sha256!=decl['category_vocabulary_sha256']:
         raise ValueError('original compiled source/pool/category differs')
     table_encoding = getattr(prepared.observation_tables.belief, 'self_moves', None) is not None
@@ -133,16 +145,29 @@ def reconstruct(prepared,pool,gender,decl,batches,positions,index,directory,bank
     match before publishing any physical root. Mismatch stays missing with no
     source tweak/retry. Original terminal records and labels are never written.
     """
+    from .mechanics_guard import (load_engine_v5_model, refuse_regression_fixture_world,
+        require_admitted_prepared, require_metadata_engine_mechanics)
+    from .mechanics_pin import ENGINE_MECHANICS_REVISION
+    refuse_regression_fixture_world(prepared, pool, decl, context='device_rollout_truth.reconstruct')
+    require_admitted_prepared(prepared, context='device_rollout_truth.reconstruct prepared')
+    require_metadata_engine_mechanics(decl, context='device_rollout_truth.reconstruct declaration')
     import jax
     import jax.numpy as j
     import numpy as np
-    from gpu_engine import transition,v5_model
+    from pokezero import set_source as declared_source
+    from gpu_engine import transition
     from gpu_engine.engine_request_source import _gender
     from gpu_engine.v5_device_rollout import RootContext
+    from pokezero.posterior_law_flag import read_declaration as read_law_declaration
+    expected_set_source = declared_source.read_declaration(decl, context='device bank')[0]
+    if expected_set_source is None:
+        expected_set_source = declared_source.name_of_source_hash(prepared.source.metadata.source_hash)
+    expected_law = read_law_declaration(decl, context='device bank')[0]
+    expected_v5_calc_sha256 = decl.get('v5_calc_sha256')
     params=[];config=None
     self_moves = decl.get('self_moves', False)
     for actor in decl['actors']:
-        p,c,meta=v5_model.load(actor['archive']['path'],expected_archive_sha256=actor['archive']['sha256'],expected_checkpoint_sha256=actor['checkpoint_sha256'],expected_category_vocabulary_sha256=decl['category_vocabulary_sha256'],expected_label_vocabulary_sha256=label_vocabulary_sha256(decl['label_vocabulary']),enable_v5=True)
+        p,c,meta=load_engine_v5_model(actor['archive']['path'],expected_archive_sha256=actor['archive']['sha256'],expected_checkpoint_sha256=actor['checkpoint_sha256'],expected_category_vocabulary_sha256=decl['category_vocabulary_sha256'],expected_label_vocabulary_sha256=label_vocabulary_sha256(decl['label_vocabulary']),enable_v5=True,expected_set_source=expected_set_source,expected_mechanics_revision=ENGINE_MECHANICS_REVISION,expected_set_posterior_law=expected_law,expected_v5_calc_sha256=expected_v5_calc_sha256,context='device_rollout_truth.reconstruct')
         if meta.get('self_moves', False) is not self_moves:
             raise ValueError('original actor archive self_moves differs from the device-bank declaration')
         if config is not None and config!=c:raise ValueError('original actor geometry differs')
@@ -186,10 +211,15 @@ def reconstruct(prepared,pool,gender,decl,batches,positions,index,directory,bank
 class RawExecutor:
     """One original9375 raw policy, both seats; no head-dependent decisions."""
     def __init__(self,prepared,archive):
+        from .mechanics_guard import (refuse_regression_fixture_world, require_admitted_prepared,
+            require_metadata_engine_mechanics)
+        refuse_regression_fixture_world(prepared, archive, context='device_rollout_truth.RawExecutor')
+        require_admitted_prepared(prepared, context='device_rollout_truth.RawExecutor prepared')
         import jax
         import jax.numpy as j
         from gpu_engine import champion,transition,engine_device_observation as obs,engine_device_trackers as public,benchmark_device_selfplay as sample
         params,config,meta=champion.load(archive['path'])
+        require_metadata_engine_mechanics(meta, context='device_rollout_truth.RawExecutor archive')
         if meta['weights_archive_sha256']!=archive['sha256']or meta['checkpoint_sha256']!=rules().CHAMPION or config.tokens!=23 or config.vocabulary!=prepared.category_size:
             raise ValueError('immutable original9375 champion23 archive required')
         if meta.get('self_moves', False) is not False:

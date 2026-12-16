@@ -41,6 +41,7 @@ from pokezero.category_vocab import (
 )
 from _showdown_root import showdown_root
 from test_category_vocab_extension import _normalize, _random_strings, legacy_row
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 HAS_JAX = importlib.util.find_spec('jax') is not None
 ROOT = showdown_root()
@@ -344,7 +345,7 @@ class DeviceCatalogTests(unittest.TestCase):
             v = gen3_category_vocabulary(ROOT, include_turn_merged=key[0], include_feature_pack_v4=key[1])
             self.assertEqual(v.extension, ())
             c = self.cat[key, False] if (key, False) in self.cat else self.compile(v)
-            moves = public_moves.compile_moves(self.source, self.dex, v)
+            moves = public_moves.compile_moves(self.source, self.dex, v, simulator_revision=ENGINE_MECHANICS_REVISION)
             types = public_types.compile_types(c.species, self.dex, v)
             actions = private_actions.compile_actions(self.dex, v)
             actual = tuple(words(x) for x in (c.abilities.device.binding, c.items.device.binding,
@@ -708,7 +709,7 @@ def _april_state(turn_merged=False):
         if line.startswith('|turn|'):
             return normalize_for_player(parser.snapshot(), player_id='p1', configured_showdown_slot='p1',
                                         format_id='gen3randombattle', belief_engine=engine,
-                                        include_turn_merged=turn_merged)
+                                        include_turn_merged=turn_merged, simulator_revision=None)
     raise AssertionError('no turn boundary')
 
 
@@ -739,7 +740,7 @@ class EntryPointRefusalTests(unittest.TestCase):
 
     def test_move_catalog(self):
         from gpu_engine import public_moves
-        moves = self.check(lambda v: public_moves.compile_moves(self.source, self.dex, v))
+        moves = self.check(lambda v: public_moves.compile_moves(self.source, self.dex, v, simulator_revision=ENGINE_MECHANICS_REVISION))
         self.assertEqual(int(moves.device.last_category[moves.ids['surf']]), self.plain.encode('move:surf'))
 
     def test_ability_catalog(self):
@@ -781,7 +782,7 @@ class EntryPointRefusalTests(unittest.TestCase):
     def test_v4_encoder(self):
         from gpu_engine import v4_encoder
         catalog = self.check(lambda v: v4_encoder.compile_encoder(self.source, self.dex, v, checkpoint_sha256='a' * 64,
-                                                                  feature_masks=dict(ENCODER_MASKS)))
+                                                                  feature_masks=dict(ENCODER_MASKS), simulator_revision=ENGINE_MECHANICS_REVISION))
         v4_encoder.check_catalog(catalog)
         with self.assertRaisesRegex(ValueError, 'ability outside frozen public namespace'):
             catalog.abilities.ability_id('Damp')

@@ -281,6 +281,9 @@ def public_root(history, *, config, contract, battle_id, seed):
     if type(seed) is not int or not 0<=seed<2**32 or type(battle_id) is not str or not battle_id:
         raise ValueError('literal original battle identity required')
     owner=f'p{history.owner+1}'
+    from pokezero.live_protocol_actor import require_contract_simulator_revision
+    require_contract_simulator_revision(contract,showdown_root=config.resolved_showdown_root(),
+                                        context='v5_owning_history')
     backend=PythonBackend(contract,config=config,battle_id=battle_id,owner=owner,stream_id=history.stream_id)
     try:
         first=None

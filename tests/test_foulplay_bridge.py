@@ -17,6 +17,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 import pokezero.foulplay_bridge as foulplay_bridge
+from pokezero.local_showdown import LocalShowdownConfig
 from pokezero.actions import ACTION_COUNT
 from pokezero.collection import read_rollout_records
 from pokezero.foulplay_bridge import (
@@ -86,6 +87,17 @@ from pokezero.showdown import V2_2_REPLAY_OBSERVATION_SPEC
 from pokezero.trajectory import BattleTrajectory, TrajectoryStep
 from pokezero.value_calibration import evaluate_value_calibration
 from _showdown_root import requires_showdown, showdown_root
+
+
+
+def _stand_in_checkout_revision(test):
+    """The policy-builder tests hand _build_policy a stand-in checkout path; its search guard reads the checkout's
+    revision with the refusing reader, so these tests give that reader the champion's revision for the stand-in."""
+    from pokezero.replay_rules import CHAMPION_REVISION
+
+    def read(root, *, context):
+        return CHAMPION_REVISION
+    return patch('pokezero.foulplay_bridge.require_checkout_simulator_revision', new=read)(test)
 
 
 class FoulPlayBridgeTest(unittest.TestCase):
@@ -665,12 +677,10 @@ class FoulPlayBridgeTest(unittest.TestCase):
         async def notify_terminal(**_kwargs: object) -> None:
             return None
 
-        config = ControlledFoulPlayConfig(
-            checkpoint=Path("checkpoint.pt"),
-            showdown_root=Path("/showdown"),
-            max_decision_rounds=1,
-        )
+        from _showdown_root import APRIL_SHOWDOWN_REVISION, revision_showdown_root
+
         with (
+            revision_showdown_root(APRIL_SHOWDOWN_REVISION) as showdown_root,
             patch("pokezero.foulplay_bridge._handle_decision_boundary", side_effect=handle_boundary),
             patch(
                 "pokezero.foulplay_bridge._terminal_from_public_lines",
@@ -678,6 +688,11 @@ class FoulPlayBridgeTest(unittest.TestCase):
             ),
             patch("pokezero.foulplay_bridge._notify_foulplay_terminal", side_effect=notify_terminal),
         ):
+            config = ControlledFoulPlayConfig(
+                checkpoint=Path("checkpoint.pt"),
+                showdown_root=showdown_root,
+                max_decision_rounds=1,
+            )
             result = asyncio.run(
                 _run_single_game(
                     config=config,
@@ -793,10 +808,12 @@ class FoulPlayBridgeTest(unittest.TestCase):
                 asyncio.run(async_capture_main(["--checkpoint", "checkpoint.pt", "--out", "pool.jsonl"]))
 
     def test_player_state_can_request_turn_merged_transitions(self) -> None:
+        # A battle's state carries its checkout's revision (run_controlled_game reads it).
         state = _ControlledBattleState(
             battle_id="battle-gen3randombattle-controlled-1",
             seed=7,
             format_id="gen3randombattle",
+            simulator_revision="f76228a1354b5d0f307ca2d16101294ad3a2308b",
         )
         expected = object()
 
@@ -815,6 +832,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
                 "format_id": "gen3randombattle",
                 "set_source": "source",
                 "include_turn_merged": True,
+                "simulator_revision": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
             },
         )
 
@@ -1565,6 +1583,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
         )
         self.assertIsNone(parsed_time_bounded.root_visit_budget)
 
+    @_stand_in_checkout_revision
     def test_build_policy_uses_full_action_default_opponent_candidate_reserve(self) -> None:
         class FakePolicy:
             def __init__(self, policy_id: str | None = None, **_: object) -> None:
@@ -1587,7 +1606,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
                 result=fake_result,
                 value_model=object(),
                 value_result=fake_result,
-                env_config=object(),
+                env_config=LocalShowdownConfig(showdown_root=config.showdown_root),
                 rollout_config=object(),
                 policy_id="fake-base",
             )
@@ -1599,6 +1618,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
         self.assertEqual(policy.max_opponent_action_scenarios, 1)
         self.assertEqual(policy.start_override_samples_per_scenario, 1)
 
+    @_stand_in_checkout_revision
     def test_build_policy_binds_raw_checkpoint_provenance_not_value_leaf(self) -> None:
         class FakePolicy:
             def __init__(
@@ -1632,7 +1652,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
                     result=fake_result,
                     value_model=object(),
                     value_result=fake_result,
-                    env_config=object(),
+                    env_config=LocalShowdownConfig(showdown_root=config.showdown_root),
                     rollout_config=object(),
                     policy_id="fake-base",
                 )
@@ -1642,6 +1662,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
         self.assertEqual(policy.fallback_policy.checkpoint_path, str(raw_checkpoint.resolve()))
         self.assertEqual(policy.fallback_policy.weights_sha256, policy.weights_sha256)
 
+    @_stand_in_checkout_revision
     def test_build_policy_uses_separate_calibrated_value_model_and_relative_budget(self) -> None:
         class FakePolicy:
             def __init__(self, policy_id: str | None = None, **_: object) -> None:
@@ -1671,7 +1692,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
                 result=fake_result,
                 value_model=value_model,
                 value_result=fake_result,
-                env_config=object(),
+                env_config=LocalShowdownConfig(showdown_root=config.showdown_root),
                 rollout_config=object(),
                 policy_id="fake-base",
             )
@@ -1698,6 +1719,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
             {"selector_id": "fixed-extra-visits", "extra_visits": 24},
         )
 
+    @_stand_in_checkout_revision
     def test_build_policy_wires_belief_start_override_samples(self) -> None:
         class FakePolicy:
             def __init__(self, policy_id: str | None = None, **_: object) -> None:
@@ -1728,7 +1750,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
                 result=fake_result,
                 value_model=object(),
                 value_result=fake_result,
-                env_config=object(),
+                env_config=LocalShowdownConfig(showdown_root=config.showdown_root),
                 rollout_config=object(),
                 policy_id="fake-base",
             )
@@ -1736,6 +1758,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
         self.assertEqual(policy.start_override_samples_per_scenario, 3)
         self.assertEqual(policy.max_opponent_action_scenarios, 1)
 
+    @_stand_in_checkout_revision
     def test_build_policy_hands_the_selection_knobs_to_the_search_config(self) -> None:
         """The last bridge-side link of the selection-tuning chain.
 
@@ -1782,7 +1805,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
                 result=fake_result,
                 value_model=object(),
                 value_result=fake_result,
-                env_config=object(),
+                env_config=LocalShowdownConfig(showdown_root=config.showdown_root),
                 rollout_config=object(),
                 policy_id="fake-base",
             )
@@ -1791,6 +1814,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
         self.assertEqual(captured["config"].fpu_reduction, 0.2)
         self.assertEqual(captured["config"].model_world_workers, 2)
 
+    @_stand_in_checkout_revision
     def test_build_policy_leaves_the_selection_knobs_at_their_recorded_defaults(self) -> None:
         # The other half: an untuned cell must reach the crate as the search
         # every banked result was produced under -- flat 0.5 FPU, c_puct 1.4.
@@ -1827,7 +1851,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
                 result=fake_result,
                 value_model=object(),
                 value_result=fake_result,
-                env_config=object(),
+                env_config=LocalShowdownConfig(showdown_root=config.showdown_root),
                 rollout_config=object(),
                 policy_id="fake-base",
             )
@@ -1835,6 +1859,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
         self.assertEqual(captured["config"].c_puct, 1.4)
         self.assertIsNone(captured["config"].fpu_reduction)
 
+    @_stand_in_checkout_revision
     def test_build_policy_makes_selector_shadow_fail_closed(self) -> None:
         """A bridge shadow read must refuse, never bank, a partial native root."""
         import pokezero.engine_search as engine_search
@@ -1872,7 +1897,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
                 result=fake_result,
                 value_model=object(),
                 value_result=fake_result,
-                env_config=object(),
+                env_config=LocalShowdownConfig(showdown_root=config.showdown_root),
                 rollout_config=object(),
                 policy_id="fake-base",
             )
@@ -1880,6 +1905,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
         self.assertTrue(captured["config"].root_selector_shadow)
         self.assertTrue(captured["config"].strict_fallbacks)
 
+    @_stand_in_checkout_revision
     def test_build_policy_honors_no_fallback_for_engine_without_shadow(self) -> None:
         """The public no-fallback switch must reach the incumbent engine too."""
         import pokezero.engine_search as engine_search
@@ -1913,7 +1939,7 @@ class FoulPlayBridgeTest(unittest.TestCase):
                     _build_policy(
                         config=config, model=object(), result=fake_result,
                         value_model=object(), value_result=fake_result,
-                        env_config=object(), rollout_config=object(), policy_id="fake-base",
+                        env_config=LocalShowdownConfig(showdown_root=config.showdown_root), rollout_config=object(), policy_id="fake-base",
                     )
                 self.assertFalse(captured["config"].root_selector_shadow)
                 self.assertEqual(captured["config"].strict_fallbacks, not allow_fallback)

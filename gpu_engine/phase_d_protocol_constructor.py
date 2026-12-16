@@ -55,7 +55,16 @@ class ProtocolConstructor:
     def __init__(self,*,catalog,source,metadata,owning_config,count,seed=20261103,
                  rung='R1',saved_root_admission=True,functions=None,seen=None,sessions=None,incremental_roots=False,eager_peer_fold=False,
                  team_producer='shared-battle',joint_generator=False,allow_oracle=False,world_prior='archived',
-                 experimental_public_level_worlds=False,encoder_source=None):
+                 experimental_public_level_worlds=False,encoder_source=None,actor_contract=None):
+        from .mechanics_guard import (EngineMechanicsMismatch, refuse_regression_fixture_world,
+            require_contract_engine_mechanics)
+        refuse_regression_fixture_world(catalog, source, metadata, owning_config, encoder_source,
+            actor_contract, context='phase_d_protocol_constructor.ProtocolConstructor')
+        checked_contract = ActorContract.champion() if actor_contract is None else actor_contract
+        require_contract_engine_mechanics(checked_contract, context='phase_d_protocol_constructor.ProtocolConstructor')
+        if encoder_source is not None and encoder_source is not source:
+            raise EngineMechanicsMismatch(
+                'phase_d_protocol_constructor.ProtocolConstructor: mixed encoder/world checkouts are refused on the December engine')
         if count not in (2,8,16,32,64)or type(seed)is not int or type(saved_root_admission)is not bool:
             raise ValueError('original fixed world budget, seed and saved-root mode required')
         if type(incremental_roots)is not bool or(incremental_roots and saved_root_admission):
@@ -100,7 +109,7 @@ class ProtocolConstructor:
         self.joint_generator=joint_generator
         self.allow_oracle=allow_oracle
         from pokezero.live_protocol_actor import _mask_values
-        self.actor_contract=ActorContract.champion()
+        self.actor_contract=checked_contract
         if getattr(getattr(catalog,'masks',None),'set_posterior_narrowing',False):
             self.actor_contract=replace(self.actor_contract,feature_masks=_mask_values(catalog.masks))
 
@@ -159,7 +168,8 @@ class ProtocolConstructor:
                         deadline=new_joint_deadline()
                         from pokezero.joint_serving import JointSession
                         if self.joint_session is None:
-                            self.joint_session=JointSession(self.source.original,producer=self.team_producer,deadline=deadline)
+                            self.joint_session=JointSession(self.source.original,producer=self.team_producer,deadline=deadline,
+                                simulator_revision=public.context.public_materialization_state.belief_engine.simulator_revision)
                         joint_seed=int.from_bytes(hashlib.sha256(json.dumps(('joint-v1',self.seed,request['battle_id'],
                             request['owner'],protocol.game_lines_sha256(lines)),separators=(',',':')).encode()).digest()[:8],'big')
                         joint_plan=self.joint_session.prepare(public.context,lines,dex=self.catalog.dex,seed=joint_seed,count=self.count,
@@ -178,7 +188,8 @@ class ProtocolConstructor:
                     defer_sleep=True,protocol_facts=facts,lines=lines,bind_joint_root=joint_plan is not None)
                 if detached.source_binding_sha256!=self.source.binding_sha256:
                     raise worlds.Refusal('SAME_PUBLIC_ROOT_SOURCE_BINDING_REQUIRED')
-                detached=protocol._carried_root(public,detached,lines,self.metadata)
+                from pokezero.own_moves import pressure_species
+                detached=protocol._carried_root(public,detached,lines,self.metadata,pressure_species=pressure_species(self.source.original))
                 if narrowing:
                     from .set_posterior_features import compile_inputs,attach_root
                     feature_inputs=compile_inputs(joint_plan.feature_payload,self.catalog,adapter.state,
@@ -316,6 +327,18 @@ def vocabulary_from_document(document,contract):
     """Resolve the original worker's provenance-wrapped vocabulary format."""
     from pokezero.category_vocab import CategoryVocabulary
     from pokezero.live_protocol_actor import _vocab_sha
+    if getattr(contract,'set_source',None) is not None:
+        from pokezero import set_source as declared_source
+        declared_source.require_equal(declared_source.read_declaration(document,context='category vocabulary')[0],
+            contract.set_source,context='category vocabulary')
+        if (document['category_vocab_sha256']!=contract.category_vocab_sha256
+                or document['source_hash']!=contract.belief_set_source_hash):
+            raise ValueError(f"set source '{contract.set_source}': category/source provenance differs from its lineage")
+        vocab=CategoryVocabulary(tuple(document['tokens']),document['oov_buckets'],document['aliases'])
+        if (_vocab_sha(vocab)!=contract.category_vocab_sha256 or vocab.size!=contract.categorical_vocab_size
+                or ('size' in document and (type(document['size'])is not int or document['size']!=vocab.size))):
+            raise ValueError('literal original category vocabulary differs')
+        return vocab
     if (document['checkpoint_sha256']!=contract.checkpoint_sha256
             or document['category_vocab_sha256']!=contract.category_vocab_sha256
             or document['source_hash']!=contract.belief_set_source_hash):
@@ -329,23 +352,46 @@ def vocabulary_from_document(document,contract):
     return vocab
 
 
+class ChampionShowdownRequired(ValueError):
+    """load_inputs' checkout is not the clean champion Showdown (ActorContract.champion().showdown_revision, f76228a1).
+
+    An INTENTIONAL April-only refusal, kept as it is: load_inputs serves the April-trained champion's pinned catalog, so it
+    compiles that catalog at the champion's revision and refuses every other checkout, December's included. The catalog it
+    compiles is April's, and the route's device tables refuse an April catalog by name in turn (engine_device_belief.compile_tables,
+    through constructor_worlds.carry_tables: public_moves.SimulatorRevisionMismatch), so at this revision the route admits
+    neither world. Relaxing either check would replay one revision's lines with the other's rules."""
+
+
 def load_inputs(args):
-    """Same pinned static catalog/source/config for host coverage and GPU search."""
+    """Same pinned static catalog/source/config for host coverage and GPU search. Refuses, by name, a checkout that is not the
+    clean champion Showdown (ChampionShowdownRequired: an intentional April-only refusal)."""
+    from .mechanics_guard import (EngineMechanicsMismatch, refuse_regression_fixture_world,
+        require_contract_engine_mechanics)
+    refuse_regression_fixture_world(args, context='phase_d_protocol_constructor.load_inputs')
     # Search-side set-table pins: load_inputs serves the default only; load_inputs_separated serves another pin's worlds.
     name=getattr(args,'search_tables',None)
     if name not in (None,'pinned') or getattr(args,'search_tables_root',None) is not None:
         raise ValueError('load_inputs serves the default search-table pin only; use load_inputs_separated for another pin')
     import subprocess
     from pokezero.live_protocol_actor import ActorContract
+    from pokezero.mechanics_revision import MechanicsRevisionError
     from pokezero.dex import load_showdown_dex_cached
     from pokezero.randbat import load_gen3_randbat_source_cached
     from pokezero.local_showdown import LocalShowdownConfig
     from pokezero.observation import ObservationFeatureMasks
     from pokezero import v5_contract
     from gpu_engine import public_belief,v4_encoder,device_public_worlds
-    contract=ActorContract.champion();revision=subprocess.check_output(['git','-C',args.showdown_root,'rev-parse','HEAD'],text=True).strip()
+    try:
+        contract=ActorContract.for_set_source(getattr(args,'set_source',None),getattr(args,'mechanics_revision',None))
+    except MechanicsRevisionError as exc:
+        raise EngineMechanicsMismatch(f'phase_d_protocol_constructor.load_inputs: {exc}') from exc
+    require_contract_engine_mechanics(contract, context='phase_d_protocol_constructor.load_inputs')
+    from pokezero.live_protocol_actor import require_contract_simulator_revision
+    require_contract_simulator_revision(contract, showdown_root=args.showdown_root,
+                                        context='phase_d_protocol_constructor.load_inputs')
+    revision=subprocess.check_output(['git','-C',args.showdown_root,'rev-parse','HEAD'],text=True).strip()
     dirty=subprocess.check_output(['git','-C',args.showdown_root,'status','--porcelain','--untracked-files=no'],text=True)
-    if revision!=contract.showdown_revision or dirty:raise ValueError('original clean pinned Showdown required')
+    if revision!=contract.showdown_revision or dirty:raise ChampionShowdownRequired('original clean pinned Showdown required')
     vocab=vocabulary_from_document(read_bound(args.vocabulary,args.expected_vocabulary_sha256),contract)
     metadata=read_bound(args.metadata,args.expected_metadata_sha256)
     source=load_gen3_randbat_source_cached(args.showdown_root)
@@ -357,7 +403,7 @@ def load_inputs(args):
         encoder_masks['set_posterior_law']=posterior_law_flag.check(law,context='protocol constructor')
     if getattr(args,'self_moves',False)is True:encoder_masks['self_moves']=True   # the served archive's self_moves: B2 encodes own moves/PP
     catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),load_showdown_dex_cached(args.showdown_root),
-        vocab,checkpoint_sha256=contract.checkpoint_sha256,feature_masks=encoder_masks)
+        vocab,simulator_revision=revision,checkpoint_sha256=contract.checkpoint_sha256,feature_masks=encoder_masks)
     bound=device_public_worlds.compile_source(source,metadata,expected_source_hash=contract.belief_set_source_hash,
         expected_source_rows_sha256=v5_contract.source_variant_census(source)['source_rows_sha256'])
     masks=contract.encoder_masks();masks['opponent_tendency_stats_block']=masks.pop('stats_block')
@@ -370,14 +416,13 @@ def load_inputs_separated(args):
     """(catalog, world source, encoder source, metadata, config). Every encoder input is load_inputs' (the default pin). The
     world source is the default bound source for the default pin (load_inputs itself, unchanged); else the verified bound
     source of args.search_tables from args.search_tables_root (search_world_source.bind, the only way to obtain one)."""
-    from types import SimpleNamespace
+    from .mechanics_guard import EngineMechanicsMismatch, refuse_regression_fixture_world
+    refuse_regression_fixture_world(args, context='phase_d_protocol_constructor.load_inputs_separated')
     name=getattr(args,'search_tables',None);root=getattr(args,'search_tables_root',None)
     if name in (None,'pinned'):
         if root is not None:raise ValueError('a search-table checkout needs a non-default search-table pin')
         catalog,source,metadata,config=load_inputs(args)
         return catalog,source,source,metadata,config
-    if root is None:raise ValueError('a non-default search-table pin needs its own Showdown checkout (search_tables_root)')
-    default=SimpleNamespace(**{k:v for k,v in vars(args).items() if k not in ('search_tables','search_tables_root')})
-    catalog,encoder,metadata,config=load_inputs(default)
-    world=search_world_source.bind(name,root,metadata)
-    return catalog,world,encoder,metadata,config
+    raise EngineMechanicsMismatch(
+        'phase_d_protocol_constructor.load_inputs_separated: mixed encoder/world search-table checkouts are refused; '
+        'declare set_source and mechanics_revision on one checkout')

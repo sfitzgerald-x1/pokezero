@@ -1,0 +1,62 @@
+|player|p1|Alpha|1
+|player|p2|Beta|2
+|start
+|switch|p1a: Dusclops|Dusclops, L84|210/210
+|switch|p2a: Snorlax|Snorlax, L74|400/400
+|turn|1
+|move|p1a: Dusclops|Knock Off|p2a: Snorlax
+|-damage|p2a: Snorlax|372/400
+|-enditem|p2a: Snorlax|Leftovers|[from] move: Knock Off|[of] p1a: Dusclops
+|move|p2a: Snorlax|Rest|p2a: Snorlax
+|-status|p2a: Snorlax|slp|[from] move: Rest
+|-heal|p2a: Snorlax|400/400 slp|[silent]
+|
+|upkeep
+|turn|2
+|switch|p1a: Entei|Entei, L78|307/307
+|-ability|p1a: Entei|Pressure
+|cant|p2a: Snorlax|slp
+|move|p2a: Snorlax|Sleep Talk|p2a: Snorlax
+|move|p2a: Snorlax|Body Slam|p1a: Entei|[from]Sleep Talk
+|-damage|p1a: Entei|251/307
+|
+|upkeep
+|turn|3
+|switch|p2a: Swellow|Swellow, L82|240/240
+|move|p1a: Entei|Flamethrower|p2a: Swellow
+|-damage|p2a: Swellow|150/240
+|
+|upkeep
+|turn|4
+|move|p2a: Swellow|Encore|p1a: Entei
+|-start|p1a: Entei|Encore
+|move|p1a: Entei|Flamethrower|p2a: Swellow
+|-damage|p2a: Swellow|62/240
+|
+|upkeep
+|turn|5
+|switch|p2a: Snorlax|Snorlax, L74|400/400 slp
+|move|p1a: Entei|Flamethrower|p2a: Snorlax
+|-damage|p2a: Snorlax|340/400 slp
+|
+|upkeep
+|turn|6
+|cant|p2a: Snorlax|slp
+|move|p2a: Snorlax|Sleep Talk|p2a: Snorlax
+|move|p2a: Snorlax|Rest|p2a: Snorlax|[from]Sleep Talk
+|-fail|p2a: Snorlax
+|move|p1a: Entei|Flamethrower|p2a: Snorlax
+|-damage|p2a: Snorlax|280/400 slp
+|-end|p1a: Entei|Encore
+|
+|upkeep
+|turn|7
+|-curestatus|p2a: Snorlax|slp|[msg]
+|move|p2a: Snorlax|Body Slam|p1a: Entei
+|-damage|p1a: Entei|190/307
+|move|p1a: Entei|Calm Mind|p1a: Entei
+|-boost|p1a: Entei|spa|1
+|-boost|p1a: Entei|spd|1
+|
+|upkeep
+|turn|8

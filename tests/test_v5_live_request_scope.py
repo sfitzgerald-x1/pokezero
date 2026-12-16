@@ -60,11 +60,26 @@ class RequestScopeTests(unittest.TestCase):
         def require(self_, catalog):
             nonlocal structure; structure += 1
             return original_require(self_, catalog)
+        from gpu_engine import replay_rules_device
+        rechecks = accessor = 0
+        original_check, original_rules = replay_rules_device.check, v4_encoder.catalog_rules
+
+        def check(*a, **k):
+            nonlocal rechecks; rechecks += 1
+            return original_check(*a, **k)
+
+        def catalog_rules(*a, **k):
+            nonlocal accessor; accessor += 1
+            return original_rules(*a, **k)
         with patch.object(v4_encoder, '_check_catalog_plan', plan), \
-                patch.object(CompiledEncoderFunctions, 'require_catalog', require):
+                patch.object(CompiledEncoderFunctions, 'require_catalog', require), \
+                patch.object(replay_rules_device, 'check', check), patch.object(v4_encoder, 'catalog_rules', catalog_rules):
             self.decide(actor)
-        # Entry: _checked's walk and plan check, the adapter's checked_catalog walk.
-        self.assertEqual(plans, 1)
+        # Entry: _checked's walk and plan check, the adapter's checked_catalog walk. Then the catalog's replay-rule
+        # admission is re-authenticated on use: each retained-admission check (one per public dispatch) and each
+        # direct rules read walks the plan exactly once, and nothing else walks it.
+        self.assertGreaterEqual(rechecks, 1)
+        self.assertEqual(plans, 1 + rechecks + accessor)
         self.assertEqual(structure, 2)
         self.assertEqual(actor.status, 'ACTIVE')
 

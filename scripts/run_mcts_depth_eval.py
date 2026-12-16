@@ -109,6 +109,17 @@ def build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _showdown_revision(showdown_root) -> str:
+    """The commit of the simulator checkout this run plays on (the same resolution the environments use)."""
+    from pokezero.local_showdown import LocalShowdownConfig, checkout_simulator_revision
+
+    root = LocalShowdownConfig(showdown_root=showdown_root).resolved_showdown_root()
+    revision = checkout_simulator_revision(root)
+    if revision is None:
+        raise SystemExit(f"cannot read the simulator checkout's commit at {root}")
+    return revision
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_arg_parser().parse_args(argv)
     out_root = Path(args.out_root)
@@ -136,6 +147,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         worlds=args.worlds,
         seed_band=args.seed_band,
         corpus_decisions=args.corpus_decisions,
+        # The simulator checkout the matrix plays on is part of WHAT is measured: its exact commit, never assumed.
+        showdown_revision=_showdown_revision(args.showdown_root),
     )
     experiment_id = manifest.experiment_id
     execution_id = manifest.execution_id
@@ -196,6 +209,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         """Crate import + model load + finite priors/values on one encode."""
         result: dict[str, Any] = {"crate_import": False, "native_leaf_model": False}
         try:
+            from pokezero.search_world import require_undeclared_environment  # the crate's world only
+            require_undeclared_environment('scripts/run_mcts_depth_eval.py', showdown_root=args.showdown_root)
             import pokezero_search  # noqa: PLC0415
 
             result["crate_import"] = True

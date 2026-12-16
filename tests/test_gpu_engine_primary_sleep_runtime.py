@@ -22,14 +22,15 @@ from gpu_engine import public_belief,source_provenance,transition,v4_encoder,mec
 from gpu_engine import public_wire,engine_full_v4_event_device as full
 import gpu_engine_eager_witness as eager
 import test_gpu_engine_sleep_powder_runtime as legacy
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 class PrimarySleepRuntimeTests(unittest.TestCase):
     same=legacy.SleepPowderRuntimeTests.same
     @classmethod
     def setUpClass(cls):
         legacy.SleepPowderRuntimeTests.setUpClass();f=legacy.SleepPowderRuntimeTests;cls.old=f
-        cls.metadata=deepcopy(f.metadata);cls.original=load_showdown_dex_cached(showdown_root())
+        cls.metadata=deepcopy(f.metadata);cls.original=load_showdown_dex_cached(engine_showdown_root())
         moves=dict(f.catalog.dex.moves)
         for name in ('sleeppowder','hypnosis','spore','sing'):
             info=cls.original.move_info(name)
@@ -52,11 +53,11 @@ class PrimarySleepRuntimeTests(unittest.TestCase):
         labels=set(f.catalog.vocabulary.tokens)|{'species:absol','type:Dark'}
         for name in ('sleeppowder','hypnosis','spore','sing'):labels|={'move:'+name,'belief:possible_move:'+name}
         cls.catalog=v4_encoder.compile_encoder(public_belief.compile_source(src),cls.dex,CategoryVocabulary(tuple(sorted(labels))),
-            checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__)
+            checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.table=transition.tables_from_metadata(cls.metadata)
         cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,
             exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
-        cls.rules=request.load_source_rules(showdown_root(),cls.metadata)
+        cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata)
         cls.req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,
             checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer)
         cls.facts=own.compile_own_facts(cls.req,cls.catalog)
@@ -94,7 +95,7 @@ class PrimarySleepRuntimeTests(unittest.TestCase):
         altered=dict(self.catalog.dex.moves);altered['hypnosis']=replace(altered['hypnosis'],name='HYPNOSIS')
         bad_dex=ShowdownDex(altered,self.catalog.dex.species,self.catalog.dex.type_chart)
         bad_catalog=v4_encoder.compile_encoder(self.catalog.source,bad_dex,self.catalog.vocabulary,
-            checkpoint_sha256='a'*64,feature_masks=self.catalog.masks.__dict__)
+            checkpoint_sha256='a'*64,feature_masks=self.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
         bad_engine=public.compile_catalog(self.metadata,self.table,public_moves=bad_catalog.moves,dex=bad_catalog.dex,
             exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
         bad_helper=sleep.compile_primary_sleep(engine_catalog=bad_engine,metadata=self.metadata,source_rules=self.rules)
@@ -119,7 +120,7 @@ random:(lo,hi)=>{ranges.push([lo,hi]);return 3;}},
 out.push({lines,ranges,effectState});}process.stdout.write(JSON.stringify(out));
 """
         names=[self.metadata['vocabulary']['moves'][i]for i in np.flatnonzero(self.helper.device.move_mask)]
-        callbacks=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root()),json.dumps(names)],text=True))
+        callbacks=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root()),json.dumps(names)],text=True))
         for name,value in zip(names,callbacks,strict=True):
             self.assertEqual(value,dict(lines=['-status|p2a: Target|slp|[from] move: '+self.original.move_info(name).name],ranges=[[2,6]],effectState=dict(time=3,skippedTime=0)))
         b=8;z=j.zeros(b,j.int32);yes=j.ones(b,bool);no=j.zeros(b,bool);move=j.full(b,self.metadata['vocabulary']['moves'].index('hypnosis'),j.int32)

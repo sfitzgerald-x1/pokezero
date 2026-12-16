@@ -6,6 +6,8 @@ import jax.numpy as j
 import numpy as np
 from gpu_engine import engine_outcome_diagnostics as diag,v5_hypothetical_batch as batch
 
+from gpu_engine_pin_move_deltas import apply_declared  # declared pin-move deltas over the reviewed anchor
+
 class PrimarySleepCompositionTests(unittest.TestCase):
     def test_reviewed_ordinary_components_and_distinct_private_origins_unchanged(self):
         from gpu_engine import transition
@@ -27,6 +29,12 @@ class PrimarySleepCompositionTests(unittest.TestCase):
                             (b'np.array([16,16,4,2])',b'np.array(transition.EFFECT_BOUNDS)',1)):
                         self.assertEqual(expected.count(before),count)
                         expected=expected.replace(before,after)
+                if name=='engine_status_residual_callbacks.py':
+                    # The pin move's declared deltas (the faintMessages -> resolveFaints rename, the recomputed
+                    # callback-source hashes, the reader's origin check and its exact-type descriptor comparison),
+                    # applied to the reviewed bytes; every other byte stays bound to the original.
+                    expected=apply_declared(path,expected)
+                    self.assertNotEqual(Path(path).read_bytes().replace(b'resolveFaints:',b'faintMessages:',1),expected)
                 self.assertEqual(Path(path).read_bytes(),expected)
 
     def test_two_literal_outcome_slots_stack_and_take_as_rows_at_b8(self):

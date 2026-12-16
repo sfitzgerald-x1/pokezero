@@ -59,6 +59,8 @@ from .failure_capture import (boundary, captured_decision, configured_quarantine
                               record_native_refusals, record_refusal, require_capture_admission,
                               snapshot as capture_snapshot)
 from .randbat import canonical_gen3_randbat_species_id
+from .replay_rules import described_rules
+from .search_world import context_revision, require_undeclared, require_undeclared_source
 from .poke_engine_adapter import (
     PokeEngineAttractUnsupportedError,
     PokeEngineMoveTrapUnsupportedError,
@@ -4725,6 +4727,9 @@ class EngineMctsPolicy:
         world_observer: Any | None = None,
         scientific_capture: bool = False,
     ) -> None:
+        # The search crate runs only on the set source it was built for (search_world): refuse a declared one by name,
+        # before anything is loaded.
+        require_undeclared_source('engine_search.EngineMctsPolicy', set_source=set_source)
         if scientific_capture:
             self._quarantine = configured_quarantine(required=True)
             self._capture_admission = require_capture_admission(
@@ -4794,8 +4799,11 @@ class EngineMctsPolicy:
         self._annotation_source = annotation_source
         self._dex = dex
         self._set_source = set_source
+        # The simulator revision the current decision's world declares (search_world.context_revision).
+        self._world_revision = None
         self._config = config or EngineMctsConfig()
         if self._config.record_training_targets:
+            require_undeclared('engine_search.EngineMctsPolicy', simulator_revision=getattr(self, '_world_revision', None), set_source=getattr(self, '_set_source', None))
             import pokezero_search
             require_training_target_capability(pokezero_search)
         self._module = module
@@ -4919,6 +4927,10 @@ class EngineMctsPolicy:
     def select_action_with_context(
         self, context: PolicyContext, *, rng: random.Random
     ) -> PolicyDecision:
+        # The search crate runs only on the world it was built for (search_world): refuse a declared one by name.
+        self._world_revision = context_revision(context)
+        require_undeclared('engine_search.EngineMctsPolicy', simulator_revision=self._world_revision,
+                           set_source=getattr(self, '_set_source', None))
         started = time.perf_counter()
         completed = False
         try:
@@ -5302,6 +5314,7 @@ class EngineMctsPolicy:
         reaches the identical ``traverse``/``finalize``.
         """
 
+        require_undeclared('engine_search.EngineMctsPolicy', simulator_revision=getattr(self, '_world_revision', None), set_source=getattr(self, '_set_source', None))
         import pokezero_search  # noqa: PLC0415 — optional native dependency
 
         config = self._config
@@ -5428,6 +5441,7 @@ class EngineMctsPolicy:
         reaching a terminal) precisely so a blend is never read as an oracle.
         """
 
+        require_undeclared('engine_search.EngineMctsPolicy', simulator_revision=getattr(self, '_world_revision', None), set_source=getattr(self, '_set_source', None))
         import pokezero_search  # noqa: PLC0415 — optional native dependency
 
         config = self._config
@@ -5970,6 +5984,7 @@ class EngineMctsPolicy:
         """The in-crate TorchScript search handle, loaded once per policy."""
 
         if self._native_model is None:
+            require_undeclared('engine_search.EngineMctsPolicy', simulator_revision=getattr(self, '_world_revision', None), set_source=getattr(self, '_set_source', None))
             import pokezero_search  # noqa: PLC0415 — optional native dependency
 
             if not getattr(pokezero_search, "MODEL_FEATURE_ENABLED", False):
@@ -5999,6 +6014,7 @@ class EngineMctsPolicy:
         if cached is not None and len(cached) == workers:
             return cached
 
+        require_undeclared('engine_search.EngineMctsPolicy', simulator_revision=getattr(self, '_world_revision', None), set_source=getattr(self, '_set_source', None))
         import pokezero_search  # noqa: PLC0415 — model-mode-only dependency
 
         layout = json.loads(self._tables_json or "{}")["layout"]
@@ -6411,6 +6427,8 @@ class EngineMctsPolicy:
             format_id=context.format_id, set_source=self._set_source,
             model=model, result=result, category_vocab=vocab, dex=self._dex,
             device=self._config.model_device, inference_lock=self._policy_opponent_inference_lock,
+            # The root prefix is the game's own wire: replay it under the game's revision.
+            simulator_revision=context.public_materialization_state.belief_engine.simulator_revision,
         )
         return {"policy_opponent_callback": callback,
                 "policy_opponent_seed": policy_seed,
@@ -6436,6 +6454,7 @@ class EngineMctsPolicy:
         inside the loud fallback taxonomy (world failures are counted per
         reason; a decision with zero searched worlds falls back).
         """
+        require_undeclared('engine_search.EngineMctsPolicy', simulator_revision=getattr(self, '_world_revision', None), set_source=getattr(self, '_set_source', None))
         import pokezero_search  # noqa: PLC0415 — optional native dependency
 
         self._validate_model_root_observation(context.observation)
@@ -8665,8 +8684,20 @@ class EngineMctsPolicy:
         from the round-indexed public action record (turn-exact). Without
         clear acted-last-round evidence the volatile stays off (fail-open:
         the mon is modeled as free to act — the pre-fix behavior).
+
+        Where the world keeps Truant's volatile beside its clock (``truant_state``
+        ``clock_and_volatile``, read from the replay-rule registry for the world's
+        revision), the before-move check reads a volatile that a Trace acquired
+        after the residual does not set, so acting last round says nothing about
+        this turn: no slot is proxied, and engine_world refuses a holder whose
+        phase the parser does not know. Otherwise (``clock_only``, or no revision
+        given) the proxy stands, as before.
         """
 
+        materialization = getattr(context, "public_materialization_state", None)
+        revision = getattr(getattr(materialization, "belief_engine", None), "simulator_revision", None)
+        if revision is not None and described_rules(revision).truant_state == "clock_and_volatile":
+            return ()
         trajectory = getattr(context, "trajectory", None)
         round_index = getattr(context, "decision_round_index", None)
         if trajectory is None or not isinstance(round_index, int):

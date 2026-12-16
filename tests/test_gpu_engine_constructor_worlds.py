@@ -16,8 +16,24 @@ from pokezero.v5_contract import DecisionAddress
 from gpu_engine import device_depthn_pricer as dn,device_public_teacher as serial,device_public_teacher_batch as batch
 from gpu_engine import device_public_world_state as mapping,device_public_worlds as plans,depthn_backups as backups
 from gpu_engine import champion_evaluator as evaluators,constructor_worlds as cw
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 from gpu_engine.phase_d_live_worlds import Refusal,WorldSet
 from gpu_engine.phase_d_protocol_constructor import ProtocolConstructor
+from pokezero import mechanics_revision as _mechanics_revision, set_source as _set_source
+from pokezero.live_protocol_actor import ActorContract
+
+DEC_SET_SOURCE='sets-24c80eef'
+
+
+def _dec_meta(**extra):
+    meta=dict(extra)
+    _set_source.write_declaration(meta,DEC_SET_SOURCE)
+    _mechanics_revision.write_declaration(meta,ENGINE_MECHANICS_REVISION)
+    return meta
+
+
+def _dec_contract():
+    return ActorContract.for_set_source(DEC_SET_SOURCE,mechanics_revision=ENGINE_MECHANICS_REVISION)
 from tests.test_gpu_engine_device_public_teacher import facts
 from tests import test_gpu_engine_depth2_pricer as T,test_gpu_engine_depthn_pricer as N
 
@@ -69,14 +85,40 @@ def b2_of(view,*,shift=.5):
     b2['legal_action_mask']=np.asarray(T.ROOT_LEGAL,bool);return b2
 
 
-def catalog(source_hash,checkpoint='c'*64):
-    return NS(checkpoint_sha256=checkpoint,vocabulary=NS(tokens=('field','pokemon:self'),size=2),
-        masks=NS(**{k:(0 if k=='transition_token_budget'else True)for k in MASK_NAMES}),source=NS(source_hash=source_hash))
+_CATALOG_CACHE={}
+
+
+def catalog(source_hash,checkpoint='c'*64,*,stats_block=True,extra_token='pokemon:self'):
+    """An authentic compiled v4_encoder.Catalog for the fake-engine tests (cached by identity fields)."""
+    key=(source_hash,checkpoint,bool(stats_block),extra_token)
+    held=_CATALOG_CACHE.get(key)
+    if held is not None:return held
+    from gpu_engine import public_belief,v4_encoder
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    from pokezero.category_vocab import CategoryVocabulary
+    from pokezero.dex import MoveInfo,ShowdownDex,SpeciesInfo
+    from pokezero.randbat import Gen3RandbatSource,Gen3RandbatSpeciesUniverse,Gen3RandbatVariant,RandbatSourceMetadata
+    variant=Gen3RandbatVariant('snorlax-fixture','authored','snorlax','authored',80,('tackle',),'immunity','leftovers')
+    raw=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,source_hash),
+        {'snorlax':Gen3RandbatSpeciesUniverse('snorlax',80,(variant,))},
+        move_metadata={'tackle':dict(type='Normal',category='Physical')},
+        species_metadata={'snorlax':dict(gender='N',types=['Normal'],baseStats={k:100 for k in('hp','atk','def','spa','spd','spe')})})
+    moves={'tackle':MoveInfo('tackle','Tackle','Normal','Physical','Physical',50,100,0,False,False,False,None,{},'normal',False,pp=35)}
+    dex=ShowdownDex(moves,{'snorlax':SpeciesInfo('snorlax','Snorlax',('Normal',),raw.species_metadata['snorlax']['baseStats'])},{})
+    labels=('field',extra_token,'pokemon:opponent','status:none','species:snorlax','ability:immunity','item:leftovers','move:tackle','type:normal',
+        'belief:possible_ability:immunity','belief:possible_item:leftovers')
+    masks=dict(exact_state=True,feature_pack_last_move=True,investment_belief_narrowing=False,item_belief_narrowing=False,
+        stats_block=bool(stats_block),tier2_investment=True,tier2_residuals=True,transition_token_budget=0)
+    built=v4_encoder.compile_encoder(public_belief.compile_source(raw),dex,CategoryVocabulary(tuple(sorted(set(labels)))),
+        checkpoint_sha256=checkpoint,feature_masks=masks,simulator_revision=ENGINE_MECHANICS_REVISION)
+    _CATALOG_CACHE[key]=built
+    return built
 
 
 class Evaluator:
     """A champion-like evaluator: the fake head under its own identity (program keys gain it)."""
     identity=('champion','ab'*32,'bfloat16')
+    def __init__(self):self.meta=_dec_meta(weights_archive_sha256='ab'*32,checkpoint_sha256='cd'*32)
     def __call__(self,params,inputs):return T.forward(params,inputs)
 
 
@@ -102,6 +144,7 @@ class ConstructorWorldsTests(unittest.TestCase):
     # fixtures ----------------------------------------------------------------------------------------------------------------
     def constructor(self,count,**kw):
         cat=kw.pop('catalog',self.catalog)
+        kw.setdefault('actor_contract',_dec_contract())
         return ProtocolConstructor(catalog=cat,source=kw.pop('source',self.source),metadata=kw.pop('metadata',self.metadata),owning_config=object(),
             count=count,functions=NS(catalog=cat),**kw)
 
@@ -339,8 +382,8 @@ class ConstructorWorldsTests(unittest.TestCase):
             control=engine.price(b.requests,self.binding,self.recipe,PARAMS,worlds=b.worlds)   # every case below differs from this priced call by one field
         self.assertEqual(control.pre.tolist(),[[0,0]])
         metadata=dict(self.metadata,moves=[None,*[dict(pp=11)]*4])
-        masks=NS(**dict(vars(self.catalog),masks=NS(**dict(vars(self.catalog.masks),stats_block=False))))
-        vocab=NS(**dict(vars(self.catalog),vocabulary=NS(tokens=('field','pokemon:other'),size=2)))
+        masks=catalog(self.source.source_hash,stats_block=False)
+        vocab=catalog(self.source.source_hash,extra_token='pokemon:other')
         others={('metadata_sha256',None):cw.binding(self.source,metadata,self.catalog),
             ('encoder','checkpoint_sha256'):cw.binding(self.source,self.metadata,catalog(self.source.source_hash,checkpoint='d'*64)),
             ('encoder','feature_masks'):cw.binding(self.source,self.metadata,masks),
@@ -443,7 +486,7 @@ class ConstructorWorldsTests(unittest.TestCase):
     # (8) review follow-ups -----------------------------------------------------------------------------------------------------
     def test_a_champion_evaluator_must_be_bound_to_the_constructors_catalog(self):
         W=2;constructor,prepared,_=self.prepared({'r':self.made(0,0,self.modes(0,W))},W);ex=carry_executor()
-        champion=FakeChampion(params=None,config=NS(tokens=23),meta=dict(weights_archive_sha256='ab'*32,checkpoint_sha256='cd'*32))
+        champion=FakeChampion(params=None,config=NS(tokens=23),meta=_dec_meta(weights_archive_sha256='ab'*32,checkpoint_sha256='cd'*32))
         pricer=self.pricer(ex,depth=2,k_own=(2,),k_opp=(2,),capacity=2,block_lanes=16,forward=champion)
         with self.assertRaisesRegex(ValueError,'9375 champion checkpoint'):   # the real check: not the real checkpoint
             cw.build(constructor,prepared,pricer,PARAMS[:1],binding=self.binding,recipe=self.recipe)
@@ -463,7 +506,7 @@ class ConstructorWorldsTests(unittest.TestCase):
         v2=dict(numeric_features=rng.standard_normal((1,1,29,132)).astype(np.float32),categorical_ids=rng.integers(0,40,(1,1,29,41)).astype(np.int32),
             token_type_ids=rng.integers(0,9,(1,1,29)).astype(np.int32),attention_mask=rng.integers(0,2,(1,1,29)).astype(bool),history_mask=np.ones((1,1),bool))
         b2={k:v2[k][0,0,:23]for k in cw.B2_TOKEN_KEYS};b2['legal_action_mask']=np.ones(9,bool)
-        champion=FakeChampion(params=None,config=NS(tokens=23),meta=dict(weights_archive_sha256='ab'*32,checkpoint_sha256='cd'*32))
+        champion=FakeChampion(params=None,config=NS(tokens=23),meta=_dec_meta(weights_archive_sha256='ab'*32,checkpoint_sha256='cd'*32))
         root=lambda b:NS(view=MappingProxyType(dict(species=0,**({}if b is None else{'_b2_root_inputs':MappingProxyType(b)}))))
         for forward in(None,Evaluator(),champion):   # the 23-token prefix, or the evaluator's own view
             self.assertEqual(cw.b2_view_check(forward,v2,root(b2)),dict(equal=True,keys={k:True for k in cw.B2_TOKEN_KEYS},numeric_max_abs_diff=0.))
@@ -548,6 +591,7 @@ class ConstructorWorldsTests(unittest.TestCase):
         redaction off the root is prepared as ever (the record names the error); with it on the root is refused
         PRIVATE_REVEALS_UNAVAILABLE; lines without a private reveal never read the carry or the tables."""
         W=2;made=self.made(0,0,self.modes(0,W))
+        made=(replace(made[0],public=made[1].worlds[0].public),*made[1:])   # the fake engine's CtorPublic carry, not Trackers
         private=['|switch|p1a: Zapdos|Zapdos, L80|100/100','|-ability|p1a: Zapdos|Pressure|[silent]','|switch|p2a: Snorlax|Snorlax, L80|100/100','|turn|1']
         constructor=self.constructor(W);seen=[]
         complete=lambda world,owner,facts=None,root=None,**kw:seen.append(kw)or world
@@ -703,6 +747,17 @@ class ConstructorWorldsTests(unittest.TestCase):
         composed=compose([NS(completed_q=(.1,.6)+(None,)*7)]*2,logits,legal,original)   # the reviewer's P7: logits favour 0, Q favours 1
         self.assertEqual(cw.root_actions(composed['completed_q'],composed['policy_target'],legal),(1,0))
         self.assertEqual(cw.root_actions((.5,.5,.9)+(0.,)*6,(.5,.5,.9)+(0.,)*6,legal),(0,0))   # ties: the lower action; illegal never chosen
+
+    def test_encoder_identity_and_catalog_revision_refuse_a_non_authentic_catalog(self):
+        """Both encoder_identity and catalog_simulator_revision authenticate the catalog through v4_encoder.catalog_rules."""
+        from gpu_engine.replay_rules_device import compiled
+        from pokezero.replay_rules import engine_rules
+        fake=NS(checkpoint_sha256='c'*64,vocabulary=NS(tokens=('field','pokemon:self'),size=2),
+            masks=NS(**{k:(0 if k=='transition_token_budget'else True)for k in MASK_NAMES}),
+            source=NS(source_hash=self.source.source_hash),
+            moves=NS(device=NS(rules=compiled(engine_rules()))))
+        with self.assertRaises(ValueError):cw.encoder_identity(fake)
+        with self.assertRaises(ValueError):cw.catalog_simulator_revision(fake)
 
 
 if __name__=='__main__':unittest.main()

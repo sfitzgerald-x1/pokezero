@@ -16,15 +16,60 @@ from pokezero import v5_foulplay
 class V5ClientTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        from dataclasses import replace
+        from types import MappingProxyType
         import jax
+        from gpu_engine import public_belief, v4_encoder, v5_live_protocol as p
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision, set_source, v5_contract
         from test_gpu_engine_v5_live_protocol import V5LiveProtocolTests
 
         cls.jax = jax
         V5LiveProtocolTests.setUpClass()
         cls.addClassCleanup(V5LiveProtocolTests.doClassCleanups)
         cls.fixture = V5LiveProtocolTests()
+        c = cls.fixture.contract
+        base_lin = set_source.LINEAGES["sets-24c80eef"]
+        raw_src = cls.fixture.f.fixture.public.source
+        dec_raw_source = replace(raw_src, metadata=replace(raw_src.metadata, source_hash=base_lin.source_hash))
+        dec_source = public_belief.compile_source(dec_raw_source)
+        dec_rows_sha = v5_contract.source_variant_census(dec_raw_source)["source_rows_sha256"]
+        dec_labels = replace(cls.fixture.config.label_vocabulary, source_binding_sha256=dec_rows_sha)
+        dec_config = replace(cls.fixture.config, label_vocabulary=dec_labels)
+        record_lin = base_lin._replace(
+            source_rows_sha256=dec_rows_sha,
+            category_vocabulary_sha256=c.category_vocab_sha256,
+            category_vocab_size=c.categorical_vocab_size,
+            label_vocabulary_sha256=dec_labels.sha256,
+        )
+        lin_patch = patch.object(set_source, "LINEAGES", MappingProxyType({"sets-24c80eef": record_lin}))
+        lin_patch.start()
+        cls.addClassCleanup(lin_patch.stop)
+        dec_contract = replace(
+            c, belief_set_source_hash=record_lin.source_hash,
+            model_config_sha256=v5_contract._sha(dec_config.metadata()),
+            set_source="sets-24c80eef", mechanics_revision=ENGINE_MECHANICS_REVISION,
+            showdown_revision=ENGINE_MECHANICS_REVISION,
+        )
+        dec_catalog = v4_encoder.compile_encoder(
+            dec_source, cls.fixture.catalog.dex, cls.fixture.catalog.vocabulary,
+            checkpoint_sha256="a" * 64, feature_masks=cls.fixture.f.fixture.masks,
+            simulator_revision=ENGINE_MECHANICS_REVISION,
+        )
+        meta = {"weights_archive_sha256": "b" * 64}
+        set_source.write_declaration(meta, "sets-24c80eef")
+        mechanics_revision.write_declaration(meta, ENGINE_MECHANICS_REVISION)
         with jax.default_matmul_precision("highest"):
-            cls.raw = cls.fixture.make_factory(deterministic=True)
+            with patch.object(p.model, "load", return_value=({}, dec_config, meta)), \
+                    patch.object(p, "_issued_catalog"):
+                cls.raw = p.load_factory(
+                    "/synthetic-only", catalog=dec_catalog, contract=dec_contract,
+                    expected_archive_sha256="b" * 64, expected_checkpoint_sha256="a" * 64,
+                    expected_category_vocabulary_sha256=dec_config.category_vocabulary_sha256,
+                    expected_label_vocabulary_sha256=dec_labels.sha256,
+                    expected_set_source="sets-24c80eef", expected_mechanics_revision=ENGINE_MECHANICS_REVISION,
+                    expected_set_posterior_law=None, deterministic=True, enable_v5=True,
+                )
         # Compile the owning ingest, encode and forward once outside the learner budget (as
         # v5_live_protocol.prime_evaluation does), so a cold CPU compile is not charged to the first timed decision.
         import math

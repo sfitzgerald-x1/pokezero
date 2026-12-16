@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import unittest
 
-from _showdown_root import requires_showdown, showdown_root
+from _showdown_root import engine_showdown_root
 
 ROOT = Path(__file__).resolve().parents[1]
 NODE = os.environ.get('NODE') or shutil.which('node')
@@ -67,13 +67,12 @@ def coupled(result):
     return [(e['role'], e['side'], e['raw']) for e in result['events'] if e['kind'] == 'COUPLED']
 
 
-@requires_showdown()
 @unittest.skipUnless(NODE, 'requires node')
 class ChanceHooksV3Tests(unittest.TestCase):
     schema = 'v3'
     @classmethod
     def setUpClass(cls):
-        raw = subprocess.check_output([NODE, '-e', SCRIPT, str(showdown_root()),
+        raw = subprocess.check_output([NODE, '-e', SCRIPT, str(engine_showdown_root()),
                                        str(ROOT / 'gpu_engine/chance_hooks.cjs'), cls.schema], text=True)
         cls.out = json.loads(raw)
 

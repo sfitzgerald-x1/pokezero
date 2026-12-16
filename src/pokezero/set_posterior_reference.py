@@ -119,12 +119,15 @@ class Reference:
     strikes=False disables damage evidence (spectator logs carry no own |request|)."""
 
     def __init__(self, *, source: Gen3RandbatSource, dex: ShowdownDex, prior: Mapping[str, Sequence[Fraction]], owner: str,
-                 law: int = 3, format_id: str = 'gen3randombattle', strikes: bool = True):
+                 law: int = 3, format_id: str = 'gen3randombattle', strikes: bool = True,
+                 simulator_revision: Optional[str] = None):
         if law not in LAW.LAWS:
             raise ValueError('law must be 2 or 3')
         if owner not in ('p1', 'p2'):
             raise ValueError('owner must be p1 or p2')
         self.source, self.dex, self.owner, self.law, self.format_id = source, dex, owner, law, format_id
+        # The revision of the simulator that wrote the folded lines; the belief ledger replays its rules.
+        self.simulator_revision = simulator_revision
         self.foe = 'p2' if owner == 'p1' else 'p1'
         self.strikes = strikes and law == 3
         self.prior = {k: tuple(Fraction(x) for x in v) for k, v in prior.items()}
@@ -185,7 +188,8 @@ class Reference:
     def _parser(self):
         from .showdown import _ReplayParser
         return _ReplayParser(battle_id='reference', complete_prefix=True,
-                             hp_visibility={self.owner: 'exact', self.foe: 'percentage'})
+                             hp_visibility={self.owner: 'exact', self.foe: 'percentage'},
+                             simulator_revision=self.simulator_revision)
 
     def _hit_line(self, lines, strike) -> int:
         """The strike's damage line (the moment of the hit): the event-time state is the state after every earlier line."""
@@ -404,7 +408,8 @@ class _Run:
         self.ref, self.request = ref, request
         self.own_team = tier2.own_team_from_request(request)
         self.engine = PublicBattleBeliefEngine(format_id=ref.format_id, set_source=ref.source,
-                                               item_belief_narrowing=ref.law == 3)
+                                               item_belief_narrowing=ref.law == 3,
+                                               simulator_revision=ref.simulator_revision)
         self.parser = ref._parser()
         self.h6 = _H6(ref.owner, ref.foe, request, ref.dex) if ref.law == 3 else None
         self.mons: dict[str, MonState] = {}

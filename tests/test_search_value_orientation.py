@@ -58,6 +58,7 @@ SIMS = 96
 # Only roots with a real HP asymmetry carry a signed expectation.
 MIN_HP_LEAD = 0.05
 
+from pokezero import replay_rules as _rr  # poke-engine / pokezero_search tests are April (champion) by construction
 from pokezero.observation import OBSERVATION_SCHEMA_VERSION_V3  # noqa: E402
 from pokezero.showdown import (  # noqa: E402
     NUMERIC_HP_FRACTION,
@@ -214,6 +215,7 @@ class SearchValueOrientationTest(unittest.TestCase):
                     dex=dex,
                     approximate_sleep_turns=True,
                     approximate_substitute_health=True,
+                    simulator_revision=_rr.CHAMPION_REVISION, replay_rules=_rr.described_rules(_rr.CHAMPION_REVISION),
                 )
                 state = build_poke_engine_state(world.spec)
             except EngineWorldUnsupported:

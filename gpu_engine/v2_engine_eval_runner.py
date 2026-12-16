@@ -76,17 +76,25 @@ def _raw(arrays, gender_policy, cells):
 
 
 def _prepare(config):
+    from .mechanics_guard import (compile_admitted_tables, refuse_regression_fixture_world,
+        require_contract_engine_mechanics, require_metadata_engine_mechanics, require_pool_engine_mechanics)
+    refuse_regression_fixture_world(config, context='v2_engine_eval_runner._prepare')
     from pokezero.category_vocab import CategoryVocabulary
     from pokezero.dex import load_showdown_dex_cached
     from pokezero.live_protocol_actor import ActorContract, _vocab_sha
     from pokezero.randbat import load_gen3_randbat_source_cached
     from pokezero.v5_progress_evaluation import SCHEMA as PROGRESS_SCHEMA
-    from . import champion_evaluator, engine_device_observation, public_belief, transition, v4_encoder
+    from pokezero import set_source as declared_source
+    from . import champion_evaluator, public_belief, v4_encoder
 
     profile = _artifact(config['progress_profile']).document()
     if profile['schema'] != PROGRESS_SCHEMA or type(profile['max_requests']) is not int or profile['max_requests'] <= 0:
         raise ValueError('registered PROGRESS profile and cap required')
     runtime = _artifact(profile['runtime']).document()
+    mechanics = require_metadata_engine_mechanics(runtime, context='v2_engine_eval_runner._prepare runtime')
+    set_source, set_source_root = declared_source.runtime_declaration(runtime)
+    original = ActorContract.for_set_source(set_source, mechanics)
+    require_contract_engine_mechanics(original, context='v2_engine_eval_runner._prepare contract')
     show = runtime['showdown']
     node = _artifact(show['node']).verify()
     if node.name != 'node':
@@ -94,12 +102,12 @@ def _prepare(config):
     os.environ['PATH'] = os.pathsep.join((str(node.parent), os.environ['PATH']))
 
     metadata = _artifact(config['constructor_metadata']).document()
+    require_pool_engine_mechanics(metadata, context='v2_engine_eval_runner._prepare metadata', declared=mechanics)
     if metadata['compiled_tree']['sha256'] != show['compiled_tree_sha256']:
         raise ValueError('engine and registered PROGRESS dex trees differ')
     document = _artifact(runtime['category_vocabulary']).document()
     vocabulary = CategoryVocabulary(tuple(document['tokens']), document['oov_buckets'], document['aliases'])
-    original = ActorContract.champion()
-    source = load_gen3_randbat_source_cached(show['root'])
+    source = load_gen3_randbat_source_cached(show['root'] if set_source_root is None else set_source_root)
     if (show['commit'] != original.showdown_revision or _vocab_sha(vocabulary) != original.category_vocab_sha256
             or source.metadata.source_hash != original.belief_set_source_hash):
         raise ValueError('original acting vocabulary and belief source required')
@@ -107,50 +115,66 @@ def _prepare(config):
     belief = public_belief.compile_source(source)
 
     def compile_catalog(contract):
+        from .mechanics_pin import ENGINE_MECHANICS_REVISION
         return v4_encoder.compile_encoder(belief, dex, vocabulary,
-            checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
+            simulator_revision=ENGINE_MECHANICS_REVISION,checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
 
     archive = _artifact(config['champion_archive'])
     champion = champion_evaluator.load(archive.path, expected_archive_sha256=archive.sha256,
         expected_checkpoint_sha256=profile['champion']['sha256'], precision='float32')
     champion_catalog = compile_catalog(original)
-    champion_evaluator.check_binding(champion, champion_catalog)
-    champion_tables = engine_device_observation.compile_tables(metadata, catalog=champion_catalog)
-    engine = transition.tables_from_metadata(metadata)
+    champion_evaluator.check_binding(champion, champion_catalog, contract=original)
+    engine, champion_tables = compile_admitted_tables(
+        metadata, champion_catalog, source=source, declared=mechanics,
+        context='v2_engine_eval_runner._prepare')
     return profile, show, metadata, vocabulary, compile_catalog, dex, engine, champion, champion_tables
 
 
-def _candidate(request, vocab, metadata, compile_catalog, *, champion_tables=None):
-    from pokezero import v5_deferred_evaluation as deferred, v5_run
+def _candidate(request, vocab, metadata, compile_catalog, *, champion_tables=None, engine_tables=None):
+    from .mechanics_guard import (EngineMechanicsMismatch, compile_admitted_observation_tables, load_engine_v5_model,
+        refuse_regression_fixture_world, require_contract_engine_mechanics, require_metadata_engine_mechanics)
+    refuse_regression_fixture_world(request, vocab, metadata, champion_tables, engine_tables,
+        context='v2_engine_eval_runner._candidate')
+    from pokezero import set_source as declared_source, v5_deferred_evaluation as deferred, v5_run
     from pokezero.checkpoint_self_moves import archive_self_moves
     from pokezero import posterior_law_flag as law
     from pokezero.live_protocol_actor import ActorContract
     from pokezero.v5_model import V5ModelConfig
     from pokezero.v5_phasec import category_binding
-    from . import engine_device_observation, v5_model
 
     declaration = deferred.read_evaluation_declaration(request.run_directory, request.declaration_sha256)
+    mechanics = require_metadata_engine_mechanics(declaration, context='v2_engine_eval_runner._candidate declaration')
+    set_source = declared_source.read_declaration(declaration, context='candidate run')[0]
+    declared_law = law.read(declaration, context='candidate run')
     declared_model = V5ModelConfig.from_metadata(declaration['model'])
-    candidate, model_config, actor = v5_model.load(request.archive_path,
+    candidate, model_config, actor = load_engine_v5_model(request.archive_path,
         expected_archive_sha256=request.snapshot.archive_sha256,
         expected_checkpoint_sha256=request.snapshot.checkpoint_sha256,
         expected_category_vocabulary_sha256=category_binding(vocab),
-        expected_label_vocabulary_sha256=declared_model.label_vocabulary.sha256, enable_v5=True)
+        expected_label_vocabulary_sha256=declared_model.label_vocabulary.sha256, enable_v5=True,
+        expected_set_source=set_source, expected_mechanics_revision=mechanics,
+        expected_set_posterior_law=declared_law,
+        expected_v5_calc_sha256=declaration.get('v5_calc_sha256'),
+        context='v2_engine_eval_runner._candidate')
     if model_config != declared_model or v5_run._sha(model_config.metadata()) != request.snapshot.model_sha256:
         raise ValueError('the candidate model differs from the committed milestone')
-    declared_law = law.read(declaration, context='candidate run')
     law.require_equal_declaration(law.read_declaration(actor, context='candidate archive'),
-                                  law.run_declaration(declared_law), context='candidate archive')
-    champion_contract = ActorContract.champion()
-    contract = replace(champion_contract, checkpoint_sha256=request.snapshot.checkpoint_sha256,
+                                  law.run_declaration(declared_law, set_source), context='candidate archive')
+    base_contract = ActorContract.for_set_source(set_source, mechanics)
+    contract = replace(base_contract, checkpoint_sha256=request.snapshot.checkpoint_sha256,
                        model_config_sha256=request.snapshot.model_sha256, self_moves=archive_self_moves(actor),
                        set_posterior_law=declared_law)
+    require_contract_engine_mechanics(contract, context='v2_engine_eval_runner._candidate contract')
     if contract.self_moves != declaration.get('self_moves', False):
         raise ValueError('candidate self-move encoding differs from its declaration')
-    if champion_tables is not None and contract.encoder_masks() == champion_contract.encoder_masks():
+    if champion_tables is not None and contract.encoder_masks() == base_contract.encoder_masks():
         tables = champion_tables
     else:
-        tables = engine_device_observation.compile_tables(metadata, catalog=compile_catalog(contract))
+        if engine_tables is None:
+            raise EngineMechanicsMismatch(
+                'v2_engine_eval_runner._candidate: admitted engine_tables required for non-shared observation compilation')
+        tables = compile_admitted_observation_tables(metadata, compile_catalog(contract),
+            engine_tables=engine_tables, declared=mechanics, context='v2_engine_eval_runner._candidate')
     return candidate, model_config, tables
 
 
@@ -210,6 +234,8 @@ def _existing(path, binding):
 
 
 def evaluate(dispatch, config_ref, output, *, source_sha, batch_size, progress=None):
+    from .mechanics_guard import refuse_regression_fixture_world
+    refuse_regression_fixture_world(dispatch, config_ref, context='v2_engine_eval_runner.evaluate')
     import jax
     from pokezero import v5_deferred_evaluation as deferred
     from . import v2_engine_eval_max_damage, v2_engine_evaluation_device as device
@@ -231,7 +257,7 @@ def evaluate(dispatch, config_ref, output, *, source_sha, batch_size, progress=N
         raise ValueError('the two original PROGRESS team banks are required')
     profile, show, metadata, vocab, compile_catalog, dex, engine, champion, champion_tables = _prepare(config)
     candidate, model_config, candidate_tables = _candidate(
-        request, vocab, metadata, compile_catalog, champion_tables=champion_tables)
+        request, vocab, metadata, compile_catalog, champion_tables=champion_tables, engine_tables=engine)
     max_damage = v2_engine_eval_max_damage.compile_tables(metadata['vocabulary'], dex)
     rivals = {
         'champion_9375': (device.champion_opponent(champion, champion_tables), champion.params, champion_tables),
@@ -600,11 +626,14 @@ class _World:
 
 def _declared_prepare(config, expected, declaration):
     """The declared world, verified against the expectations. No champion is read or loaded."""
+    from .mechanics_guard import (compile_admitted_tables, refuse_regression_fixture_world,
+        require_contract_engine_mechanics, require_pool_engine_mechanics)
+    refuse_regression_fixture_world(config, expected, declaration, context='v2_engine_eval_runner._declared_prepare')
     from pokezero import declared_binding, v5_worker as worker
     from pokezero.category_vocab import CategoryVocabulary
     from pokezero.live_protocol_actor import ActorContract, _vocab_sha
     from pokezero.v5_phasec import category_binding
-    from . import public_belief, transition
+    from . import public_belief, v4_encoder
     e = expected
     runtime = _artifact(config['runtime']).document()
     show = runtime['showdown']
@@ -613,9 +642,11 @@ def _declared_prepare(config, expected, declaration):
         raise ValueError('pinned Node executable must have its normal name')
     os.environ['PATH'] = os.pathsep.join((str(node.parent), os.environ['PATH']))
     contract = ActorContract.for_set_source(e['set_source'], e['mechanics_revision'])
+    mechanics = require_contract_engine_mechanics(contract, context='v2_engine_eval_runner._declared_prepare')
     checkout = declared_binding.verify_mechanics_checkout(runtime, contract, context='declared evaluation runtime')
     effective, model = _verify_world(e, declaration, runtime, checkout)
     metadata = _artifact(config['constructor_metadata']).document()
+    require_pool_engine_mechanics(metadata, declared=mechanics, context='v2_engine_eval_runner._declared_prepare')
     _require_equal([('constructor metadata', 'compiled tree', metadata['compiled_tree']['sha256'],
                      e['compiled_tree_sha256'])])
     document = _artifact(runtime['category_vocabulary']).document()
@@ -631,8 +662,13 @@ def _declared_prepare(config, expected, declaration):
     dex = declared_binding.checked_dex(checkout, context='declared evaluation catalog')   # the verifier's copy
     identity = _world_identity(effective, e, belief_source_hash=source.metadata.source_hash,
                                constructor_tree_sha256=metadata['compiled_tree']['sha256'])
-    return _World(e, identity, contract, model, show, metadata, vocabulary, dex, public_belief.compile_source(source),
-                  transition.tables_from_metadata(metadata))
+    belief = public_belief.compile_source(source)
+    base_catalog = v4_encoder.compile_encoder(belief, dex, vocabulary,
+        simulator_revision=mechanics,
+        checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
+    engine, _ = compile_admitted_tables(metadata, base_catalog, source=source, declared=mechanics,
+        context='v2_engine_eval_runner._declared_prepare')
+    return _World(e, identity, contract, model, show, metadata, vocabulary, dex, belief, engine)
 
 
 @dataclass(frozen=True, eq=False)
@@ -665,10 +701,19 @@ class _TableCache:
 
 
 def _compile_declared_tables(world, contract):
-    from . import engine_device_observation, v4_encoder
+    from . import v4_encoder
+    from .mechanics_guard import (compile_admitted_observation_tables, refuse_regression_fixture_world,
+        require_contract_engine_mechanics)
+    from .mechanics_pin import ENGINE_MECHANICS_REVISION
+    refuse_regression_fixture_world(world, contract, context='v2_engine_eval_runner._compile_declared_tables')
+    mechanics = require_contract_engine_mechanics(contract, context='v2_engine_eval_runner._compile_declared_tables')
+    # These tables replay the engine's own battle, so the catalog's ledger is bound to the engine's revision (as
+    # compile_catalog above); engine_device_belief.compile_tables refuses a ledger bound to any other revision.
     catalog = v4_encoder.compile_encoder(world.belief, world.dex, world.vocabulary,
+        simulator_revision=mechanics,
         checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
-    return engine_device_observation.compile_tables(world.metadata, catalog=catalog)
+    return compile_admitted_observation_tables(world.metadata, catalog, engine_tables=world.engine,
+        declared=mechanics, context='v2_engine_eval_runner._compile_declared_tables')
 
 
 @dataclass(frozen=True, eq=False)
@@ -698,27 +743,29 @@ def _v5_opponent(model_config, tables):
 
 def _declared_actor(request, world, cache, *, role):
     """A declared archive of the run (candidate or anchor) against the world's expectations, never its own metadata."""
+    from .mechanics_guard import load_engine_v5_model, refuse_regression_fixture_world
+    refuse_regression_fixture_world(request, world, cache, context=f'v2_engine_eval_runner._declared_actor:{role}')
     from pokezero import mechanics_revision as declared_mechanics, posterior_law_flag as law
     from pokezero import rulesets, set_source as declared_source, v5_run
     from pokezero.checkpoint_self_moves import archive_self_moves
-    from . import v5_model
     from .v5_live_protocol import archive_mechanics_revision, archive_set_source
     e = world.expected
     context = f'declared {role} archive'
     # The archive's own declarations, read unbound only to refuse a difference by name before anything is loaded; the
-    # bound comparison (digest, lineage vocabularies, calculator commitment) is v5_model.load's.
+    # bound comparison (digest, lineage vocabularies, calculator commitment) is load_engine_v5_model's.
     pair = archive_set_source(request.archive_path), archive_mechanics_revision(request.archive_path)
     declared_source.require_equal(pair[0], e['set_source'], context=context)
     declared_mechanics.require_equal(pair[1], e['mechanics_revision'], context=context)
     record = _ruleset(rulesets.of(*pair), e['ruleset_sha256'], context=f'{context} rule set')
     _require_equal([(role + ' archive', 'rule set', record['name'], e['ruleset'])])
-    params, model_config, actor = v5_model.load(request.archive_path,
+    params, model_config, actor = load_engine_v5_model(request.archive_path,
         expected_archive_sha256=request.snapshot.archive_sha256,
         expected_checkpoint_sha256=request.snapshot.checkpoint_sha256,
         expected_category_vocabulary_sha256=e['category_vocabulary_binding'],
         expected_label_vocabulary_sha256=e['label_vocabulary_sha256'], enable_v5=True,
         expected_set_source=e['set_source'], expected_mechanics_revision=e['mechanics_revision'],
-        expected_v5_calc_sha256=e['v5_calc_sha256'], expected_set_posterior_law=e['set_posterior_law'])
+        expected_v5_calc_sha256=e['v5_calc_sha256'], expected_set_posterior_law=e['set_posterior_law'],
+        context=f'v2_engine_eval_runner._declared_actor:{role}')
     if model_config != world.model or v5_run._sha(model_config.metadata()) != request.snapshot.model_sha256:
         raise DeclaredEvaluationError(f'{context}: the model differs from the run declaration or the milestone')
     law.require_equal_declaration(law.read_declaration(actor, context=context),

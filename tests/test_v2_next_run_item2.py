@@ -13,13 +13,13 @@ import numpy as np
 
 from gpu_engine import v2_collector as v2
 from pokezero.v5_loss import V5LossConfig
-from tests.test_gpu_engine_v2_collector import CHUNK, MAX_REQUESTS, declaration, params_for, seams
+from tests.test_gpu_engine_v2_collector import CHUNK, MAX_REQUESTS, admitted_tables, declaration, params_for, seams
 from gpu_engine.v5_device_rollout import CAPPED, COMPLETE, REFUSED
 
 
 def collect(blocks, labels, config, *, lanes, emit_frames=False, finalize_options=None, **options):
     roster = v2.roster_from_blocks(blocks)
-    collector = v2.RefillCollector(NS(struggle=j.array(2, j.int32)), NS(belief=None), config, labels, roster,
+    collector = v2.RefillCollector(*admitted_tables(), config, labels, roster,
         lanes=lanes, max_requests=MAX_REQUESTS, chunk_steps=CHUNK, rows_per_game=8, emit_frames=emit_frames, **options)
     result = collector.run(params_for(roster.actor_archives))
     store = v2.finalize(result, loss_config=V5LossConfig(), **(finalize_options or {}))

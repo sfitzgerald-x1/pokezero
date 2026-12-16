@@ -195,9 +195,16 @@ def _bind_plan(profile, vocabulary, category_vocabulary, run_id, arm, replicate,
 def build_backend(plan,prepared,pool,*,public_config=None,actor_contract=None,gender_policy=None,device_rollout=False,device_teacher=False,cache_workers=0,teacher_frame_batch=False,
         raw_retention_every=1,transient_raw_root=None,teacher_queue_chunks=0,teacher_vectorized=False,teacher_batched_prep=False):
     """Explicit device rollout or the unchanged original protocol backend."""
+    from gpu_engine.mechanics_guard import (refuse_regression_fixture_world, require_contract_engine_mechanics,
+        require_engine_mechanics_revision)
+    refuse_regression_fixture_world(plan, prepared, pool, public_config, actor_contract,
+        context='v5_phasec.build_backend')
     from gpu_engine import v5_selfplay,v5_depth1_provider
     from .v5_gumbel import Recipe
     if type(plan) is not runs.Plan:raise ValueError('original finite plan required')
+    require_engine_mechanics_revision(getattr(plan,'mechanics_revision',None), context='v5_phasec.build_backend')
+    if actor_contract is not None:
+        require_contract_engine_mechanics(actor_contract, context='v5_phasec.build_backend')
     if type(device_rollout)is not bool or type(device_teacher)is not bool:raise ValueError('explicit device rollout/teacher factory flags required')
     if device_teacher and (not device_rollout or plan.model.arm!='D'):raise ValueError('device teacher is only the explicit D device route')
     if type(teacher_vectorized)is not bool or teacher_vectorized and not teacher_frame_batch:raise ValueError('vectorized labeling requires the explicit frame-batched D route')

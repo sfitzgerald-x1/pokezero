@@ -41,6 +41,18 @@ class FactoryTests(unittest.TestCase):
         patch('subprocess.Popen', side_effect=AssertionError('no process')).start()
         patch('subprocess.run', side_effect=AssertionError('no runtime')).start()
 
+    def _authored_checkout(self, revision):
+        """A temporary directory whose .git/HEAD holds ``revision`` (no simulator or runtime)."""
+        temp = tempfile.TemporaryDirectory(prefix='authored-sim-')
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        git_dir = root / '.git'
+        git_dir.mkdir()
+        (git_dir / 'objects').mkdir()
+        (git_dir / 'refs').mkdir()
+        (git_dir / 'HEAD').write_text(revision + '\n')
+        return root
+
     def bind(self, vocab, *, kind, env, source_hash):
         contract, policy, torch = actor_fixtures.RawTransformerBindingTests().fixture()
         cfg = policy.result.model_config
@@ -60,7 +72,7 @@ class FactoryTests(unittest.TestCase):
         patch('pokezero.live_protocol_runtime._checkpoint_sha', return_value=contract.checkpoint_sha256).start()
         patch('pokezero.live_protocol_runtime._require_source').start()
         config = ControlledFoulPlayConfig(checkpoint=Path('/authored-champion'),
-            showdown_root=Path('/authored-source'), policy_mode='raw', device='cpu',
+            showdown_root=self._authored_checkout(contract.showdown_revision), policy_mode='raw', device='cpu',
             belief_set_source=True, allow_search_fallback=False, opponent_crash_retries=0,
             encoder_kind=kind, games=2)
         env = replace(env, showdown_root=config.showdown_root, node_binary=config.node_binary,
@@ -120,7 +132,15 @@ class FactoryTests(unittest.TestCase):
             champion_actor_factory(SimpleNamespace(encoder_kind='legacy-mixed'))
         contract = ActorContract.champion()
         with tempfile.TemporaryDirectory() as root:
+            from pokezero.belief import SimulatorRevisionError
             config = SimpleNamespace(showdown_root=root, node_binary='node')
+            with self.assertRaises(SimulatorRevisionError):
+                _require_source(config, contract)
+            git_dir = Path(root) / '.git'
+            git_dir.mkdir()
+            (git_dir / 'objects').mkdir()
+            (git_dir / 'refs').mkdir()
+            (git_dir / 'HEAD').write_text(contract.showdown_revision + '\n')
             def result(text): return SimpleNamespace(stdout=text)
             for revision, dirty, valid in ((contract.showdown_revision, '', True),
                     ('f'*40, '', False), (contract.showdown_revision, ' M data/moves.ts', False)):
@@ -173,6 +193,10 @@ class FactoryTests(unittest.TestCase):
                     backend.ingest(('|tie',))
                 actors.append(actor)
             self.assertEqual(compiled.call_count, 1)
+            # The fold's PP ledger is bound to the contract's simulator revision (the checkout _require_source
+            # pins), never to a default: the April champion's April world keeps April's Sleep Talk + Pressure count.
+            self.assertEqual(compiled.call_args.kwargs['simulator_revision'], contract.showdown_revision)
+            self.assertEqual(actors[0]._backend.catalog.moves.device.rules.revision, contract.showdown_revision)
             adapters = [actor._backend.adapter for actor in actors]
             self.assertEqual(len({id(adapter) for adapter in adapters}), 4)
             self.assertEqual(len({id(adapter.host) for adapter in adapters}), 4)
@@ -210,7 +234,7 @@ class FactoryTests(unittest.TestCase):
         from pokezero.recorded_encoder_runner import JaxRecordedAdapter
         from test_gpu_engine_v4_encoder import V4EncoderTests
         V4EncoderTests.setUpClass(); fixture = V4EncoderTests()
-        catalog = replace(fixture.catalog)
+        catalog = fixture.catalog               # the compiled catalog itself: a copy is not an admitted catalog
         with jax.default_matmul_precision('highest'), jax.enable_x64(False):
             holder = CompiledEncoderFunctions(catalog)
             adapter = JaxRecordedAdapter(catalog, owner_side=0, compiled_functions=holder)
@@ -222,17 +246,20 @@ class FactoryTests(unittest.TestCase):
             before = (adapter.state, adapter.host, adapter.bindings, adapter.stream_ids,
                       adapter.battle_id, dict(adapter.registered))
 
-            def assert_refused_before_use():
+            def assert_refused_before_use(building, built):
+                # A new adapter authenticates the catalog itself first (part 1's catalog identity), so it is refused by
+                # that check (`building`); the adapter already built is refused by the holder's namespace guard (`built`).
                 with patch('gpu_engine.v4_encoder.initialize', side_effect=AssertionError('no new state')) as initialize, \
                      patch('gpu_engine.v4_encoder.parse_own_requests', side_effect=AssertionError('no request parse')) as parse, \
                      patch('gpu_engine.public_wire.project_line', side_effect=AssertionError('no host advance')) as project:
-                    for operation in (
-                            lambda: JaxRecordedAdapter(catalog, owner_side=0, compiled_functions=holder),
-                            lambda: adapter.reset(stream_id=2, battle_id='authored-next'),
-                            lambda: adapter.feed(('|turn|2',)),
-                            lambda: adapter.encode(request, owner_side=0)):
-                        with self.assertRaisesRegex(ValueError, 'namespace drift'):
+                    for operation, message in (
+                            (lambda: JaxRecordedAdapter(catalog, owner_side=0, compiled_functions=holder), building),
+                            (lambda: adapter.reset(stream_id=2, battle_id='authored-next'), built),
+                            (lambda: adapter.feed(('|turn|2',)), built),
+                            (lambda: adapter.encode(request, owner_side=0), built)):
+                        with self.assertRaises(ValueError) as refused:
                             operation()
+                        self.assertEqual(str(refused.exception), message)
                     self.assertEqual((initialize.call_count, parse.call_count, project.call_count), (0, 0, 0))
                 for actual, original in zip((adapter.state, adapter.host, adapter.bindings, adapter.stream_ids), before[:4]):
                     self.assertIs(actual, original)
@@ -246,21 +273,21 @@ class FactoryTests(unittest.TestCase):
                 # Reviewer F1 repro: replace a nested table while retaining
                 # the outer catalog identity, masks and binding bytes.
                 object.__setattr__(catalog, 'actions', replace(original_actions, device=changed_device))
-                assert_refused_before_use()
+                assert_refused_before_use('original encoder catalog edges required', 'compiled encoder catalog namespace drift: structure')
             finally:
                 object.__setattr__(catalog, 'actions', original_actions)
             original_device = original_actions.device
             try:
                 # Also catch replacement inside the SAME nested catalog.
                 object.__setattr__(original_actions, 'device', changed_device)
-                assert_refused_before_use()
+                assert_refused_before_use('original encoder catalog edges required', 'compiled encoder catalog namespace drift: structure')
             finally:
                 object.__setattr__(original_actions, 'device', original_device)
             move = next(iter(original_actions.dex.moves.values()))
             original_power = move.base_power
             try:
                 object.__setattr__(move, 'base_power', original_power + 1)
-                assert_refused_before_use()
+                assert_refused_before_use('original encoder catalog edges required', 'compiled encoder catalog namespace drift: structure')
             finally:
                 object.__setattr__(move, 'base_power', original_power)
             vocabulary = catalog.vocabulary
@@ -268,12 +295,12 @@ class FactoryTests(unittest.TestCase):
             original_row = vocabulary._index[key]
             try:
                 vocabulary._index[key] = original_row + 1
-                assert_refused_before_use()
+                assert_refused_before_use('original encoder catalog edges required', 'compiled encoder catalog namespace drift: host mapping')
             finally:
                 vocabulary._index[key] = original_row
             try:
                 vocabulary.aliases['authored_alias'] = key
-                assert_refused_before_use()
+                assert_refused_before_use('original encoder catalog namespace required', 'compiled encoder catalog namespace drift: host mapping')
             finally:
                 vocabulary.aliases.pop('authored_alias')
             holder.require_catalog(catalog)

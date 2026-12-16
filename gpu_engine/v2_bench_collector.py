@@ -31,15 +31,20 @@ def journal(run):
 
 
 def prepare(args):
+    from gpu_engine.mechanics_guard import (refuse_regression_fixture_world, require_metadata_engine_mechanics)
+    refuse_regression_fixture_world(args, context='v2_bench_collector.prepare')
     from pokezero import v5_worker as worker, v5_run as runs, v5_contract as contract, v5_device_smoke as smoke
     config_path = Path(args.config);blob = config_path.read_bytes()
     import hashlib
     config = json.loads(blob);config_sha = hashlib.sha256(blob).hexdigest()
     runtime = worker._record(config['runtime']);labels = contract.LabelVocabulary(**worker._record(config['labels']))
     profile, vocabulary, gender, category = worker._runtime_metadata(runtime, expected_pool_sha256=config['bank']['pool_sha256'])
+    require_metadata_engine_mechanics(runtime, context='v2_bench_collector.prepare')
     if gender is None:raise ValueError('original gender metadata for declared pool required')
     # V2 self_moves: the config's optional declaration (absent = off); Plan refuses a non-bool value.
-    plan = smoke.build_plan(config['bank'], profile, labels, category, arm=args.arm, iterations=1, self_moves=config.get('self_moves', False))
+    plan = smoke.build_plan(config['bank'], profile, labels, category, arm=args.arm, iterations=1,
+        self_moves=config.get('self_moves', False), set_source=config.get('set_source'),
+        mechanics_revision=config.get('mechanics_revision'))
     # Same precision/runtime probe as the original worker; the memory policy
     # is the launcher's (this benchmark holds the row store, no trainer).
     try:worker._probe(runtime)
@@ -56,15 +61,24 @@ def prepare(args):
 
 def actor(args, plan, events):
     """Iteration-0 actor: the run's own exported initial snapshot, verified."""
+    from gpu_engine.mechanics_guard import (load_engine_v5_model, refuse_regression_fixture_world,
+        require_engine_mechanics_revision)
+    refuse_regression_fixture_world(args, plan, context='v2_bench_collector.actor')
+    mechanics = require_engine_mechanics_revision(getattr(plan, 'mechanics_revision', None),
+        context='v2_bench_collector.actor')
     from pokezero import v5_run as runs
-    from gpu_engine import v5_model
     snapshots = [e['payload'] for e in events if e['kind'] == 'SNAPSHOT' and e['payload']['iteration'] == -1]
     if len(snapshots) != 1:raise ValueError('one initial actor snapshot required in the reference journal')
     snapshot = runs.Snapshot(**snapshots[0])
     if snapshot.model_sha256 != runs._sha(plan.model.metadata()):raise ValueError('initial snapshot model differs from plan')
-    params, config, metadata = v5_model.load(Path(args.reference_run, snapshot.archive), expected_archive_sha256=snapshot.archive_sha256,
+    params, config, metadata = load_engine_v5_model(Path(args.reference_run, snapshot.archive), expected_archive_sha256=snapshot.archive_sha256,
         expected_checkpoint_sha256=snapshot.checkpoint_sha256, expected_category_vocabulary_sha256=plan.model.category_vocabulary_sha256,
-        expected_label_vocabulary_sha256=plan.model.label_vocabulary.sha256, enable_v5=True)
+        expected_label_vocabulary_sha256=plan.model.label_vocabulary.sha256, enable_v5=True,
+        expected_set_source=getattr(plan, 'set_source', None),
+        expected_mechanics_revision=mechanics,
+        expected_set_posterior_law=getattr(plan, 'set_posterior_law', None),
+        expected_v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None),
+        context='v2_bench_collector.actor')
     if config != plan.model:raise ValueError('loaded initial actor configuration differs')
     from gpu_engine.private_self_moves import check_run_actor,checked_actor_initializer
     initializer=checked_actor_initializer(metadata,plan_self_moves=plan.self_moves,snapshot=snapshot,root=args.reference_run)
@@ -184,9 +198,18 @@ def compare_cache(store, cache_path, model_config, *, stream_range):
 
 
 def measure(args, context, backend, roster, params, events, lanes):
+    from gpu_engine.mechanics_guard import (refuse_regression_fixture_world, require_admitted_prepared,
+        require_engine_mechanics_revision)
+    refuse_regression_fixture_world(args, context, backend,
+        context.get('prepared') if isinstance(context, dict) else None,
+        context.get('plan') if isinstance(context, dict) else None,
+        context='v2_bench_collector.measure')
     import jax
     from gpu_engine import v2_collector as v2
     plan = context['plan'];prepared = context['prepared']
+    require_admitted_prepared(prepared, context='v2_bench_collector.measure')
+    require_engine_mechanics_revision(getattr(plan, 'mechanics_revision', None),
+        context='v2_bench_collector.measure')
     collector = v2.RefillCollector(prepared.engine_tables, prepared.observation_tables, plan.model, backend.labels, roster,
         lanes=lanes, max_requests=plan.max_requests, chunk_steps=args.chunk_steps, shrink_factor=args.shrink_factor,
         min_lanes=args.min_lanes, rows_per_game=args.rows_per_game)

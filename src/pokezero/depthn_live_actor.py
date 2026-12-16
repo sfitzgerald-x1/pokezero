@@ -602,11 +602,27 @@ def battle_turn(lines):
 
 
 def factory(config,*,raw_factory,client,telemetry_path,arm,cell=None,archive_sha256=CHAMPION_ARCHIVE_SHA256):
-    if (type(raw_factory)is not OwningActorFactory or raw_factory.contract!=ActorContract.champion()or arm not in ARMS
+    from gpu_engine.mechanics_guard import refuse_regression_fixture_world, require_factory_engine_mechanics
+    refuse_regression_fixture_world(config, raw_factory, client, context='depthn_live_actor.factory')
+    if arm in ARMS and arm != 'RAW':
+        if type(raw_factory) is not OwningActorFactory:
+            raise ValueError('champion raw factory, matching DepthN arm/client and champion archive required')
+        require_factory_engine_mechanics(raw_factory, context='depthn_live_actor.factory')
+        contract_ok = True
+    else:
+        contract_ok = (type(raw_factory) is OwningActorFactory and type(raw_factory.contract) is ActorContract
+                       and (raw_factory.contract == ActorContract.champion()
+                            or (ActorContract.require_set_source_fields(raw_factory.contract) is None
+                                and raw_factory.contract.mechanics_revision is not None)))
+    if (type(raw_factory)is not OwningActorFactory or not contract_ok or arm not in ARMS
             or (client is not None if arm=='RAW'else type(client)is not Client or client.rung!=arm)
             or type(archive_sha256)is not str or len(archive_sha256)!=64 or any(c not in '0123456789abcdef'for c in archive_sha256)):
         raise ValueError('champion raw factory, matching DepthN arm/client and champion archive required')
     require_actor_factory(config,raw_factory)
+    if arm=='RAW' and config is not None and getattr(config,'showdown_root',None) is not None:
+        from .live_protocol_actor import require_contract_simulator_revision
+        require_contract_simulator_revision(raw_factory.contract,showdown_root=config.showdown_root,
+                                            context='depthn_live_actor.factory RAW')
     path=Path(telemetry_path);path.parent.mkdir(parents=True,exist_ok=True)
     with path.open('xb'):pass  # One fresh decision log per game; never appended across cells.
     cell=None if cell is None else json.loads(encoded(cell))
@@ -619,6 +635,10 @@ def factory(config,*,raw_factory,client,telemetry_path,arm,cell=None,archive_sha
         if writer is not None and pending['timer'].enabled:writer.submit(blob)
         else:write(blob)
     def backend(contract,*,env_config,**identity):
+        if env_config is not None:   # a backend with a simulator checkout replays it at the contract's revision
+            from .live_protocol_actor import require_contract_simulator_revision
+            require_contract_simulator_revision(contract,showdown_root=env_config.resolved_showdown_root(),
+                                                context='depthn_live_actor.backend')
         pending.clear();pending['index']=0
         provider=raw_factory.backend_factory(contract,env_config=env_config,**identity)
         timer=pending['timer']=TimerState(required=client is not None and client.ladder_timer)

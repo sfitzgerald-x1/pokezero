@@ -10,6 +10,11 @@ import subprocess
 import tempfile
 import unittest
 
+from tests.native_oracle_revision_helper import (
+    assert_native_oracle_refused,
+    native_oracle_matches_engine,
+)
+
 AVAILABLE=all(importlib.util.find_spec(name) for name in ('jax','numpy','poke_engine','pokezero_search'))
 if AVAILABLE:
     import pokezero_search
@@ -188,6 +193,9 @@ class ConstructorProvenanceTests(unittest.TestCase):
                 j.full((1,2),99),j.full((1,2),59),j.array([[0,1]]),j.array([0]))
             paused=self.jax.jit(self.t.step_with_chance)(post,j.zeros((1,2),j.int32),table,chance).state
             bound=c.suspended_input_from_jax(paused,0,meta,certificate=mapped.certificate,module=self.engine)
+            if not native_oracle_matches_engine():
+                assert_native_oracle_refused(self,bound)
+                continue
             self.assertIsInstance(bound,c.SuspendedNativeInput,bound)
             branches=c.native_successors(bound,1,[0,1])
             self.assertNotIsInstance(branches,self.f.Refused,branches)

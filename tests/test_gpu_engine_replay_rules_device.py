@@ -229,19 +229,20 @@ class AdmissionTests(unittest.TestCase):
                 rd.admit_engine(catalog)
 
     def test_mutation_after_admission_is_refused_at_the_next_dispatch(self):
-        catalog = _compile(CHAMPION)
+        engine, other = rr.ENGINE_REVISION, next(r for r in rr.DESCRIBED_REVISIONS if r != rr.ENGINE_REVISION)
+        catalog = _compile(engine)
         token = rd.admit_engine(catalog)
-        object.__setattr__(catalog.context, 'moves', _Tables(rd.compiled_for_revision(SUCCESSOR)))
+        object.__setattr__(catalog.context, 'moves', _Tables(rd.compiled_for_revision(other)))
         with self.assertRaises(ValueError):
             rd.check(token, catalog)
-        catalog = _compile(CHAMPION)
+        catalog = _compile(engine)
         token = rd.admit_engine(catalog)
-        object.__setattr__(catalog.context.moves, 'rules', rd.compiled_for_revision(SUCCESSOR))
+        object.__setattr__(catalog.context.moves, 'rules', rd.compiled_for_revision(other))
         with self.assertRaises(ReplayRuleError):
             rd.check(token, catalog)
 
     def test_tokens_cannot_be_forged_copied_or_moved(self):
-        catalog, other = _compile(CHAMPION), _compile(CHAMPION)
+        catalog, other = _compile(rr.ENGINE_REVISION), _compile(rr.ENGINE_REVISION)
         token = rd.admit_engine(catalog)
         with self.assertRaises(TypeError):
             rd.Admitted()
@@ -268,21 +269,28 @@ class AdmissionTests(unittest.TestCase):
         with self.assertRaises(ReplayRuleError):
             rd.admit_engine(Lookalike(_Moves(tables), _Context(tables), _Features(tables)))
         from gpu_engine import v4_encoder
-        self.assertEqual(rd.rule_paths(v4_encoder.Catalog), ())   # migrates with the encoder's rules
+        self.assertEqual(rd.rule_paths(v4_encoder.Catalog), (('moves', 'device', 'rules'),
+                                                            ('tendency', 'moves', 'device', 'rules'),
+                                                            ('context', 'moves', 'rules'),
+                                                            ('features', 'move_tables', 'rules'),
+                                                            ('sleep', 'rules'),
+                                                            ('context', 'sleep', 'rules')))
         with self.assertRaises(ReplayRuleError):
             rd._register_catalog_type(_Catalog, _check, (('moves',),))
 
     def test_check_runs_outside_traces_on_every_dispatch_including_cache_hits(self):
-        catalog = _compile(CHAMPION)
+        catalog = _compile(rr.ENGINE_REVISION)
+        other = next(r for r in rr.DESCRIBED_REVISIONS if r != rr.ENGINE_REVISION)
+        expected = int(rr.engine_rules().truant_state == 'clock_only')
         token = rd.admit_engine(catalog)
         fn = jax.jit(lambda x, rules: x + (rules.truant_state == 'clock_only'))
 
         def dispatch(x):
             return fn(x, rd.check(token, catalog))
         x = jnp.zeros((), jnp.int32)
-        self.assertEqual(int(dispatch(x)), 1)
-        self.assertEqual(int(dispatch(x)), 1)          # a cache hit, still checked
-        object.__setattr__(catalog.features.move_tables, 'rules', rd.compiled_for_revision(SUCCESSOR))
+        self.assertEqual(int(dispatch(x)), expected)
+        self.assertEqual(int(dispatch(x)), expected)   # a cache hit, still checked
+        object.__setattr__(catalog.features.move_tables, 'rules', rd.compiled_for_revision(other))
         with self.assertRaises(ReplayRuleError):
             dispatch(x)                                # the warm executable is not admission
         with self.assertRaises(ReplayRuleError):

@@ -19,6 +19,9 @@ import os
 import unittest
 from unittest import mock
 
+# The authored history is April wire: Sleep Talk's called Body Slam into Pressure costs Sleep Talk nothing extra.
+from pokezero.live_protocol_actor import CHAMPION_SHOWDOWN_REVISION as APRIL
+
 from _showdown_root import requires_showdown, showdown_root_str
 
 SHOWDOWN = requires_showdown('the self-moves fixture compiles its dex and source from a pokemon-showdown checkout')
@@ -138,13 +141,15 @@ def fixture():
 def python_state(*, spite=False, self_moves=True, stop=None):
     from dataclasses import replace
     from pokezero import showdown as s
-    from pokezero.own_moves import own_move_states
+    from pokezero.own_moves import own_move_states, pressure_species
     f = fixture()
     lines, final = history(spite=spite, stop=stop)
+    # The fixture's dex and wire are the default (champion) simulator's, so its replay is bound to that revision.
     state = s.normalize_for_player(s.parse_showdown_replay(list(lines), battle_id='self-moves-fixture'), player_id='p1',
-        configured_showdown_slot='p1', format_id='gen3randombattle', set_source=f['source'])
+        configured_showdown_slot='p1', format_id='gen3randombattle', set_source=f['source'], simulator_revision=APRIL)
     if self_moves:
-        state = replace(state, self_move_states=own_move_states(lines, final, maximum_pp=lambda k: f['dex'].move_info(k).max_pp))
+        state = replace(state, self_move_states=own_move_states(lines, final, maximum_pp=lambda k: f['dex'].move_info(k).max_pp,
+                                                                pressure_species=pressure_species(f['source']), simulator_revision=APRIL))
     return state
 
 
@@ -291,16 +296,17 @@ class B2SelfMovesTests(unittest.TestCase):
         from pokezero.recorded_mirror_roots import CHAMPION_CONTRACT
         f = fixture()
         cls.jax, cls.e = jax, v4_encoder
+        cls.world_source = f['source']
         masks = dict(CHAMPION_CONTRACT['feature_masks'])
         compiled = public_belief.compile_source(f['source'])
         with mock.patch.dict(os.environ, {'OBS_SELF_MOVES': ''}):
             cls.catalogs = {on: v4_encoder.compile_encoder(compiled, f['dex'], f['vocab'], checkpoint_sha256='a' * 64,
-                feature_masks=dict(masks, self_moves=True) if on else masks) for on in (False, True)}
+                feature_masks=dict(masks, self_moves=True) if on else masks, simulator_revision=APRIL) for on in (False, True)}
 
     def adapter(self, on, *, spite=False):
         from pokezero.recorded_encoder_runner import JaxRecordedAdapter
         lines, final = history(spite=spite)
-        adapter = JaxRecordedAdapter(self.catalogs[on])
+        adapter = JaxRecordedAdapter(self.catalogs[on])   # replays the catalog's (April) world
         adapter.reset(stream_id=1, battle_id='self-moves-fixture')
         adapter.feed(tuple(x for x in lines if not x.startswith('|request|')))
         return adapter, lines, final
@@ -364,10 +370,18 @@ class B2SelfMovesTests(unittest.TestCase):
         import numpy as np
         from types import SimpleNamespace as NS
         from gpu_engine import phase_d_protocol_constructor as module
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero.live_protocol_actor import ActorContract
         from pokezero.recorded_encoder_runner import JaxRecordedAdapter, literal_history
         catalog = self.catalogs[True]
-        constructor = module.ProtocolConstructor(catalog=catalog, source=NS(binding_sha256='binding'),
-            metadata={}, owning_config=object(), count=16, saved_root_admission=False)
+        # The compiled-function seam requires the serving precision (live_protocol_runtime), as serving sets it.
+        precision = self.jax.config.jax_default_matmul_precision
+        self.jax.config.update('jax_default_matmul_precision', 'highest')
+        self.addCleanup(self.jax.config.update, 'jax_default_matmul_precision', precision)
+        # the constructor's bound world source: its own-PP carry reads the source's always-Pressure species
+        dec_contract = ActorContract.for_set_source('sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION)
+        constructor = module.ProtocolConstructor(catalog=catalog, source=NS(binding_sha256='binding', original=self.world_source),
+            metadata={}, owning_config=object(), count=16, saved_root_admission=False, actor_contract=dec_contract)
         adapter = JaxRecordedAdapter(catalog, owner_side=0, compiled_functions=constructor.functions)
         reference = JaxRecordedAdapter(catalog, owner_side=0, compiled_functions=constructor.functions)
         reference.reset(stream_id=1, battle_id='self-moves-fixture')  # pre-merge #1972 reset ordering
@@ -394,7 +408,8 @@ class B2SelfMovesTests(unittest.TestCase):
               mock.patch.object(constructor, '_capture', return_value=NS(address='address')) as capture,
               mock.patch.object(module.protocol.tail, 'facts', return_value=object()),
               mock.patch.object(module.worlds, 'from_b2', side_effect=from_b2),
-              mock.patch.object(module.protocol, '_carried_root', side_effect=lambda public, root, *args: root)):
+              mock.patch.object(module.protocol, '_carried_root',
+                                side_effect=lambda public, detached, lines, metadata, *, pressure_species: detached)):
             for index, stop in enumerate((6, None)):
                 lines, packet = history(stop=stop); expected_lines = lines
                 request = dict(schema=module.SCHEMA, request_id=str(index), battle_id='self-moves-fixture',

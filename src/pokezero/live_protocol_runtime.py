@@ -29,8 +29,10 @@ def _catalog_structure_guard(catalog):
     """
     import jax
     import numpy as np
+    from gpu_engine.public_moves import is_ledger_rules
+    from gpu_engine.replay_rules_device import CompiledRules
     from .category_vocab import CategoryVocabulary
-    seen, mappings = set(), []
+    seen, mappings, rule_records = set(), [], []
     owners, names_to_check, expected_values = [], [], []
 
     def bind(value):
@@ -38,6 +40,12 @@ def _catalog_structure_guard(catalog):
             return
         seen.add(id(value))
         if isinstance(value, jax.Array):
+            return
+        if type(value) is CompiledRules:
+            # The move ledger's replay rules (MoveTables.rules): an interned registry record, admitted as an immutable
+            # leaf only when it is exactly one of the registry's own compiled records, and re-checked on every use.
+            _require(is_ledger_rules(value), 'immutable compiled catalog constants required')
+            rule_records.append(value)
             return
         if is_dataclass(value):
             names = tuple(item.name for item in fields(value))
@@ -71,11 +79,26 @@ def _catalog_structure_guard(catalog):
         actual_values = map(getattr, owners, names_to_check)
         _require(all(map(is_, actual_values, expected_values)),
                  'compiled encoder catalog namespace drift: structure')
+        _require(all(map(is_ledger_rules, rule_records)), 'compiled encoder catalog namespace drift: replay rules')
         for value, edges in mappings:
             _require(len(value) == len(edges)
                 and all(key in value and value[key] is child for key, child in edges),
                 'compiled encoder catalog namespace drift: host mapping')
     return validate
+
+
+def catalog_identity(catalog) -> str:
+    """sha256 of a compiled encoder catalog's identity: its fold binding (catalog.binding) and the registry digest and
+    revision of its move ledger's replay rules (MoveTables.rules, exactly a registry record)."""
+    import json
+    import numpy as np
+    from gpu_engine.v4_encoder import catalog_rules
+    # The catalog's one admitted rules record: every rule alias the fold, the tendency and the belief features consume
+    # holds it (catalog_rules authenticates the catalog), so the identity names the rules actually replayed.
+    rules = catalog_rules(catalog)
+    payload = dict(catalog_binding=np.asarray(catalog.binding).tolist(), replay_rules_sha256=rules.digest,
+                   replay_rules_revision=rules.revision)
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
 @dataclass(frozen=True, eq=False)
@@ -91,6 +114,9 @@ class CompiledEncoderFunctions:
     # set_posterior_law (2 or 3 on the catalog's masks): the encode that also takes the host fold's law inputs
     # (set_posterior_features.LawInputs); None when the law is off.
     law_encode_step: object = field(init=False)
+    # sha256 over the catalog's fold binding AND its replay rules' registry digest: two catalogs that differ only in
+    # their rules never share an identity (catalog_identity).
+    identity: str = field(init=False)
     _validate: object = field(init=False, repr=False)
 
     def __post_init__(self):
@@ -115,6 +141,7 @@ class CompiledEncoderFunctions:
         object.__setattr__(self, 'step', step)
         object.__setattr__(self, 'encode_step', encode)
         object.__setattr__(self, 'law_encode_step', law_encode)
+        object.__setattr__(self, 'identity', catalog_identity(catalog))
         object.__setattr__(self, '_validate', validate)
         validate(catalog)
 
@@ -132,7 +159,9 @@ def _checkpoint_sha(path):
 
 def _require_source(config, contract):
     """Read-only source checks; no simulator or model invocation."""
+    from .live_protocol_actor import require_contract_simulator_revision
     root = Path(config.showdown_root).resolve(strict=True)
+    require_contract_simulator_revision(contract, showdown_root=root, context='live_protocol_runtime._require_source')
     revision = subprocess.run(['git', '-C', str(root), 'rev-parse', 'HEAD'],
         check=True, capture_output=True, text=True).stdout.strip()
     dirty = subprocess.run(['git', '-C', str(root), 'status', '--porcelain',
@@ -185,7 +214,15 @@ def champion_actor_factory(config):
             # explicit on its process-free owning encoder config.
             bound['own_env'] = replace(env_config, set_belief_source=True)
         _require(env_config is bound['env'], 'factory encoder configuration identity drift')
+        from .live_protocol_actor import require_contract_simulator_revision
+        require_contract_simulator_revision(c, showdown_root=env_config.resolved_showdown_root(),
+                                            context='live_protocol_runtime.backend')
         if kind == 'python-owning':
+            # Selected to serve an actor: refused by name under a declared set-posterior law, keyed on the contract
+            # (showdown.PythonLawNotThreaded; lifted only by threading the law into the Python reader and passing the
+            # observation-parity leg with the Python view fully gated).
+            from .showdown import require_serving_law_threaded
+            require_serving_law_threaded(c.set_posterior_law, context='live_protocol_runtime.backend python-owning')
             return PythonBackend(c, config=bound['own_env'], **identity)
         if 'functions' not in bound:
             from .dex import load_showdown_dex_cached
@@ -195,7 +232,7 @@ def champion_actor_factory(config):
             _require(source.metadata.source_hash == c.belief_set_source_hash, 'JAX source hash differs')
             catalog = v4_encoder.compile_encoder(public_belief.compile_source(source),
                 load_showdown_dex_cached(config.showdown_root), env_config.category_vocab,
-                checkpoint_sha256=c.checkpoint_sha256, feature_masks=c.encoder_masks())
+                simulator_revision=c.showdown_revision,checkpoint_sha256=c.checkpoint_sha256, feature_masks=c.encoder_masks())
             bound['functions'] = CompiledEncoderFunctions(catalog)
         functions = bound['functions']
         return JaxBackend(c, catalog=functions.catalog, compiled_functions=functions, **identity)

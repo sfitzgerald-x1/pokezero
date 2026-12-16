@@ -251,7 +251,20 @@ class Runtime:
 
 
 def prepare(plan):
-    """One startup compiler/factory, no battle/model construction here."""
+    """Retired April-champion parity collector on the December GPU tree.
+
+    Binds the April CHAMPION_CONTRACT vocabulary/source and therefore refuses execution against
+    the December GPU engine with EngineMechanicsMismatch; run April parity collection from its
+    frozen tree.
+    """
+    from .mechanics_guard import (compile_admitted_tables, refuse_regression_fixture_world,
+        require_contract_engine_mechanics, require_metadata_engine_mechanics)
+    from pokezero.live_protocol_actor import ActorContract
+    refuse_regression_fixture_world(plan, context='device_observation_collector.prepare')
+    require_metadata_engine_mechanics(plan, context='device_observation_collector.prepare')
+    # This parity collector binds the April champion contract (CHAMPION_CONTRACT below); refuse
+    # pairing that undeclared April contract with the December GPU engine before touching git or JAX.
+    require_contract_engine_mechanics(ActorContract.champion(), context='device_observation_collector.prepare')
     validate_plan(plan)
     actual = subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip()
     if actual != plan['source_commit']: raise ValueError('collection source commit differs')
@@ -300,9 +313,10 @@ def prepare(plan):
     if (vocab_doc['category_vocab_sha256'] != CHAMPION_CONTRACT['category_vocab_sha256']
             or belief.metadata.source_hash != CHAMPION_CONTRACT['belief_set_source_hash']):
         raise ValueError('original category/source namespace differs')
+    from .mechanics_pin import ENGINE_MECHANICS_REVISION
     catalog = v4_encoder.compile_encoder(public_belief.compile_source(belief),
         load_showdown_dex_cached(plan['showdown_root']), vocabulary,
-        checkpoint_sha256=CHAMPION_CONTRACT['checkpoint_sha256'],
+        simulator_revision=ENGINE_MECHANICS_REVISION,checkpoint_sha256=CHAMPION_CONTRACT['checkpoint_sha256'],
         # V2 self_moves, declared by the plan (absent = off): the catalog, the device tables and the Python masks follow it.
         feature_masks=dict(CHAMPION_CONTRACT['feature_masks'], self_moves=bool(plan.get('self_moves', False))))
     model_config = V5ModelConfig(category_vocab_size=vocabulary.size,
@@ -311,8 +325,7 @@ def prepare(plan):
             or model_config.label_vocabulary.moves != tuple(catalog.moves.names[1:])):
         raise ValueError('actual original ordered category/label namespace differs')
     adapter = v5_observation.compile_adapter(catalog, model_config=model_config)
-    tables = encoder.compile_tables(metadata, catalog=catalog)
-    engine = transition.tables_from_metadata(metadata)
+    engine, tables = compile_admitted_tables(metadata, catalog, context='device_observation_collector.prepare')
     masks = dict(catalog.masks.__dict__); masks['opponent_tendency_stats_block'] = masks.pop('stats_block')
     config = LocalShowdownConfig(showdown_root=plan['showdown_root'], node_binary=plan['node'],
         observation_spec=V4_REPLAY_OBSERVATION_SPEC, feature_masks=ObservationFeatureMasks(**masks),

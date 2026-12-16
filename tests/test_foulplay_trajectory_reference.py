@@ -20,7 +20,7 @@ from unittest.mock import AsyncMock, patch
 from pokezero.actions import ACTION_COUNT
 from pokezero.belief import PublicBattleBeliefEngine
 import pokezero.foulplay_bridge as bridge
-from pokezero.local_showdown import PublicBattleMaterializationState
+from pokezero.local_showdown import LocalShowdownConfig, PublicBattleMaterializationState
 from pokezero.mcts_eval.paper_reference import Evaluation, ReferenceRefusal
 from pokezero.mcts_eval.paper_reference_parallel import ParallelTrajectorySearch, PreparedDecision
 import pokezero.mcts_eval.paper_reference_policy as reference
@@ -30,6 +30,7 @@ from pokezero.observation import PokeZeroObservationV0
 from pokezero.policy import PolicyContext
 from pokezero.trajectory import BattleTrajectory
 from test_paper_reference import ToyWorld
+from pokezero.replay_rules import CHAMPION_REVISION
 
 
 CATALOG = "a" * 16
@@ -121,6 +122,20 @@ class FakeEndpoint:
 
 
 class TrajectoryReferenceBridgeTests(unittest.TestCase):
+    def setUp(self):
+        # These tests drive the bridge over a stand-in checkout path. Its search guards read the checkout's revision with
+        # the refusing reader; give that reader the champion's revision for those search reads only, so every other
+        # read (the controlled game's) still refuses as it does in a run.
+        real = bridge.require_checkout_simulator_revision
+
+        def read(root, *, context):
+            if context in ('Foul Play policy search', 'Foul Play continuation probe search'):
+                return CHAMPION_REVISION
+            return real(root, context=context)
+        patcher = patch.object(bridge, "require_checkout_simulator_revision", side_effect=read)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def config(self, **kwargs):
         args = dict(checkpoint=Path("checkpoint.pt"), showdown_root=Path("/showdown"),
             policy_mode="trajectory-reference", reference_seconds=.06, reference_workers=1,
@@ -516,7 +531,7 @@ class TrajectoryReferenceBridgeTests(unittest.TestCase):
             created = stack.enter_context(patch.object(reference, "ParallelTrajectorySearch"))
             with self.assertRaisesRegex(ReferenceRefusal, "one-snapshot"):
                 bridge._build_policy(config=cfg, model=object(), result=result,
-                    value_model=object(), value_result=result, env_config=object(),
+                    value_model=object(), value_result=result, env_config=LocalShowdownConfig(showdown_root=cfg.showdown_root),
                     rollout_config=object(), policy_id="authored")
             created.assert_not_called()
 

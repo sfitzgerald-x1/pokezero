@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import unittest
 
-from _showdown_root import requires_showdown, showdown_root
+from _showdown_root import engine_showdown_root
 
 ROOT = Path(__file__).resolve().parents[1]
 NODE = os.environ.get('NODE') or shutil.which('node')
@@ -115,12 +115,11 @@ def kinds(result):
     return [e['kind'] for e in result['events']]
 
 
-@requires_showdown()
 @unittest.skipUnless(NODE, 'requires node')
 class ChanceHooksV2Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        raw = subprocess.check_output([NODE, '-e', SCRIPT, str(showdown_root()), str(ROOT / 'gpu_engine/chance_hooks.cjs')], text=True)
+        raw = subprocess.check_output([NODE, '-e', SCRIPT, str(engine_showdown_root()), str(ROOT / 'gpu_engine/chance_hooks.cjs')], text=True)
         cls.out = json.loads(raw)
 
     def assertResolved(self, result):

@@ -73,9 +73,11 @@ _BASE_LINES = [
 ]
 
 
-def _state(lines, **kwargs):
+def _state(lines, *, simulator_revision=None, **kwargs):
     replay = parse_showdown_replay(_BASE_LINES + lines, battle_id="battle-1")
-    return normalize_for_player(replay, player_id="agent", player_name="Us", **kwargs)
+    return normalize_for_player(
+        replay, player_id="agent", player_name="Us", simulator_revision=simulator_revision, **kwargs
+    )
 
 
 def _encode(state, spec, **kwargs):

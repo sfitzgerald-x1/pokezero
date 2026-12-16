@@ -197,7 +197,8 @@ class ProjectedCollectionTests(unittest.TestCase):
         from pokezero.dex import MoveInfo, ShowdownDex, SpeciesInfo
         from pokezero.local_showdown import LocalShowdownConfig
         from pokezero.observation import ObservationFeatureMasks
-        from pokezero.saved_player_projection import RULES, new_player_reference_environments
+        from _showdown_root import revision_showdown_root
+        from pokezero.saved_player_projection import PINNED_SHOWDOWN_REVISION, RULES, new_player_reference_environments
         from pokezero.showdown import V4_REPLAY_OBSERVATION_SPEC
         species = {name.lower(): SpeciesInfo(id=name.lower(), name=name, types=('Normal',),
                    base_stats={'hp': 100, 'atk': 80, 'def': 90, 'spa': 100, 'spd': 100, 'spe': 80})
@@ -214,11 +215,6 @@ class ProjectedCollectionTests(unittest.TestCase):
                         'moves': ('thunderbolt',), 'ability': 'Natural Cure', 'item': 'Leftovers', 'level': 80},))
         vocab = build_category_vocabulary(['request_kind:move', 'species:Blissey', 'species:Gengar',
             'move:thunderbolt', 'belief:possible_ability:naturalcure', 'belief:possible_item:leftovers'])
-        config = LocalShowdownConfig(showdown_root='/authored-no-runtime', set_belief_source=True,
-            category_vocab=vocab, observation_spec=V4_REPLAY_OBSERVATION_SPEC,
-            feature_masks=ObservationFeatureMasks(exact_state=True, transition_token_budget=0,
-                opponent_tendency_stats_block=True, tier2_residuals=True, tier2_investment=True,
-                investment_belief_narrowing=False, item_belief_narrowing=False, feature_pack_last_move=True))
         fixture = fixtures.RecordedEncoderInventoryTests()
         original_rows = fixture.rows
         def rows(battle):
@@ -251,7 +247,12 @@ class ProjectedCollectionTests(unittest.TestCase):
                 env.close = close
             environments.append(result)
             return result
-        with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+        with tempfile.TemporaryDirectory() as directory, revision_showdown_root(PINNED_SHOWDOWN_REVISION) as showdown_root, ExitStack() as stack:
+            config = LocalShowdownConfig(showdown_root=showdown_root, set_belief_source=True,
+                category_vocab=vocab, observation_spec=V4_REPLAY_OBSERVATION_SPEC,
+                feature_masks=ObservationFeatureMasks(exact_state=True, transition_token_budget=0,
+                    opponent_tendency_stats_block=True, tier2_residuals=True, tier2_investment=True,
+                    investment_belief_narrowing=False, item_belief_narrowing=False, feature_pack_last_move=True))
             root = Path(directory); kwargs = fixture.collection(root)
             for target in ('subprocess.run', 'subprocess.Popen', 'numpy.load'):
                 stack.enter_context(patch(target, side_effect=AssertionError('runtime/NPZ forbidden')))

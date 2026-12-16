@@ -7,8 +7,8 @@ import shutil
 import subprocess
 import unittest
 
+from _showdown_root import engine_showdown_root_str
 NODE=os.environ.get("NODE") or shutil.which("node")
-SHOWDOWN=os.environ.get("POKEZERO_SHOWDOWN_ROOT")
 
 
 @unittest.skipUnless(importlib.util.find_spec("jax"),"requires isolated spike JAX")
@@ -70,13 +70,47 @@ class SleepTalkTests(unittest.TestCase):
             self.assertEqual(int((~ok).sum()),60//count)
 
     def test_normal_call_spends_only_sleep_talk_pp_and_sleeps_once(self):
-        for ability in (0,2):
+        for ability,expected_pp in ((0,9),(2,8)):
             s=self.live();s=s._replace(pp=s.pp.at[0,0,0,1].set(7),ability=s.ability.at[0,1,0].set(ability),
                 disabled=s.disabled.at[0,0,0,1].set(True))
             r=self.play(s).state
             self.assertLess(int(r.hp[0,1,0]),1000)
-            self.assertEqual(r.pp[0,0,0,:2].tolist(),[9,7])
+            self.assertEqual(r.pp[0,0,0,:2].tolist(),[expected_pp,7])
             self.assertEqual((int(r.status_counter[0,0,0]),int(r.sleep_skipped[0,0,0])),(4,1))
+
+    def test_pressure_caller_pp_self_target_pp1_and_failed_calls(self):
+        j=self.j
+        # Self-targeted called moves into Pressure charge only 1 PP to Sleep Talk.
+        for name in ("rest","protect","splash","batonpass"):
+            s=self.call_only(self.live(),name)
+            s=s._replace(ability=s.ability.at[0,1,0].set(2))
+            r=self.play(s).state
+            self.assertEqual(r.pp[0,0,0,:2].tolist(),[9,10],name)
+        # Foe-targeted called moves into Pressure charge +1 extra PP (2 total) to Sleep Talk.
+        for name in ("tackle","roar","pursuit"):
+            s=self.call_only(self.live(),name)
+            s=s._replace(ability=s.ability.at[0,1,0].set(2))
+            r=self.play(s).state
+            self.assertEqual(r.pp[0,0,0,:2].tolist(),[8,10],name)
+        # User's own Pressure does not charge extra PP against a non-Pressure foe.
+        s=self.live();s=s._replace(ability=s.ability.at[0,0,0].set(2))
+        r=self.play(s).state
+        self.assertLess(int(r.hp[0,1,0]),1000)
+        self.assertEqual(r.pp[0,0,0,:2].tolist(),[9,10])
+        # Sleep Talk at PP=1 or PP=2 into Pressure clamps cleanly to 0 and still executes.
+        for start_pp in (1,2):
+            s=self.live();s=s._replace(pp=s.pp.at[0,0,0,0].set(start_pp),ability=s.ability.at[0,1,0].set(2))
+            r=self.play(s).state
+            self.assertLess(int(r.hp[0,1,0]),1000)
+            self.assertEqual(r.pp[0,0,0,:2].tolist(),[0,10])
+        # Failed Sleep Talk (awake, waking, zero-PP callee, no callable slots) pays only 1 PP vs Pressure.
+        awake=self.live(time=0);awake=awake._replace(status=awake.status.at[0,0,0].set(0),ability=awake.ability.at[0,1,0].set(2))
+        wake=self.live(time=1);wake=wake._replace(ability=wake.ability.at[0,1,0].set(2))
+        zero=self.live();zero=zero._replace(pp=zero.pp.at[0,0,0,1].set(0),ability=zero.ability.at[0,1,0].set(2))
+        empty=self.live();empty=empty._replace(moves=empty.moves.at[0,0,0,1].set(self.id("fly")),ability=empty.ability.at[0,1,0].set(2))
+        for case in (awake,wake,zero,empty):
+            r=self.play(case).state
+            self.assertEqual((int(r.hp[0,1,0]),int(r.pp[0,0,0,0])),(1000,9))
 
     def test_selected_zero_pp_and_no_callable_slots_still_charge_caller(self):
         s=self.live();s=s._replace(pp=s.pp.at[0,0,0,1].set(0))
@@ -158,8 +192,10 @@ class SleepTalkTests(unittest.TestCase):
         paused=self.play(s).state
         self.assertTrue(bool(paused.baton_pass[0,0]))
         self.assertEqual((int(paused.pp[0,0,0,0]),int(paused.pp[0,0,0,1]),int(paused.pp[0,1,0,0])),(9,10,10))
+        self.assertEqual((int(paused.status_counter[0,0,0]),int(paused.sleep_skipped[0,0,0])),(4,1))
         r=self.play(paused,self.j.array([[4,3]])).state
-        self.assertEqual((int(r.status[0,0,1]),int(r.sleep_skipped[0,0,1]),int(r.sleep_skipped[0,0,0])),(0,0,1))
+        # Showdown 24c80eef (data/mods/gen3/conditions.ts:20-23): slp refunds skippedTime on switch-out.
+        self.assertEqual((int(r.status[0,0,1]),int(r.sleep_skipped[0,0,1]),int(r.sleep_skipped[0,0,0]),int(r.status_counter[0,0,0])),(0,0,0,5))
         self.assertLess(int(r.hp[0,0,1]),1000)
         self.assertEqual(int(r.pp[0,1,0,0]),9)
         self.assertTrue(bool(self.j.array_equal(r.keys,paused.keys)))
@@ -191,14 +227,16 @@ class SleepTalkTests(unittest.TestCase):
         for x,y in zip(self.jax.tree.leaves(a),self.jax.tree.leaves(small)):self.assertTrue(bool(j.array_equal(x[:2],y)))
         for x,y in zip(s,a.state):self.assertTrue(bool(j.array_equal(x[2:],y[2:])))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,"requires pinned Showdown and Node")
+    @unittest.skipUnless(NODE,"requires Node")
     def test_pinned_gen3_selection_pp_and_sleep_clock(self):
-        p=subprocess.run([NODE,str(Path(__file__).with_name("gpu_sleep_talk_oracle.cjs")),str(Path(SHOWDOWN).resolve())],
+        p=subprocess.run([NODE,str(Path(__file__).with_name("gpu_sleep_talk_oracle.cjs")),engine_showdown_root_str()],
             capture_output=True,text=True)
         self.assertEqual(p.returncode,0,p.stderr);data=json.loads(p.stdout)
-        for name in ("normal","pressure","choice"):
+        for name,expected_pp in (("normal",[15,7]),("pressure",[14,7]),("choice",[15,7])):
             row=data[name]
-            self.assertEqual((row["time"],row["skipped"],row["pp"][:2],row["damaged"],row["choices"]),(4,1,[15,7],True,[["tackle"]]))
+            self.assertEqual((row["time"],row["skipped"],row["pp"][:2],row["damaged"],row["choices"]),(4,1,expected_pp,True,[["tackle"]]))
+        self.assertEqual(data["pressure_self"]["pp"][:2],[15,7])
+        self.assertEqual((data["pressure_pp1"]["pp"][:2],data["pressure_pp1"]["damaged"]),([0,7],True))
         self.assertEqual(data["choice"]["lock"],"sleeptalk")
         self.assertTrue(data["zero"]["nopp"]);self.assertFalse(data["zero"]["damaged"])
         for name in ("awake","wake","no_eligible"):self.assertFalse(data[name]["damaged"])

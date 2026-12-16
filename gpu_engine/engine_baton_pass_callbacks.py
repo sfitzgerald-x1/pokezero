@@ -17,17 +17,17 @@ from . import engine_lifecycle_callbacks as life,engine_public_events as public
 BATON_PASS=54
 TOXIC_SWITCH_IN_SHA256='36fcc82af87dfb5bbcdc39bdfcf2e763d57721d27df52e5fcce3afc462aff645'
 COPY_VOLATILE_SHA256='c3499e9e26b9f935bc8eacc3c6620d03f00263e483d5dd24abf99b56bed1a6db'
-CLEAR_VOLATILE_SHA256='bad93b384074efda34ac198ef3acabbed50f249f6464d9a030a4181a10839885'
+CLEAR_VOLATILE_SHA256='0f9fc7a0c0cc3b8621047d701114b54cbdee8d13ebc21bac95eae34d4bfe0c0f'
 PAR_BEFORE_MOVE_SHA256='713407730186869cd1e77e250eec0ff6ceb40b018e884725ebcbff59cbbaf66f'
 INSOMNIA_UPDATE_SHA256='259090f315b83537cc5d7091bc08a37a051007304d7392fb6e8ac90a5d4fca66'
-NATURAL_CURE_SWITCH_OUT_SHA256='bbd17c399abcaecf20ec77369b6228b574b1a451a448b202daccc7e9210c3cc4'
+NATURAL_CURE_SWITCH_OUT_SHA256='ef199073d171b59d90c1a1ed522e256aeb10e96a5cdda1ab8a5829225357a797'
 TOXIC_STATUS=4
 PARALYSIS_STATUS=1
 BURN_STATUS,POISON_STATUS=2,3
 START,INSTALL=0,1
 PRIVATE_FIELDS=('hp','max_hp','status','species','level','gender','stats','moves','pp','item','ability','base_ability','types','base_types','hidden_power_type','hidden_power_power','happiness','status_counter','substitute_hp')
 Private=NamedTuple('Private',[(n,object)for n in PRIVATE_FIELDS])
-SUSPENSION_FIELDS=('turn','pending_residual','baton_pass','forced_switch','queued_actor','queued_actions','queued_stall','residual_draws','phazing_draws','secondary_draws','sleep_talk_draws','replacement_count','keys','effect_draws','shed_skin_draws')
+SUSPENSION_FIELDS=('turn','pending_residual','baton_pass','forced_switch','queued_actor','queued_actions','queued_stall','residual_draws','phazing_draws','secondary_draws','sleep_talk_draws','replacement_count','keys','effect_draws','shed_skin_draws','queued_switch_target','queued_run_switch')
 Suspension=NamedTuple('Suspension',[(n,object)for n in SUSPENSION_FIELDS])
 class Data(NamedTuple):
     binding:object
@@ -121,7 +121,7 @@ process.stdout.write(JSON.stringify({source_tree:checked.source_tree,compiled_tr
         actual=value['dormantSources'][name]
         if actual['hook']!=hook or hashlib.sha256(actual['body'].encode()).hexdigest()!=digest or actual['otherHooks']!=['undefined']*7:raise ValueError('canonical original dormant outgoing ability required')
     if value['passiveStatusHooks']!={n:{hook:'undefined'for hook in('onBeforeSwitchOut','onSwitchOut','onSwitchIn','onCopy')}for n in('brn','psn')}:raise ValueError('canonical original burn/poison quiet departure required')
-    if hashlib.sha256(value['clearStatus'].encode()).hexdigest()!='f5b1ccd6e2ebe252e45f333700da580b4ca464abc5e799759f86f720c5512a99' or hashlib.sha256(value['setStatus'].encode()).hexdigest()!='1078d45febffb2ca663eca5c04d18d154304aaa467b57bf22535d90715172ef0':raise ValueError('canonical original Natural Cure status removal required')
+    if hashlib.sha256(value['clearStatus'].encode()).hexdigest()!='f5b1ccd6e2ebe252e45f333700da580b4ca464abc5e799759f86f720c5512a99' or hashlib.sha256(value['setStatus'].encode()).hexdigest()!='ac0830dec4d96064ff1a822cd7632f7d4447098baa89610852f7ceb0fbf8978c':raise ValueError('canonical original Natural Cure status removal required')
     if catalog.engine_table.entry is None or not np.array_equal(np.asarray(catalog.engine_table.entry.natural_cure),np.asarray(value['naturalCure'],bool)):raise ValueError('same original Natural Cure installed ability namespace required')
     row=value['move'];names=metadata['vocabulary']['moves'];ids=[i for i,n in enumerate(names)if n=='batonpass']
     move=ids[0]if len(ids)==1 else 0;t=catalog.engine_table
@@ -159,8 +159,8 @@ def history_shape(h,b):
 def suspension_shape(s,b):
     if type(s)is not Suspension:raise ValueError('typed same-source Baton suspension required')
     for name,v in zip(SUSPENSION_FIELDS,s,strict=True):
-        tail=(2,12)if name=='residual_draws'else(2,5)if name=='effect_draws'else(2,)if name in ('baton_pass','forced_switch','queued_actions','queued_stall','phazing_draws','secondary_draws','sleep_talk_draws','shed_skin_draws','keys')else()
-        dtype=j.bool_ if name in ('pending_residual','baton_pass','forced_switch')else j.uint32 if name=='keys'else j.int32
+        tail=(2,12)if name=='residual_draws'else(2,5)if name=='effect_draws'else(2,)if name in ('baton_pass','forced_switch','queued_actions','queued_stall','phazing_draws','secondary_draws','sleep_talk_draws','shed_skin_draws','queued_switch_target','queued_run_switch','keys')else()
+        dtype=j.bool_ if name in ('pending_residual','baton_pass','forced_switch','queued_run_switch')else j.uint32 if name=='keys'else j.int32
         life._typed(v,(b,)+tail,dtype)
 
 def empty_record(h):

@@ -50,7 +50,9 @@ from .local_showdown import (
     PublicBattleMaterializationState,
     actor_move_states_from_request_history,
     belief_set_source_env_enabled,
+    checkout_simulator_revision,
     requested_players_from_requests,
+    require_checkout_simulator_revision,
     showdown_seed_from_int,
 )
 from .live_foulplay_continuation import (
@@ -5347,6 +5349,10 @@ class _ControlledBattleState:
     battle_id: str
     seed: int
     format_id: str
+    # The revision of the simulator checkout this battle runs on; every belief ledger built from
+    # its lines replays that revision's rules (None: unreadable, so the ledger refuses where the
+    # registered revisions differ).
+    simulator_revision: str | None = None
     public_lines: list[str] = field(default_factory=list)
     request_lines: dict[PlayerId, str] = field(default_factory=dict)
     trajectory: BattleTrajectory | None = None
@@ -5441,6 +5447,16 @@ class _LiveFoulPlayContinuationProbe:
     rollout_config: RolloutConfig
     policy_id: str
 
+    def __post_init__(self) -> None:
+        # The probe searches continuations on LocalShowdownEnv: refuse a declared world by name (search_world).
+        from .search_world import require_undeclared
+        require_undeclared('foulplay_bridge._LiveFoulPlayContinuationProbe',
+                           simulator_revision=require_checkout_simulator_revision(self.env_config.resolved_showdown_root(),
+                                                                               context='Foul Play continuation probe search'))
+        require_undeclared('foulplay_bridge._LiveFoulPlayContinuationProbe',
+                           simulator_revision=require_checkout_simulator_revision(self.config.showdown_root,
+                                                                               context='Foul Play continuation probe search'))
+
     async def capture_boundary_async(
         self,
         *,
@@ -5478,6 +5494,7 @@ class _LiveFoulPlayContinuationProbe:
             current_request_lines=state.request_lines,
             request_history_lines=request_history,
             belief_set_source=_resolved_belief_set_source(self.config),
+            simulator_revision=state.simulator_revision,
         )
 
     def _fresh_raw_continuation_policies(self) -> Mapping[PlayerId, Policy]:
@@ -5847,6 +5864,7 @@ class _LiveFoulPlayContinuationOracleController:
             current_request_lines=state.request_lines,
             request_history_lines=request_history,
             belief_set_source=_resolved_belief_set_source(self.config),
+            simulator_revision=state.simulator_revision,
         )
 
     def _fresh_raw_continuation_policies(self) -> Mapping[PlayerId, Policy]:
@@ -7126,6 +7144,15 @@ def _build_policy(
 
     if config.policy_mode == "raw":
         return raw_policy(policy_id)
+    # Every other mode searches (root-PUCT over LocalShowdownEnv, the search crate, the informed and reference roots):
+    # refuse a declared world by name before any of them is built (search_world).
+    from .search_world import require_undeclared
+    require_undeclared(f'foulplay_bridge._build_policy[{config.policy_mode}]',
+                       simulator_revision=require_checkout_simulator_revision(env_config.resolved_showdown_root(),
+                                                                           context='Foul Play policy search'))
+    require_undeclared(f'foulplay_bridge._build_policy[{config.policy_mode}]',
+                       simulator_revision=require_checkout_simulator_revision(config.showdown_root,
+                                                                           context='Foul Play policy search'))
 
     if config.policy_mode == "informed-one-ply":
         from .informed_policy import InformedRootPolicy
@@ -7706,6 +7733,8 @@ async def _run_single_game_body(
         battle_id=battle_id,
         seed=seed,
         format_id=config.format_id,
+        # The controlled game drives this simulator: an unreadable revision refuses to start.
+        simulator_revision=require_checkout_simulator_revision(config.showdown_root, context='controlled Foul Play game'),
         trajectory=BattleTrajectory(
             battle_id=battle_id,
             format_id=config.format_id,
@@ -9436,6 +9465,7 @@ def _player_state(
         battle_id=state.battle_id,
         complete_prefix=True,
         hp_visibility={"p1": "exact", "p2": "exact"},
+        simulator_revision=state.simulator_revision,
     )
     return normalize_for_player(
         replay,
@@ -9444,6 +9474,7 @@ def _player_state(
         format_id=state.format_id,
         set_source=set_source,
         include_turn_merged=include_turn_merged,
+        simulator_revision=state.simulator_revision,
     )
 
 
@@ -9481,11 +9512,13 @@ def _public_materialization_state(
         battle_id=state.battle_id,
         complete_prefix=True,
         hp_visibility={"p1": "exact", "p2": "exact"},
+        simulator_revision=state.simulator_revision,
     )
     belief_engine = PublicBattleBeliefEngine.from_events(
         public_replay.public_events,
         format_id=state.format_id,
         set_source=set_source,
+        simulator_revision=state.simulator_revision,
     )
     return PublicBattleMaterializationState(
         player_id=player,

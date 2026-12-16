@@ -7,6 +7,12 @@ from copy import deepcopy
 import importlib.util
 import json
 import unittest
+from unittest import mock
+
+from tests.native_oracle_revision_helper import (
+    assert_native_oracle_refused,
+    native_oracle_matches_engine,
+)
 
 AVAILABLE = all(importlib.util.find_spec(m) for m in ("jax", "poke_engine", "pokezero_search"))
 if AVAILABLE:
@@ -286,6 +292,10 @@ class ConditionedResumeTests(unittest.TestCase):
                     before=self.f._sample(paused,0)
                     bound=c.suspended_input_from_jax(paused,0,self.meta,
                         certificate=certificate,module=self.engine)
+                    if not native_oracle_matches_engine():
+                        assert_native_oracle_refused(self,bound)
+                        self.assertEqual(before,self.f._sample(paused,0))
+                        continue
                     self.assertIsInstance(bound,c.SuspendedNativeInput,bound)
                     self.assertEqual(bound.raw_native,native.to_string())
                     self.assertEqual(bound.certificate.inactive_addresses,())
@@ -317,6 +327,23 @@ class ConditionedResumeTests(unittest.TestCase):
         # domain still refuses it before executing any transition.
         unsupported=paused._replace(weather=self.j.array([2]))
         bound=c.suspended_input_from_jax(unsupported,0,self.meta,certificate=certificate,module=self.engine)
+        if not native_oracle_matches_engine():
+            assert_native_oracle_refused(self,bound)
+            for counter,amount in ((1,0),(0,150)):
+                unsupported=paused._replace(wish_counter=paused.wish_counter.at[:,0].set(counter),
+                    wish_amount=paused.wish_amount.at[:,0].set(amount))
+                wish_bound=c.suspended_input_from_jax(unsupported,0,self.meta,
+                    certificate=certificate,module=self.engine)
+                assert_native_oracle_refused(self,wish_bound)
+            bound=c.suspended_input_from_jax(paused,0,self.meta,certificate=certificate,module=self.engine)
+            assert_native_oracle_refused(self,bound)
+            with self.subTest(contract="saved Shed Skin cure bank"):
+                missing=paused._asdict();del missing['shed_skin_draws']
+                refused=c.suspended_input_from_jax(missing,0,self.meta,certificate=certificate,module=self.engine)
+                self.assertIsInstance(refused,self.f.Refused,refused)
+                self.assertIn('MISSING_SAVED_SHED_SKIN_BLOCK',repr(refused.gaps))
+                self.assertEqual(c._saved_cure({'pending_residual':False}),(0,0))
+            return
         self.assertIsInstance(bound,c.SuspendedNativeInput,bound)
         value=c.native_successors(bound,1,[0,1])
         self.assertIsInstance(value,self.f.Refused,value)
@@ -410,17 +437,22 @@ class ConditionedResumeTests(unittest.TestCase):
                                 queued_move=move,static_at=1,contact_roll=0,
                                 hazard_layers=layers,hazard_chain=True,chain_poison=poisoned)
                             bound=c.suspended_input_from_jax(paused,0,self.meta,certificate=certificate,module=self.engine)
-                            self.assertIsInstance(bound,c.SuspendedNativeInput,bound)
+                            oracle_ok=native_oracle_matches_engine()
+                            if oracle_ok:
+                                self.assertIsInstance(bound,c.SuspendedNativeInput,bound)
+                            else:
+                                assert_native_oracle_refused(self,bound)
                             for count,target in enumerate((1,2,3),1):
                                 actions=self.j.array([[target+3,3] if replacing==0 else [3,target+3]])
                                 result=self.step(paused,actions,self.table,chance).state
-                                branches=c.native_successors(bound,target,[0,1])
-                                self.assertIsInstance(branches,tuple,branches)
-                                self.assertEqual(len(branches),1)
-                                self.assertEqual(branches[0][0],1)
-                                actual=c.canonical_resumed_jax(result,0,self.meta,native_input=bound)
-                                self.assertIsInstance(actual,self.f.CanonicalFuture,actual)
-                                self.assertEqual(self.f.field_differences(actual,branches[0][1]),())
+                                if oracle_ok:
+                                    branches=c.native_successors(bound,target,[0,1])
+                                    self.assertIsInstance(branches,tuple,branches)
+                                    self.assertEqual(len(branches),1)
+                                    self.assertEqual(branches[0][0],1)
+                                    actual=c.canonical_resumed_jax(result,0,self.meta,native_input=bound)
+                                    self.assertIsInstance(actual,self.f.CanonicalFuture,actual)
+                                    self.assertEqual(self.f.field_differences(actual,branches[0][1]),())
                                 self.assertEqual(int(result.pp[0,1-replacing,0,0]),9 if move=="splash" else 10)
                                 self.assertEqual(int(result.queued_actor[0]),-1)
                                 self.assertEqual(int(result.hp[0,1-replacing,0]),1000 if count<3 else 875)
@@ -431,12 +463,17 @@ class ConditionedResumeTests(unittest.TestCase):
                                     self.assertEqual(int(result.replacement_count[0]),count)
                                     for field in ("residual_draws","phazing_draws","secondary_draws","sleep_talk_draws"):
                                         self.assertEqual(getattr(result,field).tolist(),getattr(paused,field).tolist())
-                                    # The actual native successor is retained and sealed;
-                                    # constructing a neutralized pending clone is forbidden.
-                                    bound=c.suspended_input_from_jax(result,0,self.meta,certificate=certificate,
-                                        module=self.engine,native_successor=branches[0][1])
-                                    self.assertIsInstance(bound,c.SuspendedNativeInput,bound)
-                                    self.assertEqual(bound.raw_native,branches[0][1].raw_native)
+                                    if oracle_ok:
+                                        # The actual native successor is retained and sealed;
+                                        # constructing a neutralized pending clone is forbidden.
+                                        bound=c.suspended_input_from_jax(result,0,self.meta,certificate=certificate,
+                                            module=self.engine,native_successor=branches[0][1])
+                                        self.assertIsInstance(bound,c.SuspendedNativeInput,bound)
+                                        self.assertEqual(bound.raw_native,branches[0][1].raw_native)
+                                    else:
+                                        bound=c.suspended_input_from_jax(result,0,self.meta,certificate=certificate,
+                                            module=self.engine)
+                                        assert_native_oracle_refused(self,bound)
                                 paused=result
 
     def test_spikes_survival_immunity_and_terminal_exhaustion_controls(self):
@@ -459,26 +496,36 @@ class ConditionedResumeTests(unittest.TestCase):
                             # is normal; current Ground typing is represented
                             # separately by both constructors, without erasure.
                         bound=c.suspended_input_from_jax(paused,0,self.meta,certificate=certificate,module=self.engine)
-                        self.assertIsInstance(bound,c.SuspendedNativeInput,bound)
+                        oracle_ok=native_oracle_matches_engine()
+                        if oracle_ok:
+                            self.assertIsInstance(bound,c.SuspendedNativeInput,bound)
+                        else:
+                            assert_native_oracle_refused(self,bound)
                         for target in ((1,0) if control=="terminal" else (1,)):
                             bench=[p for p in range(6) if p!=int(paused.active[0,replacing])]
                             action=4+bench.index(target)
                             actions=self.j.array([[action,3] if replacing==0 else [3,action]])
                             result=self.step(paused,actions,self.table,chance).state
-                            branches=c.native_successors(bound,target,[1,0])
-                            self.assertIsInstance(branches,tuple,branches)
-                            self.assertEqual(len(branches),1)
-                            actual=c.canonical_resumed_jax(result,0,self.meta,native_input=bound)
-                            self.assertIsInstance(actual,self.f.CanonicalFuture,actual)
-                            self.assertEqual(self.f.field_differences(actual,branches[0][1]),())
+                            if oracle_ok:
+                                branches=c.native_successors(bound,target,[1,0])
+                                self.assertIsInstance(branches,tuple,branches)
+                                self.assertEqual(len(branches),1)
+                                actual=c.canonical_resumed_jax(result,0,self.meta,native_input=bound)
+                                self.assertIsInstance(actual,self.f.CanonicalFuture,actual)
+                                self.assertEqual(self.f.field_differences(actual,branches[0][1]),())
                             if control=="terminal":
                                 self.assertEqual(int(result.pp[0,1-replacing,0,0]),10)
                                 self.assertEqual(int(result.hp[0,1-replacing,0]),1000)
                                 self.assertEqual(bool(result.pending_residual[0]),target==1)
                                 if target==1:
-                                    bound=c.suspended_input_from_jax(result,0,self.meta,certificate=certificate,
-                                        module=self.engine,native_successor=branches[0][1])
-                                    self.assertIsInstance(bound,c.SuspendedNativeInput,bound)
+                                    if oracle_ok:
+                                        bound=c.suspended_input_from_jax(result,0,self.meta,certificate=certificate,
+                                            module=self.engine,native_successor=branches[0][1])
+                                        self.assertIsInstance(bound,c.SuspendedNativeInput,bound)
+                                    else:
+                                        bound=c.suspended_input_from_jax(result,0,self.meta,certificate=certificate,
+                                            module=self.engine)
+                                        assert_native_oracle_refused(self,bound)
                                 else:
                                     self.assertTrue(bool(result.done[0]))
                                     self.assertEqual(int(result.winner[0]),1-replacing)
@@ -500,30 +547,40 @@ class ConditionedResumeTests(unittest.TestCase):
                     paused,_,certificate,_,chance=self.fixture(replacing,99,hazard_layers=layers)
                     paused=paused._replace(hp=paused.hp.at[:,replacing,1].set(1+(125 if layers else 0)))
                     bound=c.suspended_input_from_jax(paused,0,self.meta,certificate=certificate,module=self.engine)
-                    self.assertIsInstance(bound,c.SuspendedNativeInput,bound)
+                    oracle_ok=native_oracle_matches_engine()
+                    if oracle_ok:
+                        self.assertIsInstance(bound,c.SuspendedNativeInput,bound)
+                    else:
+                        assert_native_oracle_refused(self,bound)
                     for target in (1,2):
                         actions=self.j.array([[target+3,3] if replacing==0 else [3,target+3]])
                         result=self.step(paused,actions,self.table,chance).state
-                        branches=c.native_successors(bound,target,[0,1])
-                        self.assertIsInstance(branches,tuple,branches)
-                        actual=c.canonical_resumed_jax(result,0,self.meta,native_input=bound)
-                        self.assertEqual(self.f.field_differences(actual,branches[0][1]),())
+                        if oracle_ok:
+                            branches=c.native_successors(bound,target,[0,1])
+                            self.assertIsInstance(branches,tuple,branches)
+                            actual=c.canonical_resumed_jax(result,0,self.meta,native_input=bound)
+                            self.assertEqual(self.f.field_differences(actual,branches[0][1]),())
                         self.assertEqual(int(result.pp[0,1-replacing,0,0]),9)
                         self.assertEqual(int(result.hp[0,1-replacing,0]),1000 if target==1 else 875)
                         self.assertEqual(bool(result.pending_residual[0]),target==1)
                         if target==1:
                             self.assertEqual(int(result.replacement_count[0]),1)
                             self.assertEqual(int(result.queued_actor[0]),-1)
-                            # A native carry mismatch cannot be overwritten by JAX
-                            # while binding an otherwise identical physical wire.
-                            bad=replace(branches[0][1],capsule=tuple((k,(123,456) if k=="keys" else v)
-                                for k,v in branches[0][1].capsule))
-                            self.assertIsInstance(c.suspended_input_from_jax(result,0,self.meta,
-                                certificate=certificate,module=self.engine,native_successor=bad),self.f.Refused)
-                            bound=c.suspended_input_from_jax(result,0,self.meta,certificate=certificate,
-                                module=self.engine,native_successor=branches[0][1])
-                            self.assertIsInstance(bound,c.SuspendedNativeInput,bound)
-                            self.assertEqual(bound.capsule,branches[0][1].capsule)
+                            if oracle_ok:
+                                # A native carry mismatch cannot be overwritten by JAX
+                                # while binding an otherwise identical physical wire.
+                                bad=replace(branches[0][1],capsule=tuple((k,(123,456) if k=="keys" else v)
+                                    for k,v in branches[0][1].capsule))
+                                self.assertIsInstance(c.suspended_input_from_jax(result,0,self.meta,
+                                    certificate=certificate,module=self.engine,native_successor=bad),self.f.Refused)
+                                bound=c.suspended_input_from_jax(result,0,self.meta,certificate=certificate,
+                                    module=self.engine,native_successor=branches[0][1])
+                                self.assertIsInstance(bound,c.SuspendedNativeInput,bound)
+                                self.assertEqual(bound.capsule,branches[0][1].capsule)
+                            else:
+                                bound=c.suspended_input_from_jax(result,0,self.meta,certificate=certificate,
+                                    module=self.engine)
+                                assert_native_oracle_refused(self,bound)
                         paused=result
 
     def test_post_residual_faint_is_a_request_without_deferred_carry(self):
@@ -531,6 +588,14 @@ class ConditionedResumeTests(unittest.TestCase):
         for replacing in (0,1):
             paused,_,certificate,_,chance=self.fixture(replacing,99,"post_residual_poison")
             bound=c.suspended_input_from_jax(paused,0,self.meta,certificate=certificate,module=self.engine)
+            if not native_oracle_matches_engine():
+                assert_native_oracle_refused(self,bound)
+                result=self.step(paused,self.j.array([[4,3] if replacing==0 else [3,4]]),self.table,chance).state
+                self.assertFalse(bool(result.pending_residual[0]))
+                self.assertTrue(bool(result.forced_switch[0,1-replacing]))
+                self.assertFalse(bool(result.done[0]))
+                continue
+            self.assertIsInstance(bound,c.SuspendedNativeInput,bound)
             branches=c.native_successors(bound,1,[0,1])
             self.assertIsInstance(branches,tuple,branches)
             result=self.step(paused,self.j.array([[4,3] if replacing==0 else [3,4]]),self.table,chance).state
@@ -558,6 +623,10 @@ class ConditionedResumeTests(unittest.TestCase):
                     native=SimpleNamespace(CONDITIONED_ORACLE_ENABLED=True,conditioned_resume=counted)
                     plan=law.plan_for_suspension(paused,0,actions,self.table,self.meta,
                         certificate=certificate,cap=4,native_module=self.engine,search_module=native)
+                    if not native_oracle_matches_engine():
+                        assert_native_oracle_refused(self,plan)
+                        self.assertEqual(calls,[])
+                        continue
                     self.assertIsInstance(plan,law.ConditionalConsumerPlan,plan)
                     self.assertEqual(plan.cardinality,4)
                     self.assertEqual(len(calls),4)
@@ -597,6 +666,13 @@ class ConditionedResumeTests(unittest.TestCase):
                 certificate=certificate,cap=4,native_module=self.engine,search_module=native)
             result=panel.compare_slot(refusal,forbidden,forbidden,batch_size=4,
                 mass_tolerance=1e-6,probability_tolerance=1e-6)
+        if not native_oracle_matches_engine():
+            assert_native_oracle_refused(self,refusal)
+            self.assertEqual(calls,[])
+            self.assertEqual(result['status'],'UNKNOWN')
+            self.assertEqual(result['unknown_mass'],'1')
+            self.assertNotIn('outcomes',result)
+            return
         self.assertEqual(len(calls),4)
         self.assertIsInstance(refusal,self.f.Refused,refusal)
         evidence=json.loads(refusal.gaps[0].detail)
@@ -610,6 +686,19 @@ class ConditionedResumeTests(unittest.TestCase):
         from dataclasses import replace
         from gpu_engine import conditional_law as law, fidelity_panel as panel
         paused,_,certificate,_,_=self.fixture(0,9)
+        if not native_oracle_matches_engine():
+            with mock.patch('gpu_engine.conditioned_future.native_successors',
+                    side_effect=AssertionError('native_successors reached after revision refusal')), \
+                 mock.patch('gpu_engine.fidelity_panel.compare_slot',
+                    side_effect=AssertionError('compare_slot reached after revision refusal')):
+                plan=law.plan_for_suspension(paused,0,(4,3),self.table,self.meta,
+                    certificate=certificate,cap=4,native_module=self.engine)
+            assert_native_oracle_refused(self,plan)
+            invalid=law.plan_for_suspension(paused,0,(0,3),self.table,self.meta,
+                certificate=certificate,cap=4,native_module=self.engine)
+            self.assertIsInstance(invalid,self.f.Refused,invalid)
+            self.assertEqual(invalid.gaps[0].code,'ILLEGAL_REPLACEMENT_REQUEST')
+            return
         plan=law.plan_for_suspension(paused,0,(4,3),self.table,self.meta,
             certificate=certificate,cap=4,native_module=self.engine)
         self.assertIsInstance(plan,law.ConditionalConsumerPlan,plan)
@@ -634,6 +723,15 @@ class ConditionedResumeTests(unittest.TestCase):
         from gpu_engine import conditional_law as law, fidelity_panel as panel
         paused,_,certificate,_,_=self.fixture(0,99)
         changed_table=self.table._replace(power=self.table.power.at[2].set(0))
+        if not native_oracle_matches_engine():
+            with mock.patch('gpu_engine.conditioned_future.native_successors',
+                    side_effect=AssertionError('native_successors reached after revision refusal')), \
+                 mock.patch('gpu_engine.fidelity_panel.compare_slot',
+                    side_effect=AssertionError('compare_slot reached after revision refusal')):
+                plan=law.plan_for_suspension(paused,0,(4,3),changed_table,self.meta,
+                    certificate=certificate,cap=4,native_module=self.engine)
+            assert_native_oracle_refused(self,plan)
+            return
         plan=law.plan_for_suspension(paused,0,(4,3),changed_table,self.meta,
             certificate=certificate,cap=4,native_module=self.engine)
         self.assertIsInstance(plan,law.ConditionalConsumerPlan,plan)

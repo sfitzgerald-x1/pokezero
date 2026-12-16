@@ -145,20 +145,21 @@ class OwningHistoryTests(unittest.TestCase):
         self.assertEqual(sum(line.startswith('|request|') for line in decoded.lines),2)
 
     def test_actual_process_free_public_root_join_without_invented_start_lines(self):
+        from _showdown_root import APRIL_SHOWDOWN_REVISION, revision_showdown_root
         from pokezero.local_showdown import LocalShowdownConfig
         from pokezero.observation import ObservationFeatureMasks
         from pokezero.showdown import V4_REPLAY_OBSERVATION_SPEC
         from pokezero.live_protocol_actor import ActorContract,_vocab_sha
         source=self.f.public.source
         masks=dict(self.f.masks);masks['opponent_tendency_stats_block']=masks.pop('stats_block')
-        config=LocalShowdownConfig(showdown_root='/authored-source-only',set_belief_source=True,
-            category_vocab=self.catalog.vocabulary,observation_spec=V4_REPLAY_OBSERVATION_SPEC,
-            feature_masks=ObservationFeatureMasks(**masks))
-        contract=replace(ActorContract.champion(),category_vocab_sha256=_vocab_sha(config.category_vocab),
-            categorical_vocab_size=config.category_vocab.size,belief_set_source_hash=source.metadata.source_hash)
         session,record,runtime,_=self.runtime(['|switch|p1a: Snorlax|Snorlax, L80, M|120/240',
             '|switch|p2a: Absol|Absol, L80, F|100/100','|turn|1'])
-        with ExitStack() as stack:
+        with revision_showdown_root(APRIL_SHOWDOWN_REVISION) as showdown_root, ExitStack() as stack:
+            config=LocalShowdownConfig(showdown_root=showdown_root,set_belief_source=True,
+                category_vocab=self.catalog.vocabulary,observation_spec=V4_REPLAY_OBSERVATION_SPEC,
+                feature_masks=ObservationFeatureMasks(**masks))
+            contract=replace(ActorContract.champion(),category_vocab_sha256=_vocab_sha(config.category_vocab),
+                categorical_vocab_size=config.category_vocab.size,belief_set_source_hash=source.metadata.source_hash)
             self.checked(stack,session,record,runtime)
             stack.enter_context(patch('subprocess.Popen',side_effect=AssertionError('no simulator')))
             stack.enter_context(patch('subprocess.run',side_effect=AssertionError('no runtime')))

@@ -152,6 +152,11 @@ _COMPILED = weakref.WeakKeyDictionary()
 
 
 def _immutable(value):
+    from .public_moves import PressureLedgerRule, is_pressure_rule
+    if type(value) is PressureLedgerRule:
+        # The replayed world's compiled rules, held by the move ledger (MoveTables) and the sleep fold (SleepTables),
+        # and so ContextTables: exactly one of the registry's interned records; a forged or look-alike record refuses.
+        return is_pressure_rule(value)
     return (isinstance(value, jax.Array) and not isinstance(value, jax.core.Tracer)) or value is None or (
         isinstance(value, tuple) and hasattr(value, '_fields') and all(_immutable(v) for v in value))
 

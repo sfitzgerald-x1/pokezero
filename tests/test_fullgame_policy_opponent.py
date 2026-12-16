@@ -4,6 +4,8 @@ import unittest
 from unittest.mock import patch
 
 from pokezero import foulplay_bridge as bridge
+from pokezero.local_showdown import LocalShowdownConfig
+from pokezero.replay_rules import CHAMPION_REVISION
 
 
 def config(**changes):
@@ -55,9 +57,11 @@ class FullgamePolicyOpponentTests(unittest.TestCase):
         # Keep the actual EngineMctsConfig validation, mock only model/source creation.
         with patch("pokezero.engine_search.EngineMctsPolicy") as factory, \
                 patch.object(bridge, "load_showdown_dex_cached", return_value=object()), \
-                patch.object(bridge, "load_gen3_randbat_source_cached", return_value=object()):
+                patch.object(bridge, "load_gen3_randbat_source_cached", return_value=object()), \
+                patch.object(bridge, "require_checkout_simulator_revision", side_effect=lambda root, *, context: CHAMPION_REVISION):
+            # The search guard reads the stand-in checkout's revision with the refusing reader; give it the champion's.
             bridge._build_policy(config=config(), model=None, result=None,
-                value_model=None, value_result=None, env_config=None,
+                value_model=None, value_result=None, env_config=LocalShowdownConfig(showdown_root=config().showdown_root),
                 rollout_config=None, policy_id="champion")
         built = factory.call_args.kwargs
         self.assertTrue(built["config"].policy_opponent)

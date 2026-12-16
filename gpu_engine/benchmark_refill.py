@@ -77,10 +77,14 @@ def summarize(retired, completed, capped, *, seconds, requests, assigned, batch,
 
 def measure(pool_path,weights_path,expected_pool_sha,*,batches=(256,1024,2048,8192),
             warm_seconds=30,measure_seconds=60,max_requests=2000,device_telemetry=False):
+    from .mechanics_guard import (refuse_regression_fixture_world, require_metadata_engine_mechanics,
+        require_pool_engine_mechanics)
+    refuse_regression_fixture_world(pool_path, weights_path, context='benchmark_refill.measure')
     if not batches or any(type(b)is not int or b<1 for b in batches):raise ValueError('positive batches required')
     if warm_seconds<=0 or measure_seconds<=0 or type(max_requests)is not int or max_requests<1:
         raise ValueError('positive windows and integer per-game request cap required')
     device=sole_gpu();pool,metadata,pool_sha=load_bound_pool(pool_path)
+    require_pool_engine_mechanics(metadata, context='benchmark_refill.measure pool')
     device_uuid=cuda_device_uuid(device) if device_telemetry else None
     games=100000
     if pool_sha!=expected_pool_sha or len(pool['species'])<2*games or max(batches)>games:
@@ -93,6 +97,7 @@ def measure(pool_path,weights_path,expected_pool_sha,*,batches=(256,1024,2048,81
     if git('status','--porcelain','--','gpu_engine'):raise RuntimeError('dirty GPU package')
     with jax.default_device(device):
         params,config,weightmeta=champion.load(weights_path)
+        require_metadata_engine_mechanics(weightmeta, context='benchmark_refill.measure weights')
         table=transition.tables_from_metadata(metadata)
         initial=transition.state_from_pool(pool,np.arange(2*games).reshape(games,2),seed=719,table=table)
     initial,params=jax.block_until_ready(jax.device_put((initial,params),device))

@@ -35,10 +35,15 @@ SELF_MOVES_DELTAS = {
          "        raise ValueError('one own line history per request required')\n"
          "    if move_histories is not None and len(move_histories) != len(requests):\n"
          "        raise ValueError('one move history per request required')\n", ""),
+        ("    own_world = None\n"
+         "    if catalog.self_moves is not None and own_lines is not None:\n"
+         "        from pokezero.own_moves import pressure_species\n"
+         "        own_world = dict(simulator_revision=catalog_rules(catalog).revision, "
+         "pressure_species=pressure_species(catalog.source))\n", ""),
         ("for i, (request, owner) in enumerate(zip(requests, owner_sides)):", "for request, owner in zip(requests, owner_sides):"),
         (", catalog.binding, None if catalog.self_moves is None or own_lines is None else private_self_moves.parse_own_moves("
          "request, owner_side=owner, catalog=catalog.self_moves, lines=own_lines[i], "
-         "history=None if move_histories is None else move_histories[i])))", ", catalog.binding))")),
+         "history=None if move_histories is None else move_histories[i], **own_world)))", ", catalog.binding))")),
     'encode': (
         ("    if catalog.masks.self_moves:\n"
          "        if catalog.self_moves is None or own.self_moves is None:\n"
@@ -71,6 +76,66 @@ def reverse_self_moves(module):
             node = ast.parse(text).body[0]
         body.append(node)
     module.body = body
+    return module
+
+
+# The Sleep Talk + Pressure ledger rule became a property of the replayed world's simulator revision: compile_encoder
+# takes a required keyword-only simulator_revision, refuses an unregistered one first, and hands it to the move ledger.
+# Its documented delta, reversed; each replacement must match exactly once.
+SIMULATOR_REVISION_DELTA = (
+    ('def compile_encoder(source, dex, vocabulary, *, simulator_revision, checkpoint_sha256, feature_masks):',
+     'def compile_encoder(source, dex, vocabulary, *, checkpoint_sha256, feature_masks):'),
+    ('    public_moves.ledger_rules(simulator_revision)\n', ''),
+    ('moves = public_moves.compile_moves(source, dex, vocabulary, simulator_revision=simulator_revision)',
+     'moves = public_moves.compile_moves(source, dex, vocabulary)'),
+)
+
+
+def reverse_simulator_revision(module):
+    """`module` without the simulator revision delta above."""
+    compiles = [i for i, n in enumerate(module.body) if getattr(n, 'name', None) == 'compile_encoder']
+    assert len(compiles) == 1, compiles
+    text = ast.unparse(module.body[compiles[0]])
+    for added, original in SIMULATOR_REVISION_DELTA:
+        assert text.count(added) == 1, added
+        text = text.replace(added, original)
+    module.body[compiles[0]] = ast.parse(text).body[0]
+    return module
+
+
+# Catalog admission (gpu_engine/replay_rules_device): the catalog's rules accessor and its one registration statement,
+# two top-level nodes and nothing else; parse_own_requests' own-PP world derivation is in SELF_MOVES_DELTAS above.
+CATALOG_RULES_ADDED = 'catalog_rules'
+
+
+def reverse_catalog_rules(module):
+    """`module` without the catalog admission delta: the catalog_rules def and the registration call, each exactly once."""
+    defs = [n for n in module.body if isinstance(n, ast.FunctionDef) and n.name == CATALOG_RULES_ADDED]
+    calls = [n for n in module.body if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)
+             and ast.unparse(n.value.func) == 'replay_rules_device._register_catalog_type']
+    assert len(defs) == 1 and len(calls) == 1, (len(defs), len(calls))
+    assert ast.unparse(calls[0].value.args[1]) == CATALOG_RULES_ADDED and ast.unparse(calls[0].value.args[0]) == 'Catalog'
+    module.body = [n for n in module.body if n is not defs[0] and n is not calls[0]]
+    return reverse_compiled_rules_snapshot(module)
+
+
+# The replay-rule registry's compiled record in the static snapshot (the registry follow-up that made the move ledger's
+# rules an interned registry record): one import alias and one _static_snapshot branch, each exactly once.
+COMPILED_RULES_BRANCH = ("    if type(value) is replay_rules_device.CompiledRules:\n"
+                         "        return (replay_rules_device.require_compiled(value), ())\n")
+
+
+def reverse_compiled_rules_snapshot(module):
+    """`module` without the compiled-rules snapshot delta above."""
+    imports = [n for n in module.body if isinstance(n, ast.ImportFrom) and n.level == 1
+               and any(a.name == 'replay_rules_device' for a in n.names)]
+    assert len(imports) == 1, len(imports)
+    imports[0].names = [a for a in imports[0].names if a.name != 'replay_rules_device']
+    snapshots = [i for i, n in enumerate(module.body) if isinstance(n, ast.FunctionDef) and n.name == '_static_snapshot']
+    assert len(snapshots) == 1, snapshots
+    text = ast.unparse(module.body[snapshots[0]])
+    assert text.count(COMPILED_RULES_BRANCH) == 1
+    module.body[snapshots[0]] = ast.parse(text.replace(COMPILED_RULES_BRANCH, '')).body[0]
     return module
 
 
@@ -361,7 +426,8 @@ class StaticInstructionReuseTests(unittest.TestCase):
                     return None
                 return self.generic_visit(node)
         current = Reverse().visit(current)
-        current = reverse_category_copy(reverse_self_moves(reverse_posterior(reverse_law(current))))
+        current = reverse_category_copy(reverse_self_moves(reverse_posterior(reverse_law(reverse_simulator_revision(
+            reverse_catalog_rules(current))))))
         self.assertEqual(ast.dump(current, include_attributes=False), ast.dump(ast.parse(old), include_attributes=False))
         path='gpu_engine/engine_retained_encoder_driver.py'
         self.assertEqual((root/path).read_bytes(),subprocess.check_output(['git','show','b8092a85:'+path],cwd=root))

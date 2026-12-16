@@ -111,9 +111,11 @@ _BASE_LINES = [
 ]
 
 
-def _state(lines, **kwargs):
+def _state(lines, *, simulator_revision=None, **kwargs):
     replay = parse_showdown_replay(_BASE_LINES + lines, battle_id="battle-1")
-    return normalize_for_player(replay, player_id="agent", player_name="Us", **kwargs)
+    return normalize_for_player(
+        replay, player_id="agent", player_name="Us", simulator_revision=simulator_revision, **kwargs
+    )
 
 
 class InvestmentColumnEncodeTest(unittest.TestCase):
@@ -819,7 +821,7 @@ class TransformExpectedStatsTest(unittest.TestCase):
 
     def test_transformed_opponent_copies_target_actual_non_hp_stats(self) -> None:
         replay = parse_showdown_replay(_TRANSFORM_LINES, battle_id="battle-1")
-        state = normalize_for_player(replay, player_id="agent", player_name="Us")
+        state = normalize_for_player(replay, player_id="agent", player_name="Us", simulator_revision=None)
         observation = observation_from_player_state(
             state, category_vocab=_VOCAB, dex=_transform_dex(), spec=V2_1_REPLAY_OBSERVATION_SPEC
         )
@@ -840,7 +842,7 @@ class TransformExpectedStatsTest(unittest.TestCase):
         # asymmetry principle the block must stay ZERO, not a wrong deterministic value.
         lines = [line for line in _TRANSFORM_LINES if not line.startswith("|request|")]
         replay = parse_showdown_replay(lines, battle_id="battle-1")
-        state = normalize_for_player(replay, player_id="agent", configured_showdown_slot="p1")
+        state = normalize_for_player(replay, player_id="agent", configured_showdown_slot="p1", simulator_revision=None)
         observation = observation_from_player_state(
             state, category_vocab=_VOCAB, dex=_transform_dex(), spec=V2_1_REPLAY_OBSERVATION_SPEC
         )

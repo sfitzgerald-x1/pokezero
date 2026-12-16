@@ -26,6 +26,7 @@ jobs:
         include:
           - lane: turn
             showdown: true
+            engine_showdown: true
             selectors: |
               tests.test_gpu_engine_state
               tests.test_gpu_engine_transition
@@ -62,9 +63,11 @@ jobs:
               tests.test_gpu_engine_search_hedge
           - lane: oracle
             showdown: true
+            engine_showdown: true
             selectors: |
               tests.test_gpu_engine_accuracy_events
               tests.test_gpu_engine_ability_ident_lexical
+              tests.test_live_protocol_runtime_replay_rules
           - lane: learn
             showdown: false
             selectors: |
@@ -87,6 +90,7 @@ jobs:
               tests.test_foulplay_bridge.FoulPlayBridgeTest.test_stream_never_forwards_the_configured_pokezero_seat
               tests.test_belief_running_ability_effects
               tests.test_fullgame_phase_progress
+              tests.test_live_protocol_runtime.CatalogGuardTests
 
     env:
       JAX_PLATFORMS: cpu
@@ -113,8 +117,15 @@ jobs:
           ref: f76228a1354b5d0f307ca2d16101294ad3a2308b
           path: .ci/pokemon-showdown
           persist-credentials: false
+      - uses: actions/checkout@v5
+        if: matrix.engine_showdown
+        with:
+          repository: smogon/pokemon-showdown
+          ref: 24c80eefdadc02bbcac1d3a3e69c9f89dad244f7
+          path: .ci/pokemon-showdown-engine
+          persist-credentials: false
       - uses: actions/setup-node@v5
-        if: matrix.showdown
+        if: matrix.showdown || matrix.engine_showdown
         with:
           node-version: '22.22.2'
           cache: npm
@@ -126,6 +137,13 @@ jobs:
           npm run build --prefix .ci/pokemon-showdown
           test -f .ci/pokemon-showdown/dist/sim/dex.js
           echo "POKEZERO_SHOWDOWN_ROOT=$PWD/.ci/pokemon-showdown" >> "$GITHUB_ENV"
+      - name: Build engine mechanics Showdown
+        if: matrix.engine_showdown
+        run: |
+          npm ci --prefix .ci/pokemon-showdown-engine
+          npm run build --prefix .ci/pokemon-showdown-engine
+          test -f .ci/pokemon-showdown-engine/dist/sim/dex.js
+          echo "POKEZERO_ENGINE_SHOWDOWN_ROOT=$PWD/.ci/pokemon-showdown-engine" >> "$GITHUB_ENV"
       - name: Generate real-team fixture
         if: matrix.lane == 'turn'
         run: |

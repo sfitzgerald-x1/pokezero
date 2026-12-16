@@ -81,9 +81,13 @@ class HostMapping(unittest.TestCase):
                 mapping.map_spec(spec, arrays=arrays, **args)
 
     def test_tail_restore_host_equals_device_with_a_pending_residual_wish_and_fresh_substitute(self):
+        # Host versus device equality only: this fixture's one-member sides are not a legal replacement boundary (no
+        # living bench), so the request-law check, tested on its own in test_phase_d_tail, stands aside here.
+        from unittest.mock import patch
+        self.enterContext(patch.object(tail, '_check_requests', lambda state, phase, j: None))
         spec, metadata = mapping_tests.TypedMappingTests().fixture()
         args = dict(metadata=metadata, turn=7, active_turns=(2, 4), happiness=((7,), (255,)))
-        facts = dict(replacement=dict(pending_residual=True, queued_actor=-1, turn=6, ages=(1, 2)), fresh_substitutes=dict(p2='snorlax'),
+        facts = dict(replacement=dict(pending_residual=True, queued_actor=-1, turn=6, ages=(1, 2), queued_run_switch=(False, False), forced_seats=(True, False)), fresh_substitutes=dict(p2='snorlax'),
                      substitute_origins={}, wish_set_turns=dict(p1=6), turn=7)
         for seed in SEEDS[:3]:
             device = mapping.map_spec(spec, seed=seed, **args).state;host = mapping.map_spec(spec, seed=seed, arrays=protocol._host_arrays(seed, None), **args).state
@@ -95,10 +99,14 @@ class HostMapping(unittest.TestCase):
 
 class HostRestoreReplacement(unittest.TestCase):
     def test_a_fainted_cursors_last_move_choice_lock_and_struggle_restore_alike(self):
+        # Host versus device equality only: this fixture's one-member sides are not a legal replacement boundary (no
+        # living bench), so the request-law check, tested on its own in test_phase_d_tail, stands aside here.
+        from unittest.mock import patch
+        self.enterContext(patch.object(tail, '_check_requests', lambda state, phase, j: None))
         from dataclasses import replace
         spec, metadata = mapping_tests.TypedMappingTests().fixture()
         args = dict(metadata=metadata, turn=7, active_turns=(2, 4), happiness=((7,), (255,)))
-        facts = dict(replacement=dict(pending_residual=False, queued_actor=-1, turn=6, ages=(1, 2)), fresh_substitutes={},
+        facts = dict(replacement=dict(pending_residual=False, queued_actor=-1, turn=6, ages=(1, 2), queued_run_switch=(False, False), forced_seats=(True, False)), fresh_substitutes={},
                      substitute_origins={}, wish_set_turns={}, turn=7)
         for last, item in (('move:1', 'choiceband'), ('move:struggle', None), ('switch:0', None)):
             fainted = replace(spec.side_one, pokemon=(replace(spec.side_one.pokemon[0], hp=0, item=item),), last_used_move=last)
@@ -163,11 +171,13 @@ class EndToEndMaterialize(unittest.TestCase):
         from unittest.mock import patch
         import os
         from gpu_engine import phase_d_protocol_constructor as pc, prepare_pool
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
         public.context.battle_id = 'host-batch-test'
         constructor = pc.ProtocolConstructor(catalog=inputs.catalog, functions=NS(catalog=inputs.catalog),
-            source=NS(binding_sha256=inputs.root.source_binding_sha256, original=None),
-            metadata=inputs.metadata, owning_config=None, rung='DN2W32', count=32, seed=17)
+            source=NS(binding_sha256=inputs.root.source_binding_sha256, original=inputs.source.original),
+            metadata=inputs.metadata, owning_config=None, rung='DN2W32', count=32, seed=17,
+            actor_contract=pc.ActorContract.for_set_source('sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION))
         prepared = pc.PreparedRoot(public, inputs.root, inputs.lines, (True, False), 32, 17)
         physical = protocol.map_spec.return_value.state
         def map_with_world_key(spec, *, arrays, **kwargs):
@@ -193,6 +203,45 @@ class EndToEndMaterialize(unittest.TestCase):
             self.assertEqual(batch.call_count, int(switch))
             runs.append((draws, prepare_pool.digest(part)))
         self.assertEqual(runs[0], runs[1])
+
+
+class UnboundWorldSourceRefusal(unittest.TestCase):
+    """A constructor whose source carries no bound world source (source.original is None) cannot name the always-Pressure
+    species each world's own-PP carry reads, so it refuses every world rather than guessing."""
+    def test_a_constructor_without_a_bound_world_source_refuses_every_world(self):
+        import dataclasses
+        from types import SimpleNamespace as NS
+        from typing import NamedTuple
+        from unittest.mock import patch
+        import jax.numpy as jnp
+        import test_phase_d_batch2_facts as transport
+        from gpu_engine import phase_d_protocol_constructor as pc
+        public, start, inputs, physical, world = transport.ProductionTransport().fixture()
+        History = NamedTuple('History', [('hp', object), ('maximum', object)])
+        own = vars(inputs.root.public)
+        Carry = NamedTuple('Carry', [(name, object) for name in (*own, 'damage_history', 'physical_to_public', 'active_physical', 'own_order')])
+        carry = Carry(**own, damage_history=History(jnp.full((1, 2), 7, jnp.int32), jnp.full((1, 2), 9, jnp.int32)),
+                      physical_to_public=jnp.full((1, 2, 6), -1, jnp.int32), active_physical=jnp.zeros((1, 2), jnp.int32),
+                      own_order=jnp.tile(jnp.arange(6, dtype=jnp.int32), (1, 2, 1)))
+        inputs = dataclasses.replace(inputs, root=dataclasses.replace(inputs.root, public=carry))
+        public.context.battle_id = 'unbound-source-test'
+        unpack = lambda team: tuple(NS(species=part.split('|')[0], ability='', item='') for part in team.split(']'))
+        for original, refused in ((inputs.source.original, 0), (None, 32)):
+            with self.subTest(bound=original is not None):
+                from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+                constructor = pc.ProtocolConstructor(catalog=inputs.catalog, functions=NS(catalog=inputs.catalog),
+                    source=NS(binding_sha256=inputs.root.source_binding_sha256, original=original),
+                    metadata=inputs.metadata, owning_config=None, rung='DN2W32', count=32, seed=17,
+                    actor_contract=pc.ActorContract.for_set_source('sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION))
+                prepared = pc.PreparedRoot(public, inputs.root, inputs.lines, (True, False), 32, 17)
+                with patch.object(protocol, 'HOST_WORLDS', True), patch.object(protocol, 'battle_spec_from_payload', return_value=world), \
+                        patch.object(protocol, 'map_spec', side_effect=lambda spec, *, arrays, **k: NS(state=physical._replace(keys=arrays()['keys']))), \
+                        patch.object(protocol, 'unpack_team', side_effect=unpack), \
+                        patch.object(protocol.public_worlds, '_revealed', return_value=()), patch.object(protocol, '_set_posteriors', return_value={}), \
+                        patch.object(protocol, '_gen3_randbat_belief_start_override_result', return_value=(start, None)):
+                    part = constructor.sample_range(prepared, 0, 32)
+                self.assertEqual(len(part.worlds), 32)
+                self.assertEqual(sum(w.state is None for w in part.worlds), refused)
 
 
 class DeviceTransfer(unittest.TestCase):

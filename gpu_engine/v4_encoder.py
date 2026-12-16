@@ -22,7 +22,7 @@ from pokezero.category_vocab import CategoryVocabulary, copy_category_vocabulary
 from pokezero.dex import ShowdownDex
 from pokezero import showdown as reference
 from . import private_actions,private_team,public_inputs,public_mon_state,public_context,public_wire
-from . import public_belief,public_moves,public_abilities,public_items,public_team,public_field
+from . import public_belief,public_moves,public_abilities,public_items,public_team,public_field,replay_rules_device
 from . import public_active,public_damage,public_types,public_sleep,public_toxic,public_tendency
 from . import public_belief_refresh,public_belief_lifecycle,public_belief_features,public_belief_snapshot
 from . import public_item_nonproc
@@ -124,6 +124,9 @@ def _static_snapshot(value, seen):
         return value, ()
     if isinstance(value, (str, int, float, bool, type(None))):
         return value, ()
+    if type(value) is replay_rules_device.CompiledRules:
+        # The move ledger's replay rules: an interned, immutable registry record (public_moves.ledger_rules).
+        return replay_rules_device.require_compiled(value), ()
     if id(value) in seen:
         return value, ()
     seen.add(id(value))
@@ -329,7 +332,44 @@ def check_catalog(catalog):
     return catalog
 
 
-def compile_encoder(source,dex,vocabulary,*,checkpoint_sha256,feature_masks):
+def catalog_rules(catalog):
+    """Authenticate a compiled catalog outside a trace and return its single interned CompiledRules."""
+    replay_rules_device._not_tracing()
+    check_catalog(catalog)
+    paths = replay_rules_device.rule_paths(Catalog)
+    if not paths:
+        raise replay_rules_device.ReplayRuleError('v4_encoder.Catalog has no registered rule paths')
+    rules = replay_rules_device.require_compiled(replay_rules_device._resolve(catalog, paths[0]))
+    replay_rules_device._require_aliases(catalog, paths, rules)
+    if catalog.self_moves is not None:
+        if (type(catalog.self_moves) is not private_self_moves.Catalog
+                or catalog.self_moves.moves is not catalog.moves
+                or catalog.self_moves.moves.device is not catalog.moves.device
+                or catalog.self_moves.moves.device.rules is not rules):
+            raise replay_rules_device.ReplayRuleError(
+                'catalog alias self_moves.moves.device.rules does not hold the admitted rules')
+    return rules
+
+
+replay_rules_device._register_catalog_type(
+    Catalog,
+    catalog_rules,
+    (('moves', 'device', 'rules'),
+     ('tendency', 'moves', 'device', 'rules'),
+     ('context', 'moves', 'rules'),
+     ('features', 'move_tables', 'rules'),
+     # The sleep fold's rules (public_sleep.SleepTables.rules) are the move ledger's record, read in the catalog and
+     # in its context: one world, so the admission requires both aliases to hold the admitted rules.
+     ('sleep', 'rules'),
+     ('context', 'sleep', 'rules')),
+)
+
+
+def compile_encoder(source,dex,vocabulary,*,simulator_revision,checkpoint_sha256,feature_masks):
+    # simulator_revision: the effective simulator revision of the world the fold replays (a protocol stream's Showdown
+    # checkout, or the engine's mechanics revision for an engine battle). Required, no default; the move ledger
+    # (public_moves.compile_moves) refuses any revision the replay-rule registry does not describe.
+    public_moves.ledger_rules(simulator_revision)
     if not isinstance(checkpoint_sha256,str) or len(checkpoint_sha256)!=64 or any(c not in '0123456789abcdef' for c in checkpoint_sha256):
         raise ValueError('exact champion checkpoint SHA256 required')
     masks=Masks.from_checkpoint(feature_masks)
@@ -342,7 +382,7 @@ def compile_encoder(source,dex,vocabulary,*,checkpoint_sha256,feature_masks):
         MappingProxyType({k:replace(v,base_stats=MappingProxyType(dict(v.base_stats))) for k,v in dex.species.items()}),
         MappingProxyType({k:MappingProxyType(dict(v)) for k,v in dex.type_chart.items()}))
     vocabulary=copy_category_vocabulary(vocabulary,dict(vocabulary.aliases))
-    moves=public_moves.compile_moves(source,dex,vocabulary)
+    moves=public_moves.compile_moves(source,dex,vocabulary,simulator_revision=simulator_revision)
     abilities=public_abilities.compile_abilities(source,vocabulary,
         ability_names=('Natural Cure','Early Bird','Shed Skin','Trace','Pressure','Truant','Levitate','Arena Trap','Shadow Tag','Magnet Pull','Shield Dust'))
     items=public_items.compile_items(source,vocabulary)
@@ -352,13 +392,13 @@ def compile_encoder(source,dex,vocabulary,*,checkpoint_sha256,feature_masks):
     substitute=public_substitute.compile_substitute(active,species,vocabulary)
     damage=public_damage.compile_damage(vocabulary)
     types=public_types.compile_types(species,dex,vocabulary)
-    sleep=public_sleep.compile_sleep(species,vocabulary)
+    sleep=public_sleep.compile_sleep(species,vocabulary,simulator_revision=simulator_revision)
     toxic=public_toxic.compile_toxic(species,vocabulary)
     tendency=public_tendency.compile_tendency(species,moves,vocabulary)
     refresh=public_belief_refresh.compile_refresh(source,moves)
     lifecycle=public_belief_lifecycle.compile_lifecycle(species,abilities,moves,sleep)
     clause=public_sleep_clause.compile_clause(sleep)
-    switches=public_switch_evidence.compile_switch_evidence(source,species,abilities)
+    switches=public_switch_evidence.compile_switch_evidence(source,species,abilities,simulator_revision=simulator_revision)
     nonproc=public_item_nonproc.compile_nonproc(source,species,items,sleep)
     mudshot=public_mudshot.compile_mudshot(source,species,abilities)
     context=public_context.compile_context(source,abilities,moves,items=items,
@@ -451,6 +491,13 @@ def parse_own_requests(catalog,requests,*,owner_sides,own_lines=None,move_histor
     if own_lines is not None and len(own_lines)!=len(requests):raise ValueError('one own line history per request required')
     if move_histories is not None and len(move_histories)!=len(requests):raise ValueError('one move history per request required')
     rows=[]
+    # V2 self_moves: the own-PP ledger replays the catalog's own world. Its simulator revision is the catalog's one
+    # admitted rules record (catalog_rules: every rule alias of the authenticated catalog), and its always-Pressure
+    # species are those of the catalog's bound set source; a supplied history must have been built with both.
+    own_world=None
+    if catalog.self_moves is not None and own_lines is not None:
+        from pokezero.own_moves import pressure_species
+        own_world=dict(simulator_revision=catalog_rules(catalog).revision,pressure_species=pressure_species(catalog.source))
     for i,(request,owner) in enumerate(zip(requests,owner_sides)):
         if type(owner) is not int or owner not in (0,1):raise ValueError('absolute owning side required')
         rows.append(OwnFacts(private_actions.parse_action_facts(request,owner_side=owner,
@@ -462,7 +509,7 @@ def parse_own_requests(catalog,requests,*,owner_sides,own_lines=None,move_histor
             catalog.binding,
             None if catalog.self_moves is None or own_lines is None else
                 private_self_moves.parse_own_moves(request,owner_side=owner,catalog=catalog.self_moves,lines=own_lines[i],
-                    history=None if move_histories is None else move_histories[i])))
+                    history=None if move_histories is None else move_histories[i],**own_world)))
     return jax.tree.map(lambda *values:jnp.stack(values),*rows)
 
 
