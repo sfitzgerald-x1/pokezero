@@ -77,6 +77,15 @@ def _pack_team(sd_root: Path, team: list[dict]) -> str:
     return proc.stdout
 
 
+def _pad6(lead: dict) -> list[dict]:
+    filler = {'name': 'Blissey', 'species': 'Blissey', 'gender': 'F', 'level': 80, 'nature': 'Hardy', 'ability': 'Natural Cure', 'item': '', 'moves': ['splash']}
+    return [lead] + [dict(filler) for _ in range(5)]
+
+
+def _genders_for(team: list[dict]) -> list[int]:
+    return [{'M': 1, 'F': 2, 'N': 0}.get(s.get('gender', 'N'), 0) for s in team]
+
+
 def _run_live_bridge_scenario(sd_root: Path, team1: list[dict], team2: list[dict], turns: list[tuple[str, str]]):
     p1_packed = _pack_team(sd_root, team1)
     p2_packed = _pack_team(sd_root, team2)
@@ -85,7 +94,7 @@ def _run_live_bridge_scenario(sd_root: Path, team1: list[dict], team2: list[dict
         launcher = folder / 'bridge.mjs'
         launcher.write_text(f'await import({json.dumps(BRIDGE_MJS.as_uri())});\n')
         (folder / 'witness-native.json').write_text(json.dumps({'enabled': True, 'qualification': False}))
-        init_pkt = {'genders': [[0] * 6, [0] * 6], 'initial_tie': 0, 'allow_inert_gender': False}
+        init_pkt = {'genders': [_genders_for(team1), _genders_for(team2)], 'initial_tie': 0, 'allow_inert_gender': False}
         (folder / 'initializing.json').write_text(json.dumps(init_pkt))
 
         receipt_hash = ZERO
@@ -190,10 +199,7 @@ def _run_live_bridge_scenario(sd_root: Path, team1: list[dict], team2: list[dict
 class LiveNativeObserverTiesTests(unittest.TestCase):
     def _assert_all_three_ties_under_live_observer(self, sd_root: Path):
         # 1. F1: Murkrow Pursuit vs Murkrow Pursuit (equal Speed) under live Native observer
-        mk_pursuit = [
-            {'name': 'Murkrow', 'species': 'Murkrow', 'gender': 'M', 'level': 80, 'nature': 'Hardy', 'ability': 'Insomnia', 'item': '', 'moves': ['pursuit', 'splash']},
-            {'name': 'Blissey', 'species': 'Blissey', 'gender': 'F', 'level': 80, 'nature': 'Hardy', 'ability': 'Natural Cure', 'item': '', 'moves': ['splash']},
-        ]
+        mk_pursuit = _pad6({'name': 'Murkrow', 'species': 'Murkrow', 'gender': 'M', 'level': 80, 'nature': 'Hardy', 'ability': 'Insomnia', 'item': '', 'moves': ['pursuit', 'splash']})
         init_a, turn_a, w_rows, rcpts = _run_live_bridge_scenario(sd_root, mk_pursuit, mk_pursuit, [('move 1', 'move 1')])
         native.require_resolved(init_a)
         native.require_resolved(turn_a[0])
@@ -203,10 +209,7 @@ class LiveNativeObserverTiesTests(unittest.TestCase):
         self.assertTrue(all(not r['poisoned'] for r in rcpts))
 
         # 2. F3: Nosepass vs Nosepass equal-Speed Magnet Pull (BOTH initial AND turn-phase ties!)
-        mk_mp = [
-            {'name': 'Nosepass', 'species': 'Nosepass', 'gender': 'M', 'level': 80, 'nature': 'Hardy', 'ability': 'Magnet Pull', 'item': '', 'moves': ['splash']},
-            {'name': 'Blissey', 'species': 'Blissey', 'gender': 'F', 'level': 80, 'nature': 'Hardy', 'ability': 'Natural Cure', 'item': '', 'moves': ['splash']},
-        ]
+        mk_mp = _pad6({'name': 'Nosepass', 'species': 'Nosepass', 'gender': 'M', 'level': 80, 'nature': 'Hardy', 'ability': 'Magnet Pull', 'item': '', 'moves': ['splash']})
         init_a, turn_a, w_rows, rcpts = _run_live_bridge_scenario(sd_root, mk_mp, mk_mp, [('move 1', 'move 1')])
         native.require_resolved(init_a)
         native.require_resolved(turn_a[0])
@@ -219,10 +222,7 @@ class LiveNativeObserverTiesTests(unittest.TestCase):
         self.assertTrue(all(not r['poisoned'] for r in rcpts))
 
         # 3. Wish: Jirachi double Wish (turn 1 countdown + turn 2 expiry healing!)
-        mk_wish = [
-            {'name': 'Jirachi', 'species': 'Jirachi', 'level': 80, 'nature': 'Hardy', 'ability': 'Serene Grace', 'item': '', 'moves': ['wish', 'splash']},
-            {'name': 'Blissey', 'species': 'Blissey', 'gender': 'F', 'level': 80, 'nature': 'Hardy', 'ability': 'Serene Grace', 'item': '', 'moves': ['splash']},
-        ]
+        mk_wish = _pad6({'name': 'Jirachi', 'species': 'Jirachi', 'gender': 'N', 'level': 80, 'nature': 'Hardy', 'ability': 'Serene Grace', 'item': '', 'moves': ['wish', 'splash']})
         init_a, turn_a, w_rows, rcpts = _run_live_bridge_scenario(sd_root, mk_wish, mk_wish, [('move 1', 'move 1'), ('move 2', 'move 2')])
         native.require_resolved(init_a)
         for ta in turn_a:
