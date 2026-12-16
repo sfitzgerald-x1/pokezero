@@ -193,8 +193,18 @@ def _validate_fixture_switch_legality(obs_tables, catalog):
         raise Refused(
             f'table_gate_tables: unrecognized catalog.masks schema {mask_type.__name__}'
         )
-    obs_sl = getattr(features, 'switch_legality', None)
-    cat_sl = getattr(cat_masks, 'switch_legality', None)
+    feat_dict = object.__getattribute__(features, '__dict__')
+    if 'switch_legality' not in feat_dict:
+        raise Refused(
+            'table_gate_tables: observation_tables.features is missing switch_legality on the instance'
+        )
+    obs_sl = feat_dict['switch_legality']
+    mask_dict = object.__getattribute__(cat_masks, '__dict__')
+    if 'switch_legality' not in mask_dict:
+        raise Refused(
+            'table_gate_tables: catalog.masks is missing switch_legality on the instance'
+        )
+    cat_sl = mask_dict['switch_legality']
     if type(obs_sl) is not str or obs_sl != 'execution' or type(cat_sl) is not str or cat_sl != 'execution':
         raise Refused(
             "table_gate_tables: April fixture requires exact str switch_legality='execution' on both "

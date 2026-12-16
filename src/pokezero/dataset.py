@@ -438,6 +438,11 @@ def _feature_masks_payload(feature_masks) -> dict | None:
     if feature_masks is None:
         return None
     if is_dataclass(feature_masks):
+        dc_fields = getattr(type(feature_masks), "__dataclass_fields__", None)
+        if isinstance(dc_fields, dict) and "switch_legality" in dc_fields:
+            inst_dict = object.__getattribute__(feature_masks, "__dict__")
+            if "switch_legality" not in inst_dict:
+                raise ValueError("switch_legality must be present on the feature_masks instance")
         payload = asdict(feature_masks)
         # Omit disabled optional features to preserve existing cache metadata.
         for key in ("self_moves", "set_posterior_narrowing"):

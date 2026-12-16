@@ -655,7 +655,6 @@ class AddendumACompatibilityProofTests(unittest.TestCase):
 
     def test_v4_encoder_masks_from_checkpoint_and_actual_python_observation_tensors_unchanged(self):
         from gpu_engine import v4_encoder
-        from pokezero.observation import ObservationFeatureMasks
 
         champ = ActorContract.champion()
         dec = ActorContract.for_set_source(DEC_SOURCE, DEC_REV)
@@ -837,6 +836,144 @@ class AddendumACompatibilityProofTests(unittest.TestCase):
             tgf.validate_regression_prepared(prepared)
         finally:
             world.close()
+
+    def test_instance_deletion_refused_across_all_current_schema_validators_without_class_default_fallback(self):
+        import os
+        import jax
+        from gpu_engine import (
+            engine_device_features as edf,
+            mechanics_guard as mg,
+            request_view as rv,
+            table_gate_fixture as tgf,
+            table_gate_tables as tgt,
+            v4_encoder,
+        )
+        from pokezero import dataset, live_protocol_actor as lpa
+        from pokezero.observation import ObservationFeatureMasks
+
+        # 1. Dump validator & helper remeasurement validator on current dataclasses
+        apr_c = lpa.ActorContract.champion()
+        dec_c = lpa.ActorContract.for_set_source(DEC_SOURCE, DEC_REV)
+        feat_exec = edf.Tables(0, 0, 0, 0, 0, False, 'execution')
+        masks_exec = v4_encoder.Masks.from_checkpoint(apr_c.encoder_masks())
+        obs_exec = NS(features=feat_exec)
+        cat_exec = NS(masks=masks_exec)
+        self.assertEqual(tgt._validate_fixture_switch_legality(obs_exec, cat_exec), 'execution')
+        self.assertEqual(
+            tgf._check_observation_switch_legality(obs_exec, contract=apr_c, catalog=cat_exec, context='del-test'),
+            'execution',
+        )
+
+        # Delete features.switch_legality -> both dump & remeasurement refuse, then restore
+        object.__delattr__(feat_exec, 'switch_legality')
+        try:
+            with self.assertRaisesRegex(tgt.Refused, r'observation_tables\.features is missing switch_legality on the instance'):
+                tgt._validate_fixture_switch_legality(obs_exec, cat_exec)
+            with self.assertRaisesRegex(tgf.RegressionFixtureError, r'observation_tables\.features is missing switch_legality on the instance'):
+                tgf._check_observation_switch_legality(obs_exec, contract=apr_c, catalog=cat_exec, context='del-test')
+        finally:
+            object.__setattr__(feat_exec, 'switch_legality', 'execution')
+        self.assertEqual(tgt._validate_fixture_switch_legality(obs_exec, cat_exec), 'execution')
+
+        # Delete catalog.masks.switch_legality -> both dump & remeasurement refuse, then restore
+        object.__delattr__(masks_exec, 'switch_legality')
+        try:
+            with self.assertRaisesRegex(tgt.Refused, r'catalog\.masks is missing switch_legality on the instance'):
+                tgt._validate_fixture_switch_legality(obs_exec, cat_exec)
+            with self.assertRaisesRegex(tgf.RegressionFixtureError, r'catalog\.masks is missing switch_legality on the instance'):
+                tgf._check_observation_switch_legality(obs_exec, contract=apr_c, catalog=cat_exec, context='del-test')
+        finally:
+            object.__setattr__(masks_exec, 'switch_legality', 'execution')
+        self.assertEqual(tgt._validate_fixture_switch_legality(obs_exec, cat_exec), 'execution')
+
+        # Delete contract.switch_legality -> contract_identity_sha256, _check_observation_switch_legality,
+        # require_set_source_fields, and _matching_switch_legality all refuse, then restore
+        object.__delattr__(apr_c, 'switch_legality')
+        try:
+            with self.assertRaisesRegex(tgf.RegressionFixtureError, r'switch_legality must be present on the instance'):
+                tgf.contract_identity_sha256(apr_c)
+            with self.assertRaisesRegex(tgf.RegressionFixtureError, r'contract is missing switch_legality on the instance'):
+                tgf._check_observation_switch_legality(obs_exec, contract=apr_c, catalog=cat_exec, context='del-test')
+            with self.assertRaisesRegex(ValueError, r'switch_legality must be present on the instance'):
+                lpa.ActorContract.require_set_source_fields(apr_c)
+            self.assertFalse(lpa._matching_switch_legality(masks_exec, apr_c))
+        finally:
+            object.__setattr__(apr_c, 'switch_legality', 'execution')
+        self.assertTrue(lpa._matching_switch_legality(masks_exec, apr_c))
+
+        # 2. Real retained RegressionPrepared handle: deleting features or catalog.masks instance field
+        apr_root = os.environ['POKEZERO_SHOWDOWN_ROOT']
+        world = tgf.build_regression_fixture_world(tgf.PROFILE_TABLES, simulator_root=apr_root)
+        try:
+            prepared = tgf.prepare_regression_fixture(world)
+            _, obs_tables = tgf.unwrap_regression_tables(prepared)
+            pstate = tgf._lookup_prepared(prepared)
+            wstate = tgf._lookup_world(pstate.world)
+            object.__delattr__(obs_tables.features, 'switch_legality')
+            try:
+                with self.assertRaisesRegex(tgf.RegressionFixtureError, r'observation_tables\.features is missing switch_legality on the instance'):
+                    tgf.validate_regression_prepared(prepared)
+                with self.assertRaisesRegex(tgf.RegressionFixtureError, r'observation_tables\.features is missing switch_legality on the instance'):
+                    tgf.unwrap_regression_tables(prepared)
+            finally:
+                object.__setattr__(obs_tables.features, 'switch_legality', 'execution')
+            tgf.validate_regression_prepared(prepared)
+
+            object.__delattr__(wstate.catalog.masks, 'switch_legality')
+            try:
+                with self.assertRaisesRegex(tgf.RegressionFixtureError, r'catalog\.masks is missing switch_legality on the instance'):
+                    tgf.validate_regression_prepared(prepared)
+                with self.assertRaisesRegex(tgf.RegressionFixtureError, r'catalog\.masks is missing switch_legality on the instance'):
+                    tgf.unwrap_regression_tables(prepared)
+            finally:
+                object.__setattr__(wstate.catalog.masks, 'switch_legality', 'execution')
+            tgf.validate_regression_prepared(prepared)
+        finally:
+            world.close()
+
+        # 3. request_view, pytree flatten, and mechanics_guard refuse deleted December instance fields
+        feat_req = edf.Tables(0, 0, 0, 0, 0, False, 'request')
+        masks_req = v4_encoder.Masks.from_checkpoint(dec_c.encoder_masks())
+        object.__delattr__(feat_req, 'switch_legality')
+        try:
+            with self.assertRaisesRegex(ValueError, r"must be exact 'execution' or 'request', got None"):
+                rv.switch_legality_of(NS(features=feat_req), context='del-rv')
+            with self.assertRaisesRegex(mg.EngineMechanicsMismatch, r"must be exact 'execution' or 'request', got None"):
+                rv.require_execution_view(NS(features=feat_req), context='del-rv')
+            with self.assertRaisesRegex(ValueError, r"must be exact 'execution' or 'request', got None"):
+                jax.tree_util.tree_flatten(feat_req)
+            with self.assertRaisesRegex(mg.EngineMechanicsMismatch, r'observation_tables\.features is missing switch_legality'):
+                mg._require_december_tables_switch_legality(NS(features=feat_req), context='del-mg')
+        finally:
+            object.__setattr__(feat_req, 'switch_legality', 'request')
+        self.assertEqual(rv.switch_legality_of(NS(features=feat_req)), 'request')
+
+        object.__delattr__(masks_req, 'switch_legality')
+        try:
+            with self.assertRaisesRegex(mg.EngineMechanicsMismatch, r'catalog\.masks is missing switch_legality'):
+                mg._require_december_catalog_switch_legality(NS(masks=masks_req), context='del-mg')
+        finally:
+            object.__setattr__(masks_req, 'switch_legality', 'request')
+
+        # 4. ObservationFeatureMasks & v4_encoder.Masks deletion refused by _matching_switch_legality and dataset
+        ofm = ObservationFeatureMasks()
+        object.__delattr__(ofm, 'switch_legality')
+        try:
+            self.assertFalse(lpa._matching_switch_legality(ofm, apr_c))
+            with self.assertRaisesRegex(ValueError, r'switch_legality must be present on the feature_masks instance'):
+                dataset._feature_masks_payload(ofm)
+        finally:
+            object.__setattr__(ofm, 'switch_legality', 'execution')
+        self.assertTrue(lpa._matching_switch_legality(ofm, apr_c))
+        self.assertNotIn('switch_legality', dataset._feature_masks_payload(ofm))
+
+        object.__delattr__(masks_exec, 'switch_legality')
+        try:
+            self.assertFalse(lpa._matching_switch_legality(masks_exec, apr_c))
+        finally:
+            object.__setattr__(masks_exec, 'switch_legality', 'execution')
+        # Genuine legacy April stand-in without dataclass switch_legality field still accepted for April
+        self.assertTrue(lpa._matching_switch_legality(NS(exact_state=True), apr_c))
 
 
 if __name__ == '__main__':
