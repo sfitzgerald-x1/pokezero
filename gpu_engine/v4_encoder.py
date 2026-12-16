@@ -509,7 +509,7 @@ def parse_own_requests(catalog,requests,*,owner_sides,own_lines=None,move_histor
     for i,(request,owner) in enumerate(zip(requests,owner_sides)):
         if type(owner) is not int or owner not in (0,1):raise ValueError('absolute owning side required')
         rows.append(OwnFacts(private_actions.parse_action_facts(request,owner_side=owner,
-                vocabulary=catalog.vocabulary,catalog=catalog.actions),
+                vocabulary=catalog.vocabulary,catalog=catalog.actions,switch_legality=getattr(catalog.masks,'switch_legality',None)),
             public_sleep.parse_own_status(request,owner_side=owner,species_catalog=catalog.species,vocabulary=catalog.vocabulary),
             public_expected_stats.parse_own_targets(request,owner_side=owner,catalog=catalog.expected),
             public_hazard_exposure.parse_own_hazard(request,owner_side=owner,catalog=catalog.hazard,vocabulary=catalog.vocabulary),

@@ -2399,6 +2399,7 @@ class LocalShowdownEnv:
                     belief_engine=self._belief_engine,
                     include_turn_merged=turn_merged,
                     simulator_revision=self._simulator_revision,
+                    switch_legality=self.config.feature_masks.switch_legality,
                 )
             finally:
                 if normalize_started_at is not None:

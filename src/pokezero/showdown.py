@@ -4202,6 +4202,7 @@ def normalize_for_player(
     include_turn_merged: bool = False,
     set_posterior_law_rows: Mapping[str, Any] | None = None,
     simulator_revision: str | None,
+    switch_legality: str = "execution",
 ) -> PlayerRelativeBattleState:
     """Build a player-relative state view from raw Showdown transport state.
 
@@ -4214,6 +4215,10 @@ def normalize_for_player(
     ``simulator_revision`` (required, None only where the writer's revision is unknown) is the revision of the
     simulator that wrote ``replay``; a supplied ``belief_engine`` must replay that same revision.
     """
+    if type(switch_legality) is not str or switch_legality not in ("execution", "request"):
+        raise ValueError(
+            f"normalize_for_player: switch_legality must be exact 'execution' or 'request', got {switch_legality!r}"
+        )
     if belief_engine is not None and belief_engine.simulator_revision != simulator_revision:
         raise ValueError(f"normalize_for_player: the belief engine replays simulator revision "
                          f"{belief_engine.simulator_revision!r}, not the replay's {simulator_revision!r}")
@@ -4310,7 +4315,7 @@ def normalize_for_player(
         self_meanlook_trap=bool(replay.meanlook_trap.get(showdown_slot, False)),
         opponent_meanlook_trap=bool(replay.meanlook_trap.get(opponent_slot, False)),
         belief_view=belief_view,
-        legal_action_mask=_legal_action_mask(request),
+        legal_action_mask=_legal_action_mask(request, allow_maybe_trapped=(switch_legality == "request")),
         recent_events=recent_events,
         recent_public_events=tuple(event.relative_line or event.raw_line for event in recent_events),
         weather=replay.weather,
@@ -4547,6 +4552,12 @@ def observation_from_player_state(
     """
     # Every Python observation passes here, so the law refusal sits here (see PythonLawNotThreaded).
     _require_encode_law_threaded(getattr(feature_masks, "set_posterior_law", None), context="Python observation encode")
+    encode_switch_legality = getattr(feature_masks, "switch_legality", "execution")
+    if type(encode_switch_legality) is not str or encode_switch_legality not in ("execution", "request"):
+        raise ValueError(
+            f"observation_from_player_state: switch_legality must be exact 'execution' or 'request', "
+            f"got {encode_switch_legality!r}"
+        )
     if spec.schema_version not in REPLAY_OBSERVATION_SPECS_BY_SCHEMA:
         supported = ", ".join(repr(version) for version in REPLAY_OBSERVATION_SPECS_BY_SCHEMA)
         raise ValueError(
