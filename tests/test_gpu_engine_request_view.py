@@ -890,7 +890,7 @@ class AddendumACompatibilityProofTests(unittest.TestCase):
         # require_set_source_fields, and _matching_switch_legality all refuse, then restore
         object.__delattr__(apr_c, 'switch_legality')
         try:
-            with self.assertRaisesRegex(tgf.RegressionFixtureError, r'contract is missing switch_legality on the instance'):
+            with self.assertRaisesRegex(tgf.RegressionFixtureError, r'switch_legality must be present on the instance'):
                 tgf.contract_identity_sha256(apr_c)
             with self.assertRaisesRegex(tgf.RegressionFixtureError, r'contract is missing switch_legality on the instance'):
                 tgf._check_observation_switch_legality(obs_exec, contract=apr_c, catalog=cat_exec, context='del-test')
