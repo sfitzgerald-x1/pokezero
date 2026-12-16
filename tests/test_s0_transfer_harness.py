@@ -431,8 +431,12 @@ def test_engine_resume_reuses_only_matching_batch_shapes(monkeypatch):
     class _Eng(NamedTuple):
         tag: int
 
+    class _Features(NamedTuple):
+        switch_legality: str = "request"
+
     class _Obs(NamedTuple):
         belief: object
+        features: object = _Features()
 
     compiled = []
     played = []
@@ -459,7 +463,7 @@ def test_engine_resume_reuses_only_matching_batch_shapes(monkeypatch):
     mechanics_revision.write_declaration(dec_meta, ENGINE_MECHANICS_REVISION)
     src_obj, compiled_src = _real_december_sources()
     cat_obj = SimpleNamespace(source=compiled_src, vocabulary=SimpleNamespace(size=16),
-                              masks=SimpleNamespace(self_moves=False))
+                              masks=SimpleNamespace(self_moves=False, switch_legality="request"))
     with (patch.object(v5_device_backend.source_provenance, "_pool", return_value={"pool_sha256": "p" * 64}),
           patch.object(v5_device_backend.transition, "tables_from_metadata", return_value=_Eng(1)),
           patch.object(v5_device_backend.encoder, "compile_tables", return_value=_Obs(None)),
@@ -471,6 +475,77 @@ def test_engine_resume_reuses_only_matching_batch_shapes(monkeypatch):
                     label_vocabulary=None), groups, {}, {"T": ("t", object()), "B": ("b", object())},
                     run_sha="run", lanes=20, max_requests=100, publish=None)
     assert compiled == [20, 19, 1] and played == [20, 19, 20, 1]
+
+
+def test_engine_resume_prepare_refuses_catalog_missing_switch_legality_before_compilation():
+    from types import SimpleNamespace
+    from typing import NamedTuple
+    from unittest.mock import patch
+    from gpu_engine import v5_device_backend
+    from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    from pokezero import mechanics_revision, set_source
+    from test_engine_mechanics_guard import _real_december_sources
+
+    dec_meta = {"source_commit_label": ENGINE_MECHANICS_REVISION}
+    set_source.write_declaration(dec_meta, "sets-24c80eef")
+    mechanics_revision.write_declaration(dec_meta, ENGINE_MECHANICS_REVISION)
+    src_obj, compiled_src = _real_december_sources()
+    cat_missing = SimpleNamespace(source=compiled_src, vocabulary=SimpleNamespace(size=16),
+                                  masks=SimpleNamespace(self_moves=False))
+    with (patch.object(v5_device_backend.source_provenance, "_pool", return_value={"pool_sha256": "p" * 64}),
+          patch.object(v5_device_backend.transition, "tables_from_metadata",
+                       side_effect=AssertionError("must refuse before engine table compilation")),
+          patch.object(v5_device_backend.encoder, "compile_tables",
+                       side_effect=AssertionError("must refuse before observation table compilation")),
+          patch("pokezero.v5_phasec.category_binding", return_value="c" * 64)):
+        with pytest.raises(EngineMechanicsMismatch) as exc_info:
+            v5_device_backend.prepare(cat_missing, src_obj, SimpleNamespace(metadata=lambda: dict(dec_meta)),
+                                      source_commit="a" * 40, mechanics_revision=ENGINE_MECHANICS_REVISION)
+    msg = str(exc_info.value)
+    assert "v5_device_backend.prepare" in msg
+    assert "catalog.masks is missing switch_legality" in msg
+    assert "requires exact switch_legality='request'" in msg
+
+
+def test_engine_resume_prepare_refuses_execution_observation_features():
+    from types import SimpleNamespace
+    from typing import NamedTuple
+    from unittest.mock import patch
+    from gpu_engine import v5_device_backend
+    from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    from pokezero import mechanics_revision, set_source
+    from test_engine_mechanics_guard import _real_december_sources
+
+    class _Eng(NamedTuple):
+        tag: int
+
+    class _Features(NamedTuple):
+        switch_legality: str = "request"
+
+    class _Obs(NamedTuple):
+        belief: object
+        features: object = _Features()
+
+    dec_meta = {"source_commit_label": ENGINE_MECHANICS_REVISION}
+    set_source.write_declaration(dec_meta, "sets-24c80eef")
+    mechanics_revision.write_declaration(dec_meta, ENGINE_MECHANICS_REVISION)
+    src_obj, compiled_src = _real_december_sources()
+    cat_obj = SimpleNamespace(source=compiled_src, vocabulary=SimpleNamespace(size=16),
+                              masks=SimpleNamespace(self_moves=False, switch_legality="request"))
+    with (patch.object(v5_device_backend.source_provenance, "_pool", return_value={"pool_sha256": "p" * 64}),
+          patch.object(v5_device_backend.transition, "tables_from_metadata", return_value=_Eng(1)),
+          patch.object(v5_device_backend.encoder, "compile_tables",
+                       return_value=_Obs(None, _Features("execution"))),
+          patch("pokezero.v5_phasec.category_binding", return_value="c" * 64)):
+        with pytest.raises(EngineMechanicsMismatch) as exc_info:
+            v5_device_backend.prepare(cat_obj, src_obj, SimpleNamespace(metadata=lambda: dict(dec_meta)),
+                                      source_commit="a" * 40, mechanics_revision=ENGINE_MECHANICS_REVISION)
+    msg = str(exc_info.value)
+    assert "v5_device_backend.prepare" in msg
+    assert "observation_tables.features declares switch_legality='execution'" in msg
+    assert "requires switch_legality='request'" in msg
 
 
 def test_resume_two_shards_preserves_280_original_attempts(tmp_path):
