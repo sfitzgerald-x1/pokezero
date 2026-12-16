@@ -144,19 +144,73 @@ def build(showdown_root, folder, *, mode=BUILD_MODE_FIXTURE):
     return tables
 
 
+_HISTORICAL_FEATURE_FIELDS = (
+    'volatile_categories',
+    'last_move_categories',
+    'switch_categories',
+    'traced_abilities',
+    'stats_role',
+    'stats_enabled',
+)
+
+
+def _validate_fixture_switch_legality(obs_tables, catalog):
+    """Validate April fixture switch_legality on the current schema or the explicitly identified
+    pre-trap historical 6-field NamedTuple + legacy Masks schema. Never defaults an absent field on
+    a current-schema record to 'execution'."""
+    features = getattr(obs_tables, 'features', None)
+    cat_masks = getattr(catalog, 'masks', None)
+    feat_type = type(features)
+    mask_type = type(cat_masks)
+    feat_dc_fields = getattr(feat_type, '__dataclass_fields__', None)
+    mask_dc_fields = getattr(mask_type, '__dataclass_fields__', None)
+
+    is_historical_features = (
+        isinstance(features, tuple)
+        and getattr(feat_type, '_fields', None) == _HISTORICAL_FEATURE_FIELDS
+        and not hasattr(feat_type, 'switch_legality')
+        and not hasattr(features, 'switch_legality')
+    )
+    is_historical_masks = (
+        cat_masks is not None
+        and isinstance(mask_dc_fields, dict)
+        and 'switch_legality' not in mask_dc_fields
+        and not hasattr(cat_masks, 'switch_legality')
+    )
+    if is_historical_features and is_historical_masks:
+        return 'legacy'
+
+    if is_historical_features != is_historical_masks:
+        raise Refused(
+            'table_gate_tables: mixed historical and current switch_legality schemas between '
+            f'catalog ({mask_type.__name__}) and observation tables ({feat_type.__name__})'
+        )
+    if not (isinstance(feat_dc_fields, dict) and 'switch_legality' in feat_dc_fields):
+        raise Refused(
+            f'table_gate_tables: unrecognized observation_tables.features schema {feat_type.__name__}'
+        )
+    if not (isinstance(mask_dc_fields, dict) and 'switch_legality' in mask_dc_fields):
+        raise Refused(
+            f'table_gate_tables: unrecognized catalog.masks schema {mask_type.__name__}'
+        )
+    obs_sl = getattr(features, 'switch_legality', None)
+    cat_sl = getattr(cat_masks, 'switch_legality', None)
+    if type(obs_sl) is not str or obs_sl != 'execution' or type(cat_sl) is not str or cat_sl != 'execution':
+        raise Refused(
+            "table_gate_tables: April fixture requires exact str switch_legality='execution' on both "
+            f'catalog ({cat_sl!r}, {type(cat_sl).__name__}) and observation tables '
+            f'({obs_sl!r}, {type(obs_sl).__name__})'
+        )
+    return 'execution'
+
+
 def _build_with_digests(showdown_root, folder, *, mode=BUILD_MODE_FIXTURE):
     import jax
     if mode == BUILD_MODE_FIXTURE:
         from gpu_engine import table_gate_fixture
         prepared, calc, catalog = build_production(showdown_root, folder)
         _, obs_tables = table_gate_fixture.unwrap_regression_tables(prepared)
-        obs_sl = getattr(getattr(obs_tables, 'features', None), 'switch_legality', None)
-        cat_sl = getattr(getattr(catalog, 'masks', None), 'switch_legality', None)
-        if obs_sl != 'execution' or cat_sl != 'execution':
-            raise Refused(
-                f'table_gate_tables: April fixture requires switch_legality=\'execution\' on both '
-                f'catalog ({cat_sl!r}) and observation tables ({obs_sl!r})'
-            )
+        _validate_fixture_switch_legality(obs_tables, catalog)
         digests = None
     elif mode == BUILD_MODE_PRE_GUARD:
         obs_tables, calc, catalog, digests = _build_pre_guard_compat(showdown_root, folder)
