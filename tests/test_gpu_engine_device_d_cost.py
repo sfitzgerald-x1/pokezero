@@ -30,7 +30,8 @@ def inputs(self_moves=False):
     p=replace(plan(),self_moves=self_moves);provider=teacher.Provider.__new__(teacher.Provider);provider.plan=p
     provider.prepared=NS(source_sha256='d'*64,source_binding_json=json.dumps(dict(source_commit='1'*40,pool_metadata_sha256='e'*64)),
         source=NS(metadata=NS(source_hash='literal-original-source')),engine_tables=object(),
-        catalog=NS(masks=NS(self_moves=self_moves)),observation_tables=NS(belief=NS(self_moves=object() if self_moves else None)))
+        catalog=NS(masks=NS(self_moves=self_moves)),
+        observation_tables=NS(belief=NS(self_moves=object() if self_moves else None),features=NS(switch_legality='execution')))
     snapshot=runs.Snapshot(-1,'original.pt','2'*64,'current-source-d.npz','3'*64,runs._sha(p.model.metadata()))
     namespace=dict(source_commit='1'*40,source_sha256='d'*64,public_source_hash='literal-original-source',pool_sha256=p.pool_sha256,
         pool_metadata_sha256='e'*64,category_vocabulary_sha256=p.model.category_vocabulary_sha256,label_vocabulary_sha256=p.model.label_vocabulary.sha256)
@@ -203,6 +204,18 @@ class DeviceDCostTests(unittest.TestCase):
         self.assertEqual(result['records'][0]['provider_record']['refusal'],'actual explicit unknown world')
 
     def test_foreign_namespace_or_changed_selector_refuses_before_model(self):
+        provider,snapshot,index=inputs()
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+        provider.prepared.observation_tables.features=NS(switch_legality='request')
+        with patch.object(cost,'actor')as actor:
+            with self.assertRaisesRegex(EngineMechanicsMismatch,r"^device_d_cost\.run:.*refuses player-view \('request'\) tables"):
+                cost.run(provider,snapshot,'unused',index,enable_cost=True)
+            actor.assert_not_called()
+        provider.prepared.observation_tables.features=NS()
+        with patch.object(cost,'actor')as actor:
+            with self.assertRaisesRegex(EngineMechanicsMismatch,r"^device_d_cost\.run:.*must be exact 'execution' or 'request', got None"):
+                cost.run(provider,snapshot,'unused',index,enable_cost=True)
+            actor.assert_not_called()
         provider,snapshot,index=inputs()
         with patch.object(cost,'actor')as actor:
             with self.assertRaisesRegex(ValueError,'callback'):

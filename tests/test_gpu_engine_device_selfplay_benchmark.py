@@ -45,7 +45,33 @@ class DeviceSelfplayBenchmarkTests(unittest.TestCase):
         initial=FullState(j.zeros(3,bool),j.zeros(3,j.int32),j.ones((3,2,6),j.int32),
             j.broadcast_to(j.asarray([3,1],j.int32),(3,2)),j.zeros((3,2),bool))
         initial_public=j.arange(3,dtype=j.int32)[:,None]+100
-        tables=SimpleNamespace(belief=j.asarray(42,j.int32))
+        from gpu_engine import mechanics_guard, request_view
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from test_engine_mechanics_guard import _real_december_sources
+        class _Eng(NamedTuple):
+            tag: object
+        class _Feat(NamedTuple):
+            switch_legality: str = 'request'
+        class _Obs(NamedTuple):
+            belief: object
+            features: _Feat = _Feat()
+        _, compiled_src = _real_december_sources()
+        dec_meta = {'source_commit_label': ENGINE_MECHANICS_REVISION, 'mechanics_revision': ENGINE_MECHANICS_REVISION}
+        belief_sentinel = j.asarray(42, j.int32)
+        with patch.object(transition, 'tables_from_metadata', return_value=_Eng(j.asarray(1, j.int32))), \
+                patch.object(e, 'compile_tables', return_value=_Obs(belief_sentinel)):
+            eng_tables, tables = mechanics_guard.compile_admitted_tables(
+                dec_meta, SimpleNamespace(source=compiled_src, masks=SimpleNamespace(switch_legality='request')),
+                context='device_selfplay_benchmark fixture')
+        with self.assertRaisesRegex(EngineMechanicsMismatch,
+                                    r"^benchmark_device_selfplay\.make_driver:.*refuses player-view \('request'\) tables"):
+            b.make_driver(None, eng_tables, tables, sampling_seed=21, chunk_steps=2)
+        real_req = request_view.require_execution_view
+        def allow_this_driver(obs, *, context):
+            if obs is tables and context == 'benchmark_device_selfplay.make_driver':
+                return 'execution'
+            return real_req(obs, context=context)
         refuse_first=[False]
         def encode(state,pub,tables,*,observer_sides,legal_action_mask):
             n=len(observer_sides);side=observer_sides
@@ -68,11 +94,12 @@ class DeviceSelfplayBenchmarkTests(unittest.TestCase):
             return PublicStepResult(transition.StepResult(after,bad,j.zeros_like(bad)),trackers+10)
         for bad_actor in (False,True):
             refuse_first[0]=bad_actor
-            with patch.object(public,'readout',lambda carry,side:carry),patch.object(e,'encode',encode),\
+            with patch.object(request_view,'require_execution_view',side_effect=allow_this_driver),\
+                 patch.object(public,'readout',lambda carry,side:carry),patch.object(e,'encode',encode),\
                  patch.object(champion,'forward',forward),patch.object(transition,'step_with_public',step),\
                  patch.object(transition,'action_mask',lambda state,table:j.ones((2,2,9),bool)):
                 start=b.initialize(initial,initial_public,2)
-                fn=b.make_driver(None,None,tables,sampling_seed=21,chunk_steps=2)
+                fn=b.make_driver(None,eng_tables,tables,sampling_seed=21,chunk_steps=2)
                 out=jax.block_until_ready(fn(start,initial,initial_public,j.arange(3,dtype=j.uint32),{}))
             result=b.summary(out,seconds=1.,batch=2,compile_seconds=0.,warmup_seconds=0.)
             self.assertEqual(result['completed_games'],3);self.assertEqual(result['failed_games'],0)

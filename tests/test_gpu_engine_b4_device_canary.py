@@ -58,7 +58,22 @@ def fake_chunk(test, *, bad_actor=False):
             patch('pokezero.v5_phasec.category_binding', return_value='c' * 64):
         prepared = v5_device_backend.prepare(catalog, raw_src, NS(metadata=lambda: dict(meta)),
                                              source_commit='a' * 40, mechanics_revision=ENGINE_MECHANICS_REVISION)
-    with patch.object(e,'encode',encode),patch.object(champion,'forward',actor),patch.object(d.trackers,'readout',lambda *a:None),\
+    from gpu_engine import request_view
+    from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+    with test.assertRaisesRegex(EngineMechanicsMismatch,
+                                r"^b4_device_canary_collection\.make_collector:.*refuses player-view \('request'\) tables"):
+        d.make_collector(prepared, champion.Config(), max_requests=3, chunk_steps=4)
+    # Historical compiled-chunk numerical test on a narrow identity- and context-checked seam;
+    # explicitly NOT player-view qualification.
+    real_req = request_view.require_execution_view
+
+    def allow_this_collector(obs, *, context):
+        if obs is prepared.observation_tables and context == 'b4_device_canary_collection.make_collector':
+            return 'execution'
+        return real_req(obs, context=context)
+
+    with patch.object(request_view, 'require_execution_view', side_effect=allow_this_collector), \
+            patch.object(e,'encode',encode),patch.object(champion,'forward',actor),patch.object(d.trackers,'readout',lambda *a:None),\
             patch.object(e,'map_actions',lambda o,s,side,choice:choice),patch.object(transition,'step_with_public',step),\
             patch.object(transition,'action_mask',lambda s,t:j.zeros((2,2,9),bool).at[:,:,0].set(True)):
         execute=d.make_collector(prepared,champion.Config(),max_requests=3,chunk_steps=4)

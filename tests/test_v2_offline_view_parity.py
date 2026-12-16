@@ -187,8 +187,25 @@ def smoke_setup(f, *, games, shard, shards, world_blocks=1, step_cache=None):
             context='offline view parity fixture')
     picked = parity.shard_games(tuple(range(len(games))), shard, shards);n = len(picked)
     rows = [games[g] for g in picked] * 2   # the swapped copy keeps the teams per seat; A moves to seat 1 (a_side)
+    from gpu_engine import request_view
+    from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+    real_req = request_view.require_execution_view
+
+    def allow_parity_factories(obs, *, context):
+        if obs is obs_tables and context in ('v2_search_head_to_head.make_step', 'device_public_teacher.make_executor'):
+            return 'execution'
+        return real_req(obs, context=context)
+
     if step_cache is None or 'step' not in step_cache:
-        step = h2h.make_step(engine, obs_tables, None, sampling_seed=11, max_requests=64, forwards=(scripted_forward, scripted_forward))
+        # Unpatched factories refuse December request-view tables by name (no operational parity claim).
+        try:
+            h2h.make_step(engine, obs_tables, None, sampling_seed=11, max_requests=64, forwards=(scripted_forward, scripted_forward))
+        except EngineMechanicsMismatch as exc:
+            assert "v2_search_head_to_head.make_step:" in str(exc) and "refuses player-view ('request') tables" in str(exc), str(exc)
+        else:
+            raise AssertionError('expected v2_search_head_to_head.make_step request-view refusal')
+        with patch.object(request_view, 'require_execution_view', side_effect=allow_parity_factories):
+            step = h2h.make_step(engine, obs_tables, None, sampling_seed=11, max_requests=64, forwards=(scripted_forward, scripted_forward))
         if step_cache is not None:step_cache['step'] = step
     else:step = step_cache['step']
     def fresh():
@@ -196,8 +213,18 @@ def smoke_setup(f, *, games, shard, shards, world_blocks=1, step_cache=None):
         initialized = hooks.initialize(state, f.tables.belief)
         streams = np.asarray([100 + g for g in picked] + [500 + g for g in picked], np.int32)
         return rollout.initialize((state, initialized.trackers), streams, truth=truth)
-    executor = (step_cache or {}).get('executor') or teacher.make_executor(engine, obs_tables, enable_device_teacher=True)
-    if step_cache is not None:step_cache['executor'] = executor
+    if step_cache is not None and 'executor' in step_cache:
+        executor = step_cache['executor']
+    else:
+        try:
+            teacher.make_executor(engine, obs_tables, enable_device_teacher=True)
+        except EngineMechanicsMismatch as exc:
+            assert "device_public_teacher.make_executor:" in str(exc) and "refuses player-view ('request') tables" in str(exc), str(exc)
+        else:
+            raise AssertionError('expected device_public_teacher.make_executor request-view refusal')
+        with patch.object(request_view, 'require_execution_view', side_effect=allow_parity_factories):
+            executor = teacher.make_executor(engine, obs_tables, enable_device_teacher=True)
+        if step_cache is not None:step_cache['executor'] = executor
     recipes = tuple(original.Recipe(s) for s in h2h.world_block_seeds(2026110500, world_blocks))
     params = {'w': j.zeros((), j.float32)}
     return parity.Setup(executor, f.compiled, f.materializer, recipes, step[0], step[1], (params, params),

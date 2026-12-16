@@ -523,7 +523,9 @@ class ConsumerRefusalTests(unittest.TestCase):
                 for mod, name, impl in (
                         (device.transition, 'initialize_with_public', lambda raw, engine, *, belief_tables: (raw, 0)),
                         (device.transition, 'action_mask', lambda *_: legal),
+                        (device.request_view, 'shown_mask', lambda *_: legal),
                         (device.sampling, 'request_seats', lambda _: jnp.ones((2, 2), bool)),
+                        (device.sampling, 'refused_boundaries', lambda _: jnp.zeros(2, bool)),
                         (device, '_observe', lambda *_: observation),
                         (device.encoder, 'actor_inputs', actor_inputs)):
                     stack.enter_context(patch.object(mod, name, impl))
@@ -561,18 +563,32 @@ class ConsumerRefusalTests(unittest.TestCase):
             reached.append('inputs')
             return {'numeric_features': jnp.zeros((b, 1, 29, 132), jnp.float32)}
 
+        from gpu_engine import request_view
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+        from tests.test_gpu_engine_v2_collector import admitted_tables
+        eng_tables, obs_tables = admitted_tables()
+        with self.assertRaisesRegex(EngineMechanicsMismatch,
+                                    r"^v2_search_head_to_head\.make_step:.*refuses player-view \('request'\) tables"):
+            h2h.make_step(eng_tables, obs_tables, config(**SMALL), sampling_seed=1, max_requests=3)
+        real_req = request_view.require_execution_view
+
+        def allow_this_step(obs, *, context):
+            if obs is obs_tables and context == 'v2_search_head_to_head.make_step':
+                return 'execution'
+            return real_req(obs, context=context)
+
         def run(model_config):
             with ExitStack() as stack:
                 stack.enter_context(jax.disable_jit())
                 for mod, name, impl in (
+                        (request_view, 'require_execution_view', allow_this_step),
                         (sampling, 'request_seats', lambda _: jnp.ones((b, 2), bool)),
                         (transition, 'action_mask', lambda *_: jnp.ones((b, 2, 9), bool)),
                         (trackers, 'readout', lambda *_: None),
                         (encoder, 'encode', lambda *_, **__: SimpleNamespace()),
                         (encoder, 'actor_inputs', actor_inputs)):
                     stack.enter_context(patch.object(mod, name, impl))
-                from tests.test_gpu_engine_v2_collector import admitted_tables
-                decide, apply = h2h.make_step(*admitted_tables(), model_config, sampling_seed=1, max_requests=3)
+                decide, apply = h2h.make_step(eng_tables, obs_tables, model_config, sampling_seed=1, max_requests=3)
                 self.assertTrue(callable(decide) and callable(apply))
                 return decide(carry, (None, None), 0)
 

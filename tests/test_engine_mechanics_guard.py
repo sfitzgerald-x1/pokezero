@@ -2334,9 +2334,6 @@ class DeclaredArchiveReadersRealArchiveTests(unittest.TestCase):
                   mock.patch('pokezero.v5_phasec.category_binding', return_value=record.category_vocabulary_binding)):
                 bprep = v5_device_backend.prepare(bcat, raw_dec, bpool, source_commit='a' * 40, mechanics_revision=DEC_REV)
 
-            class _LoadedStop(Exception):
-                pass
-
             labels_doc = dict(
                 source_binding_sha256=labels.source_binding_sha256,
                 moves=labels.moves,

@@ -69,8 +69,18 @@ class PublicBatchTests(unittest.TestCase):
   def actor(params,config,observations,*,actor_kind):
    kinds.append(actor_kind);b=observations[0].numeric_features.shape[0]
    return bench.ActorResult(j.zeros((b,2,9)),j.zeros((b,2)),j.ones((b,2),bool))
+  from gpu_engine import request_view
+  from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+  with self.assertRaisesRegex(EngineMechanicsMismatch,
+                              r"^benchmark_device_selfplay\.make_driver:.*refuses player-view \('request'\) tables"):
+   bench.make_driver(None,eng_tables,obs_tables,sampling_seed=9,chunk_steps=1,actor_kind='champion23')
+  real_req=request_view.require_execution_view
+  def allow_this_driver(obs,*,context):
+   if obs is obs_tables and context=='benchmark_device_selfplay.make_driver':
+    return 'execution'
+   return real_req(obs,context=context)
   for kind in ('champion23','v5-public29'):
-   with self.subTest(actor=kind),patch.object(encoder,'encode',encode),patch.object(bench,'run_actor',actor):
+   with self.subTest(actor=kind),patch.object(request_view,'require_execution_view',side_effect=allow_this_driver),patch.object(encoder,'encode',encode),patch.object(bench,'run_actor',actor):
     driver=bench.make_driver(None,eng_tables,obs_tables,sampling_seed=9,chunk_steps=1,actor_kind=kind)
     lowered=driver.lower(start,s,carry,j.arange(3,dtype=j.uint32),{})
     self.assertEqual(lowered.out_info.trackers.boosts.shape,(2,2,6,7))

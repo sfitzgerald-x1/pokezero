@@ -129,8 +129,11 @@ class RunChecksTests(unittest.TestCase):
         from pokezero import mechanics_revision, set_source
         class _Eng(NamedTuple):
             tag: int
+        class _Features(NamedTuple):
+            switch_legality: str = 'request'
         class _Obs(NamedTuple):
             belief: object
+            features: _Features = _Features()
         meta = {'source_commit_label': ENGINE_MECHANICS_REVISION}
         set_source.write_declaration(meta, 'sets-24c80eef')
         mechanics_revision.write_declaration(meta, ENGINE_MECHANICS_REVISION)
@@ -139,7 +142,7 @@ class RunChecksTests(unittest.TestCase):
         for catalog_on, plan_on in ((False, True), (True, False)):
             source = raw_src
             cat = SimpleNamespace(source=compiled_src, vocabulary=SimpleNamespace(size=7),
-                                  masks=SimpleNamespace(self_moves=catalog_on))
+                                  masks=SimpleNamespace(self_moves=catalog_on, switch_legality='request'))
             pool = SimpleNamespace(metadata=lambda: dict(meta))
             with (mock.patch.object(v5_device_backend.source_provenance, '_pool', return_value={'pool_sha256': 'p' * 64}),
                   mock.patch.object(v5_device_backend.transition, 'tables_from_metadata', return_value=_Eng(1 if catalog_on else 2)),

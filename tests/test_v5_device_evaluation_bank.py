@@ -73,8 +73,12 @@ class DeviceHeldoutBankTests(unittest.TestCase):
         class _Belief(NamedTuple):
             self_moves: object
 
+        class _Features(NamedTuple):
+            switch_legality: str = 'request'
+
         class _Obs(NamedTuple):
             belief: _Belief
+            features: _Features = _Features()
 
         _, document, _, labels = declaration(root)
         if enabled:
@@ -89,7 +93,7 @@ class DeviceHeldoutBankTests(unittest.TestCase):
         pool = NS(arrays=object(), metadata=lambda: dict(dec_meta))
         source, compiled_src = _real_december_sources()
         cat_obj = NS(source=compiled_src, vocabulary=NS(size=document['category_count']),
-                     masks=NS(self_moves=enabled if catalog is None else catalog))
+                     masks=NS(self_moves=enabled if catalog is None else catalog, switch_legality='request'))
         obs_obj = _Obs(_Belief(1 if (enabled if tables is None else tables) else None))
         with (patch.object(v5_device_backend.source_provenance, '_pool', return_value={'pool_sha256': document['pool_sha256']}),
               patch.object(v5_device_backend.transition, 'tables_from_metadata', return_value=_Eng(10)),
@@ -120,7 +124,27 @@ class DeviceHeldoutBankTests(unittest.TestCase):
                 executor.assert_not_called()
                 self.assertFalse(directory.exists())
                 return
-            artifacts = producer.collect(reference, prepared, pool, gender_policy=None)
+            # Unpatched collect refuses coherent December request-view tables BEFORE executor or directory creation.
+            from gpu_engine import request_view
+            from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+            with self.assertRaisesRegex(EngineMechanicsMismatch,
+                                        r"^v5_device_evaluation_bank\.collect:.*refuses player-view \('request'\) tables"):
+                producer.collect(reference, prepared, pool, gender_policy=None)
+            executor.assert_not_called()
+            self.assertFalse(directory.exists())
+            # Historical serialization/namespace check on a narrowly scoped identity- and context-checked seam
+            # (does not prove operational December bank collection).
+            stack.enter_context(patch.object(producer.v5_model, 'load', side_effect=[
+                (object(), config, meta) for meta in actors]))
+            real_req = request_view.require_execution_view
+
+            def allow_this_collect(obs, *, context):
+                if obs is prepared.observation_tables and context == 'v5_device_evaluation_bank.collect':
+                    return 'execution'
+                return real_req(obs, context=context)
+
+            with patch.object(request_view, 'require_execution_view', side_effect=allow_this_collect):
+                artifacts = producer.collect(reference, prepared, pool, gender_policy=None)
         for name, kind in (('positions', schema.POSITIONS), ('siblings', schema.SIBLINGS)):
             header, rows = schema._records(artifacts[name], kind)
             self.assertEqual(len(rows), 1024)
@@ -309,7 +333,14 @@ class DeviceHeldoutBankTests(unittest.TestCase):
     def test_actual_executor_call_contract_uses_inert_original_api_seams(self):
         # Traces this producer's actual query only, replacing every physical,
         # encoder and neural implementation with explicit UNIT functions.
-        init=initial(2);prepared=NS(engine_tables=object(),observation_tables=NS(belief=None))
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+        init=initial(2)
+        req_prepared=NS(engine_tables=object(),observation_tables=NS(belief=None,features=NS(switch_legality='request')))
+        with patch.object(producer.jax,'jit',side_effect=AssertionError('must refuse before JIT construction')):
+            with self.assertRaisesRegex(EngineMechanicsMismatch,
+                                        r"^v5_device_evaluation_bank\.make_executor:.*refuses player-view \('request'\) tables"):
+                producer.make_executor(req_prepared,object())
+        prepared=NS(engine_tables=object(),observation_tables=NS(belief=None,features=NS(switch_legality='execution')))
         calls=[]
         def fake_forward(params,inputs,config,*,compute_dtype):
             calls.append(compute_dtype);b=len(inputs['categorical_ids'])

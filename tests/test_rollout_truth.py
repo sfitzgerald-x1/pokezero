@@ -201,15 +201,28 @@ class ReconstructionControllerTests(unittest.TestCase):
   set_source.write_declaration(actor_meta,'sets-24c80eef')
   mechanics_revision.write_declaration(actor_meta,ENGINE_MECHANICS_REVISION)
   dec_hash=set_source.lineage('sets-24c80eef').source_hash
+  from gpu_engine import request_view
+  from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+  from test_engine_mechanics_guard import _real_december_sources
+  class _Feat1(NamedTuple):switch_legality:str='request'
+  class _ObsReq1(NamedTuple):belief:object;features:_Feat1=_Feat1()
   pool_meta=dict(actor_meta,source_commit_label=ENGINE_MECHANICS_REVISION)
-  src_obj=SimpleNamespace(metadata=SimpleNamespace(source_hash=dec_hash))
-  cat_obj=SimpleNamespace(source=SimpleNamespace(source_hash=dec_hash),vocabulary=SimpleNamespace(size=16),masks=SimpleNamespace(self_moves=False))
+  src_obj,compiled_src=_real_december_sources()
+  cat_obj=SimpleNamespace(source=compiled_src,vocabulary=SimpleNamespace(size=16),masks=SimpleNamespace(self_moves=False,switch_legality='request'))
   with (patch.object(v5_device_backend.source_provenance,'_pool',return_value={'pool_sha256':'p'*64}),
         patch.object(v5_device_backend.transition,'tables_from_metadata',return_value=_Eng(1)),
-        patch.object(v5_device_backend.encoder,'compile_tables',return_value=_Obs(None)),
+        patch.object(v5_device_backend.encoder,'compile_tables',return_value=_ObsReq1(None)),
         patch('pokezero.v5_phasec.category_binding',return_value='c'*64)):
    prepared=v5_device_backend.prepare(cat_obj,src_obj,SimpleNamespace(metadata=lambda:dict(pool_meta)),source_commit='a'*40,mechanics_revision=ENGINE_MECHANICS_REVISION)
-  with patch.object(v5_model,'load',return_value=(None,None,actor_meta)),patch.object(transition,'state_from_pool',return_value=S(j.zeros(16,bool),j.zeros(16,j.int32))),patch.object(transition,'initialize_with_public',side_effect=lambda s,*a,**k:Init(s,j.zeros((16,1)))),patch.object(engine_request_source,'_gender',side_effect=lambda s,*a:s),patch.object(producer,'accept_root',return_value=True):
+  with patch.object(v5_model,'load',return_value=(None,None,actor_meta)):
+   with self.assertRaisesRegex(EngineMechanicsMismatch,r"^device_rollout_truth\.reconstruct:.*refuses player-view \('request'\) tables"):
+    producer.reconstruct(prepared,SimpleNamespace(arrays={}),None,decl,[batch],positions,dict(namespace={}),__import__('pathlib').Path('/unused'),fakebank,SimpleNamespace(FRAMES=(0,4,12,24)),snapshots)
+  self.assertEqual(counter,[]);self.assertEqual(published,[])
+  real_req=request_view.require_execution_view
+  def allow_this_reconstruct(obs,*,context):
+   if obs is prepared.observation_tables and context=='device_rollout_truth.reconstruct':return 'execution'
+   return real_req(obs,context=context)
+  with patch.object(request_view,'require_execution_view',side_effect=allow_this_reconstruct),patch.object(v5_model,'load',return_value=(None,None,actor_meta)),patch.object(transition,'state_from_pool',return_value=S(j.zeros(16,bool),j.zeros(16,j.int32))),patch.object(transition,'initialize_with_public',side_effect=lambda s,*a,**k:Init(s,j.zeros((16,1)))),patch.object(engine_request_source,'_gender',side_effect=lambda s,*a:s),patch.object(producer,'accept_root',return_value=True):
    entries=producer.reconstruct(prepared,SimpleNamespace(arrays={}),None,decl,[batch],positions,dict(namespace={}),__import__('pathlib').Path('/unused'),fakebank,SimpleNamespace(FRAMES=(0,4,12,24)),snapshots)
   self.assertEqual(len(counter),24);self.assertTrue(all(not a[0]for a in counter))
   self.assertEqual([x for x in published if x[0]==0],[(0,0)])
@@ -266,14 +279,26 @@ class SelfMovesTests(unittest.TestCase):
   mechanics_revision.write_declaration(meta,ENGINE_MECHANICS_REVISION)
   config=Namespace(tokens=23,vocabulary=32)
   dec_hash=set_source.lineage('sets-24c80eef').source_hash
+  from gpu_engine import request_view
+  from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+  from test_engine_mechanics_guard import _real_december_sources
+  class _Feat2(NamedTuple):switch_legality:str='request'
+  class _ObsReq2(NamedTuple):belief:object;features:_Feat2=_Feat2()
   pool_meta=dict(meta,source_commit_label=ENGINE_MECHANICS_REVISION)
-  src_obj=Namespace(metadata=Namespace(source_hash=dec_hash))
-  cat_obj=Namespace(source=Namespace(source_hash=dec_hash),vocabulary=Namespace(size=32),masks=Namespace(self_moves=True))
+  src_obj,compiled_src=_real_december_sources()
+  cat_obj=Namespace(source=compiled_src,vocabulary=Namespace(size=32),masks=Namespace(self_moves=True,switch_legality='request'))
   with (patch.object(v5_device_backend.source_provenance,'_pool',return_value={'pool_sha256':'p'*64}),
         patch.object(v5_device_backend.transition,'tables_from_metadata',return_value=_Eng(2)),
-        patch.object(v5_device_backend.encoder,'compile_tables',return_value=_Obs(None)),
+        patch.object(v5_device_backend.encoder,'compile_tables',return_value=_ObsReq2(None)),
         patch('pokezero.v5_phasec.category_binding',return_value='c'*64)):
    prepared=v5_device_backend.prepare(cat_obj,src_obj,Namespace(metadata=lambda:dict(pool_meta)),source_commit='a'*40,mechanics_revision=ENGINE_MECHANICS_REVISION)
+  with patch.object(champion,'load',return_value=({},config,meta)):
+   with self.assertRaisesRegex(EngineMechanicsMismatch,r"^device_rollout_truth\.RawExecutor:.*refuses player-view \('request'\) tables"):
+    producer.RawExecutor(prepared,archive)
+  real_req=request_view.require_execution_view
+  def allow_this_raw(obs,*,context):
+   if obs is prepared.observation_tables and context=='device_rollout_truth.RawExecutor':return 'execution'
+   return real_req(obs,context=context)
   state=Namespace(done=j.zeros(1,bool))
   def encode(s,p,tables,*,observer_sides,legal_action_mask,self_moves=None):
    return Namespace(legal_action_mask=legal_action_mask,error=j.zeros(1,j.int32),self_moves=self_moves is not False)
@@ -281,7 +306,7 @@ class SelfMovesTests(unittest.TestCase):
    self.assertEqual(actor_kind,'champion23')
    self.assertEqual([v.self_moves for v in views],[False,False])
    return Namespace(policy_logits=j.zeros((1,2,9)),finite=j.ones((1,2),bool))
-  with patch.object(jax,'jit',side_effect=lambda f:f),patch.object(champion,'load',return_value=({},config,meta)), \
+  with patch.object(request_view,'require_execution_view',side_effect=allow_this_raw),patch.object(jax,'jit',side_effect=lambda f:f),patch.object(champion,'load',return_value=({},config,meta)), \
        patch.object(sample,'request_seats',return_value=j.ones((1,2),bool)),patch.object(transition,'action_mask',return_value=j.ones((1,2,9),bool)), \
        patch.object(public,'readout'),patch.object(obs,'encode',side_effect=encode),patch.object(obs,'map_actions',side_effect=lambda v,s,side,a:a), \
        patch.object(sample,'run_actor',side_effect=run_actor):

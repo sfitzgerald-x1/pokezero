@@ -142,12 +142,23 @@ class WorldsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'all requested'):search.completed_q(legal,reports[:-1],requested_worlds=16)
 
     def test_cpu_model_search_is_rejected_before_load(self):
+        from gpu_engine import request_view
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
         from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         from pokezero.live_protocol_actor import ActorContract
         from tests.test_gpu_engine_v2_collector import admitted_tables
         eng_tables, obs_tables = admitted_tables()
         contract = ActorContract.for_set_source('sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION)
-        with patch.object(search.jax,'devices',return_value=[SimpleNamespace(platform='cpu')]),patch.object(search.champion,'load',side_effect=AssertionError('no model')):
+        # Unpatched Search refuses December request-view tables BEFORE device enumeration or model loading.
+        with patch.object(search.jax,'devices',side_effect=AssertionError('no devices')),patch.object(search.champion,'load',side_effect=AssertionError('no model')):
+            with self.assertRaisesRegex(EngineMechanicsMismatch,r"^phase_d_search\.Search:.*refuses player-view \('request'\) tables"):
+                search.Search(None,expected_archive_sha256=None,catalog=None,source=None,metadata=None,engine_tables=eng_tables,observation_tables=obs_tables,contract=contract)
+        real_req=request_view.require_execution_view
+        def allow_this_search(obs,*,context):
+            if obs is obs_tables and context=='phase_d_search.Search':
+                return 'execution'
+            return real_req(obs,context=context)
+        with patch.object(request_view,'require_execution_view',side_effect=allow_this_search),patch.object(search.jax,'devices',return_value=[SimpleNamespace(platform='cpu')]),patch.object(search.champion,'load',side_effect=AssertionError('no model')):
             with self.assertRaisesRegex(ValueError,'ONE visible GPU'):search.Search(None,expected_archive_sha256=None,catalog=None,source=None,metadata=None,engine_tables=eng_tables,observation_tables=obs_tables,contract=contract)
 
 

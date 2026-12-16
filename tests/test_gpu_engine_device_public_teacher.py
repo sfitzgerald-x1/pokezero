@@ -183,10 +183,21 @@ class DevicePublicTeacherTests(unittest.TestCase):
     def test_cached_factory_wires_same_encoder_explicit_chance_and_no_models(self):
         # Inspect actual retained closures by replacing jit with identity and
         # original pure callees with sentinels. No engine/model body is run.
+        from gpu_engine import request_view
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
         from tests.test_gpu_engine_v2_collector import admitted_tables
         engine,observation=admitted_tables()
+        with self.assertRaisesRegex(EngineMechanicsMismatch,
+                                    r"^device_public_teacher\.make_executor:.*refuses player-view \('request'\) tables"):
+            teacher.make_executor(engine,observation,enable_device_teacher=True)
+        real_req=request_view.require_execution_view
+        def allow_this_executor(obs,*,context):
+            if obs is observation and context=='device_public_teacher.make_executor':
+                return 'execution'
+            return real_req(obs,context=context)
         marker=object();chance=object();state=object();public=object()
-        with patch.object(teacher.jax,'jit',side_effect=lambda fn:fn) as jit, \
+        with patch.object(request_view,'require_execution_view',side_effect=allow_this_executor), \
+                patch.object(teacher.jax,'jit',side_effect=lambda fn:fn) as jit, \
                 patch.object(teacher.transition,'action_mask',return_value=j.ones((1,2,9),bool)) as legal, \
                 patch.object(teacher,'request_seats',return_value=j.asarray([[True,False]])), \
                 patch.object(teacher.leaf,'from_public',return_value=marker) as observe, \

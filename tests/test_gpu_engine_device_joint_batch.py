@@ -149,19 +149,103 @@ class JointBatchTests(unittest.TestCase):
         self.assertTrue(all('geometry' in x['reason'] for x in result.world_reports))
 
     def test_factory_batching_requires_admitted_tables_and_refuses_request_view(self):
+        import json
+        import os
+        from pathlib import Path
+        import re
+        import shutil
+        import subprocess
+        from unittest.mock import patch
+        from gpu_engine import mechanics_guard, public_belief, request_view, v4_encoder
         from gpu_engine.mechanics_guard import EngineMechanicsMismatch
-        from tests.test_engine_mechanics_guard import _make_admitted_dec_prepared
-        with self.assertRaises(EngineMechanicsMismatch):
-            t.make_executor(None, None, enable_device_teacher=True, batch_joint=1)
-        with self.assertRaises(EngineMechanicsMismatch):
-            t.make_executor(None, NS(belief=None), enable_device_teacher=True)
-        good_prepared, _, _, _, _ = _make_admitted_dec_prepared(tag=411)
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision as mr, set_source as ss
+        from pokezero.dex import load_showdown_dex_cached
+        from pokezero.live_protocol_actor import ActorContract
+
+        # 1. Missing switch_legality on (None, None) and bare SimpleNamespace refused by name.
+        missing_pattern = r'^device_public_teacher\.make_executor:.*missing switch_legality'
+        for bad_eng, bad_obs, kw in (
+            (None, None, dict(enable_device_teacher=True, batch_joint=1)),
+            (None, NS(belief=None), dict(enable_device_teacher=True)),
+            (None, NS(belief=None), dict(enable_device_teacher=True, batch_joint=True)),
+        ):
+            with self.assertRaisesRegex(EngineMechanicsMismatch, missing_pattern) as caught:
+                t.make_executor(bad_eng, bad_obs, **kw)
+            self.assertIs(type(caught.exception), EngineMechanicsMismatch)
+
+        # 2. Unregistered digest-supported pair carrying switch_legality='request' reaches ordinary admission refusal.
+        class _UnregEng(NamedTuple):
+            tag: int
+
+        class _UnregFeat(NamedTuple):
+            switch_legality: str = 'request'
+
+        class _UnregObs(NamedTuple):
+            belief: object = None
+            features: object = _UnregFeat()
+
+        raw_pair_pattern = (
+            r'^device_public_teacher\.make_executor: raw \(engine_tables, observation_tables\) pair lacks '
+            rf'ordinary December admission for mechanics revision {re.escape(ENGINE_MECHANICS_REVISION)}'
+        )
+        with self.assertRaisesRegex(EngineMechanicsMismatch, raw_pair_pattern) as caught:
+            t.make_executor(_UnregEng(1), _UnregObs(), enable_device_teacher=True)
+        self.assertIs(type(caught.exception), EngineMechanicsMismatch)
+
+        # 3. Genuine December construction via real admission path; unpatched make_executor refuses request-view.
+        dec_root = os.environ.get('POKEZERO_ENGINE_SHOWDOWN_ROOT') or os.environ.get('POKEZERO_SEARCH_TABLES_ROOT_24C80EEF')
+        if not dec_root or not Path(dec_root).is_dir():
+            raise RuntimeError(
+                'POKEZERO_ENGINE_SHOWDOWN_ROOT or POKEZERO_SEARCH_TABLES_ROOT_24C80EEF is required for admitted December tables'
+            )
+        node = shutil.which('node')
+        if not node:
+            raise RuntimeError('node executable is required to read December engine metadata')
+        gen_teams = Path(__file__).resolve().parents[1] / 'gpu_engine' / 'generate_teams.cjs'
+        hdr_raw = subprocess.check_output(
+            [node, str(gen_teams), str(dec_root), '1', '3508020000', ENGINE_MECHANICS_REVISION],
+            text=True,
+        )
+        metadata = json.loads(hdr_raw.splitlines()[0])
+        ss.write_declaration(metadata, 'sets-24c80eef')
+        mr.write_declaration(metadata, ENGINE_MECHANICS_REVISION)
+        dec_tables = ss.load('sets-24c80eef', set_source_root=dec_root, mechanics_root=dec_root)
+        compiled_source = public_belief.compile_source(dec_tables.world.source)
+        dex = load_showdown_dex_cached(dec_root)
+        contract = ActorContract.for_set_source('sets-24c80eef', ENGINE_MECHANICS_REVISION)
+        catalog = v4_encoder.compile_encoder(
+            compiled_source, dex, dec_tables.category_vocabulary,
+            simulator_revision=ENGINE_MECHANICS_REVISION,
+            checkpoint_sha256=contract.checkpoint_sha256,
+            feature_masks=contract.encoder_masks(),
+        )
+        admitted_engine, admitted_obs = mechanics_guard.compile_admitted_tables(
+            metadata, catalog, source=dec_tables.world.source, declared=ENGINE_MECHANICS_REVISION,
+            context='test_gpu_engine_device_joint_batch',
+        )
+        req_refusal = r"^device_public_teacher\.make_executor:.*refuses player-view \('request'\) tables"
         for batch_joint in (False, True):
             with self.subTest(batch_joint=batch_joint):
-                with self.assertRaisesRegex(EngineMechanicsMismatch,
-                                            "device_public_teacher\\.make_executor:.*refuses player-view \\('request'\\) tables"):
-                    t.make_executor(good_prepared.engine_tables, good_prepared.observation_tables,
+                with self.assertRaisesRegex(EngineMechanicsMismatch, req_refusal):
+                    t.make_executor(admitted_engine, admitted_obs,
                                     enable_device_teacher=True, batch_joint=batch_joint)
+
+        # 4. Isolated identity- and context-checked downstream seam retains batch_joint=1, default-off, and enabled joint.
+        real_req = request_view.require_execution_view
+
+        def allow_only_this(obs, *, context):
+            if obs is admitted_obs and context == 'device_public_teacher.make_executor':
+                return 'execution'
+            return real_req(obs, context=context)
+
+        with patch.object(request_view, 'require_execution_view', side_effect=allow_only_this):
+            with self.assertRaisesRegex(ValueError, 'batching bool'):
+                t.make_executor(admitted_engine, admitted_obs, enable_device_teacher=True, batch_joint=1)
+            serial = t.make_executor(admitted_engine, admitted_obs, enable_device_teacher=True)
+            self.assertIsNone(serial.joint)
+            batch = t.make_executor(admitted_engine, admitted_obs, enable_device_teacher=True, batch_joint=True)
+            self.assertTrue(callable(batch.joint))
 
 
 if __name__ == '__main__':

@@ -95,9 +95,20 @@ class CarryDonationTests(unittest.TestCase):
         self.assertEqual(len(pointers),len(set(pointers)))
         original={x.unsafe_buffer_pointer()for x in jax.tree.leaves((initial,public,params,start))}
         self.assertTrue(set(pointers).isdisjoint(original))
+        from gpu_engine import request_view
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
         with fake_pipeline()as (eng_tables,obs_tables):
-            regular=b.make_driver(None,eng_tables,obs_tables,sampling_seed=81,max_requests=2,chunk_steps=1)
-            donor=b.make_driver(None,eng_tables,obs_tables,sampling_seed=81,max_requests=2,chunk_steps=1,donate_carry=True)
+            with self.assertRaisesRegex(EngineMechanicsMismatch,
+                                        r"^benchmark_device_selfplay\.make_driver:.*refuses player-view \('request'\) tables"):
+                b.make_driver(None,eng_tables,obs_tables,sampling_seed=81,max_requests=2,chunk_steps=1)
+            real_req=request_view.require_execution_view
+            def allow_this_driver(obs,*,context):
+                if obs is obs_tables and context=='benchmark_device_selfplay.make_driver':
+                    return 'execution'
+                return real_req(obs,context=context)
+            with patch.object(request_view,'require_execution_view',side_effect=allow_this_driver):
+                regular=b.make_driver(None,eng_tables,obs_tables,sampling_seed=81,max_requests=2,chunk_steps=1)
+                donor=b.make_driver(None,eng_tables,obs_tables,sampling_seed=81,max_requests=2,chunk_steps=1,donate_carry=True)
             regular_compiled=regular.lower(start,initial,public,roots,params).compile()
             donor_compiled=donor.lower(owned,initial,public,roots,params).compile()
             expected,_=b.run_finite(regular_compiled,start,initial,public,roots,params)
@@ -114,12 +125,24 @@ class CarryDonationTests(unittest.TestCase):
         self.assertTrue(any(x.is_deleted()for x in jax.tree.leaves(owned)))
 
     def test_measure_pair_records_optin_and_disjoint_owned_starts(self):
+        from gpu_engine import request_view
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
         initial,public,params=fixtures();roots=np.arange(5,dtype=np.uint32)+100
         with fake_pipeline()as (eng_tables,obs_tables):
-            default=b.measure_pair(params,None,eng_tables,obs_tables,initial,initial,public,public,
-                roots+5,roots,batch=2,sampling_seed=81,max_requests=2,chunk_steps=1)
-            donated=b.measure_pair(params,None,eng_tables,obs_tables,initial,initial,public,public,
-                roots+5,roots,batch=2,sampling_seed=81,max_requests=2,chunk_steps=1,donate_carry=True)
+            with self.assertRaisesRegex(EngineMechanicsMismatch,
+                                        r"^benchmark_device_selfplay\.make_driver:.*refuses player-view \('request'\) tables"):
+                b.measure_pair(params,None,eng_tables,obs_tables,initial,initial,public,public,
+                    roots+5,roots,batch=2,sampling_seed=81,max_requests=2,chunk_steps=1)
+            real_req=request_view.require_execution_view
+            def allow_this_driver(obs,*,context):
+                if obs is obs_tables and context=='benchmark_device_selfplay.make_driver':
+                    return 'execution'
+                return real_req(obs,context=context)
+            with patch.object(request_view,'require_execution_view',side_effect=allow_this_driver):
+                default=b.measure_pair(params,None,eng_tables,obs_tables,initial,initial,public,public,
+                    roots+5,roots,batch=2,sampling_seed=81,max_requests=2,chunk_steps=1)
+                donated=b.measure_pair(params,None,eng_tables,obs_tables,initial,initial,public,public,
+                    roots+5,roots,batch=2,sampling_seed=81,max_requests=2,chunk_steps=1,donate_carry=True)
         self.assertIs(default['donate_carry'],False)
         self.assertIsNone(default['carry_ownership_setup_seconds'])
         self.assertEqual(default['carry_ownership_scope'],'LEGACY_NO_DONATION')
