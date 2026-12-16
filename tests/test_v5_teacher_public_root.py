@@ -8,8 +8,11 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from _showdown_root import revision_showdown_root
 from pokezero import v5_teacher_public_root as r
+from pokezero.belief import SimulatorRevisionError
 from pokezero.live_protocol_actor import ActorContract, _vocab_sha
+from pokezero.saved_player_projection import PINNED_SHOWDOWN_REVISION
 from pokezero.v5_contract import DecisionAddress
 from pokezero.v5_gumbel import Recipe
 from test_saved_player_projection import ProductionHistoryTests, leads, request
@@ -22,6 +25,13 @@ class PublicRootTests(unittest.TestCase):
         self.contract = replace(ActorContract.champion(), belief_set_source_hash='b'*16,
             category_vocab_sha256=_vocab_sha(self.f.config.category_vocab),
             categorical_vocab_size=self.f.config.category_vocab.size)
+        self.december_config = self.f.config
+        self.f.config = replace(
+            self.f.config,
+            showdown_root=self.enterContext(
+                revision_showdown_root(self.contract.showdown_revision)
+            ),
+        )
 
     def lines(self, owner='p1'):
         lines = leads()
@@ -52,11 +62,28 @@ class PublicRootTests(unittest.TestCase):
             self.assertTrue(state.self_move_states)
 
     def test_foreign_private_request_exact_peer_hp_and_truncated_prefix_refused(self):
-        for lines in (self.lines()+[request('p2')], leads()+[request('p1')],
-                [line for line in self.lines() if line != '|start'], self.lines()+['|turn|2']):
-            with self.assertRaises(ValueError):self.capture(lines)
+        cases = (
+            (self.lines()+[request('p2')], 'owning request identity required'),
+            (leads()+[request('p1')], 'opponent exact HP'),
+            ([line for line in self.lines() if line != '|start'],
+             'complete literal Gen3 singles owning prefix from start required'),
+            (self.lines()+['|turn|2'], 'current original owning request boundary required'),
+        )
+        for lines, expected in cases:
+            with self.subTest(expected=expected):
+                with self.assertRaisesRegex(ValueError, expected):self.capture(lines)
         poisoned = self.lines()+['|-sethp|p1a: Blissey|100/400|p2a: Gengar|100/301', request('p1')]
         with self.assertRaisesRegex(ValueError, 'opponent exact HP'):self.capture(poisoned)
+
+    def test_december_root_with_april_contract_refused_by_capture_root(self):
+        with self.assertRaises(SimulatorRevisionError) as ctx:
+            r.capture_root(config=self.december_config, contract=self.contract,
+                lines=self.lines('p1'), address=DecisionAddress(17, 2, 0),
+                battle_id='authored-only', seed=7)
+        message = str(ctx.exception)
+        self.assertIn('v5_teacher_public_root.capture_root', message)
+        self.assertIn(self.contract.showdown_revision, message)
+        self.assertIn(PINNED_SHOWDOWN_REVISION, message)
 
     def test_original_current_payload_keeps_public_clock_and_belief_reveals(self):
         lines = self.lines()+['|move|p2a: Gengar|Thunderbolt|p1a: Blissey',
@@ -152,6 +179,15 @@ class RootSessionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'opponent exact HP'):self.root(session, poisoned)
         self.assertFalse(session.open)
         with self.assertRaisesRegex(ValueError, 'another owning stream'):self.root(self.session(), first, owner=1)
+
+    def test_december_root_with_april_contract_refused_by_root_session(self):
+        with self.assertRaises(SimulatorRevisionError) as ctx:
+            r.RootSession(config=self.december_config, contract=self.contract,
+                battle_id='authored-only', owner='p1', stream_id=17)
+        message = str(ctx.exception)
+        self.assertIn('PythonBackend', message)
+        self.assertIn(self.contract.showdown_revision, message)
+        self.assertIn(PINNED_SHOWDOWN_REVISION, message)
 
 
 if __name__ == '__main__':unittest.main()

@@ -220,14 +220,15 @@ class AnnotationStreamTests(unittest.TestCase):
         self.f.compare_source(lines)
 
     def test_each_annotation_is_a_real_switch_boundary_and_closes_trick(self):
-        from gpu_engine import public_wire,public_belief_snapshot
+        from gpu_engine import public_belief_snapshot
         from pokezero import showdown
         from pokezero.belief import PublicBattleBeliefEngine
         before=[self.f.public.prefix[1],self.f.public.prefix[0]]
         base=self.f.ingest(before)
         step=self.f.shared()[0]
         for line in (*ANNOTATIONS,*SETUP):
-            engine=PublicBattleBeliefEngine(format_id='gen3randombattle',set_source=self.f.public.source)
+            engine=PublicBattleBeliefEngine(format_id='gen3randombattle',set_source=self.f.public.source,
+                simulator_revision=self.f.belief_revision)
             calls=[];original=engine._with_set_summary
             def record(pokemon):
                 result=original(pokemon);calls.append(result.key);return result
@@ -249,8 +250,29 @@ class AnnotationStreamTests(unittest.TestCase):
         for line in ANNOTATIONS:
             state=self.f.ingest([*trick,line]);self.assertEqual(state.context.items.pending.tolist(),[False],line)
             engine=PublicBattleBeliefEngine.from_events([showdown._public_event_from_line(raw) for raw in (*trick,line)],
-                format_id='gen3randombattle',set_source=self.f.public.source)
+                format_id='gen3randombattle',set_source=self.f.public.source,simulator_revision=self.f.belief_revision)
             self.assertIsNone(engine._pending_trick,line)
+
+    def test_intimidate_switch_queue_requires_explicit_revision_and_distinguishes_april_from_december(self):
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import showdown
+        from pokezero.belief import PublicBattleBeliefEngine,SimulatorRevisionError
+        # Same synthetic multi-ability source: Absol switch is revision-independent, while Snorlax has synthetic
+        # Intimidate/Levitate candidates whose switch-in pending queue depends on the simulator revision.
+        before=[self.f.public.prefix[1],self.f.public.prefix[0]]
+        lazy=PublicBattleBeliefEngine(format_id='gen3randombattle',set_source=self.f.public.source,simulator_revision=None)
+        lazy.ingest_event(showdown._public_event_from_line(before[0]))
+        with self.assertRaisesRegex(SimulatorRevisionError,r"^Intimidate's switch-in timing differs"):
+            lazy.ingest_event(showdown._public_event_from_line(before[1]))
+        april=PublicBattleBeliefEngine(format_id='gen3randombattle',set_source=self.f.public.source,
+            simulator_revision=self.f.belief_revision)
+        december=PublicBattleBeliefEngine(format_id='gen3randombattle',set_source=self.f.public.source,
+            simulator_revision=ENGINE_MECHANICS_REVISION)
+        for raw in before:
+            event=showdown._public_event_from_line(raw)
+            april.ingest_event(event);december.ingest_event(event)
+        self.assertEqual(len(april._pending_switches),1)
+        self.assertEqual(len(december._pending_switches),0)
 
     def test_destiny_bond_activation_before_its_users_faint_equals_the_pinned_order(self):
         # Later simulators (Showdown 4379269, Gen <= 4) print the activation before the user's

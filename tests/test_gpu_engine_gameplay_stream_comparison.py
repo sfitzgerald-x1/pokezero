@@ -189,13 +189,35 @@ class GameplayCaptureTests(unittest.TestCase):
         selected=trace.selected_actions(actual,np.array([[5,0]],np.int32),0,('', 'tackle'))
         self.assertEqual(selected[0]['physical'],1);self.assertFalse(selected[1]['requested'])
 
-    def test_default_inference_admission_preparation_ast_is_unchanged(self):
+    def test_default_inference_admission_preparation_ast_matches_c2e00592_plus_mechanics_guard(self):
         import subprocess
         before=ast.parse(subprocess.check_output(['git','show','c2e00592^:gpu_engine/benchmark_retained_games.py'],text=True))
         after=ast.parse(Path(bench.__file__).read_text())
-        for name in ('prepare','_checked','_network','_admission','_decide','_keys'):
-            get=lambda tree:next(n for n in tree.body if isinstance(n,ast.FunctionDef)and n.name==name)
-            self.assertEqual(ast.dump(get(before)),ast.dump(get(after)))
+        get=lambda tree,name:next(n for n in tree.body if isinstance(n,ast.FunctionDef)and n.name==name)
+        for name in ('_checked','_network','_admission','_decide','_keys'):
+            self.assertEqual(ast.dump(get(before,name)),ast.dump(get(after,name)),name)
+        expected=get(before,'prepare');actual=get(after,'prepare')
+        guard_import=ast.parse(
+            'from .mechanics_guard import refuse_regression_fixture_world, require_metadata_engine_mechanics'
+        ).body[0]
+        guard_fixture=ast.parse(
+            "refuse_regression_fixture_world(request_compiled, own_compiled, weights_path, "
+            "context='benchmark_retained_games.prepare')"
+        ).body[0]
+        guard_metadata=ast.parse(
+            "require_metadata_engine_mechanics(metadata, context='benchmark_retained_games.prepare')"
+        ).body[0]
+        expected.body.insert(1,guard_import)
+        expected.body.insert(2,guard_fixture)
+        with_block=expected.body[13]
+        self.assertIsInstance(with_block,ast.With)
+        self.assertIn('jax.default_device',ast.unparse(with_block))
+        self.assertIn('champion.load',ast.unparse(with_block))
+        expected.body.insert(14,guard_metadata)
+        self.assertEqual(ast.dump(actual.body[1]),ast.dump(guard_import))
+        self.assertEqual(ast.dump(actual.body[2]),ast.dump(guard_fixture))
+        self.assertEqual(ast.dump(actual.body[14]),ast.dump(guard_metadata))
+        self.assertEqual(ast.dump(expected),ast.dump(actual))
 
 
 class GameplayReferenceTests(unittest.TestCase):

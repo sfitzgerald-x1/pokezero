@@ -1119,40 +1119,86 @@ class HeadOverrideTests(GateFixture, unittest.TestCase):
     HEAD = dict(head_archive='/shared/x/actor-99.npz', head_archive_sha256='1' * 64, head_checkpoint_sha256='2' * 64,
         head_category_sha256=None, head_model_sha256=None, value_reference='B1 iter~95: p50 0.57, p90 0.97')
 
-    def load(self, config=FakeConfig(), **flags):
+    @classmethod
+    def _december_plan(cls, **extra):
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        return SimpleNamespace(model=cls.PLAN.model, historical_window=cls.PLAN.historical_window,
+            set_source='sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION, **extra)
+
+    @classmethod
+    def _december_meta(cls, **extra):
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision as mr, set_source as ss
+        meta = dict(extra)
+        ss.write_declaration(meta, 'sets-24c80eef')
+        mr.write_declaration(meta, ENGINE_MECHANICS_REVISION)
+        return meta
+
+    def _assert_undeclared_plan_refused(self, plan, **flags):
+        import re
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         args = SimpleNamespace(**dict(self.HEAD, **flags))
-        with patch.object(gate_v5_model(), 'load', return_value=('PARAMS', config, dict(parameter_count=7))) as load:
-            result = gate.load_head(args, plan=self.PLAN, labels=self.LABELS, category_sha256='c' * 64)
+        pattern = (r'^d3_depth2_gate\.load_head: GPU engine implements '
+                   rf'December mechanics revision {re.escape(ENGINE_MECHANICS_REVISION)} only, '
+                   r'but received an undeclared mechanics revision')
+        with patch.object(gate_v5_model(), 'load') as mock_load:
+            with self.assertRaisesRegex(EngineMechanicsMismatch, pattern) as caught:
+                gate.load_head(args, plan=plan, labels=self.LABELS, category_sha256='c' * 64)
+            self.assertIs(type(caught.exception), EngineMechanicsMismatch)
+            mock_load.assert_not_called()
+
+    def load(self, config=FakeConfig(), *, plan=None, meta=None, **flags):
+        """Isolated archive-loader seam on a genuinely December-declared plan (mechanics guard never patched)."""
+        args = SimpleNamespace(**dict(self.HEAD, **flags))
+        active_plan = self._december_plan() if plan is None else plan
+        active_meta = self._december_meta(parameter_count=7) if meta is None else meta
+        with patch.object(gate_v5_model(), 'load', return_value=('PARAMS', config, active_meta)) as load:
+            result = gate.load_head(args, plan=active_plan, labels=self.LABELS, category_sha256='c' * 64)
         return result, load
 
     def test_load_head_binds_the_bank_namespaces_and_the_d_geometry(self):
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        # Undeclared (April) plan is refused at the real entry point before v5_model.load runs.
+        self._assert_undeclared_plan_refused(self.PLAN)
+        # Isolated loader seam with a December-declared plan preserves namespace & D-geometry binding checks.
         (params, config, meta, model_sha), load = self.load()
         self.assertEqual((params, config.arm), ('PARAMS', 'B'))
         self.assertEqual(load.call_args.kwargs, dict(expected_archive_sha256='1' * 64, expected_checkpoint_sha256='2' * 64,
-            expected_category_vocabulary_sha256='c' * 64, expected_label_vocabulary_sha256='a' * 64, enable_v5=True))
+            expected_category_vocabulary_sha256='c' * 64, expected_label_vocabulary_sha256='a' * 64, enable_v5=True,
+            expected_set_source='sets-24c80eef', expected_mechanics_revision=ENGINE_MECHANICS_REVISION,
+            expected_set_posterior_law=None, expected_v5_calc_sha256=None))
         self.assertEqual(load.call_args.args, ('/shared/x/actor-99.npz',))
         from pokezero import v5_run as runs
         self.assertEqual(model_sha, runs._sha(FakeConfig().metadata()))
         self.load(head_model_sha256=model_sha);self.load(head_category_sha256='c' * 64)   # matching optional checks pass
 
     def test_load_head_fails_closed(self):
+        # Undeclared (April) plan is refused at the real entry point before v5_model.load runs.
+        self._assert_undeclared_plan_refused(self.PLAN)
+        # Isolated loader seam with a December-declared plan preserves geometry, category, model-sha and archive-sha refusals.
         with self.assertRaisesRegex(ValueError, 'geometry'):self.load(config=FakeConfig(width=9))
         with self.assertRaisesRegex(ValueError, 'category'):self.load(head_category_sha256='d' * 64)
         with self.assertRaisesRegex(ValueError, 'model sha256'):self.load(head_model_sha256='e' * 64)
         args = SimpleNamespace(**self.HEAD)
         with patch.object(gate_v5_model(), 'load', side_effect=ValueError('caller-trusted v5 actor archive SHA256 differs')), \
                 self.assertRaisesRegex(ValueError, 'SHA256 differs'):
-            gate.load_head(args, plan=self.PLAN, labels=self.LABELS, category_sha256='c' * 64)
+            gate.load_head(args, plan=self._december_plan(), labels=self.LABELS, category_sha256='c' * 64)
 
     def test_load_head_requires_the_bank_encoding(self):
+        # Undeclared (April) plans (with or without self_moves) are refused before v5_model.load runs.
+        self._assert_undeclared_plan_refused(self.PLAN)
+        self._assert_undeclared_plan_refused(SimpleNamespace(model=self.PLAN.model, self_moves=True))
+        # Isolated loader seam with December-declared plans preserves self_moves agreement both ways.
         args = SimpleNamespace(**self.HEAD)
-        on_plan = SimpleNamespace(model=self.PLAN.model, self_moves=True)
-        with patch.object(gate_v5_model(), 'load', return_value=('PARAMS', FakeConfig(), {'self_moves': True})):
+        off_plan = self._december_plan()
+        on_plan = self._december_plan(self_moves=True)
+        with patch.object(gate_v5_model(), 'load', return_value=('PARAMS', FakeConfig(), self._december_meta(self_moves=True))):
             result = gate.load_head(args, plan=on_plan, labels=self.LABELS, category_sha256='c' * 64)
             self.assertIs(result[2]['self_moves'], True)
             with self.assertRaisesRegex(ValueError, 'differs from the plan'):
-                gate.load_head(args, plan=self.PLAN, labels=self.LABELS, category_sha256='c' * 64)
-        with patch.object(gate_v5_model(), 'load', return_value=('PARAMS', FakeConfig(), {})):
+                gate.load_head(args, plan=off_plan, labels=self.LABELS, category_sha256='c' * 64)
+        with patch.object(gate_v5_model(), 'load', return_value=('PARAMS', FakeConfig(), self._december_meta())):
             with self.assertRaisesRegex(ValueError, 'differs from the plan'):
                 gate.load_head(args, plan=on_plan, labels=self.LABELS, category_sha256='c' * 64)
 

@@ -458,14 +458,14 @@ class RealCallerTests(unittest.TestCase):
         import tempfile
         from pokezero import engine_search, neural_policy
         from pokezero.collection import policy_from_spec
-        folder = Path(tempfile.mkdtemp(prefix='n90-'))
+        folder = Path(tempfile.mkdtemp(prefix='world-refusal-'))
         for name in ('checkpoint.pt', 'model.ts'):
             (folder / name).write_text('{}')
         config = MagicMock()   # the checkpoint's contract fields are fixed; anything else the constructor reads stays a stand-in
-        config.configure_mock(observation_schema_version='n90-fixture', token_count=4, categorical_feature_count=2,
+        config.configure_mock(observation_schema_version='world-refusal-fixture', token_count=4, categorical_feature_count=2,
                                        numeric_feature_count=3, stats_block_enabled=False, exact_state_enabled=False,
                                        transition_token_budget=0, tier2_residuals=False, tier2_investment=False)
-        layout = {'schema_version': 'n90-fixture', 'token_count': 4, 'categorical_feature_count': 2,
+        layout = {'schema_version': 'world-refusal-fixture', 'token_count': 4, 'categorical_feature_count': 2,
                   'numeric_feature_count': 3, 'default_feature_masks': {}}
         (folder / 'tables.json').write_text(json.dumps({'layout': layout}))
         env = {'POKEZERO_SHOWDOWN_ROOT': str(root), 'POKEZERO_BELIEF_SET_SOURCE': '1'}

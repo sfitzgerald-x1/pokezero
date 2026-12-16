@@ -65,11 +65,13 @@ class SleepGuardDiagnosticsTests(unittest.TestCase):
         np.testing.assert_array_equal(got.sleep_guard_known[::2],b.execution.diagnostics.sleep_guard_known[::2])
         self.assertFalse(bool(got.sleep_guard_known[1::2].any()))
 
-    def test_original_helper_body_and_physical_files_exact(self):
+    def test_census_file_matches_b8092a85_plus_request_law_delta(self):
         # engine_sleep_blocked_callbacks, mechanics, kernel_frame_risk, execution_completeness and the driver: byte-exact against reviewed SOURCE_PINS in transition_observer_wiring's source-binding subtests.
         # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
+        # benchmark_capture_gap_census.py carries the reviewed request-law seat_requests delta (217e75def) declared in gpu_engine_pin_move_deltas.
+        from gpu_engine_pin_move_deltas import anchored
         for p in ('benchmark_capture_gap_census.py',):
-            self.assertEqual(Path('gpu_engine',p).read_bytes(),subprocess.check_output(['git','show','b8092a85:gpu_engine/'+p]))
+            self.assertEqual(Path('gpu_engine',p).read_bytes(),anchored('b8092a85','gpu_engine/'+p))
 
     def test_fixed_array_carry_traces_without_kernel_execution(self):
         def fn(cap):

@@ -3,11 +3,13 @@
 test_gpu_engine_v5_live_protocol fixture); the search server is a local framed fake. No checkpoint, model, simulator or GPU."""
 import json
 import random
+import re
 import socket
 import struct
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 from unittest.mock import patch
 import unittest
 from pathlib import Path
@@ -16,8 +18,11 @@ import jax
 
 from gpu_engine import v5_live_protocol as p
 from gpu_engine import v5_live_search as search
+from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 from pokezero import depthn_live_actor as live_actor
 from pokezero import phase_d_search_server as wire
+from pokezero.live_protocol_actor import ActorContract
 
 
 class _Server:
@@ -55,6 +60,47 @@ class V5LiveSearchTests(unittest.TestCase):
         base.setUpClass()
         cls.addClassCleanup(base.doClassCleanups)   # the fixture's patched fake head is undone with this class
         cls.base = base
+
+    def setUp(self):
+        # Cold CPU compilation can exceed the live 60s learner budget. Patch only
+        # v5_live_protocol's module-local time clock; search deadlines and elapsed-time
+        # assertions stay on real time.monotonic().
+        self.enterContext(patch.object(p, 'time', SimpleNamespace(monotonic=lambda: 100.0)))
+
+    @staticmethod
+    def _guard_pattern():
+        return (
+            r'^v5_live_search\.search_factory: GPU engine implements '
+            rf'December mechanics revision {re.escape(ENGINE_MECHANICS_REVISION)} only, '
+            r'but received an undeclared mechanics revision'
+        )
+
+    def _assert_april_search_factory_refused(self, factory, *, client, telemetry_path, cell):
+        with patch.object(p, 'with_backend') as mock_bind:
+            with self.assertRaisesRegex(EngineMechanicsMismatch, self._guard_pattern()) as caught:
+                search.search_factory(factory, client=client, telemetry_path=telemetry_path, cell=cell)
+            self.assertIs(type(caught.exception), EngineMechanicsMismatch)
+            mock_bind.assert_not_called()
+        self.assertFalse(Path(telemetry_path).exists())
+
+    def _isolated_search_factory(self, base_factory, *, client, telemetry_path, cell):
+        """Capture the real bound SearchBackend class at v5.with_backend using a genuinely
+        December-declared ActorContract stand-in, then bind it to the raw April fixture.
+        Mechanics guard is never patched and policy_id construction is never duplicated."""
+        dec_standin = SimpleNamespace(
+            contract=ActorContract.for_set_source('sets-24c80eef', ENGINE_MECHANICS_REVISION),
+            allow_maybe_trapped_switches=base_factory.allow_maybe_trapped_switches,
+        )
+        captured = []
+        orig_with_backend = p.with_backend
+        def capture_backend(_factory, backend_cls):
+            self.assertIs(_factory, dec_standin)
+            captured.append(backend_cls)
+            return orig_with_backend(base_factory, backend_cls)
+        with patch.object(p, 'with_backend', side_effect=capture_backend):
+            wrapped = search.search_factory(dec_standin, client=client, telemetry_path=telemetry_path, cell=cell)
+        self.assertEqual(len(captured), 1)
+        return wrapped
 
     def actor(self, factory, *, battle, stream):
         actor = factory.create_actor()
@@ -104,8 +150,11 @@ class V5LiveSearchTests(unittest.TestCase):
                 raise ConnectionResetError()
             client.request=blocked
             with tempfile.TemporaryDirectory() as directory:
+                refused_telemetry=Path(directory)/'refused.jsonl'
+                self._assert_april_search_factory_refused(self.base.factory,client=client,telemetry_path=refused_telemetry,cell=None)
+                self.assertFalse(entered.is_set())
                 telemetry=Path(directory)/'timed.jsonl'
-                factory=search.search_factory(self.base.factory,client=client,telemetry_path=telemetry,cell=None)
+                factory=self._isolated_search_factory(self.base.factory,client=client,telemetry_path=telemetry,cell=None)
                 actor=self.actor(factory,battle='timed',stream=62)
                 budget=lambda *a,**kw:Budget(time.monotonic()+.2,None,1.,.2,1.)
                 try:
@@ -133,8 +182,12 @@ class V5LiveSearchTests(unittest.TestCase):
             server = _Server(answer)
             client = live_actor.Client('127.0.0.1', server.port, rung='DN2W32', deadline_seconds=6., reserve_seconds=.15,
                                        retry_on_timeout=True, search_depth=1, reply_model='H', battle_tag='E_D1h.a0')
-            telemetry = Path(tempfile.mkdtemp()) / 't.jsonl'
-            factory = search.search_factory(self.base.factory, client=client, telemetry_path=telemetry, cell=dict(pair_ordinal=0))
+            tmp_dir = Path(tempfile.mkdtemp())
+            self._assert_april_search_factory_refused(self.base.factory, client=client,
+                                                      telemetry_path=tmp_dir / 'refused.jsonl', cell=dict(pair_ordinal=0))
+            self.assertEqual(server.requests, [])
+            telemetry = tmp_dir / 't.jsonl'
+            factory = self._isolated_search_factory(self.base.factory, client=client, telemetry_path=telemetry, cell=dict(pair_ordinal=0))
             actor = self.actor(factory, battle='searched', stream=52)
             decision = actor.decide(actor.snapshot_boundary(), rng=random.Random(13))
             actor.close_game()
@@ -151,7 +204,8 @@ class V5LiveSearchTests(unittest.TestCase):
     def test_websocket_search_factory_refuses_the_real_enabled_v5_factory_before_any_client_or_file(self):
         """The reviewer's True/True row: the real v5 factory with maybe-trapped switches enabled, which the transport
         would accept with its own flag True, never becomes a search arm on the websocket path. Nothing is built: no
-        connection to the search server and no telemetry file. The generic v5 search_factory is unchanged."""
+        connection to the search server and no telemetry file. Undeclared April factories are refused by the December
+        mechanics guard; false-flag websocket delegation and generic enabled-flag forwarding are verified as isolated controls."""
         from pokezero import websocket_owning as ws
         from dataclasses import replace
         connections = []
@@ -175,13 +229,38 @@ class V5LiveSearchTests(unittest.TestCase):
                         self.assertFalse(out.exists())
                 self.assertEqual(list(tmp.iterdir()), [])
                 self.assertEqual((connections, server.requests), ([], []))
-                # The positive control: the real factory with the flag off binds on the same path.
-                out = tmp / 'off.jsonl'
-                bound = ws.search_factory(self.base.factory, host='127.0.0.1', port=server.port, rung='DN2W32', telemetry_path=out)
-                self.assertIs(bound.allow_maybe_trapped_switches, False)
-                # The generic v5 implementation still takes an enabled factory (only the websocket path refuses it).
+                # Real April calls on both paths are refused by the December mechanics guard with no connection/request or telemetry.
+                refused_ws_out = tmp / 'refused-ws-off.jsonl'
+                with patch.object(p, 'with_backend') as mock_bind:
+                    with self.assertRaisesRegex(EngineMechanicsMismatch, self._guard_pattern()) as caught:
+                        ws.search_factory(self.base.factory, host='127.0.0.1', port=server.port, rung='DN2W32',
+                                          telemetry_path=refused_ws_out)
+                    self.assertIs(type(caught.exception), EngineMechanicsMismatch)
+                    mock_bind.assert_not_called()
+                self.assertFalse(refused_ws_out.exists())
+                self.assertEqual((connections, server.requests), ([], []))
                 client = live_actor.Client('127.0.0.1', server.port, rung='DN2W32', deadline_seconds=6., reserve_seconds=.15)
-                generic = search.search_factory(enabled, client=client, telemetry_path=tmp / 'generic.jsonl', cell=None)
+                self._assert_april_search_factory_refused(enabled, client=client,
+                                                          telemetry_path=tmp / 'refused-generic.jsonl', cell=None)
+                self.assertEqual((connections, server.requests), ([], []))
+                # Isolated false-flag websocket delegation control (real guard on genuinely December-declared stand-in).
+                dec_off = SimpleNamespace(
+                    contract=ActorContract.for_set_source('sets-24c80eef', ENGINE_MECHANICS_REVISION),
+                    allow_maybe_trapped_switches=False,
+                )
+                out = tmp / 'off.jsonl'
+                ws_captured = []
+                orig_with_backend = p.with_backend
+                def capture_ws_backend(_f, cls):
+                    self.assertIs(_f, dec_off)
+                    ws_captured.append(cls)
+                    return orig_with_backend(self.base.factory, cls)
+                with patch.object(p, 'with_backend', side_effect=capture_ws_backend):
+                    bound = ws.search_factory(dec_off, host='127.0.0.1', port=server.port, rung='DN2W32', telemetry_path=out)
+                self.assertEqual(len(ws_captured), 1)
+                self.assertIs(bound.allow_maybe_trapped_switches, False)
+                # Isolated generic enabled-flag forwarding control (only the websocket path refuses maybe-trapped).
+                generic = self._isolated_search_factory(enabled, client=client, telemetry_path=tmp / 'generic.jsonl', cell=None)
                 self.assertIs(generic.allow_maybe_trapped_switches, True)
         finally:
             server.close()

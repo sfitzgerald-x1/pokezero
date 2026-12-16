@@ -29,19 +29,72 @@ class DeclaredDeltaTests(unittest.TestCase):
     def test_lifecycle_event_device_is_base_plus_declared_replacements(self):
         self.check('gpu_engine/engine_lifecycle_event_device.py')
 
+    def test_benchmark_capture_gap_census_is_base_plus_declared_replacements(self):
+        self.check('gpu_engine/benchmark_capture_gap_census.py')
+
+    def test_public_sleep_is_base_plus_declared_replacements(self):
+        self.check('gpu_engine/public_sleep.py')
+
     def test_every_declared_file_is_checked_here(self):
-        checked = {'gpu_engine/engine_status_residual_callbacks.py', 'gpu_engine/engine_lifecycle_event_device.py'}
+        checked = {
+            'gpu_engine/engine_status_residual_callbacks.py',
+            'gpu_engine/engine_lifecycle_event_device.py',
+            'gpu_engine/benchmark_capture_gap_census.py',
+            'gpu_engine/public_sleep.py',
+        }
         self.assertEqual(set(DECLARED), checked)
 
+    def _assert_targeted_mutation_fails(self, path, label, before, after):
+        with self.subTest(path=path, mutation=label):
+            current = (ROOT / path).read_bytes()
+            self.assertEqual(current.count(before), 1)
+            mutant = current.replace(before, after, 1)
+            self.assertNotEqual(mutant, current)
+            self.assertNotEqual(mutant, expected_bytes(path))
+
     def test_an_undeclared_byte_fails(self):
-        path = 'gpu_engine/engine_status_residual_callbacks.py'
-        current = (ROOT / path).read_bytes()
-        self.assertNotEqual(current + b'\n', expected_bytes(path))
-        self.assertNotEqual(current.replace(b'resolveFaints:Battle', b'resolveFaints :Battle', 1), expected_bytes(path))
-        path = 'gpu_engine/engine_lifecycle_event_device.py'
-        current = (ROOT / path).read_bytes()
-        self.assertNotEqual(current.replace(b'return is_pressure_rule(value)', b'return True', 1), expected_bytes(path))
-        self.assertNotEqual(current.replace(b'or value is None', b'or value is None or True', 1), expected_bytes(path))
+        with self.subTest(path='gpu_engine/engine_status_residual_callbacks.py', mutation='trailing_newline'):
+            path = 'gpu_engine/engine_status_residual_callbacks.py'
+            current = (ROOT / path).read_bytes()
+            mutant = current + b'\n'
+            self.assertNotEqual(mutant, current)
+            self.assertNotEqual(mutant, expected_bytes(path))
+        self._assert_targeted_mutation_fails(
+            'gpu_engine/engine_status_residual_callbacks.py',
+            'resolveFaints_whitespace',
+            b'resolveFaints:Battle',
+            b'resolveFaints :Battle',
+        )
+        self._assert_targeted_mutation_fails(
+            'gpu_engine/engine_lifecycle_event_device.py',
+            'pressure_rule_always_true',
+            b'return is_pressure_rule(value)',
+            b'return True',
+        )
+        self._assert_targeted_mutation_fails(
+            'gpu_engine/engine_lifecycle_event_device.py',
+            'nullable_holder_always_true',
+            b'or value is None',
+            b'or value is None or True',
+        )
+        self._assert_targeted_mutation_fails(
+            'gpu_engine/benchmark_capture_gap_census.py',
+            'seat_requests_requested_to_forced',
+            b'return seat_requests(host,hp=hp,xp=np).requested',
+            b'return seat_requests(host,hp=hp,xp=np).forced',
+        )
+        self._assert_targeted_mutation_fails(
+            'gpu_engine/public_sleep.py',
+            'disable_departure_refund',
+            b'departure_refund=refund_at_departure(tables)',
+            b'departure_refund=False',
+        )
+        self._assert_targeted_mutation_fails(
+            'gpu_engine/public_sleep.py',
+            'invalid_row_restores_state_not_original',
+            b'output=jax.tree.map(lambda new,old:jnp.where(use.reshape((b,)+(1,)*(old.ndim-1)),new,old),output,original)',
+            b'output=jax.tree.map(lambda new,old:jnp.where(use.reshape((b,)+(1,)*(old.ndim-1)),new,old),output,state)',
+        )
 
 
 if __name__ == '__main__':

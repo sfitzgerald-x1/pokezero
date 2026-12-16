@@ -189,7 +189,8 @@ class DeviceTeacherTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'teacher records changed'):
                 spool.finalize_game(0,games[0],bindings=bank.bindings,loss_config=loss,discount=1.)
 
-    def test_configured_provider_compiles_actual_source_once_without_constructor(self):
+    def test_december_provider_refuses_non_default_search_table_source(self):
+        from gpu_engine import search_world_source, transition
         from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         from pokezero import mechanics_revision, set_source
         from tests.test_gpu_engine_device_public_worlds import source_fixture
@@ -200,20 +201,79 @@ class DeviceTeacherTests(unittest.TestCase):
         set_source.write_declaration(metadata,'sets-24c80eef')
         mechanics_revision.write_declaration(metadata,ENGINE_MECHANICS_REVISION)
         plan,_,_=backend_fixture.inputs()
-        vocabulary=c.LabelVocabulary(c.source_variant_census(source)['source_rows_sha256'],('tackle','surf','rest','protect'),
+        expected_census=c.source_variant_census(source)['source_rows_sha256']
+        vocabulary=c.LabelVocabulary(expected_census,('tackle','surf','rest','protect'),
             tuple((name.lower(),2)for name in metadata['vocabulary']['species'][1:]))
         plan=replace(plan,model=replace(plan.model,arm='D',label_vocabulary=vocabulary),loss=V5LossConfig(arm='D'))
         prepared=backend_fixture._admitted_prepared(source=source,compiled_source=compiled_src,metadata=metadata,pool_sha256=plan.pool_sha256,
             category_sha256=plan.model.category_vocabulary_sha256,category_size=plan.model.category_vocab_size,tag=2)
-        with patch.object(t.teacher,'make_executor',wraps=t.teacher.make_executor)as factory:
-            provider=t.Provider(prepared,plan)
-            self.assertEqual(provider.source.vocabulary['types'],('','Normal'))
-            self.assertEqual(provider.recipe,g.Recipe(plan.selection_seed));factory.assert_called_once()
-        bad=replace(plan,model=replace(plan.model,label_vocabulary=replace(vocabulary,source_binding_sha256='f'*64)))
-        with self.assertRaisesRegex(ValueError,'source identity'):t.Provider(prepared,bad)
+        pin_msg=(r"^UNVERIFIED_SEARCH_TABLE_SOURCE: a non-default pin's source "
+                 r"must be bound by search_world_source\.bind$")
+        with (patch.object(t.worlds,'compile_source',wraps=t.worlds.compile_source)as compile_spy,
+              patch.object(t.states,'compile_tables',wraps=t.states.compile_tables)as materializer_spy,
+              patch.object(t.teacher,'make_executor',wraps=t.teacher.make_executor)as executor_spy,
+              patch.object(transition,'state_from_pool',wraps=transition.state_from_pool)as pool_spy,
+              patch.object(transition,'initialize_with_public',wraps=transition.initialize_with_public)as init_spy):
+            with self.assertRaisesRegex(search_world_source.PinRefusal,pin_msg):
+                t.Provider(prepared,plan)
+            compile_spy.assert_called_once()
+            self.assertIs(compile_spy.call_args.args[0],source)
+            self.assertEqual(compile_spy.call_args.kwargs['expected_source_rows_sha256'],expected_census)
+            materializer_spy.assert_not_called();executor_spy.assert_not_called()
+            pool_spy.assert_not_called();init_spy.assert_not_called()
         other_pool=backend_fixture._admitted_prepared(source=source,compiled_source=compiled_src,metadata=metadata,pool_sha256='f'*64,
             category_sha256=plan.model.category_vocabulary_sha256,category_size=plan.model.category_vocab_size,tag=3)
-        with self.assertRaisesRegex(ValueError,'source/pool/category'):t.Provider(other_pool,plan)
+        other_category=backend_fixture._admitted_prepared(source=source,compiled_source=compiled_src,metadata=metadata,pool_sha256=plan.pool_sha256,
+            category_sha256='e'*64,category_size=plan.model.category_vocab_size,tag=4)
+        for label,mismatched in (('pool',other_pool),('category',other_category)):
+            with self.subTest(mismatch=label):
+                with patch.object(t.worlds,'compile_source',wraps=t.worlds.compile_source)as compile_spy:
+                    with self.assertRaisesRegex(ValueError,r'^same declared device source/pool/category required$'):
+                        t.Provider(mismatched,plan)
+                    compile_spy.assert_not_called()
+
+    def test_synthetic_provider_wiring_compiles_source_and_executor_once_on_isolated_seam(self):
+        """Synthetic provider wiring control on an isolated downstream seam (not ordinary admitted December operation)."""
+        from gpu_engine import mechanics_guard, request_view, transition
+        from tests.test_gpu_engine_device_public_worlds import source_fixture
+        source,metadata=source_fixture();metadata['moves']=[None,*[{'pp':10}for _ in range(4)]]
+        plan,admitted_prepared,_=backend_fixture.inputs()
+        vocabulary=c.LabelVocabulary(c.source_variant_census(source)['source_rows_sha256'],('tackle','surf','rest','protect'),
+            tuple((name.lower(),2)for name in metadata['vocabulary']['species'][1:]))
+        plan=replace(plan,model=replace(plan.model,arm='D',label_vocabulary=vocabulary),loss=V5LossConfig(arm='D'))
+        synthetic_prepared=replace(admitted_prepared,source=source,metadata_json=json.dumps(metadata))
+        with self.assertRaises(mechanics_guard.EngineMechanicsMismatch):
+            t.Provider(synthetic_prepared,plan)
+        real_require=mechanics_guard.require_admitted_prepared
+        def allow_only_synthetic_control(value,*,context='require_admitted_prepared'):
+            if value is synthetic_prepared:return None
+            return real_require(value,context=context)
+        # Under the request-view trap layer, reaching device_public_teacher.make_executor refuses player-view ('request') tables.
+        with patch.object(mechanics_guard,'require_admitted_prepared',side_effect=allow_only_synthetic_control):
+            with self.assertRaisesRegex(mechanics_guard.EngineMechanicsMismatch,
+                                        r"^device_public_teacher\.make_executor:.*refuses player-view \('request'\) tables"):
+                t.Provider(synthetic_prepared,plan)
+        real_exec=request_view.require_execution_view
+        def allow_only_this_teacher_executor(obs,*,context):
+            if obs is synthetic_prepared.observation_tables and context=='device_public_teacher.make_executor':
+                return 'execution'
+            return real_exec(obs,context=context)
+        with (patch.object(mechanics_guard,'require_admitted_prepared',side_effect=allow_only_synthetic_control),
+              patch.object(request_view,'require_execution_view',side_effect=allow_only_this_teacher_executor),
+              patch.object(t.worlds,'compile_source',wraps=t.worlds.compile_source)as compile_spy,
+              patch.object(t.teacher,'make_executor',wraps=t.teacher.make_executor)as factory,
+              patch.object(transition,'state_from_pool',wraps=transition.state_from_pool)as pool_spy,
+              patch.object(transition,'initialize_with_public',wraps=transition.initialize_with_public)as init_spy):
+            provider=t.Provider(synthetic_prepared,plan)
+            self.assertEqual(provider.source.vocabulary['types'],('','Normal'))
+            self.assertEqual(provider.recipe,g.Recipe(plan.selection_seed))
+            compile_spy.assert_called_once();factory.assert_called_once()
+            pool_spy.assert_not_called();init_spy.assert_not_called()
+        bad=replace(plan,model=replace(plan.model,label_vocabulary=replace(vocabulary,source_binding_sha256='f'*64)))
+        with (patch.object(mechanics_guard,'require_admitted_prepared',side_effect=allow_only_synthetic_control),
+              patch.object(request_view,'require_execution_view',side_effect=allow_only_this_teacher_executor)):
+            with self.assertRaisesRegex(ValueError,r'^original public source identity/ordered capacity differs$'):
+                t.Provider(synthetic_prepared,bad)
 
     def test_backend_collect_uses_actual_pre_context_and_original_cache_path(self):
         from pokezero import v5_run as runs

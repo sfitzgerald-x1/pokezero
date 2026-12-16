@@ -38,7 +38,12 @@ def infatuation_refusal_proof(tree, contact_tree):
     first_update=next(n for n in step.body if isinstance(n,ast.If)and dump(n.test)==expression('_lifecycle_trace')
         and any(isinstance(x,ast.Assign)and isinstance(x.value,ast.Call)and isinstance(x.value.func,ast.Name)
                 and x.value.func.id=='_lum_update' for x in n.body))
-    statement(first_update.body,'work, _public_trace = _lum_update(work, table, live, _public_trace, _device_public=_device_public)')
+    # Commit eae8a9b08 added _source_update=_turn_start_update so both traced and untraced
+    # branches share the same source-update mask while retaining live as ordinary eligibility.
+    first_update_idx=step.body.index(first_update)
+    assert first_update_idx>0 and dump(step.body[first_update_idx-1])==dump(ast.parse('_turn_start_update = live & ~replacement').body[0])
+    statement(first_update.body,'work, _public_trace = _lum_update(work, table, live, _public_trace, _device_public=_device_public, _source_update=_turn_start_update)')
+    statement(first_update.orelse,'work = _lum_update(work, table, live, _device_public=_device_public, _source_update=_turn_start_update)')
     init_calls=[n for n in ast.walk(step)if isinstance(n,ast.Call)and isinstance(n.func,ast.Name)and n.func.id=='initialize']
     action=next(n for n in step.body if isinstance(n,ast.For)and isinstance(n.target,ast.Name)and n.target.id=='order')
     assert max(n.lineno for n in init_calls)<first_update.lineno<action.lineno
@@ -143,7 +148,31 @@ class BeforeMoveDiagnosticsTests(unittest.TestCase):
         self.assertEqual(recorded.args[1].id,'before');self.assertGreater(recorded.lineno,original.lineno)
         # mechanics, engine_execution_completeness, engine_kernel_frame_risk and engine_retained_encoder_driver: byte-exact against reviewed SOURCE_PINS in transition_observer_wiring's source-binding subtests.
         for name in ('benchmark_retained_games.py',):
-            self.assertEqual(Path('gpu_engine',name).read_bytes(),subprocess.check_output(['git','show','b8092a85:gpu_engine/'+name]))
+            expected=subprocess.check_output(['git','show','b8092a85:gpu_engine/'+name])
+            # Reviewed mechanics-guard exception in prepare(), applied at byte strength to b8092a85.
+            for before,after in (
+                (
+                    b'    kernel-risk tracking; it confers no global or scientific qualification.\n'
+                    b'    """\n'
+                    b'    if enable_unqualified is not True:\n',
+                    b'    kernel-risk tracking; it confers no global or scientific qualification.\n'
+                    b'    """\n'
+                    b'    from .mechanics_guard import refuse_regression_fixture_world, require_metadata_engine_mechanics\n'
+                    b'    refuse_regression_fixture_world(request_compiled, own_compiled, weights_path,\n'
+                    b"        context='benchmark_retained_games.prepare')\n"
+                    b'    if enable_unqualified is not True:\n',
+                ),
+                (
+                    b'    with jax.default_device(device):\n'
+                    b'        params, config, metadata = champion.load(weights_path)\n',
+                    b'    with jax.default_device(device):\n'
+                    b'        params, config, metadata = champion.load(weights_path)\n'
+                    b"    require_metadata_engine_mechanics(metadata, context='benchmark_retained_games.prepare')\n",
+                ),
+            ):
+                self.assertEqual(expected.count(before),1)
+                expected=expected.replace(before,after,1)
+            self.assertEqual(Path('gpu_engine',name).read_bytes(),expected)
 
     def test_infatuation_omission_proof_detects_removed_or_weakened_refusals(self):
         import copy
