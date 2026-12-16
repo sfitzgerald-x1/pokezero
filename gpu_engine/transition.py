@@ -1522,6 +1522,18 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # that passed accuracy and Protect (gen3 tryMoveHit); B2 reveals the holder's ability from it. A natural
             # immunity on a Wonder Guard holder prints the same tagged line, as WG's TryHit runs before its -immune.
             device_public.reveal_ability(_device_public,work,foe,acts & hit & _wonder)
+        if table.effects is not None and table.effects.sound_tryhit is not None:
+            # Gen 3 batch W01: Soundproof's onTryHit returns null for a flags.sound move (data/mods/gen7/abilities.ts:98-106,
+            # the Gen 3 view). Gen 3's tryMoveHit runs TryHit only after a passed accuracy roll (data/mods/gen3/scripts.ts:
+            # 386-397), so, like Wonder Guard, the block gates `hit` after accuracy and Protect: no damage, status, stage,
+            # confusion or other on-hit effect follows. Heal Bell, Perish Song and Roar keep their own Soundproof code
+            # (effects.SOUND_OWN_PATH). The -immune [from] ability: Soundproof line reveals the ability; the public tape has
+            # no owner for this block, so it is UNKNOWN there (fail closed).
+            _sound_blocked=acts & hit & table.effects.sound_tryhit[move] & table.effects.soundproof[_active(work.ability,work,foe)]
+            hit &= ~_sound_blocked
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_sound_blocked)
+            if _device_public is not None:
+                device_public.reveal_ability(_device_public,work,foe,_sound_blocked & (_active(work.hp,work,foe)>0))
         # Gen3 emits a generic -immune for ordinary Ground/Levitate immunity.
         # B2 does not mark an ability revealed without an attribution line;
         # source possibilities can still imply Levitate without that flag.
@@ -2158,7 +2170,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             if table.secondary is not None:
                 status_immune |= ~secondaries.status_allowed(table.secondary,status,target_types,
                     _active(work.ability,work,foe))
-            status_immune |= effects.thunderwave[move] & jnp.any(target_types == effects.ground_type,axis=1)
+            if effects.immune_type is None:
+                status_immune |= effects.thunderwave[move] & jnp.any(target_types == effects.ground_type,axis=1)
+            else:
+                # Gen 3 batch W01: the per-move type immunity of an ignoreImmunity-false status move (effects.STATUS_TYPE_IMMUNITY:
+                # Thunder Wave on Ground, as before, and Glare on Ghost); -1 matches no type.
+                status_immune |= jnp.any(target_types == effects.immune_type[move][:,None],axis=1)
             # Sleep Clause Mod (data/rulesets.ts:1386-1401): onSetStatus refuses a foe's
             # sleep while another living member of the target's side sleeps from a foe's
             # move; Rest's sleep does not count. Checked after accuracy, Protect, the

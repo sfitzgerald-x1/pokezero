@@ -14,13 +14,19 @@ class PhazingTable(NamedTuple):
     roar: jax.Array
     soundproof: jax.Array
     suction_cups: jax.Array
+    # Gen 3 batch W01 (appended, default None): the move's pinned flags.sound from the metadata rows.
+    sound: jax.Array | None = None
 
 
 def from_metadata(metadata):
     moves=metadata["vocabulary"]["moves"];abilities=metadata["vocabulary"]["abilities"]
+    rows=metadata.get("moves")
+    if rows is not None and len(rows)!=len(moves):
+        raise ValueError("move metadata/vocabulary mismatch")
+    sound=jnp.asarray([bool(row and row.get("flags",{}).get("sound")) for row in rows]) if rows is not None else None
     return PhazingTable(jnp.asarray([x in {"roar","whirlwind"} for x in moves]),
         jnp.asarray([x=="roar" for x in moves]),jnp.asarray([x=="soundproof" for x in abilities]),
-        jnp.asarray([x=="suctioncups" for x in abilities]))
+        jnp.asarray([x=="suctioncups" for x in abilities]),sound)
 
 
 def choose_bench(hp,active,roll):
@@ -45,7 +51,11 @@ def drag(state,side,move,roll,table,entry_table,*,eligible,_public_trace=None,_w
     rows=jnp.arange(state.hp.shape[0]);old=state.active[rows,side]
     target,exists=choose_bench(state.hp[rows,side],old,roll)
     ability=state.ability[rows,side,old]
-    blocked=table.suction_cups[ability] | (table.roar[move] & table.soundproof[ability])
+    # Soundproof's onTryHit blocks a flags.sound move (data/mods/gen7/abilities.ts:98-106, the Gen 3 view): Roar's
+    # flags.sound (data/mods/gen4/moves.ts:1166-1169), none on Whirlwind. W01 reads the pinned flag; the roar name term is
+    # kept so authored tables whose rows omit flags (tests/test_gpu_engine_phazing.py:25-26) keep their pinned result.
+    sound=table.roar[move] if table.sound is None else (table.sound[move] | table.roar[move])
+    blocked=table.suction_cups[ability] | (sound & table.soundproof[ability])
     blocked |= (state.volatile[rows,side,old] & jnp.uint32(ROOTED))!=0
     changed=eligible & table.move[move] & exists & ~blocked & (state.hp[rows,side,old]>0)
     state=entry.depart(state,side,entry_table,eligible=changed)

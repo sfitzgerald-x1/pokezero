@@ -54,6 +54,10 @@ class MoveEffects(NamedTuple):
     defrost: jax.Array            # [M], move flag `defrost`: a frozen user still moves and its ModifyMove thaws it (Sacred Fire)
     # Mechanics batch 1 (appended, default None: every field above keeps its position and value).
     confuse: jax.Array | None = None  # [M], primary volatileStatus confusion on the target (Swagger)
+    # Gen 3 batch W01 (appended, default None: every field above keeps its position and value).
+    sound: jax.Array | None = None         # [M], the move's pinned flags.sound (metadata), as move_flag reads protect
+    sound_tryhit: jax.Array | None = None  # [M], sound moves whose Soundproof block is the generic TryHit gate in the step
+    immune_type: jax.Array | None = None   # [M], type index whose holder is immune to the move's primary status, else -1
 
 
 # Gen 3 inherits gen4's Curse (data/mods/gen4/moves.ts:268-281): a non-Ghost user
@@ -102,6 +106,21 @@ PARTIAL_TRAP = ("wrap",
     "sandtomb",      # data/moves.ts:15718-15731 (data/mods/gen4/moves.ts:1182-1186)
     "whirlpool",     # data/moves.ts:20753-20766 (data/mods/gen4/moves.ts:1509-1513)
 )
+# Gen 3 batch W01: Soundproof's Gen 3 view is onTryHit returning null for every move with flags.sound, with no
+# target !== source check (data/mods/gen7/abilities.ts:98-106; data/mods/gen5/abilities.ts:90-93 removes
+# onAllyTryHitSide; no gen3/gen4 entry). The step applies it as a generic TryHit gate (sound_tryhit) except for the
+# sound moves that keep their own Soundproof code: Heal Bell (target allyTeam, no TryHit; its onHit skips each
+# Soundproof member, data/mods/gen4/moves.ts:622-635: effects.cure_team), Perish Song (target all, TryHitField; the
+# step's Perish Song block skips each Soundproof active) and Roar (its only effect is the drag, which phazing.drag
+# blocks itself).
+SOUND_OWN_PATH = ("healbell", "perishsong", "roar")
+# Gen 3 batch W01: a move with ignoreImmunity false keeps its type immunity although it is a Status move
+# (data/mods/gen3/scripts.ts:329-340 runImmunity, then -immune at :398-404 after a passed accuracy roll; sim/pokemon.ts:
+# 2259-2276). Its primary status then never lands on a holder of the type the move's type cannot affect.
+STATUS_TYPE_IMMUNITY = {
+    "thunderwave": "ground",  # data/moves.ts:19598-19613 Electric, ignoreImmunity false (was the Ground-only thunderwave check)
+    "glare": "ghost",         # data/mods/gen3/moves.ts:335-338 ignoreImmunity false; Normal (data/moves.ts:6685-6699)
+}
 # onTryBoost of a foe-caused drop (data/abilities.ts clearbody/whitesmoke delete
 # every negative stage, hypercutter only Attack; gen3 inherits them unchanged).
 DROP_BLOCK = {"clearbody": [True] * 7, "whitesmoke": [True] * 7,
@@ -121,6 +140,9 @@ def from_metadata(metadata):
             # Gen 3 batch R2: S03 primary status.
             "grasswhistle":m.SLP,   # data/moves.ts:7645-7660 status slp (flags: data/mods/gen5/moves.ts:313-316)
             "poisongas":m.PSN,      # data/moves.ts:13485-13499 status psn (data/mods/gen4/moves.ts:1031-1035 accuracy 55, target normal)
+            # Gen 3 batch W01: Glare, status par, target normal (data/moves.ts:6685-6699; accuracy 75 at
+            # data/mods/gen4/moves.ts:593-596; Ghost immunity: STATUS_TYPE_IMMUNITY above).
+            "glare":m.PAR,
             }.items():
         if name in index: status[index[name]] = value
     boosts = np.zeros((len(names),7),np.int32)
@@ -163,6 +185,11 @@ def from_metadata(metadata):
     move_flag = lambda flag: jnp.asarray([
         bool(row and row.get("flags",{}).get(flag)) for row in rows
     ]) if rows is not None else jnp.zeros(len(names),bool)
+    # Gen 3 batch W01: the per-move immune type (-1: none; type 0 is "_none", so -1 never matches a holder's type).
+    immune_type = np.full(len(names),-1,np.int32)
+    for name, blocked in STATUS_TYPE_IMMUNITY.items():
+        if name in index and blocked in types: immune_type[index[name]] = types.index(blocked)
+    sound = move_flag("sound")
     return MoveEffects(jnp.asarray(status),jnp.asarray(boosts),
         flags({"recover","softboiled","milkdrink","slackoff"}),flags({"rest"}),
         flags({"haze"}),flags({"thunderwave"}),jnp.asarray(immunity),
@@ -175,7 +202,8 @@ def from_metadata(metadata):
         jnp.asarray(types.index("ghost") if "ghost" in types else -1,jnp.int32),
         jnp.asarray(hit_self),jnp.asarray(target),jnp.asarray(drop_block),
         flags({"aromatherapy"}),flags({"refresh"}),flags({"destinybond"}),move_flag("recharge"),
-        flags({"perishsong"}),flags({"yawn"}),flags(set(PARTIAL_TRAP)),move_flag("defrost"),flags(set(PRIMARY_CONFUSION)))
+        flags({"perishsong"}),flags({"yawn"}),flags(set(PARTIAL_TRAP)),move_flag("defrost"),flags(set(PRIMARY_CONFUSION)),
+        sound=sound,sound_tryhit=sound & ~flags(set(SOUND_OWN_PATH)),immune_type=jnp.asarray(immune_type))
 
 
 def cure_team(state,side,table,*,eligible,_return_write_mask=False):

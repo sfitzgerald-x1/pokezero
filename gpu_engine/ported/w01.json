@@ -1,0 +1,20 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "W01",
+  "moves": [
+    {"id": "glare", "family": "S03", "source": "data/mods/gen3/moves.ts:335", "test": "tests/test_gpu_engine_gen3_w01.py"},
+    {"id": "sing", "family": "S03", "source": "data/mods/gen5/moves.ts:762", "test": "tests/test_gpu_engine_gen3_w01.py"}
+  ],
+  "abilities": [
+    {"id": "soundproof", "source": "data/mods/gen5/abilities.ts:90", "test": "tests/test_gpu_engine_gen3_w01.py"}
+  ],
+  "items": [],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [
+    {"id": "glare", "kind": "move", "source": "data/mods/gen3/moves.ts:335",
+     "invalid_with": {"moves": ["foresight", "odorsleuth"]},
+     "reason": "Glare keeps the Normal type's Ghost immunity in Gen 3 (ignoreImmunity false, data/mods/gen3/moves.ts:335-338); Foresight and Odor Sleuth negate that immunity (foresight condition onNegateImmunity, data/moves.ts:6117-6119, read by sim/pokemon.ts:2272-2275), which the engine does not model while both are unported. M09a retires this."}
+  ],
+  "retires": ["B00:soundproof", "B00:sing", "B00:hypervoice",
+              "R2:growl", "R2:metalsound", "R2:screech", "R2:grasswhistle", "R2:supersonic"]
+}
