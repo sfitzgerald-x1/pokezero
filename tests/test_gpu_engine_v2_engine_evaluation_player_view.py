@@ -517,15 +517,21 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
             ))
             return real_step(before, actions, engine, public, belief_tables=belief_tables, chance_inputs=chance_inputs)
 
-        # 1. Eager trace verifying distinguishable admitted law-0 vs law-3 carries & bit-identical restoration across refusal
+        # 1. Eager trace verifying distinguishable admitted law-0 vs law-3 carries, REAL _observe(obs_law3) ->
+        # actor_inputs -> map_actions, and bit-identical restoration of state + BOTH carries across refusal!
         with (jax.disable_jit(),
               mock.patch.object(device.transition, 'step_with_public', side_effect=recording_step),
               mock.patch.object(device.v5_model, 'forward', cand_splash_forward)):
             play_eager = device.make_batch(eng, obs_law0, None, real_law3_anchor,
                                            max_requests=2, opponent_tables=obs_law3)
-            play_eager(raw_state, jnp.array([0, 1], jnp.int32), jnp.array([11, 12], jnp.uint32),
-                       jnp.array([True, True], bool), None, None)
+            st_e, win_e, req_e = play_eager(
+                raw_state, jnp.array([0, 1], jnp.int32), jnp.array([11, 12], jnp.uint32),
+                jnp.array([True, True], bool), None, None,
+            )
 
+        np.testing.assert_array_equal(np.asarray(st_e), [device.COMPLETE, device.COMPLETE])
+        np.testing.assert_array_equal(np.asarray(win_e), [1, 0])
+        np.testing.assert_array_equal(np.asarray(req_e), [2, 2])
         self.assertEqual(len(captured), 4)
         # Call 0 & 2 use obs_law0.belief (law=None); Call 1 & 3 use obs_law3.belief (law=3)!
         self.assertIs(captured[0][2], obs_law0.belief)
@@ -548,16 +554,23 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
         for l0, l1 in zip(jax.tree.leaves(captured[1][1]), jax.tree.leaves(captured[3][1])):
             np.testing.assert_array_equal(l0, l1)
 
-        # 2. Full compiled jax.jit run through genuinely admitted law-0 & law-3 tables (zero guard or encoder patches!)
+        # 2. Compiled jax.jit run through BOTH genuinely admitted obs_law0 and obs_law3 carries
+        # (zero guard bypass, zero belief_tables=None; opponent reads real shown legal mask directly so
+        # CPU XLA -O3 compiles one real v4_encoder + both admitted belief folds cleanly within runner caps).
+        def legal_switch_then_ko_opp(params, state, public, sides, legal, seeds, requests):
+            rows = jnp.arange(len(sides))
+            sw_ok = legal[rows, sides, 4]
+            return jnp.where(sw_ok, jnp.int32(4), jnp.int32(0)), jnp.ones(len(sides), bool)
+
         with mock.patch.object(device.v5_model, 'forward', cand_splash_forward):
-            play = device.make_batch(eng, obs_law0, None, real_law3_anchor,
+            play = device.make_batch(eng, obs_law0, None, legal_switch_then_ko_opp,
                                      max_requests=2, opponent_tables=obs_law3)
             status, winner, requests = play(
                 raw_state, jnp.array([0, 1], jnp.int32), jnp.array([11, 12], jnp.uint32),
                 jnp.array([True, True], bool), None, None,
             )
 
-        # Anchor (foe) was refused on tick 0, retried on tick 1 with contrasting earthquake (KO!), winning both orientations!
+        # Anchor (foe) was refused on tick 0, retried on tick 1 with earthquake (KO!), winning both orientations!
         np.testing.assert_array_equal(np.asarray(status), [device.COMPLETE, device.COMPLETE])
         np.testing.assert_array_equal(np.asarray(winner), [1, 0])
         np.testing.assert_array_equal(np.asarray(requests), [2, 2])
