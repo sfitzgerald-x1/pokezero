@@ -757,7 +757,62 @@ class AddendumACompatibilityProofTests(unittest.TestCase):
         with self.assertRaisesRegex(tgt.Refused, "requires exact str switch_legality='execution'"):
             tgt._validate_fixture_switch_legality(NS(features=cur_tbl), NS(masks=_CurrentMasks(None)))
 
-        # 4. Real retained RegressionPrepared fixture convention-only mutation rejected on remeasurement
+        # 4. Exact str & absent-on-December controls at live_protocol_actor pairing (__init__) & revalidation (_check_namespace)
+        from pokezero import live_protocol_actor as lpa
+        from pokezero.showdown import V4_REPLAY_OBSERVATION_SPEC
+
+        dec_c = ActorContract.for_set_source(DEC_SOURCE, DEC_REV)
+        apr_c = ActorContract.champion()
+        # Positive: absent switch_legality still accepted for legacy April only, never for December
+        legacy_apr_masks = NS(**dict(apr_c.feature_masks, opponent_tendency_stats_block=True, self_moves=False, set_posterior_law=None))
+        self.assertTrue(lpa._matching_switch_legality(legacy_apr_masks, apr_c))
+        self.assertFalse(lpa._matching_switch_legality(legacy_apr_masks, dec_c))
+        # Equal-but-not-exact str subclass & malformed values refused at BOTH pairing & revalidation on Python & JAX
+        for contract, bad_masks_obj in (
+            (dec_c, NS(**dict(dec_c.feature_masks, opponent_tendency_stats_block=True, self_moves=False, set_posterior_law=None, switch_legality=_StrSub('request')))),
+            (dec_c, NS(**dict(dec_c.feature_masks, opponent_tendency_stats_block=True, self_moves=False, set_posterior_law=None, switch_legality=None))),
+            (dec_c, NS(**dict(dec_c.feature_masks, opponent_tendency_stats_block=True, self_moves=False, set_posterior_law=None))),
+            (apr_c, NS(**dict(apr_c.feature_masks, opponent_tendency_stats_block=True, self_moves=False, set_posterior_law=None, switch_legality=_StrSub('execution')))),
+        ):
+            with self.subTest(contract_mech=contract.mechanics_revision, bad=getattr(bad_masks_obj, 'switch_legality', '<absent>')):
+                cfg = NS(category_vocab=NS(size=contract.categorical_vocab_size), observation_spec=V4_REPLAY_OBSERVATION_SPEC,
+                         feature_masks=bad_masks_obj, set_belief_source=True)
+                with (mock.patch('pokezero.local_showdown.declares_set_source', return_value=False),
+                      mock.patch('pokezero.local_showdown.check_declared_reader_pair'),
+                      mock.patch.object(lpa, '_vocab_sha', return_value=contract.category_vocab_sha256)):
+                    with self.assertRaisesRegex(ValueError, 'Python encoder contract differs'):
+                        lpa.PythonBackend(contract, config=cfg, battle_id='b1', owner='p1', stream_id=1)
+                pb = object.__new__(lpa.PythonBackend)
+                pb.contract, pb.owner = contract, 'p1'
+                pb.env = NS(_process=None, _battle_token=None, _declared_source=None,
+                            _belief_set_source=NS(metadata=NS(source_hash=contract.belief_set_source_hash)),
+                            _parser=NS(hp_visibility={'p1': 'exact', 'p2': 'percentage'}),
+                            config=NS(category_vocab=NS(), feature_masks=bad_masks_obj))
+                with (mock.patch('pokezero.local_showdown.declares_set_source', return_value=False),
+                      mock.patch.object(pb, '_check_declared'),
+                      mock.patch.object(lpa, 'require_contract_simulator_revision'),
+                      mock.patch.object(lpa, '_vocab_sha', return_value=contract.category_vocab_sha256)):
+                    with self.assertRaisesRegex(ValueError, 'Python namespace drift'):
+                        pb._check_namespace()
+                binding = np.zeros(8, dtype=np.uint32)
+                cat = NS(checkpoint_sha256=contract.checkpoint_sha256,
+                         source=NS(source_hash=contract.belief_set_source_hash),
+                         vocabulary=NS(size=contract.categorical_vocab_size),
+                         masks=bad_masks_obj, binding=binding)
+                with mock.patch.object(lpa, '_vocab_sha', return_value=contract.category_vocab_sha256):
+                    with self.assertRaisesRegex(ValueError, 'JAX encoder contract differs'):
+                        lpa.JaxBackend(contract, catalog=cat, battle_id='b1', owner='p1', stream_id=1)
+                jb = object.__new__(lpa.JaxBackend)
+                jb.contract, jb.owner, jb._bound_owner, jb.catalog = contract, 'p1', 'p1', cat
+                jb._compiled_functions, jb._admission, jb._catalog_binding = None, object(), binding.copy()
+                jb.adapter = NS(owner_side=0, catalog=cat, compiled_functions=None, _check_compiled_functions=lambda: None,
+                                jax=NS(config=NS(jax_enable_x64=False, jax_default_matmul_precision='highest')))
+                with (mock.patch('gpu_engine.replay_rules_device.check', return_value=NS(revision=contract.showdown_revision)),
+                      mock.patch.object(lpa, '_vocab_sha', return_value=contract.category_vocab_sha256)):
+                    with self.assertRaisesRegex(ValueError, 'JAX namespace drift'):
+                        jb._check_namespace()
+
+        # 5. Real retained RegressionPrepared fixture convention-only mutation rejected on remeasurement
         apr_root = os.environ['POKEZERO_SHOWDOWN_ROOT']
         world = tgf.build_regression_fixture_world(tgf.PROFILE_TABLES, simulator_root=apr_root)
         try:
