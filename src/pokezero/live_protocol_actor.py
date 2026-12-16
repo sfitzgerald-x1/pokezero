@@ -556,23 +556,21 @@ def _matching_switch_legality(masks, contract) -> bool:
         return False
     dc_fields = getattr(type(masks), '__dataclass_fields__', None)
     declares_field = isinstance(dc_fields, dict) and 'switch_legality' in dc_fields
-    try:
-        masks_dict = object.__getattribute__(masks, '__dict__')
-    except AttributeError:
-        masks_dict = None
-    if isinstance(masks_dict, dict):
-        if 'switch_legality' in masks_dict:
+    if declares_field:
+        try:
+            masks_dict = object.__getattribute__(masks, '__dict__')
+        except AttributeError:
+            masks_dict = None
+        if isinstance(masks_dict, dict):
+            if 'switch_legality' not in masks_dict:
+                return False
             actual = masks_dict['switch_legality']
-        elif declares_field:
-            return False
-        elif object.__getattribute__(contract, 'mechanics_revision') is None:
-            actual = 'execution'
+        elif hasattr(masks, 'switch_legality'):
+            actual = getattr(masks, 'switch_legality')
         else:
             return False
     elif hasattr(masks, 'switch_legality'):
         actual = getattr(masks, 'switch_legality')
-    elif declares_field:
-        return False
     elif object.__getattribute__(contract, 'mechanics_revision') is None:
         actual = 'execution'
     else:
