@@ -890,7 +890,7 @@ class AddendumACompatibilityProofTests(unittest.TestCase):
         # require_set_source_fields, and _matching_switch_legality all refuse, then restore
         object.__delattr__(apr_c, 'switch_legality')
         try:
-            with self.assertRaisesRegex(tgf.RegressionFixtureError, r'contract is missing switch_legality on the instance'):
+            with self.assertRaisesRegex(tgf.RegressionFixtureError, r'switch_legality must be present on the instance'):
                 tgf.contract_identity_sha256(apr_c)
             with self.assertRaisesRegex(tgf.RegressionFixtureError, r'contract is missing switch_legality on the instance'):
                 tgf._check_observation_switch_legality(obs_exec, contract=apr_c, catalog=cat_exec, context='del-test')
@@ -908,6 +908,7 @@ class AddendumACompatibilityProofTests(unittest.TestCase):
             prepared = tgf.prepare_regression_fixture(world)
             _, obs_tables = tgf.unwrap_regression_tables(prepared)
             pstate = tgf._lookup_prepared(prepared)
+            wstate = tgf._lookup_world(pstate.world)
             object.__delattr__(obs_tables.features, 'switch_legality')
             try:
                 with self.assertRaisesRegex(tgf.RegressionFixtureError, r'observation_tables\.features is missing switch_legality on the instance'):
@@ -918,14 +919,14 @@ class AddendumACompatibilityProofTests(unittest.TestCase):
                 object.__setattr__(obs_tables.features, 'switch_legality', 'execution')
             tgf.validate_regression_prepared(prepared)
 
-            object.__delattr__(pstate.catalog.masks, 'switch_legality')
+            object.__delattr__(wstate.catalog.masks, 'switch_legality')
             try:
                 with self.assertRaisesRegex(tgf.RegressionFixtureError, r'catalog\.masks is missing switch_legality on the instance'):
                     tgf.validate_regression_prepared(prepared)
                 with self.assertRaisesRegex(tgf.RegressionFixtureError, r'catalog\.masks is missing switch_legality on the instance'):
                     tgf.unwrap_regression_tables(prepared)
             finally:
-                object.__setattr__(pstate.catalog.masks, 'switch_legality', 'execution')
+                object.__setattr__(wstate.catalog.masks, 'switch_legality', 'execution')
             tgf.validate_regression_prepared(prepared)
         finally:
             world.close()

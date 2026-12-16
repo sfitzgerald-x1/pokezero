@@ -1997,16 +1997,16 @@ def _validate_prepared_state(prepared: Any) -> _PreparedState:
     profile = validate_regression_profile(state.profile)
     if not RegressionProfile.__eq__(profile, wstate.profile):
         raise _refuse('RegressionPrepared: profile disagrees with underlying RegressionFixtureWorld')
-    if _exact_tree_digest(state.engine_tables) != state.engine_exact_sha256:
-        raise _refuse('RegressionPrepared: engine_tables numerical contents were mutated after preparation')
-    if _exact_tree_digest(state.observation_tables) != state.observation_exact_sha256:
-        raise _refuse('RegressionPrepared: observation_tables numerical contents were mutated after preparation')
     _check_observation_switch_legality(
         state.observation_tables,
         contract=wstate.contract,
         catalog=wstate.catalog,
         context='RegressionPrepared remeasurement',
     )
+    if _exact_tree_digest(state.engine_tables) != state.engine_exact_sha256:
+        raise _refuse('RegressionPrepared: engine_tables numerical contents were mutated after preparation')
+    if _exact_tree_digest(state.observation_tables) != state.observation_exact_sha256:
+        raise _refuse('RegressionPrepared: observation_tables numerical contents were mutated after preparation')
     return state
 
 
