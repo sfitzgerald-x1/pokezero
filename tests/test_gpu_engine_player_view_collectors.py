@@ -305,8 +305,15 @@ class PlayerViewCollectorsTests(unittest.TestCase):
 
         f5 = out5.frames
         f2 = out2.frames[0][0]
+        # Explicit request-0 execution-mask precondition: Arena Trap (row 0) & Magnet Pull (row 1) forbid seat 0 switch in E.
+        exec0 = np.asarray(_exec_mask_from_abilities(s, eng_dec))
+        self.assertEqual(exec0[:, :, 4].tolist(), [[False, True], [False, True]])
         # Tick 0 (refusal tick): both rows refused on seat 0, accepted & held on seat 1.
         for f in (f5, f2):
+            # Explicit request-0 shown-mask R and both initial dispatches.
+            self.assertEqual(f.legal_action_mask[0, :, :, 4].tolist(), [[True, True], [True, True]])
+            self.assertEqual(f.engine_actions[0, :, 0].tolist(), [4, 4])
+            self.assertTrue(all(0 <= int(a) <= 3 for a in f.engine_actions[0, :, 1]))
             self.assertEqual(f.choice_rejected[0].tolist(), [[True, False], [True, False]])
             self.assertEqual(f.advanced[0].tolist(), [False, False])
             self.assertEqual(f.request_refused[0].tolist(), [False, False])
@@ -348,7 +355,7 @@ class PlayerViewCollectorsTests(unittest.TestCase):
         # V5 Spool round trip of Frames.choice_rejected across 2 chunks!
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            store = runs.Store(root / 'store')
+            store = runs.Store(root / 'store', NS(manifest=lambda: {'schema': 'test.player_view_spool.v1'}))
             spool = spool_mod.Spool(store, bank, bank_sha256='a' * 64)
             for start, stop in ((0, 2), (2, 4)):
                 piece = d.Frames(*(None if x is None else x[start:stop] for x in f5))
@@ -405,7 +412,11 @@ class PlayerViewCollectorsTests(unittest.TestCase):
             f5 = d.boundary(c5(carry, ({'actor': j.array(0)},))).frames
             refill = v2.RefillCollector(eng_dec, obs_dec, config, labels, roster, lanes=1, min_lanes=1, chunk_steps=4, max_requests=6, emit_frames=True)
             f2 = refill.run(({'actor': j.array(0)},)).frames[0][0]
+        exec_sim = np.asarray(_exec_mask_from_abilities(s, eng_dec))
+        self.assertEqual(exec_sim[0, :, 4].tolist(), [False, False])
         for f in (f5, f2):
+            self.assertEqual(f.legal_action_mask[0, 0, :, 4].tolist(), [True, True])
+            self.assertEqual(f.engine_actions[0, 0].tolist(), [4, 4])
             self.assertEqual(f.choice_rejected[0, 0].tolist(), [True, True])
             self.assertFalse(bool(f.advanced[0, 0]))
             self.assertEqual(f.semantic_targets[0, 0].tolist(), [-1, -1])
@@ -495,14 +506,21 @@ class PlayerViewCollectorsTests(unittest.TestCase):
                 emit_frames=True, telemetry=True,
             )
             self.assertGreater(len(refill.levels), 1)
+            exec_g1 = np.asarray(_exec_mask_from_abilities(s, eng_dec))
+            self.assertEqual(exec_g1[1, :, 4].tolist(), [False, True])
+            p_chunk0 = ({'val': j.array(0.42, j.float32)}, {'val': j.array(0.42, j.float32)})
+            refill.bind_calc(p_chunk0)
             lanes, book = refill.start()(roster.device)
             rows = v2.allocate_rows(refill.row_capacity())
             # Chunk 0 (2 ticks) with value = +0.42: Game 1 hits refusal on tick 1 (last tick of chunk 0)!
-            p_chunk0 = ({'val': j.array(0.42, j.float32)}, {'val': j.array(0.42, j.float32)})
             lanes, book, rows, out, f_c0 = refill.kernel(0)(lanes, book, rows, roster.device, p_chunk0)
             live, cursor, _ = jax.device_get(out)
-            # Verify Game 1 is pending refusal + held switch at chunk 0 boundary!
+            # Verify Game 1 refusal-tick shown mask R, both dispatches [4, 4], and pending refusal + held switch!
             g1_lane = int(np.flatnonzero(np.asarray(lanes.game) == 1)[0])
+            f_c0_host = jax.device_get(f_c0)
+            self.assertEqual(np.asarray(f_c0_host.legal_action_mask[1, g1_lane, :, 4]).tolist(), [True, True])
+            self.assertEqual(np.asarray(f_c0_host.engine_actions[1, g1_lane]).tolist(), [4, 4])
+            self.assertEqual(np.asarray(f_c0_host.choice_rejected[1, g1_lane]).tolist(), [True, False])
             self.assertEqual(np.asarray(lanes.carry.switch_rejected[g1_lane]).tolist(), [True, False])
             self.assertEqual(np.asarray(lanes.carry.held_valid[g1_lane]).tolist(), [False, True])
             self.assertEqual(int(lanes.carry.held_engine_action[g1_lane, 1]), 4)
@@ -591,6 +609,11 @@ class PlayerViewCollectorsTests(unittest.TestCase):
             out2 = refill.run(({'actor': j.array(0)},))
             store2 = v2.finalize(out2, loss_config=V5LossConfig(), discount=0.9999, cap_as_tie=True)
             batch5 = d.training_batch((out5,), bindings, actor_bank=b_cap, battle_ids=('b601',), seeds=(1,), loss_config=V5LossConfig(), discount=0.9999)
+        exec_cap = np.asarray(_exec_mask_from_abilities(s_cap, eng_dec))
+        self.assertEqual(exec_cap[0, :, 4].tolist(), [False, True])
+        self.assertEqual(out5.frames.legal_action_mask[0, 0, :, 4].tolist(), [True, True])
+        self.assertEqual(out5.frames.engine_actions[0, 0].tolist(), [4, 0])
+        self.assertEqual(out5.frames.choice_rejected[0, 0].tolist(), [True, False])
         self.assertEqual(out5.carry.status.tolist(), [d.CAPPED])
         self.assertEqual(int(out5.carry.state.turn[0]), 0)  # no battle step!
         self.assertFalse(bool(out5.carry.switch_rejected.any()))
@@ -669,8 +692,11 @@ class PlayerViewCollectorsTests(unittest.TestCase):
             refill = v2.RefillCollector(eng_apr, obs_apr, config, labels, roster, lanes=1, min_lanes=1, chunk_steps=3, max_requests=5, emit_frames=True)
             out2 = refill.run(({'actor': j.array(0)},))
 
+        exec_apr = np.asarray(_exec_mask_from_abilities(s, eng_apr))
+        self.assertEqual(exec_apr[0, :, 4].tolist(), [False, True])
         for f in (out5.frames, out2.frames[0][0]):
-            self.assertFalse(bool(f.legal_action_mask[0, 0, 0, 4]))  # E shown from tick 0!
+            self.assertEqual(f.legal_action_mask[0, 0, :, 4].tolist(), [False, True])  # E shown from tick 0!
+            self.assertEqual(f.engine_actions[0, 0].tolist(), [0, 4])
             self.assertFalse(bool(f.choice_rejected.any()))
             self.assertEqual(f.advanced[:2, 0].tolist(), [True, True])
         self.assertEqual(out5.carry.frames.tolist(), [2])  # zero extra ticks!
