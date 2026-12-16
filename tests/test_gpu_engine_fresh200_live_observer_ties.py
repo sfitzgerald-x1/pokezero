@@ -21,6 +21,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -113,29 +114,46 @@ def _run_live_bridge_scenario(sd_root: Path, team1: list[dict], team2: list[dict
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
         try:
-            def send_and_read(payload: dict) -> dict:
+            def send_and_read(payload: dict, expected_receipts: int) -> dict:
                 nonlocal receipt_hash
                 proc.stdin.write(json.dumps(payload) + '\n')
                 proc.stdin.flush()
-                line = proc.stdout.readline()
-                if not line:
-                    err = proc.stderr.read()
-                    raise AssertionError(f'bridge exited unexpectedly on {payload["type"]}: {err}')
-                msg = json.loads(line)
-                if msg.get('type') == 'error':
-                    raise AssertionError(f'bridge returned error on {payload["type"]}: {msg}')
-                rcpt_lines = (folder / 'witness-receipts.jsonl').read_bytes().splitlines(keepends=True)
+                last_msg = None
+                while True:
+                    line = proc.stdout.readline()
+                    if not line:
+                        err = proc.stderr.read()
+                        raise AssertionError(f'bridge exited unexpectedly on {payload["type"]}: {err}')
+                    msg = json.loads(line)
+                    if msg.get('type') == 'error':
+                        raise AssertionError(f'bridge returned error on {payload["type"]}: {msg}')
+                    last_msg = msg
+                    if msg.get('type') in ('ready', 'terminal'):
+                        break
+                rcpt_path = folder / 'witness-receipts.jsonl'
+                deadline = time.monotonic() + 5.0
+                rcpt_lines = []
+                while time.monotonic() < deadline:
+                    if rcpt_path.exists():
+                        rcpt_lines = rcpt_path.read_bytes().splitlines(keepends=True)
+                        if len(rcpt_lines) >= expected_receipts:
+                            break
+                    time.sleep(0.01)
+                if len(rcpt_lines) < expected_receipts:
+                    raise AssertionError(f'expected {expected_receipts} witness receipts, got {len(rcpt_lines)}')
                 receipt_hash = hashlib.sha256(rcpt_lines[-1]).hexdigest()
-                return msg
+                return last_msg
 
             send_and_read({
                 'type': 'start',
                 'battleId': 'b0',
-                'format': 'gen3customgame',
+                'formatid': 'gen3customgame',
                 'seed': [1, 2, 3, 4],
-                'p1': {'name': 'one', 'team': p1_packed},
-                'p2': {'name': 'two', 'team': p2_packed},
-            })
+                'players': {
+                    'p1': {'name': 'one', 'team': p1_packed},
+                    'p2': {'name': 'two', 'team': p2_packed},
+                },
+            }, expected_receipts=1)
             (folder / 'initializing.json').unlink()
             init_audit = [json.loads(l) for l in (folder / 'chance-audit.jsonl').read_text().splitlines()] if (folder / 'chance-audit.jsonl').exists() else []
             if (folder / 'chance-audit.jsonl').exists():
@@ -146,7 +164,7 @@ def _run_live_bridge_scenario(sd_root: Path, team1: list[dict], team2: list[dict
                 nonce = f'0:{ti}'
                 (folder / 'chance.json').write_text(json.dumps(_tape(nonce)))
                 write_witness_ctl('choices', nonce)
-                send_and_read({'type': 'choices', 'battleId': 'b0', 'p1': c1, 'p2': c2})
+                send_and_read({'type': 'choices', 'battleId': 'b0', 'choices': {'p1': c1, 'p2': c2}}, expected_receipts=ti + 2)
                 (folder / 'chance.json').unlink()
                 ev = [json.loads(l) for l in (folder / 'chance-audit.jsonl').read_text().splitlines()] if (folder / 'chance-audit.jsonl').exists() else []
                 if (folder / 'chance-audit.jsonl').exists():
