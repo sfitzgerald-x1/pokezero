@@ -2320,15 +2320,10 @@ def _play_declared(match, request, expected, identity, attempt, batch_size, prog
 # ---- smoke mode: an unscored functional qualification, structurally separate from counted matches
 #
 # A smoke registration (one file per part, its bytes and registered digest from the caller, its schema string a
-# caller-supplied expectation) names its candidate (a declared initializer fixture, or a milestone archive), its opponent
-# (max damage, or a distinct earlier checkpoint archive), its own bank and cluster range, its batches (one full, one
-# partial) and its own output root. Its receipts carry their own schema and are never read as counted receipts.
-
-@dataclass(frozen=True)
-class _SmokeSnapshot:
-    archive_sha256: str
-    checkpoint_sha256: str
-    model_sha256: str
+# caller-supplied expectation) names its candidate (a declared trained development fixture, or a milestone archive), its
+# opponent (max damage, or a distinct earlier checkpoint archive), its own bank and cluster range, its batches (one
+# full, one partial) and its own output root. Its receipts carry their own schema and are never read as counted
+# receipts.
 
 
 def _smoke_side(side, *, context):
@@ -2342,14 +2337,14 @@ def _smoke_side(side, *, context):
         if any(values[name] is not None for name in names[1:]):
             raise DeclaredEvaluationError(f'{context}: max damage names no archive')
         return values
-    committed = values['kind'] in ('milestone', 'checkpoint')
-    if (committed != (type(values['run_directory']) is str and values['run_directory'].startswith('/'))
-            or not committed and values['run_directory'] is not None
+    committed = values['kind'] in ('milestone', 'checkpoint', 'development_fixture')
+    if (not committed
+            or type(values['run_directory']) is not str or not values['run_directory'].startswith('/')
             or type(values['archive_path']) is not str or not values['archive_path'].startswith('/')
             or not all(_hex(values[name]) for name in ('archive_sha256', 'checkpoint_sha256', 'model_sha256'))
-            or not (games is None or type(games) is int and games > 0)):
-        raise DeclaredEvaluationError(f'{context}: an archive side names an absolute path, its three digests and its '
-                                      f'milestone')
+            or not (type(games) is int and games > 0)):
+        raise DeclaredEvaluationError(f'{context}: an archive side names an absolute run directory and archive path, '
+                                      f'its three digests and its positive declared game count')
     return values
 
 
@@ -2388,7 +2383,8 @@ def _smoke_registration(blob, *, registration_sha256, schema, plan_sha256):
                                       f'cap a positive int')
     part, cases = r['part'], r['anchor_refusal_cases']
     if part == 'A':
-        shape = (candidate['kind'] == 'initializer_fixture' and candidate['declared_games'] is None
+        shape = (candidate['kind'] == 'development_fixture'
+                 and type(candidate['declared_games']) is int and candidate['declared_games'] > 0
                  and opponent['kind'] == 'max_damage' and cases == [])
     elif part == 'B':
         shape = (candidate['kind'] == 'milestone' and opponent['kind'] == 'checkpoint'
@@ -2427,15 +2423,85 @@ def _smoke_milestone(values, declaration_sha256):
     return request
 
 
-def _smoke_sides(reg, expected):
+def _smoke_development_fixture(values, declaration_sha256, *, declaration, plan):
+    """Part A's provenance admission of a trained development fixture: joined to its own development run's published
+    declaration (distinct from the counted plan's run_id) and to its committed iteration-0 trained snapshot via the
+    actual declaration and state readers (never iteration -1, never an invented milestone dispatch)."""
+    from pokezero import v2_fused_state, v5_deferred_evaluation as deferred, v5_run
+    from pokezero.v5_run import Snapshot
+    run_root = Path(values['run_directory']).resolve()
+    if not run_root.is_dir():
+        raise DeclaredEvaluationError('smoke: development_fixture run directory does not exist')
+    try:
+        origin_decl = deferred.read_evaluation_declaration(run_root, declaration_sha256)
+    except Exception as error:
+        raise DeclaredEvaluationError(f'smoke: development_fixture origin declaration refused ({error})') from None
+    if origin_decl != declaration:
+        raise DeclaredEvaluationError('smoke: supplied declaration does not match development run origin declaration')
+    plan_run_id = plan.get('run', {}).get('run_id') if type(plan) is dict and type(plan.get('run')) is dict else None
+    dev_run_id = origin_decl.get('run_id') if type(origin_decl) is dict else None
+    if not (type(plan_run_id) is str and plan_run_id and type(dev_run_id) is str and dev_run_id):
+        raise DeclaredEvaluationError('smoke: plan and development declaration must name non-empty run_id strings')
+    if dev_run_id == plan_run_id:
+        raise DeclaredEvaluationError('smoke: development_fixture run_id must differ from counted plan run_id')
+    try:
+        counts = list(v5_run.manifest_iteration_game_counts(origin_decl))
+    except Exception as error:
+        raise DeclaredEvaluationError(f'smoke: development declaration iteration game counts invalid ({error})') from None
+    if not counts or type(counts[0]) is not int or counts[0] <= 0:
+        raise DeclaredEvaluationError('smoke: development declaration lacks positive iteration-0 game count')
+    iter0_games = counts[0]
+    if values['declared_games'] != iter0_games:
+        raise DeclaredEvaluationError(f'smoke: development_fixture declared_games ({values["declared_games"]}) != '
+                                      f'iteration-0 cumulative games ({iter0_games})')
+    try:
+        state = v2_fused_state.read_state(run_root, include_full_reports=False)
+    except Exception as error:
+        raise DeclaredEvaluationError(f'smoke: development_fixture committed state unreadable ({error})') from None
+    if type(state) is not dict or state.get('declaration_sha256') != declaration_sha256:
+        raise DeclaredEvaluationError('smoke: development_fixture committed state lacks matching declaration_sha256')
+    payloads = state.get('snapshots')
+    expected_keys = {'iteration', 'checkpoint', 'checkpoint_sha256', 'archive', 'archive_sha256', 'model_sha256'}
+    if type(payloads) is not list or not all(type(p) is dict and set(p) == expected_keys for p in payloads):
+        raise DeclaredEvaluationError('smoke: development_fixture committed state carries no exact snapshot list')
+    iter0 = [p for p in payloads if type(p.get('iteration')) is int and p['iteration'] == 0]
+    if len(iter0) != 1:
+        raise DeclaredEvaluationError(f'smoke: development_fixture requires exactly one committed iteration-0 '
+                                      f'snapshot, found {len(iter0)}')
+    snap = Snapshot(**iter0[0])
+    _require_equal([
+        ('smoke development_fixture', 'checkpoint_sha256', snap.checkpoint_sha256, values['checkpoint_sha256']),
+        ('smoke development_fixture', 'archive_sha256', snap.archive_sha256, values['archive_sha256']),
+        ('smoke development_fixture', 'model_sha256', snap.model_sha256, values['model_sha256']),
+    ])
+    expected_arch = (run_root / snap.archive).resolve()
+    try:
+        expected_arch.relative_to(run_root)
+    except ValueError:
+        raise DeclaredEvaluationError('smoke: development_fixture snapshot archive escapes run directory') from None
+    if Path(values['archive_path']).resolve() != expected_arch:
+        raise DeclaredEvaluationError('smoke: development_fixture archive_path does not match committed iteration-0 archive')
+    if not expected_arch.is_file() or hashlib.sha256(expected_arch.read_bytes()).hexdigest() != snap.archive_sha256:
+        raise DeclaredEvaluationError('smoke: development_fixture archive file missing or digest mismatch')
+    request = SimpleNamespace(
+        run_directory=run_root,
+        declared_games=values['declared_games'],
+        declaration_sha256=declaration_sha256,
+        snapshot=snap,
+        archive_path=str(expected_arch),
+    )
+    _committed_snapshot(request)
+    return request
+
+
+def _smoke_sides(reg, expected, *, declaration=None, plan=None):
     """(candidate side, opponent side or None, anchor refusals) of a smoke, admitted before any cache lookup or batch.
-    Part B: both sides are milestones of the same run (_smoke_milestone), the opponent strictly earlier in both its
-    milestone and its committed iteration, and the registered anchor cases are refused by the anchor rule on the real
-    sides' values before anything is batched."""
+    Part A: trained development_fixture admitted via its own development run's published declaration and committed
+    iteration-0 snapshot (_smoke_development_fixture). Part B: both sides are milestones of the same run
+    (_smoke_milestone), the opponent strictly earlier in both its milestone and its committed iteration, and the
+    registered anchor cases are refused by the anchor rule on the real sides' values before anything is batched."""
     if reg['part'] == 'A':
-        values = reg['candidate']
-        return (SimpleNamespace(archive_path=values['archive_path'], snapshot=_SmokeSnapshot(
-            values['archive_sha256'], values['checkpoint_sha256'], values['model_sha256'])), None, {})
+        return _smoke_development_fixture(reg['candidate'], reg['declaration_sha256'], declaration=declaration, plan=plan), None, {}
     candidate = _smoke_milestone(reg['candidate'], reg['declaration_sha256'])
     opponent = _smoke_milestone(reg['opponent'], reg['declaration_sha256'])
     if not (opponent.run_directory == candidate.run_directory
@@ -2557,7 +2623,7 @@ def evaluate_smoke(registration_bytes, config_ref, *, registration_sha256, schem
                                  set_source=expected['set_source'], ruleset_tree=expected['compiled_tree_sha256'],
                                  panel_start=reg['bank']['cluster_start'], panel_stop=reg['bank']['cluster_stop'])
     cells, cap, batch = _declared_schedule(rows), reg['max_requests'], reg['batches'][0]
-    candidate_side, opponent_side, refusals = _smoke_sides(reg, expected)   # admitted before any cache lookup
+    candidate_side, opponent_side, refusals = _smoke_sides(reg, expected, declaration=declaration, plan=plan)   # admitted before any cache lookup
     # the registered plan's world and model commitments, the declared model and both sides' model digests
     _model_commitments(plan, declaration, candidate_side, opponent_side, expected)
     expected_receipt = dict(

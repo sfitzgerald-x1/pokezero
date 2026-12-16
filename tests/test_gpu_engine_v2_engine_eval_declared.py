@@ -2413,7 +2413,7 @@ def _smoke(part='A', **overrides):
     archive = dict(archive_path='/unit/c.npz', archive_sha256='1' * 64, checkpoint_sha256='2' * 64,
                    model_sha256='3' * 64)
     if part == 'A':
-        candidate = dict(archive, kind='initializer_fixture', run_directory=None, declared_games=None,
+        candidate = dict(archive, kind='development_fixture', run_directory='/unit/dev-run', declared_games=2000,
                          declaration_sha256='4' * 64)
         opponent = dict(kind='max_damage', run_directory=None, archive_path=None, archive_sha256=None,
                         checkpoint_sha256=None, model_sha256=None, declared_games=None)
@@ -2457,12 +2457,23 @@ class SmokeRegistrationTests(unittest.TestCase):
             'a bool batch': _smoke('A', batches=[True, 199]), 'part A with anchor cases':
                 _smoke('A', anchor_refusal_cases=['wrong']),
             'part B without its cases': _smoke('B', anchor_refusal_cases=[]),
+            'part B development_fixture candidate refused': _smoke('B', candidate=dict(base_b['candidate'], kind='development_fixture')),
+            'part B development_fixture opponent refused': _smoke('B', opponent=dict(base_b['opponent'], kind='development_fixture')),
             'part B same-age opponent': _smoke('B', opponent=dict(base_b['opponent'], declared_games=5000)),
             'part B same archive': _smoke('B', opponent=dict(base_b['opponent'], archive_sha256='1' * 64)),
             'part B another run': _smoke('B', opponent=dict(base_b['opponent'], run_directory='/unit/other')),
             'part B with no run': _smoke('B', opponent=dict(base_b['opponent'], run_directory=None)),
-            'part A fixture with a run': _smoke('A', candidate=dict(json.loads(blob)['candidate'],
-                                                                    run_directory='/unit/run')),
+            'part A initializer_fixture refused': _smoke('A', candidate=dict(json.loads(blob)['candidate'],
+                                                                             kind='initializer_fixture',
+                                                                             run_directory=None, declared_games=None)),
+            'part A milestone kind refused': _smoke('A', candidate=dict(json.loads(blob)['candidate'],
+                                                                        kind='milestone')),
+            'part A checkpoint kind refused': _smoke('A', candidate=dict(json.loads(blob)['candidate'],
+                                                                         kind='checkpoint')),
+            'part A fixture without a run': _smoke('A', candidate=dict(json.loads(blob)['candidate'],
+                                                                       run_directory=None)),
+            'part A fixture without positive games': _smoke('A', candidate=dict(json.loads(blob)['candidate'],
+                                                                                declared_games=None)),
             'part C': _smoke('C'), 'a relative output root': _smoke('A', output_root='smoke'),
             'a missing field': _smoke('A', gpu=None)[0].replace(b', "gpu": null', b''),
         }
@@ -2518,20 +2529,36 @@ class _Smoke(unittest.TestCase):
         (self.run / 'state.json').write_text(json.dumps(dict(snapshots=[asdict(x) for x in self.snaps])))
         self.requests = {4000: _request(self.run, 4000, self.snaps[0], self.declaration_sha),
                          5000: _request(self.run, 5000, self.snaps[1], self.declaration_sha)}
+        # Genuine trainer-format development run for Part A (distinct run_id, canonical declaration.json,
+        # committed iteration-0 trained snapshot + real actor-0.npz alongside iteration -1 initializer).
+        self.dev_run = self.dir / 'dev-run'
+        (self.dev_run / 'artifacts').mkdir(parents=True)
+        dev_decl = dict(_declaration(REV), run_id='unit-dev-run', iterations=[[{'games': {'run_id': 'unit-dev-run', 'first_ordinal': 0, 'game_count': 2000, 'stream_start': 1, 'identity_seed_start': 1, 'team_start': 1}}]])
+        self.dev_declaration_bytes = v5_run._json(dev_decl).encode('utf-8')
+        self.dev_declaration_sha = hashlib.sha256(self.dev_declaration_bytes).hexdigest()
+        (self.dev_run / 'declaration.json').write_bytes(self.dev_declaration_bytes)
+        dev_arch_bytes = b'unit-dev-actor-0'
+        (self.dev_run / 'artifacts' / 'actor-0.npz').write_bytes(dev_arch_bytes)
+        dev_init = v5_run.Snapshot(iteration=-1, checkpoint='artifacts/init.pt', checkpoint_sha256='0' * 64,
+                                   archive='artifacts/init.npz', archive_sha256='9' * 64, model_sha256=model)
+        self.dev_snap = v5_run.Snapshot(iteration=0, checkpoint='artifacts/train-0.pt', checkpoint_sha256='2' * 64,
+                                        archive='artifacts/actor-0.npz',
+                                        archive_sha256=hashlib.sha256(dev_arch_bytes).hexdigest(), model_sha256=model)
+        (self.dev_run / 'state.json').write_text(json.dumps(dict(
+            declaration_sha256=self.dev_declaration_sha, snapshots=[asdict(dev_init), asdict(self.dev_snap)])))
         self.config = dict(schema=runner._DECLARED_CONFIG_SCHEMA, constructor_metadata={}, runtime={},
                            bank=dict(path=str(self.dir / 'smoke-bank.json'), sha256=smoke_bank['bank_sha256']))
 
-    def side(self, kind, games=None, snapshot=None):
-        if snapshot is None:
-            return dict(kind=kind, run_directory=None, archive_path='/unit/init.npz', archive_sha256='1' * 64,
-                        checkpoint_sha256='2' * 64, model_sha256=_model_sha(), declared_games=games)
-        return dict(kind=kind, run_directory=str(self.run), archive_path=str(self.run / snapshot.archive),
+    def side(self, kind, games=None, snapshot=None, *, run_dir=None):
+        base = self.run if run_dir is None else run_dir
+        return dict(kind=kind, run_directory=str(base), archive_path=str(base / snapshot.archive),
                     archive_sha256=snapshot.archive_sha256, checkpoint_sha256=snapshot.checkpoint_sha256,
                     model_sha256=snapshot.model_sha256, declared_games=games)
 
     def registration(self, part, **overrides):
         if part == 'A':
-            candidate = dict(self.side('initializer_fixture'), declaration_sha256=self.declaration_sha)
+            candidate = dict(self.side('development_fixture', 2000, self.dev_snap, run_dir=self.dev_run),
+                             declaration_sha256=self.dev_declaration_sha)
             opponent = dict(kind='max_damage', run_directory=None, archive_path=None, archive_sha256=None,
                             checkpoint_sha256=None, model_sha256=None, declared_games=None)
             cases = []
@@ -2550,7 +2577,7 @@ class _Smoke(unittest.TestCase):
         blob = json.dumps(document).encode()
         return blob, hashlib.sha256(blob).hexdigest()
 
-    def evaluate(self, blob, sha, *, owner='job-1'):
+    def evaluate(self, blob, sha, *, owner='job-1', declaration_bytes=None):
         from dataclasses import asdict
         from gpu_engine.v2_engine_evaluation import Terminal
         from pokezero import v5_deferred_evaluation as deferred
@@ -2582,7 +2609,9 @@ class _Smoke(unittest.TestCase):
             receipt = runner.evaluate_smoke(blob, NS(sha256='c' * 64, document=lambda: self.config),
                                             registration_sha256=sha, schema=SMOKE_SCHEMA,
                                             expectations=_expectations(), plan_bytes=self.plan_bytes,
-                                            plan_sha256=self.plan_sha, declaration_bytes=self.declaration_bytes,
+                                            plan_sha256=self.plan_sha,
+                                            declaration_bytes=(self.declaration_bytes if declaration_bytes is None
+                                                               else declaration_bytes),
                                             source_sha='c' * 40, owner=owner, pod_uid=UID)
         return receipt, played
 
@@ -2591,13 +2620,158 @@ class SmokeEndToEndTests(_Smoke):
     def test_part_a_runs_end_to_end_with_a_partial_batch_and_reads_back(self):
         from dataclasses import asdict
         blob, sha = self.registration('A')
-        receipt, played = self.evaluate(blob, sha)
+        receipt, played = self.evaluate(blob, sha, declaration_bytes=self.dev_declaration_bytes)
         self.assertEqual(played, [5])   # one batch width; _play pads the second, partial batch (3 of 5)
         self.assertEqual((len(receipt['games']), receipt['batches'], receipt['opponent']), (8, [5, 3], None))
-        self.assertEqual(receipt['candidate'], asdict(runner._SmokeSnapshot('1' * 64, '2' * 64, _model_sha())))
+        self.assertEqual(receipt['candidate'], asdict(self.dev_snap))
         self.assertEqual(receipt['world'], runner._plain(runner._expected_world(runner._expected(_expectations()))))
-        again, played = self.evaluate(blob, sha)   # read back: no second attempt, nothing played
+        again, played = self.evaluate(blob, sha, declaration_bytes=self.dev_declaration_bytes)   # read back
         self.assertEqual((again, played), (receipt, []))
+
+    def test_part_a_refuses_unproven_or_invalid_development_fixture(self):
+        from dataclasses import asdict
+        from pokezero import v5_run
+
+        def make_dev_run(name, *, run_id='unit-dev-run-2', games=2000, state_decl_override=None,
+                         snapshots_override=None, extra_decl=None, tamper_archive=False):
+            rdir = self.dir / name
+            (rdir / 'artifacts').mkdir(parents=True)
+            decl = dict(_declaration(REV), run_id=run_id, iterations=[[{'games': {'run_id': run_id, 'first_ordinal': 0, 'game_count': games, 'stream_start': 1, 'identity_seed_start': 1, 'team_start': 1}}]])
+            if extra_decl:
+                decl.update(extra_decl)
+            dbytes = v5_run._json(decl).encode('utf-8')
+            dsha = hashlib.sha256(dbytes).hexdigest()
+            (rdir / 'declaration.json').write_bytes(dbytes)
+            abytes = b'actor-' + name.encode()
+            (rdir / 'artifacts' / 'actor-0.npz').write_bytes(b'tampered' if tamper_archive else abytes)
+            snap = v5_run.Snapshot(iteration=0, checkpoint='artifacts/train-0.pt', checkpoint_sha256='7' * 64,
+                                   archive='artifacts/actor-0.npz', archive_sha256=hashlib.sha256(abytes).hexdigest(),
+                                   model_sha256=_model_sha())
+            snaps = [asdict(snap)] if snapshots_override is None else snapshots_override(snap)
+            (rdir / 'state.json').write_text(json.dumps(dict(
+                declaration_sha256=dsha if state_decl_override is None else state_decl_override,
+                snapshots=snaps)))
+            return rdir, dbytes, dsha, snap
+
+        # 1. Counted run masquerading as development (same run_id as plan['run']['run_id'] == 'unit-run')
+        rdir, dbytes, dsha, snap = make_dev_run('same-id', run_id='unit-run')
+        cand = dict(self.side('development_fixture', 2000, snap, run_dir=rdir), declaration_sha256=dsha)
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'run_id must differ'):
+            self.evaluate(*self.registration('A', candidate=cand), declaration_bytes=dbytes)
+
+        # 2. Wrong state declaration binding
+        rdir, dbytes, dsha, snap = make_dev_run('wrong-state-decl', state_decl_override='f' * 64)
+        cand = dict(self.side('development_fixture', 2000, snap, run_dir=rdir), declaration_sha256=dsha)
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'declaration_sha256'):
+            self.evaluate(*self.registration('A', candidate=cand), declaration_bytes=dbytes)
+
+        # 3. Uncommitted snapshot (only iteration -1 initializer present)
+        rdir, dbytes, dsha, snap = make_dev_run(
+            'only-init',
+            snapshots_override=lambda s: [dict(asdict(s), iteration=-1)],
+        )
+        cand = dict(self.side('development_fixture', 2000, snap, run_dir=rdir), declaration_sha256=dsha)
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'exactly one committed iteration-0'):
+            self.evaluate(*self.registration('A', candidate=cand), declaration_bytes=dbytes)
+
+        # 4. Duplicate iteration-0 snapshot
+        rdir, dbytes, dsha, snap = make_dev_run(
+            'dup-iter0',
+            snapshots_override=lambda s: [asdict(s), dict(asdict(s), checkpoint_sha256='8' * 64)],
+        )
+        cand = dict(self.side('development_fixture', 2000, snap, run_dir=rdir), declaration_sha256=dsha)
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'exactly one committed iteration-0'):
+            self.evaluate(*self.registration('A', candidate=cand), declaration_bytes=dbytes)
+
+        # 5. Tampered archive bytes on disk
+        rdir, dbytes, dsha, snap = make_dev_run('tamper-arch', tamper_archive=True)
+        cand = dict(self.side('development_fixture', 2000, snap, run_dir=rdir), declaration_sha256=dsha)
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'archive file missing or digest mismatch'):
+            self.evaluate(*self.registration('A', candidate=cand), declaration_bytes=dbytes)
+
+        # 6. Wrong archive path / digest in registration
+        bad_cand = dict(self.side('development_fixture', 2000, self.dev_snap, run_dir=self.dev_run),
+                        declaration_sha256=self.dev_declaration_sha, archive_sha256='e' * 64)
+        with self.assertRaises(runner.DeclaredEvaluationError):
+            self.evaluate(*self.registration('A', candidate=bad_cand), declaration_bytes=self.dev_declaration_bytes)
+
+        # 7. Wrong declared_games vs iteration-0 cumulative games
+        bad_games = dict(self.side('development_fixture', 9999, self.dev_snap, run_dir=self.dev_run),
+                         declaration_sha256=self.dev_declaration_sha)
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'cumulative games'):
+            self.evaluate(*self.registration('A', candidate=bad_games), declaration_bytes=self.dev_declaration_bytes)
+
+        # 8a. Incompatible model_sha256 refused by untouched _model_commitments (:1809)
+        rdir, dbytes, dsha, snap = make_dev_run(
+            'bad-model',
+            snapshots_override=lambda s: [dict(asdict(s), model_sha256='e' * 64)],
+        )
+        bad_model_snap = v5_run.Snapshot(**dict(asdict(snap), model_sha256='e' * 64))
+        cand = dict(self.side('development_fixture', 2000, bad_model_snap, run_dir=rdir), declaration_sha256=dsha)
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'model_sha256'):
+            self.evaluate(*self.registration('A', candidate=cand, output_root=str(self.dir / 'bad-model-out')),
+                          declaration_bytes=dbytes)
+
+        # 8b. Incompatible calculator commitment (v5_calc_sha256) refused by REAL UNMOCKED _declared_prepare -> _verify_world (:577)
+        from pokezero import declared_binding
+        from pokezero.v5_model import V5ModelConfig
+        node_bin = self.dir / 'node'
+        node_bin.write_bytes(b'#!/bin/sh\nexit 0\n')
+        node_bin.chmod(0o755)
+        rt_doc = {
+            'schema': 'pokezero.phasec.runtime.v1',
+            'set_source': {'name': DEC, 'root': str(self.dir)},
+            'mechanics_revision': REV,
+            'showdown': {
+                'root': str(self.dir), 'commit': REV, 'compiled_tree_sha256': TREE,
+                'node': {'path': str(node_bin), 'sha256': hashlib.sha256(node_bin.read_bytes()).hexdigest()},
+            },
+        }
+        rt_bytes = json.dumps(rt_doc, sort_keys=True).encode('utf-8')
+        rt_path = self.dir / 'runtime-real-prep.json'
+        rt_path.write_bytes(rt_bytes)
+        real_cfg = dict(
+            schema=runner._DECLARED_CONFIG_SCHEMA,
+            runtime=dict(path=str(rt_path), sha256=hashlib.sha256(rt_bytes).hexdigest()),
+            constructor_metadata={},
+            bank=dict(path=str(self.dir / 'smoke-bank.json'), sha256=self.smoke_bank['bank_sha256']),
+        )
+        fake_co = object()
+        fake_id = {'revision': REV, 'compiled_tree_sha256': TREE, 'dex_sha256': runner._expected(_expectations())['dex_sha256']}
+        model_obj = _model()
+        model_obj.metadata = lambda: dict(MODEL_META)
+        # Note: _declared_prepare and _verify_world are NOT mocked here! Only jax.devices, checkout git-verify, and V5ModelConfig.
+        with mock.patch('jax.devices', return_value=[NS(platform='gpu')]), \
+                mock.patch.object(V5ModelConfig, 'from_metadata', return_value=model_obj), \
+                mock.patch.object(declared_binding, 'verify_mechanics_checkout', return_value=fake_co), \
+                mock.patch.object(declared_binding, 'check_association', return_value=fake_co), \
+                mock.patch.object(declared_binding.VerifiedCheckout, 'identity', return_value=fake_id):
+            wrong_calc = 'f' * 64 if CALC != 'f' * 64 else '0' * 64
+            for bad_label, bad_extra, err_cls, err_pat in (
+                ('bad-calc', {'v5_calc_sha256': wrong_calc}, runner.DeclaredEvaluationError, 'v5_calc_sha256'),
+                ('bad-law', {'set_posterior_law_sha256': 'f' * 64}, runner.DeclaredEvaluationError, 'set_posterior_law'),
+                ('bad-mech', {'mechanics_revision': OTHER_REV}, mechanics_revision.MechanicsRevisionError, 'no declarable mechanics revision'),
+                ('bad-source', {'set_source': 'sets-other'}, set_source.SetSourceError, 'no declarable lineage'),
+            ):
+                with self.subTest(real_prepare_negative=bad_label):
+                    r_bad, db_bad, ds_bad, sp_bad = make_dev_run(bad_label + '-run', extra_decl=bad_extra)
+                    c_bad = dict(self.side('development_fixture', 2000, sp_bad, run_dir=r_bad), declaration_sha256=ds_bad)
+                    b_bad, s_bad = self.registration('A', candidate=c_bad, output_root=str(self.dir / (bad_label + '-out')))
+                    with self.assertRaisesRegex(err_cls, err_pat):
+                        runner.evaluate_smoke(
+                            b_bad, NS(sha256='c' * 64, document=lambda: real_cfg),
+                            registration_sha256=s_bad, schema=SMOKE_SCHEMA,
+                            expectations=_expectations(), plan_bytes=self.plan_bytes,
+                            plan_sha256=self.plan_sha, declaration_bytes=db_bad,
+                            source_sha='c' * 40, owner='job-' + bad_label, pod_uid=UID,
+                        )
+
+        # 9. Provenance admission runs BEFORE cached receipt readback
+        blob, sha = self.registration('A')
+        self.evaluate(blob, sha, declaration_bytes=self.dev_declaration_bytes)
+        (self.dev_run / 'artifacts' / 'actor-0.npz').write_bytes(b'corrupted-after-cache')
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'archive file missing or digest mismatch'):
+            self.evaluate(blob, sha, declaration_bytes=self.dev_declaration_bytes)
 
     def test_part_b_runs_end_to_end_with_both_sides_joined_to_their_committed_milestones(self):
         from dataclasses import asdict
@@ -2633,18 +2807,27 @@ class SmokeEndToEndTests(_Smoke):
         for part in ('A', 'B'):
             with self.subTest(part=part):
                 blob, sha = self.registration(part, output_root=str(self.dir / f'model-{part}'))
+                decl_b = self.dev_declaration_bytes if part == 'A' else self.declaration_bytes
                 with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'model_bindings.model_sha256'):
-                    self.evaluate(blob, sha)
+                    self.evaluate(blob, sha, declaration_bytes=decl_b)
 
     def test_a_smoke_read_back_checks_every_identity_field(self):
-        from dataclasses import asdict
+        from dataclasses import asdict, replace
         blob, sha = self.registration('A')
-        receipt, _ = self.evaluate(blob, sha)
-        for field, value in (('candidate', asdict(runner._SmokeSnapshot('9' * 64, '2' * 64, _model_sha()))),
-                             ('world', {}), ('batches', [4, 4]), ('anchor_refusals', {'wrong': 'x'}),
-                             ('opponent', {'kind': 'max_damage'})):
-            with self.subTest(field=field):
-                output = self.dir / f'other-{field}'
+        receipt, _ = self.evaluate(blob, sha, declaration_bytes=self.dev_declaration_bytes)
+        legacy_3field = {
+            'archive_sha256': self.dev_snap.archive_sha256,
+            'checkpoint_sha256': self.dev_snap.checkpoint_sha256,
+            'model_sha256': self.dev_snap.model_sha256,
+        }
+        for label, field, value in (
+                ('candidate-diff-archive', 'candidate', asdict(replace(self.dev_snap, archive_sha256='9' * 64))),
+                ('candidate-legacy-3field', 'candidate', legacy_3field),
+                ('world', 'world', {}), ('batches', 'batches', [4, 4]),
+                ('anchor_refusals', 'anchor_refusals', {'wrong': 'x'}),
+                ('opponent', 'opponent', {'kind': 'max_damage'})):
+            with self.subTest(case=label):
+                output = self.dir / f'other-{label}'
                 blob2, sha2 = self.registration('A', output_root=str(output))
                 identity = json.loads((self.dir / 'smoke' / 'smoke-A' / 'attempt-0001' / 'start.json').read_bytes())
                 identity = dict(identity['identity'], registration_sha256=sha2)
@@ -2652,7 +2835,7 @@ class SmokeEndToEndTests(_Smoke):
                 runner.finish_attempt(attempt, dict(receipt, identity=identity, **{field: value},
                                                     attempt=dict(number=1, owner='job-1')))
                 with self.assertRaisesRegex(runner.DeclaredEvaluationError, f'is not a receipt of this smoke.*{field}'):
-                    self.evaluate(blob2, sha2)
+                    self.evaluate(blob2, sha2, declaration_bytes=self.dev_declaration_bytes)
 
 
 class AnchorRuleTests(unittest.TestCase):
