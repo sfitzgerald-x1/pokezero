@@ -1833,7 +1833,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the guard must refuse the v6 value with its own refusal before the code after it reads the address of the v6 observation; with the guard accepting, that read raises AttributeError',
     ),
     evidence.Approval(
-        commitment='b4fd2881c2d46cf688fa029546be6aa004e7ec4a6f8809c82e337fd41874164c',
+        commitment='beca5fbb28631fdc4279a2430f08a14d60ba4e73ab5362062e0b813a122a2d42',
         site='gpu_engine/v5_device_rollout.py:make_collector',
         guard="if type(model_config)is not V5ModelConfig or type(bindings)is not Bindings:raise ValueError('explicit model/config bindings required')",
         test='tests.test_v6_contract.JaxConsumerRefusalTests.test_device_collector',
