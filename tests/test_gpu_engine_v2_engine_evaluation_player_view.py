@@ -105,7 +105,7 @@ def _build_genuine_december_admitted_world():
     from gpu_engine import mechanics_guard, public_active, v4_encoder
     from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
     from pokezero import mechanics_revision, set_source
-    from pokezero.category_vocab import CategoryVocabulary
+    from pokezero.category_vocab import build_category_vocabulary
     from pokezero.dex import load_showdown_dex_cached, normalize_id, resolve_move_effect
     from pokezero.live_protocol_actor import ActorContract
     from test_engine_mechanics_guard import _real_december_sources
@@ -171,7 +171,6 @@ def _build_genuine_december_admitted_world():
     labels |= {'weather:' + n for n in ('raindance', 'sunnyday', 'sandstorm', 'hail')}
     labels |= {'volatile:' + n for n in public_active.NAMES if n}
     labels |= {'type:' + t for t in (*types_title, '???')}
-    labels |= {'type:' + t.lower() for t in types_title}
     labels |= {'status:' + n for n in ('none', 'slp', 'par', 'brn', 'frz', 'psn', 'tox', 'fnt')}
     for ab in abilities_vocab[1:]:
         labels |= {'ability:' + ab, 'belief:possible_ability:' + ab}
@@ -189,7 +188,7 @@ def _build_genuine_december_admitted_world():
         for variant in variants:
             for kind, vals in (('ability', (variant.ability,)), ('item', (variant.item,)), ('move', variant.moves)):
                 labels |= {'belief:possible_' + kind + ':' + normalize_id(v) for v in vals if v}
-    vocab = CategoryVocabulary(tuple(sorted(labels)))
+    vocab = build_category_vocabulary(sorted(labels))
 
     base_contract = ActorContract.for_set_source('sets-24c80eef', ENGINE_MECHANICS_REVISION)
     law3_contract = replace(base_contract, set_posterior_law=3)
