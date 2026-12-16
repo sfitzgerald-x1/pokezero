@@ -15,7 +15,8 @@ import numpy as np
 from gpu_engine import owning_python_reference as reference
 from gpu_engine import finite_stream_comparison_saved as saved
 from gpu_engine.public_inputs import PublicEvent, Kind, Phase
-from pokezero.live_protocol_actor import SimulatorRevisionError, _vocab_sha
+from pokezero.belief import SimulatorRevisionError
+from pokezero.live_protocol_actor import _vocab_sha
 from tests import test_saved_player_projection as fixture_source
 from tests._showdown_root import revision_showdown_root
 
