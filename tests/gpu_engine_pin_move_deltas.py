@@ -72,6 +72,74 @@ DECLARED = {
         (b"        # The move ledger's static simulator revision (MoveTables, and so ContextTables): one exact registered str;\n        # a forged or look-alike record refuses.\n",
          b"        # The replayed world's compiled rules, held by the move ledger (MoveTables) and the sleep fold (SleepTables),\n        # and so ContextTables: exactly one of the registry's interned records; a forged or look-alike record refuses.\n", 1),
     ),
+    'gpu_engine/public_sleep.py': (
+        # Part-2 (217e75def) sleep-refund delta over 0c8cc9fa/b8092a85: compiled-rules binding, departure refund
+        # (_refund_skipped_on_departure), April arrival branch, and invalid-op restoration against original.
+        (b'from pokezero.belief import _called_move_source\nfrom .private_team import vocabulary_binding\n',
+         b'from pokezero.belief import _called_move_source\nfrom . import public_moves, replay_rules_device\nfrom .private_team import vocabulary_binding\n', 1),
+        (b"COLUMNS=tuple(reference.v4_numeric_index(getattr(reference,'NUMERIC_'+n)) for n in CORE)\n\n\n"
+         b"class SleepTables(NamedTuple):\n",
+         b"COLUMNS=tuple(reference.v4_numeric_index(getattr(reference,'NUMERIC_'+n)) for n in CORE)\n\n\n"
+         b"def sleep_rules(simulator_revision):\n"
+         b"    \"\"\"The sleep tables' rules: the replay-rule registry's compiled record (replay_rules_device.CompiledRules, a static\n"
+         b"    node with no leaves) for an exact str naming one registered simulator revision. It is the same interned record the\n"
+         b"    move ledger holds for that revision (public_moves.ledger_rules), so the catalog's admission can require one record\n"
+         b"    for both (v4_encoder.catalog_rules).\"\"\"\n"
+         b"    return public_moves.ledger_rules(simulator_revision)\n\n\n"
+         b"def _rules(value):\n"
+         b"    try:\n"
+         b"        return replay_rules_device.require_compiled(value)\n"
+         b"    except replay_rules_device.ReplayRuleError:\n"
+         b"        raise ValueError('sleep tables require the registry\\'s compiled rules for the world simulator revision') from None\n\n\n"
+         b"def refund_at_departure(tables):\n"
+         b"    \"\"\"The fold's sleep-refund rule (True: at the sleeper's departure, 24c80eef; False: at its next arrival,\n"
+         b"    f76228a1): the compiled registry record's sleep_skipped_time_refund, bound in tables.rules.\"\"\"\n"
+         b"    return _rules(tables.rules).sleep_skipped_time_refund=='refund_at_switch_out'\n\n\n"
+         b"def is_refund_rule(value):\n"
+         b"    \"\"\"For immutable-holder checks: True only for exactly one of the registry's compiled records.\"\"\"\n"
+         b"    try:_rules(value)\n"
+         b"    except ValueError:return False\n"
+         b"    return True\n\n\n"
+         b"class SleepTables(NamedTuple):\n", 1),
+        (b'    binding: jax.Array\n    species_count: jax.Array\n\n\ndef compile_sleep(species_catalog,vocabulary):\n',
+         b'    binding: jax.Array\n    species_count: jax.Array\n'
+         b"    # The replayed world's rules (sleep_rules): a static node, not a leaf, and outside `binding`.\n"
+         b'    rules: object\n\n\n'
+         b'def compile_sleep(species_catalog,vocabulary,*,simulator_revision):\n'
+         b'    # simulator_revision: the revision of the world the fold replays (as public_moves.compile_moves).\n'
+         b'    rules=sleep_rules(simulator_revision)\n', 1),
+        (b"    return SleepTables(species_catalog.device.binding,vb,jnp.asarray(np.frombuffer(digest,dtype='>u4').astype(np.uint32)),\n"
+         b"        jnp.asarray(len(species_catalog.names),jnp.int32))\n",
+         b"    return SleepTables(species_catalog.device.binding,vb,jnp.asarray(np.frombuffer(digest,dtype='>u4').astype(np.uint32)),\n"
+         b"        jnp.asarray(len(species_catalog.names),jnp.int32),rules)\n", 1),
+        (b'def apply(state,tables,mons,*,operation,side=-1,slot=-1,encounter=0,first=0,second=0,\n',
+         b'def _refund_skipped_on_departure(state,leaving,old_address):\n'
+         b'    """24c80eef slp.onSwitchOut: a living sleeper\'s trailing Sleep Talk/Snore attempts go back to its\n'
+         b'    timer as it departs, one unit each (the count is of attempts, so one per skipped attempt, Early\n'
+         b'    Bird included). A pending cant saw no sleepUsable move, so the simulator already cleared its run:\n'
+         b'    refund nothing and leave the stale count to UPKEEP, as an arrival does."""\n'
+         b'    refund=leaving&(state.status[old_address]==SLEEP)&~state.pending[old_address]&(state.skipped[old_address]>0)\n'
+         b'    return state._replace(count=state.count.at[old_address].set(jnp.where(refund,\n'
+         b'            jnp.maximum(0,state.count[old_address]-state.skipped[old_address]),state.count[old_address])),\n'
+         b'        skipped=state.skipped.at[old_address].set(jnp.where(refund,0,state.skipped[old_address])))\n\n\n'
+         b'def apply(state,tables,mons,*,operation,side=-1,slot=-1,encounter=0,first=0,second=0,\n', 1),
+        (b'    out=state._asdict();put=lambda arr,val:arr.at[address].set(val)\n'
+         b'    # The outgoing explicit status is saved before the incoming stint resets.\n'
+         b'    old_slot=jnp.clip(state.active[row,seat],0,5);old_address=(row,seat,old_slot)\n'
+         b'    leaving=arrive&state.live[row,seat]&~state.literal_faint[old_address]\n',
+         b'    # The outgoing explicit status is saved before the incoming stint resets.\n'
+         b'    old_slot=jnp.clip(state.active[row,seat],0,5);old_address=(row,seat,old_slot)\n'
+         b'    leaving=arrive&state.live[row,seat]&~state.literal_faint[old_address]\n'
+         b'    original=state;departure_refund=refund_at_departure(tables)\n'
+         b'    if departure_refund:state=_refund_skipped_on_departure(state,leaving,old_address)\n'
+         b'    out=state._asdict();put=lambda arr,val:arr.at[address].set(val)\n', 1),
+        (b'    count=jnp.where(arrive&(incoming==SLEEP),jnp.maximum(0,state.count[address]-state.skipped[address]),state.count[address])\n',
+         b"    # f76228a1 slp.onSwitchIn: the arriving sleeper's stored run goes back to its timer now.\n"
+         b'    count=state.count[address] if departure_refund else jnp.where(arrive&(incoming==SLEEP),\n'
+         b'        jnp.maximum(0,state.count[address]-state.skipped[address]),state.count[address])\n', 1),
+        (b'    output=jax.tree.map(lambda new,old:jnp.where(use.reshape((b,)+(1,)*(old.ndim-1)),new,old),output,state)\n',
+         b'    output=jax.tree.map(lambda new,old:jnp.where(use.reshape((b,)+(1,)*(old.ndim-1)),new,old),output,original)\n', 1),
+    ),
 }
 
 
