@@ -35,6 +35,28 @@ TRANSITION_DELTA = (
     invalid = ~state.done & jnp.any(requested & (~valid | (actions < 0) | (actions > 8)), axis=1)
 """),
 )
+# (current text, previous text): reviewed Part-3 state.py edits (eae8a9b08: Truant bit, attract_source field,
+# and empty_state initializer), undone before STATE_DELTA.
+PART3_STATE_DELTA = (
+    ("ATTRACT = 128  # noCopy; source is the opposing active, cleared on its departure\n"
+     "# Showdown 24c80eef (commit 477b52cd0, data/mods/gen3/abilities.ts:248-264, data/abilities.ts:5207):\n"
+     "# volatiles['truant'] mirrors truantTurn on native Truant SwitchIn and order-27 Residual, is cleared by\n"
+     "# clearVolatile on switch-out/faint (unlike truantTurn), is copied by Baton Pass (no noCopy), and is\n"
+     "# what Gen 3 onBeforeMove (inherited from gen4/abilities.ts:570) and Pursuit (gen3/moves.ts:491) check.\n"
+     "TRUANT = 256  # volatile bit 8\n",
+     "ATTRACT = 128  # noCopy; source is the opposing active, cleared on its departure\n"),
+    ("    queued_run_switch: jax.Array       # [B,2] bool, installed entrant whose runSwitch awaits a Spikes-KO replacement\n"
+     "    # Infatuation: volatiles.attract.effectState.source as an opposing party index, written atomically with ATTRACT on a\n"
+     "    # successful Attract or Cute Charm; -1 when ATTRACT is clear. A historical state that predates the leaf carries -1\n"
+     "    # with the bit; its decoder binds the then-opposing living active once, or refuses (never the step).\n"
+     "    attract_source: jax.Array          # [B,2,6] int32, opposing party index 0..5 while ATTRACT is set; -1 otherwise\n",
+     "    queued_run_switch: jax.Array       # [B,2] bool, installed entrant whose runSwitch awaits a Spikes-KO replacement\n"),
+    ("        queued_switch_target=jnp.full((b,2),-1,jnp.int32),\n"
+     "        queued_run_switch=jnp.zeros((b,2),jnp.bool_),\n"
+     "        attract_source=jnp.full((b,2,6),-1,jnp.int32))\n",
+     "        queued_switch_target=jnp.full((b,2),-1,jnp.int32),\n"
+     "        queued_run_switch=jnp.zeros((b,2),jnp.bool_))\n"),
+)
 STATE_DELTA = (
     ("import jax\nimport jax.numpy as jnp\n\nfrom . import request_law\n", "import jax\nimport jax.numpy as jnp\n"),
     ('''    """[B,2] seats currently requested for a forced switch (gpu_engine.request_law: suspended seats excluded)."""
@@ -66,18 +88,18 @@ def undo(text, delta):
 
 class DeclaredDeltaTests(unittest.TestCase):
     def test_transition_differs_from_its_previous_certification_only_by_the_declared_edits(self):
-        # the later, separately declared stored-speed delta is undone first (its own test declares it)
+        # The later, separately declared Part-3 and stored-speed deltas are undone first (declared once in runswitch_speed_transition_delta).
         current = undo_stored_speeds((ROOT / 'gpu_engine/transition.py').read_text())
         restored = undo(current, TRANSITION_DELTA)
         self.assertEqual(hashlib.sha256(restored.encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
 
     def test_state_differs_from_its_previous_pin_only_by_the_declared_edits(self):
         current = (ROOT / 'gpu_engine/state.py').read_text()
-        restored = undo(current, STATE_DELTA)
+        restored = undo(undo(current, PART3_STATE_DELTA), STATE_DELTA)
         self.assertEqual(hashlib.sha256(restored.encode()).hexdigest(), PREVIOUS_STATE_SHA256)
 
     def test_mutants_of_the_declared_statements_are_caught_by_the_declaration(self):
-        # the later, separately declared stored-speed delta is undone first (its own test declares it)
+        # The later, separately declared Part-3 and stored-speed deltas are undone first (declared once in runswitch_speed_transition_delta).
         current = undo_stored_speeds((ROOT / 'gpu_engine/transition.py').read_text())
         for name, (good, bad) in MUTANTS.items():
             with self.subTest(mutant=name):
