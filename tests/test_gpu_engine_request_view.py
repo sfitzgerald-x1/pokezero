@@ -535,7 +535,7 @@ class AddendumACompatibilityProofTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(
             tgf.RegressionFixtureError,
-            r"april-mut: observation_tables\.features\.switch_legality='request' disagrees with expected 'execution'",
+            r"april-mut: observation_tables\.features\.switch_legality='request' \(str\) disagrees with expected exact str 'execution'",
         ):
             tgf._check_observation_switch_legality(
                 NS(features=t_mut), contract=champ_law, catalog=fake_cat_april, context='april-mut'
@@ -668,6 +668,175 @@ class AddendumACompatibilityProofTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 with self.assertRaisesRegex(ValueError, "switch_legality must be exact 'execution' or 'request'"):
                     v4_encoder.Masks.from_checkpoint(dict(champ.encoder_masks(), switch_legality=bad))
+
+    def test_require_admitted_prepared_refuses_retained_handle_catalog_only_mutation_and_str_subclass(self):
+        from gpu_engine import mechanics_guard as mg
+        from test_engine_mechanics_guard import _make_admitted_dec_prepared
+
+        class _StrSub(str):
+            pass
+
+        prepared, _, catalog, _, _ = _make_admitted_dec_prepared(tag=8801)
+        self.assertEqual(mg.require_admitted_prepared(prepared, context='prep-ok'), DEC_REV)
+
+        # Retained-handle catalog-only mutation: observation_tables and id(catalog) stay identical!
+        orig_masks = catalog.masks
+        try:
+            catalog.masks = NS(self_moves=False, switch_legality='execution')
+            with self.assertRaisesRegex(EngineMechanicsMismatch, r"refuses 'execution'"):
+                mg.require_admitted_prepared(prepared, context='prep-cat-exec')
+
+            catalog.masks = NS(self_moves=False, switch_legality=_StrSub('request'))
+            with self.assertRaisesRegex(EngineMechanicsMismatch, r"has malformed switch_legality='request'"):
+                mg.require_admitted_prepared(prepared, context='prep-cat-sub')
+        finally:
+            catalog.masks = orig_masks
+        self.assertEqual(mg.require_admitted_prepared(prepared, context='prep-restored'), DEC_REV)
+
+    def test_exact_str_type_refusals_legacy_schema_validation_and_real_retained_fixture_mutation(self):
+        import os
+        from dataclasses import dataclass
+        from gpu_engine import engine_device_features as edf, table_gate_fixture as tgf, table_gate_tables as tgt
+
+        class _StrSub(str):
+            pass
+
+        # 1. Exact str key & value checks in table_gate_fixture.contract_identity_sha256
+        dec_law = replace(ActorContract.for_set_source(DEC_SOURCE, DEC_REV), set_posterior_law=3)
+        sub_key_masks = dict(dec_law.encoder_masks())
+        sub_key_masks.pop('switch_legality')
+        sub_key_masks[_StrSub('switch_legality')] = 'request'
+        with mock.patch.object(ActorContract, 'encoder_masks', return_value=sub_key_masks):
+            with self.assertRaisesRegex(tgf.RegressionFixtureError, "malformed encoder_masks entry 'switch_legality'"):
+                tgf.contract_identity_sha256(dec_law)
+        with mock.patch.object(ActorContract, 'encoder_masks', return_value=dict(dec_law.encoder_masks(), switch_legality=_StrSub('request'))):
+            with self.assertRaisesRegex(tgf.RegressionFixtureError, "malformed encoder_masks entry 'switch_legality'"):
+                tgf.contract_identity_sha256(dec_law)
+
+        # 2. Exact str checks in _check_observation_switch_legality
+        champ_law = replace(ActorContract.champion(), self_moves=True, set_posterior_law=3)
+        sub_cat = NS(masks=NS(switch_legality=_StrSub('execution')))
+        ok_obs = NS(features=NS(switch_legality='execution'))
+        with self.assertRaisesRegex(tgf.RegressionFixtureError, r'catalog\.masks\.switch_legality'):
+            tgf._check_observation_switch_legality(ok_obs, contract=champ_law, catalog=sub_cat, context='sub-cat')
+        with self.assertRaisesRegex(tgf.RegressionFixtureError, r'observation_tables\.features\.switch_legality'):
+            tgf._check_observation_switch_legality(
+                NS(features=NS(switch_legality=_StrSub('execution'))),
+                contract=champ_law, catalog=NS(masks=NS(switch_legality='execution')), context='sub-obs')
+
+        # 3. Explicit legacy schema vs current schema in table_gate_tables._validate_fixture_switch_legality
+        class _LegacyFeatures(NamedTuple):
+            volatile_categories: object
+            last_move_categories: object
+            switch_categories: object
+            traced_abilities: object
+            stats_role: object
+            stats_enabled: object = False
+
+        @dataclass(frozen=True)
+        class _LegacyMasks:
+            exact_state: bool = True
+
+        @dataclass(frozen=True)
+        class _CurrentMasks:
+            switch_legality: object = 'execution'
+
+        leg_obs = NS(features=_LegacyFeatures(0, 0, 0, 0, 0, True))
+        leg_cat = NS(masks=_LegacyMasks())
+        self.assertEqual(tgt._validate_fixture_switch_legality(leg_obs, leg_cat), 'legacy')
+        # Mixed legacy + current refuses
+        with self.assertRaisesRegex(tgt.Refused, 'mixed historical and current'):
+            tgt._validate_fixture_switch_legality(leg_obs, NS(masks=_CurrentMasks('execution')))
+        # str subclass on current schema refuses
+        import jax.numpy as jnp
+        arr = jnp.zeros(2, dtype=jnp.int32)
+        cur_tbl = edf.Tables(arr, arr, arr, arr, jnp.int32(0), jnp.bool_(True), 'execution')
+        with self.assertRaisesRegex(tgt.Refused, "requires exact str switch_legality='execution'"):
+            tgt._validate_fixture_switch_legality(NS(features=cur_tbl), NS(masks=_CurrentMasks(_StrSub('execution'))))
+        # Current-schema record with missing/None switch_legality NEVER defaults to 'execution'
+        with self.assertRaisesRegex(tgt.Refused, "requires exact str switch_legality='execution'"):
+            tgt._validate_fixture_switch_legality(NS(features=cur_tbl), NS(masks=_CurrentMasks(None)))
+
+        # 4. Exact str & absent-on-December controls at live_protocol_actor pairing (__init__) & revalidation (_check_namespace)
+        from pokezero import live_protocol_actor as lpa
+        from pokezero.showdown import V4_REPLAY_OBSERVATION_SPEC
+
+        dec_c = ActorContract.for_set_source(DEC_SOURCE, DEC_REV)
+        apr_c = ActorContract.champion()
+        # Positive: absent switch_legality still accepted for legacy April only, never for December
+        legacy_apr_masks = NS(**dict(apr_c.feature_masks, opponent_tendency_stats_block=True, self_moves=False, set_posterior_law=None))
+        self.assertTrue(lpa._matching_switch_legality(legacy_apr_masks, apr_c))
+        self.assertFalse(lpa._matching_switch_legality(legacy_apr_masks, dec_c))
+        # Equal-but-not-exact str subclass & malformed values refused at BOTH pairing & revalidation on Python & JAX
+        for contract, bad_masks_obj in (
+            (dec_c, NS(**dict(dec_c.feature_masks, opponent_tendency_stats_block=True, self_moves=False, set_posterior_law=None, switch_legality=_StrSub('request')))),
+            (dec_c, NS(**dict(dec_c.feature_masks, opponent_tendency_stats_block=True, self_moves=False, set_posterior_law=None, switch_legality=None))),
+            (dec_c, NS(**dict(dec_c.feature_masks, opponent_tendency_stats_block=True, self_moves=False, set_posterior_law=None))),
+            (apr_c, NS(**dict(apr_c.feature_masks, opponent_tendency_stats_block=True, self_moves=False, set_posterior_law=None, switch_legality=_StrSub('execution')))),
+        ):
+            with self.subTest(contract_mech=contract.mechanics_revision, bad=getattr(bad_masks_obj, 'switch_legality', '<absent>')):
+                cfg = NS(category_vocab=NS(size=contract.categorical_vocab_size), observation_spec=V4_REPLAY_OBSERVATION_SPEC,
+                         feature_masks=bad_masks_obj, set_belief_source=True)
+                with (mock.patch('pokezero.local_showdown.declares_set_source', return_value=False),
+                      mock.patch('pokezero.local_showdown.check_declared_reader_pair'),
+                      mock.patch.object(lpa, '_vocab_sha', return_value=contract.category_vocab_sha256)):
+                    with self.assertRaisesRegex(ValueError, 'Python encoder contract differs'):
+                        lpa.PythonBackend(contract, config=cfg, battle_id='b1', owner='p1', stream_id=1)
+                pb = object.__new__(lpa.PythonBackend)
+                pb.contract, pb.owner = contract, 'p1'
+                pb.env = NS(_process=None, _battle_token=None, _declared_source=None,
+                            _belief_set_source=NS(metadata=NS(source_hash=contract.belief_set_source_hash)),
+                            _parser=NS(hp_visibility={'p1': 'exact', 'p2': 'percentage'}),
+                            config=NS(category_vocab=NS(), feature_masks=bad_masks_obj))
+                with (mock.patch('pokezero.local_showdown.declares_set_source', return_value=False),
+                      mock.patch.object(pb, '_check_declared'),
+                      mock.patch.object(lpa, 'require_contract_simulator_revision'),
+                      mock.patch.object(lpa, '_vocab_sha', return_value=contract.category_vocab_sha256)):
+                    with self.assertRaisesRegex(ValueError, 'Python namespace drift'):
+                        pb._check_namespace()
+                binding = np.zeros(8, dtype=np.uint32)
+                cat = NS(checkpoint_sha256=contract.checkpoint_sha256,
+                         source=NS(source_hash=contract.belief_set_source_hash),
+                         vocabulary=NS(size=contract.categorical_vocab_size),
+                         masks=bad_masks_obj, binding=binding)
+                with mock.patch.object(lpa, '_vocab_sha', return_value=contract.category_vocab_sha256):
+                    with self.assertRaisesRegex(ValueError, 'JAX encoder contract differs'):
+                        lpa.JaxBackend(contract, catalog=cat, battle_id='b1', owner='p1', stream_id=1)
+                jb = object.__new__(lpa.JaxBackend)
+                jb.contract, jb.owner, jb._bound_owner, jb.catalog = contract, 'p1', 'p1', cat
+                jb._compiled_functions, jb._admission, jb._catalog_binding = None, object(), binding.copy()
+                jb.adapter = NS(owner_side=0, catalog=cat, compiled_functions=None, _check_compiled_functions=lambda: None,
+                                jax=NS(config=NS(jax_enable_x64=False, jax_default_matmul_precision='highest')))
+                with (mock.patch('gpu_engine.replay_rules_device.check', return_value=NS(revision=contract.showdown_revision)),
+                      mock.patch.object(lpa, '_vocab_sha', return_value=contract.category_vocab_sha256)):
+                    with self.assertRaisesRegex(ValueError, 'JAX namespace drift'):
+                        jb._check_namespace()
+
+        # 5. Real retained RegressionPrepared fixture convention-only mutation rejected on remeasurement
+        apr_root = os.environ['POKEZERO_SHOWDOWN_ROOT']
+        world = tgf.build_regression_fixture_world(tgf.PROFILE_TABLES, simulator_root=apr_root)
+        try:
+            prepared = tgf.prepare_regression_fixture(world)
+            _, obs_tables = tgf.unwrap_regression_tables(prepared)
+            self.assertEqual(obs_tables.features.switch_legality, 'execution')
+            # Mutate ONLY aux_data switch_legality in place (all 6 numerical leaves untouched!)
+            object.__setattr__(obs_tables.features, 'switch_legality', 'request')
+            try:
+                with self.assertRaisesRegex(
+                    tgf.RegressionFixtureError,
+                    r"RegressionPrepared remeasurement: observation_tables\.features\.switch_legality='request'",
+                ):
+                    tgf.validate_regression_prepared(prepared)
+                with self.assertRaisesRegex(
+                    tgf.RegressionFixtureError,
+                    r"RegressionPrepared remeasurement: observation_tables\.features\.switch_legality='request'",
+                ):
+                    tgf.unwrap_regression_tables(prepared)
+            finally:
+                object.__setattr__(obs_tables.features, 'switch_legality', 'execution')
+            tgf.validate_regression_prepared(prepared)
+        finally:
+            world.close()
 
 
 if __name__ == '__main__':

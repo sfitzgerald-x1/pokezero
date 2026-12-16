@@ -751,6 +751,8 @@ def require_admitted_prepared(prepared: Any, *, context: str) -> str:
     category_sha256 = object.__getattribute__(prepared, 'category_sha256')
     category_size = object.__getattribute__(prepared, 'category_size')
     refuse_regression_fixture_world(catalog, source, engine_tables, observation_tables, context=context)
+    _require_december_catalog_switch_legality(catalog, context=context)
+    _require_december_tables_switch_legality(observation_tables, context=context)
     if (type(pool_sha256) is not str or type(metadata_json) is not str
             or type(source_binding_json) is not str or type(category_sha256) is not str
             or type(category_size) is not int):
