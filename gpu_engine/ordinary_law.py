@@ -32,7 +32,7 @@ DOMAIN_PINS = {
     'baton.py': 'fd3dcce85c0902b8d3ce541fb58c85e63032997547b24a868b42cd75fc1fd4c4',
     'combat.py': '2d3ad693aebf879dc4b26cd992e9357fcc0e7a9fcf22bf1274e33869cd684aa7',
     'critical.py': '7f8be9394e5a5473df5e6e9e9dcd242947ac0970cf5f46d50e27b27658e58f72',
-    'damage_moves.py': 'c2427b88dc7f7b643625659f12498e1c06412c6875c60d548fa573f6e7a45e72',
+    'damage_moves.py': 'c68299d6bea928ca23341f0fdef50036525c6f755e620a14c0a41fd68455f978',
     'effects.py': '3ae6c3804e2250507bb102cbe46c8704df2eab8e26aeff3b1c8b44919ddb07ae',
     'encore.py': '3d5364dc1536a7a87ada62b9607ec184a61e6f97675df767fdd714f46af71af5',
     'entry.py': 'df96ca52c4ceb21f48be6e647499828a9ae79020380ea1202ca6d3af6d3bd60f',
