@@ -94,6 +94,7 @@ class V5LiveSearchTests(unittest.TestCase):
         captured = []
         orig_with_backend = p.with_backend
         def capture_backend(_factory, backend_cls):
+            self.assertIs(_factory, dec_standin)
             captured.append(backend_cls)
             return orig_with_backend(base_factory, backend_cls)
         with patch.object(p, 'with_backend', side_effect=capture_backend):
@@ -248,9 +249,15 @@ class V5LiveSearchTests(unittest.TestCase):
                     allow_maybe_trapped_switches=False,
                 )
                 out = tmp / 'off.jsonl'
+                ws_captured = []
                 orig_with_backend = p.with_backend
-                with patch.object(p, 'with_backend', side_effect=lambda _f, cls: orig_with_backend(self.base.factory, cls)):
+                def capture_ws_backend(_f, cls):
+                    self.assertIs(_f, dec_off)
+                    ws_captured.append(cls)
+                    return orig_with_backend(self.base.factory, cls)
+                with patch.object(p, 'with_backend', side_effect=capture_ws_backend):
                     bound = ws.search_factory(dec_off, host='127.0.0.1', port=server.port, rung='DN2W32', telemetry_path=out)
+                self.assertEqual(len(ws_captured), 1)
                 self.assertIs(bound.allow_maybe_trapped_switches, False)
                 # Isolated generic enabled-flag forwarding control (only the websocket path refuses maybe-trapped).
                 generic = self._isolated_search_factory(enabled, client=client, telemetry_path=tmp / 'generic.jsonl', cell=None)
