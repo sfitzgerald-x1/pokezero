@@ -243,7 +243,10 @@ class ActorContract:
             _require(declared_source.name_of_source_hash(source) is None
                      and declared_source.name_of_category_vocabulary(get('category_vocab_sha256')) is None,
                      "actor contract: a registered set source's source or vocabulary needs that set source declared")
-        switch_legality = get('switch_legality')
+        inst_dict = object.__getattribute__(contract, '__dict__')
+        _require('switch_legality' in inst_dict,
+                 'actor contract: switch_legality must be present on the instance')
+        switch_legality = inst_dict['switch_legality']
         _require(type(switch_legality) is str and switch_legality in ('execution', 'request'),
                  "actor contract: switch_legality must be exact 'execution' or 'request'")
         if get('mechanics_revision') is not None:
@@ -542,13 +545,34 @@ def require_contract_simulator_revision(contract, *, env=None, showdown_root=Non
 
 
 def _matching_switch_legality(masks, contract) -> bool:
-    """Exact str agreement on switch_legality: absent defaults to 'execution' only for legacy April
-    contracts (mechanics_revision is None), never for December contracts."""
-    expected = object.__getattribute__(contract, 'switch_legality')
+    """Exact str agreement on switch_legality: absent defaults to 'execution' only for genuine legacy
+    April mask carriers whose class does not declare switch_legality (mechanics_revision is None),
+    never for December contracts and never when a current-schema instance deleted the field."""
+    contract_dict = object.__getattribute__(contract, '__dict__')
+    if 'switch_legality' not in contract_dict:
+        return False
+    expected = contract_dict['switch_legality']
     if type(expected) is not str or expected not in ('execution', 'request'):
         return False
-    if hasattr(masks, 'switch_legality'):
+    dc_fields = getattr(type(masks), '__dataclass_fields__', None)
+    declares_field = isinstance(dc_fields, dict) and 'switch_legality' in dc_fields
+    try:
+        masks_dict = object.__getattribute__(masks, '__dict__')
+    except AttributeError:
+        masks_dict = None
+    if isinstance(masks_dict, dict):
+        if 'switch_legality' in masks_dict:
+            actual = masks_dict['switch_legality']
+        elif declares_field:
+            return False
+        elif object.__getattribute__(contract, 'mechanics_revision') is None:
+            actual = 'execution'
+        else:
+            return False
+    elif hasattr(masks, 'switch_legality'):
         actual = getattr(masks, 'switch_legality')
+    elif declares_field:
+        return False
     elif object.__getattribute__(contract, 'mechanics_revision') is None:
         actual = 'execution'
     else:
