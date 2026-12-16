@@ -386,6 +386,7 @@ class NativeCanonicalOwnPolicyTest(NativePolicyOpponentSearchTest):
             EngineMctsStats, OpponentRequestOrderResolution)
         from pokezero.dex import load_showdown_dex_cached
         from pokezero.local_showdown import DEFAULT_SHOWDOWN_ROOT
+        from pokezero.replay_rules import CHAMPION_REVISION
         from pokezero.showdown import parse_showdown_replay
         from test_showdown import FakeSetSource
         from golden_encoder_backends import _legal_mask_from_metadata
@@ -403,7 +404,10 @@ class NativeCanonicalOwnPolicyTest(NativePolicyOpponentSearchTest):
                 context = SimpleNamespace(player_id=subject, battle_id=inputs["battle_id"],
                     seed=inputs["battle_seed"], format_id=inputs["format_id"], decision_round_index=0,
                     observation=SimpleNamespace(metadata=md, legal_action_mask=_legal_mask_from_metadata(md)),
-                    public_materialization_state=SimpleNamespace(replay=replay))
+                    public_materialization_state=SimpleNamespace(
+                        replay=replay,
+                        belief_engine=SimpleNamespace(simulator_revision=CHAMPION_REVISION),
+                    ))
                 policy = object.__new__(EngineMctsPolicy)
                 policy.policy_id = "own-policy-test"
                 policy._config = EngineMctsConfig(worlds=1, leaf_eval="model", model_path="fixture.pt",
