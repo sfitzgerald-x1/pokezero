@@ -104,7 +104,7 @@ def _build_genuine_december_admitted_world():
     import jax.numpy as jnp
     from gpu_engine import mechanics_guard, public_active, v4_encoder
     from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
-    from pokezero import mechanics_revision, set_source
+    from pokezero import mechanics_revision, randbat, search_tables, set_source
     from pokezero.category_vocab import build_category_vocabulary
     from pokezero.dex import load_showdown_dex_cached, normalize_id, resolve_move_effect
     from pokezero.live_protocol_actor import ActorContract
@@ -115,6 +115,7 @@ def _build_genuine_december_admitted_world():
         raise RuntimeError('POKEZERO_ENGINE_SHOWDOWN_ROOT is required for genuine December table compilation')
 
     raw_src, compiled_src = _real_december_sources()
+    randbat.load_gen3_randbat_source_cached(root, rules=search_tables.search_table_pin('sets-24c80eef').rules)
     dex = load_showdown_dex_cached(root)
 
     types_title = (
