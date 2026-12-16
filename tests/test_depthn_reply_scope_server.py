@@ -50,15 +50,48 @@ class ServerFlagTests(unittest.TestCase):
                     ['--search-depths', '2,4']):
             with self.subTest(bad=bad):self.refused(bad)
 
-    def test_build_and_header_carry_the_scope(self):
-        from gpu_engine import device_public_teacher as teacher, engine_device_observation, phase_d_protocol_constructor as pc, transition
+    def test_build_refuses_undeclared_parsed_scope_flags_before_loading(self):
+        """Real parser + real build_constructor via S.build: undeclared December GPU search is refused before any loader runs."""
+        import re
+        from gpu_engine import phase_d_protocol_constructor as pc
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+
+        pattern = (r'^depthn_live_server\.build_constructor: GPU engine implements '
+                   rf'December mechanics revision {re.escape(ENGINE_MECHANICS_REVISION)} only, '
+                   r'but received an undeclared mechanics revision')
+        cases = (
+            ('reply_default_tree', REPLY),
+            ('reply_root_chunk_64', REPLY + ['--reply-scope', 'root', '--tree-chunk', '64']),
+            ('no_reply', []),
+            ('reply_below_root', REPLY + ['--reply-below-root']),
+            ('depth_three', ['--search-depths', '1,2,3']),
+        )
+        for label, extra in cases:
+            with self.subTest(case=label):
+                args = self.options(extra)
+                with (patch.object(S, 'matmul_precision', return_value='highest'),
+                      patch.object(jax, 'devices', return_value=[NS(platform='gpu')]),
+                      patch.object(pc, 'load_inputs_separated') as mock_inputs,
+                      patch.object(S.evaluators, 'load_v2_from_arguments') as mock_v2,
+                      patch.object(S.evaluators, 'load_from_arguments') as mock_champ,
+                      patch.object(S.evaluators, 'load') as mock_reply):
+                    with self.assertRaisesRegex(EngineMechanicsMismatch, pattern):
+                        S.build(args)
+                    mock_inputs.assert_not_called()
+                    mock_v2.assert_not_called()
+                    mock_champ.assert_not_called()
+                    mock_reply.assert_not_called()
+
+    def test_downstream_wiring_and_header_carry_the_scope_on_stand_ins(self):
+        """No operational December GPU search-server build; downstream S.build (:790-854) wiring tested on explicit
+        stand-ins at S.build_constructor and cw.live_executor (mechanics guard never patched)."""
         from gpu_engine import depthn_reply_prior as rp
         made = {};pricers = []
         stand_ins = ((S, 'matmul_precision', lambda: 'highest'), (jax, 'devices', lambda: [NS(platform='gpu')]),
-                     (pc, 'load_inputs', lambda a: ('catalog', 'source', 'metadata', 'config')),
+                     (S, 'build_constructor', lambda a: NS(catalog='catalog', source='source', metadata='metadata')),
                      (S.evaluators, 'load_from_arguments', lambda a: NS(params='champion', config=NS(heads=8), precision='bfloat16')),
-                     (pc, 'ProtocolConstructor', lambda **kw: NS(**kw)), (teacher, 'make_executor', lambda *a, **k: 'executor'),
-                     (transition, 'tables_from_metadata', lambda m: 'tables'), (engine_device_observation, 'compile_tables', lambda m, catalog: 'observation'),
+                     (cw, 'live_executor', lambda metadata, catalog: 'executor'),
                      (S.live, 'make_pricers', lambda executor, forward, params, **k: pricers.append(k) or {1: NS(programs={})}),
                      (cw, 'binding', lambda *a: 'binding'), (S.live, 'DepthNLiveSearch', lambda **kw: made.update(kw) or 'search'),
                      (S.evaluators, 'load', lambda path, **kw: NS(params='reply', config=NS(heads=8), precision='bfloat16', meta=dict(extra=dict(view='b')))),

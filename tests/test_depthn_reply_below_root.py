@@ -56,6 +56,8 @@ class HelperTests(unittest.TestCase):
 
 
 class ServerTests(unittest.TestCase):
+    """No operational December GPU search-server build; downstream wiring tested on stand-ins."""
+
     def options(self,extra):
         with patch.dict(os.environ,PINNED):return S.options(BASE+extra)
 
@@ -63,16 +65,42 @@ class ServerTests(unittest.TestCase):
         with self.assertRaises(SystemExit),redirect_stderr(io.StringIO()):self.options(['--reply-below-root'])
         self.assertIs(self.options(REPLY+['--reply-below-root']).reply_below_root,True);self.assertIs(self.options(REPLY).reply_below_root,False)
 
-    def build(self,extra,*,reply_heads=8):
-        """build() on stand-ins (as test_depthn_live_server's build test): what make_pricers and DepthNLiveSearch were given."""
+    def test_build_refuses_undeclared_parsed_reply_flags_before_loading(self):
+        """Real parser + real build_constructor via S.build: undeclared December GPU search is refused before any loader runs."""
+        import re
         import jax
-        from gpu_engine import constructor_worlds as cw,device_public_teacher as teacher,engine_device_observation,phase_d_protocol_constructor as pc,transition
-        from gpu_engine import depthn_reply_prior as rp
+        from gpu_engine import phase_d_protocol_constructor as pc
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+
+        pattern=(r'^depthn_live_server\.build_constructor: GPU engine implements '
+                 rf'December mechanics revision {re.escape(ENGINE_MECHANICS_REVISION)} only, '
+                 r'but received an undeclared mechanics revision')
+        for label,extra in (('reply_flag_off',REPLY),('reply_below_root_on',REPLY+['--reply-below-root'])):
+            with self.subTest(case=label):
+                args=self.options(extra)
+                with (patch.object(S,'matmul_precision',return_value='highest'),
+                      patch.object(jax,'devices',return_value=[NS(platform='gpu')]),
+                      patch.object(pc,'load_inputs_separated')as mock_inputs,
+                      patch.object(S.evaluators,'load_v2_from_arguments')as mock_v2,
+                      patch.object(S.evaluators,'load_from_arguments')as mock_champ,
+                      patch.object(S.evaluators,'load')as mock_reply):
+                    with self.assertRaisesRegex(EngineMechanicsMismatch,pattern):
+                        S.build(args)
+                    mock_inputs.assert_not_called()
+                    mock_v2.assert_not_called()
+                    mock_champ.assert_not_called()
+                    mock_reply.assert_not_called()
+
+    def build_downstream_wiring(self,extra,*,reply_heads=8):
+        """Isolated downstream S.build wiring (:790-854) on stand-ins at build_constructor and live_executor (guard never patched)."""
+        import jax
+        from gpu_engine import constructor_worlds as cw,depthn_reply_prior as rp
         made={};pricers={}
-        stand_ins=((S,'matmul_precision',lambda:'highest'),(jax,'devices',lambda:[NS(platform='gpu')]),(pc,'load_inputs',lambda a:('catalog','source','metadata','config')),
-            (S.evaluators,'load_from_arguments',lambda a:NS(params='champion',config=NS(heads=8),precision='bfloat16')),(pc,'ProtocolConstructor',lambda **kw:NS(**kw)),
-            (teacher,'make_executor',lambda *a,**k:'executor'),(transition,'tables_from_metadata',lambda m:'tables'),
-            (engine_device_observation,'compile_tables',lambda m,catalog:'observation'),
+        stand_ins=((S,'matmul_precision',lambda:'highest'),(jax,'devices',lambda:[NS(platform='gpu')]),
+            (S,'build_constructor',lambda a:NS(catalog='catalog',source='source',metadata='metadata')),
+            (S.evaluators,'load_from_arguments',lambda a:NS(params='champion',config=NS(heads=8),precision='bfloat16')),
+            (cw,'live_executor',lambda metadata,catalog:'executor'),
             (S.live,'make_pricers',lambda executor,forward,params,**k:pricers.update(params=params)or'pricers'),
             (cw,'binding',lambda *a:'binding'),(S.live,'DepthNLiveSearch',lambda **kw:made.update(kw)or'search'),
             (S.evaluators,'load',lambda path,**kw:NS(params='reply',config=NS(heads=reply_heads),precision='bfloat16',meta=dict(extra=dict(view='b')))),
@@ -83,19 +111,19 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(S.build(args),'search')
         return args,made,pricers
 
-    def test_off_builds_exactly_as_before(self):
-        args,made,pricers=self.build(REPLY)
+    def test_wiring_off_builds_champion_only_bank_and_omits_header_flag(self):
+        args,made,pricers=self.build_downstream_wiring(REPLY)
         self.assertEqual(pricers['params'],('champion',));self.assertNotIn('child_opponent_actor',made);self.assertEqual(made['reply'][0],'reply-prior')
         search=NS(tree_commit='t',rung='DN2W16',max_requests=1,min_price_seconds=1.,session_cap=256,refuse_classes=(),pricer_identity={})
         self.assertNotIn('reply_below_root',S.header(args,search))
 
-    def test_on_rejects_a_different_evaluator_configuration(self):
+    def test_wiring_on_rejects_a_different_evaluator_configuration(self):
         with self.assertRaisesRegex(ValueError,'matching champion and reply evaluator configurations'):
-            self.build(REPLY+['--reply-below-root'],reply_heads=16)
-        self.assertEqual(self.build(REPLY,reply_heads=16)[2]['params'],('champion',))
+            self.build_downstream_wiring(REPLY+['--reply-below-root'],reply_heads=16)
+        self.assertEqual(self.build_downstream_wiring(REPLY,reply_heads=16)[2]['params'],('champion',))
 
-    def test_on_binds_the_reply_model_as_bank_entry_one_below_the_root(self):
-        args,made,pricers=self.build(REPLY+['--reply-below-root'])
+    def test_wiring_on_binds_the_reply_model_as_bank_entry_one_below_the_root(self):
+        args,made,pricers=self.build_downstream_wiring(REPLY+['--reply-below-root'])
         self.assertEqual(pricers['params'],('champion','reply'));self.assertEqual(made['child_opponent_actor'],1)
         self.assertEqual(made['reply'][0],'reply-prior');self.assertEqual(made['reply'][2],'reply')   # the root's br_fp substitution is unchanged
         search=NS(tree_commit='t',rung='DN2W16',max_requests=1,min_price_seconds=1.,session_cap=256,refuse_classes=(),pricer_identity={},child_opponent_actor=1)

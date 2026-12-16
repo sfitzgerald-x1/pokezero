@@ -29,6 +29,9 @@ jobs:
       OPENBLAS_NUM_THREADS: '2'
       XLA_FLAGS: '--xla_cpu_parallel_codegen_split_count=1 --xla_backend_optimization_level=3'
       POKEZERO_SHOWDOWN_ROOT: ${{ github.workspace }}/.ci/pokemon-showdown
+      # The second search-table pin (src/pokezero/search_tables.py 'sets-24c80eef') and engine mechanics pin (24c80eef).
+      POKEZERO_SEARCH_TABLES_ROOT_24C80EEF: ${{ github.workspace }}/.ci/pokemon-showdown-24c80eef
+      POKEZERO_ENGINE_SHOWDOWN_ROOT: ${{ github.workspace }}/.ci/pokemon-showdown-24c80eef
     steps:
       # Full history: rr_reprice resolves its live commit and live_panel reads the checkout.
       - uses: actions/checkout@v5
@@ -45,20 +48,30 @@ jobs:
           ref: f76228a1354b5d0f307ca2d16101294ad3a2308b
           path: .ci/pokemon-showdown
           persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: smogon/pokemon-showdown
+          ref: 24c80eefdadc02bbcac1d3a3e69c9f89dad244f7
+          path: .ci/pokemon-showdown-24c80eef
+          persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version: '22.22.2'
           cache: npm
-          cache-dependency-path: .ci/pokemon-showdown/package-lock.json
-      - name: Install CPU test environment and build pinned Showdown
+          cache-dependency-path: |
+            .ci/pokemon-showdown/package-lock.json
+            .ci/pokemon-showdown-24c80eef/package-lock.json
+      - name: Install CPU test environment and build both pinned Showdown checkouts
         run: |
           set -o pipefail
           python -m pip install 'jax==0.12.0' 'numpy==2.5.4' 'scipy==1.18.1' 'websockets==15.0.1'
           python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.13.0+cpu'
           python -c 'import jax, numpy, scipy, torch; print("CPU dependencies:", jax.__version__, numpy.__version__, scipy.__version__, torch.__version__); assert torch.version.cuda is None'
-          npm ci --prefix "$POKEZERO_SHOWDOWN_ROOT"
-          npm run build --prefix "$POKEZERO_SHOWDOWN_ROOT"
-          test -f "$POKEZERO_SHOWDOWN_ROOT/dist/sim/dex.js"
+          for root in "$POKEZERO_SHOWDOWN_ROOT" "$POKEZERO_ENGINE_SHOWDOWN_ROOT"; do
+            npm ci --prefix "$root"
+            npm run build --prefix "$root"
+            test -f "$root/dist/sim/dex.js"
+          done
       - name: Run DepthN tests without skips
         id: depthn
         run: |

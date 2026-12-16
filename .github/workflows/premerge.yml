@@ -36,6 +36,7 @@ jobs:
               tests.test_gpu_engine_residual_order.ConstantsTests.test_a_wider_tie_draw_still_sorts_inside_the_gating_sets
           - lane: collect
             showdown: false
+            engine_showdown: true
             selectors: |
               tests.test_gpu_engine_v2_collector
               tests.test_gpu_engine_v5_device_actor_bank
@@ -129,7 +130,7 @@ jobs:
         with:
           node-version: '22.22.2'
           cache: npm
-          cache-dependency-path: .ci/pokemon-showdown/package-lock.json
+          cache-dependency-path: ${{ matrix.showdown && '.ci/pokemon-showdown/package-lock.json' || '.ci/pokemon-showdown-engine/package-lock.json' }}
       - name: Build pinned Showdown
         if: matrix.showdown
         run: |
