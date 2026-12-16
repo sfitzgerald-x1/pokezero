@@ -433,6 +433,7 @@ HAND = {
     ('pressure_extra_pp', 'src/pokezero/v5_calc.py'): ('unrelated match', 'callable_by_sleep_talk move tables (:142-158, :230-250, :770-812); no PP charge'),
     ('pressure_extra_pp', 'src/pokezero/v5_calc_reference.py'): ('unrelated match', 'callable_by_sleep_talk reference (:320-361); no PP charge'),
     ('pursuit_faint_order', 'gpu_engine/chance_consumers.py'): ('unrelated match', 'draw-consumer text (:28-29) for Pursuit damage and critical draws; no faint order'),
+    ('pursuit_faint_order', 'gpu_engine/chance_hooks.cjs'): ('off-model audit', 'fidelity harness audits Showdown before-turn Pursuit preparation ties (:520, :628, :751, :803, :834-862, :980, :1024); simulator side, off the model path, no faint order'),
     ('pursuit_faint_order', 'gpu_engine/conditional_law.py'): ('unrelated match', "kernel module list (:20) and pursuit.py's source hash (:40)"),
     ('pursuit_faint_order', 'gpu_engine/constructor_worlds.py'): ('unrelated match', "Pursuit's intercept PP payment (:576, :629-631) and pending-flag note (:69); no faint order"),
     ('pursuit_faint_order', 'gpu_engine/coverage.py'): ('off-model audit', 'coverage ledger groups pursuit (:67) and destinybond (:94)'),
