@@ -69,7 +69,7 @@ process.stdout.write(JSON.stringify({rows,source_tree:verified.source_tree,compi
         raise ValueError('original secondary source changed')
     t=catalog.engine_table;s=t.secondary
     if s is None:raise ValueError('installed original secondary setter required')
-    codes={'par':m.PAR,'psn':m.PSN,'brn':m.BRN,'frz':m.FRZ};mask=np.zeros(len(t.power),bool)
+    codes={'par':m.PAR,'psn':m.PSN,'brn':m.BRN,'frz':m.FRZ,'tox':m.TOX};mask=np.zeros(len(t.power),bool)
     for i,(name,row) in enumerate(zip(metadata['vocabulary']['moves'],descriptor['rows'],strict=True)):
         secondary=row['secondary']
         if not isinstance(secondary,dict):continue

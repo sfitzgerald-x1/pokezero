@@ -42,6 +42,34 @@ EFFECTS = {
     # Mechanics batch 1: data/moves.ts blizzard secondary {chance: 10, status: 'frz'} (gen3 drops only the hail
     # accuracy rule, data/mods/gen3/moves.ts).
     "blizzard": (10, m.FRZ, False, False),
+    # Gen 3 batch R1: D13 status secondary (Showdown export at the pinned commit; secondary {chance, status} only).
+    "blazekick": (10, m.BRN, False, False),       # data/moves.ts:1430 (secondary :1440-1443)
+    "dragonbreath": (30, m.PAR, False, False),    # data/moves.ts:4045 (secondary :4054-4057)
+    "ember": (10, m.BRN, False, False),           # data/moves.ts:4713 (secondary :4722-4725)
+    "flamewheel": (10, m.BRN, False, False),      # data/moves.ts:5631 (secondary :5640-5643)
+    "heatwave": (10, m.BRN, False, False),        # data/mods/gen5/moves.ts:374 (secondary data/moves.ts:8531-8534)
+    "lick": (30, m.PAR, False, False),            # data/mods/gen5/moves.ts:498 (secondary data/moves.ts:10285-10288)
+    "poisonfang": (30, m.TOX, False, False),      # data/mods/gen5/moves.ts:618-624 (secondary {chance: 30, status: 'tox'})
+    "poisonsting": (30, m.PSN, False, False),     # data/moves.ts:13532 (secondary :13541-13544)
+    "poisontail": (10, m.PSN, False, False),      # data/moves.ts:13549 (secondary :13559-13562)
+    "powdersnow": (10, m.FRZ, False, False),      # data/moves.ts:13695 (secondary :13704-13707)
+    # Secret Power: data/mods/gen4/moves.ts:1191-1197 sets {chance: 30, status: 'par'}; the inherited onModifyMove
+    # (data/moves.ts:15912-15940) returns at once when field.isTerrain('') holds (sim/field.ts:174-180), and Gen 3 has no terrain.
+    "secretpower": (30, m.PAR, False, False),
+    "sludge": (30, m.PSN, False, False),          # data/moves.ts:16907 (secondary :16916-16919)
+    "smog": (40, m.PSN, False, False),            # data/mods/gen5/moves.ts:803 (secondary data/moves.ts:17050-17053)
+    "spark": (30, m.PAR, False, False),           # data/moves.ts:17344 (secondary :17353-17356)
+    "thundershock": (10, m.PAR, False, False),    # data/moves.ts:19581 (secondary :19590-19593)
+    "zapcannon": (100, m.PAR, False, False),      # data/mods/gen3/moves.ts:687 (secondary data/moves.ts:21185-21188)
+    # Gen 3 batch R1: D14 flinch (secondary {chance, volatileStatus: 'flinch'}).
+    "astonish": (30, m.NONE, False, True),        # data/mods/gen3/moves.ts:27 (secondary data/moves.ts:672-675)
+    "bite": (30, m.NONE, False, True),            # data/moves.ts:1351 (secondary :1360-1363)
+    "boneclub": (10, m.NONE, False, True),        # data/mods/gen7/moves.ts:51 (secondary data/moves.ts:1653-1656)
+    "extrasensory": (10, m.NONE, False, True),    # data/mods/gen3/moves.ts:261 (secondary data/moves.ts:4995-4998)
+    "hyperfang": (10, m.NONE, False, True),       # data/mods/gen7/moves.ts:456 (secondary data/moves.ts:9158-9161)
+    "rollingkick": (30, m.NONE, False, True),     # data/mods/gen7/moves.ts:801 (secondary data/moves.ts:15360-15363)
+    "stomp": (30, m.NONE, False, True),           # data/moves.ts:18039 (secondary :18048-18051)
+    "twister": (20, m.NONE, False, True),         # data/moves.ts:20177 (secondary :20186-20189)
 }
 
 EXTRA_CHANCES = {"silverwind": 10, "ancientpower": 10, "mudshot": 100,
@@ -51,7 +79,24 @@ EXTRA_CHANCES = {"silverwind": 10, "ancientpower": 10, "mudshot": 100,
     # pool, dealt by the December generator.
     "psybeam": 10,
     # Mechanics batch 1: data/moves.ts secondary chances, no gen3 override of the secondary.
-    "mudslap": 100, "rocksmash": 50, "waterpulse": 20, "dynamicpunch": 100, "icywind": 100, "rocktomb": 100}
+    "mudslap": 100, "rocksmash": 50, "waterpulse": 20, "dynamicpunch": 100, "icywind": 100, "rocktomb": 100,
+    # Gen 3 batch R1: D15 confusion (secondary {chance, volatileStatus: 'confusion'}).
+    "confusion": 10,      # data/moves.ts:2746 (secondary :2755-2758)
+    "dizzypunch": 20,     # data/mods/gen7/moves.ts:158 (secondary data/moves.ts:3811-3814)
+    # Gen 3 batch R1: D16 target drop (secondary {chance, boosts}).
+    "acid": 10,           # data/mods/gen3/moves.ts:10-18 (def -1)
+    "aurorabeam": 10,     # data/moves.ts:811 (secondary :820-825, atk -1)
+    "bubble": 10,         # data/mods/gen5/moves.ts:88 (secondary data/moves.ts:1885-1890, spe -1)
+    "bubblebeam": 10,     # data/moves.ts:1895 (secondary :1904-1909, spe -1)
+    "constrict": 10,      # data/mods/gen7/moves.ts:105 (secondary data/moves.ts:2773-2778, spe -1)
+    "crushclaw": 50,      # data/moves.ts:3228 (secondary :3237-3242, def -1)
+    "lusterpurge": 50,    # data/mods/gen8/moves.ts:394 (secondary data/moves.ts:10642-10647, spd -1)
+    "mistball": 50,       # data/mods/gen8/moves.ts:516 (secondary data/moves.ts:12132-12137, spa -1)
+    "muddywater": 30,     # data/mods/gen5/moves.ts:575 (secondary data/moves.ts:12417-12422, accuracy -1)
+    "octazooka": 50,      # data/mods/gen8/moves.ts:541 (secondary data/moves.ts:12955-12960, accuracy -1)
+    # Gen 3 batch R1: D17 self boost (secondary {chance, self: {boosts}}).
+    "metalclaw": 10,      # data/moves.ts:11695 (secondary :11704-11711, self atk +1)
+}
 
 # Fidelity patch B. secondary.boosts on the target (data/moves.ts irontail: def -1), secondary.self.boosts
 # on the user (steelwing: def +1; meteormash: atk +1, gen5's 100 BP/85% inherited), and secondary
@@ -60,11 +105,32 @@ EXTRA_CHANCES = {"silverwind": 10, "ancientpower": 10, "mudshot": 100,
 # Stage order: atk def spa spd spe acc eva.
 TARGET_DROPS = {"irontail": [0, -1, 0, 0, 0, 0, 0],
     # Mechanics batch 1: mudslap accuracy -1 (100%), rocksmash def -1 (50%).
-    "mudslap": [0, 0, 0, 0, 0, -1, 0], "rocksmash": [0, -1, 0, 0, 0, 0, 0]}
+    "mudslap": [0, 0, 0, 0, 0, -1, 0], "rocksmash": [0, -1, 0, 0, 0, 0, 0],
+    # Gen 3 batch R1: D16 target drop, every non-Speed drop (sources at EXTRA_CHANCES above).
+    "acid": [0, -1, 0, 0, 0, 0, 0],
+    "aurorabeam": [-1, 0, 0, 0, 0, 0, 0],
+    "crushclaw": [0, -1, 0, 0, 0, 0, 0],
+    "lusterpurge": [0, 0, 0, -1, 0, 0, 0],
+    "mistball": [0, 0, -1, 0, 0, 0, 0],
+    "muddywater": [0, 0, 0, 0, 0, -1, 0],
+    "octazooka": [0, 0, 0, 0, 0, -1, 0],
+}
 # Mud Shot's target Speed -1 path (apply()); Icy Wind and Rock Tomb carry the same one 100% entry (data/moves.ts).
-SPEED_DROP_MOVES = ("mudshot", "icywind", "rocktomb")
-SELF_BOOSTS = {"steelwing": [0, 1, 0, 0, 0, 0, 0], "meteormash": [1, 0, 0, 0, 0, 0, 0]}
-CONFUSION_MOVES = ("signalbeam", "psybeam", "waterpulse", "dynamicpunch")
+SPEED_DROP_MOVES = ("mudshot", "icywind", "rocktomb",
+    # Gen 3 batch R1: D16 speed-only drops (spe -1; sources at EXTRA_CHANCES above).
+    "bubble",
+    "bubblebeam",
+    "constrict",
+)
+SELF_BOOSTS = {"steelwing": [0, 1, 0, 0, 0, 0, 0], "meteormash": [1, 0, 0, 0, 0, 0, 0],
+    # Gen 3 batch R1: D17 self boost (source at EXTRA_CHANCES above).
+    "metalclaw": [1, 0, 0, 0, 0, 0, 0],
+}
+CONFUSION_MOVES = ("signalbeam", "psybeam", "waterpulse", "dynamicpunch",
+    # Gen 3 batch R1: D15 confusion (sources at EXTRA_CHANCES above).
+    "confusion",
+    "dizzypunch",
+)
 # Fidelity tier D: the 1/3 contact-status abilities besides Static (data/mods/gen3/abilities.ts poisonpoint 135-144,
 # flamebody 21-30, overriding gen4's 3/10).
 CONTACT_STATUS = {"poisonpoint": m.PSN, "flamebody": m.BRN}
