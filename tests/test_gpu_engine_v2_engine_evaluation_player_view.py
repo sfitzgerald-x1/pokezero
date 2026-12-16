@@ -389,14 +389,19 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
         # --- Subtest A: deterministic held dispatch vs deliberately different + invalid discarded callback ---
         raw_state, engine_table, init_public, ids = _build_trap_world(2, seed=71)
         # Candidate is trapped by foe's Arena Trap in both orientations (lane 0: cand=0, lane 1: cand=1).
-        # Give candidate low HP (100, bench fainted) so ONLY quickattack (move 2) from foe KOs candidate on turn 1.
+        # Keep BOTH active (slot 0) and bench (slot 1) alive at 100 HP so switch lane 4 IS legal on tick 0!
+        # Tick 0 (req 0->1): cand switches -> refused by Arena Trap; foe chooses quickattack (2, valid=True) -> HELD.
+        # Tick 1 (req 1->2): cand retries with splash; foe returns splash (3, valid=False) -> DISCARDED;
+        #   held quickattack (2) executes and KOs cand slot 0 -> forced switch.
+        # Tick 2 (req 2->3): cand forced-switches to bench slot 1 (100 HP).
+        # Tick 3 (req 3->4): foe plays quickattack (2) -> KOs cand slot 1 -> COMPLETE at requests=4!
         raw_state = raw_state._replace(
             ability=raw_state.ability.at[0, 1, 0].set(ids.ARENA_TRAP).at[1, 0, 0].set(ids.ARENA_TRAP),
-            hp=raw_state.hp.at[0, 0, 0].set(100).at[0, 0, 1].set(0).at[1, 1, 0].set(100).at[1, 1, 1].set(0),
+            hp=raw_state.hp.at[0, 0, :2].set(100).at[1, 1, :2].set(100),
         )
         eng, cand, _ = _admit_tables(engine_table, tag=400)
 
-        # Candidate chooses switch 4 on tick 0 (refused), then splash (move 3) on tick 1.
+        # Candidate chooses switch 4 when legal (tick 0 refusal & tick 2 forced replacement), else splash (move 3).
         def cand_switch_then_splash(params, inputs, config, *, compute_dtype='float32'):
             legal = inputs['legal_action_mask']
             b = legal.shape[0]
@@ -405,11 +410,11 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
             logits = jnp.where(legal[:, 4:5], sw, sp)
             return NS(policy_logits=logits, value=jnp.zeros(b, jnp.float32), valid=jnp.ones(b, bool))
 
-        # Opponent chooses quickattack (move 2 -> KO!) at requests==0, but returns splash (move 3, no KO) AND
-        # foe_valid=False at requests==1! Held dispatch must execute quickattack (KO) AND invalid discarded callback
-        # on the held seat must NOT refuse the game.
+        # Opponent chooses quickattack (move 2 -> KO!) at requests!=1, but returns splash (move 3, no KO) AND
+        # foe_valid=False at requests==1 (the retry tick)! Held dispatch must execute quickattack (KO slot 0) AND
+        # invalid discarded callback on the held seat must NOT refuse the game.
         def changing_opponent(params, state, public, sides, legal, seeds, requests):
-            is_retry = requests > 0
+            is_retry = requests == 1
             act = jnp.where(is_retry, jnp.int32(3), jnp.int32(2))
             valid = jnp.where(is_retry, False, True)
             return act, valid
@@ -420,25 +425,22 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
               mock.patch.object(device.encoder, 'actor_inputs', _actor_inputs_passthru),
               mock.patch.object(device.encoder, 'map_actions', _map_actions_identity),
               mock.patch.object(device.v5_model, 'forward', cand_switch_then_splash)):
-            play = device.make_batch(eng, cand, None, changing_opponent, max_requests=2)
+            play = device.make_batch(eng, cand, None, changing_opponent, max_requests=4)
             seats = jnp.array([0, 1], jnp.int32)
             status, winner, requests = play(raw_state, seats, jnp.array([3, 4], jnp.uint32),
                                             jnp.array([True, True], bool), None, None)
 
-        # Foe's held quickattack from request=0 executed -> KO'd candidate in BOTH orientations (not refused, not splash)!
+        # Foe's held quickattack from request=0 executed on tick 1 -> KO'd slot 0, then forced switch (req 3),
+        # then KO'd slot 1 (req 4) -> COMPLETE in BOTH orientations (impossible if retry splash or valid=False won)!
         np.testing.assert_array_equal(np.asarray(status), [device.COMPLETE, device.COMPLETE])
         np.testing.assert_array_equal(np.asarray(winner), [1, 0])
-        np.testing.assert_array_equal(np.asarray(requests), [2, 2])
+        np.testing.assert_array_equal(np.asarray(requests), [4, 4])
 
         # --- Subtest B: genuine real v2_engine_eval_max_damage tie whose request=0 and request=1 choose differently ---
         raw_md, table_md, pub_md, ids = _build_trap_world(1, seed=73)
-        # Candidate (seat 0) is trapped by foe (seat 1, Arena Trap).
-        # Foe has ONLY moves [0=tackle (40 bp), 1=bodyslam (40 bp)] with PP > 0 (moves 2 & 3 have 0 PP):
+        # Candidate (seat 0) has living active (slot 0, 100 HP) AND living bench (slot 1, 100 HP) facing Arena Trap.
+        # Foe (seat 1) has ONLY moves [0=tackle (40 bp), 1=bodyslam (40 bp)] with PP > 0 (moves 2 & 3 have 0 PP):
         # genuine exact tie in max_damage scores!
-        # Give move 0 (tackle) power 40 and move 1 (bodyslam) power 40 in max_damage tables, EXCEPT make
-        # tackle KO candidate (HP=100) by setting engine power[1]=200 while max_damage scores tackle==bodyslam==40!
-        # Wait: even cleaner — inspect max_damage's exact chosen tie action for seed s at request=0 vs request=1,
-        # and make ONLY the request=0 tied move KO candidate in engine_table while max_damage scores both moves equal!
         md_tables = max_damage.Tables(
             power=jnp.array([0, 40, 40, 0, 0, 50], jnp.int32),
             accuracy=jnp.full(6, 100, jnp.int32),
@@ -469,11 +471,45 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
         table_md = table_md._replace(power=power_arr)
         raw_md = raw_md._replace(
             ability=raw_md.ability.at[0, 1, 0].set(ids.ARENA_TRAP),
-            hp=raw_md.hp.at[0, 0, 0].set(100).at[0, 0, 1].set(0),
+            hp=raw_md.hp.at[0, 0, :2].set(100),
             pp=raw_md.pp.at[0, 1, 0, 2:].set(0),
         )
         eng_md, cand_md, _ = _admit_tables(table_md, tag=401)
         md_opponent = max_damage.opponent(md_tables, eng_md.struggle)
+
+        real_step = device.transition.step_with_public
+        md_calls = []
+
+        def record_md_step(before, actions, engine, public, *, belief_tables, chance_inputs):
+            out = real_step(before, actions, engine, public, belief_tables=belief_tables, chance_inputs=chance_inputs)
+            md_calls.append((
+                bool(np.asarray(before.done)[0]),
+                np.asarray(actions[0]).tolist(),
+                int(np.asarray(out.step.state.hp)[0, 0, 0]),
+            ))
+            return out
+
+        with (jax.disable_jit(),
+              mock.patch.object(device.transition, 'initialize_with_public',
+                                side_effect=lambda raw, e, *, belief_tables: (raw, pub_md)),
+              mock.patch.object(device.transition, 'step_with_public', side_effect=record_md_step),
+              mock.patch.object(device.encoder, 'encode', _encode_with_legal),
+              mock.patch.object(device.encoder, 'actor_inputs', _actor_inputs_passthru),
+              mock.patch.object(device.encoder, 'map_actions', _map_actions_identity),
+              mock.patch.object(device.v5_model, 'forward', cand_switch_then_splash)):
+            play_md_eager = device.make_batch(eng_md, cand_md, None, md_opponent, max_requests=2)
+            play_md_eager(
+                raw_md, jnp.array([0], jnp.int32), jnp.array([chosen_seed], jnp.uint32),
+                jnp.array([True], bool), None, None,
+            )
+
+        # Tick 0: frozen refusal tick (before.done=True); Tick 1: live retry tick (before.done=False) where
+        # opponent's executed action equals req0_move (NOT request=1's a1 != a0) and KOs candidate slot 0 (hp==0)!
+        self.assertEqual(len(md_calls), 2)
+        self.assertTrue(md_calls[0][0])
+        self.assertFalse(md_calls[1][0])
+        self.assertEqual(md_calls[1][1][1], req0_move)
+        self.assertEqual(md_calls[1][2], 0)
 
         with (mock.patch.object(device.transition, 'initialize_with_public',
                                 side_effect=lambda raw, e, *, belief_tables: (raw, pub_md)),
@@ -481,15 +517,14 @@ class CompiledEvaluatorPlayerViewTests(unittest.TestCase):
               mock.patch.object(device.encoder, 'actor_inputs', _actor_inputs_passthru),
               mock.patch.object(device.encoder, 'map_actions', _map_actions_identity),
               mock.patch.object(device.v5_model, 'forward', cand_switch_then_splash)):
-            play = device.make_batch(eng_md, cand_md, None, md_opponent, max_requests=2)
-            status, winner, requests = play(
+            play_md = device.make_batch(eng_md, cand_md, None, md_opponent, max_requests=2)
+            status, winner, requests = play_md(
                 raw_md, jnp.array([0], jnp.int32), jnp.array([chosen_seed], jnp.uint32),
                 jnp.array([True], bool), None, None,
             )
 
-        # Only if max_damage's request=0 choice (lethal_id) was held and executed at tick 1 does lane 0 KO at requests=2!
-        np.testing.assert_array_equal(np.asarray(status), [device.COMPLETE])
-        np.testing.assert_array_equal(np.asarray(winner), [1])
+        np.testing.assert_array_equal(np.asarray(status), [device.CAPPED])
+        np.testing.assert_array_equal(np.asarray(winner), [-1])
         np.testing.assert_array_equal(np.asarray(requests), [2])
 
     def test_scenario_19_request_250_refusal_caps_without_winner_and_terminal_at_250_completes(self):
