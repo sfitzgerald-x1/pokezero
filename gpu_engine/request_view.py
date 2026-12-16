@@ -19,6 +19,22 @@ if TYPE_CHECKING:
 EXECUTION = 'execution'
 REQUEST = 'request'
 SWITCH_LEGALITY_VALUES = (EXECUTION, REQUEST)
+_MISSING = object()
+
+
+def instance_switch_legality(obj: object, *, default: object = _MISSING) -> object:
+    """Read ``switch_legality`` strictly from ``obj``'s instance state without falling back to a
+    class default (e.g. a dataclass default ``switch_legality = 'execution'`` after
+    ``object.__delattr__``)."""
+    if obj is None:
+        return default
+    try:
+        inst_dict = object.__getattribute__(obj, '__dict__')
+    except AttributeError:
+        inst_dict = None
+    if isinstance(inst_dict, dict):
+        return inst_dict['switch_legality'] if 'switch_legality' in inst_dict else default
+    return getattr(obj, 'switch_legality', default)
 
 
 def check_switch_legality(value: object, *, context: str = 'request_view') -> str:
@@ -31,9 +47,9 @@ def check_switch_legality(value: object, *, context: str = 'request_view') -> st
 
 
 def switch_legality_of(observation_tables: object, *, context: str = 'request_view') -> str:
-    """Read and validate ``observation_tables.features.switch_legality``."""
+    """Read and validate ``observation_tables.features.switch_legality`` from the instance."""
     features = getattr(observation_tables, 'features', None)
-    value = getattr(features, 'switch_legality', None) if features is not None else None
+    value = instance_switch_legality(features, default=None)
     return check_switch_legality(value, context=context)
 
 
@@ -77,7 +93,7 @@ def require_execution_view(observation_tables: object, *, context: str = 'reques
     from .mechanics_guard import EngineMechanicsMismatch
 
     features = getattr(observation_tables, 'features', None)
-    value = getattr(features, 'switch_legality', None) if features is not None else None
+    value = instance_switch_legality(features, default=None)
     if type(value) is not str or value not in SWITCH_LEGALITY_VALUES:
         raise EngineMechanicsMismatch(
             f"{context}: observation_tables.features.switch_legality must be exact 'execution' or "

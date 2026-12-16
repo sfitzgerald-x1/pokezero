@@ -75,18 +75,35 @@ _TABLES_CHILDREN = (
     'stats_enabled',
 )
 
+def _tables_instance_switch_legality(tables: Tables) -> str:
+    from .request_view import check_switch_legality, instance_switch_legality
+    return check_switch_legality(
+        instance_switch_legality(tables, default=None),
+        context='engine_device_features.Tables',
+    )
+
+
 jax.tree_util.register_pytree_with_keys(
     Tables,
-    lambda t: (tuple((jax.tree_util.GetAttrKey(k), getattr(t, k)) for k in _TABLES_CHILDREN), t.switch_legality),
+    lambda t: (
+        tuple((jax.tree_util.GetAttrKey(k), getattr(t, k)) for k in _TABLES_CHILDREN),
+        _tables_instance_switch_legality(t),
+    ),
     lambda aux, children: Tables(*children, switch_legality=aux),
-    lambda t: (tuple(getattr(t, k) for k in _TABLES_CHILDREN), t.switch_legality),
+    lambda t: (tuple(getattr(t, k) for k in _TABLES_CHILDREN), _tables_instance_switch_legality(t)),
 )
 
 
 def compile_tables(metadata, catalog):
-    from .request_view import check_switch_legality
+    from .request_view import check_switch_legality, instance_switch_legality
+    masks = catalog.masks
+    dc_fields = getattr(type(masks), '__dataclass_fields__', None)
+    if isinstance(dc_fields, dict) and 'switch_legality' in dc_fields:
+        raw_sl = instance_switch_legality(masks, default=None)
+    else:
+        raw_sl = instance_switch_legality(masks, default='execution')
     switch_legality = check_switch_legality(
-        getattr(catalog.masks, 'switch_legality', 'execution'),
+        raw_sl,
         context='engine_device_features.compile_tables',
     )
     category = lambda text: _static_category(catalog.vocabulary, text) if text else 0
