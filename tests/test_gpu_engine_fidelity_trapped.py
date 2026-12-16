@@ -474,8 +474,12 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
                 with self.assertRaises(LocalShowdownError) as cm:
                     env._submit_step_choices(choices=choices, payload=payload)
                 err_text = str(cm.exception).lower()
-                self.assertIn('unavailable choice', err_text)
-                self.assertIn('trapped', err_text)
+                self.assertIn("can't switch: the active pok", err_text)
+                self.assertIn('is trapped', err_text)
+                self.assertTrue(
+                    '[unavailable choice]' in err_text or '[invalid choice]' in err_text,
+                    err_text,
+                )
         finally:
             env.close()
             temp_ctx.__exit__(None, None, None)
