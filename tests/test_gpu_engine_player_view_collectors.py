@@ -243,6 +243,32 @@ class PlayerViewCollectorsTests(unittest.TestCase):
                          {'stream_id': 102, 'learner_side': 0, 'opponent': {'archive_sha256': '2' * 64}}),
         )
         roster = v2.roster_from_blocks([(carry, bank, 7)])
+        # After-construction substitution negatives on RefillCollector._tick:
+        # (1) before the first kernel / start is built, and (2) before a subsequently built layout (level 1).
+        tick_exec_pat = r"v2_collector\.RefillCollector\._tick.*observation_tables\.features.*switch_legality='execution'.*December"
+        s_two, p_two, t_two = _make_state(4, abilities=((0, 2), (0, 0), (0, 0), (0, 0)), turn_limit=2)
+        c_two = d.initialize((s_two, p_two), np.asarray([111, 112, 113, 114], np.int32), truth=t_two)
+        b_two = d.actor_bank_from_assignments(
+            bindings, ('2' * 64,), current_archive='2' * 64,
+            assignments=tuple({'stream_id': 111 + i, 'learner_side': 0, 'opponent': {'archive_sha256': '2' * 64}} for i in range(4)),
+        )
+        roster_two = v2.roster_from_blocks([(c_two, b_two, 11)])
+        refill_before_first = v2.RefillCollector(
+            eng_dec, obs_dec, config, labels, roster_two, lanes=4, min_lanes=2, shrink_factor=2, chunk_steps=2, max_requests=4,
+        )
+        self.assertGreater(len(refill_before_first.levels), 1)
+        refill_before_first.observation_tables = swapped_exec
+        with self.assertRaisesRegex(mechanics_guard.EngineMechanicsMismatch, tick_exec_pat):
+            refill_before_first.start()
+        with self.assertRaisesRegex(mechanics_guard.EngineMechanicsMismatch, tick_exec_pat):
+            refill_before_first.kernel(0)
+        refill_before_next = v2.RefillCollector(
+            eng_dec, obs_dec, config, labels, roster_two, lanes=4, min_lanes=2, shrink_factor=2, chunk_steps=2, max_requests=4,
+        )
+        self.assertIsNotNone(refill_before_next.kernel(0))
+        refill_before_next.observation_tables = swapped_exec
+        with self.assertRaisesRegex(mechanics_guard.EngineMechanicsMismatch, tick_exec_pat):
+            refill_before_next.kernel(1)
         with patch.object(e, 'encode', _encode), patch.object(v5_model, 'forward', fwd), \
                 patch.object(transition, 'action_mask', _exec_mask_from_abilities), \
                 patch.object(transition, 'step_with_public', _step_mutating_public):

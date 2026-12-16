@@ -789,7 +789,7 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
             switch_rejected=j.where(retired, False, carry.switch_rejected),
             held_valid=j.where(retired, False, carry.held_valid),
             held_engine_action=j.where(retired, -1, carry.held_engine_action))
-        loops = None if lanes.loops is None else LoopLanes(*(j.where(fill[:, None], j.zeros_like(x), x) for x in lanes.loops))
+        loops = None if lanes.loops is None else LoopLanes(*(j.where((fill | (game < 0))[:, None], j.zeros_like(x), x) for x in lanes.loops))
         lanes = Lanes(carry, game, j.where(fill, roster.seeds[index], lanes.seed),
             j.where(fill[:, None], roster.learner[index], lanes.learner),
             j.where(fill[:, None], 0, lanes.position), j.where(fill[:, None], False, lanes.bad), loops)
@@ -900,6 +900,8 @@ class RefillCollector:
                   else True if len(self.levels[level].forward) == 1 else None)   # one actor: trivially its own features
         if shared is None:
             raise ValueError('a level with several actors: bind_calc(params) before building its kernel (Codex finding #5)')
+        from .mechanics_guard import require_admitted_tables
+        require_admitted_tables(self.engine_tables, self.observation_tables, context='v2_collector.RefillCollector._tick')
         return _make_tick(self.engine_tables, self.observation_tables, self.model_config, self.labels, self.roster.bindings,
             self.levels[level], max_requests=self.max_requests, emit_frames=self.emit_frames,
             telemetry=self.telemetry, calc_gate=self.calc_gate, calc_shared=shared,
