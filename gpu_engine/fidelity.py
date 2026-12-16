@@ -324,24 +324,49 @@ def _validated_trapped(mon,player):
     raise ValueError(f'{player}: invalid simulator trapped state: {raw!r}')
 
 
+def _optional_request_bool(active_req,key,player):
+    """Validate an optional player-facing request boolean flag strictly (rejecting non-bools such as 0 or 1)."""
+    if key not in active_req:
+        return False
+    value=active_req[key]
+    if type(value) is not bool:
+        raise ValueError(f'{player}: invalid request {key} flag: {value!r}')
+    return value
+
+
 def _simulator_truth_mask(env,player,request,active_mon):
     """Return the simulator's executable legal mask and any newly-legal voluntary switches.
 
-    Privileged active_mon['trapped'] governs only the trap component of an ordinary
-    voluntary move request. Forced replacements, waiting, suspended, unrequested,
-    and terminal boundaries preserve the request mask unchanged.
+    Called only for requested seats (player in env.requested_players()). Refuses by name
+    when the snapshot request for that requested seat is missing, malformed, waiting, or
+    inconsistent with an actionable ordinary or forced-replacement request.
     """
     env_mask=tuple(bool(x) for x in env.legal_actions(player))
-    is_wait=not isinstance(request,Mapping) or bool(request.get('wait'))
-    force_switch=request.get('forceSwitch') if isinstance(request,Mapping) else None
-    is_force_switch=isinstance(force_switch,list) and any(bool(slot) for slot in force_switch)
-    active_rows=request.get('active') if isinstance(request,Mapping) else None
-    active_req=active_rows[0] if isinstance(active_rows,list) and active_rows and isinstance(active_rows[0],Mapping) else None
-    if is_wait or is_force_switch or active_req is None:
+    if not isinstance(request,Mapping):
+        raise ValueError(f'{player}: missing or malformed snapshot request')
+    if 'wait' in request:
+        wait_val=request['wait']
+        if type(wait_val) is not bool:
+            raise ValueError(f'{player}: invalid request wait flag: {wait_val!r}')
+        if wait_val is True:
+            raise ValueError(f'{player}: requested seat has waiting snapshot request')
+    is_force_switch=False
+    if 'forceSwitch' in request:
+        force_switch=request['forceSwitch']
+        if not (isinstance(force_switch,list) and force_switch and all(type(slot) is bool for slot in force_switch)):
+            raise ValueError(f'{player}: malformed forceSwitch in snapshot request: {force_switch!r}')
+        is_force_switch=any(force_switch)
+    if is_force_switch:
+        if 'active' in request:
+            raise ValueError(f'{player}: contradictory snapshot request has both forceSwitch and active')
         return env_mask,frozenset()
+    active_rows=request.get('active')
+    if not (isinstance(active_rows,list) and active_rows and isinstance(active_rows[0],Mapping)):
+        raise ValueError(f'{player}: requested seat missing actionable active[0] in snapshot request')
+    active_req=active_rows[0]
+    req_trapped=_optional_request_bool(active_req,'trapped',player)
+    req_maybe=_optional_request_bool(active_req,'maybeTrapped',player)
     raw=_validated_trapped(active_mon,player)
-    req_trapped=active_req.get('trapped') is True
-    req_maybe=active_req.get('maybeTrapped') is True
     hp=active_mon.get('hp') if isinstance(active_mon,Mapping) else None
     active_fainted=bool(active_mon.get('fainted')) or (
         isinstance(hp,(int,float)) and not isinstance(hp,bool) and hp<=0)
@@ -387,7 +412,7 @@ def _step_reference(env,native,snapshot,original,vocab):
     if env._battle_token is None:
         raise LocalShowdownError('Cannot step without an active battle token.')
     _,parties,active=native_view(snapshot,original,vocab)
-    requests=snapshot.bridge_snapshot['boundaryRequests']
+    requests=snapshot.bridge_snapshot.get('boundaryRequests')
     choices={}
     for player in requested:
         side=0 if player=='p1' else 1
@@ -402,7 +427,8 @@ def _step_reference(env,native,snapshot,original,vocab):
             except ValueError as exc:
                 raise ValueError(f'{player}: {exc}') from exc
             continue
-        sim_mask,exceptional=_simulator_truth_mask(env,player,requests[player],parties[side][active[side]])
+        req=requests.get(player) if isinstance(requests,Mapping) else None
+        sim_mask,exceptional=_simulator_truth_mask(env,player,req,parties[side][active[side]])
         if action not in exceptional:
             raise ValueError(f'{player}: action_index {action} is not an eligible exceptional voluntary switch.')
         try:
@@ -423,11 +449,12 @@ def reference_actions(env,state,snapshot,original,vocab,rng,*,choose=True):
     expected_requested={p for s,p in enumerate(('p1','p2')) if requested[s]}
     if native_requested!=expected_requested:
         differences.append(dict(field='requested_players',showdown=sorted(native_requested),gpu=sorted(expected_requested)))
+    requests=snapshot.bridge_snapshot.get('boundaryRequests')
     for side,player in enumerate(('p1','p2')):
         mapping={}
-        if player in env.requested_players():
+        if player in native_requested:
             local=env._state_for_player(player)
-            request=snapshot.bridge_snapshot['boundaryRequests'][player]
+            request=requests.get(player) if isinstance(requests,Mapping) else None
             sim_mask,_=_simulator_truth_mask(env,player,request,parties[side][active[side]])
             local_mask=tuple(bool(x) for x in local.legal_action_mask)
             local_for_choice=local if sim_mask==local_mask else dataclasses.replace(local,legal_action_mask=sim_mask)

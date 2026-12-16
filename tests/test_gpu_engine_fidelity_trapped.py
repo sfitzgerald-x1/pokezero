@@ -235,12 +235,36 @@ class TrappedMaskUnitTests(unittest.TestCase):
             self.assertTrue(sim_mask[4])
             self.assertEqual(exc, frozenset())
 
-        # Wait request returns empty mask without requiring trapped.
-        w_req = self._dummy_request(wait=True)
-        w_env = SimpleNamespace(legal_actions=lambda p: _legal_action_mask(w_req))
-        sim_mask, exc = _simulator_truth_mask(w_env, 'p1', w_req, {})
-        self.assertFalse(any(sim_mask))
-        self.assertEqual(exc, frozenset())
+        # Wait, missing, malformed, or inconsistent snapshot requests on a requested seat refuse by name.
+        dummy_env = SimpleNamespace(legal_actions=lambda p: (False,) * 9)
+        for bad_req, pattern in (
+            (None, r'p1: missing or malformed snapshot request'),
+            ('not-a-dict', r'p1: missing or malformed snapshot request'),
+            ([], r'p1: missing or malformed snapshot request'),
+            (self._dummy_request(wait=True), r'p1: requested seat has waiting snapshot request'),
+            ({'wait': 1}, r'p1: invalid request wait flag'),
+            ({'wait': 'true'}, r'p1: invalid request wait flag'),
+            ({}, r'p1: requested seat missing actionable active\[0\]'),
+            ({'active': []}, r'p1: requested seat missing actionable active\[0\]'),
+            ({'active': ['not-a-dict']}, r'p1: requested seat missing actionable active\[0\]'),
+            ({'forceSwitch': [False]}, r'p1: requested seat missing actionable active\[0\]'),
+            ({'forceSwitch': True}, r'p1: malformed forceSwitch'),
+            ({'forceSwitch': []}, r'p1: malformed forceSwitch'),
+            ({'forceSwitch': [1]}, r'p1: malformed forceSwitch'),
+            ({'forceSwitch': [True], 'active': [{'moves': [{'id': 'tackle'}]}]}, r'p1: contradictory snapshot request'),
+        ):
+            with self.subTest(bad_req=bad_req):
+                with self.assertRaisesRegex(ValueError, pattern):
+                    _simulator_truth_mask(dummy_env, 'p1', bad_req, {'trapped': False, 'fainted': False, 'hp': 100})
+
+        # Present trapped / maybeTrapped flags must be actual bools (integer 1/0 must not evade validation).
+        for key in ('trapped', 'maybeTrapped'):
+            for bad_flag in (1, 0, None, 'true', 'false', 'hidden', [], {}):
+                bad_flag_req = self._dummy_request()
+                bad_flag_req['active'][0][key] = bad_flag
+                with self.subTest(flag=key, bad_flag=bad_flag):
+                    with self.assertRaisesRegex(ValueError, rf'p1: invalid request {key} flag'):
+                        _simulator_truth_mask(dummy_env, 'p1', bad_flag_req, {'trapped': False, 'fainted': False, 'hp': 100})
 
         # Fainted active on a purported ordinary move request never unlocks voluntary switches.
         m_req = self._dummy_request(maybe_trapped=True)
@@ -439,8 +463,11 @@ class SimulatorTrappedOracleTests(unittest.TestCase):
             if expect_accepted:
                 env._submit_step_choices(choices=choices, payload=payload)
             else:
-                with self.assertRaises(LocalShowdownError):
+                with self.assertRaises(LocalShowdownError) as cm:
                     env._submit_step_choices(choices=choices, payload=payload)
+                err_text = str(cm.exception).lower()
+                self.assertIn('unavailable choice', err_text)
+                self.assertIn('trapped', err_text)
         finally:
             env.close()
             temp_ctx.__exit__(None, None, None)
