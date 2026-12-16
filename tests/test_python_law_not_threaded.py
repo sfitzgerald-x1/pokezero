@@ -365,20 +365,51 @@ class LegacyLoaderTests(unittest.TestCase):
 class AprilAgainstMainTests(unittest.TestCase):
     """Law-off (April) Python observations from this tree are byte-identical to main's, for the same fixture state.
     Runs where a main checkout is given (POKEZERO_COMPARISON_MAIN_TREE: a tree with src/ and tests/)."""
-    def test_law_off_encode_matches_main_byte_for_byte(self):
+    _APRIL_PIN = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
+    _DECEMBER_PIN = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
+
+    def _run_digest(self, tree, mode):
         import os, subprocess, sys
+        script = ROOT / 'tests' / '_april_encode_digest.py'
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(Path(tree) / 'src'), str(Path(tree) / 'tests')]))
+        return subprocess.run([sys.executable, str(script), str(tree), mode], env=env, capture_output=True, text=True)
+
+    def _assert_origins_under(self, stderr, tree):
+        expected = Path(tree).resolve()
+        origins = {}
+        for line in stderr.splitlines():
+            for prefix in ('# pokezero from ', '# fixture from '):
+                if line.startswith(prefix):
+                    origins[prefix] = Path(line[len(prefix):].strip()).resolve()
+        self.assertEqual(set(origins), {'# pokezero from ', '# fixture from '}, f'missing origin markers in stderr: {stderr!r}')
+        for prefix, origin in origins.items():
+            self.assertTrue(origin.is_relative_to(expected), f'{prefix}{origin} is not under {expected}')
+
+    def test_law_off_encode_matches_main_byte_for_byte(self):
+        import os
         main = os.environ.get('POKEZERO_COMPARISON_MAIN_TREE')
         if not main:
             self.skipTest('no main tree given (POKEZERO_COMPARISON_MAIN_TREE)')
-        script = ROOT / 'tests' / '_april_encode_digest.py'
-        def run(tree):
-            env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(Path(tree) / 'src'), str(Path(tree) / 'tests')]))
-            done = subprocess.run([sys.executable, str(script), str(tree)], env=env, capture_output=True, text=True)
-            self.assertEqual(done.returncode, 0, f'{tree}: {done.stderr[-3000:]}')
-            return done.stdout.strip().splitlines()[-1]
-        here, there = run(ROOT), run(main)
-        self.assertRegex(here, '^[0-9a-f]{64} ')
-        self.assertEqual(here, there)
+        here_done = self._run_digest(ROOT, 'current')
+        self.assertEqual(here_done.returncode, 0, f'{ROOT}: {here_done.stderr[-3000:]}')
+        self._assert_origins_under(here_done.stderr, ROOT)
+        there_done = self._run_digest(main, 'legacy')
+        self.assertEqual(there_done.returncode, 0, f'{main}: {there_done.stderr[-3000:]}')
+        self._assert_origins_under(there_done.stderr, main)
+
+        here = here_done.stdout.strip().splitlines()[-1]
+        there = there_done.stdout.strip().splitlines()[-1]
+        self.assertRegex(here, rf'^[0-9a-f]{{64}} set_posterior_law=None provenance=april:{self._APRIL_PIN}$')
+        self.assertRegex(there, rf'^[0-9a-f]{{64}} set_posterior_law=None provenance=legacy:{self._APRIL_PIN}$')
+        self.assertEqual(here.split()[0], there.split()[0])
+
+    def test_april_encode_digest_refuses_december_root_before_producing_digest(self):
+        bad = self._run_digest(ROOT, 'wrong-revision')
+        self.assertNotEqual(bad.returncode, 0, 'December root must be refused on April encode digest')
+        self.assertEqual(bad.stdout.strip(), '', f'refusal must occur before emitting any digest: {bad.stdout!r}')
+        self.assertIn('SimulatorRevisionError', bad.stderr)
+        self.assertIn(self._APRIL_PIN, bad.stderr)
+        self.assertIn(self._DECEMBER_PIN, bad.stderr)
 
 
 # Each named test must fail when the guard it targets is disabled (a mutant per test): proof that it reaches the
