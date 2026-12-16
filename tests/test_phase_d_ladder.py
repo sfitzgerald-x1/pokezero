@@ -21,6 +21,7 @@ from pokezero.policy import PolicyDecision
 from pokezero.live_protocol_actor import ActorContract,JaxBackend,OwnedProvider,RawPolicy
 from pokezero.live_protocol_bridge import OwningActorFactory
 from pokezero.phase_d_ladder_transport import Client
+from pokezero.randbat import Gen3RandbatSource,RandbatSourceMetadata
 import test_phase_d_ladder_panel as raw_fixture
 import test_phase_d_prerequisites as actor_fixture
 from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
@@ -84,7 +85,7 @@ class ProtocolRoute(unittest.TestCase):
 
     def root(self):
         address=DecisionAddress(1,0,0);lines=('|start','|turn|1');digest=hashlib.sha256(''.join(x+'\n'for x in lines).encode()).hexdigest()
-        source=NS(metadata=NS(source_hash='bound'))
+        source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'bound'),{})
         context=NS(battle_id='same-live-cell',public_materialization_state=NS(belief_engine=NS(set_source=source,simulator_revision=ENGINE_MECHANICS_REVISION),self_request={}))
         payload=dict(selfActiveRequestState={'trapped':True},sides={},pendingBatonPassSides=[])
         root=PublicRoot(address,digest,context,payload,())
