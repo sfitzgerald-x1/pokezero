@@ -26,10 +26,16 @@ from typing import NamedTuple
 
 class _InertEng(NamedTuple):
  tag:int
+ combat:object=None
+
+
+class _InertFeatures(NamedTuple):
+ switch_legality:str='request'
 
 
 class _InertObs(NamedTuple):
  belief:object
+ features:object=_InertFeatures()
 
 
 def _december_meta(**extra):
@@ -44,7 +50,7 @@ def _admitted_prepared(*,source,metadata,pool_sha256,category_sha256='1'*64,cate
  if compiled_source is None:
   from test_engine_mechanics_guard import _real_december_sources
   _,compiled_source=_real_december_sources()
- catalog=NS(source=compiled_source,vocabulary=NS(size=category_size),masks=NS(self_moves=self_moves))
+ catalog=NS(source=compiled_source,vocabulary=NS(size=category_size),masks=NS(self_moves=self_moves,switch_legality='request'))
  pool=NS(metadata=lambda:dict(metadata))
  with (patch.object(b.source_provenance,'_pool',return_value={'pool_sha256':pool_sha256}),
        patch.object(b.transition,'tables_from_metadata',return_value=_InertEng(tag)),

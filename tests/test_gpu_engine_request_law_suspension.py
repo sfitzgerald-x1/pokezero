@@ -181,11 +181,31 @@ def run_rollout(case, s, forced, suspended, *, steps=1):
     def step_with_public(state, actions, table, trackers, *, belief_tables=None, chance_inputs=None):
         return h.PublicStepResult(transition.step(state, actions, table), trackers)
 
+    from typing import NamedTuple
+    from gpu_engine import mechanics_guard
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    from pokezero import mechanics_revision, set_source
+    from tests.test_engine_mechanics_guard import _real_december_sources
+    class _SuspFeatures(NamedTuple):
+        switch_legality: str = 'request'
+    class _SuspObs(NamedTuple):
+        belief: object = None
+        features: object = _SuspFeatures()
+    _, compiled_src = _real_december_sources()
+    dec_meta = {'source_commit_label': ENGINE_MECHANICS_REVISION, 'mechanics_revision': ENGINE_MECHANICS_REVISION}
+    set_source.write_declaration(dec_meta, 'sets-24c80eef')
+    mechanics_revision.write_declaration(dec_meta, ENGINE_MECHANICS_REVISION)
+    dec_cat = NS(source=compiled_src, masks=NS(switch_legality='request'))
+    with patch.object(transition, 'tables_from_metadata', return_value=case.table), \
+            patch.object(e, 'compile_tables', return_value=_SuspObs()):
+        eng_tbl, obs_tbl = mechanics_guard.compile_admitted_tables(
+            dec_meta, dec_cat, declared=ENGINE_MECHANICS_REVISION, context='test_request_law_suspension',
+        )
     with ExitStack() as stack:
         for target, name, value in ((e, 'encode', encode), (v5_model, 'forward', forward),
                                     (transition, 'step_with_public', step_with_public)):
             stack.enter_context(patch.object(target, name, value))
-        collect = d.make_collector(case.table, NS(belief=None), config, labels, bindings, sampling_seed=7,
+        collect = d.make_collector(eng_tbl, obs_tbl, config, labels, bindings, sampling_seed=7,
                                    chunk_steps=steps, max_requests=8)
         out = d.boundary(collect(carry, ({'seat': j.array(0)}, {'seat': j.array(1)})))
     return out.frames if steps == 1 else out, forced, suspended

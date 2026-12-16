@@ -296,6 +296,8 @@ class PlayerViewCollectorsTests(unittest.TestCase):
         with patch.object(e, 'encode', _encode), patch.object(v5_model, 'forward', fwd), \
                 patch.object(transition, 'action_mask', _exec_mask_from_abilities), \
                 patch.object(transition, 'step_with_public', _step_mutating_public):
+            c5_one = d.make_collector(eng_dec, obs_dec, config, labels, bindings, sampling_seed=13, chunk_steps=1, max_requests=6, actor_bank=bank)
+            out5_one = d.boundary(c5_one(carry, ({'actor': j.array(0)},)))
             c5 = d.make_collector(eng_dec, obs_dec, config, labels, bindings, sampling_seed=13, chunk_steps=4, max_requests=6, actor_bank=bank)
             out5 = d.boundary(c5(carry, ({'actor': j.array(0)},)))
             refill = v2.RefillCollector(eng_dec, obs_dec, config, labels, roster, lanes=2, min_lanes=2, chunk_steps=4, max_requests=6, emit_frames=True)
@@ -329,8 +331,10 @@ class PlayerViewCollectorsTests(unittest.TestCase):
             self.assertEqual(f.turns[2].tolist(), [1, 1])
             self.assertEqual(f.advanced[2].tolist(), [True, True])
 
-        # Public tracker restoration verified: error incremented only on executed steps (2 turns, NOT refusal tick 0)!
-        self.assertEqual(np.asarray(out5.carry.public.error).tolist(), [2, 2])
+        # Public tracker restoration verified: right after refusal tick 0, error is still [0, 0] (restored!),
+        # and across all 4 scan ticks error incremented 3 times (ticks 1, 2, 3), NOT on refusal tick 0!
+        self.assertEqual(np.asarray(out5_one.carry.public.error).tolist(), [0, 0])
+        self.assertEqual(np.asarray(out5.carry.public.error).tolist(), [3, 3])
         # All 3 carry leaves cleared at completion.
         self.assertFalse(np.asarray(out5.carry.switch_rejected).any())
         self.assertFalse(np.asarray(out5.carry.held_valid).any())
@@ -487,7 +491,7 @@ class PlayerViewCollectorsTests(unittest.TestCase):
                 patch.object(transition, 'step_with_public', _step_mutating_public):
             refill = v2.RefillCollector(
                 eng_dec, obs_dec, config, labels, roster,
-                lanes=4, min_lanes=2, factor=2, chunk_steps=2, max_requests=10,
+                lanes=4, min_lanes=2, shrink_factor=2, chunk_steps=2, max_requests=10,
                 emit_frames=True, telemetry=True,
             )
             self.assertGreater(len(refill.levels), 1)
