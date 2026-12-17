@@ -20,6 +20,13 @@ What is checked:
 
 Simulator: one |-damage| line per hit (sim/battle-actions.ts spreadMoveHit), |-hitcount|TARGET|N after the loop
 (data/mods/gen3/scripts.ts:476); no tracker reads -hitcount (RESULT, public-consequence table).
+
+W05 amendment (input VERDICT-W05): Mental Herb consumption and the relation (MentalHerbPublicTests); F2, Rough Skin's
+attacker HP line reaching the negative-item snapshot through the step (RoughSkinHpLineTests, both observers, a quarter
+crossing, Substitute, Leftovers, the single-hit path, several lines per move, no double damage accounting) and the
+Leftovers rule on the hook fixture (RoughSkinNegativeItemHookTests); public PP under Pressure (PressurePublicTests); the
+public Substitute volatile after a mid-loop break (SubstitutePublicTests); Triple Kick's silent later failure
+(TripleKickNoMissTests); the -1 range sentinel and the strike reducer (SetPosteriorRefusalTests).
 """
 import sys
 import unittest
@@ -35,6 +42,9 @@ import test_gpu_engine_gen3_w05 as w05  # noqa: E402
 from test_gpu_engine_gen3_w05 import (  # noqa: E402
     HAS_JAX, ARMTHRUST, TWINEEDLE, TACKLE, SPLASH, PROTECT, NORMAL, MULTIHIT_BOUNDS, W05_MOVES, merge, multihit_rows,
     sub)
+from test_gpu_engine_gen3_w05 import (  # noqa: E402  (W05 amendment controls)
+    ARM_THRUST, CUTECHARM, LEFTOVERS, MALE_FEMALE, MENTALHERB, PRESSURE, ROUGHSKIN, SLEEPTALK, SUBSTITUTE, TRIPLEKICK,
+    TRIPLE_KICK, ability, foe_moves, hp, item)
 
 TW = w05.TWINEEDLE_HIT
 PROTECTS = {'moves': [((1, 0, 0), PROTECT)]}
@@ -224,6 +234,291 @@ class SetPosteriorRefusalTests(unittest.TestCase):
             with self.subTest(move=name):
                 self.assertTrue(int(bits[w05.MOVES.index(name)]) & bit)
         self.assertFalse(int(bits[TACKLE]) & bit)
+
+    @unittest.skipUnless(HAS_JAX, 'requires JAX')
+    def test_range_sentinel_minus_one_is_not_caught_by_the_count_fallback(self):
+        """Narrowing A negative on the -1 range sentinel: damage_moves.hits is -1 for the twelve [2,5] rows, which is not
+        > 1, so device_set_posterior.assemble's count fallback (:359, :365) does NOT mark them; only the name list does.
+        With MULTI_HIT_MOVES emptied, the [2,5] rows lose the 'multi-hit' bit while the fixed 2 / 3 rows keep it."""
+        from unittest import mock
+        from gpu_engine import damage_moves
+        from gpu_engine import device_set_posterior as dsp
+        hits = np.asarray(damage_moves.from_metadata(w05.transition_metadata()).hits)
+        bit = 1 << dsp.CODE['multi-hit']
+        full = np.asarray(_posterior_tables().move_class)
+        with mock.patch.object(dsp, 'MULTI_HIT_MOVES', frozenset()):
+            bare = np.asarray(_posterior_tables().move_class)
+        for name in w05.RANGE_MOVES:
+            with self.subTest(move=name):
+                self.assertEqual(int(hits[w05.MOVES.index(name)]), -1)
+                self.assertTrue(int(full[w05.MOVES.index(name)]) & bit)
+                self.assertFalse(int(bare[w05.MOVES.index(name)]) & bit)
+        for name in ('twineedle', 'triplekick', 'doublekick', 'bonemerang'):
+            with self.subTest(move=name):
+                self.assertGreater(int(hits[w05.MOVES.index(name)]), 1)
+                self.assertTrue(int(bare[w05.MOVES.index(name)]) & bit)
+
+    @unittest.skipUnless(HAS_JAX, 'requires JAX')
+    def test_d7_d8_reducer_refuses_a_member_strike(self):
+        """D7 / D8 share device_set_posterior.strike + reduce (in_tree, engine_device_law): a real Arm Thrust strike row
+        reduces to the 'multi-hit' refusal with no surviving variant; a Tackle row with the same operands does not."""
+        import jax.numpy as j
+        from gpu_engine import device_set_posterior as dsp
+        tables = _posterior_tables()
+        b = 2
+        z = lambda dtype=j.int32: j.zeros(b, dtype)
+        x = dsp.StrikeInputs(species=j.ones(b, j.int32), move=j.asarray([ARMTHRUST, TACKLE], j.int32), crit=z(bool),
+                             weather=z(), pursuit=z(bool), attacker_status=z(), attacker_boosts=j.zeros((b, 7), j.int32),
+                             attacker_percent=j.full(b, 100, j.int32), attacker_flash_fire=z(bool),
+                             defender_stats=j.asarray([[320, 200, 200, 200, 200, 200]] * b, j.int32),
+                             defender_boosts=j.zeros((b, 7), j.int32), defender_types=j.asarray([[NORMAL, 0]] * b, j.int32),
+                             defender_ability=z(), defender_item=z(), defender_species=j.ones(b, j.int32),
+                             defender_status=z(), hp_before=j.full(b, 320, j.int32),
+                             observed=j.asarray([ARM_THRUST, 46], j.int32), ko=z(bool),
+                             effectiveness=j.asarray([1, 0], j.int32), precondition=z())
+        reduced = dsp.reduce(dsp.strike(tables, x), j.asarray([[1, 0]] * b, j.uint32), x.precondition, guard=True)
+        self.assertEqual(int(reduced.reason[0]), dsp.CODE['multi-hit'])
+        self.assertNotEqual(int(reduced.reason[1]), dsp.CODE['multi-hit'])
+        self.assertFalse(np.asarray(reduced.fit)[0].any())
+
+
+def _posterior_tables():
+    """device_set_posterior.assemble over this batch's metadata (SetPosteriorRefusalTests' construction)."""
+    from types import SimpleNamespace
+    from gpu_engine import device_set_posterior as dsp
+    n = 2
+    arrays = dict(count=np.zeros(n, np.int32), species_types=np.zeros((n, 2), np.int32),
+                  engine_species=np.zeros(n, np.int32), valid=np.zeros((n, 64), bool),
+                  participant=np.zeros((n, 64), bool), level=np.zeros((n, 64), np.int32),
+                  stats=np.zeros((n, 64, 6), np.int32), ability=np.zeros((n, 64), np.int32),
+                  item=np.zeros((n, 64), np.int32), moves=np.full((n, 64, 4), -1, np.int32),
+                  hp_type=np.zeros((n, 64), np.int32), hp_power=np.zeros((n, 64), np.int32))
+    arrays['count'][1] = 1;arrays['species_types'][1] = [NORMAL, 0];arrays['engine_species'][1] = 1
+    arrays['valid'][1, 0] = arrays['participant'][1, 0] = True
+    arrays['level'][1, 0] = 100;arrays['stats'][1, 0] = [320, 200, 200, 200, 200, 200]
+    arrays['moves'][1, 0] = [ARMTHRUST, TACKLE, TWINEEDLE, SPLASH]
+    return dsp.assemble(arrays, w05.transition_metadata(), flail=SimpleNamespace(id='flail', base_power=0),
+                        source_hash='authored')
+
+
+# ============================================================================ W05 amendment (VERDICT-W05 F1, F2, controls)
+class _HookProxy:
+    """Stands in for engine_device_public_hooks inside gpu_engine.secondary only: records each hp_line call's (side, use)
+    and, with drop=True, skips it (the pre-amendment Rough Skin path, for the no-double-accounting comparison)."""
+    def __init__(self, real, record, drop=False):
+        self._real, self._record, self._drop = real, record, drop
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+    def hp_line(self, c, state, side, use, *, source_class, **kw):
+        self._record.append((np.asarray(side).copy(), np.asarray(use).copy(), source_class))
+        if self._drop:
+            return c
+        return self._real.hp_line(c, state, side, use, source_class=source_class, **kw)
+
+
+def line_counts(record, n):
+    """[n,2] Rough Skin HP lines per lane and attacker seat."""
+    counts = np.zeros((n, 2), int)
+    for side, use, _ in record:
+        side, use = np.broadcast_to(side, (n,)), np.broadcast_to(use, (n,))
+        for lane in range(n):
+            counts[lane, int(side[lane])] += int(use[lane])
+    return counts
+
+
+class MentalHerbPublicTests(W05Device, unittest.TestCase):
+    def test_herb_consumption_and_relation_are_published(self):
+        """F1, public leg: 0 both contact rolls succeed (the herb is consumed at hit 1's Update, hit 2 infatuates again);
+        1 first only; 2 neither; 3 same gender. Published: Cute Charm revealed where it activated (secondary.apply_contact
+        reveal_ability), the herb revealed and removed (infatuation.update -> item_changes) for both observers' views,
+        and the public attract bag (derived_volatiles) only where the relation remains at the step's end."""
+        from gpu_engine.engine_device_public_hooks import VOLATILE_NAMES
+        herb, charm = item(0, MENTALHERB), ability(1, CUTECHARM)
+        base = merge(MALE_FEMALE, herb, charm)
+        same = merge({'gender': [((0, 0), 1), ((1, 0), 1)]}, herb, charm)
+        lanes = [(ARMTHRUST, base)] * 3 + [(ARMTHRUST, same)]
+        mh = multihit_rows(4, {0: 0, 12: [0, 59, 59, 0]})
+        init, out, views = self.device(lanes, self.chance(4, mh=mh, phazing=[0, 0, 59, 0]))
+        t = out.trackers
+        self.assertEqual(self.a(out.step.state.item)[:, 0, 0].tolist(), [0, 0, MENTALHERB, MENTALHERB])
+        self.assertEqual(self.a(t.shown_item)[:, 0, 0].tolist(), [MENTALHERB, MENTALHERB, 0, 0])
+        self.assertEqual(self.a(t.item_removed)[:, 0, 0].tolist(), [True, True, False, False])
+        self.assertEqual(self.a(views[1].item)[:, 0].tolist(), [MENTALHERB, MENTALHERB, 0, 0])
+        self.assertEqual(self.a(t.shown_ability)[:, 1, 0].tolist(), [CUTECHARM, CUTECHARM, 0, 0])
+        self.assertEqual(self.a(views[0].ability)[:, 0].tolist(), [CUTECHARM, CUTECHARM, 0, 0])
+        bag = self.a(t.public_volatiles)[:, 0, 0, VOLATILE_NAMES.index('attract')]
+        self.assertEqual(bag.tolist(), [True, False, False, False])
+
+
+class RoughSkinHpLineTests(W05Device, unittest.TestCase):
+    """F2: Rough Skin's attacker HP line notifies the negative-item updater (engine_device_negative_items.hp_line) at
+    each actual line, through the one secondary.apply_contact used by the single-hit path AND each W05 hit."""
+    LANES = [(ARMTHRUST, ability(1, ROUGHSKIN)),                                  # 0 five hits: 220 (69%)
+             (ARMTHRUST, merge(ability(1, ROUGHSKIN), hp(user=100))),            # 1 two hits from 100: 80 (25%), 60 (19%)
+             (ARMTHRUST, merge(ability(1, ROUGHSKIN), sub(200))),                # 2 contact on a Substitute: no line
+             (TACKLE, ability(1, ROUGHSKIN)),                                    # 3 the single-hit path: 300 (94%)
+             (ARMTHRUST, {}),                                                    # 4 no Rough Skin
+             (ARMTHRUST, merge(ability(1, ROUGHSKIN), item(0, LEFTOVERS))),      # 5 a Leftovers holder: 220, then 240
+             (SPLASH, merge(foe_moves(ARMTHRUST), ability(0, ROUGHSKIN))),       # 6 side 1 attacks side 0's Rough Skin
+             (SPLASH, {})]                                                       # 7 nothing
+
+    def run_lanes(self, drop=False):
+        from unittest import mock
+        from gpu_engine import engine_device_public_hooks as hooks, secondary
+        record = []
+        mh = multihit_rows(8, {0: [7, 0, 7, 7, 7, 7, 7, 7]})
+        with mock.patch.object(secondary, 'device_public', _HookProxy(hooks, record, drop=drop)):
+            init, out, views = self.device(self.LANES, self.chance(8, mh=mh))
+        return out, views, record
+
+    def test_each_rough_skin_line_reaches_the_negative_item_snapshot(self):
+        out, views, record = self.run_lanes()
+        counts = line_counts(record, 8)
+        self.assertEqual(counts[:, 0].tolist(), [5, 2, 0, 1, 0, 5, 0, 0])
+        self.assertEqual(counts[:, 1].tolist(), [0, 0, 0, 0, 0, 0, 5, 0])
+        self.assertTrue(all(source == 0 for _, _, source in record))      # HP_ACTION
+        self.assertEqual(self.a(out.step.state.hp)[:, 0, 0].tolist(), [220, 60, 320, 300, 320, 240, 180, 320])
+        self.assertEqual(int(self.a(out.step.state.hp)[6, 1, 0]), 220)
+        t = out.trackers
+        neg = self.a(t.negative_items.percent)
+        # The pre-item snapshot is the attacker's HP after its last Rough Skin line: 69, a crossing of a quarter (19 from
+        # 32), unchanged behind a Substitute (100), the single-hit path (94), and the Leftovers holder's pre-heal 69.
+        self.assertEqual(neg[:, 0, 0].tolist()[:6] + [neg[7, 0, 0]], [69, 19, 100, 94, 100, 69, 100])
+        self.assertEqual(int(neg[6, 1, 0]), 69)
+        self.assertEqual(self.a(t.hp_percent)[:, 0, 0].tolist(), [69, 19, 100, 94, 100, 75, 57, 100])
+        # The Leftovers heal reveals the item (its holder is never a Leftovers-absence candidate: upkeep needs
+        # shown_item == 0, engine_device_negative_items.upkeep).
+        self.assertEqual(int(self.a(t.shown_item)[5, 0, 0]), LEFTOVERS)
+        self.assertEqual(int(self.a(t.shown_item)[0, 0, 0]), 0)
+        # Both observers: the owner reads its exact loss, the opponent the shown-percent points (settled at TURN).
+        np.testing.assert_allclose(self.a(views[0].own_mon_features['last_damage_taken'])[[0, 1, 3], 0],
+                                   [100 / 320, 40 / 320, 20 / 320], atol=1e-6)
+        np.testing.assert_allclose(self.a(views[1].mon_features['last_damage_taken'])[[0, 1, 3], 0],
+                                   [.31, .13, .06], atol=1e-6)
+
+    def test_no_double_damage_accounting(self):
+        """The same lanes with the new hp_line skipped (the pre-amendment path): the damage history, shown HP and both
+        observers' damage columns are identical (the later observe used to settle the same loss once); only the
+        negative-item snapshot differs."""
+        import jax
+        new, new_views, _ = self.run_lanes()
+        old, old_views, _ = self.run_lanes(drop=True)
+        for x, y in zip(jax.tree_util.tree_leaves(new.trackers.damage_history),
+                        jax.tree_util.tree_leaves(old.trackers.damage_history)):
+            np.testing.assert_allclose(np.asarray(x, np.float64), np.asarray(y, np.float64), atol=1e-6)
+        np.testing.assert_array_equal(self.a(new.trackers.hp_percent), self.a(old.trackers.hp_percent))
+        for o in range(2):
+            for group in ('mon_features', 'own_mon_features'):
+                for key in ('last_damage_taken', 'last_damage_dealt'):
+                    with self.subTest(observer=o, group=group, key=key):
+                        np.testing.assert_allclose(self.a(getattr(new_views[o], group)[key]),
+                                                   self.a(getattr(old_views[o], group)[key]), atol=1e-6)
+        old_neg = self.a(old.trackers.negative_items.percent)
+        self.assertEqual(old_neg[:, 0, 0].tolist()[:6], [100, 32, 100, 100, 100, 100])
+        self.assertEqual(int(old_neg[6, 1, 0]), 100)
+
+
+class RoughSkinNegativeItemHookTests(W05Device, unittest.TestCase):
+    def test_the_leftovers_rule_excludes_a_non_holder_and_keeps_a_restored_holder(self):
+        """The real secondary.apply_contact on tests/test_gpu_engine_device_negative_items.py's fixture (200-HP actives,
+        variants 0-1 Choice Band, 2-7 Leftovers; side 1 is the attacker, side 0 the holder): 0 one Rough Skin line (188,
+        94%): Leftovers excluded at the upkeep (mask 3); 1 the same line, then an actual Leftovers restore (reveal + post-
+        item HP line back to 200): not excluded (the reveal narrows TO the Leftovers variants, 252); 2 contact blocked by
+        a Substitute (eligible False: no line, no exclusion); 3 no Rough Skin."""
+        import jax.numpy as j
+        from gpu_engine import engine_device_negative_items as n
+        from gpu_engine import engine_device_public_hooks as h
+        from gpu_engine import secondary
+        from test_gpu_engine_device_negative_items import fixture
+        s, tables, leftovers, _ = fixture(batch=4)
+        holder = s._replace(ability=s.ability.at[:, 0, 0].set(j.asarray([ROUGHSKIN, ROUGHSKIN, ROUGHSKIN, 0], j.int32)))
+        c = h.initialize(holder, tables)
+        after = secondary.apply_contact(holder, 1, j.full(4, ARMTHRUST, j.int32), j.full(4, 59, j.int32),
+                                        self.table.secondary, eligible=j.asarray([True, True, False, True]),
+                                        sleep_roll=j.zeros(4, j.int32), _device_public=c)
+        self.assertEqual(self.a(after.hp)[:, 1, 0].tolist(), [188, 188, 200, 200])
+        neg = c.trackers.negative_items
+        self.assertEqual(self.a(neg.percent)[:, 1, 0].tolist(), [94, 94, 100, 100])
+        self.assertTrue(bool(self.a(neg.known)[:2, 1, 0].all()))
+        restored = after._replace(hp=after.hp.at[1, 1, 0].set(200))
+        heal = j.arange(4) == 1
+        h.reveal_item(c, restored, 1, j.full(4, 1, j.int32), heal)
+        h.hp_line(c, restored, 1, heal, source_class=n.HP_POST_ITEM)
+        self.assertEqual(self.a(c.trackers.negative_items.percent)[:, 1, 0].tolist(), [94, 94, 100, 100])
+        h.turn_end(c, holder, restored, j.zeros(4, bool), upkeep=j.ones(4, bool), leftovers=leftovers)
+        self.assertEqual(self.a(c.trackers.belief_mask)[:, 1, 0, 0].tolist(), [3, 252, 255, 255])
+
+
+class PressurePublicTests(W05Device, unittest.TestCase):
+    def test_public_pp_is_charged_once_whatever_the_hit_count(self):
+        """Against Pressure: 0 five hits, 1 an early stop (target at 30), 2 a first-roll miss (evasion +1, roll 99), 3 a
+        Sleep Talk caller; 4 no Pressure. The public move line charges once, outside the loop (engine_device_public_hooks
+        move): 1 on every lane here, because this harness carries no belief tables (public_pressure absent, so the
+        public extra is 0, :718-733); the numerical PP pays Pressure's extra (2, Sleep Talk's slot included)."""
+        m = self.m
+        pressure = ability(1, PRESSURE)
+        asleep = {'status': [((0, 0), m.SLP)], 'status_counter': [((0, 0), 5)], 'moves': [((0, 0, 1), ARMTHRUST)]}
+        lanes = [(ARMTHRUST, pressure), (ARMTHRUST, merge(pressure, hp(target=30))),
+                 (ARMTHRUST, merge(pressure, EVADES)), (SLEEPTALK, merge(pressure, asleep)), (ARMTHRUST, {})]
+        init, out, views = self.device(lanes, self.chance(5, accuracy=[0, 0, 99, 0, 0]))
+        t = out.trackers
+        self.assertEqual(self.a(t.observed_moves)[:, 0, 0, 0].tolist(), [ARMTHRUST] * 3 + [SLEEPTALK, ARMTHRUST])
+        self.assertEqual(self.a(t.pp_used)[:, 0, 0, 0].tolist(), [1] * 5)
+        self.assertEqual(self.a(out.step.state.pp)[:, 0, 0, 0].tolist(), [8, 8, 8, 8, 9])
+        self.assertEqual(self.a(out.step.state.hp)[:, 1, 0].tolist(), [180, 0, 320, 180, 180])
+
+
+class SubstitutePublicTests(W05Device, unittest.TestCase):
+    def test_public_substitute_volatile_after_a_mid_loop_break(self):
+        """Side 1 (faster, Speed 400) makes a Substitute (80 = a quarter of 320), then side 0's Arm Thrust: 0 five hits
+        (28, 28, 24 break it at hit 3; hits 4-5 reach the Pokemon, 56); 1 two hits (24 left); 2 side 0 Splash (intact);
+        3 no Substitute. The PUBLIC volatile bag and sub_present follow the actual start and break."""
+        from gpu_engine.engine_device_public_hooks import VOLATILE_NAMES
+        fast = {'stats': [((1, 0, 5), 400)]}
+        lanes = [(ARMTHRUST, merge(fast, foe_moves(SUBSTITUTE)))] * 2 + [(SPLASH, merge(fast, foe_moves(SUBSTITUTE))),
+                                                                          (ARMTHRUST, fast)]
+        init, out, views = self.device(lanes, self.chance(4, mh=multihit_rows(4, {0: [7, 0, 7, 7]})))
+        state = out.step.state
+        self.assertEqual(self.a(state.substitute_hp)[:, 1, 0].tolist(), [0, 80 - 2 * ARM_THRUST, 80, 0])
+        self.assertEqual(self.a(state.hp)[:, 1, 0].tolist(), [320 - 80 - 2 * ARM_THRUST, 240, 240, 320 - 5 * ARM_THRUST])
+        t = out.trackers
+        bag = self.a(t.public_volatiles)[:, 1, 0, VOLATILE_NAMES.index('substitute')]
+        self.assertEqual(bag.tolist(), [False, True, True, False])
+        self.assertEqual(self.a(t.mon_features['sub_present'])[:, 1, 0].tolist(), [0, 1, 1, 0])
+        self.assertEqual(self.a(t.hp_percent)[:, 1, 0].tolist(), [percent(184), 75, 75, percent(180)])
+
+
+class TripleKickNoMissTests(W05Device, unittest.TestCase):
+    def test_a_later_failed_roll_publishes_no_miss(self):
+        """data/mods/gen3/scripts.ts:461: a failed second / third roll breaks silently (then -hitcount), no -miss. The
+        device has no miss hook at all; three worlds whose hit 2 fails with different hidden later columns publish
+        bitwise the same lane carry, and it differs from a first-roll miss (accuracy 99 >= 90: no damage line at all).
+        0-2 one hit (20); 3 first-roll miss; 4 three hits (110); 5 two hits (56); 6 Splash (seven lanes, so no
+        six-long party axis is mistaken for the batch axis below)."""
+        import jax
+        from gpu_engine import engine_device_public_hooks as hooks
+        self.assertEqual([name for name in dir(hooks) if 'miss' in name.lower()], [])
+        lanes = [(TRIPLEKICK, {})] * 6 + [(SPLASH, {})]
+        mh = multihit_rows(7, {9: [99, 99, 95, 0, 0, 0, 0], 10: [0, 99, 50, 0, 0, 99, 0]})
+        init, out, views = self.device(lanes, self.chance(7, accuracy=[0, 0, 0, 99, 0, 0, 0], mh=mh))
+        a, b, c = TRIPLE_KICK
+        hp_after = [320 - a] * 3 + [320, 320 - a - b - c, 320 - a - b, 320]
+        self.assertEqual(self.a(out.step.state.hp)[:, 1, 0].tolist(), hp_after)
+        self.assertEqual(self.a(out.trackers.hp_percent)[:, 1, 0].tolist(), [percent(h) for h in hp_after])
+        self.assertEqual(self.a(out.trackers.pp_used)[:, 0, 0, 0].tolist(), [1] * 7)
+        n = len(lanes)
+        for k, leaf in enumerate(jax.tree_util.tree_leaves(out.trackers)):
+            leaf = np.asarray(leaf)
+            if leaf.ndim >= 1 and leaf.shape[0] == n:
+                with self.subTest(leaf=k):
+                    np.testing.assert_array_equal(leaf[0], leaf[1])
+                    np.testing.assert_array_equal(leaf[0], leaf[2])
+        # The first-roll miss publishes no HP loss; the later termination publishes hit 1's.
+        self.assertEqual(self.a(out.trackers.hp_percent)[[0, 3], 1, 0].tolist(), [percent(320 - a), 100])
+        np.testing.assert_allclose(self.a(views[0].mon_features['last_damage_taken'])[[0, 3], 0],
+                                   [(100 - percent(320 - a)) / 100, 0], atol=1e-6)
 
 
 if __name__ == '__main__':

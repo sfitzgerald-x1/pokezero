@@ -38,6 +38,12 @@ own metadata. The per-hit Update and Twineedle's draw predicate are observed by 
 and multihit.secondary_event (jax.debug.callback; production code unchanged), active for each class's lifetime and
 traced into that class's own jitted step.
 
+W05 amendment (input VERDICT-W05): F1 the per-hit Update now runs the existing infatuation Update (Cute Charm x Mental
+Herb, MentalHerbBetweenHitsTests); Twineedle's row is secondary.EFFECTS['twineedle'] (TwineedleRowTests); controls the
+verdict listed (PinchBerryResidualTests, MidLoopStatusModifierTests, LaterHitAndCounterTests, PressureTests,
+RepeatedSuspensionColumnTests). F2 (Rough Skin's HP line) and the public controls are in the _public file. The end-of-turn
+poison tick (PSN_TICK) is now included where a target ends poisoned (TwineedleTests' original HP literal omitted it).
+
 Planner tests (PlannerTests, SuspensionPlannerTests.test_plan_for_suspension_refuses_a_queued_member) go through the real
 plan_for_state / plan_for_suspension and return CONSUMER_SOURCE_DRIFT / CONSUMER_DOMAIN_DRIFT / CONDITIONAL_PLAN_REFUSED
 until the integration session refreshes the planners' source and domain pins for this batch's edits.
@@ -72,10 +78,16 @@ MOVES = ['_none', 'struggle', 'splash', 'tackle', 'armthrust', 'barrage', 'boner
 (STRUGGLE, SPLASH, TACKLE, ARMTHRUST, BARRAGE, BONERUSH, BULLETSEED, COMETPUNCH, DOUBLEKICK, DOUBLESLAP, FURYATTACK,
  FURYSWIPES, ICICLESPEAR, PINMISSILE, ROCKBLAST, SPIKECANNON, TRIPLEKICK, TWINEEDLE, BONEMERANG, PROTECT, ENDURE,
  SLEEPTALK, BATONPASS) = range(1, len(MOVES))
-ABILITIES = ['_none', 'roughskin', 'static', 'effectspore', 'colorchange', 'shielddust', 'thickfat']
+# W05 amendment controls: appended (every earlier index unchanged).
+MOVES = MOVES + ['counter', 'mirrorcoat', 'substitute']
+COUNTER, MIRRORCOAT, SUBSTITUTE = (MOVES.index(n) for n in ('counter', 'mirrorcoat', 'substitute'))
+PSYCHIC = 11
+ABILITIES = ['_none', 'roughskin', 'static', 'effectspore', 'colorchange', 'shielddust', 'thickfat',
+             'cutecharm', 'guts', 'flamebody', 'synchronize', 'marvelscale', 'pressure']
 ROUGHSKIN, STATIC, EFFECTSPORE, COLORCHANGE, SHIELDDUST, THICKFAT = range(1, 7)
-ITEMS = ['_none', 'leftovers', 'lumberry']
-LUM = 2
+CUTECHARM, GUTS, FLAMEBODY, SYNCHRONIZE, MARVELSCALE, PRESSURE = range(7, 13)
+ITEMS = ['_none', 'leftovers', 'lumberry', 'mentalherb', 'ganlonberry', 'apicotberry']
+LEFTOVERS, LUM, MENTALHERB, GANLON, APICOT = range(1, 6)
 N = 8
 # data/mods/gen3/scripts.ts:420.
 HIT_SAMPLE = (2, 2, 2, 3, 3, 3, 4, 5)
@@ -89,6 +101,7 @@ TWINEEDLE_HIT = 23
 BARRAGE_HIT = 21
 BONEMERANG_HIT = 44
 ROUGH = 320 // 16      # Rough Skin: max(1, baseMaxhp / 16) (secondary.apply_contact)
+PSN_TICK = 320 // 8    # the end-of-turn poison residual (mechanics.major_status_residual: floor(max HP / 8))
 
 
 def transition_metadata():
@@ -120,7 +133,12 @@ def transition_metadata():
             row('protect', 0, NORMAL, 'Status', True, {}, priority=3),
             row('endure', 0, NORMAL, 'Status', True, {}, priority=3),
             row('sleeptalk', 0, NORMAL, 'Status', True, {}),
-            row('batonpass', 0, NORMAL, 'Status', True, {'metronome': 1}, pp=40)]
+            row('batonpass', 0, NORMAL, 'Status', True, {'metronome': 1}, pp=40),
+            # Amendment controls. Counter: data/mods/gen3/moves.ts counter (priority -5, Physical record); Mirror Coat:
+            # the Special record; Substitute: a quarter of max HP (data/moves.ts substitute).
+            row('counter', 0, FIGHTING, 'Physical', 100, c, priority=-5, pp=20),
+            row('mirrorcoat', 0, PSYCHIC, 'Special', 100, pm, priority=-5, pp=20),
+            row('substitute', 0, NORMAL, 'Status', True, {}, pp=10)]
     chart = np.ones((17, 17))   # [attacking type - 1][defending type - 1]
     chart[NORMAL - 1, GHOST - 1] = 0;chart[FIGHTING - 1, GHOST - 1] = 0
     chart[FIGHTING - 1, NORMAL - 1] = 2
@@ -462,8 +480,11 @@ class TwineedleTests(W05Harness, unittest.TestCase):
         drawn = self.drawn_by_hit(8)
         self.assertEqual(drawn[1].tolist(), [True, True, True, False, True, True, True, False])
         self.assertEqual(drawn[2].tolist(), [True, True, True, False, True, True, True, False])
-        self.assertEqual(self.at(out, 'hp', 1).tolist(), [320 - 2 * TWINEEDLE_HIT] * 4 + [320, 320 - TWINEEDLE_HIT,
-                                                                                        320 - TWINEEDLE_HIT, 320 - 46])
+        # W05 amendment: the poisoned lanes (0, 1, 6) also lose the end-of-turn poison tick (PSN_TICK); the original
+        # assertion omitted it.
+        two, p = 320 - 2 * TWINEEDLE_HIT, PSN_TICK
+        self.assertEqual(self.at(out, 'hp', 1).tolist(), [two - p, two - p, two, two, 320, 320 - TWINEEDLE_HIT,
+                                                          320 - TWINEEDLE_HIT - p, 320 - 46])
         self.assertEqual(self.at(out, 'substitute_hp', 1).tolist()[4:7], [200 - 2 * TWINEEDLE_HIT, 0, 0])
 
 
@@ -817,6 +838,307 @@ class MirrorTests(unittest.TestCase):
         from gpu_engine import v2e_regress
         self.assertEqual((v2e_regress.MULTIHIT_SALT, v2e_regress.MULTIHIT_BOUNDS), (MULTIHIT_SALT, MULTIHIT_BOUNDS))
         self.assertEqual(v2e_regress.MULTIHIT_DRAWS, 'state.multihit_draws')
+
+
+# ============================================================================ W05 amendment (VERDICT-W05 F1, F2, Twineedle)
+MALE_FEMALE = {'gender': [((0, 0), 1), ((1, 0), 2)]}     # infatuation.apply: opposite M (1) / F (2)
+
+
+def status(side, value):
+    return {'status': [((side, 0), value)]}
+
+
+def ability(side, value):
+    return {'ability': [((side, 0), value)]}
+
+
+def item(side, value):
+    return {'item': [((side, 0), value)]}
+
+
+def foe_moves(move):
+    return {'moves': [((1, 0, 0), move)]}
+
+
+class _Amend(W05Harness):
+    def references(self, lanes, **chance):
+        """Per-lane single-hit losses (the same lanes through the table with no multihit rows: each move one ordinary
+        hit), measured from each lane's starting target HP."""
+        state = self.build(lanes)
+        start = self.at(state, 'hp', 1)
+        out = self.play(state, self.chance(len(lanes), **chance), table=self.single_hit_table())
+        return (start - self.at(out, 'hp', 1)).tolist()
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class MentalHerbBetweenHitsTests(_Amend, unittest.TestCase):
+    def test_cute_charm_and_mental_herb_at_each_hits_update(self):
+        """F1 (data/mods/gen3/abilities.ts:18-26 Cute Charm; data/mods/gen4/items.ts:303-319 Mental Herb; the per-hit
+        Update data/mods/gen3/scripts.ts:472). Arm Thrust, two hits (col0 0); a male user holding Mental Herb, a female
+        Cute Charm target; hit 1's contact roll is phazing[0], hit 2's multihit col 12 (< 20 infatuates).
+        0 both succeed: infatuated at hit 1, the herb cures it AND is consumed at hit 1's Update, hit 2 infatuates again:
+          the move ends infatuated with no herb (before the amendment: the herb cured the single relation after the move);
+        1 first only: cured at hit 1's Update, herb gone, not infatuated;
+        2 failed first, second succeeds: cured at hit 2's Update, herb gone;
+        3 neither: herb kept;
+        4 same gender (both male), both rolls 0: no relation, herb kept;
+        5 behind a 200-HP Substitute, both rolls 0: no contact event, herb kept;
+        6 target at 50: hit 1 (28) infatuates and the herb is consumed, hit 2 (22) KOs the target and infatuates again (a
+          KO of the ability holder still triggers, secondary.apply_contact); the source is still installed (infatuation.py
+          source_inactive), so the relation stays;
+        7 no herb, both rolls 0: infatuated at hit 1; hit 2 finds the volatile present (no second application)."""
+        from gpu_engine.state import ATTRACT
+        herb, charm = item(0, MENTALHERB), ability(1, CUTECHARM)
+        base = merge(MALE_FEMALE, herb, charm)
+        same = merge({'gender': [((0, 0), 1), ((1, 0), 1)]}, herb, charm)
+        lanes = [(ARMTHRUST, base)] * 4 + [(ARMTHRUST, same), (ARMTHRUST, merge(base, sub(200))),
+                                           (ARMTHRUST, merge(base, hp(target=50))), (ARMTHRUST, merge(MALE_FEMALE, charm))]
+        hit1 = [0, 0, 59, 59, 0, 0, 0, 0]
+        hit2 = [0, 59, 0, 59, 0, 0, 0, 0]
+        out = self.play(self.build(lanes), self.chance(8, mh=multihit_rows(8, {0: 0, 12: hit2}), phazing=hit1))
+        attracted = ((np.asarray(out.volatile)[:, 0, 0] & np.uint32(ATTRACT)) != 0).tolist()
+        self.assertEqual(attracted, [True, False, False, False, False, False, True, True])
+        self.assertEqual(self.at(out, 'item', 0).tolist(), [0, 0, 0, MENTALHERB, MENTALHERB, MENTALHERB, 0, 0])
+        source = self.at(out, 'attract_source', 0).tolist()
+        self.assertEqual([source[i] for i in (0, 6, 7)], [0, 0, 0])
+        self.assertEqual([source[i] for i in (1, 2)], [-1, -1])        # the herb's cure clears the recorded source
+        self.assertEqual(self.at(out, 'hp', 1).tolist(), [320 - 2 * ARM_THRUST] * 5 + [320, 0, 320 - 2 * ARM_THRUST])
+        self.assertEqual(self.at(out, 'substitute_hp', 1).tolist()[5], 200 - 2 * ARM_THRUST)
+        self.assertEqual(self.update_counts(8), [2] * 8)
+        # The target never holds a relation (Cute Charm infatuates the attacker).
+        self.assertFalse(((np.asarray(out.volatile)[:, 1, 0] & np.uint32(ATTRACT)) != 0).any())
+
+    def test_the_post_move_update_and_its_source_test_are_kept(self):
+        """The separate post-move infatuation Update (transition.py, after recoil, source_update=_move_action_ran) is
+        kept, and the per-hit one passes its own `ran` mask as the source test (source code, no JAX trace needed)."""
+        source = (ROOT / 'gpu_engine' / 'transition.py').read_text(encoding='utf-8')
+        start = source.index('def _w05_update(')
+        body = source[start:source.index('\ndef ', start + 1)]
+        self.assertIn('_infatuation_update=True', body)
+        self.assertIn('_source_update=eligible', body)
+        self.assertNotIn('_infatuation_update=False', body)
+        self.assertIn('work=infatuation.update(work,table.infatuation,eligible=live & move_context,'
+                      'source_update=_move_action_ran,', source)
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class TwineedleRowTests(_Amend, unittest.TestCase):
+    def test_effects_row_equals_the_module_row(self):
+        from gpu_engine import multihit, secondary
+        self.assertEqual(secondary.EFFECTS['twineedle'], (20, self.m.PSN, False, False))
+        self.assertEqual({name: secondary.EFFECTS[name] for name in multihit.SECONDARY_ROWS}, multihit.SECONDARY_ROWS)
+        self.assertEqual((int(self.table.secondary.chance[TWINEEDLE]), int(self.table.secondary.status[TWINEEDLE])),
+                         (20, self.m.PSN))
+        source = (ROOT / 'gpu_engine' / 'transition.py').read_text(encoding='utf-8')
+        self.assertNotIn('_w05_sec', source)
+        self.assertIn('eligible=_ev.reaches_target', source)
+        self.assertIn('multihit_rules.secondary_event(', source)          # the per-hit event selector is kept
+
+    def test_poison_is_never_applied_twice(self):
+        """The target holds Lum (consumed at its first status, secondary.after_status_event), so a second application
+        is visible. 0 hit 1's roll 0, hit 2's 99: poisoned, cured, berry gone, NOT poisoned again (a post-move re-run of
+        the row, which reads secondary[0] = 0 against the last, real hit, would poison it); 1 hit 2's roll 0 as well:
+        hit 2 poisons the berry-less target (one application per hit); 2 neither: berry kept; 3 the single-hit table
+        (no multihit rows): Twineedle is an ordinary move with its EFFECTS row, secondary[0] 0 poisons once (Lum)."""
+        lum = item(1, LUM)
+        lanes = [(TWINEEDLE, lum)] * 4
+        mh = multihit_rows(4, {11: [99, 0, 99, 99]})
+        chance = self.chance(4, mh=mh, secondary=[0, 0, 99, 0])
+        state = self.build(lanes)
+        out = self.play(state, chance)
+        single = self.play(state, chance, table=self.single_hit_table())
+        m = self.m
+        self.assertEqual(self.at(out, 'status', 1).tolist()[:3], [m.NONE, m.PSN, m.NONE])
+        self.assertEqual(self.at(out, 'item', 1).tolist()[:3], [0, 0, LUM])
+        # Lane 1 ends poisoned: the residual's floor(320 / 8) (mechanics.major_status_residual) comes off too.
+        self.assertEqual(self.at(out, 'hp', 1).tolist()[:3], [320 - 2 * TWINEEDLE_HIT, 320 - 2 * TWINEEDLE_HIT - PSN_TICK,
+                                                               320 - 2 * TWINEEDLE_HIT])
+        self.assertEqual((int(self.at(single, 'status', 1)[3]), int(self.at(single, 'item', 1)[3])), (m.NONE, 0))
+        drawn = self.drawn_by_hit(4)
+        self.assertEqual(drawn[1][:3].tolist(), [True] * 3)
+        self.assertEqual(drawn[2][:3].tolist(), [True] * 3)
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class PinchBerryResidualTests(_Amend, unittest.TestCase):
+    def test_ganlon_and_apicot_crossing_mid_loop_give_later_hits_no_boost(self):
+        """Gen 3 pinch berries are residual (data/mods/gen3/items.ts:13-23 apicot, :102-112 ganlon: onUpdate removed,
+        onResidual order 10 sub 4). 0 Ganlon at 160: Arm Thrust x5 (28 each) crosses 80 (a quarter) after hit 3, and
+        hits 4-5 still deal 28 (no early Def +1): 20 left; the berry is eaten at the residual (Def +1, item gone). 1 the
+        same without the berry. 2 Apicot at 90: Icicle Spear x5 (Special) crosses 80 after hit 1, every hit the same
+        (no early SpD +1); eaten at the residual (SpD +1). 3 the same without the berry."""
+        lanes = [(ARMTHRUST, merge(hp(target=160), item(1, GANLON))), (ARMTHRUST, hp(target=160)),
+                 (ICICLESPEAR, merge(hp(target=90), item(1, APICOT))), (ICICLESPEAR, hp(target=90))]
+        one = self.references(lanes)
+        self.assertEqual(one[:2], [ARM_THRUST] * 2)
+        state = self.build(lanes)
+        out = self.play(state, self.chance(4))
+        start = self.at(state, 'hp', 1)
+        loss = (start - self.at(out, 'hp', 1)).tolist()
+        self.assertEqual(loss, [5 * h for h in one])
+        self.assertEqual(loss[0], loss[1])
+        self.assertEqual(loss[2], loss[3])
+        self.assertLessEqual(160 - 3 * ARM_THRUST, 320 // 4)
+        self.assertLessEqual(90 - one[2], 320 // 4)
+        boosts = np.asarray(out.boosts)[:, 1, 0]
+        self.assertEqual(boosts[:, 1].tolist(), [1, 0, 0, 0])            # Def (items.PINCH_STAGES ganlonberry 1)
+        self.assertEqual(boosts[:, 3].tolist(), [0, 0, 1, 0])            # SpD (apicotberry 3)
+        self.assertEqual(self.at(out, 'item', 1).tolist(), [0, 0, 0, 0])
+        self.assertEqual(self.update_counts(4), [5] * 4)
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class MidLoopStatusModifierTests(_Amend, unittest.TestCase):
+    def test_guts_burn_lum_synchronize_and_marvel_scale(self):
+        """traits.attack_modifier / defense_modifier and gen3_damage's burn re-read the CURRENT status per hit
+        (transition.py hit loop; combat.py). Arm Thrust x5 (col0 7) against Flame Body (hit 1's roll phazing[0] 0 burns
+        the attacker): 0 Guts: hits 2-5 at Guts x1.5 with no burn halving; 1 no Guts: hits 2-5 burned (halved); 2 Guts,
+        no proc: 5 ordinary hits; 3 no Guts holding Lum: the burn is cured at once (secondary.after_status_event), all
+        five hits ordinary. Twineedle x2 (secondary[0] 0 poisons the target on hit 1): 4 a Guts user against
+        Synchronize (the poison is reflected to the user, so hit 2 is at Guts x1.5); 5 the same without Guts; 6 against
+        Marvel Scale (hit 2 meets Def x1.5); 7 Marvel Scale, no poison. References: one hit through the single-hit table
+        with the status already in place."""
+        m = self.m
+        flame, sync, scale = ability(1, FLAMEBODY), ability(1, SYNCHRONIZE), ability(1, MARVELSCALE)
+        guts = ability(0, GUTS)
+        lanes = [(ARMTHRUST, merge(guts, flame)), (ARMTHRUST, flame), (ARMTHRUST, merge(guts, flame)),
+                 (ARMTHRUST, merge(flame, item(0, LUM))), (TWINEEDLE, merge(guts, sync)), (TWINEEDLE, sync),
+                 (TWINEEDLE, scale), (TWINEEDLE, scale)]
+        ref = self.references([(ARMTHRUST, merge(guts, status(0, m.BRN))), (ARMTHRUST, status(0, m.BRN)),
+                               (TWINEEDLE, merge(guts, status(0, m.PSN))),
+                               (TWINEEDLE, merge(scale, status(1, m.PSN)))])
+        guts_burned, burned, guts_tw, scale_tw = ref
+        # The Marvel Scale reference target is poisoned before the step: its residual tick is not hit damage.
+        scale_tw -= PSN_TICK
+        self.assertGreater(guts_burned, ARM_THRUST)
+        self.assertLess(burned, ARM_THRUST)
+        self.assertGreater(guts_tw, TWINEEDLE_HIT)
+        self.assertLess(scale_tw, TWINEEDLE_HIT)
+        out = self.play(self.build(lanes), self.chance(8, phazing=[0, 0, 59, 0, 59, 59, 59, 59],
+                                                        secondary=[99, 99, 99, 99, 0, 0, 0, 99]))
+        d, tw, p = ARM_THRUST, TWINEEDLE_HIT, PSN_TICK
+        # Lanes 4-6 end with a poisoned target: the end-of-turn residual takes floor(320 / 8) more.
+        self.assertEqual(self.loss(out), [d + 4 * guts_burned, d + 4 * burned, 5 * d, 5 * d,
+                                          tw + guts_tw + p, 2 * tw + p, tw + scale_tw + p, 2 * tw])
+        self.assertEqual(self.at(out, 'status', 0).tolist(),
+                         [m.BRN, m.BRN, m.NONE, m.NONE, m.PSN, m.PSN, m.NONE, m.NONE])
+        self.assertEqual(self.at(out, 'status', 1).tolist()[4:], [m.PSN, m.PSN, m.PSN, m.NONE])
+        self.assertEqual(int(self.at(out, 'item', 0)[3]), 0)
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class LaterHitAndCounterTests(_Amend, unittest.TestCase):
+    def test_hits_four_and_five_mutate_independently_and_counter_reads_the_last_qualifying_hit(self):
+        """Arm Thrust x5 into Counter (side 1, priority -5): hit 4 reads crit col 3 / roll col 4, hit 5 crit col 5 / roll
+        col 6 (multihit.hit_rolls, 2h-5 / 2h-4). 0 none; 1 hit 4 crits; 2 hit 5 crits; 3 hit 4 rolls 0 (85%); 4 hit 5
+        rolls 0. Counter replies twice the LAST hit that reached the Pokemon (transition.py :2003, last write wins;
+        data/mods/gen3/moves.ts counter): 2d, 2d, 2 crit, 2d, 2 low. 5 a 200-HP Substitute takes all five: nothing reached
+        the Pokemon, Counter fails. 6 Mirror Coat against the physical hits fails. 7 Icicle Spear x5 (Special), hit 5's
+        roll 0, into Mirror Coat: twice the low last hit."""
+        counter, coat = foe_moves(COUNTER), foe_moves(MIRRORCOAT)
+        lanes = [(ARMTHRUST, counter)] * 5 + [(ARMTHRUST, merge(counter, sub(200))), (ARMTHRUST, coat),
+                                              (ICICLESPEAR, coat)]
+        refs = self.build([(ARMTHRUST, {}), (ICICLESPEAR, {})])
+        single = self.single_hit_table()
+        plain = self.loss(self.play(refs, self.chance(2), table=single))
+        crit = self.loss(self.play(refs, self.chance(2, crit=0), table=single))
+        low = self.loss(self.play(refs, self.chance(2, roll=0), table=single))
+        d, dc, dl = plain[0], crit[0], low[0]
+        ice, ice_low = plain[1], low[1]
+        self.assertEqual(d, ARM_THRUST)
+        self.assertGreater(dc, d)
+        self.assertLess(dl, d)
+        self.assertLess(ice_low, ice)
+        cols = {3: [15, 0, 15, 15, 15, 15, 15, 15], 4: [15, 15, 15, 0, 15, 15, 15, 15],
+                5: [15, 15, 0, 15, 15, 15, 15, 15], 6: [15, 15, 15, 15, 0, 15, 15, 0]}
+        out = self.play(self.build(lanes), self.chance(8, mh=multihit_rows(8, cols)))
+        self.assertEqual(self.at(out, 'hp', 1).tolist(),
+                         [320 - 5 * d, 320 - 4 * d - dc, 320 - 4 * d - dc, 320 - 4 * d - dl, 320 - 4 * d - dl,
+                          320, 320 - 5 * d, 320 - 4 * ice - ice_low])
+        self.assertEqual(self.at(out, 'hp', 0).tolist(),
+                         [320 - 2 * d, 320 - 2 * d, 320 - 2 * dc, 320 - 2 * d, 320 - 2 * dl, 320, 320, 320 - 2 * ice_low])
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class PressureTests(_Amend, unittest.TestCase):
+    def test_pressure_charges_once_outside_the_loop(self):
+        """Pressure (pressure.cost; transition.py PP charge before the loop, the Sleep Talk caller's extra after the call,
+        data/mods/gen3/scripts.ts:198-210). Against Pressure: 0 five hits; 1 an early stop (target at 30: two hits); 2 a
+        first-roll miss (evasion +1, roll 99); all three pay 2 PP on Arm Thrust's slot. 3 an asleep Sleep Talk user
+        calling Arm Thrust: Sleep Talk's slot pays 1 + 1, the called slot nothing. Without Pressure: 4 Arm Thrust pays 1;
+        5 the Sleep Talk caller pays 1."""
+        m = self.m
+        pressure = ability(1, PRESSURE)
+        asleep = {'status': [((0, 0), m.SLP)], 'status_counter': [((0, 0), 5)], 'moves': [((0, 0, 1), ARMTHRUST)]}
+        lanes = [(ARMTHRUST, pressure), (ARMTHRUST, merge(pressure, hp(target=30))),
+                 (ARMTHRUST, merge(pressure, {'boosts': [((1, 0, 6), 1)]})), (SLEEPTALK, merge(pressure, asleep)),
+                 (ARMTHRUST, {}), (SLEEPTALK, asleep)]
+        out = self.play(self.build(lanes), self.chance(6, accuracy=[0, 0, 99, 0, 0, 0]))
+        pp = np.asarray(out.pp)[:, 0, 0]
+        self.assertEqual(pp[:, 0].tolist(), [8, 8, 8, 8, 9, 9])
+        self.assertEqual(pp[[3, 5], 1].tolist(), [10, 10])
+        self.assertEqual(self.loss(out), [5 * ARM_THRUST, 320, 0, 5 * ARM_THRUST, 5 * ARM_THRUST, 5 * ARM_THRUST])
+        self.assertEqual(self.update_counts(6), [5, 2, 0, 5, 5, 5])
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class RepeatedSuspensionColumnTests(_Amend, unittest.TestCase):
+    """Two suspensions in a row. Lanes: side 0's party all Baton Pass; side 1's queued move: 0 Triple Kick (accuracy
+    and contact columns), 1 Arm Thrust (damage columns), 2 Arm Thrust (contact column), 3 Tackle (control). Side 0's
+    party holds Static in lanes 0 and 2 (the queued move's hit-2 contact roll, col 12 < 20, paralyses side 1).
+    Pause 1 saves A; resume 1 gets the contradicting fresh B and must replay A. Then the entrant Baton Passes again:
+    pause 2 saves C (= B's values); resume 2 gets the fresh D (= A's values) and must replay C."""
+    A = {0: {9: 0, 10: 99, 12: 0}, 1: {1: 0, 4: 0}, 2: {0: 0, 12: 0}}
+    B = {0: {9: 99, 10: 0, 12: 59}, 1: {1: 15, 4: 15}, 2: {0: 0, 12: 59}}
+
+    def stream(self, spec):
+        mh = multihit_rows(4)
+        for lane, cols in spec.items():
+            for col, value in cols.items():
+                mh[lane, 1, col] = value
+        return mh
+
+    def test_saved_contact_damage_and_accuracy_columns_replay_through_two_suspensions(self):
+        import jax.numpy as j
+        m = self.m
+        static_party = {'ability': [((0, p), STATIC) for p in range(6)]}
+        lanes = [(BATONPASS, merge(foe_moves(TRIPLEKICK), static_party)), (BATONPASS, foe_moves(ARMTHRUST)),
+                 (BATONPASS, merge(foe_moves(ARMTHRUST), static_party)), (BATONPASS, foe_moves(TACKLE))]
+        refs = self.build([(ARMTHRUST, {})])
+        single = self.single_hit_table()
+        d = self.loss(self.play(refs, self.chance(1), table=single))[0]
+        dc = self.loss(self.play(refs, self.chance(1, crit=0), table=single))[0]
+        dl = self.loss(self.play(refs, self.chance(1, roll=0), table=single))[0]
+        a, b = self.stream(self.A), self.stream(self.B)
+        self.assertTrue((a[:3] != b[:3]).any(axis=(1, 2)).all())
+        paused = self.play(self.build(lanes), self.chance(4, mh=a))
+        self.assertEqual(np.asarray(paused.pending_residual).tolist(), [True] * 4)
+        np.testing.assert_array_equal(np.asarray(paused.multihit_draws), a)
+        resumed = self.play(paused, self.chance(4, mh=b), actions=[[4, 0]] * 4)
+        self.assertFalse(np.asarray(resumed.pending_residual).any())
+        self.assertEqual(np.asarray(resumed.active)[:, 0].tolist(), [1] * 4)
+        a1, b1, _ = TRIPLE_KICK
+        # A: Triple Kick hits twice (col 9 passes, col 10 fails) and hit 2's contact paralyses; Arm Thrust hit 3 crits
+        # (col 1) and hit 4 rolls 0 (col 4); lane 2's hit-2 contact paralyses.
+        self.assertEqual(np.asarray(resumed.hp)[:, 0, 1].tolist(),
+                         [320 - a1 - b1, 320 - 3 * d - dc - dl, 320 - 2 * d, 320 - 46])
+        self.assertEqual(self.at(resumed, 'status', 1).tolist(), [m.PAR, m.NONE, m.PAR, m.NONE])
+        self.assertEqual(np.asarray(resumed.multihit_draws).tolist(), np.zeros((4, 2, 20), int).tolist())
+        # Second suspension: C = B's values saved, D = A's values fresh.
+        c, dstream = b, a
+        paused2 = self.play(resumed, self.chance(4, mh=c))
+        self.assertEqual(np.asarray(paused2.pending_residual).tolist(), [True] * 4)
+        np.testing.assert_array_equal(np.asarray(paused2.multihit_draws), c)
+        resumed2 = self.play(paused2, self.chance(4, mh=dstream), actions=[[4, 0]] * 4)
+        active = np.asarray(resumed2.active)[:, 0]
+        self.assertEqual(active.tolist(), [0] * 4)       # state.bench_indices: action 4 from active 1 is party slot 0
+        # C: Triple Kick's hit 2 fails (col 9 99): one hit; Arm Thrust five ordinary hits; lane 2 two hits.
+        self.assertEqual(np.asarray(resumed2.hp)[:, 0, 0].tolist(), [320 - a1, 320 - 5 * d, 320 - 2 * d, 320 - 46])
+        # Negative control: the second saved copy replaced by D makes the queued moves follow D.
+        swapped = self.play(paused2._replace(multihit_draws=j.asarray(dstream)), self.chance(4, mh=c),
+                            actions=[[4, 0]] * 4)
+        self.assertEqual(np.asarray(swapped.hp)[:, 0, 0].tolist(),
+                         [320 - a1 - b1, 320 - 3 * d - dc - dl, 320 - 2 * d, 320 - 46])
 
 
 if __name__ == '__main__':

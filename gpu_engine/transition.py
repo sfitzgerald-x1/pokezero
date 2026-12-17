@@ -209,11 +209,17 @@ def _lum_update(state,table,eligible,_status_trace=None,*,_device_public=None,_i
 
 def _w05_update(state,table,eligible,*,_device_public=None):
     """Gen 3 batch W05: the per-hit Update of a multi-hit move (data/mods/gen3/scripts.ts:472, eachEvent('Update') after
-    EACH hit; WIRE-RULINGS M01.R2). Exactly the step's existing post-move Update handlers (_lum_update with
-    _infatuation_update=False, as the post-move call): no new Update handler is added here (W09 owns the rest). Gen 3 pinch
-    berries are residual-only (items.consume_pinch), so they are not Update handlers. `eligible` [B] is the hit that ran.
-    A named function so the per-hit call sites are countable and replaceable by tests."""
-    return _lum_update(state,table,eligible,_device_public=_device_public,_infatuation_update=False)
+    EACH hit; WIRE-RULINGS M01.R2). The step's existing Update handlers: Lum (_lum_update) and the existing infatuation
+    Update (infatuation.update: the attract condition's source test, Oblivious, Mental Herb), each under the hit's `ran`
+    mask. W05 amendment F1: Cute Charm x Mental Herb is admitted, so a relation started by hit h's DamagingHit is cured
+    (and the herb consumed) at hit h's own Update, and a later hit may start it again (data/mods/gen3/abilities.ts:18-26,
+    data/mods/gen4/items.ts:303-319). The source test runs where this Update runs (source_update = eligible: a real
+    simulator Update, never a stand-in for one that has not run). The separate post-move Update after recoil (step,
+    source_update=_move_action_ran) is kept. No new Update handler is added here (W09 owns the rest). Gen 3 pinch berries
+    are residual-only (items.consume_pinch; data/mods/gen3/items.ts), so they are not Update handlers. `eligible` [B] is
+    the hit that ran. A named function so the per-hit call sites are countable and replaceable by tests."""
+    return _lum_update(state,table,eligible,_device_public=_device_public,_infatuation_update=True,
+        _source_update=eligible)
 
 
 def _white_herb(state,table,side,eligible,*,_device_public=None):
@@ -1872,14 +1878,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             dealt=jnp.where(_second,_dealt2,dealt)
             hits_sub=jnp.where(_second,_sub2,hits_sub)
             foe_hp=jnp.where(_second,_foe_hp2,foe_hp)
-        # Gen 3 batch W05: the step-local secondary table with Twineedle's row (multihit.SECONDARY_ROWS: 20% psn,
-        # data/moves.ts:20153-20156); identical to table.secondary on every other row. Its only reader is the per-hit
-        # Twineedle secondary below; the post-move secondaries.apply excludes W05 lanes.
-        _w05_sec=table.secondary
-        if table.secondary is not None and table.multihit is not None:
-            _w05_sec=table.secondary._replace(
-                chance=jnp.where(table.multihit.per_hit_secondary,multihit_rules.TWINEEDLE_CHANCE,table.secondary.chance),
-                status=jnp.where(table.multihit.per_hit_secondary,m.PSN,table.secondary.status))
+        # Gen 3 batch W05 (amendment): Twineedle's 20% psn row now lives in secondary.EFFECTS (equal to
+        # multihit.SECONDARY_ROWS, data/moves.ts:20153-20156); the per-hit Twineedle secondary below reads table.secondary,
+        # and the post-move secondaries.apply excludes W05 lanes.
         _w05_total_damage=jnp.zeros_like(dealt)
         _w05_hit_count=jnp.zeros_like(dealt)
         if table.multihit is not None and table.damage_moves is not None:
@@ -1893,7 +1894,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # (Focus Band is refused, ported/m01.json); then for every hit: Twineedle's secondary after ModifySecondaries
             # (sim/battle-actions.ts:1396-1411; hit 1 secondary[s], hit 2 multihit col 11), DamagingHit (contact
             # abilities: hit 1 phazing[s] / effect[s][2], hit h multihit cols 10+h / 14+h; Color Change), and the Update
-            # (scripts.ts:472; the existing Update handlers only, _w05_update). A Substitute hit does not stop the loop
+            # (scripts.ts:472; the existing Lum and infatuation Update handlers, _w05_update). A Substitute hit does not stop the loop
             # (moveHit returns undefined, sim/battle-actions.ts:1430-1436). Counter / Mirror Coat keep the LAST hit that
             # reached the Pokemon (:470, :486); `_w05_total_damage` sums the real damage (totalDamage, :471; Shell Bell is
             # W21's and refused here); dealt / hits_sub / foe_hp end as the last hit's, as Bonemerang's do. Recoil, the
@@ -1914,9 +1915,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 """Steps 5-8 of hit `h` (1-based, static): secondary, DamagingHit (contact, Color Change), Update."""
                 if table.secondary is not None:
                     if h<=2:
+                        # The per-hit event selector: `_ev.drawn` is the chance witness (the simulator draws this hit's
+                        # random(100)); `_ev.reaches_target` (drawn, no Substitute took the hit) gates the application.
                         _ev=multihit_rules.secondary_event(table.multihit,move,h,ran,sub_h,secondary_draws[rows,side],
                             _w05_rows,shield_dust=table.secondary.dust[_active(work.ability,work,foe)])
-                        work=secondaries.apply(work,side,move,_ev.roll,_w05_sec,eligible=_ev.drawn,
+                        work=secondaries.apply(work,side,move,_ev.roll,table.secondary,eligible=_ev.reaches_target,
                             effective_weather=effective_weather,substitute_hit=sub_h,item_table=table.items,
                             _device_public=_device_public)
                     _ce=multihit_rules.contact_event(table.multihit,move,h,ran,dealt_h,sub_h,phazing_draws[rows,side],
@@ -2716,16 +2719,15 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             if table.weather is not None:
                 effective_weather=climate.effective(table.weather,work.weather,
                     work.ability[rows[:,None],sides,work.active],work.hp[rows[:,None],sides,work.active])
-            # Gen 3 batch W05: a W05 lane ran its secondaries per hit (the hit loop above); it is excluded here, and the
-            # non-lifecycle call reads _w05_sec (equal to table.secondary on every non-Twineedle row) so that removing the
-            # exclusion would visibly re-run Twineedle's row.
+            # Gen 3 batch W05: a W05 lane ran its secondaries per hit (the hit loop above); it is excluded here (Twineedle's
+            # row is in table.secondary, so removing the exclusion would visibly re-run it).
             if _lifecycle_trace:
                 work,_public_trace=secondaries.apply(work,side,move,secondary_draws[rows,side],table.secondary,
                     eligible=acts & hit & ~immune & ~_w05_move,effective_weather=effective_weather,
                     substitute_hit=hits_sub,item_table=table.items,_status_trace=_public_trace,
                     _secondary_status_context=_direct_hit_context if _direct_hit_context is not None and _direct_hit_registered else None,_device_public=_device_public)
             else:
-                work=secondaries.apply(work,side,move,secondary_draws[rows,side],_w05_sec,
+                work=secondaries.apply(work,side,move,secondary_draws[rows,side],table.secondary,
                     eligible=acts & hit & ~immune & ~_w05_move,effective_weather=effective_weather,
                     substitute_hit=hits_sub,item_table=table.items,_device_public=_device_public)
         if table.secondary is not None:
