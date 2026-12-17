@@ -16,6 +16,30 @@ BASE='6caf071b'  # reviewed ordinary source inherited by this branch
 
 CONTEXTS=('direct_hit','substitute','toxic','recoil','calm_mind','swords_dance','spikes','thunder_wave','sleep_powder')
 
+# Inherited Shed Skin drift in v5_hypothetical_batch._chance, declared separately from the fifth-coordinate extension
+# below: transition.ChanceInputs gained the appended shed_skin stream ([B,2], uniform [0,100)), so the original-chance
+# check takes its shape (1,2) and limit 100, and lets it be None (key-derived) as it already let effect be. The
+# declaration is the whole current function, which replaces the anchor's _chance; every other statement of the file
+# stays bound to the anchor.
+SHED_SKIN_CHANCE=(
+    "def _chance(value):\n"
+    "    if type(value) is not transition.ChanceInputs:raise ValueError('original finite ChanceInputs required')\n"
+    "    shapes=((1,2,12),(1,2),(1,2),(1,2),(1,2),(1,),(1,2,len(transition.EFFECT_BOUNDS)),(1,2))\n"
+    "    limits=(np.array([2,100,100,100,16,16,100,4,8,2,2,2]),60,100,60,2,2,np.array(transition.EFFECT_BOUNDS),100)\n"
+    "    for name,x,shape,limit in zip(transition.ChanceInputs._fields,value,shapes,limits,strict=True):\n"
+    "        if x is None and name in ('effect','shed_skin'):continue\n"
+    "        if x.shape!=shape or x.dtype!=j.int32 or np.any(np.asarray(x)<0) or np.any(np.asarray(x)>=limit):\n"
+    "            raise ValueError('original lawful B1 finite chance block required')\n")
+
+
+def _with_declared_chance(text):
+    """ast.dump of module text with its one top-level _chance replaced by SHED_SKIN_CHANCE."""
+    tree=ast.parse(text)
+    at=[i for i,n in enumerate(tree.body) if isinstance(n,ast.FunctionDef) and n.name=='_chance']
+    if len(at)!=1:raise AssertionError(f'expected one top-level _chance, found {len(at)}')
+    tree.body[at[0]]=ast.parse(SHED_SKIN_CHANCE).body[0]
+    return ast.dump(tree,include_attributes=False)
+
 
 class CompositionTests(unittest.TestCase):
     def runtime(self):
@@ -41,7 +65,9 @@ class CompositionTests(unittest.TestCase):
         inherited=next(ast.literal_eval(n.value) for n in ast.parse(baseline).body if isinstance(n,ast.Assign)
             and any(isinstance(t,ast.Name) and t.id=='SOURCE_PINS' for t in n.targets))
         # Part 2 (217e75def) added request_law.py to SOURCE_PINS (89 -> 92 on main -> 93 with Part 2; Part 3 adds none).
-        self.assertEqual(set(witness.SOURCE_PINS)-set(inherited),{'infatuation.py','transform.py','forecast.py','request_law.py'})
+        # Gen 3: the OHKO enrolment added ohko.py (94); the W03 formula enrolment (section 0.3) adds formula_moves.py (95).
+        self.assertEqual(set(witness.SOURCE_PINS)-set(inherited),{'infatuation.py','transform.py','forecast.py','request_law.py',
+            'ohko.py','formula_moves.py'})
         self.assertEqual(set(inherited)-set(witness.SOURCE_PINS),set())
         from test_gpu_engine_direct_hit_span_diagnostics import _apply_inherited
         for file,expected,historical_count in [('engine_full_v4_event_device.py',62,34),('engine_lifecycle_event_device.py',53,41),('engine_kernel_frame_risk.py',107,28)]:
@@ -181,21 +207,35 @@ class CompositionTests(unittest.TestCase):
         expected=''.join(lines)
         current=Path('gpu_engine/v5_hypothetical_batch.py').read_text()
         shape=lambda text:ast.dump(ast.parse(text),include_attributes=False)
-        self.assertEqual(shape(expected),shape(current))
+        # The inherited Shed Skin drift (SHED_SKIN_CHANCE), declared separately over the fifth-coordinate extension: it
+        # keeps the effect stream's full width and is a real change to the extended anchor.
+        self.assertEqual(SHED_SKIN_CHANCE.count('(1,2,len(transition.EFFECT_BOUNDS))'),1)
+        self.assertEqual(SHED_SKIN_CHANCE.count('np.array(transition.EFFECT_BOUNDS)'),1)
+        declared=_with_declared_chance(expected)
+        self.assertNotEqual(shape(expected),declared)
+        self.assertEqual(declared,shape(current))
         for before,after,count in (
-                ('(1,2,len(transition.EFFECT_BOUNDS))','(1,2,4)',2),
+                ('(1,2,len(transition.EFFECT_BOUNDS))','(1,2,4)',1),
                 ('np.array(transition.EFFECT_BOUNDS)','np.array(transition.EFFECT_BOUNDS[:-1])',1),
                 ('np.asarray(x)>=limit','np.asarray(x)>limit',1),
-                ("direct_hit_context=r['direct_hit_context']",'direct_hit_context=None',1)):
+                ("direct_hit_context=r['direct_hit_context']",'direct_hit_context=None',1),
+                # Shed Skin: the None pass, its shape and its limit.
+                ("name in ('effect','shed_skin')","name=='effect'",1),
+                (',(1,2,len(transition.EFFECT_BOUNDS)),(1,2))',',(1,2,len(transition.EFFECT_BOUNDS)),(1,))',1),
+                ('np.array(transition.EFFECT_BOUNDS),100)','np.array(transition.EFFECT_BOUNDS),101)',1)):
             self.assertEqual(current.count(before),count)
             changed=current.replace(before,after)
-            self.assertNotEqual(shape(expected),shape(changed))
+            self.assertNotEqual(declared,shape(changed))
 
 
     def test_forecast_keeps_complete_integrated_private_sources(self):
         normalize=lambda s:ast.dump(ast.parse(s),include_attributes=False)
         for file in ('engine_retained_encoder_driver.py','v5_public_branch.py','v5_hypothetical_batch.py'):
             old=subprocess.check_output(['git','show','766833fc8e6f40d2ffa80aa95a19fd940a519f33:gpu_engine/'+file],text=True)
+            if file=='v5_hypothetical_batch.py':
+                # The inherited Shed Skin _chance drift, declared separately (SHED_SKIN_CHANCE); all else stays bound.
+                self.assertEqual(_with_declared_chance(old),normalize(Path('gpu_engine',file).read_text()))
+                continue
             self.assertEqual(normalize(old),normalize(Path('gpu_engine',file).read_text()))
 
 if __name__=='__main__':unittest.main()

@@ -80,6 +80,12 @@ DECLARED = {
          b"    # ability namespace; a row with no public id stays 0 (unsupported). Never infer support from other copied IDs.\n", 1),
         (b"        if weather_catalog is not None and normalize_id(n) in ('sturdy','naturalcure','oblivious','levitate','pressure') else 0\n",
          b"        if weather_catalog is not None and normalize_id(n) in trace_callbacks.GEN3_TRACE_NAMES else 0\n", 1),
+        # Gen 3 batch R4 amend 2 (a stat berry eaten at +6): the pinch semantic BOOST carries the owned receipt's
+        # new-old (1 below the cap, 0 at it; sim/battle.ts:2067,2111-2114), not a constant 1. Two comment lines added.
+        (b"        pinch_payload=jnp.stack((actor_enc,raw[:,6],jnp.ones_like(z),jnp.full_like(z,public_mon_state.DELTA),z,z,z,z),axis=1)\n",
+         b"        # Owned receipts carry new==old+1 below the cap and new==old==6 at it (engine_pinch_item_callbacks.owned): the\n"
+         b"        # delta is 1 or 0, the simulator's '-boost|<mon>|<stat>|0' at +6 (sim/battle.ts:2067,2111-2114).\n"
+         b"        pinch_payload=jnp.stack((actor_enc,raw[:,6],raw[:,8]-raw[:,7],jnp.full_like(z,public_mon_state.DELTA),z,z,z,z),axis=1)\n", 1),
     ),
     'gpu_engine/engine_full_v4_event_device.py': (
         # Gen 3 batch A3 (Trace public writer): the FULL writer compiles one Trace copy schema per Gen 3 ability with a
@@ -89,6 +95,39 @@ DECLARED = {
          b"        'levitate':'Levitate','pressure':'Pressure'}\n",
          b"    # Gen 3 batch A3: every Gen 3 ability and its display name (engine_trace_callbacks.GEN3_TRACE_NAMES).\n"
          b"    trace_names=trace_callbacks.GEN3_TRACE_NAMES\n", 1),
+        # Gen 3 batch R4, composed: 51e6873744 (Apicot data/items.ts:276-278 spd, Ganlon data/items.ts:2412-2414 def take
+        # the Liechi/Petaya/Salac +1 pair) and amend 2 (a stat berry eaten at +6): one two-column row per pinch item,
+        # column 0 the +1 pair, column 1 the +6 cap pair '-boost|<mon>|<stat>|0' without [from]
+        # (sim/battle.ts:2067,2111-2114). Eight lines added.
+        (b'    pinch_items=np.zeros(len(metadata["vocabulary"]["items"]),np.int32)\n'
+         b'    for i,item in enumerate(metadata["vocabulary"]["items"]):\n'
+         b'        if item in {"liechiberry":"atk","petayaberry":"spa","salacberry":"spe"}:\n'
+         b'            stat={"liechiberry":"atk","petayaberry":"spa","salacberry":"spe"}[item]\n'
+         b'            name={"liechiberry":"Liechi Berry","petayaberry":"Petaya Berry","salacberry":"Salac Berry"}[item]\n'
+         b'            pinch_items[i]=add((f"|-enditem|{ident[0]}|{name}|[eat]",f"|-boost|{ident[0]}|{stat}|1|[from] item: {name}"),inputs.Kind.BOOST)\n',
+         b'    # Column 0: the successful +1 pair; column 1: the +6 cap pair.\n'
+         b'    pinch_items=np.zeros((len(metadata["vocabulary"]["items"]),2),np.int32)\n'
+         b'    # Gen 3 batch R4 amend: Apicot (data/items.ts:276-278 boost spd 1) and Ganlon (data/items.ts:2412-2414 boost def 1)\n'
+         b"    # take the same successful +1 pair as Liechi/Petaya/Salac (eatItem's -enditem, sim/pokemon.ts:1806, then the Item\n"
+         b'    # boost line, sim/battle.ts:2099-2100). At the +6 cap the simulator still eats the berry (no boost precondition in\n'
+         b'    # eatItem, sim/pokemon.ts:1802-1808) and boost() caps the request to 0 (sim/battle.ts:2067; sim/pokemon.ts:1231-1240),\n'
+         b'    # so the Item effect takes the zero branch: -boost|<mon>|<stat>|0 without [from] (sim/battle.ts:2111-2114).\n'
+         b'    for i,item in enumerate(metadata["vocabulary"]["items"]):\n'
+         b'        if item in {"liechiberry":"atk","petayaberry":"spa","salacberry":"spe","apicotberry":"spd","ganlonberry":"def"}:\n'
+         b'            stat={"liechiberry":"atk","petayaberry":"spa","salacberry":"spe","apicotberry":"spd","ganlonberry":"def"}[item]\n'
+         b'            name={"liechiberry":"Liechi Berry","petayaberry":"Petaya Berry","salacberry":"Salac Berry",\n'
+         b'                "apicotberry":"Apicot Berry","ganlonberry":"Ganlon Berry"}[item]\n'
+         b'            pinch_items[i,0]=add((f"|-enditem|{ident[0]}|{name}|[eat]",f"|-boost|{ident[0]}|{stat}|1|[from] item: {name}"),inputs.Kind.BOOST)\n'
+         b'            pinch_items[i,1]=add((f"|-enditem|{ident[0]}|{name}|[eat]",f"|-boost|{ident[0]}|{stat}|0"),inputs.Kind.BOOST)\n', 1),
+        # Gen 3 batch R4 amend 2: the table's shape validation requires the two columns. Same line count.
+        (b'    if tables.pinch_items.ndim!=1 or not len(tables.pinch_items):raise ValueError("original pinch item namespace required")\n',
+         b'    if tables.pinch_items.ndim!=2 or not len(tables.pinch_items) or tables.pinch_items.shape[1]!=2:raise ValueError("original pinch item namespace required")\n', 1),
+        # Gen 3 batch R4 amend 2: an owned receipt with new==old (the +6 cap write) selects column 1, the zero-boost
+        # schema. Two lines added.
+        (b'        key=jnp.where(pinch,tables.pinch_items[jnp.clip(tape.words[:,index,5],0,len(tables.pinch_items)-1)],key)\n',
+         b'        # An owned receipt with new==old is the +6 cap write (engine_pinch_item_callbacks.owned): its zero-boost schema.\n'
+         b'        key=jnp.where(pinch,tables.pinch_items[jnp.clip(tape.words[:,index,5],0,len(tables.pinch_items)-1),\n'
+         b'            (tape.words[:,index,8]==tape.words[:,index,7]).astype(jnp.int32)],key)\n', 1),
     ),
     'gpu_engine/public_sleep.py': (
         # Part-2 (217e75def) sleep-refund delta over 0c8cc9fa/b8092a85: compiled-rules binding, departure refund

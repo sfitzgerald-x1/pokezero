@@ -22,17 +22,26 @@ R4 amend 2:
   '-boost|<mon>|<stat>|0' (SIM_CAP_LINES): a zero-delta owned receipt, a delta-0 semantic BOOST and the FULL cap schema,
   for each side holding the berry and both owners (PinchFullOwningTests.test_all_five_berries_at_the_cap_both_owners,
   SourceTextTests.test_pinch_berry_at_the_cap); Ganlon's not-eaten controls sit beside Apicot's.
+R4 amend 2, named changes:
+- training parity: transition.step_with_public, run eagerly, reveals and removes a stat berry eaten at +6 and leaves
+  the public stages unchanged for both observers, for all five berries, with above-threshold, fainted and
+  ineligible (battle already over) controls (TrainingPublicCapTests);
+- targeted mutation controls for the FULL cap-column lookup and the lifecycle delta (PinchCapMutationTests, and
+  PinchFullOwningTests.test_cap_lookup_table_mutants_are_rejected).
 """
+import ast
 from copy import deepcopy
 import importlib.util
 import json
 from pathlib import Path
 import re
+from types import SimpleNamespace
 import unittest
 
 import numpy as np
 
 HAS_JAX = bool(importlib.util.find_spec('jax'))
+ROOT = Path(__file__).resolve().parents[1]
 
 TYPES = ['_none', 'normal', 'fighting', 'flying', 'poison', 'ground', 'rock', 'bug', 'ghost', 'steel', 'fire', 'water',
          'grass', 'electric', 'psychic', 'ice', 'dragon', 'dark']
@@ -732,15 +741,17 @@ class PinchFullOwningTests(unittest.TestCase):
                                                **v4.wire_kwargs(self.catalog))
         return np.asarray([e.words() for p in packets for e in p.events], np.int32)
 
-    def fold_rows(self, s, cursor, consumers, tape, keep):
-        """Both owners' FULL projections of the receipts on rows < keep (later rows' receipts are dropped)."""
+    def fold_rows(self, s, cursor, consumers, tape, keep, fold=None):
+        """Both owners' FULL projections of the receipts on rows < keep (later rows' receipts are dropped). fold: the
+        projector to use (default: the compiled runtime's own, self.fold)."""
         import jax.numpy as j
         from gpu_engine import engine_lifecycle_callbacks as life
         b = len(tape.count)
         clean = tape._replace(count=j.where(j.arange(b) < keep, tape.count, 0))
         frame = life.LifecycleResult(s, clean.cursor, clean, life.snapshot(cursor), life.snapshot(clean.cursor),
                                      j.zeros(b, bool), j.zeros(b, j.int32))
-        return [self.fold(stream, frame, pub) for stream, pub in consumers]
+        fold = self.fold if fold is None else fold
+        return [fold(stream, frame, pub) for stream, pub in consumers]
 
     def test_compiled_keys(self):
         keys = np.asarray(self.runtime['public'].device.pinch_items)
@@ -818,6 +829,287 @@ class PinchFullOwningTests(unittest.TestCase):
                 want = self.expected_words(SIM_CAP_LINES[n], row % 2)
                 actual = np.asarray(r.projection.frames.words[:, row])[np.asarray(r.projection.frames.valid[:, row])]
                 np.testing.assert_array_equal(actual, want, (owner, n, row % 2))
+
+    def plus_one_lines(self, berry):
+        """The successful +1 pair (sim/pokemon.ts:1806; sim/battle.ts:2099-2100) for berry."""
+        name, stat = self.BERRIES[berry][0], {**SIM_PINCH, **SIM_PINCH_OLDER}[berry][1]
+        return (f'|-enditem|{{mon}}|{name}|[eat]', f'|-boost|{{mon}}|{stat}|1|[from] item: {name}')
+
+    def accepted(self, results, berries, capped):
+        """The acceptance the tests above apply: no FULL error, and every row's frames equal public_wire's projection of
+        the simulator lines (SIM_CAP_LINES on capped rows, the +1 pair elsewhere), for both owners."""
+        for r in results:
+            if np.asarray(r.projection.error).any():
+                return False
+            for row, n in enumerate(berries):
+                lines = SIM_CAP_LINES[n] if row in capped else self.plus_one_lines(n)
+                want = self.expected_words(lines, row % 2)
+                actual = np.asarray(r.projection.frames.words[:, row])[np.asarray(r.projection.frames.valid[:, row])]
+                if actual.shape != want.shape or not np.array_equal(actual, want):
+                    return False
+        return True
+
+    def test_cap_lookup_table_mutants_are_rejected(self):
+        """R4 amend 2 mutation control for the FULL cap lookup (engine_full_v4_event_device: the key column is
+        raw8==raw7). Each berry at +6 and at 0, on each side. The compiled tables pass the acceptance; tables whose
+        two schema columns are collapsed or swapped (the behaviour of a lookup that ignores or inverts the cap column)
+        must not: a FULL error, a refusal or different frames all count as rejection."""
+        import jax
+        import jax.numpy as j
+        from gpu_engine import engine_full_v4_event_device as full
+        berries = tuple(n for n in self.BERRIES for _ in (0, 1))
+        rows = berries + berries
+        capped = frozenset(range(len(berries)))
+        s, cursor, consumers, tape, new, boosts = self.component(rows, [25]*len(rows), capped=capped)
+        self.assertEqual(tape.count.tolist(), [1]*len(rows))
+        self.assertEqual(np.asarray(tape.words[:len(berries), 0, 7:9]).tolist(), [[6, 6]]*len(berries))
+        self.assertEqual(np.asarray(tape.words[len(berries):, 0, 7:9]).tolist(), [[0, 1]]*len(berries))
+        self.assertTrue(self.accepted(self.fold_rows(s, cursor, consumers, tape, len(rows)), rows, capped))
+        device = self.runtime['public'].device
+        keys = np.asarray(device.pinch_items)
+
+        def projector(tables):
+            return jax.jit(lambda st, fr, p: full.project_and_fold(st, fr, tables, p, self.catalog))
+        for label, columns in (('cap column ignored (+1 schema at the cap)', [0, 0]),
+                               ('+1 column ignored (cap schema below the cap)', [1, 1]),
+                               ('columns swapped', [1, 0])):
+            with self.subTest(mutant=label):
+                mutant = device._replace(pinch_items=j.asarray(keys[:, columns], dtype=device.pinch_items.dtype))
+                try:
+                    results = self.fold_rows(s, cursor, consumers, tape, len(rows), fold=projector(mutant))
+                except ValueError:
+                    continue
+                self.assertFalse(self.accepted(results, rows, capped), label)
+
+
+def _source_expression(path, match):
+    """(source text, the one expression node `match` selects) in ROOT/path; match maps a node to an expression or None."""
+    source = (ROOT / path).read_text()
+    found = [e for e in (match(n) for n in ast.walk(ast.parse(source))) if e is not None]
+    if len(found) != 1:
+        raise AssertionError(f'{path}: expected one expression, found {len(found)}')
+    return ast.get_source_segment(source, found[0])
+
+
+def _evaluate(text, namespace):
+    return eval(compile(text, '<engine expression>', 'eval'), {'__builtins__': {}}, dict(namespace))
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class PinchCapMutationTests(unittest.TestCase):
+    """R4 amend 2 targeted mutation controls. The engine's own expressions, read from the current source by AST and
+    evaluated on literal receipts (no engine compile): the lifecycle pinch payload's delta (raw[:,8]-raw[:,7]) and the
+    FULL writer's pinch key lookup (column raw8==raw7). Each named mutant of that exact text must change the result on
+    the same rows. Receipt words: 5 item, 6 stat, 7 old stage, 8 new stage."""
+    # (old, new) stages: cap rows (6, 6) and successful rows (old, old+1).
+    STAGES = ((6, 6), (5, 6), (0, 1), (3, 4), (6, 6))
+    STATS = (3, 1, 0, 4, 2)
+
+    def raw(self):
+        import jax.numpy as j
+        raw = np.zeros((len(self.STAGES), 10), np.int32)
+        for row, ((old, new), stat) in enumerate(zip(self.STAGES, self.STATS)):
+            raw[row, 5], raw[row, 6], raw[row, 7], raw[row, 8] = row + 1, stat, old, new
+        return j.asarray(raw)
+
+    def lifecycle_payload(self):
+        def match(n):
+            if (isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
+                    and n.targets[0].id == 'pinch_payload'):
+                return n.value
+            return None
+        return _source_expression('gpu_engine/engine_lifecycle_event_device.py', match)
+
+    def full_lookup(self):
+        def match(n):
+            if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == 'where'
+                    and len(n.args) == 3 and isinstance(n.args[0], ast.Name) and n.args[0].id == 'pinch'):
+                return n.args[1]
+            return None
+        return _source_expression('gpu_engine/engine_full_v4_event_device.py', match)
+
+    def payload(self, text):
+        import jax.numpy as j
+        from gpu_engine import public_mon_state
+        raw = self.raw()
+        z = j.zeros(len(self.STAGES), j.int32)
+        return np.asarray(_evaluate(text, dict(jnp=j, public_mon_state=public_mon_state, raw=raw, z=z,
+                                                actor_enc=z + 7)))
+
+    def lookup(self, text):
+        import jax.numpy as j
+        keys = np.zeros((8, 2), np.int32)
+        for i in range(1, 8):
+            keys[i] = (10 + i, 100 + i)
+        tape = SimpleNamespace(words=self.raw()[:, None, :])
+        return np.asarray(_evaluate(text, dict(jnp=j, tables=SimpleNamespace(pinch_items=j.asarray(keys)), tape=tape,
+                                                index=0, len=len)))
+
+    def test_lifecycle_delta_and_its_mutants(self):
+        from gpu_engine import public_mon_state
+        text = self.lifecycle_payload()
+        payload = self.payload(text)
+        self.assertEqual(payload.shape, (len(self.STAGES), 8))
+        # The delta is the receipt's new-old: 0 at the cap, 1 below it.
+        self.assertEqual(payload[:, 2].tolist(), [new - old for old, new in self.STAGES])
+        self.assertEqual(payload[:, 2].tolist(), [0, 1, 1, 1, 0])
+        self.assertEqual(payload[:, 1].tolist(), list(self.STATS))
+        self.assertEqual(payload[:, 0].tolist(), [7]*len(self.STAGES))
+        self.assertEqual(payload[:, 3].tolist(), [int(public_mon_state.DELTA)]*len(self.STAGES))
+        for label, before, after in (('constant +1 (the pre-amend payload)', 'raw[:,8]-raw[:,7]', 'jnp.ones_like(z)'),
+                                     ('inverted delta', 'raw[:,8]-raw[:,7]', 'raw[:,7]-raw[:,8]'),
+                                     ('new minus the stat column', 'raw[:,8]-raw[:,7]', 'raw[:,8]-raw[:,6]'),
+                                     ('constant 0', 'raw[:,8]-raw[:,7]', 'z')):
+            with self.subTest(mutant=label):
+                self.assertEqual(text.count(before), 1)
+                mutated = self.payload(text.replace(before, after))
+                self.assertNotEqual(mutated[:, 2].tolist(), payload[:, 2].tolist(), label)
+
+    def test_full_cap_lookup_and_its_mutants(self):
+        text = self.full_lookup()
+        keys = self.lookup(text)
+        # Cap rows (new == old) read column 1, successful rows column 0, at their own item row (word 5 = row + 1).
+        want = [100 + row + 1 if old == new else 10 + row + 1 for row, (old, new) in enumerate(self.STAGES)]
+        self.assertEqual(keys.tolist(), want)
+        self.assertEqual(keys.tolist(), [101, 12, 13, 14, 105])
+        for label, before, after in (
+                ('cap test inverted', '(tape.words[:,index,8]==tape.words[:,index,7])',
+                 '(tape.words[:,index,8]!=tape.words[:,index,7])'),
+                ('cap column never read', '(tape.words[:,index,8]==tape.words[:,index,7]).astype(jnp.int32)', '0'),
+                ('cap column always read', '(tape.words[:,index,8]==tape.words[:,index,7]).astype(jnp.int32)', '1'),
+                ('new compared with the stat', 'tape.words[:,index,7])', 'tape.words[:,index,6])')):
+            with self.subTest(mutant=label):
+                self.assertEqual(text.count(before), 1)
+                self.assertNotEqual(self.lookup(text.replace(before, after)).tolist(), want, label)
+
+
+# Training-path parity (R4 amend 2): an authored table and 16-lane state through transition.step_with_public.
+TP_MOVES = ['_none', 'struggle', 'splash', 'hit']
+TP_SPLASH, TP_HIT = 2, 3
+TP_BERRIES = ('liechiberry', 'petayaberry', 'salacberry', 'apicotberry', 'ganlonberry')
+TP_ITEMS = ['_none', *TP_BERRIES]
+TP_STAGE = {n: (SIM_PINCH.get(n) or SIM_PINCH_OLDER[n])[0] for n in TP_BERRIES}
+# (holder side, berry, holder HP of 100, kind). Every holder starts at +6 in its berry's stat.
+# - eaten: HP 25 <= 100/4 (data/mods/gen3/items.ts residual hp <= maxhp/4): eaten at the cap;
+# - above: HP 26: not eaten;
+# - fainted: HP 20, the foe's 'hit' KOs the holder before the residual: not eaten;
+# - ineligible: HP 25, the holder's 'hit' KOs the foe's last living mon, the battle is over and no residual runs
+#   (transition.py residual eligible = residual_ready & battle_continues): not eaten.
+TP_LANES = (tuple((side, n, 25, 'eaten') for n in TP_BERRIES for side in (0, 1))
+            + ((0, 'liechiberry', 26, 'above'), (1, 'ganlonberry', 26, 'above'),
+               (0, 'salacberry', 20, 'fainted'), (1, 'apicotberry', 20, 'fainted'),
+               (0, 'petayaberry', 25, 'ineligible'), (1, 'liechiberry', 25, 'ineligible')))
+TP_N = len(TP_LANES)
+
+
+def training_metadata():
+    def row(name, power, category, flags):
+        return dict(id=name, base_power=power, type=1, source_type='Normal', category=category, pp=10, accuracy=True,
+                    priority=0, flags=flags)
+    rows = [None, row('struggle', 50, 'Physical', {'contact': 1}), row('splash', 0, 'Status', {}),
+            row('hit', 200, 'Physical', {'protect': 1, 'mirror': 1})]
+    return {'vocabulary': dict(moves=TP_MOVES, abilities=['_none'], items=TP_ITEMS,
+                               species=['_none', 'a', 'b', 'c', 'd', 'e', 'f'], types=TYPES), 'moves': rows,
+            'type_chart': np.ones((17, 17)).tolist()}
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class TrainingPublicCapTests(unittest.TestCase):
+    """R4 amend 2 training parity: the device public carry of transition.step_with_public when a stat berry is eaten at
+    +6 (transition.py residual: consume_pinch, then device_public.item_changes; engine_device_public_hooks.item_changes:
+    reveal_item, item_removed, observe). The simulator prints '-enditem|<mon>|<Berry>|[eat]' and '-boost|<mon>|<stat>|0'
+    (SIM_CAP_LINES): the item is revealed and removed and the public stage stays +6. Checked for both observers
+    (engine_device_trackers.readout: the opponent's view of the holder, and the holder's own view), the holder on each
+    side, all five berries, with above-threshold, fainted and ineligible controls that reveal and remove nothing.
+
+    Eager (jax.disable_jit), as tests/test_gpu_engine_gen3_w01.py TransitionTests.device: step_with_public's CPU compile
+    is too large to run here; op by op it is the same engine code, nothing compiled."""
+
+    @classmethod
+    def setUpClass(cls):
+        from gpu_engine import transition
+        from gpu_engine.state import BattleState, empty_state
+        cls.t, cls.State, cls.empty = transition, BattleState, staticmethod(empty_state)
+        cls.table = transition.tables_from_metadata(training_metadata())
+
+    def build(self):
+        import jax.numpy as j
+        s = self.empty(TP_N, seed=5303)
+        s = s._replace(hp=j.full_like(s.hp, 100), max_hp=j.full_like(s.max_hp, 100),
+            stats=j.full_like(s.stats, 200).at[..., 0].set(100).at[:, 0, :, 5].set(301),
+            level=j.full_like(s.level, 100), types=s.types.at[..., 0].set(1), base_types=s.base_types.at[..., 0].set(1),
+            species=j.broadcast_to(j.arange(1, 7, dtype=j.int32), (TP_N, 2, 6)),
+            moves=j.full_like(s.moves, TP_SPLASH), pp=j.full_like(s.pp, 10), done=j.zeros(TP_N, bool))
+        arrays = {k: np.array(v) for k, v in s._asdict().items()}
+        for lane, (side, berry, hp, kind) in enumerate(TP_LANES):
+            foe = 1 - side
+            arrays['item'][lane, side, 0] = TP_ITEMS.index(berry)
+            arrays['hp'][lane, side, 0] = hp
+            arrays['boosts'][lane, side, 0, TP_STAGE[berry]] = 6
+            if kind == 'fainted':
+                arrays['moves'][lane, foe, 0, 0] = TP_HIT
+            if kind == 'ineligible':
+                arrays['moves'][lane, side, 0, 0] = TP_HIT
+                arrays['hp'][lane, foe, 0] = 20
+                arrays['hp'][lane, foe, 1:] = 0
+        arrays['base_types'] = arrays['types'].copy()
+        return self.State(**{k: j.asarray(v, dtype=getattr(s, k).dtype) for k, v in arrays.items()})
+
+    def chance(self):
+        """As tests/test_gpu_engine_gen3_w01.py TransitionTests.chance: hit, no crit, max damage roll, effect 0."""
+        import jax.numpy as j
+        d = np.zeros((TP_N, 2, 12), np.int32);d[:, :, 1:3] = 99;d[:, :, 4] = 15;d[:, :, 5] = 15
+        e = np.zeros((TP_N, 2, 4), np.int32);e[:, :, 0] = 15
+        z = j.zeros((TP_N, 2), j.int32)
+        return self.t.ChanceInputs(draws=j.asarray(d), phazing=z, secondary=j.full((TP_N, 2), 99, j.int32), sleep_talk=z,
+                                   entry_ties=z, initial_tie=j.zeros(TP_N, j.int32), effect=j.asarray(e))
+
+    def test_stat_berry_eaten_at_the_cap_reveals_removes_and_keeps_the_public_stage(self):
+        import jax
+        import jax.numpy as j
+        from gpu_engine import engine_device_trackers as trackers
+        with jax.disable_jit():
+            init = self.t.initialize_with_public(self.build(), self.table)
+            out = self.t.step_with_public(init.state, j.zeros((TP_N, 2), j.int32), self.table, init.trackers,
+                                          chance_inputs=self.chance())
+            views = [trackers.readout(out.trackers, j.full((TP_N,), observer, j.int32)) for observer in (0, 1)]
+        self.assertFalse(bool(np.asarray(out.step.invalid_actions).any()))
+        state, before, after = out.step.state, init.trackers, out.trackers
+        hp = np.asarray(state.hp)
+        for lane, (side, berry, _, kind) in enumerate(TP_LANES):
+            with self.subTest(lane=lane, side=side, berry=berry, kind=kind):
+                foe, item, eaten = 1 - side, TP_ITEMS.index(berry), kind == 'eaten'
+                stage = [6 if k == TP_STAGE[berry] else 0 for k in range(7)]
+                # The scenario happened as intended.
+                self.assertEqual(hp[lane, side, 0] == 0, kind == 'fainted')
+                self.assertEqual(hp[lane, foe, 0] == 0, kind == 'ineligible')
+                # Numerical: eaten (item 0) only on the eaten lanes; a living holder's stage stays +6.
+                self.assertEqual(int(np.asarray(state.item)[lane, side, 0]), 0 if eaten else item)
+                if kind != 'fainted':
+                    self.assertEqual(np.asarray(state.boosts)[lane, side, 0].tolist(), stage)
+                slot0 = int(np.asarray(before.active_slot)[lane, side])
+                slot = int(np.asarray(after.active_slot)[lane, side])
+                self.assertEqual(slot, slot0)
+                # Public stage: +6 known before the step and unchanged after it.
+                self.assertEqual(np.asarray(before.boosts)[lane, side, slot0].tolist(), stage)
+                self.assertEqual(np.asarray(after.boosts)[lane, side, slot].tolist(), stage)
+                # Item reveal and removal in the carry, only when eaten.
+                self.assertEqual(int(np.asarray(after.shown_item)[lane, side, slot]), item if eaten else 0)
+                self.assertEqual(bool(np.asarray(after.item_removed)[lane, side, slot]), eaten)
+                # Observer = the holder's opponent: its view of the holder.
+                theirs = views[foe]
+                self.assertEqual(int(np.asarray(theirs.item)[lane, slot]), item if eaten else 0)
+                self.assertEqual(bool(np.asarray(theirs.item_removed)[lane, slot]), eaten)
+                self.assertEqual(np.asarray(theirs.boosts)[lane, slot].tolist(), stage)
+                # Observer = the holder: its own active's stages and its own removed-item flag.
+                mine = views[side]
+                self.assertEqual(np.asarray(mine.own_boosts)[lane].tolist(), stage)
+                order = np.asarray(after.own_order)[lane, side]
+                position = int(np.argmax(order == int(np.asarray(after.active_physical)[lane, side])))
+                self.assertEqual(bool(np.asarray(mine.own_item_removed)[lane, position]), eaten)
+                # The holder's opponent held nothing: nothing of its is revealed or removed.
+                self.assertEqual(np.asarray(after.shown_item)[lane, foe].tolist(), [0]*6)
+                self.assertEqual(np.asarray(after.item_removed)[lane, foe].tolist(), [False]*6)
 
 
 if __name__ == '__main__':
