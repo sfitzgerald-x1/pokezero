@@ -352,7 +352,8 @@ class _WiredCallerCases:
     """The Curse cases, folded through public_inputs.fold_chunk -> public_context.consume. Subclasses provide the
     fixture (setUpClass), initial and chunks."""
 
-    def run(self, lines):
+    def fold_lines(self, lines):
+        # Not named `run`: that would shadow unittest.TestCase.run(result) in the subclasses.
         from test_gpu_engine_public_item_context import PublicItemContextTests as items
         state, projections = items.project(self, lines)
         current = self.initial()
@@ -372,7 +373,7 @@ class _WiredCallerCases:
     def test_curse_cases(self):
         for name, actor, foe, pressure, body, want in CURSE_CASES:
             with self.subTest(case=name):
-                result = self.run(_prefix(actor, foe, pressure) + body + ['|turn|2'])
+                result = self.fold_lines(_prefix(actor, foe, pressure) + body + ['|turn|2'])
                 if want == 'refused':
                     self.assertNotEqual(int(result.error[0]), 0)
                 else:
@@ -382,7 +383,7 @@ class _WiredCallerCases:
     def test_transformed_user_never_charges_its_real_set(self):
         lines = _prefix('Ditto', 'Dusclops') + ['|move|p1a: Ditto|Transform|p2a: Dusclops',
             '|-transform|p1a: Ditto|p2a: Dusclops', '|turn|2', '|move|p1a: Ditto|Curse|p2a: Dusclops', '|turn|3']
-        result = self.run(lines)
+        result = self.fold_lines(lines)
         self.assertEqual(int(result.error[0]), 0)                 # no refusal: the charge does not depend on the status
         self.assertEqual(self.uses(result, 'transform'), 2)      # Transform (target normal) into Pressure
         self.assertEqual(self.uses(result, 'curse'), 0)          # the copied slot is the device hook's ledger
@@ -396,7 +397,7 @@ class _WiredCallerCases:
         for actor, body, ghost in (('Snorlax', [], False), ('Gengar', [], True),
                                    ('Kecleon', ['|-start|p1a: Kecleon|typechange|Ghost|[from] ability: Color Change'], True)):
             with self.subTest(actor=actor):
-                result = self.run(_prefix(actor) + body)
+                result = self.fold_lines(_prefix(actor) + body)
                 self.assertEqual(int(result.error[0]), 0)
                 slot = result.mon_state.active[0, 0]
                 encounter = result.mon_state.encounter[0, 0, slot]
