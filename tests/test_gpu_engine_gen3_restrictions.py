@@ -259,15 +259,60 @@ class BehaviourTests(unittest.TestCase):
                                                  [False] * 4, [False, False, True, False]])
         self.assertEqual(self.out(got.imprison), [[False] * 4, [False] * 4, [False] * 4, [False, True, True, False],
                                                   [False] * 4, [False] * 4])
-        self.assertEqual(self.out(got.allowed), [[True, False, True, False], [False, True, True, True], [True] * 4,
-                                                 [True, False, False, True], [True] * 4, [True, True, False, True]])
+        self.assertEqual(self.out(got.legal_private), [[True, False, True, False], [False, True, True, True],
+                                                       [True] * 4, [True, False, False, True], [True] * 4,
+                                                       [True, True, False, True]])
 
     def test_mask_ignores_empty_slots_and_struggle_in_imprison(self):
-        """Imprison skips Struggle (data/moves.ts:9511); empty slots are never removed."""
+        """Imprison skips Struggle (data/moves.ts:9511); no term ever names an empty slot, and an empty slot is never
+        legal or shown."""
         got = self.r.mask_terms(self.t, self.arr([[TACKLE, 0, 0, 0]]), taunt_counter=self.arr([2]),
                                 volatile=self.u32([self.r.TORMENT]), last_move=self.arr([0]),
                                 foe_volatile=self.u32([self.r.IMPRISON]), foe_moves=self.arr([[STRUGGLE, 0, 0, 0]]))
-        self.assertEqual(self.out(got.allowed), [[True, True, True, True]])
+        for term in (got.taunt, got.torment, got.imprison):
+            self.assertEqual(self.out(term), [[False] * 4])
+        self.assertEqual(self.out(got.legal_private), [[True, False, False, False]])
+        self.assertEqual(self.out(got.observed_request), [[True, False, False, False]])
+
+    def test_private_and_observed_masks_have_distinct_names(self):
+        """Reviewer M08 item 1: the two Imprison outputs must not be confusable; there is no single shared mask."""
+        fields = self.r.MaskTerms._fields
+        self.assertIn('legal_private', fields)
+        self.assertIn('observed_request', fields)
+        self.assertNotIn('allowed', fields)
+
+    def test_imprison_private_legal_mask_versus_observed_request(self):
+        """Imprison disables with disableMove(id, true) and sets maybeDisabled (data/moves.ts:9509-9515). For the last
+        active the request shows a 'hidden' slot enabled (sim/pokemon.ts:1046-1048, :1116, isLastActive :1213-1220) and
+        exposes maybeDisabled unless hard-locked (:1133-1147); the validator uses getMoves() without restrictData
+        (sim/side.ts:629) and rejects the hidden move with a choice error (:741-756), or turns any choice into Struggle
+        when no slot is left (:709-720).
+        L0 singles, the living imprisoner knows Swords Dance and Hidden Power Grass: Swords Dance and Hidden Power Fire
+        are illegal but shown, choosing either is rejected. L1 the imprisoner shares nothing: maybeDisabled is still set
+        (:9514 runs unconditionally). L2 not the last active: the hidden slots show as disabled, no maybeDisabled.
+        L3 hard-locked: no maybeDisabled. L4 every slot imprisoned: nothing legal, forced Struggle, the request still
+        shows both moves, no choice error. L5 Taunt (visible, data/mods/gen4/moves.ts:1415-1421) with Tackle already
+        out of the base mask: both masks agree. L6 a fainted imprisoner: nothing."""
+        I, T, F = self.r.IMPRISON, True, False
+        shared = [HPGRASS, SWORDSDANCE, 0, 0]
+        got = self.r.mask_terms(
+            self.t, self.arr([self.SLOTS] * 4 + [[SWORDSDANCE, HPFIRE, 0, 0]] + [self.SLOTS] * 2),
+            taunt_counter=self.arr([0, 0, 0, 0, 0, 2, 0]), volatile=self.u32([0] * 7), last_move=self.arr([0] * 7),
+            foe_volatile=self.u32([I, I, I, I, I, 0, I]),
+            foe_moves=self.arr([shared, [THUNDERBOLT, 0, 0, 0], shared, shared, [SWORDSDANCE, HPGRASS, 0, 0],
+                                [0] * 4, shared]),
+            foe_alive=self.tf(T, T, T, T, T, T, F),
+            base_usable=self.bools([[T] * 4] * 5 + [[F, T, T, T], [T] * 4]),
+            last_active=self.tf(T, T, F, T, T, T, T), hard_locked=self.tf(F, F, F, T, F, F, F))
+        self.assertEqual(self.out(got.legal_private), [
+            [T, F, F, T], [T, T, T, T], [T, F, F, T], [T, F, F, T], [F, F, F, F], [F, F, T, F], [T, T, T, T]])
+        observed = self.out(got.observed_request)
+        self.assertEqual([observed[i] for i in (0, 1, 2, 4, 5, 6)], [
+            [T, T, T, T], [T, T, T, T], [T, F, F, T], [T, T, F, F], [F, F, T, F], [T, T, T, T]])
+        self.assertEqual(self.out(got.maybe_disabled), [T, T, F, F, T, F, F])
+        self.assertEqual(self.out(got.rejected_choice), [
+            [F, T, T, F], [F] * 4, [F] * 4, [F, T, T, F], [F] * 4, [F] * 4, [F] * 4])
+        self.assertEqual(self.out(got.forced_struggle), [F, F, F, F, T, F, F])
 
     # ------------------------------------------------------------------ BeforeMove
 
@@ -275,20 +320,23 @@ class BehaviourTests(unittest.TestCase):
         """L0 Swords Dance and L1 Sleep Talk (the caller; Status) under Taunt fail (gen4 :1423-1428); L2 Tackle does not.
         L3 Tackle disabled fails (data/moves.ts:3703-3709). L4 Hidden Power Fire against a living imprisoner holding
         Hidden Power Grass fails (hasMove folds the type, sim/pokemon.ts:1637-1646). L5 Struggle passes all three
-        (Taunt keys on Status; Imprison excludes it, :9518). L6 a fainted imprisoner blocks nothing."""
+        (Taunt keys on Status; Imprison excludes it, :9518). L6 a fainted imprisoner blocks nothing. L7 Disable recorded
+        'hiddenpower' blocks Hidden Power Fire (the id comparison of :3705). L8 Disable's id with its counter at 0
+        (ended) blocks nothing."""
         I = self.r.IMPRISON
-        none, first = [False] * 4, [True, False, False, False]
         got = self.r.before_move_block(
-            self.t, self.arr([SWORDSDANCE, SLEEPTALK, TACKLE, TACKLE, HPFIRE, STRUGGLE, TACKLE]),
-            taunt_counter=self.arr([1, 1, 1, 0, 0, 1, 0]), move_ids=self.arr([self.SLOTS] * 7),
-            disabled=self.bools([none, none, none, first, none, first, none]),
-            foe_volatile=self.u32([0, 0, 0, 0, I, I, I]),
-            foe_moves=self.arr([[0] * 4] * 4 + [[HPGRASS, 0, 0, 0], [STRUGGLE, TACKLE, 0, 0], [TACKLE, 0, 0, 0]]),
-            foe_alive=self.tf(True, True, True, True, True, True, False))
-        self.assertEqual(self.out(got.taunt), [True, True, False, False, False, False, False])
-        self.assertEqual(self.out(got.disable), [False, False, False, True, False, False, False])
-        self.assertEqual(self.out(got.imprison), [False, False, False, False, True, False, False])
-        self.assertEqual(self.out(got.blocked), [True, True, False, True, True, False, False])
+            self.t, self.arr([SWORDSDANCE, SLEEPTALK, TACKLE, TACKLE, HPFIRE, STRUGGLE, TACKLE, HPFIRE, TACKLE]),
+            taunt_counter=self.arr([1, 1, 1, 0, 0, 1, 0, 0, 0]),
+            disable_move=self.arr([0, 0, 0, TACKLE, 0, TACKLE, 0, HP, TACKLE]),
+            disable_counter=self.arr([0, 0, 0, 2, 0, 2, 0, 1, 0]),
+            foe_volatile=self.u32([0, 0, 0, 0, I, I, I, 0, 0]),
+            foe_moves=self.arr([[0] * 4] * 4 + [[HPGRASS, 0, 0, 0], [STRUGGLE, TACKLE, 0, 0], [TACKLE, 0, 0, 0]]
+                               + [[0] * 4] * 2),
+            foe_alive=self.tf(True, True, True, True, True, True, False, True, True))
+        self.assertEqual(self.out(got.taunt), [True, True, False, False, False, False, False, False, False])
+        self.assertEqual(self.out(got.disable), [False, False, False, True, False, False, False, True, False])
+        self.assertEqual(self.out(got.imprison), [False, False, False, False, True, False, False, False, False])
+        self.assertEqual(self.out(got.blocked), [True, True, False, True, True, False, False, True, False])
 
     # ------------------------------------------------------------------ Taunt
 
@@ -325,8 +373,9 @@ class BehaviourTests(unittest.TestCase):
         """L0 roll 0, target still to move: 2. L1 roll 3, target already moved: 3+2+1 = 6 (gen4 :308-310). L2 lastMove
         Swords Dance at 0 PP fails (:316-317). L3 no lastMove and L4 Struggle fail (base onTryHit :3661-3668). L5
         lastMove not in the slots fails (gen4 :325). L6 already disabled fails and keeps its state. L7 a miss does
-        nothing. L8 lastMove Hidden Power matches the Hidden Power Fire slot, roll 1, will move: 3. L9 the FIRST Tackle
-        slot has 0 PP: fails. L10 both Tackle slots are disabled (data/moves.ts:3710-3716)."""
+        nothing. L8 lastMove Hidden Power matches the Hidden Power Fire slot, roll 1, will move: 3, and the recorded id is
+        'hiddenpower'. L9 the FIRST Tackle slot has 0 PP: fails. L10 both Tackle slots are disabled
+        (data/moves.ts:3710-3716)."""
         slots, pp = self.SLOTS, [10, 0, 5, 5]
         dup = [TACKLE, TACKLE, SWORDSDANCE, 0]
         none = [False] * 4
@@ -337,14 +386,34 @@ class BehaviourTests(unittest.TestCase):
                                 TACKLE]),
             move_ids=self.arr([slots] * 9 + [dup, dup]), pp=self.arr([pp] * 9 + [[0, 5, 5, 0], [5, 0, 5, 0]]),
             counter=self.arr([0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0]),
-            disabled=self.bools([none] * 6 + [[True, False, False, False]] + [none] * 4),
+            disable_move=self.arr([0, 0, 0, 0, 0, 0, TACKLE, 0, 0, 0, 0]),
             will_move=self.tf(True, False, True, True, True, True, True, True, True, True, True))
-        self.assertEqual(self.out(got.started), [True, True, False, False, False, False, False, False, True, False, True])
+        self.assertEqual(self.out(got.succeeded),
+                         [True, True, False, False, False, False, False, False, True, False, True])
         self.assertEqual(self.out(got.failed), [False, False, True, True, True, True, True, False, False, True, False])
         self.assertEqual(self.out(got.counter), [2, 6, 0, 0, 0, 0, 3, 0, 3, 0, 2])
+        self.assertEqual(self.out(got.move), [TACKLE, TACKLE, 0, 0, 0, 0, TACKLE, 0, HP, 0, TACKLE])
         self.assertEqual(self.out(got.disabled), [
             [True, False, False, False], [True, False, False, False], none, none, none, none,
             [True, False, False, False], none, [False, False, True, False], none, [True, True, False, False]])
+
+    def test_disable_draw_consumed_versus_succeeded(self):
+        """Reviewer M08 item 3. addVolatile (sim/pokemon.ts:2006-2035) returns on an existing volatile (:2006-2007)
+        BEFORE durationCallback draws random(2,6) (:2029-2030, gen3 :207-209), and onStart (:2032) fails only after the
+        draw. onTryHit (base :3661-3668) runs before addVolatile. So: L0 success: drawn. L1 first slot at 0 PP: drawn,
+        not started. L2 no slot with lastMove: drawn, not started. L3 no lastMove (TryHit): no draw. L4 Struggle
+        (TryHit): no draw. L5 Disable already active: no draw. L6 a miss: no draw."""
+        got = self.r.disable_start(
+            self.t, self.arr([2] * 7), hit=self.tf(True, True, True, True, True, True, False),
+            last_move=self.arr([TACKLE, SWORDSDANCE, THUNDERBOLT, 0, STRUGGLE, TACKLE, TACKLE]),
+            move_ids=self.arr([self.SLOTS] * 7), pp=self.arr([[10, 0, 5, 5]] * 7),
+            counter=self.arr([0, 0, 0, 0, 0, 4, 0]), disable_move=self.arr([0, 0, 0, 0, 0, SWORDSDANCE, 0]),
+            will_move=self.tf(*([True] * 7)))
+        self.assertEqual(self.out(got.draw_consumed), [True, True, True, False, False, False, False])
+        self.assertEqual(self.out(got.succeeded), [True, False, False, False, False, False, False])
+        self.assertEqual(self.out(got.failed), [False, True, True, True, True, True, False])
+        self.assertEqual(self.out(got.counter), [4, 0, 0, 0, 0, 4, 0])
+        self.assertEqual(self.out(got.move), [TACKLE, 0, 0, 0, 0, SWORDSDANCE, 0])
 
     def test_disable_duration_range(self):
         """random(2,6) gives 2..5 (gen3 :208); +1 makes 3..6 when the target will not move again."""
@@ -352,30 +421,50 @@ class BehaviourTests(unittest.TestCase):
         got = self.r.disable_start(
             self.t, self.arr([0, 1, 2, 3] * 2), hit=hit, last_move=self.arr([TACKLE] * 8),
             move_ids=self.arr([self.SLOTS] * 8), pp=self.arr([[10] * 4] * 8), counter=self.arr([0] * 8),
-            disabled=self.bools([[False] * 4] * 8), will_move=self.tf(*([True] * 4 + [False] * 4)))
+            disable_move=self.arr([0] * 8), will_move=self.tf(*([True] * 4 + [False] * 4)))
         self.assertEqual(self.out(got.counter), [2, 3, 4, 5, 3, 4, 5, 6])
 
-    def test_disable_tick_ends_and_clears_the_mask(self):
-        counter, disabled, seen = self.arr([2]), self.bools([[True, False, False, False]]), []
+    def test_disable_tick_ends_and_clears_the_id(self):
+        counter, move, seen = self.arr([2]), self.arr([TACKLE]), []
         for _ in range(3):
-            tick = self.r.disable_tick(counter, disabled, eligible=self.tf(True))
-            counter, disabled = tick.counter, tick.disabled
-            seen.append((int(counter[0]), self.out(disabled)[0], bool(tick.ended[0])))
-        self.assertEqual(seen, [(1, [True, False, False, False], False), (0, [False] * 4, True),
-                                (0, [False] * 4, False)])
+            tick = self.r.disable_tick(counter, move, eligible=self.tf(True))
+            counter, move = tick.counter, tick.move
+            mask = self.r.disable_mask(self.t, self.arr([self.SLOTS]), disable_move=move, counter=counter)
+            seen.append((int(counter[0]), int(move[0]), self.out(mask)[0], bool(tick.ended[0])))
+        self.assertEqual(seen, [(1, TACKLE, [True, False, False, False], False), (0, 0, [False] * 4, True),
+                                (0, 0, [False] * 4, False)])
 
-    def test_remap_disabled_after_transform(self):
-        """The recorded id survives a move-set change (sim/battle.ts:1719-1732 reruns onDisableMove by id). L0 Tackle
-        moves to slot 1; L1 the new set lacks it; L2 Disable is not active; L3 Hidden Power Fire -> Hidden Power
-        Grass is the same id."""
+    def test_disable_mask_by_recorded_id(self):
+        """onDisableMove disables every current slot with the recorded id at each request (base :3710-3716,
+        sim/battle.ts:1719-1732). L0 Tackle moved to slot 1; L1 the new set lacks it; L2 Disable is not active; L3
+        'hiddenpower' covers Hidden Power Grass."""
         none = [False] * 4
-        got = self.r.remap_disabled(
-            self.t, old_moves=self.arr([self.SLOTS] * 4),
-            old_disabled=self.bools([[True, False, False, False]] * 3 + [[False, False, True, False]]),
-            new_moves=self.arr([[SWORDSDANCE, TACKLE, 0, 0], [THUNDERBOLT, SWORDSDANCE, 0, 0], [TACKLE, 0, 0, 0],
-                                [HPGRASS, 0, 0, 0]]),
-            counter=self.arr([2, 2, 0, 3]))
+        got = self.r.disable_mask(
+            self.t, self.arr([[SWORDSDANCE, TACKLE, 0, 0], [THUNDERBOLT, SWORDSDANCE, 0, 0], [TACKLE, 0, 0, 0],
+                              [HPGRASS, 0, 0, 0]]),
+            disable_move=self.arr([TACKLE, TACKLE, TACKLE, HP]), counter=self.arr([2, 2, 0, 3]))
         self.assertEqual(self.out(got), [[False, True, False, False], none, none, [True, False, False, False]])
+
+    def test_disabled_identity_outlives_every_slot_through_double_transform(self):
+        """Reviewer M08 item 3, reachable in Gen 3: Transform replaces moveSlots and keeps volatiles (sim/pokemon.ts:
+        1326-1347), and a transformed user may Transform again (only gen >= 5 refuses, :1295). Disabled on Tackle, the
+        holder Transforms into a foe without Tackle (no slot holds it), then into a replacement foe that knows Tackle:
+        Showdown disables Tackle again (base :3710-3716) and its BeforeMove still blocks it (:3705). The `disabled`
+        mask after step 1 is all False, so only the carried id gives step 2."""
+        d = self.r.disable_start(self.t, self.arr([1]), hit=self.tf(True), last_move=self.arr([TACKLE]),
+                                 move_ids=self.arr([self.SLOTS]), pp=self.arr([[10] * 4]), counter=self.arr([0]),
+                                 disable_move=self.arr([0]), will_move=self.tf(True))
+        self.assertEqual((self.out(d.counter), self.out(d.move)), ([3], [TACKLE]))
+        step1 = self.r.disable_mask(self.t, self.arr([[THUNDERBOLT, SWORDSDANCE, 0, 0]]), disable_move=d.move,
+                                    counter=d.counter)
+        self.assertEqual(self.out(step1), [[False] * 4])
+        step2 = self.r.disable_mask(self.t, self.arr([[SWORDSDANCE, TACKLE, 0, 0]]), disable_move=d.move,
+                                    counter=d.counter)
+        self.assertEqual(self.out(step2), [[False, True, False, False]])
+        block = self.r.before_move_block(self.t, self.arr([TACKLE]), taunt_counter=self.arr([0]),
+                                         disable_move=d.move, disable_counter=d.counter, foe_volatile=self.u32([0]),
+                                         foe_moves=self.arr([[0] * 4]))
+        self.assertEqual(self.out(block.disable), [True])
 
     # ------------------------------------------------------------------ Imprison
 
@@ -398,15 +487,20 @@ class BehaviourTests(unittest.TestCase):
 
     def test_spite(self):
         """gen3 :582-589 with deductPP (sim/pokemon.ts:909-923). L0 roll 0: 2 off the FIRST Tackle slot (the second
-        keeps 8). L1 roll 3: 5. L2 Swords Dance at 3 PP, roll 3: clamped to 3. L3 lastMove Hidden Power, slot at 0 PP:
-        fails. L4 no lastMove and L5 Struggle (no slot) fail. L6 a miss does nothing."""
+        keeps 8). L1 roll 3: 5. L2 Swords Dance at 3 PP, roll 3: 3 removed but the message reports the roll, 5
+        (gen3 :585 prints `roll`). L3 lastMove Hidden Power, slot at 0 PP: fails. L4 no lastMove and L5 Struggle (no
+        slot) fail. L6 a miss does nothing. random(2,6) runs at :583 before the lastMove / deductPP test at :584, so the
+        draw is consumed in L0-L5 and only the miss (no onHit) keeps it."""
         slots, pp = [TACKLE, SWORDSDANCE, HPFIRE, TACKLE], [10, 3, 0, 8]
         got = self.r.spite(self.t, self.arr([0, 3, 3, 0, 0, 0, 0]),
                            hit=self.tf(True, True, True, True, True, True, False),
                            last_move=self.arr([TACKLE, TACKLE, SWORDSDANCE, HP, 0, STRUGGLE, TACKLE]),
                            move_ids=self.arr([slots] * 7), pp=self.arr([pp] * 7))
         self.assertEqual(self.out(got.pp), [[8, 3, 0, 8], [5, 3, 0, 8], [10, 0, 0, 8], pp, pp, pp, pp])
-        self.assertEqual(self.out(got.deducted), [2, 5, 3, 0, 0, 0, 0])
+        self.assertEqual(self.out(got.pp_removed), [2, 5, 3, 0, 0, 0, 0])
+        self.assertEqual(self.out(got.reported), [2, 5, 5, 0, 0, 0, 0])
+        self.assertEqual(self.out(got.draw_consumed), [True, True, True, True, True, True, False])
+        self.assertEqual(self.out(got.succeeded), [True, True, True, False, False, False, False])
         self.assertEqual(self.out(got.failed), [False, False, False, True, True, True, False])
 
     # ------------------------------------------------------------------ Grudge
@@ -420,21 +514,53 @@ class BehaviourTests(unittest.TestCase):
         cleared = self.r.grudge_clear(self.u32([G | T, G]), attempt=self.tf(True, False))
         self.assertEqual(self.out(cleared), [T, G])
 
-    def test_grudge_on_faint(self):
-        """data/moves.ts:7904-7917: L0 every source slot with its lastMove id goes to 0. Nothing when L1 the source has
-        fainted, L2 the faint is not by a move, L3 it is a future move, L4 the holder has no Grudge, L5 the source has
-        no lastMove, L7 the lastMove is in no slot (Struggle). L6 Hidden Power matches the Hidden Power Fire slot."""
-        G = self.r.GRUDGE
+    def test_grudge_faint_cause_literals(self):
+        """The cause codes are distinct and only the two Move-by-a-living-foe causes trigger (data/moves.ts:7905-7906)."""
+        codes = [self.r.FAINT_OTHER, self.r.FAINT_DIRECT_MOVE, self.r.FAINT_PURSUIT_INTERCEPT,
+                 self.r.FAINT_FUTURE_ATTACK, self.r.FAINT_RESIDUAL, self.r.FAINT_SELF]
+        self.assertEqual(len(set(codes)), 6)
+        self.assertEqual(set(self.r.GRUDGE_CAUSES), {self.r.FAINT_DIRECT_MOVE, self.r.FAINT_PURSUIT_INTERCEPT})
+
+    def test_grudge_on_faint_per_event(self):
+        """data/moves.ts:7904-7917, evaluated per faint event with the actual cause (sim/battle.ts:2609-2615).
+        L0 a direct move by a living source: every source slot with its lastMove id goes to 0. L1 the Pursuit intercept
+        of the switching holder triggers the same way (the fixture has no Pursuit id; the hook keys only on the source's
+        lastMove id, here Thunderbolt). Nothing when: L2 the source is at 0 HP when the faint is processed (Explosion,
+        `!source?.hp`, :7905); L3 residual; L4 future attack (flags.futuremove, :7906); L5 a self KO; L6 another
+        non-Move effect (Destiny Bond's source.faint(), :3511, has no effect); L7 no Grudge; L8 the source has no
+        lastMove; L10 the lastMove is in no slot (Struggle). L9 Hidden Power matches the Hidden Power Fire slot."""
+        r, G = self.r, self.r.GRUDGE
         slots, pp = [TACKLE, SWORDSDANCE, TACKLE, HPFIRE], [10, 5, 7, 4]
-        got = self.r.grudge_on_faint(
-            self.t, holder_volatile=self.u32([G, G, G, G, 0, G, G, G]),
-            by_move=self.tf(True, True, False, True, True, True, True, True),
-            source_hp=self.arr([50, 0, 50, 50, 50, 50, 50, 50]),
-            source_last_move=self.arr([TACKLE, TACKLE, TACKLE, TACKLE, TACKLE, 0, HP, STRUGGLE]),
-            source_moves=self.arr([slots] * 8), source_pp=self.arr([pp] * 8),
-            future_move=self.tf(False, False, False, True, False, False, False, False))
-        self.assertEqual(self.out(got.pp), [[0, 5, 0, 4], pp, pp, pp, pp, pp, [10, 5, 7, 0], pp])
-        self.assertEqual(self.out(got.activated), [True, False, False, False, False, False, True, False])
+        pursuer, pursuer_pp = [THUNDERBOLT, TACKLE, 0, 0], [6, 9, 0, 0]
+        got = r.grudge_on_faint(
+            self.t, holder_volatile=self.u32([G, G, G, G, G, G, G, 0, G, G, G]),
+            cause=self.arr([r.FAINT_DIRECT_MOVE, r.FAINT_PURSUIT_INTERCEPT, r.FAINT_DIRECT_MOVE, r.FAINT_RESIDUAL,
+                            r.FAINT_FUTURE_ATTACK, r.FAINT_SELF, r.FAINT_OTHER, r.FAINT_DIRECT_MOVE,
+                            r.FAINT_DIRECT_MOVE, r.FAINT_DIRECT_MOVE, r.FAINT_DIRECT_MOVE]),
+            source_hp=self.arr([50, 50, 0, 50, 50, 50, 50, 50, 50, 50, 50]),
+            source_last_move=self.arr([TACKLE, THUNDERBOLT, TACKLE, TACKLE, TACKLE, TACKLE, TACKLE, TACKLE, 0, HP,
+                                       STRUGGLE]),
+            source_moves=self.arr([slots, pursuer] + [slots] * 9),
+            source_pp=self.arr([pp, pursuer_pp] + [pp] * 9))
+        self.assertEqual(self.out(got.pp), [[0, 5, 0, 4], [0, 9, 0, 0], pp, pp, pp, pp, pp, pp, pp, [10, 5, 7, 0], pp])
+        self.assertEqual(self.out(got.activated),
+                         [True, True, False, False, False, False, False, False, False, True, False])
+
+    def test_grudge_pp_loss_survives_the_source_fainting_later(self):
+        """The PP written at the holder's faint is final: a later faint of the source (e.g. residual damage) runs no
+        Grudge hook of its own and nothing restores moveSlot.pp (data/moves.ts:7910-7912 is the only writer here)."""
+        r, G = self.r, self.r.GRUDGE
+        first = r.grudge_on_faint(self.t, holder_volatile=self.u32([G]), cause=self.arr([r.FAINT_DIRECT_MOVE]),
+                                  source_hp=self.arr([20]), source_last_move=self.arr([TACKLE]),
+                                  source_moves=self.arr([[TACKLE, SWORDSDANCE, 0, 0]]),
+                                  source_pp=self.arr([[12, 5, 0, 0]]))
+        self.assertEqual(self.out(first.pp), [[0, 5, 0, 0]])
+        # The source later faints to residual damage; the source holds no Grudge, so its faint cannot change PP.
+        later = r.grudge_on_faint(self.t, holder_volatile=self.u32([0]), cause=self.arr([r.FAINT_RESIDUAL]),
+                                  source_hp=self.arr([0]), source_last_move=self.arr([TACKLE]),
+                                  source_moves=self.arr([[TACKLE, SWORDSDANCE, 0, 0]]), source_pp=first.pp)
+        self.assertEqual(self.out(later.pp), [[0, 5, 0, 0]])
+        self.assertEqual(self.out(later.activated), [False])
 
     # ------------------------------------------------------------------ shapes
 
@@ -446,10 +572,11 @@ class BehaviourTests(unittest.TestCase):
         volatile = self.u32([[I, 0]])
         fn = jax.jit(lambda mv, tc, v, lm, alive: self.r.mask_terms(
             self.t, mv, taunt_counter=tc, volatile=v, last_move=lm, foe_volatile=v[:, ::-1], foe_moves=mv[:, ::-1],
-            foe_alive=alive[:, ::-1]).allowed)
+            foe_alive=alive[:, ::-1]).legal_private)
         got = fn(moves, self.arr([[2, 0]]), volatile, self.arr([[0, 0]]), self.tf(True, True)[None])
         self.assertEqual(got.shape, (1, 2, 4))
-        self.assertEqual(self.out(got), [[[True, False, True, True], [False, True, True, True]]])
+        # Empty slots are never legal (base_usable & present).
+        self.assertEqual(self.out(got), [[[True, False, False, False], [False, True, False, False]]])
 
 
 if __name__ == '__main__':
