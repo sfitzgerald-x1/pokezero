@@ -58,13 +58,21 @@ SIDE_CONDITION_FIELDS = ('reflect_counter', 'light_screen_counter', 'safeguard_c
 # The complete W04 layout: the current layout before Gen 3 batch W03b's saved random_power copy.
 PRE_RANDOM_POWER_FIELDS = PRE_SIDE_CONDITION_FIELDS | frozenset(SIDE_CONDITION_FIELDS)
 # + Gen 3 batch W03b's one saved suspended-turn copy of ChanceInputs.random_power (X10; [B,2] int32, [0, 30300), zero
-# when the turn is not suspended): the current layout. Every layout above predates it and decodes with it zero, which
-# is exact: no engine before W03b dispatched Psywave (its only reader), so no saved turn could queue one. A layout
-# carrying the leaf must be exactly the current one; the leaf on any older layout is not an accepted schema and refuses.
+# when the turn is not suspended). Every layout above predates it and decodes with it zero, which is exact: no engine
+# before W03b dispatched Psywave (its only reader), so no saved turn could queue one. The leaf on any older layout is
+# not an accepted schema and refuses.
 RANDOM_POWER_FIELDS = ('random_power_draws',)
-STATE_FIELDS = PRE_RANDOM_POWER_FIELDS | frozenset(RANDOM_POWER_FIELDS)
-STATE_SCHEMAS = (STATE_FIELDS, PRE_RANDOM_POWER_FIELDS, PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS, PRE_CURE_FIELDS,
-                 PRE_TRANSFORM_FIELDS)
+# The complete W03b layout: the current layout before Gen 3 batch W13's saved residual_ties copy.
+PRE_RESIDUAL_TIES_FIELDS = PRE_RANDOM_POWER_FIELDS | frozenset(RANDOM_POWER_FIELDS)
+# + Gen 3 batch W13's one saved suspended-turn copy of ChanceInputs.residual_ties ([B,8] int32, each column in [0, 2),
+# zero when the turn is not suspended; state.residual_tie_draws): the current layout. Every layout above predates it and
+# decodes with all eight columns zero, which is exact: no engine before W13 admitted Ingrain, Nightmare or Ghost Curse
+# (the copy's only readers: transition.py's residual tie concat reads columns 0-2) and NIGHTMARE / CURSED did not exist.
+# A layout carrying the leaf must be exactly the current one; the leaf on any older layout is not accepted and refuses.
+RESIDUAL_TIES_FIELDS = ('residual_tie_draws',)
+STATE_FIELDS = PRE_RESIDUAL_TIES_FIELDS | frozenset(RESIDUAL_TIES_FIELDS)
+STATE_SCHEMAS = (STATE_FIELDS, PRE_RESIDUAL_TIES_FIELDS, PRE_RANDOM_POWER_FIELDS, PRE_SIDE_CONDITION_FIELDS,
+                 PRE_SUSPENSION_FIELDS, PRE_CURE_FIELDS, PRE_TRANSFORM_FIELDS)
 assert set(TRANSFORM_FIELDS) == PRE_CURE_FIELDS - PRE_TRANSFORM_FIELDS
 
 
@@ -100,8 +108,9 @@ class ChanceControl:
     def begin(self, captured, layout):
         state=decode_state(captured['before']['state'],layout);raw=captured['chance']
         legacy={'draws','phazing','secondary','sleep_talk','entry_ties','initial_tie'}
-        # Gen 3 batch W03b amendment: a capture made after W03b may also carry the appended random_power stream.
-        optional=set(raw)-{'random_power'}
+        # Gen 3 batch W03b amendment: a capture made after W03b may also carry the appended random_power stream; a capture
+        # made after W13 may also carry the appended residual_ties stream (each optional and independent here).
+        optional=set(raw)-{'random_power','residual_ties'}
         if optional not in (legacy,legacy|{'effect'},legacy|{'shed_skin'},legacy|{'effect','shed_skin'}):
             raise ValueError('complete original ChanceInputs required')
         # These are the original kernel's saved-array selectors on a suspended
@@ -143,6 +152,14 @@ class ChanceControl:
             if power.shape!=(2,) or power.dtype.kind not in 'iu' or np.any(power<0) or np.any(power>=30300):
                 raise ValueError('actual original finite chance operands required')
             value['random_power']=power.tolist()
+        if 'residual_ties' in raw:
+            # The saved copy on a suspended turn (state.residual_tie_draws, as transition.py's resume restores it), else
+            # the step's input; chance_hooks.cjs orders a two-handler Ingrain / Nightmare / Curse Residual group from
+            # columns 0 / 1 / 2 of it.
+            ties=state.residual_tie_draws[0] if pending else arrays['residual_ties'][0]
+            if ties.shape!=(8,) or ties.dtype.kind not in 'iu' or np.any(ties<0) or np.any(ties>=2):
+                raise ValueError('actual original finite chance operands required')
+            value['residual_ties']=ties.tolist()
         self.control.write_text(json.dumps(value));return value
 
     def end(self):
@@ -159,7 +176,8 @@ def _state_values(packet, layout):
     for extra, kind, extra_shape in (('shed_skin_draws', 'int32', (2,)), ('queued_switch_target', 'int32', (2,)),
                                      ('queued_run_switch', 'bool', (2,)), ('attract_source', 'int32', (2, 6)),
                                      *((name, 'int32', (2,)) for name in SIDE_CONDITION_FIELDS),
-                                     *((name, 'int32', (2,)) for name in RANDOM_POWER_FIELDS)):
+                                     *((name, 'int32', (2,)) for name in RANDOM_POWER_FIELDS),
+                                     *((name, 'int32', (8,)) for name in RESIDUAL_TIES_FIELDS)):
         if extra not in fields and extra in layout:
             spec = layout[extra]
             if tuple(spec['shape']) != extra_shape or np.dtype(spec['dtype']) != np.dtype(kind):
@@ -255,26 +273,38 @@ def no_random_power():
     return {name: np.zeros((1, 2), np.int32) for name in RANDOM_POWER_FIELDS}
 
 
+def no_residual_ties():
+    """W13's saved residual_ties copy for a recognised layout from before W13 (STATE_SCHEMAS[1:]): zero ([1,8] int32),
+    the value the step itself writes on every turn that is not suspended. Exact for those layouts: no earlier engine
+    admitted Ingrain, Nightmare or Ghost Curse, the copy's only readers, so no saved turn's residual order depended on
+    it. Used only on restore_state's path."""
+    return {name: np.zeros((1, 8), np.int32) for name in RESIDUAL_TIES_FIELDS}
+
+
 def _no_suspension_queue(values):
     """A layout from before PR 2's switch-queue suspension leaves: neutral defaults (-1, False), not a missing
     chance operand, so closed and suspended turns both decode. It also predates the infatuation source, bound once
     (or refused) by historical_attract_source, the TRUANT volatile bit, bound once (or refused) by
-    historical_truant_volatile, W04's side-condition counters (zero) and W03b's saved random_power copy (zero)."""
+    historical_truant_volatile, W04's side-condition counters (zero), W03b's saved random_power copy (zero) and W13's
+    saved residual_ties copy (zero)."""
     return {**values, 'volatile': historical_truant_volatile(values),
             'queued_switch_target': np.full((1, 2), -1, np.int32),
             'queued_run_switch': np.zeros((1, 2), np.bool_), 'attract_source': historical_attract_source(values),
-            **no_side_conditions(), **no_random_power()}
+            **no_side_conditions(), **no_random_power(), **no_residual_ties()}
 
 
 def restore_state(values):
-    """Decode a validated older layout. The complete W04 layout gains W03b's saved random_power copy as zero; the
-    complete layout before W04 also gains its four side-condition counters as zero; missing switch-queue suspension
-    leaves are filled as inactive (-1, False); missing saved chance operands (layouts before the Shed Skin bank) decode
-    only on a closed turn. Any other field set refuses."""
+    """Decode a validated older layout. The complete W03b layout gains W13's saved residual_ties copy as zero; the
+    complete W04 layout also gains W03b's saved random_power copy as zero; the complete layout before W04 also gains its
+    four side-condition counters as zero; missing switch-queue suspension leaves are filled as inactive (-1, False);
+    missing saved chance operands (layouts before the Shed Skin bank) decode only on a closed turn. Any other field set
+    refuses."""
+    if values.keys() == PRE_RESIDUAL_TIES_FIELDS:
+        return BattleState(**values, **no_residual_ties())
     if values.keys() == PRE_RANDOM_POWER_FIELDS:
-        return BattleState(**values, **no_random_power())
+        return BattleState(**values, **no_random_power(), **no_residual_ties())
     if values.keys() == PRE_SIDE_CONDITION_FIELDS:
-        return BattleState(**values, **no_side_conditions(), **no_random_power())
+        return BattleState(**values, **no_side_conditions(), **no_random_power(), **no_residual_ties())
     if missing_saved_cure(values.keys()):
         return _restore_closed_state(values)
     if values.keys() != PRE_SUSPENSION_FIELDS:

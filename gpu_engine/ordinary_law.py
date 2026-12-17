@@ -19,7 +19,7 @@ from pathlib import Path
 from . import carry_law as algebra, chance_consumers, conditioned_future, future_state as mapping
 from .fidelity_panel import JaxCaseExecutor, WholeSlotUnknown, chunks
 from .finite_law import (Axis, COORDINATES, DRAW_BOUNDS, EFFECT_BOUNDS, RANDOM_POWER_COORDINATES, CardinalityRefusal,
-    Observation, Plan, chance_fields)
+    Observation, Plan, RESIDUAL_TIES_BOUND, RESIDUAL_TIES_COORDINATES, chance_fields)
 
 
 # Complete transition-domain proof, including the copy/zero assignments in
@@ -85,22 +85,30 @@ EFFECT_BANK = tuple((f'{conditioned_future.SAVED_BLOCK}.{s}.{c}', f'effect.{s}.{
         # Gen 3 W03b F1: the saved random_power copy (transition.py:3367-3368), JAX-only exactly like the shed_skin block
         # above: the two RAW values in [0, 30300), never a mod-101 residue or a representative.
         (f'{conditioned_future.SAVED_RANDOM_POWER}.{s}',f'random_power.{s}',conditioned_future.RANDOM_POWER_BOUND)
-        for s in range(2))
+        for s in range(2)) + tuple(
+        # Gen 3 wave-1 integration (W13 binding): the saved residual_ties copy (transition.py's suspended save of
+        # residual_tie_draws), JAX-only exactly like random_power above: the eight RAW columns, bound 2, after it.
+        (f'{conditioned_future.SAVED_RESIDUAL_TIES}.{c}',coordinate,RESIDUAL_TIES_BOUND)
+        for c,coordinate in enumerate(RESIDUAL_TIES_COORDINATES))
 BANK = NATIVE_BANK + EFFECT_BANK
 SPACE = algebra.OutputSpace(tuple((name,bound) for name,_,bound in BANK))
 BANK_FIELDS = {'residual_draws','phazing_draws','secondary_draws','sleep_talk_draws',conditioned_future.SAVED_BLOCK,conditioned_future.SAVED_CURE,
-    conditioned_future.SAVED_RANDOM_POWER}
+    conditioned_future.SAVED_RANDOM_POWER,conditioned_future.SAVED_RESIDUAL_TIES}
 CAPSULE = (*conditioned_future.CAPSULE_FIELDS,conditioned_future.SAVED_BLOCK,conditioned_future.SAVED_CURE,
-    conditioned_future.SAVED_RANDOM_POWER)
+    conditioned_future.SAVED_RANDOM_POWER,conditioned_future.SAVED_RESIDUAL_TIES)
 # The native ordinary-step wire (rust/pokezero-search/src/conditioned_step.rs:21) accepts EXACTLY these six chance fields.
 # Every other ChanceInputs field is a JAX-only bank: the JAX executor receives it from the case, the native output takes its
 # saved carry by the engine's save rule (_native_output).
 NATIVE_STEP_CHANCE = ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie')
-JAX_ONLY_CHANCE = ('effect','shed_skin','random_power')
+JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties')
 # Gen 3 W03b F1: version 1 of the native ordinary step has no random_power operand. A plan whose JAX source domain declares
 # a random_power consumer (chance_consumers: a Psywave in a seat's closed selected set) refuses the whole slot by this
 # name rather than stripping an operand the native successor would need.
 RANDOM_POWER_REFUSAL = 'ORDINARY_NATIVE_RANDOM_POWER_CONSUMER'
+# Gen 3 wave-1 integration (W13 binding), the same rule for residual_ties: excluded from the six-field native request, and
+# a plan whose law declares ANY residual_ties column active refuses the whole slot by this name. Conservative: column 0
+# (Ingrain) is state-inert, but no native operand is ever silently stripped from a declared consumer.
+RESIDUAL_TIES_REFUSAL = 'ORDINARY_NATIVE_RESIDUAL_TIES_CONSUMER'
 
 
 def _source_certificate():
@@ -210,6 +218,7 @@ def _jax_output(state,index,metadata,certificate):
     # a representative. The native expressions are produced independently.
     # Gen 3 W03b F1: BANK and CAPSULE include the saved random_power copy, so the capsule above carries the kernel's two raw
     # values and the expressions below carry Copy(random_power.s) when pending, Constant(0) otherwise.
+    # Gen 3 wave-1 integration: likewise the saved residual_ties copy (eight raw columns; Copy(residual_ties.c) / 0).
     pending=data['pending_residual']
     expressions=tuple((name,algebra.Copy(coordinate) if pending else algebra.Constant(0)) for name,coordinate,_ in BANK)
     return Output(tuple(mapping._flat(expected)),capsule,expressions)
@@ -229,12 +238,14 @@ def _native_output(branch,certificate,values):
     # The engine's save rule (transition.py:2969-2970): a suspended successor saves the case's effect and cure blocks, any other
     # carries 0. The native engine draws no effect stream, so its output takes the block by that rule.
     # Gen 3 W03b F1: the same rule saves the case's two raw random_power values (transition.py:3367-3368).
+    # Gen 3 wave-1 integration: and the case's eight raw residual_ties columns (transition.py's residual_tie_draws save).
     pending=native_capsule.get('pending_residual') is True
     effect=chance_fields(values)['effect']
     saved=[[value if pending else 0 for value in row] for row in effect]
     capsule=_capsule({**native_capsule,conditioned_future.SAVED_BLOCK:saved,
         conditioned_future.SAVED_CURE:[values[f'shed_skin.{side}'] if pending else 0 for side in range(2)],
-        conditioned_future.SAVED_RANDOM_POWER:[values[f'random_power.{side}'] if pending else 0 for side in range(2)]})
+        conditioned_future.SAVED_RANDOM_POWER:[values[f'random_power.{side}'] if pending else 0 for side in range(2)],
+        conditioned_future.SAVED_RESIDUAL_TIES:[values[name] if pending else 0 for name in RESIDUAL_TIES_COORDINATES]})
     if type(branch['bank']) is not list or len(branch['bank'])!=len(NATIVE_BANK):
         raise ValueError('COMPLETE_NATIVE_BANK_OUTPUT_REQUIRED')
     expressions=[]
@@ -281,13 +292,23 @@ def _random_power_consumers(law):
         if axis.coordinate in RANDOM_POWER_COORDINATES and axis.observations)
 
 
+def _residual_ties_consumers(law):
+    """Gen 3 wave-1 integration: the residual_ties coordinates the bound law declares ACTIVE (chance_consumers'
+    _residual_tie_holders: a column whose kind both seats may hold)."""
+    return tuple(axis.coordinate for axis in law.axes
+        if axis.coordinate in RESIDUAL_TIES_COORDINATES and axis.observations)
+
+
 def _native_request(plan,fields):
     """The version-1 native ordinary-step request for one case's chance_fields: exactly NATIVE_STEP_CHANCE.
 
-    The JAX-only banks are excluded as before; random_power only where the law proves it has no consumer. An active
-    random_power axis refuses (RANDOM_POWER_REFUSAL), never a silent strip of a needed operand."""
+    The JAX-only banks are excluded as before; random_power and residual_ties only where the law proves they have no
+    consumer. An active random_power axis refuses (RANDOM_POWER_REFUSAL), an active residual_ties axis refuses
+    (RESIDUAL_TIES_REFUSAL), never a silent strip of a needed operand."""
     consumers=_random_power_consumers(plan.law)
     if consumers:raise ValueError(RANDOM_POWER_REFUSAL+': '+','.join(consumers))
+    consumers=_residual_ties_consumers(plan.law)
+    if consumers:raise ValueError(RESIDUAL_TIES_REFUSAL+': '+','.join(consumers))
     if type(fields) is not dict or set(fields)!={*NATIVE_STEP_CHANCE,*JAX_ONLY_CHANCE}:
         raise ValueError('ORDINARY_CHANCE_FIELDS_DIFFER')
     chance={name:value for name,value in fields.items() if name not in JAX_ONLY_CHANCE}
@@ -344,10 +365,17 @@ def plan_for_state(state,actions,table,metadata,*,cap,native_input):
     consumers=_random_power_consumers(law)
     if consumers:
         # Whole-slot named refusal, the shape of chance_consumers' plan refusals and conditional_law's
-        # SAVED_RANDOM_POWER_QUEUED_PSYWAVE: never counted as agreement, never routed to a fallback.
+        # SAVED_RANDOM_POWER_QUEUED_MOVE: never counted as agreement, never routed to a fallback.
         return mapping.Refused((mapping.Gap('ordinary_plan',RANDOM_POWER_REFUSAL,
             'The JAX source domain declares '+','.join(consumers)+' (Psywave reachable in the closed selected set); the '
             'version-1 native ordinary step (six chance fields) cannot receive the random_power operand'),),
+            mapping._freeze(data),raw_actions=slots)
+    consumers=_residual_ties_consumers(law)
+    if consumers:
+        # Gen 3 wave-1 integration: the same whole-slot named refusal for a declared residual_ties consumer.
+        return mapping.Refused((mapping.Gap('ordinary_plan',RESIDUAL_TIES_REFUSAL,
+            'The JAX source domain declares '+','.join(consumers)+' (an order-10 residual pair both seats may hold); the '
+            'version-1 native ordinary step (six chance fields) cannot receive the residual_ties operand'),),
             mapping._freeze(data),raw_actions=slots)
     import jax
     # Bind advancement before any transition is executed. Never read it from
@@ -387,6 +415,8 @@ def compare_plan(plan,state,actions,table,*,cap,batch_size,max_nodes,retain_evid
             raise ValueError('CURRENT_BOUND_ORDINARY_PLAN_REQUIRED')
         consumers=_random_power_consumers(plan.law)
         if consumers:raise ValueError(RANDOM_POWER_REFUSAL+': '+','.join(consumers))
+        consumers=_residual_ties_consumers(plan.law)
+        if consumers:raise ValueError(RESIDUAL_TIES_REFUSAL+': '+','.join(consumers))
         # execution_cells checks the complete cardinality before returning.
         # Keep only the current batch instead of materializing the full grid.
         cells=algebra.execution_cells(plan.law,cap=cap)
@@ -400,8 +430,9 @@ def compare_plan(plan,state,actions,table,*,cap,batch_size,max_nodes,retain_evid
                 reference.append(output.term(plan.law,cell))
                 v=dict(cell.case.values)
                 # The native ordinary-step wire carries only the six original fields. The JAX executor
-                # receives every JAX-only bank (effect, shed_skin, random_power) explicitly; their native carry is
-                # supplied by _native_output. An active random_power consumer refuses inside _native_request.
+                # receives every JAX-only bank (effect, shed_skin, random_power, residual_ties) explicitly; their native
+                # carry is supplied by _native_output. An active random_power or residual_ties consumer refuses inside
+                # _native_request.
                 request=_native_request(plan,chance_fields(v))
                 report=json.loads(module.conditioned_step(plan.native_input.raw_native,json.dumps(request)))
                 if set(report)!={'version','schema','branches'} or report['version']!=1 or report['schema']!='pokezero.ordinary-step-result':

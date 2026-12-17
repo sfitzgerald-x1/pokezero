@@ -157,16 +157,19 @@ def decode_chance(packet):
     # transition then derives it from the state's keys exactly as sample_chance_inputs does.
     # Gen 3 batch W03b: random_power is appended and optional too; an older packet without it stays loadable (the step
     # then draws it from the state's keys, as sample_chance_inputs does).
-    required=set(ChanceInputs._fields)-{'effect','shed_skin','random_power'}
+    # Gen 3 batch W13 (wave-1 integration): residual_ties ([1,8], each column bound 2) is appended and optional as well; an
+    # older packet without it stays loadable (the step then draws it from the state's keys, as sample_chance_inputs does).
+    required=set(ChanceInputs._fields)-{'effect','shed_skin','random_power','residual_ties'}
     if type(packet)is not dict or not required<=set(packet)<=set(ChanceInputs._fields):raise ValueError('all saved ChanceInputs required')
     arrays={}
     for key in ChanceInputs._fields:
         if key not in packet:continue
         a=np.asarray(packet[key])
         effect_width = 4 if a.shape == (1, 2, 4) else len(EFFECT_BOUNDS)
-        shape=(1,2,12)if key=='draws'else(1,)if key=='initial_tie'else(1,2,effect_width)if key=='effect'else(1,2)
+        shape=((1,2,12)if key=='draws'else(1,)if key=='initial_tie'else(1,2,effect_width)if key=='effect'
+            else(1,8)if key=='residual_ties'else(1,2))
         bound=(np.array([2,100,100,100,16,16,100,4,8,2,2,2]) if key=='draws' else np.array(EFFECT_BOUNDS[:effect_width]) if key=='effect'
-            else 100 if key in ('secondary','shed_skin') else 2 if key in ('entry_ties','initial_tie')
+            else 100 if key in ('secondary','shed_skin') else 2 if key in ('entry_ties','initial_tie','residual_ties')
             else 30300 if key=='random_power' else 60)
         if a.shape!=shape or a.dtype.kind not in 'iu' or np.any(a<0) or np.any(a>=bound):
             raise ValueError('saved chance shape/range differs: '+key)

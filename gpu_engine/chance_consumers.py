@@ -15,8 +15,9 @@ from pathlib import Path
 from . import future_state as mapping
 from . import mechanics
 from .chance_consumers_pins import DOMAIN_PINS, SOURCE_PINS
-from .finite_law import Axis, COORDINATES, Observation, PSYWAVE_MODULUS, Plan as FinitePlan
-from .residual_volatiles import FAINT_CLEAR as RESIDUAL_VOLATILE_BITS   # Gen 3 batch W13 (_residual_ties_reachable)
+from .finite_law import (Axis, COORDINATES, Observation, PSYWAVE_MODULUS, RESIDUAL_TIES_COLUMNS,
+                         Plan as FinitePlan)
+from .residual_volatiles import FAINT_CLEAR as RESIDUAL_VOLATILE_BITS   # Gen 3 batch W13 (_residual_tie_holders)
 
 
 # Literal consumer inventory of the reviewed transition source. A coordinate
@@ -43,8 +44,8 @@ CONSUMERS = {
         ("phazing", "phazing.choose_bench modulo bench count OR secondary.apply_contact Static/Poison Point/Flame Body/Cute Charm<20, Effect Spore<6 then its status draw//2 (<2, <4); dispatched Gen3 moves are disjoint, and no contact move is multi-hit"),
         ("secondary", "secondary.apply and secondary.apply_chance_effects: shared draw<chance*SereneGrace (Tri Attack's chance 20 through random_power.secondary_chance)"),
         ("sleep_talk", "sleep_talk.choose: draw modulo callable count before PP test"))},
-    "entry_ties.0": ("transition resumed switch installation ordering OR non-resuming second voluntary runSwitch callback ordering (transition.py:992, chance_hooks.cjs:482-483)",),
-    "entry_ties.1": ("transition resumed runSwitch callback ordering (non-resuming drag_entry_tie in chance_hooks.cjs:473-474 is simulator-only; transition.py/phazing.py never reads it)",),
+    "entry_ties.0": ("transition resumed switch installation ordering OR non-resuming second voluntary runSwitch callback ordering (transition.py:992, chance_hooks.cjs:528-529)",),
+    "entry_ties.1": ("transition resumed runSwitch callback ordering (non-resuming drag_entry_tie in chance_hooks.cjs:519-520 is simulator-only; transition.py/phazing.py never reads it)",),
     "initial_tie": ("transition.initialize unresolved initial entry ordering",),
     **{f"shed_skin.{s}": ("transition residual Shed Skin: independent roll<33 of 100",) for s in range(2)},
     # Fidelity R (design 2.1): the appended effect stream's consumers, finite_law.COORDINATES' effect.{s}.{c} axes (§6).
@@ -61,6 +62,12 @@ CONSUMERS = {
     # onModifyMove (random_power.resolve_power: v % 100, v % 10) and Tri Attack's status choice after its passed secondary
     # (random_power.secondary_status: v % 3).
     **{f"random_power.{s}": ("transition Psywave damageCallback: r = 50 + draw % 101 (formula_moves.psywave_exact); Magnitude band of draw % 100 and Present band of draw % 10 (random_power.resolve_power, at ModifyMove); Tri Attack status draw % 3 after its 20% secondary passed (random_power.secondary_status in secondary.apply): the executing side's column; read even on a miss or immunity, over-declared there",) for s in range(2)},
+    # Gen 3 wave-1 integration (W13 binding): the registered residual_ties columns read by transition.py's order-10 tie
+    # concatenation (residual_tie_draws[:,k] ^ side), one pair each; simulator side chance_hooks.cjs (fieldEvent
+    # Residual speedSort shuffle, roles ingrain_tie / nightmare_tie / curse_tie).
+    "residual_ties.0": ("transition residual Ingrain pair ordering, order 10 subOrder 1 (both actives ROOTED at equal Speed; state-inert: each heal touches only its holder)",),
+    "residual_ties.1": ("transition residual Nightmare pair ordering, order 10 subOrder 7 (both actives NIGHTMARE at equal Speed; decides which side faints first)",),
+    "residual_ties.2": ("transition residual Curse pair ordering, order 10 subOrder 8 (both actives CURSED at equal Speed; decides which side faints first)",),
 }
 
 # Changing any source that supplies the consumer/domain proof requires review: SOURCE_PINS and DOMAIN_PINS (one
@@ -181,41 +188,56 @@ def _random_power_reachable(table, selected):
     return any(_random_power_seats(table, selected))
 
 
-# Gen 3 batch W13 (WIRE-RULINGS X12, M09b.R1; g01_multi_hit.md 3.2 row residual_ties): the order-10 Ingrain, Nightmare
-# and Curse pairs read ChanceInputs.residual_ties columns 0, 1 and 2 (transition.py's tie concatenation) whenever both
-# actives hold the same kind at equal Speed. finite_law.COORDINATES registers no residual_ties coordinate, so this
-# planner REFUSES the whole root wherever that stream can be read this step (W03b's named-predicate pattern), instead of
-# declaring an axis it cannot name. Conservative: a whole-party test, not the closed selected set.
-RESIDUAL_TIES_MOVES = frozenset(("ingrain", "nightmare"))
-RESIDUAL_TIES_CURSE = "curse"
+# Gen 3 batch W13 (WIRE-RULINGS X12, M09b.R1; g01_multi_hit.md 3.2 row residual_ties), bound at the wave-1 integration
+# (VERDICT-CLEARANCE section 1, "Integration brief section 4"): finite_law.RESIDUAL_TIES_COORDINATES registers the eight
+# frozen columns, so RESIDUAL_TIES_COORDINATE_UNREGISTERED is RETIRED. The order-10 Ingrain, Nightmare and Curse pairs read
+# columns 0, 1 and 2 (transition.py's tie concatenation, residual_tie_draws[:,k] ^ side; RESIDUAL_TIE_COLUMN) and only
+# when BOTH actives hold that kind at equal end Speed: a lone holder's partner event is a no-op whatever the bit. So a
+# column is REACHABLE (and branches) only when each seat may hold the kind at this step's residual; Speed is not
+# checked (both Speed orders are covered by over-declaring). Columns 3-7 have no reader in transition.py (3 Uproar,
+# 4 Taunt, 5 Disable, 6 the delayed order-11 pair, 7 spare: later waves) and are inactive with that reason.
+RESIDUAL_TIES_KINDS = (("ingrain", 0), ("nightmare", 1), ("curse", 2))   # (kind, frozen column)
+RESIDUAL_TIES_BITS = {"ingrain": RESIDUAL_VOLATILE_BITS & (1 << 3), "nightmare": RESIDUAL_VOLATILE_BITS & (1 << 18),
+                      "curse": RESIDUAL_VOLATILE_BITS & (1 << 19)}   # ROOTED, NIGHTMARE, CURSED (residual_volatiles)
 # Ways a Curse user can be Ghost-type at use other than its own typing: Color Change (a Ghost-type hit), Trace (copying
 # Color Change), Transform (copying a Ghost). Callers (Metronome, Assist, Mimic, Sketch) are unwired (callers.py is
 # module-only), so they cannot reach these moves yet; their wire batch must extend this predicate.
 RESIDUAL_TIES_GHOST_ABILITIES = frozenset(("colorchange", "trace"))
 RESIDUAL_TIES_GHOST_MOVES = frozenset(("transform",))
-RESIDUAL_TIES_BITS = RESIDUAL_VOLATILE_BITS   # ROOTED | NIGHTMARE | CURSED (bits 3, 18, 19), residual_volatiles.FAINT_CLEAR
+# Columns whose ORDER can change the successor and that the native consumer cannot reproduce: the version-1 native
+# ordinary step and resume wire carry no residual_ties operand (ordinary_law.NATIVE_STEP_CHANCE, conditioned_future.
+# CAPSULE_FIELDS; Rust unchanged), and future_state maps neither NIGHTMARE nor CURSED. The Nightmare and Curse pairs decide
+# which side faints first (transition.py's battle_continues gate), so a reachable column 1 or 2 keeps a NAMED whole-root
+# refusal, never a silent native zero. Column 0 (Ingrain) is state-inert (each heal touches only its holder, nothing at
+# subOrder 1 can end the battle): it is DECLARED and branches, and both cells have the same successor state.
+RESIDUAL_TIES_NATIVE_ORDER_COLUMNS = frozenset((1, 2))
+RESIDUAL_TIES_REFUSAL = "RESIDUAL_TIES_NATIVE_ORDER_UNSUPPORTED"
 
 
-def _residual_ties_reachable(metadata, data):
-    """Gen 3 batch W13: whether this root's step can read ChanceInputs.residual_ties. True if any party member of either
-    side knows Ingrain or Nightmare; or knows Curse while a Ghost-type Curse is possible (any party member is Ghost-type,
-    has Color Change or Trace, or knows Transform); or any party member already holds bit 3, 18 or 19 (an active holder's
-    residual reads its pair's tie; a benched holder is cleared by departure, so this over-refuses only stale bits)."""
+def _residual_tie_holders(metadata, data, selected, participants, abilities):
+    """Gen 3 wave-1 integration: {kind: (seat 0, seat 1)}, whether that seat's active may hold the kind's volatile when
+    this step's order-10 residual runs. Over-declared (never under): an existing bit on ANY party member of the seat (a
+    Baton Pass recipient inherits ROOTED / CURSED; a benched stale bit only splits a cell); Ingrain in the seat's own
+    closed selected set (self target); Nightmare in the OPPOSING seat's closed set; Curse in the opposing seat's closed
+    set while that user may be Ghost-type at use (its participants' current types, a Color Change or Trace ability in
+    its Trace / Transform-closed abilities, or a Transform it may execute). The closed selected sets already contain the
+    effective selected or called move (Sleep Talk callables, an Encore lock). Names come from the vocabulary, the same
+    name-keyed rows residual_volatiles.from_metadata builds the kernel table from."""
     names = metadata["vocabulary"]["moves"]
     types = metadata["vocabulary"]["types"]
-    abilities = metadata["vocabulary"].get("abilities", ())
+    vocabulary_abilities = metadata["vocabulary"].get("abilities", ())
     ghost = types.index("ghost") if "ghost" in types else -1
-    known = {names[move] for s in range(2) for p in range(6) for move in data["moves"][s][p] if 0 <= move < len(names)}
-    if known & RESIDUAL_TIES_MOVES:
-        return True
-    if any(int(data["volatile"][s][p]) & RESIDUAL_TIES_BITS for s in range(2) for p in range(6)):
-        return True
-    if RESIDUAL_TIES_CURSE in known:
-        ghostly = any(ghost >= 0 and ghost in tuple(data["types"][s][p]) for s in range(2) for p in range(6))
-        copying = any(0 <= data["ability"][s][p] < len(abilities) and abilities[data["ability"][s][p]]
-                      in RESIDUAL_TIES_GHOST_ABILITIES for s in range(2) for p in range(6))
-        return ghostly or copying or bool(known & RESIDUAL_TIES_GHOST_MOVES)
-    return False
+    named = [{names[move] for move in selected[s] if 0 <= move < len(names)} for s in range(2)]
+    held = lambda s, kind: any(int(data["volatile"][s][p]) & RESIDUAL_TIES_BITS[kind] for p in range(6))
+
+    def ghost_user(s):
+        return ((ghost >= 0 and any(ghost in tuple(data["types"][s][p]) for p in participants[s]))
+                or any(0 <= a < len(vocabulary_abilities) and vocabulary_abilities[a] in RESIDUAL_TIES_GHOST_ABILITIES
+                       for a in abilities[s])
+                or bool(named[s] & RESIDUAL_TIES_GHOST_MOVES))
+    return {"ingrain": tuple(held(s, "ingrain") or "ingrain" in named[s] for s in range(2)),
+            "nightmare": tuple(held(s, "nightmare") or "nightmare" in named[1-s] for s in range(2)),
+            "curse": tuple(held(s, "curse") or ("curse" in named[1-s] and ghost_user(1-s)) for s in range(2))}
 
 
 def _random_power_damage(table, move):
@@ -317,10 +339,6 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             # A resumed suspended turn replays its saved blocks (residual_draws.., and effect_draws at transition.py:
             # 583-585), never fresh coordinates: conditional_law plans those roots. The input mapper refuses them first.
             return refuse("SUSPENDED_ROOT_SAVED_BLOCKS", "A pending-residual root reads its saved draws and effect blocks")
-        if _residual_ties_reachable(metadata, data):
-            # Gen 3 batch W13: refused whole, before any axis is planned (no residual_ties coordinate is registered).
-            return refuse("RESIDUAL_TIES_COORDINATE_UNREGISTERED", "Ingrain, Nightmare or Ghost Curse is reachable, so the "
-                "order-10 residual pairs may read ChanceInputs.residual_ties (columns 0-2), which finite_law does not register")
         t = _host(table._asdict() if hasattr(table, "_asdict") else table)
         if not isinstance(t, dict):
             return refuse("UNRECOGNIZED_KERNEL_TABLE", "MoveTable or an exact host dictionary required")
@@ -620,7 +638,7 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             elif not replacement and t.get("entry") is not None:
                 use("entry_ties.0", Observation("identity"))
         if any_voluntary_switch and t.get("entry") is not None:
-            inactive("draws.1.10", "Non-resuming first voluntary runSwitch reads draws.1.10 (transition.py:992, chance_hooks.cjs:481) for one entrant only (ord_entering has one True side); onAnySwitchIn White Herb touches only its own holder and commutes, so the coin cannot change the outcome")
+            inactive("draws.1.10", "Non-resuming first voluntary runSwitch reads draws.1.10 (transition.py:992, chance_hooks.cjs:521-527) for one entrant only (ord_entering has one True side); onAnySwitchIn White Herb touches only its own holder and commutes, so the coin cannot change the outcome")
         seed = [any(data["volatile"][s][p] & 4 for p in participants[s]) or
                 any(_at(t, "sustain", "seed", move) for move in selected[1-s]) for s in range(2)]
         if not replacement and all(seed):
@@ -668,7 +686,27 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
         if not replacement and all(perish_song or any(_counter(data, "perish_counter", s, p) > 0 for p in participants[s])
                                    for s in range(2)):
             use("effect.1.3", Observation("identity"))
-        inactive("draws.1.0", "Speed Boost/Shed Skin paired callbacks change only their own holder; neither can KO or alter the frozen residual ordering")
+        # Gen 3 wave-1 integration (W13 binding): the order-10 Ingrain / Nightmare / Curse pairs (transition.py's tie
+        # concatenation reads residual_tie_draws[:,0..2]). A column is reachable only when both seats may hold its kind
+        # (_residual_tie_holders); a reachable Nightmare or Curse column refuses the whole root by name (the native consumer
+        # cannot reproduce that order); a reachable Ingrain column is declared and branches.
+        holders = _residual_tie_holders(metadata, data, selected, participants, abilities)
+        for kind, column in RESIDUAL_TIES_KINDS:
+            name = f"residual_ties.{column}"
+            if replacement or not all(holders[kind]):
+                inactive(name, f"The {kind} pair reads {name} only when both actives hold {kind} at equal Speed; "
+                    + ("a replacement request runs no order-10 residual" if replacement else
+                       "not both seats can hold it at this residual (existing bits, own/foe closed selected sets)"))
+            elif column in RESIDUAL_TIES_NATIVE_ORDER_COLUMNS:
+                return refuse(RESIDUAL_TIES_REFUSAL, f"Both seats may hold {kind} at this residual, so {name} orders a pair "
+                    "that can decide which side faints first; the version-1 native consumer has no residual_ties operand "
+                    "and cannot reproduce that order (no silent native zero)")
+            else:
+                use(name, Observation("identity"))
+        for column in range(len(RESIDUAL_TIES_KINDS), RESIDUAL_TIES_COLUMNS):
+            inactive(f"residual_ties.{column}", "Frozen reserved residual_ties column (3 Uproar, 4 Taunt, 5 Disable, "
+                "6 the delayed order-11 pair, 7 spare): transition.py's tie concatenation reads only columns 0-2")
+        inactive("draws.1.0","Speed Boost/Shed Skin paired callbacks change only their own holder; neither can KO or alter the frozen residual ordering")
         inactive("draws.0.9", "Selected item callbacks heal or boost only their own live holder; neither can KO, resurrect, or alter the frozen residual ordering or the other's callback")
         inactive("draws.1.11", "Encore residual callbacks change only own counter/lock and cannot KO or alter the other's callback")
         inactive("initial_tie", "Full input mapper refuses unresolved entry_pending; initialize has no eligible initial callback")
@@ -676,9 +714,9 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             if not random_power_seats[s]:
                 inactive(f"random_power.{s}", "No Psywave, Magnitude, Present or Tri Attack in this seat's closed selected set (Sleep Talk callables and Encore lock included); these four are the stream's only readers in transition.py")
         if not observations["entry_ties.0"]:
-            inactive("entry_ties.0", "Full input mapper refuses pending_residual; non-resuming second voluntary runSwitch tie (transition.py:992, chance_hooks.cjs:482-483) is read only on a double voluntary switch with an entry table")
+            inactive("entry_ties.0", "Full input mapper refuses pending_residual; non-resuming second voluntary runSwitch tie (transition.py:992, chance_hooks.cjs:528-529) is read only on a double voluntary switch with an entry table")
         if any(_at(t, "phazing", "move", move) for choices in selected for move in choices):
-            inactive("entry_ties.1", "Full input mapper refuses pending_residual; on a non-resuming drag, chance_hooks.cjs:473-474 couples entry_ties.1 on the simulator side only — transition.py/phazing.py never reads it, at most one entrant enters (clearVolatile zeroes its boosts), and White Herb commutes")
+            inactive("entry_ties.1", "Full input mapper refuses pending_residual; on a non-resuming drag, chance_hooks.cjs:519-520 couples entry_ties.1 on the simulator side only — transition.py/phazing.py never reads it, at most one entrant enters (clearVolatile zeroes its boosts), and White Herb commutes")
         else:
             inactive("entry_ties.1", "Full input mapper refuses pending_residual; resuming is false and no phazing move is in the reachable closure, so entry_ties.1 is not read")
 

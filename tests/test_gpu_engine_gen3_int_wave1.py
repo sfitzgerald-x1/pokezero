@@ -1,0 +1,508 @@
+"""Gen 3 wave-1 integration (W13 binding of the residual_ties coordinate, with W15 merged).
+
+Covers the integration TASK's item 7:
+- the pre-W13 ChanceInputs streams stay bit-identical to the predecessor (34576d9e8c) for fixed keys, against the same
+  independent reference tests/test_gpu_engine_gen3_w13.py pastes (PREDECESSOR_STREAM_REFERENCE);
+- every stream salt is distinct (the sampled streams' literal salts and every module-level *_SALT constant);
+- the new stream's exact reference samples: a clearly named FAILING placeholder (no independent values exist yet; they
+  cannot be derived by reading the code), with the runner snippet that produces them;
+- a mixed suspension (saved random_power_draws AND saved residual_tie_draws differ from the fresh inputs) resumes from the
+  saved copies, and a mutation restoring from the fresh input is detected; a repeated suspension keeps the original
+  blocks;
+- intermediate-layout decode (the complete W03b layout zero-fills the residual_ties copy; the leaf on an older layout,
+  a partial layout and a malformed leaf refuse), ChanceControl.begin's saved-vs-input selection, the optional appended
+  ChanceInputs field in device_recorded_reencoding / v5_hypothetical_batch / effect_probe, ordinary_panel's layout gate,
+  and conditioned_future's saved-bank validator and required keyword-only `saved_residual_ties`;
+- cross tests: Tri Attack's brn / par / frz with residual ordering, Present's heal against Ingrain / Curse residuals,
+  and W13's device-public hook sites unchanged by W15.
+Real planner cases (replacing W13's refusal-only assertions) are in tests/test_gpu_engine_gen3_w13.py PlannerTests /
+PlannerPredicateTests.
+
+Nothing in this file has been run by its author.
+"""
+import ast
+import importlib.util
+import json
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+import test_gpu_engine_gen3_w13 as w13  # noqa: E402  (module attribute access only: its TestCases are not re-collected)
+
+HAS_JAX = bool(importlib.util.find_spec('jax'))
+NONE_, PAR, BRN, FRZ = 0, 1, 2, 6            # gpu_engine/mechanics.py status codes (as tests/test_gpu_engine_gen3_w15.py)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Streams.
+
+class OldStreamTests(unittest.TestCase):
+    """The nine pre-W13 fields against the predecessor reference (the same literal the W13 test pastes)."""
+
+    def test_reference_is_the_predecessor_and_has_no_new_field(self):
+        ref = w13.PREDECESSOR_STREAM_REFERENCE
+        self.assertTrue(ref['revision'].startswith(w13.PREDECESSOR_COMMIT))
+        self.assertEqual(set(ref) - {'revision'}, {'keys', *w13.PREDECESSOR_STREAM_FIELDS})
+        self.assertNotIn('residual_ties', ref)
+
+    @unittest.skipUnless(HAS_JAX, 'requires JAX')
+    def test_old_streams_bit_identical(self):
+        import jax.numpy as j
+        from gpu_engine import transition
+        from gpu_engine.state import empty_state
+        ref = w13.PREDECESSOR_STREAM_REFERENCE
+        state = empty_state(4, seed=1313)
+        state = state._replace(replacement_count=j.arange(4, dtype=state.replacement_count.dtype))
+        np.testing.assert_array_equal(np.asarray(state.keys), np.asarray(ref['keys'], dtype=np.asarray(state.keys).dtype))
+        sampled = transition.sample_chance_inputs(state)
+        self.assertEqual(transition.ChanceInputs._fields, (*w13.PREDECESSOR_STREAM_FIELDS, 'residual_ties'))
+        for field in w13.PREDECESSOR_STREAM_FIELDS:
+            with self.subTest(field=field):
+                got = np.asarray(getattr(sampled, field))
+                want = np.asarray(ref[field])
+                self.assertEqual(got.shape, want.shape)
+                np.testing.assert_array_equal(got, want.astype(got.dtype))
+
+
+class SaltTests(unittest.TestCase):
+    """Every salt distinct (source text; no JAX)."""
+
+    def salts(self):
+        found = {}
+        for path in sorted((ROOT / 'gpu_engine').glob('*.py')):
+            tree = ast.parse(path.read_text(encoding='utf-8'))
+            for node in tree.body:
+                if not isinstance(node, ast.Assign):
+                    continue
+                targets = node.targets[0]
+                names = [targets] if isinstance(targets, ast.Name) else list(getattr(targets, 'elts', ()))
+                values = [node.value] if isinstance(targets, ast.Name) else list(getattr(node.value, 'elts', ()))
+                for name, value in zip(names, values):
+                    if (isinstance(name, ast.Name) and name.id.endswith('_SALT') and isinstance(value, ast.Constant)
+                            and type(value.value) is int):
+                        found.setdefault(name.id, set()).add(value.value)
+        return found
+
+    def test_named_salts_are_consistent_and_distinct(self):
+        found = self.salts()
+        for name, values in found.items():
+            self.assertEqual(len(values), 1, f'{name} restated with different values: {values}')
+        self.assertEqual(found['RESIDUAL_TIES_SALT'], {3872983})
+        self.assertEqual(found['RANDOM_POWER_SALT'], {2828427})
+        by_value = {}
+        for name, values in found.items():
+            by_value.setdefault(next(iter(values)), set()).add(name)
+        self.assertEqual({v: n for v, n in by_value.items() if len(n) > 1}, {}, 'two named streams share a salt')
+
+    def test_sampled_literals_are_distinct_from_every_named_salt(self):
+        source = (ROOT / 'gpu_engine' / 'transition.py').read_text(encoding='utf-8')
+        body = source[source.index('def sample_chance_inputs'):source.index('def action_mask')]
+        literals = {271828, 1618033, 1414213, 314159}
+        for value in literals:
+            self.assertIn(str(value), body)
+        self.assertIn('982451653', body)                     # entry_ties: 982451653 + replacement_count
+        found = self.salts()
+        named = {next(iter(v)) for v in found.values()}
+        # The one overlap is the same stream named: fidelity.PHAZING_SALT restates the phazing literal 271828.
+        self.assertEqual(found.get('PHAZING_SALT'), {271828})
+        self.assertEqual(literals & named, {271828})
+        # replacement_count is small (at most five faint replacements per side): no named salt falls in its window.
+        self.assertTrue(all(not 982451653 <= v <= 982451653 + 64 for v in named))
+
+
+class NewStreamReferenceTests(unittest.TestCase):
+    def test_residual_ties_exact_reference_samples_PLACEHOLDER_FAILING(self):
+        """FAILING by design: threefry outputs cannot be derived by reading. Produce them independently on a cluster CPU
+        job at this revision and paste them into RESIDUAL_TIES_REFERENCE below (do not regenerate them in this test):
+            python -B -c "from gpu_engine import transition; from gpu_engine.state import empty_state; import jax.numpy as j, json; s = empty_state(4, seed=1313); s = s._replace(replacement_count=j.arange(4, dtype=s.replacement_count.dtype)); print(json.dumps(transition.sample_chance_inputs(s).residual_ties.tolist()))"
+        """
+        if RESIDUAL_TIES_REFERENCE is None:
+            self.fail('PLACEHOLDER: RESIDUAL_TIES_REFERENCE is unset; produce it with the runner in this docstring')
+        if not HAS_JAX:
+            self.skipTest('requires JAX (the reference itself is present)')
+        import jax.numpy as j
+        from gpu_engine import transition
+        from gpu_engine.state import empty_state
+        s = empty_state(4, seed=1313)
+        s = s._replace(replacement_count=j.arange(4, dtype=s.replacement_count.dtype))
+        np.testing.assert_array_equal(np.asarray(transition.sample_chance_inputs(s).residual_ties),
+                                      np.asarray(RESIDUAL_TIES_REFERENCE, np.int32))
+
+    @unittest.skipUnless(HAS_JAX, 'requires JAX')
+    def test_residual_ties_law_against_an_independent_copy(self):
+        import jax
+        from gpu_engine import transition
+        from gpu_engine.state import empty_state
+        s = empty_state(4, seed=1313)
+        split = jax.vmap(lambda key: jax.random.split(key, 2))(s.keys)[:, 1]
+        copy = jax.vmap(lambda key: jax.random.randint(jax.random.fold_in(key, 3872983), (8,), 0, 2))(split)
+        got = np.asarray(transition.sample_chance_inputs(s).residual_ties)
+        self.assertEqual(got.shape, (4, 8))
+        np.testing.assert_array_equal(got, np.asarray(copy))
+
+
+RESIDUAL_TIES_REFERENCE = None   # [4][8] ints from the runner above (independent; never produced by this test)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Suspension.
+
+class MixedHarness(w13.StepHarness):
+    def chance(self, n, accuracy=0, crit=15, roll=15, ties=None, power=None, secondary=99):
+        import jax.numpy as j
+        out = super().chance(n, accuracy, crit, roll, ties)
+        rp = np.zeros((n, 2), np.int32) if power is None else np.asarray(power, np.int32).reshape(n, 2)
+        return out._replace(random_power=j.asarray(rp), secondary=j.full((n, 2), secondary, j.int32))
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class MixedSuspensionTests(MixedHarness, unittest.TestCase):
+    """W13's SuspendedReplayTests lanes (a Baton Pass pause; the Curse pair at the resumed residual reads column 2) with a
+    random_power input as well. Saved: A and R; fresh on resume: 1 - A and R2 (all different)."""
+    A = w13.SuspendedReplayTests.A
+    R = np.asarray([[123, 4567], [29999, 1], [77, 88]], np.int32)
+    R2 = np.asarray([[30000, 2], [5, 30299], [9, 10]], np.int32)
+    PAUSED = np.asarray([[True], [True], [False]])
+
+    def test_resume_reads_both_saved_copies_and_a_fresh_restore_is_detected(self):
+        import jax.numpy as j
+        paused = self.play(self.build(w13.SuspendedReplayTests.LANES), self.chance(3, ties=self.A, power=self.R))
+        self.assertEqual(np.asarray(paused.pending_residual).tolist(), [True, True, False])
+        np.testing.assert_array_equal(np.asarray(paused.residual_tie_draws), np.where(self.PAUSED, self.A, 0))
+        np.testing.assert_array_equal(np.asarray(paused.random_power_draws), np.where(self.PAUSED, self.R, 0))
+        self.assertFalse((np.where(self.PAUSED, self.A, 0) == np.where(self.PAUSED, 1 - self.A, 0))[:2].all())
+        actions = [[4, 0], [4, 0], [0, 0]]
+        resumed = self.play(paused, self.chance(3, ties=1 - self.A, power=self.R2), actions=actions)
+        self.assertEqual(np.asarray(resumed.hp)[:2, 0, 1].tolist(), [220, 300])      # the saved column 2
+        # Mutation "restore from the fresh input": the saved copies replaced by the fresh ones flips the Curse order.
+        mutated = paused._replace(residual_tie_draws=j.asarray(np.where(self.PAUSED, 1 - self.A, 0), j.int32),
+                                  random_power_draws=j.asarray(np.where(self.PAUSED, self.R2, 0), j.int32))
+        wrong = self.play(mutated, self.chance(3, ties=1 - self.A, power=self.R2), actions=actions)
+        self.assertNotEqual(np.asarray(wrong.hp)[:2, 0, 1].tolist(), np.asarray(resumed.hp)[:2, 0, 1].tolist())
+        # Completed: both copies zero on every lane.
+        self.assertEqual(np.asarray(resumed.residual_tie_draws).tolist(), [[0] * 8] * 3)
+        self.assertEqual(np.asarray(resumed.random_power_draws).tolist(), [[0, 0]] * 3)
+
+    def test_repeated_suspension_keeps_both_original_blocks(self):
+        """W13's RepeatedPauseTests lanes: pause 1 saves (A, R); resume 1 with fresh (1 - A, R2) pauses again; both saved
+        copies are still (A, R), never the fresh inputs (which a restore-from-fresh would carry)."""
+        import jax.numpy as j
+        first = self.play(self.build(w13.RepeatedPauseTests.LANES), self.chance(3, ties=self.A, power=self.R))
+        resume = [[4, 0], [4, 0], [0, 0]]
+        second = self.play(first, self.chance(3, ties=1 - self.A, power=self.R2), actions=resume)
+        self.assertEqual(np.asarray(second.pending_residual).tolist(), [True, True, False])
+        np.testing.assert_array_equal(np.asarray(second.residual_tie_draws), np.where(self.PAUSED, self.A, 0))
+        np.testing.assert_array_equal(np.asarray(second.random_power_draws), np.where(self.PAUSED, self.R, 0))
+        self.assertFalse(np.array_equal(np.asarray(second.random_power_draws), np.where(self.PAUSED, self.R2, 0)))
+        # The carry is the STATE's: a different saved copy at pause 1 survives pause 2 against the same fresh input.
+        other = first._replace(random_power_draws=j.asarray(np.where(self.PAUSED, self.R2, 0), j.int32))
+        carried = self.play(other, self.chance(3, ties=1 - self.A, power=self.R), actions=resume)
+        np.testing.assert_array_equal(np.asarray(carried.random_power_draws), np.where(self.PAUSED, self.R2, 0))
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Storage and decoders.
+
+def _arrays(**overrides):
+    from gpu_engine.state import empty_state
+    d = {k: np.asarray(v) for k, v in empty_state(1, seed=7)._asdict().items()}
+    d.update({k: np.asarray(v) for k, v in overrides.items()})
+    return d
+
+
+def _packet(fields, **overrides):
+    d = _arrays(**overrides)
+    return ({k: d[k].tolist() for k in fields},
+            {k: {'shape': list(d[k].shape[1:]), 'dtype': str(d[k].dtype)} for k in fields})
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class LayoutDecodeTests(unittest.TestCase):
+    def test_schemas(self):
+        from gpu_engine import finite_gameplay_comparison as g
+        from gpu_engine.state import BattleState
+        self.assertEqual(g.RESIDUAL_TIES_FIELDS, ('residual_tie_draws',))
+        self.assertEqual(g.PRE_RESIDUAL_TIES_FIELDS, g.PRE_RANDOM_POWER_FIELDS | frozenset(g.RANDOM_POWER_FIELDS))
+        self.assertEqual(g.STATE_FIELDS, frozenset(BattleState._fields))
+        self.assertEqual(g.STATE_SCHEMAS[:4], (g.STATE_FIELDS, g.PRE_RESIDUAL_TIES_FIELDS, g.PRE_RANDOM_POWER_FIELDS,
+                                               g.PRE_SIDE_CONDITION_FIELDS))
+        for schema in g.STATE_SCHEMAS[1:]:
+            self.assertNotIn(schema | frozenset(g.RESIDUAL_TIES_FIELDS), g.STATE_SCHEMAS)
+
+    def test_the_w03b_layout_and_older_zero_fill(self):
+        from gpu_engine import finite_gameplay_comparison as g
+        for fields in (g.PRE_RESIDUAL_TIES_FIELDS, g.PRE_RANDOM_POWER_FIELDS, g.PRE_SIDE_CONDITION_FIELDS):
+            for layout_full in (False, True):
+                with self.subTest(fields=len(fields), layout_full=layout_full):
+                    packet, layout = _packet(fields)
+                    if layout_full:
+                        layout = _packet(g.STATE_FIELDS)[1]
+                    state = g.decode_state(packet, layout)
+                    self.assertEqual(np.asarray(state.residual_tie_draws).tolist(), [[0] * 8])
+                    self.assertEqual(np.asarray(state.residual_tie_draws).dtype, np.int32)
+
+    def test_the_current_layout_keeps_its_copy(self):
+        from gpu_engine import finite_gameplay_comparison as g
+        ties = np.asarray([[1, 0, 1, 0, 0, 0, 0, 1]], np.int32)
+        packet, layout = _packet(g.STATE_FIELDS, residual_tie_draws=ties, pending_residual=np.asarray([True]))
+        np.testing.assert_array_equal(np.asarray(g.decode_state(packet, layout).residual_tie_draws), ties)
+
+    def test_old_layout_with_the_leaf_partial_and_malformed_refuse(self):
+        from gpu_engine import finite_gameplay_comparison as g
+        bad = [g.PRE_RANDOM_POWER_FIELDS | frozenset(g.RESIDUAL_TIES_FIELDS),          # leaf on the W04 layout
+               g.STATE_FIELDS - frozenset(g.RANDOM_POWER_FIELDS),                       # partial current layout
+               g.PRE_SIDE_CONDITION_FIELDS | frozenset(g.RESIDUAL_TIES_FIELDS)]
+        for fields in bad:
+            with self.subTest(fields=sorted(set(g.STATE_FIELDS) ^ set(fields))):
+                packet, layout = _packet(fields)
+                with self.assertRaises(ValueError):
+                    g.decode_state(packet, layout)
+        packet, layout = _packet(g.STATE_FIELDS)
+        packet['residual_tie_draws'] = [[0] * 7]
+        with self.assertRaises(ValueError):
+            g.decode_state(packet, layout)
+        packet, layout = _packet(g.PRE_RESIDUAL_TIES_FIELDS)
+        layout['residual_tie_draws'] = {'shape': [7], 'dtype': 'int32'}                # the layout's own spec drifted
+        with self.assertRaises(ValueError):
+            g.decode_state(packet, layout)
+
+    def test_chance_control_selects_saved_or_input(self):
+        from gpu_engine import finite_gameplay_comparison as g
+        saved = np.asarray([[1, 1, 0, 0, 1, 0, 1, 0]], np.int32)
+        fresh = [[0, 1, 1, 1, 0, 0, 0, 1]]
+        chance = dict(draws=np.zeros((1, 2, 12), int).tolist(), phazing=[[0, 0]], secondary=[[0, 0]],
+                      sleep_talk=[[0, 0]], entry_ties=[[0, 0]], initial_tie=[0], residual_ties=fresh)
+        with tempfile.TemporaryDirectory() as folder:
+            control = object.__new__(g.ChanceControl)
+            control.control = Path(folder) / 'chance.json'
+            for pending, want in ((False, fresh[0]), (True, saved[0].tolist())):
+                with self.subTest(pending=pending):
+                    packet, layout = _packet(g.STATE_FIELDS,
+                                             residual_tie_draws=saved if pending else np.zeros((1, 8), np.int32),
+                                             pending_residual=np.asarray([pending]))
+                    value = control.begin(dict(before=dict(state=packet), chance=chance, stream_id=1, request=2), layout)
+                    self.assertEqual(value['residual_ties'], want)
+                    self.assertNotIn('random_power', value)
+                    self.assertEqual(json.loads(control.control.read_text())['residual_ties'], want)
+            packet, layout = _packet(g.STATE_FIELDS)
+            for broken in ([[0] * 7], [[2] + [0] * 7], [[-1] + [0] * 7]):
+                with self.subTest(broken=broken), self.assertRaises(ValueError):
+                    control.begin(dict(before=dict(state=packet), chance=dict(chance, residual_ties=broken),
+                                       stream_id=1, request=2), layout)
+            with self.assertRaises(ValueError):          # an unknown appended stream still refuses
+                control.begin(dict(before=dict(state=packet), chance=dict(chance, other=[[0]]), stream_id=1, request=2),
+                              layout)
+
+    def test_ordinary_panel_layout_gate(self):
+        from gpu_engine import ordinary_panel
+        d = _arrays(residual_tie_draws=np.asarray([[0, 1, 0, 1, 0, 1, 0, 1]], np.int32))
+        raw = {k: v[0].tolist() for k, v in d.items()}
+        self.assertEqual(np.asarray(ordinary_panel._batched(raw).residual_tie_draws).tolist(), [[0, 1, 0, 1, 0, 1, 0, 1]])
+        old = {k: v for k, v in raw.items() if k != 'residual_tie_draws'}
+        out = ordinary_panel._batched(old).residual_tie_draws
+        self.assertEqual((np.asarray(out).tolist(), np.asarray(out).dtype), ([[0] * 8], np.int32))
+        no_power = {k: v for k, v in raw.items() if k != 'random_power_draws'}
+        with self.assertRaisesRegex(ValueError, 'before W03b'):
+            ordinary_panel._batched(no_power)
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class AppendedChanceFieldTests(unittest.TestCase):
+    def packet(self, **extra):
+        z = lambda *shape: np.zeros(shape, int).tolist()
+        return dict(draws=z(1, 2, 12), phazing=z(1, 2), secondary=z(1, 2), sleep_talk=z(1, 2), entry_ties=z(1, 2),
+                    initial_tie=z(1), **extra)
+
+    def test_device_recorded_reencoding_decode_chance(self):
+        from gpu_engine import device_recorded_reencoding as d
+        self.assertIsNone(d.decode_chance(self.packet()).residual_ties)
+        got = d.decode_chance(self.packet(residual_ties=[[1, 0, 1, 1, 0, 0, 1, 0]])).residual_ties
+        self.assertEqual(np.asarray(got).tolist(), [[1, 0, 1, 1, 0, 0, 1, 0]])
+        for bad in ([[0, 0]], [[0] * 8, [0] * 8], [[2] + [0] * 7], [[-1] + [0] * 7]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                d.decode_chance(self.packet(residual_ties=bad))
+
+    def test_v5_hypothetical_batch_chance(self):
+        import jax.numpy as j
+        from gpu_engine import transition, v5_hypothetical_batch as v5
+        z = lambda *shape: j.zeros(shape, j.int32)
+        base = transition.ChanceInputs(z(1, 2, 12), z(1, 2), z(1, 2), z(1, 2), z(1, 2), z(1),
+                                       effect=z(1, 2, len(transition.EFFECT_BOUNDS)), shed_skin=z(1, 2),
+                                       random_power=z(1, 2), residual_ties=z(1, 8))
+        v5._chance(base)
+        v5._chance(base._replace(residual_ties=None))
+        for bad in (z(1, 2), j.full((1, 8), 2, j.int32), j.zeros((1, 8), j.float32)):
+            with self.subTest(shape=bad.shape, dtype=str(bad.dtype)), self.assertRaises(ValueError):
+                v5._chance(base._replace(residual_ties=bad))
+
+
+class EffectProbeTapeTests(unittest.TestCase):
+    def test_residual_ties_row(self):
+        from gpu_engine import effect_probe as ep
+        self.assertEqual(ep.DEFAULT_TAPE['residual_ties'], [0] * 8)
+        self.assertEqual(ep.BOUNDS['residual_ties'], 2)
+        ep._check_value('residual_ties.7', 1)
+        ep._check_value('residual_ties.0', 0)
+        for field, value in (('residual_ties.8', 0), ('residual_ties.0', 2), ('residual_ties', 0)):
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                ep._check_value(field, value)
+        tape = {'residual_ties': [0] * 8}
+        ep._set(tape, 'residual_ties.2', 1)
+        self.assertEqual(tape['residual_ties'], [0, 0, 1, 0, 0, 0, 0, 0])
+
+
+class ConditionedFutureBankTests(unittest.TestCase):
+    """conditioned_future._saved_residual_ties and _complete_key (no JAX)."""
+
+    def test_validator(self):
+        from gpu_engine import conditioned_future as cf
+        self.assertEqual(cf._saved_residual_ties({}), (0,) * 8)                         # closed root without the leaf
+        self.assertEqual(cf._saved_residual_ties({'pending_residual': True, cf.SAVED_RESIDUAL_TIES: [1, 0] * 4}),
+                         (1, 0) * 4)
+        with self.assertRaisesRegex(ValueError, 'MISSING_SAVED_RESIDUAL_TIES_BLOCK'):
+            cf._saved_residual_ties({'pending_residual': True})
+        for bad in ([0] * 7, [0] * 9, [[0] * 8], [True] + [0] * 7, [2] + [0] * 7, [-1] + [0] * 7, [0.0] * 8, 0,
+                    [[0, 0]] * 4):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                cf._saved_residual_ties({'pending_residual': True, cf.SAVED_RESIDUAL_TIES: bad})
+
+    def test_complete_key_requires_the_keyword(self):
+        from gpu_engine import conditioned_future as cf, future_state as mapping
+        physical = mapping.CanonicalFuture(key=(), certificate=None)
+        args = (physical, (), cf._NO_BLOCK, (0, 0), (0, 0))
+        with self.assertRaises(TypeError):
+            cf._complete_key(*args)                                                     # missing
+        with self.assertRaises(TypeError):
+            cf._complete_key(*args, (0,) * 8)                                           # positional
+        a = cf._complete_key(*args, saved_residual_ties=(0,) * 8)
+        b = cf._complete_key(*args, saved_residual_ties=(0,) * 7 + (1,))
+        self.assertNotEqual(a.key, b.key)
+        self.assertIn(('saved.residual_tie_draws[7]', 1), b.key)
+        with self.assertRaises(ValueError):
+            cf._complete_key(*args, saved_residual_ties=(0,) * 7)
+        self.assertNotIn(cf.SAVED_RESIDUAL_TIES, cf.CAPSULE_FIELDS)                     # the native wire is unchanged
+
+
+class CallbackAndHookSourceTests(unittest.TestCase):
+    def test_baton_suspension_fields(self):
+        source = (ROOT / 'gpu_engine' / 'engine_baton_pass_callbacks.py').read_text(encoding='utf-8')
+        tree = ast.parse(source)
+        node = next(n for n in tree.body if isinstance(n, ast.Assign)
+                    and any(isinstance(t, ast.Name) and t.id == 'SUSPENSION_FIELDS' for t in n.targets))
+        fields = ast.literal_eval(node.value)
+        self.assertEqual(fields[-2:], ('random_power_draws', 'residual_tie_draws'))
+        self.assertEqual(len(fields), len(set(fields)))
+        self.assertIn("(8,)if name=='residual_tie_draws'", source)
+
+    def test_chance_hooks_residual_tie_reader(self):
+        hooks = (ROOT / 'gpu_engine' / 'chance_hooks.cjs').read_text(encoding='utf-8')
+        self.assertIn("(c.residual_ties===undefined||row(c.residual_ties,[2,2,2,2,2,2,2,2]))", hooks)
+        self.assertIn("const tieColumn={ingrain:[0,1],nightmare:[1,7],curse:[2,8]}[group[0].effect?.id];", hooks)
+        self.assertIn("unknown('RESIDUAL_TIES_STREAM_ABSENT'", hooks)
+        self.assertIn("'residual_tie:'+tieColumn[0]", hooks)
+        # The reader sits inside the two-handler Residual block, after the draws-column categories, before TIE_ORDER.
+        start = hooks.index("const category=h=>heals.has(h.effect?.id)")
+        reader = hooks.index("const tieColumn=")
+        self.assertLess(start, reader)
+        self.assertLess(reader, hooks.index("TIE_ORDER", reader))
+        # The (order, subOrder) pairs match the simulator literals W13 records (gen4 moves :703-704, :991-992, :284-285).
+        for kind, column in (('ingrain', 0), ('nightmare', 1), ('curse', 2)):
+            self.assertIn(f"{kind}:[{column},{w13.SIMULATOR[kind]['suborder']}]", hooks)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Cross tests (W13 x W15).
+
+TRIATTACK_ROW = dict(id='triattack', base_power=80, type=w13.NORMAL, source_type='Normal', category='Physical', pp=10,
+                     accuracy=100, priority=0, flags={'protect': 1, 'mirror': 1, 'metronome': 1})
+PRESENT_ROW = dict(id='present', base_power=0, type=w13.NORMAL, source_type='Normal', category='Physical', pp=15,
+                   accuracy=90, priority=0, flags={'protect': 1, 'mirror': 1, 'metronome': 1})
+CROSS_MOVES = w13.TRANSITION_MOVES + ['triattack', 'present']
+TRIATTACK, PRESENT = CROSS_MOVES.index('triattack'), CROSS_MOVES.index('present')
+
+
+def cross_metadata():
+    """W13's metadata plus Tri Attack and Present (tests/test_gpu_engine_gen3_w15.py's rows, data/moves.ts:19852-19871,
+    :13924-13949): the residual_volatiles and random_power tables are both name-keyed from it."""
+    meta = w13.transition_metadata()
+    meta['vocabulary'] = dict(meta['vocabulary'], moves=CROSS_MOVES)
+    meta['moves'] = [*meta['moves'], TRIATTACK_ROW, PRESENT_ROW]
+    return meta
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class CrossTests(MixedHarness, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.table = cls.t.tables_from_metadata(cross_metadata())
+
+    def test_tri_attack_status_with_residual_ordering(self):
+        """Side 0 Tri Attack (secondary roll 0 < 20); its status is TRI_ATTACK[v % 3] (brn, par, frz) for v = 0, 1, 2 and
+        does not depend on residual_ties; both actives hold ROOTED and CURSED at full-enough HP (the order-10 Ingrain and
+        Curse pairs both run, Speed unequal and, in the second half, equal), and flipping every residual_ties column
+        leaves the successor identical: neither stream moves the other's reader."""
+        held = w13.merge(w13.bits(0, w13.ROOTED | w13.CURSED), w13.bits(1, w13.ROOTED | w13.CURSED))
+        for equal in (False, True):
+            edits = w13.merge(held, w13.EQUAL_SPEED) if equal else held
+            lanes = [(TRIATTACK, edits)] * 3
+            state = self.build(lanes)
+            outs = [self.play(state, self.chance(3, ties=np.full((3, 8), t), power=[[v, 0] for v in (0, 1, 2)],
+                                                 secondary=0)) for t in (0, 1)]
+            for out in outs:
+                self.assertEqual(self.at(out, 'status', 1).tolist(), [BRN, PAR, FRZ])
+            for field in outs[0]._fields:
+                with self.subTest(equal=equal, field=field):
+                    np.testing.assert_array_equal(np.asarray(getattr(outs[0], field)), np.asarray(getattr(outs[1], field)))
+            # Control: the roll that misses the 20% secondary sets no status whatever v is.
+            miss = self.play(state, self.chance(3, power=[[v, 0] for v in (0, 1, 2)], secondary=99))
+            self.assertEqual(self.at(miss, 'status', 1).tolist(), [NONE_] * 3)
+
+    def test_present_heal_against_ingrain_and_curse_residuals(self):
+        """Side 0 Present with v = 0 (v % 10 < 2: the heal branch) on side 1 at 100 / 320 HP: +floor(320 / 4) = 80 at the
+        move, then the residuals: ROOTED +20 (320 // 16) -> 200; CURSED -80 (320 // 4) -> 100; both -> 120; neither ->
+        180. Each lane's holder is alone (side 0 holds nothing), so residual_ties cannot matter: both values agree."""
+        lanes = [(PRESENT, w13.merge(w13.HP(1, 100), w13.bits(1, bits))) if bits else (PRESENT, w13.HP(1, 100))
+                 for bits in (w13.ROOTED, w13.CURSED, w13.ROOTED | w13.CURSED, 0)]
+        state = self.build(lanes)
+        for t in (0, 1):
+            out = self.play(state, self.chance(4, ties=np.full((4, 8), t), power=[[0, 0]] * 4))
+            with self.subTest(ties=t):
+                self.assertEqual(self.at(out, 'hp', 1).tolist(), [200, 100, 120, 180])
+                self.assertEqual(self.at(out, 'hp', 0).tolist(), [320] * 4)
+
+
+class W13PublicHooksUnchangedTests(unittest.TestCase):
+    """W13's device-public hook sites survive the W15 merge exactly once each (source text; the behaviour is
+    tests/test_gpu_engine_gen3_w13_public.py's)."""
+
+    def test_sites(self):
+        source = (ROOT / 'gpu_engine' / 'transition.py').read_text(encoding='utf-8')
+        for site in ('device_public.hp_line(_device_public,work,side,_w13_curse.cost>0,source_class=device_public.HP_ACTION)',
+                     'device_public.observe(_device_public,work,_w13_memento.lands,record_damage=False)',
+                     '~(DESTINY_BOND|TRUANT|residual_volatiles.FAINT_CLEAR)'):
+            self.assertEqual(source.count(site), 1, site)
+        self.assertEqual(source.count('_nightmare_sync(_nightmare_before,work,_device_public=_device_public)'), 12)
+        hooks = ast.parse((ROOT / 'gpu_engine' / 'engine_device_public_hooks.py').read_text(encoding='utf-8'))
+        fn = next(n for n in ast.walk(hooks) if isinstance(n, ast.FunctionDef) and n.name == 'baton_copy')
+        names = next(n.value for n in ast.walk(fn) if isinstance(n, ast.Assign)
+                     and any(isinstance(t, ast.Name) and t.id == 'names' for t in n.targets))
+        literal = {e.value for e in names.elts if isinstance(e, ast.Constant)}
+        self.assertTrue({'ingrain', 'curse'} <= literal, literal)
+        self.assertTrue(literal.isdisjoint({'nightmare', 'magnitude', 'present', 'triattack'}), literal)
+        move = next(n for n in ast.walk(hooks) if isinstance(n, ast.FunctionDef) and n.name == 'move')
+        self.assertIn('pressure_table', [a.arg for a in move.args.kwonlyargs])
+        # W15's own sites sit beside, not inside, W13's: the Present heal line exists once.
+        self.assertEqual(len(re.findall(r'_w15_heal=random_power\.present_heal\(', source)), 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

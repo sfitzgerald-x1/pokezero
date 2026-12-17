@@ -102,6 +102,12 @@ def _law():
             # where(resuming, state.random_power_draws, ..)); the copy joins every suspended key (SAVED_RANDOM_POWER).
             axes.append(Axis(name, (), inactive_reason="A legal live pending-residual request replays its saved "
                 "random_power copy (state.random_power_draws), overriding this fresh coordinate"))
+        elif name.startswith("residual_ties."):
+            # Gen 3 wave-1 integration (W13 binding): the resumed step reads state.residual_tie_draws (transition.py,
+            # where(resuming, state.residual_tie_draws, ..)), all eight columns; the copy joins every suspended key
+            # (conditioned_future.SAVED_RESIDUAL_TIES).
+            axes.append(Axis(name, (), inactive_reason="A legal live pending-residual request replays its saved "
+                "residual_ties copy (state.residual_tie_draws), overriding this fresh coordinate"))
         else:
             reason = ("No unresolved initial entry; initial_tie is not consumed" if name == "initial_tie"
                 else "A legal live pending-residual request uses its saved capsule, overriding this fresh coordinate")
@@ -244,37 +250,50 @@ def _queued_random_power_reachable(table, data):
     return any(0 <= move < len(flags) and flags[move] for move in data["moves"][actor][active])
 
 
-# Gen 3 batch W13 (WIRE-RULINGS X12, M09b; W13 condition 3): the saved residual_ties copy. A resumed step replays
-# state.residual_tie_draws verbatim (transition.py: residual_tie_draws = where(resuming, state.residual_tie_draws, fresh)),
-# and the order-10 Ingrain / Nightmare / Curse pairs read its columns 0-2. Neither the native resume wire (CAPSULE_FIELDS,
-# frozen) nor conditioned_future's suspended key (_complete_key) carries that copy yet, so a root whose resumed step can
-# read it is refused whole, by name, before any native case is evaluated (as W03b refused random_power before its binding).
-SAVED_RESIDUAL_TIES_MOVES = frozenset(("ingrain", "nightmare"))
+# Gen 3 batch W13 (WIRE-RULINGS X12, M09b; W13 condition 3), bound at the wave-1 integration (VERDICT-CLEARANCE section 1,
+# "Integration brief section 4"): the saved residual_ties copy. A resumed step replays state.residual_tie_draws verbatim
+# (transition.py: residual_tie_draws = where(resuming, state.residual_tie_draws, fresh)), and the order-10 Ingrain /
+# Nightmare / Curse pairs read its columns 0-2. conditioned_future now binds the copy into every suspended key
+# (SAVED_RESIDUAL_TIES, the required keyword-only `saved_residual_ties` of _complete_key) and validates it, so
+# SAVED_RESIDUAL_TIES_UNBOUND is RETIRED: a suspended root whose party merely knows a member plans.
+# The version-1 native resume wire (CAPSULE_FIELDS, unchanged) still cannot carry the copy, so a whole-root refusal is KEPT
+# where the native successor would need it: both actives of the resumed residual may hold NIGHTMARE, or both may hold
+# CURSED (the pair's order can decide which side faints first). The Ingrain pair (column 0) is state-inert and needs no
+# refusal. Restated without importing JAX (residual_volatiles: ROOTED 1<<3, NIGHTMARE 1<<18, CURSED 1<<19).
+SAVED_RESIDUAL_TIES_NATIVE_ORDER = "SAVED_RESIDUAL_TIES_NATIVE_ORDER_UNSUPPORTED"
+SAVED_RESIDUAL_TIES_ORDER_KINDS = (("nightmare", 1 << 18), ("curse", 1 << 19))
 SAVED_RESIDUAL_TIES_GHOST_ABILITIES = frozenset(("colorchange", "trace"))
 SAVED_RESIDUAL_TIES_GHOST_MOVES = frozenset(("transform",))
-SAVED_RESIDUAL_TIES_BITS = (1 << 3) | (1 << 18) | (1 << 19)   # residual_volatiles.FAINT_CLEAR (ROOTED|NIGHTMARE|CURSED), restated without importing JAX
 
 
-def _saved_residual_ties_reachable(metadata, data):
-    """Gen 3 batch W13: whether a resumed step from this root can read the saved residual_tie_draws copy. The same
-    conservative whole-party test as chance_consumers._residual_ties_reachable: any party member of either side knows
-    Ingrain or Nightmare; or knows Curse while a Ghost-type Curse is possible (a Ghost-type member, a Color Change or Trace
-    holder, or a Transform user); or any member already holds bit 3, 18 or 19."""
+def _saved_residual_ties_native_order(metadata, data):
+    """Gen 3 wave-1 integration: the order-deciding kinds ('nightmare', 'curse') whose saved residual_ties column the
+    resumed step can read with BOTH actives holding the volatile. A side may hold a kind if any of its party members
+    holds the bit (the replacing entrant of a Baton Pass inherits CURSED; a stale benched bit only over-refuses), or if
+    the OPPOSING side is the queued actor and its active knows the move (Nightmare; Curse only while a Ghost-type user
+    is possible: a Ghost-type active, a Color Change or Trace ability, or Transform among its moves). In a resumed turn
+    the queued actor is the only move user (_queued_random_power_reachable's argument), so no other placement exists."""
     names = metadata["vocabulary"]["moves"]
     types = metadata["vocabulary"]["types"]
     abilities = metadata["vocabulary"].get("abilities", ())
     ghost = types.index("ghost") if "ghost" in types else -1
-    known = {names[move] for s in range(2) for p in range(6) for move in data["moves"][s][p] if 0 <= move < len(names)}
-    if known & SAVED_RESIDUAL_TIES_MOVES:
-        return True
-    if any(int(data["volatile"][s][p]) & SAVED_RESIDUAL_TIES_BITS for s in range(2) for p in range(6)):
-        return True
-    if "curse" in known:
-        ghostly = any(ghost >= 0 and ghost in tuple(data["types"][s][p]) for s in range(2) for p in range(6))
-        copying = any(0 <= data["ability"][s][p] < len(abilities) and abilities[data["ability"][s][p]]
-                      in SAVED_RESIDUAL_TIES_GHOST_ABILITIES for s in range(2) for p in range(6))
-        return ghostly or copying or bool(known & SAVED_RESIDUAL_TIES_GHOST_MOVES)
-    return False
+    actor = data["queued_actor"]
+    known = set()
+    ghostly = False
+    if actor in (0, 1):
+        active = data["active"][actor]
+        known = {names[move] for move in data["moves"][actor][active] if 0 <= move < len(names)}
+        ghostly = ((ghost >= 0 and ghost in tuple(data["types"][actor][active]))
+                   or (0 <= data["ability"][actor][active] < len(abilities)
+                       and abilities[data["ability"][actor][active]] in SAVED_RESIDUAL_TIES_GHOST_ABILITIES)
+                   or bool(known & SAVED_RESIDUAL_TIES_GHOST_MOVES))
+    found = []
+    for kind, bit in SAVED_RESIDUAL_TIES_ORDER_KINDS:
+        placed = kind in known and (kind != "curse" or ghostly)
+        if all(any(int(data["volatile"][s][p]) & bit for p in range(6)) or (placed and actor == 1 - s)
+               for s in range(2)):
+            found.append(kind)
+    return tuple(found)
 
 
 def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
@@ -321,10 +340,13 @@ def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
                 "conditioned on the same draw. Conservative: the active's own moves (Sleep Talk callables and an Encore "
                 "lock among them) are checked, not the move actually queued, and a queued Tri Attack is refused although it "
                 "reads the copy only after its 20% secondary passes")
-        if _saved_residual_ties_reachable(metadata, data):
-            return refuse("SAVED_RESIDUAL_TIES_UNBOUND", "Ingrain, Nightmare or Ghost Curse is reachable (W13): the resumed "
-                "step replays the saved residual_tie_draws copy (order-10 pair ties), which neither the native resume wire "
-                "(CAPSULE_FIELDS) nor the suspended key (conditioned_future) carries")
+        # Gen 3 wave-1 integration: SAVED_RESIDUAL_TIES_UNBOUND is retired (the suspended key binds the saved copy). Only
+        # a resumed residual whose Nightmare or Curse pair the native resume wire would have to order is refused.
+        order_kinds = _saved_residual_ties_native_order(metadata, data)
+        if order_kinds:
+            return refuse(SAVED_RESIDUAL_TIES_NATIVE_ORDER, "Both actives of the resumed residual may hold "
+                + " and ".join(order_kinds) + ": that pair's order (the saved residual_tie_draws column 1 or 2) can decide "
+                "which side faints first, and the version-1 native resume wire (CAPSULE_FIELDS) cannot carry the saved copy")
         from .transition import action_mask
         # The actual supplied table participates in legality. No native-value
         # equality test is used to hide deterministic table divergences.

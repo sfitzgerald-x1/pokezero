@@ -59,7 +59,7 @@ function validTape(c){
     &&(hasEntryTies(c)?(row(c.entry_ties,[2,2])&&typeof c.resuming==='boolean'):
       c.entry_ties===undefined&&c.resuming===undefined)
     &&(c.shed_skin===undefined||row(c.shed_skin,[100,100]))
-    &&(c.random_power===undefined||row(c.random_power,[RANDOM_POWER_BOUND,RANDOM_POWER_BOUND]))
+    &&(c.random_power===undefined||row(c.random_power,[RANDOM_POWER_BOUND,RANDOM_POWER_BOUND]))&&(c.residual_ties===undefined||row(c.residual_ties,[2,2,2,2,2,2,2,2]))
     &&(c.protect_stall_order===undefined||c.protect_stall_order===0||c.protect_stall_order===1);
 }
 function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',options={}) {
@@ -605,6 +605,27 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
         const row=category(group[0]);
         if(row&&group.every(h=>category(h)?.[0]===row[0]&&h.order===10&&h.subOrder===row[3]&&originalCallback(h,'Residual'))){
           const [role,side,column]=row,first=take(c,role,side,c.draws[side][column]);
+          group.sort((a,b)=>a.effectHolder.side.n===first?-1:1);items.splice(start,2,...group);return;
+        }
+        // Gen 3 wave-1 integration (W13 binding; WIRE-RULINGS X12): the order-10 Ingrain (subOrder 1), Nightmare (7) and
+        // Curse (8) pairs on two equal-Speed actives. In the pinned simulator these are fieldEvent('Residual')'s handlers
+        // (sim/battle.ts:499-522: one per active volatile, order/subOrder from data/mods/gen4/moves.ts:703-704, :991-992,
+        // :284-285 via resolvePriority :967-971), sorted by speedSort (:522 -> :444-475). comparePriority (:419-426) ties
+        // two such handlers exactly when order, priority, speed and subOrder agree (effectOrder is set only for SwitchIn /
+        // RedirectTarget, :1011-1017, so it is 0 for both), and speedSort breaks the tie by prng.shuffle (:470-471): this
+        // hook. Each pair reads its own FROZEN column of the tape's optional residual_ties [8] (the engine's
+        // ChanceInputs.residual_ties; the saved copy on a resumed turn, fidelity.chance_tape): column 0 Ingrain, 1
+        // Nightmare, 2 Curse, the engine's transition.py tie concatenation (residual_tie_draws[:,k] ^ side). The side whose
+        // n equals the value goes first, as the draws-column pairs above. One read per column per nonce (key
+        // residual_tie:k); `side` in the audit row carries the column, as the effect pairs carry their row. A tape without
+        // the field leaves the pair unresolved (RESIDUAL_TIES_STREAM_ABSENT). Columns 3-7 have no coupling here: no
+        // admitted Gen 3 move reaches their consumers (3 Uproar, 4 Taunt, 5 Disable unwired; 6 the delayed order-11 pair
+        // is W08's, wave 3; 7 spare), so a tie among those handlers still stops at TIE_ORDER below.
+        const tieColumn={ingrain:[0,1],nightmare:[1,7],curse:[2,8]}[group[0].effect?.id];
+        if(tieColumn&&group.every(h=>h.effect?.id===group[0].effect.id&&h.order===10&&h.subOrder===tieColumn[1]
+          &&originalCallback(h,'Residual'))){
+          if(!Array.isArray(c.residual_ties))return unknown('RESIDUAL_TIES_STREAM_ABSENT',{effect:group[0].effect.id});
+          const first=take(c,group[0].effect.id+'_tie',tieColumn[0],c.residual_ties[tieColumn[0]],'residual_tie:'+tieColumn[0]);
           group.sort((a,b)=>a.effectHolder.side.n===first?-1:1);items.splice(start,2,...group);return;
         }
       }

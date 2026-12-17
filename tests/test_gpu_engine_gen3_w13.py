@@ -10,8 +10,11 @@ module tests):
   (_nightmare_sync); the faint block's FAINT_CLEAR; the device public writes;
 - gpu_engine/state.py: BattleState.residual_tie_draws ([B,8] int32, last leaf, 0 in empty_state);
 - gpu_engine/baton.py: BATON_VOLATILE_COPY = LEECH_SEED | TRUANT | residual_volatiles.BATON_COPY (ROOTED, CURSED);
-- gpu_engine/chance_consumers.py / phase_d_chance.py / conditional_law.py: whole-root refusals (no residual_ties
-  coordinate is registered);
+- gpu_engine/chance_consumers.py / phase_d_chance.py / conditional_law.py: since the wave-1 integration, the registered
+  residual_ties coordinate (finite_law.RESIDUAL_TIES_COORDINATES): a both-seat Ingrain pair declares residual_ties.0; a
+  both-seat Nightmare / Curse pair keeps a named whole-root refusal (RESIDUAL_TIES_NATIVE_ORDER_UNSUPPORTED, and
+  SAVED_RESIDUAL_TIES_NATIVE_ORDER_UNSUPPORTED on a resumed root); RESIDUAL_TIES_COORDINATE_UNREGISTERED and
+  SAVED_RESIDUAL_TIES_UNBOUND are retired;
 - gpu_engine/future_state.py: the residual_tie_draws FIELD_POLICY row;
 - gpu_engine/ported/m09b.json: Ingrain, Memento, Nightmare admitted; B00:curse retired.
 
@@ -37,8 +40,8 @@ residual_ties stream. Nothing here imports or assumes the sibling W15 (Magnitude
 
 W13 second amendment (the clearance verdict, section 1): NightmareClearTests' Lum lane 3 also asserts the berry is eaten
 (item 5); RepeatedPauseTests (item 3: a second pause of one turn keeps the original saved block);
-PredecessorStreamInvarianceTests (item 5: a FAILING placeholder until independent predecessor reference values are
-pasted into PREDECESSOR_STREAM_REFERENCE).
+PredecessorStreamInvarianceTests (item 5: the independent predecessor reference values, produced at 34576d9e8c, are
+pasted into PREDECESSOR_STREAM_REFERENCE at the wave-1 integration).
 """
 import ast
 import importlib.util
@@ -609,19 +612,38 @@ class RepeatedPauseTests(StepHarness, unittest.TestCase):
 
 # W13 second amendment, item 5: predecessor-stream invariance against INDEPENDENT reference values.
 #
-# PLACEHOLDER -- deliberately None, so the test below FAILS (it never passes or skips on a missing reference). The values
-# must NOT be produced by this branch's code (that would compare the code with itself). They must come from the
+# The values were NOT produced by this branch's code (that would compare the code with itself). They come from the
 # PREDECESSOR revision, the commit this wave branched from (the parent of the W13 wire commit e8aacd551: 34576d9e8c, the
-# W03b amendment; the third amendment's TASK names it and the file PREDECESSOR-STREAM-REFERENCE-34576d9e8c.json that the
-# cluster pod produces), by running at that revision,
-# on a cluster CPU job (not a workstation):
+# W03b amendment), produced there on a cluster CPU job by:
 #     from gpu_engine import transition; from gpu_engine.state import empty_state; import jax.numpy as j
 #     state = empty_state(4, seed=1313)
 #     state = state._replace(replacement_count=j.arange(4, dtype=state.replacement_count.dtype))
 #     sampled = transition.sample_chance_inputs(state)
-# and recording, as literal nested int lists, `keys` (state.keys) and each field of PREDECESSOR_STREAM_FIELDS, plus the
-# producing revision's full hash under 'revision'. Paste the mapping here; do not regenerate it on this branch.
-PREDECESSOR_STREAM_REFERENCE = None
+# recording `keys` (state.keys) and each field of PREDECESSOR_STREAM_FIELDS as literal nested int lists, plus the
+# producing revision's full hash under 'revision'. Pasted verbatim at the wave-1 integration from
+# PREDECESSOR-STREAM-REFERENCE-34576d9e8c.json (its 'shapes' entry, a summary of the lists' own shapes, is not pasted:
+# the test compares each array's shape directly). Do not regenerate it on this branch.
+PREDECESSOR_STREAM_REFERENCE = {
+    'revision': '34576d9e8c9ae1162b8ed4db3ff271493a3f9f70',
+    'keys': [[4020834822, 2794336708], [1948680615, 3993634593], [1028563464, 2479861263], [2087090093, 3795324407]],
+    'draws': [
+        [[0, 78, 10, 48, 11, 4, 5, 2, 0, 0, 1, 0], [1, 18, 61, 34, 15, 7, 52, 0, 5, 0, 0, 0]],
+        [[1, 86, 65, 87, 8, 15, 13, 3, 1, 1, 1, 0], [1, 11, 68, 12, 2, 1, 11, 1, 6, 1, 1, 1]],
+        [[0, 87, 13, 94, 15, 6, 82, 2, 5, 0, 1, 0], [0, 31, 0, 27, 14, 0, 57, 3, 5, 0, 0, 0]],
+        [[0, 88, 57, 88, 13, 4, 48, 1, 0, 1, 1, 1], [0, 58, 87, 87, 11, 0, 74, 0, 5, 1, 1, 0]]],
+    'phazing': [[13, 29], [23, 20], [11, 38], [27, 21]],
+    'secondary': [[40, 18], [79, 98], [58, 60], [40, 30]],
+    'sleep_talk': [[53, 28], [41, 7], [32, 31], [9, 32]],
+    'entry_ties': [[1, 1], [1, 0], [1, 0], [1, 0]],
+    'initial_tie': [0, 1, 1, 1],
+    'effect': [
+        [[7, 13, 2, 0, 1], [5, 3, 3, 0, 0]],
+        [[13, 10, 2, 0, 1], [12, 10, 0, 1, 0]],
+        [[11, 12, 2, 0, 1], [11, 13, 2, 1, 0]],
+        [[3, 12, 3, 0, 0], [5, 1, 2, 1, 0]]],
+    'shed_skin': [[41, 96], [23, 74], [87, 56], [79, 47]],
+    'random_power': [[27623, 29470], [18518, 3819], [12878, 21835], [27094, 9232]],
+}
 PREDECESSOR_COMMIT = '34576d9e8c'
 PREDECESSOR_REFERENCE_FILE = 'PREDECESSOR-STREAM-REFERENCE-34576d9e8c.json'
 PREDECESSOR_STREAM_FIELDS = ('draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie', 'effect',
@@ -633,11 +655,6 @@ class PredecessorStreamInvarianceTests(unittest.TestCase):
     (its own fold_in, RESIDUAL_TIES_SALT) must not move any earlier stream or the key split."""
 
     def test_old_streams_bit_identical_to_the_predecessor(self):
-        if PREDECESSOR_STREAM_REFERENCE is None:
-            self.fail(f'PLACEHOLDER: PREDECESSOR_STREAM_REFERENCE is unset. Its values are being generated on a cluster '
-                      f'pod from the predecessor commit {PREDECESSOR_COMMIT} and will be pasted here from '
-                      f'{PREDECESSOR_REFERENCE_FILE} by a later edit; this test must not pass without those '
-                      f'independent reference values.')
         self.assertEqual(set(PREDECESSOR_STREAM_REFERENCE) - {'revision'}, {'keys', *PREDECESSOR_STREAM_FIELDS})
         self.assertTrue(str(PREDECESSOR_STREAM_REFERENCE.get('revision', '')).startswith(PREDECESSOR_COMMIT),
                         f"the reference must be produced at {PREDECESSOR_COMMIT} ({PREDECESSOR_REFERENCE_FILE}), "
@@ -713,43 +730,116 @@ class PlannerPredicateTests(unittest.TestCase):
         if ability:data['ability'][1][5] = ability
         return data
 
-    def test_predicates(self):
-        from gpu_engine import chance_consumers, conditional_law, phase_d_chance
-        checks = (chance_consumers._residual_ties_reachable, phase_d_chance._residual_ties_reachable,
-                  conditional_law._saved_residual_ties_reachable)
-        meta = dict(self.META, vocabulary=dict(self.META['vocabulary'], abilities=T_ABILITIES + ['colorchange', 'trace'],
-                                               moves=TRANSITION_MOVES + ['transform']))
-        transform = len(TRANSITION_MOVES)
-        cases = [
-            (self.record(), False), (self.record(TACKLE), False),
-            (self.record(INGRAIN), True), (self.record(NIGHTMARE_MOVE), True),
-            (self.record(CURSE), False),                                   # non-Ghost Curse: no residual_ties reader
-            (self.record(CURSE, types=GHOST), True), (self.record(CURSE, ability=len(T_ABILITIES)), True),
-            (self.record(CURSE, ability=len(T_ABILITIES) + 1), True), (self.record(transform), False),
-            (self.record(MEMENTO), False),
-            (self.record(volatile=ROOTED), True), (self.record(volatile=NIGHTMARE), True),
-            (self.record(volatile=CURSED), True), (self.record(volatile=1 << 4), False)]
-        both = self.record(CURSE);both['moves'][0][2][1] = transform
-        cases.append((both, True))
-        for check in checks:
-            for k, (data, want) in enumerate(cases):
-                with self.subTest(check=check.__qualname__, case=k):
-                    self.assertEqual(check(meta, data), want)
+    META_X = dict(META, vocabulary=dict(META['vocabulary'], abilities=T_ABILITIES + ['colorchange', 'trace'],
+                                        moves=TRANSITION_MOVES + ['transform']))
+    TRANSFORM = len(TRANSITION_MOVES)
+    COLORCHANGE, TRACE = len(T_ABILITIES), len(T_ABILITIES) + 1
 
-    def test_refusals_are_named_and_precede_planning(self):
-        """Mutation negative "planners not refusing reachable Nightmare": both planners name the refusal and test the
-        predicate right after the pending-residual guard, before the table is read; conditional_law before legality."""
-        for name in ('chance_consumers.py', 'phase_d_chance.py'):
-            source = (ROOT / 'gpu_engine' / name).read_text(encoding='utf-8')
-            guard = source.index('return refuse("SUSPENDED_ROOT_SAVED_BLOCKS"')
-            check = source.index('if _residual_ties_reachable(metadata, data):')
-            refusal = source.index('return refuse("RESIDUAL_TIES_COORDINATE_UNREGISTERED"')
+    def test_planner_holders(self):
+        """Wave-1 integration: chance_consumers / phase_d_chance._residual_tie_holders, {kind: (seat 0, seat 1)}. Ingrain
+        is held by its own user, Nightmare by the user's FOE, Curse by the foe of a possibly-Ghost user; an existing bit
+        on any party member counts for its seat."""
+        from gpu_engine import chance_consumers, phase_d_chance
+        none = (False, False)
+
+        def holders(planner, selected, volatile=None, ghost_seat=None, ability=None):
+            data = self.record()
+            for s, p, value in volatile or ():
+                data['volatile'][s][p] = value
+            if ghost_seat is not None:
+                data['types'][ghost_seat] = [[GHOST, 0]] + [[NORMAL, 0]] * 5
+            abilities = [{THICKFAT}, {THICKFAT}]
+            if ability is not None:
+                abilities[ability[0]] = {ability[1]}
+            return planner._residual_tie_holders(self.META_X, data, [set(selected[0]), set(selected[1])],
+                                                 [{0}, {0}], abilities)
+        cases = [
+            (dict(selected=([SPLASH], [SPLASH])), dict(ingrain=none, nightmare=none, curse=none)),
+            (dict(selected=([INGRAIN], [INGRAIN])), dict(ingrain=(True, True), nightmare=none, curse=none)),
+            (dict(selected=([INGRAIN], [SPLASH])), dict(ingrain=(True, False), nightmare=none, curse=none)),
+            (dict(selected=([NIGHTMARE_MOVE], [SPLASH])), dict(ingrain=none, nightmare=(False, True), curse=none)),
+            (dict(selected=([NIGHTMARE_MOVE], [NIGHTMARE_MOVE])), dict(ingrain=none, nightmare=(True, True), curse=none)),
+            (dict(selected=([CURSE], [CURSE])), dict(ingrain=none, nightmare=none, curse=none)),   # non-Ghost Curse
+            (dict(selected=([CURSE], [CURSE]), ghost_seat=0), dict(ingrain=none, nightmare=none, curse=(False, True))),
+            (dict(selected=([CURSE], [SPLASH]), ability=(0, self.COLORCHANGE)),
+             dict(ingrain=none, nightmare=none, curse=(False, True))),
+            (dict(selected=([CURSE], [SPLASH]), ability=(0, self.TRACE)),
+             dict(ingrain=none, nightmare=none, curse=(False, True))),
+            (dict(selected=([CURSE, self.TRANSFORM], [SPLASH])), dict(ingrain=none, nightmare=none, curse=(False, True))),
+            (dict(selected=([MEMENTO], [MEMENTO])), dict(ingrain=none, nightmare=none, curse=none)),
+            (dict(selected=([SPLASH], [SPLASH]), volatile=[(0, 3, CURSED)]),       # a benched (Baton-reachable) bit
+             dict(ingrain=none, nightmare=none, curse=(True, False))),
+            (dict(selected=([SPLASH], [SPLASH]), volatile=[(0, 0, ROOTED | NIGHTMARE), (1, 0, ROOTED | NIGHTMARE)]),
+             dict(ingrain=(True, True), nightmare=(True, True), curse=none)),
+            (dict(selected=([SPLASH], [SPLASH]), volatile=[(0, 0, 1 << 4), (1, 0, 1 << 4)]),
+             dict(ingrain=none, nightmare=none, curse=none)),
+        ]
+        for planner in (chance_consumers, phase_d_chance):
+            for k, (kwargs, want) in enumerate(cases):
+                with self.subTest(planner=planner.__name__, case=k):
+                    self.assertEqual(holders(planner, **kwargs), want)
+
+    def test_saved_native_order_kinds(self):
+        """conditional_law._saved_residual_ties_native_order: the order-deciding kinds both resumed actives may hold. In
+        a resumed turn only the queued actor uses a move. Ingrain never refuses (column 0 is state-inert)."""
+        from gpu_engine import conditional_law
+
+        def kinds(actor=-1, known=(), volatile=(), ghost=False, ability=THICKFAT):
+            data = self.record()
+            data.update(queued_actor=actor, active=[0, 0])
+            for s, p, value in volatile:
+                data['volatile'][s][p] = value
+            if actor in (0, 1):
+                data['moves'][actor][0] = list(known) + [SPLASH] * (4 - len(known))
+                if ghost:
+                    data['types'][actor][0] = [GHOST, 0]
+                data['ability'][actor][0] = ability
+            return conditional_law._saved_residual_ties_native_order(self.META_X, data)
+        self.assertEqual(kinds(), ())
+        self.assertEqual(kinds(volatile=[(0, 0, NIGHTMARE), (1, 2, NIGHTMARE)]), ('nightmare',))
+        self.assertEqual(kinds(volatile=[(0, 0, CURSED), (1, 0, CURSED)]), ('curse',))
+        self.assertEqual(kinds(volatile=[(0, 0, NIGHTMARE | CURSED), (1, 0, NIGHTMARE | CURSED)]), ('nightmare', 'curse'))
+        self.assertEqual(kinds(volatile=[(0, 0, ROOTED), (1, 0, ROOTED)]), ())
+        self.assertEqual(kinds(volatile=[(0, 0, NIGHTMARE)]), ())
+        self.assertEqual(kinds(actor=0, known=[NIGHTMARE_MOVE], volatile=[(0, 0, NIGHTMARE)]), ('nightmare',))
+        self.assertEqual(kinds(actor=0, known=[NIGHTMARE_MOVE]), ())
+        self.assertEqual(kinds(actor=1, known=[NIGHTMARE_MOVE], volatile=[(0, 0, NIGHTMARE)]), ())   # wrong placement side
+        self.assertEqual(kinds(actor=0, known=[CURSE], volatile=[(0, 0, CURSED)]), ())               # non-Ghost Curse
+        self.assertEqual(kinds(actor=0, known=[CURSE], volatile=[(0, 0, CURSED)], ghost=True), ('curse',))
+        self.assertEqual(kinds(actor=0, known=[CURSE], volatile=[(0, 0, CURSED)], ability=self.COLORCHANGE), ('curse',))
+        self.assertEqual(kinds(actor=0, known=[CURSE, self.TRANSFORM], volatile=[(0, 0, CURSED)]), ('curse',))
+
+    def test_refusals_are_named_and_the_retired_codes_are_gone(self):
+        """Mutation negative "planners not refusing reachable Nightmare / Curse": both planners refuse by the named code
+        inside the residual_ties block; neither still raises the retired RESIDUAL_TIES_COORDINATE_UNREGISTERED, and
+        conditional_law no longer raises SAVED_RESIDUAL_TIES_UNBOUND but refuses an order-deciding resumed pair before
+        legality."""
+        from gpu_engine import chance_consumers, conditional_law, phase_d_chance
+        for planner in (chance_consumers, phase_d_chance):
+            self.assertEqual(planner.RESIDUAL_TIES_REFUSAL, 'RESIDUAL_TIES_NATIVE_ORDER_UNSUPPORTED')
+            self.assertEqual(planner.RESIDUAL_TIES_NATIVE_ORDER_COLUMNS, frozenset((1, 2)))
+            self.assertEqual(planner.RESIDUAL_TIES_KINDS, (('ingrain', 0), ('nightmare', 1), ('curse', 2)))
+            source = Path(planner.__file__).read_text(encoding='utf-8')
+            self.assertNotIn('refuse("RESIDUAL_TIES_COORDINATE_UNREGISTERED"', source)
+            self.assertNotIn('_residual_ties_reachable', source)
             table = source.index('t = _host(table._asdict() if hasattr(table, "_asdict") else table)')
-            self.assertLess(guard, check);self.assertLess(check, refusal);self.assertLess(refusal, table)
-        law = (ROOT / 'gpu_engine' / 'conditional_law.py').read_text(encoding='utf-8')
-        self.assertLess(law.index('if _saved_residual_ties_reachable(metadata, data):'),
+            holders = source.index('holders = _residual_tie_holders(metadata, data, selected, participants, abilities)')
+            refusal = source.index('return refuse(RESIDUAL_TIES_REFUSAL,')
+            self.assertLess(table, holders);self.assertLess(holders, refusal)
+        self.assertEqual(conditional_law.SAVED_RESIDUAL_TIES_NATIVE_ORDER, 'SAVED_RESIDUAL_TIES_NATIVE_ORDER_UNSUPPORTED')
+        law = Path(conditional_law.__file__).read_text(encoding='utf-8')
+        self.assertNotIn('refuse("SAVED_RESIDUAL_TIES_UNBOUND"', law)
+        self.assertLess(law.index('order_kinds = _saved_residual_ties_native_order(metadata, data)'),
                         law.index('from .transition import action_mask'))
-        self.assertIn('return refuse("SAVED_RESIDUAL_TIES_UNBOUND"', law)
+
+    def test_the_coordinate_is_registered(self):
+        from gpu_engine import finite_law
+        names = [name for name, _ in finite_law.COORDINATES]
+        tail = [f'residual_ties.{c}' for c in range(8)]
+        self.assertEqual(names[-8:], tail)
+        self.assertEqual(names[-9], 'random_power.1')
+        self.assertEqual(finite_law.RESIDUAL_TIES_COORDINATES, tuple(tail))
+        self.assertEqual({bound for name, bound in finite_law.COORDINATES if name in tail}, {2})
 
     def test_future_state_policy(self):
         source = (ROOT / 'gpu_engine' / 'future_state.py').read_text(encoding='utf-8')
@@ -767,8 +857,9 @@ PLANNER_CAP = 100_000_000
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
 class PlannerTests(StepHarness, unittest.TestCase):
     """Both planners through plan_for_state on real states, both Speed orders. EXPECTED TO FAIL until the source / domain
-    pins (chance_consumers_pins.py, phase_d_chance.SOURCE_PINS / DOMAIN_PINS) are advanced for this batch's files: every
-    plan then refuses first with CONSUMER_SOURCE_DRIFT / CONSUMER_DOMAIN_DRIFT (named in the failure message)."""
+    pins (chance_consumers_pins.py, phase_d_chance.SOURCE_PINS / DOMAIN_PINS) are advanced for this batch's and the wave-1
+    integration's files: every plan then refuses first with CONSUMER_SOURCE_DRIFT / CONSUMER_DOMAIN_DRIFT (named in the
+    failure message). Side 0 uses slot 0, side 1 slot 1 (PLANNER_ACTIONS)."""
 
     @classmethod
     def setUpClass(cls):
@@ -781,12 +872,16 @@ class PlannerTests(StepHarness, unittest.TestCase):
         cls.host_rows = staticmethod(table)
         cls.meta = transition_metadata()
 
-    def root(self, lanes):
+    def root(self, lanes, foe_moves=None):
+        """foe_moves[lane], if given, is side 1's slot-1 move (the one PLANNER_ACTIONS selects) on every member."""
         import jax.numpy as j
         s = self.build(lanes)
         moves = np.array(s.moves)
         moves[..., 1:] = (SPLASH, GROWL, PROTECT)
         moves[:, 1, :, 0] = TACKLE
+        for lane, move in enumerate(foe_moves or ()):
+            if move is not None:
+                moves[lane, 1, :, 1] = move
         return s._replace(moves=j.asarray(moves, dtype=s.moves.dtype))
 
     def native(self, state, index):
@@ -798,26 +893,51 @@ class PlannerTests(StepHarness, unittest.TestCase):
         return planner.plan_for_state(state, lane, PLANNER_ACTIONS, self.host_rows(self.meta), self.meta, cap=PLANNER_CAP,
                                       native_input=self.native(state, lane))
 
-    def test_reachable_members_refuse_whole_and_controls_plan(self):
-        members = [(INGRAIN, {}, True), (NIGHTMARE_MOVE, {}, True), (CURSE, GHOST_USER, True),
-                   (TACKLE, bits(0, ROOTED), True), (CURSE, {}, False), (TACKLE, {}, False), (MEMENTO, {}, False)]
+    def test_residual_ties_columns_both_seats_both_speed_orders(self):
+        """Wave-1 integration (the retired RESIDUAL_TIES_COORDINATE_UNREGISTERED's real cases). Expectation per lane:
+        'axis' = a ConsumerPlan whose residual_ties.0 axis is ACTIVE (both seats use Ingrain, or both actives ROOTED) and
+        every other residual_ties column inactive; 'refuse' = Refused with exactly RESIDUAL_TIES_NATIVE_ORDER_UNSUPPORTED
+        (both seats use Nightmare, or both are Ghost Curse users); 'inactive' = no residual_ties gap, and if it plans every
+        residual_ties column is inactive (a lone holder: one-seat Ingrain, one-seat Nightmare, non-Ghost Curse, Memento,
+        Tackle). NIGHTMARE / CURSED bits are not used here: future_state refuses them before planning (UNMAPPED_VOLATILE_BITS)."""
+        ghost_both = merge(GHOST_USER, {'types': [((1, 0, 0), GHOST)]})
+        members = [(INGRAIN, INGRAIN, {}, 'axis'), (TACKLE, None, merge(bits(0, ROOTED), bits(1, ROOTED)), 'axis'),
+                   (NIGHTMARE_MOVE, NIGHTMARE_MOVE, {}, 'refuse'), (CURSE, CURSE, ghost_both, 'refuse'),
+                   (INGRAIN, None, {}, 'inactive'), (NIGHTMARE_MOVE, None, {}, 'inactive'),
+                   (CURSE, CURSE, {}, 'inactive'), (CURSE, None, GHOST_USER, 'inactive'), (MEMENTO, None, {}, 'inactive'),
+                   (TACKLE, None, {}, 'inactive')]
+        names = [f'residual_ties.{c}' for c in range(8)]
         for faster in (False, True):
-            lanes = [(move, merge(edit, FASTER_FOE) if faster else edit) for move, edit, _ in members]
-            state = self.root(lanes)
+            lanes = [(move, merge(edit, FASTER_FOE) if faster else edit) for move, _, edit, _ in members]
+            state = self.root(lanes, [foe for _, foe, _, _ in members])
             for planner in self.planners:
-                for lane, (move, _, refused) in enumerate(members):
-                    with self.subTest(planner=planner.__name__, move=TRANSITION_MOVES[move], foe_faster=faster):
+                for lane, (move, foe, _, want) in enumerate(members):
+                    with self.subTest(planner=planner.__name__, lane=lane, move=TRANSITION_MOVES[move], foe_faster=faster):
                         out = self.run_plan(planner, state, lane)
-                        if refused:
+                        codes = [g.code for g in getattr(out, 'gaps', ())]
+                        self.assertNotIn('RESIDUAL_TIES_COORDINATE_UNREGISTERED', codes)
+                        if want == 'refuse':
                             self.assertIsInstance(out, self.mapping.Refused, type(out).__name__)
-                            self.assertEqual([g.code for g in out.gaps], ['RESIDUAL_TIES_COORDINATE_UNREGISTERED'])
-                        elif move == TACKLE:
-                            self.assertIsInstance(out, planner.ConsumerPlan, getattr(out, 'gaps', out))
-                        else:
-                            # Non-Ghost Curse and Memento read no residual_ties column: never refused for it (other
-                            # gaps, if any, belong to their own owners).
-                            codes = [g.code for g in getattr(out, 'gaps', ())]
-                            self.assertNotIn('RESIDUAL_TIES_COORDINATE_UNREGISTERED', codes)
+                            self.assertEqual(codes, ['RESIDUAL_TIES_NATIVE_ORDER_UNSUPPORTED'])
+                            continue
+                        self.assertNotIn('RESIDUAL_TIES_NATIVE_ORDER_UNSUPPORTED', codes)
+                        if want == 'axis':
+                            self.assertIsInstance(out, planner.ConsumerPlan, codes)
+                        if isinstance(out, planner.ConsumerPlan):
+                            axes = {axis.coordinate: axis for axis in out.law.axes}
+                            active = [n for n in names if axes[n].inactive_reason is None]
+                            self.assertEqual(active, ['residual_ties.0'] if want == 'axis' else [])
+
+    def test_over_budget_refuses_whole(self):
+        """A both-seat Ingrain root under a cap below its cardinality refuses whole (CHANCE_CARDINALITY_CAP), never a
+        prefix."""
+        state = self.root([(INGRAIN, {})], [INGRAIN])
+        for planner in self.planners:
+            with self.subTest(planner=planner.__name__):
+                out = planner.plan_for_state(state, 0, PLANNER_ACTIONS, self.host_rows(self.meta), self.meta, cap=1,
+                                             native_input=self.native(state, 0))
+                self.assertIsInstance(out, self.mapping.Refused, type(out).__name__)
+                self.assertEqual([g.code for g in out.gaps], ['CHANCE_CARDINALITY_CAP'])
 
 
 if __name__ == '__main__':

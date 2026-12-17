@@ -75,10 +75,14 @@ def _take(value,layout,index,batch):
 def _chance(value):
     if type(value) is not transition.ChanceInputs:raise ValueError('original finite ChanceInputs required')
     # Gen 3 batch W03b: the ninth field, random_power [B,2] in [0, 30300) (X10; random_power.RANDOM_POWER_BOUND).
-    shapes=((1,2,12),(1,2),(1,2),(1,2),(1,2),(1,),(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,2))
-    limits=(np.array([2,100,100,100,16,16,100,4,8,2,2,2]),60,100,60,2,2,np.array(transition.EFFECT_BOUNDS),100,30300)
+    # Gen 3 batch W13 (wave-1 integration): the tenth field, residual_ties [B,8], each column in [0, 2)
+    # (transition.RESIDUAL_TIES_COLUMNS / RESIDUAL_TIES_BOUND).
+    shapes=((1,2,12),(1,2),(1,2),(1,2),(1,2),(1,),(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,2),
+            (1,transition.RESIDUAL_TIES_COLUMNS))
+    limits=(np.array([2,100,100,100,16,16,100,4,8,2,2,2]),60,100,60,2,2,np.array(transition.EFFECT_BOUNDS),100,30300,
+            transition.RESIDUAL_TIES_BOUND)
     for name,x,shape,limit in zip(transition.ChanceInputs._fields,value,shapes,limits,strict=True):
-        if x is None and name in ('effect','shed_skin','random_power'):continue   # appended streams may be key-derived
+        if x is None and name in ('effect','shed_skin','random_power','residual_ties'):continue   # appended streams may be key-derived
         if x.shape!=shape or x.dtype!=j.int32 or np.any(np.asarray(x)<0) or np.any(np.asarray(x)>=limit):
             raise ValueError('original lawful B1 finite chance block required')
 

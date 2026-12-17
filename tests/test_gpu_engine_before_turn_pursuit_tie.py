@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -137,13 +138,28 @@ class BeforeTurnPursuitTieUnitTests(unittest.TestCase):
     def test_april_f76228a1_oracle_pairs_transform_and_negatives(self):
         self._run_oracle('POKEZERO_SHOWDOWN_ROOT')
 
-    def test_cited_chance_hooks_lines_473_to_486_did_not_move(self):
+    def test_cited_chance_hooks_entry_tie_span_is_intact_and_cited_where_it_is(self):
+        # Anchored on the one `if(fromDrag){` line rather than absolute line numbers (which move whenever an earlier
+        # hook grows): the same five semantic assertions hold at fixed offsets from that anchor, and the planners'
+        # chance_hooks.cjs citations must name the lines the span is actually at now.
         lines = HOOKS.read_text().splitlines()
-        self.assertIn('if(fromDrag){', lines[472])
-        self.assertIn("take(c,'drag_entry_tie',0,", lines[473])
-        self.assertIn("take(c,'entry_tie',0,", lines[480])
-        self.assertIn("take(c,'entry_tie',1,c.entry_ties[0])", lines[482])
-        self.assertIn("unknown('ENTRY_TIE_OVERFLOW'", lines[484])
+        anchors = [i for i, line in enumerate(lines) if 'if(fromDrag){' in line]
+        self.assertEqual(len(anchors), 1, anchors)
+        i = anchors[0]
+        self.assertIn('if(fromDrag){', lines[i])
+        self.assertIn("take(c,'drag_entry_tie',0,", lines[i + 1])
+        self.assertIn("take(c,'entry_tie',0,", lines[i + 8])
+        self.assertIn("take(c,'entry_tie',1,c.entry_ties[0])", lines[i + 10])
+        self.assertIn("unknown('ENTRY_TIE_OVERFLOW'", lines[i + 12])
+        drag = f'chance_hooks.cjs:{i + 1}-{i + 2}'          # the drag branch (1-based)
+        first = f'chance_hooks.cjs:{i + 3}-{i + 9}'         # the first voluntary runSwitch (draws.1.10)
+        second = f'chance_hooks.cjs:{i + 10}-{i + 11}'      # the second voluntary runSwitch (entry_ties.0)
+        for name in ('chance_consumers.py', 'phase_d_chance.py'):
+            text = (ROOT / 'gpu_engine' / name).read_text()
+            for cite in (drag, first, second):
+                self.assertIn(cite, text, f'{name} must cite {cite}')
+            cited = set(re.findall(r'chance_hooks\.cjs:\d+(?:-\d+)?', text))
+            self.assertLessEqual(cited, {drag, first, second}, f'{name} cites a stale chance_hooks.cjs span')
 
 
 class BeforeTurnPursuitTieDirectedEngineTests(unittest.TestCase):

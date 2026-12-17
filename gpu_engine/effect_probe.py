@@ -60,14 +60,20 @@ DEFAULT_ROW = [0, 99, 99, 0, 15, 0, 0, 0, 0, 0, 0, 0]
 # Gen 3 batch W03b (X10): random_power [2] in [0, 30300), the engine's ChanceInputs.random_power. Showdown's Psywave
 # random(50, 151) is answered with 50 + v % 101 by chance_hooks.cjs (role 'random_power'), the value the engine reads
 # (formula_moves.psywave_percent). Default 0 gives r = 50 on both sides; no other move reads it.
+# Gen 3 batch W13 (wave-1 integration): residual_ties [8], each column in [0, 2), the engine's ChanceInputs.residual_ties
+# (one row, not per side: field residual_ties.<column>). chance_hooks.cjs orders a two-handler Ingrain / Nightmare /
+# Curse Residual group from column 0 / 1 / 2 (role 'residual_tie:<column>'; value 0 runs side 0 first), the engine's
+# residual tie concat (transition.py) reads the same columns. Default all zero; columns 3-7 are frozen and unread.
+RESIDUAL_TIES_COLUMNS = 8
 DEFAULT_TAPE = dict(draws=[list(DEFAULT_ROW), list(DEFAULT_ROW)], secondary=[99, 99], sleep_talk=[0, 0],
-                    effect=[[15, 0, 0, 0, 1], [15, 0, 0, 0, 1]], phazing=[0, 0], shed_skin=[99, 99], random_power=[0, 0])
+                    effect=[[15, 0, 0, 0, 1], [15, 0, 0, 0, 1]], phazing=[0, 0], shed_skin=[99, 99], random_power=[0, 0],
+                    residual_ties=[0] * RESIDUAL_TIES_COLUMNS)
 # Entry coordinates are authored separately, then shared with the v6 Showdown tape.
 # The initial coin is shared by both initializers; resuming is derived from engine state.
 DEFAULT_AUX = dict(entry_ties=[0, 0], initial_tie=0)
 RANDOM_POWER_BOUND = 30300
 BOUNDS = dict(draws=DRAW_BOUNDS, effect=EFFECT_BOUNDS, secondary=100, sleep_talk=60, phazing=60, entry_ties=2, initial_tie=2,shed_skin=100,
-              random_power=RANDOM_POWER_BOUND)
+              random_power=RANDOM_POWER_BOUND, residual_ties=2)
 
 
 def psywave_percent(draw):
@@ -151,6 +157,9 @@ def _check_value(field, value):
     if name in ('draws', 'effect'):
         if index[0] not in (0, 1) or not 0 <= index[1] < len(bound):raise ValueError(f'{field}: out of range')
         bound = bound[index[1]]
+    elif name == 'residual_ties':
+        # One row of eight columns, not a per-side pair: the index is the column.
+        if not 0 <= index[0] < RESIDUAL_TIES_COLUMNS:raise ValueError(f'{field}: column must be in [0,{RESIDUAL_TIES_COLUMNS})')
     elif index and index[0] not in (0, 1):raise ValueError(f'{field}: side must be 0 or 1')
     if type(value) is not int or not 0 <= value < bound:raise ValueError(f'{field}={value}: outside [0,{bound})')
 
@@ -440,6 +449,8 @@ class Engine:
         if 'shed_skin' in self.transition.ChanceInputs._fields:fields['shed_skin']=stack('shed_skin')
         # Gen 3 batch W03b: the same random_power value the Showdown tape carries (never key-derived here).
         if 'random_power' in self.transition.ChanceInputs._fields:fields['random_power']=stack('random_power')
+        # Gen 3 batch W13: the same explicit residual_ties row the Showdown tape carries (never key-derived here).
+        if 'residual_ties' in self.transition.ChanceInputs._fields:fields['residual_ties']=stack('residual_ties')
         return self.transition.ChanceInputs(**fields)
 
     def advance(self, state, actions, tapes, auxes):

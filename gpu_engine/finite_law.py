@@ -27,6 +27,13 @@ EFFECT_BOUNDS = (16, 16, 4, 2, 2)
 # so Observation("modulo", 101) partitions the axis into exactly 101 cells of mass 300/30300 = 1/101 each.
 RANDOM_POWER_BOUND = 30300
 PSYWAVE_MODULUS = 101
+# Gen 3 batch W13's residual_ties stream (WIRE-RULINGS X12; g01_multi_hit.md 3.2), bound at the wave-1 integration:
+# transition.RESIDUAL_TIES_COLUMNS / RESIDUAL_TIES_BOUND (ChanceInputs.residual_ties [B,8] in {0,1}, salt 3872983),
+# restated without importing JAX. The column assignment is FROZEN (VERDICT-WAVE-PLAN-V3; never renumbered): 0 Ingrain,
+# 1 Nightmare, 2 Curse, 3 Uproar, 4 Taunt, 5 Disable (3-5 reserved for their registered consumers), 6 the delayed
+# order-11 pair, 7 spare. All eight are saved and replayed; a planner branches only on a REACHABLE column.
+RESIDUAL_TIES_COLUMNS = 8
+RESIDUAL_TIES_BOUND = 2
 # Names follow ChanceInputs, without importing JAX or mutating a native flag. The effect stream is appended last
 # (§6), so every earlier coordinate keeps its position.
 COORDINATES = tuple(
@@ -44,9 +51,13 @@ COORDINATES = tuple(
     # Gen 3 batch W03b (WIRE-RULINGS X10; g01_multi_hit.md 3.3): ChanceInputs.random_power, appended last so every
     # earlier coordinate keeps its position. Restated without importing JAX: random_power.RANDOM_POWER_BOUND.
     + [(f"random_power.{side}", RANDOM_POWER_BOUND) for side in range(2)]
+    # Gen 3 wave-1 integration (W13 binding): ChanceInputs.residual_ties, appended after random_power.* so every earlier
+    # coordinate keeps its position. One coordinate per frozen COLUMN (the stream is per step, not per side).
+    + [(f"residual_ties.{column}", RESIDUAL_TIES_BOUND) for column in range(RESIDUAL_TIES_COLUMNS)]
 )
 EFFECT_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("effect."))
 RANDOM_POWER_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("random_power."))
+RESIDUAL_TIES_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("residual_ties."))
 
 
 def chance_fields(values: Mapping[str, int]) -> dict:
@@ -55,7 +66,8 @@ def chance_fields(values: Mapping[str, int]) -> dict:
     Every enumerated caller builds its ChanceInputs here, so `effect` is always passed explicitly: a case that
     lacks a declared coordinate (an effect key included) refuses, and nothing falls back to effect=None, which
     would sample the stream from the state's keys (one draw per world, not the enumerated law). The same holds for
-    `random_power` (W03b): it is always passed, never left None.
+    `random_power` (W03b): it is always passed, never left None. And for `residual_ties` (W13, bound at the wave-1
+    integration): all eight columns are always passed, never left None (None samples the stream from the keys).
     """
     missing = [name for name, _ in COORDINATES if name not in values]
     if missing:
@@ -67,6 +79,7 @@ def chance_fields(values: Mapping[str, int]) -> dict:
         initial_tie=values["initial_tie"],
         shed_skin=[values[f"shed_skin.{s}"] for s in range(2)],
         random_power=[values[f"random_power.{s}"] for s in range(2)],
+        residual_ties=[values[name] for name in RESIDUAL_TIES_COORDINATES],
         effect=[[values[f"effect.{s}.{c}"] for c in range(len(EFFECT_BOUNDS))] for s in range(2)])
 
 
