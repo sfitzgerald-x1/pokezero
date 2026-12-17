@@ -48,11 +48,12 @@ SPECIES = 7   # the W04 metadata's species vocabulary: '_none', 'a'..'f'
 
 
 def metadata():
-    """tests/test_gpu_engine_gen3_w04.py's metadata with Pursuit appended (Dark, 40, Physical in Gen 3)."""
+    """tests/test_gpu_engine_gen3_w04.py's metadata with Pursuit appended (Dark, 40, SPECIAL in Gen 3: Dark is a Special
+    type there, data/mods/gen3/scripts.ts:5-13; gpu_engine/pursuit.py:2 and its gen3_damage call, physical=False)."""
     meta = w04.transition_metadata()
     meta['vocabulary'] = dict(meta['vocabulary'], moves=list(meta['vocabulary']['moves']) + ['pursuit'])
     meta['moves'] = list(meta['moves']) + [dict(id='pursuit', base_power=40, type=DARK, source_type='Dark',
-                                                 category='Physical', pp=20, accuracy=100, priority=0,
+                                                 category='Special', pp=20, accuracy=100, priority=0,
                                                  flags={'protect': 1, 'mirror': 1, 'contact': 1})]
     return meta
 
@@ -594,12 +595,19 @@ class BrickBreakTests(StepRecorder, unittest.TestCase):
 
 
 class PursuitTests(StepRecorder, unittest.TestCase):
-    """Side 0 Pursuit, side 1 switches out (action 4). Lane 0: side 1 holds Reflect 3; lane 1: no screen. The
-    intercept's hooks receive the PRE-intercept state (transition.py: _device_pursuit_before), the switching target
-    still active, with its side's counters. Reflect alone tests the live refusal now; Light Screen x Pursuit stays a
-    pool restriction until W04b (its numerics and refusal are tested together when that restriction is retired)."""
+    """Side 0 Pursuit, side 1 switches out (action 4). Lane 0: side 1 holds Reflect 3; lane 1: no screen; lane 2: side 1
+    holds Light Screen 3. The intercept's hooks receive the PRE-intercept state (transition.py: _device_pursuit_before),
+    the switching target still active, with its side's counters.
+
+    Pursuit is SPECIAL in Gen 3 (Dark; gpu_engine/pursuit.py:2, :84-96, physical=False): W04b's Light Screen halves the
+    intercept (a non-crit; side_conditions.screen_flag(counters, foe, physical=False)) and Reflect never applies. The
+    damage the step deals is the harness's own gen3_damage at power 80 (pursuit.py:90, the switching-target doubling),
+    SpA 200 vs SpD 200, no STAB (a Normal attacker), neutral (the W04 chart is all ones off Ghost), roll 85 + 15 = 100.
+    Both producers refuse EITHER screen on the defender's side ('unvalidated:screen', device_set_posterior.py:638-648),
+    so the Light Screen lane and the Reflect lane are refused and the unscreened lane is not."""
     _cache = {}
-    LANES = [(PURSUIT, counters(reflect=(1, 3))), (PURSUIT, {})]
+    REFLECT_LANE, OPEN_LANE, LIGHT_SCREEN_LANE = 0, 1, 2
+    LANES = [(PURSUIT, counters(reflect=(1, 3))), (PURSUIT, {}), (PURSUIT, counters(lightscreen=(1, 3)))]
 
     def run_intercept(self):
         if 'run' not in self._cache:
@@ -607,28 +615,69 @@ class PursuitTests(StepRecorder, unittest.TestCase):
             self._cache['run'] = self.record(self.build(self.LANES), [[0, 4]] * n, self.chance(n))
         return self._cache['run']
 
+    def pursuit_damage(self, *, light_screen):
+        return self.damage(80, False, stab=False, screen=light_screen)
+
+    @staticmethod
+    def lane_value(call, key, lane, n):
+        return int(np.broadcast_to(np.asarray(call[key]), (n,))[lane])
+
     def test_the_intercept_hook_reads_the_pre_switch_counters(self):
         _, out, calls = self.run_intercept()
         n = len(self.LANES)
-        hooked = self.acting(calls['narrowing'], n, pursuit=True)
-        self.assertEqual(sorted(hooked), [0, 1])
-        for lane, call in hooked.items():
-            self.assertEqual(int(np.asarray(call['state'].active)[lane, 1]), 0)   # the target has not switched yet
-        self.assertEqual(self.screens(hooked[0], 0, 1), (3, 0))
-        self.assertEqual(self.screens(hooked[1], 1, 1), (0, 0))
-        self.assertEqual(np.asarray(out.step.state.active)[:, 1].tolist(), [1, 1])   # then the switch completes
+        for kind in ('narrowing', 'law'):
+            hooked = self.acting(calls[kind], n, pursuit=True)
+            with self.subTest(hook=kind):
+                self.assertEqual(sorted(hooked), [0, 1, 2])
+                for lane, call in hooked.items():
+                    self.assertEqual(int(np.asarray(call['state'].active)[lane, 1]), 0)   # the target has not switched yet
+                # (Reflect, Light Screen) on the outgoing target's side, read from the pre-switch hook state.
+                self.assertEqual(self.screens(hooked[self.REFLECT_LANE], self.REFLECT_LANE, 1), (3, 0))
+                self.assertEqual(self.screens(hooked[self.OPEN_LANE], self.OPEN_LANE, 1), (0, 0))
+                self.assertEqual(self.screens(hooked[self.LIGHT_SCREEN_LANE], self.LIGHT_SCREEN_LANE, 1), (0, 3))
+        self.assertEqual(np.asarray(out.step.state.active)[:, 1].tolist(), [1, 1, 1])   # then the switch completes
 
-    def test_both_producers_refuse_the_screened_intercept(self):
+    def test_light_screen_reduces_the_outgoing_targets_hp_loss_and_reflect_does_not(self):
+        _, out, calls = self.run_intercept()
+        n = len(self.LANES)
+        open_hit = self.pursuit_damage(light_screen=False)
+        screened_hit = self.pursuit_damage(light_screen=True)
+        self.assertGreater(screened_hit, 0)
+        self.assertLess(screened_hit, open_hit)   # the harness's own gen3_damage: Light Screen halves a Special non-crit
+        want = {self.REFLECT_LANE: open_hit, self.OPEN_LANE: open_hit, self.LIGHT_SCREEN_LANE: screened_hit}
+        # The outgoing target (side 1, slot 0, now benched) after the step.
+        lost = (320 - np.asarray(out.step.state.hp)[:, 1, 0]).tolist()
+        self.assertEqual(lost, [want[lane] for lane in range(n)])
+        # Reflect must NOT reduce Pursuit: its lane loses exactly the unscreened lane's HP.
+        self.assertEqual(lost[self.REFLECT_LANE], lost[self.OPEN_LANE])
+        self.assertLess(lost[self.LIGHT_SCREEN_LANE], lost[self.OPEN_LANE])
+        # The operands both hooks receive carry the same HP loss (dealt = hp_before - hp_after, transition.py:825,:840).
+        for kind in ('narrowing', 'law'):
+            hooked = self.acting(calls[kind], n, pursuit=True)
+            for lane in range(n):
+                with self.subTest(hook=kind, lane=lane):
+                    call = hooked[lane]
+                    self.assertEqual(self.lane_value(call, 'dealt', lane, n), want[lane])
+                    self.assertEqual(self.lane_value(call, 'hp_before', lane, n), 320)
+                    self.assertEqual(self.lane_value(call, 'hp_after', lane, n), 320 - want[lane])
+                    self.assertFalse(bool(np.broadcast_to(np.asarray(call['critical']), (n,))[lane]))
+
+    def test_both_producers_refuse_either_screened_intercept(self):
         _, _, calls = self.run_intercept()
         n = len(self.LANES)
         hooked = self.acting(calls['narrowing'], n, pursuit=True)
         law = self.acting(calls['law'], n, pursuit=True)
-        self.assertEqual(self.replay_narrowing(hooked[0], n)[0], SCREEN)
-        self.assertNotEqual(self.replay_narrowing(hooked[1], n)[1], SCREEN)
-        d7, d8 = self.replay_law(law[0], n)
-        self.assertEqual((d7[0], d8[0]), (SCREEN, SCREEN))
-        d7, d8 = self.replay_law(law[1], n)
-        self.assertNotEqual(d7[1], SCREEN);self.assertNotEqual(d8[1], SCREEN)
+        # Narrowing A.
+        self.assertEqual(self.replay_narrowing(hooked[self.REFLECT_LANE], n)[self.REFLECT_LANE], SCREEN)
+        self.assertNotEqual(self.replay_narrowing(hooked[self.OPEN_LANE], n)[self.OPEN_LANE], SCREEN)
+        self.assertEqual(self.replay_narrowing(hooked[self.LIGHT_SCREEN_LANE], n)[self.LIGHT_SCREEN_LANE], SCREEN)
+        # Law 3: D7 (incoming) and D8 (outgoing).
+        d7, d8 = self.replay_law(law[self.REFLECT_LANE], n)
+        self.assertEqual((d7[self.REFLECT_LANE], d8[self.REFLECT_LANE]), (SCREEN, SCREEN))
+        d7, d8 = self.replay_law(law[self.OPEN_LANE], n)
+        self.assertNotEqual(d7[self.OPEN_LANE], SCREEN);self.assertNotEqual(d8[self.OPEN_LANE], SCREEN)
+        d7, d8 = self.replay_law(law[self.LIGHT_SCREEN_LANE], n)
+        self.assertEqual((d7[self.LIGHT_SCREEN_LANE], d8[self.LIGHT_SCREEN_LANE]), (SCREEN, SCREEN))
 
 
 class MixedRunLawTests(unittest.TestCase):

@@ -8,8 +8,9 @@ side 0 uses its slot-0 move, side 1 Splash unless stated; no crit, maximum damag
 
 What is checked:
 - the move line of each setter (revealed and charged) for the shared carry;
-- placement and expiry: no hook publishes -sidestart / -sideend today, so a world with an expiring Reflect publishes the
-  same carry as one without: this pins the present behaviour the v6 public carry (batch E1) will change;
+- placement and expiry: expired counters are zero, a surviving Mist counter is decremented, and every carry field a
+  side condition does not drive equals the condition-free world's (whole-carry equality is not required: the v6 public
+  carry, batch E1, carries the counters); a separate hidden-state non-leak control on the same conditions;
 - version-scoped observations: v4 / v5 observations carry no side-condition column (reviewer ruling T4); the later
   v6 carry is not prohibited;
 - a screened hit and a screened crit: the published HP facts for BOTH observers are the true (halved / unhalved) loss;
@@ -22,6 +23,7 @@ Simulator literals: see tests/test_gpu_engine_gen3_w04.py (data/mods/gen4/moves.
 data/mods/gen3/moves.ts:107-115 Brick Break; data/moves.ts:15598-15617 Safeguard; :12093-12108 Mist).
 """
 import math
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -99,14 +101,62 @@ class PlacementAndExpiryPublicTests(DeviceHarness, unittest.TestCase):
         # (v4 / v5 carry none). The device carry may gain a side-condition leaf (the v6 public carry, reviewer ruling
         # T4 / batch E1); nothing here forbids it.
 
-    def test_an_expiring_condition_publishes_the_same_carry_as_none(self):
-        """Present behaviour pinned (RESULT TOP proposes the hook that changes it): Reflect ending at this residual on
-        side 0 and Safeguard on side 1 publish nothing the carry keeps."""
+    # A carry leaf whose key path names a side condition (the v6 public carry, batch E1, adds such leaves; e.g.
+    # Trackers.side_screens per gpu_engine/v6_fact_sources.py:7-8). Every other carry leaf is unaffected by a side
+    # condition's expiry or decrement and must stay equal across the two worlds below.
+    SIDE_CONDITION_LEAF = re.compile(r'reflect|light_?screen|screen|safeguard|mist|side_?cond|side_?timer')
+
+    def unaffected_leaves(self, carry):
+        import jax
+        leaves, _ = jax.tree_util.tree_flatten_with_path(carry)
+        return {jax.tree_util.keystr(path): leaf for path, leaf in leaves
+                if not self.SIDE_CONDITION_LEAF.search(jax.tree_util.keystr(path).lower())}
+
+    def assert_same_unaffected(self, a, b):
+        left, right = self.unaffected_leaves(a), self.unaffected_leaves(b)
+        self.assertEqual(sorted(left), sorted(right))
+        self.assertTrue(left)   # the comparison is not empty
+        for name in sorted(left):
+            with self.subTest(leaf=name):
+                np.testing.assert_array_equal(np.asarray(left[name]), np.asarray(right[name]))
+
+    def test_expired_counters_are_zero_the_surviving_mist_decrements_and_unaffected_carry_fields_are_equal(self):
+        """Reflect ends at this residual on side 0 (1 -> 0) and Safeguard on side 1 (1 -> 0); Mist on side 0 survives
+        (4 -> 3: -1 at each residual, tests/test_gpu_engine_gen3_w04.py DurationTests). Against a world with no side
+        condition: the expired counters are zero, the surviving Mist counter is decremented, and every carry field a
+        side condition does not drive is equal. (Replaces the whole-carry equality, which a carried Mist counter makes
+        wrong: reviewer verdict section 5, E1.)"""
         plain = [(SPLASH, {}), (SPLASH, {})]
         ending = [(SPLASH, counters(reflect=(0, 1))), (SPLASH, counters(safeguard=(1, 1), mist=(0, 4)))]
         init_a, out_a, _ = self.device(plain)
         init_b, out_b, _ = self.device(ending)
-        self.assertEqual(self.a(out_b.step.state.reflect_counter)[:, 0].tolist(), [0, 0])
+        before, after, control = init_b.state, out_b.step.state, out_a.step.state
+        # The authored counters before the step.
+        self.assertEqual(self.a(before.reflect_counter).tolist(), [[1, 0], [0, 0]])
+        self.assertEqual(self.a(before.safeguard_counter).tolist(), [[0, 0], [0, 1]])
+        self.assertEqual(self.a(before.mist_counter).tolist(), [[0, 0], [4, 0]])
+        # Expired counters are zero (as in the world without them); nothing else was set.
+        self.assertEqual(self.a(after.reflect_counter).tolist(), [[0, 0], [0, 0]])
+        self.assertEqual(self.a(after.safeguard_counter).tolist(), [[0, 0], [0, 0]])
+        self.assertEqual(self.a(after.light_screen_counter).tolist(), [[0, 0], [0, 0]])
+        # The surviving Mist counter is decremented once, on its own side only.
+        self.assertEqual(self.a(after.mist_counter).tolist(), [[0, 0], [3, 0]])
+        for name in ('reflect_counter', 'light_screen_counter', 'safeguard_counter', 'mist_counter'):
+            self.assertFalse(self.a(getattr(control, name)).any(), name)
+        # Every carry field a side condition does not drive is equal, at initialization and after the step.
+        self.assert_same_unaffected(init_a.trackers, init_b.trackers)
+        self.assert_same_unaffected(out_a.trackers, out_b.trackers)
+
+    def test_an_expiring_condition_leaks_no_hidden_state(self):
+        """Hidden-state non-leak control, independent of the comparison above: the same expiring / surviving conditions
+        in two worlds that differ only in unrevealed facts (unused move slots, a bench member's HP and moves) publish
+        bitwise the same carry, side-condition leaves included."""
+        ending = [(SPLASH, counters(reflect=(0, 1))), (SPLASH, counters(safeguard=(1, 1), mist=(0, 4)))]
+        hidden = {'moves': [((0, 0, 1), TACKLE), ((0, 0, 2), PROTECT), ((1, 0, 3), SURF), ((1, 1, 0), TACKLE)],
+                  'hp': [((1, 1), 150), ((0, 2), 200)]}
+        twin = [(move, merge(edits, hidden)) for move, edits in ending]
+        init_a, out_a, _ = self.device(ending)
+        init_b, out_b, _ = self.device(twin)
         self.assert_same_carry(init_a.trackers, init_b.trackers)
         self.assert_same_carry(out_a.trackers, out_b.trackers)
 

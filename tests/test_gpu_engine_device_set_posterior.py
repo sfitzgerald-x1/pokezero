@@ -104,6 +104,17 @@ def tables_for(cases):
     return dsp.assemble(variant_arrays(cases), metadata(), flail=flail, source_hash='authored')
 
 
+def without_engine_item(tables, item):
+    """An explicitly unmodeled engine table: `tables` with the engine's own type-item row for `item` cleared
+    (items.ItemTable.type_boost and boost_q12 set to 0), as the engine table stood before Gen 3 batch R4 added it. The
+    host table (tables.boost_type, from tier2.TYPE_BOOST_ITEMS) is untouched, so the item becomes an engine-unmodeled
+    modifier and the host-only fallback (device_set_posterior.py:446-448) applies to it."""
+    k = I[item]
+    engine = tables.items
+    return tables._replace(items=engine._replace(type_boost=engine.type_boost.at[k].set(0),
+                                                 boost_q12=engine.boost_q12.at[k].set(0)))
+
+
 def inputs_for(cases):
     import jax.numpy as j
     from gpu_engine import device_set_posterior as dsp
@@ -250,9 +261,18 @@ class RollParityTests(unittest.TestCase):
                 self.assertTrue(bool(result.immune[n, 0]), n);continue
             self.assertEqual(np.asarray(result.rolls)[n, 0].tolist(), want[0], n)
             self.assertEqual(bool(result.ambiguous[n, 0]), want[1], n)
-        # Silk Scarf is part of the engine chain. Charcoal still uses the host-only fallback.
+        # Silk Scarf is part of the engine chain. Charcoal is too since Gen 3 batch R4 (gpu_engine/items.py:49), so the
+        # host-only fallback does not apply to it (device_set_posterior.py:446-448): no engine-unmodeled type boost.
         self.assertFalse(bool(result.typeboost[6, 0]))
-        self.assertTrue(bool(result.typeboost[-2, 0]))
+        self.assertFalse(bool(result.typeboost[-2, 0]))
+        # Both still boost their move's type (the law's engine-gap guard reads `boosted`, modelled or not).
+        self.assertTrue(bool(result.boosted[6, 0]));self.assertTrue(bool(result.boosted[-2, 0]))
+        # Explicit negative: on an engine table without Charcoal's row, the same strike is an engine-unmodeled type boost.
+        charcoal = cases[-2]
+        self.assertEqual((charcoal['item'], charcoal['observed_move']), ('charcoal', 'flamethrower'))
+        unmodeled = jax.device_get(jax.jit(dsp.strike)(without_engine_item(tables_for([charcoal]), 'charcoal'),
+                                                       inputs_for([charcoal])))
+        self.assertTrue(bool(unmodeled.typeboost[0, 0]));self.assertTrue(bool(unmodeled.boosted[0, 0]))
         # An immune Hidden Power variant counts 0 (set_posterior v2), it is not unsupported.
         self.assertTrue(bool(result.immune[-1, 0]));self.assertFalse(bool(result.unsupported[-1, 0]))
         self.assertEqual(int(result.counts[-1, 0]), 0)
@@ -292,11 +312,13 @@ def two_variant_tables(**over):
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
 class VerdictTests(unittest.TestCase):
-    def run_one(self, hard, *, guard=False, **over):
+    def run_one(self, hard, *, guard=False, unmodeled_item=None, **over):
         import jax
         import jax.numpy as j
         from gpu_engine import device_set_posterior as dsp
         tables, c = two_variant_tables(**over)
+        if unmodeled_item is not None:
+            tables = without_engine_item(tables, unmodeled_item)
         result = jax.device_get(dsp.strike(tables, inputs_for([c])))
         bits = np.zeros((1, 64), bool);bits[0, list(hard)] = True
         reduced = dsp.reduce(result, dsp.pack(j.asarray(bits)), j.asarray([c['precondition']], j.int32), guard=guard)
@@ -353,9 +375,28 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(reason, '')
         _, reason, _ = self.run_one((0, 1), guard=True, item='silkscarf')
         self.assertEqual(reason, '')
-        _, reason, _ = self.run_one((0, 1), guard=True, item='charcoal', move=M['flamethrower'],
-                                    observed_move='flamethrower', moves=['flamethrower'])
+        # Charcoal is engine-modelled since Gen 3 batch R4 (gpu_engine/items.py:49): no host-only fallback, no refusal.
+        charcoal = dict(item='charcoal', move=M['flamethrower'], observed_move='flamethrower', moves=['flamethrower'])
+        result, reason, _ = self.run_one((0, 1), guard=True, **charcoal)
+        self.assertFalse(bool(result.typeboost[0, 0]))
+        self.assertEqual(reason, '')
+        # Explicit negative: the same strike on an engine table without Charcoal's row (a modifier in no engine table)
+        # is still refused as engine-unmodeled.
+        result, reason, _ = self.run_one((0, 1), guard=True, unmodeled_item='charcoal', **charcoal)
+        self.assertTrue(bool(result.typeboost[0, 0]))
         self.assertEqual(reason, 'engine-unmodeled:typeboost')
+        # Without the guard the unmodeled strike is not refused for it (the guard alone adds the code).
+        _, reason, _ = self.run_one((0, 1), guard=False, unmodeled_item='charcoal', **charcoal)
+        self.assertEqual(reason, '')
+
+    def test_every_host_type_item_is_in_the_engine_table(self):
+        """Why the unmodeled negative above needs an authored table: at this tree every type item the host core boosts
+        (tier2.TYPE_BOOST_ITEMS) has the engine's own row for the same type (gpu_engine/items.py TYPE_BOOST_ITEMS), so no
+        real item is left engine-unmodeled."""
+        from pokezero import tier2
+        from gpu_engine import items as held
+        host = {name: typ.lower() for name, typ in tier2.TYPE_BOOST_ITEMS.items()}
+        self.assertEqual(host, dict(held.TYPE_BOOST_ITEMS))
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
