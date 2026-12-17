@@ -64,8 +64,9 @@ class DoubleEdgeSourceBindingTests(unittest.TestCase):
    self.assertEqual(hashlib.sha256(body_text.encode()).hexdigest(),want_body,file)
    self.assertEqual(hashlib.sha256(json.dumps(mappings,sort_keys=True,separators=(',',':')).encode()).hexdigest(),want_mappings,file)
  def test_all_three_domain_guards_and_every_owned_mapping_pin(self):
-  # Gen 3 enrolments, each in its sorted position: formula_moves (W03), ohko (OHKO enrolment), side_conditions (W04).
-  modules='absorption action_history baton combat critical damage_moves effects encore entry focus_punch forecast formula_moves infatuation items linked_traps mechanics ohko phazing pressure pursuit request_law residual_order secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition variable_moves weather'.split()
+  # Gen 3 enrolments, each in its sorted position: formula_moves (W03), ohko (OHKO enrolment), side_conditions (W04),
+  # random_power (W03b).
+  modules='absorption action_history baton combat critical damage_moves effects encore entry focus_punch forecast formula_moves infatuation items linked_traps mechanics ohko phazing pressure pursuit random_power request_law residual_order secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition variable_moves weather'.split()
   self.assertEqual(modules,sorted(modules))
   self.assertEqual(len(modules),len(set(modules)))
   # the per-module domain pins (they replaced one KERNEL_SHA256 / DOMAIN_SHA256 over these modules): every module, in order
