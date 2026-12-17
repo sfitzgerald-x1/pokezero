@@ -38,6 +38,6 @@
   "white-herb-pair": {"scope": "step_with_chance", "needle": "_trick_swapped=", "extent": {"through": {"scope": "step_with_chance", "needle": "herb_used=_herb)", "extent": "line"}}, "digest": "8e348f6fa31f", "cited_by": ["scripts/depthn_carry_audit.py"]},
   "wrap-set": {"scope": "step_with_chance", "needle": "_wrap_set=", "extent": {"through": {"scope": "step_with_chance", "needle": "jnp.where(_wrap_set,work.active[rows,side],_active(work.partial_trap_source,work,foe))))", "extent": "line"}}, "digest": "b1a497820dd3", "cited_by": ["scripts/depthn_carry_audit.py"]},
   "yawn-clause": {"scope": "step_with_chance", "needle": "from .effects import sleep_clause_blocked as", "extent": {"through": {"scope": "step_with_chance", "needle": "_yawn_sleep&=~table.secondary.ability_immunity[_active(work.ability,work,side),m.SLP]", "extent": "line"}}, "digest": "8c9a4b83f685", "cited_by": ["scripts/depthn_carry_audit.py"]},
-  "yawn-try": {"scope": "step_with_chance", "needle": "_yawn_try=", "extent": {"through": {"scope": "step_with_chance", "needle": "jnp.where(_yawn_try & ~_yawn_immune,2,_active(work.yawn_counter,work,foe))))", "extent": "line"}}, "digest": "43b939b0b3e2", "cited_by": ["scripts/depthn_carry_audit.py"]}
+  "yawn-try": {"scope": "step_with_chance", "needle": "_yawn_try=", "extent": {"through": {"scope": "step_with_chance", "needle": "jnp.where(_yawn_lands,2,_active(work.yawn_counter,work,foe))))", "extent": "line"}}, "digest": "7a835e467579", "cited_by": ["scripts/depthn_carry_audit.py"]}
  }
 }
