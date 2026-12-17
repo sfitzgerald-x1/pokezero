@@ -722,19 +722,66 @@ class ChanceConsumerTests(unittest.TestCase):
     def test_pr2_entry_ties_and_voluntary_switch_declarations_in_both_planners(self):
         """PR 2 switch-in rework chance declarations across both chance_consumers and phase_d_chance:
         - entry_ties.0 is active (Observation('identity'), 2 cells) on a non-resuming double voluntary switch with
-          entry table (transition.py:992, chance_hooks.cjs:482-483), and inactive on single switch, move+move,
+          entry table (the ordinary run-switch use in transition.py, whose ord_coin takes entry_ties[:,0] for the second
+          runSwitch, and the runSwitchIdx===1 branch of chance_hooks.cjs), and inactive on single switch, move+move,
           forced replacement, or without an entry table;
         - entry_ties.1 stays inactive on a non-resuming drag (Roar/Whirlwind, direct or Sleep Talk-called), with
-          the explicit simulator-only / single-entrant White Herb commutativity reason (chance_hooks.cjs:473-474),
-          distinct from the non-phazing inactive reason;
+          the explicit simulator-only / single-entrant White Herb commutativity reason (the fromDrag branch of
+          chance_hooks.cjs), distinct from the non-phazing inactive reason;
         - draws.1.10 stays inactive on a non-resuming single or double voluntary switch with entry table (single
-          entrant; transition.py:992, and the chance_hooks.cjs lines the reason cites, checked against that file), and
+          entrant; the transition.py selector and run-switch use, and the chance_hooks.cjs lines the reason cites), and
           remains active on a forced double replacement.
+        Wave-1 integration: every transition.py and chance_hooks.cjs citation in these reasons is production text, not a
+        source anchor, and its line numbers move whenever those files grow (transition.py:992 went stale that way). So
+        no line number is hard-coded here: whatever lines a reason cites are read from the cited file and must hold
+        the cited construct.
         """
         import re
         import sys
         from pathlib import Path
         from gpu_engine import phase_d_chance
+
+        def cited(reason, source, planner):
+            """[((lo, hi), the cited lines joined with spaces removed)] for every `source:lo[-hi]` in the reason, read
+            from the file next to the planner module."""
+            lines = Path(planner.__file__).with_name(source).read_text(encoding='utf-8').splitlines()
+            spans = []
+            for m in re.finditer(re.escape(source) + r':(\d+)(?:-(\d+))?', reason):
+                lo, hi = int(m.group(1)), int(m.group(2) or m.group(1))
+                self.assertTrue(1 <= lo <= hi <= len(lines), (source, lo, hi))
+                spans.append(((lo, hi), ''.join(lines[lo - 1:hi]).replace(' ', '')))
+            return spans
+
+        # transition.py:967 / :1088-1092 at the wave-1 head, as constructs (spaces removed), never as numbers.
+        selector = 'entry_coin=jnp.where(resuming,entry_ties[:,1],draws[:,1,10])'
+        run_switch = ('ord_entering=', 'ord_coin=jnp.where(ord_ran,entry_ties[:,0],entry_coin)', '_run_switch_phase(',
+                      'tie_coin=ord_coin')
+
+        def assert_draws_1_10_reason(reason, planner):
+            """The first runSwitch coin: exactly two transition.py citations, the one-line selector reading draws[:,1,10]
+            when not resuming, then the ordinary run-switch use that passes it as the tie coin."""
+            spans = cited(reason, 'transition.py', planner)
+            self.assertEqual(len(spans), 2, reason)
+            (lo, hi), line = spans[0]
+            self.assertEqual(lo, hi, reason)
+            self.assertIn(selector, line, (lo, hi))
+            span = spans[1][1]
+            for construct in run_switch:
+                self.assertIn(construct, span, (spans[1][0], construct))
+
+        def assert_entry_ties_0_reason(reason, planner):
+            """The second runSwitch coin: one transition.py citation holding the run-switch use (ord_coin takes
+            entry_ties[:,0] once ord_ran), and the runSwitchIdx===1 chance_hooks.cjs branch reading c.entry_ties[0]."""
+            spans = cited(reason, 'transition.py', planner)
+            self.assertEqual(len(spans), 1, reason)
+            for construct in run_switch:
+                self.assertIn(construct, spans[0][1], (spans[0][0], construct))
+            hooks = cited(reason, 'chance_hooks.cjs', planner)
+            self.assertEqual(len(hooks), 1, reason)
+            self.assertIn('runSwitchIdx===1', hooks[0][1], hooks[0][0])
+            self.assertIn('c.entry_ties[0]', hooks[0][1], hooks[0][0])
+            self.assertNotIn('fromDrag', hooks[0][1], hooks[0][0])
+
         for planner in (c, phase_d_chance):
             with self.subTest(planner=planner.__name__), patch.object(sys.modules[__name__], 'c', planner):
                 data, meta = fixture()
@@ -747,7 +794,8 @@ class ChanceConsumerTests(unittest.TestCase):
                 self.assertEqual([x.mass for x in self.cells(dbl, 'entry_ties.0')], [Fraction(1, 2), Fraction(1, 2)])
                 self.assertEqual(len(self.cells(dbl, 'draws.1.10')), 1)
                 d110 = next(a for a in dbl.axes if a.coordinate == 'draws.1.10')
-                self.assertIn('transition.py:992', d110.inactive_reason)
+                assert_draws_1_10_reason(d110.inactive_reason, planner)
+                assert_entry_ties_0_reason(planner.CONSUMERS['entry_ties.0'][0], planner)
                 # Wave-1 integration: the reason's chance_hooks.cjs citation is production text, not a source anchor,
                 # and its line numbers move whenever chance_hooks.cjs grows. Do not hard-code them: whatever lines the
                 # reason cites must be the voluntary runSwitch entry-tie branch that reads draws[1][10], never the
@@ -770,7 +818,8 @@ class ChanceConsumerTests(unittest.TestCase):
                 self.assertIsInstance(single, planner.ConsumerPlan, single)
                 self.assertEqual(len(self.cells(single, 'entry_ties.0')), 1)
                 self.assertEqual(len(self.cells(single, 'draws.1.10')), 1)
-                self.assertIn('transition.py:992', next(a for a in single.axes if a.coordinate == 'draws.1.10').inactive_reason)
+                assert_draws_1_10_reason(next(a for a in single.axes if a.coordinate == 'draws.1.10').inactive_reason, planner)
+                assert_entry_ties_0_reason(next(a for a in single.axes if a.coordinate == 'entry_ties.0').inactive_reason, planner)
                 # Move + move -> entry_ties.0 inactive; entry_ties.1 has non-phazing reason.
                 plain = self.plan(data, meta, actions=(1, 1), kernel_table=t)
                 self.assertIsInstance(plain, planner.ConsumerPlan, plain)
@@ -799,7 +848,14 @@ class ChanceConsumerTests(unittest.TestCase):
                     self.assertIsInstance(drag, planner.ConsumerPlan, drag)
                     self.assertEqual(len(self.cells(drag, 'entry_ties.1')), 1)
                     drag_et1 = next(a for a in drag.axes if a.coordinate == 'entry_ties.1').inactive_reason
-                    self.assertIn('chance_hooks.cjs:473-474', drag_et1)
+                    # The drag branch, resolved from chance_hooks.cjs (it was hard-coded as :473-474, stale since the
+                    # branch moved; production cites the live lines): the fromDrag branch taking drag_entry_tie from
+                    # entry_ties[1] when not resuming.
+                    drag_hooks = cited(drag_et1, 'chance_hooks.cjs', planner)
+                    self.assertEqual(len(drag_hooks), 1, drag_et1)
+                    for construct in ('if(fromDrag)', "'drag_entry_tie'", 'c.entry_ties[1]'):
+                        self.assertIn(construct, drag_hooks[0][1], (drag_hooks[0][0], construct))
+                    self.assertNotIn('runSwitchIdx', drag_hooks[0][1], drag_hooks[0][0])
                     self.assertIn('White Herb commutes', drag_et1)
                     self.assertNotEqual(drag_et1, plain_et1)
 
