@@ -164,10 +164,12 @@ class ProviderTests(unittest.TestCase):
             # the separate production batched executor is installed.
             stack.enter_context(patch.object(p,'_grid_executor',return_value=(p._scalar_execute,
                 'SCALAR_CORRECTNESS_COMPONENT_NOT_PRODUCTION_READY')))
-            original_step=p.branches.step;calls=[]
+            original_step=p.branches.step;calls=[];real=[]
             def bounded(branch,choices,**kwargs):
                 calls.append((branch,choices))
-                if len(calls)==1:return original_step(branch,choices,**kwargs)
+                if len(calls)==1:
+                    # Retain the ONE real cell's own Step so a refusal names itself (diagnostic only).
+                    real.append(original_step(branch,choices,**kwargs));return real[0]
                 return p.branches.Step(None,(),(),('bounded-unit-cell-refusal',),None)
             stack.enter_context(patch.object(p.branches,'step',side_effect=bounded))
             sampler=stack.enter_context(patch.object(p.planner,'_gen3_randbat_belief_start_override_result',
@@ -182,7 +184,9 @@ class ProviderTests(unittest.TestCase):
             report=result.report;self.assertTrue(report['required_pairs_known'])
             required=sum(slot['required_pairs'] for slot in report['world_slots'])
             self.assertEqual(len(calls),required);self.assertEqual(report['required_pairs'],required)
-            self.assertEqual(report['completed_pairs'],1)
+            self.assertEqual(report['completed_pairs'],1,dict(branch_refusals=report['branch_refusals'],
+                real_cell_refusals=real[0].refusals if real else None,
+                real_cell_diagnostics=real[0].diagnostics if real else None))
             self.assertEqual(report['unknown_pairs'],required-1)
             # Reply1 has numerically underflowed mass and STILL was attempted.
             self.assertTrue(any(choices[1]==1 for _,choices in calls))
