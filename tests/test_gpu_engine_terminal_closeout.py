@@ -20,6 +20,7 @@ from gpu_engine import engine_source_frame_witness as witness,transition as tr
 import test_gpu_engine_direct_ko_components as ko_fixture
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
 from gpu_engine_transition_certification import CURRENT_TRANSITION
+from test_gpu_engine_runswitch_speed_transition_delta import GEN3_TRANSITION_DELTA,undo as undo_transition_delta
 
 
 class TerminalCloseoutTests(unittest.TestCase):
@@ -114,8 +115,9 @@ class TerminalCloseoutTests(unittest.TestCase):
   base='185868792ac7c4e61f2df42273b025407b4ca5d4'
   before=ast.parse(subprocess.check_output(['git','show',base+':gpu_engine/transition.py'],text=True));after=ast.parse(subprocess.check_output(['git','show','1511dc02:gpu_engine/transition.py'],text=True))
   expected=dump_default_program(before);self.assertEqual(dump_default_program(after),expected);assert_hp_rng_mutations_detected(self,after,expected)
-  # Recertify every current statement independently of the historical delta.
-  current=ast.parse(Path('gpu_engine/transition.py').read_text())
+  # Recertify every current statement independently of the historical delta. The reviewed Gen 3 batches after
+  # CURRENT_TRANSITION (W02, then W01 as amended) are undone first by their exact declared text deltas.
+  current=ast.parse(undo_transition_delta(Path('gpu_engine/transition.py').read_text(),GEN3_TRANSITION_DELTA))
   integrated=ast.parse(subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/transition.py'],text=True))
   self.assertEqual(ast.dump(current),ast.dump(integrated))
   assert_hp_rng_mutations_detected(self,current,dump_default_program(integrated))

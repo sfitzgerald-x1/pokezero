@@ -42,6 +42,15 @@ def choose_bench(hp,active,roll):
     return chosen.astype(jnp.int32),count>0
 
 
+def soundproof_blocks(table,move,ability):
+    """[B] Soundproof's onTryHit blocks a flags.sound move (data/mods/gen7/abilities.ts:98-106, the Gen 3 view): Roar's
+    flags.sound (data/mods/gen4/moves.ts:1166-1169), none on Whirlwind. W01 reads the pinned flag; the roar name term is
+    kept so authored tables whose rows omit flags (tests/test_gpu_engine_phazing.py:25-26) keep their pinned result.
+    drag blocks these lanes, and transition.py reveals the holder's ability on them (W01 amended)."""
+    sound=table.roar[move] if table.sound is None else (table.sound[move] | table.roar[move])
+    return sound & table.soundproof[ability]
+
+
 def drag(state,side,move,roll,table,entry_table,*,eligible,_public_trace=None,_whirlwind_pending=None):
     """Install a random living bench, clear outgoing state, then run entry.
 
@@ -51,11 +60,7 @@ def drag(state,side,move,roll,table,entry_table,*,eligible,_public_trace=None,_w
     rows=jnp.arange(state.hp.shape[0]);old=state.active[rows,side]
     target,exists=choose_bench(state.hp[rows,side],old,roll)
     ability=state.ability[rows,side,old]
-    # Soundproof's onTryHit blocks a flags.sound move (data/mods/gen7/abilities.ts:98-106, the Gen 3 view): Roar's
-    # flags.sound (data/mods/gen4/moves.ts:1166-1169), none on Whirlwind. W01 reads the pinned flag; the roar name term is
-    # kept so authored tables whose rows omit flags (tests/test_gpu_engine_phazing.py:25-26) keep their pinned result.
-    sound=table.roar[move] if table.sound is None else (table.sound[move] | table.roar[move])
-    blocked=table.suction_cups[ability] | (sound & table.soundproof[ability])
+    blocked=table.suction_cups[ability] | soundproof_blocks(table,move,ability)
     blocked |= (state.volatile[rows,side,old] & jnp.uint32(ROOTED))!=0
     changed=eligible & table.move[move] & exists & ~blocked & (state.hp[rows,side,old]>0)
     state=entry.depart(state,side,entry_table,eligible=changed)

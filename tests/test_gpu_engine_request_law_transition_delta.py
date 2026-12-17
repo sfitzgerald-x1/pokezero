@@ -88,7 +88,8 @@ def undo(text, delta):
 
 class DeclaredDeltaTests(unittest.TestCase):
     def test_transition_differs_from_its_previous_certification_only_by_the_declared_edits(self):
-        # The later, separately declared Part-3 and stored-speed deltas are undone first (declared once in runswitch_speed_transition_delta).
+        # The later, separately declared Gen 3 W02 and W01, Part-3 and stored-speed deltas are undone first, latest first
+        # (declared once in runswitch_speed_transition_delta).
         current = undo_stored_speeds((ROOT / 'gpu_engine/transition.py').read_text())
         restored = undo(current, TRANSITION_DELTA)
         self.assertEqual(hashlib.sha256(restored.encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
@@ -99,7 +100,8 @@ class DeclaredDeltaTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(restored.encode()).hexdigest(), PREVIOUS_STATE_SHA256)
 
     def test_mutants_of_the_declared_statements_are_caught_by_the_declaration(self):
-        # The later, separately declared Part-3 and stored-speed deltas are undone first (declared once in runswitch_speed_transition_delta).
+        # The later, separately declared Gen 3 W02 and W01, Part-3 and stored-speed deltas are undone first, latest first
+        # (declared once in runswitch_speed_transition_delta).
         current = undo_stored_speeds((ROOT / 'gpu_engine/transition.py').read_text())
         for name, (good, bad) in MUTANTS.items():
             with self.subTest(mutant=name):

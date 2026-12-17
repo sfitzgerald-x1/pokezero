@@ -14,6 +14,13 @@ Checks:
 - simulator data: the columns against gpu_engine/move_proof.load_facts (Dex.forGen(3) through node), when a built
   Showdown checkout is available;
 - behaviour: one jitted step_with_chance at B=8 on authored states, one lane per case (the R2 harness).
+
+Review amendments (W01 + R2 AMEND):
+1. chance inventory: which draws the real step reads for Confuse Ray before a status move and Sand Attack before a
+   damaging move, in both speed orders (TransitionTests), and the coordinates the real planners declare for the same
+   pairs, in plan order, against the pre-amendment inventory (ChanceInventoryPlannerTests);
+2. public reveals on the device leg (step_with_public): a Soundproof holder's blocked Roar reveals the ability; a Limber
+   Ghost that Glare cannot affect reveals nothing; each with a miss and a Protect control.
 """
 import importlib.util
 import json
@@ -265,9 +272,11 @@ class SimulatorDataTests(unittest.TestCase):
 
 
 TRANSITION_MOVES = ['_none', 'struggle', 'splash', 'tackle', 'sing', 'growl', 'supersonic', 'screech', 'metalsound',
-                    'grasswhistle', 'hypervoice', 'glare', 'thunderwave', 'roar', 'whirlwind']
+                    'grasswhistle', 'hypervoice', 'glare', 'thunderwave', 'roar', 'whirlwind',
+                    # W01 amendment tests (appended: every index above is unchanged).
+                    'protect', 'confuseray', 'sandattack']
 (STRUGGLE, SPLASH, TACKLE, SINGM, GROWL, SUPERSONIC, SCREECH, METALSOUND, GRASSWHISTLE, HYPERVOICE, GLAREM, TWAVE,
- ROAR, WHIRLWIND) = range(1, 15)
+ ROAR, WHIRLWIND, PROTECT, CONFUSERAY, SANDATTACK) = range(1, 18)
 T_ABILITIES = ['_none', 'soundproof', 'limber']
 SOUNDPROOF, LIMBER = 1, 2
 NORMAL, ELECTRIC, GRASS, GROUND, FLYING, GHOST, STEEL = 1, 4, 5, 9, 10, 14, 17
@@ -293,7 +302,10 @@ def transition_metadata():
             row('glare', 0, NORMAL, 'Status', 75, pr),                             # data/mods/gen4/moves.ts:593-596
             row('thunderwave', 0, ELECTRIC, 'Status', 100, pr),                    # data/mods/gen6/moves.ts:160-163
             row('roar', 0, NORMAL, 'Status', 100, dict(pm, sound=1, bypasssub=1), priority=-6),   # data/mods/gen4/moves.ts:1166-1169
-            row('whirlwind', 0, NORMAL, 'Status', 100, {'reflectable': 1, 'mirror': 1, 'bypasssub': 1}, priority=-6)]
+            row('whirlwind', 0, NORMAL, 'Status', 100, {'reflectable': 1, 'mirror': 1, 'bypasssub': 1}, priority=-6),
+            row('protect', 0, NORMAL, 'Status', True, {}, priority=3),            # data/moves.ts:13966-13976; gen4/moves.ts:1040-1042
+            row('confuseray', 0, GHOST, 'Status', 100, pr),                        # data/moves.ts:2731-2745
+            row('sandattack', 0, GROUND, 'Status', 100, pr)]                       # data/moves.ts:15665-15681
     chart = np.ones((17, 17))
     chart[NORMAL - 1, GHOST - 1] = 0;chart[GHOST - 1, NORMAL - 1] = 0;chart[ELECTRIC - 1, GROUND - 1] = 0
     chart[GROUND - 1, FLYING - 1] = 0
@@ -402,6 +414,185 @@ class TransitionTests(unittest.TestCase):
         active = np.asarray(s.active)[:, 1].tolist()
         self.assertEqual(active[0], 0);self.assertNotEqual(active[1], 0);self.assertNotEqual(active[2], 0)
         self.assertEqual(active[3:], [0] * 5)
+
+    # -- W01 amendment 1: the draws the step reads, both speed orders (no draw is supplied only where it is read) ---------
+    @staticmethod
+    def merge(*edits):
+        out = {}
+        for edit in edits:
+            for field, writes in edit.items():out.setdefault(field, []).extend(writes)
+        return out
+
+    SLOW = {'stats': [((0, 0, 5), 100)]}   # side 0 at Speed 100, side 1 at 200: side 0 moves second
+
+    def test_confuse_ray_before_a_status_move_reads_draws_7_then_3_and_5_in_both_orders(self):
+        """Side 0 Confuse Ray, side 1 Growl. Confuse Ray first (lanes 0-3): the duration is 2+draws[0][7] and side 1's
+        before-move decrements it, then reads draws[1][3] (>=50 hits itself, skipping Growl) and, on a self-hit, the damage
+        roll draws[1][5]. Confuse Ray second (lanes 4-6): side 1 moved unconfused, so draws[1][3] and draws[1][5] change
+        nothing; draws[0][7] still sets the duration. Lane 7: Splash control, no confusion (draws[1][3] unread)."""
+        g = {'moves': [((1, 0, 0), GROWL)]}
+        slow = self.merge(g, self.SLOW)
+        lanes = [(CONFUSERAY, g)] * 4 + [(CONFUSERAY, slow)] * 3 + [(SPLASH, g)]
+        draws = [{(0, 7): 3, (1, 3): 0}, {(0, 7): 3, (1, 3): 99}, {(0, 7): 3, (1, 3): 99, (1, 5): 0}, {(0, 7): 0, (1, 3): 0},
+                 {(0, 7): 3, (1, 3): 0}, {(0, 7): 3, (1, 3): 99}, {(0, 7): 0, (1, 3): 99, (1, 5): 0}, {(1, 3): 99}]
+        s = self.play(self.build(lanes), self.chance(draws=draws))
+        # draws[0][7]: duration 2+draw, then -1 at side 1's own before-move when Confuse Ray came first.
+        self.assertEqual(self.at(s, 'confusion_counter', 1).tolist(), [4, 4, 4, 1, 5, 5, 2, 0])
+        hp = self.at(s, 'hp', 1)
+        self.assertEqual(hp[[0, 3, 4, 5, 6, 7]].tolist(), [320] * 6)
+        self.assertTrue(hp[1] < 320 and hp[2] < 320)
+        self.assertGreater(int(hp[2]), int(hp[1]))           # draws[1][5] is the self-hit's damage roll (85+draw)
+        # Growl lands unless the self-hit stopped side 1 (draws[1][3] read only in the Confuse-Ray-first order).
+        self.assertEqual(np.asarray(s.boosts)[:, 0, 0, 0].tolist(), [-1, 0, 0, -1, -1, -1, -1, -1])
+
+    def test_sand_attack_before_a_damaging_move_reads_the_lowered_accuracy_in_both_orders(self):
+        """Side 0 Sand Attack (accuracy -1 on side 1), side 1 Tackle (accuracy 95). Sand Attack first: Tackle's draws[1][6]
+        is cut at accuracy_count(95, -1, 0); second: at 95. Lanes 2 and 6 are Splash controls at stage 0."""
+        from gpu_engine import mechanics
+        cut, plain = mechanics.accuracy_count(95, -1, 0), mechanics.accuracy_count(95, 0, 0)
+        self.assertEqual(plain, 95);self.assertTrue(0 < cut < 94, cut)
+        t = {'moves': [((1, 0, 0), TACKLE)]}
+        slow = self.merge(t, self.SLOW)
+        lanes = [(SANDATTACK, t), (SANDATTACK, t), (SPLASH, t), (SANDATTACK, slow), (SANDATTACK, slow), (SANDATTACK, t),
+                 (SPLASH, slow), (SPLASH, t)]
+        rolls = [cut, cut - 1, cut, cut, 94, 94, 95, 0]
+        s = self.play(self.build(lanes), self.chance(draws=[{(1, 6): roll} for roll in rolls]))
+        self.assertEqual((self.at(s, 'hp', 0) < 320).tolist(), [False, True, True, True, True, False, False, True])
+        self.assertEqual(np.asarray(s.boosts)[:, 1, 0, 5].tolist(), [-1, -1, 0, -1, -1, -1, 0, 0])
+
+    # -- W01 amendment 2: public reveals on the device leg (transition.step_with_public) ---------------------------------
+    def device(self, lanes, draws=()):
+        import jax
+        import jax.numpy as j
+        if 'public' not in self.jitted:
+            table = self.table
+            self.jitted['public'] = jax.jit(lambda st, a, tk, c: self.t.step_with_public(st, a, table, tk, chance_inputs=c))
+        init = self.t.initialize_with_public(self.build(lanes), self.table)
+        self.assertFalse(np.asarray(init.trackers.shown_ability)[:, 1].any())
+        out = self.jitted['public'](init.state, j.zeros((N, 2), j.int32), init.trackers, self.chance(draws=draws))
+        self.assertFalse(bool(np.asarray(out.step.invalid_actions).any()))
+        return out
+
+    def test_a_blocked_roar_reveals_soundproof_with_miss_and_protect_controls(self):
+        """Gen 3: Roar's accuracy roll and Protect come first (data/mods/gen3/scripts.ts:386-397), then Soundproof's
+        onTryHit prints -immune|p2a: X|[from] ability: Soundproof (data/mods/gen7/abilities.ts:98-106). 0 Roar into
+        Soundproof: revealed, no drag. 1 Roar into a plain target: drag, nothing revealed. 2 Roar misses (evasion +6, roll
+        99): -miss, nothing revealed. 3 the target Protects: -activate Protect, nothing revealed. 4 Whirlwind (no sound flag)
+        drags a Soundproof target, nothing revealed. 5 Growl into Soundproof (W01's generic gate): revealed. 6-7 Splash."""
+        sp = {'ability': [((1, 0), SOUNDPROOF)]}
+        protect = {'moves': [((1, 0, 0), PROTECT)]}
+        lanes = [(ROAR, sp), (ROAR, {}), (ROAR, self.merge(sp, {'boosts': [((1, 0, 6), 6)]})), (ROAR, self.merge(sp, protect)),
+                 (WHIRLWIND, sp), (GROWL, sp), (SPLASH, sp), (SPLASH, {})]
+        out = self.device(lanes, draws=[{}, {}, {(0, 6): 99}])
+        self.assertEqual(np.asarray(out.trackers.shown_ability)[:, 1, 0].tolist(),
+                         [SOUNDPROOF, 0, 0, 0, 0, SOUNDPROOF, 0, 0])
+        active = np.asarray(out.step.state.active)[:, 1].tolist()
+        self.assertEqual([active[i] for i in (0, 2, 3, 5, 6, 7)], [0] * 6)
+        self.assertNotEqual(active[1], 0);self.assertNotEqual(active[4], 0)
+
+    def test_glare_into_a_ghost_reveals_no_limber_with_miss_and_protect_controls(self):
+        """Gen 3: Glare (ignoreImmunity false, data/mods/gen3/moves.ts:335-338) into a Ghost prints -immune|p2a: X after a
+        passed roll (data/mods/gen3/scripts.ts:329-340,398-404) and never reaches setStatus, so Limber says nothing.
+        0 Limber Ghost: nothing revealed. 1 Limber Normal: -immune [from] ability: Limber, revealed (control). 2/4 the roll
+        misses (99 >= 75) on the Ghost / the Normal holder: nothing. 3/5 the target Protects: nothing. 6 Limber
+        Normal/Ghost: nothing. 7 Splash."""
+        limber = {'ability': [((1, 0), LIMBER)]}
+        ghost = self.merge(limber, {'types': [((1, 0, 0), GHOST)]})
+        protect = {'moves': [((1, 0, 0), PROTECT)]}
+        lanes = [(GLAREM, ghost), (GLAREM, limber), (GLAREM, ghost), (GLAREM, self.merge(ghost, protect)), (GLAREM, limber),
+                 (GLAREM, self.merge(limber, protect)), (GLAREM, self.merge(limber, {'types': [((1, 0, 1), GHOST)]})),
+                 (SPLASH, limber)]
+        miss = {(0, 6): 99}
+        out = self.device(lanes, draws=[{}, {}, miss, {}, miss])
+        self.assertEqual(np.asarray(out.trackers.shown_ability)[:, 1, 0].tolist(), [0, LIMBER, 0, 0, 0, 0, 0, 0])
+        self.assertEqual(self.at(out.step.state, 'status', 1).tolist(), [NONE] * N)
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class ChanceInventoryPlannerTests(unittest.TestCase):
+    """W01 amendment 1 through the real planners (chance_consumers and phase_d_chance plan_for_state, the native input
+    built by the authored FAKE module as in tests/test_gpu_engine_chance_consumers.py), with the effects columns from the
+    real effects.from_metadata: the coordinates a plan declares, in plan (finite_law.COORDINATES) order, for Confuse Ray
+    before a status move and Sand Attack before a damaging move, in both speed orders. inventory=False blanks the two
+    columns, which is what the planners saw before the amendment: those plans miss the draws the step tests above read.
+    The planners refuse (CONSUMER_SOURCE_DRIFT) until the runner refreshes the source pins."""
+    @classmethod
+    def setUpClass(cls):
+        from functools import partial
+        from gpu_engine import chance_consumers, effects, future_state, mechanics, phase_d_chance
+        from gpu_engine.finite_law import COORDINATES, Observation, partition
+        from test_gpu_engine_chance_consumers import fixture, table
+        from test_gpu_engine_future_state import FAKE
+        cls.planners = (chance_consumers, phase_d_chance)
+        cls.effects, cls.mapping, cls.mechanics = effects, future_state, mechanics
+        cls.COORDINATES, cls.Observation, cls.partition = COORDINATES, Observation, partition
+        cls.fixture, cls.table = staticmethod(fixture), staticmethod(table)
+        cls.construct = staticmethod(partial(future_state.native_input_from_jax, module=FAKE))
+
+    def plan(self, planner, first, second, *, slow, inventory=True):
+        """Side 0 uses `first` from slot 0; side 1 uses its fixture slot holding `second` (slots tackle, splash, growl,
+        recover: writing `second` into slot 0 would duplicate it, which the action binding refuses)."""
+        from unittest.mock import patch
+        data, meta = self.fixture()
+        names = meta['vocabulary']['moves'];names += ['confuseray', 'sandattack']
+        data['moves'][0][0][0] = names.index(first)
+        slots = [names[move] for move in data['moves'][1][0]]
+        self.assertEqual(slots.count(second), 1, slots)
+        actions = (0, slots.index(second))
+        if slow:
+            for p in range(6):data['stats'][0][p][5] = 100     # side 1 is at 199
+        t = self.table(meta)
+        real = self.effects.from_metadata({'vocabulary': dict(meta['vocabulary'], types=TYPES)})
+        t['effects']['confuse'] = np.asarray(real.confuse).tolist() if inventory else [False] * len(names)
+        t['effects']['target_boosts'] = np.asarray(real.target_boosts).tolist() if inventory else [[0] * 7] * len(names)
+        self.assertEqual(bool(np.asarray(real.confuse)[names.index('confuseray')]), True)
+        self.assertEqual(np.asarray(real.target_boosts)[names.index('sandattack')].tolist(), [0, 0, 0, 0, 0, -1, 0])
+        with patch.object(self.mapping, 'native_input_from_jax', side_effect=self.construct):
+            plan = planner.plan_for_state(data, None, actions, t, meta, cap=100_000_000)
+        self.assertIsInstance(plan, planner.ConsumerPlan, getattr(plan, 'gaps', plan))
+        return plan
+
+    def declared(self, plan):
+        return [axis.coordinate for axis in plan.axes if axis.observations]
+
+    def ordered(self, names):
+        return [name for name, _ in self.COORDINATES if name in names]
+
+    def observations(self, plan, coordinate):
+        return next(axis.observations for axis in plan.axes if axis.coordinate == coordinate)
+
+    def test_confuse_ray_before_a_status_move_declares_duration_confusion_and_self_hit_draws(self):
+        O = self.Observation
+        for planner in self.planners:
+            for slow in (False, True):
+                with self.subTest(planner=planner.__name__, slow=slow):
+                    plan = self.plan(planner, 'confuseray', 'growl', slow=slow)
+                    # draws.0.7: the duration; draws.1.3: the later actor's confusion roll; draws.1.4/1.5: its self-hit
+                    # (critical and damage roll, the random-damage closure); 0.6/1.6 accuracy; 0.0 the move order.
+                    self.assertEqual(self.declared(plan), self.ordered(
+                        {'draws.0.0', 'draws.0.6', 'draws.0.7', 'draws.1.3', 'draws.1.4', 'draws.1.5', 'draws.1.6'}))
+                    self.assertEqual(self.observations(plan, 'draws.0.7'), (O('identity'),))
+                    self.assertEqual(self.observations(plan, 'draws.1.3'), (O('less_than', 50),))
+                    self.assertEqual(self.observations(plan, 'draws.1.4'), (O('less_than', 1), O('less_than', 2)))
+                    self.assertEqual(self.observations(plan, 'draws.1.5'), (O('identity'),))
+                    before = self.plan(planner, 'confuseray', 'growl', slow=slow, inventory=False)
+                    self.assertEqual(self.declared(before), self.ordered({'draws.0.0', 'draws.0.6', 'draws.1.6'}))
+
+    def test_sand_attack_before_a_damaging_move_declares_the_lowered_accuracy_cut(self):
+        from fractions import Fraction
+        count = self.mechanics.accuracy_count
+        for planner in self.planners:
+            for slow in (False, True):
+                with self.subTest(planner=planner.__name__, slow=slow):
+                    plan = self.plan(planner, 'sandattack', 'tackle', slow=slow)
+                    self.assertEqual(self.declared(plan), self.ordered(
+                        {'draws.0.0', 'draws.0.6', 'draws.1.4', 'draws.1.5', 'draws.1.6'}))
+                    accuracy = self.observations(plan, 'draws.1.6')
+                    self.assertEqual({o.argument for o in accuracy}, {Fraction(count(100, -1, 0)), Fraction(count(100, 0, 0))})
+                    cells = self.partition(dict(self.COORDINATES)['draws.1.6'], accuracy)
+                    self.assertEqual([len(cell.members) for cell in cells], [count(100, -1, 0), 100 - count(100, -1, 0)])
+                    before = self.plan(planner, 'sandattack', 'tackle', slow=slow, inventory=False)
+                    self.assertEqual({o.argument for o in self.observations(before, 'draws.1.6')}, {Fraction(100)})
 
 
 if __name__ == '__main__':

@@ -22,6 +22,7 @@ from pokezero.dex import ShowdownDex
 import test_gpu_engine_pressure_entry_owning as fixtures
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
 from gpu_engine_transition_certification import CURRENT_TRANSITION
+from test_gpu_engine_runswitch_speed_transition_delta import GEN3_TRANSITION_DELTA,undo as undo_transition_delta
 from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
@@ -108,7 +109,9 @@ class SeismicTossComponentTests(unittest.TestCase):
   before=ast.parse(subprocess.check_output(['git','show','38626f8a:gpu_engine/transition.py'],text=True))
   after=ast.parse(subprocess.check_output(['git','show','1c02d5d6:gpu_engine/transition.py'],text=True))
   baseline=dump_default_program(before);self.assertEqual(baseline,dump_default_program(after));assert_hp_rng_mutations_detected(self,after,baseline)
-  current=ast.parse(Path('gpu_engine/transition.py').read_text())
+  # The reviewed Gen 3 batches after CURRENT_TRANSITION (W02, then W01 as amended) are undone first by their exact
+  # declared text deltas; the mutation controls below then run on the restored program, as before.
+  current=ast.parse(undo_transition_delta(Path('gpu_engine/transition.py').read_text(),GEN3_TRANSITION_DELTA))
   integrated=ast.parse(subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/transition.py'],text=True))
   self.assertEqual(ast.dump(current),ast.dump(integrated))
   assert_hp_rng_mutations_detected(self,current,dump_default_program(integrated))

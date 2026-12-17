@@ -28,11 +28,11 @@ CONSUMERS = {
     **{f"draws.{s}.{c}": (use,) for s in range(2) for c, use in (
         (1, "mechanics.before_move: thaw<20"),
         (2, "mechanics.before_move: paralysis<25"),
-        (3, "mechanics.before_move: confusion>=50"),
+        (3, "mechanics.before_move: confusion>=50 (a confusion the foe's Signal Beam or effects.confuse primary confusion set earlier this step included; its self-hit reads draw 5)"),
         (4, "transition/pursuit: critical<1 or<2, or <4 for a Farfetch'd holding Stick (critical.ratio 3)"),
         (5, "transition/pursuit: damage85+draw; confusion damage reuses draw"),
         (6, "mechanics.accuracy_hit: pinned binary64/Q12 integer-roll predicates; ohko.accuracy: OHKO draw<30+user level-target level, not read on a level failure"),
-        (7, "transition primary sleep; encore.apply duration; secondary.apply_chance_effects Signal Beam confusion 2+draw; transition Wrap duration 3+draw"),
+        (7, "transition primary sleep; encore.apply duration; secondary.apply_chance_effects Signal Beam confusion 2+draw; transition Wrap duration 3+draw; transition effects.confuse primary confusion 2+draw"),
         (8, "effects.stall_success: draw<8//denominator"))},
     "draws.0.0": ("transition first move ordering",),
     "draws.1.0": ("transition residual SpeedBoost ordering",),
@@ -367,9 +367,20 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                 if haze or len(participants[s]) > 1:
                     stages[s][position].add(0)
                 delta = {_at(t, "effects", "self_boosts", move, [0]*7)[field] for move in selected[s]}
+                start = tuple(stages[s][position])
                 # Include both orderings of Haze then self boost and vice versa.
                 stages[s][position].update(max(-6, min(6, value+change))
                     for value in tuple(stages[s][position]) for change in delta)
+                # Gen 3 batch W01 amend (R2's S02 rows, mechanics batch 1's Flash): the foe's primary target stage change on this
+                # seat's accuracy/evasion (transition.py effects.target_boosts, moveHit's boosts; Sand Attack accuracy -1 at
+                # data/moves.ts:15674-15676) lands before this seat's later move reads it. With this seat's own self boost, in
+                # either order (clipping makes the order matter), and with Haze already closed in `start`.
+                foe_changes = {_opt(t, "effects", "target_boosts", move, [0]*7)[field] for move in selected[1-s]} - {0}
+                for value in start:
+                    for own in delta | {0}:
+                        for change in foe_changes:
+                            stages[s][position].update((max(-6, min(6, max(-6, min(6, value+own))+change)),
+                                                        max(-6, min(6, max(-6, min(6, value+change))+own))))
         # Transform copies the foe's accuracy and evasion stages too (its own and the foe's later moves read them).
         for s in range(2):
             if transforms[s]:
@@ -392,9 +403,13 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                 use(prefix+"1", Observation("less_than", 20))
             if live_move[s] and 1 in statuses[s]:
                 use(prefix+"2", Observation("less_than", 25))
-            # Fidelity B: a foe's Signal Beam may confuse this side before its own move this turn.
+            # Fidelity B: a foe's Signal Beam may confuse this side before its own move this turn. Gen 3 batch W01 amend: so may
+            # the foe's primary confusion (effects.confuse: Swagger, Confuse Ray, Flatter, Supersonic, Sweet Kiss, Teeter Dance;
+            # data/conditions.ts:165-175 sets it, data/mods/gen4/conditions.ts:65-85 rolls randomChance(1,2) and getDamage for
+            # the self-hit). The self-hit's damage roll follows from this axis below (random_damage).
             if live_move[s] and (any(data["confusion_counter"][s][p] for p in participants[s])
-                    or any(_at(t, "secondary", "confusion", move) for move in selected[1-s])):
+                    or any(_at(t, "secondary", "confusion", move) or _opt(t, "effects", "confuse", move, False)
+                           for move in selected[1-s])):
                 use(prefix+"3", Observation("less_than", 50))
             random_damage = any(t["power"][move] > 0 or _at(t, "variable_moves", "hidden_power", move)
                 or _at(t, "variable_moves", "returns", move) or _at(t, "variable_moves", "frustration", move)
@@ -457,9 +472,11 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                                             hustle=hustle,compound_eyes=bool(compound is not None and compound[ability]),
                                             sand_veil=bool(climate==3 and sand is not None and sand[target]))))
             use(prefix+"6", *(Observation("less_than", value) for value in sorted(accuracy)))
-            # Fidelity M2: Wrap's partial-trap duration is 3+draws[s][7] (the attacker's column).
+            # Fidelity M2: Wrap's partial-trap duration is 3+draws[s][7] (the attacker's column). Gen 3 batch W01 amend: the
+            # primary confusion's duration random(2,6) = 2+draws[s][7] (transition.py effects.confuse; data/conditions.ts:174).
             if any(_at(t, "effects", "status", move) == 5 or _at(t, "encore", "move", move)
-                    or _at(t, "secondary", "confusion", move) or _at(t, "effects", "wrap", move) for move in selected[s]):
+                    or _at(t, "secondary", "confusion", move) or _at(t, "effects", "wrap", move)
+                    or _opt(t, "effects", "confuse", move, False) for move in selected[s]):
                 use(prefix+"7", Observation("identity"))
             if any(_at(t, "effects", "protect", move) or _at(t, "effects", "endure", move) for move in selected[s]):
                 # Input mapper admits only denominators0/2/4/8. Haze does not

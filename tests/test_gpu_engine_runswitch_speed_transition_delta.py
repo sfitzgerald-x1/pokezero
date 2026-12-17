@@ -6,6 +6,10 @@ White Herb docstring describes the engine revision's switch-in timing. This test
 undoing the declared edits on the current source must give the previously certified text, byte for byte. Any other
 edit, or any edit inside the declared statements, fails here. Mutants of the declared statements are shown to be
 caught by the declaration; tests/test_gpu_engine_runswitch_stored_speed.py catches them by behaviour.
+
+Later reviewed transition.py batches are declared here too, each as its own named delta and undone latest first before
+the Part-3 and stored-speed deltas: Gen 3 W02 (GEN3_W02_TRANSITION_DELTA), then Gen 3 W01 as amended
+(GEN3_W01_TRANSITION_DELTA). The historical anchor below is unchanged.
 """
 from __future__ import annotations
 
@@ -169,8 +173,120 @@ PART3_TRANSITION_DELTA = (
 )
 
 
+# (current text, previous text): Gen 3 batch W01 as amended (Soundproof by the sound flag with the blocked-Roar reveal,
+# Glare's Ghost immunity without a Limber reveal on it), in file order, each with one line of leading context. Undone after
+# GEN3_W02_TRANSITION_DELTA (whose Sturdy block's context line is W01's last Soundproof line) and before the Part-3 delta.
+GEN3_W01_TRANSITION_DELTA = (
+    ("            device_public.reveal_ability(_device_public,work,foe,acts & hit & _wonder)\n"
+     "        if table.effects is not None and table.effects.sound_tryhit is not None:\n"
+     "            # Gen 3 batch W01: Soundproof's onTryHit returns null for a flags.sound move (data/mods/gen7/abilities.ts:98-106,\n"
+     "            # the Gen 3 view). Gen 3's tryMoveHit runs TryHit only after a passed accuracy roll (data/mods/gen3/scripts.ts:\n"
+     "            # 386-397), so, like Wonder Guard, the block gates `hit` after accuracy and Protect: no damage, status, stage,\n"
+     "            # confusion or other on-hit effect follows. Heal Bell, Perish Song and Roar keep their own Soundproof code\n"
+     "            # (effects.SOUND_OWN_PATH). The -immune [from] ability: Soundproof line reveals the ability; the public tape has\n"
+     "            # no owner for this block, so it is UNKNOWN there (fail closed).\n"
+     "            _sound_blocked=acts & hit & table.effects.sound_tryhit[move] & table.effects.soundproof[_active(work.ability,work,foe)]\n"
+     "            hit &= ~_sound_blocked\n"
+     "            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_sound_blocked)\n"
+     "            if _device_public is not None:\n"
+     "                device_public.reveal_ability(_device_public,work,foe,_sound_blocked & (_active(work.hp,work,foe)>0))\n",
+     "            device_public.reveal_ability(_device_public,work,foe,acts & hit & _wonder)\n"),
+    ("                    _active(work.ability,work,foe))\n"
+     "            if effects.immune_type is None:\n"
+     "                status_immune |= effects.thunderwave[move] & jnp.any(target_types == effects.ground_type,axis=1)\n"
+     "            else:\n"
+     "                # Gen 3 batch W01: the per-move type immunity of an ignoreImmunity-false status move (effects.STATUS_TYPE_IMMUNITY:\n"
+     "                # Thunder Wave on Ground, as before, and Glare on Ghost); -1 matches no type.\n"
+     "                status_immune |= jnp.any(target_types == effects.immune_type[move][:,None],axis=1)\n",
+     "                    _active(work.ability,work,foe))\n"
+     "            status_immune |= effects.thunderwave[move] & jnp.any(target_types == effects.ground_type,axis=1)\n"),
+    # W01 amendment 2(b): no Limber reveal when Glare's natural Ghost immunity exits tryMoveHit before setStatus.
+    ("                if table.secondary is not None:\n"
+     "                    # Gen 3 batch W01 (amended): Glare into a Ghost fails on its natural immunity in tryMoveHit (runImmunity with\n"
+     "                    # ignoreImmunity false, data/mods/gen3/scripts.ts:329-340; -immune|TARGET at :398-404; data/mods/gen3/moves.ts:\n"
+     "                    # 335-338) before moveHit reaches setStatus, so Limber's SetStatus handler never runs: no ability line. Thunder\n"
+     "                    # Wave's Ground immunity (the same immune_type column) keeps its existing reveal here, unchanged.\n"
+     "                    _glare_type_immune=(jnp.zeros_like(acts) if effects.immune_type is None else\n"
+     "                        jnp.any(target_types==effects.immune_type[move][:,None],axis=1) & ~effects.thunderwave[move])\n",
+     "                if table.secondary is not None:\n"),
+    ("                        & table.secondary.ability_immunity[_active(work.ability,work,foe),status] & ~_glare_type_immune)\n",
+     "                        & table.secondary.ability_immunity[_active(work.ability,work,foe),status])\n"),
+    # W01 amendment 2(a): the Soundproof reveal on a qualifying blocked Roar (phazing.soundproof_blocks).
+    ("                    eligible=acts,hit=hit,immune=immune,protected=_risk_protected,absorbed=_risk_absorbed)\n"
+     "            if _device_public is not None:\n"
+     "                # Gen 3 batch W01 (amended): Roar keeps its own Soundproof block (phazing.soundproof_blocks), but that block is\n"
+     "                # Soundproof's onTryHit (data/mods/gen7/abilities.ts:98-106), run only after a passed accuracy roll and Protect\n"
+     "                # (data/mods/gen3/scripts.ts:386-397), before the drag's own bench check: it prints -immune|TARGET|[from]\n"
+     "                # ability: Soundproof, which reveals the ability as the generic gate above does. The drag's own eligibility.\n"
+     "                device_public.reveal_ability(_device_public,work,foe,acts & hit & (hp>0) & table.phazing.move[move]\n"
+     "                    & dragging.soundproof_blocks(table.phazing,move,_active(work.ability,work,foe)) & (_active(work.hp,work,foe)>0))\n",
+     "                    eligible=acts,hit=hit,immune=immune,protected=_risk_protected,absorbed=_risk_absorbed)\n"),
+)
+
+# (current text, previous text): Gen 3 batch W02 (one-hit-KO moves and Sturdy; its author's report lists exactly these
+# edits), in file order, each with one line of leading context. The latest transition.py batch: undone first.
+GEN3_W02_TRANSITION_DELTA = (
+    ("from . import forecast as forecasting\n"
+     "from . import ohko as ohko_rules\n",
+     "from . import forecast as forecasting\n"),
+    ("    forecast: forecasting.ForecastTable | None = None\n"
+     "    ohko: ohko_rules.OhkoTable | None = None\n",
+     "    forecast: forecasting.ForecastTable | None = None\n"),
+    ("        forecast=forecasting.from_metadata(metadata),ohko=ohko_rules.from_metadata(metadata))\n",
+     "        forecast=forecasting.from_metadata(metadata))\n"),
+    ("                item=_active(work.item,work,side),species=_active(work.species,work,side))\n"
+     "        if table.ohko is not None:\n"
+     "            # Gen 3 batch W02: an OHKO move's getDamage returns the target's HP before the crit roll\n"
+     "            # (sim/battle-actions.ts:1664), so it never crits (ohko.critical; the flag feeds the public damage reveals).\n"
+     "            critical=ohko_rules.critical(table.ohko,move,critical)\n",
+     "                item=_active(work.item,work,side),species=_active(work.species,work,side))\n"),
+    ("                jnp.where(immune,0,special_hits.counter_damage(_taken_amount[rows,side])),damage)\n"
+     "        if table.ohko is not None:\n"
+     "            # Gen 3 batch W02: Fissure, Guillotine, Horn Drill, Sheer Cold deal the target's current HP (Gen 3 getDamage,\n"
+     "            # sim/battle-actions.ts:1664), 0 on a type immunity, Levitate or Wonder Guard (`immune`, :1660-1662); no crit or\n"
+     "            # damage roll is read. The Substitute and Endure caps below apply unchanged (data/mods/gen4/moves.ts:1309-1340).\n"
+     "            damage=ohko_rules.damage(table.ohko,move,_active(work.hp,work,foe),damage,immune=immune)\n",
+     "                jnp.where(immune,0,special_hits.counter_damage(_taken_amount[rows,side])),damage)\n"),
+    ("            compound_eyes=compound_eyes,sand_veil=sand_veil)\n"
+     "        if table.ohko is not None:\n"
+     "            # Gen 3 batch W02: an OHKO move's accuracy is 30 + (user level - target level), with no stage, Hustle, Compound\n"
+     "            # Eyes or Sand Veil term; a lower-level user fails (-immune|[ohko]) before the roll (data/mods/gen3/scripts.ts:\n"
+     "            # 368-377). The roll is the same draws[s][6] coordinate, random(100) < accuracy (:386; chance_hooks.cjs maps\n"
+     "            # every tryMoveHit randomChance(n,100) to it). Other moves keep the ordinary result.\n"
+     "            hit=ohko_rules.accuracy(table.ohko,move,_active(work.level,work,side),_active(work.level,work,foe),\n"
+     "                chance[:,6],ordinary_hit=hit).hit\n",
+     "            compound_eyes=compound_eyes,sand_veil=sand_veil)\n"),
+    ("                device_public.reveal_ability(_device_public,work,foe,_sound_blocked & (_active(work.hp,work,foe)>0))\n"
+     "        if table.ohko is not None:\n"
+     "            # Gen 3 batch W02: Sturdy's onTryHit returns null for an OHKO move (data/abilities.ts:4684-4689; Gen 3 keeps only\n"
+     "            # this handler, data/mods/gen4/abilities.ts:493-497). TryHit runs after a passed accuracy roll and Protect\n"
+     "            # (data/mods/gen3/scripts.ts:386-397), so the roll is still read and Sturdy then removes the hit. The public\n"
+     "            # tape has no owner for an OHKO move (power 0, so no direct-hit request): UNKNOWN there (fail closed).\n"
+     "            _sturdy_blocked=acts & hit & ohko_rules.sturdy_blocks(table.ohko,move,_active(work.ability,work,foe))\n"
+     "            hit &= ~_sturdy_blocked\n"
+     "            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & table.ohko.ohko[move])\n"
+     "            if _device_public is not None:\n"
+     "                device_public.reveal_ability(_device_public,work,foe,_sturdy_blocked & (_active(work.hp,work,foe)>0))\n",
+     "                device_public.reveal_ability(_device_public,work,foe,_sound_blocked & (_active(work.hp,work,foe)>0))\n"),
+)
+
+# Each Gen 3 batch's delta, named separately; the latest batch is undone first.
+GEN3_TRANSITION_DELTA = GEN3_W02_TRANSITION_DELTA + GEN3_W01_TRANSITION_DELTA
+
+# Mutants of the declared Gen 3 statements: each edit inside a declared statement must break the declaration.
+GEN3_MUTANTS = {
+    'W01 Soundproof gate dropped': ('            hit &= ~_sound_blocked\n', ''),
+    'W01 Roar reveal ignores accuracy and Protect': ('acts & hit & (hp>0) & table.phazing.move[move]', 'acts & (hp>0) & table.phazing.move[move]'),
+    'W01 Limber revealed on a Ghost again': (' & ~_glare_type_immune)', ')'),
+    'W01 Glare immunity back to Ground only': ('jnp.any(target_types == effects.immune_type[move][:,None],axis=1)',
+                                               'effects.thunderwave[move] & jnp.any(target_types == effects.ground_type,axis=1)'),
+    'W02 Sturdy gate dropped': ('            hit &= ~_sturdy_blocked\n', ''),
+    'W02 OHKO damage dropped': ('            damage=ohko_rules.damage(', '            damage=(lambda *a,**k:a[3])('),
+}
+
+
 def undo(text, delta=None):
-    steps = (PART3_TRANSITION_DELTA + SPEED_DELTA) if delta is None else delta
+    steps = (GEN3_TRANSITION_DELTA + PART3_TRANSITION_DELTA + SPEED_DELTA) if delta is None else delta
     for current, previous in steps:
         if text.count(current) != 1:
             raise AssertionError(f'declared edit not found exactly once: {current[:60]!r}')
@@ -190,6 +306,23 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
                 self.assertEqual(current.count(good), 1)
                 with self.assertRaises(AssertionError):
                     self.assertEqual(hashlib.sha256(undo(current.replace(good, bad)).encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
+
+    def test_mutants_of_the_declared_gen3_statements_are_caught_by_the_declaration(self):
+        current = (ROOT / 'gpu_engine/transition.py').read_text()
+        for name, (good, bad) in GEN3_MUTANTS.items():
+            with self.subTest(mutant=name):
+                self.assertEqual(current.count(good), 1)
+                with self.assertRaises(AssertionError):
+                    self.assertEqual(hashlib.sha256(undo(current.replace(good, bad)).encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
+
+    def test_each_gen3_batch_delta_is_declared_separately_and_undone_latest_first(self):
+        # W02's Sturdy block follows W01's last Soundproof line, so undoing W01 first would not find W02's context.
+        current = (ROOT / 'gpu_engine/transition.py').read_text()
+        self.assertEqual(GEN3_TRANSITION_DELTA, GEN3_W02_TRANSITION_DELTA + GEN3_W01_TRANSITION_DELTA)
+        self.assertEqual(undo(current), undo(undo(undo(current, GEN3_W02_TRANSITION_DELTA), GEN3_W01_TRANSITION_DELTA),
+                                             PART3_TRANSITION_DELTA + SPEED_DELTA))
+        with self.assertRaises(AssertionError):
+            undo(undo(current, GEN3_W01_TRANSITION_DELTA), GEN3_W02_TRANSITION_DELTA)
 
 
 if __name__ == '__main__':

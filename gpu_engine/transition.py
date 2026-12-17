@@ -2270,11 +2270,17 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             if _device_public is not None:
                 device_public.observe(_device_public,work,acts)
                 if table.secondary is not None:
+                    # Gen 3 batch W01 (amended): Glare into a Ghost fails on its natural immunity in tryMoveHit (runImmunity with
+                    # ignoreImmunity false, data/mods/gen3/scripts.ts:329-340; -immune|TARGET at :398-404; data/mods/gen3/moves.ts:
+                    # 335-338) before moveHit reaches setStatus, so Limber's SetStatus handler never runs: no ability line. Thunder
+                    # Wave's Ground immunity (the same immune_type column) keeps its existing reveal here, unchanged.
+                    _glare_type_immune=(jnp.zeros_like(acts) if effects.immune_type is None else
+                        jnp.any(target_types==effects.immune_type[move][:,None],axis=1) & ~effects.thunderwave[move])
                     device_public.reveal_ability(_device_public,work,foe,
                         acts & hit & (status!=m.NONE) & (_active(work.hp,work,foe)>0)
                         & (_active(work.status,work,foe)==m.NONE)
                         & ((_active(work.substitute_hp,work,foe)==0)|effects.bypass_sub[move])
-                        & table.secondary.ability_immunity[_active(work.ability,work,foe),status])
+                        & table.secondary.ability_immunity[_active(work.ability,work,foe),status] & ~_glare_type_immune)
             if _lifecycle_trace and _direct_hit_context is not None and _direct_hit_registered and _direct_hit_context.data.primary_plain_status is not None:
                 _plain_type_immune=jnp.any(effects.status_immunity[status[:,None],target_types],axis=1)
                 _plain_ability_immune=table.secondary.ability_immunity[_active(work.ability,work,foe),status]
@@ -2575,6 +2581,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 from . import engine_whirlwind_callbacks as whirlwind_callbacks
                 _public_trace,_whirlwind_pending=whirlwind_callbacks.begin(_public_trace,work,side,move,caller_move,chosen_slot,phazing_draws[rows,side],_direct_hit_context,table,
                     eligible=acts,hit=hit,immune=immune,protected=_risk_protected,absorbed=_risk_absorbed)
+            if _device_public is not None:
+                # Gen 3 batch W01 (amended): Roar keeps its own Soundproof block (phazing.soundproof_blocks), but that block is
+                # Soundproof's onTryHit (data/mods/gen7/abilities.ts:98-106), run only after a passed accuracy roll and Protect
+                # (data/mods/gen3/scripts.ts:386-397), before the drag's own bench check: it prints -immune|TARGET|[from]
+                # ability: Soundproof, which reveals the ability as the generic gate above does. The drag's own eligibility.
+                device_public.reveal_ability(_device_public,work,foe,acts & hit & (hp>0) & table.phazing.move[move]
+                    & dragging.soundproof_blocks(table.phazing,move,_active(work.ability,work,foe)) & (_active(work.hp,work,foe)>0))
             if _whirlwind_pending is not None:
                 work,changed,hazard_ko,_public_trace=dragging.drag(work,foe,move,phazing_draws[rows,side],
                     table.phazing,table.entry,eligible=acts & hit & (hp>0),_public_trace=_public_trace,_whirlwind_pending=_whirlwind_pending)
