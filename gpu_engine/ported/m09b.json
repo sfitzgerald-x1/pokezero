@@ -1,0 +1,17 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "W13",
+  "moves": [
+    {"id": "ingrain", "family": "SG-ingrain", "source": "data/moves.ts:9614", "test": "tests/test_gpu_engine_gen3_w13.py",
+     "note": "W13 wires M09b's Ingrain: ROOTED (bit 3) on the user, a duplicate fails; order-10 residual subOrder 1 (data/mods/gen4/moves.ts:703-704) heals max(1, floor(maxhp/16)), silent at full HP; trap and drag-out keep the existing ROOTED gates; no Gen 3 grounding; Baton Pass copies it."},
+    {"id": "memento", "family": "SG-memento", "source": "data/moves.ts:11630", "test": "tests/test_gpu_engine_gen3_w13.py",
+     "note": "W13 wires M09b's Memento: Atk -2 / SpA -2 capped first, then Clear Body / White Smoke / Hyper Cutter, then Mist (WIRE-RULINGS M09b.R2); selfdestruct ifHit faints the user whenever the move hit; Protect and Substitute fail it with no faint."},
+    {"id": "nightmare", "family": "SG-nightmare", "source": "data/moves.ts:12706", "test": "tests/test_gpu_engine_gen3_w13.py",
+     "note": "W13 wires M09b's Nightmare: NIGHTMARE (bit 18) on an asleep target without a Substitute; order-10 residual subOrder 7 (data/mods/gen4/moves.ts:991-992) deals max(1, floor(maxhp/4)); cleared at every sleep end and new sleep start (data/mods/gen3/conditions.ts:16-18); not Baton-passed."}
+  ],
+  "abilities": [],
+  "items": [],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [],
+  "retires": ["B00:curse"]
+}

@@ -5,6 +5,12 @@ import jax
 import jax.numpy as jnp
 
 from .state import LEECH_SEED, TRUANT
+from .residual_volatiles import BATON_COPY as RESIDUAL_BATON_COPY
+
+# The volatile bits copyVolatileFrom carries (sim/pokemon.ts:1267-1274 skips only noCopy conditions). Gen 3 batch W13
+# (WIRE-RULINGS X8, M09b.R1): ingrain (ROOTED, bit 3) and curse (CURSED, bit 19) pass; nightmare (bit 18) is noCopy
+# (data/moves.ts:12718) and does not. Departure (entry.depart) then zeroes the passer's whole mask.
+BATON_VOLATILE_COPY = LEECH_SEED | TRUANT | RESIDUAL_BATON_COPY
 
 
 class BatonTable(NamedTuple):
@@ -39,7 +45,7 @@ def copy_to_recipient(state, side, target, *, eligible):
         value = getattr(state, name)
         source = value[rows, side, old]
         if name == "volatile":
-            source &= jnp.uint32(LEECH_SEED | TRUANT)
+            source &= jnp.uint32(BATON_VOLATILE_COPY)
         elif name in ("protect_counter", "choice_move", "last_move", "encore_move", "encore_counter"):
             source = jnp.zeros_like(source)
         gate = eligible[:, None] if source.ndim == 2 else eligible

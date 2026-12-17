@@ -230,6 +230,10 @@ SHED_SKIN_SALT = 2449489
 # shed_skin_draws against an independent copy of its law (fold_in(split key, 2828427), uniform [0, 30300)).
 RANDOM_POWER_DRAWS = 'state.random_power_draws'
 RANDOM_POWER_SALT, RANDOM_POWER_BOUND = 2828427, 30300
+# Gen 3 batch W13 (X12): the appended residual_ties stream ([B,8], bound 2) and its one saved suspended-turn copy, checked
+# like random_power_draws against an independent copy of its law (fold_in(split key, 3872983), uniform {0, 1}).
+RESIDUAL_TIE_DRAWS = 'state.residual_tie_draws'
+RESIDUAL_TIES_SALT, RESIDUAL_TIES_COLUMNS, RESIDUAL_TIES_BOUND = 3872983, 8, 2
 MEANLOOK = "trackers.mon_features['meanlook_trap']"
 PRE_TRACKERS = (MEANLOOK, 'trackers.active_slot')
 TRAP_MOVES = ('meanlook', 'spiderweb', 'block')
@@ -2267,6 +2271,17 @@ class Stepper:
                 saved=j.where(out.step.state.pending_residual[:,None],used,0)
                 reference=j.where(live[:,None],saved,state.random_power_draws)
                 random_power_ok=out.step.state.random_power_draws==reference
+            residual_ties_ok = None
+            if hasattr(state,'residual_tie_draws'):
+                # Gen 3 batch W13: an independent copy of the residual_ties law and save/replay rule; [L] (all 8 columns).
+                split=jax.vmap(lambda k:jax.random.split(k,2))(state.keys)[:,1]
+                fresh=jax.vmap(lambda k:jax.random.randint(jax.random.fold_in(k,RESIDUAL_TIES_SALT),(RESIDUAL_TIES_COLUMNS,),0,
+                    RESIDUAL_TIES_BOUND))(split)
+                live=~state.done & ~out.step.invalid_actions
+                used=j.where((live & state.pending_residual)[:,None],state.residual_tie_draws,fresh)
+                saved=j.where(out.step.state.pending_residual[:,None],used,0)
+                reference=j.where(live[:,None],saved,state.residual_tie_draws)
+                residual_ties_ok=(out.step.state.residual_tie_draws==reference).all(-1)
             # M1 rule arrays: this tree's post values the recharge and ledger rules read (absent leaves: None).
             m1 = {}
             if 'state.recharge_counter' in named_out:m1['counter'] = named_out['state.recharge_counter']
@@ -2302,7 +2317,8 @@ class Stepper:
                 post_active=out.step.state.active, post_done=out.step.state.done,
                 physical_to_public=out.trackers.physical_to_public, active_slot=out.trackers.active_slot,
                 public_order=named_out.get(PUBLIC_ORDER), residual_ran=ran[0] if len(ran) == 1 else None,
-                effect_ok=effect_ok, shed_skin_ok=shed_skin_ok, random_power_ok=random_power_ok, wit={n: named_out[n] for n in witness_names(named_out)}, m2=m2,
+                effect_ok=effect_ok, shed_skin_ok=shed_skin_ok, random_power_ok=random_power_ok,
+                residual_ties_ok=residual_ties_ok, wit={n: named_out[n] for n in witness_names(named_out)}, m2=m2,
                 wh=whe if wh_ids is not None else None,
                 narrowing=narrowing.result() if narrowing is not None else None)
             if encoder:
@@ -2612,6 +2628,9 @@ def patched_pass(args, *, step_override=None, prepared=None):
                 counts['shed_skin_integrity_failures'] += int((~np.asarray(result['shed_skin_ok'])[:real]).any(-1).sum())
             if result.get('random_power_ok') is not None:
                 counts['random_power_integrity_failures'] += int((~np.asarray(result['random_power_ok'])[:real]).any(-1).sum())
+            if result.get('residual_ties_ok') is not None:
+                counts['residual_ties_integrity_failures'] = (counts.get('residual_ties_integrity_failures', 0)
+                    + int((~np.asarray(result['residual_ties_ok'])[:real]).sum()))
             base = np.load(base_dir / f'digest-{path.stem}.npz')
             encoder_witness = None
             if encoder_rules:
@@ -2640,6 +2659,8 @@ def patched_pass(args, *, step_override=None, prepared=None):
                     diff[:,position[n]]=~np.asarray(result['shed_skin_ok'])[:real]
                 if n == RANDOM_POWER_DRAWS and n not in base_names:
                     diff[:,position[n]]=~np.asarray(result['random_power_ok'])[:real]
+                if n == RESIDUAL_TIE_DRAWS and n not in base_names and result.get('residual_ties_ok') is not None:
+                    diff[:,position[n]]=~np.asarray(result['residual_ties_ok'])[:real,None]
             for n in new_outputs:
                 if n not in result['pre_names']:diff[:, position[n]] = True          # a new output with no pre value
             if effect_rule:
