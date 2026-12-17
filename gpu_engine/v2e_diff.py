@@ -66,21 +66,67 @@ def _identity():
 
 
 def _chance():
-    """Seven ChanceInputs fields plus the key advance. The hand-written CUDA chance kernel predates the
-    appended `effect` stream (fidelity R, design 2.1) and its update is deferred to the CUDA option-A work
-    (design 13 item 6): its side reports effect as -1, so this module is expected to fail on `effect`
-    (and only there) until that kernel draws it."""
+    """The six compared ChanceInputs fields plus the key advance, and the four deferred streams, all by name. The
+    hand-written CUDA chance kernel draws only CUDA_CHANCE_COMPARED and the key advance; CUDA_CHANCE_DEFERRED
+    (effect, shed_skin, random_power, residual_ties) is unsupported until CUDA option A / design 13 item 6 draws
+    it. Its side reports each deferred stream as CUDA_DEFERRED_SENTINEL, so this module fails on those four leaves."""
     import jax
-    import jax.numpy as j
     from gpu_engine import transition, v2e_cuda
     def reference(s, a, t, c):
-        x = transition.sample_chance_inputs(s)
-        return (x.draws, x.phazing, x.secondary, x.sleep_talk, x.entry_ties, x.initial_tie,
-            jax.vmap(lambda k: jax.random.split(k, 2))(s.keys)[:, 0], x.effect)
+        x = chance_scope(transition.sample_chance_inputs(s))
+        return dict(draws=x.draws, secondary=x.secondary, next_keys=jax.vmap(lambda k: jax.random.split(k, 2))(s.keys)[:, 0],
+            phazing=x.phazing, sleep_talk=x.sleep_talk, entry_ties=x.entry_ties, initial_tie=x.initial_tie,
+            **{n: getattr(x, n) for n in CUDA_CHANCE_DEFERRED})
     def cuda(s, a, t, c):
-        out = v2e_cuda.chance(s.keys, s.replacement_count)
-        return tuple(out) + (j.full((s.keys.shape[0], 2, len(transition.EFFECT_BOUNDS)), -1, j.int32),)   # CUDA_EFFECT_DEFERRED
+        return cuda_chance_tree(v2e_cuda.chance(s.keys, s.replacement_count), s)
     return reference, cuda
+
+
+# CUDA chance diagnostic scope (round-2 verdict section 5, "§8.2"). The complete ChanceInputs field set is split by
+# name into the six streams the hand-written kernel draws, compared bitwise here and in v2e_cuda_check p2, and the
+# four appended streams it does not draw. The deferred four are unsupported: they are never compared as equal and are
+# always reported as differing on every lane. No CUDA parity is claimed until the owner, CUDA option A / design 13
+# item 6, implements and qualifies them. A ChanceInputs field in neither tuple is refused by name (chance_scope).
+CUDA_CHANCE_COMPARED = ('draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie')
+CUDA_CHANCE_DEFERRED = ('effect', 'shed_skin', 'random_power', 'residual_ties')
+CUDA_CHANCE_KEY_ADVANCE = 'next_keys'
+CUDA_CHANCE_OUTPUTS = len(CUDA_CHANCE_COMPARED) + 1     # v2e_cuda.chance: the six streams, then the next keys
+# Every deferred stream is drawn in [0, bound) with bound > 0, so -1 differs from the reference on every lane.
+CUDA_DEFERRED_SENTINEL = -1
+
+
+def chance_scope_problems(fields):
+    """dict(unscoped=fields in neither tuple, missing=declared names absent from `fields`); both empty when exact."""
+    fields = tuple(fields);declared = CUDA_CHANCE_COMPARED + CUDA_CHANCE_DEFERRED
+    return dict(unscoped=[f for f in fields if f not in declared], missing=[f for f in declared if f not in fields])
+
+
+def chance_scope(chance):
+    """`chance` (a ChanceInputs) unchanged, or ValueError naming every field outside the declared CUDA scope."""
+    problems = chance_scope_problems(type(chance)._fields)
+    if problems['unscoped'] or problems['missing']:
+        raise ValueError(f'ChanceInputs fields outside the CUDA chance scope: {problems}; classify each as compared '
+            'or deferred (CUDA option A / design 13 item 6) before any comparison')
+    return chance
+
+
+def cuda_chance_tree(outputs, state):
+    """The CUDA side's chance outputs by name: v2e_cuda.chance's six streams and next keys, plus every deferred
+    stream filled with CUDA_DEFERRED_SENTINEL in the reference's shape and dtype. Any other number of kernel outputs
+    is refused: an extra output cannot be credited to a deferred stream until the scope above names it."""
+    import jax
+    import jax.numpy as j
+    from gpu_engine import transition
+    outputs = tuple(outputs)
+    if len(outputs) != CUDA_CHANCE_OUTPUTS:
+        raise ValueError(f'v2e_cuda.chance returned {len(outputs)} outputs; the declared CUDA chance scope has '
+            f'{CUDA_CHANCE_OUTPUTS} ({CUDA_CHANCE_COMPARED} then {CUDA_CHANCE_KEY_ADVANCE}); amend the scope first')
+    abstract = jax.tree.map(lambda x: jax.ShapeDtypeStruct(x.shape, x.dtype), state)
+    shapes = chance_scope(jax.eval_shape(transition.sample_chance_inputs, abstract))
+    tree = dict(zip(CUDA_CHANCE_COMPARED + (CUDA_CHANCE_KEY_ADVANCE,), outputs))
+    tree.update({n: j.full(getattr(shapes, n).shape, CUDA_DEFERRED_SENTINEL, getattr(shapes, n).dtype)
+        for n in CUDA_CHANCE_DEFERRED})
+    return tree
 
 
 def _negative_control():

@@ -5,9 +5,9 @@ p0: the real collector chunk with every tick's lane carry passed through the
     start: all lanes, book and row buffers bitwise after each chunk, ms per
     tick, kernels and host graph launches per chunk.
 p2: CUDA chance inputs and key advance against transition.sample_chance_inputs
-    and jax.random.split on random and edge keys (>= 100M draws). The appended
-    `effect` field differs on every lane until the CUDA kernel draws it
-    (deferred to CUDA option A, design 13 item 6).
+    and jax.random.split on random and edge keys (>= 100M draws), six fields. Deferred
+    effect, shed_skin, random_power, residual_ties (v2e_diff.CUDA_CHANCE_DEFERRED; CUDA
+    option A, design 13 item 6) are not drawn: each counts every lane as differing.
 
 All paths are command-line arguments.
 """
@@ -103,15 +103,15 @@ def p0(args):
 def p2(args):
     import jax
     import jax.numpy as j
-    from gpu_engine import transition, v2e_cuda
+    from gpu_engine import transition, v2e_cuda, v2e_diff
     from gpu_engine.state import empty_state
     v2e_cuda.load(args.build_dir)
-    names = ('draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie')
-    # The appended `effect` field (fidelity R, design 2.1) is not drawn by the hand-written CUDA kernel yet
-    # (deferred to CUDA option A, design 13 item 6): every lane counts as differing on it until it is.
-    reference = jax.jit(lambda st: (transition.sample_chance_inputs(st), jax.vmap(lambda k: jax.random.split(k, 2))(st.keys)[:, 0]))
+    names, deferred = v2e_diff.CUDA_CHANCE_COMPARED, v2e_diff.CUDA_CHANCE_DEFERRED
+    # Deferred streams are not drawn by the hand-written CUDA kernel (CUDA option A, design 13 item 6): every lane
+    # counts as differing on each, so p2 never credits one, or itself, as equal. Unscoped fields are refused by name.
+    reference = jax.jit(lambda st: (v2e_diff.chance_scope(transition.sample_chance_inputs(st)), jax.vmap(lambda k: jax.random.split(k, 2))(st.keys)[:, 0]))
     cuda = jax.jit(v2e_cuda.chance)
-    rng = np.random.default_rng(args.seed);b = args.lanes_per_batch;total = 0;bad = {n: 0 for n in names + ('next_keys',)}
+    rng = np.random.default_rng(args.seed);b = args.lanes_per_batch;total = 0;bad = {n: 0 for n in names + ('next_keys',) + deferred}
     edge = np.array([0, 1, 2, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFE, 0xFFFFFFFF, 0x1BD11BDA, 271828, 314159, 982451653], np.uint64)
     edge_counts = np.array([np.iinfo(np.int32).min, -1, 0, 1, 2, 63, 64, np.iinfo(np.int32).max], np.int64)
     for batch in range(args.batches):
@@ -124,9 +124,11 @@ def p2(args):
         keys = j.asarray(keys.astype(np.uint32));counts = j.asarray(counts.astype(np.int32))
         st = empty_state(b)._replace(keys=keys, replacement_count=counts)
         ref, ref_keys = reference(st);got = cuda(keys, counts)
+        if len(got) != v2e_diff.CUDA_CHANCE_OUTPUTS:
+            raise ValueError(f'v2e_cuda.chance returned {len(got)} outputs, not {v2e_diff.CUDA_CHANCE_OUTPUTS}; amend the v2e_diff CUDA chance scope first')
         for n, g in zip(names, got[:6]):bad[n] += int(j.sum(j.any((getattr(ref, n) != g).reshape(b, -1), axis=1)))
         bad['next_keys'] += int(j.sum(j.any(ref_keys != got[6], axis=1)))
-        bad['effect'] = bad.get('effect', 0) + (b if len(got) < 8 else int(j.sum(j.any((ref.effect != got[7]).reshape(b, -1), axis=1))))
+        for n in deferred:bad[n] += b   # unsupported: no CUDA output exists for it, so no lane can be credited as equal
         total += b
     draws = total * (24 + 2 * 4 + 1)
     begin = time.perf_counter()
@@ -136,7 +138,7 @@ def p2(args):
     for _ in range(20):jax.block_until_ready(reference(st))
     jax_ms = (time.perf_counter() - begin) / 20 * 1e3
     entry = dict(lanes=total, draws=draws, lanes_differing=bad, equal=all(v == 0 for v in bad.values()),
-        timing=dict(lanes=b, cuda_ms=cuda_ms, jax_ms=jax_ms))
+        compared=list(names) + ['next_keys'], deferred=list(deferred), cuda_parity_claimed=False, timing=dict(lanes=b, cuda_ms=cuda_ms, jax_ms=jax_ms))
     log('P2', **entry)
     return entry
 
