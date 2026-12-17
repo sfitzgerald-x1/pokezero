@@ -769,6 +769,7 @@ def lane_teams(scenario, lane):
 # declarations (_engine_tape_streams), never literals here.
 APPENDED_TAPE_STREAMS = ('random_power', 'residual_ties')
 TAPE_STREAM_MISSING = 'TAPE_STREAM_MISSING'
+TAPE_FORCE_UNCARRIED = 'TAPE_FORCE_UNCARRIED'
 NO_ENGINE_TAPE_STREAMS = ((), ())
 
 
@@ -790,7 +791,8 @@ def _engine_tape_streams(engine):
 def _random_tape(ep, scenario, lane, step, streams=NO_ENGINE_TAPE_STREAMS):
     """(body, aux) for one lane's step. ``streams`` is _engine_tape_streams(engine): its appended streams are drawn after
     entry_ties, and every ChanceInputs field that is a tape body stream (effect_probe.DEFAULT_TAPE) must then be in the
-    body (TAPE_STREAM_MISSING by name). The default draws the historical body only (the initial-coin lookup reads aux)."""
+    body (TAPE_STREAM_MISSING by name). The default draws the historical body only; a lane force on a stream the tape
+    does not carry is refused by name (TAPE_FORCE_UNCARRIED). _run_scenario passes the engine's streams at every call."""
     appended, chance_fields = streams
     r = random.Random(f'{SEED}|{scenario["move"]}|{scenario["name"]}|{lane}|{step}')
     body = dict(draws=[[r.randrange(b) for b in ep.DRAW_BOUNDS] for _ in range(2)],
@@ -814,7 +816,13 @@ def _random_tape(ep, scenario, lane, step, streams=NO_ENGINE_TAPE_STREAMS):
     case = _lane_case(scenario, lane)
     if case:
         for field, value in case['force'].items():
-            ep._set(body if ep._parse_field(field)[0] in body else aux, field, value)
+            name = ep._parse_field(field)[0]
+            if name not in body and name not in aux:
+                # a lane force on a stream this tape does not carry (e.g. an appended stream on a tape built without
+                # the engine's streams): a named refusal, never a KeyError from the aux dict it would fall through to
+                raise ValueError(f'{TAPE_FORCE_UNCARRIED}: lane {lane} forces {field} but the tape carries no {name} '
+                                 '(build it with _engine_tape_streams(engine))')
+            ep._set(body if name in body else aux, field, value)
     return body, aux
 
 
@@ -1374,7 +1382,10 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
             raise ValueError('HAPPINESS_UNSUPPORTED_ENGINE: authored happiness needs an engine whose initial rows carry it')
         engine.explicit_happiness = _stack_rows([h if h is not None else [[DEFAULT_HAPPINESS] * 6] * 2 for h in haps],
                                                 engine.lanes)
-    ties = [_random_tape(ep, scenario, i, 0)[1]['initial_tie'] for i in range(lanes)]
+    # The initial-coin lookup builds the same step-0 tape as the step loop (the engine's streams included): a lane force
+    # on an appended stream (random_power.*, residual_ties.*) must find it in the body here too. initial_tie has its own
+    # generator, so its value is the one the historical body gave.
+    ties = [_random_tape(ep, scenario, i, 0, tape_streams)[1]['initial_tie'] for i in range(lanes)]
     snaps, audits, channels0, bridges = [None] * lanes, [None] * lanes, [None] * lanes, []
     for key, prepared in orders.items():
         members = [l for l in range(lanes) if json.dumps(lane_teams(scenario, l), sort_keys=True) == key]

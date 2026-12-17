@@ -3056,6 +3056,89 @@ class DriverTapeToEngineChanceTests(unittest.TestCase):
                     mp._random_tape(SimpleNamespace(**dict(base, **change)), sc, 0, 0, streams)
 
 
+class _LightEngine(_StandinEngine):
+    """_StandinEngine without JAX: no loaded transition, no Engine.chance; advance records the tapes it is sent."""
+    def __init__(self, lanes, pending=()):
+        self.inner, self.lanes, self.pending = SimpleNamespace(), lanes, set(pending)
+        self.destiny_bond, self.explicit_genders, self.explicit_happiness = None, None, None
+        self.seen = []
+
+    def advance(self, state, actions, tapes, auxes):
+        self.seen.append((copy.deepcopy(tapes), copy.deepcopy(auxes)))
+        return SimpleNamespace(state=self._state(state.clock + 1), invalid_actions=np.zeros(self.lanes, bool))
+
+
+def effect_probe_tape_streams(engine):
+    """A JAX-free stand-in for _engine_tape_streams: the appended streams as effect_probe declares them (the engine's
+    own declarations agree with these; DriverTapeToEngineChanceTests checks that where JAX is present)."""
+    from gpu_engine import effect_probe as ep
+    return ((('random_power', (2,), ep.RANDOM_POWER_BOUND),
+             ('residual_ties', (ep.RESIDUAL_TIES_COLUMNS,), ep.BOUNDS['residual_ties'])),
+            tuple(ep.DEFAULT_TAPE) + tuple(ep.DEFAULT_AUX))
+
+
+class DriverForcedAppendedStreamTests(unittest.TestCase):
+    """Finding A, the path the real-adapter reader controls take (no node, no JAX): a lane case that FORCES an appended
+    stream (random_power.<side>, residual_ties.<column>) through the real _run_scenario. The initial-coin lookup builds a
+    step-0 tape before the step loop; at the reviewed head it built it without the engine's streams, so the force fell
+    through to aux and raised KeyError: 'random_power' / 'residual_ties' (the smoke tests' error). Light: stand-in
+    simulator and engine, effect_probe imported for its pure tape helpers only."""
+
+    @classmethod
+    def setUpClass(cls):
+        from gpu_engine import effect_probe as ep
+        cls.ep = ep
+
+    def forced_scenario(self, field, values, steps=2):
+        sc = standin_scenario(lanes=len(values), steps=steps)
+        base = sc['lane_cases'][0]
+        sc['lane_cases'] = [dict(base, label=f'{field}={v}', force={field: v}) for v in values]
+        return sc
+
+    def run_forced(self, sc, pending=()):
+        engine, world = _LightEngine(len(sc['lane_cases']), pending=pending), _StandinWorld()
+        with mock.patch.object(mp, '_engine_tape_streams', effect_probe_tape_streams):
+            result = run_standin(engine, world, sc)
+        return result, engine, world
+
+    def test_forced_appended_stream_runs_through_run_scenario(self):
+        for field, name, values in (('random_power.0', 'random_power', (0, 100)),
+                                    ('residual_ties.0', 'residual_ties', (0, 1))):
+            with self.subTest(field=field):
+                sc = self.forced_scenario(field, values)
+                result, engine, world = self.run_forced(sc)       # KeyError at the reviewed head (move_proof.py:1377)
+                steps = [c for c in world.commands if c['cmd'] == 'step']
+                self.assertEqual((len(steps), len(engine.seen)), (2, 2))
+                for k, (command, (tapes, auxes)) in enumerate(zip(steps, engine.seen)):
+                    self.assertEqual(command['tapes'], tapes)                      # one tape to both sides
+                    self.assertEqual([t[name][0] for t in tapes], list(values), f'step {k}')
+                    for t in tapes:
+                        self.assertEqual(len(t['random_power']), 2)
+                        self.assertEqual(len(t['residual_ties']), self.ep.RESIDUAL_TIES_COLUMNS)
+                # the initial coins and the entry coins are the historical ones (the force touches neither)
+                start = next(c for c in world.commands if c['cmd'] == 'start')
+                self.assertEqual(start['initial_ties'],
+                                 [historical_tape(self.ep, sc, i, 0)[1]['initial_tie'] for i in range(len(values))])
+                for k, (_, auxes) in enumerate(engine.seen):
+                    self.assertEqual([a['entry_ties'] for a in auxes],
+                                     [historical_tape(self.ep, sc, i, k)[1]['entry_ties'] for i in range(len(values))])
+                self.assertEqual(result['status_counts'], {'EXACT': len(values)})
+
+    def test_forced_appended_stream_survives_resume(self):
+        sc = self.forced_scenario('random_power.1', (7, 30299))
+        _, engine, _ = self.run_forced(sc, pending={(0, 1)})
+        t0, t1 = engine.seen[0][0][0], engine.seen[1][0][0]
+        self.assertIs(t1['resuming'], True)
+        self.assertEqual({k: t1[k] for k in self.ep.DEFAULT_TAPE}, {k: t0[k] for k in self.ep.DEFAULT_TAPE})
+        self.assertEqual(t1['random_power'][1], 7)
+        self.assertEqual(engine.seen[1][0][1]['random_power'][1], 30299)
+
+    def test_force_on_an_uncarried_stream_is_refused_by_name(self):
+        sc = self.forced_scenario('residual_ties.0', (1,))
+        with self.assertRaisesRegex(ValueError, rf'^{mp.TAPE_FORCE_UNCARRIED}: lane 0 forces residual_ties\.0 '):
+            mp._random_tape(self.ep, sc, 0, 0)          # a tape built without the engine's streams
+
+
 @requires_showdown('the move-proof driver smoke needs a built pokemon-showdown checkout')
 @unittest.skipUnless(NODE and HAS_JAX and POOL, 'requires node, JAX and POKEZERO_GPU_TEAM_POOL')
 class DriverRealAdapterSmokeTests(unittest.TestCase):
