@@ -40,8 +40,10 @@ def packet(s):
 
 
 def chance():
-    from gpu_engine.transition import ChanceInputs, EFFECT_BOUNDS
-    return {key:np.zeros((1,2,12)if key=='draws'else(1,)if key=='initial_tie'else(1,2,len(EFFECT_BOUNDS))if key=='effect'else(1,2),np.int32).tolist()
+    from gpu_engine.transition import ChanceInputs, EFFECT_BOUNDS, RESIDUAL_TIES_COLUMNS
+    # Gen 3 batch W13 appended ChanceInputs.residual_ties, [B,RESIDUAL_TIES_COLUMNS] = [1,8], not [1,2].
+    return {key:np.zeros((1,2,12)if key=='draws'else(1,)if key=='initial_tie'else(1,2,len(EFFECT_BOUNDS))if key=='effect'
+            else(1,RESIDUAL_TIES_COLUMNS)if key=='residual_ties'else(1,2),np.int32).tolist()
         for key in ChanceInputs._fields}
 
 
