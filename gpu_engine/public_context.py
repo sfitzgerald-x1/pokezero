@@ -52,6 +52,10 @@ class ContextTables(NamedTuple):
     nonproc: nonproc_api.NonprocTables | None = None
     mudshot: mudshot_api.Tables | None = None
     mudshot_move_id: jax.Array | None = None
+    # [] int32: the frozen vocabulary row of 'type:Ghost' in the live-type namespace (types' categories and forme rows;
+    # public_moves._static_category over the type catalog's vocabulary), set exactly when `types` is. It decides the
+    # actor's public Ghost status at a declaration (declared_user_ghost), the PP ledger's Curse target.
+    ghost_type_category: jax.Array | None = None
 
 
 class ContextState(NamedTuple):
@@ -219,7 +223,58 @@ def compile_context(source, abilities, moves, *, items=None, item_belief_narrowi
         field_catalog.device if field_catalog is not None else None,
         active_catalog.device if active_catalog is not None else None,damage_tables,
         type_catalog.device if type_catalog is not None else None,sleep_tables,toxic_tables,tendency_tables,refresh_tables,lifecycle_tables,clause_tables,switch_tables,nonproc_tables,mudshot_tables,
-        jnp.asarray(mudshot_move_id,jnp.int32) if mudshot_tables is not None else None)
+        jnp.asarray(mudshot_move_id,jnp.int32) if mudshot_tables is not None else None,
+        # Derived from the type catalog's frozen vocabulary, already bound above (types=type_catalog.device.binding).
+        ghost_type_category=jnp.asarray(move._static_category(type_catalog.vocabulary,'type:Ghost'),jnp.int32)
+            if type_catalog is not None else None)
+
+
+def declared_user_ghost(types,type_tables,ghost_category,mons,*,side,slot,encounter):
+    """([B] Ghost, [B] decided): the actor's PUBLIC Ghost status AT ITS DECLARATION, for the PP ledger's Curse target
+    (public_moves.record_move's user_is_ghost; the rule: public_moves.DYNAMIC_TARGET_MOVES' comment).
+
+    `types` is the live-type state BEFORE the move row (a move's own typechange line, Conversion's or Color Change's,
+    follows it), so this is never the final type. The status is the standing public type overlay of the actor's
+    current encounter when one stands (public_types: a resolved typechange or forme), else the public species' own dex
+    typing (TypeTables.forme_categories/forme_resolved over the public species namespace, mons.species). It is decided
+    except where the public record as this consumer holds it does not give the types: an overlay of another encounter,
+    a species whose dex typing is unresolved, or a lexical type event since arrival that left no overlay standing
+    (TypeState.type_changed without overridden: an unresolved typechange, CLEAR_EVENT or the raw history marker, but
+    also a forme back to the species and |-end|typechange, which this state cannot tell apart from them). Transform
+    needs nothing here: a transformed actor never charges the real-set ledger (record_move's reveal = ~transformed).
+    The same information pokezero.belief.PublicBattleBeliefEngine._is_ghost uses."""
+    rows,seat,target,_=mon._address(mons,side,slot)
+    encounter=jnp.broadcast_to(mon._int32(encounter),rows.shape)
+    standing=types.overridden[rows,seat]
+    here=standing&(encounter>0)&(types.encounter[rows,seat]==encounter)
+    overlay=jnp.any(types.categories[rows,seat]==ghost_category,axis=-1)
+    n=type_tables.forme_resolved.shape[0]
+    species=mons.species[rows,seat,target]
+    row=jnp.clip(species,0,n-1)
+    resolved=(species>0)&(species<n)&type_tables.forme_resolved[row]
+    own=resolved&jnp.any(type_tables.forme_categories[row]==ghost_category,axis=-1)
+    plain=~standing&~types.type_changed[rows,seat]
+    return jnp.where(here,overlay,own),here|(plain&resolved)
+
+
+def curse_target_refusal(move_tables,decided,*,move_id,caller,transformed,opposing_pressure):
+    """[B]: the named refusal public_moves.CURSE_TARGET_UNDECIDED for a row whose PP charge may depend on a Ghost status
+    declared_user_ghost does not decide: a Curse into public Pressure, not transformed, used directly or with another
+    [from] tag (record_move charges both), or called by Sleep Talk. The caller refuses the row (record_move admitted
+    False, no write), never charging it by a guess, the static non-Ghost row or the species fallback. A holder without
+    Curse rows (MoveTables.curse None) never refuses.
+
+    A Sleep Talk call is refused at every revision: its caller pays Pressure's extra only under the registry's
+    charged_to_pp_bearing_caller, and this wire fold does not read the registry field (it passes the compiled rules on
+    to record_move; tests/test_gpu_engine_part1_reader_guard.py). Under the other rule such a row is refused although its
+    charge would not have depended on the status."""
+    batch=decided.shape[0]
+    if move_tables.curse is None:return jnp.zeros(batch,bool)
+    mid=jnp.broadcast_to(mon._int32(move_id),(batch,));called_by=jnp.broadcast_to(mon._int32(caller),(batch,))
+    size=move_tables.curse.shape[0]
+    curse=(mid>0)&(mid<size)&move_tables.curse[jnp.clip(mid,0,size-1)]
+    paid=(called_by==move.NONE)|(called_by==move.OTHER_FROM)|(called_by==move.SLEEP_TALK)
+    return ~decided&curse&jnp.broadcast_to(_bool(opposing_pressure),(batch,))&~jnp.broadcast_to(_bool(transformed),(batch,))&paid
 
 
 def initialize(beliefs, tables, *, species_binding=None, toxic_complete_prefix=False, toxic_hp_visibility=(0,0), tendency_complete_prefix=False, source_tables=None, clause_complete_prefix=False):
@@ -607,11 +662,22 @@ def consume(context, base, mons, source_tables, tables, row, valid, *,
     preparing = is_move & (data[:, 2] == move.PREPARATION)
     transformed, pressure, ca = ability.move_context(a, mons, tables.abilities,
         side=actor_side, slot=actor_slot, encounter=data[:, 0], valid=valid & is_move)
+    # Curse's Pressure target: the actor's public Ghost status AT THIS DECLARATION, from the live-type overlay standing
+    # before this row (context.types) or the public species' typing (declared_user_ghost). Without the live-type
+    # consumer the ledger keeps its own species fallback (user_is_ghost None). A charge that depends on a status this
+    # record does not decide refuses the row (curse_target_refusal: public_moves.CURSE_TARGET_UNDECIDED).
+    user_ghost=None;curse_refused=jnp.zeros(batch,bool)
+    if context.types is not None and tables.types is not None and tables.ghost_type_category is not None:
+        user_ghost,ghost_decided=declared_user_ghost(context.types,tables.types,tables.ghost_type_category,mons,
+            side=actor_side,slot=actor_slot,encounter=data[:,0])
+        curse_refused=is_move&curse_target_refusal(tables.moves,ghost_decided,move_id=data[:,1],caller=data[:,2],
+            transformed=transformed,opposing_pressure=pressure)
     if summary is None:
         update = move.record_move(m, base, mons, tables.moves, source_tables,
             side=actor_side, slot=actor_slot, encounter=data[:, 0], move_id=data[:, 1],
             caller=data[:, 2], has_from=data[:, 3] == 1, transformed=transformed,
-            opposing_pressure=pressure, wire_target_side=side, valid=valid & is_move & ca)
+            opposing_pressure=pressure, wire_target_side=side, valid=valid & is_move & ca & ~curse_refused,
+            user_is_ghost=user_ghost)
     else:
         full,bound=rebuild(context._replace(abilities=a),base,source_tables,tables)
         result=refresh_api.record_move(summary.controller,m,base,full,mons,source_tables,tables.moves,tables.refresh,
@@ -619,7 +685,8 @@ def consume(context, base, mons, source_tables, tables, row, valid, *,
             has_from=data[:,3]==1,transformed=transformed,opposing_pressure=pressure,wire_target_side=side,
             item_mutated=context.items.mutated,item_revealed=context.items.revealed>0,sleep_pending=context.sleep.pending,
             item_belief_narrowing=tables.item_narrowing,lifecycle=life,lifecycle_tables=tables.lifecycle,
-            public_sleep=context.sleep,public_abilities=a,valid=valid&is_move&ca&summary_ok)
+            public_sleep=context.sleep,public_abilities=a,valid=valid&is_move&ca&summary_ok&~curse_refused,
+            user_is_ghost=user_ghost)
         summary=summary._replace(controller=result.refresh);update=result.move_update;life=result.lifecycle
         summary_ok &= result.admitted&bound
     m, base = update.state, update.beliefs

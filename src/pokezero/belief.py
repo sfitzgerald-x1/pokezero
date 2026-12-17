@@ -2925,14 +2925,37 @@ def _append_evidence(
 #
 # Ingrain (target "self", data/moves.ts:9641) is outside the gen3 randbats pool but reachable in the
 # engine's worlds since wire batch W13; it was missing, so an Ingrain into Pressure charged 2.
+#
+# Despite its name the set is the FULL Gen 3 rule, not the pool's subset (wave-1 integration): every Gen 3 move
+# (num <= 354, Psycho Boost) whose target resolved through the gen3 mod chain (gen3 -> gen4 -> gen5 -> gen6 -> gen7 ->
+# gen8 -> base) is "self", "allySide", "allyTeam", "adjacentAlly" or "allies", plus Curse's non-Ghost form. That is
+# exactly gpu_engine/pressure.NON_FOE_MOVES plus "curse"; tests/test_gpu_engine_gen3_int_wave1_pressure.py
+# (ReconciliationTests) pins the equality. The engine's worlds reach moves outside the December pool (the moves of any
+# Gen 3 set, and callers: Metronome, Assist, Mirror Move, Nature Power), and a missing self/ally move was charged
+# Pressure's extra PP by every consumer (Reflect, Light Screen, Splash, ...). Mod-chain overrides that decide a side:
+# Mirror Move "self" (data/mods/gen3/moves.ts:445; shared data/moves.ts says "normal"), Nature Power "self"
+# (data/mods/gen5/moves.ts:603), Howl "self" (data/mods/gen7/moves.ts:450; shared "allies"). Spikes is "foeSide" with
+# mustpressure (data/moves.ts:17515, :17534): pressured, so absent. Adding a name here only REMOVES Pressure's extra PP
+# from that move; no name already present changes meaning.
 _NEVER_PRESSURED_POOL_MOVES = frozenset({
-    # target: "self"
-    "agility", "batonpass", "bellydrum", "bulkup", "calmmind", "destinybond", "dragondance",
-    "endure", "ingrain", "milkdrink", "moonlight", "morningsun", "protect", "recover", "refresh",
-    "rest", "slackoff", "sleeptalk", "softboiled", "substitute", "swordsdance", "synthesis",
-    "tailglow", "wish",
+    # target: "self" by a gen3-chain mod (the shared data/moves.ts says otherwise)
+    "howl",  # data/mods/gen7/moves.ts:450 (shared: "allies")
+    "mirrormove",  # data/mods/gen3/moves.ts:445 (shared: "normal")
+    "naturepower",  # data/mods/gen5/moves.ts:603 (shared: "normal")
+    # target: "self" (data/moves.ts)
+    "acidarmor", "agility", "amnesia", "assist", "barrier", "batonpass", "bellydrum", "bide", "bulkup",
+    "calmmind", "camouflage", "charge", "conversion", "cosmicpower", "defensecurl", "destinybond", "detect",
+    "doubleteam", "dragondance", "endure", "focusenergy", "followme", "growth", "grudge", "harden",
+    "imprison", "ingrain", "irondefense", "magiccoat", "meditate", "metronome", "milkdrink", "minimize",
+    "moonlight", "morningsun", "protect", "recover", "recycle", "refresh", "rest", "sharpen", "slackoff",
+    "sleeptalk", "snatch", "softboiled", "splash", "stockpile", "substitute", "swallow", "swordsdance",
+    "synthesis", "tailglow", "teleport", "wish", "withdraw",
+    # target: "allySide"
+    "lightscreen", "mist", "reflect", "safeguard",
     # target: "allyTeam"
     "aromatherapy", "healbell",
+    # target: "adjacentAlly"
+    "helpinghand",
     # Curse's non-Ghost form (see above; the Ghost form is resolved by _pressure_targets_foe)
     "curse",
 })

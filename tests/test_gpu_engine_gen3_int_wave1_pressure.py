@@ -514,10 +514,9 @@ class ReconciliationTests(unittest.TestCase):
         # Today exactly these 39 are missing from the consumer set; after belief.py is reconciled, none.
         self.assertLessEqual(non_foe - never, self.MISSING_FROM_THE_CONSUMER_SET)
 
-    @unittest.expectedFailure
     def test_the_consumer_set_is_the_full_gen3_rule(self):
-        """EXPECTED FAILURE until src/pokezero/belief.py's _NEVER_PRESSURED_POOL_MOVES gains the 39 moves (outside this
-        batch's writable files). Then this reports an unexpected success: remove the marker."""
+        """Since wave-1 integration part C, src/pokezero/belief.py's _NEVER_PRESSURED_POOL_MOVES holds the 39 (the full
+        Gen 3 self/ally rule plus Curse's non-Ghost form); this was an expected failure until then."""
         never, non_foe = self._sets()
         self.assertEqual(never - {'curse'}, non_foe)
 

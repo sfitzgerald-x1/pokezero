@@ -125,16 +125,14 @@ class PressureCalledMoveHookTests(unittest.TestCase):
         self.assertEqual(used[:, 0].tolist(), [1] * 5)
         self.assertEqual(used[:, 1].tolist(), [0] * 5)
 
-    @unittest.expectedFailure
     def test_a_called_splash_into_pressure_charges_one(self):
-        """Simulator-correct value: Splash is target self (data/moves.ts Splash), so a called Splash into Pressure
+        """Simulator-correct value: Splash is target self (data/moves.ts:17711), so a called Splash into Pressure
         costs Sleep Talk 1, as the engine's own gpu_engine/pressure.NON_FOE_MOVES charges it.
 
-        EXPECTED FAILURE, open reviewer question: splash is not in pokezero.belief._NEVER_PRESSURED_POOL_MOVES, so the
-        public catalog's foe_targeted marks it foe-targeted and both public readers (this device hook and the host
-        belief reader) charge 2. Adding it changes the move-catalog contract digest (public_moves.compile_moves puts
-        never_pressured in the contract); whether to do so is the reviewer's call. When production adds it, this test
-        reports an unexpected success: remove the marker then."""
+        This was an expected failure until wave-1 integration part C added splash (with the rest of the Gen 3
+        self/ally moves) to pokezero.belief._NEVER_PRESSURED_POOL_MOVES; the public catalog's foe_targeted, and so
+        public_foe_targeted here, now marks it not foe-targeted. The move-catalog contract digest changed with it
+        (public_moves.compile_moves puts never_pressured in the contract)."""
         used = self.charges(self.belief, ['splash', 'splash'], [True, False])
         self.assertEqual(used[:, 0].tolist(), [1, 1])
         self.assertEqual(used[:, 1].tolist(), [0, 0])

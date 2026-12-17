@@ -119,7 +119,8 @@ def reset_stay(state,mons,tables,*,side,slot,encounter,valid=True):
 def record_move(state,move_state,basis,full_beliefs,mons,source_tables,move_tables,tables,*,
         side,slot,encounter,move_id,caller=moves.NONE,has_from=False,transformed=False,
         opposing_pressure=False,wire_target_side=-1,item_mutated,item_revealed,sleep_pending,
-        item_belief_narrowing=False,lifecycle=None,lifecycle_tables=None,public_sleep=None,public_abilities=None,valid=True):
+        item_belief_narrowing=False,lifecycle=None,lifecycle_tables=None,public_sleep=None,public_abilities=None,valid=True,
+        user_is_ghost=None):
     """Source upsert -> sleep skip -> Choice Band -> PP -> move reveal.
 
     ``basis`` retains nonreplaceable evidence; ``full_beliefs`` also includes
@@ -127,6 +128,10 @@ def record_move(state,move_state,basis,full_beliefs,mons,source_tables,move_tabl
     to both. The owning raw consumers supply their *pre-move* public item and
     sleep ledgers, never a precomputed callback count or a Python summary.
     The caller commits these results with its other raw consumers atomically.
+    ``user_is_ghost`` ([B] bool or None) is the actor's public Ghost status AT
+    THIS DECLARATION (public_context.declared_user_ghost); both ledger calls
+    (the probe and the committed update) receive it, so they decide Curse's
+    Pressure target identically (public_moves.record_move).
     """
     batch=mons.species.shape[0]
     if (lifecycle is None)!=(lifecycle_tables is None):
@@ -153,7 +158,8 @@ def record_move(state,move_state,basis,full_beliefs,mons,source_tables,move_tabl
     # Validate the actual PP/reveal transaction first, without committing it.
     probe=moves.record_move(move_state,basis,mons,move_tables,source_tables,
         side=side,slot=slot,encounter=encounter,move_id=mid,caller=caller,has_from=has_from,
-        transformed=transformed,opposing_pressure=opposing_pressure,wire_target_side=wire_target_side,valid=valid)
+        transformed=transformed,opposing_pressure=opposing_pressure,wire_target_side=wire_target_side,valid=valid,
+        user_is_ghost=user_is_ghost)
     ok=probe.admitted&address_ok
     ok &= jnp.all(state.binding==tables.binding,axis=-1)
     ok &= jnp.all(tables.source_binding==source_tables.binding)&jnp.all(tables.move_binding==move_tables.binding)
@@ -202,7 +208,8 @@ def record_move(state,move_state,basis,full_beliefs,mons,source_tables,move_tabl
     current,base,visible,ok=callback(current,base,visible,probe.charge>0,ok)
     update=moves.record_move(move_state,base,mons,move_tables,source_tables,
         side=side,slot=slot,encounter=encounter,move_id=mid,caller=caller,has_from=has_from,
-        transformed=transformed,opposing_pressure=opposing_pressure,wire_target_side=wire_target_side,valid=valid&ok)
+        transformed=transformed,opposing_pressure=opposing_pressure,wire_target_side=wire_target_side,valid=valid&ok,
+        user_is_ghost=user_is_ghost)
     base=update.beliefs
     current,_=belief.add_evidence(current,source_tables,move_tables.predicate[safe][:,None,None],
         valid=mask&(update.revealed&ok)[:,None,None])
