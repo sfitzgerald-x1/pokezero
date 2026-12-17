@@ -12,9 +12,17 @@ Kinds of check:
 - behaviour: the item factor chains (items.attack_modifier into combat.attack_modifier) against Showdown's chainModify
   transcription, the species gate, consume_pinch, and whole steps (transition.step);
 - the pinch callback's compile_data accepts the five-berry table (needs node and the built December Showdown).
+
+R4 amend:
+- Pursuit's switch-out intercept applies the CURRENT holder's Black Glasses, including one received by Trick
+  (PursuitTransferTests); r4.json no longer carries the Black Glasses/Pursuit conditional (FragmentTests);
+- Apicot and Ganlon produce exact FULL events with owning receipts; at the +6 cap the berry is eaten numerically and the
+  callback refuses the row (PinchFullOwningTests, SourceTextTests.test_pinch_berry_at_the_cap).
 """
 from copy import deepcopy
 import importlib.util
+import json
+from pathlib import Path
 import re
 import unittest
 
@@ -170,6 +178,8 @@ class SourceTextTests(unittest.TestCase):
         cls.gen3 = (root / 'data/mods/gen3/items.ts').read_text()
         cls.gen4 = (root / 'data/mods/gen4/items.ts').read_text()
         cls.base = (root / 'data/items.ts').read_text()
+        cls.battle = (root / 'sim/battle.ts').read_text()
+        cls.pokemon = (root / 'sim/pokemon.ts').read_text()
 
     @staticmethod
     def block(text, ident):
@@ -202,6 +212,32 @@ class SourceTextTests(unittest.TestCase):
                 self.assertEqual(lines[eat_line - 1].strip(), 'onEat(pokemon) {')
                 self.assertEqual(lines[eat_line].strip(), f'this.boost({{ {stat}: 1 }});')
                 self.assertIn(f'this.boost({{ {stat}: 1 }});', base)
+                # No eat precondition besides the residual HP test: no TryEatItem/onTryEatItem on either entry.
+                self.assertNotIn('TryEatItem', body)
+                self.assertNotIn('TryEatItem', base)
+
+    def test_pinch_berry_at_the_cap(self):
+        """R4 amend: at +6 the simulator still eats the berry and prints a zero boost (no [from]).
+
+        eatItem (sim/pokemon.ts:1791-1832) prints -enditem and runs onEat with no boost precondition; boost()
+        caps the request (sim/battle.ts:2067, getCappedBoost sim/pokemon.ts:1231-1240 clamps to 0 at +6), so boostBy is 0
+        and the non-secondary, non-self branch adds '-boost|<mon>|<stat>|0' (sim/battle.ts:2113-2114). The engine's
+        numerical path matches (items.consume_pinch eats at the cap and leaves the stage at 6, ModifierTests.
+        test_consume_pinch); the FULL writer has no cap schema and the pinch callback refuses that row
+        (PinchFullOwningTests)."""
+        start = self.pokemon.index('\teatItem(force?: boolean')
+        end = self.pokemon.index('\n\t}\n', start)
+        eat = self.pokemon[start:end]
+        self.assertLess(eat.index("this.battle.add('-enditem', this, item, '[eat]');"),
+                        eat.index("this.battle.singleEvent('Eat', item, this.itemState, this, source, sourceEffect);"))
+        self.assertNotIn('boost', eat)
+        self.assertIn('cappedBoost[boostName] = this.battle.clampIntRange(this.boosts[boostName] + boost, -6, 6) - '
+                      'this.boosts[boostName];', self.pokemon)
+        start = self.battle.index('\tboost(\n')
+        body = self.battle[start:self.battle.index('\n\t}\n', start)]
+        self.assertIn('boost = target.getCappedBoost(boost);', body)
+        self.assertRegex(body, r"\} else if \(!isSecondary && !isSelf\) \{\s*this\.add\(msg, target, boostName, boostBy\);")
+        self.assertIn("this.add(msg, target, boostName, boostBy, '[from] item: ' + effect.name);", body)
 
     def test_species_items(self):
         for name, (hook, factor, line) in SIM_SPECIES_ITEMS.items():
@@ -397,6 +433,82 @@ class StepTests(unittest.TestCase):
                     self.assertEqual(np.asarray(result.boosts[0, seat, 0]).tolist(), [0] * 7)
 
 
+class FragmentTests(unittest.TestCase):
+    """R4 amend: the Black Glasses/Pursuit holder refusal is retired (pursuit.intercept passes move_type)."""
+
+    def test_no_conditional_and_black_glasses_still_listed(self):
+        doc = json.loads((Path(__file__).resolve().parents[1] / 'gpu_engine/ported/r4.json').read_text(encoding='utf-8'))
+        self.assertEqual(doc['conditional'], [])
+        self.assertEqual(doc['retires'], [])
+        self.assertIn('blackglasses', [row['id'] for row in doc['items']])
+        self.assertEqual(sorted(row['id'] for row in doc['items']), sorted(BATCH))
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class PursuitTransferTests(unittest.TestCase):
+    """R4 amend: Pursuit's switch-out intercept runs useMove (data/mods/gen3/moves.ts:513-516), so getDamage's ModifySpA
+    sees Pursuit and the holder's CURRENT item: Black Glasses (data/mods/gen3/items.ts:48-57, move?.type === 'Dark')
+    boosts it by chainModify(1.1) wherever the item came from. Turn 1 is a whole step in which side 1 uses Trick
+    (transition.step's Trick swap); turn 2 is the intercept (pursuit.intercept) with explicit rolls."""
+    NAMES = ['_none', 'pursuit', 'splash', 'trick', 'struggle']
+    HELD = ['_none', 'blackglasses', 'charcoal']
+    NONE_ITEM, GLASSES, CHARCOAL = 0, 1, 2
+
+    def setUp(self):
+        import jax.numpy as j
+        from gpu_engine import effects, items, mechanics, pursuit, transition
+        from gpu_engine.state import empty_state
+        self.j, self.m, self.p, self.t, self.empty = j, mechanics, pursuit, transition, empty_state
+        meta = {'vocabulary': dict(moves=self.NAMES, items=self.HELD, species=['_none', 'mew'], types=TYPES,
+                                   abilities=['_none'])}
+        dark, psychic = TYPES.index('dark'), TYPES.index('psychic')
+        self.table = transition.MoveTable(j.array([0, 40, 0, 0, 50]), j.array([0, dark, 1, psychic, 0]),
+            j.array([False, False, False, False, True]), j.full((5,), 100), j.ones((5,), bool), j.zeros((5,), j.int32),
+            j.ones((18, 18), j.int32), j.ones((18, 18), j.int32), j.array(4), effects.from_metadata(meta),
+            items.from_metadata(meta), pursuit=pursuit.from_metadata(meta))
+
+    def live(self, own_items, foe_items):
+        j = self.j
+        b = len(own_items)
+        s = self.empty(b, seed=71)
+        stats = j.full_like(s.stats, 200).at[..., 0].set(1000).at[..., 3].set(333)
+        moves = j.full_like(s.moves, self.NAMES.index('splash'))
+        moves = moves.at[:, 0, 0, 0].set(self.NAMES.index('pursuit')).at[:, 1, 0, 0].set(self.NAMES.index('trick'))
+        item = s.item.at[:, 0, 0].set(j.asarray(own_items)).at[:, 1, 0].set(j.asarray(foe_items))
+        # Normal attacker (no Dark STAB), Normal target.
+        return s._replace(stats=stats, level=j.full_like(s.level, 73), hp=j.full_like(s.hp, 1000),
+            max_hp=j.full_like(s.hp, 1000), pp=j.full_like(s.pp, 10), moves=moves, item=item,
+            species=j.full_like(s.species, 1), types=s.types.at[..., 0].set(1), done=j.zeros_like(s.done))
+
+    def expected(self, num, den):
+        return int(self.m.gen3_damage(level=73, power=80, attack=333, defense=200, physical=False, critical=False,
+            attack_num=num, attack_den=den, stab=False, effectiveness_num=1, effectiveness_den=1, immune=False, roll=100))
+
+    def test_black_glasses_received_by_trick_boosts_the_intercept(self):
+        j = self.j
+        G, C, N = self.GLASSES, self.CHARCOAL, self.NONE_ITEM
+        # Lanes: (Pursuit user's item, Trick user's item) before turn 1.
+        own, foe = [N, G, N, N, G], [G, N, C, N, G]
+        s = self.live(own, foe)
+        b = len(own)
+        # Turn 1: side 0 uses Splash (slot 1), side 1 uses Trick (slot 0).
+        s = self.t.step(s, j.tile(j.array([[1, 0]]), (b, 1)), self.table).state
+        # Trick fails only when neither holds an item (lane 3); an identical pair swaps unchanged (lane 4).
+        self.assertEqual(np.asarray(s.item[:, 0, 0]).tolist(), [G, N, C, N, G])
+        self.assertEqual(np.asarray(s.item[:, 1, 0]).tolist(), [N, G, N, N, G])
+        self.assertEqual(np.asarray(s.hp[:, 1, 0]).tolist(), [1000] * b)
+        # Turn 2: side 0's Pursuit intercepts side 1's switch; no crit (chance[:, 4] != 0), top roll.
+        chance = j.zeros((b, 12), j.int32).at[:, 4].set(1).at[:, 5].set(15)
+        r, used, _ = self.p.intercept(s, 0, j.zeros(b, j.int32), j.full(b, self.NAMES.index('pursuit')), chance,
+                                      self.table, eligible=True, contact_roll=j.zeros(b, j.int32))
+        self.assertTrue(bool(j.all(used)))
+        boosted, plain = self.expected(4505, 4096), self.expected(1, 1)
+        self.assertNotEqual(boosted, plain)
+        # Lane 0: received Black Glasses by Trick (the transferred-item case); lane 4: still holds it. Negatives: lane 1
+        # gave its Black Glasses away, lane 2 received Charcoal (Fire), lane 3 holds nothing.
+        self.assertEqual((1000 - np.asarray(r.hp[:, 1, 0])).tolist(), [boosted, plain, plain, plain, boosted])
+
+
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
 class PinchCompileTests(unittest.TestCase):
     """engine_pinch_item_callbacks.compile_data accepts the five-berry table (fixture as in
@@ -455,6 +567,153 @@ class PinchCompileTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unsupported installed pinch item'):
             cb.compile_data(replace(self.producer, engine_table=self.table._replace(items=unknown)), self.metadata,
                             self.rules)
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class PinchFullOwningTests(unittest.TestCase):
+    """R4 amend: Apicot and Ganlon through the original residual setter and both FULL writer components, as
+    tests/test_gpu_engine_pinch_item_owning.py does for Liechi/Petaya/Salac (same fixture, five berries).
+
+    A successful +1 emits the simulator's pair '-enditem|<mon>|<Berry>|[eat]' (sim/pokemon.ts:1806) and
+    '-boost|<mon>|<stat>|1|[from] item: <Berry>' (sim/battle.ts:2099-2100) with an owning receipt. At the +6 cap the
+    simulator still eats the berry and prints '-boost|<mon>|<stat>|0' (sim/battle.ts:2067,2113-2114): the numerical path
+    eats it (stage stays 6) and the callback refuses the row (refusal bit 256, no event), as for the three older berries."""
+    BERRIES = PinchCompileTests.BERRIES
+
+    @classmethod
+    def setUpClass(cls):
+        import jax
+        import jax.numpy as j
+        from pokezero.category_vocab import CategoryVocabulary
+        from pokezero.randbat import (Gen3RandbatSource, Gen3RandbatSpeciesUniverse, Gen3RandbatVariant,
+                                      RandbatSourceMetadata)
+        from gpu_engine import engine_direct_hit_controls as direct, engine_full_v4_event_device as full
+        from gpu_engine import engine_leftovers_callbacks as leftovers, engine_own_facts as own
+        from gpu_engine import engine_public_events as public, engine_request_source as request
+        from gpu_engine import engine_retained_encoder_driver as driver, public_belief, transition as tr, v4_encoder as v4
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from _showdown_root import engine_showdown_root
+        import test_gpu_engine_protect_owning as fixtures
+        fixtures.ProtectOwningTests.setUpClass();f=fixtures.ProtectOwningTests
+        cls.metadata = deepcopy(f.metadata)
+        for n in cls.BERRIES:
+            if n not in cls.metadata['vocabulary']['items']:cls.metadata['vocabulary']['items'].append(n)
+        shown = ('Leftovers',) + tuple(name for name, _ in cls.BERRIES.values())
+        variants = {n: Gen3RandbatSpeciesUniverse(n, 80, tuple(Gen3RandbatVariant('pinch-'+n+'-'+item, 'authored', n,
+                    'authored', 80, f.names, 'Pressure', item) for item in shown))
+                    for n in cls.metadata['vocabulary']['species'][1:]}
+        source = Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle', 3, None, None, None, 'literal-pinch-source'),
+                                   variants)
+        labels = set(f.catalog.vocabulary.tokens) | {'belief:possible_item:'+n for n in cls.BERRIES}
+        cls.catalog = v4.compile_encoder(public_belief.compile_source(source), f.dex, CategoryVocabulary(tuple(sorted(labels))),
+                                         checkpoint_sha256='a'*64, feature_masks=f.catalog.masks.__dict__,
+                                         simulator_revision=ENGINE_MECHANICS_REVISION)
+        cls.table = tr.tables_from_metadata(cls.metadata)
+        cls.producer = public.compile_catalog(cls.metadata, cls.table, public_moves=cls.catalog.moves, dex=f.dex,
+                                              exposure=public.HealthExposure(public.SHOWDOWN, 'gen3randombattle', True, False))
+        cls.rules = request.load_source_rules(engine_showdown_root(), cls.metadata)
+        cls.req = request.compile_request_source(cls.metadata, vocabulary=cls.catalog.vocabulary, dex=f.dex,
+                                                 checkpoint_sha256='a'*64, rules=cls.rules, lifecycle_catalog=cls.producer)
+        cls.helper = direct.compile_direct_hit_controls(engine_catalog=cls.producer, metadata=cls.metadata,
+                                                        source_rules=cls.rules)
+        cls.prepared = driver.prepare(cls.req, own.compile_own_facts(cls.req, cls.catalog), public_mode='retained-full',
+            account_source_sites=True, track_kernel_risks=True, frame_input_mode='source-witness',
+            leftovers_compiled=leftovers.compile_leftovers(cls.metadata, engine_catalog=cls.producer),
+            leftovers_mode='retained', direct_hit_compiled=cls.helper, direct_hit_mode='kernel-event',
+            fake_forward=lambda _: driver.FakeScores(j.zeros(9), j.array(0, j.int32)))
+        cls.runtime = driver._checked(cls.prepared)
+        cls.kw = dict(catalog=cls.producer, expected_binding=cls.producer.binding,
+                      expected_engine_binding=np.asarray(cls.producer.engine_binding, np.uint32))
+        cls.fold = staticmethod(jax.jit(lambda s, fr, p: full.project_and_fold(s, fr, cls.runtime['public'].device, p,
+                                                                              cls.catalog)))
+
+    def component(self):
+        import jax
+        import jax.numpy as j
+        from gpu_engine import engine_execution_completeness as ex, engine_kernel_frame_risk as risk
+        from gpu_engine import engine_full_v4_event_device as full, engine_lifecycle_callbacks as life
+        from gpu_engine import engine_pinch_item_callbacks as cb, items, v4_encoder as v4
+        from test_gpu_engine_gameplay_stream_comparison import state as literal_state
+        b = 8;rows = j.arange(b);zero = j.zeros(b, j.int32);yes = j.ones(b, bool);actor = rows % 2
+        s = literal_state()
+        s = jax.tree.map(lambda v: j.broadcast_to(v, (b,)+v.shape[1:]) if hasattr(v, 'shape') and v.ndim and v.shape[0] == 1
+                         else v, s)
+        active = j.stack((zero+3, zero+4), axis=1)
+        s = s._replace(active=active, species=j.broadcast_to(j.array([1, 2])[None, :, None], (b, 2, 6)),
+                       ability=j.zeros_like(s.ability), base_ability=j.zeros_like(s.base_ability), gender=j.ones_like(s.gender))
+        cursor = life.register(rows+53101, **self.kw);initial = life._tape(cursor, self.producer, 64)
+        for side in (0, 1):
+            initial = life._reveal(initial, s, zero+side, zero-1, active[:, side], eligible=yes, replacement=~yes,
+                                   baton=~yes, initial=True)
+        initial = initial._replace(cursor=initial.cursor._replace(initialized=yes));initial = life._turn(initial, yes)
+        frame = life.LifecycleResult(s, initial.cursor, initial, life.snapshot(cursor), life.snapshot(initial.cursor), ~yes,
+                                     zero)
+        consumers = []
+        for owner in (0, 1):
+            stream = full.register(cursor.stream_id, zero+owner, compiled=self.runtime['public'])
+            pub = v4.initialize(self.catalog, stream_ids=cursor.stream_id, owner_sides=zero+owner)
+            r = self.fold(stream, frame, pub);self.assertEqual(r.projection.error.tolist(), [0]*b)
+            consumers.append((r.projection.state, r.public))
+        tape = life._tape(initial.cursor, self.producer, 64);account = self.runtime['execution_compiled']
+        r = self.runtime['kernel_risk_compiled']
+        tape = ex.begin_on_tape(tape, ex.initialize(cursor.stream_id, compiled=account), account.device, active=yes)
+        carry = risk.begin_frame_device(risk.initialize_device(tape.stream_id, r.device), tape, r.device, active=yes)
+        tape = tape._replace(execution=tape.execution._replace(risks=risk.Context(carry, r.device)),
+                             refusal=j.array([1]*7+[257], j.int32))
+        names = self.metadata['vocabulary']['items']
+        # Rows: Apicot (side 0) and Ganlon (side 1) uncapped; the same two at +6 (SpD for Apicot, Def for Ganlon);
+        # Apicot above the threshold (26/100), fainted, ineligible; Ganlon on an already-refused row.
+        item = j.array([names.index(n) for n in ('apicotberry', 'ganlonberry', 'apicotberry', 'ganlonberry', 'apicotberry',
+                                                 'apicotberry', 'apicotberry', 'ganlonberry')], j.int32)
+        hp = j.array([25, 25, 25, 25, 26, 0, 25, 25], j.int32);maximum = zero+100
+        old = j.zeros((b, 7), j.int32).at[2, 3].set(6).at[3, 1].set(6);eligible = yes.at[6].set(False)
+        tape, p = cb.begin(tape, s, actor, item, old, hp, maximum, self.table.items, self.runtime['direct_hit_context'],
+                           eligible=eligible)
+        after_item, after_boosts = jax.jit(lambda a, z, h: items.consume_pinch(self.table.items, a, z, h, maximum,
+                                                                               eligible=eligible))(item, old, hp)
+        tape = cb.finish(tape, p, after_item, after_boosts)
+        return s, initial.cursor, consumers, tape, after_item, after_boosts
+
+    def test_compiled_keys(self):
+        keys = np.asarray(self.runtime['public'].device.pinch_items)
+        names = self.metadata['vocabulary']['items']
+        for n in self.BERRIES:
+            self.assertGreater(int(keys[names.index(n)]), 0, n)
+        self.assertEqual(int(keys[0]), 0)
+
+    def test_apicot_ganlon_owning_and_exact_full_words(self):
+        import jax.numpy as j
+        from gpu_engine import engine_lifecycle_callbacks as life, engine_pinch_item_callbacks as cb, public_wire
+        from gpu_engine import v4_encoder as v4
+        s, cursor, consumers, tape, new, boosts = self.component()
+        names = self.metadata['vocabulary']['items']
+        apicot = names.index('apicotberry')
+        self.assertEqual(cb.owned(tape, 0).tolist(), [True, True, False, False, False, False, False, True])
+        self.assertEqual(tape.count.tolist(), [1, 1, 0, 0, 0, 0, 0, 1])
+        self.assertEqual(np.asarray(new).tolist(), [0, 0, 0, 0, apicot, apicot, apicot, 0])
+        self.assertEqual((int(boosts[0, 3]), int(boosts[1, 1]), int(boosts[7, 1])), (1, 1, 1))
+        # +6: eaten, the stage stays at the cap (the simulator's eatItem + capped boost); the callback refuses the row.
+        self.assertEqual((int(boosts[2, 3]), int(boosts[3, 1])), (6, 6))
+        self.assertNotEqual(int(tape.refusal[2]) & 256, 0)
+        self.assertNotEqual(int(tape.refusal[3]) & 256, 0)
+        self.assertEqual(int(tape.refusal[7]), 257)
+        clean = tape._replace(count=j.where(j.arange(8) < 2, tape.count, 0))
+        frame = life.LifecycleResult(s, clean.cursor, clean, life.snapshot(cursor), life.snapshot(clean.cursor),
+                                     j.zeros(8, bool), j.zeros(8, j.int32))
+        for owner, (stream, pub) in enumerate(consumers):
+            r = self.fold(stream, frame, pub)
+            self.assertEqual(r.projection.error[:2].tolist(), [0, 0], owner)
+            for row in range(2):
+                ids = {side: f'p{side+1}a: '+self.catalog.species.names[side+1] for side in (0, 1)}
+                wire, _ = public_wire.project_lines(public_wire.WireState(),
+                    [f'|switch|{ids[side]}|{self.catalog.species.names[side+1]}, L80, M|100/100' for side in (0, 1)]
+                    + ['|turn|1'], **v4.wire_kwargs(self.catalog))
+                name = ('Apicot Berry', 'Ganlon Berry')[row];stat = ('spd', 'def')[row];who = row % 2
+                _, packets = public_wire.project_lines(wire, [f'|-enditem|{ids[who]}|{name}|[eat]',
+                    f'|-boost|{ids[who]}|{stat}|1|[from] item: {name}'], **v4.wire_kwargs(self.catalog))
+                want = np.asarray([e.words() for p in packets for e in p.events], np.int32)
+                actual = np.asarray(r.projection.frames.words[:, row])[np.asarray(r.projection.frames.valid[:, row])]
+                np.testing.assert_array_equal(actual, want)
 
 
 if __name__ == '__main__':

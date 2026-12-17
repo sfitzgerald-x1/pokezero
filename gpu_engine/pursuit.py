@@ -68,8 +68,11 @@ def intercept(state, side, slot, move, chance, table, *, eligible, contact_roll,
     den = table.type_den[typ,target_types[:,0]]*table.type_den[typ,target_types[:,1]]
     attack_num,attack_den = (1,1)
     if table.items is not None:
+        # Gen 3 batch R4 amend: useMove's getDamage runs ModifySpA with Pursuit as the move, so the CURRENT holder's type
+        # item applies (Black Glasses, data/mods/gen3/items.ts:48-57, move?.type === 'Dark'; the intercept is useMove,
+        # data/mods/gen3/moves.ts:513-516). Only a Dark type item matches typ; every other item's fraction is unchanged.
         attack_num,attack_den = held.attack_modifier(table.items,get(state.item,side,own),
-            get(state.species,side,own),False)
+            get(state.species,side,own),False,move_type=typ)
     defense_num,defense_den = (1,1)
     if table.items is not None:
         defense_num,defense_den = held.defense_modifier(table.items,get(state.item,foe,target),

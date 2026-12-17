@@ -26,10 +26,6 @@
     {"id": "deepseascale", "family": "species-stat", "source": "data/mods/gen4/items.ts:102", "test": "tests/test_gpu_engine_gen3_r4.py"}
   ],
   "noop": {"moves": [], "abilities": [], "items": []},
-  "conditional": [
-    {"id": "blackglasses", "kind": "item",
-     "invalid_if_holder": [{"moves_any": ["pursuit"]}],
-     "reason": "Pursuit's switch-out intercept (gpu_engine/pursuit.py intercept) calls items.attack_modifier without a move type, so it applies no type item; the simulator's onModifySpA (data/mods/gen3/items.ts:48-57) boosts the Dark intercept by 1.1. Retire when the intercept passes move_type."}
-  ],
+  "conditional": [],
   "retires": []
 }

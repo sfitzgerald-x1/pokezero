@@ -193,7 +193,8 @@ class ChainTests(unittest.TestCase):
             num, den = self.engine(items_t, combat_t, ability, item, MEW, move_type, physical, status, foe_ability, 100)
             self.assertEqual((int(num), int(den)), (q, 4096), (ABILITIES[ability], ITEMS[item], move_type))
         self.assertEqual(int(1.1 * 4096), 4505)
-        # The item alone keeps its fraction; None (the self-hit, Pursuit) is no type item.
+        # The item alone keeps its fraction; None (the confusion self-hit) is no type item. Pursuit's intercept passes its
+        # Dark type since the R4 amend (tests/test_gpu_engine_gen3_r4.py PursuitTransferTests).
         self.assertEqual([int(x) for x in items.attack_modifier(items_t, j.asarray(SILKSCARF), j.asarray(MEW), True,
                                                                 move_type=j.asarray(NORMAL))], [4505, 4096])
         self.assertEqual([int(x) for x in items.attack_modifier(items_t, j.asarray(SILKSCARF), j.asarray(MEW), True)],

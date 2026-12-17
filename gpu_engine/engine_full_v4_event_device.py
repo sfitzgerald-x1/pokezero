@@ -377,10 +377,16 @@ def compile_adapter(metadata, projector, *, catalog, direct_hit_compiled=None):
         f'|[from] Recoil|[of] {ident[1]}',inputs.Kind.CONDITION) for token in tokens],np.int32)
     if int(lower.device.recoil_move)>0 and not np.all(recoil_damage):raise ValueError('FULL writer lacks exact Gen3 Recoil/of schemas')
     pinch_items=np.zeros(len(metadata["vocabulary"]["items"]),np.int32)
+    # Gen 3 batch R4 amend: Apicot (data/items.ts:276-278 boost spd 1) and Ganlon (data/items.ts:2412-2414 boost def 1)
+    # take the same successful +1 pair as Liechi/Petaya/Salac (eatItem's -enditem, sim/pokemon.ts:1806, then the Item
+    # boost line, sim/battle.ts:2099-2100). At the +6 cap the simulator still eats the berry and prints
+    # -boost|<mon>|<stat>|0 without [from] (sim/battle.ts:2067,2113-2114); the pinch callback refuses that row
+    # (engine_pinch_item_callbacks.begin), so no cap schema is compiled here.
     for i,item in enumerate(metadata["vocabulary"]["items"]):
-        if item in {"liechiberry":"atk","petayaberry":"spa","salacberry":"spe"}:
-            stat={"liechiberry":"atk","petayaberry":"spa","salacberry":"spe"}[item]
-            name={"liechiberry":"Liechi Berry","petayaberry":"Petaya Berry","salacberry":"Salac Berry"}[item]
+        if item in {"liechiberry":"atk","petayaberry":"spa","salacberry":"spe","apicotberry":"spd","ganlonberry":"def"}:
+            stat={"liechiberry":"atk","petayaberry":"spa","salacberry":"spe","apicotberry":"spd","ganlonberry":"def"}[item]
+            name={"liechiberry":"Liechi Berry","petayaberry":"Petaya Berry","salacberry":"Salac Berry",
+                "apicotberry":"Apicot Berry","ganlonberry":"Ganlon Berry"}[item]
             pinch_items[i]=add((f"|-enditem|{ident[0]}|{name}|[eat]",f"|-boost|{ident[0]}|{stat}|1|[from] item: {name}"),inputs.Kind.BOOST)
     rough_skin_damage=np.zeros(7,np.int32)
     if 'roughskin' in metadata['vocabulary']['abilities']:
