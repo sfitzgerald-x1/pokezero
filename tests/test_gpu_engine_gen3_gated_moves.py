@@ -255,6 +255,25 @@ class BehaviourTests(unittest.TestCase):
         got = np.asarray(gm.fake_out_fails(self.t, self.mv('fakeout', 'fakeout', 'fakeout'), count))
         self.assertEqual(got.tolist(), [True, False, True])
 
+    def test_intercepted_pursuit_does_not_count_so_fake_out_then_works(self):
+        """Gen 3 switch-time Pursuit is NOT a runMove: the gen3 condition's onFoeBeforeSwitchOut cancels the user's
+        queued move (data/mods/gen3/moves.ts:494, sim/battle-queue.ts:345-353) and runs Pursuit through useMove
+        (data/mods/gen3/moves.ts:513-519), so runMove's increment (sim/battle-actions.ts:274) never happens for it.
+
+        Both lanes: the user enters (switchIn sets 0, sim/battle-actions.ts:158) and on turn 1 selects Pursuit.
+        Lane 0: the foe switches out, Pursuit intercepts (useMove only): ran=False, count stays 0. On turn 2 Fake Out's
+        runMove makes it 1, and onTry `activeMoveActions > 1` (data/moves.ts:5103) is 1 > 1 = false: Fake Out WORKS.
+        Lane 1 (control): the foe stays in, Pursuit runs as an ordinary runMove: count 1; turn 2's Fake Out makes it 2,
+        2 > 1: Fake Out FAILS. Counting the interception (the retracted ruling) would make lane 0 fail as well."""
+        gm = self.gm
+        count = gm.reset_move_actions(self.arr([4, 4]), self.bools([True, True]))      # switch-in
+        count = gm.count_move_action(count, self.bools([False, True]))                # turn 1: intercepted / ordinary
+        self.assertEqual(np.asarray(count).tolist(), [0, 1])
+        count = gm.count_move_action(count, self.bools([True, True]))                 # turn 2: Fake Out's runMove
+        self.assertEqual(np.asarray(count).tolist(), [1, 2])
+        got = np.asarray(gm.fake_out_fails(self.t, self.mv('fakeout', 'fakeout'), count))
+        self.assertEqual(got.tolist(), [False, True])
+
     def test_reset_only_touches_entrants(self):
         got = np.asarray(self.gm.reset_move_actions(self.arr([[3, 1], [2, 0]]), self.bools([[False, True], [True, False]])))
         self.assertEqual(got.tolist(), [[3, 0], [0, 0]])

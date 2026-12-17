@@ -360,21 +360,30 @@ def crash_damage(full_damage, target_max_hp):
 
 
 class CrashEvent(NamedTuple):
-    amount: jax.Array   # [B] int32, the crash damage battle.damage passes to the user's Damage event (0 off `applies`)
-    applies: jax.Array  # [B] bool, battle.damage on the user runs with a nonzero amount (user alive, amount > 0)
-    lethal: jax.Array   # [B] bool, applies and amount >= user HP: the Damage-event survival gate (Focus Band's
-                        #   `damage >= target.hp`, data/items.ts:2273) is eligible here; the caller draws and decides
+    amount: jax.Array   # [B] int32, the crash damage battle.damage passes to the user's Damage event (0 off `applies`;
+                        #   may be 0 ON `applies`: a cap of floor(target.maxhp / 2) = 0, e.g. Foresight-negated Shedinja)
+    applies: jax.Array  # [B] bool, battle.damage on the user runs its Damage event (user alive), WHATEVER the amount,
+                        #   zero included. THIS is the Focus Band DRAW mask: onDamage calls randomChance(1, 10) first,
+                        #   before testing lethality (data/items.ts:2273)
+    lethal: jax.Array   # [B] bool, applies and amount >= user HP: the lanes where a successful Focus Band draw
+                        #   SAVES the user (`damage >= target.hp`, data/items.ts:2273). NOT the draw mask
 
 
 def crash_event(user_hp, amount, *, applies):
     """The crash's battle.damage call on the user, RETURNED for the caller (no HP is subtracted here).
 
-    spreadDamage (sim/battle.ts:2139-2171) skips a user at 0 HP, runs the user's Damage event with the move as effect
-    (:2155; the kicks pass `move`, data/mods/gen3/moves.ts:364, :379), and only then calls pokemon.damage. The caller
-    must route `amount` on `applies` lanes through the item survival gate (Focus Band, data/items.ts:2271-2276, with
-    its own eligible draw) and subtract the gated amount itself. `applies` is crash_applies' mask."""
+    spreadDamage (sim/battle.ts:2135-2171) skips a user at 0 HP, accepts a damage of 0 (:2135 lets `0` through, :2147
+    clamps only nonzero values), runs the user's Damage event with the move as effect (:2155; the kicks pass `move`,
+    data/mods/gen3/moves.ts:364, :379), and only then calls pokemon.damage and emits `-damage` (:2171-2188). So a crash
+    of amount 0 (the cap floor(target.maxhp / 2) is 0 against a Foresight-negated Shedinja, data/mods/gen3/moves.ts:364,
+    :379) still runs the Damage event, and Focus Band's onDamage still DRAWS (randomChance first, data/items.ts:2273).
+
+    Outputs: `applies` is the Damage-event mask and therefore the Focus Band DRAW mask (every living crashing user,
+    amount 0 included). `lethal` is the SAVE mask (the draw succeeded AND amount >= HP keeps the user at 1 HP); it is
+    NOT the draw mask. The caller draws on `applies`, saves on `draw & lethal`, and subtracts the gated amount itself.
+    `applies` (the argument) is crash_applies' mask."""
     hp, amount = jnp.asarray(user_hp, jnp.int32), jnp.asarray(amount, jnp.int32)
-    hurt = jnp.asarray(applies, bool) & (hp > 0) & (amount > 0)
+    hurt = jnp.asarray(applies, bool) & (hp > 0)
     return CrashEvent(jnp.where(hurt, amount, 0), hurt, hurt & (amount >= hp))
 
 

@@ -71,7 +71,7 @@ Simulator (Showdown 24c80eef, Gen 3 view = data/mods/gen3 over the inherited mod
 WIRE CONTRACTS (reviewer verdict, M15 items 1 and 4; not implemented here, the wire batch must honour them):
 1. Order. Snatch's hook runs in this order: TryMove (scripts.ts:212-215), then the move's OWN PrepareHit
    (singleEvent, :292), then Snatch's PrepareHit (runEvent, :293), and only then the original move's Try gates (onTry,
-   :302, and every move-specific gate the engine adds there, e.g. Rest, Stockpile, Swallow, Damp-style checks). The
+   :302, and every move-specific gate the engine adds there, e.g. Rest, Stockpile, Swallow). The
    original user's move is NOT rejected by its own Try gates before Snatch sees it: an original user with three
    Stockpile layers can still have Stockpile stolen, and a full-HP original user's Rest can still be stolen.
 2. The stolen move's gates re-run for the snatcher: useMove runs the full useMoveInner / tryMoveHit again with the

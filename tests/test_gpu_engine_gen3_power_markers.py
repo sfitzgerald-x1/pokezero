@@ -230,7 +230,11 @@ class ClearTests(unittest.TestCase):
     def test_focus_punch_lost_focus_clears_charge(self):
         """Gen 3 lost focus is Focus Punch's onTry returning null inside useMove (data/mods/gen4/moves.ts:521-534,
         beforeMoveCallback removed at :527), so runMove reaches AfterMove (sim/battle-actions.ts:365-369) and Charge's
-        AfterMove handler (data/mods/gen8/moves.ts:59-73) removes it: after_move=True, aborted=False."""
+        AfterMove handler (data/mods/gen8/moves.ts:59-73) removes it: after_move=True, aborted=False.
+
+        Limit: this pins the mask the caller must SUPPLY, not a derivation. clear_after_move takes after_move/aborted
+        as arguments and the module has no function that derives them from a lost-focus state (the caller, W14, does),
+        so no module-level test can fail on a wrong derivation; a discriminating check belongs to the wire batch."""
         pm, jnp = self.pm, self.jnp
         c = pm.CHARGE
         moves = jnp.asarray([MOVES.index('focuspunch'), MOVES.index('focuspunch')], jnp.int32)

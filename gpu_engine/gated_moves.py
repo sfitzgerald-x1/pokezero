@@ -20,8 +20,10 @@ in getDamage the basePowerCallback runs at sim/battle-actions.ts:1675-1677, befo
 - Fake Out, data/moves.ts:5093-5115 (onTry `source.activeMoveActions > 1` fails :5102-5107, secondary 100% flinch
   :5108-5111) + data/mods/gen4/moves.ts:446-449 (priority 1) + data/mods/gen3/moves.ts:265-268 (flags without contact).
   activeMoveActions is reset at switch-in (sim/battle-actions.ts:158) and incremented at the start of every runMove
-  (sim/battle-actions.ts:274), before sleep, paralysis or flinch can stop the move; Pursuit's switch-time run is a
-  runMove too (data/moves.ts:14436). Gen 3 singles cancels the remaining moves after a faint (sim/battle.ts:2655-2664),
+  (sim/battle-actions.ts:274), before sleep, paralysis or flinch can stop the move. Pursuit's switch-time run is NOT a
+  runMove in Gen 3: the gen3 override deducts PP, records moveUsed and calls useMove (data/mods/gen3/moves.ts:513-519),
+  replacing the base runMove (data/moves.ts:14436), and cancels the user's queued move (:494), so an intercepted Pursuit
+  adds nothing. Gen 3 singles cancels the remaining moves after a faint (sim/battle.ts:2655-2664),
   so a cancelled turn adds nothing: the count is NOT the active-turn count (see fake_out_fails).
 - Smelling Salts, data/moves.ts:17017-17040 (basePowerCallback x2 on a paralysed target :17021-17027, onHit cures par
   :17034-17036) + data/mods/gen5/moves.ts:799-802 (basePower 60) + data/mods/gen7/moves.ts:883-886 (isNonstandard).
@@ -54,9 +56,11 @@ arguments below.
 Wiring contract for the activeMoveActions count (reviewer-ruled; registered before W12): a NEW BattleState leaf
 `active_move_actions`, int32 [B,2] by active position. It is incremented exactly ONCE per runMove
 (sim/battle-actions.ts:274), at the start of the move action and before any BeforeMove check, so an immobilised turn
-(full paralysis, sleep, freeze, flinch, recharge, confusion self-hit) counts, and Pursuit's switch-time run counts (it
-is a runMove: data/moves.ts:14436). An inner useMove (the move Sleep Talk, Metronome, Mirror Move or Assist calls; a
-Magic Coat bounce; a Snatch steal) is NOT a runMove and adds nothing. A turn whose move is cancelled by a Gen 3 faint
+(full paralysis, sleep, freeze, flinch, recharge, confusion self-hit) counts. Pursuit's switch-time (intercepting)
+run does NOT count: the Gen 3 override runs it through useMove, not runMove (data/mods/gen3/moves.ts:513-519; the base
+runMove at data/moves.ts:14436 is overridden), and its cancelled queued move never runs (:494). An inner useMove (the
+move Sleep Talk, Metronome, Mirror Move or Assist calls; a Magic Coat bounce; a Snatch steal; an intercepted Pursuit)
+is NOT a runMove and adds nothing. A turn whose move is cancelled by a Gen 3 faint
 (sim/battle.ts:2655-2664) adds nothing. It is reset to 0 on EVERY entrant (switchIn, sim/battle-actions.ts:158:
 voluntary switch, faint replacement, phazing, Baton Pass) and is never copied by Baton Pass. The step's `active_turns`
 must NEVER be substituted for it (see fake_out_fails).
@@ -166,13 +170,14 @@ def snore_fails(table, move, user_status):
 
 def count_move_action(move_actions, ran):
     """[B,...] int32: activeMoveActions after a runMove (sim/battle-actions.ts:274). `ran` is the actor's move action
-    running at all (a recharge, sleep, paralysis or flinch turn included; Pursuit's switch-time run included);
-    a cancelled, paused or switching actor adds nothing.
+    running at all (a recharge, sleep, paralysis or flinch turn included); a cancelled, paused or switching actor adds
+    nothing, and neither does an intercepted (switch-time) Pursuit (a useMove, data/mods/gen3/moves.ts:513-519, whose
+    queued move is cancelled at :494).
 
     Contract: `move_actions` is the registered BattleState leaf `active_move_actions` [B,2]. Call this exactly once
-    per runMove, including immobilisation and switch-time Pursuit; never for an inner useMove (a move called by Sleep
-    Talk or another caller, a Magic Coat bounce, a Snatch steal). Reset with reset_move_actions on every entrant. The
-    step's `active_turns` is never a substitute for this count."""
+    per runMove, including immobilisation; never for an inner useMove (a move called by Sleep Talk or another caller,
+    a Magic Coat bounce, a Snatch steal, an intercepted switch-time Pursuit). Reset with reset_move_actions on every
+    entrant. The step's `active_turns` is never a substitute for this count."""
     return jnp.asarray(move_actions, jnp.int32) + jnp.asarray(ran, bool).astype(jnp.int32)
 
 

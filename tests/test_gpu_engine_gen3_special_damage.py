@@ -361,16 +361,18 @@ class BehaviourTests(unittest.TestCase):
         self.assertEqual(self.ints(self.s.crash_damage(full, target_max)), [50, 50, 1, 1, 150, 200, 0])
 
     def test_crash_event_returns_the_amount_and_mask(self):
-        """battle.damage on the user (sim/battle.ts:2139-2171): skipped at 0 HP, no effect for 0; the Damage event
-        (Focus Band, data/items.ts:2271-2276) is the caller's, so crash_event subtracts nothing."""
+        """battle.damage on the user (sim/battle.ts:2135-2171): skipped at 0 HP; a living user's Damage event runs even
+        for amount 0 (lane 3: :2135 lets 0 through, :2155 runs the event); the Damage event (Focus Band,
+        data/items.ts:2271-2276) is the caller's, so crash_event subtracts nothing."""
         j = self.j
         user_hp = j.array([120, 30, 0, 120, 120, 50, 51])
         ev = self.s.crash_event(user_hp, j.array([50, 50, 50, 0, 50, 50, 50]),
                                 applies=j.array([True, True, True, True, False, True, True]))
         self.assertEqual(set(ev._fields), {'amount', 'applies', 'lethal'})          # no HP output
         self.assertEqual(self.ints(ev.amount), [50, 50, 0, 0, 0, 50, 50])
-        self.assertEqual(np.asarray(ev.applies).tolist(), [True, True, False, False, False, True, True])
-        # lethal: amount >= user HP (Focus Band's `damage >= target.hp`, data/items.ts:2273).
+        self.assertEqual(np.asarray(ev.applies).tolist(), [True, True, False, True, False, True, True])
+        # lethal: amount >= user HP (Focus Band's `damage >= target.hp`, data/items.ts:2273): the SAVE mask, not the
+        # draw mask (lane 3 draws but cannot be saved: 0 >= 120 is false).
         self.assertEqual(np.asarray(ev.lethal).tolist(), [False, True, False, False, False, True, False])
         self.assertEqual(self.ints(user_hp), [120, 30, 0, 120, 120, 50, 51])
         # The no-item convenience (not for the full engine): pokemon.damage floored at 0.
@@ -394,6 +396,27 @@ class BehaviourTests(unittest.TestCase):
         # leaving the user at 1 HP (the caller's work, not this module's); without the band the user faints (the
         # no-item convenience gives 0).
         self.assertEqual(self.ints(self.s.apply_crash_no_item(j.array([100]), ev)), [0])
+
+    def test_zero_amount_crash_still_runs_the_damage_event(self):
+        """A missed High Jump Kick into a Foresight-negated Shedinja (Bug/Ghost, max HP 1): runImmunity('Fighting') is
+        true under Foresight (data/moves.ts:6117-6119), so it crashes; the cap floor(target.maxhp / 2) = floor(1/2) = 0
+        and clampIntRange(floor(d/2), 1, 0) = 0 (data/mods/gen3/moves.ts:364; the same 0 cap as the Shedinja lane of
+        test_crash_damage_is_half_capped_by_target_half_max_hp). battle.damage(0) still reaches spreadDamage's Damage event (sim/battle.ts:
+        2135-2155) and pokemon.damage / `-damage` (:2171-2188), and Focus Band's onDamage calls randomChance(1, 10)
+        BEFORE `damage >= target.hp` (data/items.ts:2273): applies (the draw mask) is True, lethal (the save mask)
+        is False, the amount is 0."""
+        j = self.j
+        resolved = self.s.resolved_fighting_immunity(j.array([True]), j.array([True]))
+        crash = self.s.crash_applies(self.t, j.array([self.HJK]), reached_try_move_hit=j.array([True]),
+                                     landed=j.array([False]), resolved_fighting_immune=resolved)
+        self.assertEqual(np.asarray(crash).tolist(), [True])
+        amount = self.s.crash_damage(j.array([60]), j.array([1]))
+        self.assertEqual(self.ints(amount), [0])
+        ev = self.s.crash_event(j.array([100]), amount, applies=crash)
+        self.assertEqual(self.ints(ev.amount), [0])
+        self.assertEqual(np.asarray(ev.applies).tolist(), [True])
+        self.assertEqual(np.asarray(ev.lethal).tolist(), [False])
+        self.assertEqual(self.ints(self.s.apply_crash_no_item(j.array([100]), ev)), [100])
 
     # ---------------------------------------------------------- power resolution and jit
 

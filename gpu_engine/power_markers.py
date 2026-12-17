@@ -190,8 +190,9 @@ def clear_after_move(table, volatile, move, *, after_move, aborted):
 
     Contract (W14): `move` is the move ACTUALLY executed (reaching useMove / AfterMove), never the engine's selected
     candidate of a Sleep Talk that failed to call anything (transition.py assigns the selected move even when it cannot
-    execute): a failed Sleep Talk names Sleep Talk itself. The switch-time Pursuit run is a runMove with its own
-    AfterMove and must be passed here too.
+    execute): a failed Sleep Talk names Sleep Talk itself. An intercepted (switch-time) Pursuit is NOT a runMove in
+    Gen 3: the gen3 override runs it through useMove (data/mods/gen3/moves.ts:513-519) and cancels the queued move
+    (:494), so it runs neither AfterMove nor MoveAborted; both flags are False for it and it does NOT clear Charge.
     """
     on = ((jnp.asarray(after_move, bool) | jnp.asarray(aborted, bool)) & ~table.is_charge[move]
           & _has(volatile, CHARGE))
