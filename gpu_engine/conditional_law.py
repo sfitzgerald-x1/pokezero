@@ -214,7 +214,7 @@ def _random_power_flags(table):
 def _saved_random_power_reachable(table, data):
     """Gen 3 batch W03b, extended by W15: whether any party move on either side reads the random_power stream (Psywave,
     Magnitude, Present or Tri Attack; _random_power_flags). Kept as the broad predicate the W03b tests name; the refusal
-    is decided by _queued_psywave_reachable (below)."""
+    (SAVED_RANDOM_POWER_QUEUED_MOVE) is decided by _queued_psywave_reachable (below)."""
     flags = _random_power_flags(table)
     return any(0 <= move < len(flags) and flags[move]
                for side in data["moves"] for party in side for move in party)
@@ -223,7 +223,9 @@ def _saved_random_power_reachable(table, data):
 def _queued_psywave_reachable(table, data):
     """Gen 3 batch W03b amendment, extended by W15: whether the resumed step can EXECUTE a reader of the saved
     random_power_draws copy (transition.py: random_power_draws = where(resuming, state.random_power_draws, fresh)): Psywave,
-    Magnitude, Present or Tri Attack (_random_power_flags). The name is W03b's frozen one; it now covers all four readers.
+    Magnitude, Present or Tri Attack (_random_power_flags). The function keeps W03b's name (its tests call it); the refusal
+    it decides is SAVED_RANDOM_POWER_QUEUED_MOVE (W15 amendment; W03b's SAVED_RANDOM_POWER_QUEUED_PSYWAVE, renamed with no
+    alias because no committed evidence schema or reader names the old code).
 
     In a resumed suspended turn the only actor is the queued one (queued_actor 0/1; -1 means a replacement chain with no
     move). Its executed move is its active's charge move, the queued slot, an Encore lock or a Sleep Talk callable: every
@@ -275,13 +277,16 @@ def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
             return refuse("NO_LIVE_SUSPENSION", "Legal live resumption is required for the saved-draw proof")
         # Gen 3 batch W03b amendment: SAVED_RANDOM_POWER_UNBOUND is retired. The capsule binds the saved copy now
         # (conditioned_future.SAVED_RANDOM_POWER), so a party that merely knows a reader plans; only a queued actor that can
-        # execute one in the resumed step is refused, by W03b's frozen name. Gen 3 batch W15: the readers are Psywave,
-        # Magnitude, Present and Tri Attack.
+        # execute one in the resumed step is refused. Gen 3 batch W15: the readers are Psywave, Magnitude, Present and Tri
+        # Attack; the W15 amendment renames W03b's SAVED_RANDOM_POWER_QUEUED_PSYWAVE to SAVED_RANDOM_POWER_QUEUED_MOVE
+        # (VERDICT-W03b section 3) with no compatibility alias: no committed schema, mirror or reader names the old code.
         if _queued_psywave_reachable(table, data):
-            return refuse("SAVED_RANDOM_POWER_QUEUED_PSYWAVE", "The queued actor's active knows Psywave, Magnitude, Present "
-                "or Tri Attack (W03b, W15): the resumed step replays the saved random_power_draws copy (X10), which the "
-                "native resume wire (CAPSULE_FIELDS) cannot carry, so the native successor cannot be conditioned on the same "
-                "roll")
+            return refuse("SAVED_RANDOM_POWER_QUEUED_MOVE", "The queued actor's active knows a move that reads the saved "
+                "random_power_draws copy in the resumed step (Psywave, Magnitude, Present or Tri Attack; W03b, W15), which "
+                "the version-1 native resume wire (CAPSULE_FIELDS) cannot carry, so the native successor cannot be "
+                "conditioned on the same draw. Conservative: the active's own moves (Sleep Talk callables and an Encore "
+                "lock among them) are checked, not the move actually queued, and a queued Tri Attack is refused although it "
+                "reads the copy only after its 20% secondary passes")
         from .transition import action_mask
         # The actual supplied table participates in legality. No native-value
         # equality test is used to hide deterministic table divergences.

@@ -18,8 +18,17 @@ Engine changes under test (non-structural: no BattleState field, no ChanceInputs
 - gpu_engine/chance_consumers.py, gpu_engine/phase_d_chance.py: per seat, random_power.{s} is refined by every reader in
   the closed selected set (Psywave v % 101, Magnitude v % 100, Present v % 10, Tri Attack v % 3); Magnitude and Present
   declare crit and damage roll; Tri Attack declares secondary.{s} < 20 / < 40 and its three statuses' follow-on axes;
-- gpu_engine/conditional_law.py: the queued-reader refusal (frozen name SAVED_RANDOM_POWER_QUEUED_PSYWAVE) covers all
-  four readers.
+- gpu_engine/conditional_law.py: the queued-reader refusal covers all four readers; the W15 amendment renames it from
+  W03b's SAVED_RANDOM_POWER_QUEUED_PSYWAVE to SAVED_RANDOM_POWER_QUEUED_MOVE (no alias).
+
+W15 amendment (reviewer's first amendments): controls for Tri Attack's follow-on coordinates in both planners
+(TriAttackClosurePlannerTests) and in the step (TriAttackFollowOnTests: thaw / paralysis gates, the burn residual, Lum
+Berry and Synchronize), Pressure with the three members called by Sleep Talk (PressureCalledMoveTests), and the
+simulator adapter's mappings in gpu_engine/chance_hooks.cjs (ChanceHookMappingTests).
+Simulator for the amendment (Showdown 24c80eef): useMoveInner's Pressure charge data/mods/gen3/scripts.ts:196-210 (the
+extra PP goes to callerMoveForPressure, the calling move with PP, :198, :208; sourceEffect from battle.effect :141),
+Pressure's onDeductPP data/mods/gen4/abilities.ts:377-380, pressureTargets sim/pokemon.ts:867-876 (allAdjacent and
+normal targets keep the foe); Gen 3 Sleep Talk data/mods/gen3/moves.ts:557-578 (useMove of the sampled slot).
 
 Simulator (Showdown 24c80eef, Gen 3 view):
 - Magnitude data/moves.ts:10897-10940: accuracy 100, basePower 0, Physical (Gen 3: Ground), pp 30, Ground, allAdjacent,
@@ -647,7 +656,10 @@ class PlannerPredicateTests(unittest.TestCase):
         psy = {'formula_moves': self.T['formula_moves']}
         self.assertFalse(conditional_law._queued_psywave_reachable(psy, queued(1, [0, 0], [party(5), party(2)])))
         source = (ROOT / 'gpu_engine' / 'conditional_law.py').read_text(encoding='utf-8')
-        self.assertIn('refuse("SAVED_RANDOM_POWER_QUEUED_PSYWAVE"', source)
+        # W15 amendment: renamed with no compatibility alias (VERDICT-W03b section 3).
+        self.assertIn('refuse("SAVED_RANDOM_POWER_QUEUED_MOVE"', source)
+        self.assertNotIn('refuse("SAVED_RANDOM_POWER_QUEUED_PSYWAVE"', source)
+        self.assertEqual(source.count('refuse("SAVED_RANDOM_POWER_QUEUED_'), 1)
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -755,6 +767,309 @@ class PlannerDeclarationTests(unittest.TestCase):
                 both = self.plan(planner, 'sleeptalk', slot1_0='magnitude')
                 self.assertIsInstance(both, planner.ConsumerPlan, both)
                 self.assert_declared(both, 0, 100)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# W15 amendment controls (reviewer's first amendments). Nothing below has been run by its author.
+# ---------------------------------------------------------------------------------------------------------------------
+SLP = 5                                                    # gpu_engine/mechanics.py:16
+SLEEPTALK = len(MOVES)                                     # appended by amend_metadata
+PRESSURE = len(ABILITIES)                                  # appended by amend_metadata
+ITEMS = ['_none', 'leftovers', 'lumberry']                 # W03's two items (test_gpu_engine_gen3_w03.py:252) + Lum Berry
+LUM = ITEMS.index('lumberry')
+FAST_FOE = {'stats': [((1, 0, 5), 400)]}                   # side 1 (Speed 400) acts before side 0 (Speed 301)
+
+
+def amend_metadata():
+    """W15's metadata plus Sleep Talk (a Status move with no flags; sleep_talk.from_metadata excludes it from its own
+    callable slots by name), the Pressure ability and the Lum Berry item, appended so every earlier id is unchanged."""
+    meta = transition_metadata()
+    vocab = meta['vocabulary']
+    assert vocab['items'] == ITEMS[:2], vocab['items']
+    meta['vocabulary'] = dict(vocab, moves=[*vocab['moves'], 'sleeptalk'], abilities=[*vocab['abilities'], 'pressure'],
+                              items=ITEMS)
+    meta['moves'] = [*meta['moves'], dict(id='sleeptalk', base_power=0, type=NORMAL, source_type='Normal',
+                                          category='Status', pp=10, accuracy=True, priority=0, flags={})]
+    return meta
+
+
+class AmendHarness(W15Harness):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.meta = amend_metadata()
+        cls.table = cls.t.tables_from_metadata(cls.meta)
+
+    def gated(self, n, *, power, secondary, thaw=99, paralysis=99):
+        """chance() with side 1's thaw roll (draws[1][1]) and paralysis roll (draws[1][2]) per lane."""
+        import jax.numpy as j
+        base = self.chance(n, power=power, secondary=secondary)
+        d = np.asarray(base.draws).copy()
+        d[:, 1, 1] = np.broadcast_to(np.asarray(thaw, np.int32), (n,))
+        d[:, 1, 2] = np.broadcast_to(np.asarray(paralysis, np.int32), (n,))
+        return base._replace(draws=j.asarray(d))
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class TriAttackClosurePlannerTests(unittest.TestCase):
+    """Reviewer amendment 1a, both planners: after a Tri Attack that may burn, paralyse or freeze, the declared axes cover
+    what follows in the same turn: the afflicted seat's thaw gate draws.{t}.1 < 20 and full-paralysis gate draws.{t}.2 < 25
+    (it may still have to act), and the residual major-status order draws.1.9 (a burn enters the order-10 table at
+    subOrder 6 beside the other seat's psn / brn / tox). Mirrors tests/test_gpu_engine_gen3_r1.py
+    SecondaryChancePlannerTests.test_other_secondary_families_declare_the_later_draws_they_enable (Spark -> draws.1.2,
+    Powder Snow -> draws.1.1) and tests/test_gpu_engine_chance_consumers.py
+    test_synchronize_toxic_activates_both_sides_residual_status_coin: the Tri Attack user on seat 0 AND on seat 1, the user
+    slower and faster (slow=True sets the user's party Speed to 100 as r1's slow does for seat 0; the planners are
+    order-free, so both orders must declare the same axes). The negative view blanks the tri_attack row (the pre-W15
+    table): the follow-on axes go away. Like PlannerDeclarationTests these return CONSUMER_SOURCE_DRIFT /
+    CONSUMER_DOMAIN_DRIFT until the planners' pins are refreshed."""
+    @classmethod
+    def setUpClass(cls):
+        from functools import partial
+        from gpu_engine import chance_consumers, future_state, phase_d_chance, random_power
+        from gpu_engine.finite_law import Observation
+        from test_gpu_engine_chance_consumers import fixture, table
+        from test_gpu_engine_future_state import FAKE
+        cls.planners = (chance_consumers, phase_d_chance)
+        cls.rp, cls.mapping, cls.O = random_power, future_state, Observation
+        cls.fixture, cls.table = staticmethod(fixture), staticmethod(table)
+        cls.construct = staticmethod(partial(future_state.native_input_from_jax, module=FAKE))
+
+    def plan(self, planner, user, *, slow, user_status=0, synchronize=False, rows=True):
+        """Seat `user`'s active uses Tri Attack, the other seat's active Tackle (both slot 0, actions (0, 0))."""
+        from unittest.mock import patch
+        data, meta = self.fixture()
+        names = meta['vocabulary']['moves']
+        if 'triattack' not in names:
+            names += ['triattack']
+        abilities = meta['vocabulary']['abilities']
+        if 'synchronize' not in abilities:
+            abilities.append('synchronize')
+        sync = abilities.index('synchronize')
+        target = 1 - user
+        active = data['active']
+        data['moves'][user][active[user]][0] = names.index('triattack')
+        data['moves'][target][active[target]][0] = names.index('tackle')
+        if slow:
+            for p in range(6):
+                data['stats'][user][p][5] = 100
+        if user_status:
+            data['status'][user][active[user]] = user_status
+        if synchronize:
+            data['ability'][target][active[target]] = sync
+            data['base_ability'][target][active[target]] = sync
+        t = self.table(meta)
+        i = names.index('triattack')
+        t['power'][i], t['accuracy'][i] = 80, 100
+        t['secondary']['synchronize'][sync] = True
+        real = self.rp.from_metadata({'vocabulary': dict(moves=names)})
+        t['random_power'] = {field: np.asarray(getattr(real, field)).tolist() for field in real._fields}
+        if not rows:
+            t['random_power']['tri_attack'] = [False] * len(names)
+        with patch.object(self.mapping, 'native_input_from_jax', side_effect=self.construct):
+            plan = planner.plan_for_state(data, None, (0, 0), t, meta, cap=100_000_000)
+        self.assertIsInstance(plan, planner.ConsumerPlan, getattr(plan, 'gaps', plan))
+        return plan
+
+    @staticmethod
+    def obs(plan, coordinate):
+        return next(a.observations for a in plan.axes if a.coordinate == coordinate)
+
+    def cases(self):
+        for planner in self.planners:
+            for user in (0, 1):
+                for slow in (False, True):
+                    yield planner, user, slow
+
+    def test_thaw_and_paralysis_gates_of_the_afflicted_seat_both_seats_both_orders(self):
+        O = self.O
+        for planner, user, slow in self.cases():
+            target = 1 - user
+            with self.subTest(planner=planner.__name__, user=user, slow=slow):
+                plan = self.plan(planner, user, slow=slow)
+                self.assertEqual(self.obs(plan, f'draws.{target}.1'), (O('less_than', 20),))
+                self.assertEqual(self.obs(plan, f'draws.{target}.2'), (O('less_than', 25),))
+                # The user's own gates stay closed (no status reaches it without Synchronize), and the residual coin needs
+                # both seats statused.
+                self.assertEqual(self.obs(plan, f'draws.{user}.1'), ())
+                self.assertEqual(self.obs(plan, f'draws.{user}.2'), ())
+                self.assertEqual(self.obs(plan, 'draws.1.9'), ())
+                self.assertEqual(self.obs(plan, f'secondary.{user}'), (O('less_than', 20), O('less_than', 40)))
+                before = self.plan(planner, user, slow=slow, rows=False)
+                self.assertEqual(self.obs(before, f'draws.{target}.1'), ())
+                self.assertEqual(self.obs(before, f'draws.{target}.2'), ())
+
+    def test_a_tri_attack_burn_reaches_the_residual_status_order(self):
+        """The user already poisoned (psn 3): a Tri Attack burn on the target makes both seats' order-10 status events
+        reachable, so draws.1.9 is declared; without the tri_attack row it is not."""
+        O = self.O
+        for planner, user, slow in self.cases():
+            with self.subTest(planner=planner.__name__, user=user, slow=slow):
+                plan = self.plan(planner, user, slow=slow, user_status=3)
+                self.assertEqual(self.obs(plan, 'draws.1.9'), (O('identity'),))
+                before = self.plan(planner, user, slow=slow, user_status=3, rows=False)
+                self.assertEqual(self.obs(before, 'draws.1.9'), ())
+
+    def test_synchronize_reflects_the_burn_and_paralysis_onto_the_user(self):
+        """The target holds Synchronize: brn / par reflect onto the user (frz does not, secondary.after_status_event), so the
+        user's paralysis gate opens (it may act after the reflection), its thaw gate stays closed, and both seats can burn
+        (draws.1.9). Negative: without the tri_attack row nothing is reflected."""
+        O = self.O
+        for planner, user, slow in self.cases():
+            with self.subTest(planner=planner.__name__, user=user, slow=slow):
+                plan = self.plan(planner, user, slow=slow, synchronize=True)
+                self.assertEqual(self.obs(plan, f'draws.{user}.2'), (O('less_than', 25),))
+                self.assertEqual(self.obs(plan, f'draws.{user}.1'), ())
+                self.assertEqual(self.obs(plan, 'draws.1.9'), (O('identity'),))
+                before = self.plan(planner, user, slow=slow, synchronize=True, rows=False)
+                self.assertEqual(self.obs(before, f'draws.{user}.2'), ())
+                self.assertEqual(self.obs(before, 'draws.1.9'), ())
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class TriAttackFollowOnTests(AmendHarness, unittest.TestCase):
+    """Reviewer amendments 1a / 1b in the step: what follows a Tri Attack status in the same turn."""
+
+    def test_the_afflicted_seats_thaw_and_paralysis_gates_both_orders(self):
+        """Side 1 Tackles. Side 0 faster (lanes 0-5): 0 frz, thaw roll 99 -> frozen, no Tackle; 1 frz, thaw roll 0 -> thaws
+        and Tackles; 2 par, paralysis roll 0 -> fully paralysed; 3 par, roll 99 -> Tackles; 4 brn -> Tackles; 5 the
+        secondary fails (roll 99) -> Tackles. Side 1 faster (lanes 6-7): it Tackles before the status lands, so the same
+        rolls stop nothing (frz with thaw 99, par with paralysis 0)."""
+        lanes = [(TRIATTACK, foe_move(TACKLE))] * 6 + [(TRIATTACK, merge(foe_move(TACKLE), FAST_FOE))] * 2
+        s = self.play(self.build(lanes), self.gated(N, power=[2, 2, 1, 1, 0, 0, 2, 1], secondary=[0, 0, 0, 0, 0, 99, 0, 0],
+                                                    thaw=[99, 0, 99, 99, 99, 99, 99, 99],
+                                                    paralysis=[99, 99, 0, 99, 99, 99, 99, 0]))
+        self.assertEqual(self.at(s, 'status', 1).tolist(), [FRZ, NONE_, PAR, PAR, BRN, NONE_, FRZ, PAR])
+        tackled = (self.at(s, 'hp', 0) < 320).tolist()
+        self.assertEqual(tackled, [False, True, False, True, True, True, True, True])
+
+    def test_lum_berry_and_synchronize_after_the_status_and_the_burn_residual(self):
+        """Side 1 Splashes; side 0's secondary passes (roll 0) unless stated. Side 1:
+        0 Lum, v0 brn -> cured, Lum consumed; 1 Lum, v1 par -> cured; 2 Lum, v2 frz -> cured; 3 no item, v0 -> brn and the
+        residual burn floor(320 / 8) = 40; 4 Lum, the secondary fails -> no status, Lum kept;
+        5 Synchronize + Lum, v0 -> brn reflected onto side 0 first, then side 1's Lum cures side 1 (after_status_event:
+        reflect, then each event's Lum); side 0 takes the 40 burn residual; 6 Synchronize, side 0 holds Lum, v1 -> par
+        reflected and side 0's Lum cures it; side 1 stays par; 7 Synchronize, v2 -> frz is not reflected."""
+        sync = foe(ability=SYNCHRONIZE)
+        lanes = [(TRIATTACK, foe(item=LUM))] * 3 + [(TRIATTACK, {}), (TRIATTACK, foe(item=LUM)),
+                 (TRIATTACK, foe(ability=SYNCHRONIZE, item=LUM)), (TRIATTACK, merge(sync, {'item': [((0, 0), LUM)]})),
+                 (TRIATTACK, sync)]
+        s = self.play(self.build(lanes), self.chance(N, power=[0, 1, 2, 0, 0, 0, 1, 2], secondary=[0, 0, 0, 0, 99, 0, 0, 0]))
+        self.assertEqual(self.at(s, 'status', 1).tolist(), [NONE_, NONE_, NONE_, BRN, NONE_, NONE_, PAR, FRZ])
+        self.assertEqual(self.at(s, 'item', 1).tolist(), [0, 0, 0, 0, LUM, 0, 0, 0])
+        self.assertEqual(self.at(s, 'status', 0).tolist(), [NONE_] * 5 + [BRN, NONE_, NONE_])
+        self.assertEqual(self.at(s, 'item', 0).tolist(), [0] * N)
+        h1, h0 = self.at(s, 'hp', 1), self.at(s, 'hp', 0)
+        # Lane 4 is Tri Attack's damage alone; a held Lum, Synchronize and the secondary roll do not change it.
+        self.assertTrue(h1[4] < 320)
+        self.assertEqual(h1[3], h1[4] - 40)                       # the burn residual after the move (order-10 table)
+        for lane in (0, 1, 2, 5, 6, 7):
+            with self.subTest(lane=lane):
+                self.assertEqual(h1[lane], h1[4])                  # cured before the residual, or par / frz (no residual)
+        self.assertEqual(h0.tolist(), [320] * 5 + [280, 320, 320])
+
+
+class PressureCalledMoveSourceTests(unittest.TestCase):
+    """Reviewer amendment 1c, source level (no JAX): the three members target the foe for Pressure (pressure.NON_FOE_MOVES
+    excludes them; Sleep Talk itself is in it), and the step charges a called move's Pressure extra to the CALLER's slot
+    (W03b's SleepTalkControlTests already pins those lines for Psywave; this pins the members' table side).
+    Simulator: Magnitude target allAdjacent (data/moves.ts:10935), Present and Tri Attack target normal (:13946, :19868);
+    sim/pokemon.ts:830-838 / :842-858 put the foe in targets, :867-876 keep pressureTargets = targets; useMoveInner deducts
+    the extra from callerMoveForPressure || move (data/mods/gen3/scripts.ts:198-209), i.e. from Sleep Talk."""
+    def test_the_members_are_foe_targeting_and_sleep_talk_is_not(self):
+        pressure = ast.parse((ROOT / 'gpu_engine' / 'pressure.py').read_text(encoding='utf-8'))
+        node = next(n for n in pressure.body if isinstance(n, ast.Assign)
+                    and any(isinstance(t, ast.Name) and t.id == 'NON_FOE_MOVES' for t in n.targets))
+        non_foe = set(node.value.args[0].func.value.value.split())
+        for name in ('magnitude', 'present', 'triattack'):
+            self.assertNotIn(name, non_foe)
+        self.assertIn('sleeptalk', non_foe)
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class PressureCalledMoveTests(AmendHarness, unittest.TestCase):
+    """Reviewer amendment 1c through the step: side 0 asleep (status_counter 4, so it stays asleep this turn) uses Sleep
+    Talk from slot 0; slot 1 holds the member (slots 2-3 Splash), and the Sleep Talk roll 0 picks the first callable slot,
+    slot 1. Pressure on side 1 charges ONE extra PP to Sleep Talk's slot (10 - 1 - 1 = 8) and none to the called move's
+    slot (10); without Pressure Sleep Talk pays 1 (9). Lane 6: Sleep Talk calls Splash (not foe-targeting) into Pressure:
+    9. Lane 7 (control): an awake Magnitude used directly into Pressure pays 2 from its own slot (8)."""
+    def test_the_extra_pp_is_charged_to_sleep_talk_not_to_the_called_move(self):
+        sleeping = {'status': [((0, 0), SLP)], 'status_counter': [((0, 0), 4)]}
+        pressured = foe(ability=PRESSURE)
+        called = lambda move:{'moves': [((0, 0, 1), move)]}
+        lanes = []
+        for move in (MAGNITUDE, PRESENT, TRIATTACK):
+            lanes += [(SLEEPTALK, merge(sleeping, called(move), pressured)), (SLEEPTALK, merge(sleeping, called(move)))]
+        lanes += [(SLEEPTALK, merge(sleeping, pressured)), (MAGNITUDE, pressured)]
+        s = self.play(self.build(lanes), self.chance(N, power=[50, 50, 2, 2, 1, 1, 0, 50]))
+        pp = np.asarray(s.pp)[:, 0, 0]
+        self.assertEqual(pp[:, 0].tolist(), [8, 9, 8, 9, 8, 9, 9, 8])
+        self.assertEqual(pp[:, 1].tolist(), [10] * N)
+        # The called member executed (Magnitude band 70, Present band 40, Tri Attack 80; the secondary roll is 99).
+        hit = (self.at(s, 'hp', 1) < 320).tolist()
+        self.assertEqual(hit, [True] * 6 + [False, True])
+        self.assertEqual(self.at(s, 'status', 0).tolist()[:7], [SLP] * 7)
+
+
+class ChanceHookMappingTests(unittest.TestCase):
+    """Reviewer amendment 3 (source level; no Node run): gpu_engine/chance_hooks.cjs maps Magnitude's random(100), Present's
+    random(10) and Tri Attack's sample(['brn','par','frz']) to the acting side's random_power column, as W03b mapped
+    Psywave (tests/test_gpu_engine_gen3_w03b.py AdapterTests / test_adapter_reads_the_users_seat_whoever_called_psywave):
+    actor seat(this), the stream-absent refusal, one 'random_power' role per side per nonce, and the engine's decode."""
+    @classmethod
+    def setUpClass(cls):
+        cls.source = (ROOT / 'gpu_engine' / 'chance_hooks.cjs').read_text(encoding='utf-8')
+
+    def branch(self, head, until):
+        start = self.source.index(head)
+        return self.source[start:self.source.index(until, start)]
+
+    def test_constants_and_the_unchanged_psywave_branch(self):
+        self.assertIn("const RANDOM_POWER_BOUND=30300,PSYWAVE_MIN=50,PSYWAVE_SPAN=101;", self.source)
+        self.assertIn("const MAGNITUDE_SPAN=100,PRESENT_SPAN=10,TRI_ATTACK_STATUSES=['brn','par','frz'];", self.source)
+        self.assertIn("return PSYWAVE_MIN+take(c,'random_power',s,c.random_power[s])%PSYWAVE_SPAN;", self.source)
+        # The engine's decode (random_power.py; read as text, no JAX): the same moduli and the same status order.
+        engine = (ROOT / 'gpu_engine' / 'random_power.py').read_text(encoding='utf-8')
+        for line in ('MAGNITUDE_MODULUS = 100', 'PRESENT_MODULUS = 10', 'TRI_ATTACK_STATUSES = (m.BRN, m.PAR, m.FRZ)',
+                     'RANDOM_POWER_BOUND = 30300'):
+            self.assertIn(line, engine)
+
+    def test_each_member_reads_only_the_acting_sides_column(self):
+        heads = ("if(m===MAGNITUDE_SPAN&&n===undefined&&this.activeMove?.id==='magnitude'&&from.includes('onModifyMove')){",
+                 "if(m===PRESENT_SPAN&&n===undefined&&this.activeMove?.id==='present'&&from.includes('onModifyMove')){",
+                 "if(this.activeMove?.id==='triattack'&&items.length===TRI_ATTACK_STATUSES.length")
+        returns = ("return take(c,'random_power',s,c.random_power[s])%MAGNITUDE_SPAN;",
+                   "return take(c,'random_power',s,c.random_power[s])%PRESENT_SPAN;",
+                   "return items[take(c,'random_power',s,c.random_power[s])%TRI_ATTACK_STATUSES.length];")
+        for head, ret in zip(heads, returns):
+            with self.subTest(head=head[:60]):
+                body = self.branch(head, ret) + ret
+                self.assertIn("if(!Array.isArray(c.random_power))return unknown('RANDOM_POWER_STREAM_ABSENT',{side:s});", body)
+                for absent in ('sleep_talk', 'secondary[', '1-s', 'foe', 'level'):
+                    self.assertNotIn(absent, body)
+        self.assertIn("&&items.join()===TRI_ATTACK_STATUSES.join()&&caller().includes('onHit')){", self.source)
+
+    def test_branch_placement(self):
+        """Magnitude / Present sit in Battle.prototype.random after Psywave and before the generic unknown('RANDOM');
+        Tri Attack sits in Battle.prototype.sample after Sleep Talk's pick and before unknown('SAMPLE')."""
+        rand = self.source.index('Battle.prototype.random=function(m,n){')
+        sample = self.source.index('Battle.prototype.sample=function(items){')
+        psy = self.source.index("this.activeMove?.id==='psywave'&&from.includes('damageCallback')")
+        mag = self.source.index("this.activeMove?.id==='magnitude'")
+        pre = self.source.index("this.activeMove?.id==='present'")
+        tri = self.source.index("this.activeMove?.id==='triattack'")
+        self.assertTrue(rand < psy < mag < pre < self.source.index("return unknown('RANDOM',{from,m,n", rand) < sample)
+        self.assertTrue(sample < self.source.index("this.activeMove?.id==='sleeptalk'", sample) < tri
+                        < self.source.index("return unknown('SAMPLE'", sample))
+
+    def test_inverse_classes(self):
+        """The inverse from a simulator value to the engine class: least member = the value, class size = bound/modulus."""
+        for modulus, values in ((100, range(100)), (10, range(10)), (3, range(3))):
+            for value in values:
+                members = range(value, 30300, modulus)
+                self.assertEqual(min(members), value)
+                self.assertEqual(len(members), 30300 // modulus)
+                self.assertEqual({v % modulus for v in members}, {value})
 
 
 if __name__ == '__main__':

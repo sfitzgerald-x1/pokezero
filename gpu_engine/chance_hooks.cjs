@@ -36,6 +36,13 @@ const DRAW_BOUNDS=[2,100,100,100,16,16,100,4,8,2,2,2],EFFECT_BOUNDS=[16,16,4,2];
 // exactly the r the engine reads (formula_moves.psywave_percent). Inverse: a simulator r is the engine class
 // {r-50+101k : k=0..299}, least member r-50. A tape without the field leaves Psywave unresolved (RANDOM_POWER_STREAM_ABSENT).
 const RANDOM_POWER_BOUND=30300,PSYWAVE_MIN=50,PSYWAVE_SPAN=101;
+// Gen 3 batch W15 (M11c): the same column feeds three more readers, one read per side per nonce (key random_power:s):
+// Magnitude's onModifyMove random(100) returns random_power[s] % 100 (engine random_power.magnitude_band), Present's
+// onModifyMove random(10) returns random_power[s] % 10 (random_power.present_band), and Tri Attack's secondary onHit
+// sample(['brn','par','frz']) returns that list's [random_power[s] % 3] (random_power.tri_attack_status). Inverses: a
+// simulator i (Magnitude) is the engine class {i+100k : k=0..302}, least member i; a Present rand is {rand+10k :
+// k=0..3029}, least member rand; a Tri Attack index j (0 brn, 1 par, 2 frz) is {j+3k : k=0..10099}, least member j.
+const MAGNITUDE_SPAN=100,PRESENT_SPAN=10,TRI_ATTACK_STATUSES=['brn','par','frz'];
 const hasPhazing=c=>[TAPE_V3,TAPE_V4,TAPE_V5,TAPE_V6].includes(c.schema);
 const hasEntryTies=c=>c.schema===TAPE_V4||c.schema===TAPE_V6;
 const hasInfatuation=c=>c.schema===TAPE_V5||c.schema===TAPE_V6;
@@ -352,6 +359,20 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       if(!Array.isArray(c.random_power))return unknown('RANDOM_POWER_STREAM_ABSENT',{side:s});
       return PSYWAVE_MIN+take(c,'random_power',s,c.random_power[s])%PSYWAVE_SPAN;
     }
+    // Gen 3 batch W15: Magnitude's onModifyMove i = this.random(100) (data/moves.ts:10907-10908) and Present's onModifyMove
+    // rand = this.random(10) (data/moves.ts:13933-13934), both run by useMoveInner's singleEvent('ModifyMove')
+    // (data/mods/gen3/scripts.ts:163), before the move line (:188), Pressure (:196-210), TryMove (:212) and the accuracy
+    // roll, so they are read on a miss, Protect or an immunity too. random(m) with no second bound is [0, m)
+    // (sim/prng.ts:91-103). The ACTING side's random_power draw (s = activePokemon's side, the user, also when Sleep Talk
+    // called the move, data/mods/gen3/scripts.ts:161); the engine reads v % 100 and v % 10 (random_power.resolve_power).
+    if(m===MAGNITUDE_SPAN&&n===undefined&&this.activeMove?.id==='magnitude'&&from.includes('onModifyMove')){
+      if(!Array.isArray(c.random_power))return unknown('RANDOM_POWER_STREAM_ABSENT',{side:s});
+      return take(c,'random_power',s,c.random_power[s])%MAGNITUDE_SPAN;
+    }
+    if(m===PRESENT_SPAN&&n===undefined&&this.activeMove?.id==='present'&&from.includes('onModifyMove')){
+      if(!Array.isArray(c.random_power))return unknown('RANDOM_POWER_STREAM_ABSENT',{side:s});
+      return take(c,'random_power',s,c.random_power[s])%PRESENT_SPAN;
+    }
     if(from.includes('secondaries')&&m===100&&n===undefined)
       return take(c,'secondary',s,c.secondary[s],undefined,(this.activeMove?.secondaries||[])[0]?.chance);
     if(from.includes('selfDrops')&&m===100&&n===undefined){
@@ -426,6 +447,16 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     const s=seat(this);if(s!==0&&s!==1)return unknown('MISSING_ACTOR','sample');
     if(this.activeMove?.id==='sleeptalk'&&items.length>=1&&items.length<=4)
       return items[take(c,'sleep_talk',s,c.sleep_talk[s])%items.length];
+    // Gen 3 batch W15: Tri Attack's secondary onHit status = this.sample(['brn', 'par', 'frz']) (data/moves.ts:19863-19864),
+    // reached only after its chance-20 secondary roll passed (sim/battle-actions.ts:1403-1408, the 'secondary' role above)
+    // through moveHit's singleEvent('Hit', secondary) (:1338). sample is items[random(items.length)] (sim/battle.ts:366-367,
+    // sim/prng.ts:132-137). The ACTING side's random_power draw; the engine reads v % 3 in the same list order
+    // (random_power.tri_attack_status, TRI_ATTACK_STATUSES = BRN, PAR, FRZ).
+    if(this.activeMove?.id==='triattack'&&items.length===TRI_ATTACK_STATUSES.length
+      &&items.join()===TRI_ATTACK_STATUSES.join()&&caller().includes('onHit')){
+      if(!Array.isArray(c.random_power))return unknown('RANDOM_POWER_STREAM_ABSENT',{side:s});
+      return items[take(c,'random_power',s,c.random_power[s])%TRI_ATTACK_STATUSES.length];
+    }
     // Tier D: Effect Spore's status pick, from the same phazing[s] draw its randomChance(1,10) just passed (raw < 6).
     if(this.effect?.id==='effectspore'&&items.length===3&&items.join()==='slp,par,psn'){
       if(!spore||spore.nonce!==c.nonce||spore.side!==s||spore.raw>=6)return unknown('EFFECT_SPORE_CONTEXT',{s});

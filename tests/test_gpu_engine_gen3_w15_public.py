@@ -166,5 +166,84 @@ class BandNonLeakTests(DeviceHarness, unittest.TestCase):
         self.assertEqual(self.a(out.step.state.hp)[4:, 0, 0].tolist()[:2], [280, 280])
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# W15 amendment (reviewer amendments 1b and 1c on the public leg). Nothing below has been run by its author.
+# ---------------------------------------------------------------------------------------------------------------------
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class AmendDeviceHarness(DeviceHarness):
+    """DeviceHarness over tests/test_gpu_engine_gen3_w15.py amend_metadata (Sleep Talk, Pressure, Lum Berry appended)."""
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.table = cls.t.tables_from_metadata(w15.amend_metadata())
+
+
+class TriAttackLumSynchronizePublicTests(AmendDeviceHarness, unittest.TestCase):
+    """Reviewer amendment 1b: Lum Berry and Synchronize after a Tri Attack status, as both observers read them. Side 0 Tri
+    Attacks (secondary roll 0 unless stated), side 1 Splashes. The engine side (secondary.after_status_event: reflect
+    first, then each event's Lum; engine_device_public_hooks.item_changes: the consumption reveals the item and marks it
+    removed, then observe polls the cured status; reveal_ability on a reflection) is what is pinned:
+    0 side 1 Lum, v0 brn -> cured, Lum revealed and removed; 1 Lum, v2 frz -> cured, the same; 2 no item, v0 -> brn shown;
+    3 Lum, the secondary fails -> nothing shown, Lum not revealed; 4 Synchronize, v1 -> par on both, Synchronize revealed;
+    5 Synchronize, v2 -> frz on side 1 only, nothing revealed; 6 Synchronize + Lum, v0 -> side 0 brn (reflected), side 1
+    cured, both revealed; 7 Synchronize, side 0 Lum, v1 -> side 1 par, side 0's Lum revealed, removed and side 0 cured."""
+    def test_both_observers(self):
+        LUM, SYNC = w15.LUM, w15.SYNCHRONIZE
+        sync = foe(ability=SYNC)
+        lanes = [(TRIATTACK, foe(item=LUM)), (TRIATTACK, foe(item=LUM)), (TRIATTACK, {}), (TRIATTACK, foe(item=LUM)),
+                 (TRIATTACK, sync), (TRIATTACK, sync), (TRIATTACK, foe(ability=SYNC, item=LUM)),
+                 (TRIATTACK, merge(sync, {'item': [((0, 0), LUM)]}))]
+        n = len(lanes)
+        _, out, views = self.play_public(lanes, [0, 2, 0, 0, 1, 2, 0, 1], secondary=[0, 0, 0, 99, 0, 0, 0, 0])
+        t = out.trackers
+        status1 = [0, 0, w15.BRN, 0, w15.PAR, w15.FRZ, 0, w15.PAR]
+        status0 = [0, 0, 0, 0, w15.PAR, 0, w15.BRN, 0]
+        self.assertEqual(self.a(out.step.state.status)[:, 1, 0].tolist(), status1)
+        self.assertEqual(self.a(out.step.state.status)[:, 0, 0].tolist(), status0)
+        # The shared carry, both seats.
+        self.assertEqual(self.a(t.status)[:, 1, 0].tolist(), status1)
+        self.assertEqual(self.a(t.status)[:, 0, 0].tolist(), status0)
+        item1 = [LUM, LUM, 0, 0, 0, 0, LUM, 0]
+        item0 = [0] * 7 + [LUM]
+        self.assertEqual(self.a(t.shown_item)[:, 1, 0].tolist(), item1)
+        self.assertEqual(self.a(t.shown_item)[:, 0, 0].tolist(), item0)
+        self.assertEqual([int(x) for x in self.a(t.item_removed)[:, 1, 0]], [int(bool(x)) for x in item1])
+        self.assertEqual([int(x) for x in self.a(t.item_removed)[:, 0, 0]], [int(bool(x)) for x in item0])
+        self.assertEqual(self.a(t.shown_ability)[:, 1, 0].tolist(), [0, 0, 0, 0, SYNC, 0, SYNC, SYNC])
+        self.assertFalse(self.a(t.shown_ability)[:, 0].any())
+        # Observer 0 reads side 1 as its foe; observer 1 reads side 0.
+        for observer, status, item in ((0, status1, item1), (1, status0, item0)):
+            with self.subTest(observer=observer):
+                self.assertEqual(self.a(views[observer].status)[:, 0].tolist(), status)
+                self.assertEqual(self.a(views[observer].item)[:, 0].tolist(), item)
+                self.assertEqual([int(x) for x in self.a(views[observer].item_removed)[:, 0]], [int(bool(x)) for x in item])
+        self.assertEqual(self.a(views[0].ability)[:, 0].tolist(), [0, 0, 0, 0, SYNC, 0, SYNC, SYNC])
+        self.assertFalse(self.a(views[1].ability)[:, 0].any())
+        # Negative control: the cured lane and the never-statused lane differ only by the revealed / removed Lum.
+        self.assert_differs(out, n, 0, 3)
+
+
+class PressureCalledMovePublicTests(AmendDeviceHarness, unittest.TestCase):
+    """Reviewer amendment 1c on the public leg: side 0 (asleep) Sleep Talks into the member in slot 1. The Pressure holder's
+    owner (observer 1, who knows its own Pressure; tests/test_gpu_engine_device_public_move_parity.py
+    test_sleep_talk_called_move_charges_pressure_extra_pp_to_caller_matching_b2) reads 2 PP used on Sleep Talk (revealed
+    first) and 0 on the called move (revealed second); without Pressure 1 and 0. Lane 6: the called Splash into Pressure
+    costs Sleep Talk 1."""
+    def test_observer_reads_the_charge_on_sleep_talk(self):
+        sleeping = {'status': [((0, 0), w15.SLP)], 'status_counter': [((0, 0), 4)]}
+        pressured = foe(ability=w15.PRESSURE)
+        called = lambda move:{'moves': [((0, 0, 1), move)]}
+        lanes = []
+        for move in (MAGNITUDE, PRESENT, TRIATTACK):
+            lanes += [(w15.SLEEPTALK, merge(sleeping, called(move), pressured)), (w15.SLEEPTALK, merge(sleeping, called(move)))]
+        lanes += [(w15.SLEEPTALK, merge(sleeping, pressured))]
+        _, out, views = self.play_public(lanes, [50, 50, 2, 2, 1, 1, 0])
+        self.assertEqual(self.a(out.step.state.pp)[:, 0, 0, 0].tolist(), [8, 9, 8, 9, 8, 9, 9])
+        self.assertEqual(self.a(out.step.state.pp)[:, 0, 0, 1].tolist(), [10] * 7)
+        used = self.a(views[1].move_pp_used)[:, 0]
+        self.assertEqual(used[:, 0].tolist(), [2, 1, 2, 1, 2, 1, 1])
+        self.assertEqual(used[:, 1].tolist(), [0] * 7)
+
+
 if __name__ == '__main__':
     unittest.main()

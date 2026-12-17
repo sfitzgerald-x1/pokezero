@@ -15,7 +15,8 @@ Engine changes under test:
   v % 101 exactly when a Psywave is in seat s's closed selected-move set (Sleep Talk callables and Encore included),
   replacing the W03b refusal RANDOM_POWER_COORDINATE_UNREGISTERED; conditioned_future.py binds random_power_draws into
   every suspended key (SAVED_RANDOM_POWER), and conditional_law.py retires SAVED_RANDOM_POWER_UNBOUND, refusing only a
-  queued actor whose active knows Psywave (SAVED_RANDOM_POWER_QUEUED_PSYWAVE); the constructor mirrors
+  queued actor whose active knows Psywave (W03b's SAVED_RANDOM_POWER_QUEUED_PSYWAVE, renamed SAVED_RANDOM_POWER_QUEUED_MOVE
+  by the W15 amendment when W15 widened it to Magnitude, Present and Tri Attack; no alias); the constructor mirrors
   (device_recorded_reencoding, v5_hypothetical_batch, effect_probe) carry the stream.
 - W03b amendment part 3: gpu_engine/random_power.py itself is enrolled in both planner domain lists, KERNEL_MODULES, the
   four per-module pin tables and the witness SOURCE_PINS (seed '0'); the queued-Psywave refusal is kept because the native
@@ -180,7 +181,8 @@ class SourceEnrolmentTests(unittest.TestCase):
 
 
 class CapsuleWireTests(unittest.TestCase):
-    """W03b verdict section 3, first qualification, and why SAVED_RANDOM_POWER_QUEUED_PSYWAVE is KEPT: the native resume
+    """W03b verdict section 3, first qualification, and why the queued-reader refusal is KEPT (W03b's
+    SAVED_RANDOM_POWER_QUEUED_PSYWAVE, renamed SAVED_RANDOM_POWER_QUEUED_MOVE by the W15 amendment): the native resume
     wire cannot carry the saved copy. conditioned_future.CAPSULE_FIELDS is that wire's schema, and the Rust boundary
     (rust/pokezero-search/src/conditioned_resume.rs) accepts exactly its fields plus version 1 / schema. When both sides
     carry random_power_draws, this test fails and the refusal must be retired with it (source-level, no JAX, no build)."""
@@ -195,7 +197,9 @@ class CapsuleWireTests(unittest.TestCase):
         self.assertNotIn('random_power', rust)
         self.assertIn('value["version"] != json!(1)', rust)
         law = (ROOT / 'gpu_engine' / 'conditional_law.py').read_text(encoding='utf-8')
-        self.assertIn('refuse("SAVED_RANDOM_POWER_QUEUED_PSYWAVE"', law)
+        self.assertIn('refuse("SAVED_RANDOM_POWER_QUEUED_MOVE"', law)
+        # The W15 amendment's rename leaves no refusal under the old code (no compatibility alias).
+        self.assertNotIn('refuse("SAVED_RANDOM_POWER_QUEUED_PSYWAVE"', law)
 
     def test_the_saved_copy_is_still_bound_in_identity(self):
         """The JAX-side binding stays complete: the saved copy is validated in _check_binding, in the native input's
@@ -598,7 +602,7 @@ class PlannerPredicateTests(unittest.TestCase):
         self.assertFalse(conditional_law._saved_random_power_reachable({}, {'moves': [party(2), party(2)]}))
         queued = lambda actor, active, moves:{'queued_actor': actor, 'active': active, 'moves': moves}
         bench = [[1, 0, 0, 0]] * 2 + [[1, 1, 1, 2]] + [[1, 0, 0, 0]] * 3     # Psywave on party member 2, slot 3
-        # The queued actor's active knows Psywave: refused (SAVED_RANDOM_POWER_QUEUED_PSYWAVE).
+        # The queued actor's active knows Psywave: refused (SAVED_RANDOM_POWER_QUEUED_MOVE; W03b's ..._QUEUED_PSYWAVE).
         self.assertTrue(conditional_law._queued_psywave_reachable(t, queued(1, [0, 2], [party(1), bench])))
         # Negative controls: no queued actor (a replacement chain), the Psywave on the replacing side (wrong seat), on
         # a bench member of the queued side, or a table without formula_moves.
@@ -610,7 +614,8 @@ class PlannerPredicateTests(unittest.TestCase):
     def test_saved_random_power_unbound_is_retired(self):
         source = (ROOT / 'gpu_engine' / 'conditional_law.py').read_text(encoding='utf-8')
         self.assertNotIn('refuse("SAVED_RANDOM_POWER_UNBOUND"', source)
-        self.assertIn('refuse("SAVED_RANDOM_POWER_QUEUED_PSYWAVE"', source)
+        self.assertIn('refuse("SAVED_RANDOM_POWER_QUEUED_MOVE"', source)
+        self.assertNotIn('refuse("SAVED_RANDOM_POWER_QUEUED_PSYWAVE"', source)
 
 
 class AxisLawTests(unittest.TestCase):
