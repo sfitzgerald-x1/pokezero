@@ -61,9 +61,108 @@ function fill(env, set) {
     item:set.item || '', ability:set.ability, evs:{...DEFAULT_EVS, ...(set.evs || {})},
     ivs:{...DEFAULT_IVS, ...(set.ivs || {})}};
   if (set.nature) out.nature = set.nature;
-  if (set.gender) out.gender = set.gender;
+  if (set.gender) {
+    // gen3-PV14 D: an authored gender must be one the species can have. sim/pokemon.ts:360-361 takes set.gender before
+    // the species' fixed gender, so an invalid one would otherwise reach the battle silently.
+    const fixed = species.gender || '';
+    if (!['M', 'F', 'N'].includes(set.gender) || (fixed ? set.gender !== fixed : set.gender === 'N')) {
+      throw new Error(`GENDER_INVALID_FOR_SPECIES: ${species.name} cannot be ${JSON.stringify(set.gender)}`
+        + ` (species gender ${JSON.stringify(fixed || 'M/F')})`);
+    }
+    out.gender = set.gender;
+  }
+  // gen3-PV14 D: authored happiness, an exact integer 0..255 (0 kept); absent leaves the set as before, and Showdown's
+  // Pokemon constructor gives 255 (sim/pokemon.ts:363). No clamping: an out-of-range value is refused, not clamped.
+  if (set.happiness !== undefined) {
+    if (!Number.isInteger(set.happiness) || set.happiness < 0 || set.happiness > 255) {
+      throw new Error(`HAPPINESS_DOMAIN: ${species.name} happiness ${JSON.stringify(set.happiness)} is not an integer 0..255`);
+    }
+    out.happiness = set.happiness;
+  }
   for (const move of out.moves) if (!env.pool.dex.moves.get(move).exists) throw new Error(`unknown move: ${move}`);
   return out;
+}
+
+// gen3-PV14 D: prepare's happiness rows, [[value or null per member] per team], or null when no set carries happiness,
+// in which case prepare's reply has no 'happiness' key at all (byte-identical to before).
+function happinessRows(sets) {
+  if (!sets.some(team => team.some(set => set.happiness !== undefined))) return null;
+  return sets.map(team => team.map(set => set.happiness !== undefined ? set.happiness : null));
+}
+
+// The gender-sensitive test both bridges use for start's allow_inert_gender (unchanged predicate): a set that knows
+// Attract or has Cute Charm. Gen 3 copies abilities only from a Pokemon in the battle (Trace, Role Play, Skill Swap),
+// so a battle with no such set cannot acquire one.
+function genderSensitive(env, sets) {
+  return sets.some(team => team.some(set => set.moves.includes('attract') || env.pool.toID(set.ability) === 'cutecharm'));
+}
+
+// gen3-PV14 D: the sensitive-lane gender check. In a gender-sensitive battle every member whose gender is a random
+// draw at construction (no authored gender, no species-fixed gender; sim/pokemon.ts:361), lead or bench, can decide an
+// Attract or Cute Charm outcome once active, so each is a named UNRESOLVED row in that battle's start audit (move_proof
+// turns it into UNRESOLVED_INITIAL_CHANCE). Conservative: every such member in either team, not only those a script
+// brings in. An insensitive battle gets no rows (unchanged).
+function genderRefusals(env, sets) {
+  if (!genderSensitive(env, sets)) return [];
+  const out = [];
+  sets.forEach((team, s) => team.forEach((set, k) => {
+    if (set.gender) return;
+    const species = env.pool.dex.species.get(set.species);
+    if (species.gender) return;
+    out.push({kind:'UNRESOLVED', reason:'GENDER_SENSITIVE_RANDOM', side:s, slot:k, species:species.name, bench:k !== 0});
+  }));
+  return out;
+}
+
+// G6 (gen3-PV14): one battle's initial entry, from its own protocol lines (battle.log from |start| to the first
+// |turn|; the secret copy of a |split| pair skipped, its shared copy kept) and its own start audit. switches: every
+// switch/drag/replace line in order; handlers: every minor line an entry handler wrote ([from] effect, or an -ability /
+// -item / -enditem announcement), with its holder (the [of] ident for -weather / -fieldstart / -sidestart, else the
+// line's own ident), the holder's side and the consequence lines that follow it before the next handler; tie: the
+// COUPLED_INITIAL initial_tie raw of this battle (null unless exactly one). index is the line's position in battle.log.
+const INITIAL_ENTRY_SCHEMA = 'pokezero.initial_entry.v1';
+function identSide(ident) {const m = /^p([12])[a-z]?: /.exec(ident || ''); return m ? Number(m[1]) - 1 : null;}
+function initialEntry(log, audit) {
+  const lines = [];
+  for (let k = 0; k < log.length; k++) {
+    if (log[k].startsWith('|split|')) {k++; continue;}
+    lines.push([k, log[k]]);
+  }
+  const first = lines.findIndex(([, l]) => l === '|start' || l.startsWith('|start|'));
+  const last = lines.findIndex(([, l]) => l.startsWith('|turn|'));
+  const window = lines.slice(first < 0 ? 0 : first, last < 0 ? lines.length : last);
+  const switches = [], handlers = [];
+  for (const [index, line] of window) {
+    const p = line.split('|'), kind = p[1] || '';
+    if (kind === 'switch' || kind === 'drag' || kind === 'replace') {
+      switches.push({index, kind, side:identSide(p[2]), ident:p[2]});
+      continue;
+    }
+    if (!kind.startsWith('-')) continue;
+    const from = p.slice(2).find(x => x.startsWith('[from] ')) || null;
+    const of = p.slice(2).find(x => x.startsWith('[of] ')) || null;
+    let effect = null;
+    if (from) effect = from.slice(7);
+    else if (kind === '-ability' && p[3]) effect = `ability: ${p[3]}`;
+    else if ((kind === '-item' || kind === '-enditem') && p[3]) effect = `item: ${p[3]}`;
+    if (!effect) {
+      if (handlers.length) handlers[handlers.length - 1].consequences.push({index, line});
+      continue;
+    }
+    const ofIdent = of ? of.slice(5) : null;
+    const holder = ['-weather', '-fieldstart', '-sidestart'].includes(kind) && ofIdent ? ofIdent : (p[2] || null);
+    handlers.push({index, line, kind, effect, holder, side:identSide(holder), of:ofIdent, consequences:[]});
+  }
+  const ties = audit.filter(r => r.kind === 'COUPLED_INITIAL' && r.role === 'initial_tie').map(r => r.raw);
+  return {schema:INITIAL_ENTRY_SCHEMA, tie:ties.length === 1 ? ties[0] : null, tie_rows:ties.length, switches, handlers,
+    handler_sides:handlers.map(h => h.side), first_handler_side:handlers.length ? handlers[0].side : null};
+}
+
+// G6: one battle's own start audit: the sensitive-lane gender refusals first, then exactly the rows its construction
+// pushed (takeAudit right after each battle), so no battle's audit reaches another's lane.
+function battleAudit(env, refusals) {
+  const own = env.takeAudit();
+  return refusals.length ? [...refusals.map(r => ({...r})), ...own] : own;
 }
 
 function choice(battle, side, text) {
@@ -120,6 +219,8 @@ function snapshot(battle) {
         gender:({M:1,F:2})[p.gender] || 0,
         status_time:p.status === 'slp' ? (p.statusState.time ?? null) : null,
         tox_stage:p.status === 'tox' ? (p.statusState.stage ?? null) : null,
+        // gen3-PV14 D: only for a member authored with happiness (absent: no key, the snapshot as before)
+        ...(p.set.happiness !== undefined ? {happiness:p.happiness} : {}),
         boosts:BOOSTS.map(b => p.boosts[b]), item:p.item || '', item_knocked:!!p.itemKnockedOff,
         moves:p.moveSlots.map(m => m.id), pp:p.moveSlots.map(m => m.pp),
         volatiles:{
@@ -276,7 +377,8 @@ function main() {
       const teamRows = sets.map(team => team.map(set => rows.memberRow(env.pool.dex, env.pool.id, set)));
       // Retain explicit authored gender; old insensitive fixtures keep UNKNOWN.
       const genders=sets.map(team=>team.map(set=>({N:0,M:1,F:2})[set.gender] ?? -1));
-      return {sets, rows:teamRows, vocabulary:env.pool.vocabulary, genders};
+      const happiness = happinessRows(sets);
+      return {sets, rows:teamRows, vocabulary:env.pool.vocabulary, genders, ...(happiness ? {happiness} : {})};
     },
     start(cmd) {
       env.setTape(null); env.takeAudit();
@@ -284,14 +386,14 @@ function main() {
       // hooks: an M/F gender draw is inert unless a set uses Attract or Cute Charm,
       // the end-of-turn Quick Claw roll is inert without a Quick Claw holder, and
       // the per-case initial tie is shared with the engine; other draws stay audited.
-      const genderSensitive = cmd.sets.some(team => team.some(set =>
-        set.moves.includes('attract') || env.pool.toID(set.ability) === 'cutecharm'));
+      const sensitive = genderSensitive(env, cmd.sets), refusals = genderRefusals(env, cmd.sets);
       if (cmd.initial_ties !== undefined && (!Array.isArray(cmd.initial_ties) || cmd.initial_ties.length !== cmd.cases
           || cmd.initial_ties.some(x => x !== 0 && x !== 1))) throw Error('one initial tie bit per case required');
       device = !!cmd.device;
+      const audits = [], entries = [];
       try {
         battles = Array.from({length:cmd.cases}, (_, i) => {
-          const initial = {allow_inert_gender: !genderSensitive};
+          const initial = {allow_inert_gender: !sensitive};
           // An older caller without the coordinate keeps the audited unresolved fallback.
           if (cmd.initial_ties !== undefined) initial.initial_tie = cmd.initial_ties[i];
           env.setInitializing(initial);
@@ -302,10 +404,14 @@ function main() {
           if (device) b.reportExactHP = false;
           cmd.sets.forEach((team, s) => b.setPlayer(`p${s + 1}`, {name:`p${s + 1}`, team:device ? nicknamed(team) : team.map(x => ({...x}))}));
           for (const side of b.sides) side.pokemon.forEach((p, i) => {p.pzIndex = i;});
+          const own = battleAudit(env, refusals);
+          audits.push(own); entries.push(initialEntry(b.log, own));
           return b;
         });
       } finally {env.setInitializing(null);}
-      const out = {snapshots:battles.map(snapshot), audit:env.takeAudit(),
+      // 'audit' stays the concatenation of every battle's rows (as before, for older readers); 'audits' and
+      // 'initial_entry' are per battle (G6) and are what move_proof assigns to each lane.
+      const out = {snapshots:battles.map(snapshot), audit:[].concat(...audits, env.takeAudit()), audits, initial_entry:entries,
         detectors:battles.map(b => ({battle:detectorBattle(b), log:freshLog(b)}))};
       if (device) out.channels = battles.map(b => playerChannels(env, b));
       return out;
@@ -352,5 +458,6 @@ function main() {
   });
 }
 
-module.exports = {fill, requestMask, snapshot, choice, playerChannels, nicknamed, detectorBattle, freshLog, standingRequests};
+module.exports = {fill, requestMask, snapshot, choice, playerChannels, nicknamed, detectorBattle, freshLog, standingRequests,
+  happinessRows, genderSensitive, genderRefusals, initialEntry, battleAudit, INITIAL_ENTRY_SCHEMA};
 if (require.main === module) main();

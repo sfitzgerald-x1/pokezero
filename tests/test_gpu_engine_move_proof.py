@@ -2523,5 +2523,293 @@ class RecordTests(unittest.TestCase):
             self.assertTrue(rec['comparison']['compared'] and rec['comparison']['not_compared'], move_name)
 
 
+# ---------------------------------------------------------------------------------------------------- gen3-PV14
+
+def _party(*species):
+    return [dict(species=s, moves=['tackle', 'protect']) for s in species]
+
+
+def _scen(script=None, fallback=None, name='g2'):
+    out = dict(move='tackle', name=name, policy=dict(prefer=['tackle', None], p_move=[1.0, 0.0], p_switch=[0.0, 0.0]),
+               lane_cases=[dict(label='c', entries=[], teams=[], force={}, script=dict(script or {}))])
+    if fallback is not None:out['script_fallback'] = fallback
+    return out
+
+
+T, F = True, False
+OPEN = [T, T, T, T, T, T, T, T, T]                  # every move, every bench member
+FORCED = [F, F, F, F, T, T, F, T, T]                # a replacement request: no move bit (effect_probe.cjs requestMask)
+UNASKED = [F] * 9
+PARTY = _party('Alakazam', 'Blissey', 'Gengar', 'Dugtrio', 'Exeggutor', 'Forretress')
+MOVES = ['tackle', 'protect']
+
+
+class DriverSwitchTests(unittest.TestCase):
+    """G2: scripted switches, replacement selections, named refusals and the per-request choice record."""
+
+    def choose(self, script, side=0, mask=OPEN, active=0, party=PARTY, fallback=None, step=0, moves=MOVES):
+        return mp._driver_choice(_scen(script, fallback), 0, step, side, dict(active=active, mask=list(mask)), list(moves),
+                                 party=party)
+
+    def refused(self, code, *a, **kw):
+        with self.assertRaises(mp._DriverRefusal) as cm:self.choose(*a, **kw)
+        self.assertEqual(cm.exception.code, code)
+
+    def test_switch_by_original_party_slot(self):
+        text, rec = self.choose({0: ['switch:3', '']})
+        self.assertEqual(text, 'switch 3')            # original slot; effect_probe.cjs choice() translates it
+        self.assertEqual(rec['schema'], mp.CHOICE_RECORD_SCHEMA)
+        self.assertEqual((rec['request'], rec['source'], rec['authored'], rec['submitted']),
+                         ('move_or_switch', 'script', 'switch:3', 'switch 3'))
+        self.assertEqual(rec['resolved'], dict(kind='switch', party_slot=2, species='Gengar'))
+        self.assertIsNone(rec['fallback_reason'])
+
+    def test_switch_by_species_only_when_unique(self):
+        self.assertEqual(self.choose({0: ['switch:gengar', '']})[0], 'switch 3')
+        self.refused('SCRIPT_SWITCH_SPECIES_AMBIGUOUS', {0: ['switch:Gengar', '']},
+                     party=_party('Alakazam', 'Gengar', 'Gengar', 'Dugtrio', 'Exeggutor', 'Forretress'))
+        self.refused('SCRIPT_SWITCH_SPECIES_UNKNOWN', {0: ['switch:Mew', '']})
+        with self.assertRaises(mp._DriverRefusal) as cm:   # policy_choice has no party to resolve a species against
+            mp.policy_choice(_scen({0: ['switch:Gengar', '']}), 0, 0, 0, dict(active=0, mask=OPEN), MOVES)
+        self.assertEqual(cm.exception.code, 'SCRIPT_SWITCH_SPECIES_UNRESOLVABLE')
+
+    def test_illegal_switches_are_named_refusals_even_with_a_seeded_fallback(self):
+        mask = list(OPEN);mask[5] = False             # active 0: bench [1..5], bit 5 is party slot 3 (Gengar)
+        for fallback in (None, 'seeded'):
+            self.refused('SCRIPT_SWITCH_ILLEGAL', {0: ['switch:3', '']}, mask=mask, fallback=fallback)
+            self.refused('SCRIPT_SWITCH_TO_ACTIVE', {0: ['switch:1', '']}, fallback=fallback)
+            self.refused('SCRIPT_SWITCH_NO_MEMBER', {0: ['switch:7', '']}, fallback=fallback)
+
+    def test_forced_replacement_is_distinguished_and_honours_a_scripted_switch(self):
+        text, rec = self.choose({0: ['switch:5', '']}, mask=FORCED)        # bench bit 7 is party slot 5
+        self.assertEqual((text, rec['request']), ('switch 5', 'forced_replacement'))
+        self.refused('SCRIPT_SWITCH_ILLEGAL', {0: ['switch:4', '']}, mask=FORCED)   # bench bit 6 is off
+        self.refused('SCRIPT_MOVE_AT_FORCED_REPLACEMENT', {0: ['move:tackle', '']}, mask=FORCED)
+
+    def test_seeded_fallback_is_explicit_recorded_and_the_legacy_choice(self):
+        legacy = mp.policy_choice(_scen({}), 0, 0, 0, dict(active=0, mask=FORCED), MOVES)
+        text, rec = self.choose({0: ['move:tackle', '']}, mask=FORCED, fallback='seeded')
+        self.assertEqual(text, legacy)
+        self.assertEqual((rec['source'], rec['fallback_reason']), ('fallback', 'SCRIPT_MOVE_AT_FORCED_REPLACEMENT'))
+        self.assertEqual(rec['resolved']['kind'], 'switch')
+
+    def test_illegal_scripted_moves_refuse_without_fallback(self):
+        mask = list(OPEN);mask[0] = False
+        self.refused('SCRIPT_MOVE_ILLEGAL', {0: ['move:tackle', '']}, mask=mask)
+        self.refused('SCRIPT_MOVE_NOT_IN_SET', {0: ['move:surf', '']})
+        self.refused('SCRIPT_CHOICE_MALFORMED', {0: ['move 2', '']})
+        self.assertEqual(self.choose({0: ['move:protect', '']})[1]['resolved'], dict(kind='move', slot=1, move='protect'))
+
+    def test_unasked_seat(self):
+        self.refused('SCRIPT_CHOICE_FOR_UNASKED_SEAT', {0: ['move:tackle', '']}, mask=UNASKED)
+        text, rec = self.choose({0: ['move:tackle', '']}, mask=UNASKED, fallback='seeded')
+        self.assertEqual((text, rec['request'], rec['source'], rec['fallback_reason']),
+                         ('', 'unasked', 'none', 'SCRIPT_CHOICE_FOR_UNASKED_SEAT'))
+        text, rec = self.choose({}, mask=UNASKED)
+        self.assertEqual((text, rec['request'], rec['authored']), ('', 'unasked', None))
+
+    def test_unknown_fallback_value_is_refused(self):
+        with self.assertRaises(ValueError) as cm:self.choose({}, fallback='random')
+        self.assertNotIsInstance(cm.exception, mp._DriverRefusal)
+
+    def test_legacy_scenarios_declare_their_fallback(self):
+        for s in mp.build_scenarios('blizzard', facts(), contract('blizzard')):
+            self.assertEqual(s['script_fallback'], 'seeded', s['name'])
+
+
+def _step_result(fresh_team='123456', actions=('switch 3', 'move 1'), active=(2, 0), requests=None, audit=(),
+                 masks=(OPEN, OPEN), fainted=()):
+    mons = lambda s: [dict(hp=0 if (s, k) in fainted else 100, fainted=(s, k) in fainted) for k in range(6)]
+    return dict(detector=dict(pre=dict(sides=[dict(team=fresh_team), dict(team='123456')]),
+                              actions=dict(p1=actions[0], p2=actions[1]),
+                              requests=requests or dict(p1=dict(forceSwitch=None, wait=False), p2=dict(forceSwitch=None, wait=False))),
+                snapshot=dict(sides=[dict(active=active[s], mask=list(masks[s]), mons=mons(s)) for s in range(2)]),
+                audit=list(audit))
+
+
+class SwitchValidationTests(unittest.TestCase):
+    SETS = [PARTY, _party('Umbreon', 'Vaporeon', 'Weezing', 'Xatu', 'Yanmega', 'Zapdos')]
+
+    def recs(self, script, mask=OPEN):
+        return [mp._driver_choice(_scen(script), 0, 0, s, dict(active=0, mask=list(mask)), MOVES,
+                                  party=self.SETS[s])[1] for s in range(2)]
+
+    def test_executed_switch_validates(self):
+        recs, log = self.recs({0: ['switch:3', 'move:tackle']}), []
+        fresh = ['|switch|p1a: Gengar|Gengar, L80|100/100', '|move|p2a: Umbreon|Tackle|p1a: Gengar']
+        self.assertEqual(mp._check_switches(0, recs, _step_result(), fresh, self.SETS, log), [])
+        self.assertEqual((recs[0]['bridge_choice'], recs[0]['executed']), ('switch 3', True))
+        self.assertEqual(log, [])
+
+    def test_translation_uses_the_current_permutation(self):
+        recs = self.recs({0: ['switch:3', '']})
+        fresh = ['|switch|p1a: Gengar|Gengar, L80|100/100']
+        # original slot 3 now sits at position 1: the simulator must have received 'switch 1'
+        ok = _step_result(fresh_team='321456', actions=('switch 1', ''), active=(2, 0))
+        self.assertEqual(mp._check_switches(0, recs, ok, fresh, self.SETS, []), [])
+        bad = _step_result(fresh_team='321456', actions=('switch 3', ''), active=(2, 0))
+        self.assertEqual([c for c, _ in mp._check_switches(0, self.recs({0: ['switch:3', '']}), bad, fresh, self.SETS, [])],
+                         ['SWITCH_TRANSLATION_MISMATCH'])
+
+    def test_active_mask_and_request_disagreements_refuse(self):
+        fresh = ['|switch|p1a: Gengar|Gengar, L80|100/100']
+        codes = lambda r, recs=None: [c for c, _ in mp._check_switches(0, recs or self.recs({0: ['switch:3', '']}), r,
+                                                                       fresh, self.SETS, [])]
+        self.assertIn('ACTIVE_DISAGREES', codes(_step_result(active=(1, 0))))
+        self.assertIn('MASK_DISAGREES', codes(_step_result(fainted={(0, 0)})))   # bench bit 0 offers fainted slot 1
+        forced = dict(p1=dict(forceSwitch=[True], wait=False), p2=dict(forceSwitch=None, wait=True))
+        self.assertIn('REQUEST_KIND_DISAGREES', codes(_step_result(requests=forced)))
+        wrong = mp._check_switches(0, self.recs({0: ['switch:3', '']}), _step_result(active=(3, 0)),
+                                   ['|switch|p1a: Dugtrio|Dugtrio, L80|100/100'], self.SETS, [])
+        self.assertIn('SWITCH_WRONG_MEMBER', [c for c, _ in wrong])
+        self.assertIn('SCRIPTED_SWITCH_NOT_EXECUTED', [c for c, _ in mp._check_switches(
+            0, self.recs({0: ['switch:3', '']}), _step_result(active=(0, 0)), [], self.SETS, [])])
+
+    def test_a_drag_is_recorded_as_battle_selected_never_as_a_choice(self):
+        recs, log = self.recs({0: ['move:tackle', '']}), []
+        fresh = ['|move|p1a: Alakazam|Tackle|p2a: Umbreon', '|drag|p2a: Weezing|Weezing, L80|100/100']
+        r = _step_result(actions=('move 1', 'move 1'), active=(0, 2), audit=[dict(kind='INERT_FORCED_SWITCH', candidates=1)])
+        self.assertEqual(mp._check_switches(3, recs, r, fresh, self.SETS, log), [])
+        self.assertEqual(log, [dict(schema=mp.DRAG_RECORD_SCHEMA, step=3, side=1, kind='battle_selected_drag', party_slot=2,
+                                    ident='p2a: Weezing', selection='inert_single_candidate')])
+        log = []
+        r = _step_result(actions=('move 1', 'move 1'), active=(0, 2), audit=[dict(kind='COUPLED', role='phazing', side=0, raw=3)])
+        mp._check_switches(3, self.recs({0: ['move:tackle', '']}), r, fresh, self.SETS, log)
+        self.assertEqual(log[0]['selection'], 'coupled_phazing')
+
+    def test_repeated_species_resolve_only_when_unique(self):
+        sets = _party('Gengar', 'Gengar', 'Blissey')
+        self.assertEqual(mp._entry_slots(sets, device=True), {'Gengar': 0, 'Gengar2': 1, 'Blissey': 2})
+        self.assertEqual(mp._entry_slots(sets, device=False), {'Blissey': 2})
+
+
+class LaneInitialAuditTests(unittest.TestCase):
+    """G6: each lane gets its own battle's start audit and initial entry; the aggregate is never assigned."""
+
+    def entry(self, tie):
+        return dict(schema=mp.INITIAL_ENTRY_SCHEMA, tie=tie, tie_rows=1, switches=[], handlers=[], handler_sides=[],
+                    first_handler_side=None)
+
+    def test_partition_by_battle(self):
+        a0, a1 = [dict(kind='COUPLED_INITIAL', role='initial_tie', raw=0)], [dict(kind='INITIAL_RANDOM', args=[2], raw=1)]
+        started = dict(audit=a0 + a1, audits=[a0, a1], initial_entry=[self.entry(0), self.entry(1)])
+        audits, entries = mp._lane_initial_audits(started, 2)
+        self.assertEqual(audits, [a0, a1])
+        self.assertEqual([e['tie'] for e in entries], [0, 1])
+
+    def test_aggregate_only_reply_is_refused(self):
+        with self.assertRaisesRegex(ValueError, 'INITIAL_AUDIT_NOT_LANE_LOCAL'):
+            mp._lane_initial_audits(dict(audit=[]), 2)
+        with self.assertRaisesRegex(ValueError, 'INITIAL_AUDIT_NOT_LANE_LOCAL'):
+            mp._lane_initial_audits(dict(audit=[], audits=[[]], initial_entry=[self.entry(0)]), 2)
+        with self.assertRaisesRegex(ValueError, 'INITIAL_ENTRY_MISSING'):
+            mp._lane_initial_audits(dict(audit=[], audits=[[], []], initial_entry=[self.entry(0), {}]), 2)
+
+
+def sim_return(h):
+    """Pinned simulator data/moves.ts:15024 (Return; Gen 3 inherits it, the gen2 mod's '|| null' is not inherited)."""
+    return (h * 10) // 25 or 1
+
+
+def sim_frustration(h):
+    """Pinned simulator data/moves.ts:6283 (Frustration)."""
+    return ((255 - h) * 10) // 25 or 1
+
+
+HAPPINESS_BOUNDARIES = (0, 1, 2, 3, 4, 5, 127, 128, 250, 251, 252, 253, 254, 255)
+
+
+class HappinessTests(unittest.TestCase):
+    """gen3-PV14 D: explicit happiness 0..255 through prepared rows, engine initial rows and the comparison; absent is
+    unchanged."""
+
+    def test_rows_absent_zero_default_and_domain(self):
+        self.assertIsNone(mp._happiness_rows(dict(genders=[[-1] * 6] * 2)))
+        rows = mp._happiness_rows(dict(happiness=[[0, None, 255], [17] * 6]))
+        self.assertEqual(rows, [[0, 255, 255, 255, 255, 255], [17] * 6])           # zero kept; absent member 255
+        for bad in (True, 256, -1, 1.0, '7'):
+            with self.assertRaisesRegex(ValueError, 'HAPPINESS_DOMAIN'):
+                mp._happiness_rows(dict(happiness=[[bad], [None]]))
+        for bad in ([[0]], [[0], [0], [0]], [[], [0]], [[0] * 7, [0]], 'x'):
+            with self.assertRaisesRegex(ValueError, 'HAPPINESS_SHAPE'):
+                mp._happiness_rows(dict(happiness=bad))
+
+    def raw_rows(self, happiness):
+        import numpy as np
+        from types import SimpleNamespace
+        from gpu_engine.team_pool import FIELDS
+        seen = {}
+        def state_from_pool(flat, pairs, seed=0):
+            seen.update(flat=dict(flat), pairs=np.asarray(pairs));return 'STATE'
+        eng = object.__new__(mp._Engine)
+        eng.inner = SimpleNamespace(transition=SimpleNamespace(state_from_pool=state_from_pool))
+        eng.lanes, eng.explicit_genders, eng.explicit_happiness = 2, None, happiness
+        member = {k: (np.zeros(shape[1:], int).tolist() if len(shape) > 1 else 0) for k, (shape, _) in FIELDS.items()}
+        self.assertEqual(eng._raw_rows([[[dict(member)] * 6] * 2] * 2), 'STATE')
+        return seen['flat']
+
+    def test_absent_happiness_leaves_the_pool_rows_unchanged(self):
+        from gpu_engine.team_pool import FIELDS
+        flat = self.raw_rows(None)
+        self.assertEqual(set(flat), set(FIELDS))                                    # no happiness key: state.py's 255
+        self.assertTrue(mp._Engine.supports_happiness)
+
+    def test_explicit_happiness_reaches_the_pool_rows(self):
+        lanes = [[[0, 1, 2, 3, 254, 255], [255] * 6], [[255] * 6, [7] * 6]]
+        flat = self.raw_rows(lanes)
+        self.assertEqual(flat['happiness'].shape, (4, 6))
+        self.assertEqual(flat['happiness'].tolist(), [lanes[0][0], lanes[0][1], lanes[1][0], lanes[1][1]])
+
+    def compare(self, snap_happiness, engine_happiness):
+        import numpy as np
+        from types import SimpleNamespace
+        ep = SimpleNamespace(compare_lane=lambda *a, **k: [])
+        view = dict(spikes=np.zeros(2, int), wish_counter=np.zeros(2, int), max_hp=np.full((2, 6), 100),
+                    hp=np.zeros((2, 6), int), active=np.zeros(2, int), weather=np.int32(0),
+                    happiness=np.asarray(engine_happiness))
+        for leaf in mc.COMPARED_SIDE_DURATIONS.values():view[leaf] = np.zeros(2, int)
+        def mon(side, slot):
+            out = dict(hp=0, maxhp=100, fainted=True)
+            if snap_happiness is not None and snap_happiness[side][slot] is not None:out['happiness'] = snap_happiness[side][slot]
+            return out
+        snap = dict(weather='', sides=[dict(active=0, spikes=0, wish=None,
+                                            side_durations={k: 0 for k in mc.COMPARED_SIDE_DURATIONS},
+                                            mons=[mon(s, k) for k in range(6)]) for s in range(2)])
+        return [d['field'] for d in mp._compare_full(ep, SimpleNamespace(destiny_bond=None), view, snap, {}, None, Counter())]
+
+    def test_comparison_reads_authored_happiness_only(self):
+        engine = [[255] * 6, [255] * 6]
+        self.assertEqual(self.compare(None, engine), [])                            # absent: nothing new compared
+        self.assertEqual(self.compare([[0] + [None] * 5, [None] * 6], [[0] + [255] * 5, [255] * 6]), [])
+        self.assertEqual(self.compare([[0] + [None] * 5, [None] * 6], engine), ['0:0:happiness'])
+
+    def test_return_and_frustration_boundaries_from_the_pinned_formulas(self):
+        self.assertEqual([sim_return(h) for h in (0, 1, 2, 3, 4, 5, 254, 255)], [1, 1, 1, 1, 1, 2, 101, 102])
+        self.assertEqual([sim_frustration(h) for h in (0, 1, 250, 251, 252, 253, 254, 255)], [102, 101, 2, 1, 1, 1, 1, 1])
+        # the differential pair: happiness 0 (authored, kept) against absent (255) swaps the two moves' powers
+        self.assertEqual((sim_return(0), sim_frustration(0)), (1, 102))
+        self.assertEqual((sim_return(mp.DEFAULT_HAPPINESS), sim_frustration(mp.DEFAULT_HAPPINESS)), (102, 1))
+
+    def test_engine_return_and_frustration_match_the_simulator(self):
+        try:
+            import jax.numpy as jnp
+            from gpu_engine import variable_moves
+        except ImportError:
+            self.skipTest('jax not installed')
+        table = variable_moves.from_metadata(dict(vocabulary=dict(moves=['', 'return', 'frustration', 'tackle'],
+                                                                  types=['', 'normal', 'dark'])))
+        h = jnp.asarray(HAPPINESS_BOUNDARIES, jnp.int32)
+        n = len(HAPPINESS_BOUNDARIES)
+        def power(move):
+            out, _, _ = variable_moves.resolve(table, jnp.full((n,), move, jnp.int32), jnp.zeros((n,), jnp.int32),
+                                               jnp.ones((n,), jnp.int32), jnp.ones((n,), bool), jnp.zeros((n,), jnp.int32),
+                                               jnp.zeros((n,), jnp.int32), h, jnp.full((n,), 100, jnp.int32),
+                                               jnp.full((n,), 100, jnp.int32))
+            return [int(x) for x in out]
+        self.assertEqual(power(1), [sim_return(x) for x in HAPPINESS_BOUNDARIES])
+        self.assertEqual(power(2), [sim_frustration(x) for x in HAPPINESS_BOUNDARIES])
+        self.assertEqual(power(3), [0] * n)                                          # tackle: table power untouched here
+
+
 if __name__ == '__main__':
     unittest.main()

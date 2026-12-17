@@ -105,18 +105,21 @@ function main() {
       const sets = cmd.teams.map(team => team.map(set => probe.fill(env, set)));
       const teamRows = sets.map(team => team.map(set => rows.memberRow(env.pool.dex, env.pool.id, set)));
       const genders = sets.map(team => team.map(set => ({N:0, M:1, F:2})[set.gender] ?? -1));
-      return {sets, rows:teamRows, vocabulary:env.pool.vocabulary, genders, bridge:SCHEMA};
+      // gen3-PV14 D: the same happiness rows as effect_probe.cjs prepare (no key when no set carries happiness)
+      const happiness = probe.happinessRows(sets);
+      return {sets, rows:teamRows, vocabulary:env.pool.vocabulary, genders, ...(happiness ? {happiness} : {}), bridge:SCHEMA};
     },
     start(cmd) {
       if (!cmd.device) throw new Error('CAPTURE_REQUIRES_DEVICE: proof_capture_bridge.cjs runs device mode only');
       env.setTape(null); env.takeAudit();
-      const genderSensitive = cmd.sets.some(team => team.some(set =>
-        set.moves.includes('attract') || env.pool.toID(set.ability) === 'cutecharm'));
+      // The same gender-sensitive predicate and sensitive-lane refusals as effect_probe.cjs start (shared code).
+      const sensitive = probe.genderSensitive(env, cmd.sets), refusals = probe.genderRefusals(env, cmd.sets);
       if (cmd.initial_ties !== undefined && (!Array.isArray(cmd.initial_ties) || cmd.initial_ties.length !== cmd.cases
           || cmd.initial_ties.some(x => x !== 0 && x !== 1))) throw Error('one initial tie bit per case required');
+      const audits = [], entries = [];
       try {
         battles = Array.from({length:cmd.cases}, (_, i) => {
-          const initial = {allow_inert_gender: !genderSensitive};
+          const initial = {allow_inert_gender: !sensitive};
           if (cmd.initial_ties !== undefined) initial.initial_tie = cmd.initial_ties[i];
           env.setInitializing(initial);
           const sink = recorder();
@@ -125,10 +128,14 @@ function main() {
           b.reportExactHP = false;
           cmd.sets.forEach((team, s) => b.setPlayer(`p${s + 1}`, {name:`p${s + 1}`, team:probe.nicknamed(team)}));
           for (const side of b.sides) side.pokemon.forEach((p, k) => {p.pzIndex = k;});
+          // G6: this battle's own start audit and initial entry, taken before the next battle is built
+          const own = probe.battleAudit(env, refusals);
+          audits.push(own); entries.push(probe.initialEntry(b.log, own));
           return b;
         });
       } finally {env.setInitializing(null);}
-      const out = {snapshots:battles.map(probe.snapshot), audit:env.takeAudit(),
+      const out = {snapshots:battles.map(probe.snapshot), audit:[].concat(...audits, env.takeAudit()), audits,
+        initial_entry:entries,
         detectors:battles.map(b => ({battle:probe.detectorBattle(b), log:probe.freshLog(b)}))};
       out.channels = battles.map(b => probe.playerChannels(env, b));
       const captured = battles.map(b => boundary(env, b));

@@ -742,7 +742,11 @@ def build_scenarios(move_id, facts, contract, *, lanes=DEFAULT_LANES, steps=DEFA
     out.append(dict(name='fuzz_mirror_substitute', teams=[attackers, mirror], steps=steps, lanes=min(FUZZ_LANES, lanes),
                     policy=dict(prefer=[move_id, move_id], p_move=[0.7, 0.5], p_switch=[0.1, 0.15]),
                     opening=[['', 'move:substitute']]))
-    for scenario in out:scenario['move'] = move_id
+    for scenario in out:
+        scenario['move'] = move_id
+        # the legacy harness's scripts (SUB_SCRIPT, Protect, controls) have always fallen back to the seeded policy when
+        # illegal (a replacement request at a scripted step): that permission is now explicit and recorded (G2)
+        scenario['script_fallback'] = 'seeded'
     return out
 
 
@@ -781,20 +785,134 @@ def _resolve(text, moves):
     return text
 
 
-def policy_choice(scenario, lane, step, side, snap_side, moves):
-    """A seeded legal choice from the request mask; '' when the side is not asked."""
-    mask = snap_side['mask']
-    if not any(mask):return ''
-    active = snap_side['active'];bench = [k for k in range(6) if k != active]
-    legal_moves = [i for i in range(4) if mask[i]]
-    legal_switches = [bench[i] for i in range(5) if mask[4 + i]]
-    scripted = None
+# G2 (gen3-PV14): the driver's scripted switches and replacement selections. A scenario's script_fallback is the ONLY
+# permission for an authored choice that cannot be submitted as written: None (absent) refuses it by name
+# (DRIVER_REFUSED); 'seeded' (set explicitly by build_scenarios / boundary_scenarios for the legacy differential harness)
+# falls back to the seeded policy for an illegal scripted MOVE only and records the fallback. An authored switch never
+# falls back. Every request's submitted / resolved choice is recorded (CHOICE_RECORD_SCHEMA).
+SCRIPT_FALLBACKS = (None, 'seeded')
+CHOICE_RECORD_SCHEMA = 'pokezero.move_proof.choice_record.v1'
+DRIVER_REFUSED = 'DRIVER_REFUSED'
+DEFAULT_HAPPINESS = 255        # sim/pokemon.ts:363 (a set without happiness); state.py:145 (the engine's empty state)
+
+
+class _DriverRefusal(ValueError):
+    """An authored choice the driver will not submit or replace: a named refusal (code), never a silent fallback."""
+    def __init__(self, code, detail):
+        super().__init__(f'{code}: {detail}')
+        self.code, self.detail = code, detail
+
+
+def _toid(text):
+    return re.sub(r'[^a-z0-9]', '', str(text).lower())
+
+
+def _request_kind(mask):
+    """'unasked' (no request, a wait, or an ended battle: an all-false mask), 'forced_replacement' (a forceSwitch
+    request: effect_probe.cjs requestMask sets no move bit when forced, and always one move bit otherwise) or
+    'move_or_switch' (pure)."""
+    if not any(mask):return 'unasked'
+    if not any(mask[:4]):return 'forced_replacement'
+    return 'move_or_switch'
+
+
+def _authored_choice(scenario, lane, step, side):
+    """The authored text for (lane, step, side), exactly as policy_choice has always looked it up: the lane case's script
+    when it has the step, else the scenario opening; None when there is none or it is empty (pure)."""
     case = _lane_case(scenario, lane)
     if case and step in case['script']:scripted = case['script'][step][side]
     elif step < len(scenario.get('opening', [])):scripted = scenario['opening'][step][side]
-    if scripted:
-        text = _resolve(scripted, moves)
-        if text.startswith('move ') and int(text.split()[1]) - 1 in legal_moves:return text
+    else:scripted = None
+    return scripted or None
+
+
+def _resolve_switch(text, party, active, legal_switches):
+    """'switch:<k>' (the ORIGINAL authored 1-based party slot) or 'switch:<species>' (resolved only when exactly one
+    party member is that species, by Showdown id) -> the original 0-based party slot, which policy_choice submits as
+    'switch <slot+1>' for effect_probe.cjs choice() to translate to the side's current position (pure). Refuses by name."""
+    rest = text.split(':', 1)[1]
+    if re.fullmatch(r'[1-9][0-9]*', rest):
+        slot = int(rest) - 1
+        size = len(party) if party is not None else 6
+        if slot >= size:raise _DriverRefusal('SCRIPT_SWITCH_NO_MEMBER', f'{text!r}: the party has {size} members')
+    else:
+        if party is None:raise _DriverRefusal('SCRIPT_SWITCH_SPECIES_UNRESOLVABLE', f'{text!r}: no party to resolve against')
+        want = _toid(rest)
+        hits = [k for k, s in enumerate(party) if want and _toid(s.get('species', '')) == want]
+        if not hits:raise _DriverRefusal('SCRIPT_SWITCH_SPECIES_UNKNOWN', f'{text!r}: no party member is that species')
+        if len(hits) > 1:raise _DriverRefusal('SCRIPT_SWITCH_SPECIES_AMBIGUOUS', f'{text!r}: party slots {[k + 1 for k in hits]}')
+        slot = hits[0]
+    if slot == active:raise _DriverRefusal('SCRIPT_SWITCH_TO_ACTIVE', f'{text!r}: party slot {slot + 1} is active')
+    if slot not in legal_switches:
+        raise _DriverRefusal('SCRIPT_SWITCH_ILLEGAL', f'{text!r}: party slot {slot + 1} not in the request mask '
+                                                      f'(legal {[k + 1 for k in legal_switches]})')
+    return slot
+
+
+def _driver_choice(scenario, lane, step, side, snap_side, moves, party=None):
+    """(submitted text, choice record) for one seat at one request (pure). The record (CHOICE_RECORD_SCHEMA):
+    {schema, step, side, request: 'unasked'|'move_or_switch'|'forced_replacement', authored: str|None,
+     source: 'none'|'script'|'policy'|'fallback', submitted: str, resolved: None | {kind:'move', slot, move} |
+     {kind:'switch', party_slot, species}, fallback_reason: str|None, bridge_choice: None, executed: None}
+    (bridge_choice and executed are filled after the step by _check_switches). Raises _DriverRefusal for an authored
+    choice it may not submit; a 'seeded' scenario falls back for an illegal scripted MOVE only."""
+    fallback = scenario.get('script_fallback')
+    if fallback not in SCRIPT_FALLBACKS:raise ValueError(f'script_fallback must be one of {SCRIPT_FALLBACKS}, got {fallback!r}')
+    mask = snap_side['mask']
+    kind = _request_kind(mask)
+    authored = _authored_choice(scenario, lane, step, side)
+    rec = dict(schema=CHOICE_RECORD_SCHEMA, step=step, side=side, request=kind, authored=authored, source='none',
+               submitted='', resolved=None, fallback_reason=None, bridge_choice=None, executed=None)
+    if kind == 'unasked':
+        if authored:
+            if fallback is None:
+                raise _DriverRefusal('SCRIPT_CHOICE_FOR_UNASKED_SEAT', f'step {step} side {side}: {authored!r}')
+            rec['fallback_reason'] = 'SCRIPT_CHOICE_FOR_UNASKED_SEAT'
+        return '', rec
+    active = snap_side['active'];bench = [k for k in range(6) if k != active]
+    legal_moves = [i for i in range(4) if mask[i]]
+    legal_switches = [bench[i] for i in range(5) if mask[4 + i]]
+    def species(slot):
+        return party[slot].get('species') if party is not None and slot < len(party) else None
+    if authored:
+        if authored.startswith('switch:'):
+            slot = _resolve_switch(authored, party, active, legal_switches)
+            rec.update(source='script', submitted=f'switch {slot + 1}',
+                       resolved=dict(kind='switch', party_slot=slot, species=species(slot)))
+            return rec['submitted'], rec
+        if not authored.startswith('move:'):
+            raise _DriverRefusal('SCRIPT_CHOICE_MALFORMED', f'step {step} side {side}: {authored!r}')
+        text = _resolve(authored, moves)
+        reason = None
+        if kind == 'forced_replacement':reason = 'SCRIPT_MOVE_AT_FORCED_REPLACEMENT'
+        elif not text:reason = 'SCRIPT_MOVE_NOT_IN_SET'
+        elif int(text.split()[1]) - 1 not in legal_moves:reason = 'SCRIPT_MOVE_ILLEGAL'
+        if reason is None:
+            k = int(text.split()[1]) - 1
+            rec.update(source='script', submitted=text, resolved=dict(kind='move', slot=k, move=moves[k]))
+            return text, rec
+        if fallback is None:raise _DriverRefusal(reason, f'step {step} side {side}: {authored!r} (mask {list(mask)})')
+        rec['fallback_reason'] = reason
+    text = _policy_text(scenario, lane, step, side, moves, legal_moves, legal_switches)
+    rec.update(source='fallback' if rec['fallback_reason'] else 'policy', submitted=text)
+    if text.startswith('move '):
+        k = int(text.split()[1]) - 1
+        rec['resolved'] = dict(kind='move', slot=k, move=moves[k] if k < len(moves) else None)
+    elif text.startswith('switch '):
+        slot = int(text.split()[1]) - 1
+        rec['resolved'] = dict(kind='switch', party_slot=slot, species=species(slot))
+    return text, rec
+
+
+def policy_choice(scenario, lane, step, side, snap_side, moves):
+    """A seeded legal choice from the request mask; '' when the side is not asked. A scripted choice is honoured when
+    legal (a move by id, a switch by original party slot; a switch by species needs the party: _driver_choice); an
+    illegal authored choice raises _DriverRefusal unless the scenario's script_fallback is 'seeded' (moves only)."""
+    return _driver_choice(scenario, lane, step, side, snap_side, moves)[0]
+
+
+def _policy_text(scenario, lane, step, side, moves, legal_moves, legal_switches):
+    """The seeded policy's choice (unchanged from before gen3-PV14: same seed string, same draws, same order)."""
     r = random.Random(f'{SEED}|{scenario["move"]}|{scenario["name"]}|{lane}|{step}|{side}|choice')
     policy = scenario['policy']
     prefer = policy['prefer'][side]
@@ -901,6 +1019,10 @@ def _compare_full(ep, engine, view, snap, vocab, mask, unmapped):
             p = f'{side}:{slot}:'
             if m['maxhp'] != int(view['max_hp'][side, slot]):
                 check(p + 'max_hp', m['maxhp'], int(view['max_hp'][side, slot]))
+            if 'happiness' in m:
+                # gen3-PV14 D: the snapshot carries happiness only for a member authored with it (effect_probe.cjs
+                # snapshot), so a run without authored happiness compares exactly what it compared before
+                check(p + 'happiness', m['happiness'], int(view['happiness'][side, slot]) if 'happiness' in view else None)
             alive = m['hp'] > 0 and int(view['hp'][side, slot]) > 0
             if not alive:continue
             v = m['volatiles']
@@ -1193,6 +1315,16 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
     rows = _stack_rows(lane_rows, engine.lanes)
     genders = [orders[json.dumps(lane_teams(scenario, l), sort_keys=True)].get('genders') for l in range(lanes)]
     engine.explicit_genders = _stack_rows(genders, engine.lanes)
+    # Happiness (gen3-PV14 D): only a prepared reply that carries authored happiness sets the engine's rows; otherwise
+    # None, and the engine's initial state is the one it always built (state.py:145 default 255).
+    haps = [_happiness_rows(orders[json.dumps(lane_teams(scenario, l), sort_keys=True)]) for l in range(lanes)]
+    if all(h is None for h in haps):
+        engine.explicit_happiness = None
+    else:
+        if getattr(engine, 'supports_happiness', False) is not True:
+            raise ValueError('HAPPINESS_UNSUPPORTED_ENGINE: authored happiness needs an engine whose initial rows carry it')
+        engine.explicit_happiness = _stack_rows([h if h is not None else [[DEFAULT_HAPPINESS] * 6] * 2 for h in haps],
+                                                engine.lanes)
     ties = [_random_tape(ep, scenario, i, 0)[1]['initial_tie'] for i in range(lanes)]
     snaps, audits, channels0, bridges = [None] * lanes, [None] * lanes, [None] * lanes, []
     for key, prepared in orders.items():
@@ -1201,13 +1333,16 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
         _, started = ask(bridge, cmd='start', format=FORMAT, seed=[1, 2, 3, 4], cases=len(members),
                          sets=prepared['sets'], initial_ties=[ties[l] for l in members],
                          **({'device': True} if device is not None else {}))
+        lane_audits, lane_entries = _lane_initial_audits(started, len(members))
         for j, l in enumerate(members):
-            snaps[l] = started['snapshots'][j];audits[l] = started['audit']
+            # G6: each lane's OWN battle's start audit (effect_probe.cjs start 'audits'), never the group's aggregate
+            snaps[l] = started['snapshots'][j];audits[l] = lane_audits[j]
             if device is not None:channels0[l] = started['channels'][j]
             if capture is not None:
-                cap_sim0[l] = dict(snapshot=started['snapshots'][j], audit=started['audit'], channels=started['channels'][j],
+                cap_sim0[l] = dict(snapshot=started['snapshots'][j], audit=lane_audits[j], channels=started['channels'][j],
                                    owning=started['owning'][j] if 'owning' in started else None,
-                                   standing=started['standing'][j] if 'standing' in started else None)
+                                   standing=started['standing'][j] if 'standing' in started else None,
+                                   initial_entry=lane_entries[j])
         bridges.append((bridge, members))
     lane_ties = ties + [ties[0]] * (engine.lanes - lanes)
     state = engine.start_rows(rows, initial_ties=lane_ties)
@@ -1240,12 +1375,16 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
                      simulator=cap_sim0[i], b2_status=rec['device']['status'])
         recs.append(rec)
     truncated = 0
+    # G2: per lane, every request's choice record (CHOICE_RECORD_SCHEMA) and every battle-selected drag (DRAG_RECORD),
+    # in step order; returned as the scenario result's choice_log and carried by each capture event.
+    choice_logs = [[] for _ in range(lanes)]
     mixed_order_steps = 0     # device leg: compared steps whose lanes differ in which side moved first
     for step in range(scenario['steps']):
         if not any(r['live'] for r in recs):break
         if stop_on_mismatch and any(r['status'] in ('MISMATCH', 'INITIAL_MISMATCH') for r in recs):break
         pending = np.asarray(state.pending_residual);active = np.asarray(state.active)
         tapes, auxes, actions, choices = [], [], [], []
+        step_choice_recs = [None] * lanes
         for i in range(lanes):
             body, aux = _random_tape(ep, scenario, i, step)
             if pending[i] and recs[i]['last'] is not None:
@@ -1255,9 +1394,19 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
                               entry_ties=list(aux['entry_ties']), resuming=bool(pending[i])))
             auxes.append(aux)
             sets = lane_sets[i]
-            ch = [policy_choice(scenario, i, step, s, snaps[i]['sides'][s],
-                                list(sets[s][snaps[i]['sides'][s]['active']]['moves']) if snaps[i]['sides'][s]['active'] is not None else [])
-                  if recs[i]['live'] else '' for s in range(2)]
+            ch, step_choice_recs[i] = ['', ''], None
+            if recs[i]['live']:
+                try:
+                    made = [_driver_choice(scenario, i, step, s, snaps[i]['sides'][s],
+                                           list(sets[s][snaps[i]['sides'][s]['active']]['moves'])
+                                           if snaps[i]['sides'][s]['active'] is not None else [], party=sets[s])
+                            for s in range(2)]
+                    ch = [m[0] for m in made];step_choice_recs[i] = [m[1] for m in made]
+                    choice_logs[i].extend(step_choice_recs[i])
+                except _DriverRefusal as e:
+                    # a named refusal before the step: the lane is not stepped and never falls to the seeded policy
+                    recs[i].update(status=DRIVER_REFUSED, live=False,
+                                   detail=dict(step=step, code=e.code, error=str(e)[:400]))
             choices.append(ch);actions.append([ep.engine_action(ch[s], int(active[i, s])) for s in range(2)])
         for _ in range(lanes, engine.lanes):tapes.append(tapes[0]);auxes.append(auxes[0]);actions.append(actions[0])
         live = [r['live'] for r in recs]
@@ -1302,6 +1451,11 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
             fresh, cut = new_lines(rec['tail'], sd['snapshot']['log_tail']);truncated += cut
             sd['_fresh'] = fresh
             rec['tail'] = sd['snapshot']['log_tail']
+            problems = _check_switches(step, step_choice_recs[i], sd, fresh, lane_sets[i], choice_logs[i],
+                                       device=device is not None)
+            if problems:
+                rec.update(status=DRIVER_REFUSED, live=False, detail=dict(step=step, code=problems[0][0],
+                           problems=[dict(code=c, detail=d) for c, d in problems[:6]], choices=choices[i]));continue
             pre = snaps[i]
             case = _lane_case(scenario, i)
             rec['step_uses'] = []
@@ -1371,7 +1525,8 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
                 if not live[i]:continue
                 cap_emit('step' if i in compared else 'lane_closed', i, rec, step, state=cap_state, trackers=host_trackers,
                          state_equal=bool(step_equal), simulator=results[i], choices=choices[i], actions=actions[i],
-                         tape=tapes[i], request_ok=request_ok[i], b2_status=rec['device']['status'], log_tail_truncations=truncated)
+                         tape=tapes[i], request_ok=request_ok[i], b2_status=rec['device']['status'], log_tail_truncations=truncated,
+                         choice_records=[x for x in choice_logs[i] if x['step'] == step])
     for bridge, _ in bridges[1:]:
         if bridge is not None:bridge.close()
     for rec in recs:
@@ -1388,7 +1543,8 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
             d['discrepancies'] = [x for x in d['steps'] if x['diffs']]     # complete: every step, field and channel
             d['steps'] = len(d['steps'])
     if capture is not None:
-        for i, rec in enumerate(recs):cap_emit('scenario_end', i, rec, None, b2_status=rec['device']['status'], log_tail_truncations=truncated)
+        for i, rec in enumerate(recs):cap_emit('scenario_end', i, rec, None, b2_status=rec['device']['status'], log_tail_truncations=truncated,
+                                               choice_log=choice_logs[i])
     # Coverage only from lanes compared exactly to their end: a DEFERRED (CC-FAINT, TRACE-FAINT), unresolved, errored
     # or failed lane contributes nothing toward a requirement.
     cov = exact_lane_coverage(lane_cov, [r['status'] for r in recs])
@@ -1405,7 +1561,9 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
                                        ('status', 'state_equal', 'refusal', 'discrepancies')})
                                   for r in recs if device is not None and r['device']['status'] != 'EXACT'],
                 unmapped_volatiles=dict(unmapped), log_tail_truncations=truncated,
-                not_exact=[r for r in recs if r['status'] != 'EXACT'])
+                not_exact=[r for r in recs if r['status'] != 'EXACT'],
+                choice_log=dict(schema=CHOICE_LOG_SCHEMA, script_fallback=scenario.get('script_fallback'),
+                                lanes=[list(x) for x in choice_logs]))
 
 
 def scenario_uses(results):
@@ -1427,6 +1585,128 @@ def exact_lane_coverage(lane_cov, statuses):
 def _stack_rows(lane_rows, total):
     """Per-lane rows for the engine batch (padding lanes repeat lane 0)."""
     return [lane_rows[i] if i < len(lane_rows) else lane_rows[0] for i in range(total)]
+
+
+CHOICE_LOG_SCHEMA = 'pokezero.move_proof.choice_log.v1'
+DRAG_RECORD_SCHEMA = 'pokezero.move_proof.drag_record.v1'
+INITIAL_ENTRY_SCHEMA = 'pokezero.initial_entry.v1'        # effect_probe.cjs initialEntry
+
+
+def _happiness_rows(prepared):
+    """The engine's happiness rows [[6 ints] x 2] for one prepared reply, or None when the reply carries no authored
+    happiness (effect_probe.cjs prepare emits the key only then) (pure). A member without happiness is
+    DEFAULT_HAPPINESS, as sim/pokemon.ts:363 builds it; a value outside exact int 0..255 (bool refused) is refused."""
+    hap = prepared.get('happiness')
+    if hap is None:return None
+    if type(hap) is not list or len(hap) != 2:raise ValueError('HAPPINESS_SHAPE: prepared happiness must be two teams')
+    out = []
+    for side, team in enumerate(hap):
+        if type(team) is not list or not 1 <= len(team) <= 6:
+            raise ValueError(f'HAPPINESS_SHAPE: side {side} happiness must list 1..6 members')
+        row = []
+        for k, v in enumerate(team):
+            if v is None:row.append(DEFAULT_HAPPINESS)
+            elif type(v) is int and 0 <= v <= 255:row.append(v)
+            else:raise ValueError(f'HAPPINESS_DOMAIN: side {side} member {k}: {v!r} is not an int 0..255')
+        out.append(row + [DEFAULT_HAPPINESS] * (6 - len(row)))
+    return out
+
+
+def _lane_initial_audits(started, cases):
+    """([audit rows] per battle, [initial entry] per battle) from one start reply (pure). G6: the bridge partitions its
+    start audit by battle ('audits'); a reply without a per-battle partition of the right length is refused, never
+    replaced by the group's aggregate 'audit'."""
+    audits, entries = started.get('audits'), started.get('initial_entry')
+    if type(audits) is not list or len(audits) != cases or any(type(a) is not list for a in audits):
+        raise ValueError(f'INITIAL_AUDIT_NOT_LANE_LOCAL: start reply has no per-battle audits for {cases} battles')
+    if type(entries) is not list or len(entries) != cases or any(
+            type(e) is not dict or e.get('schema') != INITIAL_ENTRY_SCHEMA for e in entries):
+        raise ValueError(f'INITIAL_ENTRY_MISSING: start reply has no per-battle initial entry for {cases} battles')
+    return audits, entries
+
+
+def _entry_slots(sets_side, device):
+    """{protocol name: original party slot} for one side's prepared sets, only for names that resolve to ONE member
+    (pure). Device mode shows a repeated species' later members as effect_probe.cjs nicknamed() names them."""
+    seen, names = Counter(), defaultdict(set)
+    for k, s in enumerate(sets_side):
+        sp = s['species'];seen[sp] += 1
+        if device and seen[sp] > 1:cands = {f'{sp}{seen[sp]}'}
+        else:cands = {x for x in (s.get('name'), sp, sp.split('-')[0]) if x}
+        for c in cands:names[c].add(k)
+    return {n: next(iter(ks)) for n, ks in names.items() if len(ks) == 1}
+
+
+def _check_switches(step, step_recs, result, fresh, sets, log, *, device=False):
+    """G2's after-step validation of one lane (mutates the step's choice records and appends drag records to `log`).
+    Returns [(code, detail)] problems (empty: none). Checks: each answered request's kind against the simulator's own
+    standing request (detector.requests); each submitted switch against the bridge's translation (detector.pre team
+    permutation -> detector.actions) and the step's switch line; after every switch, drag or replacement line, the
+    snapshot's active member and its request mask (every legal bench bit is a living non-active member). A drag (the
+    battle's own random or forced selection) is recorded, never treated as a choice."""
+    problems = []
+    det = result.get('detector')
+    if type(det) is not dict or type(det.get('requests')) is not dict or type(det.get('actions')) is not dict:
+        # both bridges always send it (effect_probe.cjs / proof_capture_bridge.cjs step); without it nothing is checked
+        return [('DETECTOR_MISSING', 'the step result carries no detector requests/actions to validate the choices')]
+    actions, requests = det['actions'], det['requests']
+    pre_sides = (det.get('pre') or {}).get('sides') or []
+    snap, audit = result['snapshot'], result.get('audit') or []
+    entries = {0: [], 1: []}
+    for line in fresh:
+        p = line.split('|')
+        if len(p) > 2 and p[1] in ('switch', 'drag', 'replace'):
+            s = mc._ident_side(p[2])
+            if s in (0, 1):
+                name = p[2].split(': ', 1)[1] if ': ' in p[2] else p[2]
+                entries[s].append((p[1], _entry_slots(sets[s], device).get(name), p[2]))
+    for rec in step_recs or ():
+        s = rec['side']
+        rec['bridge_choice'] = actions.get(f'p{s + 1}')
+        req = requests.get(f'p{s + 1}')
+        actual = ('unasked' if not req or req.get('wait') else
+                  'forced_replacement' if any(req.get('forceSwitch') or ()) else 'move_or_switch')
+        if actual != rec['request']:
+            problems.append(('REQUEST_KIND_DISAGREES', f'side {s}: mask gives {rec["request"]}, simulator request {actual}'))
+        res = rec['resolved']
+        if not res or res['kind'] != 'switch':continue
+        team = pre_sides[s].get('team') if s < len(pre_sides) and type(pre_sides[s]) is dict else None
+        parts = (team.split(',') if ',' in team else list(team)) if type(team) is str else []
+        want = f'switch {int(parts[res["party_slot"]])}' if res['party_slot'] < len(parts) else None
+        if want is None or rec['bridge_choice'] != want:
+            problems.append(('SWITCH_TRANSLATION_MISMATCH', f'side {s}: party slot {res["party_slot"] + 1} should be '
+                                                            f'{want!r}, the simulator received {rec["bridge_choice"]!r}'))
+        mine = [e for e in entries[s] if e[0] == 'switch']
+        rec['executed'] = bool(mine) and mine[0][1] == res['party_slot']
+        if mine and mine[0][1] is None:
+            problems.append(('SWITCH_IDENT_AMBIGUOUS', f'side {s}: {mine[0][2]!r} names no unique party member'))
+        elif mine and mine[0][1] != res['party_slot']:
+            problems.append(('SWITCH_WRONG_MEMBER', f'side {s}: submitted party slot {res["party_slot"] + 1}, '
+                                                    f'{mine[0][2]!r} entered'))
+        elif not mine and rec['source'] == 'script':
+            problems.append(('SCRIPTED_SWITCH_NOT_EXECUTED', f'side {s}: party slot {res["party_slot"] + 1} never entered'))
+    for s in (0, 1):
+        if not entries[s]:continue
+        side = snap['sides'][s]
+        _, slot, ident = entries[s][-1]
+        if slot is not None and side['active'] != slot:
+            problems.append(('ACTIVE_DISAGREES', f'side {s}: last entry {ident!r} is party slot {slot + 1}, '
+                                                 f'the simulator active is {side["active"]}'))
+        bench = [k for k in range(6) if k != side['active']]
+        for j in range(5):
+            if not side['mask'][4 + j]:continue
+            k = bench[j]
+            if k >= len(side['mons']) or side['mons'][k]['hp'] <= 0 or side['mons'][k]['fainted']:
+                problems.append(('MASK_DISAGREES', f'side {s}: bench bit {j} offers party slot {k + 1}, not a living member'))
+        for kind, slot, ident in entries[s]:
+            if kind != 'drag':continue
+            selection = ('inert_single_candidate' if any(a.get('kind') == 'INERT_FORCED_SWITCH' for a in audit)
+                         else 'coupled_phazing' if any(a.get('kind') == 'COUPLED' and a.get('role') == 'phazing'
+                                                       and a.get('side') == 1 - s for a in audit)
+                         else 'unattributed')
+            log.append(dict(schema=DRAG_RECORD_SCHEMA, step=step, side=s, kind='battle_selected_drag', party_slot=slot,
+                            ident=ident, selection=selection))
+    return problems
 
 
 # ---------------------------------------------------------------------------------------------------- self-mutation
@@ -2576,6 +2856,10 @@ def lane_details(results):
                 det = x.get('detail') or {}
                 at = f' step {det["step"]}' if 'step' in det else ''
                 out[st] = f'first in {where}{at}: choices {det.get("choices")}'
+            elif st == DRIVER_REFUSED:
+                det = x.get('detail') or {}
+                at = f' step {det["step"]}' if 'step' in det else ''
+                out[st] = f'first in {where}{at}: {det.get("code")}'
             elif st == SIDE_DURATION_GAP:
                 det = x.get('detail') or {}
                 at = f' step {det["step"]}' if 'step' in det else ''
@@ -3395,9 +3679,14 @@ def apply_patches(patches):
 class _Engine:
     """effect_probe.Engine with per-lane rows, and its tables as a step ARGUMENT: one compile serves the proof and every
     self-mutation of its tables (array leaves are arguments; any non-array leaf stays a constant)."""
+    # gen3-PV14 D: _raw_rows carries explicit_happiness into transition.state_from_pool's optional happiness rows, which
+    # both start_rows (numerical) and start_public_rows (public) initialise from.
+    supports_happiness = True
+
     def __init__(self, ep, metadata, lanes):
         inner = self.inner = ep.Engine(metadata, lanes)
         self.lanes, self.destiny_bond, self.explicit_genders = lanes, inner.destiny_bond, None
+        self.explicit_happiness = None
         jax, transition = inner.jax, inner.transition
         self.base_table = inner.table
         leaves, treedef = jax.tree_util.tree_flatten(inner.table)
@@ -3426,6 +3715,10 @@ class _Engine:
         from gpu_engine.team_pool import FIELDS
         pool = {name: np.asarray([[[m[name] for m in team] for team in lane] for lane in rows]) for name in FIELDS}
         flat = {name: v.reshape((-1,) + v.shape[2:]) for name, v in pool.items()}
+        if self.explicit_happiness is not None:
+            # [lanes][2][6] -> pool rows [2 * lanes, 6]; transition.state_from_pool (transition.py:146-147) reads it.
+            # Absent (None): no 'happiness' key, so the state keeps state.py's default 255 exactly as before.
+            flat['happiness'] = np.asarray(self.explicit_happiness, np.int32).reshape(2 * self.lanes, 6)
         pairs = np.arange(2 * self.lanes).reshape(self.lanes, 2)
         state = inner.transition.state_from_pool(flat, pairs, seed=0)
         if self.explicit_genders is not None:
@@ -3614,7 +3907,8 @@ def boundary_scenarios(move, scenarios, cov, lanes, steps):
                 cases = [dict(case, label=f'{base}@bnd{kind[:3]}{r}', force=dict(case['force'], **{field: r})) for r in draws]
                 out.append(dict(name=f'boundary_{len(out) + 1}', lane_cases=cases, steps=CONTRACT_STEPS,
                                 lanes=len(cases) * min(CONTRACT_REPEATS, lanes), move=sc['move'],
-                                policy=dict(prefer=[sc['move'], None], p_move=[1.0, 0.0], p_switch=[0.0, 0.0])))
+                                policy=dict(prefer=[sc['move'], None], p_move=[1.0, 0.0], p_switch=[0.0, 0.0]),
+                                script_fallback='seeded'))
     return out
 
 
