@@ -156,6 +156,7 @@ SOURCE_PINS = {
     'jax_compile_observations.py': 'a985398bd9fae1ba139daf6736b709d1df76b54bac5e8c332f3a6cbded241d56',
     'linked_traps.py': '743c01ee69509162e7829ae555b85f069f1c20ec9bd19cec0779d066894bade4',
     'mechanics.py': 'fa63643594e8e01cae573c324fbd442fd82ddf63e4514bc23c2e3a4c337e3444',
+    'ohko.py': '32b3231a10d2103be0a5c357cec0299933091bf01d03eb0404d8ce7beb6d36aa',
     'phazing.py': '8004d4880991a074480b6a7e9be6f6cb980577a61d2388c4c8c56d9a1ab2f26a',
     'pressure.py': '73eefb16678fedf1885a4e11cbc8954d15706592742caa6b0b673fb4d63d698c',
     'pursuit.py': 'a02ea791495a3dc9653a4bb7b24b497e80f5f4fed9bbf1407272dd81e808ee75',

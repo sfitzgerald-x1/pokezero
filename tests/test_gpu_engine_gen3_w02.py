@@ -23,13 +23,16 @@ Checks:
 - behaviour: jitted step_with_chance on authored 8-lane states (the W01 / R2 harness), side 0 (faster) uses its slot-0
   move, side 1 Splash;
 - chance: the step's outcome partitions draws[s][6] exactly at the thresholds the planners declare and reads neither the
-  crit nor the damage-roll column for an OHKO move; the two planners carry the same declaration.
+  crit nor the damage-roll column for an OHKO move;
+- planners: chance_consumers.plan_for_state and phase_d_chance.plan_for_state declare draws.0.6 < 30 + level difference
+  (equal levels, level advantage), nothing for a lower-level user, and no crit or damage-roll coordinate;
+- device public: through transition.step_with_public (eager), a passed OHKO roll into a Sturdy holder reveals Sturdy; a
+  failed roll, a lower-level user and a Protect do not; Endure leaves the OHKO target at 1 HP.
 """
 import importlib.util
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import unittest
 
@@ -380,24 +383,211 @@ class ChanceDeclarationTests(StepHarness, unittest.TestCase):
         self.assertEqual(self.at(flipped, 'hp', 1).tolist(), [320, 320, 320, 320, 320, 320, 7, 0])
         self.assertEqual(self.at(base, 'substitute_hp', 1)[3], 0);self.assertEqual(self.at(flipped, 'substitute_hp', 1)[3], 80)
 
-    def test_the_planners_declare_the_ohko_thresholds(self):
-        """Both planners (phase_d_chance's consumer program is a copy of chance_consumers') name the OHKO read on
-        draws[s][6] and carry the same OHKO branch, which skips the stage/weather loop."""
-        from gpu_engine import chance_consumers, phase_d_chance
-        blocks = []
-        for module in (chance_consumers, phase_d_chance):
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class OhkoPlannerTests(unittest.TestCase):
+    """The OHKO accuracy declaration through the real planners: chance_consumers.plan_for_state and
+    phase_d_chance.plan_for_state, called as tests/test_gpu_engine_gen3_w01.py's ChanceInventoryPlannerTests call them
+    (the authored native input from the FAKE module of tests/test_gpu_engine_future_state.py, the host kernel table of
+    tests/test_gpu_engine_chance_consumers.py, here with the real ohko.from_metadata rows).
+
+    Simulator (data/mods/gen3/scripts.ts): accuracy is 30 + (user level - target level) with no stage or ModifyAccuracy
+    term (:368-372, :379 skipped for OHKO); a lower-level user prints -immune|[ohko] and returns before the roll
+    (:373-375), so draws[s][6] is not read; the roll is randomChance(accuracy, 100) (:386). getDamage returns the
+    target's HP before any crit or damage roll (sim/battle-actions.ts:1660-1664), so no crit (draws[s][4]) or damage
+    roll (draws[s][5]) coordinate is required. Side 0 uses the OHKO move from slot 0; side 1 uses Splash (always hits,
+    0 power), which declares nothing of its own on draws.1.*.
+
+    The planners refuse (CONSUMER_SOURCE_DRIFT / CONSUMER_DOMAIN_DRIFT) until the runner refreshes the source pins with
+    ohko.py enrolled in DOMAIN_MODULES."""
+    @classmethod
+    def setUpClass(cls):
+        from functools import partial
+        from gpu_engine import chance_consumers, future_state, ohko, phase_d_chance
+        from gpu_engine.finite_law import COORDINATES, Observation, partition
+        from test_gpu_engine_chance_consumers import fixture, table
+        from test_gpu_engine_future_state import FAKE
+        cls.planners = (chance_consumers, phase_d_chance)
+        cls.ohko, cls.mapping = ohko, future_state
+        cls.COORDINATES, cls.Observation, cls.partition = COORDINATES, Observation, partition
+        cls.fixture, cls.table = staticmethod(fixture), staticmethod(table)
+        cls.construct = staticmethod(partial(future_state.native_input_from_jax, module=FAKE))
+
+    def plan(self, planner, move, user, target, *, wired=True):
+        """Side 0 at level `user` uses `move` from slot 0; side 1 at level `target` uses its fixture Splash slot (slots
+        tackle, splash, growl, recover). wired=False drops the OHKO rows from the host table: the planners then see an
+        ordinary 30-accuracy move, which is what they declared before W02."""
+        from unittest.mock import patch
+        data, meta = self.fixture()
+        names = meta['vocabulary']['moves'];names += list(BATCH_MOVES)
+        data['moves'][0][0][0] = names.index(move)
+        data['level'][0][0] = user;data['level'][1][0] = target
+        slots = [names[m] for m in data['moves'][1][0]]
+        self.assertEqual(slots.count('splash'), 1, slots)
+        actions = (0, slots.index('splash'))
+        t = self.table(meta)
+        for member in BATCH_MOVES:
+            t['accuracy'][names.index(member)] = SIMULATOR[member]['accuracy']   # the kernel's accuracy column (30)
+        if wired:
+            real = self.ohko.from_metadata({'vocabulary': dict(moves=names, abilities=meta['vocabulary']['abilities'])})
+            t['ohko'] = dict(ohko=np.asarray(real.ohko).tolist(), sturdy=np.asarray(real.sturdy).tolist())
+            self.assertEqual([n for n, flag in zip(names, t['ohko']['ohko']) if flag], list(BATCH_MOVES))
+        with patch.object(self.mapping, 'native_input_from_jax', side_effect=self.construct):
+            plan = planner.plan_for_state(data, None, actions, t, meta, cap=100_000_000)
+        self.assertIsInstance(plan, planner.ConsumerPlan, getattr(plan, 'gaps', plan))
+        return plan
+
+    @staticmethod
+    def declared(plan):
+        return {axis.coordinate for axis in plan.axes if axis.observations}
+
+    @staticmethod
+    def observations(plan, coordinate):
+        return next(axis.observations for axis in plan.axes if axis.coordinate == coordinate)
+
+    def cells(self, plan, coordinate):
+        return [len(cell.members) for cell in
+                self.partition(dict(self.COORDINATES)[coordinate], self.observations(plan, coordinate))]
+
+    def assert_no_crit_or_damage_roll(self, plan):
+        declared = self.declared(plan)
+        for coordinate in ('draws.0.4', 'draws.0.5', 'draws.1.4', 'draws.1.5', 'draws.1.6'):
+            self.assertNotIn(coordinate, declared)
+
+    def test_consumer_text_names_the_ohko_read(self):
+        for planner in self.planners:
             for s in range(2):
-                self.assertIn('ohko.accuracy', module.CONSUMERS[f'draws.{s}.6'][0])
-            source = Path(module.__file__).read_text(encoding='utf-8')
-            match = re.search(r'\n( +)if _at\(t, "ohko", "ohko", move\):\n.*?\n\1    continue\n', source, re.S)
-            self.assertIsNotNone(match, module.__name__)
-            block = match.group(0)
-            self.assertIn('Fraction(30+data["level"][s][p]-data["level"][1-s][q])', block)
-            self.assertIn('if data["level"][s][p] >= data["level"][1-s][q]', block)
-            # The branch comes before the ordinary stage/weather loop of the same move.
-            self.assertLess(source.index(block), source.index('for climate in weather:', source.index(block)))
-            blocks.append(block)
-        self.assertEqual(blocks[0], blocks[1])
+                self.assertIn('ohko.accuracy', planner.CONSUMERS[f'draws.{s}.6'][0])
+
+    def test_equal_levels_declare_exactly_thirty(self):
+        from fractions import Fraction
+        O = self.Observation
+        for planner in self.planners:
+            for move in BATCH_MOVES:
+                with self.subTest(planner=planner.__name__, move=move):
+                    plan = self.plan(planner, move, 100, 100)
+                    self.assertEqual(self.observations(plan, 'draws.0.6'), (O('less_than', Fraction(BASE_ACCURACY)),))
+                    self.assertEqual(self.cells(plan, 'draws.0.6'), [30, 70])
+                    self.assert_no_crit_or_damage_roll(plan)
+
+    def test_level_advantage_adds_the_difference(self):
+        from fractions import Fraction
+        O = self.Observation
+        for planner in self.planners:
+            for move, user, target in (('horndrill', 100, 90), ('sheercold', 60, 50), ('fissure', 100, 70)):
+                with self.subTest(planner=planner.__name__, move=move, user=user, target=target):
+                    threshold = BASE_ACCURACY + user - target
+                    plan = self.plan(planner, move, user, target)
+                    self.assertEqual(self.observations(plan, 'draws.0.6'), (O('less_than', Fraction(threshold)),))
+                    self.assertEqual(self.cells(plan, 'draws.0.6'), [threshold, 100 - threshold])
+                    self.assert_no_crit_or_damage_roll(plan)
+
+    def test_lower_level_user_declares_no_accuracy_read(self):
+        from fractions import Fraction
+        for planner in self.planners:
+            for user, target in ((99, 100), (50, 100)):
+                with self.subTest(planner=planner.__name__, user=user, target=target):
+                    plan = self.plan(planner, 'horndrill', user, target)
+                    self.assertNotIn('draws.0.6', self.declared(plan))
+                    self.assert_no_crit_or_damage_roll(plan)
+                    # Control: without the OHKO rows the same root declares the ordinary 30 cut, so the absence above is
+                    # the OHKO level rule, not an unreachable move.
+                    before = self.plan(planner, 'horndrill', user, target, wired=False)
+                    self.assertEqual({o.argument for o in self.observations(before, 'draws.0.6')}, {Fraction(30)})
+
+    def test_damaging_control_declares_crit_and_damage_roll(self):
+        """Tackle (power 40) from the same roots declares draws.0.4 and draws.0.5, so their absence for the OHKO moves
+        above is a property of the OHKO rows, not of the fixture."""
+        for planner in self.planners:
+            with self.subTest(planner=planner.__name__):
+                plan = self.plan(planner, 'tackle', 100, 100)
+                self.assertLessEqual({'draws.0.4', 'draws.0.5', 'draws.0.6'}, self.declared(plan))
+
+
+DEVICE_MOVES = TRANSITION_MOVES + ['protect', 'endure']
+PROTECT, ENDURE = 8, 9
+
+
+def device_metadata():
+    """transition_metadata() with Protect and Endure appended (existing move indices unchanged)."""
+    meta = transition_metadata()
+    meta['vocabulary'] = dict(meta['vocabulary'], moves=DEVICE_MOVES)
+    meta['moves'] = meta['moves'] + [
+        # data/moves.ts:13966-13976 (flags none; volatile onTryHitPriority 3, :13988); priority 3 in the Gen 3 view
+        # (data/mods/gen4/moves.ts:1040-1042).
+        dict(id='protect', base_power=0, type=NORMAL, source_type='Normal', category='Status', pp=10, accuracy=True,
+             priority=3, flags={}),
+        # data/moves.ts:4811-4845 (priority 4 :4818, no gen3-gen8 priority override; onDamage hp-1 :4834-4838, the gen4
+        # condition at data/mods/gen4/moves.ts:430-441 keeps the hp-1 rule).
+        dict(id='endure', base_power=0, type=NORMAL, source_type='Normal', category='Status', pp=10, accuracy=True,
+             priority=4, flags={})]
+    return meta
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class DevicePublicTests(StepHarness, unittest.TestCase):
+    """Sturdy's public reveal on the device leg (transition.step_with_public), run eagerly under jax.disable_jit exactly as
+    tests/test_gpu_engine_gen3_w01.py's `device` helper does (the compiled public step needs tens of GiB).
+
+    Simulator: an OHKO move first passes the level rule (data/mods/gen3/scripts.ts:371-375), then the roll (:386); only a
+    passed roll runs TryHit (:390-391), where Protect's volatile handler (onTryHitPriority 3, data/moves.ts:13988-14003)
+    stops the event before Sturdy, and Sturdy's onTryHit prints -immune|TARGET|[from] ability: Sturdy and returns null
+    (data/abilities.ts:4684-4689; Gen 3 has no other Sturdy handler, data/mods/gen4/abilities.ts:493-497 and no gen3
+    entry). So the ability is revealed exactly on a passed roll into an unprotected Sturdy holder. A level failure prints
+    -immune|TARGET|[ohko] and a roll miss prints -miss: neither names an ability, so neither reveals Sturdy. The device
+    public carry holds no miss/immune fact for either (gpu_engine/engine_device_public_hooks.py has none; the step reads
+    only ohko.accuracy(...).hit, transition.py:1521-1522), so the two failures are asserted identical here."""
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.table = cls.t.tables_from_metadata(device_metadata())
+
+    def device(self, lanes, accuracy):
+        import jax
+        import jax.numpy as j
+        n = len(lanes)
+        with jax.disable_jit():
+            init = self.t.initialize_with_public(self.build(lanes), self.table)
+            self.assertFalse(np.asarray(init.trackers.shown_ability).any())
+            out = self.t.step_with_public(init.state, j.zeros((n, 2), j.int32), self.table, init.trackers,
+                                          chance_inputs=self.chance(n, accuracy=accuracy))
+        self.assertFalse(bool(np.asarray(out.step.invalid_actions).any()))
+        return out
+
+    def test_a_passed_ohko_roll_reveals_sturdy_and_failures_do_not(self):
+        """0 Horn Drill, equal levels, roll 0 into Sturdy: revealed, no damage. 1 roll 30 (>= 30, -miss): not revealed.
+        2 user level 90 vs 100 (-immune [ohko], no roll): not revealed. 3 the Sturdy holder Protects (roll 0): not
+        revealed. 4 Fissure, level 100 vs 90, roll 39 < 40 into Sturdy: revealed. 5 Horn Drill roll 0 into a plain foe:
+        KO, nothing revealed. 6 Guillotine from a Sturdy user into a plain foe: KO, neither side revealed. 7 Tackle into
+        Sturdy: damage, not revealed (Sturdy has no Gen 3 effect on an ordinary move)."""
+        sturdy = {'ability': [((1, 0), STURDY)]}
+        protect = {'moves': [((1, 0, 0), PROTECT)]}
+        lanes = [(HORNDRILL, sturdy), (HORNDRILL, sturdy), (HORNDRILL, dict(sturdy, **levels(90, 100))),
+                 (HORNDRILL, dict(sturdy, **protect)), (FISSURE, dict(sturdy, **levels(100, 90))), (HORNDRILL, {}),
+                 (GUILLOTINE, {'ability': [((0, 0), STURDY)]}), (TACKLE, sturdy)]
+        out = self.device(lanes, accuracy=[0, 30, 0, 0, 39, 0, 0, 0])
+        shown = np.asarray(out.trackers.shown_ability)
+        self.assertEqual(shown[:, 1, 0].tolist(), [STURDY, 0, 0, 0, STURDY, 0, 0, 0])
+        self.assertFalse(shown[:, 0].any())
+        hp = self.at(out.step.state, 'hp', 1)
+        self.assertEqual(hp[:7].tolist(), [320, 320, 320, 320, 320, 0, 0])
+        self.assertTrue(0 < hp[7] < 320)
+        # The roll miss (lane 1) and the level failure (lane 2) leave the same device-public carry for the target.
+        self.assertEqual(shown[1].tolist(), shown[2].tolist())
+
+    def test_endure_caps_an_ohko_hit_at_one_hp(self):
+        """Endure (priority 4, before the OHKO move) caps getDamage = target HP at HP - 1 (data/moves.ts:4834-4838;
+        data/mods/gen4/moves.ts:434-438). 0 Horn Drill roll 0 into Endure: 1 HP left. 1 roll 30 misses: 320. 2 user
+        level 90 vs 100: 320. 3 Endure + Sturdy: Sturdy's TryHit blocks first (scripts.ts:390-397, before any damage),
+        revealed, 320. 4 Endure at 150 HP: 1 HP left (getDamage is the current HP, sim/battle-actions.ts:1664).
+        5 Fissure into an enduring Flying foe: immune, 320. 6 Horn Drill without Endure: KO. 7 Splash into Endure: 320."""
+        endure = {'moves': [((1, 0, 0), ENDURE)]}
+        lanes = [(HORNDRILL, endure), (HORNDRILL, endure), (HORNDRILL, dict(endure, **levels(90, 100))),
+                 (HORNDRILL, dict(endure, ability=[((1, 0), STURDY)])), (HORNDRILL, dict(endure, hp=[((1, 0), 150)])),
+                 (FISSURE, dict(endure, types=[((1, 0, 0), FLYING)])), (HORNDRILL, {}), (SPLASH, endure)]
+        out = self.device(lanes, accuracy=[0, 30, 0, 0, 0, 0, 0, 0])
+        self.assertEqual(self.at(out.step.state, 'hp', 1).tolist(), [1, 320, 320, 320, 1, 320, 0, 320])
+        self.assertEqual(np.asarray(out.trackers.shown_ability)[:, 1, 0].tolist(), [0, 0, 0, STURDY, 0, 0, 0, 0])
 
 
 if __name__ == '__main__':
