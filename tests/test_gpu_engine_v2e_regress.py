@@ -849,9 +849,11 @@ def clocked(step, ran):
 
 
 def pending_step(state, actions, t):
-    """base_step whose even-turn lanes defer their residual (a suspended turn)."""
+    """base_step whose even-turn lanes defer their residual (a suspended turn), saving the appended chance copies a
+    deferring step saves (saved_operand_copies), as the engine does."""
     out = base_step(state, actions, t)
-    return result(out.step.state._replace(pending_residual=(state.turn % 2 == 0) & ~state.done), out.trackers)
+    post = out.step.state._replace(pending_residual=(state.turn % 2 == 0) & ~state.done)
+    return result(post._replace(**saved_operand_copies(state, post)), out.trackers)
 
 
 def even(state, actions):
@@ -875,6 +877,22 @@ def saved_cure_block(state, post):
     fresh=transition.shed_skin_chance(jax.vmap(lambda k:jax.random.split(k,2))(state.keys)[:,1])
     used=j.where(state.pending_residual[:,None],state.shed_skin_draws,fresh)
     return j.where(post.pending_residual[:,None],used,0)
+
+
+def saved_operand_copies(state, post):
+    """Synthetic steps save the W03b random_power and W13 residual_ties copies too, by the engine's rule (transition.py,
+    the sample from split(keys,2)[:,1] or a resumed turn's saved copy, kept exactly where the step defers, else 0)
+    that the Stepper's random_power_ok / residual_ties_ok check independently."""
+    import jax
+    import jax.numpy as j
+    from gpu_engine import transition
+    from gpu_engine.random_power import random_power_chance
+    keys=jax.vmap(lambda k:jax.random.split(k,2))(state.keys)[:,1]
+    copies={}
+    for name,fresh in (('random_power_draws',random_power_chance(keys)),('residual_tie_draws',transition.residual_ties_chance(keys))):
+        used=j.where(state.pending_residual[:,None],getattr(state,name),fresh)
+        copies[name]=j.where(post.pending_residual[:,None],used,0)
+    return copies
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -1003,7 +1021,9 @@ class EffectAndResidualRuleTests(unittest.TestCase):
             if wrong_column is not None:
                 column=block[:,:,wrong_column]
                 block=block.at[:,:,wrong_column].set(j.where(uses[:,None],(column+1)%2,column))
-            return result(s._replace(effect_draws=block,shed_skin_draws=saved_cure_block(state,s)), out.trackers)
+            # The appended copies follow this tree's (possibly shifted) deferral, as the effect and cure blocks do.
+            return result(s._replace(effect_draws=block,shed_skin_draws=saved_cure_block(state,s),
+                **saved_operand_copies(state,s)), out.trackers)
         args = lambda **extra: TwoPassTests.args.__func__(type(self), **extra)
         base = self.tmp / 'base-with-effect'
         code = v2e_regress.base_pass(args(out=base, pad_lanes=self.LANES), step_override=clocked(saving, even),
