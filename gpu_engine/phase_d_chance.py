@@ -45,7 +45,7 @@ CONSUMERS = {
     "draws.1.11": ("transition residual Encore ordering",),
     **{f"{name}.{s}": (use,) for s in range(2) for name, use in (
         ("phazing", "phazing.choose_bench modulo bench count OR secondary.apply_contact Static/Poison Point/Flame Body/Cute Charm<20, Effect Spore<6 then its status draw//2 (<2, <4); dispatched Gen3 moves are disjoint, and no contact move is multi-hit"),
-        ("secondary", "secondary.apply and secondary.apply_chance_effects: shared draw<chance*SereneGrace"),
+        ("secondary", "secondary.apply and secondary.apply_chance_effects: shared draw<chance*SereneGrace (Tri Attack's chance 20 through random_power.secondary_chance)"),
         ("sleep_talk", "sleep_talk.choose: draw modulo callable count before PP test"))},
     "entry_ties.0": ("transition resumed switch installation ordering OR non-resuming second voluntary runSwitch callback ordering (transition.py:992, chance_hooks.cjs:482-483)",),
     "entry_ties.1": ("transition resumed runSwitch callback ordering (non-resuming drag_entry_tie in chance_hooks.cjs:473-474 is simulator-only; transition.py/phazing.py never reads it)",),
@@ -60,9 +60,11 @@ CONSUMERS = {
     **{f"effect.{s}.4": ("mechanics.before_move: infatuation immobilizes before paralysis on draw<1",) for s in range(2)},
     "effect.0.3": ("transition residual partial-trap (Wrap) pair ordering, subOrder 9",),
     "effect.1.3": ("transition residual Perish pair ordering, order 12 (both ends resolve before faintMessages, so no Gen 3 outcome depends on it)",),
-    # Gen 3 batch W03b (X10): the appended random_power stream. Its only reader is Psywave's damageCallback, on the EXECUTING
-    # side's column (transition.py formula_rules.psywave_exact(level, random_power_draws[rows, side])), through r = 50 + v % 101.
-    **{f"random_power.{s}": ("transition Psywave damageCallback: r = 50 + draw % 101 (formula_moves.psywave_exact), the executing side's column; read even on a miss or immunity, over-declared there",) for s in range(2)},
+    # Gen 3 batch W03b (X10): the appended random_power stream, read on the EXECUTING side's column (random_power_draws[rows,
+    # side]) by Psywave's damageCallback, r = 50 + v % 101. Gen 3 batch W15 (M11c): also by Magnitude's and Present's
+    # onModifyMove (random_power.resolve_power: v % 100, v % 10) and Tri Attack's status choice after its passed secondary
+    # (random_power.secondary_status: v % 3).
+    **{f"random_power.{s}": ("transition Psywave damageCallback: r = 50 + draw % 101 (formula_moves.psywave_exact); Magnitude band of draw % 100 and Present band of draw % 10 (random_power.resolve_power, at ModifyMove); Tri Attack status draw % 3 after its 20% secondary passed (random_power.secondary_status in secondary.apply): the executing side's column; read even on a miss or immunity, over-declared there",) for s in range(2)},
 }
 
 # Changing any source that supplies the consumer/domain proof requires review.
@@ -195,16 +197,39 @@ def _formula_fixed(table, move):
 # r = 50 + v % PSYWAVE_MODULUS (formula_moves.psywave_percent); 101 divides finite_law.RANDOM_POWER_BOUND (30300), so this
 # one observation partitions random_power.{s} into exactly 101 cells of mass 1/101: exact, not a class approximation.
 RANDOM_POWER_OBSERVATION = Observation("modulo", PSYWAVE_MODULUS)
+# Gen 3 batch W15 (M11c; VERDICT-W03b section 3): the other three readers of the same stream, restated without importing
+# JAX (random_power.py:63 MAGNITUDE_MODULUS 100, :69 PRESENT_MODULUS 10, :151 tri_attack_status draw % 3). Each modulus
+# divides 30300, so each observation is exact; a seat's declared observations REFINE the axis by every reading reachable
+# for that seat (never the Psywave-only partition when another reading is reachable). Over the cap stays a whole-root
+# refusal (CHANCE_CARDINALITY_CAP).
+MAGNITUDE_OBSERVATION = Observation("modulo", 100)
+PRESENT_OBSERVATION = Observation("modulo", 10)
+TRI_ATTACK_OBSERVATION = Observation("modulo", 3)
+# Tri Attack's secondary chance (random_power.py:75 TRI_ATTACK_CHANCE) and its statuses brn, par, frz
+# (random_power.py:76 TRI_ATTACK_STATUSES, as mechanics BRN 2, PAR 1, FRZ 6).
+TRI_ATTACK_CHANCE = 20
+TRI_ATTACK_STATUSES = (2, 1, 6)
+_RANDOM_POWER_READERS = ((("formula_moves", "psywave"), RANDOM_POWER_OBSERVATION),
+                         (("random_power", "magnitude"), MAGNITUDE_OBSERVATION),
+                         (("random_power", "present"), PRESENT_OBSERVATION),
+                         (("random_power", "tri_attack"), TRI_ATTACK_OBSERVATION))
+
+
+def _random_power_observations(table, selected):
+    """Gen 3 batches W03b and W15: per seat, the random_power observations of every reader in that seat's closed
+    selected-move set (its chosen move plus every callable slot a Sleep Talk it may execute can select, and an Encore lock):
+    Psywave v % 101 (formula_moves.psywave), Magnitude v % 100, Present v % 10 and Tri Attack v % 3 (MoveTable.random_power).
+    The step reads the EXECUTING side's column, so a seat's own move declares random_power.{that seat}, never the other one.
+    A seat with no live move has none; a host table without a family has none of its rows."""
+    return tuple(tuple(observation for (family, field), observation in _RANDOM_POWER_READERS
+                       if any(bool(_opt(table, family, field, move, False)) for move in selected[s]))
+                 for s in range(2))
 
 
 def _random_power_seats(table, selected):
-    """Gen 3 batch W03b: per seat, whether that seat's closed selected-move set (its chosen move plus every callable slot
-    a Sleep Talk it may execute can select, and an Encore lock) contains Psywave (formula_moves.psywave), the only move whose
-    callback reads the random_power stream. The step reads the EXECUTING side's column, so a seat's own Psywave declares
-    random_power.{that seat}, never the other one. A seat with no live move has an empty set. A host table without
-    formula_moves has none."""
-    return tuple(any(bool(_opt(table, "formula_moves", "psywave", move, False)) for move in selected[s])
-                 for s in range(2))
+    """Gen 3 batch W03b, extended by W15: per seat, whether its closed selected-move set holds any random_power reader
+    (Psywave, Magnitude, Present or Tri Attack; _random_power_observations)."""
+    return tuple(bool(observations) for observations in _random_power_observations(table, selected))
 
 
 def _random_power_reachable(table, selected):
@@ -248,6 +273,18 @@ def _residual_ties_reachable(metadata, data):
                       in RESIDUAL_TIES_GHOST_ABILITIES for s in range(2) for p in range(6))
         return ghostly or copying or bool(known & RESIDUAL_TIES_GHOST_MOVES)
     return False
+
+
+def _random_power_damage(table, move):
+    """Gen 3 batch W15: Magnitude and Present resolve a positive base power at ModifyMove on every non-heal branch
+    (random_power.resolve_power), so getDamage reaches the crit roll and the damage roll although the static power is 0.
+    Present's heal branch reads neither; declaring both on that branch only splits a cell (over-declared)."""
+    return bool(_opt(table, "random_power", "magnitude", move, False) or _opt(table, "random_power", "present", move, False))
+
+
+def _tri_attack(table, move):
+    """Gen 3 batch W15: Tri Attack's secondary (random_power.secondary_chance 20; its status from secondary_status)."""
+    return bool(_opt(table, "random_power", "tri_attack", move, False))
 
 
 def _formula_random_damage(table, move):
@@ -395,6 +432,8 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             changed = before != tuple(tuple(sorted(x)) for x in selected)
         # Gen 3 batch W03b amendment: computed on the CLOSED set (Sleep Talk callables and Encore included), declared below.
         random_power_seats = _random_power_seats(t, selected)
+        # Gen 3 batch W15: every reading of the axis reachable for each seat (Magnitude, Present, Tri Attack join Psywave).
+        random_power_observations = _random_power_observations(t, selected)
 
         # A reachable Trace entrant may gain the opposing current ability.
         # Close both seats together before declaring an existing chance axis
@@ -436,6 +475,10 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             for move in selected[1-s]:
                 statuses[s].add(_at(t, "effects", "status", move))
                 statuses[s].add(_at(t, "secondary", "status", move))
+                # Gen 3 batch W15 (X20): a foe's Tri Attack may land brn, par or frz on this seat before its own move and
+                # the residual (the thaw and full-paralysis gates, the major-status residual order, Synchronize below).
+                if _tri_attack(t, move):
+                    statuses[s].update(TRI_ATTACK_STATUSES)
         # Fresh status from either a move or a contact ability may reflect onto
         # the other seat before its queued action or residual ordering. Use the
         # actual table and Trace-closed current abilities, never base ability.
@@ -508,9 +551,10 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                            for move in selected[1-s])):
                 use(prefix+"3", Observation("less_than", 50))
             # Gen 3 batch W03: _formula_random_damage replaces `t["power"][move] > 0` (it equals it on every other row).
+            # Gen 3 batch W15: _random_power_damage adds Magnitude and Present (static power 0, drawn power at ModifyMove).
             random_damage = any(_formula_random_damage(t, move) or _at(t, "variable_moves", "hidden_power", move)
                 or _at(t, "variable_moves", "returns", move) or _at(t, "variable_moves", "frustration", move)
-                or _at(t, "variable_moves", "hp_dependent", move)
+                or _at(t, "variable_moves", "hp_dependent", move) or _random_power_damage(t, move)
                 for move in selected[s])
             random_damage |= bool(observations[prefix+"3"])
             if random_damage:
@@ -606,13 +650,19 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                     # A reachable entrant/copy cannot produce a multiplier
                     # other than1 or2 in this bound source; union both safely.
                     use(f"secondary.{s}", Observation("less_than", chance), Observation("less_than", 2*chance))
+                # Gen 3 batch W15: Tri Attack's static SecondaryTable chance is 0; secondary.apply reads 20 (doubled by Serene
+                # Grace) through random_power.secondary_chance on this same coordinate.
+                if _tri_attack(t, move):
+                    use(f"secondary.{s}", Observation("less_than", TRI_ATTACK_CHANCE),
+                        Observation("less_than", 2*TRI_ATTACK_CHANCE))
             if any(_at(t, "sleep_talk", "move", move) for move in selected[s]):
                 for p in participants[s]:
                     count = sum(bool(_at(t, "sleep_talk", "callable", move)) for move in data["moves"][s][p])
                     use(f"sleep_talk.{s}", Observation("modulo", max(1, count)))
-            # Gen 3 batch W03b amendment (X10): a Psywave this seat may execute reads its own random_power column.
+            # Gen 3 batch W03b amendment (X10): a Psywave this seat may execute reads its own random_power column. Gen 3 batch
+            # W15: so do its Magnitude, Present and Tri Attack; the seat's axis is refined by all of their observations.
             if random_power_seats[s]:
-                use(f"random_power.{s}", RANDOM_POWER_OBSERVATION)
+                use(f"random_power.{s}", *random_power_observations[s])
 
         # Binary physical coins stay binary unless all uses are immaterial by
         # source/domain proof. Do not infer inactivity from one rollout/order.
@@ -681,7 +731,7 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
         inactive("initial_tie", "Full input mapper refuses unresolved entry_pending; initialize has no eligible initial callback")
         for s in range(2):
             if not random_power_seats[s]:
-                inactive(f"random_power.{s}", "No Psywave in this seat's closed selected set (Sleep Talk callables and Encore lock included); Psywave's damageCallback is the stream's only reader in transition.py")
+                inactive(f"random_power.{s}", "No Psywave, Magnitude, Present or Tri Attack in this seat's closed selected set (Sleep Talk callables and Encore lock included); these four are the stream's only readers in transition.py")
         if not observations["entry_ties.0"]:
             inactive("entry_ties.0", "Full input mapper refuses pending_residual; non-resuming second voluntary runSwitch tie (transition.py:992, chance_hooks.cjs:482-483) is read only on a double voluntary switch with an entry table")
         if any(_at(t, "phazing", "move", move) for choices in selected for move in choices):
