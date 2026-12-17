@@ -7,45 +7,68 @@ name -> lane. For one family, :func:`expand` turns every runnable lane into BOTH
     steps, policy, lane_cases: [{label, entries, teams, force, script}]}``), and
 (b) the builder's lane declaration for ``gpu_engine/mechanic_proof.py`` (``check_run_input``: ``{lane, mechanic,
     branch, user_order, user_side, subject, lane_kind, teams_sha256, driver_sha256, force, execution_witness,
-    chance_plan}``), with ``required_events`` (plan rows with an int threshold) and a ``case_plan`` skeleton derived
-    from the lane kind (the B07 case ids only, GAPS G8),
+    chance_plan}``), with ``required_events`` (plan rows with an int threshold) and a ``case_plan`` of the lane's
+    PREDECLARED targeted T1 cases only (review round 2, F.G8),
 
 from ONE internal lane record, so the join keys (scenario, teams_sha256, driver_sha256, canonical_sha256(force), move,
 lane_kind; mechanic_proof.join_identities) cannot drift: the declaration's digests are computed FROM the capture dict.
 
-Hashing. ``mechanic_proof.canonical_sha256`` (public) is used for every digest. ``proof_capture`` hashes the teams
-with its own private ``_sha256(_canonical(teams))`` (not imported: private, and its module imports numpy); its bytes
-are json.dumps with sorted keys, ``,``/``:`` separators and the default ensure_ascii=True, the same bytes as
-``mechanic_proof._canonical`` for these values. ``driver_sha256`` has NO producer anywhere today (the capture
-identity lacks it: mechanic_proof CAPTURE_MUST_RECORD); :func:`driver_sha256` defines it here, over the capture
-scenario dict only, so a capture that imports it computes the same digest.
+Driver identity (review round 2, B). ``driver_sha256`` and the seed / format constants live in the shared,
+dependency-light ``gpu_engine/proof_driver.py``; this module re-exports them and never defines its own. The static
+chance-plan rules are ``proof_driver.chance_plan_findings`` (a public API); the verifier's private parsers are no longer
+reached by ``getattr``.
+
+Hashing. ``proof_driver.canonical_sha256`` is byte-identical to ``mechanic_proof.canonical_sha256`` (json.dumps with
+sorted keys, ``,``/``:`` separators, ensure_ascii=True); ``proof_capture`` hashes teams with the same bytes.
+
+Scenarios (review round 2, E). A family may declare ``family_meta.<fid>.scenarios``: ONE typed, host-bound declaration
+per scenario, ``{host_move, steps, lane_kind, status[, blocked][, pad]}``. Every lane's ``sc`` must resolve to exactly
+one declaration; conflicting moves, lengths, kinds and status, unknown references, unreferenced declarations and a
+co-existing ``host_move`` / ``host_moves`` are schema errors. The holder mechanic (``meta.mechanic``) stays distinct from
+the host move. A family that declares no scenarios keeps the old rules: a move family's member is its move, a holder
+family needs the typed ``meta.host_move`` or every lane is refused ``NO_HOST_MOVE``. There is no first-token heuristic,
+no host taken from the first scripted move, the file name or a default.
 
 Never emitted as runnable: ``impossible`` entries, ``blocked`` lanes, ``proposed`` lanes, and any lane refused by a
-static rule (the verifier's chance-plan rules, mechanic_proof_verify._parse_chance_plan; the family's lane branches
-and recorded-unreachable cells; scripted switches, GAPS G2; scripted moves outside the lead's set). They are returned
-in the report with their reason, by lane name.
+static rule (the chance-plan rules; the family's lane branches and recorded-unreachable cells; scripted switches, GAPS
+G2; scripted moves outside the lead's set; scenario, padding and case rules; annotation-only evidence). They are
+returned in the report with their reason, by lane name.
 
 Pool and filler filters (move_proof FILLER_EXCLUDED) are never applied (GAPS G22).
 
-Annotations and lane parameters (gen3-PV9). A key is either an ANNOTATION (free text, derivations, bookkeeping: accepted,
-carried for review, never read for any capture field and never part of any digest) or a PARAMETER (it changes what a
-lane's battle is: it must reach the capture scenario and the teams / force / driver digests, or the lane is refused).
+Annotations and lane parameters (gen3-PV9, amended by review round 2, C). A key is either an ANNOTATION (free text,
+derivations, bookkeeping: accepted, carried for review, never read for any capture field and never part of any digest)
+or a PARAMETER (it changes what a lane's battle is: it must reach the capture scenario and the teams / force / driver
+digests, or the lane is refused).
 
-* Annotations: the top-level ``note`` (a str or an object; never inspected), the lane ``note`` (a str; copied into the
-  run input part's ``lane_notes`` only), every family-meta key in META_ANNOTATION_KEYS (never read), and a ``note`` in a
-  ``mixed_order`` entry. Unknown keys still refuse by name; there is no "ignore unknown keys".
-* Parameters: ``g1`` / ``g2`` (the lead's gender M / F / N) become the lead set's ``gender``, which effect_probe.cjs
-  ``fill`` copies into the Showdown set (``if (set.gender) out.gender = set.gender``) and ``prepare`` turns into the
-  engine's explicit gender row; it is therefore part of teams_sha256. ``hap1`` / ``hap2`` (happiness 0..255) are
-  validated, but ``fill`` builds the set from species, level, moves, item, ability, evs, ivs, nature and gender only, so a
-  happiness cannot reach the simulator today: such a lane is refused ``LANE_PARAMETER_UNSUPPORTED: hap1`` (never faked).
-* Family-meta keys in META_KEYS_UNSUPPORTED carry battle-defining data the converter does not read yet; they refuse
-  (``META_KEY_UNSUPPORTED``) instead of being dropped.
-* Parameterised lead aliases: besides the built-in ``J:<ids>`` and ``Z:<ids>``, a lead_library key ``NAME:<moves>``
-  whose value is a str that starts with the template ``['Species', 'Ability', 'Item', [<moves>(, 'move')*]]`` defines
-  ``NAME:<ids>`` (moves = the ids, then the template's extra moves). Any other value refuses ``ALIAS_MALFORMED``.
+* Annotations: the top-level ``note``, the lane ``note`` (copied into the run input part's ``lane_notes`` only), every
+  family-meta key in META_ANNOTATION_KEYS, and a ``note`` in a ``mixed_order`` entry. Annotations earn NO credit. The
+  evidence-bearing annotations (EVIDENCE_ANNOTATION_KEYS: numerical_controls, member_checks, boundaries, happiness,
+  order_design, representative_witnesses) are scanned for exact lane names: a lane they name whose role has no typed
+  source (its branch cell ``<member>.<br>...``, its member numerical lane ``<member>.NUM...``, or a typed
+  ``controls`` / ``mixed_order`` group) is refused ``ANNOTATION_ONLY_EVIDENCE``; a typed lane they name is emitted and
+  listed in ``annotation_not_credited`` (the annotation's claim about it earns nothing).
+* Lane notes and digests: the SEMANTIC input digest (:func:`semantic_input_sha256`) excludes the notes; the RAW-FILE
+  digests of the written files (:func:`write_outputs`, ``report.json`` ``raw_file_sha256``) include them. A note change
+  moves the raw digest and never the semantic one.
+* Parameters: ``g1`` / ``g2`` (the lead's gender M / F / N) become the lead set's ``gender``. ``hap1`` / ``hap2``
+  (happiness 0..255) are validated, but happiness cannot reach the simulator today: such a lane is refused
+  ``LANE_PARAMETER_UNSUPPORTED`` (never faked).
+* Family-meta keys in META_KEYS_UNSUPPORTED refuse by name (``META_KEY_UNSUPPORTED``) instead of being dropped.
+* Parameterised lead aliases: besides ``J:<ids>`` and ``Z:<ids>``, a lead_library key ``NAME:<moves>`` whose value is a
+  str that starts with ``['Species', 'Ability', 'Item', [<moves>(, 'move')*]]`` defines ``NAME:<ids>``.
 
-Standard library only at import time (plus mechanic_proof and mechanic_proof_verify, which are stdlib only); no JAX.
+Initial tie (review round 2, F.G6). A chance-plan row at the normalised step 0 is allowed only as the initial tie
+(``[0, initial_tie, initial_tie, initial_tie, 0|1, 2, null, null]``), and a ``mixed_order`` group at step 0 is emitted
+only when every lane holds that row and the group's draws cover both tie outcomes. No other turn roll may use step 0.
+
+Targeted cases (review round 2, F.G8). No default case is generated. ``family_meta.<fid>.parity_cases`` declares each
+targeted T1 case ``{lane_kind, keys, facts, oracle_groups}``; a lane names its case addresses in ``cases``
+(``[{case, observer, step}]``). Each becomes a case-plan entry with its actual keys and groups and ``whole_view``
+False; the run also carries the reference ParityCase definitions (``parity_cases``) for registration. A lane without
+cases has no case-plan entry (listed in ``no_case_plan``); no tensor is demanded at a WAIT or TERMINAL step.
+
+Standard library only at import time (plus mechanic_proof_verify, which is stdlib only, and proof_driver); no JAX.
 
     python -m gpu_engine.proof_scenarios FILE --check [--family F]
     python -m gpu_engine.proof_scenarios FILE --family F --out DIR
@@ -54,13 +77,14 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
 from pathlib import Path
 import re
 import sys
 
-from . import mechanic_proof as mp
 from . import mechanic_proof_verify as mpv
+from . import proof_driver as pd
 
 # ---- Constants -----------------------------------------------------------------------------------------------------
 
@@ -69,20 +93,25 @@ EXPANSION_SCHEMA = 'pokezero.proof_scenarios.expansion.v1'
 CAPTURE_FILE_SCHEMA = 'pokezero.proof_scenarios.capture_scenario.v1'
 RUN_INPUT_PART_SCHEMA = 'pokezero.proof_scenarios.run_input_part.v1'
 REPORT_SCHEMA = 'pokezero.proof_scenarios.report.v1'
-DRIVER_SCHEMA = 'pokezero.proof_scenarios.driver.v1'
+SEMANTIC_INPUT_SCHEMA = 'pokezero.proof_scenarios.semantic_input.v1'
 
-# Duplicated from gpu_engine/move_proof.py (SEED, FORMAT): that module imports numpy at import time, so it is not
-# imported here. tests/test_gpu_engine_proof_scenarios.py reads move_proof.py's text and fails if they drift.
-MOVE_PROOF_SEED = 'move-proof-v2'
-MOVE_PROOF_FORMAT = 'gen3customgame@@@sleepclausemod'
+# Shared with move_proof / proof_capture / the verifier through gpu_engine/proof_driver.py (review round 2, B).
+MOVE_PROOF_SEED = pd.MOVE_PROOF_SEED
+MOVE_PROOF_FORMAT = pd.MOVE_PROOF_FORMAT
+DRIVER_SCHEMA = pd.DRIVER_SCHEMA
+driver_sha256 = pd.driver_sha256
 
-# The B07 reducer case of each lane kind (mechanic_proof.B07_CASES; GAPS G8). Checked against B07_CASES by the tests.
+# The B07 reducer case of each lane kind (mechanic_proof.B07_CASES). Never emitted by this converter any more (F.G8):
+# kept so a declared targeted case id can be refused when it names a B07 whole-view case.
 B07_CASE_BY_KIND = {'recorded': 'v5.recorded_stream', 'scripted': 'v5.scripted_lane',
                     'random_order': 'v5.random_order_lane'}
+B07_CASE_IDS = frozenset(B07_CASE_BY_KIND.values())
 AUTHORED_LANE_KINDS = ('scripted', 'random_order')   # an authored lane has a script, so it is never 'recorded'
+# The covered oracle cell groups (gpu_engine/proof_oracle.py GROUPS, T1_GROUPS); the tests check the source text.
+T1_ORACLE_GROUPS = ('token_roles', 'attention', 'legal_actions', 'field_core', 'own_core', 'opponent_core',
+                    'substitute')
 
-# The ordered plan-row fields (mechanic_proof.CHANCE_PLAN_KEYS is the same set, unordered).
-PLAN_KEYS = ('step', 'event', 'role', 'coordinate', 'draw', 'bound', 'threshold', 'outcome')
+PLAN_KEYS = pd.PLAN_KEYS
 
 # Authored lanes are fully scripted: the seeded policy only answers a request the script cannot (a recharge turn, a
 # forced replacement). move_proof.policy_choice reads prefer / p_move / p_switch per side.
@@ -114,7 +143,8 @@ SECTIONS = ('defaults', 'macros', 'team_library', 'lead_library', 'shapes', 'fam
 DEFAULT_KEYS = frozenset({'level', 'user_side', 'lane_kind', 'bench', 'subject', 'pad'})
 SHAPE_KEYS = frozenset({'witness', 'sim'})
 LANE_KEYS = frozenset({'sc', 'kind', 'br', 'ord', 'subj', 'p1', 'p2', 'lv1', 'lv2', 'iv1', 'iv2', 'b1', 'b2', 's', 'f',
-                       'plan', 'sh', 'sim', 'req', 'risk', 'blocked', 'proposed', 'note', 'g1', 'g2', 'hap1', 'hap2'})
+                       'plan', 'sh', 'sim', 'req', 'risk', 'blocked', 'proposed', 'note', 'g1', 'g2', 'hap1', 'hap2',
+                       'cases'})
 LANE_REQUIRED = ('sc', 'br', 'ord', 'p1', 'p2', 's', 'f', 'plan', 'sh')
 # Lane keys that never reach a capture field or a digest (review text). 'note' goes to the run input part only.
 LANE_ANNOTATION_KEYS = frozenset({'note', 'sim', 'req', 'risk'})
@@ -133,12 +163,11 @@ META_KEYS = frozenset({
     'cross_family', 'accuracy', 'accuracy_source', 'controls', 'mixed_order', 'deferred', 'witness_map', 'lane_count',
     'impossible_entries', 'lane_count_method', 'branch_meaning', 'order_note', 'member_checks_source',
     'secondary_chance', 'confusion_rows', 'scenario_rule', 'duration_source', 'spec_gap', 'blocked', 'proposed_extra',
-    'mechanic', 'host_move', 'holder', 'obligations', 'witness_rule', 'order_gap', 'runnable_today', 'host_moves',
-    'member_lane_rule', 'not_authored', 'hp_arithmetic'})
+    'mechanic', 'host_move', 'holder', 'obligations', 'witness_rule', 'order_gap', 'runnable_today', 'scenarios',
+    'parity_cases', 'member_lane_rule', 'not_authored', 'hp_arithmetic'})
 # Family-meta ANNOTATIONS used by the group files (gen3-PV9): free text, derivations, obligation-to-lane maps and
-# bookkeeping. The converter reads only mechanic, host_move, host_moves, lane_branches, impossible, controls and
-# mixed_order; nothing outside this module and proof_scenarios_groups reads family_meta (Grep of gpu_engine). These keys
-# are accepted and never read, so they cannot reach a capture field or a digest.
+# bookkeeping. The converter reads only mechanic, host_move, scenarios, parity_cases, lane_branches, impossible,
+# controls and mixed_order for battles; it scans EVIDENCE_ANNOTATION_KEYS for lane names only to refuse credit.
 META_ANNOTATION_KEYS = frozenset({
     'order_design', 'proposed_not_counted', 'how_struggle_is_reached', 'boundaries', 'recoil', 'boundary_map',
     'member_check_map', 'proposed', 'draws_note', 'member_check_impossible', 'data_read', 'crit_rule', 'hp_notes',
@@ -148,14 +177,25 @@ META_ANNOTATION_KEYS = frozenset({
     'gen3_semantics', 'branch_reading', 'order_route', 'order_rule_read', 'downstream_blocker', 'threshold_arithmetic',
     'gen3_note', 'hp_method', 'speeds', 'H', 'unresolved_note', 'numerical_controls', 'trigger_read', 'gender_note',
     'representative_witnesses', 'crit_arithmetic'})
-# Family-meta keys that carry battle-defining data the converter does not read yet. Accepting them as annotations
-# would silently override the authors (the scenario move seeds move_proof's random tape), so they refuse by name.
+# Annotations that read like evidence (review round 2, C). They earn no credit; a lane whose only source is one of them
+# is refused ANNOTATION_ONLY_EVIDENCE.
+EVIDENCE_ANNOTATION_KEYS = ('boundaries', 'happiness', 'member_checks', 'numerical_controls', 'order_design',
+                            'representative_witnesses')
+# Family-meta keys that carry battle-defining data the converter does not read. Accepting them as annotations would
+# silently override the authors, so they refuse by name.
 META_KEYS_UNSUPPORTED = {
-    'scenarios': 'per-scenario {move, steps, lane_kind, proposed}: the scenario move seeds move_proof._random_tape and '
-                 'is the identity move, so it needs a real converter field (refused, not ignored)',
+    'host_moves': 'member -> free-text host description: its first token is not a host identity (review round 2, E); '
+                  'declare each scenario\'s host_move in family_meta.<fid>.scenarios',
 }
 CONTROL_KEYS = frozenset({'observer', 'lanes', 'step', 'note'})
 MIXED_KEYS = frozenset({'step', 'lanes', 'blocked', 'note'})
+# The typed scenario declaration (review round 2, E).
+SCENARIO_DECL_REQUIRED = ('host_move', 'steps', 'lane_kind', 'status')
+SCENARIO_DECL_KEYS = frozenset(SCENARIO_DECL_REQUIRED) | {'blocked', 'pad'}
+SCENARIO_STATUSES = ('runnable', 'proposed', 'blocked')
+# The targeted T1 case declaration and a lane's case address (review round 2, F.G8).
+PARITY_CASE_KEYS = frozenset({'lane_kind', 'keys', 'facts', 'oracle_groups'})
+LANE_CASE_KEYS = frozenset({'case', 'observer', 'step'})
 # Step options are scripted replacements (GAPS G2): accepted by the schema, never emitted (NEEDS_SCRIPTED_SWITCH).
 SCRIPT_OPTION_KEYS = frozenset({'p1_replacements', 'p2_replacements'})
 SENTINEL_KEYS = frozenset({'_end_meta', '_end_families'})
@@ -164,12 +204,13 @@ STATS = frozenset({'hp', 'atk', 'def', 'spa', 'spd', 'spe'})
 # Run-input fields this converter does not produce (mechanic_proof.check_run_input needs them).
 RUN_INPUT_NOT_PRODUCED = ('feature_masks', 'readers', 'declaration', 'v5_base', 'table_selection',
                           'item_mapping_sha256', 'contract_version', 'live_python', 'obligations')
-# case_plan fields only a run can fill (the comparison keys and the oracle plan's groups, fixed before observation).
-CASE_PLAN_UNFILLED = ('keys', 'oracle_groups')
+# Run-input part keys outside the semantic input digest (review round 2, C): review text, and the digest itself.
+NONSEMANTIC_PART_KEYS = frozenset({'lane_notes', 'semantic_input_sha256'})
 
 _FAMILY_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_\-]*')
 _LANE_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_\-]*(\.[A-Za-z0-9_\-]+)*')
 _SCENARIO_NAME = re.compile(r'[a-z0-9][a-z0-9_\-]*(\.[a-z0-9_\-]+)*')
+_CASE_ID = re.compile(r'[a-z0-9][a-z0-9_\-]*(\.[a-z0-9_\-]+)*')
 _MOVE_ID = re.compile(r'[a-z0-9]+')
 _SWITCH = re.compile(r'switch:[A-Za-z0-9 .\'\-]+')
 _ALIAS = re.compile(r'([A-Z][A-Z0-9_]*):([a-z0-9]+(?:,[a-z0-9]+)*)')
@@ -177,7 +218,6 @@ _ALIAS_DEF_KEY = re.compile(r'([A-Z][A-Z0-9_]*):<moves>')
 _ALIAS_TEMPLATE = re.compile(r"\['([^'\[\]]+)', '([^'\[\]]+)', '([^'\[\]]*)', \[<moves>((?:, '[a-z0-9]+')*)\]\]")
 _QUOTED_MOVE = re.compile(r"'([a-z0-9]+)'")
 _GAP = re.compile(r'\bG([0-9]+)\b')
-_HOST_MOVE = re.compile(r'\s*([a-z0-9]+)')
 
 
 class ScenarioSchemaError(ValueError):
@@ -226,6 +266,11 @@ def _is_int(value) -> bool:
 
 def _str_list(value) -> bool:
     return type(value) is list and all(type(x) is str for x in value)
+
+
+def _pad_malformed(pad) -> bool:
+    return (not _str_list(pad) or len(pad) != 2
+            or any(not p.startswith('move:') or _MOVE_ID.fullmatch(p[5:]) is None for p in pad))
 
 
 def _set_errors(value, where, *, bench=False) -> list:
@@ -308,6 +353,23 @@ def _script_errors(script, where) -> list:
             else:
                 for key in sorted(set(step[2]) - SCRIPT_OPTION_KEYS):
                     errs.append(f'SCRIPT_OPTION_UNKNOWN: {at}: {key!r}')
+    return errs
+
+
+def _lane_cases_errors(cases, where) -> list:
+    """A lane's targeted case addresses: [{case, observer, step}], one per (observer, step)."""
+    if type(cases) is not list:
+        return [f'LANE_CASES_MALFORMED: {where}: a list of {{case, observer, step}}']
+    errs, seen = [], set()
+    for i, c in enumerate(cases):
+        at = f'{where}[{i}]'
+        if (type(c) is not dict or set(c) != LANE_CASE_KEYS or type(c['case']) is not str
+                or c['observer'] not in mpv.OBSERVERS or not _is_int(c['step']) or c['step'] < 0):
+            errs.append(f'LANE_CASES_MALFORMED: {at}: exactly {{case: str, observer: {mpv.OBSERVERS}, step: int >= 0}}')
+            continue
+        if (c['observer'], c['step']) in seen:
+            errs.append(f'CASE_ADDRESS_REPEATS: {at}: {c["observer"]} step {c["step"]} has one case address')
+        seen.add((c['observer'], c['step']))
     return errs
 
 
@@ -399,6 +461,134 @@ def _lane_errors(doc, family, name, lane, sections=None) -> list:
         errs.append(f'PROPOSED_NOT_TRUE: {where}.proposed: only true is meaningful')
     if 'blocked' in lane and 'proposed' in lane:
         errs.append(f'LANE_STATUS_AMBIGUOUS: {where}: blocked and proposed together')
+    if 'cases' in lane:
+        errs += _lane_cases_errors(lane['cases'], f'{where}.cases')
+    return errs
+
+
+def _scenarios_errors(fid, meta) -> list:
+    """The typed scenario declarations of one family (review round 2, E)."""
+    where = f'family_meta.{fid}.scenarios'
+    decls = meta['scenarios']
+    if type(decls) is not dict or not decls:
+        return [f'SCENARIOS_MALFORMED: {where}: a non-empty object scenario name -> declaration']
+    errs = [f'META_HOST_MOVE_DISCARDED: family_meta.{fid}.{k}: a family that declares scenarios binds each host move '
+            f'in its scenario declaration; {k} would be discarded' for k in ('host_move', 'host_moves') if k in meta]
+    for name, d in decls.items():
+        at = f'{where}.{name}'
+        if _SCENARIO_NAME.fullmatch(name) is None:
+            errs.append(f'SCENARIO_NAME_MALFORMED: {at}')
+        if type(d) is not dict:
+            errs.append(f'SCENARIO_DECL_MALFORMED: {at}: an object {{{", ".join(SCENARIO_DECL_REQUIRED)}}}')
+            continue
+        errs += [f'SCENARIO_DECL_KEY_UNKNOWN: {at}: {k!r}' for k in sorted(set(d) - SCENARIO_DECL_KEYS)]
+        errs += [f'SCENARIO_DECL_KEY_MISSING: {at}: {k!r}' for k in SCENARIO_DECL_REQUIRED if k not in d]
+        if 'host_move' in d and (type(d['host_move']) is not str or _MOVE_ID.fullmatch(d['host_move']) is None):
+            errs.append(f'SCENARIO_HOST_MOVE_MALFORMED: {at}.host_move: a move id')
+        if 'steps' in d and (not _is_int(d['steps']) or d['steps'] < 1):
+            errs.append(f'SCENARIO_STEPS_MALFORMED: {at}.steps: an int >= 1')
+        if 'lane_kind' in d and (type(d['lane_kind']) is not str or d['lane_kind'] not in AUTHORED_LANE_KINDS):
+            errs.append(f'SCENARIO_KIND_MALFORMED: {at}.lane_kind: one of {AUTHORED_LANE_KINDS}')
+        if 'status' in d and (type(d['status']) is not str or d['status'] not in SCENARIO_STATUSES):
+            errs.append(f'SCENARIO_STATUS_MALFORMED: {at}.status: one of {SCENARIO_STATUSES}')
+        if (d.get('status') == 'blocked') != ('blocked' in d):
+            errs.append(f'SCENARIO_STATUS_MALFORMED: {at}: a blocked reason is given exactly when status is blocked')
+        if 'blocked' in d and (type(d['blocked']) is not str or not d['blocked']):
+            errs.append(f'SCENARIO_STATUS_MALFORMED: {at}.blocked: a non-empty str naming the gap')
+        if 'pad' in d and _pad_malformed(d['pad']):
+            errs.append(f'SCENARIO_PAD_MALFORMED: {at}.pad: [move:<id>, move:<id>]')
+    return errs
+
+
+def _lane_status(lane) -> str:
+    return 'blocked' if 'blocked' in lane else 'proposed' if lane.get('proposed') is True else 'runnable'
+
+
+def _scenario_lane_errors(fid, meta, lanes) -> list:
+    """Each lane's ``sc`` resolves to exactly one declaration with the same move, kind, status and room for its
+    script; every declaration is referenced."""
+    decls = meta['scenarios']
+    if type(decls) is not dict:
+        return []
+    errs, used, holder = [], set(), meta.get('mechanic') is not None
+    for name, lane in lanes.items():
+        if type(lane) is not dict or 'impossible' in lane or type(lane.get('sc')) is not str:
+            continue
+        at = f'families.{fid}.{name}'
+        d = decls.get(lane['sc'])
+        if type(d) is not dict:
+            errs.append(f'SCENARIO_UNKNOWN: {at}: sc {lane["sc"]!r} is not declared in family_meta.{fid}.scenarios')
+            continue
+        used.add(lane['sc'])
+        kind = lane.get('kind', 'scripted')
+        if 'lane_kind' in d and d['lane_kind'] != kind:
+            errs.append(f'SCENARIO_KIND_CONFLICT: {at}: the lane is {kind!r}, scenario {lane["sc"]!r} is '
+                        f'{d["lane_kind"]!r}')
+        member = name.split('.')[0] if type(name) is str else None
+        if not holder and 'host_move' in d and d['host_move'] != member:
+            errs.append(f'SCENARIO_MOVE_CONFLICT: {at}: a move family\'s scenario move is the lane member {member!r}; '
+                        f'scenario {lane["sc"]!r} declares {d["host_move"]!r}')
+        if type(lane.get('s')) is list and _is_int(d.get('steps')) and len(lane['s']) > d['steps']:
+            errs.append(f'SCENARIO_STEPS_CONFLICT: {at}: {len(lane["s"])} authored steps, scenario {lane["sc"]!r} '
+                        f'declares {d["steps"]}')
+        if d.get('status') in ('proposed', 'blocked') and _lane_status(lane) != d['status']:
+            errs.append(f'SCENARIO_STATUS_CONFLICT: {at}: scenario {lane["sc"]!r} is {d["status"]}, the lane is '
+                        f'{_lane_status(lane)}')
+    errs += [f'SCENARIO_UNREFERENCED: family_meta.{fid}.scenarios.{sc}: no lane names it (discarded metadata)'
+             for sc in decls if sc not in used]
+    return errs
+
+
+def _parity_cases_errors(fid, meta) -> list:
+    """The family's targeted T1 case declarations (review round 2, F.G8)."""
+    where = f'family_meta.{fid}.parity_cases'
+    decls = meta['parity_cases']
+    if type(decls) is not dict or not decls:
+        return [f'PARITY_CASES_MALFORMED: {where}: a non-empty object case id -> {{{", ".join(sorted(PARITY_CASE_KEYS))}}}']
+    errs = []
+    for cid, d in decls.items():
+        at = f'{where}.{cid}'
+        if _CASE_ID.fullmatch(cid) is None:
+            errs.append(f'CASE_ID_MALFORMED: {at}')
+        if cid in B07_CASE_IDS:
+            errs.append(f'TARGETED_CASE_IS_B07: {at}: a targeted case is never a B07 whole-view case')
+        if type(d) is not dict or set(d) != PARITY_CASE_KEYS:
+            errs.append(f'PARITY_CASE_MALFORMED: {at}: exactly {sorted(PARITY_CASE_KEYS)}')
+            continue
+        if type(d['lane_kind']) is not str or d['lane_kind'] not in AUTHORED_LANE_KINDS:
+            errs.append(f'PARITY_CASE_MALFORMED: {at}.lane_kind: one of {AUTHORED_LANE_KINDS}')
+        keys = d['keys']
+        if (type(keys) is not list or not keys
+                or any(type(k) is not dict or set(k) != {'kind', 'key'} or k['kind'] not in mpv.KINDS
+                       or type(k['key']) is not str or not k['key'] for k in keys)
+                or len({(k['kind'], k['key']) for k in keys}) != len(keys)):
+            errs.append(f'PARITY_CASE_KEYS_MALFORMED: {at}.keys: a non-empty list of distinct {{kind: {mpv.KINDS}, key}}')
+        groups = d['oracle_groups']
+        if (not _str_list(groups) or not groups or len(set(groups)) != len(groups)
+                or not set(groups) <= set(T1_ORACLE_GROUPS)):
+            errs.append(f'PARITY_CASE_GROUPS_MALFORMED: {at}.oracle_groups: distinct names from {T1_ORACLE_GROUPS}')
+            groups = []
+        facts = d['facts']
+        if not _str_list(facts) or not facts or len(set(facts)) != len(facts):
+            errs.append(f'PARITY_CASE_FACTS_MALFORMED: {at}.facts: a non-empty list of distinct fact names')
+        else:
+            stray = [f for f in facts if not f.startswith('oracle.') or f[len('oracle.'):] not in groups]
+            if stray:
+                errs.append(f'CASE_FACT_NOT_IN_GROUPS: {at}.facts: {stray} are not oracle.<group> of its oracle_groups')
+    return errs
+
+
+def _case_lane_errors(fid, meta, lanes) -> list:
+    """Every case a lane names is declared in the family's parity_cases."""
+    decls = meta.get('parity_cases')
+    errs = []
+    for name, lane in lanes.items():
+        if type(lane) is not dict or type(lane.get('cases')) is not list:
+            continue
+        for i, c in enumerate(lane['cases']):
+            if type(c) is dict and type(c.get('case')) is str and (type(decls) is not dict or c['case'] not in decls):
+                errs.append(f'CASE_UNKNOWN: families.{fid}.{name}.cases[{i}]: {c["case"]!r} is not declared in '
+                            f'family_meta.{fid}.parity_cases')
     return errs
 
 
@@ -416,9 +606,10 @@ def _meta_errors(fid, meta) -> list:
         errs.append(f'META_MECHANIC_MALFORMED: {where}.mechanic: {{kind: {mpv.KINDS}, key}}')
     if 'host_move' in meta and (type(meta['host_move']) is not str or _MOVE_ID.fullmatch(meta['host_move']) is None):
         errs.append(f'META_HOST_MOVE_MALFORMED: {where}.host_move: a move id')
-    if 'host_moves' in meta and (type(meta['host_moves']) is not dict
-                                 or any(type(v) is not str for v in meta['host_moves'].values())):
-        errs.append(f'META_HOST_MOVE_MALFORMED: {where}.host_moves: member -> "<move id> ..."')
+    if 'scenarios' in meta:
+        errs += _scenarios_errors(fid, meta)
+    if 'parity_cases' in meta:
+        errs += _parity_cases_errors(fid, meta)
     if 'lane_branches' in meta and not _str_list(meta['lane_branches']):
         errs.append(f'META_MALFORMED: {where}.lane_branches: a list of str')
     if 'impossible' in meta and (type(meta['impossible']) is not list
@@ -478,8 +669,7 @@ def schema_errors(doc) -> list:
             errs.append('DEFAULT_MALFORMED: bench must name two team_library keys (p1, p2)')
         if 'subject' in d and d['subject'] is not None:
             errs.append('DEFAULT_MALFORMED: subject must be null')
-        if 'pad' in d and (not _str_list(d['pad']) or len(d['pad']) != 2
-                           or any(not p.startswith('move:') or _MOVE_ID.fullmatch(p[5:]) is None for p in d['pad'])):
+        if 'pad' in d and _pad_malformed(d['pad']):
             errs.append('DEFAULT_MALFORMED: pad must be [move:<id>, move:<id>]')
     if sec['macros'] is not None:
         errs += [f'MACRO_UNKNOWN: macros.{k!r}' for k in sorted(set(sec['macros']) - set(MACRO_NAMES))]
@@ -526,14 +716,18 @@ def schema_errors(doc) -> list:
         if _FAMILY_ID.fullmatch(fid) is None:
             errs.append(f'FAMILY_ID_MALFORMED: families.{fid!r}')
             continue
-        if sec['family_meta'] is not None and (fid not in sec['family_meta']
-                                               or type(sec['family_meta'][fid]) is not dict):
+        meta = (sec['family_meta'] or {}).get(fid)
+        if sec['family_meta'] is not None and type(meta) is not dict:
             errs.append(f'META_MISSING: families.{fid} has no family_meta entry')
         if type(lanes) is not dict:
             errs.append(f'FAMILY_MALFORMED: families.{fid} must be an object of lanes')
             continue
         for name, lane in lanes.items():
             errs += _lane_errors(doc, fid, name, lane, sec)
+        if type(meta) is dict:
+            if 'scenarios' in meta:
+                errs += _scenario_lane_errors(fid, meta, lanes)
+            errs += _case_lane_errors(fid, meta, lanes)
     return errs
 
 
@@ -593,64 +787,9 @@ def expand_plan(items: list) -> list:
 
 
 def static_plan_refusals(force: dict, plan: list) -> list:
-    """The verifier's chance-plan rules (mechanic_proof_verify._parse_chance_plan, READ :1870-1920) checked statically,
-    each with its own code: [(code, detail)]. Empty when the lane passes. Negative draws and thresholds are refused, as
-    the verifier's _int_or_none (minimum 0, READ mpv:650) refuses them."""
-    out = []
-    for coordinate, value in force.items():
-        if type(coordinate) is not str or not coordinate or not _is_int(value) or value < 0:
-            out.append(('FORCE_MALFORMED', f'{coordinate!r}: {value!r}'))
-    seen, drawn = set(), {}
-    for i, p in enumerate(plan):
-        step, event, role, coordinate, draw, bound, threshold, outcome = (p.get(k) for k in PLAN_KEYS)
-        if (not _is_int(step) or type(event) is not str or not event or type(role) is not str or not role
-                or type(coordinate) is not str or not coordinate or not _is_int(bound) or bound < 1
-                or (draw is not None and (not _is_int(draw) or draw < 0))
-                or (threshold is not None and (not _is_int(threshold) or threshold < 0))
-                or outcome not in (None,) + mpv.CHANCE_OUTCOMES):
-            out.append(('PLAN_FIELD_TYPE', f'row {i}: {p!r} (int step, bound >= 1, null or int >= 0 draw and '
-                                           'threshold, non-empty event, role and coordinate)'))
-            continue
-        if step < 1:
-            out.append(('PLAN_STEP_BELOW_1', f'row {i}: step {step} (the verifier needs step >= 1; GAPS G6)'))
-        if threshold is not None and threshold > bound:
-            out.append(('PLAN_THRESHOLD_ABOVE_BOUND', f'row {i}: threshold {threshold} > bound {bound}'))
-        if draw is None:
-            if threshold is not None or outcome is not None:
-                out.append(('PLAN_NO_DRAW_HAS_OUTCOME', f'row {i}: a no-draw row names no threshold and no outcome'))
-        else:
-            if not 0 <= draw < bound:
-                out.append(('PLAN_DRAW_OUT_OF_BOUND', f'row {i}: draw {draw} outside 0..{bound - 1}'))
-            derived = mpv.chance_outcome(draw, threshold)
-            if outcome != derived:
-                out.append(('PLAN_OUTCOME_INCONSISTENT', f'row {i}: draw {draw} against threshold {threshold} gives '
-                                                         f'{derived}, the row states {outcome}'))
-            if force.get(coordinate) != draw:
-                out.append(('PLAN_DRAW_NOT_FORCE', f'row {i}: {coordinate} draws {draw}; the force is '
-                                                   f'{force.get(coordinate)!r}'))
-            drawn[coordinate] = draw
-        if (step, coordinate) in seen:
-            out.append(('PLAN_ROLL_TWICE', f'row {i}: ({step}, {coordinate}) is listed twice'))
-        seen.add((step, coordinate))
-    stray = sorted(set(force) - set(drawn))
-    if stray:
-        out.append(('FORCE_NOT_PLANNED', f'forced {stray} never drawn in the plan'))
-    return out
-
-
-def verifier_cross_check(force: dict, plan: list) -> list:
-    """Run the verifier's own (private) parsers on the lane; [(code, detail)]. A divergence between them and
-    :func:`static_plan_refusals` shows here as VERIFIER_REFUSED on a lane the static rules passed."""
-    forced = getattr(mpv, '_forced', None)
-    parse = getattr(mpv, '_parse_chance_plan', None)
-    if forced is None or parse is None:
-        return [('VERIFIER_HELPER_MISSING', 'mechanic_proof_verify._forced / _parse_chance_plan not found')]
-    try:
-        forced(force, 'force')
-        parse(plan, force, 'chance_plan')
-    except Exception as exc:                                     # the verifier's refusal classes
-        return [('VERIFIER_REFUSED', f'{type(exc).__name__}: {exc}')]
-    return []
+    """The static chance-plan rules: ``proof_driver.chance_plan_findings`` (the public API shared with the verifier;
+    the initial tie alone may use step 0, GAPS G6). [(code, detail)], empty when the lane passes."""
+    return pd.chance_plan_findings(force, plan)
 
 
 # ---- Teams and scripts ----------------------------------------------------------------------------------------------
@@ -669,9 +808,7 @@ def lead_set(doc: dict, spec) -> tuple:
 
 def team_member(species, ability, item, moves, level, ivs=None, gender=None) -> dict:
     """An authored set as effect_probe.cjs fill reads it (READ :55-67). The level is always explicit: fill's default is
-    the species' random-battle level, not 100. EVs are fill's. Gender only when authored (g1 / g2): fill copies an
-    explicit one (``if (set.gender) out.gender``) and otherwise leaves Showdown's own choice, so a set without g<n> is
-    byte-identical to the one before gen3-PV9 and its teams_sha256 is unchanged."""
+    the species' random-battle level, not 100. EVs are fill's. Gender only when authored (g1 / g2)."""
     moves = list(dict.fromkeys(moves))                          # G26: J:splash would repeat splash
     if not 1 <= len(moves) <= 4:
         raise _LaneRefused([('TEAM_MOVES', f'{species}: {len(moves)} distinct moves (1..4)')])
@@ -720,26 +857,69 @@ def _moves_outside_lead(commands: list, teams: list, first_step: int = 0) -> lis
     return out
 
 
+# ---- Annotations that earn no credit (review round 2, C) ----------------------------------------------------------------
+
+def _strings(value):
+    if type(value) is str:
+        yield value
+    elif type(value) is dict:
+        for k, v in value.items():
+            if type(k) is str:
+                yield k
+            yield from _strings(v)
+    elif type(value) is list:
+        for v in value:
+            yield from _strings(v)
+
+
+def annotation_mentions(meta: dict, lane_names) -> dict:
+    """lane name -> the EVIDENCE_ANNOTATION_KEYS of ``meta`` whose text names it exactly (token-delimited; a longer
+    lane name that extends it does not count)."""
+    texts = {key: list(_strings(meta[key])) for key in EVIDENCE_ANNOTATION_KEYS if key in meta}
+    out = {}
+    for name in lane_names:
+        rx = re.compile(r'(?<![A-Za-z0-9_.\-])' + re.escape(name) + r'(?![A-Za-z0-9_\-]|\.[A-Za-z0-9_\-])')
+        keys = [key for key, ts in texts.items() if any(rx.search(t) for t in ts)]
+        if keys:
+            out[name] = keys
+    return out
+
+
+def _typed_source(meta: dict, name: str, lane: dict) -> bool:
+    """The lane's role has a typed source of its own: its branch cell (``<member>.<br>[...]`` with ``<br>`` its typed
+    ``br``: the cell is the typed branch and order), its member numerical lane (``<member>.NUM[...]``: typed by the
+    declaration's mechanic, which is the member), or a typed control / mixed-order group that names it. A control,
+    boundary or witness lane (``.ctl``, ``.bnd``, ``.wit``, ...) named only by an annotation has none."""
+    parts = name.split('.')
+    if len(parts) >= 2 and parts[1] in (lane.get('br'), 'NUM'):
+        return True
+    groups = [c for c in meta.get('controls', []) if type(c) is dict] + \
+             [g for g in meta.get('mixed_order', []) if type(g) is dict and 'blocked' not in g]
+    return any(name in (g.get('lanes') or []) for g in groups)
+
+
 # ---- One lane --------------------------------------------------------------------------------------------------------
 
-def _mechanic_and_move(meta: dict, member: str) -> tuple:
-    """(mechanic, scenario move). Action families: the member is the move. Holder families (meta.mechanic): the host
-    move (meta.host_move, or the first id of meta.host_moves[member]); none declared is a refusal (GAPS G15)."""
+def _mechanic_and_host(meta: dict, member: str, lane: dict) -> tuple:
+    """(mechanic, host move, scenario declaration or None). A family with ``scenarios`` takes the host move from the
+    lane's declaration (schema-checked). Otherwise a move family's member is its move, and a holder family needs the
+    typed ``meta.host_move``; none is ``NO_HOST_MOVE``. The holder mechanic is never the host move."""
     m = meta.get('mechanic')
+    mechanic = {'kind': 'move', 'key': member} if m is None else \
+        {'kind': m['kind'], 'key': member if m['key'] == '<member>' else m['key']}
+    if 'scenarios' in meta:
+        decl = meta['scenarios'][lane['sc']]
+        return mechanic, decl['host_move'], decl
     if m is None:
-        return {'kind': 'move', 'key': member}, member
-    mechanic = {'kind': m['kind'], 'key': member if m['key'] == '<member>' else m['key']}
+        return mechanic, member, None
     if 'host_move' in meta:
-        return mechanic, meta['host_move']
-    text = (meta.get('host_moves') or {}).get(member)
-    hm = _HOST_MOVE.match(text) if type(text) is str else None
-    if hm is None:
-        raise _LaneRefused([('NO_HOST_MOVE', f'holder family member {member!r} has no host_move / host_moves entry '
-                                             '(one move per scenario, GAPS G15)')])
-    return mechanic, hm.group(1)
+        return mechanic, meta['host_move'], None
+    raise _LaneRefused([('NO_HOST_MOVE', f'holder family member {member!r} has no declared host move: declare '
+                                         'family_meta.<fid>.scenarios (one host-bound scenario per sc, review round '
+                                         '2 E); nothing is inferred')])
 
 
-def _convert_lane(doc: dict, meta: dict, name: str, lane: dict) -> dict:
+def _convert_lane(doc: dict, meta: dict, name: str, lane: dict, mentions: dict | None = None) -> dict:
     """An authored lane -> the internal record both outputs are built from, or _LaneRefused naming every finding."""
     refusals = [('LANE_PARAMETER_UNSUPPORTED', f'{key}: {UNSUPPORTED_LANE_PARAMETERS[key]}')
                 for key in sorted(UNSUPPORTED_LANE_PARAMETERS) if key in lane]
@@ -752,9 +932,13 @@ def _convert_lane(doc: dict, meta: dict, name: str, lane: dict) -> dict:
         if imp.get('branch') == branch and imp.get('order') == order:
             refusals.append(('ORDER_RECORDED_UNREACHABLE', f'({branch}, {order}) is recorded impossible: '
                                                            f'{imp.get("rule")}'))
-    mechanic = move = None
+    keys = (mentions or {}).get(name)
+    if keys and not _typed_source(meta, name, lane):
+        refusals.append(('ANNOTATION_ONLY_EVIDENCE', f'{name} is named only by the annotation(s) {keys}, which earn '
+                                                     'no credit; promote the claim to a typed field or drop the lane'))
+    mechanic = move = decl = None
     try:
-        mechanic, move = _mechanic_and_move(meta, member)
+        mechanic, move, decl = _mechanic_and_host(meta, member, lane)
         if mechanic['key'] != member:
             refusals.append(('MECHANIC_NOT_LANE_MEMBER', f'mechanic {mechanic["key"]!r}, lane member {member!r}'))
     except _LaneRefused as exc:
@@ -775,20 +959,37 @@ def _convert_lane(doc: dict, meta: dict, name: str, lane: dict) -> dict:
         refusals += _moves_outside_lead(commands, teams)
     force = dict(lane['f'])
     plan = expand_plan(lane['plan'])
-    plan_refusals = static_plan_refusals(force, plan)
-    refusals += plan_refusals or verifier_cross_check(force, plan)
+    refusals += static_plan_refusals(force, plan)
+    if decl is not None:
+        if commands is not None and 'move:' + move not in {c for step in commands for c in step}:
+            refusals.append(('HOST_MOVE_NOT_SCRIPTED', f'scenario {lane["sc"]!r} binds host {move!r}, which no '
+                                                       'authored step of the lane uses'))
+        late = sorted({p['step'] for p in plan if _is_int(p['step']) and p['step'] > len(lane['s'])})
+        if late:
+            refusals.append(('PLAN_STEP_BEYOND_SCRIPT', f'rolls at steps {late} fall after the {len(lane["s"])} '
+                                                        'authored steps: a padded step cannot carry evidence'))
+    parity = meta.get('parity_cases') or {}
+    cases = copy.deepcopy(lane.get('cases', []))
+    for c in cases:
+        pc = parity[c['case']]
+        if pc['lane_kind'] != kind:
+            refusals.append(('CASE_LANE_KIND_MISMATCH', f'case {c["case"]!r} is a {pc["lane_kind"]} case; the lane '
+                                                        f'is {kind}'))
+        if mechanic is not None and mechanic not in pc['keys']:
+            refusals.append(('CASE_KEYS_MISS_LANE_MECHANIC', f'case {c["case"]!r} keys {pc["keys"]} do not name the '
+                                                             f'lane mechanic {mechanic}'))
     if refusals:
         raise _LaneRefused(refusals)
     return {'name': name, 'sc': lane['sc'], 'kind': kind, 'member': member, 'move': move, 'mechanic': mechanic,
-            'branch': branch, 'user_order': order, 'user_side': doc['defaults']['user_side'], 'subject': subject,
-            'teams': teams, 'commands': commands, 'force': force, 'plan': plan, 'sh': lane['sh'],
-            'note': lane.get('note')}
+            'decl': decl, 'branch': branch, 'user_order': order, 'user_side': doc['defaults']['user_side'],
+            'subject': subject, 'teams': teams, 'commands': commands, 'force': force, 'plan': plan, 'sh': lane['sh'],
+            'cases': cases, 'note': lane.get('note')}
 
 
-def _findings(doc, meta, name, lane) -> list:
+def _findings(doc, meta, name, lane, mentions=None) -> list:
     """Static findings on a lane that is not emitted anyway (blocked / proposed): informational."""
     try:
-        _convert_lane(doc, meta, name, lane)
+        _convert_lane(doc, meta, name, lane, mentions)
     except _LaneRefused as exc:
         return [{'code': c, 'detail': d} for c, d in exc.refusals]
     return []
@@ -796,38 +997,58 @@ def _findings(doc, meta, name, lane) -> list:
 
 # ---- Digests ---------------------------------------------------------------------------------------------------------
 
-def driver_sha256(capture_scenario: dict, lane: int) -> str:
-    """The lane driver identity (policy and choices; mechanic_proof CAPTURE_MUST_RECORD) of one capture lane: canonical
-    digest of the seed, scenario, move, lane index (the seeded tape and policy are keyed on it, move_proof
-    _random_tape / policy_choice), steps, policy, opening and the lane case's script as [[step, [p1, p2]], ...] sorted
-    by step (int or decimal-str keys, so a JSON round trip gives the same digest). Defined HERE; no other producer."""
-    cases = capture_scenario.get('lane_cases') or []
-    case = cases[lane % len(cases)] if cases else {'script': {}}
-    script = sorted(([int(k), list(v)] for k, v in case['script'].items()), key=lambda x: x[0])
-    return mp.canonical_sha256({'schema': DRIVER_SCHEMA, 'seed': MOVE_PROOF_SEED, 'scenario': capture_scenario['name'],
-                                'move': capture_scenario['move'], 'lane': lane, 'steps': capture_scenario['steps'],
-                                'policy': capture_scenario['policy'], 'opening': capture_scenario.get('opening', []),
-                                'script': script})
-
-
 def capture_join_key(capture_scenario: dict, lane: int, lane_kind: str) -> tuple:
     """The capture side of mechanic_proof.join_identities: (scenario, teams_sha256, driver_sha256, force_sha256, move,
-    lane_kind), computed from the capture dict exactly as proof_capture._open hashes teams (READ pc:840-842)."""
-    case = capture_scenario['lane_cases'][lane % len(capture_scenario['lane_cases'])]
-    return (capture_scenario['name'], mp.canonical_sha256(case['teams']), driver_sha256(capture_scenario, lane),
-            mp.canonical_sha256(case['force']), capture_scenario['move'], lane_kind)
+    lane_kind), computed from the capture dict exactly as proof_capture._open hashes teams (READ pc:840-842). The
+    logical lane indexes lane_cases exactly (proof_driver refuses modulo aliasing)."""
+    driver = pd.driver_sha256(capture_scenario, lane)
+    case = capture_scenario['lane_cases'][lane]
+    return (capture_scenario['name'], pd.canonical_sha256(case['teams']), driver,
+            pd.canonical_sha256(case['force']), capture_scenario['move'], lane_kind)
 
 
 def declaration_join_key(scenario_identity: dict, lane: int) -> tuple:
     """The builder side of mechanic_proof.join_identities (READ mp:981-984)."""
     d = scenario_identity['lanes'][lane]
-    return (scenario_identity['scenario'], d['teams_sha256'], d['driver_sha256'], mp.canonical_sha256(d['force']),
+    return (scenario_identity['scenario'], d['teams_sha256'], d['driver_sha256'], pd.canonical_sha256(d['force']),
             scenario_identity['move'], d['lane_kind'])
+
+
+def capture_file(run: dict) -> dict:
+    """The object written to ``<scenario>.capture.json``."""
+    return {'schema': CAPTURE_FILE_SCHEMA, 'scenario': run['capture'], 'lane_kinds': run['lane_kinds'],
+            'case_ids': run['case_ids']}
+
+
+def run_input_part(run: dict) -> dict:
+    """The object written to ``<scenario>.run_input.json`` (notes and the semantic digest included)."""
+    part = dict(run['run_input'], schema=RUN_INPUT_PART_SCHEMA, run_input_not_produced=run['run_input_not_produced'],
+                scenario_declaration=run['scenario_declaration'], parity_case_definitions=run['parity_cases'],
+                lane_notes=run.get('lane_notes', {}))
+    if 'semantic_input_sha256' in run:
+        part['semantic_input_sha256'] = run['semantic_input_sha256']
+    return part
+
+
+def semantic_input_sha256(run: dict) -> str:
+    """The SEMANTIC input digest of one run (review round 2, C): the capture file and the run-input part WITHOUT
+    NONSEMANTIC_PART_KEYS (lane notes). Script keys are canonicalised (proof_driver.canonical_script), so the digest
+    survives a JSON round trip. A note change never moves it; the raw-file digests (:func:`write_outputs`) do move."""
+    capture = copy.deepcopy(capture_file(run))
+    for case in capture['scenario']['lane_cases']:
+        case['script'] = pd.canonical_script(case['script'])
+    part = {k: v for k, v in run_input_part(run).items() if k not in NONSEMANTIC_PART_KEYS}
+    return pd.canonical_sha256({'schema': SEMANTIC_INPUT_SCHEMA, 'capture': capture, 'run_input': part})
+
+
+def raw_file_sha256(path) -> str:
+    """The immutable RAW-FILE digest: SHA-256 of the file's bytes as written (notes included)."""
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 # ---- One scenario and one family --------------------------------------------------------------------------------------
 
-def _build_run(family: str, scenario: str, steps: int, records: list) -> dict:
+def _build_run(family: str, scenario: str, steps: int, records: list, declaration: dict, parity: dict) -> dict:
     move, kind = records[0]['move'], records[0]['kind']
     capture = {'name': scenario, 'move': move, 'lanes': len(records), 'steps': steps,
                'policy': copy.deepcopy(AUTHORED_POLICY), 'lane_cases': []}
@@ -835,13 +1056,13 @@ def _build_run(family: str, scenario: str, steps: int, records: list) -> dict:
         capture['lane_cases'].append({'label': r['name'], 'entries': [], 'teams': copy.deepcopy(r['teams']),
                                       'force': dict(r['force']),
                                       'script': {k: list(c) for k, c in enumerate(r['commands'])}})
-    lanes, required, case_plan = [], [], []
+    lanes, required, case_plan, used = [], [], [], []
     for i, r in enumerate(records):
         case = capture['lane_cases'][i]
         lanes.append({'lane': i, 'mechanic': dict(r['mechanic']), 'branch': r['branch'], 'user_order': r['user_order'],
                       'user_side': r['user_side'], 'subject': copy.deepcopy(r['subject']), 'lane_kind': kind,
-                      'teams_sha256': mp.canonical_sha256(case['teams']),
-                      'driver_sha256': driver_sha256(capture, i), 'force': dict(case['force']),
+                      'teams_sha256': pd.canonical_sha256(case['teams']),
+                      'driver_sha256': pd.driver_sha256(capture, i), 'force': dict(case['force']),
                       'execution_witness': {'move': move, 'outcome': r['sh']},
                       'chance_plan': copy.deepcopy(r['plan'])})
         for p in r['plan']:
@@ -849,23 +1070,60 @@ def _build_run(family: str, scenario: str, steps: int, records: list) -> dict:
                 required.append({'lane': i, 'step': p['step'], 'event': p['event'], 'role': p['role'],
                                  'coordinate': p['coordinate'],
                                  'outcome': 'below' if p['outcome'] == 'success' else 'at_or_above'})
-        for observer in mpv.OBSERVERS:
-            for step in range(1, steps + 1):
-                case_plan.append({'reducer_case_id': B07_CASE_BY_KIND[kind], 'lane': i, 'observer': observer,
-                                  'step': step, 'keys': None, 'oracle_groups': None, 'whole_view': True})
+        # F.G8: only the lane's predeclared targeted cases; never a default B07 case, never whole_view.
+        for c in r['cases']:
+            pc = parity[c['case']]
+            case_plan.append({'reducer_case_id': c['case'], 'lane': i, 'observer': c['observer'], 'step': c['step'],
+                              'keys': copy.deepcopy(pc['keys']), 'oracle_groups': list(pc['oracle_groups']),
+                              'whole_view': False})
+            if c['case'] not in used:
+                used.append(c['case'])
     identity = {'family': family, 'scenario': scenario, 'move': move, 'seed': MOVE_PROOF_SEED, 'steps': steps,
                 'lanes': lanes}
-    return {'scenario': scenario, 'lane_names': [r['name'] for r in records], 'lane_kind': kind,
-            'capture': capture, 'lane_kinds': {scenario: kind}, 'case_ids': {scenario: [B07_CASE_BY_KIND[kind]]},
-            'run_input': {'scenario_identity': identity, 'required_events': required, 'case_plan': case_plan,
-                          'controls': [], 'mixed_order': []},
-            'case_plan_unfilled': list(CASE_PLAN_UNFILLED), 'run_input_not_produced': list(RUN_INPUT_NOT_PRODUCED),
-            # Review text only: outside 'capture' and 'run_input', so it reaches no digest and no identity.
-            'lane_notes': {r['name']: r['note'] for r in records if r.get('note') is not None}}
+    definitions = [{'case_id': cid, 'lane_kind': parity[cid]['lane_kind'], 'keys': copy.deepcopy(parity[cid]['keys']),
+                    'facts': list(parity[cid]['facts']), 'oracle_groups': list(parity[cid]['oracle_groups']),
+                    'blocks': [], 'whole_view': False} for cid in sorted(used)]
+    run = {'scenario': scenario, 'lane_names': [r['name'] for r in records], 'lane_kind': kind,
+           'capture': capture, 'lane_kinds': {scenario: kind}, 'case_ids': {scenario: sorted(used)},
+           'run_input': {'scenario_identity': identity, 'required_events': required, 'case_plan': case_plan,
+                         'controls': [], 'mixed_order': []},
+           'scenario_declaration': declaration, 'parity_cases': definitions,
+           'run_input_not_produced': list(RUN_INPUT_NOT_PRODUCED),
+           # Review text only: outside 'capture' and 'run_input' and outside the semantic digest.
+           'lane_notes': {r['name']: r['note'] for r in records if r.get('note') is not None}}
+    run['semantic_input_sha256'] = semantic_input_sha256(run)
+    return run
 
 
 def _refused(report, name, refusals):
     report['refused'].append({'lane': name, 'refusals': [{'code': c, 'detail': d} for c, d in refusals]})
+
+
+def _initial_tie_draw(record):
+    rows = [p for p in record['plan'] if pd.is_initial_tie_row(p) and p['step'] == 0]
+    return rows[0]['draw'] if len(rows) == 1 else None
+
+
+def _mixed_order_reason(g, locs, runs, records):
+    """None when the mixed-order group is emitted; else why not. Step 0 is only for a genuine initial-tie group whose
+    lanes cover both tie outcomes (GAPS G6)."""
+    if 'blocked' in g:
+        return f'blocked: {g["blocked"]}'
+    if None in locs:
+        return 'a lane is not runnable'
+    if len({x[0] for x in locs}) != 1:
+        return 'the lanes are in different scenarios'
+    if g['step'] < 0:
+        return 'step < 0'
+    if g['step'] > runs[locs[0][0]]['capture']['steps']:
+        return 'step beyond the scenario steps'
+    if g['step'] == 0:
+        draws = [_initial_tie_draw(records[n]) for n in g['lanes']]
+        if None in draws:
+            return 'step 0 is only for an initial_tie group: every lane needs its step-0 initial_tie row'
+        if set(draws) != {0, 1}:
+            return f'an initial_tie group exercises both tie outcomes; the draws are {draws}'
+    return None
 
 
 def expand(doc: dict, family: str) -> dict:
@@ -874,28 +1132,32 @@ def expand(doc: dict, family: str) -> dict:
     if family in SENTINEL_KEYS or family not in doc['families']:
         raise ScenarioSchemaError([f'FAMILY_UNKNOWN: {family!r}'])
     meta = doc['family_meta'][family]
-    report = {'runnable': [], 'blocked': [], 'impossible': [], 'proposed': [], 'refused': [], 'groups_not_emitted': []}
+    lanes_in = doc['families'][family]
+    mentions = annotation_mentions(meta, [n for n, lane in lanes_in.items() if 'impossible' not in lane])
+    report = {'runnable': [], 'blocked': [], 'impossible': [], 'proposed': [], 'refused': [], 'groups_not_emitted': [],
+              'annotation_not_credited': [], 'no_case_plan': []}
     candidates = []
-    for name, lane in doc['families'][family].items():
+    for name, lane in lanes_in.items():
         if 'impossible' in lane:
             report['impossible'].append({'lane': name, 'rule': lane['impossible'], 'reason': lane['reason']})
         elif lane.get('proposed') is True:
             req = lane.get('req', [])
             report['proposed'].append({'lane': name, 'reason': req if type(req) is str else '; '.join(req),
-                                       'static_findings': _findings(doc, meta, name, lane)})
+                                       'static_findings': _findings(doc, meta, name, lane, mentions)})
         elif 'blocked' in lane:
             report['blocked'].append({'lane': name, 'gaps': ['G' + g for g in _GAP.findall(lane['blocked'])],
-                                      'reason': lane['blocked'], 'static_findings': _findings(doc, meta, name, lane)})
+                                      'reason': lane['blocked'],
+                                      'static_findings': _findings(doc, meta, name, lane, mentions)})
         else:
             try:
-                candidates.append(_convert_lane(doc, meta, name, lane))
+                candidates.append(_convert_lane(doc, meta, name, lane, mentions))
             except _LaneRefused as exc:
                 _refused(report, name, exc.refusals)
     by_scenario = {}
     for r in candidates:
         by_scenario.setdefault(r['sc'], []).append(r)
-    runs, where = [], {}
-    pad = list(doc['defaults']['pad'])
+    parity = meta.get('parity_cases') or {}
+    runs, where, records_by_name = [], {}, {}
     for scenario, records in by_scenario.items():
         kinds = sorted({r['kind'] for r in records})
         moves = sorted({r['move'] for r in records})
@@ -904,21 +1166,46 @@ def expand(doc: dict, family: str) -> dict:
                 _refused(report, r['name'], [('SCENARIO_INCONSISTENT', f'scenario {scenario!r} mixes lane kinds '
                                                                        f'{kinds} or moves {moves} (GAPS G4, G15)')])
             continue
-        steps = max(len(r['commands']) for r in records)
+        decl = records[0]['decl']
+        if decl is not None:                     # E: the declaration fixes the length and the padding, nothing else
+            steps, pad = decl['steps'], (list(decl['pad']) if 'pad' in decl else None)
+        else:
+            steps, pad = max(len(r['commands']) for r in records), list(doc['defaults']['pad'])
         kept = []
         for r in records:
             authored = len(r['commands'])
+            if authored < steps and pad is None:
+                _refused(report, r['name'], [('PAD_NOT_DECLARED', f'{authored} authored steps, scenario {scenario!r} '
+                                                                  f'declares {steps} and no pad')])
+                continue
             commands = [list(c) for c in r['commands']] + [list(pad) for _ in range(steps - authored)]
             bad = _moves_outside_lead(commands, r['teams'], first_step=authored)
-            if bad:
-                _refused(report, r['name'], [('PAD_MOVE_NOT_IN_LEAD_SET', d) for _, d in bad])
+            late = [c for c in r['cases'] if c['step'] > steps]
+            if bad or late:
+                _refused(report, r['name'], [('PAD_MOVE_NOT_IN_LEAD_SET', d) for _, d in bad]
+                         + [('CASE_STEP_BEYOND_STEPS', f'case {c["case"]!r} at step {c["step"]}; the scenario has '
+                                                       f'{steps}') for c in late])
                 continue
             kept.append(dict(r, commands=commands))
+        groups = {tuple(parity[c['case']]['oracle_groups']) for r in kept for c in r['cases']}
+        if len(groups) > 1:                      # one oracle plan per run (mechanic_proof CASE_GROUPS_DIFFER_FROM_PLAN)
+            for r in [r for r in kept if r['cases']]:
+                _refused(report, r['name'], [('CASE_GROUPS_INCONSISTENT', f'scenario {scenario!r} declares oracle '
+                                                                          f'groups {sorted(groups)}; one plan per run')])
+            kept = [r for r in kept if not r['cases']]
         if not kept:
             continue
-        run = _build_run(family, scenario, steps, kept)
-        for i, name in enumerate(run['lane_names']):
-            where[name] = (len(runs), i)
+        declaration = {'scenario': scenario, 'declared': decl is not None, 'host_move': kept[0]['move'],
+                       'mechanic': dict(kept[0]['mechanic']), 'steps': steps, 'lane_kind': kept[0]['kind'],
+                       'status': decl['status'] if decl is not None else None, 'pad': pad}
+        run = _build_run(family, scenario, steps, kept, declaration, parity)
+        for i, r in enumerate(kept):
+            where[r['name']] = (len(runs), i)
+            records_by_name[r['name']] = r
+            if not r['cases']:
+                report['no_case_plan'].append(r['name'])
+            if r['name'] in mentions:
+                report['annotation_not_credited'].append({'lane': r['name'], 'keys': list(mentions[r['name']])})
         runs.append(run)
         report['runnable'] += run['lane_names']
     for c in meta.get('controls', []):
@@ -932,13 +1219,13 @@ def expand(doc: dict, family: str) -> dict:
                                                           'lanes': [locs[0][1], locs[1][1]], 'step': c['step']})
     for g in meta.get('mixed_order', []):
         locs = [where.get(n) for n in g['lanes']]
-        reason = (f'blocked: {g["blocked"]}' if 'blocked' in g else 'a lane is not runnable' if None in locs
-                  else 'the lanes are in different scenarios' if len({x[0] for x in locs}) != 1
-                  else 'step < 1' if g['step'] < 1 else None)
+        reason = _mixed_order_reason(g, locs, runs, records_by_name)
         if reason is not None:
             report['groups_not_emitted'].append({'kind': 'mixed_order', 'lanes': list(g['lanes']), 'reason': reason})
             continue
         runs[locs[0][0]]['run_input']['mixed_order'].append({'step': g['step'], 'lanes': [x[1] for x in locs]})
+    for run in runs:                             # controls / mixed_order are semantic: refresh the digest
+        run['semantic_input_sha256'] = semantic_input_sha256(run)
     return {'schema': EXPANSION_SCHEMA, 'family': family, 'runs': runs, 'report': report}
 
 
@@ -960,39 +1247,42 @@ def _dump(obj) -> str:
 
 def write_outputs(expansion: dict, out_dir) -> list:
     """Write <out>/<family>/<scenario>.capture.json, <scenario>.run_input.json and report.json. Refuses to overwrite:
-    every target is checked before anything is written. Returns the paths written."""
+    every target is checked before anything is written. ``report.json`` records, per written file, its RAW-FILE digest
+    (``raw_file_sha256``: SHA-256 of the exact bytes, notes included) and, per scenario, the SEMANTIC input digest
+    (``semantic_input_sha256``: notes excluded). Returns the paths written."""
     base = Path(out_dir) / expansion['family']
-    files = {}
+    texts = {}
     for run in expansion['runs']:
-        files[base / f'{run["scenario"]}.capture.json'] = {
-            'schema': CAPTURE_FILE_SCHEMA, 'scenario': run['capture'], 'lane_kinds': run['lane_kinds'],
-            'case_ids': run['case_ids']}
-        files[base / f'{run["scenario"]}.run_input.json'] = dict(
-            run['run_input'], schema=RUN_INPUT_PART_SCHEMA, case_plan_unfilled=run['case_plan_unfilled'],
-            run_input_not_produced=run['run_input_not_produced'], lane_notes=run.get('lane_notes', {}))
-    files[base / 'report.json'] = {'schema': REPORT_SCHEMA, 'family': expansion['family'],
-                                   'counts': counts(expansion['report']), **expansion['report']}
-    existing = [str(p) for p in files if p.exists()]
+        texts[base / f'{run["scenario"]}.capture.json'] = _dump(capture_file(run))
+        texts[base / f'{run["scenario"]}.run_input.json'] = _dump(run_input_part(run))
+    raw = {p.name: hashlib.sha256(t.encode('utf-8')).hexdigest() for p, t in texts.items()}
+    texts[base / 'report.json'] = _dump({'schema': REPORT_SCHEMA, 'family': expansion['family'],
+                                         'counts': counts(expansion['report']), **expansion['report'],
+                                         'raw_file_sha256': raw,
+                                         'semantic_input_sha256': {run['scenario']: run['semantic_input_sha256']
+                                                                   for run in expansion['runs']}})
+    existing = [str(p) for p in texts if p.exists()]
     if existing:
         raise FileExistsError(f'refusing to overwrite {existing}')
     base.mkdir(parents=True, exist_ok=True)
-    for path, obj in files.items():
-        path.write_text(_dump(obj), encoding='utf-8')
-    return list(files)
+    for path, text in texts.items():
+        path.write_text(text, encoding='utf-8')
+    return list(texts)
 
 
 def load_capture(path) -> dict:
     """A written capture file -> its scenario dict with int script keys. JSON object keys are strings, and
     move_proof.policy_choice looks a step up as an int (``step in case['script']``, READ mvp:793): a scenario read
-    back without this conversion silently drops every scripted choice."""
+    back without this conversion silently drops every scripted choice. The keys go through
+    ``proof_driver.int_script`` (canonical decimals only; aliases collapsing to one step are refused)."""
     doc = json.loads(Path(path).read_text(encoding='utf-8'))
     if doc.get('schema') != CAPTURE_FILE_SCHEMA:
         raise ValueError(f'not a {CAPTURE_FILE_SCHEMA} file')
     scenario = doc['scenario']
     for case in scenario['lane_cases']:
-        if any(type(k) is not str or not k.isdecimal() for k in case['script']):
+        if any(type(k) is not str for k in case['script']):
             raise ValueError('script keys must be decimal steps')
-        case['script'] = {int(k): v for k, v in case['script'].items()}
+        case['script'] = pd.int_script(case['script'])
     return scenario
 
 

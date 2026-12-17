@@ -1,6 +1,7 @@
 """Tests of the proof-lane scenario converter (gpu_engine/proof_scenarios.py, GAPS G1).
 
-Pure Python: no JAX, no simulator, no file outside tmp_path except the text of two engine sources (constants). The two
+Pure Python: no JAX, no simulator, no file outside tmp_path except the TEXT of proof_scenarios.py and proof_oracle.py
+(one-definition and oracle-group checks; seed / format are checked in test_gpu_engine_proof_driver.py). The two
 real pilot lanes below (D01a tackle.S.first, A-static static.S.first) are copied in as literals; the pilot file itself
 is never read.
 """
@@ -10,11 +11,13 @@ import ast
 import copy
 import json
 from pathlib import Path
+import re
 
 import pytest
 
 from gpu_engine import mechanic_proof as mp
 from gpu_engine import mechanic_proof_verify as mpv
+from gpu_engine import proof_driver as pd
 from gpu_engine import proof_scenarios as ps
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -100,14 +103,21 @@ def test_module_imports_no_jax_numpy_or_torch():
         elif isinstance(node, ast.ImportFrom):
             names.add(node.module.split(".")[0] if node.module and node.level == 0 else
                       "." + ",".join(a.name for a in node.names))
-    assert names <= {"__future__", "argparse", "copy", "json", "pathlib", "re", "sys", "typing",
-                     ".mechanic_proof", ".mechanic_proof_verify"}, names
+    assert names <= {"__future__", "argparse", "copy", "hashlib", "json", "pathlib", "re", "sys", "typing",
+                     ".mechanic_proof_verify", ".proof_driver"}, names
 
 
-def test_duplicated_constants_match_move_proof_source_text():
-    text = (ROOT / "gpu_engine" / "move_proof.py").read_text(encoding="utf-8")
-    assert f"\nSEED = '{ps.MOVE_PROOF_SEED}'\n" in text
-    assert f"\nFORMAT = '{ps.MOVE_PROOF_FORMAT}'\n" in text
+def test_seed_format_and_driver_come_from_the_shared_driver_module():
+    assert ps.MOVE_PROOF_SEED == pd.MOVE_PROOF_SEED and ps.MOVE_PROOF_FORMAT == pd.MOVE_PROOF_FORMAT
+    assert ps.driver_sha256 is pd.driver_sha256
+    text = (ROOT / "gpu_engine" / "proof_scenarios.py").read_text(encoding="utf-8")
+    assert "\nMOVE_PROOF_SEED = '" not in text and "def driver_sha256" not in text     # one definition only
+    assert "getattr(mpv" not in text                                                  # no private verifier access
+
+
+def test_t1_oracle_groups_are_the_oracles():
+    text = (ROOT / "gpu_engine" / "proof_oracle.py").read_text(encoding="utf-8")
+    assert tuple(re.findall(r"CellGroup\('([a-z_]+)'", text)) == ps.T1_ORACLE_GROUPS
 
 
 def test_b07_cases_lane_kinds_and_plan_keys_are_the_builders():
@@ -341,7 +351,9 @@ def test_blocked_lane_static_findings_are_reported_not_emitted():
     assert exp["runs"] == []
     blocked = exp["report"]["blocked"][0]
     assert blocked["gaps"] == ["G6"]
-    assert "PLAN_STEP_BELOW_1" in [f["code"] for f in blocked["static_findings"]]
+    # F.G6: the initial tie at the normalised step 0 is no longer a static finding.
+    codes = [f["code"] for f in blocked["static_findings"]]
+    assert "PLAN_STEP_BELOW_1" not in codes and "INITIAL_TIE_MALFORMED" not in codes
 
 
 def test_scripts_are_padded_to_the_longest_lane_and_keyed_from_zero():
@@ -371,17 +383,14 @@ def test_required_events_case_plan_controls_and_mixed_order():
         {"lane": i, "step": 1, "event": "accuracy", "role": "accuracy", "coordinate": "draws.0.6", "outcome": "below"},
         {"lane": i, "step": 1, "event": "critical", "role": "critical", "coordinate": "draws.0.4",
          "outcome": "at_or_above"}]
-    plan = scripted["run_input"]["case_plan"]
-    assert {p["reducer_case_id"] for p in plan} == {"v5.scripted_lane"}
-    addresses = [(p["lane"], p["observer"], p["step"]) for p in plan]
-    assert len(addresses) == len(set(addresses)) == 2 * 2 * len(scripted["lane_names"])
-    assert all(p["keys"] is None and p["oracle_groups"] is None and p["whole_view"] is True for p in plan)
-    assert scripted["case_ids"] == {"tackle.scripted": ["v5.scripted_lane"]}
+    # F.G8: no default B07 case is generated for any step; lanes without declared cases have no case-plan entry.
+    assert scripted["run_input"]["case_plan"] == [] and scripted["case_ids"] == {"tackle.scripted": []}
+    assert sorted(exp["report"]["no_case_plan"]) == sorted(exp["report"]["runnable"])
     h = scripted["lane_names"].index("tackle.H.b")
     assert scripted["run_input"]["controls"] == [{"observer": "p1", "lanes": [i, h], "step": 1}]
     ro = next(r for r in exp["runs"] if r["scenario"] == "tackle.random_order")
     assert ro["run_input"]["mixed_order"] == [{"step": 1, "lanes": [0, 1]}]
-    assert {p["reducer_case_id"] for p in ro["run_input"]["case_plan"]} == {"v5.random_order_lane"}
+    assert ro["run_input"]["case_plan"] == []
     assert ro["lane_kinds"] == {"tackle.random_order": "random_order"}
 
 
@@ -413,18 +422,18 @@ def test_static_verifier_rule_refuses_the_lane_by_name(lane, code):
     assert code in _codes(report, "tackle.S.first")
 
 
-def test_static_rules_pass_the_pilot_lanes_and_agree_with_the_verifier():
+def test_static_rules_pass_the_pilot_lanes():
     for lane in (PILOT_TACKLE_S_FIRST, PILOT_STATIC_S_FIRST):
         plan = ps.expand_plan(lane["plan"])
         assert ps.static_plan_refusals(dict(lane["f"]), plan) == []
-        assert ps.verifier_cross_check(dict(lane["f"]), plan) == []
+    assert not hasattr(ps, "verifier_cross_check")               # the private-getattr cross check is gone
 
 
-def test_verifier_cross_check_catches_what_the_static_rules_do_not():
+def test_the_public_rules_catch_a_malformed_coordinate():
     force = {"Bad.Coord": 0}
     plan = [dict(zip(ps.PLAN_KEYS, [1, "accuracy", "accuracy", "Bad.Coord", 0, 100, 95, "success"]))]
-    assert ps.static_plan_refusals(force, plan) == []
-    assert [c for c, _ in ps.verifier_cross_check(force, plan)] == ["VERIFIER_REFUSED"]
+    codes = [c for c, _ in ps.static_plan_refusals(force, plan)]
+    assert "PLAN_COORDINATE_MALFORMED" in codes and "FORCE_COORDINATE_MALFORMED" in codes
 
 
 @pytest.mark.parametrize("lane, code", [
@@ -448,13 +457,12 @@ def test_holder_family_without_host_move_is_refused():
     assert "NO_HOST_MOVE" in _codes(report, "apicotberry.S.first")
 
 
-def test_host_moves_map_gives_the_scenario_move():
+def test_host_moves_free_text_is_refused_not_read_by_first_token():
     meta = {"I-type": {"mechanic": {"kind": "item", "key": "<member>"}, "host_moves": {"silkscarf": "tackle (95)"}}}
     lane = _lane(sc="silkscarf.s1", p1=["Jolteon", "Volt Absorb", "Silk Scarf", ["tackle", "splash"]],
                  subj={"kind": "item", "key": "silkscarf", "role": "holder"}, sh="HOLDER")
-    exp = ps.expand(_doc({"I-type": {"silkscarf.S.first": lane}}, meta), "I-type")
-    sid = exp["runs"][0]["run_input"]["scenario_identity"]
-    assert sid["move"] == "tackle" and sid["lanes"][0]["mechanic"] == {"kind": "item", "key": "silkscarf"}
+    errors = ps.schema_errors(_doc({"I-type": {"silkscarf.S.first": lane}}, meta))
+    assert _has(errors, "META_KEY_UNSUPPORTED", "'host_moves'")
 
 
 def test_a_scenario_mixing_lane_kinds_is_refused():
@@ -608,10 +616,18 @@ def test_meta_annotation_keys_are_accepted_and_change_nothing():
 
 
 def test_unsupported_meta_key_is_refused_by_name():
+    meta = dict(D01A_META, host_moves={"tackle": "tackle"})
+    errors = ps.schema_errors(_doc(meta={"D01a": meta}))
+    assert _has(errors, "META_KEY_UNSUPPORTED", "'host_moves'")
+    assert not _has(errors, "META_KEY_UNKNOWN")
+
+
+def test_the_old_untyped_scenarios_shape_is_refused_by_name():
     meta = dict(D01A_META, scenarios={"tackle.scripted": {"move": "tackle", "steps": 1}})
     errors = ps.schema_errors(_doc(meta={"D01a": meta}))
-    assert _has(errors, "META_KEY_UNSUPPORTED", "'scenarios'")
-    assert not _has(errors, "META_KEY_UNKNOWN")
+    assert _has(errors, "SCENARIO_DECL_KEY_UNKNOWN", "'move'")
+    for key in ("host_move", "lane_kind", "status"):
+        assert _has(errors, "SCENARIO_DECL_KEY_MISSING", f"'{key}'")
 
 
 def test_every_meta_key_class_is_disjoint():
@@ -776,3 +792,280 @@ def test_cli_writes_run_inputs_and_refuses_a_bad_file(tmp_path, capsys):
     bad.write_text(json.dumps(doc))
     assert ps.main([str(bad), "--check"]) == 1
     assert "TOP_KEY_UNKNOWN" in capsys.readouterr().err
+
+
+# ---- Review round 2, E: typed host-bound scenarios -------------------------------------------------------------------------
+
+def _decl(host, steps=1, kind="scripted", status="runnable", **extra):
+    d = {"host_move": host, "steps": steps, "lane_kind": kind, "status": status}
+    d.update(extra)
+    return d
+
+
+# The two worked examples of RESULT.md (an ability holder family and an item holder family).
+ABILITY_META = {"subject": "holder", "mechanic": {"kind": "ability", "key": "static"}, "lane_branches": ["S"],
+                "scenarios": {"static.s1": _decl("tackle")}}
+ITEM_META = {"subject": "holder", "mechanic": {"kind": "item", "key": "<member>"}, "lane_branches": ["S"],
+             "scenarios": {"silkscarf.s1": _decl("tackle")}}
+
+
+def _item_lane(**changes):
+    lane = _lane(sc="silkscarf.s1", p1=["Jolteon", "Volt Absorb", "Silk Scarf", ["tackle", "splash"]],
+                 subj={"kind": "item", "key": "silkscarf", "role": "holder"}, sh="HOLDER")
+    lane.update(changes)
+    return lane
+
+
+def _item_doc(meta_changes=None, lanes=None):
+    meta = copy.deepcopy(ITEM_META)
+    meta.update(meta_changes or {})
+    return _doc({"I-type": lanes if lanes is not None else {"silkscarf.S.first": _item_lane()}}, {"I-type": meta})
+
+
+def test_ability_holder_family_binds_its_host_move_in_a_declaration():
+    doc = _doc({"A-static": {"static.S.first": copy.deepcopy(PILOT_STATIC_S_FIRST)}},
+               {"A-static": copy.deepcopy(ABILITY_META)})
+    assert ps.schema_errors(doc) == []
+    [run] = ps.expand(doc, "A-static")["runs"]
+    sid = run["run_input"]["scenario_identity"]
+    assert sid["move"] == "tackle" and sid["lanes"][0]["mechanic"] == {"kind": "ability", "key": "static"}
+    assert run["scenario_declaration"] == {"scenario": "static.s1", "declared": True, "host_move": "tackle",
+                                           "mechanic": {"kind": "ability", "key": "static"}, "steps": 1,
+                                           "lane_kind": "scripted", "status": "runnable", "pad": None}
+
+
+def test_item_holder_family_keeps_the_mechanic_distinct_from_the_host_move():
+    [run] = ps.expand(_item_doc(), "I-type")["runs"]
+    sid = run["run_input"]["scenario_identity"]
+    lane = sid["lanes"][0]
+    assert sid["move"] == "tackle" and lane["execution_witness"]["move"] == "tackle"
+    assert lane["mechanic"] == {"kind": "item", "key": "silkscarf"}
+    assert run["capture"]["move"] == "tackle"
+    assert ps.capture_join_key(run["capture"], 0, "scripted") == ps.declaration_join_key(sid, 0)
+
+
+@pytest.mark.parametrize("meta_changes, lanes, code", [
+    (None, {"silkscarf.S.first": _item_lane(sc="silkscarf.other")}, "SCENARIO_UNKNOWN"),
+    (None, {"silkscarf.S.first": _item_lane(sc="silkscarf.other")}, "SCENARIO_UNREFERENCED"),
+    ({"scenarios": {"silkscarf.s1": _decl("tackle", kind="random_order")}}, None, "SCENARIO_KIND_CONFLICT"),
+    ({"scenarios": {"silkscarf.s1": _decl("tackle", steps=1)}},
+     {"silkscarf.S.first": _item_lane(s=[["splash", "splash"], ["tackle", "splash"]], plan=["STRIKE0@2:95"])},
+     "SCENARIO_STEPS_CONFLICT"),
+    ({"scenarios": {"silkscarf.s1": _decl("tackle", status="proposed")}}, None, "SCENARIO_STATUS_CONFLICT"),
+    ({"scenarios": {"silkscarf.s1": _decl("tackle", status="blocked")}}, None, "SCENARIO_STATUS_MALFORMED"),
+    ({"host_move": "tackle"}, None, "META_HOST_MOVE_DISCARDED"),
+    ({"scenarios": {"silkscarf.s1": dict(_decl("tackle"), proposed=True)}}, None, "SCENARIO_DECL_KEY_UNKNOWN"),
+    ({"scenarios": {"silkscarf.s1": _decl("tackle", pad=["splash", "splash"])}}, None, "SCENARIO_PAD_MALFORMED"),
+    ({"scenarios": {}}, None, "SCENARIOS_MALFORMED"),
+])
+def test_scenario_declaration_conflicts_are_schema_errors(meta_changes, lanes, code):
+    assert _has(ps.schema_errors(_item_doc(meta_changes, lanes)), code)
+
+
+def test_a_move_family_scenario_move_must_be_the_member():
+    meta = dict(D01A_META, scenarios={"tackle.scripted": _decl("bodyslam")})
+    assert _has(ps.schema_errors(_doc(meta={"D01a": meta})), "SCENARIO_MOVE_CONFLICT")
+    meta = dict(D01A_META, scenarios={"tackle.scripted": _decl("tackle")})
+    assert ps.schema_errors(_doc(meta={"D01a": meta})) == []
+
+
+def test_status_lanes_follow_their_scenario():
+    meta = {"scenarios": {"silkscarf.s1": _decl("tackle", status="blocked", blocked="GAPS.md G2 (test)")}}
+    exp = ps.expand(_item_doc(meta, {"silkscarf.S.first": _item_lane(blocked="GAPS.md G2 (test)")}), "I-type")
+    assert exp["runs"] == [] and exp["report"]["blocked"][0]["lane"] == "silkscarf.S.first"
+
+
+def test_padding_needs_a_declared_pad():
+    lanes = {"silkscarf.S.first": _item_lane()}
+    report = ps.expand(_item_doc({"scenarios": {"silkscarf.s1": _decl("tackle", steps=2)}}, lanes), "I-type")["report"]
+    assert _codes(report, "silkscarf.S.first") == ["PAD_NOT_DECLARED"]
+    doc = _item_doc({"scenarios": {"silkscarf.s1": _decl("tackle", steps=2, pad=["move:splash", "move:splash"])}},
+                    lanes)
+    [run] = ps.expand(doc, "I-type")["runs"]
+    assert run["capture"]["lane_cases"][0]["script"] == {0: ["move:tackle", "move:splash"],
+                                                         1: ["move:splash", "move:splash"]}
+    assert run["scenario_declaration"]["pad"] == ["move:splash", "move:splash"] and run["capture"]["steps"] == 2
+
+
+def test_a_roll_in_a_padded_step_is_refused():
+    lanes = {"silkscarf.S.first": _item_lane(plan=["HIT0@1:95", "NOCRIT0@2", "DMG0@2"])}
+    doc = _item_doc({"scenarios": {"silkscarf.s1": _decl("tackle", steps=2, pad=["move:splash", "move:splash"])}},
+                    lanes)
+    assert "PLAN_STEP_BEYOND_SCRIPT" in _codes(ps.expand(doc, "I-type")["report"], "silkscarf.S.first")
+
+
+def test_a_host_move_no_step_plays_is_refused():
+    doc = _item_doc({"scenarios": {"silkscarf.s1": _decl("bodyslam")}})
+    assert "HOST_MOVE_NOT_SCRIPTED" in _codes(ps.expand(doc, "I-type")["report"], "silkscarf.S.first")
+
+
+def test_no_host_is_inferred_from_the_first_scripted_move():
+    meta = {"I-type": {"mechanic": {"kind": "item", "key": "<member>"}}}
+    report = ps.expand(_doc({"I-type": {"silkscarf.S.first": _item_lane()}}, meta), "I-type")["report"]
+    assert "NO_HOST_MOVE" in _codes(report, "silkscarf.S.first")
+
+
+# ---- Review round 2, F.G6: the initial tie at step 0 -----------------------------------------------------------------------
+
+def _tie_lane(draw, order):
+    return _lane(sc="tackle.random_order", kind="random_order", ord=order, p2="J:splash",
+                 f={"initial_tie": draw, "draws.0.6": 0, "draws.0.4": 15, "draws.0.5": 0},
+                 plan=[[0, "initial_tie", "initial_tie", "initial_tie", draw, 2, None, None], "STRIKE0@1:95"])
+
+
+def _tie_doc(draws=(0, 1), group_step=0):
+    family = {"tackle.RO.init0": _tie_lane(draws[0], "first"), "tackle.RO.init1": _tie_lane(draws[1], "second")}
+    meta = {"lane_branches": ["S"], "mixed_order": [{"step": group_step, "lanes": ["tackle.RO.init0",
+                                                                                   "tackle.RO.init1"]}]}
+    return _doc({"D01a": family}, {"D01a": meta})
+
+
+def test_an_initial_tie_group_is_emitted_at_step_0():
+    exp = ps.expand(_tie_doc(), "D01a")
+    assert exp["report"]["refused"] == []
+    [run] = exp["runs"]
+    assert run["run_input"]["mixed_order"] == [{"step": 0, "lanes": [0, 1]}]
+    assert run["run_input"]["scenario_identity"]["lanes"][0]["chance_plan"][0]["step"] == 0
+
+
+def test_an_initial_tie_group_must_cover_both_outcomes():
+    exp = ps.expand(_tie_doc(draws=(0, 0)), "D01a")
+    assert exp["runs"][0]["run_input"]["mixed_order"] == []
+    assert exp["report"]["groups_not_emitted"][0]["reason"].startswith("an initial_tie group exercises both")
+
+
+def test_step_0_is_not_open_to_other_groups():
+    meta = dict(D01A_META, mixed_order=[{"step": 0, "lanes": ["tackle.RO.tie0", "tackle.RO.tie1"]}])
+    exp = ps.expand(_doc({"D01a": _d01a_family()}, {"D01a": meta}), "D01a")
+    reasons = [g["reason"] for g in exp["report"]["groups_not_emitted"] if g["kind"] == "mixed_order"]
+    assert reasons and reasons[0].startswith("step 0 is only for an initial_tie group")
+
+
+def test_an_initial_tie_row_at_a_later_step_is_refused():
+    lane = _tie_lane(0, "first")
+    lane["plan"][0] = [1, "initial_tie", "initial_tie", "initial_tie", 0, 2, None, None]
+    report = ps.expand(_doc({"D01a": {"tackle.RO.init0": lane}}, {"D01a": {"lane_branches": ["S"]}}), "D01a")["report"]
+    assert "INITIAL_TIE_MALFORMED" in _codes(report, "tackle.RO.init0")
+
+
+# ---- Review round 2, F.G8: predeclared targeted cases ---------------------------------------------------------------------
+
+CORE_CASE = {"lane_kind": "scripted", "keys": [{"kind": "move", "key": "tackle"}],
+             "facts": ["oracle.own_core", "oracle.opponent_core"],
+             "oracle_groups": ["legal_actions", "own_core", "opponent_core"]}
+TWO_OBSERVERS = [{"case": "t1.tackle.core", "observer": "p1", "step": 1},
+                 {"case": "t1.tackle.core", "observer": "p2", "step": 1}]
+
+
+def _case_doc(parity=None, cases=None, other=None):
+    meta = dict(D01A_META, parity_cases=parity if parity is not None else {"t1.tackle.core": copy.deepcopy(CORE_CASE)})
+    family = _d01a_family()
+    family["tackle.S.first"]["cases"] = copy.deepcopy(cases if cases is not None else TWO_OBSERVERS)
+    if other is not None:
+        family["tackle.H.b"]["cases"] = other
+    return _doc({"D01a": family}, {"D01a": meta})
+
+
+def test_targeted_cases_carry_keys_groups_and_no_whole_view():
+    exp = ps.expand(_case_doc(), "D01a")
+    run = next(r for r in exp["runs"] if r["scenario"] == "tackle.scripted")
+    i = run["lane_names"].index("tackle.S.first")
+    assert run["run_input"]["case_plan"] == [
+        {"reducer_case_id": "t1.tackle.core", "lane": i, "observer": o, "step": 1,
+         "keys": [{"kind": "move", "key": "tackle"}], "oracle_groups": ["legal_actions", "own_core", "opponent_core"],
+         "whole_view": False} for o in ("p1", "p2")]
+    assert run["case_ids"] == {"tackle.scripted": ["t1.tackle.core"]}
+    assert run["parity_cases"] == [dict(CORE_CASE, case_id="t1.tackle.core", blocks=[], whole_view=False)]
+    assert "tackle.S.first" not in exp["report"]["no_case_plan"]
+    assert "tackle.H.b" in exp["report"]["no_case_plan"]
+
+
+@pytest.mark.parametrize("parity, cases, code", [
+    ({"v5.scripted_lane": CORE_CASE}, [{"case": "v5.scripted_lane", "observer": "p1", "step": 1}],
+     "TARGETED_CASE_IS_B07"),
+    ({"t1.tackle.core": dict(CORE_CASE, facts=["oracle.substitute"])}, None, "CASE_FACT_NOT_IN_GROUPS"),
+    ({"t1.tackle.core": dict(CORE_CASE, oracle_groups=["whole_view"])}, None, "PARITY_CASE_GROUPS_MALFORMED"),
+    ({"t1.tackle.core": dict(CORE_CASE, keys=[])}, None, "PARITY_CASE_KEYS_MALFORMED"),
+    ({"t1.tackle.core": dict(CORE_CASE, whole_view=True)}, None, "PARITY_CASE_MALFORMED"),
+    (None, [{"case": "t1.other", "observer": "p1", "step": 1}], "CASE_UNKNOWN"),
+    (None, TWO_OBSERVERS + [TWO_OBSERVERS[0]], "CASE_ADDRESS_REPEATS"),
+    (None, [{"case": "t1.tackle.core", "observer": "p3", "step": 1}], "LANE_CASES_MALFORMED"),
+])
+def test_case_declaration_errors_are_schema_errors(parity, cases, code):
+    assert _has(ps.schema_errors(_case_doc(parity, cases)), code)
+
+
+@pytest.mark.parametrize("parity, cases, code", [
+    ({"t1.tackle.core": dict(CORE_CASE, lane_kind="random_order")}, None, "CASE_LANE_KIND_MISMATCH"),
+    ({"t1.tackle.core": dict(CORE_CASE, keys=[{"kind": "move", "key": "bodyslam"}])}, None,
+     "CASE_KEYS_MISS_LANE_MECHANIC"),
+    (None, [{"case": "t1.tackle.core", "observer": "p1", "step": 5}], "CASE_STEP_BEYOND_STEPS"),
+])
+def test_case_lane_mismatches_refuse_the_lane(parity, cases, code):
+    report = ps.expand(_case_doc(parity, cases), "D01a")["report"]
+    assert code in _codes(report, "tackle.S.first")
+
+
+def test_one_oracle_plan_per_run():
+    parity = {"t1.tackle.core": copy.deepcopy(CORE_CASE),
+              "t1.tackle.sub": dict(CORE_CASE, facts=["oracle.substitute"], oracle_groups=["substitute"])}
+    other = [{"case": "t1.tackle.sub", "observer": "p1", "step": 1}]
+    report = ps.expand(_case_doc(parity, None, other), "D01a")["report"]
+    assert _codes(report, "tackle.S.first") == _codes(report, "tackle.H.b") == ["CASE_GROUPS_INCONSISTENT"]
+    assert "tackle.U.first" in report["runnable"]
+
+
+# ---- Review round 2, C: annotations earn no credit; semantic vs raw digests -----------------------------------------------
+
+def test_annotation_mentions_are_exact_lane_names():
+    meta = {"boundaries": {"boundary:x:0": "see tackle.ctl.extra and tackle.S.first."}, "spec": "tackle.ctl"}
+    assert ps.annotation_mentions(meta, ["tackle.ctl", "tackle.S.first"]) == {"tackle.S.first": ["boundaries"]}
+
+
+def test_a_lane_whose_only_source_is_an_annotation_is_refused():
+    family = _d01a_family()
+    family["tackle.ctl"] = _lane(b2="B2H")
+    meta = dict(D01A_META, numerical_controls=[{"lanes": ["tackle.S.first", "tackle.ctl"], "step": 1}])
+    exp = ps.expand(_doc({"D01a": family}, {"D01a": meta}), "D01a")
+    assert _codes(exp["report"], "tackle.ctl") == ["ANNOTATION_ONLY_EVIDENCE"]
+    assert "tackle.S.first" in exp["report"]["runnable"]
+    assert {"lane": "tackle.S.first", "keys": ["numerical_controls"]} in exp["report"]["annotation_not_credited"]
+    run = next(r for r in exp["runs"] if r["scenario"] == "tackle.scripted")
+    assert "numerical_controls" not in json.dumps(run["run_input"])
+
+
+def test_branch_and_member_numerical_lanes_keep_their_typed_source():
+    family = _d01a_family()
+    family["tackle.NUM"] = _lane()
+    family["tackle.S"] = _lane()
+    meta = dict(D01A_META, member_checks={"tackle": "tackle.NUM and tackle.S"})
+    exp = ps.expand(_doc({"D01a": family}, {"D01a": meta}), "D01a")
+    assert "tackle.NUM" in exp["report"]["runnable"] and "tackle.S" in exp["report"]["runnable"]
+    assert {x["lane"] for x in exp["report"]["annotation_not_credited"]} == {"tackle.NUM", "tackle.S"}
+
+
+def test_lane_note_moves_the_raw_file_digest_and_never_the_semantic_digest(tmp_path):
+    plain = ps.expand(_doc({"D01a": _d01a_family()}), "D01a")
+    family = _d01a_family()
+    family["tackle.S.first"]["note"] = "NOTE-TEXT-ONE"
+    noted = ps.expand(_doc({"D01a": family}), "D01a")
+    for a, b in zip(plain["runs"], noted["runs"]):
+        assert a["semantic_input_sha256"] == b["semantic_input_sha256"] == ps.semantic_input_sha256(b)
+    ps.write_outputs(plain, tmp_path / "a")
+    ps.write_outputs(noted, tmp_path / "b")
+    ra = json.loads((tmp_path / "a" / "D01a" / "report.json").read_text())
+    rb = json.loads((tmp_path / "b" / "D01a" / "report.json").read_text())
+    assert ra["semantic_input_sha256"] == rb["semantic_input_sha256"]
+    part = "tackle.scripted.run_input.json"
+    assert ra["raw_file_sha256"][part] != rb["raw_file_sha256"][part]
+    assert rb["raw_file_sha256"][part] == ps.raw_file_sha256(tmp_path / "b" / "D01a" / part)
+    assert ra["raw_file_sha256"]["tackle.scripted.capture.json"] == rb["raw_file_sha256"]["tackle.scripted.capture.json"]
+    written = json.loads((tmp_path / "b" / "D01a" / part).read_text())
+    assert written["semantic_input_sha256"] == noted["runs"][0]["semantic_input_sha256"]
+    assert written["lane_notes"] == {"tackle.S.first": "NOTE-TEXT-ONE"}
+
+
+def test_a_semantic_change_moves_the_semantic_digest():
+    plain = ps.expand(_doc(), "D01a")["runs"][0]
+    changed = ps.expand(_doc({"D01a": {"tackle.S.first": _lane(g1="F")}}), "D01a")["runs"][0]
+    assert plain["semantic_input_sha256"] != changed["semantic_input_sha256"]
