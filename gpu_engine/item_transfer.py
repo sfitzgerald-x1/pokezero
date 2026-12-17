@@ -1,0 +1,141 @@
+"""Gen 3 Thief, Covet, Recycle, Mail and the held-item rules of the shared no-effect id (batch M10-mod): table builder
+and pure functions, not yet wired.
+
+State (docs/gen3/g09_item_state.md section 2, corrected by the simulator, see below): one leaf `last_item`, Showdown's
+`pokemon.lastItem` as an item vocabulary id, default 0 (no item). Callers pass it explicitly, so this module does not
+read BattleState.
+
+Simulator (Pokemon Showdown at the pinned commit; Gen 3 view = data/mods/gen3 over gen4, gen5, ... and the base):
+- Thief: data/moves.ts:19309-19337 (accuracy 100, contact, onAfterHit :19318-19333) with data/mods/gen5/moves.ts:926-930
+  (basePower 40, pp 10). Dark, so Special in Gen 3 (data/mods/gen3/scripts.ts:4-14).
+- Covet: data/moves.ts:3102-3131 (accuracy 100, onAfterHit :3111-3127) with data/mods/gen5/moves.ts:158-161 (pp 40),
+  data/mods/gen4/moves.ts:252-255 (basePower 40) and data/mods/gen3/moves.ts:184-187 (flags {protect, mirror, noassist}:
+  no contact in Gen 3). Normal, so Physical.
+- The take rule both share: nothing if the user holds an item (:19319 / :3112); target.takeItem(source)
+  (sim/pokemon.ts:1874-1889) returns undefined for an empty target (:1877) and false when the TakeItem event refuses
+  (:1879); then the item's own TakeItem single event and source.setItem (sim/pokemon.ts:1891-1912, fails only at 0 HP or
+  off the field) must pass, else the item goes back (:19326-19330 / :3119-3125).
+- AfterHit runs only for a target that took numeric damage (a Substitute hit sets the target to null) and only while the
+  attacker has HP (sim/battle-actions.ts:1122-1126, :1171-1188). The target's own HP is not checked there, in takeItem,
+  or in the Gen 4 Sticky Hold, so a target KO'd by the hit still loses its item. Gen 3 runs AfterHit before DamagingHit
+  (:1184-1191).
+- Sticky Hold, Gen 3 view data/mods/gen4/abilities.ts:479-487: onTakeItem refuses (with -activate) whenever the taker is
+  another Pokemon or the move is Knock Off; no HP check (the base's hp check, data/abilities.ts:4635, is overridden).
+- Mail: data/items.ts:3763-3773, legal in Gen 3 by data/mods/gen5/items.ts:263-266. Its onTakeItem (:3766-3769) refuses
+  unless the active move is Knock Off, Thief or Covet. It is the only Gen 3 item with a TakeItem handler, and Sticky Hold
+  the only Gen 3 ability with one (input research: the item census, section 4; not re-derived here).
+- Trick: data/moves.ts:19872-19918. onHit takes the target's item, then the user's (:19885-19886); either takeItem
+  returning false fails the move (:19887-19891), and so does a refused TakeItem single event (:19892-19899). Mail on
+  either side therefore fails Trick.
+- Recycle: data/moves.ts:14826-14846 (accuracy true, pp 10, target self) with data/mods/gen4/moves.ts:1122-1125 (flags
+  {metronome}: not snatchable in Gen 3). onHit (:14835-14841) fails if the user holds an item or has no lastItem;
+  otherwise lastItem is cleared and the item is set back through setItem.
+- lastItem is written only by eatItem (sim/pokemon.ts:1823) and useItem (:1864); takeItem (Knock Off, Thief, Covet,
+  Trick) never writes it (:1874-1889). Fling and Natural Gift also write it (data/moves.ts:5782, :12598) but are not
+  Gen 3 moves.
+- lastItem belongs to the battle POSITION in Gen 3: on every switch-in that replaces an active (a fainted one included),
+  `if (this.battle.gen <= 4) { pokemon.lastItem = oldActive.lastItem; oldActive.lastItem = ''; }`
+  (sim/battle-actions.ts:89, :137-150). So the leaf is per side, [B,2], and no switch, faint, Baton Pass or phazing
+  handler touches it. (docs/gen3/g09_item_state.md section 2 proposes [B,2,6] kept per mon; the simulator disagrees.)
+
+The shared no-effect item id (the v6 freeze, engine id 1; "no item" is 0) is an ordinary held item to every rule here:
+each function compares an item id only with 0 and reads the Mail column, so id 1 is taken, swapped and blocks a Thief
+user exactly like any other item, and it is never Mail. Its 54 names have no handler at all, so nothing eats or uses
+them and Recycle can never restore one (INFERRED from the census: only `onEat: false` berries and handler-free items).
+"""
+from typing import NamedTuple
+
+import jax
+import jax.numpy as jnp
+
+TAKE_MOVES = ("thief", "covet")                          # data/moves.ts:19318-19333, :3111-3127
+MAIL_ALLOWED_MOVES = ("knockoff", "thief", "covet")      # data/items.ts:3768
+MAIL_ITEM = "mail"                                       # data/items.ts:3763, legal by data/mods/gen5/items.ts:263-266
+
+
+class ItemTransferTable(NamedTuple):
+    thief: jax.Array        # [M] bool, Thief
+    covet: jax.Array        # [M] bool, Covet
+    recycle: jax.Array      # [M] bool, Recycle
+    trick: jax.Array        # [M] bool, Trick (its existing row is items.ItemTable.trick; repeated so this module stands alone)
+    mail_allows: jax.Array  # [M] bool, the moves Mail's onTakeItem lets through (Knock Off, Thief, Covet)
+    mail: jax.Array         # [I] bool, Mail
+    sticky_hold: jax.Array  # [A] bool, Sticky Hold (same cells as items.ItemTable.sticky_hold)
+
+
+def from_metadata(metadata):
+    vocab = metadata["vocabulary"]
+    moves = vocab.get("moves", ["_none"])
+    abilities = vocab.get("abilities", ["_none"])
+    flag = lambda names, wanted: jnp.asarray([name in wanted for name in names])
+    return ItemTransferTable(flag(moves, {"thief"}), flag(moves, {"covet"}), flag(moves, {"recycle"}),
+        flag(moves, {"trick"}), flag(moves, set(MAIL_ALLOWED_MOVES)), flag(vocab["items"], {MAIL_ITEM}),
+        flag(abilities, {"stickyhold"}))
+
+
+def _item_refuses(table, move, item):
+    """The item's own TakeItem handler refuses `move`: in Gen 3 only Mail's (data/items.ts:3766-3769)."""
+    return table.mail[item] & ~table.mail_allows[move]
+
+
+class TakeResult(NamedTuple):
+    user_item: jax.Array       # the user's item after the effect
+    target_item: jax.Array     # the target's item after the effect
+    taken: jax.Array           # bool, the item moved (Thief: -enditem [silent] then -item; Covet: -item)
+    sticky_blocked: jax.Array  # bool, Sticky Hold refused (-activate|target|ability: Sticky Hold)
+
+
+def take(table, move, user_item, target_item, target_ability, user_hp, *, after_hit):
+    """Thief's and Covet's onAfterHit (data/moves.ts:19318-19333, :3111-3127).
+
+    `after_hit` is the caller's AfterHit gate (sim/battle-actions.ts:1171-1188): the move executed and hit, the target
+    was not type-immune, and the hit did not land on a Substitute; the same gate as the engine's Knock Off. `user_hp` is
+    the attacker's HP after the hit (AfterHit needs pokemon.hp, :1184; setItem needs hp, sim/pokemon.ts:1892). The
+    target's HP is not read: a target KO'd by this hit still loses its item.
+    """
+    user_item, target_item = jnp.asarray(user_item), jnp.asarray(target_item)
+    attempt = (jnp.asarray(after_hit) & (table.thief[move] | table.covet[move]) & (jnp.asarray(user_hp) > 0)
+        & (user_item == 0) & (target_item > 0))
+    sticky = attempt & table.sticky_hold[target_ability]
+    taken = attempt & ~sticky & ~_item_refuses(table, move, target_item)
+    return TakeResult(jnp.where(taken, target_item, user_item), jnp.where(taken, 0, target_item), taken, sticky)
+
+
+def trick_fails(table, move, user_item, target_item):
+    """Trick's onHit failure from a refused TakeItem (data/moves.ts:19885-19899): Mail on either side (data/items.ts:3768).
+
+    Only this item rule. The caller keeps the existing gates (Sticky Hold's onTryImmunity, a Substitute, both sides
+    empty). True only for Trick; Knock Off, Thief and Covet are let through by Mail (TAKE_MOVES, `take`).
+    """
+    return table.trick[move] & (_item_refuses(table, move, user_item) | _item_refuses(table, move, target_item))
+
+
+class RecycleResult(NamedTuple):
+    item: jax.Array       # the user's item after Recycle
+    last_item: jax.Array  # the user's position's lastItem after Recycle
+    restored: jax.Array   # bool, -item|user|<item>|[from] move: Recycle
+    failed: jax.Array     # bool, Recycle executed and onHit returned false (-fail)
+
+
+def recycle(table, move, item, last_item, *, eligible):
+    """Recycle's onHit (data/moves.ts:14835-14841) for a user that executes it (`eligible`: past BeforeMove and PP;
+    accuracy true and target self, so nothing else gates it).
+
+    Fails if the user holds an item or lastItem is empty; otherwise item = lastItem and lastItem = 0. The restored
+    item's Start handler (setItem, sim/pokemon.ts:1908-1910; White Herb's) is the caller's.
+    """
+    item, last_item = jnp.asarray(item), jnp.asarray(last_item)
+    runs = jnp.asarray(eligible) & table.recycle[move]
+    restored = runs & (item == 0) & (last_item > 0)
+    return RecycleResult(jnp.where(restored, last_item, item), jnp.where(restored, 0, last_item), restored,
+        runs & ~restored)
+
+
+def record_consumption(last_item, item_before, *, consumed):
+    """eatItem / useItem write lastItem = the item before clearing it (sim/pokemon.ts:1823-1824, :1864-1865).
+
+    `consumed` marks an eat or a use only (Lum, the pinch berries, White Herb and the later berries); never a Knock Off,
+    Thief, Covet or Trick removal (takeItem, sim/pokemon.ts:1874-1889, leaves lastItem alone).
+    """
+    item_before = jnp.asarray(item_before)
+    return jnp.where(jnp.asarray(consumed) & (item_before > 0), item_before, jnp.asarray(last_item))
