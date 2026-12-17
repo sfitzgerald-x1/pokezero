@@ -799,12 +799,11 @@ class ChanceConsumerTests(unittest.TestCase):
                 # Wave-1 integration: the reason's chance_hooks.cjs citation is production text, not a source anchor,
                 # and its line numbers move whenever chance_hooks.cjs grows. Do not hard-code them: whatever lines the
                 # reason cites must be the voluntary runSwitch entry-tie branch that reads draws[1][10], never the
-                # drag branch.
-                cited = re.search(r'chance_hooks\.cjs:(\d+)(?:-(\d+))?', d110.inactive_reason)
-                self.assertIsNotNone(cited, d110.inactive_reason)
-                lo, hi = int(cited.group(1)), int(cited.group(2) or cited.group(1))
-                hooks = Path(planner.__file__).with_name('chance_hooks.cjs').read_text(encoding='utf-8').splitlines()
-                span = ''.join(hooks[lo - 1:hi]).replace(' ', '')
+                # drag branch. (Read through the `cited` helper: this block once rebound the name `cited` to a re.Match,
+                # which shadowed the helper for every later call in this method and in the second planner's subtest.)
+                d110_hooks = cited(d110.inactive_reason, 'chance_hooks.cjs', planner)
+                self.assertEqual(len(d110_hooks), 1, d110.inactive_reason)
+                (lo, hi), span = d110_hooks[0]
                 self.assertIn('runSwitchIdx===0', span, (lo, hi))
                 self.assertIn('c.draws[1][10]', span, (lo, hi))
                 self.assertNotIn('fromDrag', span, (lo, hi))
