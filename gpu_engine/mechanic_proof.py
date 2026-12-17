@@ -9,10 +9,10 @@ What it does. It turns
 
 all joined by ONE reviewed run input (``RUN_INPUT_SCHEMA``), into either a diagnostic / provisional / final evidence
 PACKAGE (``PACKAGE_SCHEMA``) or an explicit REFUSAL REPORT (``REFUSAL_SCHEMA``). The package carries the record
-sections the verifier (``gpu_engine/mechanic_proof_verify.py``) parses (``scenarios``, ``numerical``, ``public``,
-``three_reader``, ``artifacts``, ``sources``) plus the builder's own ledger, witnesses, bindings and named refusals.
-It never carries a verdict: the verifier derives every verdict, and only ``mechanic_proof_verify.verify_receipt``
-admits anything.
+sections the verifier (``gpu_engine/mechanic_proof_verify.py``) parses (``harness``, ``sources``, ``artifacts``,
+``execution``, ``declaration``, ``scenarios``, ``numerical``, ``public``, ``three_reader``) plus the builder's own
+ledger, witnesses, bindings and named refusals. It never carries a verdict: the verifier derives every verdict, and
+only ``mechanic_proof_verify.verify_receipt`` admits anything.
 
 What it never does (round-1 code review E.1, binding). There is no parameter to set PASS, to reconstruct a missing
 oracle output, to substitute an empty or generated comparison, to bypass the source closure, or to turn a partial T1
@@ -65,6 +65,13 @@ The binding rules it implements (review "Exact PV5 seam contract - #8-13"):
   step's five fields, and whose per-step reducer result exists (``REDUCER_MUST_RECORD``).
 * Final. ``final`` needs authenticated execution evidence of a COMPILED run on GPU (closed backend identity) and no
   outstanding deferred obligation; compiled CPU labelled final refuses.
+* Record shape (gen3-PV5-seam). ``record_sections`` follows the AMENDED verifier's record format (its module docstring,
+  "THE RECORD"): ``execution`` and ``declaration`` sections, the execution certificate bound by
+  ``artifacts.public_execution``, lane run ids and identities, views carrying their capture references, digests,
+  first movers and execution witnesses, controls naming their steps, the bound reducer-report projection, and cases
+  carrying their address, actual oracle mask (five bitmaps), oracle blocks, plan and consumed-input digests. A record
+  field this builder has no source for is never filled in: each is a named item refusal ``RECORD_FIELD_UNSOURCED``
+  and is listed at the TOP (``RECORD_MUST_SUPPLY``), so no package is ``complete`` until a producer supplies it.
 
 Standard library only at import time (like the verifier). ``gpu_engine.proof_oracle`` (numpy) is imported lazily, by
 the producing side (:class:`ObservedOracle`) and to recompute the expected oracle binding.
@@ -140,6 +147,47 @@ REDUCER_MUST_RECORD = (
     ('report.cases[] (targeted)',
      'the reviewed targeted T1 case ids registered through the reducer\'s ParityCase mechanism; the B07 cases stay'),
 )
+# Capture forward fields the amended record format needs on non-VIEW boundaries (a VIEW reads them from the capture
+# step's metadata): mechanic_proof_verify._parse_view requires both digests on every view.
+CAPTURE_MUST_RECORD += (
+    ('ledger.entries[non-VIEW].owning_prefix_sha256',
+     'on every WAIT, TERMINAL and REFUSED entry: hex64 digest of the observer\'s owning protocol prefix (the reducer '
+     'key\'s owning_prefix_sha256), as VIEW metadata carries it'),
+    ('ledger.entries[non-VIEW].hidden_state_sha256',
+     'on every WAIT, TERMINAL and REFUSED entry: hex64 digest of the hidden state at that boundary, as VIEW metadata '
+     'carries it'),
+)
+# Record fields this builder has no source for (named at the TOP of every package; each is an item refusal
+# RECORD_FIELD_UNSOURCED). The builder never fills them in.
+RECORD_MUST_SUPPLY = (
+    ('family_table_sha256', 'sha256 of the reviewed, pinned family specification (mechanic_proof_verify.'
+                            'FAMILY_TABLE_SHA256 is None; no reviewed table is pinned)'),
+    ('keys', 'per member {kind, key, bridge, table_comparison (V10 simulator and compiled-engine move-row projections '
+             'and handler coverage) or obligations (the four holder obligations), integration_lane}; no producer '
+             'of row projections or obligation lanes exists'),
+    ('representatives', 'the family\'s representatives from the pinned family specification'),
+    ('simulator', 'the certified simulator identity {showdown_commit, compiled_tree, checks, certified}'),
+    ('engine', 'the tested engine identity {source_commit, source_clean, ported_digest, pool_sha256, '
+               'move_table_sha256}'),
+    ('artifacts.table_rows', 'mechanic_proof_verify.table_rows_sha256(keys): needs the keys\' row projections'),
+    ('verdict', 'written only from the verdict mechanic_proof_verify derives; never by the builder'),
+)
+# The reducer-report projection's source bindings (mechanic_proof_verify "THE RECORD": "<closure path>@<sha256>"):
+# one closure file per binding. live_python and oracle are fixed by the verifier (LIVE_ADAPTER_PATH,
+# PROVEN_ORACLE_PATH); training_device and wire_fold are the entry module each reader identity names (ASSUMPTION:
+# the training reader spans two files in READER_SOURCE_PATHS, and the verifier admits one path per binding).
+SOURCE_BINDING_PATHS = {
+    'training_device': 'gpu_engine/engine_device_observation.py',
+    'wire_fold': 'gpu_engine/device_protocol_reference.py',
+    'live_python': mpv.LIVE_ADAPTER_PATH,
+    mpv.ORACLE_BINDING: mpv.PROVEN_ORACLE_PATH,
+}
+EXECUTION_KEYS = frozenset({'schema', 'public_run_id', 'backend', 'compiled', 'device_kind', 'compiled_functions',
+                            'eager_step_calls', 'admissions', 'evidence_sha256'})
+REPORT_KEYS = ('schema', 'passed', 'failures', 'capture_sha256', 'declaration_sha256', 'declared_blocks', 'cases',
+               'counts')
+REPORT_CASE_KEYS = ('case_id', 'added_by', 'lane_kind', 'blocks', 'facts', 'attempted', 'compared', 'joint_match')
+CHANCE_PLAN_KEYS = frozenset({'step', 'event', 'role', 'coordinate', 'draw', 'bound', 'threshold', 'outcome'})
 
 _HEX64 = re.compile(r'[0-9a-f]{64}')
 _CODE_HEAD = re.compile(r'[A-Z][A-Z0-9_]*')
@@ -173,10 +221,36 @@ def _hex64(value: Any) -> bool:
 
 def comparison_key(*, contract_version, observer_side, own_request_sha256, owning_prefix_sha256,
                    table_selection_sha256) -> str:
-    """The reducer's comparison key (``v6_reader_parity.comparison_key``; ``proof_capture.comparison_key``)."""
-    return canonical_sha256(dict(contract_version=contract_version, observer_side=observer_side,
-                                 own_request_sha256=own_request_sha256, owning_prefix_sha256=owning_prefix_sha256,
-                                 table_selection_sha256=table_selection_sha256))
+    """The reducer's comparison key (``v6_reader_parity.comparison_key``; ``proof_capture.comparison_key``): exactly
+    the verifier's recomputation (``mechanic_proof_verify.comparison_key``)."""
+    return mpv.comparison_key(contract_version, observer_side, own_request_sha256, owning_prefix_sha256,
+                              table_selection_sha256)
+
+
+def _named(text: Any, default: str) -> str:
+    """A refusal as the record's named code (``CODE`` or ``CODE:detail``)."""
+    text = str(text)[:2000]
+    head = text.partition(':')[0]
+    return text if _CODE_HEAD.fullmatch(head) is not None else f'{default}:{text}'
+
+
+def _bitmap_cells(value: str, field: str) -> frozenset:
+    """The set cells of one record bitmap (``mechanic_proof_verify.mask_hex`` layout)."""
+    data = bytes.fromhex(value)
+    n = 1
+    for d in mpv.FIELD_SHAPES[field]:
+        n *= d
+    return frozenset(i for i in range(n) if data[i // 8] & (0x80 >> (i % 8)))
+
+
+def _fact_cells(field: str, rows: Any, columns: Any) -> frozenset:
+    """The cells a reducer fact ``{field, rows, columns}`` requires (null rows or columns: all of them)."""
+    shape = mpv.FIELD_SHAPES[field]
+    rr = range(shape[0]) if rows is None else rows
+    if len(shape) == 1:
+        return frozenset(rr)
+    cc = range(shape[1]) if columns is None else columns
+    return frozenset(r * shape[1] + c for r in rr for c in cc)
 
 
 def normalized_step(original: Any) -> int:
@@ -339,6 +413,29 @@ def expected_oracle_binding(exact_state: bool) -> dict:
     return _binding_of(proof_oracle.ExpectedView(proof_oracle.T1_GROUPS, exact_state=exact_state), proof_oracle)
 
 
+def expected_oracle_mask(exact_state: bool) -> dict:
+    """The actual expected mask of ``ExpectedView(T1_GROUPS, exact_state=exact_state)``'s plan as the record's five
+    bitmaps (``mechanic_proof_verify.mask_hex``, row-major); a field the plan does not assert is all zero. Imports the
+    oracle lazily. Raises ``ValueError`` when a plan mask's shape is not the verifier's field shape."""
+    from . import proof_oracle
+    plan = proof_oracle.ExpectedView(proof_oracle.T1_GROUPS, exact_state=exact_state).plan
+    out = {}
+    for field in mpv.COMPARED_FIELDS:
+        shape = mpv.FIELD_SHAPES[field]
+        mask = plan.masks.get(field)
+        if mask is None:
+            n = 1
+            for d in shape:
+                n *= d
+            out[field] = mpv.mask_hex([False] * n)
+            continue
+        if tuple(mask.shape) != tuple(shape):
+            raise ValueError(f'oracle plan mask {field} has shape {tuple(mask.shape)}, the verifier\'s field is '
+                             f'{shape}')
+        out[field] = mpv.mask_hex(bool(b) for b in mask.ravel().tolist())
+    return out
+
+
 class ObservedOracle:
     """The capture's oracle callable (``proof_capture.Recorder(oracle=...)``), constructed from the reviewed run input
     BEFORE any lane is observed. It answers through ``ExpectedView.answer`` and keeps, per answer, the consumed
@@ -377,23 +474,41 @@ def construct_oracle(run_input: Mapping) -> ObservedOracle:
 
 def declaration_digest(payload: Any, v5_base: Any) -> str:
     """The proof record's declaration digest: sha256 of the canonical bytes of the reviewed declaration payload
-    (``V6Declaration(...).v6_payload()``), whose ``base`` must equal the reviewed current v5 base. Raises
-    ``ValueError``."""
+    (``V6Declaration(...).v6_payload()``), whose ``base`` must equal the reviewed current v5 base. The payload must be
+    exactly the verifier's canonical payload (``mechanic_proof_verify.declaration_payload``: its schema constants, a
+    base of exactly ``V5_BASE_KEYS`` over the v5 schemas, and block payloads of exactly ``DECLARATION_BLOCK_KEYS``), so
+    the digest is the one ``mechanic_proof_verify.declaration_sha256`` re-derives. Raises ``ValueError``."""
     if type(payload) is not dict or set(payload) != _DECLARATION_PAYLOAD_KEYS:
         raise ValueError(f'the declaration payload must hold exactly {sorted(_DECLARATION_PAYLOAD_KEYS)}')
-    if type(v5_base) is not dict or not v5_base or any(type(v) is not str or not v for v in v5_base.values()):
-        raise ValueError('the reviewed v5 base must be a non-empty object of str')
+    if (type(v5_base) is not dict or set(v5_base) != set(mpv.V5_BASE_KEYS)
+            or v5_base['observation_schema'] != mpv.V5_OBSERVATION_SCHEMA
+            or v5_base['training_schema'] != mpv.V5_TRAINING_SCHEMA
+            or not _hex64(v5_base['contract_descriptor_sha256'])):
+        raise ValueError(f'the reviewed v5 base must be exactly {list(mpv.V5_BASE_KEYS)} over '
+                         f'{mpv.V5_OBSERVATION_SCHEMA} / {mpv.V5_TRAINING_SCHEMA} with a hex64 descriptor digest')
     if payload['base'] != v5_base:
         raise ValueError('the declaration payload is not over the reviewed current v5 base')
     if type(payload['blocks']) is not list:
         raise ValueError('the declaration payload blocks must be a list')
-    for name in ('schema', 'observation_schema', 'training_schema'):
-        if type(payload[name]) is not str or not payload[name]:
-            raise ValueError(f'the declaration payload {name} must be a non-empty str')
-    digest = canonical_sha256(payload)
-    if digest in FORGED_DECLARATION_DIGESTS:
+    for i, block in enumerate(payload['blocks']):
+        if type(block) is not dict or set(block) != set(mpv.DECLARATION_BLOCK_KEYS):
+            raise ValueError(f'declaration block {i} must hold exactly {list(mpv.DECLARATION_BLOCK_KEYS)}')
+        if type(block['name']) is not str or not block['name'] or type(block['version']) is not int \
+                or block['version'] < 1:
+            raise ValueError(f'declaration block {i} needs a non-empty name and an int version >= 1')
+    if payload != mpv.declaration_payload(v5_base, payload['blocks']):
+        raise ValueError('the declaration payload is not the canonical v6 declaration payload (schema '
+                         f'{mpv.V6_DECLARATION_SCHEMA}, {mpv.OBSERVATION_SCHEMA_VERSION_V6}, '
+                         f'{mpv.TRAINING_CONTRACT_SCHEMA_V6})')
+    digest = mpv.declaration_sha256(v5_base, payload['blocks'])
+    if digest != canonical_sha256(payload) or digest in FORGED_DECLARATION_DIGESTS:
         raise ValueError('a forged declaration digest')
     return digest
+
+
+def declaration_block_keys(blocks: list) -> list:
+    """The declared block keys ``<name>.v<version>`` (``mechanic_proof_verify._parse_declaration``)."""
+    return [f'{b["name"]}.v{b["version"]}' for b in blocks]
 
 
 # ---- The builder --------------------------------------------------------------------------------------------------
@@ -458,7 +573,8 @@ class _Builder:
     def _top(self) -> dict:
         capture = [{'field': f, 'record': d} for f, d in CAPTURE_MUST_RECORD if f in self.capture_missing]
         reducer = [{'field': f, 'record': d} for f, d in REDUCER_MUST_RECORD if f in self.reducer_missing]
-        return {'capture_must_record': capture, 'reducer_must_record': reducer}
+        record = [{'field': f, 'record': d} for f, d in RECORD_MUST_SUPPLY]
+        return {'capture_must_record': capture, 'reducer_must_record': reducer, 'record_must_supply': record}
 
     def refusal_report(self, refusals: list) -> dict:
         out = self._top()
@@ -516,19 +632,35 @@ class _Builder:
             raise _Fatal([_refusal('RUN_INPUT_INCOMPLETE', 'scenario_identity needs family, scenario, move, seed, '
                                                           'steps >= 1 and lanes')])
         lane_keys = {'lane', 'mechanic', 'branch', 'user_order', 'user_side', 'subject', 'lane_kind', 'teams_sha256',
-                     'driver_sha256', 'force', 'execution_witness'}
+                     'driver_sha256', 'force', 'execution_witness', 'chance_plan'}
         for i, lane in enumerate(sid['lanes']):
             if (type(lane) is not dict or set(lane) != lane_keys or lane['lane'] != i
                     or lane['user_side'] not in (0, 1) or lane['user_order'] not in mpv.USER_ORDERS
                     or lane['lane_kind'] not in mpv.LANE_KINDS or not _hex64(lane['teams_sha256'])
                     or not _hex64(lane['driver_sha256']) or type(lane['force']) is not dict
                     or type(lane['execution_witness']) is not dict
-                    or set(lane['execution_witness']) != {'move', 'outcome'}):
+                    or set(lane['execution_witness']) != {'move', 'outcome'}
+                    or type(lane['chance_plan']) is not list
+                    or any(type(p) is not dict or set(p) != CHANCE_PLAN_KEYS for p in lane['chance_plan'])):
                 raise _Fatal([_refusal('RUN_INPUT_INCOMPLETE', f'scenario lane {i} must hold exactly '
-                                                              f'{sorted(lane_keys)}, in order')])
+                                                              f'{sorted(lane_keys)}, in order, with a chance_plan of '
+                                                              f'entries holding exactly {sorted(CHANCE_PLAN_KEYS)}')])
+        if type(sid['scenario']) is not str or not sid['scenario'] or type(sid['seed']) is not str or not sid['seed']:
+            raise _Fatal([_refusal('RUN_INPUT_INCOMPLETE',
+                                   'scenario_identity scenario and seed must be non-empty str')])
         self.lanes = sid['lanes']
         self.scenario = sid['scenario']
         self.identity_sha256 = canonical_sha256(sid)
+        # The record's scenario lane declarations (mechanic_proof_verify._LANE_DECL_KEYS) and the reviewed lane
+        # identities derived from them exactly (mechanic_proof_verify.lane_identity_sha256). They are written on the
+        # numerical and public lanes only after join_identities has joined both runs to these lanes.
+        self.record_lanes = [{'lane': lane['lane'], 'mechanic': lane['mechanic'], 'branch': lane['branch'],
+                              'user_order': lane['user_order'], 'subject': lane['subject'],
+                              'lane_kind': lane['lane_kind'], 'teams_sha256': lane['teams_sha256'],
+                              'driver_sha256': lane['driver_sha256'], 'force': lane['force'],
+                              'chance_plan': lane['chance_plan']} for lane in self.lanes]
+        self.lane_identity = {decl['lane']: mpv.lane_identity_sha256(self.scenario, sid['seed'], decl)
+                              for decl in self.record_lanes}
         if type(run['table_selection']) is not dict or not run['table_selection']:
             raise _Fatal([_refusal('RUN_INPUT_INCOMPLETE', 'table_selection must be a non-empty object')])
         self.table_selection_sha256 = canonical_sha256(run['table_selection'])
@@ -537,19 +669,40 @@ class _Builder:
         obligations = run['obligations']
         if type(obligations) is not dict or type(obligations.get('deferred')) is not list:
             raise _Fatal([_refusal('RUN_INPUT_INCOMPLETE', 'obligations.deferred must be a list')])
+        names = [d.get('name') if type(d) is dict else None for d in obligations['deferred']]
+        if any(type(n) is not str or not n for n in names) or len(set(names)) != len(names):
+            raise _Fatal([_refusal('RUN_INPUT_INCOMPLETE', 'each deferred obligation names itself once ({name: str, '
+                                                          '...}); numerical.deferred lists these names')])
         self.deferred = obligations['deferred']
+        self.deferred_names = names
 
     def check_execution(self) -> None:
         execution = self.docs['execution']
         fatal = []
-        keys = {'schema', 'public_run_id', 'backend', 'compiled', 'devices', 'evidence_sha256'}
-        if set(execution) != keys:
-            raise _Fatal([_refusal('EXECUTION_MALFORMED', f'execution evidence must hold exactly {sorted(keys)}')])
+        if set(execution) != EXECUTION_KEYS:
+            raise _Fatal([_refusal('EXECUTION_MALFORMED', f'execution evidence must hold exactly '
+                                                          f'{sorted(EXECUTION_KEYS)}')])
+        # The record's run ids are hex64 (mechanic_proof_verify._execution_runs, lane run_id); proof_capture accepts any
+        # non-empty run id, so a producer must choose 64-hex ids. Never re-encoded here.
+        for name, run_id in (('public', self.docs['ledger'].get('run_id')),
+                             ('numerical', self.docs['numerical_run'].get('run_id'))):
+            if not _hex64(run_id):
+                fatal.append(_refusal('RUN_ID_NOT_HEX64', f'the {name} run id {run_id!r} is not 64 lowercase hex '
+                                                          'digits, which the record format requires'))
         if execution['backend'] not in BACKENDS:
             fatal.append(_refusal('EXECUTION_BACKEND_UNKNOWN', f'backend {execution["backend"]!r} is not one of the '
                                                                f'closed identities {BACKENDS}'))
-        if type(execution['compiled']) is not bool or not _hex64(execution['evidence_sha256']):
-            fatal.append(_refusal('EXECUTION_MALFORMED', 'compiled must be a bool and evidence_sha256 64 hex'))
+        if (type(execution['compiled']) is not bool or not _hex64(execution['evidence_sha256'])
+                or type(execution['device_kind']) is not str or not execution['device_kind'].strip()
+                or type(execution['compiled_functions']) is not int or execution['compiled_functions'] < 0
+                or type(execution['eager_step_calls']) is not int or execution['eager_step_calls'] < 0
+                or type(execution['admissions']) is not list):
+            fatal.append(_refusal('EXECUTION_MALFORMED', 'compiled must be a bool, evidence_sha256 64 hex, device_kind '
+                                                         'a non-empty str, compiled_functions and eager_step_calls '
+                                                         'ints >= 0 and admissions a list'))
+        elif execution['compiled'] and (execution['compiled_functions'] < 1 or execution['eager_step_calls'] != 0):
+            fatal.append(_refusal('EXECUTION_INCONSISTENT', 'an eager run labelled compiled: a compiled sweep has at '
+                                                            'least one compiled step function and no eager step call'))
         if execution['public_run_id'] != self.docs['ledger'].get('run_id'):
             fatal.append(_refusal('EXECUTION_NOT_THIS_RUN', 'the execution evidence names another public run'))
         if self.mode == FINAL:
@@ -591,6 +744,33 @@ class _Builder:
         for rel in EXTRA_REQUIRED_SOURCES:
             additional[rel] = _file_sha(self.root, rel)
         self.additional_sources = dict(sorted(additional.items()))
+        # The execution's admission fragments (record ``execution.admissions``): ported closure files, by digest. The
+        # verifier requires at least one.
+        admissions = self.docs['execution']['admissions']
+        if not admissions:
+            fatal.append(_refusal('EXECUTION_ADMISSIONS_MISSING', 'the execution evidence names no admission fragment '
+                                                                  '(gpu_engine/ported/*.json); the record needs one'))
+        self.admissions = []
+        for fragment in admissions:
+            if (type(fragment) is not str or re.fullmatch(r'gpu_engine/ported/[A-Za-z0-9_\-]+\.json', fragment) is None
+                    or fragment not in self.sources):
+                fatal.append(_refusal('ADMISSION_NOT_IN_CLOSURE', f'admission {fragment!r} is not a '
+                                                                  'gpu_engine/ported/*.json closure file of this tree'))
+            elif any(a['fragment'] == fragment for a in self.admissions):
+                fatal.append(_refusal('EXECUTION_MALFORMED', f'admission {fragment} is listed twice'))
+            else:
+                self.admissions.append({'fragment': fragment, 'sha256': self.sources[fragment]})
+        # The reducer-report projection's source bindings: one closure file each, by its closure digest.
+        self.report_source_bindings = {}
+        for name, rel in SOURCE_BINDING_PATHS.items():
+            if rel not in self.sources:
+                fatal.append(_refusal('SOURCE_BINDING_NOT_IN_CLOSURE', f'source binding {name}: {rel} is not a '
+                                                                       'closure file of this tree'))
+                continue
+            self.report_source_bindings[name] = f'{rel}@{self.sources[rel]}'
+        self.harness = {'name': mpv.HARNESS_NAME, 'version': mpv.HARNESS_VERSION,
+                        'policy_sha256': self.sources.get(mpv.HARNESS_POLICY_PATH),
+                        'contract_sha256': self.sources.get(mpv.HARNESS_CONTRACT_PATH)}
         capture = self.docs['capture']
         producer = capture.get('producer')
         if type(producer) is not dict or producer.get('source_sha256') != self.sources.get(PRODUCER_SOURCE):
@@ -640,8 +820,9 @@ class _Builder:
         except ValueError as exc:
             raise _Fatal([_refusal('DECLARATION_MALFORMED', str(exc))]) from None
         fatal = []
-        if len(decl['payload']['blocks']) != len(decl['blocks']):
-            fatal.append(_refusal('DECLARATION_MISMATCH', 'the payload and the declared block keys differ in length'))
+        if declaration_block_keys(decl['payload']['blocks']) != decl['blocks']:
+            fatal.append(_refusal('DECLARATION_MISMATCH', 'the declared block keys are not the payload blocks\' '
+                                                          '<name>.v<version>'))
         if capture.get('declaration_blocks') != decl['blocks'] or report.get('declared_blocks') != decl['blocks']:
             fatal.append(_refusal('DECLARATION_MISMATCH', 'capture or reducer declare other blocks than the run'))
         if not decl['blocks']:
@@ -654,6 +835,9 @@ class _Builder:
         if fatal:
             raise _Fatal(fatal)
         self.declaration_sha256 = digest
+        # The record's declaration section: the v5 base and the block payloads, from which the verifier re-derives
+        # the digest (ruling 10).
+        self.declaration_record = {'base': dict(decl['payload']['base']), 'blocks': list(decl['payload']['blocks'])}
 
     def check_oracle(self) -> None:
         companion = self.docs['oracle_companion']
@@ -662,8 +846,14 @@ class _Builder:
                                                                  'consumed')])
         try:
             expected = expected_oracle_binding(self.exact_state)
+            self.oracle_mask = expected_oracle_mask(self.exact_state)
         except ImportError as exc:
             raise _Fatal([_refusal('ORACLE_UNAVAILABLE', f'gpu_engine.proof_oracle does not import: {exc}')]) from None
+        except ValueError as exc:
+            raise _Fatal([_refusal('ORACLE_MASK_SHAPE', str(exc))]) from None
+        # The oracle answers no v6 block (ObservedOracle returns blocks {}): the actual expected blocks are none.
+        self.oracle_blocks = []
+        self.oracle_mask_sha256 = mpv.oracle_mask_sha256(self.oracle_mask, self.oracle_blocks)
         fatal = []
         given = companion['binding'] if type(companion['binding']) is dict else {}
         if companion['binding'] != expected:
@@ -916,8 +1106,34 @@ class _Builder:
         report = self.docs['reducer_report']
         steps_meta = self.docs['capture']['steps']
         counts = report.get('counts')
-        if type(counts) is not dict or type(report.get('cases')) is not list or type(report.get('passed')) is not bool:
-            raise _Fatal([_refusal('REDUCER_MALFORMED', 'the report needs counts, cases and passed')])
+        missing = [k for k in REPORT_KEYS if k not in report]
+        if (missing or type(counts) is not dict or type(report['cases']) is not list
+                or type(report['passed']) is not bool or type(report['failures']) is not list
+                or type(report['declared_blocks']) is not list):
+            raise _Fatal([_refusal('REDUCER_MALFORMED', f'the report needs {list(REPORT_KEYS)} (missing {missing}), '
+                                                        'with cases, failures and declared_blocks lists and passed a '
+                                                        'bool')])
+        projected = []
+        for c in report['cases']:
+            if type(c) is not dict or not set(REPORT_CASE_KEYS) <= set(c) or type(c['facts']) is not list \
+                    or any(type(f) is not dict or set(f) != {'name', 'field', 'rows', 'columns'}
+                           or f['field'] not in mpv.FIELD_SHAPES
+                           or any(v is not None and (type(v) is not list or any(type(i) is not int for i in v))
+                                  for v in (f['rows'], f['columns'])) for f in c['facts']) \
+                    or type(c['blocks']) is not list:
+                raise _Fatal([_refusal('REDUCER_MALFORMED',
+                                       f'report case {c!r} must hold {list(REPORT_CASE_KEYS)} with a blocks list and '
+                                       'facts of exactly {name, field, rows: null|[int], columns: null|[int]}')])
+            projected.append({k: c[k] for k in REPORT_CASE_KEYS})
+        # The bound reducer-report projection (record three_reader.report). Every value is copied from the real
+        # report except source_bindings, which name each producer's closure file by digest (the real report names
+        # identities; check_sources checked those identities against these files).
+        self.report_projection = {'schema': report['schema'], 'passed': report['passed'],
+                                  'failures': list(report['failures']), 'capture_sha256': report['capture_sha256'],
+                                  'declaration_sha256': report['declaration_sha256'],
+                                  'declared_blocks': list(report['declared_blocks']),
+                                  'source_bindings': dict(self.report_source_bindings), 'cases': projected}
+        self.report_cases = {c['case_id']: c for c in projected}
         get = lambda k: counts.get(k, 0)  # noqa: E731
         fatal = []
         if get('attempted') != len(steps_meta) or get('attempted') != get('metadata_refused') + get('refused') \
@@ -995,8 +1211,8 @@ class _Builder:
     def numerical(self) -> tuple:
         numerical, run = self.docs['numerical_run'], self.docs['run_input']
         steps = run['scenario_identity']['steps']
-        lane_keys = {'lane', 'identity', 'terminal', 'executed', 'branch_witnesses', 'requests', 'comparisons',
-                     'chance', 'unmapped_state', 'flags'}
+        lane_keys = {'lane', 'identity', 'terminal', 'executed', 'branch_witnesses', 'effect_witnesses', 'requests',
+                     'comparisons', 'chance', 'unmapped_state', 'flags'}
         chance_keys = {'step', 'event', 'role', 'coordinate', 'draw', 'threshold', 'witnessed'}
         record_lanes, chance_witnesses = [], []
         by_lane = {}
@@ -1017,17 +1233,31 @@ class _Builder:
                                                                                    'normalised step of the scenario',
                                                   lane=n['lane']))
             by_lane[n['lane']] = chance
-            record_lanes.append({'scenario': self.scenario, 'lane': n['lane'], 'terminal': n['terminal'],
+            # V7: the record's chance entries keep their normalised step (the verifier joins each to the lane's pinned
+            # chance contract by (step, coordinate)).
+            record_lanes.append({'scenario': self.scenario, 'lane': n['lane'],
+                                 'run_id': numerical['run_id'], 'identity_sha256': self.lane_identity[n['lane']],
+                                 'terminal': n['terminal'],
                                  'executed': n['executed'], 'branch_witnesses': n['branch_witnesses'],
+                                 'effect_witnesses': n['effect_witnesses'],
                                  'requests': n['requests'], 'comparisons': n['comparisons'],
-                                 'chance': [{k: c[k] for k in ('event', 'role', 'coordinate', 'draw', 'threshold',
-                                                               'witnessed')} for c in chance],
+                                 'chance': [{k: c[k] for k in ('step', 'event', 'role', 'coordinate', 'draw',
+                                                               'threshold', 'witnessed')} for c in chance],
                                  'unmapped_state': n['unmapped_state'], 'flags': n['flags']})
+        plans = {lane['lane']: {(p['step'], p['coordinate']): p for p in lane['chance_plan']} for lane in self.lanes}
         for req in run['required_events']:
             if (type(req) is not dict or set(req) != {'lane', 'step', 'event', 'role', 'coordinate', 'outcome'}
                     or req['outcome'] not in ('below', 'at_or_above', 'no_draw') or req['lane'] not in by_lane):
                 raise _Fatal([_refusal('RUN_INPUT_INCOMPLETE', f'required event {req!r} is malformed')])
             where = dict(lane=req['lane'], step=req['step'], event=req['event'])
+            # The reviewed required event must be the lane's pinned chance contract entry (record scenarios lane
+            # chance_plan): the same roll, and draw/no-draw and outcome agreeing.
+            p = plans[req['lane']].get((req['step'], req['coordinate']))
+            want = {'below': 'success', 'at_or_above': 'failure', 'no_draw': None}[req['outcome']]
+            if (p is None or (p['event'], p['role']) != (req['event'], req['role'])
+                    or (p['draw'] is None) != (req['outcome'] == 'no_draw') or p['outcome'] != want):
+                raise _Fatal([_refusal('CHANCE_PLAN_DISAGREES', f'required event {req!r} is not the lane\'s pinned '
+                                                                'chance contract entry')])
             hits = [c for c in by_lane[req['lane']] if (c['step'], c['event'], c['role'], c['coordinate'])
                     == (req['step'], req['event'], req['role'], req['coordinate'])]
             if req['outcome'] == 'no_draw':
@@ -1051,7 +1281,7 @@ class _Builder:
         if type(numerical.get('requirements')) is not list or type(numerical.get('mutations')) is not list:
             raise _Fatal([_refusal('NUMERICAL_MALFORMED', 'requirements and mutations must be lists')])
         section = {'lanes': record_lanes, 'requirements': numerical['requirements'],
-                   'mutations': numerical['mutations']}
+                   'deferred': list(self.deferred_names), 'mutations': numerical['mutations']}
         return section, chance_witnesses
 
     def public(self, executions: dict) -> tuple:
@@ -1084,8 +1314,16 @@ class _Builder:
                 if status in ('B2_REFUSED', B2_LIMIT) and prior is None:
                     prior = (status, reason)
                 statuses[(lane['lane'], step)] = (status, reason, records[0])
+        self.compared_at = set()
         for lane in self.lanes:
             exec_step = (executions.get(lane['lane']) or {}).get('step')
+            subject = lane['subject']
+            if exec_step is not None and type(subject) is dict and subject.get('role') == 'holder':
+                # V6: a holder lane must show its holder executing; the builder's reviewed execution witness covers only
+                # the lane's mechanic, so it has no source for the holder's execution.
+                self.refusals.append(_refusal('HOLDER_EXECUTION_UNWITNESSED', 'no reviewed witness rule observes the '
+                                                                              'holder subject executing',
+                                              lane=lane['lane']))
             observers = {}
             for o, name in enumerate(OBSERVERS):
                 views = []
@@ -1120,8 +1358,32 @@ class _Builder:
                     else:
                         request = _request_digest(e.get('request_lines'))
                     compared = (row['kind'] == 'VIEW' and status == mpv.EXACT and refusal is None)
-                    views.append({'step': row['step'], 'boundary': boundary, 'request_sha256': request,
-                                  'observed_branch': lane['branch'] if row['step'] == exec_step else None,
+                    if compared:
+                        self.compared_at.add((lane['lane'], o, row['step']))
+                    # The view's owning-prefix and hidden-state digests: the capture step's metadata for a VIEW, the
+                    # ledger entry's forward fields otherwise (CAPTURE_MUST_RECORD); never synthesised.
+                    source = row['metadata'] if row['kind'] == 'VIEW' else e
+                    digests = {}
+                    for field in ('owning_prefix_sha256', 'hidden_state_sha256'):
+                        value = source.get(field)
+                        if not _hex64(value):
+                            if row['kind'] != 'VIEW':
+                                self._missing_capture(f'ledger.entries[non-VIEW].{field}')
+                            self.refusals.append(_refusal('CAPTURE_LACKS_VIEW_DIGEST', f'no {field} recorded for this '
+                                                                                       'view', lane=lane['lane'],
+                                                          observer=o, step=row['step']))
+                            value = None
+                        digests[field] = value
+                    at_execution = row['step'] == exec_step
+                    views.append({'step': row['step'],
+                                  'capture_step': None if row['original_step'] == 'initial' else row['original_step'],
+                                  'capture_step_id': row['step_id'], 'raw_index': row['raw_capture_index'],
+                                  'boundary': boundary, 'request_sha256': request,
+                                  'owning_prefix_sha256': digests['owning_prefix_sha256'],
+                                  'hidden_state_sha256': digests['hidden_state_sha256'],
+                                  'first_mover': e.get('first_mover'),
+                                  'observed_branch': lane['branch'] if at_execution else None,
+                                  'execution_witnesses': [dict(lane['mechanic'])] if at_execution else [],
                                   'status': status, 'state_equal': state_equal, 'compared': compared,
                                   'differences': list(record['discrepancies']) if record else [],
                                   'refusal': refusal})
@@ -1141,7 +1403,8 @@ class _Builder:
                                                       if type(x) is str and x.startswith(_REQUEST_PREFIX)]),
                                      'replaced': bool(e.get('replaced'))})
                 observers[name] = views
-            lanes_out.append({'scenario': self.scenario, 'lane': lane['lane'], 'observers': observers})
+            lanes_out.append({'scenario': self.scenario, 'lane': lane['lane'], 'run_id': self.docs['ledger']['run_id'],
+                              'identity_sha256': self.lane_identity[lane['lane']], 'observers': observers})
         mixed = []
         for group in run['mixed_order']:
             if (type(group) is not dict or set(group) != {'step', 'lanes'} or type(group['step']) is not int
@@ -1165,11 +1428,14 @@ class _Builder:
         return lanes_out, mixed, ledger_rows, state, exposure
 
     def _view_key(self, row) -> str:
+        """The comparison key of a VIEW row exactly as the verifier recomputes it from the record (V4): the record's
+        contract version and table selection (the run input's), the observer's side, and the view's own request and
+        owning-prefix digests. The capture's own metadata and key must agree with it (checked in :meth:`cases`)."""
         meta = row['metadata']
-        return comparison_key(contract_version=meta.get('contract_version'), observer_side=meta.get('owner_side'),
-                              own_request_sha256=meta.get('own_request_sha256'),
+        return comparison_key(contract_version=self.docs['run_input']['contract_version'],
+                              observer_side=row['observer'], own_request_sha256=meta.get('own_request_sha256'),
                               owning_prefix_sha256=meta.get('owning_prefix_sha256'),
-                              table_selection_sha256=meta.get('table_selection_sha256'))
+                              table_selection_sha256=self.table_selection_sha256)
 
     def controls(self) -> tuple:
         run = self.docs['run_input']
@@ -1182,9 +1448,10 @@ class _Builder:
             o = OBSERVERS.index(c['observer'])
             rows = [self.row_at.get((j, o, c['step'])) for j in c['lanes']]
             where = dict(observer=c['observer'], lanes=list(c['lanes']), step=c['step'])
-            if any(r is None or r['kind'] != 'VIEW' or r['entry'].get('reader_refusals') for r in rows):
-                self.refusals.append(_refusal('CONTROL_INCOMPLETE', 'a control lane has no unrefused VIEW at the '
-                                                                    'named step', **where))
+            if any(r is None or r['kind'] != 'VIEW' or r['entry'].get('reader_refusals')
+                   or (r['lane'], o, r['step']) not in self.compared_at for r in rows):
+                self.refusals.append(_refusal('CONTROL_INCOMPLETE', 'a control lane has no compared, unrefused VIEW at '
+                                                                    'the named step', **where))
                 continue
             keys = [self._view_key(r) for r in rows]
             hidden = [r['metadata'].get('hidden_state_sha256') for r in rows]
@@ -1203,6 +1470,7 @@ class _Builder:
                                                                     'lanes', **where))
                 continue
             out.append({'observer': c['observer'], 'lanes': [[self.scenario, j] for j in c['lanes']],
+                        'steps': [c['step'], c['step']],
                         'public_input_sha256': keys, 'hidden_state_sha256': hidden, 'view_sha256': views})
             witnesses.append(dict(where, step_ids=[r['step_id'] for r in rows]))
         return out, witnesses
@@ -1210,13 +1478,19 @@ class _Builder:
     def cases(self, executions: dict) -> tuple:
         run = self.docs['run_input']
         plan = run['case_plan']
-        plan_ids = set()
+        plan_ids, addresses = set(), set()
         for p in plan:
             keys = {'reducer_case_id', 'lane', 'observer', 'step', 'keys', 'oracle_groups', 'whole_view'}
             if (type(p) is not dict or set(p) != keys or p['observer'] not in OBSERVERS or type(p['lane']) is not int
                     or type(p['step']) is not int or type(p['keys']) is not list
                     or type(p['oracle_groups']) is not list or type(p['whole_view']) is not bool):
                 raise _Fatal([_refusal('RUN_INPUT_INCOMPLETE', f'case plan entry {p!r} is malformed')])
+            # V5: one case per (capture, scenario, lane, normalised step, observer) address.
+            address = (p['lane'], p['observer'], p['step'])
+            if address in addresses:
+                raise _Fatal([_refusal('CASE_ADDRESS_REPEATS', f'case plan names lane {p["lane"]} {p["observer"]} step '
+                                                               f'{p["step"]} twice; a step has one case address')])
+            addresses.add(address)
             if p['whole_view'] is not False and p['reducer_case_id'] not in B07_CASES:
                 raise _Fatal([_refusal('PARTIAL_T1_NOT_WHOLE_VIEW', f'case {p["reducer_case_id"]}: a targeted T1 case '
                                                                     'is never whole-view (B07) evidence')])
@@ -1244,10 +1518,34 @@ class _Builder:
                                                                               'oracle plan fixed before observation',
                                               **where))
                 continue
+            registered = self.report_cases[p['reducer_case_id']]
+            lane_kind = self.lanes[p['lane']]['lane_kind'] if 0 <= p['lane'] < len(self.lanes) else None
+            if registered['lane_kind'] != lane_kind:
+                self.refusals.append(_refusal('CASE_LANE_KIND_MISMATCH',
+                                              f'the reducer case is a {registered["lane_kind"]} case; the lane is '
+                                              f'{lane_kind}', **where))
+                continue
+            # The case's address is a step of the capture ledger (row_at is built from ledger.entries) that the
+            # public section records as a compared, unrefused reader view (mechanic_proof_verify._parse_three_reader).
             row = self.row_at.get((p['lane'], OBSERVERS.index(p['observer']), p['step']))
             if row is None or row['kind'] != 'VIEW':
                 self.refusals.append(_refusal('CASE_STEP_NOT_A_VIEW', 'the case step is not a VIEW of that lane and '
                                                                       'observer', **where))
+                continue
+            if (p['lane'], OBSERVERS.index(p['observer']), p['step']) not in self.compared_at:
+                self.refusals.append(_refusal('CASE_STEP_NOT_COMPARED', 'the case step is not a compared, unrefused '
+                                                                        'reader view (status EXACT, no refusal)',
+                                              **where))
+                continue
+            # The reducer's coverage rule: every fact of the named reducer case is asserted by the actual mask and
+            # every block it needs is an oracle block.
+            uncovered = [f['name'] for f in registered['facts']
+                         if not _fact_cells(f['field'], f['rows'], f['columns'])
+                         <= _bitmap_cells(self.oracle_mask[f['field']], f['field'])]
+            if uncovered or not set(registered['blocks']) <= set(self.oracle_blocks):
+                self.refusals.append(_refusal('CASE_NOT_COVERED_BY_MASK',
+                                              f'facts {uncovered} or blocks {list(registered["blocks"])} of the '
+                                              'reducer case are not asserted by the oracle plan', **where))
                 continue
             meta, entry = row['metadata'], row['entry']
             if p['reducer_case_id'] not in (meta.get('case_ids') or []):
@@ -1284,26 +1582,34 @@ class _Builder:
             if oracle_refusal is not None and result['oracle_sha256'] is not None:
                 raise _Fatal([_refusal('ORACLE_OUTPUT_CONFLICT', f'step {row["step_id"]}: an oracle answer and an '
                                                                  'oracle refusal')])
-            plan_sha = (self.oracle_binding['whole_view_plan_sha256'] if p['whole_view']
-                        else self.oracle_binding['plan_sha256'])
+            # Only the targeted T1 plan reaches here: a whole-view entry is refused above (PARTIAL_T1_NOT_WHOLE_VIEW or
+            # CASE_GROUPS_DIFFER_FROM_PLAN), so the actual mask is the T1 plan's mask and the plan digest its digest.
+            plan_sha = self.oracle_binding['plan_sha256']
             consumed = self.consumed.get(row['step_id'])
             if oracle_refusal is None and (consumed is None or consumed['plan_sha256'] != plan_sha):
                 self.refusals.append(_refusal('ORACLE_CONSUMED_INPUT_MISSING', 'the companion holds no consumed '
                                                                                'observer input under the plan',
                                               **where))
                 continue
-            declaration = {'family': family, 'keys': p['keys'], 'scenario': self.scenario, 'lane': p['lane'],
-                           'observer': p['observer'], 'step': p['step'], 'oracle_groups': list(p['oracle_groups']),
-                           'whole_view': p['whole_view']}
+            # The record's case declaration (mechanic_proof_verify._DECLARATION_KEYS): its address names the bound
+            # public capture (artifacts.public_capture, the ledger digest), the lane's observed execution step and the
+            # real reducer case id.
+            declaration = {'family': family, 'keys': p['keys'], 'capture_sha256': self.digests['ledger'],
+                           'scenario': self.scenario, 'lane': p['lane'], 'observer': p['observer'], 'step': p['step'],
+                           'execution_step': exec_step, 'oracle_groups': list(p['oracle_groups']),
+                           'whole_view': p['whole_view'], 'reducer_case_ids': [p['reducer_case_id']]}
             case_id = f'{p["reducer_case_id"]}@{p["lane"]}:{p["observer"]}:{p["step"]}'
             out.append({'case_id': case_id, 'declaration': declaration,
                         'declaration_sha256': mpv.case_declaration_sha256(declaration),
-                        'oracle_mask_sha256': plan_sha,
+                        'mask': dict(self.oracle_mask), 'oracle_blocks': list(self.oracle_blocks),
+                        'oracle_mask_sha256': self.oracle_mask_sha256,
+                        'oracle_plan_sha256': plan_sha,
+                        'oracle_consumed_sha256': None if consumed is None else consumed['consumed_sha256'],
                         'inputs': {r: inputs[r] for r in READERS},
                         'full': {r: result['digests'][r] for r in READERS},
                         'masked': {r: result['masked'][r] for r in READERS},
                         'oracle_sha256': result['oracle_sha256'],
-                        'oracle_refusal': None if oracle_refusal is None else str(oracle_refusal)[:2000],
+                        'oracle_refusal': None if oracle_refusal is None else _named(oracle_refusal, 'ORACLE_REFUSED'),
                         'differences': [f'{x.get("source")}: {x.get("reason")}' for x in result['refusals']
                                         if type(x) is dict]})
             provenance.append(dict(where, case_id=case_id, step_id=row['step_id'],
@@ -1337,21 +1643,27 @@ class _Builder:
             cases, provenance = self.cases(executions)
         except _Fatal as fatal:
             return self.refusal_report(fatal.refusals)
+        # A record field without a source is a named refusal, never a default (RECORD_MUST_SUPPLY, at the TOP).
+        for field, _ in RECORD_MUST_SUPPLY:
+            self.refusals.append(_refusal('RECORD_FIELD_UNSOURCED', f'record field {field} has no producer; the '
+                                                                    'builder does not fill it in', field=field))
         if self.mode == FINAL and (self.refusals or self.capture_missing or self.reducer_missing):
             return self.refusal_report([_refusal('FINAL_INCOMPLETE', 'a final package needs every item verified')])
         run, report = self.docs['run_input'], self.docs['reducer_report']
         sid = run['scenario_identity']
+        execution = self.docs['execution']
         bindings = {'declaration_sha256': self.declaration_sha256, 'vocabularies_sha256': self.vocabularies_sha256,
                     'item_mapping_sha256': run['item_mapping_sha256'],
                     'feature_masks_sha256': canonical_sha256(run['feature_masks']),
                     'table_selection_sha256': self.table_selection_sha256}
-        scenario = {'name': self.scenario, 'seed': str(sid['seed']), 'steps': sid['steps'],
-                    'legs': list(mpv.LEGS),
-                    'lanes': [{'lane': lane['lane'], 'mechanic': lane['mechanic'], 'branch': lane['branch'],
-                               'user_order': lane['user_order'], 'subject': lane['subject'],
-                               'lane_kind': lane['lane_kind'], 'teams_sha256': lane['teams_sha256'],
-                               'driver_sha256': lane['driver_sha256'], 'force': lane['force']}
-                              for lane in self.lanes]}
+        scenarios = [{'name': self.scenario, 'seed': sid['seed'], 'steps': sid['steps'], 'legs': list(mpv.LEGS),
+                      'lanes': [dict(decl) for decl in self.record_lanes]}]
+        # The execution certificate is the authenticated execution evidence itself: its digest is the bound
+        # artifacts.public_execution (mechanic_proof_verify._check_joins).
+        certificate = {'platform': execution['backend'], 'compiled': execution['compiled'],
+                       'device_kind': execution['device_kind'], 'compiled_functions': execution['compiled_functions'],
+                       'eager_step_calls': execution['eager_step_calls'],
+                       'execution_sha256': self.digests['execution']}
         out = self._top()
         out.update({
             'schema': PACKAGE_SCHEMA, 'mode': self.mode, 'admission': ADMISSION,
@@ -1376,25 +1688,39 @@ class _Builder:
                         'case_provenance': provenance},
             'deferred_obligations': list(self.deferred),
             'additional_required_sources': self.additional_sources,
+            # The record sections in the amended verifier's format. Omitted (RECORD_MUST_SUPPLY): family_table_sha256,
+            # keys, representatives, simulator, engine, artifacts.table_rows, verdict; schema, mode and family are the
+            # record writer's (RECORD_SCHEMA; the package mode; scenario_identity.family).
             'record_sections': {
-                'scenarios': [scenario],
+                'harness': dict(self.harness),
+                'sources': dict(sorted(self.sources.items())),
+                # artifacts.reducer_report is the digest of the bound report projection (== three_reader.report_sha256);
+                # the raw report bytes' digest is inputs.reducer_report.
+                'artifacts': {'numerical_capture': self.digests['numerical_run'],
+                              'public_capture': self.digests['ledger'],
+                              'public_execution': self.digests['execution'],
+                              'reader_capture': self.digests['capture'],
+                              'reducer_input': self.digests['capture'],
+                              'reducer_report': mpv.report_sha256(self.report_projection),
+                              'oracle_output': self.digests['oracle_companion']},
+                'execution': {'numerical_run_id': self.docs['numerical_run']['run_id'],
+                              'public_run_id': self.docs['ledger']['run_id'],
+                              'scenario_set_sha256': mpv.scenario_set_sha256(scenarios),
+                              'admissions': [dict(a) for a in self.admissions]},
+                'declaration': {'base': dict(self.declaration_record['base']),
+                                'blocks': list(self.declaration_record['blocks'])},
+                'scenarios': scenarios,
                 'numerical': numerical,
                 'public': {'mode': self.public_mode, 'backend': self.backend,
+                           'contract_version': run['contract_version'], 'execution': certificate,
                            'table_selection_sha256': self.table_selection_sha256,
                            'declaration_sha256': self.declaration_sha256, 'lanes': lanes, 'controls': controls,
                            'mixed_order': mixed},
-                'three_reader': {'reducer_schema': report.get('schema'),
-                                 'reducer_verdict': mpv.REDUCER_PASS if report['passed'] is True else mpv.FAIL,
-                                 'capture_version': self.docs['capture']['schema'],
-                                 'reducer_version': report.get('schema'),
-                                 'report_sha256': self.digests['reducer_report'], 'bindings': bindings,
+                'three_reader': {'capture_version': self.docs['capture']['schema'],
+                                 'reducer_version': report['schema'],
+                                 'report_sha256': mpv.report_sha256(self.report_projection),
+                                 'report': self.report_projection, 'bindings': bindings,
                                  'cases': cases},
-                'artifacts': {'numerical_capture': self.digests['numerical_run'],
-                              'public_capture': self.digests['ledger'], 'reader_capture': self.digests['capture'],
-                              'reducer_input': self.digests['capture'],
-                              'reducer_report': self.digests['reducer_report'],
-                              'oracle_output': self.digests['oracle_companion']},
-                'sources': dict(sorted(self.sources.items())),
             },
             'refusals': list(self.refusals),
         })

@@ -1,4 +1,4 @@
-"""Tests of the proof-record builder (gpu_engine/mechanic_proof.py, PV5).
+"""Tests of the proof-record builder (gpu_engine/mechanic_proof.py, PV5; record seam gen3-PV5-seam).
 
 No simulator, no JAX. Every input is a synthetic but format-true fixture written here from the formats the builder
 consumes:
@@ -6,20 +6,30 @@ consumes:
 - ``capture.json`` and ``ledger.json`` exactly as ``gpu_engine/proof_capture.py`` ``write_capture`` writes them (capture
   schema, producer, reader identities, source bindings, declaration fields, steps with the reducer's metadata keys; the
   ledger's run id, capture digest, contract version, table selection, accounting and entries), PLUS the forward fields
-  the round-1 review requires and today's capture does not write (``mechanic_proof.CAPTURE_MUST_RECORD``: the
-  per-boundary B2 record, the live-Python DecisionAddress and backends, the driver and force-plan digests);
+  the round-1 review and the amended record format require and today's capture does not write
+  (``mechanic_proof.CAPTURE_MUST_RECORD``: the per-boundary B2 record, the live-Python DecisionAddress and backends, the
+  driver and force-plan digests, the owning-prefix and hidden-state digests of non-VIEW boundaries);
 - the reducer report exactly as ``scripts/v6_reader_parity.py`` ``reduce_capture`` returns it, PLUS the forward
   per-step results (``mechanic_proof.REDUCER_MUST_RECORD``);
 - the oracle companion from the real ``proof_oracle.ExpectedView`` binding (numpy is imported through the oracle);
 - the builder's own run input, numerical run and execution evidence schemas.
 
+The scenario has three lanes of one team: lanes 0 and 1 are random-order lanes (actual first movers 0 and 1: the
+mixed-order group; their initial boundaries are refused RANDOM_ORDER_BOUNDARY_WITHOUT_MOVER), lane 2 is a scripted lane
+whose compared initial view covers that initial decision (author ruling 2), and lanes 1 and 2 share every public input
+at step 1 (the hidden-state control).
+
 The source tree is a temporary directory holding every reviewed closure file (the verifier is copied from this tree;
 every other file is a stand-in whose digest the fixture computes), so the closure is complete and strict.
 
+The verifier's coverage is derived by the verifier itself (``expected_coverage``) from a synthetic family table that its
+strict parser accepts, never constructed positionally. The positive provisional package is parsed by the verifier's
+``evidence_of``, its verdicts derived, and the record (completed only with the fields the builder names as unsourced)
+is run through ``check_record``.
+
 Every negative of the review's E.1 list has a test that the builder refuses by name: omitted required events,
 incorrect masks, wrong reader input, wrong source, swapped lane, incomplete controls, impossible order, post-hoc case
-names, compiled CPU labelled final, outstanding conditional obligations. The positive provisional package is checked
-by the verifier's own strict parser and verdict derivation.
+names, compiled CPU labelled final, outstanding conditional obligations.
 
     JAX_PLATFORMS=cpu python -B -m unittest tests.test_gpu_engine_mechanic_proof
 """
@@ -49,18 +59,27 @@ def hx(label: str) -> str:
     return sha(label.encode('ascii'))
 
 
-RUN_ID, NUM_RUN_ID, SCEN, FAMILY = 'pub1', 'num1', 'sc', 'F1'
+RUN_ID, NUM_RUN_ID, SCEN, FAMILY = hx('public run'), hx('numerical run'), 'sc', 'F1'
 OBS = ('p1', 'p2')
-GROUP = {0: 'A', 1: 'B', 2: 'B'}       # lanes 1 and 2 share every public input (the hidden-state control)
+GROUP = {0: 'A', 1: 'B', 2: 'B'}       # lanes 1 and 2 share every public input at step 1 (the hidden-state control)
 FIRST = {0: 0, 1: 1, 2: 1}             # the actual first mover at the first step
+KIND = {0: 'random_order', 1: 'random_order', 2: 'scripted'}
 CV = 'pokezero.training_contract.v5'
-CASE = 't1.random_order'
+CASE_RO, CASE_SC = 't1.random_order', 't1.scripted'
+CASE_OF = {0: CASE_RO, 1: CASE_RO, 2: CASE_SC}
 GROUPS = list(proof_oracle.T1_GROUPS)
 FORCE = {'accuracy.0': 10}
+CHANCE_PLAN = [{'step': 1, 'event': 'accuracy', 'role': 'accuracy', 'coordinate': 'accuracy.0', 'draw': 10,
+                'bound': 100, 'threshold': 100, 'outcome': 'success'}]
+TEAMS = hx('teams')
+MEMBER = {'kind': 'move', 'key': 'tackle'}
 IDENT = {'training_device': 'gpu_engine.engine_device_observation.encode',
          'wire_fold': 'gpu_engine.device_protocol_reference.Reference',
          'live_python': 'pokezero.v6_live_python_view.complete_view'}
 TABLE_SELECTION = {'vocabulary_sha256': hx('vocab'), 'tables': 'gen3'}
+V5_BASE = {'observation_schema': mpv.V5_OBSERVATION_SCHEMA, 'training_schema': mpv.V5_TRAINING_SCHEMA,
+           'contract_descriptor_sha256': hx('v5base')}
+ADMISSION = 'gpu_engine/ported/fixture.json'
 
 
 class Receipt(NamedTuple):
@@ -75,8 +94,12 @@ def lane_key(i: int) -> str:
     return f'{RUN_ID}:{SCEN}:{i}'
 
 
+CASE_STEP = f'{lane_key(0)}:0:0'       # lane 0, observer p1, capture step 0: a case step
+
+
 def make_tree(root: Path) -> None:
-    for rel in mpv.SOURCE_CLOSURE_FILES + mp.EXTRA_REQUIRED_SOURCES + ('gpu_engine/effect_probes/probe.json',):
+    for rel in mpv.SOURCE_CLOSURE_FILES + mp.EXTRA_REQUIRED_SOURCES + ('gpu_engine/effect_probes/probe.json',
+                                                                        ADMISSION):
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         if rel == mpv.VERIFIER_PATH:
@@ -104,6 +127,15 @@ def request_line(i: int, o: int, rqid: int) -> str:
     return '|request|' + json.dumps({'rqid': rqid, 'side': {'id': OBS[o], 'group': GROUP[i]}, 'wait': False})
 
 
+def initial_request_line(o: int) -> str:
+    """The initial request: one team, so the same for every lane (the scripted lane covers the random-order lanes)."""
+    return '|request|' + json.dumps({'rqid': 1, 'side': {'id': OBS[o]}, 'wait': False})
+
+
+def request_digest(line: str) -> str:
+    return mp.canonical_sha256(json.loads(line[len('|request|'):]))
+
+
 def uses(i: int) -> list:
     def use(side, user):
         return {'user': user, 'user_side': side, 'move': 'Tackle', 'target': 'p2a: Foe' if side == 0 else 'p1a: Own',
@@ -113,35 +145,37 @@ def uses(i: int) -> list:
     return [own, foe] if FIRST[i] == 0 else [foe, own]
 
 
+def step_index(docs: dict, step_id: str) -> int:
+    return next(n for n, s in enumerate(docs['capture']['steps']) if s['metadata']['step_id'] == step_id)
+
+
 def fixture(root: Path) -> dict:
     masks = {'exact_state': True, 'set_posterior_narrowing': False}
     census = {'source_hash': '0123456789abcdef', 'format_id': 'gen3randombattle', 'generation': 3,
               'source_ordered_variants': [['swalot', [{'set': 'a'}, {'set': 'b'}]], ['pikachu', [{'set': 'c'}]]]}
     label = {'source_binding_sha256': mp.canonical_sha256(census), 'moves': ['tackle', 'protect'],
              'species_variants': [['swalot', 2], ['pikachu', 1]]}
-    base = {'observation_schema': 'pokezero.observation.v5', 'training_schema': CV, 'v5_sha256': hx('v5base')}
-    payload = {'schema': 'pokezero.v6-declaration.v1', 'observation_schema': 'pokezero.observation.v6',
-               'training_schema': 'pokezero.training_contract.v6', 'base': base, 'blocks': []}
-    lanes = [{'lane': i, 'mechanic': {'kind': 'move', 'key': 'tackle'}, 'branch': 'S',
+    lanes = [{'lane': i, 'mechanic': dict(MEMBER), 'branch': 'S',
               'user_order': 'first' if FIRST[i] == 0 else 'second', 'user_side': 0, 'subject': None,
-              'lane_kind': 'random_order', 'teams_sha256': hx(f'teams{i}'), 'driver_sha256': hx('driver'),
+              'lane_kind': KIND[i], 'teams_sha256': TEAMS, 'driver_sha256': hx(f'driver{i}'),
               'force': dict(FORCE), 'execution_witness': {'move': 'Tackle',
-                                                          'outcome': {'damaged': True, 'missed': False}}}
+                                                          'outcome': {'damaged': True, 'missed': False}},
+              'chance_plan': copy.deepcopy(CHANCE_PLAN)}
              for i in range(3)]
     run_input = {
         'schema': mp.RUN_INPUT_SCHEMA,
         'scenario_identity': {'family': FAMILY, 'scenario': SCEN, 'move': 'tackle', 'seed': 'seed-1', 'steps': 1,
                               'lanes': lanes},
         'feature_masks': masks, 'readers': {r: {'feature_masks': dict(masks)} for r in mp.READERS},
-        'declaration': {'blocks': [], 'payload': payload}, 'v5_base': base,
+        'declaration': {'blocks': [], 'payload': mpv.declaration_payload(V5_BASE, [])}, 'v5_base': dict(V5_BASE),
         'table_selection': dict(TABLE_SELECTION), 'item_mapping_sha256': hx('items'), 'contract_version': CV,
         'live_python': {'label_vocabulary': label, 'label_vocabulary_sha256': mp.canonical_sha256(label),
                         'source_census': census, 'category_vocabulary_sha256': hx('categories')},
         'required_events': [{'lane': i, 'step': 1, 'event': 'accuracy', 'role': 'accuracy',
                              'coordinate': 'accuracy.0', 'outcome': 'below'} for i in range(3)],
-        'case_plan': [{'reducer_case_id': CASE, 'lane': i, 'observer': o, 'step': 1,
-                       'keys': [{'kind': 'move', 'key': 'tackle'}], 'oracle_groups': list(GROUPS),
-                       'whole_view': False} for i in range(3) for o in OBS],
+        'case_plan': [{'reducer_case_id': CASE_OF[i], 'lane': i, 'observer': o, 'step': 1,
+                       'keys': [dict(MEMBER)], 'oracle_groups': list(GROUPS), 'whole_view': False}
+                      for i in range(3) for o in OBS],
         'controls': [{'observer': o, 'lanes': [1, 2], 'step': 1} for o in OBS],
         'mixed_order': [{'step': 1, 'lanes': [0, 1]}],
         'obligations': {'deferred': []},
@@ -150,46 +184,69 @@ def fixture(root: Path) -> dict:
     numerical = {
         'schema': mp.NUMERICAL_RUN_SCHEMA, 'run_id': NUM_RUN_ID,
         'scenario_identity_sha256': mp.canonical_sha256(run_input['scenario_identity']), 'step_domain': 'normalized',
-        'lanes': [{'lane': i, 'identity': {'teams_sha256': hx(f'teams{i}'), 'driver_sha256': hx('driver'),
+        'lanes': [{'lane': i, 'identity': {'teams_sha256': TEAMS, 'driver_sha256': hx(f'driver{i}'),
                                            'force_sha256': force_sha},
-                   'terminal': 'EXACT', 'executed': [{'kind': 'move', 'key': 'tackle'}], 'branch_witnesses': ['S'],
+                   'terminal': 'EXACT', 'executed': [dict(MEMBER)], 'branch_witnesses': ['S'],
+                   'effect_witnesses': [],
                    'requests': 2, 'comparisons': [{'step': 0, 'equal': True}, {'step': 1, 'equal': True}],
                    'chance': [{'step': 1, 'event': 'accuracy', 'role': 'accuracy', 'coordinate': 'accuracy.0',
                                'draw': 10, 'threshold': 100, 'witnessed': True}],
                    'unmapped_state': [],
                    'flags': {'deferred': False, 'truncated': False, 'placeholder': False, 'patched': False}}
                   for i in range(3)],
-        'requirements': [{'name': 'boundary:accuracy', 'kind': 'boundary', 'met': True,
-                          'detail': 'accuracy roll below its threshold hits'}],
-        'mutations': [{'leaf': 'damage', 'key': {'kind': 'move', 'key': 'tackle'}, 'detected': True,
-                       'errored': False}],
+        # The family table's one boundary case of tackle derives the requirement boundary:tackle:0.
+        'requirements': [{'name': 'boundary:tackle:0', 'kind': 'boundary', 'met': True,
+                          'detail': 'accuracy roll below its threshold hits',
+                          'witnesses': [{'scenario': SCEN, 'lane': 0, 'step': 1}], 'admission': None}],
+        # A move member classified move_row needs a detected own-row mutation ('row <path>').
+        'mutations': [{'leaf': 'row basePower', 'key': dict(MEMBER), 'detected': True, 'errored': False}],
     }
     binding = mp.expected_oracle_binding(True)
     ts = mp.canonical_sha256(TABLE_SELECTION)
-    entries, steps, consumed = [], [], []
+    entries, steps, consumed, view_tags = [], [], [], []
+
+    def add_view(i, label, o, *, req, prefix, hidden, first, case_ids, tag, line_kinds):
+        step_id = f'{lane_key(i)}:{label}:{o}'
+        meta = {'step_id': step_id, 'lane_id': lane_key(i), 'lane_kind': KIND[i],
+                'step_group': f'{RUN_ID}:{SCEN}:{label}', 'owner_side': o, 'turn': 1 if label == 'initial' else 2,
+                'first_mover': first, 'owning_prefix_sha256': prefix, 'own_request_sha256': req,
+                'contract_version': CV, 'table_selection_sha256': ts, 'hidden_state_sha256': hidden,
+                'case_ids': list(case_ids), 'line_kinds': list(line_kinds)}
+        key = mp.comparison_key(contract_version=CV, observer_side=o, own_request_sha256=req,
+                                owning_prefix_sha256=prefix, table_selection_sha256=ts)
+        meta['reader_input_keys'] = {r: key for r in mp.READERS}
+        steps.append({'metadata': meta, 'tensors': {'path': f'steps/{len(steps):06d}.npz',
+                                                    'sha256': hx(f'npz{len(steps)}')}})
+        view_tags.append((tag, o))
+        consumed.append({'step_id': step_id, 'plan_sha256': binding['plan_sha256'],
+                         'consumed_sha256': hx(f'consumed:{step_id}')})
+        return step_id, key
+
     for i in range(3):                          # the Recorder's order: every lane's initial boundary first
         for o in (0, 1):
-            entries.append({'step_id': f'{lane_key(i)}:initial:{o}', 'lane_key': lane_key(i), 'step': 'initial',
-                            'observer': o, 'kind': 'REFUSED', 'code': mpv.RANDOM_ORDER_NO_MOVER,
-                            'request_lines': [request_line(i, o, 1)], 'replaced': False,
-                            'standing': {'wait': False, 'forceSwitch': None}, 'terminal': False, 'witnesses': [],
-                            'first_mover': None, 'line_kinds': ['player', 'start', 'switch', 'turn'],
-                            'boundary': boundary()})
+            line = initial_request_line(o)
+            common = {'step_id': f'{lane_key(i)}:initial:{o}', 'lane_key': lane_key(i), 'step': 'initial',
+                      'observer': o, 'request_lines': [line], 'replaced': False,
+                      'standing': {'wait': False, 'forceSwitch': None}, 'terminal': False, 'witnesses': [],
+                      'first_mover': None, 'line_kinds': ['player', 'start', 'switch', 'turn'],
+                      'boundary': boundary()}
+            if KIND[i] == 'random_order':
+                entries.append(dict(common, kind='REFUSED', code=mpv.RANDOM_ORDER_NO_MOVER,
+                                    owning_prefix_sha256=hx(f'prefix:init:{o}'),
+                                    hidden_state_sha256=hx(f'hidden:init:{i}')))
+            else:
+                _, key = add_view(i, 'initial', o, req=request_digest(line), prefix=hx(f'prefix:init:{o}'),
+                                  hidden=hx(f'hidden:init:{i}'), first=None, case_ids=[], tag='init',
+                                  line_kinds=common['line_kinds'])
+                entries.append(dict(common, kind='VIEW', view_index=len(steps) - 1, comparison_key=key,
+                                    reader_refusals={}, oracle_refusal=None,
+                                    device_input_sha256=hx(f'device:init:{i}'),
+                                    live_address={'stream': 1 + 2 * i + o, 'frame': 0, 'owner': o}))
     for i in range(3):
         for o in (0, 1):
-            step_id = f'{lane_key(i)}:0:{o}'
-            meta = {'step_id': step_id, 'lane_id': lane_key(i), 'lane_kind': 'random_order',
-                    'step_group': f'{RUN_ID}:{SCEN}:0', 'owner_side': o, 'turn': 2, 'first_mover': FIRST[i],
-                    'owning_prefix_sha256': hx(f'prefix:{GROUP[i]}:{o}'),
-                    'own_request_sha256': hx(f'req:{GROUP[i]}:{o}'), 'contract_version': CV,
-                    'table_selection_sha256': ts, 'hidden_state_sha256': hx(f'hidden:{i}'),
-                    'case_ids': [CASE], 'line_kinds': ['move', '-damage', 'turn']}
-            key = mp.comparison_key(contract_version=CV, observer_side=o,
-                                    own_request_sha256=meta['own_request_sha256'],
-                                    owning_prefix_sha256=meta['owning_prefix_sha256'], table_selection_sha256=ts)
-            meta['reader_input_keys'] = {r: key for r in mp.READERS}
-            steps.append({'metadata': meta, 'tensors': {'path': f'steps/{len(steps):06d}.npz',
-                                                        'sha256': hx(f'npz{len(steps)}')}})
+            step_id, key = add_view(i, 0, o, req=hx(f'req:{GROUP[i]}:{o}'), prefix=hx(f'prefix:{GROUP[i]}:{o}'),
+                                    hidden=hx(f'hidden:{i}'), first=FIRST[i], case_ids=[CASE_OF[i]], tag=GROUP[i],
+                                    line_kinds=['move', '-damage', 'turn'])
             entries.append({'step_id': step_id, 'lane_key': lane_key(i), 'step': 0, 'observer': o, 'kind': 'VIEW',
                             'view_index': len(steps) - 1, 'comparison_key': key, 'reader_refusals': {},
                             'oracle_refusal': None, 'device_input_sha256': hx(f'device:{i}'),
@@ -197,9 +254,8 @@ def fixture(root: Path) -> dict:
                             'standing': {'wait': False, 'forceSwitch': None}, 'terminal': False,
                             'witnesses': uses(i), 'first_mover': FIRST[i],
                             'line_kinds': ['move', '-damage', 'turn'], 'boundary': boundary(),
-                            'live_address': {'stream': 1 + 2 * i + o, 'frame': 0, 'owner': o}})
-            consumed.append({'step_id': step_id, 'plan_sha256': binding['plan_sha256'],
-                             'consumed_sha256': hx(f'consumed:{step_id}')})
+                            'live_address': {'stream': 1 + 2 * i + o, 'frame': 1 if KIND[i] == 'scripted' else 0,
+                                             'owner': o}})
     capture = {'schema': mp.CAPTURE_SCHEMA,
                'producer': {'identity': 'gpu_engine.proof_capture',
                             'source_sha256': sha((root / mp.PRODUCER_SOURCE).read_bytes())},
@@ -209,52 +265,55 @@ def fixture(root: Path) -> dict:
                'declaration_blocks': [], 'declaration_sha256': None, 'steps': steps}
     accounting = {
         'lanes': {lane_key(i): {'identity': {'run_id': RUN_ID, 'scenario': SCEN, 'lane': i, 'case': None,
-                                             'teams_sha256': hx(f'teams{i}'), 'move': 'tackle',
-                                             'driver_sha256': hx('driver'), 'force_sha256': force_sha},
-                                'identity_sha256': hx(f'identity{i}'), 'lane_kind': 'random_order',
+                                             'teams_sha256': TEAMS, 'move': 'tackle',
+                                             'driver_sha256': hx(f'driver{i}'), 'force_sha256': force_sha},
+                                'identity_sha256': hx(f'identity{i}'), 'lane_kind': KIND[i],
                                 'final_status': 'EXACT', 'final_b2_status': 'EXACT',
                                 'closed': {'reason': 'STEPS_EXHAUSTED', 'step': 0}, 'steps_executed': 1,
                                 'steps_not_run': 0, 'executed_moves': [['Tackle'], ['Tackle']],
                                 'reader_stream_refusals': [{}, {}]} for i in range(3)},
-        'entry_kinds': {'REFUSED': 6, 'VIEW': 6}, 'refusal_codes': {mpv.RANDOM_ORDER_NO_MOVER: 6}, 'views': 6,
+        'entry_kinds': {'REFUSED': 4, 'VIEW': 8}, 'refusal_codes': {mpv.RANDOM_ORDER_NO_MOVER: 4}, 'views': 8,
         'numerical_evidence': 'REFUSED: a capture run is public evidence only'}
     ledger = {'schema': mp.LEDGER_SCHEMA, 'run_id': RUN_ID, 'capture_sha256': None, 'contract_version': CV,
               'table_selection': dict(TABLE_SELECTION), 'table_selection_sha256': ts, 'accounting': accounting,
               'entries': entries,
               'live_backends': [{'lane_key': lane_key(i), 'observer': o, 'stream': 1 + 2 * i + o, 'owner': o,
                                  'category_vocab_sha256': hx('categories')} for i in range(3) for o in (0, 1)]}
-    b07 = [{'case_id': c, 'added_by': 'B07', 'lane_kind': k, 'blocks': [], 'facts': [], 'attempted': 0,
-            'compared': 0, 'joint_match': 0}
+    # The reducer's B07 definitions: the five whole fields, no blocks (v6_reader_parity.CASES, facts=V5_FULL_VIEW).
+    whole = [{'name': f, 'field': f, 'rows': None, 'columns': None} for f in mpv.COMPARED_FIELDS]
+    b07 = [{'case_id': c, 'added_by': 'B07', 'lane_kind': k, 'blocks': [], 'facts': copy.deepcopy(whole),
+            'attempted': 0, 'compared': 0, 'joint_match': 0}
            for c, k in zip(mp.B07_CASES, ('recorded', 'scripted', 'random_order'))]
     report = {
         'schema': mpv.REDUCER_SCHEMA, 'kind': 'reducer over captured tensors', 'source_bindings': None,
         'readers': list(mp.READERS), 'reader_sources': {r: r for r in mp.READERS},
-        'compared_fields': ['categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask',
-                            'legal_action_mask'],
+        'compared_fields': list(mpv.COMPARED_FIELDS),
         'not_compared': {'switch_targets': 'source-specific'}, 'declaration_sha256': None, 'declared_blocks': [],
-        'counts': {'attempted': 6, 'compared': 6, 'readers_equal': 6, 'oracle_equal': 6, 'joint_match': 6},
-        'lane_kinds_compared': {'random_order': 6}, 'mismatches': [], 'refusals': [],
+        'counts': {'attempted': 8, 'compared': 8, 'readers_equal': 8, 'oracle_equal': 8, 'joint_match': 8},
+        'lane_kinds_compared': {'random_order': 4, 'scripted': 4}, 'mismatches': [], 'refusals': [],
         'move_order': {'rule': 'random_order lanes of one random_order step group only',
                        'random_order_step_groups': 1, 'step_groups_with_both_orders': 1,
                        'examples': [f'{RUN_ID}:{SCEN}:0']},
-        'cases': b07 + [{'case_id': CASE, 'added_by': 'PV7', 'lane_kind': 'random_order', 'blocks': [],
-                         'facts': [], 'attempted': 6, 'compared': 6, 'joint_match': 6}],
-        'no_leak': {'comparison_key_fields': ['contract_version', 'observer_side', 'own_request_sha256',
-                                              'owning_prefix_sha256', 'table_selection_sha256'],
-                    'distinct_comparison_keys': 4, 'violations': [], 'hidden_state_controls': 2,
+        'cases': b07 + [{'case_id': CASE_RO, 'added_by': 'PV7', 'lane_kind': 'random_order', 'blocks': [],
+                         'facts': [], 'attempted': 4, 'compared': 4, 'joint_match': 4},
+                        {'case_id': CASE_SC, 'added_by': 'PV7', 'lane_kind': 'scripted', 'blocks': [],
+                         'facts': [], 'attempted': 2, 'compared': 2, 'joint_match': 2}],
+        'no_leak': {'comparison_key_fields': list(mpv.COMPARISON_KEY_FIELDS),
+                    'distinct_comparison_keys': 6, 'violations': [], 'hidden_state_controls': 2,
                     'control_examples': []},
         'failures': [f'case {c} has no fully matching compared step (attempted 0, compared 0, matched 0)'
                      for c in mp.B07_CASES],
         'passed': False, 'qualification': 'over the recorded capture only',
         'producer': capture['producer'], 'reader_identities': capture['reader_identities'], 'capture_sha256': None,
         'step_results': [{'step_id': s['metadata']['step_id'], 'joint': True, 'refusals': [],
-                          'digests': {r: hx(f'view:{GROUP[n // 2]}:{n % 2}') for r in mp.READERS},
-                          'masked': {r: hx(f'masked:{GROUP[n // 2]}:{n % 2}') for r in mp.READERS},
-                          'oracle_sha256': hx(f'masked:{GROUP[n // 2]}:{n % 2}')} for n, s in enumerate(steps)],
+                          'digests': {r: hx(f'view:{tag}:{o}') for r in mp.READERS},
+                          'masked': {r: hx(f'masked:{tag}:{o}') for r in mp.READERS},
+                          'oracle_sha256': hx(f'masked:{tag}:{o}')} for s, (tag, o) in zip(steps, view_tags)],
     }
     companion = {'schema': mp.ORACLE_COMPANION_SCHEMA, 'binding': binding, 'consumed': consumed}
     execution = {'schema': mp.EXECUTION_SCHEMA, 'public_run_id': RUN_ID, 'backend': 'cpu', 'compiled': False,
-                 'devices': ['cpu:0'], 'evidence_sha256': hx('execution')}
+                 'device_kind': 'cpu', 'compiled_functions': 0, 'eager_step_calls': 2, 'admissions': [ADMISSION],
+                 'evidence_sha256': hx('execution log')}
     return {'run_input': run_input, 'numerical_run': numerical, 'capture': capture, 'ledger': ledger,
             'reducer_report': report, 'oracle_companion': companion, 'execution': execution}
 
@@ -285,6 +344,68 @@ def codes(result: dict) -> list:
     return [r['code'] for r in result['refusals']]
 
 
+# ---- The verifier's side: a synthetic family table its strict parser accepts, and the completed record -------------
+
+
+def family_table_document() -> dict:
+    """A family table holding one TODAY move family F1 = {tackle}, branches S and O, tackle classified move_row with
+    one boundary case. Every top-level block is what ``mechanic_proof_verify._parse_top_spec`` requires."""
+    def codes_of(names):
+        return {name: f'fixture description of {name}' for name in names}
+    universe = {'moves': 354, 'hiddenpower_typed': len(mpv.HIDDEN_POWER_TYPES),
+                'move_keys': 354 + len(mpv.HIDDEN_POWER_TYPES), 'abilities': 76, 'items': len(mpv.BATTLE_ITEMS),
+                'item_keys': len(mpv.ITEM_KEYS), 'shared_noeffect_key': mpv.SHARED_ITEM_KEY}
+    spec = {'simulator_commit': ENGINE_MECHANICS_REVISION, 'universe': universe,
+            'status_values': codes_of(mpv.FAMILY_STATUSES), 'branch_codes': codes_of(mpv.BRANCH_CODES),
+            'branch_codes_ext': codes_of(mpv.EXT_BRANCH_CODES), 'basis_values': codes_of(mpv.BASES),
+            'lane_values': codes_of(mpv.LANE_VALUES), 'obligation_codes': codes_of(mpv.OBLIGATIONS),
+            'order_rule': 'fixture order rule', 'authoring': 'fixture', 'wire_batches': {'W07': 'W07-fixture'},
+            'noeffect': {'key': mpv.SHARED_ITEM_KEY, 'names_source': 'fixture',
+                         'names_count': len(mpv.NOEFFECT_NAMES), 'rule': 'fixture'},
+            'exceptions': [{'id': 'X-doubles', 'kind': 'move', 'status': 'EXCEPTION_DOUBLES_ONLY', 'proven': False,
+                            'members': {m: {'singles_behaviour': 'fixture'} for m in mpv.DOUBLES_ONLY_MOVES},
+                            'basis': 'fixture'}],
+            'numerical_classes': codes_of(mpv.NUMERICAL_CLASSES),
+            'member_checks': {FAMILY: {'tackle': {'numerical': {'class': 'move_row'},
+                                                  'boundaries': [{'case': 'accuracy roll below its threshold hits',
+                                                                  'sim': 'fixture/sim.ts:1'}]}}}}
+    family = {'status': 'TODAY', 'wire_batch': None, 'members': [dict(MEMBER)], 'representatives': [dict(MEMBER)],
+              'branches': ['S', 'O'], 'riders': [],
+              'spec': {'census': 'fixture', 'members': {'tackle': {'basis': 'REPRESENTATIVE', 'lane': 'NUM+P1+P2'}}}}
+    return {'schema': mpv.FAMILY_TABLE_SCHEMA, 'note': 'fixture', 'spec': spec, 'families': {FAMILY: family}}
+
+
+def family_table_bytes() -> bytes:
+    return json.dumps(family_table_document(), sort_keys=True, indent=1, ensure_ascii=True).encode('ascii')
+
+
+def move_row() -> dict:
+    row = {f: None for f in mpv.MOVE_ROW_FIELDS}
+    row.update(id='tackle', type='Normal', category='Physical', basePower=35, accuracy=95, priority=0, pp=35,
+               target='normal', flags={'contact': 1, 'protect': 1, 'mirror': 1})
+    return row
+
+
+def complete_record(sections: dict, family_table_sha256: str | None) -> dict:
+    """The builder's record sections plus, as test stand-ins, exactly the fields it names in RECORD_MUST_SUPPLY."""
+    keys = [{'kind': 'move', 'key': 'tackle', 'bridge': mpv.bridge_key('move', 'tackle').as_json(),
+             'table_comparison': {'projection': mpv.MOVE_ROW_PROJECTION, 'simulator': move_row(),
+                                  'engine': move_row(), 'handlers': []},
+             'obligations': None, 'integration_lane': [SCEN, 0]}]
+    record = copy.deepcopy(sections)
+    record.update(
+        schema=mpv.RECORD_SCHEMA, mode='provisional', family=FAMILY, family_table_sha256=family_table_sha256,
+        keys=keys, representatives=[dict(MEMBER)],
+        simulator={'showdown_commit': ENGINE_MECHANICS_REVISION, 'compiled_tree': hx('compiled tree'),
+                   'checks': {'head_is_pinned': True, 'compiled_tree_matches_pool': True,
+                              'pool_label_is_pinned': True}, 'certified': True},
+        engine={'source_commit': hx('commit')[:40], 'source_clean': True, 'ported_digest': hx('ported'),
+                'pool_sha256': hx('pool'), 'move_table_sha256': hx('move table')},
+        verdict={'state': mpv.PROVEN, 'public': mpv.PROVEN, 'three_reader': mpv.FAIL})
+    record['artifacts'] = dict(record['artifacts'], table_rows=mpv.table_rows_sha256(keys))
+    return record
+
+
 class BuilderTestCase(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -313,18 +434,28 @@ class BuilderTestCase(unittest.TestCase):
 
 
 class PositivePackage(BuilderTestCase):
-    def test_provisional_package_is_complete_and_unadmitted(self):
+    def test_provisional_package_names_only_the_unsourced_record_fields(self):
         result = self.build()
         self.assertEqual(result['schema'], mp.PACKAGE_SCHEMA, result.get('refusals'))
-        self.assertEqual(result['refusals'], [])
-        self.assertTrue(result['complete'])
+        unsourced = [f for f, _ in mp.RECORD_MUST_SUPPLY]
+        self.assertEqual([(r['code'], r['where']['field']) for r in result['refusals']],
+                         [('RECORD_FIELD_UNSOURCED', f) for f in unsourced])
+        self.assertFalse(result['complete'])          # no package is complete while a record field is unsourced
         self.assertEqual(result['mode'], 'provisional')
-        self.assertEqual(list(result)[:2], ['capture_must_record', 'reducer_must_record'])
+        self.assertEqual(list(result)[:3], ['capture_must_record', 'reducer_must_record', 'record_must_supply'])
         self.assertEqual(result['capture_must_record'], [])
         self.assertEqual(result['reducer_must_record'], [])
+        self.assertEqual([f['field'] for f in result['record_must_supply']], unsourced)
         self.assertTrue(result['admission'].startswith('NOT_ADMITTED'))
         self.assertNotIn('verdict', result)
-        self.assertNotIn('verdict', result['record_sections'])
+        sections = result['record_sections']
+        for field in ('verdict', 'keys', 'representatives', 'simulator', 'engine', 'family_table_sha256'):
+            self.assertNotIn(field, sections)
+        self.assertNotIn('table_rows', sections['artifacts'])
+
+    def test_final_package_refuses_while_record_fields_are_unsourced(self):
+        self.docs['execution'].update(backend='gpu', compiled=True, compiled_functions=1, eager_step_calls=0)
+        self.assertRefused(self.build('final'), 'FINAL_INCOMPLETE')
 
     def test_step_ledger_normalises_and_keeps_capture_references(self):
         result = self.build()
@@ -335,39 +466,87 @@ class PositivePackage(BuilderTestCase):
             self.assertEqual(row['original_step'], raw['step'])
             self.assertEqual(row['step'], 0 if raw['step'] == 'initial' else raw['step'] + 1)
         self.assertEqual(sorted({r['step'] for r in result['step_ledger']}), [0, 1])
+        views = [v for lane in result['record_sections']['public']['lanes'] for o in OBS for v in lane['observers'][o]]
+        for v in views:
+            raw = entries[v['raw_index']]
+            self.assertEqual(v['capture_step_id'], raw['step_id'])
+            self.assertEqual(v['capture_step'], None if raw['step'] == 'initial' else raw['step'])
+
+    def test_expected_coverage_is_derived_by_the_verifier(self):
+        expected = mpv.expected_coverage(mpv.parse_family_table(family_table_document()), FAMILY)
+        member = ('move', 'tackle')
+        # The two fields the amended Expected added, with the values the verifier derives from the table: no
+        # conditional re-proof is retired for F1, and tackle is classified move_row.
+        self.assertEqual(expected.reproofs, frozenset())
+        self.assertEqual(dict(expected.numerical_class), {member: ('move_row', None)})
+        self.assertEqual(expected.requirements, (('boundary:tackle:0', 'boundary'),))
+        self.assertEqual(expected.deferred, ())
+        self.assertEqual(expected.required_pairs, (('S', 'first'), ('S', 'second')))
+        self.assertTrue(expected.mixed_order_required)
 
     def test_record_sections_parse_and_derive_under_the_verifier(self):
         result = self.build()
         sections = result['record_sections']
         self.assertEqual(sections['sources'], {p: mpv.source_digest(self.root, p)
                                                for p in mpv.source_closure(self.root)})
-        member = ('move', 'tackle')
-        expected = mpv.Expected(FAMILY, 'move', frozenset({member}), (member,), (member,), (member,), (), ('S',),
-                                (('S', 'first'), ('S', 'second')), frozenset(),
-                                ((member, 'S', 'first'), (member, 'S', 'second')), False, (), False, frozenset(),
-                                True, (), ())
-        record = dict(sections, keys=[{'kind': 'move', 'key': 'tackle',
-                                       'bridge': mpv.bridge_key('move', 'tackle').as_json(),
-                                       'table_comparison': {'rows_equal': True, 'unhandled_handlers': []},
-                                       'obligations': None, 'integration_lane': [SCEN, 0]}])
-        ev = mpv.evidence_of(record, expected)
+        expected = mpv.expected_coverage(mpv.parse_family_table(family_table_document()), FAMILY)
+        ev = mpv.evidence_of(complete_record(sections, None), expected)
         self.assertEqual(mpv.derive_state_verdict(ev), mpv.Derived(mpv.PROVEN, ()))
         self.assertEqual(mpv.derive_public_verdict(ev), mpv.Derived(mpv.PROVEN, ()))
         three = mpv.derive_three_reader_verdict(ev)
         self.assertEqual(three.verdict, mpv.FAIL)        # the real reducer fails B07: never converted
-        self.assertTrue(any('reducer verdict' in r for r in three.reasons))
-        self.assertTrue(any('whole-view' in r for r in three.reasons))
+        # Every case passes; the only reasons are the reducer cohort, the three B07 cases and the whole view.
+        self.assertEqual(len(three.reasons), 6, three.reasons)
+        self.assertTrue(three.reasons[0].startswith('reducer cohort did not pass'), three.reasons)
+        self.assertEqual(set(three.reasons[1:]),
+                         {f'reviewed B07 case {c!r} has no fully matching compared step in the cohort'
+                          for c in mp.B07_CASES} | {f'no passing whole-view case for {o}' for o in OBS})
         bindings = sections['three_reader']['bindings']
         self.assertEqual(bindings['declaration_sha256'], sections['public']['declaration_sha256'])
         self.assertEqual(bindings['table_selection_sha256'], sections['public']['table_selection_sha256'])
         self.assertEqual(sections['three_reader']['report_sha256'], sections['artifacts']['reducer_report'])
+        self.assertEqual(sections['three_reader']['report_sha256'],
+                         mpv.report_sha256(sections['three_reader']['report']))
+        self.assertEqual(sections['artifacts']['public_execution'],
+                         sections['public']['execution']['execution_sha256'])
+        self.assertEqual(sections['declaration'], {'base': V5_BASE, 'blocks': []})
         self.assertTrue(result['reducer']['b07_whole_view_open'])
+
+    def test_record_passes_every_verifier_check_but_the_derived_three_reader_verdict(self):
+        raw = family_table_bytes()
+        (self.root / mpv.FAMILY_TABLE_PATH).write_bytes(raw)
+        record = mpv.dump_record(complete_record(self.build()['record_sections'], sha(raw)))
+        with self.assertRaises(mpv.NotProven) as caught:
+            mpv.check_record(record, root=self.root, family_table_pin=sha(raw), v5_base_pin=hx('v5base'))
+        self.assertEqual(caught.exception.derived,
+                         {'state': mpv.PROVEN, 'public': mpv.PROVEN, 'three_reader': mpv.FAIL})
+        with self.assertRaises(mpv.DeclarationBindingRefused):      # the literal v5 base pin is None: fail closed
+            mpv.check_record(record, root=self.root, family_table_pin=sha(raw))
+
+    def test_cases_carry_the_actual_oracle_mask(self):
+        cases = self.build()['record_sections']['three_reader']['cases']
+        self.assertEqual(len(cases), 6)
+        plan = proof_oracle.ExpectedView(proof_oracle.T1_GROUPS, exact_state=True).plan
+        self.assertTrue(plan.masks)
+        for case in cases:
+            for field in mpv.COMPARED_FIELDS:
+                mask = plan.masks.get(field)
+                if mask is None:                     # a field the plan does not assert: every bit zero
+                    self.assertEqual(set(case['mask'][field]), {'0'})
+                    self.assertEqual(len(case['mask'][field]), len(mpv.full_mask_hex(field)))
+                else:
+                    self.assertEqual(case['mask'][field], mpv.mask_hex(mask.ravel().tolist()))
+            self.assertEqual(case['oracle_mask_sha256'], mpv.oracle_mask_sha256(case['mask'], case['oracle_blocks']))
+            self.assertEqual(case['oracle_plan_sha256'], plan.plan_sha256)
+            self.assertEqual(case['declaration']['execution_step'], 1)
+            self.assertEqual(case['declaration']['reducer_case_ids'], [CASE_OF[case['declaration']['lane']]])
 
     def test_empty_declaration_digest_is_the_payload_digest(self):
         result = self.build()
         payload = self.docs['run_input']['declaration']['payload']
         digest = sha(json.dumps(payload, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode('ascii'))
         self.assertEqual(result['declaration']['sha256'], digest)
+        self.assertEqual(digest, mpv.declaration_sha256(V5_BASE, []))
         self.assertEqual(result['record_sections']['public']['declaration_sha256'], digest)
         self.assertIsNone(result['declaration']['capture_and_reducer_digest'])
         self.assertNotIn(digest, mp.FORGED_DECLARATION_DIGESTS)
@@ -436,6 +615,14 @@ class BoundaryStatus(BuilderTestCase):
         views = result['record_sections']['public']['lanes'][0]['observers']['p1']
         self.assertEqual(views[1]['status'], 'B2_REFUSED')
         self.assertFalse(views[1]['compared'])
+        self.assertIn('CASE_STEP_NOT_COMPARED', codes(result))     # never a case at an uncompared view
+
+    def test_non_view_boundary_without_digests_is_named_at_the_top(self):
+        del self.docs['ledger']['entries'][0]['owning_prefix_sha256']
+        result = self.build()
+        self.assertItemRefused(result, 'CAPTURE_LACKS_VIEW_DIGEST')
+        self.assertEqual([f['field'] for f in result['capture_must_record']],
+                         ['ledger.entries[non-VIEW].owning_prefix_sha256'])
 
 
 # ---- The review's E.1 negatives -----------------------------------------------------------------------------------
@@ -453,6 +640,10 @@ class OmittedRequiredEvents(BuilderTestCase):
     def test_unwitnessed_required_roll(self):
         self.docs['numerical_run']['lanes'][1]['chance'][0]['witnessed'] = False
         self.assertItemRefused(self.build(), 'CHANCE_UNWITNESSED')
+
+    def test_required_event_disagrees_with_the_pinned_chance_contract(self):
+        self.docs['run_input']['scenario_identity']['lanes'][0]['chance_plan'][0]['outcome'] = 'failure'
+        self.assertRefused(self.build(), 'CHANCE_PLAN_DISAGREES')
 
 
 class IncorrectMasks(BuilderTestCase):
@@ -483,17 +674,24 @@ class IncorrectMasks(BuilderTestCase):
         self.assertEqual(json.loads(oracle.companion_bytes())['consumed'], [])
 
     def test_consumed_observer_input_missing(self):
-        self.docs['oracle_companion']['consumed'].pop(0)
+        consumed = self.docs['oracle_companion']['consumed']
+        consumed[:] = [c for c in consumed if c['step_id'] != CASE_STEP]
         self.assertItemRefused(self.build(), 'ORACLE_CONSUMED_INPUT_MISSING')
 
     def test_capture_bound_another_oracle(self):
         self.docs['capture']['source_bindings']['oracle'] = 'gpu_engine.proof_oracle.ExpectedView:' + hx('x')
         self.assertRefused(self.build(), 'ORACLE_IDENTITY_MISMATCH')
 
+    def test_reducer_case_facts_beyond_the_mask(self):
+        case = next(c for c in self.docs['reducer_report']['cases'] if c['case_id'] == CASE_RO)
+        case['facts'] = [{'name': 'whole numeric', 'field': 'numeric_features', 'rows': None, 'columns': None}]
+        self.assertItemRefused(self.build(), 'CASE_NOT_COVERED_BY_MASK')
+
 
 class WrongReaderInput(BuilderTestCase):
     def test_reader_input_key_is_not_the_step_key(self):
-        self.docs['capture']['steps'][0]['metadata']['reader_input_keys']['wire_fold'] = hx('another input')
+        n = step_index(self.docs, CASE_STEP)
+        self.docs['capture']['steps'][n]['metadata']['reader_input_keys']['wire_fold'] = hx('another input')
         self.assertItemRefused(self.build(), 'READER_INPUT_KEY_MISMATCH')
 
     def test_reordered_label_axis_with_matching_counts(self):
@@ -544,12 +742,22 @@ class WrongSource(BuilderTestCase):
         (self.root / 'gpu_engine/effect_probes/probe.json').unlink()
         self.assertRefused(self.build(), 'SOURCE_CLOSURE_MISSING')
 
+    def test_report_source_bindings_name_closure_files(self):
+        result = self.build()
+        bindings = result['record_sections']['three_reader']['report']['source_bindings']
+        sources = result['record_sections']['sources']
+        self.assertEqual(set(bindings), set(mpv.SOURCE_BINDING_NAMES))
+        for name, value in bindings.items():
+            path, _, digest = value.partition('@')
+            self.assertEqual(path, mp.SOURCE_BINDING_PATHS[name])
+            self.assertEqual(sources[path], digest)
+
 
 class SwappedLane(BuilderTestCase):
     def test_capture_lanes_swapped(self):
         lanes = self.docs['ledger']['accounting']['lanes']
         a, b = lanes[lane_key(0)]['identity'], lanes[lane_key(1)]['identity']
-        a['teams_sha256'], b['teams_sha256'] = b['teams_sha256'], a['teams_sha256']
+        a['driver_sha256'], b['driver_sha256'] = b['driver_sha256'], a['driver_sha256']
         self.assertRefused(self.build(), 'SCENARIO_IDENTITY_MISMATCH')
 
     def test_numerical_lanes_swapped(self):
@@ -570,6 +778,16 @@ class SwappedLane(BuilderTestCase):
         self.docs['numerical_run']['run_id'] = RUN_ID
         self.assertRefused(self.build(), 'RUNS_NOT_SEPARATE')
 
+    def test_run_ids_must_be_hex64(self):
+        self.docs['ledger']['run_id'] = 'pub1'
+        self.docs['execution']['public_run_id'] = 'pub1'
+        self.assertRefused(self.build(), 'RUN_ID_NOT_HEX64')
+
+    def test_case_on_a_lane_of_another_kind(self):
+        case = next(c for c in self.docs['reducer_report']['cases'] if c['case_id'] == CASE_SC)
+        case['lane_kind'] = 'random_order'
+        self.assertItemRefused(self.build(), 'CASE_LANE_KIND_MISMATCH')
+
 
 class IncompleteControls(BuilderTestCase):
     def test_control_on_a_refused_boundary(self):
@@ -586,6 +804,10 @@ class IncompleteControls(BuilderTestCase):
         self.assertItemRefused(result, 'CONTROL_INCOMPLETE')
         self.assertIn('REDUCER_LACKS_PER_STEP_RESULTS', codes(result))
         self.assertEqual([f['field'] for f in result['reducer_must_record']], ['report.step_results'])
+
+    def test_controls_name_their_steps(self):
+        controls = self.build()['record_sections']['public']['controls']
+        self.assertEqual([c['steps'] for c in controls], [[1, 1], [1, 1]])
 
 
 class ImpossibleOrder(BuilderTestCase):
@@ -612,7 +834,7 @@ class PostHocCaseNames(BuilderTestCase):
 
     def test_case_not_registered_in_the_reducer(self):
         self.docs['reducer_report']['cases'] = [c for c in self.docs['reducer_report']['cases']
-                                                if c['case_id'] != CASE]
+                                                if c['case_id'] != CASE_RO]
         self.assertItemRefused(self.build(), 'CASE_NOT_REGISTERED')
 
     def test_partial_t1_is_never_whole_view(self):
@@ -620,13 +842,18 @@ class PostHocCaseNames(BuilderTestCase):
         self.assertRefused(self.build(), 'PARTIAL_T1_NOT_WHOLE_VIEW')
 
     def test_missing_oracle_output_is_not_reconstructed(self):
-        self.docs['reducer_report']['step_results'][0]['oracle_sha256'] = None
+        n = step_index(self.docs, CASE_STEP)
+        self.docs['reducer_report']['step_results'][n]['oracle_sha256'] = None
         self.assertItemRefused(self.build(), 'ORACLE_OUTPUT_MISSING')
+
+    def test_one_case_per_address(self):
+        self.docs['run_input']['case_plan'].append(copy.deepcopy(self.docs['run_input']['case_plan'][0]))
+        self.assertRefused(self.build(), 'CASE_ADDRESS_REPEATS')
 
 
 class CompiledCpuLabelledFinal(BuilderTestCase):
     def test_compiled_cpu_cannot_be_final(self):
-        self.docs['execution']['compiled'] = True
+        self.docs['execution'].update(compiled=True, compiled_functions=1, eager_step_calls=0)
         self.assertRefused(self.build('final'), 'FINAL_REQUIRES_COMPILED_GPU')
 
     def test_eager_gpu_cannot_be_final(self):
@@ -636,6 +863,18 @@ class CompiledCpuLabelledFinal(BuilderTestCase):
     def test_unknown_backend_identity(self):
         self.docs['execution']['backend'] = 'tpu-ish'
         self.assertRefused(self.build(), 'EXECUTION_BACKEND_UNKNOWN')
+
+    def test_eager_run_labelled_compiled(self):
+        self.docs['execution']['compiled'] = True           # compiled_functions 0, eager_step_calls 2
+        self.assertRefused(self.build(), 'EXECUTION_INCONSISTENT')
+
+    def test_execution_without_admissions(self):
+        self.docs['execution']['admissions'] = []
+        self.assertRefused(self.build(), 'EXECUTION_ADMISSIONS_MISSING')
+
+    def test_admission_outside_the_closure(self):
+        self.docs['execution']['admissions'] = ['gpu_engine/ported/absent.json']
+        self.assertRefused(self.build(), 'ADMISSION_NOT_IN_CLOSURE')
 
     def test_receipt_for_a_provisional_package_is_refused(self):
         package = mp.dump_package(self.build())
@@ -652,7 +891,7 @@ class OutstandingConditionalObligations(BuilderTestCase):
             {'name': 'conditional_reproof:W07:unrestricted form', 'wire_batch': 'W07'}]
 
     def test_final_with_deferred_obligations_refuses(self):
-        self.docs['execution'].update(backend='gpu', compiled=True)
+        self.docs['execution'].update(backend='gpu', compiled=True, compiled_functions=1, eager_step_calls=0)
         result = self.build('final')
         self.assertRefused(result, 'FINAL_WITH_OUTSTANDING_OBLIGATIONS')
         self.assertNotIn('FINAL_REQUIRES_COMPILED_GPU', codes(result))
@@ -661,6 +900,8 @@ class OutstandingConditionalObligations(BuilderTestCase):
         result = self.build()
         self.assertEqual(result['schema'], mp.PACKAGE_SCHEMA)
         self.assertEqual(result['deferred_obligations'], self.docs['run_input']['obligations']['deferred'])
+        self.assertEqual(result['record_sections']['numerical']['deferred'],
+                         ['conditional_reproof:W07:unrestricted form'])
 
 
 # ---- Authentication, digests, the ledger and the reducer -----------------------------------------------------------
@@ -695,7 +936,7 @@ class Joins(BuilderTestCase):
         self.assertRefused(self.build(), 'LEDGER_GAP')
 
     def test_reducer_counts_must_account_for_every_step(self):
-        self.docs['reducer_report']['counts']['attempted'] = 7
+        self.docs['reducer_report']['counts']['attempted'] = 9
         self.assertRefused(self.build(), 'REDUCER_ACCOUNTING')
 
     def test_early_exhaustion_is_named(self):
@@ -735,12 +976,20 @@ class NoBypass(unittest.TestCase):
         with self.assertRaises(ValueError):
             mp.normalized_step(-1)
 
+    def test_comparison_key_is_the_verifiers(self):
+        args = ('cv', 1, hx('req'), hx('prefix'), hx('tables'))
+        self.assertEqual(mp.comparison_key(contract_version=args[0], observer_side=args[1],
+                                           own_request_sha256=args[2], owning_prefix_sha256=args[3],
+                                           table_selection_sha256=args[4]), mpv.comparison_key(*args))
+
     def test_declaration_digest_rejects_another_base(self):
-        base = {'v5_sha256': hx('base')}
-        payload = {'schema': 's', 'observation_schema': 'o', 'training_schema': 't', 'base': base, 'blocks': []}
-        self.assertEqual(mp.declaration_digest(payload, base), mp.canonical_sha256(payload))
+        payload = mpv.declaration_payload(V5_BASE, [])
+        self.assertEqual(mp.declaration_digest(payload, dict(V5_BASE)), mpv.declaration_sha256(V5_BASE, []))
+        self.assertEqual(mp.declaration_digest(payload, dict(V5_BASE)), mp.canonical_sha256(payload))
         with self.assertRaises(ValueError):
-            mp.declaration_digest(payload, {'v5_sha256': hx('other')})
+            mp.declaration_digest(payload, dict(V5_BASE, contract_descriptor_sha256=hx('other')))
+        with self.assertRaises(ValueError):          # not the verifier's canonical payload schema
+            mp.declaration_digest(dict(payload, schema='pokezero.v6-declaration.v1'), dict(V5_BASE))
 
 
 if __name__ == '__main__':
