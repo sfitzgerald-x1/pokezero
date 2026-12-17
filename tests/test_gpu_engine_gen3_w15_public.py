@@ -361,11 +361,16 @@ class TriAttackLumSynchronizePublicTests(AmendDeviceHarness, unittest.TestCase):
 
 
 class PressureCalledMovePublicTests(AmendDeviceHarness, unittest.TestCase):
-    """Reviewer amendment 1c on the public leg: side 0 (asleep) Sleep Talks into the member in slot 1. The Pressure holder's
-    owner (observer 1, who knows its own Pressure; tests/test_gpu_engine_device_public_move_parity.py
-    test_sleep_talk_called_move_charges_pressure_extra_pp_to_caller_matching_b2) reads 2 PP used on Sleep Talk (revealed
-    first) and 0 on the called move (revealed second); without Pressure 1 and 0. Lane 6: the called Splash into Pressure
-    costs Sleep Talk 1."""
+    """Reviewer amendment 1c on the physical leg of the real step: side 0 (asleep) Sleep Talks into the member in slot 1.
+    The engine charges Sleep Talk 2 against Pressure and 1 without (gpu_engine/transition.py: the caller's own
+    pressure.cost, then the called move's extra charged to the caller slot; Showdown data/mods/gen3/scripts.ts:196-209);
+    the called slot is untouched; the called Splash into Pressure (lane 6) costs 1.
+
+    This harness builds the public carry WITHOUT belief tables (test_gpu_engine_gen3_w03_public.py DeviceHarness.device
+    calls initialize_with_public / step_with_public with no belief_tables), and the device ledger adds Pressure's extra
+    PP only when belief_tables carries public_foe_targeted and public_pressure (engine_device_public_hooks.move). Here
+    every use therefore reads its plain 1 PP. The production collectors always pass real tables; the Pressure-aware
+    public charge with real belief tables is tests/test_gpu_engine_gen3_w15_pressure_hook.py."""
     def test_observer_reads_the_charge_on_sleep_talk(self):
         sleeping = {'status': [((0, 0), w15.SLP)], 'status_counter': [((0, 0), 4)]}
         pressured = foe(ability=w15.PRESSURE)
@@ -378,7 +383,9 @@ class PressureCalledMovePublicTests(AmendDeviceHarness, unittest.TestCase):
         self.assertEqual(self.a(out.step.state.pp)[:, 0, 0, 0].tolist(), [8, 9, 8, 9, 8, 9, 9])
         self.assertEqual(self.a(out.step.state.pp)[:, 0, 0, 1].tolist(), [10] * 7)
         used = self.a(views[1].move_pp_used)[:, 0]
-        self.assertEqual(used[:, 0].tolist(), [2, 1, 2, 1, 2, 1, 1])
+        # No belief tables in this harness, so the ledger has no Pressure knowledge: the caller's plain 1 PP on every
+        # lane and nothing on the called move. With real tables lanes 0, 2 and 4 read 2 (see the hook-level file).
+        self.assertEqual(used[:, 0].tolist(), [1] * 7)
         self.assertEqual(used[:, 1].tolist(), [0] * 7)
 
 
