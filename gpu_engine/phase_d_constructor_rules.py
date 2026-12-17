@@ -71,12 +71,18 @@ def own_pp_carry(lines,request,maximum_pp,*,pressure_species,simulator_revision,
     into public Pressure charges Sleep Talk one extra PP exactly where the registry's pressure_extra_pp for that revision
     is charged_to_pp_bearing_caller (pokezero.replay_rules, read through belief.replay_rules_of). Without one, that event raises
     SimulatorRevisionError('OWN_PP_SIMULATOR_REVISION_REQUIRED').
+
+    Pressure's extra PP follows the move's target AT ITS DECLARATION (own_moves.pressure_targets_foe): Curse reaches the
+    foe only when its user is Ghost by its public types at that |move| line (own_moves.FieldTypes, folded line by line:
+    species typing, a standing typechange, Transform's copy), never by the final type; where the history cannot say, the
+    member's ledger refuses (OWN_PP_CURSE_TARGET_UNAVAILABLE). A transformed member's copied ledger pays by its copied
+    types; its base (the -transform line's ledger) is untouched, as before.
     """
     from pokezero.live_protocol_actor import _packet
-    from pokezero.belief import _called_move_source,_CALLER_MOVES,_NEVER_PRESSURED_POOL_MOVES
+    from pokezero.belief import _called_move_source,_CALLER_MOVES
     from pokezero.belief import SimulatorRevisionError,_registered_simulator_revision,replay_rules_of
     simulator_revision=_registered_simulator_revision(simulator_revision)
-    from pokezero.own_moves import FieldAbilities
+    from pokezero.own_moves import FieldAbilities,FieldTypes,pressure_targets_foe,CURSE_TARGET_UNAVAILABLE
     from pokezero.dex import normalize_id
     owner=request['side']['id'];party=request['side']['pokemon']
     identities=[_identity(p.get('ident','')) for p in party]
@@ -85,9 +91,10 @@ def own_pp_carry(lines,request,maximum_pp,*,pressure_species,simulator_revision,
     ledger={};seen=set();active={};last=None;moved=set();base={}
     # The abilities the owner knows on the field, its own members' included (own_moves.FieldAbilities).
     abilities=FieldAbilities(owner,pressure_species=pressure_species)
+    types=FieldTypes()   # each active's public Ghost status at this point of the lines (Curse's Pressure target)
     for line in lines:
         p=line.split('|');kind=p[1] if len(p)>1 else ''
-        abilities.line(p)
+        abilities.line(p);types.line(p)
         if kind=='request':
             packet=_packet(line,owner);last=packet
             rows=packet['side']['pokemon'];abilities.request(rows)
@@ -128,8 +135,12 @@ def own_pp_carry(lines,request,maximum_pp,*,pressure_species,simulator_revision,
             identity=_identity(p[2]);seen.add(identity);moved.add(identity);value=ledger.get(identity)
             if not isinstance(value,dict):continue
             move=_move_key(p[3]);caller=_called_move_source(line)
-            if (caller=='sleeptalk' and move!='struggle' and move not in _NEVER_PRESSURED_POOL_MOVES
-                    and abilities.foe_has_pressure()):
+            # Pressure's target at THIS declaration; None (Curse, Ghost status unknown) refuses only a charge that needs it.
+            targets_foe=(pressure_targets_foe(move,types.is_ghost(owner))
+                         if abilities.foe_has_pressure() and move!='struggle' else False)
+            if targets_foe is None and (caller=='sleeptalk' or caller is None or (caller=='pursuit' and move=='pursuit')):
+                ledger[identity]=CURSE_TARGET_UNAVAILABLE;continue
+            if caller=='sleeptalk' and targets_foe:
                 # Sleep Talk pays Pressure's extra PP for its called foe-targeted move where the registry says the caller pays.
                 if simulator_revision is None:raise SimulatorRevisionError('OWN_PP_SIMULATOR_REVISION_REQUIRED')
                 rules=replay_rules_of(simulator_revision,needed_for="Pressure's PP charge on Sleep Talk")
@@ -144,7 +155,7 @@ def own_pp_carry(lines,request,maximum_pp,*,pressure_species,simulator_revision,
                 ledger[identity]='OWN_PP_MOVE_COST_UNAVAILABLE';continue
             if active.get(owner)!=identity or move not in value:
                 ledger[identity]='OWN_PP_MOVE_SLOT_UNAVAILABLE';continue
-            cost=1+int(abilities.foe_has_pressure() and move not in _NEVER_PRESSURED_POOL_MOVES)
+            cost=1+int(targets_foe)
             value[move]=max(0,value[move]-cost)
         if any(token in line.lower() for token in ('spite','grudge','leppaberry','leppa berry')):
             identity=active.get(owner)

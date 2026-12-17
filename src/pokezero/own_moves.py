@@ -14,6 +14,10 @@ any Transform), and a transformed Pokemon's PP is its own ledger as the ``-trans
 ``base``, which it restores at switch-out). Without a battle-start request in the history the current request's moves are
 used unless that Pokemon is transformed, in which case its moves and PP are unknown (empty moves, ``pp=None``).
 
+Pressure's extra PP follows the move's target AT ITS DECLARATION: Curse reaches the foe only when its user is Ghost by its
+public types at that line (FieldTypes: species typing, a standing typechange, Transform's copy), never by its final type;
+where the history cannot say, that Pokemon's PP refuses (CURSE_TARGET_UNAVAILABLE).
+
 Move ids are canonical request ids (``return102`` -> ``return``; Hidden Power keeps its type, ``hiddenpowerfire``), the
 belief:possible_move labels; PP is looked up under own_pp_carry's key (Hidden Power generic). Pure Python, no JAX.
 """
@@ -24,8 +28,10 @@ from typing import Callable, Mapping, NamedTuple, Sequence
 
 from .belief import (
     _CALLER_MOVES,
+    _GEN3_GHOST_SPECIES,
     _NEVER_PRESSURED_POOL_MOVES,
     _called_move_source,
+    _pressure_targets_foe,
     SimulatorRevisionError,
     _registered_simulator_revision,
     replay_rules_of,
@@ -168,6 +174,68 @@ class FieldAbilities:
             self.own_changed.pop(_identity(p[2]), None)
 
 
+# The refusal of a Curse whose Pressure target the history cannot decide (FieldTypes.is_ghost is None).
+CURSE_TARGET_UNAVAILABLE = "OWN_PP_CURSE_TARGET_UNAVAILABLE"
+# The moves whose Pressure target is decided at the declaration from the user's types (Curse; the static set holds its
+# non-Ghost form only).
+DYNAMIC_TARGET_MOVES = frozenset({"curse"})
+
+
+class FieldTypes:
+    """Each side's active Pokemon's public Ghost status at the current point of a protocol history, for Curse's Pressure
+    target. Curse reaches the foe exactly when its user is Ghost by its CURRENT types at the moment of use
+    (data/mods/gen4/moves.ts:271-281, inherited by Gen 3; Gen 3's useMove runs it before the DeductPP loop,
+    data/mods/gen3/scripts.ts:163-210). A reader folds every line in order and asks at the |move| line, the declaration;
+    the answer never comes from the final state.
+
+    - |switch| / |drag| / |replace|: the arriving species' own typing (belief._GEN3_GHOST_SPECIES; the details field's
+      species), every overlay cleared (a typechange and Transform's copy end when the Pokemon leaves the field);
+    - |-start|X|typechange|T (Color Change, Conversion, Conversion 2, Camouflage): X's types are T ('/'-separated), as
+      belief.py reads the line; |-end|X|typechange: back to X's species typing;
+    - |-transform|X|Y: X takes Y's CURRENT types (sim/pokemon.ts:1315-1316: transformInto copies
+      pokemon.getTypes(true, true)).
+
+    The status is the same information belief.PublicBattleBeliefEngine._is_ghost uses, plus Transform's copy (the
+    owner's copied slots and the constructor's copied ledger are charged by it). is_ghost(side) is None when the
+    history has not named that side's active, or when a Transform copied from such a side."""
+
+    def __init__(self):
+        self.species_ghost: dict = {}     # side -> bool | None, the active's species typing
+        self.overlay: dict = {}           # side -> bool | None, a standing typechange or Transform copy
+
+    def is_ghost(self, side: str):
+        if side in self.overlay:
+            return self.overlay[side]
+        return self.species_ghost.get(side)
+
+    def line(self, p) -> None:
+        kind = p[1] if len(p) > 1 else ""
+        if len(p) < 4 or len(p[2]) < 2:
+            return
+        side = p[2][:2]
+        if kind in ("switch", "drag", "replace"):
+            species = normalize_id(str(p[3]).split(",", 1)[0])
+            self.species_ghost[side] = (species in _GEN3_GHOST_SPECIES) if species else None
+            self.overlay.pop(side, None)
+        elif kind == "-start" and normalize_id(p[3]) == "typechange":
+            types = [normalize_id(part) for part in (p[4] if len(p) > 4 else "").split("/") if part.strip()]
+            if types:
+                self.overlay[side] = "ghost" in types
+        elif kind == "-end" and normalize_id(p[3]) == "typechange":
+            self.overlay.pop(side, None)
+        elif kind == "-transform":
+            self.overlay[side] = self.is_ghost(str(p[3])[:2])
+
+
+def pressure_targets_foe(move: str, user_is_ghost) -> bool | None:
+    """Whether a used or Sleep-Talk-called move puts the opposing active in pressureTargets: Curse by its user's Ghost
+    status at the declaration (None when that is unknown: the caller refuses, CURSE_TARGET_UNAVAILABLE), every other move
+    by belief._NEVER_PRESSURED_POOL_MOVES (belief._pressure_targets_foe's rule)."""
+    if normalize_id(move) == "curse" and user_is_ghost is None:
+        return None
+    return _pressure_targets_foe(move, user_is_ghost=bool(user_is_ghost))
+
+
 def _request(line: str, owner: str) -> Mapping | None:
     """The owner's request packet of a ``|request|`` line; None for another seat's (the env's log interleaves both)."""
     raw = json.loads(line[len("|request|"):])
@@ -216,6 +284,7 @@ class OwnMoveHistory:
         self.real, self.transformed, self.on_field = {}, set(), None
         self.ledger, self.active = {}, {}
         self.abilities = FieldAbilities(owner, pressure_species=self.pressure_species)
+        self.types = FieldTypes()
         self.moved, self.base, self.last = set(), {}, None
         self.started = False
         self.pp_reason = ""
@@ -243,12 +312,13 @@ class OwnMoveHistory:
                 transformed.discard(_identity(p[2]))
 
     def _update_pp(self, lines):
-        owner, ledger, active, abilities = self.owner, self.ledger, self.active, self.abilities
+        owner, ledger, active, abilities, types = self.owner, self.ledger, self.active, self.abilities, self.types
         moved, base = self.moved, self.base
         for line in lines:
             p = line.split("|")
             kind = p[1] if len(p) > 1 else ""
             abilities.line(p)
+            types.line(p)
             if kind == "request":
                 packet = _request(line, owner)
                 if packet is None:
@@ -306,8 +376,15 @@ class OwnMoveHistory:
                     continue
                 move = move_key(p[3])
                 caller = _called_move_source(line)
-                if (caller == "sleeptalk" and move != "struggle" and move not in _NEVER_PRESSURED_POOL_MOVES
-                        and abilities.foe_has_pressure()):
+                # Pressure's target at THIS declaration (Curse by the user's public Ghost status now: FieldTypes).
+                # None (CURSE_TARGET_UNAVAILABLE) refuses only where a charge depends on it: a Sleep Talk call or a paid use.
+                targets_foe = (pressure_targets_foe(move, types.is_ghost(owner))
+                               if abilities.foe_has_pressure() and move != "struggle" else False)
+                if targets_foe is None and (caller == "sleeptalk" or caller is None
+                                            or (caller == "pursuit" and move == "pursuit")):
+                    ledger[identity] = CURSE_TARGET_UNAVAILABLE
+                    continue
+                if caller == "sleeptalk" and targets_foe:
                     # A foe-targeted move called by Sleep Talk into public Pressure: whether Sleep Talk pays Pressure's
                     # extra PP depends on the simulator revision: the registry's pressure_extra_pp for it.
                     try:
@@ -331,7 +408,10 @@ class OwnMoveHistory:
                 if active.get(owner) != identity or move not in value:
                     ledger[identity] = "OWN_PP_MOVE_SLOT_UNAVAILABLE"
                     continue
-                cost = 1 + int(abilities.foe_has_pressure() and move not in _NEVER_PRESSURED_POOL_MOVES)
+                if move in DYNAMIC_TARGET_MOVES:   # Curse: by the user's Ghost status at this declaration
+                    cost = 1 + int(targets_foe)
+                else:   # every other move: the static set (tests/test_own_moves.py pins this line)
+                    cost = 1 + int(abilities.foe_has_pressure() and move not in _NEVER_PRESSURED_POOL_MOVES)
                 value[move] = max(0, value[move] - cost)
             if any(token in line.lower() for token in ("spite", "grudge", "leppaberry", "leppa berry")):
                 identity = active.get(owner)

@@ -17,8 +17,8 @@ import jax.numpy as jnp
 from . import encoder_numeric as en
 import numpy as np
 
-from pokezero.belief import (_CALLER_MOVES, _NEVER_PRESSURED_POOL_MOVES, REGISTERED_SIMULATOR_REVISIONS,
-                             SimulatorRevisionError, _called_move_source)
+from pokezero.belief import (_CALLER_MOVES, _GEN3_GHOST_SPECIES, _NEVER_PRESSURED_POOL_MOVES,
+                             REGISTERED_SIMULATOR_REVISIONS, SimulatorRevisionError, _called_move_source)
 from pokezero.category_vocab import normalize_category_value
 from pokezero.dex import normalize_id
 from pokezero import showdown as reference
@@ -33,6 +33,25 @@ NONE, SLEEP_TALK, RANDOM_CALLER, LOCKED_MOVE, OTHER_FROM = range(5)
 PREPARATION = 5
 LAST_UNKNOWN, LAST_SWITCH, LAST_MOVE = range(3)
 CAPACITY = 32
+
+# Curse's Pressure target is decided AT THE DECLARATION: it reaches the foe only when its user is Ghost by its CURRENT
+# types at that moment (data/moves.ts curse onModifyMove; data/mods/gen4/moves.ts:271-281, inherited by Gen 3, sets
+# target 'self' otherwise; Gen 3 useMove runs ModifyMove before getMoveTargets and the DeductPP loop,
+# data/mods/gen3/scripts.ts:163-210; a self target puts only the user in pressureTargets, sim/pokemon.ts:867-876, and
+# Pressure's onDeductPP returns for target === source, data/mods/gen4/abilities.ts:377-380). The static catalog row
+# (foe_targeted, from _NEVER_PRESSURED_POOL_MOVES) holds Curse's NON-Ghost form only, so it must never decide a Curse.
+DYNAMIC_TARGET_MOVES = frozenset({"curse"})
+# A species' own public types can change before a use only through a self type change: Color Change, Conversion,
+# Conversion 2, Camouflage (Gen 3 has no move that changes ANOTHER Pokemon's type), or a random caller that can call one
+# of those (Metronome; Assist, which calls a teammate's move). Transform is excluded here: a transformed user's moves
+# never reach this real-set ledger (record_move's `reveal`). Mirror Move copies only a move that hit its user, never a
+# self type change. A species with none of these in any set of the bound source keeps its species' types all battle.
+TYPE_CHANGING_ABILITIES = frozenset({"colorchange"})
+TYPE_CHANGING_MOVES = frozenset({"conversion", "conversion2", "camouflage", "metronome", "assist"})
+# The named refusal: a Curse into public Pressure whose user's Ghost status the ledger cannot decide (no user_is_ghost
+# from the public type consumer, and a species that is unknown or can change its own types). record_move then refuses
+# the row (admitted False), never charging Curse by a guess or by the static row.
+CURSE_TARGET_UNDECIDED = "PUBLIC_PP_CURSE_TARGET_UNDECIDED"
 
 # The public PP ledger replays one world, so it is bound to that world's EFFECTIVE simulator revision: the
 # Showdown checkout a protocol stream comes from, or the engine's own mechanics revision for an engine battle.
@@ -130,6 +149,11 @@ class MoveTables(NamedTuple):
     # The replayed world's rules (ledger_rules): the registry's compiled record, a static node, not a leaf, and
     # deliberately outside `binding`, so each revision's compiled program is byte-identical to its own unconditional encoder.
     rules: object
+    # Curse's declaration-time target (DYNAMIC_TARGET_MOVES; record_move's user_is_ghost). compile_moves always sets
+    # all three; a holder without them (None) keeps the static foe_targeted row for every move.
+    curse: object = None                 # [M] bool: the move's Pressure target is decided at use (Curse)
+    ghost_species: object = None         # [S] bool over the set source's species ids (mons.source_species): Ghost
+    type_mutable_species: object = None  # [S] bool: the species' own types can change before a use (or unknown, row 0)
 
 
 @dataclass(frozen=True)
@@ -202,10 +226,13 @@ def compile_moves(source, dex, vocabulary, *, simulator_revision) -> MoveCatalog
         categories.append(_static_category(vocabulary, f"move:{name}") if name else 0)
     switch = [_static_category(vocabulary, label) for label in (
         reference.LAST_USED_MOVE_SWITCH_SENTINEL, reference.LAST_USED_MOVE_BATON_PASS_SENTINEL)]
+    curse = [name in DYNAMIC_TARGET_MOVES for name in names]
+    ghost_species, mutable_species = _curse_species_rows(source)
     contract = dict(schema=SCHEMA, names=names, predicate=predicate, max_pp=max_pp,
         foe_targeted=foe, struggle=struggle, last_category=categories, switch_category=switch,
         source_binding=np.asarray(source.device.binding).tolist(),
         caller_moves=sorted(_CALLER_MOVES), never_pressured=sorted(_NEVER_PRESSURED_POOL_MOVES),
+        dynamic_target=sorted(DYNAMIC_TARGET_MOVES), ghost_species=ghost_species, type_mutable_species=mutable_species,
         vocabulary_tokens=vocabulary.tokens, oov_buckets=vocabulary.oov_buckets,
         vocabulary_aliases=dict(vocabulary.aliases), capacity=CAPACITY,
         **({"vocabulary_extension": vocabulary.extension} if vocabulary.extension else {}))
@@ -215,7 +242,52 @@ def compile_moves(source, dex, vocabulary, *, simulator_revision) -> MoveCatalog
         jnp.asarray(predicate, jnp.int32), jnp.asarray(max_pp, jnp.int32),
         jnp.asarray(foe, jnp.bool_), jnp.asarray(struggle, jnp.bool_),
         jnp.asarray(categories, jnp.int32), jnp.asarray(switch, jnp.int32),
-        source.device.binding, jnp.asarray(binding), rules))
+        source.device.binding, jnp.asarray(binding), rules,
+        jnp.asarray(curse, jnp.bool_), jnp.asarray(ghost_species, jnp.bool_), jnp.asarray(mutable_species, jnp.bool_)))
+
+
+def _curse_species_rows(source):
+    """([S] Ghost, [S] own-types-mutable) over the set source's species ids (source.species_names, row 0 unknown).
+
+    Ghost is the species' static Gen 3 typing (belief._GEN3_GHOST_SPECIES, pinned to the dex by
+    tests/test_pressure_pp_charge.py). Mutable is True for the unknown row and for every species that some set of the
+    bound source gives a type-changing ability or move (TYPE_CHANGING_ABILITIES / TYPE_CHANGING_MOVES): only for those
+    can the species' typing differ from its current types at a declaration."""
+    names = tuple(source.species_names)
+    variants = tuple(source.variants)
+    if len(variants) != len(names):
+        raise ValueError("set source species names and variant rows differ in length")
+    ghost, mutable = [], []
+    for index, (name, rows) in enumerate(zip(names, variants)):
+        ghost.append(bool(index) and normalize_id(name) in _GEN3_GHOST_SPECIES)
+        mutable.append(not index or not name or any(
+            normalize_id(getattr(v, "ability", "") or "") in TYPE_CHANGING_ABILITIES
+            or any(normalize_id(m) in TYPE_CHANGING_MOVES for m in v.moves) for v in rows))
+    return ghost, mutable
+
+
+def _pressure_target(tables, mons, rows, seat, target, safe_move, user_is_ghost):
+    """([B] foe-targeted for Pressure, [B] undecided) for the declared move.
+
+    Every move but Curse: the static row. Curse: the user's public Ghost status at this declaration: `user_is_ghost`
+    when the caller's public type consumer supplies it (species typing overlaid by a standing public typechange), else
+    the actor's species typing where that species cannot have changed its own types (_curse_species_rows); otherwise
+    undecided (CURSE_TARGET_UNDECIDED). Never the static row, whose Curse entry is the non-Ghost form."""
+    static = tables.foe_targeted[safe_move]
+    if tables.curse is None:
+        return static, jnp.zeros_like(static)
+    curse = tables.curse[safe_move]
+    if user_is_ghost is not None:
+        ghost = jnp.broadcast_to(_bool(user_is_ghost), static.shape)
+        undecided = jnp.zeros_like(static)
+    else:
+        n = tables.ghost_species.shape[0]
+        species = mons.source_species[rows, seat, target]
+        known = (species > 0) & (species < n)
+        row = jnp.clip(species, 0, n - 1)
+        ghost = known & tables.ghost_species[row]
+        undecided = curse & (~known | tables.type_mutable_species[row])
+    return jnp.where(curse, ghost, static), undecided
 
 
 class MoveState(NamedTuple):
@@ -264,26 +336,36 @@ def arrive(state: MoveState, tables: MoveTables, *, side, valid=True):
 def record_move(state: MoveState, beliefs: public_belief.BeliefState, mons: public_mon_state.MonState,
                 tables: MoveTables, source_tables: public_belief.DeviceTables, *,
                 side, slot, encounter, move_id, caller=NONE, has_from=False,
-                transformed=False, opposing_pressure=False, wire_target_side=-1, valid=True) -> MoveUpdate:
+                transformed=False, opposing_pressure=False, wire_target_side=-1, valid=True,
+                user_is_ghost=None) -> MoveUpdate:
     """Apply source reveal/charge rules with public context supplied by its consumers.
 
     The ledger follows the replay rules bound in tables.rules (compile_moves' revision argument): the registry's
     pressure_extra_pp, read here at trace time; anything but a registry compiled record refuses. Each value traces
     exactly its own body below, so the compiled program for one revision never carries the other's charge.
+
+    `user_is_ghost` ([B] bool, optional) is the actor's public Ghost status AT THIS DECLARATION: its species' typing
+    overlaid by a standing public typechange (public_types' overlay for the active), the information
+    belief.PublicBattleBeliefEngine._is_ghost uses. It decides only Curse's Pressure target (DYNAMIC_TARGET_MOVES).
+    Without it, Curse is decided by the actor's species typing where that species cannot change its own types, and a
+    Curse into public Pressure that this ledger cannot decide refuses (CURSE_TARGET_UNDECIDED: admitted False).
     """
     body = (_record_move_sleep_talk_caller_charged if require_ledger_rules(tables.rules).pressure_extra_pp == 'charged_to_pp_bearing_caller'
             else _record_move_sleep_talk_caller_uncharged)
     return body(state, beliefs, mons, tables, source_tables, side=side, slot=slot, encounter=encounter,
                 move_id=move_id, caller=caller, has_from=has_from, transformed=transformed,
-                opposing_pressure=opposing_pressure, wire_target_side=wire_target_side, valid=valid)
+                opposing_pressure=opposing_pressure, wire_target_side=wire_target_side, valid=valid,
+                user_is_ghost=user_is_ghost)
 
 
 # pressure_extra_pp == 'charged_to_called_move': Sleep Talk itself is never charged for its callee. This body is the
-# unconditional record_move that preceded the caller-charge rule, unchanged, so its program is unchanged.
+# unconditional record_move that preceded the caller-charge rule; since wave-1 integration its Pressure target is
+# _pressure_target's (Curse decided at the declaration), so its program differs from the pre-integration one.
 def _record_move_sleep_talk_caller_uncharged(state: MoveState, beliefs: public_belief.BeliefState, mons: public_mon_state.MonState,
                 tables: MoveTables, source_tables: public_belief.DeviceTables, *,
                 side, slot, encounter, move_id, caller=NONE, has_from=False,
-                transformed=False, opposing_pressure=False, wire_target_side=-1, valid=True) -> MoveUpdate:
+                transformed=False, opposing_pressure=False, wire_target_side=-1, valid=True,
+                user_is_ghost=None) -> MoveUpdate:
     """Apply source reveal/charge rules with public context supplied by its consumers.
 
     A full sparse ledger or int32 counter overflow is an explicit refusal, never
@@ -306,7 +388,10 @@ def _record_move_sleep_talk_caller_uncharged(state: MoveState, beliefs: public_b
         beliefs.species[rows, 1 - seat, target] == mons.source_species[rows, seat, target])
     reveal = ~transformed & ~tables.struggle[safe_move] & (caller != RANDOM_CALLER) & (caller != LOCKED_MOVE)
     charged = reveal & (caller != SLEEP_TALK) & (caller != PREPARATION)
-    charge = jnp.where(charged, 1 + (opposing_pressure & tables.foe_targeted[safe_move]).astype(jnp.int32), 0)
+    foe_targeted, curse_undecided = _pressure_target(tables, mons, rows, seat, target, safe_move, user_is_ghost)
+    charge = jnp.where(charged, 1 + (opposing_pressure & foe_targeted).astype(jnp.int32), 0)
+    # CURSE_TARGET_UNDECIDED: only a charge that depends on the undecided target refuses.
+    undecided = curse_undecided & opposing_pressure & charged
     address = rows, seat, target
     ids = state.move_ids[address]
     seen = jnp.any(ids == move_id[..., None], axis=-1)
@@ -316,7 +401,7 @@ def _record_move_sleep_talk_caller_uncharged(state: MoveState, beliefs: public_b
     room = ~reveal | seen | empty
     fits_counter = ~charged | (old_uses <= jnp.iinfo(jnp.int32).max - charge)
     admitted = address_ok & context_ok & source_ok & known_move & (caller >= NONE) & (caller <= PREPARATION) & (
-        wire_target_side >= -1) & (wire_target_side <= 1) & room & fits_counter & valid
+        wire_target_side >= -1) & (wire_target_side <= 1) & room & fits_counter & ~undecided & valid
     reveal &= admitted
     charge = jnp.where(admitted, charge, 0)
     full_address = rows, seat, target, index
@@ -338,7 +423,8 @@ def _record_move_sleep_talk_caller_uncharged(state: MoveState, beliefs: public_b
 def _record_move_sleep_talk_caller_charged(state: MoveState, beliefs: public_belief.BeliefState, mons: public_mon_state.MonState,
                 tables: MoveTables, source_tables: public_belief.DeviceTables, *,
                 side, slot, encounter, move_id, caller=NONE, has_from=False,
-                transformed=False, opposing_pressure=False, wire_target_side=-1, valid=True) -> MoveUpdate:
+                transformed=False, opposing_pressure=False, wire_target_side=-1, valid=True,
+                user_is_ghost=None) -> MoveUpdate:
     """Apply source reveal/charge rules with public context supplied by its consumers.
 
     A full sparse ledger or int32 counter overflow is an explicit refusal, never
@@ -361,7 +447,9 @@ def _record_move_sleep_talk_caller_charged(state: MoveState, beliefs: public_bel
         beliefs.species[rows, 1 - seat, target] == mons.source_species[rows, seat, target])
     reveal = ~transformed & ~tables.struggle[safe_move] & (caller != RANDOM_CALLER) & (caller != LOCKED_MOVE)
     charged = reveal & (caller != SLEEP_TALK) & (caller != PREPARATION)
-    pressured_direct = opposing_pressure & tables.foe_targeted[safe_move]
+    # The direct use and a Sleep Talk call share one target rule: Curse by the user's Ghost status at this declaration.
+    foe_targeted, curse_undecided = _pressure_target(tables, mons, rows, seat, target, safe_move, user_is_ghost)
+    pressured_direct = opposing_pressure & foe_targeted
     direct_charge = jnp.where(charged, 1 + pressured_direct.astype(jnp.int32), 0)
     address = rows, seat, target
     ids = state.move_ids[address]
@@ -376,6 +464,8 @@ def _record_move_sleep_talk_caller_charged(state: MoveState, beliefs: public_bel
         ids == caller_id[..., None], axis=-1)
     caller_index = jnp.argmax(ids == caller_id[..., None], axis=-1)
     caller_extra = reveal & (caller == SLEEP_TALK) & pressured_direct & caller_seen
+    # CURSE_TARGET_UNDECIDED: only a charge that depends on the undecided target (direct, or Sleep Talk's extra) refuses.
+    undecided = curse_undecided & opposing_pressure & (charged | (reveal & (caller == SLEEP_TALK) & caller_seen))
     old_caller_uses = state.uses[address][rows, caller_index]
     charge = direct_charge + caller_extra.astype(jnp.int32)
     room = ~reveal | seen | empty
@@ -383,7 +473,7 @@ def _record_move_sleep_talk_caller_charged(state: MoveState, beliefs: public_bel
     fits_counter = (~charged | (old_uses <= i32max - direct_charge)) & (
         ~caller_extra | (old_caller_uses <= i32max - 1))
     admitted = address_ok & context_ok & source_ok & known_move & (caller >= NONE) & (caller <= PREPARATION) & (
-        wire_target_side >= -1) & (wire_target_side <= 1) & room & fits_counter & valid
+        wire_target_side >= -1) & (wire_target_side <= 1) & room & fits_counter & ~undecided & valid
     reveal &= admitted
     direct_charge = jnp.where(admitted, direct_charge, 0)
     caller_extra &= admitted

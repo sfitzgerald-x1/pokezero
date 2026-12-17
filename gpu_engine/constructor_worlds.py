@@ -410,7 +410,10 @@ def _world_rules(simulator_revision):
 def copied_charges(fact,simulator_revision):
     """{move: PP charged} of a transformed active's copied slots (TransformFacts): its copied_uses, plus, where the world's
     simulator revision charges the caller, one per pressured Sleep Talk call on Sleep Talk's slot (fact.pressured_calls). The
-    revision is read only when there is such a call."""
+    revision is read only when there is such a call. A fact whose Curse target the lines did not give (undecided_curse)
+    refuses: CurseTargetUnavailable."""
+    if getattr(fact,'undecided_curse',False):
+        raise CurseTargetUnavailable(f'a copied Curse of the {fact.donor!r} copy against known Pressure has no public Ghost status at its declaration')
     uses=dict(fact.copied_uses)
     if not fact.pressured_calls:return uses
     rules=_world_rules(simulator_revision)
@@ -561,7 +564,17 @@ class KnockedItemUnavailable(ValueError):
     (KNOCKED_ITEM_UNAVAILABLE), never completed on a guess."""
 
 
-COMPLETION_REFUSALS=((PeerOrderUnavailable,'PEER_REQUEST_ORDER_UNAVAILABLE'),(KnockedItemUnavailable,KNOCKED_ITEM_UNAVAILABLE))
+CURSE_TARGET_UNAVAILABLE='CURSE_TARGET_UNAVAILABLE'
+
+
+class CurseTargetUnavailable(ValueError):
+    """A Curse the completion would charge against Pressure whose user's public Ghost status at its declaration the lines
+    do not give (LineFacts.owner_move_user_ghost / owner_call_user_ghost None or absent, TransformFacts.undecided_curse):
+    the root is refused (CURSE_TARGET_UNAVAILABLE), never charged by Curse's static non-Ghost row or by a final type."""
+
+
+COMPLETION_REFUSALS=((PeerOrderUnavailable,'PEER_REQUEST_ORDER_UNAVAILABLE'),(KnockedItemUnavailable,KNOCKED_ITEM_UNAVAILABLE),
+    (CurseTargetUnavailable,CURSE_TARGET_UNAVAILABLE))
 
 
 def _completion_kind(error):
@@ -624,6 +637,12 @@ class LineFacts:
     # hand-constructed LineFacts, where fill_peer_pressure falls back to the 5-tuple's public_pressure flag.
     owner_move_peer_state:tuple=()
     owner_call_peer_state:tuple=()
+    # Per owner_moves / owner_calls entry: the actor's public Ghost status AT THAT DECLARATION (own_moves.FieldTypes folded
+    # over the lines up to it: species typing, a standing typechange), True / False, or None when the lines do not give
+    # it. It decides Curse's Pressure target only (fill_peer_pressure); empty on legacy hand-constructed LineFacts, where
+    # a Curse that would be charged refuses (CURSE_TARGET_UNAVAILABLE).
+    owner_move_user_ghost:tuple=()
+    owner_call_user_ghost:tuple=()
 
 
 @dataclass(frozen=True)
@@ -635,10 +654,14 @@ class TransformFacts:
     line) and the move is foe-targeted. `pressured_calls` ((caller, count), ...): the transformer's move lines CALLED by
     Sleep Talk ([from] Sleep Talk; not Struggle) whose called move is foe-targeted against that known Pressure. Lexical: where
     the registry's pressure_extra_pp is charged_to_pp_bearing_caller each charges the caller one more, else nothing; copied_charges applies
-    the world's rule. A switch, drag or faint ends it; a re-transform restarts the uses (fresh 5 PP)."""
+    the world's rule. A switch, drag or faint ends it; a re-transform restarts the uses (fresh 5 PP). A Curse is
+    foe-targeted exactly when the transformer is Ghost by its public types at that move line (the donor's types copied at
+    the -transform line, or a later typechange: own_moves.FieldTypes). `undecided_curse`: some Curse's charge against that
+    known Pressure depended on a Ghost status the lines do not give; copied_charges refuses it (CurseTargetUnavailable)."""
     donor:str
     copied_uses:tuple=()
     pressured_calls:tuple=()
+    undecided_curse:bool=False
 
 
 def _seat_name(field):
@@ -797,9 +820,14 @@ def line_facts(lines,owner,*,peer_damage=False):
     count={'p1':0,'p2':0}   # recharge_counter: 2 at -mustrecharge, -1 at each residual's |upkeep|, 0 when cleared
     donors={};copied={}   # Transform: per seat, the current copy's donor species and its copied-slot uses (TransformFacts)
     calls={};owner_calls=[]   # Sleep Talk's called moves: per transformed seat, (caller -> count) against known Pressure; the owner's
-    from pokezero.belief import _NEVER_PRESSURED_POOL_MOVES,_called_move_source
+    from pokezero.belief import _called_move_source
+    from pokezero.own_moves import FieldTypes,pressure_targets_foe
+    # Each active's public Ghost status at this point of the lines (Curse's Pressure target at its declaration), and per
+    # owner_moves / owner_calls entry that status; per transformed seat, whether a copied Curse's charge was undecided.
+    types=FieldTypes();move_ghost=[];call_ghost=[];undecided={}
     for line in lines:
         parts=str(line).split('|')
+        types.line(parts)
         if parts[1:2]==['upkeep']:count={seat:max(0,n-1)for seat,n in count.items()}
         if len(parts)<3 or parts[0]!='':continue
         kind=parts[1];seat,name=_seat_name(parts[2]);tags=[x.strip().lower()for x in parts[4:]]
@@ -808,6 +836,7 @@ def line_facts(lines,owner,*,peer_damage=False):
                 (private if found[0]=='private'else public).add(found[1:])
         if kind=='faint'and seat in alive:
             alive[seat]=recharge[seat]=False;count[seat]=0;donors.pop(seat,None);copied.pop(seat,None);calls.pop(seat,None)
+            undecided.pop(seat,None)
             abilities.faint(seat,active[seat])   # |faint|IDENT: three fields
         if kind=='-endability'and seat in active:abilities.end_ability(seat,member(seat,name),active)
         if kind=='-mustrecharge'and seat in recharge:recharge[seat]=True;count[seat]=2   # |-mustrecharge|IDENT
@@ -831,21 +860,23 @@ def line_facts(lines,owner,*,peer_damage=False):
             sleep_talk=not paid and move!='struggle'and _called_move_source(str(line))=='sleeptalk'
             if seat in copied and(paid or sleep_talk)and move!='struggle':
                 other=peer if seat==own else own
-                pressured=abilities.has_pressure(other,alive)and move not in _NEVER_PRESSURED_POOL_MOVES
+                # Pressure's target at THIS declaration: Curse by the transformer's public Ghost status now (its copy).
+                pressured=abilities.has_pressure(other,alive)and pressure_targets_foe(move,types.is_ghost(seat))
+                if pressured is None:undecided[seat]=True;pressured=False
                 if paid:copied[seat][move]=copied[seat].get(move,0)+1+int(pressured)
                 elif pressured:calls[seat]['sleeptalk']=calls[seat].get('sleeptalk',0)+1
             if move=='batonpass':pending.add(seat)
             else:pending.discard(seat)
             if seat==own and paid and move!='struggle'and seat not in transformed and active[own]:
                 foe=active[peer];moves.append((active[own],move,foe,alive[peer],abilities.peer_public_pressure()))
-                move_peer_state.append(abilities.peer_charge_state())
+                move_peer_state.append(abilities.peer_charge_state());move_ghost.append(types.is_ghost(own))
             if seat==own and sleep_talk and seat not in transformed and active[own]:
                 foe=active[peer];owner_calls.append((active[own],move,foe,alive[peer],abilities.peer_public_pressure()))
-                call_peer_state.append(abilities.peer_charge_state())
+                call_peer_state.append(abilities.peer_charge_state());call_ghost.append(types.is_ghost(own))
         elif kind=='-transform'and seat in active:
             transformed.add(seat);target_seat,target=_seat_name(parts[3]);donor=member(target_seat,target)
             abilities.transform(seat,member(seat,name),target_seat,donor,active)
-            donors[seat]=donor;copied[seat]={};calls[seat]={}
+            donors[seat]=donor;copied[seat]={};calls[seat]={};undecided.pop(seat,None)
         elif kind in('-ability','ability')and seat in active:
             abilities.ability_line(seat,member(seat,name),parts,tags,active,transformed,member)
         elif kind=='-activate'and seat in active and normalize_id(parts[3])in('skillswap','moveskillswap'):
@@ -854,7 +885,7 @@ def line_facts(lines,owner,*,peer_damage=False):
             arrived=normalize_id(parts[3].split(',')[0]);species[(seat,name)]=arrived;active[seat]=arrived;alive[seat]=True
             holding[seat].pop(arrived,None)   # the switch-in/drag-in strip of a revision where it could hold one
             transformed.discard(seat);abilities.arrive(seat,arrived);recharge[seat]=False;count[seat]=0
-            donors.pop(seat,None);copied.pop(seat,None);calls.pop(seat,None)
+            donors.pop(seat,None);copied.pop(seat,None);calls.pop(seat,None);undecided.pop(seat,None)
             baton[seat]=kind=='switch'and(seat in pending or any('baton pass'in t for t in tags));pending.discard(seat)
         if kind in SWITCH_KINDS:
             if seat==peer:switches.append(normalize_id(parts[3].split(',')[0]))
@@ -876,10 +907,11 @@ def line_facts(lines,owner,*,peer_damage=False):
         knocked=tuple(tuple(sorted(knocked[seat].items()))for seat in('p1','p2')),
         knocked_holding=tuple(tuple(sorted(holding[seat].items()))for seat in('p1','p2')),
         recharge_counter=tuple(count[seat]if recharge[seat]else 0 for seat in('p1','p2')),
-        transform=tuple(TransformFacts(donors[seat],tuple(copied[seat].items()),tuple(calls[seat].items()))if seat in donors else None
-            for seat in('p1','p2')),
+        transform=tuple(TransformFacts(donors[seat],tuple(copied[seat].items()),tuple(calls[seat].items()),
+            undecided_curse=bool(undecided.get(seat)))if seat in donors else None for seat in('p1','p2')),
         blocked_closed=closed,blocked_open=opened,owner_calls=tuple(owner_calls),
-        owner_move_peer_state=tuple(move_peer_state),owner_call_peer_state=tuple(call_peer_state))
+        owner_move_peer_state=tuple(move_peer_state),owner_call_peer_state=tuple(call_peer_state),
+        owner_move_user_ghost=tuple(move_ghost),owner_call_user_ghost=tuple(call_ghost))
 
 
 def _blocked_windows(lines):
@@ -1251,6 +1283,20 @@ def _name_index(names,want,*,move=False):
     return found[0]if len(found)==1 else None
 
 
+def _declared_foe_target(tables,engine,move,ghosts,index,what):
+    """Whether the owner's declaration `index` of `move` (engine id `engine`) put the peer's active in pressureTargets.
+
+    Every move but Curse: the static row (tables.foe_targeted). Curse: the actor's public Ghost status AT THAT
+    DECLARATION (`ghosts`, LineFacts.owner_move_user_ghost / owner_call_user_ghost), never the static row, whose Curse
+    entry is the non-Ghost form (it would discard every historical Ghost Curse), and never the actor's species or type in
+    this world. A status the lines do not give (None, or no entry) refuses: CurseTargetUnavailable."""
+    if normalize_id(move)!='curse':return bool(tables.foe_targeted[engine])
+    ghost=ghosts[index]if index<len(ghosts)else None
+    if ghost is None:
+        raise CurseTargetUnavailable(f'{what} {index}: a Curse against Pressure whose user\'s public Ghost status at its declaration the lines do not give')
+    return bool(ghost)
+
+
 def fill_peer_pressure(state,public,owner,facts,tables,root):
     """The public carry with pp_used[owner] (the peer's view of the owner's PP) charged as the peer counts it: each owner
     declaration (facts.owner_moves) against a live peer active whose Pressure was not public costs one more PP when this
@@ -1261,7 +1307,9 @@ def fill_peer_pressure(state,public,owner,facts,tables,root):
     on every pass; unchanged without root or facts, or when a move or member does not join. Each owner move CALLED by Sleep Talk
     (facts.owner_calls) under the same conditions, its called move foe-targeted, costs Sleep Talk's slot one more where the world's
     replay rules charge the caller (tables.simulator_revision's registry record through _world_rules; the device
-    move hook's caller_move charge, read only when such a call would be charged here)."""
+    move hook's caller_move charge, read only when such a call would be charged here). A Curse, direct or called, is
+    foe-targeted exactly when its user was Ghost by its public types at that declaration (_declared_foe_target), so a
+    static foe_targeted=False row never discards a historical Ghost Curse."""
     b=_trackers(public)
     if facts is None or root is None or not(facts.owner_moves or facts.owner_calls)or not tables.pressure:return public
     peer=1-owner
@@ -1274,6 +1322,8 @@ def fill_peer_pressure(state,public,owner,facts,tables,root):
     m=len(tables.move_names);target=_host(root.pp_used).copy()
     move_states=getattr(facts,'owner_move_peer_state',())
     call_states=getattr(facts,'owner_call_peer_state',())
+    move_ghosts=getattr(facts,'owner_move_user_ghost',())
+    call_ghosts=getattr(facts,'owner_call_user_ghost',())
     for index,(actor,move,foe,alive,public_pressure)in enumerate(facts.owner_moves):
         if not alive or not foe:continue
         state_kind=move_states[index]if index<len(move_states)else('already_charged'if public_pressure else'base')
@@ -1282,7 +1332,7 @@ def fill_peer_pressure(state,public,owner,facts,tables,root):
             p=_name_index(peers,foe);a=int(ability[p])if p is not None else 0
             if p is None or not(0<a<len(tables.pressure)and tables.pressure[a]):continue
         engine=_name_index(tables.move_names,move,move=True)
-        if engine is None or not tables.foe_targeted[engine]:continue
+        if engine is None or not _declared_foe_target(tables,engine,move,move_ghosts,index,'owner move'):continue
         slot=_name_index(owners,actor)
         if slot is None:continue
         column=_name_index([tables.move_names[int(x)]if 0<int(x)<m else''for x in observed[slot]],move,move=True)
@@ -1295,7 +1345,7 @@ def fill_peer_pressure(state,public,owner,facts,tables,root):
             p=_name_index(peers,foe);a=int(ability[p])if p is not None else 0
             if p is None or not(0<a<len(tables.pressure)and tables.pressure[a]):continue
         engine=_name_index(tables.move_names,move,move=True)
-        if engine is None or not tables.foe_targeted[engine]:continue
+        if engine is None or not _declared_foe_target(tables,engine,move,call_ghosts,index,'owner call'):continue
         slot=_name_index(owners,actor)
         if slot is None:continue
         column=_name_index([tables.move_names[int(x)]if 0<int(x)<m else''for x in observed[slot]],'sleeptalk',move=True)
@@ -2009,7 +2059,7 @@ def prepare_roots(constructor,protocol_requests,*,start_index=0,device='cpu',red
                 reveals=dict(enabled=False,error=f'{type(error).__name__}: {error}'[:500],found=[dict(species=who,ability=ability)
                     for who,ability in facts.private_reveals[detached.address.owner]],applicable=None,redacted=[],unmatched=None)
             try:made=_completed(made,complete,detached.address.owner,facts,getattr(detached,'public',None),redact_private_reveals,peer_view_b)
-            except(PeerOrderUnavailable,KnockedItemUnavailable)as error:
+            except(PeerOrderUnavailable,KnockedItemUnavailable,CurseTargetUnavailable)as error:
                 out.append(RootRefusal(rid,_completion_kind(error),str(error),time.perf_counter()-clock,stamp));continue
             jax.block_until_ready([(w.state,w.public)for w in made.worlds if w.state is not None])
             out.append(Prepared(rid,detached,made,tuple(map(bool,legal)),time.perf_counter()-clock,stamp,facts,reveals,
@@ -2147,7 +2197,7 @@ def build(constructor,prepared,pricer,params,*,binding,recipe,learner_actor=0,op
         # A world without a state always names its refusal, so it stays this root's refusal (the pricer refuses the frame otherwise).
         try:worlds=tuple(_complete(complete,w,detached.address.owner,item.facts,getattr(detached,'public',None),_redacting(item),_projecting(item))
             if w.state is not None else w if w.refusals else replace(w,refusals=(UNNAMED,))for w in made.worlds)
-        except(PeerOrderUnavailable,KnockedItemUnavailable)as error:
+        except(PeerOrderUnavailable,KnockedItemUnavailable,CurseTargetUnavailable)as error:
             roots.append(dict(base,status='REFUSED',reason=_constructor_reason(_completion_kind(error),str(error)),constructed=0,refused_worlds=None,
                 refused_world_share=None));continue
         refused=tuple(w.index for w in worlds if w.state is None);kinds=';'.join(sorted({r for w in worlds for r in w.refusals}))
