@@ -1046,13 +1046,6 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             device_public.install(_device_public,work,side,do_switch)
             device_public.baton_copy(_device_public,work,side,old_active,do_switch & _device_baton)
             device_public.withdraw(_device_public,work,side,old_active,do_switch)
-            # Gen 3 batch W13: B2 carries ingrain and curse through Baton Pass (src/pokezero/showdown.py:5170-5172), which the
-            # hook's name set (engine_device_public_hooks.baton_copy) predates: write the recipient's two bag entries from its
-            # actual copied bits (passing.BATON_COPY). Nightmare is noCopy, so its bag entry stays as install left it.
-            if table.residual_volatiles is not None:
-                for _w13_name,_w13_bit in (('ingrain',residual_volatiles.ROOTED),('curse',residual_volatiles.CURSED)):
-                    device_public.volatile(_device_public,work,side,_w13_name,
-                        (_active(work.volatile,work,side)&jnp.uint32(_w13_bit))!=0,do_switch & _device_baton)
         work=history.record_switch(work,side,target[rows,side],eligible=do_switch)
         if table.entry is not None:
             # Showdown 24c80eef sim/battle-actions.ts:195-206: on turn > 0, EntryHazard (Spikes) and
@@ -1318,7 +1311,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         if _device_public is not None:
             device_public.observe(_device_public,work,eligible)
             device_public.move(_device_public,work,side,caller_move,caller_acts,
-                pp_use=~charge_locked & ~struggle[rows,side],original=not False)
+                pp_use=~charge_locked & ~struggle[rows,side],original=not False,pressure_table=table.pressure)
         if table.sleep_talk is not None:
             called,usable=talking.choose(table.sleep_talk,_active(work.moves,work,side),
                 _active(work.pp,work,side),sleep_talk_draws[rows,side])
@@ -1370,7 +1363,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             acts &= ~blocked
             explodes=acts & table.self_destruct.move[move]
         if _device_public is not None:
-            device_public.move(_device_public,work,side,move,_called_line,pp_use=False,count_turn=False,caller_move=caller_move)
+            device_public.move(_device_public,work,side,move,_called_line,pp_use=False,count_turn=False,caller_move=caller_move,
+                pressure_table=table.pressure)
         if _lifecycle_trace:
             from . import engine_self_move_callbacks as self_move_callbacks
             _self_move_context=_direct_hit_context if _direct_hit_context is not None and _direct_hit_registered else None
@@ -2330,8 +2324,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     device_public.volatile(_device_public,work,side,'ingrain',_w13_ingrain.started,_w13_ingrain.started)
                     device_public.volatile(_device_public,work,foe,'nightmare',_w13_nightmare.started,_w13_nightmare.started)
                     device_public.volatile(_device_public,work,foe,'curse',_w13_curse.started,_w13_curse.started)
-                    device_public.hp_line(_device_public,work,side,_w13_curse.cost>0,source_class=device_public.HP_ACTION,
-                        record_damage=False)
+                    # The cost's -damage|USER|hp (no [from]) is damage TAKEN by the user, as src/pokezero/showdown.py:3911-3934
+                    # counts every -damage (a KO's 0 fnt included); it is never DEALT: the move window's actor is the
+                    # damaged mon itself (:3936-3941), so no device_public.damage call either.
+                    device_public.hp_line(_device_public,work,side,_w13_curse.cost>0,source_class=device_public.HP_ACTION)
                     device_public.reveal_ability(_device_public,work,foe,_w13_memento.blocked)
                     device_public.observe(_device_public,work,_w13_memento.lands)
                 # The Memento user's faint, after the drop (no HP line: faint only, as Self-Destruct's).

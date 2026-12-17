@@ -660,7 +660,8 @@ def transform(c,before,after,side,use):
     return _refresh(c,side,p,use)
 
 
-def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,preparation=False,from_tag=False,caller_move=None,target_hp=None):
+def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,preparation=False,from_tag=False,caller_move=None,target_hp=None,
+         pressure_table=None):
     """Actual declarations charge public PP, never hidden physical PP cost.
 
     The ledger for side s is read as opponent knowledge only by seat 1-s.
@@ -683,6 +684,15 @@ def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,prep
 
     target_hp: optional pre-event HP [B] of the opposing active for Pressure eligibility when this hook
     runs on a post-hit state (Pursuit interception, where the hit can KO the target before the hook runs).
+
+    pressure_table: the step's pressure.PressureTable (transition passes table.pressure), or None. Curse is the one move
+    whose Pressure target is not the static column: its onModifyMove (data/mods/gen4/moves.ts:271-281, inherited by Gen 3)
+    makes it target 'self' unless the user is Ghost by its CURRENT types, before the DeductPP loop
+    (data/mods/gen3/scripts.ts:163-210), and a 'self' target is the user's own pressureTargets (sim/pokemon.ts:867-876),
+    where Pressure's onDeductPP returns nothing (data/mods/gen4/abilities.ts:377-380). The static column holds Curse's
+    non-Ghost form (pokezero.belief._NEVER_PRESSURED_POOL_MOVES); with the table, a Curse whose user is Ghost by its
+    current (public) types is foe-targeted instead, as gpu_engine/pressure.cost decides for the engine's own PP. Without
+    it the column alone decides (unchanged).
     """
     # Gen3 emits cant(slp) even for Sleep Talk/Snore, then an actual usable
     # original MOVE classifies that cant as skippedTime. Called children and
@@ -730,7 +740,15 @@ def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,prep
         foe_hp=_get(state,'hp',foe) if target_hp is None else j.broadcast_to(j.asarray(target_hp,j.int32),(len(r),))
         own_pressure=valid_ability&pressure[j.clip(running,0,len(pressure)-1)]&(foe_hp>0)
         target_known=(actual_move>0)&(actual_move<len(targets))
-        extra=own_pressure&target_known&targets[j.clip(actual_move,0,len(targets)-1)]
+        foe_move=targets[j.clip(actual_move,0,len(targets)-1)]
+        if pressure_table is not None:
+            # Gen 3 W13 amend: Curse by the user's CURRENT types (Color Change, Transform write state.types; both are
+            # public lines), the same rule as gpu_engine/pressure.cost.
+            curse_rows=pressure_table.curse
+            curse=((actual_move>0)&(actual_move<len(curse_rows))&curse_rows[j.clip(actual_move,0,len(curse_rows)-1)])
+            ghost=j.any(_get(state,'types',side)==pressure_table.ghost_type,axis=-1)
+            foe_move=j.where(curse,ghost,foe_move)
+        extra=own_pressure&target_known&foe_move
     charge=(use&j.asarray(pp_use)).astype(j.int32)*(1+extra.astype(j.int32))
     pp=_li.put(t.pp_used,r,(side,slot,at),count+charge)
     # The engine's rules decide who pays Pressure's extra PP for a called move: the one registry read in this hook.
@@ -1354,8 +1372,9 @@ def confusion_end(c,state,side,use):
 def baton_copy(c,state,side,outgoing,use):
     r=_r(state);p=_li.take(state.active,r,side);src=j.clip(_li.take(c.trackers.physical_to_public,r,side,outgoing),0,5)
     # Fidelity M2: perishN and partiallytrapped are Baton-transferred in B2 (src/pokezero/showdown.py
-    # _BATON_PASS_TRANSFERRED_VOLATILES); yawn is noCopy and is not.
-    names={'confusion','leechseed','substitute','solarbeam','partiallytrapped',*PERISH_BAG}
+    # _BATON_PASS_TRANSFERRED_VOLATILES); yawn is noCopy and is not. Gen 3 W13: ingrain and curse are transferred there
+    # too (showdown.py:5170-5172; baton.py copies ROOTED and CURSED); nightmare is noCopy (data/moves.ts:12718) and is not.
+    names={'confusion','leechseed','substitute','solarbeam','partiallytrapped','ingrain','curse',*PERISH_BAG}
     allowed=j.asarray([name in names for name in VOLATILE_NAMES])
     bag=_li.take(c.trackers.public_volatiles,r,side,src)&allowed[None,:]
     c=c._replace(trackers=_write(c.trackers,'public_volatiles',side,p,bag,use))

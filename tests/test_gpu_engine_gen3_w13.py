@@ -219,6 +219,44 @@ class ModuleLiteralTests(unittest.TestCase):
         self.assertFalse(baton.BATON_VOLATILE_COPY & NIGHTMARE)   # mutation negative "Baton copying NIGHTMARE"
 
 
+class AmendSourceTests(unittest.TestCase):
+    """W13 amend (reviewer dispatch), as source text: no JAX. The behaviour is in tests/test_gpu_engine_gen3_w13_public.py
+    (CurseCostTakenTests, BatonCopyHookTests, BatonCarryPublicTests, DevicePressureTargetTests)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.source = (ROOT / 'gpu_engine' / 'transition.py').read_text(encoding='utf-8')
+        cls.hooks = ast.parse((ROOT / 'gpu_engine' / 'engine_device_public_hooks.py').read_text(encoding='utf-8'))
+
+    def test_the_curse_cost_line_records_damage_taken(self):
+        """Item 1: the cost's hp_line keeps the default record_damage=True; the Memento faint's observe keeps False."""
+        cost = 'device_public.hp_line(_device_public,work,side,_w13_curse.cost>0,source_class=device_public.HP_ACTION)'
+        self.assertIn(cost, self.source)
+        self.assertEqual(self.source.count(cost), 1)
+        self.assertIn('device_public.observe(_device_public,work,_w13_memento.lands,record_damage=False)', self.source)
+        at = self.source.index(cost)
+        self.assertNotIn('record_damage', self.source[at:at + len(cost) + 40].split('\n')[0])
+
+    def test_one_baton_mechanism(self):
+        """Item 2: the batch's call-site patch is gone; baton_copy's name set carries ingrain and curse, never nightmare."""
+        self.assertNotIn('_w13_name', self.source)
+        self.assertNotIn("('curse',residual_volatiles.CURSED)", self.source)
+        fn = next(n for n in ast.walk(self.hooks) if isinstance(n, ast.FunctionDef) and n.name == 'baton_copy')
+        names = next(n.value for n in ast.walk(fn) if isinstance(n, ast.Assign)
+                     and any(isinstance(t, ast.Name) and t.id == 'names' for t in n.targets))
+        literal = {e.value for e in names.elts if isinstance(e, ast.Constant)}
+        self.assertTrue({'ingrain', 'curse'} <= literal, literal)
+        self.assertNotIn('nightmare', literal)
+
+    def test_the_pp_charging_move_hooks_get_the_pressure_table(self):
+        """Item 3: the selected move's line and the called child's line both pass table.pressure (Curse by current type)."""
+        self.assertIn('pp_use=~charge_locked & ~struggle[rows,side],original=not False,pressure_table=table.pressure)',
+                      self.source)
+        self.assertIn('caller_move=caller_move,\n                pressure_table=table.pressure)', self.source)
+        fn = next(n for n in ast.walk(self.hooks) if isinstance(n, ast.FunctionDef) and n.name == 'move')
+        self.assertIn('pressure_table', [a.arg for a in fn.args.kwonlyargs])
+
+
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
 class TableRowTests(unittest.TestCase):
     def test_rows(self):

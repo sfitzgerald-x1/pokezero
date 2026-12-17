@@ -545,6 +545,10 @@ class PublicBattleBeliefEngine:
         # belief key -> the ability the mon is currently RUNNING (Trace copies onto the tracer).
         # Distinct from `revealed_ability`, which stays the mon's own set ability.
         self._running_ability: dict[str, str] = {}
+        # belief key -> the normalized types a public ``|-start|X|typechange|T`` gave the active mon (Color Change,
+        # Conversion), until ``-end typechange`` or it leaves the field. Read only by Curse's Pressure target
+        # (``_pressure_targets_foe``): Curse is foe-targeted exactly when its user is Ghost by its CURRENT types.
+        self._type_change: dict[str, frozenset[str]] = {}
         # Reachability instrumentation for the Pressure branch of `_charge_move_use`. A PP
         # differential that reports "0 violations" proves nothing unless the branch it is meant to
         # cover actually ran, and the branch this counts -- a foe-targeted move whose wire target
@@ -716,6 +720,23 @@ class PublicBattleBeliefEngine:
                     ),
                 )
             return
+
+        if (
+            event_type in {"-start", "-end"}
+            and actor_slot
+            and _normalize_identifier(primary or "") == "typechange"
+        ):
+            # ``|-start|p2a: Kecleon|typechange|Ghost|[from] ability: Color Change`` (and Conversion's untagged
+            # form): the holder's CURRENT types, which decide Curse's Pressure target (``_pressure_targets_foe``).
+            # Falls through: nothing else in this method reads a typechange line.
+            holder = self._active_belief(actor_slot)
+            if holder is not None:
+                if event_type == "-start" and secondary:
+                    self._type_change[holder.key] = frozenset(
+                        _normalize_identifier(part) for part in str(secondary).split("/") if part.strip()
+                    )
+                elif event_type == "-end":
+                    self._type_change.pop(holder.key, None)
 
         if (
             event_type == "-singleturn"
@@ -1473,6 +1494,7 @@ class PublicBattleBeliefEngine:
         twin._sleep_clause_holder = dict(self._sleep_clause_holder)
         twin._leftovers_healed_this_turn = set(self._leftovers_healed_this_turn)
         twin._running_ability = dict(self._running_ability)
+        twin._type_change = dict(self._type_change)
         twin._pressure_charge_counts = Counter(self._pressure_charge_counts)
         twin._in_residual_phase = self._in_residual_phase
         twin._hp_after_actions = dict(self._hp_after_actions)
@@ -1679,7 +1701,7 @@ class PublicBattleBeliefEngine:
         # slot for any move whose animation is suppressed, so it is not a usable signal. See
         # _NEVER_PRESSURED_POOL_MOVES.
         normalized_for_target = _normalize_identifier(move_id)
-        foe_targeted = normalized_for_target not in _NEVER_PRESSURED_POOL_MOVES
+        foe_targeted = _pressure_targets_foe(normalized_for_target, user_is_ghost=self._is_ghost(belief))
         opposing = self._active_belief(_other_side(belief.showdown_slot))
         # The ability the opposing mon is currently RUNNING, which is not always the one it was
         # revealed with: Trace copies the target's ability onto the TRACER, and the tracer then
@@ -1709,6 +1731,15 @@ class PublicBattleBeliefEngine:
         uses[normalized] = uses.get(normalized, 0) + charge
         return self._replace_belief(belief, move_uses=tuple(sorted(uses.items())))
 
+    def _is_ghost(self, belief: RevealedPokemonBelief) -> bool:
+        """Whether ``belief``'s active mon is Ghost by its CURRENT public types: a public typechange if one stands,
+        else its species' own types. (A transformed mon charges no PP here at all, so Transform's copied types are not
+        needed.)"""
+        changed = self._type_change.get(belief.key)
+        if changed is not None:
+            return "ghost" in changed
+        return _normalize_species(belief.species) in _GEN3_GHOST_SPECIES
+
     def _charge_called_pressure_pp(
         self,
         belief: RevealedPokemonBelief,
@@ -1725,7 +1756,8 @@ class PublicBattleBeliefEngine:
         (data/mods/gen3/scripts.ts:176) Sleep Talk is excluded and nothing extra is charged. Only
         this case depends on the revision, so only this case needs one.
         """
-        foe_targeted = _normalize_identifier(called_move_id) not in _NEVER_PRESSURED_POOL_MOVES
+        # The called move's target is decided as for a selected one: Curse by the Sleep Talk user's current types.
+        foe_targeted = _pressure_targets_foe(called_move_id, user_is_ghost=self._is_ghost(belief))
         opposing = self._active_belief(_other_side(belief.showdown_slot))
         opposing_ability = ""
         if opposing is not None:
@@ -1793,6 +1825,8 @@ class PublicBattleBeliefEngine:
         self._stay_locked_move.pop(belief.key, None)
         # A traced ability does not survive leaving the field.
         self._running_ability.pop(belief.key, None)
+        # Nor does a type change: switching in restores the species' own types.
+        self._type_change.pop(belief.key, None)
         condition_status = _status_token_from_condition(condition)
         if belief.status_on_exit and condition_status is None:
             # Natural Cure elimination: carried a status out, returned clean, and no public
@@ -2827,22 +2861,48 @@ def _append_evidence(
 # derivation here did read only the shared file, and "it happened not to matter this time" is not a
 # method.
 #
-# Curse is the one move whose dex target lies: `sim/pokemon.ts:998-1004` retargets it to
-# `nonGhostTarget` (self) unless the user is Ghost, and all five pool carriers -- Muk (Poison),
-# Snorlax, Dunsparce, Miltank (Normal), Regirock (Rock) -- are non-Ghost, so in this pool it is
-# always self-targeted. Listed with that reachability note rather than resolved from the user's
-# type, which the belief engine does not carry.
+# Curse is the one move whose dex target lies: its `onModifyMove` (data/mods/gen4/moves.ts:271-281,
+# inherited by Gen 3; shared data/moves.ts:3279-3285) sets `move.target = 'self'` unless the user
+# is Ghost, and Gen 3's useMove runs that ModifyMove before the DeductPP loop
+# (data/mods/gen3/scripts.ts:163-210). A `self` target puts only the user in `pressureTargets`, and
+# Pressure's onDeductPP returns nothing for `target === source` (data/mods/gen4/abilities.ts:377-380).
+# All five pool carriers -- Muk (Poison), Snorlax, Dunsparce, Miltank (Normal), Regirock (Rock) --
+# are non-Ghost, so this set lists Curse's NON-GHOST form, which every consumer of the set reads.
+# This module's own ledger resolves the Ghost form from the user's current public types
+# (`_pressure_targets_foe`; `PublicBattleBeliefEngine._is_ghost`), as the device hook
+# (gpu_engine/engine_device_public_hooks.move) and the engine (gpu_engine/pressure.cost) do.
+#
+# Ingrain (target "self", data/moves.ts:9641) is outside the gen3 randbats pool but reachable in the
+# engine's worlds since wire batch W13; it was missing, so an Ingrain into Pressure charged 2.
 _NEVER_PRESSURED_POOL_MOVES = frozenset({
     # target: "self"
     "agility", "batonpass", "bellydrum", "bulkup", "calmmind", "destinybond", "dragondance",
-    "endure", "milkdrink", "moonlight", "morningsun", "protect", "recover", "refresh", "rest",
-    "slackoff", "sleeptalk", "softboiled", "substitute", "swordsdance", "synthesis", "tailglow",
-    "wish",
+    "endure", "ingrain", "milkdrink", "moonlight", "morningsun", "protect", "recover", "refresh",
+    "rest", "slackoff", "sleeptalk", "softboiled", "substitute", "swordsdance", "synthesis",
+    "tailglow", "wish",
     # target: "allyTeam"
     "aromatherapy", "healbell",
-    # retargeted to self for every pool carrier (see above)
+    # Curse's non-Ghost form (see above; the Ghost form is resolved by _pressure_targets_foe)
     "curse",
 })
+
+# Every Gen 1-3 species with the Ghost type (Gen 3 dex): the Gastly line, Misdreavus, Sableye, Shedinja, the
+# Shuppet and Duskull lines. Only Curse's Pressure target reads it.
+_GEN3_GHOST_SPECIES = frozenset({
+    "gastly", "haunter", "gengar", "misdreavus", "sableye", "shedinja", "shuppet", "banette", "duskull",
+    "dusclops",
+})
+
+
+def _pressure_targets_foe(move_id: str, *, user_is_ghost: bool) -> bool:
+    """Whether a used (or Sleep-Talk-called) move puts the opposing active in ``pressureTargets``.
+
+    Curse by its user's CURRENT Ghost type (the comment above ``_NEVER_PRESSURED_POOL_MOVES``);
+    every other move by that set."""
+    normalized = _normalize_identifier(move_id)
+    if normalized == "curse":
+        return bool(user_is_ghost)
+    return normalized not in _NEVER_PRESSURED_POOL_MOVES
 
 
 def _trace_copy_source(raw_line: str) -> tuple[bool, Optional[str]]:
