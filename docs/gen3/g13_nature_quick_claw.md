@@ -1,6 +1,6 @@
 # G13: nature (flavour berries) and Quick Claw ordering
 
-Design note for W19-I2 (nature for Figy, Wiki, Mago, Aguav, Iapapa) and I4 (Quick Claw). The other I4 items (Bright Powder, Lax Incense, Macho Brace, Focus Band, King's Rock, Shell Bell) need no new persistent state. Their chance needs are reserved in `g01_multi_hit.md` 3.3 (`held_extra`). Markings: see `README.md`.
+Design note for W19-I2 (nature for Figy, Wiki, Mago, Aguav, Iapapa) and I4 (Quick Claw). The other I4 items (Bright Powder, Lax Incense, Macho Brace, Focus Band, King's Rock, Shell Bell) need no new volatile bit, counter or constructor field. Their chance needs are the `held_extra` stream reserved in `g01_multi_hit.md` 3.3, whose per-step row is the saved leaf `held_extra_draws` [B,2,15] int32, restored through suspension (section 2). Markings: see `README.md`.
 
 ---
 
@@ -42,10 +42,9 @@ Base `data/items.ts` heals 1/3 (READ Aguav `:176-181`, Figy `:2074-2079`). Gen 6
 |---|---|---|---|---|
 | `nature` | [B,2,6] int32 | 0 | the pool's nature vocabulary id, loaded by `state_from_pool` | never; a constructor field. The pool already carries `nature` with shape (6,) uint8 per team (READ `gpu_engine/team_pool.py:21`), but `state_from_pool` does not load it (READ `gpu_engine/transition.py:134-136`) |
 | `quick_claw_draw` | [B] int32 | **-1** (`held_extra.NO_QUICK_CLAW_ROLL`) | the saved `quick_claw` roll for this turn: 0 is a lucky turn, 1-4 not, -1 is "no roll yet". Resumed actions, the residual and replacement sorts reuse it | set to the fresh draw on each step that answers a move request (`held_extra.turn_quick_claw_draw`); kept on resumed steps; -1 at battle construction. **NEEDS ALLOCATION IN g07 / G01** |
-
 The default was 0 in the first draft. 0 is the *lucky* value (`draw == 0` activates), so a 0 default would give every holder 65535 on lead entry, which Showdown never does (`quickClawRoll` starts false, `sim/battle.ts:273`). The I4 review adopted -1.
 
-**Chance layout `held_extra_draws` [B,2,15] int32** (ChanceInputs `held_extra`, salt **4242640**, drawn per step and not saved; **NEEDS ALLOCATION IN g07 / G01**). Row s belongs to side s. N = 15:
+**Chance layout `held_extra_draws` [B,2,15] int32** (ChanceInputs `held_extra`, salt **4242640**; **NEEDS ALLOCATION IN g07 / G01**). It is a named saved BattleState leaf, restored through suspension (the I4 review's P9 ruling; `gpu_engine/held_extra.py:5-6`, `gpu_engine/multihit.py:104-107`): a resumed step reuses the saved row rather than a fresh draw. 15 columns, so 30 retained int32 per battle row; with the multi-hit row `multihit_draws` [B,2,20] (40 int32) that is 70 combined per-turn M01/I4 coordinates. Row s belongs to side s. N = 15:
 
 | Column | Bound | Meaning |
 |---|---|---|
@@ -89,8 +88,8 @@ Information state: own nature is private, the opponent's nature is hidden (a bel
    
    Every consumer of `state_from_pool` fixtures keeps working with the default.
 2. **I4 wire**:
-   1. `state.py`: `quick_claw_draw`;
-   2. `transition.py`: `ChanceInputs.quick_claw`, the speed sites;
+   1. `state.py`: `quick_claw_draw`, `held_extra_draws`;
+   2. `transition.py`: `ChanceInputs.quick_claw` and `ChanceInputs.held_extra`, the `held_extra_draws` save and restore on suspension, the speed sites;
    3. `fidelity.py` / `v2e_regress.py` mirrors;
    4. module lists.
 

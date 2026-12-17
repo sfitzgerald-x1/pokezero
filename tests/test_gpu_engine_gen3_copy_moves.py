@@ -470,6 +470,56 @@ class BehaviourTests(unittest.TestCase):
         back = self.c.mimic_revert(self.t, r.moves, r.pp, r.mimic_restore, eligible=self.a([True]))
         self.assertEqual(self.ints(back.pp), [[6, 7, 56, 40]])
 
+    def test_mimic_restore_is_int8_on_every_write(self):
+        """Reviewer verdict M13: the saved `mimic_restore` leaf is int8 [B,2,6,4] (48 bytes per battle row, replacing
+        `mimic_slot` + `mimic_pp`, 2 x [B,2,6] int32 = 96 bytes: net -48). The Mimic write takes its value from the
+        int32 PP array and would promote; every path that writes the leaf must return int8: Mimic, the second Mimic
+        after Sketch, and the revert. The values are the ones of test_second_temporary_mimic_through_sketch."""
+        j = self.j
+        int8 = np.dtype(np.int8)
+        self.assertEqual(np.dtype(self.c.MIMIC_RESTORE_DTYPE), int8)
+
+        def run(moves, pp, restore, last, fn):
+            return fn(self.t, self.a([M[fn.__name__]]), j.asarray([[M[x] for x in moves]], j.int32),
+                      j.asarray([pp], j.int32), j.asarray([restore], j.int8), self.a([False]), self.a([M[last]]),
+                      self.a([0]), eligible=self.a([True]))
+
+        # 1. Mimic: int8 leaf in, int32 PP array, record written from the PP array.
+        r = run(['mimic', 'sketch', 'tackle', 'ember'], [6, 1, 56, 40], [-1] * 4, 'thunderbolt', self.c.mimic)
+        self.assertEqual(np.asarray(r.mimic_restore).dtype, int8)
+        self.assertEqual(self.ints(r.mimic_restore), [[6, -1, -1, -1]])
+        # 2. Sketch copies Mimic (passes the leaf through, still int8).
+        s = run(['thunderbolt', 'sketch', 'tackle', 'ember'], [5, 0, 56, 40], self.ints(r.mimic_restore)[0], 'mimic',
+                self.c.sketch)
+        self.assertEqual(np.asarray(s.mimic_restore).dtype, int8)
+        # 3. The second Mimic, after Sketch: a second record, still int8.
+        r = run(['thunderbolt', 'mimic', 'tackle', 'ember'], [5, 9, 56, 40], self.ints(s.mimic_restore)[0], 'surf',
+                self.c.mimic)
+        self.assertEqual(np.asarray(r.mimic_restore).dtype, int8)
+        self.assertEqual(self.ints(r.mimic_restore), [[6, 9, -1, -1]])
+        # 4. Revert: int8 records reset to -1, int8; the PP array keeps its own int32 dtype.
+        back = self.c.mimic_revert(self.t, r.moves, r.pp, r.mimic_restore, eligible=self.a([True]))
+        self.assertEqual(np.asarray(back.mimic_restore).dtype, int8)
+        self.assertEqual(self.ints(back.mimic_restore), [[-1] * 4])
+        self.assertEqual(np.asarray(back.pp).dtype, np.dtype(np.int32))
+        self.assertEqual(self.ints(back.pp), [[6, 9, 56, 40]])
+        # The write is an explicit cast, not dtype inheritance: an int32 record array also comes back int8, from the
+        # Mimic write, the revert (eligible and not) and under jit.
+        wide = j.full((1, 4), -1, j.int32)
+        m = self.c.mimic(self.t, self.a([M['mimic']]), j.asarray([[M['mimic'], M['tackle'], 0, 0]], j.int32),
+                         j.asarray([[9, 56, 0, 0]], j.int32), wide, self.a([False]), self.a([M['surf']]), self.a([0]),
+                         eligible=self.a([True]))
+        self.assertEqual(np.asarray(m.mimic_restore).dtype, int8)
+        self.assertEqual(self.ints(m.mimic_restore), [[9, -1, -1, -1]])
+        for eligible in (True, False):
+            got = self.c.mimic_revert(self.t, m.moves, m.pp, m.mimic_restore.astype(j.int32),
+                                      eligible=self.a([eligible]))
+            self.assertEqual(np.asarray(got.mimic_restore).dtype, int8, eligible)
+        jitted = self.jax.jit(lambda moves, pp, restore: self.c.mimic_revert(
+            self.t, moves, pp, restore, eligible=j.array([True])).mimic_restore)(m.moves, m.pp, wide.at[0, 0].set(9))
+        self.assertEqual(np.asarray(jitted).dtype, int8)
+        self.assertEqual(self.ints(jitted), [[-1] * 4])
+
     # Sketch ------------------------------------------------------------------------------------------------------
     def test_sketch(self):
         user = ['sketch', 'tackle', '_none', '_none']

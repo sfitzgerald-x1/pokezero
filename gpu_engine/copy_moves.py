@@ -9,8 +9,12 @@ cells. Leaves they read or write:
   `ability`, `boosts` [..,7], `substitute_hp`, `transformed`, `last_move` (Showdown `lastMove`: written after the PP
   deduction in the step, gpu_engine/transition.py:1225-1228, as runMove's moveUsed after deductPP,
   sim/battle-actions.ts:339-348; zeroed at departure, gpu_engine/entry.py:113-117, as clearVolatile, sim/pokemon.ts:1564);
-- proposed, NEEDS ALLOCATION IN g07 (g10_callers_copy.md 2.1): `mimic_restore` [B,2,6,4] int32, -1 none, replacing
-  g07 1.2's scalar `mimic_slot`/`mimic_pp` (a second temporary Mimic copy is reachable, g10 2.1);
+- proposed, NEEDS ALLOCATION IN g07 (g10_callers_copy.md 2.1): `mimic_restore` [B,2,6,4] int8, -1 none, replacing
+  g07 1.2's scalar `mimic_slot`/`mimic_pp` (a second temporary Mimic copy is reachable, g10 2.1). Storage (reviewer
+  verdict M13): `mimic_slot` and `mimic_pp` are [B,2,6] int32 each, 12 + 12 int32 = 96 bytes per battle row; the
+  int8 [B,2,6,4] leaf is 48 int8 = 48 bytes per battle row; net -48 bytes per battle row, not zero. Every function
+  here that writes the leaf (`mimic`, `mimic_revert`) returns it cast to int8: a record is a Mimic slot's PP, at most 16
+  (Mimic maxpp 10 * 8 / 5, g10 2.1), inside int8, and the write would otherwise promote to the PP array's dtype;
 - proposed, NEEDS ALLOCATION IN g07 (g10 2.2): `pp_ups` [B,2,6,4] int8, the immutable constructor PP Ups per slot;
 - proposed, NEEDS ALLOCATION IN g07 (g10 2.3): Showdown's `lastMoveUsed` as `last_used_move` (0 none) and its
   resolved type `last_used_type` (0 means '???').
@@ -86,6 +90,9 @@ from .absorption import FLASH_FIRE
 
 MEMBERS = ('mimic', 'sketch', 'roleplay', 'skillswap', 'conversion', 'conversion2', 'camouflage', 'psychup')
 MIMIC_PP_CAP = 5                   # data/mods/gen4/moves.ts:897 pp: Math.min(5, move.pp)
+# The saved `mimic_restore` leaf's dtype (reviewer verdict M13; g10_callers_copy.md 2.1): int8 [B,2,6,4], 48 bytes per
+# battle row, replacing `mimic_slot` + `mimic_pp` (2 x [B,2,6] int32, 96 bytes per battle row): net -48 bytes.
+MIMIC_RESTORE_DTYPE = jnp.int8
 # Conversion's own type stream (docs/gen3/g10_callers_copy.md 2.4; proposed for g01_multi_hit.md 3.3). Conversion has
 # n <= 4 candidates (four slots) and Conversion 2 n <= 17 (len(GEN3_TYPE_NAMES)); lcm(1..17) makes draw % n exact.
 CONVERSION_TYPE_BOUND = 12252240   # lcm(1..17) = 2^4 * 3^2 * 5 * 7 * 11 * 13 * 17
@@ -276,7 +283,7 @@ def slot_max_pp(table, moves, pp_ups):
 class CopyResult(NamedTuple):
     moves: jax.Array          # [..,4] the user's move ids after the copy
     pp: jax.Array             # [..,4]
-    mimic_restore: jax.Array  # [..,4] the user's mimic_restore after the move (Sketch leaves it unchanged)
+    mimic_restore: jax.Array  # [..,4] the user's mimic_restore after the move: int8 (Sketch passes it through)
     success: jax.Array        # bool; False is the move's "-fail"
     written: jax.Array        # [..,4] bool, the slot this move overwrote (clear disabled/used, contract 3)
 
@@ -305,8 +312,9 @@ def mimic(table, move, moves, pp, mimic_restore, transformed, target_last_move, 
                     jnp.asarray(eligible) & table.mimic[move]) & has_slot
     at = ok[..., None] & (jnp.arange(moves.shape[-1]) == slot[..., None])
     copied_pp = jnp.minimum(MIMIC_PP_CAP, table.base_pp[last])
+    # The record takes the PP array's value, so jnp.where promotes to pp's dtype (int32); the saved leaf is int8.
     return CopyResult(jnp.where(at, last[..., None], moves), jnp.where(at, copied_pp[..., None], pp),
-        jnp.where(at, pp, jnp.asarray(mimic_restore)), ok, at)
+        jnp.where(at, pp, jnp.asarray(mimic_restore)).astype(MIMIC_RESTORE_DTYPE), ok, at)
 
 
 def sketch(table, move, moves, pp, mimic_restore, transformed, target_last_move, target_substitute_hp, *, eligible):
@@ -340,7 +348,7 @@ def mimic_revert(table, moves, pp, mimic_restore, *, eligible):
     eligible, restore = jnp.asarray(eligible), jnp.asarray(mimic_restore)
     at = eligible[..., None] & (restore >= 0) & (table.mimic_id >= 0)
     return MimicRevert(jnp.where(at, table.mimic_id, moves), jnp.where(at, restore, pp),
-        jnp.where(eligible[..., None], -1, restore))
+        jnp.where(eligible[..., None], -1, restore).astype(MIMIC_RESTORE_DTYPE))
 
 
 class AbilityResult(NamedTuple):
