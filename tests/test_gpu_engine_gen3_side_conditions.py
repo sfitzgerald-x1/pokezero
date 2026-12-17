@@ -408,7 +408,8 @@ class BehaviourTests(unittest.TestCase):
         kinds = [sc.EFFECT_MOVE, sc.EFFECT_MOVE, sc.EFFECT_MOVE, sc.EFFECT_MOVE_SECONDARY, sc.EFFECT_MOVE,
                  sc.EFFECT_ABILITY]
         c = self.counters(mist=[[0, 2]] * 6, b=6)
-        out = sc.mist_gate(c, 1, boosts, other_mon=self.arr([True, True, True, True, False, True], bool),
+        out = sc.mist_gate(c, 1, boosts, target_stages=self.arr([[0] * 7] * 6),
+                           other_mon=self.arr([True, True, True, True, False, True], bool),
                            effect_kind=self.arr(kinds))
         self.assertEqual(np.asarray(out.boosts).tolist(), [
             [0] * 7, [0] * 7, [2, 0, 0, 0, 0, 0, 0], [0] * 7, [0, 0, -2, 0, 0, 0, 0], [0] * 7])
@@ -418,18 +419,92 @@ class BehaviourTests(unittest.TestCase):
     def test_mist_keeps_positive_entries_of_a_mixed_boost(self):
         sc = self.sc
         c = self.counters(mist=[[1, 0]], b=1)
-        out = sc.mist_gate(c, 0, self.arr([[2, -1, 0, 0, 0, 0, 0]]), other_mon=self.arr([True], bool),
-                           effect_kind=self.arr([sc.EFFECT_MOVE]))
+        out = sc.mist_gate(c, 0, self.arr([[2, -1, 0, 0, 0, 0, 0]]), target_stages=self.arr([[0] * 7]),
+                           other_mon=self.arr([True], bool), effect_kind=self.arr([sc.EFFECT_MOVE]))
         self.assertEqual(np.asarray(out.boosts).tolist(), [[2, 0, 0, 0, 0, 0, 0]])
 
     def test_no_mist_or_other_side_passes_through(self):
         sc = self.sc
         c = self.counters(mist=[[3, 0], [0, 0]], b=2)
         boosts = self.arr([[-1, 0, 0, 0, 0, 0, 0]] * 2)
-        out = sc.mist_gate(c, 1, boosts, other_mon=self.arr([True, True], bool),
+        out = sc.mist_gate(c, 1, boosts, target_stages=self.arr([[0] * 7] * 2),
+                           other_mon=self.arr([True, True], bool),
                            effect_kind=self.arr([sc.EFFECT_MOVE, sc.EFFECT_MOVE]))
-        self.assertEqual(np.asarray(out.boosts).tolist(), np.asarray(boosts).tolist())
+        self.assertEqual(np.asarray(out.boosts).tolist(), [[-1, 0, 0, 0, 0, 0, 0]] * 2)
         self.assertFalse(np.asarray(out.activated).any())
+
+    def test_mist_at_a_fully_capped_stat_does_not_activate(self):
+        """sim/battle.ts:2067 caps before TryBoost (:2068): getCappedBoost (sim/pokemon.ts:1237) turns Growl's -1 on
+        an Atk already at -6 into clamp(-6 - 1, -6, 6) - (-6) = 0, which Mist's `boost[i] < 0` (data/moves.ts:12099)
+        does not delete: no activation, no -activate|move: Mist. Same with a Psychic SpD drop at -6."""
+        sc = self.sc
+        c = self.counters(mist=[[0, 4]] * 2, b=2)
+        boosts = self.arr([[-1, 0, 0, 0, 0, 0, 0], [0, 0, 0, -1, 0, 0, 0]])
+        stages = self.arr([[-6, 0, 0, 0, 0, 0, 0], [0, 0, 0, -6, 0, 0, 0]])
+        out = sc.mist_gate(c, 1, boosts, target_stages=stages, other_mon=self.arr([True, True], bool),
+                           effect_kind=self.arr([sc.EFFECT_MOVE, sc.EFFECT_MOVE_SECONDARY]))
+        self.assertEqual(np.asarray(out.capped).tolist(), [[0] * 7, [0] * 7])
+        self.assertEqual(np.asarray(out.boosts).tolist(), [[0] * 7, [0] * 7])
+        self.assertEqual(np.asarray(out.activated).tolist(), [False, False])
+        self.assertEqual(np.asarray(out.announced).tolist(), [False, False])
+
+    def test_mist_at_a_partially_capped_stat_still_activates(self):
+        """Lane 0: Screech-style -2 Def at Def -5 caps to clamp(-7, -6, 6) + 5 = -1 < 0: Mist deletes it and
+        announces. Lane 1: Tickle -1/-1 with Atk at -6 and Def at 0 caps to [0, -1]; the Def entry still activates
+        Mist. Lane 2: the same partial cap without Mist (side 0 holds none) reaches the stats as the capped -1.
+        Lane 3: Swagger's +2 at Atk +5 caps to +1 and passes Mist."""
+        sc = self.sc
+        c = self.counters(mist=[[0, 4], [0, 4], [0, 4], [0, 4]], b=4)
+        boosts = self.arr([[0, -2, 0, 0, 0, 0, 0], [-1, -1, 0, 0, 0, 0, 0], [0, -2, 0, 0, 0, 0, 0],
+                           [2, 0, 0, 0, 0, 0, 0]])
+        stages = self.arr([[0, -5, 0, 0, 0, 0, 0], [-6, 0, 0, 0, 0, 0, 0], [0, -5, 0, 0, 0, 0, 0],
+                           [5, 0, 0, 0, 0, 0, 0]])
+        out = sc.mist_gate(c, self.arr([1, 1, 0, 1]), boosts, target_stages=stages,
+                           other_mon=self.arr([True] * 4, bool), effect_kind=self.arr([sc.EFFECT_MOVE] * 4))
+        self.assertEqual(np.asarray(out.capped).tolist(), [
+            [0, -1, 0, 0, 0, 0, 0], [0, -1, 0, 0, 0, 0, 0], [0, -1, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0]])
+        self.assertEqual(np.asarray(out.boosts).tolist(), [
+            [0] * 7, [0] * 7, [0, -1, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0]])
+        self.assertEqual(np.asarray(out.activated).tolist(), [True, True, False, False])
+        self.assertEqual(np.asarray(out.announced).tolist(), [True, True, False, False])
+
+    # ---- counters by name ------------------------------------------------------------------------------------------
+
+    def test_state_fields_are_mapped_by_name(self):
+        """The proposed BattleState order (reflect, light_screen, safeguard, mist; the M05 author's proposed wiring) differs
+        from SideCounters' order: from_state / to_state must route each leaf by name."""
+        from typing import NamedTuple
+        sc = self.sc
+        self.assertEqual(sc.STATE_FIELDS, {'reflect': 'reflect_counter', 'light_screen': 'light_screen_counter',
+                                           'mist': 'mist_counter', 'safeguard': 'safeguard_counter'})
+        self.assertEqual(sc.CODE_FIELD, {sc.REFLECT: 'reflect', sc.LIGHT_SCREEN: 'light_screen', sc.MIST: 'mist',
+                                         sc.SAFEGUARD: 'safeguard'})
+
+        class FakeState(NamedTuple):
+            hp: object
+            reflect_counter: object
+            light_screen_counter: object
+            safeguard_counter: object
+            mist_counter: object
+
+        state = FakeState(0, self.arr([[1, 0]]), self.arr([[2, 0]]), self.arr([[3, 0]]), self.arr([[4, 0]]))
+        c = sc.from_state(state)
+        self.assertEqual(self.lists(c), [[[1, 0]], [[2, 0]], [[4, 0]], [[3, 0]]])   # SideCounters order R, LS, M, S
+        # Mist set on side 1 lands in mist_counter, not in the 4th BattleState leaf position (safeguard_counter).
+        out = sc.set_condition(self.t, c, self.mv('mist'), 1, eligible=self.arr([True], bool)).counters
+        back = sc.to_state(state, out)
+        self.assertEqual(np.asarray(back.mist_counter).tolist(), [[4, 5]])
+        self.assertEqual(np.asarray(back.safeguard_counter).tolist(), [[3, 0]])
+        self.assertEqual(np.asarray(back.reflect_counter).tolist(), [[1, 0]])
+        self.assertEqual(np.asarray(back.light_screen_counter).tolist(), [[2, 0]])
+        self.assertEqual(back.hp, 0)
+        # A residual tick ends Reflect on side 0 (1 -> 0) and writes it back to reflect_counter by name.
+        tick = sc.residual_tick(sc.from_state(back), eligible=self.arr([True], bool))
+        again = sc.to_state(back, tick.counters)
+        self.assertEqual(np.asarray(again.reflect_counter).tolist(), [[0, 0]])
+        self.assertEqual(np.asarray(again.safeguard_counter).tolist(), [[2, 0]])
+        self.assertEqual(np.asarray(again.mist_counter).tolist(), [[3, 4]])
+        self.assertEqual(np.asarray(tick.ended.reflect).tolist(), [[True, False]])
 
     # ---- shapes --------------------------------------------------------------------------------------------------
 

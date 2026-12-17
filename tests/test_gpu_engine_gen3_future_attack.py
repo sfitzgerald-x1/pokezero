@@ -27,6 +27,8 @@ OTHER_MOVES = ('tackle', 'psychic', 'metalclaw', 'seismictoss', 'wish', 'splash'
 TYPES = ['_none', 'normal', 'fire', 'water', 'electric', 'grass', 'ice', 'fighting', 'poison', 'ground', 'flying',
          'psychic', 'bug', 'rock', 'ghost', 'dragon', 'dark', 'steel']
 MOVES = ['_none', *OTHER_MOVES, *BATCH_MOVES]
+# Held items for the hit-time accuracy and Focus Band inputs (gpu_engine/held_extra.from_metadata reads these names).
+ITEMS = ['_none', 'leftovers', 'brightpowder', 'laxincense', 'focusband']
 
 # The simulator's Gen 3 view of each member (Dex.forGen(3): the gen3 mod entry over the inherited ones).
 SIMULATOR = {
@@ -158,9 +160,18 @@ class BehaviourTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         import jax.numpy as j
-        from gpu_engine import future_attack, mechanics
-        cls.j, cls.m, cls.fa = j, mechanics, future_attack
+        from gpu_engine import future_attack, held_extra, mechanics
+        cls.j, cls.m, cls.fa, cls.he = j, mechanics, future_attack, held_extra
         cls.t = future_attack.from_metadata(metadata(MOVES))
+        cls.held = held_extra.from_metadata({'vocabulary': {'items': ITEMS, 'moves': MOVES}})
+
+    def item(self, *names):
+        return self.j.asarray([ITEMS.index(n) for n in names], self.j.int32)
+
+    def no_item_inputs(self, n):
+        """The required hit-time inputs for n plain lanes: not invulnerable, no foresight, no held item."""
+        return dict(invulnerable=self.tf(*([False] * n)), target_foresight=self.tf(*([False] * n)),
+                    held_table=self.held, target_item=self.item(*(['_none'] * n)))
 
     def mv(self, *names):
         return self.j.asarray([MOVES.index(n) for n in names], self.j.int32)
@@ -274,7 +285,43 @@ class BehaviourTests(unittest.TestCase):
         n = len(moves)
         kw.setdefault('due', self.tf(*([True] * n)))
         kw.setdefault('target_hp', self.arr([100] * n))
+        for key, value in self.no_item_inputs(n).items():
+            kw.setdefault(key, value)
         return self.fa.hit(self.t, self.mv(*moves), self.arr(rolls), **kw)
+
+    def test_hit_requires_the_item_foresight_and_invulnerability_inputs(self):
+        """No silent default: the wire must pass the actual post-Lock-On invulnerability, the foresight volatile and
+        the item-aware accuracy inputs (module review verdict, M07 item 1)."""
+        base = dict(due=self.tf(True), target_hp=self.arr([100]))
+        full = self.no_item_inputs(1)
+        for missing in ('invulnerable', 'target_foresight', 'held_table', 'target_item'):
+            with self.subTest(missing=missing):
+                kw = {**base, **{k: v for k, v in full.items() if k != missing}}
+                with self.assertRaises(TypeError):
+                    self.fa.hit(self.t, self.mv('futuresight'), self.arr([0]), **kw)
+
+    def test_bright_powder_and_lax_incense_at_impact(self):
+        """The target's ModifyAccuracy items run at impact (data/mods/gen4/scripts.ts:162). Bright Powder returns
+        accuracy * 0.9 (data/mods/gen4/items.ts:30): 90 * 0.9 is 81 in binary64 (the exact product of 90 and the double
+        0.9 is 81 + 2.0e-15, under half an ulp of 81), an integer, so the count is 81: roll 80 hits, 81 misses. Lax
+        Incense returns accuracy * 0.95 (data/mods/gen3/items.ts:169): 90 * 0.95 is 85.5 in binary64 (85.5 - 4.0e-15
+        rounds to 85.5), not an integer, so randomChance(85.5, 100) passes for random(100) <= 85: roll 85 hits, 86
+        misses. Without an item, rolls 81..89 hit Future Sight's 90."""
+        out = self.hit(['futuresight'] * 6, [80, 81, 85, 86, 85, 86],
+                       target_item=self.item('brightpowder', 'brightpowder', 'laxincense', 'laxincense', 'leftovers',
+                                             '_none'))
+        self.assertEqual(np.asarray(out.lands).tolist(), [True, False, True, False, True, True])
+
+    def test_foresight_zeroes_positive_evasion_only(self):
+        """foresight's onModifyBoost (data/moves.ts:6120-6124) sets a positive evasion to 0 before hitStepAccuracy's
+        stage step (data/mods/gen4/scripts.ts:153-160). Evasion +1: 90 / (4/3) = 67.5 -> roll 80 misses, but with
+        foresight it is 90 -> roll 80 hits. Evasion -1 stays with foresight: 90 * 4/3 = 120, capped at 100 -> roll 95
+        hits (it would miss at a zeroed stage, 90)."""
+        out = self.hit(['futuresight'] * 3, [80, 80, 95], target_evasion_stage=self.arr([1, 1, -1]),
+                       target_foresight=self.tf(False, True, True))
+        self.assertEqual(np.asarray(out.lands).tolist(), [False, True, True])
+        got = np.asarray(self.fa.foresight_evasion_stage(self.arr([2, 0, -2, 3]), self.tf(True, True, True, False)))
+        self.assertEqual(got.tolist(), [0, 0, -2, 3])
 
     def test_stored_accuracy_boundary(self):
         """randomChance(acc, 100) is random(100) < acc (sim/prng.ts): Future Sight 90, Doom Desire 85."""
@@ -327,16 +374,49 @@ class BehaviourTests(unittest.TestCase):
 
     # ------------------------------------------------------------------ fixed damage at the hit
 
-    def test_apply_damage_substitute_and_hp_cap(self):
-        """The stored damage, no roll: capped at the HP (no Endure cap, gen4/moves.ts:435); a Substitute absorbs it,
-        capped at its HP (gen4/moves.ts:1309-1340)."""
-        out = self.fa.apply_damage(self.arr([82, 82, 82, 40]), lands=self.tf(True, True, True, False),
-                                   target_hp=self.arr([300, 50, 300, 300]),
-                                   target_substitute_hp=self.arr([0, 0, 60, 60]))
+    def test_impact_returns_damage_and_mask_and_writes_no_hp(self):
+        """`impact` is not an HP writer (module review verdict, M07 item 2): it takes no HP at all. The Substitute
+        absorbs a landed hit capped at its HP (gen4/moves.ts:1319-1322, no Damage event); otherwise the Pokemon's
+        Damage event receives the full stored 82 even against 50 HP (the cap is the caller's, after Focus Band)."""
+        out = self.fa.impact(self.arr([82, 82, 82, 40, 30]), lands=self.tf(True, True, True, False, True),
+                             target_substitute_hp=self.arr([0, 0, 60, 60, 60]))
+        self.assertEqual(np.asarray(out.mon_damage).tolist(), [82, 82, 0, 0, 0])
+        self.assertEqual(np.asarray(out.hits_mon).tolist(), [True, True, False, False, False])
+        self.assertEqual(np.asarray(out.hits_sub).tolist(), [False, False, True, False, True])
+        self.assertEqual(np.asarray(out.substitute_hp).tolist(), [0, 0, 0, 60, 30])
+        self.assertEqual(np.asarray(out.sub_dealt).tolist(), [0, 0, 60, 0, 30])
+        with self.assertRaises(TypeError):
+            self.fa.impact(self.arr([82]), lands=self.tf(True), target_substitute_hp=self.arr([0]),
+                           target_hp=self.arr([50]))
+
+    def test_focus_band_runs_between_impact_and_the_hp_write(self):
+        """The caller's Focus Band step on impact's output (data/items.ts:2271-2277: randomChance(1, 10), i.e. the
+        delayed roll 0, and damage >= hp, for Move damage; Endure is skipped for futuremove, gen4/moves.ts:435).
+        Lane 0: 82 into 50 HP with Focus Band, roll 0 -> left at 1. Lane 1: roll 1 -> 0 HP. Lane 2: a 60-HP Substitute
+        takes it, so the Pokemon keeps 300 and Focus Band is not consulted. Lane 3: 82 into 300 HP -> 218."""
+        he = self.he
+        imp = self.fa.impact(self.arr([82] * 4), lands=self.tf(True, True, True, True),
+                             target_substitute_hp=self.arr([0, 0, 60, 0]))
+        hp = self.arr([50, 50, 300, 300])
+        band = he.focus_band_activates(self.held, self.item('focusband', 'focusband', 'focusband', 'focusband'), hp,
+                                       imp.mon_damage, self.arr([0, 1, 0, 0]), enduring=False,
+                                       substitute_hit=imp.hits_sub, eligible=imp.hits_mon)
+        self.assertEqual(np.asarray(band).tolist(), [True, False, False, False])
+        cap = he.capacity(hp, focus_band=band)
+        after = np.asarray(hp) - np.minimum(np.asarray(cap), np.asarray(imp.mon_damage))
+        self.assertEqual(after.tolist(), [1, 0, 300, 218])
+
+    def test_apply_damage_no_item_substitute_and_hp_cap(self):
+        """The no-item convenience: the stored damage, no roll, capped at the HP (no Endure cap, gen4/moves.ts:435); a
+        Substitute absorbs it, capped at its HP (gen4/moves.ts:1309-1340)."""
+        out = self.fa.apply_damage_no_item(self.arr([82, 82, 82, 40]), lands=self.tf(True, True, True, False),
+                                           target_hp=self.arr([300, 50, 300, 300]),
+                                           target_substitute_hp=self.arr([0, 0, 60, 60]))
         self.assertEqual(np.asarray(out.hp).tolist(), [218, 0, 300, 300])
         self.assertEqual(np.asarray(out.substitute_hp).tolist(), [0, 0, 0, 60])
         self.assertEqual(np.asarray(out.dealt).tolist(), [82, 50, 60, 0])
         self.assertEqual(np.asarray(out.hits_sub).tolist(), [False, False, True, False])
+        self.assertFalse(hasattr(self.fa, 'apply_damage'))       # the old HP-writing name is gone
 
     def test_full_sequence_two_turn_delay_and_clear(self):
         """Lane 0 hits at T+2 for the stored 82 whatever the occupant (a switch-in with other stats takes the same 82);
@@ -358,18 +438,21 @@ class BehaviourTests(unittest.TestCase):
             if turn == 2:
                 hp = self.arr([150, 0, 150])                     # lane 1's occupant fainted before the T+2 residual
             out = self.fa.residual(self.t, self.arr([0, 0, 95]), target_hp=hp, target_substitute_hp=sub,
-                                   eligible=self.tf(True, True, True), **leaves)
+                                   eligible=self.tf(True, True, True), **self.no_item_inputs(3), **leaves)
             leaves = dict(counter=out.counter, stored_move=out.move, stored_damage=out.damage, stored_source=out.source)
             if turn < 2:
                 self.assertFalse(np.asarray(out.due).any())
-                self.assertEqual(np.asarray(out.hp).tolist(), np.asarray(hp).tolist())
+                self.assertFalse(np.asarray(out.hits_mon).any())
+                self.assertEqual(np.asarray(out.mon_damage).tolist(), [0, 0, 0])
                 self.assertEqual(np.asarray(out.move).tolist(), [fsi] * 3)
         self.assertEqual(np.asarray(out.due).tolist(), [True, True, True])
         self.assertEqual(np.asarray(out.lands).tolist(), [True, False, False])
         self.assertEqual(np.asarray(out.wasted).tolist(), [False, True, False])
         self.assertEqual(np.asarray(out.missed).tolist(), [False, False, True])
-        self.assertEqual(np.asarray(out.hp).tolist(), [68, 0, 150])
-        self.assertEqual(np.asarray(out.dealt).tolist(), [82, 0, 0])
+        # The residual hands the caller 82 for lane 0's Pokemon (150 HP: the caller's write leaves 68); no HP field.
+        self.assertEqual(np.asarray(out.mon_damage).tolist(), [82, 0, 0])
+        self.assertEqual(np.asarray(out.hits_mon).tolist(), [True, False, False])
+        self.assertFalse(hasattr(out, 'hp'))
         self.assertEqual(np.asarray(out.counter).tolist(), [0, 0, 0])
         self.assertEqual(np.asarray(out.move).tolist(), [0, 0, 0])
         self.assertEqual(np.asarray(out.damage).tolist(), [0, 0, 0])
@@ -377,14 +460,15 @@ class BehaviourTests(unittest.TestCase):
 
     def test_jit_and_batched_shapes(self):
         import jax
-        fn = jax.jit(lambda r, c, mvs, d, s, hp, sub: self.fa.residual(
+        fn = jax.jit(lambda r, c, mvs, d, s, hp, sub, item: self.fa.residual(
             self.t, r, counter=c, stored_move=mvs, stored_damage=d, stored_source=s, target_hp=hp,
-            target_substitute_hp=sub, eligible=self.j.ones(c.shape, bool)))
+            target_substitute_hp=sub, eligible=self.j.ones(c.shape, bool), invulnerable=self.j.zeros(c.shape, bool),
+            target_foresight=self.j.zeros(c.shape, bool), held_table=self.held, target_item=item))
         out = fn(self.arr([84, 85]), self.arr([1, 1]), self.mv('doomdesire', 'doomdesire'), self.arr([178, 178]),
-                 self.arr([0, 0]), self.arr([300, 300]), self.arr([0, 0]))
+                 self.arr([0, 0]), self.arr([300, 300]), self.arr([0, 0]), self.item('_none', '_none'))
         self.assertEqual(np.asarray(out.lands).tolist(), [True, False])
-        self.assertEqual(np.asarray(out.hp).tolist(), [122, 300])
-        self.assertEqual(out.hp.shape, (2,))
+        self.assertEqual(np.asarray(out.mon_damage).tolist(), [178, 0])
+        self.assertEqual(out.mon_damage.shape, (2,))
 
 
 if __name__ == '__main__':

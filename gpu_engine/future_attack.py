@@ -40,15 +40,40 @@ Simulator (Showdown 24c80eef, Gen 3 view = data/mods/gen3 over the inherited mod
   lowers a future hit. Then the fixed damage: a Substitute absorbs it (data/mods/gen4/moves.ts:1309-1340, no
   bypasssub flag), Endure does not cap it (data/mods/gen4/moves.ts:434-435), and it is capped at the HP.
 
-Not represented here (no engine state yet, inputs default to "absent"): semi-invulnerability (M04: `invulnerable`),
-Lock-On / Mind Reader's sure hit (M09a: `sure_hit`), screens at use time (M05: `screen`), Focus Band at hit time
-(I4; data/items.ts:2265-2280 applies to any Move effect, so the wire batch must route it when I4 lands).
+- Hit-time accuracy is the inherited data/mods/gen4/scripts.ts:122-178 hitStepAccuracy (reached from
+  data/conditions.ts:417-419 trySpreadMoveHit), not Gen 3's tryMoveHit: stages (:142-161, the target's evasion read
+  through ModifyBoost, so the foresight volatile's onModifyBoost, data/moves.ts:6120-6124, turns a positive evasion
+  stage into 0), then ModifyAccuracy (:162), which also runs the TARGET's Bright Powder (data/mods/gen4/items.ts:24-31,
+  x0.9) and Lax Incense (data/mods/gen3/items.ts:164-170, x0.95). That is exactly held_extra.accuracy_hit's law, so
+  `hit` routes through it. Invulnerability (sim/battle-actions.ts:622, gen4/scripts.ts:112-121) runs first; Lock-On's
+  onSourceInvulnerability (data/moves.ts:10420-10423) can turn it off, so `hit` takes the RESULT after that bypass.
+- Focus Band (data/items.ts:2271-2277, onDamagePriority -40) rolls `randomChance(1, 10)` in the Damage event of any
+  Move damage on the Pokemon, which includes this hit (effect is the hitMove). Endure skips futuremove damage
+  (data/mods/gen4/moves.ts:434-435). So the HP write belongs to the caller: `impact` returns the damage the Damage
+  event receives and the mask of lanes where it is the Pokemon (not a Substitute) that takes it.
+
+WIRE CONTRACT (binding on the wire batch; stated as the reviewer gave it in the module review verdict, M07; nothing below
+is implemented by this module):
+1. Accuracy: pass the item-aware inputs (`held_table` = held_extra.from_metadata(...), `target_item` = the slot
+   occupant's item), the occupant's foresight volatile as `target_foresight`, and `invulnerable` = the occupant's
+   semi-invulnerability AFTER the stored source's Lock-On bypass (not simply the charging bit). Impact uses the
+   inherited gen4/scripts.ts:112-177 path reached via data/conditions.ts:400-419, not the ordinary Gen 3 direct-hit
+   path.
+2. HP: `impact` is not the final HP writer. Apply the target's Focus Band with its independent delayed roll
+   (held_extra.focus_band_delayed_roll, held_extra.focus_band_activates with enduring=False) before the HP loss, then
+   write the HP (held_extra.capacity). Do NOT apply Endure (data/mods/gen4/moves.ts:433-438), Protect, type immunity,
+   Wonder Guard (data/mods/gen4/abilities.ts:593) or normal typed contact effects. Run damage-triggered updates and
+   victory checks before the next residual event.
+3. Preserve `future_source` as a party identity, and save the delayed accuracy and residual-tie draws through
+   suspended turns. A use-time launch failure (occupied slot) must not replace the existing attack or consume its
+   damage draw. Do not recalculate damage against the replacement occupant.
 """
 from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
 
+from . import held_extra
 from . import mechanics as m
 
 
@@ -96,6 +121,15 @@ class FutureHit(NamedTuple):
     wasted: jax.Array  # [B] bool, due but the slot's Pokemon has fainted: no -end, no hit (conditions.ts:404-407)
 
 
+class FutureImpact(NamedTuple):
+    """A landed hit, split at the Damage event. Nothing here writes the Pokemon's HP."""
+    substitute_hp: jax.Array  # [B] int32, target Substitute HP after the hit (no Damage event on a Substitute)
+    sub_dealt: jax.Array      # [B] int32, HP the Substitute lost
+    hits_sub: jax.Array       # [B] bool, the Substitute took it
+    mon_damage: jax.Array     # [B] int32, the damage the Damage event receives on the Pokemon (before any HP cap)
+    hits_mon: jax.Array       # [B] bool, the Pokemon takes it: run Focus Band, then the HP write, on these lanes
+
+
 class FutureDamage(NamedTuple):
     hp: jax.Array             # [B] int32, target HP after the hit
     substitute_hp: jax.Array  # [B] int32, target Substitute HP after the hit
@@ -108,9 +142,10 @@ class FutureResidual(NamedTuple):
     move: jax.Array
     damage: jax.Array
     source: jax.Array
-    hp: jax.Array
     substitute_hp: jax.Array
-    dealt: jax.Array
+    sub_dealt: jax.Array
+    mon_damage: jax.Array
+    hits_mon: jax.Array
     due: jax.Array
     lands: jax.Array
     missed: jax.Array
@@ -197,23 +232,41 @@ def tick(counter, *, eligible):
     return FutureTick(jnp.where(ticking, c - 1, c), ticking & (c == 1))
 
 
-def hit(table, stored_move, roll, *, due, target_hp, source_accuracy_stage=0, target_evasion_stage=0,
-        compound_eyes=False, sand_veil=False, invulnerable=False, sure_hit=False):
-    """The end handler's hit test (data/conditions.ts:400-419 -> sim/battle-actions.ts:616-686).
+def foresight_evasion_stage(stage, target_foresight):
+    """[B] int32 evasion stage as ModifyBoost hands it to hitStepAccuracy (data/mods/gen4/scripts.ts:153): the foresight
+    volatile's onModifyBoost (data/moves.ts:6120-6124) turns a positive stage into 0; zero and negative stages stay.
+    The same law as markers.evasion_stage, taking the volatile as a bool."""
+    s = jnp.asarray(stage, jnp.int32)
+    return jnp.where(jnp.asarray(target_foresight, bool) & (s > 0), 0, s)
+
+
+def hit(table, stored_move, roll, *, due, target_hp, invulnerable, target_foresight, held_table, target_item,
+        source_accuracy_stage=0, target_evasion_stage=0, compound_eyes=False, sand_veil=False, sure_hit=False):
+    """The end handler's hit test (data/conditions.ts:400-419 -> sim/battle-actions.ts:616-686, with the inherited
+    data/mods/gen4/scripts.ts:112-178 invulnerability and accuracy steps).
 
     `roll` is the hit-time accuracy draw in [0,100) for the target side (the `delayed_accuracy` stream).
+    Required inputs (the wire must supply each; there is no silent default):
+    - `invulnerable` [B] bool: the occupant's semi-invulnerability RESULT after the stored source's Lock-On bypass
+      (data/moves.ts:10420-10423); Invulnerability runs before accuracy and a True lane is missed even at roll 0.
+    - `target_foresight` [B] bool: the occupant has the foresight volatile; a positive evasion stage then counts as 0.
+    - `held_table` (held_extra.from_metadata) and `target_item` [B] item ids: the occupant's Bright Powder (x0.9) or
+      Lax Incense (x0.95) in ModifyAccuracy, through held_extra.accuracy_hit (equal to mechanics.accuracy_hit on rows
+      holding neither).
     `source_accuracy_stage` is the stored source's CURRENT accuracy stage (0 once it has left the field: clearVolatile
-    resets boosts) and `target_evasion_stage` the slot occupant's evasion stage. `compound_eyes` is the source's
+    resets boosts) and `target_evasion_stage` the slot occupant's stored evasion stage. `compound_eyes` is the source's
     ability, `sand_veil` the occupant's Sand Veil under an effective sandstorm. Hustle is never applied (Gen 3 keys it
-    on the type and '???' is not listed, data/mods/gen3/abilities.ts:91-95). `invulnerable` is the occupant's
-    semi-invulnerable state after any Lock-On bypass (Invulnerability runs before accuracy); `sure_hit` skips the roll
-    (the Accuracy event returning true).
+    on the type and '???' is not listed, data/mods/gen3/abilities.ts:91-95). `sure_hit` skips the roll (the Accuracy
+    event returning true: Lock-On's onSourceAccuracy, data/moves.ts:10424-10426).
     """
     due = jnp.asarray(due, bool)
     alive = jnp.asarray(target_hp, jnp.int32) > 0
     shape = jnp.shape(due)
-    accuracy_ok = m.accuracy_hit(
-        table.accuracy[stored_move], source_accuracy_stage, target_evasion_stage, roll,
+    evasion = foresight_evasion_stage(jnp.broadcast_to(jnp.asarray(target_evasion_stage, jnp.int32), shape),
+                                      jnp.broadcast_to(jnp.asarray(target_foresight, bool), shape))
+    accuracy_ok = held_extra.accuracy_hit(
+        held_table, jnp.broadcast_to(jnp.asarray(target_item, jnp.int32), shape),
+        table.accuracy[stored_move], source_accuracy_stage, evasion, roll,
         always_hit=jnp.broadcast_to(jnp.asarray(sure_hit, bool), shape),
         hustle=jnp.zeros(shape, bool),
         compound_eyes=jnp.broadcast_to(jnp.asarray(compound_eyes, bool), shape),
@@ -223,22 +276,40 @@ def hit(table, stored_move, roll, *, due, target_hp, source_accuracy_stage=0, ta
     return FutureHit(lands, due & alive & ~lands, due & ~alive)
 
 
-def apply_damage(stored_damage, *, lands, target_hp, target_substitute_hp):
-    """The fixed stored damage into the slot occupant: the Substitute takes it if up (data/mods/gen4/moves.ts:1309-1340,
-    capped at its HP), otherwise the HP (capped at the HP). Endure does not apply (data/mods/gen4/moves.ts:435)."""
+def impact(stored_damage, *, lands, target_substitute_hp):
+    """The landed fixed damage, split at the Damage event; NOT an HP writer.
+
+    A Substitute up takes it in the gen4 condition's onTryPrimaryHit (data/mods/gen4/moves.ts:1309-1340: capped at its
+    HP, no Damage event, so no Focus Band); this function applies that. Otherwise `mon_damage` is the stored damage as
+    the Damage event receives it (already an integer >= 1 from getDamage) on the `hits_mon` lanes, and the caller runs
+    Focus Band's independent delayed roll (held_extra.focus_band_activates(..., damage=mon_damage,
+    enduring=False, eligible=hits_mon)) and then the HP write (held_extra.capacity(hp, focus_band=...)). Endure does not
+    apply (data/mods/gen4/moves.ts:435 `!effect.flags['futuremove']`).
+    """
     lands = jnp.asarray(lands, bool)
-    hp = jnp.asarray(target_hp, jnp.int32)
     sub = jnp.asarray(target_substitute_hp, jnp.int32)
+    damage = jnp.asarray(stored_damage, jnp.int32)
     hits_sub = lands & (sub > 0)
-    capacity = jnp.where(sub > 0, sub, hp)
-    dealt = jnp.where(lands, jnp.minimum(capacity, jnp.asarray(stored_damage, jnp.int32)), 0)
-    return FutureDamage(hp - jnp.where(hits_sub, 0, dealt), sub - jnp.where(hits_sub, dealt, 0), dealt, hits_sub)
+    hits_mon = lands & (sub <= 0)
+    sub_dealt = jnp.where(hits_sub, jnp.minimum(sub, damage), 0)
+    return FutureImpact(sub - sub_dealt, sub_dealt, hits_sub, jnp.where(hits_mon, damage, 0), hits_mon)
+
+
+def apply_damage_no_item(stored_damage, *, lands, target_hp, target_substitute_hp):
+    """No-item convenience for tests and item-free comparisons ONLY: `impact` followed by the HP write with no Focus
+    Band, i.e. the Pokemon loses min(hp, damage). The wire batch must use `impact` plus the Focus Band step instead."""
+    i = impact(stored_damage, lands=lands, target_substitute_hp=target_substitute_hp)
+    hp = jnp.asarray(target_hp, jnp.int32)
+    mon_dealt = jnp.minimum(hp, i.mon_damage)
+    return FutureDamage(hp - mon_dealt, i.substitute_hp, i.sub_dealt + mon_dealt, i.hits_sub)
 
 
 def residual(table, roll, *, counter, stored_move, stored_damage, stored_source, target_hp, target_substitute_hp,
-             eligible, source_accuracy_stage=0, target_evasion_stage=0, compound_eyes=False, sand_veil=False,
-             invulnerable=False, sure_hit=False):
-    """One side's order-11 visit: tick, then on `due` the hit test, the damage and the removal of the condition.
+             eligible, invulnerable, target_foresight, held_table, target_item, source_accuracy_stage=0,
+             target_evasion_stage=0, compound_eyes=False, sand_veil=False, sure_hit=False):
+    """One side's order-11 visit: tick, then on `due` the hit test, the Substitute part of the damage and the removal
+    of the condition. The Pokemon's HP is NOT written: `mon_damage` / `hits_mon` go to the caller's Focus Band step and
+    HP write (see `impact`).
 
     The leaves are cleared whenever the condition ends, hit, miss or fainted slot alike (the slot condition is removed
     before onEnd runs, data/conditions.ts:398, sim/battle.ts:532-534). The caller runs the two sides in residual order
@@ -246,13 +317,14 @@ def residual(table, roll, *, counter, stored_move, stored_damage, stored_source,
     data/conditions.ts:425).
     """
     t = tick(counter, eligible=eligible)
-    h = hit(table, stored_move, roll, due=t.due, target_hp=target_hp, source_accuracy_stage=source_accuracy_stage,
-            target_evasion_stage=target_evasion_stage, compound_eyes=compound_eyes, sand_veil=sand_veil,
-            invulnerable=invulnerable, sure_hit=sure_hit)
-    d = apply_damage(stored_damage, lands=h.lands, target_hp=target_hp, target_substitute_hp=target_substitute_hp)
+    h = hit(table, stored_move, roll, due=t.due, target_hp=target_hp, invulnerable=invulnerable,
+            target_foresight=target_foresight, held_table=held_table, target_item=target_item,
+            source_accuracy_stage=source_accuracy_stage, target_evasion_stage=target_evasion_stage,
+            compound_eyes=compound_eyes, sand_veil=sand_veil, sure_hit=sure_hit)
+    i = impact(stored_damage, lands=h.lands, target_substitute_hp=target_substitute_hp)
     return FutureResidual(
         t.counter,
         jnp.where(t.due, 0, jnp.asarray(stored_move, jnp.int32)),
         jnp.where(t.due, 0, jnp.asarray(stored_damage, jnp.int32)),
         jnp.where(t.due, NO_SOURCE, jnp.asarray(stored_source, jnp.int32)),
-        d.hp, d.substitute_hp, d.dealt, t.due, h.lands, h.missed, h.wasted, d.hits_sub)
+        i.substitute_hp, i.sub_dealt, i.mon_damage, i.hits_mon, t.due, h.lands, h.missed, h.wasted, i.hits_sub)

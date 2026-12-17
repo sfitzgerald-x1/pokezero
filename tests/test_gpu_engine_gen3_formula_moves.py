@@ -108,6 +108,16 @@ class RowTests(unittest.TestCase):
         self.assertEqual(fm.PSYWAVE_MIN + fm.PSYWAVE_SPAN - 1, PSYWAVE_HIGH)
         self.assertEqual(fm.RANDOM_POWER_BOUND, RANDOM_POWER_BOUND)
         self.assertEqual(RANDOM_POWER_BOUND % fm.PSYWAVE_SPAN, 0)   # unbiased v % 101
+        self.assertEqual(fm.PSYWAVE_DENOMINATOR, 100)               # data/moves.ts:14302 `/ 100`
+
+    def test_shares_the_random_power_stream(self):
+        """One `random_power` stream (module review verdict, M11a item 3): the module imports M11c's coordinate
+        instead of defining a second bound, salt or sampler. Salt 2828427 and bound 30300: docs/gen3/g01_multi_hit.md
+        3.3."""
+        from gpu_engine import random_power
+        self.assertIs(self.fm.random_power_chance, random_power.random_power_chance)
+        self.assertEqual((self.fm.RANDOM_POWER_SALT, self.fm.RANDOM_POWER_BOUND), (2828427, 30300))
+        self.assertEqual((random_power.RANDOM_POWER_SALT, random_power.RANDOM_POWER_BOUND), (2828427, 30300))
 
     def test_fixed_damage_rows(self):
         import jax.numpy as j
@@ -170,9 +180,11 @@ class BehaviourTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         import jax.numpy as j
-        from gpu_engine import formula_moves
-        cls.j, cls.fm = j, formula_moves
+        from gpu_engine import formula_moves, held_extra
+        cls.j, cls.fm, cls.he = j, formula_moves, held_extra
         cls.t = formula_moves.from_metadata(metadata(MOVES))
+        cls.items = ['_none', 'leftovers', 'focusband']
+        cls.held = held_extra.from_metadata({'vocabulary': {'items': cls.items, 'moves': MOVES}})
 
     def mv(self, *names):
         return self.j.asarray([MOVES.index(n) for n in names], self.j.int32)
@@ -202,6 +214,20 @@ class BehaviourTests(unittest.TestCase):
         got = np.asarray(self.fm.endeavor_fails(self.t, moves, self.arr([100, 99, 150, 1, 300, 300]),
                                                 self.arr([100, 100, 100, 1, 1, 1])))
         self.assertEqual(got.tolist(), [True, False, True, True, False, False])
+
+    def test_endeavor_try_fails_before_accuracy(self):
+        """gen3 tryMoveHit runs Try at data/mods/gen3/scripts.ts:302 and returns at :303, before Invulnerability
+        (:322), immunity (:333), the accuracy roll (:386) and TryHit/Protect (:391). Lane 0: equal HP fails
+        (gen4/moves.ts:424 `>=`). Lane 1: lower user HP proceeds. Lane 2: a higher-HP user against a 1-HP target fails
+        (as it would against a Ghost or a Flying user: Try precedes both checks). Lane 3: an Endeavor that does not act
+        neither fails nor proceeds. Lane 4: another move passes through as `acts`."""
+        moves = self.mv('endeavor', 'endeavor', 'endeavor', 'endeavor', 'tackle')
+        out = self.fm.endeavor_try(self.t, moves, self.arr([100, 99, 150, 100, 300]), self.arr([100, 100, 1, 100, 1]),
+                                   acts=self.arr([True, True, True, False, True], bool))
+        self.assertEqual(np.asarray(out.failed).tolist(), [True, False, True, False, False])
+        self.assertEqual(np.asarray(out.proceeds).tolist(), [False, True, False, False, True])
+        # A failed lane takes no accuracy draw: the draw mask the caller uses is `proceeds`, which is False there.
+        self.assertFalse(bool(np.any(np.asarray(out.failed) & np.asarray(out.proceeds))))
 
     def test_endeavor_damage_is_hp_difference(self):
         got = self.fm.damage(self.t, self.mv('endeavor', 'endeavor', 'endeavor'), self.arr([0, 0, 0]),
@@ -241,6 +267,43 @@ class BehaviourTests(unittest.TestCase):
         self.assertEqual(np.asarray(self.fm.psywave_damage(self.arr(level), self.arr(draw))).tolist(),
                          [50, 150, 25, 25, 1, 1, 3, 63])
 
+    def test_psywave_exact_numerator_and_denominator(self):
+        """data/moves.ts:14302 `(random(50, 151) * level) / 100`: the exact value is r * L / 100. Draw 1 -> r 51, level
+        50: 2550/100 = 25.5, floored 25 on the Pokemon. Draw 37 -> r 87, level 73: 6351/100, floored 63. Draw 0, level
+        1: 50/100 = 0.5, at least 1 on the Pokemon (sim/pokemon.ts:1620). Draw 100, level 100: 15000/100 = 150."""
+        got = self.fm.psywave_exact(self.arr([50, 73, 1, 100]), self.arr([1, 37, 0, 100]))
+        self.assertEqual(np.asarray(got.numerator).tolist(), [2550, 6351, 50, 15000])
+        self.assertEqual(got.denominator, 100)
+        self.assertEqual(np.asarray(got.hp_damage).tolist(), [25, 63, 1, 150])
+
+    def test_psywave_two_hits_break_a_51_hp_substitute_at_level_50(self):
+        """The reviewer's example (module review verdict, M11a item 1): level 50, two 51% rolls into a 51-HP
+        Substitute. gen4/moves.ts:1319-1324 subtracts the unfloored 25.5 each time: 51 - 25.5 = 25.5 (kept, 25.5 is not
+        > 25.5 so no cap), then 25.5 - 25.5 = 0 <= 0: broken. In units of 1/100: 5100 -> 2550 -> 0. The floored integer
+        model would leave 51 - 25 - 25 = 1 HP."""
+        fm = self.fm
+        hit = fm.psywave_exact(self.arr([50]), self.arr([1]))
+        units = fm.substitute_units(self.arr([51]))
+        self.assertEqual(np.asarray(units).tolist(), [5100])
+        first = fm.substitute_hit_exact(units, hit.numerator)
+        self.assertEqual(np.asarray(first.units).tolist(), [2550])
+        self.assertEqual(np.asarray(first.dealt_units).tolist(), [2550])
+        self.assertEqual(np.asarray(first.broken).tolist(), [False])
+        second = fm.substitute_hit_exact(first.units, hit.numerator)
+        self.assertEqual(np.asarray(second.units).tolist(), [0])
+        self.assertEqual(np.asarray(second.dealt_units).tolist(), [2550])
+        self.assertEqual(np.asarray(second.broken).tolist(), [True])
+        self.assertEqual(51 - 25 - 25, 1)                              # the floored model's wrong remainder
+        self.assertEqual(np.asarray(hit.hp_damage).tolist(), [25])
+
+    def test_substitute_hit_exact_caps_at_the_remaining_hp(self):
+        """`if (damage > sub.hp) damage = sub.hp` (gen4/moves.ts:1319-1320): 25.5 left, an integer 30 (3000 units) takes
+        exactly 2550 and breaks it; an integer 25 leaves 0.5 (50 units), which survives (0.5 > 0)."""
+        out = self.fm.substitute_hit_exact(self.arr([2550, 2550]), self.arr([3000, 2500]))
+        self.assertEqual(np.asarray(out.units).tolist(), [0, 50])
+        self.assertEqual(np.asarray(out.dealt_units).tolist(), [2550, 2500])
+        self.assertEqual(np.asarray(out.broken).tolist(), [True, False])
+
     def test_immunity_zeroes_callback_damage_and_other_rows_pass_through(self):
         """Type immunity / Wonder Guard (sim/battle-actions.ts:1660-1662) gives 0; Endeavor on a Ghost, Psywave on a
         Dark type. Rows outside the batch keep the step's damage, immune or not."""
@@ -269,6 +332,32 @@ class BehaviourTests(unittest.TestCase):
         # takes 0, and the Substitute takes its full 25.
         dealt = np.minimum(got, np.asarray([200, 5, 200, 200, 30, 200]))
         self.assertEqual(dealt.tolist(), [99, 0, 99, 25, 30, 100])
+
+    def test_false_swipe_caps_before_focus_band_decides(self):
+        """Damage-event order by descending priority (sim/battle.ts:421): Endure -10, False Swipe -20
+        (data/moves.ts:5154-5156), Focus Band -40 (data/items.ts:2271-2277). Every lane: 100 HP target (lane 1: 1 HP)
+        holding Focus Band with roll 0 (randomChance(1, 10) passes).
+        0: False Swipe 200 -> 99 before Focus Band, which then sees 99 < 100 and does NOT activate.
+        1: False Swipe 5 into 1 HP -> 0; runEvent stops at the falsy 0 (sim/battle.ts:931-937): Focus Band not reached.
+        2: False Swipe 30 -> unchanged 30; Focus Band reached, 30 < 100, no activation.
+        3: False Swipe into a Substitute: no Damage event (gen4/moves.ts:1309-1340), unchanged, Focus Band not reached.
+        4: Tackle 200 -> unchanged; Focus Band reached and activates (200 >= 100).
+        5: False Swipe 200 under Endure -> Endure's 99 first; False Swipe does not cap; Focus Band sees 99, no.
+        6: False Swipe exactly 100 -> 99 (`damage >= target.hp`)."""
+        he = self.he
+        moves = self.mv('falseswipe', 'falseswipe', 'falseswipe', 'falseswipe', 'tackle', 'falseswipe', 'falseswipe')
+        damage = self.arr([200, 5, 30, 200, 200, 200, 100])
+        hp = self.arr([100, 1, 100, 100, 100, 100, 100])
+        hits_sub = self.arr([False, False, False, True, False, False, False], bool)
+        enduring = self.arr([False, False, False, False, False, True, False], bool)
+        out = self.fm.false_swipe_damage(self.t, moves, damage, hp, hits_sub, enduring=enduring)
+        self.assertEqual(np.asarray(out.damage).tolist(), [99, 0, 30, 200, 200, 99, 99])
+        self.assertEqual(np.asarray(out.capped).tolist(), [True, True, False, False, False, False, True])
+        self.assertEqual(np.asarray(out.focus_band_reached).tolist(), [True, False, True, False, True, True, True])
+        band = he.focus_band_activates(self.held, self.j.asarray([self.items.index('focusband')] * 7, self.j.int32), hp,
+                                       out.damage, self.arr([0] * 7), enduring=enduring, substitute_hit=hits_sub,
+                                       eligible=out.focus_band_reached)
+        self.assertEqual(np.asarray(band).tolist(), [False, False, False, False, True, False, False])
 
     def test_jit_and_batched_shapes(self):
         import jax

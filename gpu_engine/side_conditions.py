@@ -39,6 +39,32 @@ an `inherit: true` entry's `condition` field by field over the parent's):
 - Screens act in Gen 3's ModifyDamagePhase1 after burn and before weather (data/mods/gen3/scripts.ts:58-76), which is
   the existing `screen` argument of `mechanics.gen3_damage` (composed with Flash Fire's phase-1 factor, skipped on a
   crit). A confusion self-hit has target === source and is not halved.
+- Mist sees CAPPED deltas: Battle.boost runs ChangeBoost, then `boost = target.getCappedBoost(boost)`, then TryBoost
+  (sim/battle.ts:2066-2068). getCappedBoost (sim/pokemon.ts:1231-1240) replaces each nonzero entry by
+  clamp(stage + delta, -6, 6) - stage, so a drop on a stat already at -6 reaches onTryBoost as 0, which Mist's
+  `boost[i] < 0` test (data/moves.ts:12099) does not delete: no activation and no `-activate|move: Mist`. `mist_gate`
+  therefore takes the target's current stages and caps inside. No gen3-gen9 scripts override `boost` (grep of
+  data/mods/gen[3-9]/scripts.ts found no `boost(` or `getCappedBoost`).
+
+Counters are mapped BY NAME, never by tuple position: `SideCounters` fields are named, `CODE_FIELD` maps a condition
+code to its field and `STATE_FIELDS` maps each field to the BattleState leaf the M05 author proposed
+(the M05 author's proposed wiring: reflect_counter, light_screen_counter, safeguard_counter, mist_counter, an order
+that differs from this module's Reflect, Light Screen, Mist, Safeguard). `from_state` / `to_state` are the only
+bridge, and no function here iterates the tuple positionally.
+
+WIRE CONTRACT (binding on the wire batch; stated here as the reviewer gave it in the module review verdict, M05;
+nothing below is implemented by this module):
+1. Mist input: pass the post-ChangeBoost requested deltas and the target's current stages to `mist_gate`; never feed
+   it raw deltas that were capped elsewhere a second time, and never apply its `boosts` without its cap.
+2. Pursuit: the separate Pursuit interception damage at gpu_engine/pursuit.py:80-86 must respect Light Screen
+   (Pursuit is Dark, a Special type in Gen 3, data/mods/gen3/scripts.ts:5-13: pass `screen_flag(counters, foe,
+   physical=False)` as its `screen`), and its contact-status path at pursuit.py:95-99 must go through
+   `status_gate` like every other foe-caused status.
+3. Called and stolen setters: do NOT require `caller_move == move` for a successfully called side move. Snatch sets
+   the condition on the SNATCHER's side (data/mods/gen4/moves.ts:1254 `this.actions.useMove(move.id, snatchUser)`;
+   data/mods/gen3/scripts.ts:228-229 runs a side move through tryMoveHit for the effective user, :292-306).
+4. Four independent [B,2] counters: keep them across departure and faint, tick once per residual before Wish and
+   weather (orders 1-4), and map them by name through `from_state` / `to_state`.
 """
 from typing import NamedTuple
 
@@ -56,6 +82,13 @@ SET_MOVES = {"reflect": REFLECT, "lightscreen": LIGHT_SCREEN, "mist": MIST, "saf
 BRICK_BREAK = "brickbreak"
 # Side residual orders 1..4 (gen4 mod lines above); used by the wire batch to place the tick before Wish (order 7).
 RESIDUAL_ORDER = {REFLECT: 1, LIGHT_SCREEN: 2, MIST: 3, SAFEGUARD: 4}
+# Condition code -> SideCounters field name. Every lookup goes through this map, never through tuple position.
+CODE_FIELD = {REFLECT: "reflect", LIGHT_SCREEN: "light_screen", MIST: "mist", SAFEGUARD: "safeguard"}
+# SideCounters field name -> the proposed BattleState leaf (the M05 author's proposed wiring).
+STATE_FIELDS = {"reflect": "reflect_counter", "light_screen": "light_screen_counter", "mist": "mist_counter",
+                "safeguard": "safeguard_counter"}
+# getCappedBoost's clamp (sim/pokemon.ts:1237).
+STAGE_MIN, STAGE_MAX = -6, 6
 
 # The effect that causes a status, volatile or boost, as the Safeguard / Mist handlers distinguish it.
 EFFECT_MOVE = 0            # a move without `secondaries` (Thunder Wave, Growl, Swagger, Yawn, Memento): message
@@ -96,9 +129,10 @@ class Gate(NamedTuple):
 
 
 class MistResult(NamedTuple):
-    boosts: jax.Array     # [B,K] int32, the requested boost with blocked negative entries set to 0
-    activated: jax.Array  # [B] bool, Mist deleted at least one entry
+    boosts: jax.Array     # [B,K] int32, the CAPPED boost with Mist-deleted negative entries set to 0
+    activated: jax.Array  # [B] bool, Mist deleted at least one (capped, still negative) entry
     announced: jax.Array  # [B] bool, -activate|TARGET|move: Mist
+    capped: jax.Array     # [B,K] int32, getCappedBoost's result before Mist (what TryBoost received)
 
 
 class Tick(NamedTuple):
@@ -116,8 +150,17 @@ def from_metadata(metadata):
 
 def empty_counters(batch_size):
     """All four counters zero, shaped like the BattleState leaves the wire batch appends."""
-    zero = lambda: jnp.zeros((batch_size, 2), jnp.int32)
-    return SideCounters(zero(), zero(), zero(), zero())
+    return SideCounters(**{field: jnp.zeros((batch_size, 2), jnp.int32) for field in SideCounters._fields})
+
+
+def from_state(state):
+    """SideCounters read BY NAME from an object carrying the STATE_FIELDS leaves (the BattleState after W04)."""
+    return SideCounters(**{field: getattr(state, STATE_FIELDS[field]) for field in SideCounters._fields})
+
+
+def to_state(state, counters):
+    """`state._replace(...)` writing each counter back BY NAME to its STATE_FIELDS leaf."""
+    return state._replace(**{STATE_FIELDS[field]: getattr(counters, field) for field in SideCounters._fields})
 
 
 def _rows(counter):
@@ -139,15 +182,16 @@ def set_condition(table, counters, move, side, *, eligible):
     eligible = jnp.asarray(eligible, bool) & (kind != NONE)
     started = jnp.zeros_like(eligible)
     failed = jnp.zeros_like(eligible)
-    out = []
-    for code, counter in zip((REFLECT, LIGHT_SCREEN, MIST, SAFEGUARD), counters):
+    out = {}
+    for code, field in CODE_FIELD.items():
+        counter = getattr(counters, field)
         current = _get(counter, side)
         mine = eligible & (kind == code)
         start = mine & (current == 0)
         started |= start
         failed |= mine & (current > 0)
-        out.append(counter.at[_rows(counter), side].set(jnp.where(start, DURATION, current)))
-    return SetResult(SideCounters(*out), started, failed)
+        out[field] = counter.at[_rows(counter), side].set(jnp.where(start, DURATION, current))
+    return SetResult(SideCounters(**out), started, failed)
 
 
 def screen_flag(counters, defender_side, physical, *, self_hit=False):
@@ -206,19 +250,30 @@ def volatile_gate(counters, target_side, *, other_mon, effect_kind):
     return Gate(blocked, blocked & (kind == EFFECT_MOVE))
 
 
-def mist_gate(counters, target_side, boosts, *, other_mon, effect_kind):
-    """Mist's onTryBoost on the REQUESTED boost [B,K] (the deltas, before they are added to the stages).
-
-    Where Mist is up on the target's side and `other_mon` (a source that is not the target: a foe's move or
-    secondary, Intimidate, Memento) holds, every negative entry becomes 0; positive entries pass (Swagger's +2 Atk).
-    Self-inflicted drops (Overheat, Superpower, non-Ghost Curse) have other_mon False.
-    """
+def capped_boost(boosts, stages):
+    """[B,K] int32 getCappedBoost (sim/pokemon.ts:1231-1240): clamp(stage + delta, -6, 6) - stage per entry; a zero
+    request stays 0 (`if (!boost) continue`, :1236)."""
     b = jnp.asarray(boosts, jnp.int32)
+    s = jnp.asarray(stages, jnp.int32)
+    return jnp.where(b == 0, 0, jnp.clip(s + b, STAGE_MIN, STAGE_MAX) - s)
+
+
+def mist_gate(counters, target_side, boosts, *, target_stages, other_mon, effect_kind):
+    """getCappedBoost then Mist's onTryBoost (sim/battle.ts:2067-2068; data/moves.ts:12093-12107).
+
+    `boosts` [B,K] is the requested delta after ChangeBoost; `target_stages` [B,K] the target's current stages in the
+    same column order. The helper caps first, so a stat already at -6 contributes 0 and cannot trigger Mist, and a
+    partially capped drop (-2 at -5) reaches Mist as -1. Where Mist is up on the target's side and `other_mon` (a
+    source that is not the target: a foe's move or secondary, Intimidate, Memento) holds, every capped negative entry
+    becomes 0; positive entries pass (Swagger's +2 Atk, itself capped). Self-inflicted drops (Overheat, Superpower,
+    non-Ghost Curse) have other_mon False. Lanes without Mist still return the capped boost.
+    """
+    b = capped_boost(boosts, target_stages)
     up = (_get(counters.mist, target_side) > 0) & jnp.asarray(other_mon, bool)
     drop = up[:, None] & (b < 0)
     activated = jnp.any(drop, axis=-1)
     kind = jnp.asarray(effect_kind, jnp.int32)
-    return MistResult(jnp.where(drop, 0, b), activated, activated & (kind != EFFECT_MOVE_SECONDARY))
+    return MistResult(jnp.where(drop, 0, b), activated, activated & (kind != EFFECT_MOVE_SECONDARY), b)
 
 
 def residual_tick(counters, *, eligible):
@@ -227,10 +282,11 @@ def residual_tick(counters, *, eligible):
     `eligible` [B] bool: the battle runs its end-of-turn residual. Side handlers have no fainted holder, so an empty
     or fainted active does not stop the tick (sim/battle.ts:527-537)."""
     e = jnp.asarray(eligible, bool)[:, None]
-    out, ended = [], []
-    for counter in counters:
+    out, ended = {}, {}
+    for field in SideCounters._fields:
+        counter = getattr(counters, field)
         live = e & (counter > 0)
         new = jnp.where(live, counter - 1, counter)
-        out.append(new)
-        ended.append(live & (new == 0))
-    return Tick(SideCounters(*out), SideCounters(*ended))
+        out[field] = new
+        ended[field] = live & (new == 0)
+    return Tick(SideCounters(**out), SideCounters(**ended))
