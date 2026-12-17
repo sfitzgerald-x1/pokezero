@@ -43,6 +43,7 @@ from . import focus_punch as focusing
 from . import infatuation
 from . import transform as shift
 from . import forecast as forecasting
+from . import ohko as ohko_rules
 from . import request_law
 from .effects import MoveEffects, from_metadata as effects_from_metadata, stall_success, cure_team, weather_healing
 from .state import FLINCH, FOCUS_PUNCH, FOCUS_LOST, BattleState, bench_indices, empty_state, forced_seats, legal_actions, usable_moves
@@ -84,6 +85,7 @@ class MoveTable(NamedTuple):
     infatuation: infatuation.InfatuationTable | None = None
     transform: shift.TransformTable | None = None
     forecast: forecasting.ForecastTable | None = None
+    ohko: ohko_rules.OhkoTable | None = None
 
 
 def tables_from_metadata(metadata: dict) -> MoveTable:
@@ -120,7 +122,7 @@ def tables_from_metadata(metadata: dict) -> MoveTable:
         secondaries.from_metadata(metadata),talking.from_metadata(metadata),exploding.from_metadata(metadata),
         repeating.from_metadata(metadata),focusing.from_metadata(metadata),charging.from_metadata(metadata),public_port.compile_tables(metadata),
         infatuation=infatuation.from_metadata(metadata),transform=shift.from_metadata(metadata),
-        forecast=forecasting.from_metadata(metadata))
+        forecast=forecasting.from_metadata(metadata),ohko=ohko_rules.from_metadata(metadata))
 
 
 def state_from_pool(pool, team_indices, *, seed=0, table=None) -> BattleState:
@@ -1400,6 +1402,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # Stick: the attacker's ModifyCritRatio +2 when a Farfetch'd holds it (critical.ratio; 1/4 is roll < 4).
             critical = crits.is_critical(table.critical,move,_active(work.ability,work,foe),chance[:,4],
                 item=_active(work.item,work,side),species=_active(work.species,work,side))
+        if table.ohko is not None:
+            # Gen 3 batch W02: an OHKO move's getDamage returns the target's HP before the crit roll
+            # (sim/battle-actions.ts:1664), so it never crits (ohko.critical; the flag feeds the public damage reveals).
+            critical=ohko_rules.critical(table.ohko,move,critical)
         damage = m.gen3_damage(level=_active(work.level, work, side), power=power,
             attack=jnp.where(physical, attack_stats[:, 1], attack_stats[:, 3]),
             defense=jnp.where(physical, defense_stats[:, 2], defense_stats[:, 4]),
@@ -1423,6 +1429,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # (Ghost to Counter, Dark to Mirror Coat).
             damage=jnp.where(table.damage_moves.counter_kind[move]>0,
                 jnp.where(immune,0,special_hits.counter_damage(_taken_amount[rows,side])),damage)
+        if table.ohko is not None:
+            # Gen 3 batch W02: Fissure, Guillotine, Horn Drill, Sheer Cold deal the target's current HP (Gen 3 getDamage,
+            # sim/battle-actions.ts:1664), 0 on a type immunity, Levitate or Wonder Guard (`immune`, :1660-1662); no crit or
+            # damage roll is read. The Substitute and Endure caps below apply unchanged (data/mods/gen4/moves.ts:1309-1340).
+            damage=ohko_rules.damage(table.ohko,move,_active(work.hp,work,foe),damage,immune=immune)
         # Bonemerang's second hit (design R.2): every hit of Gen 3's multihit loop is its own moveHit, so it
         # runs its own getDamage: a critical roll and a damage roll, here from the appended effect stream
         # (effect[s][0], 85+effect[s][1]). Same attacker, target and modifiers as the first hit.
@@ -1476,6 +1487,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         hit = m.accuracy_hit(accuracy, attack_boosts[:, 5], defense_boosts[:, 6],
             chance[:,6],always_hit=always_hit,hustle=hustle_accuracy,
             compound_eyes=compound_eyes,sand_veil=sand_veil)
+        if table.ohko is not None:
+            # Gen 3 batch W02: an OHKO move's accuracy is 30 + (user level - target level), with no stage, Hustle, Compound
+            # Eyes or Sand Veil term; a lower-level user fails (-immune|[ohko]) before the roll (data/mods/gen3/scripts.ts:
+            # 368-377). The roll is the same draws[s][6] coordinate, random(100) < accuracy (:386; chance_hooks.cjs maps
+            # every tryMoveHit randomChance(n,100) to it). Other moves keep the ordinary result.
+            hit=ohko_rules.accuracy(table.ohko,move,_active(work.level,work,side),_active(work.level,work,foe),
+                chance[:,6],ordinary_hit=hit).hit
         if _direct_hit_context is not None and _direct_hit_registered:
             _direct_accuracy_hit=hit
         if _thunder_wave_context is not None:
@@ -1534,6 +1552,16 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_sound_blocked)
             if _device_public is not None:
                 device_public.reveal_ability(_device_public,work,foe,_sound_blocked & (_active(work.hp,work,foe)>0))
+        if table.ohko is not None:
+            # Gen 3 batch W02: Sturdy's onTryHit returns null for an OHKO move (data/abilities.ts:4684-4689; Gen 3 keeps only
+            # this handler, data/mods/gen4/abilities.ts:493-497). TryHit runs after a passed accuracy roll and Protect
+            # (data/mods/gen3/scripts.ts:386-397), so the roll is still read and Sturdy then removes the hit. The public
+            # tape has no owner for an OHKO move (power 0, so no direct-hit request): UNKNOWN there (fail closed).
+            _sturdy_blocked=acts & hit & ohko_rules.sturdy_blocks(table.ohko,move,_active(work.ability,work,foe))
+            hit &= ~_sturdy_blocked
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & table.ohko.ohko[move])
+            if _device_public is not None:
+                device_public.reveal_ability(_device_public,work,foe,_sturdy_blocked & (_active(work.hp,work,foe)>0))
         # Gen3 emits a generic -immune for ordinary Ground/Levitate immunity.
         # B2 does not mark an ability revealed without an attribution line;
         # source possibilities can still imply Levitate without that flag.

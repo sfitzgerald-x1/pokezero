@@ -31,7 +31,7 @@ CONSUMERS = {
         (3, "mechanics.before_move: confusion>=50"),
         (4, "transition/pursuit: critical<1 or<2, or <4 for a Farfetch'd holding Stick (critical.ratio 3)"),
         (5, "transition/pursuit: damage85+draw; confusion damage reuses draw"),
-        (6, "mechanics.accuracy_hit: pinned binary64/Q12 integer-roll predicates"),
+        (6, "mechanics.accuracy_hit: pinned binary64/Q12 integer-roll predicates; ohko.accuracy: OHKO draw<30+user level-target level, not read on a level failure"),
         (7, "transition primary sleep; encore.apply duration; secondary.apply_chance_effects Signal Beam confusion 2+draw; transition Wrap duration 3+draw"),
         (8, "effects.stall_success: draw<8//denominator"))},
     "draws.0.0": ("transition first move ordering",),
@@ -420,6 +420,15 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                         and (type(t['accuracy'][move]) is not int or not 0 <= t['accuracy'][move] <= 100)):
                     return refuse('ACCURACY_DOMAIN',
                         'Actual numeric kernel accuracy must be an integer in0..100 before partitioning')
+                # Gen 3 batch W02 (ohko.accuracy at the transition accuracy step): an OHKO move reads draws[s][6] < 30 + (user
+                # level - target level) with no stage, ability or weather term, and reads nothing when the user is the lower
+                # level (-immune|[ohko] returns before the roll, data/mods/gen3/scripts.ts:368-377,386). Levels never change
+                # in a step (Transform keeps them), so every reachable user/target pair gives the whole threshold set.
+                if _at(t, "ohko", "ohko", move):
+                    accuracy.update(Fraction(30+data["level"][s][p]-data["level"][1-s][q])
+                        for p in participants[s] for q in participants[1-s]
+                        if data["level"][s][p] >= data["level"][1-s][q])
+                    continue
                 for climate in weather:
                     always = t["always_hit"][move]
                     value = t["accuracy"][move]

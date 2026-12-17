@@ -1,0 +1,30 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "W02",
+  "moves": [
+    {"id": "fissure", "family": "D08", "source": "data/moves.ts:5519", "test": "tests/test_gpu_engine_gen3_w02.py"},
+    {"id": "guillotine", "family": "D08", "source": "data/moves.ts:8007", "test": "tests/test_gpu_engine_gen3_w02.py"},
+    {"id": "horndrill", "family": "D08", "source": "data/moves.ts:8985", "test": "tests/test_gpu_engine_gen3_w02.py"},
+    {"id": "sheercold", "family": "D08", "source": "data/mods/gen6/moves.ts:109", "test": "tests/test_gpu_engine_gen3_w02.py"}
+  ],
+  "abilities": [
+    {"id": "sturdy", "source": "data/mods/gen4/abilities.ts:493", "test": "tests/test_gpu_engine_gen3_w02.py"}
+  ],
+  "items": [],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [
+    {"id": "fissure", "kind": "move", "source": "data/mods/gen3/scripts.ts:368",
+     "invalid_with": {"moves": ["lockon", "mindreader", "fly", "dig", "dive", "bounce"]},
+     "reason": "Gen 3 OHKO accuracy keeps the staged accuracy and skips the level rule against a semi-invulnerable target (data/mods/gen3/scripts.ts:369), and Lock-On / Mind Reader's Accuracy event makes it a sure hit (:384; data/moves.ts:10424-10426). The engine has no semi-invulnerable state (M04) and no lock-on state (M09a); M04 and M09a retire this."},
+    {"id": "guillotine", "kind": "move", "source": "data/mods/gen3/scripts.ts:368",
+     "invalid_with": {"moves": ["lockon", "mindreader", "fly", "dig", "dive", "bounce"]},
+     "reason": "As fissure: the semi-invulnerable branch (data/mods/gen3/scripts.ts:369) and the Lock-On / Mind Reader sure hit (:384) are not modelled until M04 and M09a."},
+    {"id": "horndrill", "kind": "move", "source": "data/mods/gen3/scripts.ts:368",
+     "invalid_with": {"moves": ["lockon", "mindreader", "fly", "dig", "dive", "bounce"]},
+     "reason": "As fissure: the semi-invulnerable branch (data/mods/gen3/scripts.ts:369) and the Lock-On / Mind Reader sure hit (:384) are not modelled until M04 and M09a."},
+    {"id": "sheercold", "kind": "move", "source": "data/mods/gen3/scripts.ts:368",
+     "invalid_with": {"moves": ["lockon", "mindreader", "fly", "dig", "dive", "bounce"]},
+     "reason": "As fissure: the semi-invulnerable branch (data/mods/gen3/scripts.ts:369) and the Lock-On / Mind Reader sure hit (:384) are not modelled until M04 and M09a."}
+  ],
+  "retires": ["B00:sturdy"]
+}
