@@ -119,6 +119,24 @@ def check_grid_chance(chance):
             raise ValueError('original B1 finite integer chance layout required: '+name)
 
 
+MIXED_CHANCE_PRESENCE='mixed-optional-chance-presence-across-grid-worlds'
+
+
+def check_grid_chance_presence(chances):
+    """One grid, one optional-stream presence: every world supplies, or every world key-derives, each appended stream.
+
+    The batched executor stacks the worlds' blocks into one device tree (v5_hypothetical_batch._stack), where an array
+    and None are different tree structures, and which worlds share a chunk depends on max_rows. The provider itself
+    always supplies whole sampled blocks (label_batch: transition.sample_chance_inputs per world), so a mixed grid is
+    outside its contract: it is refused here, by name, before any chunk exists, whatever the chunking or executor.
+    Absent streams are never filled from another world's draws or from a saved bank.
+    """
+    patterns=[tuple(getattr(chance,name) is not None for name in KEY_DERIVED_CHANCE) for chance in chances]
+    if len(set(patterns))>1:
+        mixed=[name for index,name in enumerate(KEY_DERIVED_CHANCE) if len({p[index] for p in patterns})>1]
+        raise ValueError(MIXED_CHANCE_PRESENCE+': '+','.join(mixed))
+
+
 @dataclass(frozen=True)
 class GridBatch:
     roots:tuple
@@ -138,6 +156,7 @@ class GridBatch:
             if address in shared and root.public is not shared[address]:raise ValueError('same world-independent public root carry required')
             shared[address]=root.public
             check_grid_chance(chance)
+        check_grid_chance_presence(self.chance_inputs)
         for cell in self.cells:
             if type(cell) is not GridCell or cell.root_index>=len(self.roots):raise ValueError('typed in-bounds grid root index required')
             root=self.roots[cell.root_index]
@@ -187,6 +206,8 @@ def _scalar_execute(batch,adapter,*,max_rows=128):
     is no caller-supplied execution callback or readiness flag.
     """
     if type(batch) is not GridBatch:raise ValueError('exact GridBatch required')
+    # Revalidate frozen declaration contents, as iter_execute does, so both executors refuse the same grids.
+    batch=GridBatch(batch.roots,batch.chance_inputs,batch.cells)
     for cell in batch.cells:
         root=batch.roots[cell.root_index];choices=[None,None]
         choices[cell.address.owner]=cell.root_action;choices[1-cell.address.owner]=cell.reply_action
