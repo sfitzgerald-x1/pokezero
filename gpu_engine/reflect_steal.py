@@ -36,9 +36,14 @@ Simulator (Showdown 24c80eef, Gen 3 view = data/mods/gen3 over the inherited mod
     bounced. Substitute is onTryPrimaryHit in the Gen 3 view (data/mods/gen4/moves.ts:1305-1309), which runs later,
     in moveHit, so a holder's Substitute does not stop the bounce. Soundproof's onTryHit has no priority
     (data/mods/gen7/abilities.ts:98-106, default 0 < Magic Coat's 2), so a sound move is bounced first.
-  * Side and field moves never reach TryHit (scripts.ts:306-320 run TryHitSide / TryHitField and return), and the
-    Gen 3 Magic Coat has no side handler, so only single-target moves can bounce. In Gen 3 Spikes carries no
-    reflectable flag anyway (data/mods/gen4/moves.ts:1265).
+  * Side and field moves (targets all / foeSide / allySide / allyTeam) never reach TryHit (scripts.ts:306-320 run
+    TryHitSide / TryHitField and return), and the Gen 3 Magic Coat has no side handler, so those cannot bounce. In
+    Gen 3 Spikes carries no reflectable flag anyway (data/mods/gen4/moves.ts:1265). Every OTHER target kind reaches
+    TryHit per target: `normal` through the single-target branch (scripts.ts:254-267) and `allAdjacentFoes` through
+    the spread branch, which calls tryMoveHit once for each target (scripts.ts:232-252; in singles that is the one
+    foe). So the reflectable allAdjacentFoes moves Growl, Leer, String Shot, Sweet Scent and Tail Whip ARE bounced,
+    exactly like a `normal` move. No function here reads a move's target kind: eligibility is the reflectable flag
+    alone, and the wire batch must not filter the bounce to target `normal`.
 - The called move: useMove without a sourceEffect option takes `this.battle.effect` (the snatch / magiccoat
   condition) as sourceEffect (scripts.ts:141), which has no `pp`, so useMoveInner charges no PP and no Pressure for
   the stolen or bounced move (:198-210). It runs the full tryMoveHit again, including its own accuracy roll for a
@@ -51,6 +56,35 @@ Simulator (Showdown 24c80eef, Gen 3 view = data/mods/gen3 over the inherited mod
   start of the residual and the next turn, so clearing at the end of the ordinary turn (next to FLINCH,
   gpu_engine/transition.py:3213-3214) is the same for every later hook. Departure zeroes the whole mask
   (gpu_engine/entry.py, design note g07 rule 1).
+- Snatch dispatches more than self buffs. Every flags.snatch move reaches PrepareHit, side and team moves included:
+  useMoveInner sends targets all / foeSide / allySide / allyTeam to tryMoveHit too (scripts.ts:228-229), and
+  PrepareHit is tryMoveHit's first step (:292-293). So the team moves Aromatherapy and Heal Bell (allyTeam), the
+  side moves Light Screen, Mist, Reflect and Safeguard (allySide), and Psych Up (target normal, snatchable in Gen 3 by
+  data/mods/gen4/moves.ts:1061) are stolen like Swords Dance. The holder runs `useMove(move.id, snatchUser)` with NO
+  target option (data/mods/gen4/moves.ts:1254), so the stolen move is dispatched as the NEW user with FRESH target
+  selection: useMoveInner calls getRandomTarget(snatcher, move) (scripts.ts:151-154; sim/battle.ts:2534-2542 returns
+  the snatcher itself for self / all / allySide / allyTeam and, in singles, the snatcher's foe otherwise). A stolen
+  team / side move therefore affects the SNATCHER's side and party; a stolen Psych Up copies the boosts of the
+  snatcher's foe, i.e. the original user. `steal` reads only the snatch flag (never the target kind), so all seven
+  are stolen at the helper level; the target selection itself is the wire batch's (this module has no helper for it).
+
+WIRE CONTRACTS (reviewer verdict, M15 items 1 and 4; not implemented here, the wire batch must honour them):
+1. Order. Snatch's hook runs in this order: TryMove (scripts.ts:212-215), then the move's OWN PrepareHit
+   (singleEvent, :292), then Snatch's PrepareHit (runEvent, :293), and only then the original move's Try gates (onTry,
+   :302, and every move-specific gate the engine adds there, e.g. Rest, Stockpile, Swallow, Damp-style checks). The
+   original user's move is NOT rejected by its own Try gates before Snatch sees it: an original user with three
+   Stockpile layers can still have Stockpile stolen, and a full-HP original user's Rest can still be stolen.
+2. The stolen move's gates re-run for the snatcher: useMove runs the full useMoveInner / tryMoveHit again with the
+   holder as user, so Stockpile / Swallow / Rest test the SNATCHER's layers and HP, not the original user's.
+3. Pressure. Snatch alone has the extra deduction: when the ORIGINAL user has Pressure, one PP comes off the holder's
+   own Snatch slot at the steal (data/mods/gen4/moves.ts:1247-1252; data/mods/gen4/abilities.ts:377-380;
+   steal_pressure_pp). The stolen and the bounced move themselves pay no PP and no Pressure (scripts.ts:198-210).
+4. Both setters keep priority +4, one use consumes the volatile, and duration 1 clears it at the residual. Magic Coat
+   follows a successful original accuracy roll, precedes the natural-immunity rejection and Soundproof, and precedes
+   Substitute; the bounced copy rolls its own accuracy and carries hasBounced.
+5. Neither redirect is a fresh runMove: both go through actions.useMove (gen4 :1254, :821), not runMove, so the
+   holder gets no runMove-level step (no BeforeMove, no PP charge, no per-runMove action count); only useMoveInner's
+   own effects apply (e.g. lastMoveUsed, scripts.ts:145).
 
 Engine inputs (explicit arguments; the wire batch passes the step's lanes): `volatile` leaves are the uint32 mask
 `BattleState.volatile` (gpu_engine/state.py:63, uint32 at :145) of one active per lane, [B]. Moves are vocabulary
@@ -151,7 +185,10 @@ def steal(table, move, holder_volatile, *, reaches_prepare_hit, holder_alive=Tru
     HP > 0 (a fainted holder is not on the field, and the faint clears its volatiles). The user's own Snatch cannot
     matter in singles: the user's one action this turn was Snatch itself, which has no snatch flag (INFERRED from
     data/mods/gen4/moves.ts:1235 and one action per turn). A stolen lane must not run the original move's effect;
-    the wire batch runs the same move id with the holder as user (no PP, g10 section 3.3).
+    the wire batch runs the same move id with the holder as user (no PP, g10 section 3.3) and FRESH target selection
+    (gen4 :1254 passes no target; scripts.ts:151-154): team / side moves (Aromatherapy, Heal Bell, Light Screen, Mist,
+    Reflect, Safeguard) act on the holder's side, Psych Up targets the holder's foe. The target kind is never read here:
+    any flags.snatch move is eligible, whatever its target.
     """
     v = jnp.asarray(holder_volatile, jnp.uint32)
     stolen = (jnp.asarray(reaches_prepare_hit, bool) & table.snatchable[move] & _has(v, SNATCH)
@@ -175,13 +212,15 @@ def steal_pressure_pp(table, holder_moves, holder_pp, *, stolen, user_pressure):
 
 
 def bounce(table, move, holder_volatile, *, reaches_try_hit, already_bounced=False):
-    """Magic Coat's onTryHit for one actor's single-target move into the opposing holder (data/mods/gen4/moves.ts:
-    814-823).
+    """Magic Coat's onTryHit for one actor's move into the opposing holder (data/mods/gen4/moves.ts:814-823).
 
     `reaches_try_hit` is "the move got to runEvent('TryHit') against the holder": it executes, is not stolen, the
     target is not semi-invulnerable, and the accuracy roll passed (data/mods/gen3/scripts.ts:322-391). It must NOT
-    include the natural-immunity result: TryHit precedes it (:391-401). Only single-target moves reach TryHit
-    (:306-320). `already_bounced` is move.hasBounced: the bounced copy cannot bounce again (:815). A bounced lane
+    include the natural-immunity result: TryHit precedes it (:391-401). Side and field targets never reach TryHit
+    (:306-320), but every other target kind does, per target: `normal` (:254-267) and `allAdjacentFoes` (:232-252), so
+    the reflectable spread moves Growl, Leer, String Shot, Sweet Scent and Tail Whip bounce. Eligibility is the
+    reflectable flag only; nothing here (and nothing in the wire batch) may filter on target `normal`.
+    `already_bounced` is move.hasBounced: the bounced copy cannot bounce again (:815). A bounced lane
     stops the original move; the wire batch runs the same move id with the holder as user and the original user as
     target (no PP, its own accuracy roll, g10 section 3.3).
     """

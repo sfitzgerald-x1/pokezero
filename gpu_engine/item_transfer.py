@@ -1,9 +1,17 @@
 """Gen 3 Thief, Covet, Recycle, Mail and the held-item rules of the shared no-effect id (batch M10-mod): table builder
 and pure functions, not yet wired.
 
-State (docs/gen3/g09_item_state.md section 2, corrected by the simulator, see below): one leaf `last_item`, Showdown's
-`pokemon.lastItem` as an item vocabulary id, default 0 (no item). Callers pass it explicitly, so this module does not
-read BattleState.
+State (supersedes docs/gen3/g09_item_state.md where they differ): one leaf `last_item` of shape [B,2],
+ONE value PER ACTIVE POSITION (side), NOT [B,2,6] per Pokemon. It is Showdown's `pokemon.lastItem` of whichever Pokemon
+holds that position, as an item vocabulary id, default 0 (no item). The position's value is KEPT through a faint, an
+ordinary switch, phazing (Roar / Whirlwind) and Baton Pass: every Gen 3 switch-in hands the old active's lastItem to
+the new one (sim/battle-actions.ts:147-150), so no faint, switch, drag or Baton Pass handler resets the leaf. Callers
+pass it explicitly, so this module does not read BattleState.
+
+Item vocabulary: the FROZEN engine mapping (supersedes g09's model-only mapping and its `_noopitem` proposal):
+0 = no item; 1 = the shared no-effect item, a REAL held item; Mail has its own id; each of the 60 effect items has its
+own id. A stolen or swapped no-effect item stays id 1, blocks its new holder's Thief / Covet, can be swapped by Trick,
+and is not recyclable merely because it was stolen (takeItem never writes lastItem).
 
 Simulator (Pokemon Showdown at the pinned commit; Gen 3 view = data/mods/gen3 over gen4, gen5, ... and the base):
 - Thief: data/moves.ts:19309-19337 (accuracy 100, contact, onAfterHit :19318-19333) with data/mods/gen5/moves.ts:926-930
@@ -35,13 +43,26 @@ Simulator (Pokemon Showdown at the pinned commit; Gen 3 view = data/mods/gen3 ov
   Gen 3 moves.
 - lastItem belongs to the battle POSITION in Gen 3: on every switch-in that replaces an active (a fainted one included),
   `if (this.battle.gen <= 4) { pokemon.lastItem = oldActive.lastItem; oldActive.lastItem = ''; }`
-  (sim/battle-actions.ts:89, :137-150). So the leaf is per side, [B,2], and no switch, faint, Baton Pass or phazing
-  handler touches it. (docs/gen3/g09_item_state.md section 2 proposes [B,2,6] kept per mon; the simulator disagrees.)
+  (sim/battle-actions.ts:89, :137-150). So the leaf is per position, [B,2], and no switch, faint, Baton Pass or
+  phazing handler touches it. (docs/gen3/g09_item_state.md section 2 proposes [B,2,6] kept per mon; the simulator
+  disagrees, and the reviewer ruled for [B,2] by position.)
 
-The shared no-effect item id (the v6 freeze, engine id 1; "no item" is 0) is an ordinary held item to every rule here:
-each function compares an item id only with 0 and reads the Mail column, so id 1 is taken, swapped and blocks a Thief
-user exactly like any other item, and it is never Mail. Its 54 names have no handler at all, so nothing eats or uses
-them and Recycle can never restore one (INFERRED from the census: only `onEat: false` berries and handler-free items).
+The shared no-effect item id (engine id 1; "no item" is 0) is an ordinary held item to every rule here: each function
+compares an item id only with 0 and reads the Mail column, so id 1 is taken, swapped and blocks a Thief user exactly
+like any other item, and it is never Mail. Its 54 names have no handler at all, so nothing eats or uses them and Recycle
+can never restore one (INFERRED from the census: only `onEat: false` berries and handler-free items).
+
+WIRE CONTRACTS (reviewer verdict, M10 item 3 and the wiring parts of items 1-2; not implemented here, W24 must honour
+them):
+1. Add `last_item` as a [B,2] leaf; on every switch-in that replaces an active (faint replacement, switch, drag, Baton
+   Pass) leave the position's value as it is (the simulator moves it to the new active, :147-150).
+2. Record consumption (record_consumption) at each ACTUAL eat / use site (eatItem / useItem), never on an arbitrary
+   item disappearance (Knock Off, Thief, Covet and Trick removals leave lastItem alone).
+3. A received item's Start runs immediately (setItem, sim/pokemon.ts:1908-1910). Choice Band's lock is taken at
+   AfterMove. Placing the Thief / Covet take after the engine's Knock Off site fits Gen 3 AfterHit-before-DamagingHit
+   (sim/battle-actions.ts:1184-1191), but the existing Choice lock site is earlier, so lock the original caller where
+   appropriate.
+4. The ids are the frozen vocabulary above; id 1 is never remapped or treated as "no item".
 """
 from typing import NamedTuple
 
@@ -108,6 +129,32 @@ def trick_fails(table, move, user_item, target_item):
     empty). True only for Trick; Knock Off, Thief and Covet are let through by Mail (TAKE_MOVES, `take`).
     """
     return table.trick[move] & (_item_refuses(table, move, user_item) | _item_refuses(table, move, target_item))
+
+
+class TrickResult(NamedTuple):
+    user_item: jax.Array    # the user's item after Trick
+    target_item: jax.Array  # the target's item after Trick
+    swapped: jax.Array      # bool, -activate|user|move: Trick, then the -item / -enditem lines
+    failed: jax.Array       # bool, onHit returned false (-fail): both empty, or Mail on either side
+
+
+def trick_swap(table, move, user_item, target_item, *, hits):
+    """Trick's onHit item exchange (data/moves.ts:19884-19913) for a Trick that reaches onHit.
+
+    `hits` is the caller's gate: Trick executed, passed accuracy and Protect, and the target is not immune through
+    Sticky Hold's onTryImmunity (:19881-19883) or a Substitute. Then: both sides empty fails (:19887); Mail on either side
+    fails (its onTakeItem refuses Trick, data/items.ts:3766-3769, via takeItem :19885-19886 or the TakeItem single
+    event :19892-19899); otherwise the two ids are exchanged, an empty side included (:19901-19912). The user's own
+    Sticky Hold does not refuse (data/mods/gen4/abilities.ts:482: the user takes its own item, no Knock Off). Item id 1
+    (the shared no-effect item) swaps like any held item. lastItem is untouched (takeItem, sim/pokemon.ts:1874-1889);
+    each received item's Start (setItem :1908-1910) is the caller's.
+    """
+    user_item, target_item = jnp.asarray(user_item), jnp.asarray(target_item)
+    runs = jnp.asarray(hits) & table.trick[move]
+    failed = runs & (((user_item == 0) & (target_item == 0)) | trick_fails(table, move, user_item, target_item))
+    swapped = runs & ~failed
+    return TrickResult(jnp.where(swapped, target_item, user_item), jnp.where(swapped, user_item, target_item),
+                       swapped, failed)
 
 
 class RecycleResult(NamedTuple):

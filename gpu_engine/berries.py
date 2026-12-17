@@ -36,7 +36,22 @@ Max PP (Leppa). The engine state has no maxpp leaf; this module derives it from 
   noPPBoosts, 0 when that move is noPPBoosts or the slot is empty. (A copied pp is min(5, move.pp), so a Leppa on a
   transformed slot can restore past 5.)
 Every Gen 3 move's base PP is a multiple of 5 except Sketch and Struggle (both noPPBoosts), so the value is an integer
-in every reachable case; the builder refuses a base PP that would make it fractional.
+in every reachable case; the builder refuses a base PP that would make it fractional. The builder also REFUSES (raises
+ValueError) a populated move id with no metadata row, a row whose id is not the vocabulary name at that index
+(misordered), or a row without a positive integer pp: it never assigns a zero maximum PP to a real move.
+
+Item vocabulary (the FROZEN engine mapping): 0 = no item; 1 = the shared no-effect item, a real held item; Mail has its
+own id; each of the effect items has its own id. The item columns are keyed by NAME, so id 1 and Mail get no berry
+action (cure_mask 0, confusion False, leppa False): they are never eaten here.
+
+WIRE CONTRACTS (reviewer verdict, I1 items 1 and 2; not implemented here, the wire batch W09 must honour them):
+1. Update AFTER recoil. Gen 3's ordinary post-hit Update (data/mods/gen3/scripts.ts:492) follows recoil
+   (applyRecoilDamage, :482-484), so these berries are offered after the recoil damage, not at the existing pre-recoil _lum_update site:
+   a recoil KO leaves an Update-only berry uneaten. Lum's immediate AfterSetStatus path stays separate and unchanged.
+2. Per-hit Update: after EACH hit of a multi-hit move (scripts.ts:472), not only after the loop.
+3. Post-residual Update: after the residual action (sim/battle.ts:2868-2875), when no replacement (switch) request
+   intervenes (:2981-2986), Gen < 5 runs eachEvent('Update') (:2988-2990); the wire must run one more Update for the actives, so a Chesto holder put to sleep by Yawn at the residual is cured
+   on THAT turn, before the next request, not at the next turn's action.
 """
 from typing import NamedTuple
 
@@ -95,19 +110,39 @@ class LeppaResult(NamedTuple):
 
 
 def from_metadata(metadata):
-    """Item columns by the item vocabulary; PP columns by the move vocabulary and metadata["moves"][i]["pp"]."""
+    """Item columns by the item vocabulary; PP columns by the move vocabulary and metadata["moves"][i]["pp"].
+
+    Every populated move id (index > 0, name not "_none") must have a metadata row whose "id" equals its vocabulary
+    name and whose "pp" is a positive integer; otherwise this raises ValueError. A zero max PP is never fabricated: it
+    would let Leppa eat (a slot at pp 0 exists) and restore min(0 + 10, 0) = nothing. Only the empty id (index 0 /
+    "_none") may have no row; its PP columns are 0 (no move slot holds it, consume_leppa ignores id 0)."""
     vocab = metadata["vocabulary"]
     items = vocab["items"]
     mask = [sum(1 << s for s in STATUS_CURES.get(name, ())) for name in items]
     names = vocab.get("moves", ["_none"])
-    rows = metadata.get("moves") or [None] * len(names)
+    rows = metadata.get("moves")
+    if rows is None:
+        if any(not (i == 0 or name == "_none") for i, name in enumerate(names)):
+            raise ValueError("move metadata missing: populated moves need PP rows")
+        rows = [None] * len(names)
     if len(rows) != len(names):
         raise ValueError("move metadata/vocabulary mismatch")
     base, boosts, maximum = [], [], []
     for i, (name, row) in enumerate(zip(names, rows)):
         empty = i == 0 or name == "_none"
-        pp = 0 if empty or row is None else int(row["pp"])
-        if not empty and row is not None and name not in NO_PP_BOOSTS and pp % 5:
+        if empty:
+            pp = 0
+        else:
+            if row is None:
+                raise ValueError(f"move metadata missing for populated move {name} (id {i})")
+            if row.get("id") != name:
+                raise ValueError(f"move table is not vocabulary ordered at id {i}: row {row.get('id')!r}, "
+                                 f"vocabulary {name!r}")
+            raw = row.get("pp")
+            if isinstance(raw, bool) or not isinstance(raw, int) or raw <= 0:
+                raise ValueError(f"move metadata for {name} (id {i}) has no valid pp: {raw!r}")
+            pp = raw
+        if not empty and name not in NO_PP_BOOSTS and pp % 5:
             raise ValueError(f"fractional Gen 3 maxpp for {name}: pp {pp}")
         base.append(pp)
         boosts.append(name in NO_PP_BOOSTS)

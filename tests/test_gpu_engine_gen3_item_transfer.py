@@ -12,8 +12,8 @@ Four kinds of check:
   members' own cells;
 - simulator data (needs node and a built Showdown): each member's Gen 3 data and handler names against
   gpu_engine/move_proof.load_facts;
-- behaviour: the take rule (Sticky Hold, Mail, an item-holding user, the AfterHit gate), Trick's Mail failure,
-  Recycle, the lastItem write, eagerly and under jit.
+- behaviour: the take rule (Sticky Hold, Mail, an item-holding user, the AfterHit gate, a target KO'd by the hit),
+  Trick's Mail failure and its swap (Mail on either side, id 1), Recycle, the lastItem write, eagerly and under jit.
 """
 import importlib.util
 import os
@@ -204,14 +204,72 @@ class BehaviourTests(unittest.TestCase):
         self.assertEqual(self.bools(r.taken), [c[1][2] for c in cases])
         self.assertEqual(self.bools(r.sticky_blocked), [c[1][3] for c in cases])
 
-    def test_take_does_not_read_the_target_hp(self):
-        """sim/battle-actions.ts:1184 checks only the attacker's HP; takeItem (sim/pokemon.ts:1874-1889) and the Gen 4
-        Sticky Hold (data/mods/gen4/abilities.ts:481-486) check none, so a target KO'd by the hit is robbed or refuses
-        all the same. The signature has no target HP: the caller cannot gate on it by mistake."""
-        import inspect
-        params = list(inspect.signature(self.x.take).parameters)
-        self.assertEqual(params, ['table', 'move', 'user_item', 'target_item', 'target_ability', 'user_hp',
-                                  'after_hit'])
+    def test_take_when_the_hit_kos_the_target(self):
+        """KO transition. The hit's damage is numeric, so the KO'd target stays in damagedTargets and AfterHit runs while
+        the attacker has HP (sim/battle-actions.ts:1171-1188); takeItem (sim/pokemon.ts:1874-1889) and the Gen 4
+        Sticky Hold (data/mods/gen4/abilities.ts:481-486) check no target HP. So an empty-handed attacker takes the item
+        of a target its hit KOs. Lanes: 0 Thief KOs a Leftovers holder, 1 Covet KOs a holder of id 1, 2 Thief KOs a Mail
+        holder (Mail allows Thief), 3 Thief KOs a Sticky Hold holder (still refused), 4 the same hit without a KO."""
+        j = self.j
+        target_hp_before = [30, 12, 1, 40, 200]
+        damage = [30, 40, 25, 40, 40]
+        target_hp_after = [max(h - d, 0) for h, d in zip(target_hp_before, damage)]
+        self.assertEqual(target_hp_after, [0, 0, 0, 0, 160])
+        user_hp = [100, 100, 100, 100, 100]
+        # The AfterHit gate (:1174-1184): numeric damage on a reached target, attacker HP > 0; not the target's HP.
+        after_hit = [d > 0 and hp > 0 for d, hp in zip(damage, user_hp)]
+        moves = [self.THIEF, self.COVET, self.THIEF, self.THIEF, self.THIEF]
+        user_before = [NONE, NONE, NONE, NONE, NONE]
+        target_before = [LEFTOVERS, NOEFFECT, MAIL, LEFTOVERS, LEFTOVERS]
+        abilities = [0, 0, 0, self.STICKY, 0]
+        r = self.x.take(self.t, j.array(moves), j.array(user_before), j.array(target_before), j.array(abilities),
+                        j.array(user_hp), after_hit=j.array(after_hit))
+        self.assertEqual(self.ints(r.user_item), [LEFTOVERS, NOEFFECT, MAIL, NONE, LEFTOVERS])
+        self.assertEqual(self.ints(r.target_item), [NONE, NONE, NONE, LEFTOVERS, NONE])
+        self.assertEqual(self.bools(r.taken), [True, True, True, False, True])
+        self.assertEqual(self.bools(r.sticky_blocked), [False, False, False, True, False])
+        # Literal ids: before (user, target) -> after (user, target) for the KO lane 0.
+        self.assertEqual((user_before[0], target_before[0], int(r.user_item[0]), int(r.target_item[0])),
+                         (0, 3, 3, 0))
+
+    def test_trick_swap(self):
+        """Trick's onHit exchange (data/moves.ts:19884-19913): Mail on either side refuses it (data/items.ts:3766-3769);
+        both empty fails (:19887); one empty side still swaps (:19901-19912); id 1 swaps like any held item."""
+        j = self.j
+        T, F = True, False
+        cases = [  # (move, user_item, target_item, hits) -> (user, target, swapped, failed)
+            ((self.TRICK, LEFTOVERS, BAND, T), (BAND, LEFTOVERS, T, F)),
+            ((self.TRICK, NOEFFECT, BAND, T), (BAND, NOEFFECT, T, F)),         # id 1 from the user
+            ((self.TRICK, LEFTOVERS, NOEFFECT, T), (NOEFFECT, LEFTOVERS, T, F)),  # id 1 from the target
+            ((self.TRICK, NONE, NOEFFECT, T), (NOEFFECT, NONE, T, F)),          # empty user takes id 1
+            ((self.TRICK, NOEFFECT, NONE, T), (NONE, NOEFFECT, T, F)),          # id 1 given to an empty target
+            ((self.TRICK, NOEFFECT, NOEFFECT, T), (NOEFFECT, NOEFFECT, T, F)),
+            ((self.TRICK, MAIL, LEFTOVERS, T), (MAIL, LEFTOVERS, F, T)),        # Mail on the user: refused
+            ((self.TRICK, LEFTOVERS, MAIL, T), (LEFTOVERS, MAIL, F, T)),        # Mail on the target: refused
+            ((self.TRICK, MAIL, NONE, T), (MAIL, NONE, F, T)),
+            ((self.TRICK, NONE, MAIL, T), (NONE, MAIL, F, T)),
+            ((self.TRICK, NOEFFECT, MAIL, T), (NOEFFECT, MAIL, F, T)),          # id 1 against Mail: refused
+            ((self.TRICK, MAIL, NOEFFECT, T), (MAIL, NOEFFECT, F, T)),
+            ((self.TRICK, NONE, NONE, T), (NONE, NONE, F, T)),                  # both empty (:19887)
+            ((self.TRICK, LEFTOVERS, BAND, F), (LEFTOVERS, BAND, F, F)),        # missed / Sticky Hold / Substitute
+            ((self.TACKLE, LEFTOVERS, BAND, T), (LEFTOVERS, BAND, F, F)),
+            ((self.THIEF, NONE, BAND, T), (NONE, BAND, F, F)),
+        ]
+        args = [j.array(a) for a in zip(*[c[0] for c in cases])]
+        r = self.x.trick_swap(self.t, args[0], args[1], args[2], hits=args[3])
+        self.assertEqual(self.ints(r.user_item), [c[1][0] for c in cases])
+        self.assertEqual(self.ints(r.target_item), [c[1][1] for c in cases])
+        self.assertEqual(self.bools(r.swapped), [c[1][2] for c in cases])
+        self.assertEqual(self.bools(r.failed), [c[1][3] for c in cases])
+
+    def test_trick_swap_leaves_last_item_and_recycle(self):
+        """takeItem never writes lastItem (sim/pokemon.ts:1874-1889): after id 1 is swapped away, the user's position
+        still has lastItem 0, so Recycle fails even though the user is now empty-handed."""
+        j, x, t = self.j, self.x, self.t
+        s = x.trick_swap(t, j.array([self.TRICK]), j.array([NOEFFECT]), j.array([NONE]), hits=j.array([True]))
+        self.assertEqual((self.ints(s.user_item), self.ints(s.target_item)), ([NONE], [NOEFFECT]))
+        r = x.recycle(t, j.array([self.RECYCLE]), s.user_item, j.array([NONE]), eligible=j.array([True]))
+        self.assertEqual((self.bools(r.restored), self.bools(r.failed), self.ints(r.item)), ([False], [True], [NONE]))
 
     def test_trick_fails_on_mail_either_side(self):
         j = self.j

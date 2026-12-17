@@ -23,7 +23,12 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 HAS_JAX = bool(importlib.util.find_spec('jax'))
 BATCH_MOVES = ('snatch', 'magiccoat')
-OTHER_MOVES = ('swordsdance', 'toxic', 'tickle', 'taunt', 'disable', 'spikes')
+# Reflectable moves with target allAdjacentFoes: they reach TryHit once per target (data/mods/gen3/scripts.ts:232-252).
+SPREAD_REFLECTABLE = ('growl', 'leer', 'stringshot', 'sweetscent', 'tailwhip')
+# Snatchable moves that are not self buffs: team / side moves and Psych Up (target normal).
+TEAM_SIDE_SNATCHABLE = ('aromatherapy', 'healbell', 'lightscreen', 'mist', 'reflect', 'safeguard')
+OTHER_MOVES = ('swordsdance', 'toxic', 'tickle', 'taunt', 'disable', 'spikes', *SPREAD_REFLECTABLE,
+               *TEAM_SIDE_SNATCHABLE, 'psychup')
 MOVES = ['_none', *OTHER_MOVES, *BATCH_MOVES]
 
 # Gen 3 flags of each move (Dex.forGen(3): the nearest entry that sets `flags` wins).
@@ -44,10 +49,49 @@ FLAGS = {
     'snatch': {'bypasssub': 1, 'noassist': 1, 'failcopycat': 1},
     # data/moves.ts:10707 (gen4 :810-826, gen5 :521-536, gen8 :398-401 set no flags).
     'magiccoat': {'metronome': 1},
+    # data/mods/gen5/moves.ts:330 (over data/moves.ts:7857; Gen 3-5 Growl has no bypasssub).
+    'growl': {'protect': 1, 'reflectable': 1, 'mirror': 1, 'sound': 1, 'metronome': 1},
+    # data/moves.ts:10252 (no mod entry in gen3-gen8 sets flags).
+    'leer': {'protect': 1, 'reflectable': 1, 'mirror': 1, 'metronome': 1},
+    # data/moves.ts:18209 (data/mods/gen5/moves.ts:836-841 changes boosts only).
+    'stringshot': {'protect': 1, 'reflectable': 1, 'mirror': 1, 'metronome': 1},
+    # data/moves.ts:18629 (data/mods/gen5/moves.ts:903-908 changes boosts only).
+    'sweetscent': {'protect': 1, 'reflectable': 1, 'mirror': 1, 'metronome': 1},
+    # data/moves.ts:18873 (no mod entry in gen3-gen8 sets flags).
+    'tailwhip': {'protect': 1, 'reflectable': 1, 'mirror': 1, 'metronome': 1},
+    # data/moves.ts:565 (gen4 :26-35, gen5 :18-, gen8 :11-14 set no flags).
+    'aromatherapy': {'snatch': 1, 'distance': 1, 'metronome': 1},
+    # data/mods/gen5/moves.ts:351 (over data/moves.ts:8254; gen4 :622-635 and gen7 :303- set no flags).
+    'healbell': {'snatch': 1, 'sound': 1, 'metronome': 1},
+    # data/moves.ts:10330, :12089, :14855, :15587 (the gen4 / gen5 entries change only the condition).
+    'lightscreen': {'snatch': 1, 'metronome': 1},
+    'mist': {'snatch': 1, 'metronome': 1},
+    'reflect': {'snatch': 1, 'metronome': 1},
+    'safeguard': {'snatch': 1, 'metronome': 1},
+    # data/mods/gen4/moves.ts:1061: Gen 3-4 Psych Up IS snatchable (the base data/moves.ts:14224 is not).
+    'psychup': {'snatch': 1, 'bypasssub': 1, 'metronome': 1},
 }
+# Each move's target kind (base data/moves.ts target line). The module must not read it; the rows carry it anyway so a
+# target filter would show up as a wrong cell or a wrong lane.
+TARGETS = {
+    'growl': 'allAdjacentFoes',        # data/moves.ts:7861
+    'leer': 'allAdjacentFoes',         # :10256
+    'stringshot': 'allAdjacentFoes',   # :18213
+    'sweetscent': 'allAdjacentFoes',   # :18633
+    'tailwhip': 'allAdjacentFoes',     # :18877
+    'aromatherapy': 'allyTeam',        # :586
+    'healbell': 'allyTeam',            # :8274
+    'lightscreen': 'allySide',         # :10358
+    'mist': 'allySide',                # :12118
+    'reflect': 'allySide',             # :14883
+    'safeguard': 'allySide',           # :15631
+    'psychup': 'normal',               # :14244
+    'snatch': 'self',                  # :17137
+    'magiccoat': 'self',               # :10740
+}  # the other fixture moves' rows carry no target key
 # Expected eligibility per move, read off FLAGS above.
-SNATCHABLE = {'swordsdance'}
-REFLECTABLE = {'toxic', 'tickle'}
+SNATCHABLE = {'swordsdance', *TEAM_SIDE_SNATCHABLE, 'psychup'}
+REFLECTABLE = {'toxic', 'tickle', *SPREAD_REFLECTABLE}
 
 # The simulator's Gen 3 view of each member.
 SIMULATOR = {
@@ -73,9 +117,10 @@ PRESSURE_EXTRA_PP = 1
 SIDE_OR_FIELD_TARGETS = {'all', 'foeSide', 'allySide', 'allyTeam'}
 
 
-def metadata(moves, flags=FLAGS):
+def metadata(moves, flags=FLAGS, targets=TARGETS):
     rows = [None] + [dict(id=name, base_power=0, type=1, source_type='Normal', category='Status', pp=10, accuracy=True,
-                          priority=0, flags=dict(flags.get(name) or {})) for name in moves[1:]]
+                          priority=0, flags=dict(flags.get(name) or {}),
+                          **({'target': targets[name]} if name in targets else {})) for name in moves[1:]]
     return {'vocabulary': dict(moves=list(moves), abilities=['_none'], items=['_none'], species=['_none', 'a'],
                                types=['_none', 'normal']), 'moves': rows}
 
@@ -207,12 +252,26 @@ class SimulatorDataTests(unittest.TestCase):
                 self.assertEqual(bool(reflectable[i]), bool(self.flags[move].get('reflectable')))
 
     def test_no_reflectable_move_targets_a_side_or_the_field(self):
-        """Assumption of bounce(): every Gen 3 reflectable move reaches TryHit (single target). Side and field moves
-        run TryHitSide / TryHitField instead (data/mods/gen3/scripts.ts:306-320), which Gen 3 Magic Coat ignores."""
+        """Assumption of bounce(): every Gen 3 reflectable move reaches TryHit. Side and field moves run TryHitSide /
+        TryHitField instead (data/mods/gen3/scripts.ts:306-320), which Gen 3 Magic Coat ignores; every other target
+        kind reaches TryHit per target, `normal` (:254-267) AND `allAdjacentFoes` (:232-252). The reflectable set is
+        NOT single-target only: it includes the five allAdjacentFoes moves below."""
         for move, f in self.facts.items():
             if self.flags[move].get('reflectable'):
                 with self.subTest(move=move):
                     self.assertNotIn(f['target'], SIDE_OR_FIELD_TARGETS)
+        for move in SPREAD_REFLECTABLE:
+            with self.subTest(move=move):
+                self.assertEqual(self.facts[move]['target'], 'allAdjacentFoes')
+                self.assertTrue(self.flags[move].get('reflectable'))
+
+    def test_team_side_and_psych_up_snatch_rows(self):
+        """The non-self snatchable moves the module must steal (data/mods/gen3/scripts.ts:228-229 sends side / team
+        moves through tryMoveHit, so they reach PrepareHit at :292-293)."""
+        for move in (*TEAM_SIDE_SNATCHABLE, 'psychup'):
+            with self.subTest(move=move):
+                self.assertEqual(self.facts[move]['target'], TARGETS[move])
+                self.assertTrue(self.flags[move].get('snatch'))
 
     def test_no_move_is_both_snatchable_and_reflectable(self):
         """Assumption of the one-level dispatch (g10 section 3.3): a stolen move is never also bounced."""
@@ -334,6 +393,62 @@ class BehaviourTests(unittest.TestCase):
                              reaches_try_hit=self.tf(True, True), already_bounced=self.tf(True, False))
         self.assertEqual(self.lst(out.bounced), [False, True])
         self.assertEqual(self.lst(out.holder_volatile), [MAGIC_COAT_BIT, 0])
+
+    def test_bounce_reflects_each_allAdjacentFoes_reflectable_move(self):
+        """Growl, Leer, String Shot, Sweet Scent and Tail Whip are reflectable allAdjacentFoes moves: the spread branch
+        calls tryMoveHit per target (data/mods/gen3/scripts.ts:232-252), so each reaches TryHit and Magic Coat's
+        onTryHit (data/mods/gen4/moves.ts:814-823) bounces it. Their rows carry target 'allAdjacentFoes'; a helper that
+        filtered on target 'normal' would leave these lanes unbounced. Each lane is one move into its own holder."""
+        held = MAGIC_COAT_BIT | 4
+        n = len(SPREAD_REFLECTABLE)
+        reflectable = np.asarray(self.t.reflectable)
+        for move in SPREAD_REFLECTABLE:
+            self.assertTrue(bool(reflectable[MOVES.index(move)]), move)
+        out = self.rs.bounce(self.t, self.mv(*SPREAD_REFLECTABLE), self.u32(*[held] * n),
+                             reaches_try_hit=self.tf(*[True] * n))
+        self.assertEqual(self.lst(out.bounced), [True] * n)
+        self.assertEqual(self.lst(out.holder_volatile), [4] * n)
+        # The bounced copies (hasBounced) do not bounce again.
+        again = self.rs.bounce(self.t, self.mv(*SPREAD_REFLECTABLE), self.u32(*[MAGIC_COAT_BIT] * n),
+                               reaches_try_hit=self.tf(*[True] * n), already_bounced=self.tf(*[True] * n))
+        self.assertEqual(self.lst(again.bounced), [False] * n)
+
+    def test_spread_reflectable_moves_are_not_stolen(self):
+        """None of the five is snatchable, so an opposing Snatch holder leaves them for TryHit."""
+        n = len(SPREAD_REFLECTABLE)
+        out = self.rs.steal(self.t, self.mv(*SPREAD_REFLECTABLE), self.u32(*[SNATCH_BIT] * n),
+                            reaches_prepare_hit=self.tf(*[True] * n))
+        self.assertEqual(self.lst(out.stolen), [False] * n)
+
+    def test_steal_takes_team_side_moves_and_psych_up(self):
+        """Snatch steals any flags.snatch move at PrepareHit, not only self buffs (data/mods/gen4/moves.ts:1241-1255):
+        Aromatherapy and Heal Bell (allyTeam), Light Screen, Mist, Reflect and Safeguard (allySide), Psych Up (normal,
+        snatchable by gen4 :1061). Their rows carry those target kinds; the helper ignores them. The re-dispatch as the
+        holder with fresh target selection (gen4 :1254 passes no target; data/mods/gen3/scripts.ts:151-154) is the
+        wire batch's: this module has no target-selection helper."""
+        names = (*TEAM_SIDE_SNATCHABLE, 'psychup')
+        n = len(names)
+        snatchable = np.asarray(self.t.snatchable)
+        for move in names:
+            self.assertTrue(bool(snatchable[MOVES.index(move)]), move)
+        held = SNATCH_BIT | MAGIC_COAT_BIT
+        out = self.rs.steal(self.t, self.mv(*names), self.u32(*[held] * n), reaches_prepare_hit=self.tf(*[True] * n))
+        self.assertEqual(self.lst(out.stolen), [True] * n)
+        self.assertEqual(self.lst(out.holder_volatile), [MAGIC_COAT_BIT] * n)
+        # Not reflectable either: Magic Coat never bounces them.
+        bo = self.rs.bounce(self.t, self.mv(*names), self.u32(*[MAGIC_COAT_BIT] * n),
+                            reaches_try_hit=self.tf(*[True] * n))
+        self.assertEqual(self.lst(bo.bounced), [False] * n)
+
+    def test_table_ignores_the_target_kind(self):
+        """from_metadata reads only flags: dropping every row's target, or setting every target to 'normal', yields
+        the same table."""
+        base = self.rs.from_metadata(metadata(MOVES))
+        for targets in ({}, {mv: 'normal' for mv in MOVES[1:]}):
+            other = self.rs.from_metadata(metadata(MOVES, targets=targets))
+            for field in base._fields:
+                self.assertTrue(np.array_equal(np.asarray(getattr(base, field)), np.asarray(getattr(other, field))),
+                                field)
 
     def test_bounce_takes_no_immunity_input(self):
         """TryHit (Magic Coat) precedes the natural-immunity return (gen3/scripts.ts:391-401): the function has no

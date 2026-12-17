@@ -138,6 +138,85 @@ class TableRowTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'mismatch'):
             berries.from_metadata({'vocabulary': dict(items=['_none'], moves=['_none', 'a']), 'moves': [None]})
 
+    def test_missing_or_misordered_pp_rows_refuse(self):
+        """A populated move id must have its own PP row: the builder never fabricates maxpp 0, which would let Leppa
+        eat on a pp-0 slot and restore min(0 + 10, 0) = 0 (data/items.ts:3380-3393)."""
+        from gpu_engine import berries
+        # No move metadata at all, with populated moves.
+        with self.assertRaisesRegex(ValueError, 'missing'):
+            berries.from_metadata({'vocabulary': dict(items=ITEMS, moves=MOVES)})
+        # A populated move whose row is None.
+        md = metadata()
+        md['moves'][mv('move20')] = None
+        with self.assertRaisesRegex(ValueError, 'missing'):
+            berries.from_metadata(md)
+        # A row present but without pp, with pp 0, with a non-integer pp.
+        for bad in ({'id': 'move20'}, {'id': 'move20', 'pp': 0}, {'id': 'move20', 'pp': None},
+                    {'id': 'move20', 'pp': '20'}, {'id': 'move20', 'pp': True}):
+            with self.subTest(row=bad):
+                md = metadata()
+                md['moves'][mv('move20')] = bad
+                with self.assertRaisesRegex(ValueError, 'no valid pp'):
+                    berries.from_metadata(md)
+        # Misordered rows: two swapped rows, and a row with no id.
+        md = metadata()
+        a, b = mv('move10'), mv('move40')
+        md['moves'][a], md['moves'][b] = md['moves'][b], md['moves'][a]
+        with self.assertRaisesRegex(ValueError, 'not vocabulary ordered'):
+            berries.from_metadata(md)
+        md = metadata()
+        md['moves'][mv('move15')] = {'pp': 15}
+        with self.assertRaisesRegex(ValueError, 'not vocabulary ordered'):
+            berries.from_metadata(md)
+        # The empty id alone needs no row, with or without a moves list.
+        t = berries.from_metadata({'vocabulary': dict(items=ITEMS, moves=['_none'])})
+        self.assertEqual(np.asarray(t.max_pp).tolist(), [0])
+        t = berries.from_metadata({'vocabulary': dict(items=ITEMS, moves=['_none']), 'moves': [None]})
+        self.assertEqual(np.asarray(t.max_pp).tolist(), [0])
+
+
+# The FROZEN engine item vocabulary shape: 0 no item, 1 the shared no-effect item (a real held item), Mail its own id,
+# each effect item its own id (here a subset). '#noeffect' is the name the item-transfer tests use for id 1.
+FROZEN_ITEMS = ['_none', '#noeffect', 'cheriberry', 'chestoberry', 'leppaberry', 'lumberry', 'mail', 'persimberry']
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class FrozenVocabularyTests(unittest.TestCase):
+    """Item id 1 (the shared no-effect item) and Mail get no berry action, in the table and in both Update functions."""
+    @classmethod
+    def setUpClass(cls):
+        from gpu_engine import berries
+        cls.b, cls.t = berries, berries.from_metadata(metadata(items=FROZEN_ITEMS))
+        cls.NOEFFECT, cls.MAIL = 1, FROZEN_ITEMS.index('mail')
+
+    def test_table_rows(self):
+        self.assertEqual(FROZEN_ITEMS[self.NOEFFECT], '#noeffect')
+        for i in (0, self.NOEFFECT, self.MAIL):
+            with self.subTest(item=FROZEN_ITEMS[i]):
+                self.assertEqual(int(np.asarray(self.t.cure_mask)[i]), 0)
+                self.assertFalse(bool(np.asarray(self.t.confusion)[i]))
+                self.assertFalse(bool(np.asarray(self.t.leppa)[i]))
+        # The members still resolve by name at their frozen ids.
+        self.assertEqual(int(np.asarray(self.t.cure_mask)[FROZEN_ITEMS.index('cheriberry')]), 1 << PAR)
+        self.assertEqual(np.flatnonzero(np.asarray(self.t.leppa)).tolist(), [FROZEN_ITEMS.index('leppaberry')])
+        self.assertEqual(np.flatnonzero(np.asarray(self.t.confusion)).tolist(), [FROZEN_ITEMS.index('persimberry')])
+
+    def test_no_eat_for_id_1_or_mail(self):
+        import jax.numpy as j
+        for item in (self.NOEFFECT, self.MAIL):
+            with self.subTest(item=FROZEN_ITEMS[item]):
+                for status in range(7):
+                    r = self.b.consume_status_berry(self.t, j.asarray([item]), j.asarray([status]), j.asarray([3]),
+                                                    j.asarray([2]), j.asarray([NIGHTMARE], j.uint32), j.asarray([100]))
+                    self.assertEqual((bool(r.eaten[0]), int(r.item[0]), int(r.status[0]), int(r.counter[0]),
+                                      int(r.confusion[0]), int(r.volatile[0])),
+                                     (False, item, status, 3, 2, NIGHTMARE))
+                moves = j.asarray([[mv('move20'), mv('move35'), 0, 0]])
+                r = self.b.consume_leppa(self.t, j.asarray([item]), moves, j.asarray([[0, 0, 0, 0]]),
+                                         self.b.slot_max_pp(self.t, moves), j.asarray([100]))
+                self.assertEqual((bool(r.eaten[0]), int(r.item[0]), np.asarray(r.pp[0]).tolist(), int(r.slot[0])),
+                                 (False, item, [0, 0, 0, 0], -1))
+
 
 class SourceTextTests(unittest.TestCase):
     """The literals above against the December export's own text (and its line numbers)."""
