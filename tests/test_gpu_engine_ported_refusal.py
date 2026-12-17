@@ -668,6 +668,8 @@ FRAGMENT_DELTAS = {
                  ('B00:sturdy',)),
     # Gen 3 batch W03: five of M11a's six moves; Psywave is deferred (WIRE-RULINGS "W03 (five moves; Psywave deferred)").
     'm11a.json': ('W03', _ids('move', 'eruption waterspout endeavor superfang falseswipe'), ()),
+    # Gen 3 batch W04 (M05): the four side-condition setters; Brick Break's B00 conditional is retired (its id stays admitted).
+    'm05.json': ('W04', _ids('move', 'reflect lightscreen mist safeguard'), ('B00:brickbreak',)),
     'm16.json': ('M16', _ids('move', 'helpinghand followme'), ()),
     'r1.json': ('R1', _ids('move', 'blazekick dragonbreath ember flamewheel heatwave lick poisonfang poisonsting '
                                    'poisontail powdersnow secretpower sludge smog spark thundershock zapcannon astonish '
@@ -829,6 +831,102 @@ class W03FragmentTests(unittest.TestCase):
         self.assertEqual(ported.unported(pool, self.vocabulary, ported=without), ())
         self.assertEqual(self.plist.moves - without.moves, frozenset(W03_MOVES))
         self.assertEqual((self.plist.abilities, self.plist.items), (without.abilities, without.items))
+
+
+# Gen 3 batch W04 (M05): the four admitted setters, the retired B00 rule, and every pool-level refusal, literal.
+W04_MOVES = ('reflect', 'lightscreen', 'mist', 'safeguard')
+W04_CALLERS = ('magiccoat', 'metronome', 'sleeptalk', 'snatch')
+W04_REFUSALS = {
+    'reflect': {'moves': list(W04_CALLERS)},
+    'lightscreen': {'moves': ['magiccoat', 'metronome', 'pursuit', 'sleeptalk', 'snatch']},
+    'mist': {'moves': ['acid', 'aurorabeam', 'bubble', 'bubblebeam', 'constrict', 'crunch', 'crushclaw', 'icywind', 'irontail',
+                       'lusterpurge', 'magiccoat', 'metronome', 'mistball', 'mudshot', 'mudslap', 'muddywater', 'octazooka',
+                       'psychic', 'rocksmash', 'rocktomb', 'shadowball', 'sleeptalk', 'snatch'],
+             'abilities': ['intimidate']},
+    'safeguard': {'moves': ['blazekick', 'blizzard', 'bodyslam', 'confusion', 'dizzypunch', 'dragonbreath', 'dynamicpunch',
+                            'ember', 'fireblast', 'firepunch', 'flamethrower', 'flamewheel', 'heatwave', 'icebeam', 'icepunch',
+                            'lick', 'magiccoat', 'metronome', 'poisonfang', 'poisonsting', 'poisontail', 'powdersnow', 'psybeam',
+                            'sacredfire', 'secretpower', 'signalbeam', 'sleeptalk', 'sludge', 'sludgebomb', 'smog', 'snatch',
+                            'spark', 'thunder', 'thunderbolt', 'thunderpunch', 'thundershock', 'waterpulse', 'zapcannon'],
+                  'abilities': ['effectspore', 'flamebody', 'poisonpoint', 'static', 'synchronize']},
+}
+
+
+class W04FragmentTests(unittest.TestCase):
+    """gpu_engine/ported/m05.json: Reflect, Light Screen, Mist and Safeguard are admitted; B00's Brick Break conditional
+    is retired (Brick Break next to a screen is admitted, and still refused under the list without m05.json); each
+    pool-level refusal names its subject and operand; an unrelated existing pool is unaffected."""
+
+    @classmethod
+    def setUpClass(cls):
+        folder = ROOT / 'gpu_engine' / 'ported'
+        cls.doc = ported.loads_fragment((folder / 'm05.json').read_text(encoding='utf-8'))
+        cls.plist = ported.load()
+        cls.without = ported.build([(p.name, ported.loads_fragment(p.read_text(encoding='utf-8')))
+                                    for p in sorted(folder.glob('*.json')) if p.name != 'm05.json'])
+        cls.vocabulary = vocabulary_for(cls.plist, *EXTRA)
+        cls.pool = Pool(cls.plist)
+        cls.pool.vocabulary = cls.vocabulary
+
+    def m(self, team, slot, **kw):
+        return self.pool.member(team, slot, **kw)
+
+    def found(self, *members, plist=None):
+        return ported.unported(members, self.vocabulary, ported=self.plist if plist is None else plist)
+
+    def test_the_fragment_admits_exactly_the_four_and_retires_brick_break(self):
+        self.assertEqual(self.doc['batch'], 'W04')
+        self.assertEqual(fragment_admissions(self.doc), _ids('move', 'reflect lightscreen mist safeguard'))
+        self.assertEqual(self.doc['retires'], ['B00:brickbreak'])
+        self.assertEqual({r['id']: (r['kind'], r['invalid_with']) for r in self.doc['conditional']},
+                         {move: ('move', W04_REFUSALS[move]) for move in W04_MOVES})
+        self.assertLessEqual(set(W04_MOVES), self.plist.moves)
+        self.assertIn(('B00', 'brickbreak'), self.plist.retired)
+        self.assertIn('brickbreak', self.plist.moves)
+
+    def test_each_setter_is_admitted_alone(self):
+        for move in W04_MOVES:
+            with self.subTest(move=move):
+                self.assertEqual(self.found(self.m(0, 0, moves=(move, 'tackle')),
+                                            self.m(1, 0, moves=('tackle',), item='leftovers')), ())
+                self.assertIn(ported.Finding(0, 0, 'move', move, 'unported'),
+                              self.found(self.m(0, 0, moves=(move,)), plist=self.without))
+
+    def test_brick_break_next_to_a_screen_is_admitted_by_the_retirement(self):
+        for screen in ('reflect', 'lightscreen'):
+            with self.subTest(screen=screen):
+                pool = (self.m(0, 0, moves=('brickbreak',)), self.m(7, 1, moves=(screen,)))
+                self.assertEqual(self.found(*pool), ())
+                self.assertIn(ported.Finding(0, 0, 'move', 'brickbreak', f'B00:brickbreak:invalid_with:move:{screen}'),
+                              self.found(*pool, plist=self.without))
+
+    def test_each_refusal_names_the_setter_and_the_operand(self):
+        for move, operands in W04_REFUSALS.items():
+            for other in operands.get('moves', ()):
+                with self.subTest(move=move, other=other):
+                    # The operand on another team of the same pool (pool-level), and on the setter's own holder.
+                    for pool in ((self.m(0, 0, moves=(move,)), self.m(1, 0, moves=(other,))),
+                                 (self.m(0, 0, moves=(move, other)),)):
+                        self.assertIn(ported.Finding(0, 0, 'move', move, f'W04:{move}:invalid_with:move:{other}'),
+                                      self.found(*pool))
+            for ability in operands.get('abilities', ()):
+                with self.subTest(move=move, ability=ability):
+                    pool = (self.m(0, 0, moves=(move,)), self.m(1, 0, moves=('tackle',), ability=ability))
+                    self.assertIn(ported.Finding(0, 0, 'move', move, f'W04:{move}:invalid_with:ability:{ability}'),
+                                  self.found(*pool))
+
+    def test_unported_callers_stay_refused_on_their_own(self):
+        for other in ('magiccoat', 'metronome', 'snatch'):
+            with self.subTest(other=other):
+                self.assertIn(ported.Finding(0, 0, 'move', other, 'unported'), self.found(self.m(0, 0, moves=(other,))))
+
+    def test_an_unrelated_existing_pool_is_unaffected(self):
+        pool = (self.m(0, 0, moves=('tackle', 'surf', 'brickbreak'), item='leftovers'),
+                self.m(1, 0, moves=('earthquake', 'thunderbolt', 'sleeptalk'), item='choiceband', ability='intimidate'))
+        self.assertEqual(self.found(*pool), ())
+        self.assertEqual(self.found(*pool, plist=self.without), ())
+        self.assertEqual(self.plist.moves - self.without.moves, frozenset(W04_MOVES))
+        self.assertEqual((self.plist.abilities, self.plist.items), (self.without.abilities, self.without.items))
 
 
 # The 13 Past items (stay refused, with Berry Juice; input census via the B00 author report and test_refused_ids_stay_out).

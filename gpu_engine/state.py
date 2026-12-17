@@ -114,6 +114,13 @@ class BattleState(NamedTuple):
     # successful Attract or Cute Charm; -1 when ATTRACT is clear. A historical state that predates the leaf carries -1
     # with the bit; its decoder binds the then-opposing living active once, or refuses (never the step).
     attract_source: jax.Array          # [B,2,6] int32, opposing party index 0..5 while ATTRACT is set; -1 otherwise
+    # Gen 3 batch W04 (M05.R5; g04_side_conditions.md section 2): side conditions, each the sideConditions[id].duration on
+    # side s (5 when set, -1 at its side residual, removed at 0). Kept across switch-out and faint; reset only by expiry
+    # or, for the two screens, Brick Break. No chance stream. side_conditions.from_state/to_state map them by name.
+    reflect_counter: jax.Array         # [B,2] int32, Reflect turns left (side residual order 1)
+    light_screen_counter: jax.Array    # [B,2] int32, Light Screen turns left (side residual order 2)
+    safeguard_counter: jax.Array       # [B,2] int32, Safeguard turns left (side residual order 4)
+    mist_counter: jax.Array            # [B,2] int32, Mist turns left (side residual order 3)
 
 
 def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
@@ -165,7 +172,8 @@ def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
         shed_skin_draws=side(),
         queued_switch_target=jnp.full((b,2),-1,jnp.int32),
         queued_run_switch=jnp.zeros((b,2),jnp.bool_),
-        attract_source=jnp.full((b,2,6),-1,jnp.int32))
+        attract_source=jnp.full((b,2,6),-1,jnp.int32),
+        reflect_counter=side(),light_screen_counter=side(),safeguard_counter=side(),mist_counter=side())
 
 
 def bench_indices(active: jax.Array) -> jax.Array:

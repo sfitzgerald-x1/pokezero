@@ -8,8 +8,9 @@ edit, or any edit inside the declared statements, fails here. Mutants of the dec
 caught by the declaration; tests/test_gpu_engine_runswitch_stored_speed.py catches them by behaviour.
 
 Later reviewed transition.py batches are declared here too, each as its own named delta and undone latest first before
-the Part-3 and stored-speed deltas: Gen 3 W02 (GEN3_W02_TRANSITION_DELTA), then Gen 3 W01 as amended
-(GEN3_W01_TRANSITION_DELTA). The historical anchor below is unchanged.
+the Part-3 and stored-speed deltas: Gen 3 W04 (GEN3_W04_TRANSITION_DELTA), Gen 3 W03 (GEN3_W03_TRANSITION_DELTA),
+Gen 3 W02 (GEN3_W02_TRANSITION_DELTA), then Gen 3 W01 as amended (GEN3_W01_TRANSITION_DELTA). The historical anchor
+below is unchanged.
 """
 from __future__ import annotations
 
@@ -343,8 +344,128 @@ GEN3_W03_TRANSITION_DELTA = (
      "            _taken=acts & hit & ~immune & ~hits_sub & (damage>0)\n"),
 )
 
+# (current text, previous text): Gen 3 batch W04 (Reflect, Light Screen, Brick Break, Safeguard, Mist; module
+# gpu_engine/side_conditions.py). In file order, each with one line of leading context. The latest transition.py batch:
+# undone first.
+GEN3_W04_TRANSITION_DELTA = (
+    ("from . import formula_moves as formula_rules\n"
+     "from . import side_conditions as side_rules\n",
+     "from . import formula_moves as formula_rules\n"),
+    ("    formula_moves: formula_rules.FormulaMoveTable | None = None\n"
+     "    side_conditions: side_rules.SideConditionTable | None = None\n",
+     "    formula_moves: formula_rules.FormulaMoveTable | None = None\n"),
+    ("        forecast=forecasting.from_metadata(metadata),ohko=ohko_rules.from_metadata(metadata),\n"
+     "        formula_moves=formula_rules.from_metadata(metadata),side_conditions=side_rules.from_metadata(metadata))\n",
+     "        forecast=forecasting.from_metadata(metadata),ohko=ohko_rules.from_metadata(metadata),\n"
+     "        formula_moves=formula_rules.from_metadata(metadata))\n"),
+    ("            critical=critical & ~_w03_fixed\n"
+     "        _w04_screen=False\n"
+     "        if table.side_conditions is not None:\n"
+     "            # Gen 3 batch W04: Reflect (Physical) / Light Screen (Special) on the defender's side halve the hit in Gen 3's\n"
+     "            # ModifyDamagePhase1 (data/mods/gen4/moves.ts:1131-1139, :750-758), skipped on a crit inside gen3_damage.\n"
+     "            # Brick Break's rows are cleared (side_rules.damage_screen): its onTryHit removes them before it deals damage.\n"
+     "            _w04_screen=side_rules.damage_screen(table.side_conditions,side_rules.from_state(work),move,foe,physical)\n"
+     "            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _w04_screen)\n",
+     "            critical=critical & ~_w03_fixed\n"),
+    ("            guts=guts,\n"
+     "            effectiveness_num=num, effectiveness_den=den, immune=immune, roll=85 + chance[:, 5], screen=_w04_screen)\n",
+     "            guts=guts,\n"
+     "            effectiveness_num=num, effectiveness_den=den, immune=immune, roll=85 + chance[:, 5])\n"),
+    ("            guts=guts,\n"
+     "            effectiveness_num=num, effectiveness_den=den, immune=immune, roll=85 + _effect[:, 1], screen=_w04_screen)\n",
+     "            guts=guts,\n"
+     "            effectiveness_num=num, effectiveness_den=den, immune=immune, roll=85 + _effect[:, 1])\n"),
+    ("            guts=guts,\n"
+     "            effectiveness_num=_num_cc, effectiveness_den=_den_cc, immune=immune, roll=85 + _effect[:, 1], screen=_w04_screen)\n",
+     "            guts=guts,\n"
+     "            effectiveness_num=_num_cc, effectiveness_den=_den_cc, immune=immune, roll=85 + _effect[:, 1])\n"),
+    ("            hit &= ~absorbed.blocked\n"
+     "        if table.side_conditions is not None:\n"
+     "            # Gen 3 batch W04: Brick Break's onTryHit (data/mods/gen3/moves.ts:107-115) runs after the accuracy roll, every\n"
+     "            # TryHit (Protect, Wonder Guard, the absorbing abilities above) and the natural-immunity return, and before the\n"
+     "            # Substitute and damage: it removes the foe side's Reflect and Light Screen (-sideend for each one present).\n"
+     "            _w04_break=side_rules.brick_break(table.side_conditions,side_rules.from_state(work),move,foe,\n"
+     "                eligible=acts & hit & ~immune)\n"
+     "            work=side_rules.to_state(work,_w04_break.counters)\n"
+     "            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,\n"
+     "                _w04_break.removed_reflect | _w04_break.removed_light_screen)\n",
+     "            hit &= ~absorbed.blocked\n"),
+    ("                & ((_active(work.substitute_hp,work,foe)==0) | effects.bypass_sub[move]))\n"
+     "            _drop_applied=jnp.where(_drop_blocked,0,_drop)\n"
+     "            if table.side_conditions is not None:\n"
+     "                # Gen 3 batch W04: Mist's onTryBoost (data/moves.ts:12093-12108) is a side handler, so it runs after the\n"
+     "                # target's ability handlers above (Clear Body, Hyper Cutter: WIRE-RULINGS M05.R1) and sees the CAPPED\n"
+     "                # request (sim/battle.ts:2066-2068): every capped negative entry a foe's move requests is deleted; a positive\n"
+     "                # one (Swagger, Flatter) passes. -activate|T|move: Mist (these primary rows have no secondaries).\n"
+     "                _w04_mist=side_rules.mist_gate(side_rules.from_state(work),foe,_drop_applied,target_stages=_drop_old,\n"
+     "                    other_mon=_drop_lands,effect_kind=side_rules.EFFECT_MOVE)\n"
+     "                _drop_applied=jnp.where(_drop_lands[:,None],_w04_mist.boosts,_drop_applied)\n"
+     "                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w04_mist.activated)\n"
+     "            work=work._replace(boosts=_set_active(work.boosts,work,foe,jnp.where(_drop_lands[:,None],\n"
+     "                jnp.clip(_drop_old+_drop_applied,-6,6),_drop_old)))\n",
+     "                & ((_active(work.substitute_hp,work,foe)==0) | effects.bypass_sub[move]))\n"
+     "            work=work._replace(boosts=_set_active(work.boosts,work,foe,jnp.where(_drop_lands[:,None],\n"
+     "                jnp.clip(_drop_old+jnp.where(_drop_blocked,0,_drop),-6,6),_drop_old)))\n"),
+    ("                    & (_active(work.confusion_counter,work,foe)==0))\n"
+     "                if table.side_conditions is not None:\n"
+     "                    # Gen 3 batch W04: Safeguard's onTryAddVolatile (data/moves.ts:15610-15617) blocks a foe-caused\n"
+     "                    # confusion after addVolatile's existing-volatile check and Own Tempo (a Pokemon handler, run before the\n"
+     "                    # side's); Swagger's and Flatter's boosts above still land. -activate|T|move: Safeguard.\n"
+     "                    _confuse&=~side_rules.volatile_gate(side_rules.from_state(work),foe,other_mon=_confuse,\n"
+     "                        effect_kind=side_rules.EFFECT_MOVE).blocked\n",
+     "                    & (_active(work.confusion_counter,work,foe)==0))\n"),
+    ("                _yawn_immune=_yawn_try & table.secondary.ability_immunity[_active(work.ability,work,foe),m.SLP]\n"
+     "            _yawn_lands=_yawn_try & ~_yawn_immune\n"
+     "            if table.side_conditions is not None:\n"
+     "                # Gen 3 batch W04: Safeguard's onTryAddVolatile also blocks `yawn` from a foe (data/moves.ts:15610-15617),\n"
+     "                # after Insomnia / Vital Spirit (Pokemon handlers run before the side's). A drowsy mon that already holds the\n"
+     "                # volatile still falls asleep at its residual: that sleep's effect is the Yawn condition (:15600).\n"
+     "                _yawn_lands&=~side_rules.volatile_gate(side_rules.from_state(work),foe,other_mon=_yawn_lands,\n"
+     "                    effect_kind=side_rules.EFFECT_MOVE).blocked\n"
+     "            work=work._replace(yawn_counter=_set_active(work.yawn_counter,work,foe,\n"
+     "                jnp.where(_yawn_lands,2,_active(work.yawn_counter,work,foe))))\n",
+     "                _yawn_immune=_yawn_try & table.secondary.ability_immunity[_active(work.ability,work,foe),m.SLP]\n"
+     "            work=work._replace(yawn_counter=_set_active(work.yawn_counter,work,foe,\n"
+     "                jnp.where(_yawn_try & ~_yawn_immune,2,_active(work.yawn_counter,work,foe))))\n"),
+    ("                & ((_active(work.substitute_hp,work,foe) == 0) | effects.bypass_sub[move]))\n"
+     "            if table.side_conditions is not None:\n"
+     "                # Gen 3 batch W04: Safeguard's onSetStatus (data/moves.ts:15598-15609), a side SetStatus handler: after\n"
+     "                # setStatus's same-status and type-immunity returns and the target's ability handlers (sim/pokemon.ts:\n"
+     "                # 1707-1771; all in status_immune above), a foe's primary status is blocked. -activate|T|move: Safeguard.\n"
+     "                # The side handler sorts before Sleep Clause Mod's rule handler (sim/battle.ts:419-425, subOrder), so a\n"
+     "                # sleep both would refuse is Safeguard's; the state is the same either way.\n"
+     "                _w04_guard=side_rules.status_gate(side_rules.from_state(work),foe,other_mon=apply_status,\n"
+     "                    effect_kind=side_rules.EFFECT_MOVE)\n"
+     "                apply_status &= ~_w04_guard.blocked\n"
+     "                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w04_guard.blocked)\n",
+     "                & ((_active(work.substitute_hp,work,foe) == 0) | effects.bypass_sub[move]))\n"),
+    ("                eligible=acts & hit & ~immune & table.sustain.spin[move])\n"
+     "        if table.side_conditions is not None:\n"
+     "            # Gen 3 batch W04: Reflect, Light Screen, Mist and Safeguard (accuracy true, target allySide: no accuracy roll,\n"
+     "            # Protect or Substitute) start their condition on the effective user's side for 5 turns (-sidestart); a\n"
+     "            # second use while it is up fails (sim/side.ts:424-425, no onSideRestart: -fail). No caller_move==move gate\n"
+     "            # (WIRE-RULINGS M05.R3); callers of these moves are refused at pool level (ported/m05.json).\n"
+     "            _w04_set=side_rules.set_condition(table.side_conditions,side_rules.from_state(work),move,side,eligible=acts)\n"
+     "            work=side_rules.to_state(work,_w04_set.counters)\n"
+     "            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w04_set.started | _w04_set.failed)\n",
+     "                eligible=acts & hit & ~immune & table.sustain.spin[move])\n"),
+    ("                & jnp.all(_leftovers_context.data.source_binding==_leftovers_context.weather_profile_data.source_binding))\n"
+     "    if table.side_conditions is not None:\n"
+     "        # Gen 3 batch W04: the side residuals, orders 1 Reflect, 2 Light Screen, 3 Mist, 4 Safeguard (data/mods/gen4/\n"
+     "        # moves.ts:1140, :759, :938, :1178), before Wish (7) and weather (8): each counter loses 1, and one reaching 0\n"
+     "        # ends (-sideend; sim/battle.ts:530-537). Side handlers need no live holder. Each side's decrement is independent,\n"
+     "        # so the shuffled message order of equal side handlers (sim/battle.ts:414-427) changes no state and reads no draw.\n"
+     "        _w04_tick=side_rules.residual_tick(side_rules.from_state(work),\n"
+     "            eligible=residual_ready & jnp.all(jnp.any(work.hp > 0,axis=2),axis=1))\n"
+     "        work=side_rules.to_state(work,_w04_tick.counters)\n"
+     "        if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,\n"
+     "            jnp.any(jnp.stack([jnp.any(_ended,axis=1) for _ended in _w04_tick.ended]),axis=0))\n",
+     "                & jnp.all(_leftovers_context.data.source_binding==_leftovers_context.weather_profile_data.source_binding))\n"),
+)
+
 # Each Gen 3 batch's delta, named separately; the latest batch is undone first.
-GEN3_TRANSITION_DELTA = GEN3_W03_TRANSITION_DELTA + GEN3_W02_TRANSITION_DELTA + GEN3_W01_TRANSITION_DELTA
+GEN3_TRANSITION_DELTA = (GEN3_W04_TRANSITION_DELTA + GEN3_W03_TRANSITION_DELTA + GEN3_W02_TRANSITION_DELTA
+                         + GEN3_W01_TRANSITION_DELTA)
 
 # Mutants of the declared Gen 3 statements: each edit inside a declared statement must break the declaration.
 GEN3_MUTANTS = {
@@ -358,6 +479,12 @@ GEN3_MUTANTS = {
     'W03 Endeavor Try dropped': ('            hit &= ~_endeavor_try.failed\n', ''),
     'W03 False Swipe cap dropped': ('            capacity=formula_rules.false_swipe_capacity(table.formula_moves,move,capacity,hp,hits_sub)\n', ''),
     'W03 fixed-damage crit kept': ('            critical=critical & ~_w03_fixed\n', ''),
+    'W04 first-hit screen dropped': (', roll=85 + chance[:, 5], screen=_w04_screen)', ', roll=85 + chance[:, 5])'),
+    'W04 Brick Break removal dropped': ('            work=side_rules.to_state(work,_w04_break.counters)\n', ''),
+    'W04 Brick Break shatters on an immunity': ('                eligible=acts & hit & ~immune)\n', '                eligible=acts & hit)\n'),
+    'W04 Safeguard status gate dropped': ('                apply_status &= ~_w04_guard.blocked\n', ''),
+    'W04 Mist gate dropped': ('                _drop_applied=jnp.where(_drop_lands[:,None],_w04_mist.boosts,_drop_applied)\n', ''),
+    'W04 side residual dropped': ('        work=side_rules.to_state(work,_w04_tick.counters)\n', ''),
 }
 
 
@@ -394,11 +521,18 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
     def test_each_gen3_batch_delta_is_declared_separately_and_undone_latest_first(self):
         # W02's Sturdy block follows W01's last Soundproof line, so undoing W01 first would not find W02's context.
         current = (ROOT / 'gpu_engine/transition.py').read_text()
-        self.assertEqual(GEN3_TRANSITION_DELTA, GEN3_W03_TRANSITION_DELTA + GEN3_W02_TRANSITION_DELTA + GEN3_W01_TRANSITION_DELTA)
-        self.assertEqual(undo(current), undo(undo(undo(undo(current, GEN3_W03_TRANSITION_DELTA), GEN3_W02_TRANSITION_DELTA),
-                                                  GEN3_W01_TRANSITION_DELTA), PART3_TRANSITION_DELTA + SPEED_DELTA))
+        self.assertEqual(GEN3_TRANSITION_DELTA, GEN3_W04_TRANSITION_DELTA + GEN3_W03_TRANSITION_DELTA
+                         + GEN3_W02_TRANSITION_DELTA + GEN3_W01_TRANSITION_DELTA)
+        self.assertEqual(undo(current), undo(undo(undo(undo(undo(current, GEN3_W04_TRANSITION_DELTA), GEN3_W03_TRANSITION_DELTA),
+                                                       GEN3_W02_TRANSITION_DELTA), GEN3_W01_TRANSITION_DELTA),
+                                             PART3_TRANSITION_DELTA + SPEED_DELTA))
+        # W04 edits W03's import, MoveTable and tables_from_metadata lines (and uses W03's crit line as context), so W03
+        # cannot be undone before W04.
         with self.assertRaises(AssertionError):
-            undo(undo(current, GEN3_W02_TRANSITION_DELTA), GEN3_W03_TRANSITION_DELTA)
+            undo(undo(current, GEN3_W03_TRANSITION_DELTA), GEN3_W04_TRANSITION_DELTA)
+        undone_w04 = undo(current, GEN3_W04_TRANSITION_DELTA)
+        with self.assertRaises(AssertionError):
+            undo(undo(undone_w04, GEN3_W02_TRANSITION_DELTA), GEN3_W03_TRANSITION_DELTA)
         with self.assertRaises(AssertionError):
             undo(undo(current, GEN3_W01_TRANSITION_DELTA), GEN3_W02_TRANSITION_DELTA)
 

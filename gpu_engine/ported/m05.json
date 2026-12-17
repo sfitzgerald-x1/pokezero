@@ -1,0 +1,32 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "W04",
+  "moves": [
+    {"id": "reflect", "family": "single", "source": "data/mods/gen4/moves.ts:1126", "test": "tests/test_gpu_engine_gen3_w04.py",
+     "note": "W04 (M05): Reflect on the user's side for 5 turns, halving non-crit Physical hits (gpu_engine/side_conditions.py)."},
+    {"id": "lightscreen", "family": "single", "source": "data/mods/gen4/moves.ts:745", "test": "tests/test_gpu_engine_gen3_w04.py",
+     "note": "W04 (M05): Light Screen on the user's side for 5 turns, halving non-crit Special hits."},
+    {"id": "mist", "family": "single", "source": "data/mods/gen4/moves.ts:934", "test": "tests/test_gpu_engine_gen3_w04.py",
+     "note": "W04 (M05): Mist on the user's side for 5 turns; the step gates only the primary target drops (effects.target_boosts)."},
+    {"id": "safeguard", "family": "single", "source": "data/mods/gen4/moves.ts:1174", "test": "tests/test_gpu_engine_gen3_w04.py",
+     "note": "W04 (M05): Safeguard on the user's side for 5 turns; the step gates only primary status, primary confusion and Yawn."}
+  ],
+  "abilities": [],
+  "items": [],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [
+    {"id": "reflect", "kind": "move", "source": "data/moves.ts:14855",
+     "invalid_with": {"moves": ["magiccoat", "metronome", "sleeptalk", "snatch"]},
+     "reason": "W04 refuses the later-batch callers and stealers of a side move (flags snatch, metronome, data/moves.ts:14855): Sleep Talk and Metronome calling it (callers, W25 M12) and Snatch stealing it (W27 M15) are not wired with the side-condition write. Magic Coat (W27 M15) is named as the task's conservative common restriction: Reflect is not reflectable."},
+    {"id": "lightscreen", "kind": "move", "source": "gpu_engine/pursuit.py:80",
+     "invalid_with": {"moves": ["magiccoat", "metronome", "pursuit", "sleeptalk", "snatch"]},
+     "reason": "As reflect for Sleep Talk, Metronome (W25 M12), Snatch and Magic Coat (W27 M15). Pursuit: its switch-out interception damage (gpu_engine/pursuit.py:80-86) is computed outside the step's damage call and ignores Light Screen (Pursuit is Dark, a Special type in Gen 3); the module's wire contract item 2 needs a pursuit.py change W04 may not make. Retired by the batch that edits pursuit.py."},
+    {"id": "mist", "kind": "move", "source": "gpu_engine/secondary.py:106",
+     "invalid_with": {"moves": ["acid", "aurorabeam", "bubble", "bubblebeam", "constrict", "crunch", "crushclaw", "icywind", "irontail", "lusterpurge", "magiccoat", "metronome", "mistball", "mudshot", "mudslap", "muddywater", "octazooka", "psychic", "rocksmash", "rocktomb", "shadowball", "sleeptalk", "snatch"], "abilities": ["intimidate"]},
+     "reason": "As reflect for Sleep Talk, Metronome (W25 M12), Snatch and Magic Coat (W27 M15). The secondary target drops (secondary.py TARGET_DROPS :106-117, SPEED_DROP_MOVES :119-124, the SpD drop rows of EFFECTS :34-36) and Intimidate (entry.py) change stages outside transition.py; Mist deletes them silently or with -activate (data/moves.ts:12093-12108) and W04 may not edit those files. Retired by the batch that wires mist_gate into secondary.py and entry.py."},
+    {"id": "safeguard", "kind": "move", "source": "gpu_engine/secondary.py:22",
+     "invalid_with": {"moves": ["blazekick", "blizzard", "bodyslam", "confusion", "dizzypunch", "dragonbreath", "dynamicpunch", "ember", "fireblast", "firepunch", "flamethrower", "flamewheel", "heatwave", "icebeam", "icepunch", "lick", "magiccoat", "metronome", "poisonfang", "poisonsting", "poisontail", "powdersnow", "psybeam", "sacredfire", "secretpower", "signalbeam", "sleeptalk", "sludge", "sludgebomb", "smog", "snatch", "spark", "thunder", "thunderbolt", "thunderpunch", "thundershock", "waterpulse", "zapcannon"], "abilities": ["effectspore", "flamebody", "poisonpoint", "static", "synchronize"]},
+     "reason": "As reflect for Sleep Talk, Metronome (W25 M12), Snatch and Magic Coat (W27 M15). Secondary statuses (secondary.py EFFECTS :22-73), secondary confusion (CONFUSION_MOVES :129-133), the contact-status abilities on the attacker (Static, Poison Point, Flame Body, Effect Spore: secondary.apply_contact) and Synchronize's reflected status (secondary.after_status_event) are set outside transition.py; Safeguard blocks each (data/moves.ts:15598-15617) and W04 may not edit secondary.py. Retired by the batch that wires status_gate / volatile_gate into secondary.py."}
+  ],
+  "retires": ["B00:brickbreak"]
+}

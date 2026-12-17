@@ -45,6 +45,7 @@ from . import transform as shift
 from . import forecast as forecasting
 from . import ohko as ohko_rules
 from . import formula_moves as formula_rules
+from . import side_conditions as side_rules
 from . import request_law
 from .effects import MoveEffects, from_metadata as effects_from_metadata, stall_success, cure_team, weather_healing
 from .state import FLINCH, FOCUS_PUNCH, FOCUS_LOST, BattleState, bench_indices, empty_state, forced_seats, legal_actions, usable_moves
@@ -88,6 +89,7 @@ class MoveTable(NamedTuple):
     forecast: forecasting.ForecastTable | None = None
     ohko: ohko_rules.OhkoTable | None = None
     formula_moves: formula_rules.FormulaMoveTable | None = None
+    side_conditions: side_rules.SideConditionTable | None = None
 
 
 def tables_from_metadata(metadata: dict) -> MoveTable:
@@ -125,7 +127,7 @@ def tables_from_metadata(metadata: dict) -> MoveTable:
         repeating.from_metadata(metadata),focusing.from_metadata(metadata),charging.from_metadata(metadata),public_port.compile_tables(metadata),
         infatuation=infatuation.from_metadata(metadata),transform=shift.from_metadata(metadata),
         forecast=forecasting.from_metadata(metadata),ohko=ohko_rules.from_metadata(metadata),
-        formula_moves=formula_rules.from_metadata(metadata))
+        formula_moves=formula_rules.from_metadata(metadata),side_conditions=side_rules.from_metadata(metadata))
 
 
 def state_from_pool(pool, team_indices, *, seed=0, table=None) -> BattleState:
@@ -1423,6 +1425,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # module's fixed_damage / critical / damage also cover Psywave, which this batch neither admits nor dispatches.
             _w03_fixed=table.formula_moves.endeavor[move] | table.formula_moves.half_hp[move]
             critical=critical & ~_w03_fixed
+        _w04_screen=False
+        if table.side_conditions is not None:
+            # Gen 3 batch W04: Reflect (Physical) / Light Screen (Special) on the defender's side halve the hit in Gen 3's
+            # ModifyDamagePhase1 (data/mods/gen4/moves.ts:1131-1139, :750-758), skipped on a crit inside gen3_damage.
+            # Brick Break's rows are cleared (side_rules.damage_screen): its onTryHit removes them before it deals damage.
+            _w04_screen=side_rules.damage_screen(table.side_conditions,side_rules.from_state(work),move,foe,physical)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _w04_screen)
         damage = m.gen3_damage(level=_active(work.level, work, side), power=power,
             attack=jnp.where(physical, attack_stats[:, 1], attack_stats[:, 3]),
             defense=jnp.where(physical, defense_stats[:, 2], defense_stats[:, 4]),
@@ -1437,7 +1446,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             typeless=typ == 0,
             burned=_active(work.status, work, side) == m.BRN,
             guts=guts,
-            effectiveness_num=num, effectiveness_den=den, immune=immune, roll=85 + chance[:, 5])
+            effectiveness_num=num, effectiveness_den=den, immune=immune, roll=85 + chance[:, 5], screen=_w04_screen)
         if table.damage_moves is not None:
             damage=special_hits.resolve_fixed(table.damage_moves,move,_active(work.level,work,side),
                 damage,immune=immune)
@@ -1482,7 +1491,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             typeless=typ == 0,
             burned=_active(work.status, work, side) == m.BRN,
             guts=guts,
-            effectiveness_num=num, effectiveness_den=den, immune=immune, roll=85 + _effect[:, 1])
+            effectiveness_num=num, effectiveness_den=den, immune=immune, roll=85 + _effect[:, 1], screen=_w04_screen)
         # The same second hit after a Color Change on hit 1 (gen4 colorchange onDamagingHit, per hit): the target
         # is then the move's type alone, so hit 2's effectiveness is the move's type against [type, none].
         _num_cc=table.type_num[typ,typ]*table.type_num[typ,jnp.zeros_like(typ)]
@@ -1501,7 +1510,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             typeless=typ == 0,
             burned=_active(work.status, work, side) == m.BRN,
             guts=guts,
-            effectiveness_num=_num_cc, effectiveness_den=_den_cc, immune=immune, roll=85 + _effect[:, 1])
+            effectiveness_num=_num_cc, effectiveness_den=_den_cc, immune=immune, roll=85 + _effect[:, 1], screen=_w04_screen)
         # Gen3's Hustle accuracy handler checks TYPE, including Status moves.
         # Hidden Power's actor-owned type has already been resolved above.
         hustle_accuracy = (hustle & table.combat.physical_type[typ]
@@ -1655,6 +1664,15 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                         source_class=device_public.negative_items.HP_ACTION)
                 device_public.observe(_device_public,work,acts)
             hit &= ~absorbed.blocked
+        if table.side_conditions is not None:
+            # Gen 3 batch W04: Brick Break's onTryHit (data/mods/gen3/moves.ts:107-115) runs after the accuracy roll, every
+            # TryHit (Protect, Wonder Guard, the absorbing abilities above) and the natural-immunity return, and before the
+            # Substitute and damage: it removes the foe side's Reflect and Light Screen (-sideend for each one present).
+            _w04_break=side_rules.brick_break(table.side_conditions,side_rules.from_state(work),move,foe,
+                eligible=acts & hit & ~immune)
+            work=side_rules.to_state(work,_w04_break.counters)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,
+                _w04_break.removed_reflect | _w04_break.removed_light_screen)
         hp = _active(work.hp, work, foe)
         sub_hp = _active(work.substitute_hp,work,foe)
         hits_sub = (sub_hp > 0) & ~bypass_sub
@@ -2159,8 +2177,18 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _drop_blocked=effects.drop_block[_active(work.ability,work,foe)] & (_drop<0)
             _drop_lands=(acts & hit & jnp.any(_drop!=0,axis=1) & (_active(work.hp,work,foe)>0)
                 & ((_active(work.substitute_hp,work,foe)==0) | effects.bypass_sub[move]))
+            _drop_applied=jnp.where(_drop_blocked,0,_drop)
+            if table.side_conditions is not None:
+                # Gen 3 batch W04: Mist's onTryBoost (data/moves.ts:12093-12108) is a side handler, so it runs after the
+                # target's ability handlers above (Clear Body, Hyper Cutter: WIRE-RULINGS M05.R1) and sees the CAPPED
+                # request (sim/battle.ts:2066-2068): every capped negative entry a foe's move requests is deleted; a positive
+                # one (Swagger, Flatter) passes. -activate|T|move: Mist (these primary rows have no secondaries).
+                _w04_mist=side_rules.mist_gate(side_rules.from_state(work),foe,_drop_applied,target_stages=_drop_old,
+                    other_mon=_drop_lands,effect_kind=side_rules.EFFECT_MOVE)
+                _drop_applied=jnp.where(_drop_lands[:,None],_w04_mist.boosts,_drop_applied)
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w04_mist.activated)
             work=work._replace(boosts=_set_active(work.boosts,work,foe,jnp.where(_drop_lands[:,None],
-                jnp.clip(_drop_old+jnp.where(_drop_blocked,0,_drop),-6,6),_drop_old)))
+                jnp.clip(_drop_old+_drop_applied,-6,6),_drop_old)))
             if _device_public is not None:
                 device_public.reveal_ability(_device_public,work,foe,_drop_lands
                     & jnp.any(_drop_blocked & (jnp.clip(_drop_old+_drop,-6,6)!=_drop_old),axis=1))
@@ -2174,6 +2202,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     & ((_active(work.substitute_hp,work,foe)==0) | effects.bypass_sub[move])
                     & ~table.secondary.own_tempo[_active(work.ability,work,foe)]
                     & (_active(work.confusion_counter,work,foe)==0))
+                if table.side_conditions is not None:
+                    # Gen 3 batch W04: Safeguard's onTryAddVolatile (data/moves.ts:15610-15617) blocks a foe-caused
+                    # confusion after addVolatile's existing-volatile check and Own Tempo (a Pokemon handler, run before the
+                    # side's); Swagger's and Flatter's boosts above still land. -activate|T|move: Safeguard.
+                    _confuse&=~side_rules.volatile_gate(side_rules.from_state(work),foe,other_mon=_confuse,
+                        effect_kind=side_rules.EFFECT_MOVE).blocked
                 work=work._replace(confusion_counter=_set_active(work.confusion_counter,work,foe,
                     jnp.where(_confuse,2+chance[:,7],_active(work.confusion_counter,work,foe))))
                 if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & effects.confuse[move])
@@ -2223,8 +2257,15 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _yawn_immune=jnp.zeros_like(_yawn_try)
             if table.secondary is not None:
                 _yawn_immune=_yawn_try & table.secondary.ability_immunity[_active(work.ability,work,foe),m.SLP]
+            _yawn_lands=_yawn_try & ~_yawn_immune
+            if table.side_conditions is not None:
+                # Gen 3 batch W04: Safeguard's onTryAddVolatile also blocks `yawn` from a foe (data/moves.ts:15610-15617),
+                # after Insomnia / Vital Spirit (Pokemon handlers run before the side's). A drowsy mon that already holds the
+                # volatile still falls asleep at its residual: that sleep's effect is the Yawn condition (:15600).
+                _yawn_lands&=~side_rules.volatile_gate(side_rules.from_state(work),foe,other_mon=_yawn_lands,
+                    effect_kind=side_rules.EFFECT_MOVE).blocked
             work=work._replace(yawn_counter=_set_active(work.yawn_counter,work,foe,
-                jnp.where(_yawn_try & ~_yawn_immune,2,_active(work.yawn_counter,work,foe))))
+                jnp.where(_yawn_lands,2,_active(work.yawn_counter,work,foe))))
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_yawn_try)
             if _device_public is not None:device_public.reveal_ability(_device_public,work,foe,_yawn_immune)
             status = effects.status[move]
@@ -2263,6 +2304,16 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             apply_status = (acts & hit & (status != m.NONE) & ~status_immune
                 & (_active(work.hp,work,foe) > 0) & (_active(work.status,work,foe) == m.NONE)
                 & ((_active(work.substitute_hp,work,foe) == 0) | effects.bypass_sub[move]))
+            if table.side_conditions is not None:
+                # Gen 3 batch W04: Safeguard's onSetStatus (data/moves.ts:15598-15609), a side SetStatus handler: after
+                # setStatus's same-status and type-immunity returns and the target's ability handlers (sim/pokemon.ts:
+                # 1707-1771; all in status_immune above), a foe's primary status is blocked. -activate|T|move: Safeguard.
+                # The side handler sorts before Sleep Clause Mod's rule handler (sim/battle.ts:419-425, subOrder), so a
+                # sleep both would refuse is Safeguard's; the state is the same either way.
+                _w04_guard=side_rules.status_gate(side_rules.from_state(work),foe,other_mon=apply_status,
+                    effect_kind=side_rules.EFFECT_MOVE)
+                apply_status &= ~_w04_guard.blocked
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w04_guard.blocked)
             apply_status &= ~_sleep_clause
             if _toxic_context is not None:
                 _toxic_requested=acts & (move==_toxic_context.data.move_id)
@@ -2419,6 +2470,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # Endure damage, but not on a miss, Protect or type immunity.
             work=recovery.spin_cleanup(work,side,
                 eligible=acts & hit & ~immune & table.sustain.spin[move])
+        if table.side_conditions is not None:
+            # Gen 3 batch W04: Reflect, Light Screen, Mist and Safeguard (accuracy true, target allySide: no accuracy roll,
+            # Protect or Substitute) start their condition on the effective user's side for 5 turns (-sidestart); a
+            # second use while it is up fails (sim/side.ts:424-425, no onSideRestart: -fail). No caller_move==move gate
+            # (WIRE-RULINGS M05.R3); callers of these moves are refused at pool level (ported/m05.json).
+            _w04_set=side_rules.set_condition(table.side_conditions,side_rules.from_state(work),move,side,eligible=acts)
+            work=side_rules.to_state(work,_w04_set.counters)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w04_set.started | _w04_set.failed)
         if table.items is not None:
             locked = _active(work.choice_move,work,side)
             lock = (caller_acts & (caller_move!=table.struggle)
@@ -2742,6 +2801,16 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 & (end_speed[:,0]!=end_speed[:,1])
                 & jnp.all(_leftovers_context.data.engine_binding==_leftovers_context.weather_profile_data.engine_binding)
                 & jnp.all(_leftovers_context.data.source_binding==_leftovers_context.weather_profile_data.source_binding))
+    if table.side_conditions is not None:
+        # Gen 3 batch W04: the side residuals, orders 1 Reflect, 2 Light Screen, 3 Mist, 4 Safeguard (data/mods/gen4/
+        # moves.ts:1140, :759, :938, :1178), before Wish (7) and weather (8): each counter loses 1, and one reaching 0
+        # ends (-sideend; sim/battle.ts:530-537). Side handlers need no live holder. Each side's decrement is independent,
+        # so the shuffled message order of equal side handlers (sim/battle.ts:414-427) changes no state and reads no draw.
+        _w04_tick=side_rules.residual_tick(side_rules.from_state(work),
+            eligible=residual_ready & jnp.all(jnp.any(work.hp > 0,axis=2),axis=1))
+        work=side_rules.to_state(work,_w04_tick.counters)
+        if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,
+            jnp.any(jnp.stack([jnp.any(_ended,axis=1) for _ended in _w04_tick.ended]),axis=0))
     if table.sustain is not None:
         ordinary = residual_ready & jnp.all(jnp.any(work.hp > 0,axis=2),axis=1)
         for side in range(2):
