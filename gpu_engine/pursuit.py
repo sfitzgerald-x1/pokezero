@@ -15,6 +15,7 @@ from . import pressure as pp_cost
 from . import critical as crits
 from . import secondary as secondaries
 from . import combat as traits
+from . import side_conditions as side_rules
 
 
 class PursuitTable(NamedTuple):
@@ -80,9 +81,15 @@ def intercept(state, side, slot, move, chance, table, *, eligible, contact_roll,
     critical=chance[:,4]==0
     if table.critical is not None:
         critical=crits.is_critical(table.critical,move,get(state.ability,foe,target),chance[:,4])
+    # Gen 3 batch W04b: Light Screen on the outgoing target's side (data/mods/gen4/moves.ts:750-757, the Special test;
+    # Dark is Special in Gen 3, data/mods/gen3/scripts.ts:5-13) halves the interception in ModifyDamagePhase1
+    # (data/mods/gen3/scripts.ts:63-64); gen3_damage ignores it on a crit. Reflect never applies (physical=False).
+    # The counters are the pre-switch ones: the interception runs before the switch, and switching keeps them anyway.
+    counters = secondaries.side_counters(state)
+    screen = False if counters is None else side_rules.screen_flag(counters,foe,physical=False)
     damage = m.gen3_damage(level=get(state.level,side,own),power=80,
         attack=attack[:,3],defense=defense[:,4],attack_stage=attack_boosts[:,2],
-        defense_stage=defense_boosts[:,3],physical=False,critical=critical,
+        defense_stage=defense_boosts[:,3],physical=False,critical=critical,screen=screen,
         attack_num=attack_num,attack_den=attack_den,
         defense_num=defense_num,defense_den=defense_den,
         stab=jnp.any(own_types==typ[:,None],axis=1),effectiveness_num=num,

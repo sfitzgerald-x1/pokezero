@@ -12,6 +12,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from . import mechanics as m
+from . import side_conditions as side_rules
 from .effects import DROP_BLOCK, from_metadata as effects_from_metadata
 from .items import consume_lum
 from .state import FLINCH,FOCUS_PUNCH
@@ -137,6 +138,75 @@ CONTACT_STATUS = {"poisonpoint": m.PSN, "flamebody": m.BRN}
 # Effect Spore's sample(['slp', 'par', 'psn']) order (data/mods/gen3/abilities.ts effectspore 12-20).
 EFFECT_SPORE_STATUS = (m.SLP, m.PAR, m.PSN)
 
+# Gen 3 batch W04b: Safeguard and Mist outside the step (gpu_engine/side_conditions.py gates; the four BattleState leaves
+# it names in STATE_FIELDS, read BY NAME). Simulator (Showdown 24c80eef):
+# - Safeguard onSetStatus data/moves.ts:15598-15609 and onTryAddVolatile :15610-15617 block a major status and
+#   confusion when there is an effect and a source and target !== source (no Gen 3 move infiltrates; the Yawn sleep is
+#   exempt, :15600). Side handlers run for a Pokemon target (sim/battle.ts:1089,1106-1108). Every caller below has a
+#   source Pokemon that is not the target: a move secondary (setStatus/addVolatile with the move as effect,
+#   sim/battle-actions.ts:1283,1296), a contact ability (source.trySetStatus(status, holder),
+#   data/mods/gen3/abilities.ts:44-62,173-182,222-231) or Synchronize (data/mods/gen4/abilities.ts:510-519: the
+#   ability is the event effect, sim/battle.ts:917). Gen 3 inherits the gen4 Safeguard entry, which changes only its
+#   residual order (data/mods/gen4/moves.ts:1174-1181).
+# - Mist onTryBoost data/moves.ts:12093-12107 deletes every negative entry of a boost whose source is not the target,
+#   after getCappedBoost (sim/battle.ts:2066-2068); the target's own ability guards run first at ordinary speed
+#   (docs/gen3/WIRE-RULINGS.md M05.R1, M09b.R2). Secondary target drops reach it through sim/battle-actions.ts:1257
+#   (boost(moveData.boosts, target, source, move, isSecondary)); self entries have target === source and pass.
+# No gate below draws or skips a draw: the secondary roll (sim/battle-actions.ts:1403) and the contact abilities'
+# randomChance / sample are drawn before the gate; the engine reads its fixed per-step columns as before.
+SIDE_LEAVES = tuple(side_rules.STATE_FIELDS[field] for field in side_rules.SideCounters._fields)
+
+
+def side_counters(state):
+    """The four side counters read BY NAME (side_conditions.from_state), or None for the declared legacy layout.
+
+    The legacy layout is a state carrying NONE of the four W04 leaves (a pre-W04 BattleState, or an authored fixture
+    type built without them): it cannot represent a side condition, so nothing is gated. A state carrying some but
+    not all four is refused with ValueError; one missing leaf is never read as "no condition"."""
+    present = [hasattr(state, leaf) for leaf in SIDE_LEAVES]
+    if all(present):
+        return side_rules.from_state(state)
+    if any(present):
+        missing = [leaf for leaf, have in zip(SIDE_LEAVES, present) if not have]
+        raise ValueError(f'partial Gen 3 side-condition layout: {missing} absent (all four leaves or none)')
+    return None
+
+
+def safeguard_blocks(state, target_side, effect_kind, *, volatile=False):
+    """[B] bool: Safeguard on `target_side` blocks a foe-caused major status (status_gate) or, with volatile=True,
+    a foe-caused confusion (volatile_gate). Every caller in this module has a source Pokemon other than the target,
+    so other_mon is True on every lane. All False on the legacy layout."""
+    lanes = state.hp.shape[0]
+    counters = side_counters(state)
+    if counters is None:
+        return jnp.zeros(lanes, bool)
+    gate = side_rules.volatile_gate if volatile else side_rules.status_gate
+    return gate(counters, target_side, other_mon=jnp.ones(lanes, bool), effect_kind=effect_kind).blocked
+
+
+def mist_boosts(state, target_side, requested, stages, effect_kind):
+    """[B,K] int32: the target's stage change for a foe-caused boost `requested` (already past the target's ability
+    guards), capped by getCappedBoost and with Mist's deleted negative entries set to 0 (side_conditions.mist_gate).
+    On the legacy layout the capped boost alone. `stages` are the target's current stages, same columns."""
+    counters = side_counters(state)
+    if counters is None:
+        return side_rules.capped_boost(requested, stages)
+    lanes = state.hp.shape[0]
+    return side_rules.mist_gate(counters, target_side, requested, target_stages=stages,
+                                other_mon=jnp.ones(lanes, bool), effect_kind=effect_kind).boosts
+
+
+def mist_blocks(state, target_side, stages, column, requested):
+    """[B] bool: Mist on `target_side` deletes a foe-caused secondary -1 on stage `column` that `requested` [B] (past the
+    ability guard) asks for; False where the stage is already at -6 (capped to 0, no activation)."""
+    counters = side_counters(state)
+    requested = jnp.asarray(requested, bool)
+    if counters is None:
+        return jnp.zeros_like(requested)
+    delta = jnp.zeros_like(stages).at[:, column].set(jnp.where(requested, -1, 0))
+    return side_rules.mist_gate(counters, target_side, delta, target_stages=stages,
+                                other_mon=jnp.ones_like(requested), effect_kind=side_rules.EFFECT_MOVE_SECONDARY).activated
+
 
 class SecondaryTable(NamedTuple):
     chance: jax.Array
@@ -241,7 +311,8 @@ def synchronize_reflects(state, source, afflicted, status, table, *, applied):
         & table.synchronize[state.ability[rows,afflicted,target]]
         & ((status==m.PAR)|(status==m.BRN)|(status==m.PSN)|(status==m.TOX))
         & (state.hp[rows,source,own]>0) & (state.status[rows,source,own]==m.NONE)
-        & status_allowed(table,reflected,state.types[rows,source,own],state.ability[rows,source,own]))
+        & status_allowed(table,reflected,state.types[rows,source,own],state.ability[rows,source,own])
+        & ~safeguard_blocks(state,source,side_rules.EFFECT_SYNCHRONIZE))
     return reflected,reflects
 
 
@@ -260,10 +331,15 @@ def after_status_event(state, source, afflicted, status, table, *, applied, item
         & table.synchronize[state.ability[rows,afflicted,target]]
         & ((status==m.PAR)|(status==m.BRN)|(status==m.PSN)|(status==m.TOX))
         & (state.hp[rows,source,own]>0) & (state.status[rows,source,own]==m.NONE)
-        & status_allowed(table,reflected,state.types[rows,source,own],state.ability[rows,source,own]))
+        & status_allowed(table,reflected,state.types[rows,source,own],state.ability[rows,source,own])
+        & ~safeguard_blocks(state,source,side_rules.EFFECT_SYNCHRONIZE))
     if _status_trace is not None:
         from . import engine_status_callbacks as callbacks
         _status_trace=callbacks.unknown(_status_trace,reflects)
+        # W04b: a reflection Safeguard blocks prints -activate|SOURCE|move: Safeguard (data/moves.ts:15604), which no
+        # owned event models: fail closed on every applied status whose source side holds Safeguard.
+        _status_trace=callbacks.unknown(_status_trace,jnp.asarray(applied) & (source!=afflicted)
+            & safeguard_blocks(state,source,side_rules.EFFECT_SYNCHRONIZE))
     updates={}
     for name,value in [('status',reflected),('status_counter',0),('sleep_skipped',0),('rest_origin',False)]:
         old=getattr(state,name)
@@ -358,14 +434,21 @@ def apply_contact(state, side, move, roll, table, *, eligible, item_table=None, 
     status = jnp.where(table.static[holder], m.PAR, table.contact_status[holder])
     status = jnp.where(spore, jnp.asarray(EFFECT_SPORE_STATUS, jnp.int32)[jnp.clip(roll // 2, 0, 2)], status)
     rolled = jnp.where(spore, roll < 6, roll < 20) & (status != m.NONE)
+    # W04b: Safeguard on the RECEIVING side (the attacker's) blocks the holder's status silently (an ability is neither
+    # a move nor Synchronize, data/moves.ts:15604): no write, no -status [from] ability line (so no holder reveal), no
+    # Synchronize reflection and no Lum event below. The rolls were already drawn (randomChance / sample first).
+    _safeguarded = safeguard_blocks(state, side, side_rules.EFFECT_ABILITY)
     proc = (jnp.asarray(eligible) & table.contact[move] & rolled
         & (state.hp[rows, side, own] > 0) & (state.status[rows, side, own] == m.NONE)
         & status_allowed(table, status, state.types[rows, side, own], ability)
-        & ~((status == m.SLP) & sleep_clause_blocked(state, side)))
+        & ~((status == m.SLP) & sleep_clause_blocked(state, side))
+        & ~_safeguarded)
     slept = proc & (status == m.SLP)
     if _status_trace is not None:
         from . import engine_status_callbacks as callbacks
         _status_trace=callbacks.unknown(_status_trace,proc)
+        # W04b: the blocked attempt has no owned event; fail closed on it.
+        _status_trace=callbacks.unknown(_status_trace,jnp.asarray(eligible) & table.contact[move] & rolled & _safeguarded)
     state=state._replace(
         status=state.status.at[rows, side, own].set(jnp.where(proc, status, state.status[rows, side, own])),
         status_counter=state.status_counter.at[rows, side, own].set(
@@ -425,10 +508,16 @@ def apply(state, side, move, roll, table, *, eligible, effective_weather=0, subs
     proc = (trigger & (get(state.hp) > 0) & ~table.dust[ability]
         & ~jnp.asarray(substitute_hit))
     status = table.status[move]
+    # W04b: Safeguard on the target's side blocks the secondary status silently (the move has secondaries,
+    # data/moves.ts:15604), before the write, the Synchronize reflection and the Lum event (after_status_event below).
+    _safeguarded = proc & (status != m.NONE) & safeguard_blocks(state, foe, side_rules.EFFECT_MOVE_SECONDARY)
     changes = (proc & (status != m.NONE) & (get(state.status) == m.NONE)
-        & status_allowed(table, status, get(state.types), ability, effective_weather=effective_weather))
+        & status_allowed(table, status, get(state.types), ability, effective_weather=effective_weather)
+        & ~_safeguarded)
     if _status_trace is not None:
         from . import engine_status_callbacks as callbacks
+        # W04b: the blocked secondary has no owned event; fail closed on it.
+        _status_trace=callbacks.unknown(_status_trace,_safeguarded)
         if _secondary_status_context is not None:
             from . import engine_secondary_status_callbacks as secondary_status
             _secondary_write=secondary_status.Write(jnp.asarray(eligible),trigger,proc,changes,get(state.hp)>0,
@@ -445,11 +534,15 @@ def apply(state, side, move, roll, table, *, eligible, effective_weather=0, subs
     if _status_trace is not None:
         _status_trace=kernel_risks.branch_on_tape(_status_trace,kernel_risks.Branch.SECONDARY_STATS,
             proc & table.spd_drop[move],active=jnp.asarray(eligible))
+    # W04b: Mist on the target's side deletes the capped SpD -1 left by Clear Body / White Smoke (silent: secondaries).
+    drops = drops & ~mist_blocks(state, foe, boosts, 3, drops)
     boosts = boosts.at[:, 3].set(jnp.where(drops, jnp.maximum(-6, boosts[:, 3] - 1), boosts[:, 3]))
     speed = proc & table.speed_drop[move] & ~table.clear_body[ability]
     if _status_trace is not None:
         _status_trace=kernel_risks.branch_on_tape(_status_trace,kernel_risks.Branch.SECONDARY_STATS,
             proc & table.speed_drop[move],active=jnp.asarray(eligible))
+    # W04b: the same for the Speed -1 (Mud Shot, Icy Wind, Rock Tomb, Bubble, Bubble Beam, Constrict).
+    speed = speed & ~mist_blocks(state, foe, boosts, 4, speed)
     boosts = boosts.at[:, 4].set(jnp.where(speed, jnp.maximum(-6, boosts[:, 4] - 1), boosts[:, 4]))
     self_proc = trigger & table.self_omni[move] & (state.hp[rows, side, own] > 0)
     if _status_trace is not None:
@@ -522,12 +615,19 @@ def apply_chance_effects(state, side, move, roll, duration_roll, table, *, eligi
     dropped = proc & jnp.any(drop != 0, axis=1)
     old = get(state.boosts)
     blocked = table.clear_body[ability][:, None] if table.drop_block is None else table.drop_block[ability]
-    lowered = jnp.clip(old + jnp.where(blocked & (drop < 0), 0, drop), -6, 6)
+    # W04b: what the ability guard leaves goes through getCappedBoost then Mist on the target's side (silent:
+    # secondaries); without Mist this is the former clip(old + requested, -6, 6) on every lane.
+    lowered = old + mist_boosts(state, foe, jnp.where(blocked & (drop < 0), 0, drop), old,
+                                side_rules.EFFECT_MOVE_SECONDARY)
     raise_ = table.self_boosts[move]
     raised = trigger & jnp.any(raise_ != 0, axis=1) & (state.hp[rows, side, own] > 0)
     own_old = state.boosts[rows, side, own]
     confusing = proc & table.confusion[move]
-    confused = confusing & ~table.own_tempo[ability] & (get(state.confusion_counter) == 0)
+    # W04b: Safeguard on the target's side blocks the secondary confusion silently (onTryAddVolatile,
+    # data/moves.ts:15610-15617), so the confusion condition's onStart never draws random(2, 6) (data/conditions.ts:174):
+    # the same skipped duration as Own Tempo or an already confused target.
+    confused = (confusing & ~table.own_tempo[ability] & (get(state.confusion_counter) == 0)
+        & ~safeguard_blocks(state, foe, side_rules.EFFECT_MOVE_SECONDARY, volatile=True))
     state = state._replace(
         boosts=state.boosts.at[rows, foe, target].set(jnp.where(dropped[:, None], lowered, old))
             .at[rows, side, own].set(jnp.where(raised[:, None], jnp.clip(own_old + raise_, -6, 6), own_old)),

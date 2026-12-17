@@ -13,7 +13,11 @@ import jax.numpy as jnp
 from . import weather
 from . import mechanics as m
 from . import transform as shift
+from . import side_conditions as side_rules
 from .state import TRUANT
+
+# Gen 3 batch W04b: the four side-condition leaves, read BY NAME (side_conditions.STATE_FIELDS).
+SIDE_LEAVES = tuple(side_rules.STATE_FIELDS[field] for field in side_rules.SideCounters._fields)
 
 
 class EntryTable(NamedTuple):
@@ -212,6 +216,29 @@ def run_switch_pressure(state,side,table,*,eligible,_weather_trace=None):
     return state,_weather_trace
 
 
+def mist_blocks_intimidate(state,target_side,stages,requested):
+    """[B] bool: Mist on `target_side` deletes Intimidate's Attack -1 (W04b).
+
+    Intimidate's boost({atk: -1}, target, holder, null, true) takes the ability as its effect (sim/battle.ts:2058-2062,
+    :917), so the source is the Intimidate holder, never the target. boost() caps first (sim/battle.ts:2066-2068) and
+    the target's Clear Body / White Smoke / Hyper Cutter run before the side's Mist at ordinary speed
+    (docs/gen3/WIRE-RULINGS.md M05.R1, M09b.R2): `requested` [B] is the drop the ability guard and Substitute left,
+    `stages` [B,7] the target's current stages. Mist (data/moves.ts:12093-12107; Gen 3 inherits the gen4 entry, which
+    changes only its residual order, data/mods/gen4/moves.ts:934-941) prints -activate|TARGET|move: Mist (an ability
+    has no secondaries). False where Attack is already -6 (capped to 0). A state carrying none of the four side leaves
+    (the declared legacy layout) has no Mist; one carrying some but not all is refused."""
+    requested=jnp.asarray(requested,bool)
+    present=[hasattr(state,leaf) for leaf in SIDE_LEAVES]
+    if not any(present):
+        return jnp.zeros_like(requested)
+    if not all(present):
+        missing=[leaf for leaf,have in zip(SIDE_LEAVES,present) if not have]
+        raise ValueError(f'partial Gen 3 side-condition layout: {missing} absent (all four leaves or none)')
+    delta=jnp.zeros_like(stages).at[:,0].set(jnp.where(requested,-1,0))
+    return side_rules.mist_gate(side_rules.from_state(state),target_side,delta,target_stages=stages,
+        other_mon=jnp.ones_like(requested),effect_kind=side_rules.EFFECT_ABILITY).activated
+
+
 def run_switch_intimidate(state,side,table,*,eligible,_weather_trace=None):
     """Gen 3 SwitchIn priority 2: Intimidate (data/mods/gen3/abilities.ts:98-124), before Trace and White Herb."""
     rows = jnp.arange(state.hp.shape[0])
@@ -239,10 +266,18 @@ def run_switch_intimidate(state,side,table,*,eligible,_weather_trace=None):
     blocked = ((state.substitute_hp[rows,foe,foe_active] > 0)
         | table.attack_drop_immune[state.ability[rows,foe,foe_active]])
     drops = starts & table.intimidate[ability] & (foe_hp > 0) & ~blocked
+    # W04b: Mist on the target's side, after the ability guard and Substitute (their precedence is kept: `drops`
+    # already excludes them). Intimidate's own activation (-ability ... boost, `starts & table.intimidate[ability]`)
+    # is unchanged.
+    _mist = mist_blocks_intimidate(state,foe,state.boosts[rows,foe,foe_active],drops)
+    drops = drops & ~_mist
     old = state.boosts[rows,foe,foe_active,0]
     boosts = state.boosts.at[rows,foe,foe_active,0].set(jnp.where(drops,jnp.maximum(-6,old-1),old))
     state = state._replace(boosts=boosts)
     if _weather_trace is not None:
+        from . import engine_status_callbacks as status_callbacks
+        # W04b: -activate|TARGET|move: Mist has no owned event: fail closed on the lanes Mist protected.
+        _weather_trace=status_callbacks.unknown(_weather_trace,_mist)
         _weather_trace=intimidate_callbacks.record_device(_weather_trace,_intimidate_ticket,side,active,foe_active,
             intimidate_callbacks.Write(ability,_intimidate_target_ability,foe_hp,_intimidate_substitute,
                 old,boosts[rows,foe,foe_active,0]),table,requested=_intimidate_requested&_intimidate_initial)
