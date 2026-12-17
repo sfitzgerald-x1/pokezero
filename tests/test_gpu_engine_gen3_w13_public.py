@@ -45,6 +45,13 @@ verdict lists as present):
   residuals post-item, the initial Curse cost action-phase, each against the device's snapshot rule (and the host's).
 DevicePressureTargetTests.world now writes the first type slot ([:, 0, 0, 0]): an [n] vector does not broadcast into
 state.types' [n,2] pair.
+
+W13 third amendment (the host reader's residual tags):
+- NegativeItemTimingHostTests.test_ingrain_heal_is_pre_item is now a real positive (belief.py's tag is `[from] Ingrain`),
+  plus test_pre_item_ingrain_heal_then_post_item_damage_on_the_same_mon (parser + belief engine, one residual phase);
+- PartialTrapHostTests: `-damage|X|hp|[from] move: <M>|[partiallytrapped]` (sim/battle.ts:2176-2178) is at-or-after
+  the item slot for all six trapping moves; Wrap unchanged; an unknown `[from]` still discards; `-end` lines and the
+  Leech Seed `[silent]` heal are unchanged.
 """
 import math
 import sys
@@ -837,18 +844,107 @@ class NegativeItemTimingHostTests(unittest.TestCase):
                     self.assertEqual(self.action(line, residual=True), DEVICE_TO_HOST['HP_POST_ITEM'])
 
     def test_ingrain_heal_is_pre_item(self):
-        """KNOWN FAILING until src/pokezero/belief.py's _PRE_ITEM_SLOT_RESIDUAL_HP_TAGS entry is corrected (outside this
-        amendment's writable region). Ingrain's residual is `this.heal(pokemon.baseMaxhp / 16)` (data/moves.ts:9629-9631)
-        with this.effect the volatile's Condition, built from the move as {name: 'Ingrain', ...condition}
-        (sim/dex-conditions.ts:694-699), whose fullname is its bare name (sim/dex-data.ts:125); battle.heal prints
-        `[from] ${effect.fullname}` for a non-Move effect (sim/battle.ts:2323-2331). So the line is `[from] Ingrain`. Its
-        position is 10/1, before the 10/4 item slot (data/mods/gen4/moves.ts:699-706): update, as the device's
-        HP_PRE_ITEM. The host's tuple spells `[from] move: Ingrain`, which this line does not contain, so it answers
-        discard (the residual-phase default)."""
+        """A real protocol-line positive (third amendment: belief.py's tag is now `[from] Ingrain`). Ingrain's residual is
+        `this.heal(pokemon.baseMaxhp / 16)` (data/moves.ts:9629-9631) with this.effect the volatile's Condition, built from
+        the move as {name: 'Ingrain', ...condition} (sim/dex-conditions.ts:695-699), whose fullname is its bare name
+        (sim/dex-data.ts:125); battle.heal prints `[from] ${effect.fullname}` for a non-Move effect (sim/battle.ts:
+        2323-2331). So the line is `[from] Ingrain`. Its position is 10/1, before the 10/4 item slot
+        (data/mods/gen4/moves.ts:699-706): update, as the device's HP_PRE_ITEM. The old spelling `[from] move: Ingrain`
+        is no longer in the tuple, and the old wrong answer (discard) is asserted absent."""
+        from pokezero.belief import _PRE_ITEM_SLOT_RESIDUAL_HP_TAGS
+        self.assertIn("[from] Ingrain", _PRE_ITEM_SLOT_RESIDUAL_HP_TAGS)
+        self.assertNotIn("[from] move: Ingrain", _PRE_ITEM_SLOT_RESIDUAL_HP_TAGS)
+        self.assertIn("[from] move: Wish", _PRE_ITEM_SLOT_RESIDUAL_HP_TAGS)   # Wish keeps its prefix (gen4/moves.ts:1529)
         for line in ("|-heal|p2a: Snorlax|120/320|[from] Ingrain",
                      "|-heal|p2a: Snorlax|120/320|[from] Ingrain|[of] p2a: Snorlax"):
             with self.subTest(line=line):
                 self.assertEqual(self.action(line, residual=True), DEVICE_TO_HOST['HP_PRE_ITEM'])
+                self.assertNotEqual(self.action(line, residual=True), DEVICE_TO_HOST['HP_UNKNOWN'])
+
+    def test_pre_item_ingrain_heal_then_post_item_damage_on_the_same_mon(self):
+        """Regression through the real parser and belief engine: one residual phase, the SAME Pokemon, Ingrain's heal
+        (10/1, pre-item) then Ghost Curse's damage (10/8, post-item; the same mon's subOrder chain, data/mods/gen4/
+        moves.ts:282-286 and :699-706). The pre-item snapshot must read the post-heal HP (66/100): the heal updates it,
+        the later damage keeps it. With the old tag the heal discarded the snapshot (None); a pre-item reading of the
+        Curse line would give 41/100; an action-phase reading of either line would also give 41/100. |upkeep is left
+        off because it clears the per-turn snapshot (test_leftovers_nonproc_soundness)."""
+        from pokezero.belief import PublicBattleBeliefEngine
+        from pokezero.showdown import parse_showdown_replay
+        lines = ["|start",
+                 "|switch|p1a: Gengar|Gengar, L80, M|100/100", "|switch|p2a: Snorlax|Snorlax, L79, M|60/100",
+                 "|turn|1",
+                 "|move|p1a: Gengar|Curse|p2a: Snorlax", "|-start|p2a: Snorlax|Curse|[of] p1a: Gengar",
+                 "|-damage|p1a: Gengar|50/100",
+                 "|move|p2a: Snorlax|Ingrain|p2a: Snorlax", "|-start|p2a: Snorlax|move: Ingrain",
+                 "|",                                                         # the residual marker (sim/battle.ts:2836)
+                 "|-heal|p2a: Snorlax|66/100|[from] Ingrain",
+                 "|-damage|p2a: Snorlax|41/100|[from] Curse|[of] p1a: Gengar"]
+        engine = PublicBattleBeliefEngine.from_events(     # as BeliefPressureTargetTests.uses builds it
+            parse_showdown_replay(lines, battle_id="battle-gen3randombattle-w13amend3").public_events,
+            simulator_revision=BeliefPressureTargetTests.DECEMBER)
+        self.assertTrue(engine._in_residual_phase, "the bare marker must have opened the residual phase")
+        snapshot = {k: v for k, v in engine._hp_after_actions.items() if "snorlax" in k.lower()}
+        self.assertEqual(len(snapshot), 1, engine._hp_after_actions)
+        value = next(iter(snapshot.values()))
+        self.assertIsNotNone(value, "the Ingrain heal discarded the snapshot (the old `[from] move: Ingrain` defect)")
+        self.assertAlmostEqual(value, 66 / 100, places=6)
+        # The classifier's own answers for the two lines, in the same phase.
+        self.assertEqual(self.action(lines[-2], residual=True), DEVICE_TO_HOST['HP_PRE_ITEM'])
+        self.assertEqual(self.action(lines[-1], residual=True), DEVICE_TO_HOST['HP_POST_ITEM'])
+
+
+class PartialTrapHostTests(unittest.TestCase):
+    """No JAX. Partial-trap residual damage is printed by spreadDamage's special case (sim/battle.ts:2176-2178) as
+    `-damage|TARGET|HP|[from] <the trapping move's fullname>|[partiallytrapped]`; a Move's fullname is `move: <Name>`
+    (sim/dex-moves.ts:480). Order 10/9 (data/mods/gen4/conditions.ts:106-114), after the 10/4 item slot: keep, in either
+    phase (residual-only, so the classifier settles it without the phase)."""
+
+    TRAPPING_MOVES = ("Wrap", "Bind", "Clamp", "Fire Spin", "Whirlpool", "Sand Tomb")
+
+    def action(self, line, *, residual):
+        from pokezero.belief import _hp_snapshot_action
+        return _hp_snapshot_action(line, in_residual_phase=residual)
+
+    def test_every_trapping_move_is_at_or_after_item(self):
+        for move in self.TRAPPING_MOVES:
+            line = f"|-damage|p2a: Snorlax|88/100|[from] move: {move}|[partiallytrapped]"
+            for residual in (True, False):
+                with self.subTest(move=move, residual=residual):
+                    self.assertEqual(self.action(line, residual=residual), 'keep')
+
+    def test_wrap_unchanged(self):
+        """Wrap's answer is the same as before the field rule: keep, with or without the field (the `[from] move: Wrap`
+        entry is kept)."""
+        for line in ("|-damage|p2a: Snorlax|88/100|[from] move: Wrap|[partiallytrapped]",
+                     "|-damage|p2a: Snorlax|88/100|[from] move: Wrap"):
+            for residual in (True, False):
+                with self.subTest(line=line, residual=residual):
+                    self.assertEqual(self.action(line, residual=residual), 'keep')
+
+    def test_unknown_source_still_discards(self):
+        """An unknown `[from]` with no partial-trap field: discard in the residual phase, update in the action phase."""
+        for line in ("|-damage|p2a: Snorlax|88/100|[from] move: Bind",                    # no field: not recognised
+                     "|-damage|p2a: Snorlax|88/100|[from] SomeFutureResidual",
+                     "|-damage|p2a: Snorlax|88/100|[from] partiallytrappedish"):          # not the exact field
+            with self.subTest(line=line):
+                self.assertEqual(self.action(line, residual=True), 'discard')
+                self.assertEqual(self.action(line, residual=False), 'update')
+
+    def test_only_a_damage_line_counts(self):
+        """`-end|X|<move>|[partiallytrapped]` (data/conditions.ts:240, :246) carries the field but is not an HP line: its
+        classification is the same as before the field rule (no tag matches)."""
+        for line in ("|-end|p2a: Snorlax|Bind|[partiallytrapped]", "|-end|p2a: Snorlax|Bind|[partiallytrapped]|[silent]"):
+            with self.subTest(line=line):
+                self.assertEqual(self.action(line, residual=True), 'discard')
+                self.assertEqual(self.action(line, residual=False), 'update')
+
+    def test_leech_seed_silent_heal_untouched(self):
+        """The drainer's `[silent]` heal (sim/battle.ts:2311-2313) still discards in the residual phase; the seeded mon's
+        `[from] Leech Seed|[of] ...` damage still keeps."""
+        self.assertEqual(self.action("|-heal|p1a: Gengar|60/100|[silent]", residual=True), 'discard')
+        self.assertEqual(self.action("|-heal|p1a: Gengar|60/100|[silent]", residual=False), 'update')
+        self.assertEqual(self.action("|-damage|p2a: Snorlax|88/100|[from] Leech Seed|[of] p1a: Gengar", residual=True),
+                         'keep')
 
 
 class NegativeItemTimingDeviceTests(DeviceHarness, unittest.TestCase):

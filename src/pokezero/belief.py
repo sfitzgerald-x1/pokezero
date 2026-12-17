@@ -2562,20 +2562,24 @@ _TRICK_EFFECT = re.compile(r"move: Trick(?![\w-])")
 #   * Ingrain 10/1 -- REACHABLE in the engine's worlds since wire batch W13 (gpu_engine/ported/m09b.json
 #     admits the move, though no gen3 randbats pool set carries it). Its
 #     residual heal is pre-item, and the device leg classifies it so (HP_PRE_ITEM at the Ingrain residual
-#     in gpu_engine/transition.py). CAUTION, the entry below does not match the simulator's line:
-#     the heal is the volatile's own `this.heal(baseMaxhp / 16)` (data/moves.ts:9629-9631), the volatile
-#     is a Condition built from the move (sim/dex-conditions.ts:694-699) whose fullname is its bare
-#     name (sim/dex-data.ts:125), and battle.heal prints `[from] ${effect.fullname}` for it
-#     (sim/battle.ts:2323-2331) -- so the line reads `[from] Ingrain`, which does not contain
-#     "[from] move: Ingrain", and lands on the residual-phase discard default instead of update.
-#     tests/test_gpu_engine_gen3_w13_public.py (NegativeItemTimingHostTests) fails on this until the
-#     entry is corrected.
+#     in gpu_engine/transition.py). The tag is the BARE name, `[from] Ingrain`, never
+#     `[from] move: Ingrain`: the heal is the volatile's own `this.heal(baseMaxhp / 16)`
+#     (data/moves.ts:9629-9631), the volatile is a Condition built from the move
+#     (sim/dex-conditions.ts:694-699) whose fullname is its bare name (sim/dex-data.ts:125; only a
+#     Move gets the `move: ` prefix, sim/dex-moves.ts:480), and battle.heal prints
+#     `[from] ${effect.fullname}` for a non-Move effect (sim/battle.ts:2323-2331). An earlier revision
+#     spelled it `[from] move: Ingrain`, which no simulator line contains, so every Ingrain heal fell to
+#     the residual-phase discard default while the device updated on it (HP_PRE_ITEM).
+#     (`-start|X|move: Ingrain` at data/moves.ts:9626 does carry the prefix, but it is not an HP line.)
+#   Wish is the exception that keeps its prefix: gen3 inherits gen4's Wish, whose condition prints
+#   its own `-heal|X|hp|[from] move: Wish|[wisher] ...` (data/mods/gen4/moves.ts:1529) after
+#   battle.heal stays silent for `wish` (sim/battle.ts:2318-2319).
 _PRE_ITEM_SLOT_RESIDUAL_HP_TAGS = (
     "[from] move: Wish",
     "[from] Sandstorm",
     "[from] Hail",
     "[from] ability: Rain Dish",
-    "[from] move: Ingrain",
+    "[from] Ingrain",
 )
 
 # Residual sources on the SAME Pokemon whose subOrder puts them at or after the item slot, so the
@@ -2607,7 +2611,16 @@ _PRE_ITEM_SLOT_RESIDUAL_HP_TAGS = (
 #     2292 directDamage), is ACTION-phase: it falls to the phase rule below (update), as the device's
 #     HP_ACTION cost line does.
 #   * partiallytrapped 10/9 -- LIVE, barely. `data/mods/gen4/conditions.ts` partiallytrapped sets
-#     10/9; Shuckle's Wrap is the pool's only source.
+#     10/9; Shuckle's Wrap is the pool's only source, and Bind, Clamp, Fire Spin, Whirlpool and
+#     Sand Tomb inflict the same condition. Its residual damage is NOT tagged
+#     by the condition's name: spreadDamage special-cases it (sim/battle.ts:2176-2178) as
+#     `-damage|X|hp|[from] <the trapping move's fullname>|[partiallytrapped]`, i.e.
+#     `[from] move: Bind|[partiallytrapped]` and so on -- never `[from] partiallytrapped`. So it is
+#     recognised by the explicit `[partiallytrapped]` FIELD of a `-damage` line
+#     (`_is_partial_trap_damage`), which covers every trapping move; the `[from] move: Wrap` entry
+#     below is kept so Wrap's classification is unchanged whatever the field reads. An earlier
+#     `"[from] partiallytrapped"` entry was dropped: no simulator line contains it, so it matched
+#     nothing while Bind, Clamp, Fire Spin, Whirlpool and Sand Tomb fell to the discard default.
 #
 # An earlier version of this list said the sub-orders of Curse, Nightmare and Wrap "are not
 # established here". They are, at the three sites cited above; the uncertainty was in the reading,
@@ -2620,8 +2633,27 @@ _AT_OR_AFTER_ITEM_SLOT_RESIDUAL_HP_TAGS = (
     "[from] Nightmare",
     "[from] Curse",
     "[from] move: Wrap",
-    "[from] partiallytrapped",
 )
+
+# The protocol field spreadDamage appends to every partial-trap residual damage line
+# (sim/battle.ts:2177-2178). The `-end|X|<move>|[partiallytrapped]` lines (data/conditions.ts:240,
+# :246) carry it too, but they are not HP lines, so only a `-damage` line counts.
+_PARTIAL_TRAP_FIELD = "[partiallytrapped]"
+
+
+def _is_partial_trap_damage(raw_line: str) -> bool:
+    """Whether ``raw_line`` is a ``-damage`` line carrying the ``[partiallytrapped]`` field.
+
+    A whole-field match on the ``|``-split line, not a substring test: the field is exact on the
+    wire, and a substring would also accept a hypothetical ``[from] ...partiallytrapped...`` tag.
+    """
+    parts = raw_line.split("|")
+    return (
+        len(parts) > 2
+        and parts[1] == "-damage"
+        and any(field.strip() == _PARTIAL_TRAP_FIELD for field in parts[3:])
+    )
+
 
 # Sources that are ACTION-PHASE ONLY in gen3, so the tag settles it the other way.
 #
@@ -2721,8 +2753,11 @@ def _hp_snapshot_action(raw_line: Optional[str], *, in_residual_phase: bool) -> 
         return _HP_SNAPSHOT_DISCARD
     if any(tag in raw_line for tag in _ACTION_PHASE_ONLY_HP_TAGS):
         return _HP_SNAPSHOT_UPDATE
-    if any(tag in raw_line for tag in _AT_OR_AFTER_ITEM_SLOT_RESIDUAL_HP_TAGS):
-        # Residual-only effects, so the tag settles it without the phase (see that tuple's note).
+    if _is_partial_trap_damage(raw_line) or any(
+        tag in raw_line for tag in _AT_OR_AFTER_ITEM_SLOT_RESIDUAL_HP_TAGS
+    ):
+        # Residual-only effects, so the tag (or the partial-trap field) settles it without the
+        # phase (see that tuple's note).
         return _HP_SNAPSHOT_KEEP
     if not in_residual_phase:
         # Action phase: recoil, drain, Spikes chip on entry, Rest, Recover, direct damage. All of it

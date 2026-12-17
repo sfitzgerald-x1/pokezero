@@ -611,8 +611,9 @@ class RepeatedPauseTests(StepHarness, unittest.TestCase):
 #
 # PLACEHOLDER -- deliberately None, so the test below FAILS (it never passes or skips on a missing reference). The values
 # must NOT be produced by this branch's code (that would compare the code with itself). They must come from the
-# PREDECESSOR revision, the commit this wave branched from (the parent of the W13 wire commit e8aacd551; from the
-# branch log that is 34576d9e8, the W03b amendment -- confirm with the integration lead), by running at that revision,
+# PREDECESSOR revision, the commit this wave branched from (the parent of the W13 wire commit e8aacd551: 34576d9e8c, the
+# W03b amendment; the third amendment's TASK names it and the file PREDECESSOR-STREAM-REFERENCE-34576d9e8c.json that the
+# cluster pod produces), by running at that revision,
 # on a cluster CPU job (not a workstation):
 #     from gpu_engine import transition; from gpu_engine.state import empty_state; import jax.numpy as j
 #     state = empty_state(4, seed=1313)
@@ -621,6 +622,8 @@ class RepeatedPauseTests(StepHarness, unittest.TestCase):
 # and recording, as literal nested int lists, `keys` (state.keys) and each field of PREDECESSOR_STREAM_FIELDS, plus the
 # producing revision's full hash under 'revision'. Paste the mapping here; do not regenerate it on this branch.
 PREDECESSOR_STREAM_REFERENCE = None
+PREDECESSOR_COMMIT = '34576d9e8c'
+PREDECESSOR_REFERENCE_FILE = 'PREDECESSOR-STREAM-REFERENCE-34576d9e8c.json'
 PREDECESSOR_STREAM_FIELDS = ('draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie', 'effect',
                              'shed_skin', 'random_power')
 
@@ -631,9 +634,14 @@ class PredecessorStreamInvarianceTests(unittest.TestCase):
 
     def test_old_streams_bit_identical_to_the_predecessor(self):
         if PREDECESSOR_STREAM_REFERENCE is None:
-            self.fail('PLACEHOLDER: PREDECESSOR_STREAM_REFERENCE is unset. Generate it at the predecessor revision as the '
-                      'comment above it says; this test must not pass without independent reference values.')
+            self.fail(f'PLACEHOLDER: PREDECESSOR_STREAM_REFERENCE is unset. Its values are being generated on a cluster '
+                      f'pod from the predecessor commit {PREDECESSOR_COMMIT} and will be pasted here from '
+                      f'{PREDECESSOR_REFERENCE_FILE} by a later edit; this test must not pass without those '
+                      f'independent reference values.')
         self.assertEqual(set(PREDECESSOR_STREAM_REFERENCE) - {'revision'}, {'keys', *PREDECESSOR_STREAM_FIELDS})
+        self.assertTrue(str(PREDECESSOR_STREAM_REFERENCE.get('revision', '')).startswith(PREDECESSOR_COMMIT),
+                        f"the reference must be produced at {PREDECESSOR_COMMIT} ({PREDECESSOR_REFERENCE_FILE}), "
+                        f"not at {PREDECESSOR_STREAM_REFERENCE.get('revision')!r}")
         if not HAS_JAX:
             self.skipTest('requires JAX (the reference itself is present)')
         import jax.numpy as j

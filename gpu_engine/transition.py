@@ -3389,8 +3389,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
         if order in residual_order.POSITIONS['ingrain']:   # W13: elsewhere no ingrain event sorts here
             # Gen 3 batch W13: Ingrain's onResidual (data/moves.ts:9629-9631; 10/1, data/mods/gen4/moves.ts:703-704). A living
-            # ROOTED holder below max HP heals max(1, floor(maxhp/16)), capped: -heal|X|hp|[from] move: Ingrain (a pre-item
-            # HP line, src/pokezero/belief.py:2533). Silent at full HP (sim/battle.ts:2308). A fainted holder is skipped.
+            # ROOTED holder below max HP heals max(1, floor(maxhp/16)), capped: -heal|X|hp|[from] Ingrain (bare name; a pre-item
+            # HP line: belief.py's pre-item tag list). Silent at full HP (sim/battle.ts:2308). A fainted holder is skipped.
             if table.residual_volatiles is not None:
                 _ingrain=residual_volatiles.ingrain_residual(_active(work.volatile,work,side),_active(work.hp,work,side),
                     _active(work.max_hp,work,side),eligible=eligible & ingrain_event)

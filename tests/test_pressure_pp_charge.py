@@ -28,7 +28,7 @@ never-pressured set that are not self-evident, and the second producer of a runn
 """
 import unittest
 
-from _showdown_root import requires_showdown, showdown_root_str
+from _showdown_root import DECEMBER_SHOWDOWN_REVISION, engine_showdown_root, requires_showdown, showdown_root_str
 
 from pokezero.belief import PublicBattleBeliefEngine
 from pokezero.showdown import parse_showdown_replay
@@ -367,9 +367,18 @@ class NeverPressuredSetMatchesThePoolTest(unittest.TestCase):
         )
 
 
-@requires_showdown("reads the Gen 3 dex from data/pokedex.ts and the gen3 mod chain")
 class GhostSpeciesMatchTheGen3DexTest(unittest.TestCase):
     """`pokezero.belief._GEN3_GHOST_SPECIES` is a STATIC list; this asserts it EQUALS the pinned dex (24c80eef).
+
+    The root is the PINNED one, never `showdown_root()` (which may resolve an April or any other checkout): it is
+    `engine_showdown_root()` (tests/_showdown_root.py:64-81), the same call and the same policy as the sibling
+    pinned-root mechanics tests (e.g. tests/test_gpu_engine_pressure.py:95 calls `engine_showdown_root_str()` inside the
+    test body with no skip on the root). That helper FAILS CLOSED -- an unset `POKEZERO_ENGINE_SHOWDOWN_ROOT` or a root
+    without data/ and dist/sim/dex.js raises RuntimeError, so the test errors with the helper's message; it never skips.
+    The helper checks presence only, not the revision, so this class also reads the root's checked-out commit with
+    `pokezero.local_showdown.checkout_simulator_revision` (git metadata, standard library only) and requires it to be
+    `DECEMBER_SHOWDOWN_REVISION`. A git-less export has no readable commit; tests/_showdown_root.py records no provenance
+    for such an export, so it FAILS with a message saying so (no fallback to another root, no skip).
 
     Delimiting Gen 1-3 (the Gen 3 dex). A species entry of data/pokedex.ts is in it exactly when its gen, computed as
     the simulator computes it, is 1, 2 or 3: an explicit `gen:` field wins (sim/dex-data.ts:129); otherwise, for
@@ -446,10 +455,30 @@ class GhostSpeciesMatchTheGen3DexTest(unittest.TestCase):
             return 2
         return 1
 
+    def _pinned_root(self):
+        """The pinned December root, revision-verified; every failure names its cause (never a skip, never a fallback)."""
+        from pokezero.local_showdown import checkout_simulator_revision
+
+        root = engine_showdown_root()   # raises RuntimeError (fail closed) when unset or not a built checkout
+        revision = checkout_simulator_revision(root)
+        if revision is None:
+            self.fail(
+                f"the engine Showdown root {root} has no readable git revision (a git-less export?). "
+                "tests/_showdown_root.py records no provenance for a git-less export, so its revision cannot be "
+                f"verified against DECEMBER_SHOWDOWN_REVISION {DECEMBER_SHOWDOWN_REVISION}; point "
+                "POKEZERO_ENGINE_SHOWDOWN_ROOT at a git checkout of that commit"
+            )
+        self.assertEqual(
+            revision,
+            DECEMBER_SHOWDOWN_REVISION,
+            f"the engine Showdown root {root} is at {revision}, not the pinned DECEMBER_SHOWDOWN_REVISION",
+        )
+        return str(root)
+
     def _dex(self):
         import os
 
-        root = showdown_root_str()
+        root = self._pinned_root()
         base = self._blocks(os.path.join(root, "data", "pokedex.ts"))
         self.assertTrue(base, "no species blocks parsed from data/pokedex.ts")
         layers = [self._blocks(os.path.join(root, "data", "mods", g, "pokedex.ts")) for g in self.MOD_CHAIN] + [base]
