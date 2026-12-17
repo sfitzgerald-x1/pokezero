@@ -12,13 +12,17 @@ gpu_engine/effect_probes/ (December-verified), and bound by sha256 under tests/f
 """
 from __future__ import annotations
 
+import collections
+import copy
 import hashlib
 import json
 import re
+from types import SimpleNamespace
 import unittest
 
 import numpy as np
 
+from tests import _kernel_witness_tape as kwt
 from tests import replay_rule_witness as rw
 
 PRESSURE, ENCORE, KNOCKED = 'pressure_extra_pp', 'encore_without_queued_move', 'knocked_off_item'
@@ -33,6 +37,12 @@ def _metadata(name, sha256):
     return json.loads(path.read_text())
 
 
+# ---- recorded tapes as the engine step takes them -------------------------------------------------------------
+#
+# The witnesses were recorded before ChanceInputs gained random_power and residual_ties. Every step goes through the
+# shared compatibility path tests/_kernel_witness_tape.py advance_recorded (reviewed historical generation only;
+# non-reachability established on the actual state first; no supplied operand may survive suspension; mutation control).
+
 def replay_engine_steps(*, rows, genders, initial_ties, steps, lane, metadata, metadata_sha256):
     """The real engine step (transition.step_with_chance, through the probe harness's Engine) on recorded inputs."""
     from gpu_engine import effect_probe
@@ -41,7 +51,8 @@ def replay_engine_steps(*, rows, genders, initial_ties, steps, lane, metadata, m
     engine.explicit_genders = genders
     state = engine.start(rows, initial_ties=initial_ties)
     for step in steps:
-        state = engine.advance(state, step['actions'], step['tapes'], step['auxes']).state
+        state = kwt.advance_recorded(engine, state, step['actions'], step['tapes'], step['auxes'],
+                                     vocabulary=meta['vocabulary']).state
     view = {name: np.asarray(getattr(state, name))[lane] for name in state._fields}
     return dict(view=view, vocabulary=meta['vocabulary'])
 
@@ -199,6 +210,306 @@ class Part1KernelWitnessTests(unittest.TestCase):
                        activation='trick_onto_knocked_off_holder')
     def test_knocked_off_item_engine_step_equals_the_december_simulator(self):
         pass
+
+
+# ---- the shared historical-tape compatibility path (tests/_kernel_witness_tape.py) ------------------------------
+
+_OBSERVE = {PRESSURE: (observe_party_pp, ('pp',)), ENCORE: (observe_active_encore, ('encore',)),
+            KNOCKED: (observe_party_items, ('item', 'item_knocked'))}
+_FakeState = collections.namedtuple('_FakeState', ('pending_residual', 'random_power_draws', 'residual_tie_draws'))
+_FakeResult = collections.namedtuple('_FakeResult', ('state', 'invalid_actions'))
+
+
+class _FakeEngine:
+    """A stand-in for effect_probe.Engine with the real ChanceInputs declaration and an empty kernel table: advance
+    records the tapes it is given and returns a result whose saved banks copy the supplied operands when `reads`, and
+    whose turn is suspended when `suspend`."""
+
+    def __init__(self, transition, *, suspend=False, reads=False):
+        import jax
+        self.jax, self.transition, self.table = jax, transition, {}
+        self.suspend, self.reads, self.calls = suspend, reads, []
+
+    def advance(self, state, actions, tapes, auxes):
+        self.calls.append(copy.deepcopy(tapes))
+        lanes = len(tapes)
+        bank = lambda name, width: (np.asarray([t[name] for t in tapes]) if self.reads
+                                    else np.zeros((lanes, width), np.int64))
+        return _FakeResult(_FakeState(np.asarray([self.suspend] * lanes), bank('random_power', 2),
+                                      bank('residual_ties', 8)), np.zeros(lanes, bool))
+
+
+def _synthetic_state(vocabulary, moves=((), ()), types=((), ()), abilities=((), ()), volatile=((), ()),
+                     encore=((), ()), transform=((), ())):
+    """A one-lane state of the leaves non_reachability reads. moves[side] is [(member, slot, name)], types[side]
+    [(member, type)], abilities[side] [(member, ability)], volatile[side] [(member, bit)], encore[side]
+    [(member, move)], transform[side] [(slot, move)]; every other move slot is Tackle, every type Normal, every
+    ability and every other move leaf empty (vocabulary index 0)."""
+    move_id, type_id = vocabulary['moves'].index, vocabulary['types'].index
+    leaves = dict(moves=np.full((1, 2, 6, 4), move_id('tackle'), np.int64),
+                  transform_moves=np.zeros((1, 2, 4), np.int64), encore_move=np.zeros((1, 2, 6), np.int64),
+                  charge_move=np.zeros((1, 2, 6), np.int64), choice_move=np.zeros((1, 2, 6), np.int64),
+                  types=np.full((1, 2, 6, 2), type_id('normal'), np.int64), ability=np.zeros((1, 2, 6), np.int64),
+                  base_ability=np.zeros((1, 2, 6), np.int64), volatile=np.zeros((1, 2, 6), np.uint32))
+    for side in range(2):
+        for member, slot, name in moves[side]:
+            leaves['moves'][0, side, member, slot] = move_id(name)
+        for member, name in types[side]:
+            leaves['types'][0, side, member, 0] = type_id(name)
+        for member, name in abilities[side]:
+            leaves['ability'][0, side, member] = vocabulary['abilities'].index(name)
+        for member, bit in volatile[side]:
+            leaves['volatile'][0, side, member] |= np.uint32(bit)
+        for member, name in encore[side]:
+            leaves['encore_move'][0, side, member] = move_id(name)
+        for slot, name in transform[side]:
+            leaves['transform_moves'][0, side, slot] = move_id(name)
+    return SimpleNamespace(**leaves)
+
+
+class HistoricalTapeCompatibilityTests(unittest.TestCase):
+    """The reviewed historical generation only; non-reachability established on the actual state, independently of the
+    step comparison; no supplied operand surviving suspension; the mutation control as an additional control."""
+
+    @classmethod
+    def setUpClass(cls):
+        from gpu_engine import effect_probe as probe, transition
+        cls.probe, cls.transition = probe, transition
+
+    def tape(self, drop=(), **changes):
+        """A recorded tape of the historical generation (DEFAULT_TAPE without the pair), less `drop`, with `changes`."""
+        out = {name: copy.deepcopy(value) for name, value in self.probe.DEFAULT_TAPE.items()
+               if name not in kwt.HISTORICAL_ABSENT and name not in drop}
+        out.update(copy.deepcopy(changes))
+        return out
+
+    def current(self, **changes):
+        return dict(copy.deepcopy(self.probe.DEFAULT_TAPE), **copy.deepcopy(changes))
+
+    def generation(self, tapes, auxes=None, transition=None, probe=None):
+        auxes = [copy.deepcopy(self.probe.DEFAULT_AUX) for _ in tapes] if auxes is None else auxes
+        return kwt.tape_generation(tapes, auxes, transition or self.transition, probe or self.probe)
+
+    def refused(self, pattern, function, *args, **kwargs):
+        with self.assertRaisesRegex(rw.WitnessError, pattern):
+            function(*args, **kwargs)
+
+    def pressure(self):
+        """(metadata, the pressure witness record): the real pool metadata and recorded inputs."""
+        record = rw.load_scenario(*FIXTURES[PRESSURE]['witness'])
+        kwargs = record['inputs']['kwargs']
+        return _metadata(kwargs['metadata'], kwargs['metadata_sha256']), record
+
+    # -- generation --------------------------------------------------------------------------------------------------
+
+    def test_every_replayed_part1_tape_is_the_reviewed_historical_generation(self):
+        for field, scenarios in FIXTURES.items():
+            for role in ('witness', 'control'):
+                record = rw.load_scenario(*scenarios[role])
+                for index, step in enumerate(record['inputs']['kwargs']['steps']):
+                    with self.subTest(field=field, role=role, step=index):
+                        self.assertIs(self.generation(step['tapes'], step['auxes']), True)
+
+    def test_current_and_historical_tapes_are_told_apart(self):
+        self.assertIs(self.generation([self.current()]), False)
+        self.assertIs(self.generation([self.tape(), self.tape()]), True)
+
+    def test_a_tape_lacking_only_one_of_the_pair_is_an_unknown_generation(self):
+        for name in kwt.HISTORICAL_ABSENT:
+            with self.subTest(name):
+                tape = self.current()
+                del tape[name]
+                self.refused('unknown tape generation', self.generation, [tape])
+
+    def test_an_incomplete_predecessor_is_refused_by_name(self):
+        for name in ('effect', 'shed_skin', 'draws'):
+            with self.subTest(name):
+                self.refused(f'incomplete predecessor tape.*{name}', self.generation, [self.tape(drop=(name,))])
+        tape = self.current()
+        del tape['effect']
+        self.refused('unknown tape generation.*effect', self.generation, [tape])
+
+    def test_a_later_appended_stream_is_not_licensed_by_field_defaults(self):
+        real = self.transition.ChanceInputs
+        later = collections.namedtuple('ChanceInputs', real._fields + ('later_stream',),
+                                       defaults=[None] * (len(real._field_defaults) + 1))
+        transition = SimpleNamespace(ChanceInputs=later)
+        probe = SimpleNamespace(DEFAULT_TAPE=dict(self.probe.DEFAULT_TAPE, later_stream=[0, 0]),
+                                BOUNDS=dict(self.probe.BOUNDS, later_stream=2), DEFAULT_AUX=self.probe.DEFAULT_AUX,
+                                TAPE_SCHEMA=self.probe.TAPE_SCHEMA)
+        self.assertIn('later_stream', later._field_defaults)
+        self.refused('later_stream', self.generation, [self.tape()], transition=transition, probe=probe)
+        self.refused('unknown tape generation.*later_stream', self.generation, [self.current()],
+                     transition=transition, probe=probe)
+
+    def test_an_engine_without_the_pair_is_refused(self):
+        real = self.transition.ChanceInputs
+        fields = tuple(name for name in real._fields if name not in kwt.HISTORICAL_ABSENT)
+        older = collections.namedtuple('ChanceInputs', fields,
+                                       defaults=[None] * (len(real._field_defaults) - len(kwt.HISTORICAL_ABSENT)))
+        self.refused('does not declare random_power', self.generation, [self.tape()],
+                     transition=SimpleNamespace(ChanceInputs=older))
+
+    def test_malformed_recorded_values_and_auxiliary_inputs_are_refused_by_name(self):
+        draws = copy.deepcopy(self.probe.DEFAULT_TAPE['draws'])
+        draws[0][1] = 100
+        cases = {
+            'stream draws is outside its bounds': [self.tape(draws=draws)],
+            'stream shed_skin must be integers of shape': [self.tape(shed_skin=[99])],
+            'stream phazing must be integers': [self.tape(phazing=[True, False])],
+            'stream effect must be integers': [self.tape(effect=[[15.0, 0, 0, 0, 1], [15, 0, 0, 0, 1]])],
+            'stream random_power is outside its bounds': [self.current(random_power=[30300, 0])],
+            'stream residual_ties must be integers of shape': [self.current(residual_ties=[0, 0])],
+            'tape schema': [self.tape(schema='pokezero.gpu_chance_tape.v5')],
+            'mix the current and the historical generation': [self.tape(), self.current()],
+            'two non-empty lists': [],
+        }
+        for pattern, tapes in cases.items():
+            with self.subTest(pattern):
+                self.refused(pattern, self.generation, tapes)
+        aux = copy.deepcopy(self.probe.DEFAULT_AUX)
+        del aux['initial_tie']
+        self.refused('entry auxiliary inputs must be exactly', self.generation, [self.tape()], [aux])
+        aux = dict(copy.deepcopy(self.probe.DEFAULT_AUX), entry_ties=[0, 2])
+        self.refused('auxiliary input entry_ties is outside its bounds', self.generation, [self.tape()], [aux])
+        aux = dict(copy.deepcopy(self.probe.DEFAULT_AUX), resuming=False)
+        self.refused('entry auxiliary inputs must be exactly', self.generation, [self.tape()], [aux])
+
+    # -- non-reachability on the engine's own reader inventory --------------------------------------------------------
+
+    _table_engine = None
+
+    def findings(self, vocabulary=None, **state):
+        from gpu_engine import effect_probe
+        meta, _ = self.pressure()
+        if type(self)._table_engine is None:
+            type(self)._table_engine = effect_probe.Engine(meta, 1)
+        engine = type(self)._table_engine
+        vocabulary = meta['vocabulary'] if vocabulary is None else vocabulary
+        return kwt.non_reachability(kwt.host_table(engine), vocabulary, _synthetic_state(meta['vocabulary'], **state))
+
+    def test_no_reader_and_a_non_ghost_curse_on_both_sides_establish_non_reachability(self):
+        both = [(0, 0, 'curse'), (0, 1, 'sleeptalk'), (0, 2, 'splash')]
+        self.assertEqual(self.findings(moves=(both, both)), [])
+
+    def test_every_random_power_reader_is_found_on_either_side_in_any_slot_or_lock(self):
+        for name in ('psywave', 'magnitude', 'present', 'triattack'):
+            for side in range(2):
+                with self.subTest(reader=name, side=side, where='bench slot'):
+                    moves = [[], []]
+                    moves[side] = [(3, 2, name)]
+                    found = self.findings(moves=tuple(moves))
+                    self.assertTrue(any('random_power is reachable' in f and name in f for f in found), found)
+                with self.subTest(reader=name, side=side, where='encore lock'):
+                    encore = [[], []]
+                    encore[side] = [(0, name)]
+                    found = self.findings(encore=tuple(encore))
+                    self.assertTrue(any('random_power is reachable' in f and name in f for f in found), found)
+                with self.subTest(reader=name, side=side, where='transform save'):
+                    transform = [[], []]
+                    transform[side] = [(1, name)]
+                    found = self.findings(transform=tuple(transform))
+                    self.assertTrue(any('random_power is reachable' in f and name in f for f in found), found)
+
+    def test_residual_tie_pairs_are_found_and_lone_holders_are_not(self):
+        from gpu_engine import chance_consumers as cc
+        rooted = int(cc.RESIDUAL_TIES_BITS['ingrain'])
+        ghost_curse = ([(0, 0, 'curse')], [(0, 0, 'curse')])
+        cases = {
+            'residual_ties.0': [dict(moves=([(0, 0, 'ingrain')], [(2, 3, 'ingrain')])),
+                                dict(volatile=([(4, rooted)], [(0, rooted)]))],
+            'residual_ties.1': [dict(moves=([(0, 0, 'nightmare')], [(5, 1, 'nightmare')]))],
+            'residual_ties.2': [dict(moves=ghost_curse, types=([(0, 'ghost')], [(3, 'ghost')])),
+                                dict(moves=ghost_curse, abilities=([(2, 'colorchange')], ())),
+                                dict(moves=ghost_curse, abilities=((), [(0, 'trace')])),
+                                dict(moves=([(0, 0, 'curse'), (0, 1, 'transform')], [(0, 0, 'curse')]))],
+        }
+        for column, states in cases.items():
+            for index, state in enumerate(states):
+                with self.subTest(column=column, case=index):
+                    found = self.findings(**state)
+                    self.assertTrue(any(f'{column} is reachable' in f for f in found), found)
+        lone = [dict(moves=([(0, 0, 'ingrain')], [])), dict(moves=([(0, 0, 'nightmare')], [])),
+                dict(moves=([(0, 0, 'curse')], [(0, 0, 'curse')]), types=([(0, 'ghost')], ())),
+                dict(volatile=([(0, rooted)], []))]
+        for index, state in enumerate(lone):
+            with self.subTest(lone=index):
+                self.assertEqual(self.findings(**state), [])
+
+    def test_a_vocabulary_without_abilities_cannot_exclude_a_ghost_curse(self):
+        meta, _ = self.pressure()
+        vocabulary = {name: value for name, value in meta['vocabulary'].items() if name not in ('abilities',)}
+        found = self.findings(vocabulary=vocabulary)
+        self.assertTrue(any('carries no abilities' in f for f in found), found)
+
+    # -- advance_recorded: order of the checks, suspension and the mutation control -----------------------------------
+
+    def test_current_tapes_step_as_recorded_without_a_fill(self):
+        engine = _FakeEngine(self.transition)
+        tapes = [self.current(random_power=[5, 6])]
+        kwt.advance_recorded(engine, None, [[0, 0]], tapes, [copy.deepcopy(self.probe.DEFAULT_AUX)],
+                             vocabulary={'moves': ['_none'], 'types': ['_none'], 'abilities': ['_none']})
+        self.assertEqual(engine.calls, [tapes])
+
+    def fake_step(self, engine):
+        meta, _ = self.pressure()
+        tapes = [self.tape()]
+        recorded = copy.deepcopy(tapes)
+        result = kwt.advance_recorded(engine, _synthetic_state(meta['vocabulary']), [[0, 0]], tapes,
+                                      [copy.deepcopy(self.probe.DEFAULT_AUX)], vocabulary=meta['vocabulary'])
+        self.assertEqual(tapes, recorded)
+        return result
+
+    def test_a_historical_step_is_filled_neutrally_and_perturbed_by_side_and_by_column(self):
+        engine = _FakeEngine(self.transition)
+        self.fake_step(engine)
+        perturbations = kwt.perturbations(self.probe)
+        self.assertEqual(len(engine.calls), 1 + len(perturbations))
+        neutral = {name: self.probe.DEFAULT_TAPE[name] for name in kwt.HISTORICAL_ABSENT}
+        self.assertEqual({name: engine.calls[0][0][name] for name in kwt.HISTORICAL_ABSENT}, neutral)
+        for (label, change), tapes in zip(perturbations, engine.calls[1:]):
+            with self.subTest(label):
+                (name, stream), = change.items()
+                changed = [k for k, (a, b) in enumerate(zip(stream, neutral[name])) if a != b]
+                self.assertEqual(len(changed), 1)
+                self.assertEqual(tapes[0][name], stream)
+        labels = [label for label, _ in perturbations]
+        self.assertEqual(sum(label.startswith('random_power[0]') for label in labels),
+                         sum(label.startswith('random_power[1]') for label in labels))
+        self.assertEqual(len({label.split('=')[0] for label in labels if label.startswith('residual_ties')}),
+                         len(self.probe.DEFAULT_TAPE['residual_ties']))
+
+    def test_a_suspending_historical_step_is_refused_by_name(self):
+        self.refused('suspends its turn', self.fake_step, _FakeEngine(self.transition, suspend=True))
+
+    def test_an_unexplained_changed_successor_is_refused_by_name(self):
+        self.refused(r'unexplained changed successor.*random_power\[0\]=1', self.fake_step,
+                     _FakeEngine(self.transition, reads=True))
+
+    def test_positive_historical_replay_reproduces_the_recorded_outcome(self):
+        # The pressure witness: Snorlax's non-Ghost Curse and Sleep Talk on the historical tape.
+        _, record = self.pressure()
+        observe, keys = _OBSERVE[PRESSURE]
+        observed = observe(replay_engine_steps(**copy.deepcopy(record['inputs']['kwargs'])))
+        for key in keys:
+            self.assertEqual(observed[key], record['outcome'][key])
+
+    def test_an_outcome_inert_reachable_draw_is_refused_although_the_mutation_control_accepts_it(self):
+        # Every move of side 0's lead (Snorlax in the recorded log) becomes Magnitude, against side 0's opponent Zapdos
+        # (Electric/Flying): Magnitude reads its random_power column at ModifyMove and then fails on the Ground
+        # immunity, so no perturbation changes the step, yet the draw is reachable and the historical tape is refused.
+        from gpu_engine import effect_probe
+        meta, record = self.pressure()
+        kwargs = copy.deepcopy(record['inputs']['kwargs'])
+        kwargs['rows'][0][0]['moves'] = [meta['vocabulary']['moves'].index('magnitude')] * 4
+        engine = effect_probe.Engine(meta, len(kwargs['initial_ties']))
+        engine.explicit_genders = kwargs['genders']
+        state = engine.start(kwargs['rows'], initial_ties=kwargs['initial_ties'])
+        step = kwargs['steps'][0]
+        self.assertIs(kwt.tape_generation(step['tapes'], step['auxes'], engine.transition, effect_probe), True)
+        self.assertEqual(kwt.mutation_control(engine, state, step['actions'], step['tapes'], step['auxes']), [])
+        self.refused('random_power is reachable.*magnitude', kwt.advance_recorded, engine, state, step['actions'],
+                     step['tapes'], step['auxes'], vocabulary=meta['vocabulary'])
 
 
 if __name__ == '__main__':

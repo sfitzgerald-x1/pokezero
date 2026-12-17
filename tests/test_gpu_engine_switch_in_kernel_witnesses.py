@@ -26,6 +26,7 @@ except ImportError:
 from gpu_engine import effect_probe as probe
 from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 from pokezero.local_showdown import checkout_simulator_revision
+from tests import _kernel_witness_tape as kwt
 from tests import replay_rule_witness as witness
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -151,6 +152,12 @@ def verify_source_probe(relpath: str, expected_sha256: str, *, root: Path = ROOT
     return probe.load_scenario(path)
 
 
+# ---- recorded tapes as the engine step takes them -------------------------------------------------------------
+#
+# The witnesses were recorded before ChanceInputs gained random_power and residual_ties. Every step goes through the
+# shared compatibility path tests/_kernel_witness_tape.py advance_recorded (reviewed historical generation only;
+# non-reachability established on the actual state first; no supplied operand may survive suspension; mutation control).
+
 def run_kernel_probe(*, source_probe: str, source_probe_sha256: str, cases: list[dict]) -> dict:
     """Run the real GPU engine step on the scenario's recorded inputs and return raw state views."""
     session = _engine_session()
@@ -169,7 +176,7 @@ def run_kernel_probe(*, source_probe: str, source_probe_sha256: str, cases: list
         for st_in in case['steps']:
             active = np.asarray(state.active)
             actions = [[probe.engine_action(st_in['choices'][s], int(active[0, s])) for s in range(2)]]
-            step_result = engine.advance(state, actions, [st_in['tape']], [st_in['aux']])
+            step_result = kwt.advance_recorded(engine, state, actions, [st_in['tape']], [st_in['aux']], vocabulary=vocab)
             state = step_result.state
             if bool(np.asarray(step_result.invalid_actions)[0]):
                 raise AssertionError(f"{source_probe} step {st_in['step']}: engine reported invalid action")
@@ -557,6 +564,18 @@ class ProbePinGuardTests(unittest.TestCase):
             for source_field, sc in loaded.items():
                 with self.subTest(predicate=target_field, scenario=source_field):
                     self.assertIs(predicate(list(sc['log'])), target_field == source_field)
+
+    def test_every_replayed_tape_is_the_reviewed_historical_generation(self):
+        """The witness and the observation control are the scenarios run_kernel_probe replays; each step's tape is the
+        reviewed historical generation (tests/_kernel_witness_tape.py tape_generation), never another one."""
+        from gpu_engine import transition
+        for field, (w_file, w_sha, c_file, c_sha, _i_file, _i_sha) in WITNESS_SPECS.items():
+            for role, name, sha in (('witness', w_file, w_sha), ('control', c_file, c_sha)):
+                record = witness.load_scenario(name, sha)
+                for case in record['inputs']['kwargs']['cases']:
+                    for st_in in case['steps']:
+                        with self.subTest(field=field, role=role, case=case['case_id'], step=st_in['step']):
+                            self.assertIs(kwt.tape_generation([st_in['tape']], [st_in['aux']], transition, probe), True)
 
     def test_decorator_refuses_callables_in_witness_data(self):
         with self.assertRaises(witness.WitnessError):

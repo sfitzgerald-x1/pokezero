@@ -2219,6 +2219,9 @@ class ImportRuleTests(unittest.TestCase):
                     self.assertIn(node.module.split('.')[0], allowed)
 
 
+_FLIP_HEX = str.maketrans('0123456789abcdef', '123456789abcdef0')
+
+
 class SimulatorCommitPinRefusalTests(unittest.TestCase):
     """The family table's ``spec.simulator_commit`` must be a hex prefix of ENGINE_MECHANICS_REVISION. The branch now
     raises FamilyTableRefused directly instead of calling ``_fail`` (ruling: a bare raise, so the replay structural
@@ -2235,7 +2238,7 @@ class SimulatorCommitPinRefusalTests(unittest.TestCase):
 
     def test_wrong_pin_refusal_type_and_message_are_unchanged(self):
         # A well-formed hex prefix that is not a prefix of the pin: the first character flipped.
-        wrong = ('0' if ENGINE_MECHANICS_REVISION[0] != '0' else '1') + ENGINE_MECHANICS_REVISION[1:8]
+        wrong = ENGINE_MECHANICS_REVISION[0].translate(_FLIP_HEX) + ENGINE_MECHANICS_REVISION[1:8]
         self.assertFalse(ENGINE_MECHANICS_REVISION.startswith(wrong))
         cases = {
             'wrong prefix': (wrong, f"'{wrong}'"),
@@ -2252,7 +2255,7 @@ class SimulatorCommitPinRefusalTests(unittest.TestCase):
                                            f'{ENGINE_MECHANICS_REVISION}')
 
     def test_message_matches_what_fail_builds(self):
-        wrong = ('0' if ENGINE_MECHANICS_REVISION[0] != '0' else '1') + ENGINE_MECHANICS_REVISION[1:8]
+        wrong = ENGINE_MECHANICS_REVISION[0].translate(_FLIP_HEX) + ENGINE_MECHANICS_REVISION[1:8]
         with self.assertRaises(mpv.FamilyTableRefused) as via_fail:
             mpv._fail(mpv.FamilyTableRefused, self.WHERE,
                       f'{wrong!r} is not a prefix of the engine pin {ENGINE_MECHANICS_REVISION}')
@@ -2260,9 +2263,7 @@ class SimulatorCommitPinRefusalTests(unittest.TestCase):
         self.assertEqual((type(exc), exc.args), (type(via_fail.exception), via_fail.exception.args))
 
     def test_positive_control_prefixes_of_the_pin_parse(self):
-        for n in sorted({7, 8, 12, len(ENGINE_MECHANICS_REVISION)}):
-            if n > len(ENGINE_MECHANICS_REVISION) or n > 40:
-                continue
+        for n in sorted({7, 8, 12, len(ENGINE_MECHANICS_REVISION)} & set(range(min(40, len(ENGINE_MECHANICS_REVISION)) + 1))):
             with self.subTest(n):
                 document = changed(TABLE, lambda d: d['spec'].update(simulator_commit=ENGINE_MECHANICS_REVISION[:n]))
                 table = mpv.parse_family_table(document)
