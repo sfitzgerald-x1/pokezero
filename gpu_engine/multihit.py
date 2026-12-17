@@ -19,25 +19,44 @@ Simulator (Showdown 24c80eef, Gen 3 view = data/mods/gen3 over the inherited mod
     records that hit's damage (:470), adds it to totalDamage (:471) and runs eachEvent('Update') (:472);
   - `-hitcount` is the number of hits run (:476); recoil uses totalDamage (:482-484); gotAttacked gets the LAST
     hit's damage (:470, :486); AfterMoveSecondary runs once after the loop (:494-497).
-- Draws of ONE hit, in the simulator's order (READ data/mods/gen3/scripts.ts:431-472, sim/battle-actions.ts:1084-1193,
-  :1396-1412, data/mods/gen4/moves.ts:1309-1340, data/mods/gen3/abilities.ts, data/mods/gen3/conditions.ts:12):
-  1. hits 2+ of Triple Kick only: one random(100) for the re-rolled accuracy, NOT drawn when the Accuracy event
-     returns true (Lock-On / Mind Reader against this target, data/moves.ts:10424-10426; scripts.ts:459-461);
-  2. getDamage's crit roll, then its damage roll (inside the gen4 Substitute's onTryPrimaryHit, gen4/moves.ts:1313,
-     when a Substitute takes the hit);
-  3. the Damage event: Focus Band's random(10) on the target (I4, held_extra; not on a Substitute hit);
-  4. secondaries (sim/battle-actions.ts:1396-1411): one random(100) per secondary in array order, Twineedle's own
-     psn first, then a King's Rock flinch the item pushed (I4, held_extra). A Substitute hit sets the target to null,
-     not false (:1122-1126), and `secondaries` skips only false (:1399), so the roll is DRAWN on a Substitute hit; the
-     null target receives nothing (INFERRED: moveHit(null) has no target to poison);
-  5. DamagingHit (Gen < 5, :1189-1191), only when the hit's damage is a number on a non-null target (:1171-1180), so
-     never on a Substitute hit: the target's one contact ability (data/mods/gen3/abilities.ts) draws
-     Static :224 / Poison Point :175 / Flame Body :55 / Cute Charm :20 randomChance(1, 3); Effect Spore :46
-     randomChance(1, 10), then sample(['slp', 'par', 'psn']) (:48), then for slp the slp onStart's random(2, 6)
-     (data/mods/gen3/conditions.ts:12); Rough Skin :202 and Color Change (data/mods/gen4/abilities.ts:54-65) draw
-     nothing. Each ability checks `damage && move.flags['contact']`.
-  The loop then stops on: target at 0 HP, user at 0 HP (Rough Skin), user asleep (Effect Spore slp) unless the move
-  was called by Sleep Talk, Triple Kick's failed re-roll, or moveHit returning false (:431-466).
+- Per-hit ORDER (reviewer's Design 2 ruling, binding on the wire batch; READ data/mods/gen3/scripts.ts:431-472,
+  sim/battle-actions.ts:1084-1195, :1396-1412, data/mods/gen4/moves.ts:1309-1340, data/mods/gen3/abilities.ts,
+  data/mods/gen3/conditions.ts:12):
+  1. later accuracy: hits 2+ of Triple Kick only, one random(100) for the re-rolled accuracy, NOT drawn when the
+     Accuracy event returns true (Lock-On / Mind Reader against this target, data/moves.ts:10424-10426;
+     scripts.ts:459-461);
+  2. crit / damage: getDamage's crit roll, then its damage roll (sim/battle-actions.ts:1133; inside the gen4
+     Substitute's onTryPrimaryHit, gen4/moves.ts:1313, when a Substitute takes the hit);
+  3. real-target Damage and Focus Band: spreadDamage (:1140), Focus Band's random(10) on the real target (I4,
+     held_extra; not on a Substitute hit);
+  4. move effects and self drops (:1147, :1157);
+  5. surviving secondaries (:1160, :1396-1411): ModifySecondaries runs on the target FIRST (:1400-1401), then one
+     random(100) per SURVIVING secondary in array order. Shield Dust removes every non-self secondary
+     (data/abilities.ts:4229-4234), so a direct hit on a Shield Dust holder draws NO secondary roll. A Substitute
+     hit sets the target to null, not false (:1122-1126); `secondaries` skips only false (:1399); runEvent with a
+     null target runs on the battle (sim/battle.ts:791-794), so the holder's Shield Dust does not participate and
+     the roll IS drawn, but nothing lands on the null target. Twineedle's own psn is the only secondary a Twineedle
+     hit has in Gen 3: the Gen 3 King's Rock list (data/mods/gen3/items.ts:142) does not include Twineedle. It does
+     include every other member here, plus Double Kick, Bonemerang and Beat Up; their King's Rock flinch (I4,
+     held_extra) is subject to the same ModifySecondaries draw-versus-application rule at wire time;
+  6. AfterHit (:1184-1188);
+  7. DamagingHit / contact (Gen < 5, :1189-1191), only when the hit's damage is a number on a non-null target
+     (:1171-1180): contact requires POSITIVE real damage, not merely a move that ran, and never runs on a Substitute
+     hit. The target's one contact ability (data/mods/gen3/abilities.ts) draws Static :224 / Poison Point :175 /
+     Flame Body :55 / Cute Charm :20 randomChance(1, 3); Effect Spore :46 randomChance(1, 10), then
+     sample(['slp', 'par', 'psn']) (:48), then for slp the slp onStart's random(2, 6) (data/mods/gen3/conditions.ts:12).
+     Rough Skin :202 and Color Change (data/mods/gen4/abilities.ts:54-65) have NO contact draw. Each ability checks
+     `damage && move.flags['contact']`;
+  8. Update (scripts.ts:472).
+- STOP rules: check KO (target and user HP), sleep eligibility and the previous hit's failure BEFORE the next hit's
+  accuracy draw (:431-432 precede :436-462), and stop on `moveHit === false` (:465-466). A Substitute hit's result is
+  `undefined`, not `false` (sim/battle-actions.ts:1430-1436), so it does not stop the loop. A cured sleep need not
+  stop the next hit (the guard reads the CURRENT sleep state). A user put to sleep (Effect Spore) stops it unless the
+  move or its source effect (Sleep Talk) is sleep-usable (:429, :432).
+- The 60-way contact draw (CONTACT_BOUND) is OUTCOME-law equivalent to the simulator, NOT the same number of
+  simulator random calls: <20 is the 1/3 abilities; <6 then roll // 2 is Effect Spore's three equal 1/30 choices; the
+  bound-4 sleep length is consumed only on an actual sleep Start. The comparator must expand Effect Spore to its
+  ordered calls (the chance, the conditional sample, the conditional duration).
 - Members (move entry first line; the field lines that decide the row):
   Arm Thrust data/moves.ts:542 (multihit [2,5] :551); Barrage data/moves.ts:1059 (:1069; gen7 :23 only clears
   isNonstandard); Bone Rush data/moves.ts:1677 (:1686; data/mods/gen4/moves.ts:156-159 accuracy 80); Bullet Seed
@@ -50,13 +69,18 @@ Simulator (Showdown 24c80eef, Gen 3 view = data/mods/gen3 over the inherited mod
   :1056); Triple Kick data/moves.ts:20044 (basePowerCallback 10 * move.hit :20048-20050, multihit 3 :20056,
   multiaccuracy :20057). No data/mods/gen3 move entry exists for any member. Contact members (flags.contact): Arm
   Thrust, Comet Punch, Double Slap, Fury Attack, Fury Swipes, Triple Kick.
+- Double Kick (data/moves.ts:3936-3945, contact :3944, multihit 2 :3945; no data/mods/gen* override) is NOT a member:
+  its count and damage stay damage_moves.hits rows (hit 2 on effect[s][0/1]). It IS contact, so it is listed in
+  PER_HIT_CONTACT_ROWS: both its hits use the hit-1 / hit-2 contact selectors with their own draws. Bonemerang
+  (data/moves.ts:1670, no contact) and Beat Up (data/moves.ts:1164, no contact) need no contact draw.
 
 Chance (design note g01 section 3.3, binding; the `multihit` stream is [B,2,20]):
 - crit/damage: hit 1 draws[s][4], draws[s][5]; hit 2 effect[s][0], effect[s][1] (exactly as Bonemerang does now);
   hits 3-6 multihit cols (1,2), (3,4), (5,6), (7,8). col0 (bound 8) is the [2,5] sample index.
 - Triple Kick accuracy: hit 1 the step's draws[s][6]; hits 2 and 3 multihit cols 9 and 10 (bound 100).
-- Twineedle secondary: hit 1 secondary[s]; hit 2 multihit col 11 (bound 100).
-- contact event of hit h (the attacker's row): hit 1 keeps the existing phazing[s] (bound 60) and effect[s][2]
+- Twineedle secondary: hit 1 secondary[s]; hit 2 multihit col 11 (bound 100); drawn only when Twineedle's psn
+  survives ModifySecondaries (secondary_event).
+- contact event of hit h (the attacker's row; the six contact members and Double Kick): hit 1 keeps the existing phazing[s] (bound 60) and effect[s][2]
   (bound 4), as secondary.apply_contact reads them now; hits 2, 3, 4, 5 use multihit cols 12, 13, 14, 15 (bound 60,
   the same law: roll < 20 for the 1/3 abilities; roll < 6 for Effect Spore's 1/10 with status [slp, par, psn][roll // 2])
   and cols 16, 17, 18, 19 (bound 4, the Effect Spore sleep's 2 + roll). Beat Up (hit 6) is not contact
@@ -70,12 +94,22 @@ Per-hit loop contract (reviewer's ruling, binding on the wire batch; this module
   separately for Shell Bell (totalDamage, :471).
 - Do not double-run the old post-move hooks: rows handled per hit here are excluded from the step's single
   post-move secondaries.apply and secondaries.apply_contact calls.
-- Twineedle draws an independent 20% roll per hit, even when a Substitute absorbs that hit
-  (sim/battle-actions.ts:1122-1126, :1396-1408); a Substitute-absorbed hit poisons nothing.
-- Preserve the existing Bonemerang / Double Kick path (hit_count's `default`, hit 2 on effect[s][0/1]).
-- Save the `multihit` draws across an interrupted turn with a queued actor, in a BattleState leaf
-  `multihit_draws` [B,2,20], restored when resuming and saved for a deferred residual exactly as effect_draws is
-  (transition.py:715-727, :3210-3211).
+- Twineedle draws an independent 20% roll per hit when its psn survives ModifySecondaries
+  (sim/battle-actions.ts:1396-1408): drawn = ran & twineedle & (substitute_hit | ~shield_dust); reaches_target =
+  drawn & ~substitute_hit. No roll on a direct hit against Shield Dust (data/abilities.ts:4229-4234); a roll but no
+  poison on a Substitute hit, whatever the holder's ability (sim/battle-actions.ts:1122-1126, sim/battle.ts:791-794).
+- Preserve the existing Bonemerang / Double Kick count and damage path (hit_count's `default`, hit 2 on
+  effect[s][0/1]); Double Kick's two contact events go through contact_event (PER_HIT_CONTACT_ROWS), not the step's
+  single post-move contact callback.
+- WIRE CONTRACT, suspension: BOTH per-hit streams, this `multihit` stream and the I4 `held_extra` stream, are
+  restored through a suspended turn. Save `multihit` in a BattleState leaf `multihit_draws` [B,2,20], restored when
+  resuming and saved for a deferred residual exactly as effect_draws is (transition.py:715-727, :3210-3211); the
+  held_extra row is saved and restored the same way.
+- WIRE CONTRACT, exact-chance planners: gpu_engine/chance_consumers.py:211-215 and gpu_engine/phase_d_chance.py:263-267
+  currently REFUSE multi-hit contact moves. They must be AMENDED, not have that refusal simply deleted: the planners
+  must declare the independent later hits (count, crit/damage, Triple Kick's re-roll), the conditional Effect Spore
+  sleep, the held rolls (King's Rock, Focus Band per hit) and their stop predicates (the STOP rules above, the
+  Shield Dust / Substitute draw rule, accuracy_roll_read). This module does not edit those files.
 """
 from typing import NamedTuple
 
@@ -121,6 +155,11 @@ MEMBERS = {
 # Substitute) runs it, once per hit, with the roll from `secondary_roll`.
 SECONDARY_ROWS = {"twineedle": (TWINEEDLE_CHANCE, m.PSN, False, False)}
 
+# Rows this module does not own (count and damage stay damage_moves.hits) whose hits each run their own contact event
+# through contact_event: Double Kick is contact (data/moves.ts:3944) and hits twice (:3945). Bonemerang and Beat Up
+# are not contact (data/moves.ts:1670, :1164).
+PER_HIT_CONTACT_ROWS = ("doublekick",)
+
 # The appended ChanceInputs.multihit stream (g01 section 3.3).
 MULTIHIT_SALT = 2645751
 COUNT_COLUMN = 0
@@ -139,13 +178,15 @@ class MultiHitTable(NamedTuple):
     power_per_hit: jax.Array      # [M] bool: Triple Kick, base power 10 * hit
     multiaccuracy: jax.Array      # [M] bool: Triple Kick, hits 2+ re-roll accuracy and stop on a miss
     per_hit_secondary: jax.Array  # [M] bool: Twineedle, the secondary runs after each hit with its own roll
-    contact_per_hit: jax.Array    # [M] bool: member with flags.contact; DamagingHit contact abilities run per hit
+    contact_per_hit: jax.Array    # [M] bool: member or PER_HIT_CONTACT_ROWS row with flags.contact; DamagingHit
+    #                               contact abilities run per hit
 
 
 def from_metadata(metadata):
     """Name-keyed rows: generate_teams.cjs emits no `multihit` field, so the members are named (sources above).
 
-    `contact_per_hit` reads the metadata move row's `flags.contact`, as secondary.from_metadata reads `contact`.
+    `contact_per_hit` reads the metadata move row's `flags.contact`, as secondary.from_metadata reads `contact`, for
+    the members and for PER_HIT_CONTACT_ROWS (Double Kick); its other cells stay those of a non-member.
     """
     vocab = metadata["vocabulary"]
     names = vocab["moves"]
@@ -160,7 +201,8 @@ def from_metadata(metadata):
         jnp.asarray([row[1] for row in rows], bool),
         jnp.asarray([row[2] for row in rows], bool),
         jnp.asarray([row[3] for row in rows], bool),
-        jnp.asarray([name in MEMBERS and flag for name, flag in zip(names, contact)], bool))
+        jnp.asarray([(name in MEMBERS or name in PER_HIT_CONTACT_ROWS) and flag
+                     for name, flag in zip(names, contact)], bool))
 
 
 def multihit_chance(keys):
@@ -243,9 +285,11 @@ def contact_event(table, move, hit, ran, dealt, substitute_hit, phazing, effect,
     and status).
 
     Eligible when the hit ran (`ran`, from next_hit; True for hit 1 when the move hit), the row is a contact member
-    (`contact_per_hit`), the hit's damage to the Pokemon is non-zero (`dealt` > 0: the abilities' `damage &&`), and
-    no Substitute took it (sim/battle-actions.ts:1122-1126, 1171-1180: a Substitute hit runs no DamagingHit). Rows
-    this module does not own get False: their single contact event stays the step's existing one.
+    or Double Kick (`contact_per_hit`), the hit's real damage to the Pokemon is positive (`dealt` > 0: the abilities'
+    `damage &&`), and no Substitute took it (sim/battle-actions.ts:1122-1126, 1171-1180: a Substitute hit runs no
+    DamagingHit). Double Kick's hit 1 and hit 2 use the same selectors as a member's (hit 1 phazing[s] /
+    effect[s][2], hit 2 multihit cols 12 / 16), so each hit has its own draws. Other rows get False: their single
+    contact event stays the step's existing one.
     """
     roll, sleep = contact_rolls(hit, phazing, effect, multihit)
     eligible = (jnp.asarray(ran, bool) & table.contact_per_hit[move] & (jnp.asarray(dealt) > 0)
@@ -255,22 +299,31 @@ def contact_event(table, move, hit, ran, dealt, substitute_hit, phazing, effect,
 
 class SecondaryEvent(NamedTuple):
     roll: jax.Array            # [B] int32 in [0,100)
-    drawn: jax.Array           # [B] bool: the simulator draws this hit's random(100) (Substitute or not)
+    drawn: jax.Array           # [B] bool: the simulator draws this hit's random(100) (psn survived ModifySecondaries)
     reaches_target: jax.Array  # [B] bool: drawn and no Substitute took the hit (the poison can land)
 
 
-def secondary_event(table, move, hit, ran, substitute_hit, secondary, multihit):
+def secondary_event(table, move, hit, ran, substitute_hit, secondary, multihit, *, shield_dust):
     """Twineedle's per-hit secondary for hit `hit` (1 or 2): the roll (secondary_roll), whether the simulator draws
     it, and whether it can reach the Pokemon.
 
-    The roll is drawn on every hit that ran, even when a Substitute absorbed it: the target becomes null, not false
-    (sim/battle-actions.ts:1122-1126) and `secondaries` skips only false targets (:1398-1399, roll :1403). A null
-    target receives no status. The caller passes `roll` and `reaches_target` to secondaries.apply (which applies
-    Serene Grace, Shield Dust, immunities and Synchronize); `poison_roll_passes` gives the bare chance test.
+    `shield_dust` [B] bool (required) is the CURRENT target's Shield Dust state at this hit (or, equivalently, an
+    explicit "Twineedle's psn removed by ModifySecondaries" input). The simulator runs ModifySecondaries on the
+    target BEFORE sampling (sim/battle-actions.ts:1400-1403) and Shield Dust keeps only self secondaries
+    (data/abilities.ts:4229-4234):
+    - direct hit on Shield Dust: no roll is drawn;
+    - Substitute hit: the target is null, not false (:1122-1126), `secondaries` skips only false (:1399), and
+      runEvent with a null target runs on the battle (sim/battle.ts:791-794), so the holder's Shield Dust does not
+      participate: the roll IS drawn, but a null target receives nothing.
+    drawn = ran & twineedle & (substitute_hit | ~shield_dust); reaches_target = drawn & ~substitute_hit.
+    The caller passes `roll` and `reaches_target` to secondaries.apply (Serene Grace, immunities, Synchronize) and
+    counts a PRNG call only where `drawn`; `poison_roll_passes` gives the bare chance test.
     """
     roll = secondary_roll(hit, secondary, multihit)
-    drawn = jnp.asarray(ran, bool) & table.per_hit_secondary[move]
-    return SecondaryEvent(roll, drawn, drawn & ~jnp.asarray(substitute_hit, bool))
+    sub = jnp.asarray(substitute_hit, bool)
+    drawn = (jnp.asarray(ran, bool) & table.per_hit_secondary[move]
+             & (sub | ~jnp.asarray(shield_dust, bool)))
+    return SecondaryEvent(roll, drawn, drawn & ~sub)
 
 
 def poison_roll_passes(roll, *, serene_grace=False):

@@ -33,29 +33,44 @@ Consequences (READ from the loop unless marked):
 - A Substitute that breaks mid-loop does not stop it. A Substitute hit returns `HIT_SUBSTITUTE` from the gen4 Substitute's `onTryPrimaryHit` (READ `data/mods/gen4/moves.ts:1309-1340`, which calls `getDamage` itself, so the crit and damage rolls are drawn), `spreadMoveHit` turns it into `true` with a `null` target (READ `sim/battle-actions.ts:1122-1126`), and `moveHit` returns `undefined`, not false (READ `:1435-1436`).
 - Crit and damage are drawn per hit.
 
-### 1.1a Draws of one hit, in order (amended by the M01 review)
-READ `data/mods/gen3/scripts.ts:431-472`, `sim/battle-actions.ts:1084-1193`, `:1396-1412`, `data/mods/gen3/abilities.ts`, `data/mods/gen3/conditions.ts:12`, `data/mods/gen4/abilities.ts:54-65`.
+### 1.1a Draws of one hit, in order (amended by the M01 review and the Design 2 ruling)
+READ `data/mods/gen3/scripts.ts:431-472`, `sim/battle-actions.ts:1084-1195`, `:1396-1412`, `sim/battle.ts:791-794`, `data/abilities.ts:4229-4234`, `data/mods/gen3/abilities.ts`, `data/mods/gen3/conditions.ts:12`, `data/mods/gen4/abilities.ts:54-65`, `data/mods/gen3/items.ts:138-151`.
 
-1. Triple Kick hits 2 and 3 only: one `random(100)` for the re-rolled accuracy (`:461`). It is **not** drawn when the Accuracy event returns true (Lock-On / Mind Reader against this target, READ `data/moves.ts:10424-10426`).
-2. `getDamage`: the crit roll, then the damage roll (also when a Substitute takes the hit, see above).
-3. The Damage event: Focus Band's `random(10)` on the target (I4, `held_extra`; not on a Substitute hit).
-4. Secondaries: one `random(100)` per secondary, in array order: Twineedle's own psn first, then a King's Rock flinch the item pushed (I4). A Substitute hit leaves the target `null`, not `false`, and `secondaries` skips only `false` (READ `:1399`), so **Twineedle's roll is drawn on a Substitute hit**; the null target receives nothing (INFERRED: `moveHit(null)` has no target).
-5. DamagingHit, only when the hit's damage is a number on a non-null target (READ `:1171-1180`), so never on a Substitute hit. The target has one ability; each checks `damage && move.flags['contact']`:
+**Per-hit ORDER** (the reviewer's list, binding on W05):
+1. **Later accuracy**: Triple Kick hits 2 and 3 only, one `random(100)` for the re-rolled accuracy (`:461`). It is **not** drawn when the Accuracy event returns true (Lock-On / Mind Reader against this target, READ `data/moves.ts:10424-10426`).
+2. **Crit / damage**: `getDamage`'s crit roll, then its damage roll (also when a Substitute takes the hit, see above).
+3. **Real-target Damage and Focus Band**: Focus Band's `random(10)` on the real target (I4, `held_extra`; not on a Substitute hit).
+4. **Move effects and self drops** (READ `sim/battle-actions.ts:1147`, `:1157`).
+5. **Surviving secondaries** (READ `:1160`, `:1396-1411`): `ModifySecondaries` runs on the target **first** (`:1400-1401`), then one `random(100)` per secondary that survives it, in array order.
+   - Shield Dust keeps only self secondaries (READ `data/abilities.ts:4229-4234`): a **direct hit on a Shield Dust holder draws no Twineedle roll**.
+   - A Substitute hit leaves the target `null`, not `false` (READ `:1122-1126`), and `secondaries` skips only `false` (READ `:1399`). `runEvent` with a null target runs on the battle (READ `sim/battle.ts:791-794`), so the holder's Shield Dust does not take part: **the roll is drawn, but no poison lands**.
+   - Module rule (`multihit.secondary_event`, with the current target's Shield Dust as a required input): `drawn = ran & twineedle & (substitute_hit | ~shield_dust)`, `reaches_target = drawn & ~substitute_hit`.
+   - **Twineedle gets no King's Rock flinch in Gen 3.** The Gen 3 King's Rock list (READ `data/mods/gen3/items.ts:142`) does not include Twineedle. It does include every other M01 member (Triple Kick among them), plus Beat Up, Double Kick and Bonemerang. Their King's Rock roll follows the same draw-versus-application rule at wire time (Shield Dust removes it on a direct hit).
+6. **AfterHit** (READ `:1184-1188`).
+7. **DamagingHit / contact** (READ `:1189-1191`), only when the hit's damage is a number on a non-null target (READ `:1171-1180`). **Contact requires positive real damage**, not merely a move that ran, so it never runs on a Substitute hit. The target has one ability; each checks `damage && move.flags['contact']`:
    - Static (`:224`), Poison Point (`:175`), Flame Body (`:55`), Cute Charm (`:20`): `randomChance(1, 3)`;
    - Effect Spore (`:46`): `randomChance(1, 10)`, then `sample(['slp','par','psn'])` (`:48`), then for slp the slp `onStart`'s `random(2, 6)` (`data/mods/gen3/conditions.ts:12`);
-   - Rough Skin (`:202`) and Color Change (`data/mods/gen4/abilities.ts:54-65`, a DamagingHit handler in Gen 3/4): no draw.
-6. `Update` (`:472`): berries and the other Update handlers.
+   - **Rough Skin (`:202`) and Color Change (`data/mods/gen4/abilities.ts:54-65`) have no contact draw.**
+8. **Update** (`:472`): berries and the other Update handlers.
 
-The six contact members (Arm Thrust, Comet Punch, Double Slap, Fury Attack, Fury Swipes, Triple Kick) therefore need one contact event per hit. Beat Up is not contact (READ `data/moves.ts:1164`).
+**STOP rules**:
+- Check KO (target and user HP), sleep eligibility and the previous hit's failure **before** the next hit's accuracy draw (`:431-432` come before `:436-462`).
+- Stop on `moveHit === false` (`:465-466`). A Substitute result is **`undefined`, not `false`** (READ `sim/battle-actions.ts:1430-1436`), so a Substitute hit does not stop the loop.
+- A cured sleep need not stop the next hit: the guard reads the current sleep state.
+
+**Outcome-law equivalence**: the 60-way contact draw is **OUTCOME-law equivalent** to the simulator. It is not the same number of simulator random calls. `<20` gives the 1/3 abilities. `<6`, then `roll//2`, gives Effect Spore's three equal 1/30 choices. The bound-4 sleep length is consumed only on an actual sleep Start. **The comparator must expand Effect Spore to its ordered calls**: the chance, the conditional sample, then the conditional duration.
+
+The six contact members (Arm Thrust, Comet Punch, Double Slap, Fury Attack, Fury Swipes, Triple Kick) and **Double Kick** (contact, READ `data/moves.ts:3944-3945`) therefore need one contact event per hit. Double Kick keeps its existing count and damage coordinates (`damage_moves.hits`, hit 2 on `effect[s][0/1]`) and uses the same hit-1 / hit-2 contact selectors (`multihit.PER_HIT_CONTACT_ROWS`). Bonemerang (READ `data/moves.ts:1670`) and Beat Up (READ `data/moves.ts:1164`) are not contact, so they need no contact draw.
 
 ### 1.1b Per-hit loop contract (the reviewer's ruling; binding on W05)
 - Run **Update after each hit**, not just a repeated damage calculation.
 - Resolve each hit's secondaries, DamagingHit / contact abilities, Color Change, berries and survival (Substitute, Endure, Focus Band) **before** the next hit's loop guard reads HP and status.
 - Record the last qualifying hit for Counter / Mirror Coat, and sum the actual damage separately for Shell Bell.
 - Do not double-run the old post-move hooks: rows handled per hit are excluded from the step's single post-move `secondaries.apply` and `secondaries.apply_contact` calls.
-- Twineedle draws an independent 20% roll per hit, even when a Substitute absorbs that hit (`sim/battle-actions.ts:1122-1126`, `:1396-1408`).
-- Preserve the existing Bonemerang / Double Kick path.
-- Save the new draws across an interrupted turn with a queued actor (leaf `multihit_draws`, section 3.3; pattern `transition.py:715-727`, `:3210-3211`).
+- Twineedle draws an independent 20% roll per hit when its psn survives ModifySecondaries: no roll on a direct hit against Shield Dust; a roll but no poison on a Substitute hit (`sim/battle-actions.ts:1122-1126`, `:1396-1408`; see 1.1a).
+- Preserve the existing Bonemerang / Double Kick count and damage path. Route Double Kick's two hits through the per-hit contact selectors, not the step's single contact callback.
+- **Suspension (wire contract):** both per-hit streams, `multihit` and I4's `held_extra`, are restored through a suspended turn. Save `multihit` in leaf `multihit_draws` (section 3.3; pattern `transition.py:715-727`, `:3210-3211`), and save the held row the same way.
+- **Planners (wire contract):** `gpu_engine/chance_consumers.py:211-215` and `gpu_engine/phase_d_chance.py:263-267` currently refuse multi-hit contact moves. They must be **amended**, not have that refusal simply deleted: declare the independent later hits, the conditional sleep, the held rolls and their stop predicates.
 
 ### 1.2 Members
 
@@ -149,7 +164,7 @@ W05 owns that change. The existing Bonemerang row (`hits 2`) keeps its meaning.
 | `delayed_accuracy` | [B,2] | 100 | **3741657** | Future Sight / Doom Desire accuracy at the end-of-turn hit, per target side (G5) | **yes**: `delayed_accuracy_draws` [B,2] |
 | `residual_ties` | [B,8] | 2 | **3872983** | tie bits for the new order-10 residual pairs (Ingrain 10/1, Nightmare 10/7, Curse 10/8, Uproar 10/11, Taunt 10/15, Disable, and spare) | **yes**: `residual_tie_draws` [B,8] |
 | `item_pick` | [B,2] | 60 = lcm(1..5) | **4123105** | Starf stat pick among up to 5 (READ `data/items.ts:6029-6043`) (I3) | **yes**: `item_pick_draws` [B,2] (residual eat) |
-| `held_extra` | TBD by I4 | TBD | **4242640** | reserved: Focus Band 1/10 per hit (READ `data/items.ts:2273`), King's Rock 10% per hit (READ `data/mods/gen3/items.ts:138-152`) | TBD |
+| `held_extra` | [B,2,13] per the Design 2 ruling (see the per-hit table below; `gpu_engine/held_extra.py:180` now has 15) | King's Rock 100; Focus Band 10 | **4242640** | King's Rock 10% per hit, cols 0-5 (READ `data/mods/gen3/items.ts:138-151`); Focus Band 1/10 per hit, cols 6-11 (READ `data/items.ts:2273`); col 12 delayed Focus Band, indexed by the landing side | yes: restored through a suspended turn |
 | - | - | - | 4358898 | spare | - |
 
 Draws that reuse existing columns, so no new stream (INFERRED: in each case the actor's move has no other consumer of that column):
@@ -163,6 +178,28 @@ Draws that reuse existing columns, so no new stream (INFERRED: in each case the 
 - The contact event of hit 1 of every move keeps `phazing[s]` and `effect[s][2]` (READ `transition.py:2454-2465`). Hits 2-5 use `multihit` cols 12-15 and 16-19.
 
 Per-turn width (amended by the M01 review): the per-hit contact layout adds **8 coordinates per side, 16 per turn** (cols 12-19 on each side) over the earlier 12-column allocation. The whole `multihit` stream is 20 per side, 40 per turn, none of which the wired engine draws yet. For the exact-chance planners the new coordinates are `multihit.{s}.{12..15}` (observations as `phazing.{s}` for contact: `less_than` 20, 6, 4, 2) and `multihit.{s}.{16..19}` (as `effect.{s}.2`: the sleep value). Each is read only when that hit runs, is not a Substitute hit, deals damage, and the move is a contact member against a holder of the matching ability. Triple Kick's re-roll coordinate (cols 9, 10) is not read on a sure hit (Lock-On) or once the loop has stopped (`multihit.accuracy_roll_read`).
+
+#### Per-hit coordinates of both streams (Design 2 ruling: allocation ACCEPTED)
+Both streams use the **acting** side's row, not the victim's, with 1-based actor-hit indexing. The one exception is delayed Focus Band, which uses the landing side (`held_extra.py`).
+
+| Hit | Crit / damage | Contact / sleep | King's Rock / Focus Band (`held_extra`) |
+|---:|---|---|---|
+| 1 | `draws[4,5]` | `phazing`, `effect[2]` | 0 / 6 |
+| 2 | `effect[0,1]` | 12 / 16 | 1 / 7 |
+| 3 | 1 / 2 | 13 / 17 | 2 / 8 |
+| 4 | 3 / 4 | 14 / 18 | 3 / 9 |
+| 5 | 5 / 6 | 15 / 19 | 4 / 10 |
+| 6 | 7 / 8 | none; Beat Up is non-contact | 5 / 11 |
+
+Bare numbers in the middle two columns are `multihit` columns. `multihit` col 0 is the count; cols 9 and 10 are Triple Kick's later accuracy checks; col 11 is Twineedle's second roll. Twineedle has no King's Rock column use: it is not on the Gen 3 list (`data/mods/gen3/items.ts:142`).
+
+Totals as the ruling gives them:
+- **The `multihit` stream is 20 columns wide**: 20 per side, so it adds **40 coordinates per turn** to the currently wired baseline. The per-hit contact allocation is 8 per side, 16 per turn, of that.
+- **The `held_extra` row is 13 columns**: 13 per side, which adds **26** per turn.
+- **The combined per-turn addition is 66**, before any later independent I4 amendments.
+- Note: `gpu_engine/held_extra.py:180` now sets `HELD_EXTRA_WIDTH = 15`. Cols 13 and 14 are confusion and crash Focus Band (`:178-179`), from a later I4 amendment. At that width the held row adds 30 per turn and the combined figure is 70 (arithmetic on those lines).
+
+Per-hit order and stop rules: section 1.1a.
 
 ---
 

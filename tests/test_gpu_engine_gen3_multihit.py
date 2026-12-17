@@ -12,7 +12,8 @@ Four kinds of check:
   multihit rows over the whole Gen 3 move list;
 - behaviour: the 2-5 distribution, fixed counts, Triple Kick's per-hit power and its item-aware later-hit accuracy
   (Bright Powder, Lax Incense, Foresight, Lock-On), the per-hit roll columns, the per-hit contact-event coordinates
-  of the six contact members, Twineedle's per-hit poison roll (including a Substitute hit), the loop's stop rule
+  of the six contact members and Double Kick, Twineedle's per-hit poison roll (including a Substitute hit and Shield
+  Dust: no draw on a direct hit, a draw but no poison behind a Substitute), the loop's stop rule
   against literal outcomes, and the appended chance stream.
 Expected values are literals traced to the simulator lines cited at each test, never computed by the module.
 """
@@ -29,8 +30,11 @@ HAS_JAX = bool(importlib.util.find_spec('jax'))
 BATCH_MOVES = ('armthrust', 'barrage', 'bonerush', 'bulletseed', 'cometpunch', 'doubleslap', 'furyattack',
                'furyswipes', 'iciclespear', 'pinmissile', 'rockblast', 'spikecannon', 'twineedle', 'triplekick')
 # Bonemerang and Double Kick are damage_moves.hits rows (not this module's); Tackle is contact, Thunderbolt is not.
+# Double Kick is contact (data/moves.ts:3944) with multihit 2 (:3945), so its two hits use the module's per-hit contact
+# selectors (multihit.PER_HIT_CONTACT_ROWS); Bonemerang is not contact (data/moves.ts:1670).
 OTHER_MOVES = ('tackle', 'thunderbolt', 'bonemerang', 'doublekick', 'splash')
 OTHER_CONTACT = {'tackle', 'doublekick'}
+PER_HIT_CONTACT_OTHERS = ('doublekick',)
 TYPES = ['_none', 'normal', 'fire', 'water', 'electric', 'grass', 'ice', 'fighting', 'poison', 'ground', 'flying',
          'psychic', 'bug', 'rock', 'ghost', 'dragon', 'dark', 'steel']
 MOVES = ['_none', *OTHER_MOVES, *BATCH_MOVES]
@@ -152,11 +156,17 @@ class RowTests(unittest.TestCase):
         self.assertEqual(self.mh.SECONDARY_ROWS, {'twineedle': (TWINEEDLE_CHANCE, self.mh.m.PSN, False, False)})
 
     def test_contact_rows(self):
-        """Members with flags.contact only; Tackle and Double Kick are contact but not this module's rows."""
+        """Members with flags.contact, plus Double Kick (contact, two hits: data/moves.ts:3944-3945). Tackle is contact
+        but single-hit; Bonemerang is two hits but not contact. Double Kick keeps its non-member count cell."""
         row = np.asarray(self.t.contact_per_hit)
-        want = [m in SIMULATOR and SIMULATOR[m]['contact'] for m in MOVES]
+        want = [(m in SIMULATOR and SIMULATOR[m]['contact']) or m == 'doublekick' for m in MOVES]
         self.assertEqual(row.tolist(), want)
         self.assertEqual({m for m in BATCH_MOVES if SIMULATOR[m]['contact']}, set(CONTACT_MEMBERS))
+        self.assertEqual(self.mh.PER_HIT_CONTACT_ROWS, PER_HIT_CONTACT_OTHERS)
+        dk = MOVES.index('doublekick')
+        self.assertEqual(int(np.asarray(self.t.hits)[dk]), 0)          # count stays damage_moves.hits
+        self.assertFalse(bool(np.asarray(self.t.power_per_hit)[dk]))
+        self.assertFalse(bool(np.asarray(self.t.contact_per_hit)[MOVES.index('bonemerang')]))
 
     def test_module_constants_equal_the_simulator(self):
         self.assertEqual(self.mh.HIT_SAMPLE, HIT_SAMPLE)
@@ -198,7 +208,9 @@ class IdentityTests(unittest.TestCase):
             self.assertEqual((a.shape, a.dtype), (b.shape, b.dtype), field)
             rows = {int(i) for i in np.argwhere(a != b)[:, 0]}
             self.assertEqual(rows, allowed[field], field)
-            self.assertFalse(b.any(), field)                        # unknown names carry no multi-hit cell
+            # Unknown names carry no multi-hit cell; the only named non-member cell is Double Kick's contact_per_hit.
+            keep = {MOVES.index(m) for m in PER_HIT_CONTACT_OTHERS} if field == 'contact_per_hit' else set()
+            self.assertEqual({int(i) for i in np.argwhere(b)[:, 0]}, keep, field)
 
 
 @unittest.skipUnless(HAS_JAX and shutil.which('node') and showdown_root(), 'requires JAX, node and a built Showdown')
@@ -254,8 +266,9 @@ class SimulatorDataTests(unittest.TestCase):
                 self.assertEqual(int(row[i]), want)
         contact = np.asarray(self.all.contact_per_hit)
         for i, move in enumerate(self.moves[1:], start=1):
-            self.assertEqual(bool(contact[i]), move in BATCH_MOVES and bool(self.facts[move]['flags'].get('contact')),
-                             move)
+            self.assertEqual(bool(contact[i]), (move in BATCH_MOVES or move in PER_HIT_CONTACT_OTHERS)
+                             and bool(self.facts[move]['flags'].get('contact')), move)
+        self.assertTrue(bool(self.facts['doublekick']['flags'].get('contact')))   # data/moves.ts:3944
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -442,16 +455,43 @@ class BehaviourTests(unittest.TestCase):
 
     def test_contact_event_eligibility(self):
         """No DamagingHit on a Substitute hit, on zero damage, on a hit that did not run (sim/battle-actions.ts:
-        1122-1126, 1171-1180; abilities' `damage &&`), or for a row that is not a contact member."""
+        1122-1126, 1171-1180; abilities' `damage &&`), or for a row that is neither a contact member nor Double Kick.
+        Double Kick is contact (data/moves.ts:3944) and its hit 2 is eligible; Bonemerang (no contact, :1670) is not."""
         T, F = True, False
         moves = self.mv('furyswipes', 'furyswipes', 'furyswipes', 'furyswipes', 'bulletseed', 'twineedle', 'tackle',
-                        'doublekick')
-        n = 8
+                        'doublekick', 'bonemerang')
+        n = 9
         ev = self.mh.contact_event(
-            self.t, moves, 2, self.arr([T, T, T, F, T, T, T, T], bool), self.arr([7, 7, 0, 7, 7, 7, 7, 7]),
-            self.arr([F, T, F, F, F, F, F, F], bool), self.arr([1] * n), self.arr([[0] * 5] * n),
+            self.t, moves, 2, self.arr([T, T, T, F, T, T, T, T, T], bool), self.arr([7, 7, 0, 7, 7, 7, 7, 7, 7]),
+            self.arr([F, T, F, F, F, F, F, F, F], bool), self.arr([1] * n), self.arr([[0] * 5] * n),
             self.arr([[0] * 20] * n))
-        self.assertEqual(np.asarray(ev.eligible).tolist(), [T, F, F, F, F, F, F, F])
+        self.assertEqual(np.asarray(ev.eligible).tolist(), [T, F, F, F, F, F, F, T, F])
+
+    def test_double_kick_each_hit_has_its_own_contact_draws(self):
+        """Double Kick (contact :3944, multihit 2 :3945) keeps its damage_moves count (hit_count's default 2) and its
+        hit-1 / hit-2 crit-damage columns (draws[4]/[5], effect[0]/[1]), and runs one DamagingHit per hit through the
+        same selectors as a member: hit 1 phazing[s] / effect[s][2], hit 2 multihit cols 12 / 16. Hit 2 on a
+        Substitute, at zero damage, or not run is ineligible."""
+        T, F = True, False
+        mv = self.mv('doublekick', 'doublekick', 'doublekick', 'doublekick')
+        self.assertEqual(np.asarray(self.mh.hit_count(self.t, mv, self.arr([7] * 4),
+                                                      default=self.arr([2] * 4))).tolist(), [2, 2, 2, 2])
+        phazing = self.arr([400] * 4)
+        effect = self.arr([list(range(200, 205))] * 4)
+        multi = self.arr([list(range(300, 320))] * 4)
+        draws = self.arr([list(range(100, 112))] * 4)
+        self.assertEqual([int(x[0]) for x in self.mh.hit_rolls(1, draws, effect, multi)], [104, 105])
+        self.assertEqual([int(x[0]) for x in self.mh.hit_rolls(2, draws, effect, multi)], [200, 201])
+        h1 = self.mh.contact_event(self.t, mv, 1, self.arr([T] * 4, bool), self.arr([7] * 4),
+                                   self.arr([F] * 4, bool), phazing, effect, multi)
+        self.assertEqual(np.asarray(h1.roll).tolist(), [400] * 4)
+        self.assertEqual(np.asarray(h1.sleep_roll).tolist(), [202] * 4)
+        self.assertEqual(np.asarray(h1.eligible).tolist(), [T, T, T, T])
+        h2 = self.mh.contact_event(self.t, mv, 2, self.arr([T, T, T, F], bool), self.arr([7, 7, 0, 7]),
+                                   self.arr([F, T, F, F], bool), phazing, effect, multi)
+        self.assertEqual(np.asarray(h2.roll).tolist(), [312] * 4)
+        self.assertEqual(np.asarray(h2.sleep_roll).tolist(), [316] * 4)
+        self.assertEqual(np.asarray(h2.eligible).tolist(), [T, F, F, F])
 
     def test_twineedle_per_hit_poison_roll_including_substitute(self):
         """One random(100) per hit (sim/battle-actions.ts:1403): hit 1 secondary[s], hit 2 multihit col 11. It is drawn
@@ -465,21 +505,59 @@ class BehaviourTests(unittest.TestCase):
         multi = self.arr(multi)
         sub = self.arr([F, T, F, F], bool)
         ran = self.arr([T, T, T, T], bool)
+        no_dust = self.arr([F, F, F, F], bool)
         for hit, rolls in ((1, [55, 19, 20, 5]), (2, [19, 20, 0, 99])):
-            ev = self.mh.secondary_event(self.t, moves, hit, ran, sub, secondary, multi)
+            ev = self.mh.secondary_event(self.t, moves, hit, ran, sub, secondary, multi, shield_dust=no_dust)
             self.assertEqual(np.asarray(ev.roll).tolist(), rolls, hit)
             self.assertEqual(np.asarray(ev.drawn).tolist(), [T, T, T, F], hit)
             self.assertEqual(np.asarray(ev.reaches_target).tolist(), [T, F, T, F], hit)
         # Substitute lane 1, hit 1: roll 19 would poison, but the Substitute took the hit.
-        ev = self.mh.secondary_event(self.t, moves, 1, ran, sub, secondary, multi)
+        ev = self.mh.secondary_event(self.t, moves, 1, ran, sub, secondary, multi, shield_dust=no_dust)
         self.assertTrue(bool(self.mh.poison_roll_passes(ev.roll)[1]))
         self.assertFalse(bool(ev.reaches_target[1]))
         # Hit 2 that did not run draws nothing.
-        ev = self.mh.secondary_event(self.t, moves, 2, self.arr([F, T, T, T], bool), sub, secondary, multi)
+        ev = self.mh.secondary_event(self.t, moves, 2, self.arr([F, T, T, T], bool), sub, secondary, multi,
+                                     shield_dust=no_dust)
         self.assertEqual(np.asarray(ev.drawn).tolist(), [F, T, T, F])
+        with self.assertRaises(TypeError):                              # the target's Shield Dust is a required input
+            self.mh.secondary_event(self.t, moves, 1, ran, sub, secondary, multi)
         self.assertEqual(np.asarray(self.mh.poison_roll_passes(self.arr([19, 20, 39, 40]))).tolist(), [T, F, F, F])
         self.assertEqual(np.asarray(self.mh.poison_roll_passes(self.arr([19, 20, 39, 40]),
                                                                serene_grace=True)).tolist(), [T, T, T, F])
+
+    def test_twineedle_against_shield_dust(self):
+        """ModifySecondaries runs on the target BEFORE the roll (sim/battle-actions.ts:1400-1403); Shield Dust keeps
+        only self secondaries (data/abilities.ts:4229-4234). Behind a Substitute the target is null (:1122-1126) and
+        runEvent on a null target runs on the battle (sim/battle.ts:791-794), so the holder's Shield Dust is not
+        consulted. Literal expectations, all lanes Twineedle against a Shield Dust holder:
+        - lane 0, hit 1 direct: NO draw, nothing lands;
+        - lane 1, hit 1 into a Substitute: DRAW, nothing lands (roll 0 would pass the 20% test);
+        - lane 1, hit 2 after hit 1 broke that Substitute (direct hit now): NO draw;
+        - lane 2, both hits into a Substitute that survives hit 1: both DRAW, nothing lands."""
+        T, F = True, False
+        moves = self.mv('twineedle', 'twineedle', 'twineedle')
+        secondary = self.arr([0, 0, 0])
+        multi = np.zeros((3, 20), np.int32)
+        multi[:, 11] = [0, 0, 0]
+        multi = self.arr(multi)
+        dust = self.arr([T, T, T], bool)
+        ran = self.arr([T, T, T], bool)
+        # Hit 1: lane 0 direct, lanes 1 and 2 on a Substitute.
+        ev = self.mh.secondary_event(self.t, moves, 1, ran, self.arr([F, T, T], bool), secondary, multi,
+                                     shield_dust=dust)
+        self.assertEqual(np.asarray(ev.drawn).tolist(), [F, T, T])
+        self.assertEqual(np.asarray(ev.reaches_target).tolist(), [F, F, F])
+        self.assertTrue(bool(self.mh.poison_roll_passes(ev.roll)[1]))  # the drawn roll passes; still no poison
+        # Hit 2: lane 0 direct again, lane 1's Substitute broke on hit 1 (direct), lane 2's Substitute still up.
+        ev = self.mh.secondary_event(self.t, moves, 2, ran, self.arr([F, F, T], bool), secondary, multi,
+                                     shield_dust=dust)
+        self.assertEqual(np.asarray(ev.drawn).tolist(), [F, F, T])
+        self.assertEqual(np.asarray(ev.reaches_target).tolist(), [F, F, F])
+        # Control: the same broken-Substitute hit 2 without Shield Dust draws and can land.
+        ev = self.mh.secondary_event(self.t, moves, 2, ran, self.arr([F, F, T], bool), secondary, multi,
+                                     shield_dust=self.arr([F, F, F], bool))
+        self.assertEqual(np.asarray(ev.drawn).tolist(), [T, T, T])
+        self.assertEqual(np.asarray(ev.reaches_target).tolist(), [T, T, F])
 
     def test_stop_rule(self):
         """scripts.ts:431-466 for hit 2 on eight lanes."""
