@@ -2611,15 +2611,42 @@ class LockBlockerRegressionTests(unittest.TestCase):
 
     def test_runtime_backend_refuses_mismatched_constructor_pool_receipt(self):
         from types import MappingProxyType
-        from gpu_engine import source_provenance as sp, v5_device_backend as v5b
+        from gpu_engine import ported, source_provenance as sp, v5_device_backend as v5b
         raw_src, compiled_src = _real_december_sources()
-        meta = {'source_commit_label': DEC_REV, 'mechanics_revision': DEC_REV}
+        # Gen 3 B00: build_admitted_prepared refuses a ConstructorPool unless its metadata carries a vocabulary naming
+        # every id the ported list references and its arrays hold only admitted members. The vocabulary is every
+        # referenced id ('_none' first) plus the one member's names; that member uses ids gpu_engine/ported/
+        # b00_baseline.json admits unconditionally (no conditional names any of them).
+        member = {'species': ['pikachu'], 'types': ['electric'], 'items': ['lightball'], 'abilities': ['static'],
+                  'moves': ['quickattack', 'surf', 'thunderbolt', 'thunderwave']}
+        referenced = ported.load().referenced_ids()
+        vocabulary = {key: ['_none', *sorted((set(referenced[key]) | set(member.get(key, ()))) - {'_none'})]
+                      for key in ported.VOCABULARY_KEYS}
+        meta = {'source_commit_label': DEC_REV, 'mechanics_revision': DEC_REV, 'vocabulary': vocabulary}
+        index = {key: {name: i for i, name in enumerate(names)} for key, names in vocabulary.items()}
+        # One team of one member, laid out as ported.members_from_arrays reads it; second type is '_none' (0).
+        values = {
+            'species': [[index['species']['pikachu']]],
+            'types': [[[index['types']['electric'], 0]]],
+            'moves': [[[index['moves'][m] for m in member['moves']]]],
+            'item': [[index['items']['lightball']]],
+            'ability': [[index['abilities']['static']]],
+        }
+        arrays, descriptions = {}, {}
+        for name, value in values.items():
+            raw = np.asarray(value, dtype=np.int16)
+            data = raw.tobytes()
+            # Read-only storage and receipt description, as source_provenance.load_constructor_pool builds them.
+            arrays[name] = np.frombuffer(data, dtype=raw.dtype).reshape(raw.shape)
+            descriptions[name] = {'shape': list(raw.shape), 'dtype': str(raw.dtype),
+                                  'sha256': hashlib.sha256(data).hexdigest()}
+        arrays = MappingProxyType(arrays)
 
         def make_pool(pool_sha):
             receipt = {'schema': 'pokezero.constructor-pool.v1', 'pool_sha256': pool_sha,
-                       'metadata_sha256': sp._sha(meta), 'arrays': {}}
+                       'metadata_sha256': sp._sha(meta), 'arrays': descriptions}
             rjson = sp._json(receipt)
-            return sp.ConstructorPool(MappingProxyType({}), sp._json(meta), rjson, sp._sha(receipt))
+            return sp.ConstructorPool(arrays, sp._json(meta), rjson, sp._sha(receipt))
 
         pool_a = make_pool('a' * 64)
         pool_b = make_pool('b' * 64)
